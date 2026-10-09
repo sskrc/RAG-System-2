@@ -307,6 +307,14 @@ pub async fn start_api_server(
         startup_benchmarks_generation: Arc::new(AtomicU64::new(0)),
     });
     crate::ai_chat::spawn_startup_benchmarks(state.clone());
+    // A conversion's output goes in only while its owner may still write the
+    // folder (SC-37). Weak: the manager lives inside the state.
+    let weak_state = Arc::downgrade(&state);
+    state.conversion_manager.set_write_check(Arc::new(move |parent, uid| {
+        weak_state
+            .upgrade()
+            .is_some_and(|state| util::write_denial(&state, parent, uid).is_none())
+    }));
     // Users the directory no longer has are logged out (SC-33).
     tokio::spawn(auth::sweep_departed_sessions(state.clone()));
     // An http deployment's session cookie cannot be kept safe; say so (SR-10).

@@ -23,10 +23,19 @@ pub enum JobStatus {
     Cancelled,
 }
 
+/// A server path in a job, kept for the worker and sent as "": the job's
+/// owner reads the job, and it named the storage pool, the blob and the data
+/// directory (security-review-2026-10-07.md SC-37).
+fn not_sent<S: serde::Serializer>(_: &str, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.serialize_str("")
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ConversionJob {
     pub id: String,
+    #[serde(serialize_with = "not_sent")]
     pub source: String,
+    #[serde(serialize_with = "not_sent")]
     pub target: String,
     pub status: JobStatus,
     pub progress: f32,
@@ -56,8 +65,14 @@ const CONVERSION_WORK_KIND: &str = "conversions";
 
 type ActiveTasks = Arc<Mutex<HashMap<String, (tokio::task::JoinHandle<()>, CancellationToken)>>>;
 
+/// Whether `uid` may still write the folder an output goes to. Asked again
+/// when the output goes in, which can be hours after the request was checked
+/// (SC-37). The API sets it once its state exists.
+pub type WriteCheck = Arc<dyn Fn(&crate::common::inode::Inode, u32) -> bool + Send + Sync>;
+
 pub struct ConversionManager {
     jobs: Arc<Mutex<HashMap<String, ConversionJob>>>,
+    write_check: Arc<parking_lot::RwLock<Option<WriteCheck>>>,
     /// A running job's task and its cancel signal. Cancelling signals rather
     /// than aborting: aborting dropped the task with ffmpeg still running and
     /// its media slot already free (PA-99).
@@ -84,10 +99,16 @@ impl ConversionManager {
     ) -> Self {
         Self {
             jobs: Arc::new(Mutex::new(HashMap::new())),
+            write_check: Arc::new(parking_lot::RwLock::new(None)),
             active_tasks: Arc::new(Mutex::new(HashMap::new())),
             metadata,
             event_tx,
         }
+    }
+
+    /// How a finished job asks whether its owner may still write the folder.
+    pub fn set_write_check(&self, check: WriteCheck) {
+        *self.write_check.write() = Some(check);
     }
 
     pub fn spawn_background_tasks(&self) {
@@ -180,14 +201,15 @@ impl ConversionManager {
             &format!("Starting conversion to {} (Job: {})", format, job_id),
         );
 
-        // Log job start
+        // Log job start. The owner reads this row: the name of what is
+        // made, not the server path it is made from (SC-37).
         let _ = self.metadata.log_audit(crate::common::audit::AuditEntry {
             id: None,
             timestamp: std::time::SystemTime::now(),
             uid: owner_uid,
             gid: 1000,
             action: "START".to_string(),
-            path: source.clone(),
+            path: output_filename.clone(),
             status: 0,
             detail: Some(format!(
                 "service=FFMPEG; Job ID: {}, Format: {}",
@@ -202,6 +224,7 @@ impl ConversionManager {
         let task_cancel = cancel.clone();
         let metadata = self.metadata.clone();
         let event_tx = self.event_tx.clone();
+        let write_check = self.write_check.read().clone();
 
         let handle = tokio::spawn(async move {
             // Queue for a media slot. The job stays `Pending` (and shows as
@@ -262,6 +285,7 @@ impl ConversionManager {
                         owner_uid,
                         &metadata,
                         event_tx,
+                        write_check,
                     )
                     .await;
                 } else {
@@ -366,6 +390,7 @@ impl ConversionManager {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn register_to_vfs(
         jobs: Arc<Mutex<HashMap<String, ConversionJob>>>,
         job_id: &str,
@@ -375,6 +400,7 @@ impl ConversionManager {
         owner_uid: u32,
         metadata: &Arc<dyn MetadataStore>,
         event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
+        write_check: Option<WriteCheck>,
     ) {
         if !Path::new(temp_path).exists() {
             crate::util::log_event(
@@ -437,6 +463,25 @@ impl ConversionManager {
                 return;
             }
         };
+
+        // The owner's write access, asked again now: it was checked when the
+        // job was asked for, and taking it away since did not stop the
+        // output going in (SC-37).
+        if write_check.as_ref().is_some_and(|may_write| !may_write(&parent, owner_uid)) {
+            crate::util::log_structured_error(
+                metadata.as_ref(),
+                parent_ino,
+                None,
+                None,
+                "Conversion output refused: the owner can no longer write the folder",
+            );
+            let _ = tokio::fs::remove_file(temp_path).await;
+            let mut jobs_guard = jobs.lock();
+            if let Some(job) = jobs_guard.get_mut(job_id) {
+                job.status = JobStatus::Failed("Write access to the folder was taken away".to_string());
+            }
+            return;
+        }
 
         let mut counter = 1;
         let stem = std::path::Path::new(output_filename)
@@ -996,6 +1041,54 @@ mod tests {
         let seconds = super::ConversionManager::get_duration(&job.target).await.unwrap();
         assert!(seconds < 2.0, "converted {seconds}s: the file outside, not the one opened");
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// SC-37: an output goes in only while its owner may still write the
+    /// folder, and the job as the owner reads it names no server path.
+    #[tokio::test]
+    async fn an_output_goes_in_only_while_the_folder_is_writable() {
+        use crate::common::metadata::ROOT_INODE;
+        let (state, pool) = crate::api::test_support::test_state_with_pool();
+        let manager = super::ConversionManager::new(state.metadata.clone(), state.event_tx.clone());
+        let jobs = manager.jobs.clone();
+        let output = pool.join("converted.wav");
+        let job = super::ConversionJob {
+            id: "j1".to_string(),
+            source: "/pool/blob-uuid".to_string(),
+            target: output.to_string_lossy().into_owned(),
+            status: super::JobStatus::Completed,
+            progress: 100.0,
+            created_at: 0,
+            output_uuid: None,
+            output_filename: Some("out.wav".to_string()),
+            parent_ino: Some(ROOT_INODE),
+            save_to_storage: true,
+            owner_uid: 2000,
+        };
+        let sent = serde_json::to_value(&job).unwrap();
+        assert_eq!((sent["source"].as_str(), sent["target"].as_str()), (Some(""), Some("")));
+        jobs.lock().insert("j1".to_string(), job);
+
+        std::fs::write(&output, b"RIFF").unwrap();
+        let refuse: super::WriteCheck = std::sync::Arc::new(|_, _| false);
+        super::ConversionManager::register_to_vfs(
+            jobs.clone(), "j1", output.to_str().unwrap(), "out.wav", ROOT_INODE, 2000,
+            &state.metadata, state.event_tx.clone(), Some(refuse),
+        )
+        .await;
+        assert!(matches!(jobs.lock()["j1"].status, super::JobStatus::Failed(_)));
+        assert!(state.metadata.lookup(ROOT_INODE, "out.wav").unwrap().is_none());
+        assert!(!output.exists(), "the refused output is removed");
+
+        std::fs::write(&output, b"RIFF").unwrap();
+        let allow: super::WriteCheck = std::sync::Arc::new(|_, _| true);
+        super::ConversionManager::register_to_vfs(
+            jobs.clone(), "j1", output.to_str().unwrap(), "out.wav", ROOT_INODE, 2000,
+            &state.metadata, state.event_tx.clone(), Some(allow),
+        )
+        .await;
+        assert!(state.metadata.lookup(ROOT_INODE, "out.wav").unwrap().is_some());
+        let _ = std::fs::remove_dir_all(&pool);
     }
 
     /// SR-34: a failed conversion's audit row belongs to the user who

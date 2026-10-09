@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 51 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 50 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 15 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、検索の件数の漏れ (SC-9・SC-22) |
-| low | 36 | — |
+| low | 35 | — |
 
 出どころで分けると、次のとおり。
 
@@ -347,19 +347,6 @@ stamp_awareness は各状態の user.name・user.uid を接続の利用者に書
 検証: 主張どおり。stamp_awareness は各状態の user を接続の name/uid に置き換えるが、client (Yjs の clientID) と clock は受けた値のまま書き戻し、null の状態もそのまま通す。接続の client_id (SR-89 で uid に結び付いた文字列) と awareness の中の clientID の照合は無い。disconnect_client は保存していた最後の更新に含まれる全 client について clock+1 の null を全員に流す。名前はサーバーが刻むので他人の名前は名乗れず、本文・権限には届かない (表示の欺き・カーソルの消去だけ)。SR-56 (low) と同程度で low のまま。
 
 元の候補: FILES-5
-
-### SC-37 変換の出力は要求の時に見た出力先の書き込み権を完了時に見直さずに取り込み、ジョブの状態と監査ログには原本のプールのパス・作業場所のパスが利用者に見える形で残る
-
-- 攻撃者: 一般ユーザー
-- 場所: `apps/backend-rs/src/api/convert.rs:146`、`apps/backend-rs/src/workers/ffmpeg_worker.rs:369`、`apps/backend-rs/src/workers/ffmpeg_worker.rs:142`、`apps/backend-rs/src/workers/ffmpeg_worker.rs:190`、`apps/backend-rs/src/api/convert.rs:216`
-
-convert_media は親の write_denial を要求の時にだけ見る。register_to_vfs (ジョブの完了時) は親が有るか・ディレクトリかだけを見て、owner_uid の書き込み権を見直さずに import_file する。ConversionJob の source (原本のプールのパスか /proc/<pid>/fd/N) と target (データディレクトリの作業場所のパス) は get_job_status でそのまま JSON に入り、START の監査ログの path にも source が入る (SR-13 で本人の行は本人に見える)。
-
-影響: 書き込み権を外された利用者のジョブが、外された後のフォルダにファイルを 1 つ置ける (名前はぶつからない名前に変わる)。ジョブの状態と自分の監査ログから、ストレージプールの絶対パスと blob の uuid、データディレクトリの位置が分かる (SR-51 がダッシュボードで伏せたもの)。
-
-検証: 主張どおり。convert_media は要求の時に出力先 (元の親) の write_denial を 1 回見るだけ。register_to_vfs は親が有るか・ディレクトリかを見て、名前をずらして import_file するだけで、owner_uid の check_writable/write_denial を見直さない (media_jobs の待ちと ffmpeg の実行の後なので、長いと数時間後)。ConversionJob の source は LocalRead::path() (object はプールの絶対パス、fs は /proc/<pid>/fd/N)、target は $RAG_DATA_DIR/tmp/conversions/<job>_<名前>) で、get_job_status は Json(json!(job)) で全欄を返す (所有者か管理者だけ)。START の監査ログの path も source。漏れるのはデータディレクトリの位置と自分が読めるファイルの blob の名前 (object では file_uuid と同じで、メタデータで既に見える) くらい。どちらも low のまま。
-
-元の候補: FILES-6
 
 ### SC-39 公開共有の写真の SSE が、共有の外の写真の人物・類似グループの変更と、全体のスキャンの件数を流す
 
