@@ -765,6 +765,18 @@ fn main() {
                     fs::common::converter::sweep_workspaces();
                 })
                 .await;
+                // run_code's containers and workspaces a restart left, then
+                // the ones a failed removal leaves, every ten minutes
+                // (security-review-2026-10-07.md SC-49).
+                fs::common::code_sandbox::sweep_containers(&std::env::temp_dir(), true).await;
+                tokio::spawn(async {
+                    let mut every = tokio::time::interval(std::time::Duration::from_secs(600));
+                    every.tick().await;
+                    loop {
+                        every.tick().await;
+                        fs::common::code_sandbox::sweep_containers(&std::env::temp_dir(), false).await;
+                    }
+                });
                 // Initialise the media-job gate here rather than on first use, so
                 // its slot count and priority order are in the startup log.
                 let _ = fs::workers::media_jobs::gate();

@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 13 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 12 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 3 | 索引ワーカーの子の分離 (SC-18)、ループバックの AI サービスに認証が無い (SC-24) |
-| low | 10 | — |
+| low | 9 | — |
 
 出どころで分けると、次のとおり。
 
@@ -155,20 +155,6 @@ ollama.service は User=ollama と PATH だけで、NoNewPrivileges・PrivateTmp
 元の候補: DEPLOY-7
 
 ## low
-
-### SC-49 run_code のコンテナは、バックエンドが落ちたときや docker rm が 30 秒で終わらないときに数えられないまま残り、起動時の掃除も無い
-
-- 攻撃者: 一般ユーザー
-- 場所: `apps/backend-rs/src/common/code_sandbox.rs:640`、`apps/backend-rs/src/common/code_sandbox.rs:756`、`apps/backend-rs/src/common/code_sandbox.rs:766`、`apps/backend-rs/src/main.rs:750`
-- 既知: 前回の修正の記録 (security-review-fixes-2026-10-06.md) の「気づいた別の問題」に書かれていた。今のコードでも成り立つ
-
-stop_container は docker rm --force を 30 秒で諦めて警告だけを出し、run_python はそのあと drop(running) で SandboxSlot を返す。バックエンドの起動時は converter::sweep_workspaces は呼ぶが、rag-code-* のコンテナの削除と /tmp/rag-code-*/workspace の tmpfs の取り外しはしない。
-
-影響: docker デーモンが重い時やバックエンドが落ちた時 (SC-14・SC-17 で変換器から落とせる) に、時間の上限の無いコンテナと tmpfs が残り、同時実行の上限 (SandboxGate) の外でメモリと CPU を使い続ける。
-
-検証: 今のコードで成り立つ。stop_container は client を kill した後 docker rm --force を 30 秒の timeout で待ち、失敗も時間切れも tracing::warn だけ。run_python の時間切れの経路は running.stop() で child を取り出してから drop(running) するので、Drop は child が None で早く戻り、slot (SandboxSlot) はフィールドとしてそのまま落ちて返る。コンテナが消えたかは確かめない。バックエンドが落ちた場合、docker run の client が死んでもコンテナは動き続け (--rm は終了時の削除だけ)、作業場所の tmpfs (rag-code-<id>) も残る。main.rs の起動処理は sweep_stale_derivative_temp_files と converter::sweep_workspaces だけで、crate 全体に rag-code-* のコンテナを消す処理も、/tmp/rag-code-* のマウントを外す処理も無い (grep の rag-code はコンテナ名・作業場所の作成・テストだけ)。コンテナには --label も付かない。残ったコンテナは --memory・--cpus・--pids-limit の内側だが時間の上限は無く、SandboxGate の数の外になる。一般ユーザーが docker rm の失敗やバックエンドの停止を起こす直接の手段は見つからないので low のまま。
-
-元の候補: CONVERT-9
 
 ### SC-60 stdio の MCP サーバーはバックエンドと同じ root で動くので、環境を外しても (SR-69) /proc の environ や backend.env から秘密を読め、モデルの引数も root の権限で処理される
 

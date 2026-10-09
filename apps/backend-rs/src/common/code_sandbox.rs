@@ -572,6 +572,100 @@ fn unmount(dir: &Path) {
     }
 }
 
+/// The label every run's container carries, so the ones this process did not
+/// remove (it went down, or `docker rm` failed) are found and removed later
+/// (security-review-2026-10-07.md SC-49).
+const CONTAINER_LABEL: &str = "rag-system.run-code=1";
+
+/// The containers of the runs going on now: the sweep leaves them alone.
+fn active_containers() -> &'static std::sync::Mutex<std::collections::HashSet<String>> {
+    static ACTIVE: OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> = OnceLock::new();
+    ACTIVE.get_or_init(Default::default)
+}
+
+fn set_active(name: &str, active: bool) {
+    if let Ok(mut names) = active_containers().lock() {
+        if active {
+            names.insert(name.to_string());
+        } else {
+            names.remove(name);
+        }
+    }
+}
+
+/// `docker rm --force name`; true once the container is gone (a container
+/// that is not there counts: the client may never have made it).
+async fn remove_container(name: &str) -> bool {
+    let removal = Command::new("docker")
+        .args(["rm", "--force", name])
+        .stdin(Stdio::null())
+        .kill_on_drop(true)
+        .output();
+    match tokio::time::timeout(Duration::from_secs(30), removal).await {
+        Ok(Ok(output)) => {
+            output.status.success() || String::from_utf8_lossy(&output.stderr).contains("No such container")
+        }
+        _ => false,
+    }
+}
+
+/// Remove the labelled containers that belong to no run going on now, and,
+/// at the start (`at_start`), the run directories under `base` that a run
+/// left mounted. Called when the backend starts and every few minutes after
+/// (SC-49): a container this process did not remove ran on with no time
+/// limit, outside the cap on runs, and its workspace's tmpfs stayed mounted.
+pub async fn sweep_containers(base: &Path, at_start: bool) {
+    let listed = Command::new("docker")
+        .args(["ps", "--all", "--filter", &format!("label={CONTAINER_LABEL}"), "--format", "{{.Names}}"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .output();
+    if let Ok(Ok(output)) = tokio::time::timeout(Duration::from_secs(30), listed).await {
+        let active = active_containers().lock().map(|names| names.clone()).unwrap_or_default();
+        for name in String::from_utf8_lossy(&output.stdout).lines().map(str::trim) {
+            if !name.is_empty() && !active.contains(name) {
+                if remove_container(name).await {
+                    tracing::info!(container = name, "run_code: removed a container left behind");
+                } else {
+                    tracing::warn!(container = name, "run_code: a container left behind could not be removed");
+                }
+            }
+        }
+    }
+    if at_start {
+        sweep_run_directories(base);
+    }
+}
+
+/// The `rag-code-*` run directories under `base` that are root's (this
+/// process's), their workspace unmounted, removed. Only at the start, when
+/// no run is going on.
+fn sweep_run_directories(base: &Path) {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(entries) = std::fs::read_dir(base) else {
+        return;
+    };
+    // SAFETY: geteuid takes nothing and cannot fail.
+    let own = unsafe { libc::geteuid() };
+    for entry in entries.flatten() {
+        if !entry.file_name().to_string_lossy().starts_with("rag-code-") {
+            continue;
+        }
+        let path = entry.path();
+        let Ok(meta) = std::fs::symlink_metadata(&path) else { continue };
+        if !meta.is_dir() || meta.uid() != own {
+            continue;
+        }
+        let workspace = path.join("workspace");
+        // A mount point sits on another device than its directory.
+        if std::fs::symlink_metadata(&workspace).is_ok_and(|inner| inner.dev() != meta.dev()) {
+            unmount(&workspace);
+        }
+        let _ = std::fs::remove_dir_all(&path);
+    }
+}
+
 /// A started `docker run` and the slot it holds.
 ///
 /// A run can be abandoned: the user stops the turn and the tool's future is
@@ -608,6 +702,7 @@ impl RunningContainer {
 impl Drop for RunningContainer {
     fn drop(&mut self) {
         let Some(mut child) = self.child.take() else {
+            set_active(&self.name, false);
             return;
         };
         let name = std::mem::take(&mut self.name);
@@ -616,6 +711,7 @@ impl Drop for RunningContainer {
             Ok(handle) => {
                 handle.spawn(async move {
                     stop_container(child, &name).await;
+                    set_active(&name, false);
                     drop(slot);
                 });
             }
@@ -636,22 +732,22 @@ impl Drop for RunningContainer {
 /// Kill the client, then remove the container. In this order because the
 /// client may not have created the container yet (a loaded host takes
 /// seconds to start one): removed first, it would be created afterwards and
-/// run on.
+/// run on. Tried again until it is gone, and only then does the caller give
+/// the slot back: giving it back after one failed try let containers run on
+/// outside the cap (SC-49).
 async fn stop_container(mut client: tokio::process::Child, name: &str) {
     let _ = client.start_kill();
     let _ = client.wait().await;
-    let removal = Command::new("docker")
-        .arg("rm")
-        .arg("--force")
-        .arg(name)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .kill_on_drop(true)
-        .status();
-    if !matches!(tokio::time::timeout(Duration::from_secs(30), removal).await, Ok(Ok(status)) if status.success())
-    {
-        tracing::warn!(container = name, "run_code: the container could not be removed");
+    let mut pause = Duration::from_secs(5);
+    for attempt in 1.. {
+        if remove_container(name).await {
+            return;
+        }
+        if attempt == 1 || attempt % 10 == 0 {
+            tracing::warn!(container = name, attempt, "run_code: the container could not be removed; trying again");
+        }
+        tokio::time::sleep(pause).await;
+        pause = (pause * 2).min(Duration::from_secs(120));
     }
 }
 
@@ -692,6 +788,8 @@ pub async fn run_python(
         .arg("--rm")
         .arg("--name")
         .arg(&container)
+        .arg("--label")
+        .arg(CONTAINER_LABEL)
         .arg("--network")
         .arg("none")
         .arg("--read-only")
@@ -738,9 +836,15 @@ pub async fn run_python(
         .kill_on_drop(true);
 
     let started = std::time::Instant::now();
-    let mut child = command
-        .spawn()
-        .map_err(|error| format!("docker を起動できません: {error}"))?;
+    // Before the client starts: the sweep must not take it for a leftover.
+    set_active(&container, true);
+    let mut child = match command.spawn() {
+        Ok(child) => child,
+        Err(error) => {
+            set_active(&container, false);
+            return Err(format!("docker を起動できません: {error}"));
+        }
+    };
     let streams = (child.stdout.take(), child.stderr.take());
     let mut running = RunningContainer {
         name: container,
@@ -886,6 +990,22 @@ fn create_private_dir(path: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// SC-49: at the start, a run directory a run left behind (this
+    /// process's, `rag-code-*`) is removed; anything else there is not.
+    #[test]
+    fn a_run_directory_left_behind_is_swept_at_the_start() {
+        let base = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "rag-sc49").unwrap();
+        let left = base.path().join("rag-code-left");
+        std::fs::create_dir_all(left.join("workspace")).unwrap();
+        std::fs::write(left.join("workspace/main.py"), b"print(1)").unwrap();
+        let other = base.path().join("not-a-run");
+        std::fs::create_dir(&other).unwrap();
+        sweep_run_directories(base.path());
+        assert!(!left.exists(), "the run's directory is gone");
+        assert!(other.exists(), "what is not a run's stays");
+        assert!(CONTAINER_LABEL.contains('='), "a label docker filters on");
+    }
 
     /// Whether this process can mount the workspace (it is root).
     fn can_mount() -> bool {
