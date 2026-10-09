@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 39 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 38 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 12 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、顔のクラスタが利用者をまたぐ (SC-20) |
-| low | 27 | — |
+| low | 26 | — |
 
 出どころで分けると、次のとおり。
 
@@ -487,20 +487,6 @@ create_mcp_client の stdio 分岐は StdioTransport::create_with_server_launch 
 検証 (候補との違いあり): コードの事実は主張どおり。stdio の MCP は `/usr/bin/env -u ... -- <command>` を StdioTransport で起動するだけで uid・gid・名前空間を変えず、rag-backend.service に User= は無い (root、UMask=0077 だけ)。バックエンドは PR_SET_DUMPABLE を落としていない (forbid_inspection は索引ワーカーだけ) ので、root の子は /proc/<backend>/environ も backend.env も読める。主張と違う点: (1) root のまま動かすことは意図的な判断として記録がある。prs の SR-44 の『対象外にしたもの』に『ai_chat/mcp.rs: 管理者が設定した stdio の MCP サーバー。環境は SR-69 で空にした』とある。(2) 登録できるのは backend.env (0600 root) か AI_MCP_CONFIG_PATH のファイルを書ける者、つまりホストの root だけで、Web の設定画面からは変えられない。管理者が選んだプログラムを root で動かすこと自体は『アプリの管理者 → root は境界でない』に当たる。(3) SR-69 の掃除は、元の調査が挙げた 2 つの筋のうち『環境を返すツールをモデル経由で呼ばれる』には効いている (サーバーの環境に秘密が無い)。なお MCP の子は rust-mcp-transport の中で Command::new されるので、converter.rs の every_program_the_crate_starts_is_accounted_for の表 (この crate の中の Command::new だけを見る) には載らず、除外の記録は prs の文だけ。効かないのはもう 1 つの『第三者のパッケージの MCP サーバーの侵害』(悪意のあるコードが root で動く) だけ。だから『境界として効いていない』は言い過ぎで、正しくは『SR-69 が自分で挙げた筋の片方を閉じておらず、SR-44 の除外の理由がその片方に頼っている』。モデルの引数を root で処理する面は、MCP サーバー自身のパス検査などの欠陥が前提 (パーサの欠陥と同じ型)。前提が重く、MCP は既定で無い ({}) ので SR-69 と同じ low のまま。
 
 元の候補: CHAT-12
-
-### SC-61 人物グループの変更・削除は見えるだけで通り、外す・移す操作は呼び手が変えられないグループからも人を抜いて空になったグループを消す
-
-- 攻撃者: 一般ユーザー
-- 場所: `apps/backend-rs/src/api/photos/people.rs:139`、`apps/backend-rs/src/api/photos/people.rs:102`、`apps/backend-rs/src/api/photos/people.rs:171`、`apps/backend-rs/src/api/photos/people.rs:228`、`apps/backend-rs/src/api/photos/visibility.rs:285`、`apps/backend-rs/src/api/photos/visibility.rs:333`、`apps/backend-rs/src/stores/photo_store/people.rs:772`、`apps/backend-rs/src/stores/photo_store/people.rs:834`、`apps/backend-rs/src/stores/photo_store/people.rs:690`
-- 既知: SR-22 の修正の範囲の外に残っていた
-
-人物グループ (photo_person_groups) は持ち主を持たず、変更の判定は require_person_group_visible / group_members_visible (メンバー全員が見える) だけで、SR-22 で人物・クラスタ・顔に入れた書き込みの判定 (person_writable 等) が無い。unassign_people_from_person_groups と move_people_to_person_group (exclusive の作成・更新も) は、指定した人物を『全グループ』から外し (people.rs:792-806, 851-866)、空になったグループと親を delete_emptied_person_groups で消す。対象の人物が見えることしか確かめず、外される側のグループが呼び手に見えるか・変えられるかは見ない。parent_group_ids (create/patch) は存在と循環だけを見て、親のグループが見えるかを確かめない。
-
-影響: 写真を読むだけの共有を受けた利用者が、その写真の人物を含む他人のグループの名前を変え・消し、見えないメンバーのいるグループからも人を抜いて空にして消せる (他人の整理の改ざん)。見えないグループの id が親・子として一覧に出る。
-
-検証 (候補との違いあり): 成り立つ部分: グループの変更・削除の判定は require_person_group_visible (メンバー全員が見える、空なら誰でも) だけで、SR-22 の person_writable に当たる書き込みの判定が無い。unassign / move (と exclusive の作成・更新) は person_id の全 membership を DELETE するので、呼び手に見えないメンバーを含む他人のグループからも、見える人物を外せる。クラスタの無い人物は全員に見える (visibility.rs:133) ので、その人物は誰でも全グループから外せる。replace_person_group_parents は存在と循環だけを見て、見えないグループを親にでき (存在の有無はエラー文で分かる)、list_person_groups は parent_group_ids / child_group_ids を絞らずに返す。違う部分: 『見えないメンバーのいるグループを空にして消せる』は成り立たない。delete_emptied_person_groups (people.rs:881-922) はメンバーも子も無くなったグループだけを消すので、見えないメンバーが残るグループは消えない。消えるのは、呼び手が外した (見える) 人物だけだったグループと、メンバーの無い親だけで、どちらも delete_person_group の規則 (メンバー全員が見える・空なら誰でも) でも消せるもの。
-
-元の候補: OPS-2
 
 ### SC-62 類似グループの状態の変更は 1 枚見えるだけで通り、他人の非公開の写真と組んだグループの存在・group_key・score を返す
 

@@ -40,6 +40,7 @@ const MIGRATIONS: &[(i32, &str)] = &[
     // has to take the new CHECK too (0001 carries it for new databases).
     (3, include_str!("migrations/0003_rag_index_state_partial.sql")),
     (4, include_str!("migrations/0004_share_upload_usage.sql")),
+    (5, include_str!("migrations/0005_person_group_creator.sql")),
 ];
 
 /// PRAGMAs applied to every connection (writer and readers alike).
@@ -656,7 +657,7 @@ mod tests {
     /// Bumped by every new migration; the tests assert against it rather than
     /// a literal so adding one does not silently leave them checking the old
     /// version.
-    const LATEST_SCHEMA_VERSION: i32 = 4;
+    const LATEST_SCHEMA_VERSION: i32 = 5;
 
     #[test]
     fn fresh_database_is_migrated_to_latest_version() {

@@ -33,6 +33,7 @@ pub use assets::{AssetCatalogCount, AssetVisibilityFilter, CatalogAggregate, Cat
 pub(crate) use assets::append_file_visibility_filter;
 pub use faces::{ScopedFace, SeenFaceCounts, SeenFaces, VisibleIds, FACE_CLUSTERS_PAGE_MAX};
 pub use similarity::{SimilarityUpkeep, SIMILARITY_GROUPS_PAGE_MAX};
+pub use people::GroupsToLeave;
 pub use search::ClipPublishRow;
 pub use places::geocode_cache_key;
 
@@ -1525,14 +1526,14 @@ mod tests {
             .unwrap();
         let target = store.create_person_group("Target".into(), None, Vec::new(), vec![bob.id]).unwrap();
 
-        store.move_people_to_person_group(target.id, vec![alice.id]).unwrap().unwrap();
+        store.move_people_to_person_group(target.id, vec![alice.id], GroupsToLeave::All).unwrap().unwrap();
         let ids = store.list_person_groups().unwrap().into_iter().map(|group| group.id).collect::<HashSet<_>>();
         assert!(!ids.contains(&child.id), "emptied by the move");
         assert!(!ids.contains(&parent.id), "its only child went");
         assert!(ids.contains(&untouched.id), "empty, but not this move's");
         assert!(ids.contains(&target.id));
 
-        store.unassign_people_from_person_groups(vec![alice.id, bob.id]).unwrap();
+        store.unassign_people_from_person_groups(vec![alice.id, bob.id], GroupsToLeave::All).unwrap();
         let ids = store.list_person_groups().unwrap().into_iter().map(|group| group.id).collect::<HashSet<_>>();
         assert_eq!(ids, HashSet::from([untouched.id]));
     }
@@ -1555,7 +1556,7 @@ mod tests {
             .unwrap();
 
         store
-            .move_people_to_person_group(second.id, vec![alice.id])
+            .move_people_to_person_group(second.id, vec![alice.id], GroupsToLeave::All)
             .unwrap()
             .unwrap();
         let groups = store.list_person_groups().unwrap();
@@ -1570,6 +1571,7 @@ mod tests {
                 None,
                 Vec::new(),
                 vec![alice.id, bob.id],
+                GroupsToLeave::All,
             )
             .unwrap();
         let groups = store.list_person_groups().unwrap();
@@ -1594,6 +1596,7 @@ mod tests {
                 None,
                 None,
                 Some(vec![alice.id]),
+                GroupsToLeave::All,
             )
             .unwrap()
             .unwrap();
@@ -1619,7 +1622,7 @@ mod tests {
             .contains(&bob.id));
 
         store
-            .unassign_people_from_person_groups(vec![bob.id])
+            .unassign_people_from_person_groups(vec![bob.id], GroupsToLeave::All)
             .unwrap();
         let groups = store.list_person_groups().unwrap();
         assert!(groups.iter().all(|group| group.id != third.id));

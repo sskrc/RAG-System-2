@@ -10,7 +10,7 @@ use crate::stores::config_store::ConfigStore;
 use crate::stores::media_metadata::ensure_media_metadata;
 use crate::workers::photo_similarity_worker::PhotoSimilarityJob;
 use crate::stores::photo_store::{
-    geocode_cache_key, AssetGate, AssetVisibilityFilter, CatalogScope, PhotoAlbum, PhotoAsset, PhotoAssetFace,
+    geocode_cache_key, AssetGate, GroupsToLeave, AssetVisibilityFilter, CatalogScope, PhotoAlbum, PhotoAsset, PhotoAssetFace,
     PhotoAssetQuery, PhotoAssetUpsert, PhotoGeocodeMetadata, PhotoGpsBounds, PhotoIndexResult,
     PhotoPerson, PhotoSimilarityGroup, PhotoStore,
 };
@@ -1087,6 +1087,108 @@ mod tests {
             .map(|group| group["name"].as_str().unwrap().to_string())
             .collect::<Vec<_>>();
         assert_eq!(names, vec!["空".to_string()]);
+    }
+
+    /// SC-61: 1000 sees 2000's 田中花子 through a read-only share, and with
+    /// her 2000's group. Seeing is not changing: renaming, deleting or
+    /// moving people into the group is 403, a parent link to it too, and a
+    /// move or an unassign takes her out of 1000's own groups only. A group
+    /// 1000 made stays 1000's with her in it. The list names a parent or a
+    /// child only when it lists that group too.
+    #[tokio::test]
+    async fn seeing_a_groups_people_does_not_let_anyone_change_it() {
+        use axum::extract::{Path, State};
+        use crate::common::inode::Permission;
+        let fx = photo_people_fixture();
+        let state = fx.state.clone();
+        let mut shared = (*state.metadata.get_inode(11).unwrap().unwrap()).clone();
+        shared.acl.entries.insert("1000".to_string(), vec![Permission::Read]);
+        state.metadata.save_inode(std::sync::Arc::new(shared)).unwrap();
+        let their_hidden = state
+            .photo_store
+            .create_person_group("2000 の親".into(), None, Vec::new(), vec![fx.hanako])
+            .unwrap()
+            .id;
+        let hidden_parent = state
+            .photo_store
+            .create_person_group("見えない".into(), None, Vec::new(), Vec::new())
+            .unwrap();
+        state
+            .photo_store
+            .update_person_group(fx.their_group, None, None, Some(vec![their_hidden]), None)
+            .unwrap();
+        state
+            .photo_store
+            .update_person_group(their_hidden, None, None, Some(vec![hidden_parent.id]), None)
+            .unwrap();
+
+        let patch = |uid: u32, group: i64, body: serde_json::Value| {
+            super::patch_person_group(as_uid(uid), Path(group), State(state.clone()), json_body(body))
+        };
+        assert_eq!(status_of(patch(1000, fx.their_group, serde_json::json!({"name": "x"})).await).await, StatusCode::FORBIDDEN);
+        let deleted = super::delete_person_group(as_uid(1000), Path(fx.their_group), State(state.clone())).await;
+        assert_eq!(status_of(deleted).await, StatusCode::FORBIDDEN);
+        let moved_in = super::move_people_to_person_group(
+            as_uid(1000),
+            Path(fx.their_group),
+            State(state.clone()),
+            json_body(serde_json::json!({"person_ids": [fx.taro]})),
+        )
+        .await;
+        assert_eq!(status_of(moved_in).await, StatusCode::FORBIDDEN);
+
+        // 1000's own group, with her in it, is still 1000's.
+        let created = super::create_person_group(
+            as_uid(1000),
+            State(state.clone()),
+            json_body(serde_json::json!({"name": "友人", "members": [fx.taro]})),
+        )
+        .await;
+        let created = axum::response::IntoResponse::into_response(created);
+        assert_eq!(created.status(), StatusCode::CREATED);
+        let body = axum::body::to_bytes(created.into_body(), usize::MAX).await.unwrap();
+        let mine = serde_json::from_slice::<serde_json::Value>(&body).unwrap()["id"].as_i64().unwrap();
+        let moved = super::move_people_to_person_group(
+            as_uid(1000),
+            Path(mine),
+            State(state.clone()),
+            json_body(serde_json::json!({"person_ids": [fx.hanako]})),
+        )
+        .await;
+        assert_eq!(status_of(moved).await, StatusCode::OK);
+        let theirs = state.photo_store.get_person_group(fx.their_group).unwrap().unwrap();
+        assert_eq!(theirs.members, vec![fx.hanako], "she stays in 2000's group");
+        assert_eq!(status_of(patch(1000, mine, serde_json::json!({"name": "友だち"})).await).await, StatusCode::OK);
+        let parented = patch(1000, mine, serde_json::json!({"parent_group_ids": [fx.their_group]})).await;
+        assert_eq!(status_of(parented).await, StatusCode::FORBIDDEN, "a child of 2000's group");
+
+        let unassigned = super::unassign_people_from_person_groups(
+            as_uid(1000),
+            State(state.clone()),
+            json_body(serde_json::json!({"person_ids": [fx.hanako]})),
+        )
+        .await;
+        assert_eq!(status_of(unassigned).await, StatusCode::NO_CONTENT);
+        assert_eq!(state.photo_store.get_person_group(fx.their_group).unwrap().unwrap().members, vec![fx.hanako]);
+        assert_eq!(state.photo_store.get_person_group(mine).unwrap().unwrap().members, vec![fx.taro]);
+
+        // 2000 may change its own group.
+        assert_eq!(status_of(patch(2000, fx.their_group, serde_json::json!({"name": "家族"})).await).await, StatusCode::OK);
+
+        // The list: 見えない (empty, no one's) is listed, so its id shows;
+        // a parent that is not listed does not.
+        let mut unshared = (*state.metadata.get_inode(11).unwrap().unwrap()).clone();
+        unshared.acl.entries.clear();
+        state.metadata.save_inode(std::sync::Arc::new(unshared)).unwrap();
+        let listed = axum::response::IntoResponse::into_response(
+            super::list_person_groups(as_uid(1000), State(state.clone())).await,
+        );
+        let body = axum::body::to_bytes(listed.into_body(), usize::MAX).await.unwrap();
+        let groups = serde_json::from_slice::<Vec<serde_json::Value>>(&body).unwrap();
+        let ids = groups.iter().map(|group| group["id"].as_i64().unwrap()).collect::<Vec<_>>();
+        assert!(!ids.contains(&their_hidden) && !ids.contains(&fx.their_group), "{groups:?}");
+        let listed_parent = groups.iter().find(|group| group["id"] == hidden_parent.id).unwrap();
+        assert_eq!(listed_parent["child_group_ids"], serde_json::json!([]), "{listed_parent}");
     }
 
     /// PA-204: someone 2000 shared a photo with read-only cannot make the

@@ -39,10 +39,18 @@ pub async fn list_person_groups(
             let groups = groups
                 .into_iter()
                 .filter(|group| group_listed_for(group, &visible_person_ids))
+                .collect::<Vec<_>>();
+            // The ids of a group's parents and children only where those
+            // are listed too (SC-61).
+            let listed = groups.iter().map(|group| group.id).collect::<HashSet<_>>();
+            let groups = groups
+                .into_iter()
                 .map(|mut group| {
                     group
                         .members
                         .retain(|person_id| visible_person_ids.contains(person_id));
+                    group.parent_group_ids.retain(|id| listed.contains(id));
+                    group.child_group_ids.retain(|id| listed.contains(id));
                     group
                 })
                 .collect::<Vec<_>>();
@@ -64,24 +72,27 @@ pub async fn create_person_group(
     if !group_members_visible(&state, &payload.members, uid) {
         return (StatusCode::NOT_FOUND, "Person not found").into_response();
     }
+    if let Err(response) = require_person_groups_writable(&state, &payload.parent_group_ids, uid) {
+        return response;
+    }
     let member_person_ids = payload.members.clone();
-    let result = if payload.exclusive_members {
-        state
-            .photo_store
-            .create_person_group_with_exclusive_members(
-                payload.name,
-                payload.description,
-                payload.parent_group_ids,
-                payload.members,
-            )
+    let leaving = if payload.exclusive_members {
+        match person_groups_to_leave(&state, &payload.members, uid) {
+            Ok(leaving) => Some(leaving),
+            Err(response) => return response,
+        }
     } else {
-        state.photo_store.create_person_group(
-            payload.name,
-            payload.description,
-            payload.parent_group_ids,
-            payload.members,
-        )
+        None
     };
+    // Recorded as the caller's: it may change the group whoever joins it.
+    let result = state.photo_store.create_person_group_by(
+        uid,
+        payload.name,
+        payload.description,
+        payload.parent_group_ids,
+        payload.members,
+        leaving.as_ref().map(GroupsToLeave::Only),
+    );
     match result {
         Ok(group) => {
             emit_photo_event(
@@ -109,16 +120,21 @@ pub async fn move_people_to_person_group(
         return response;
     }
     let uid = extract_uid(&headers);
-    if let Err(response) = require_person_group_visible(&state, group_id, uid) {
+    if let Err(response) = require_person_group_writable(&state, group_id, uid) {
         return response;
     }
     if !group_members_visible(&state, &payload.person_ids, uid) {
         return (StatusCode::NOT_FOUND, "Person not found").into_response();
     }
-    match state
-        .photo_store
-        .move_people_to_person_group(group_id, payload.person_ids.clone())
-    {
+    let leaving = match person_groups_to_leave(&state, &payload.person_ids, uid) {
+        Ok(leaving) => leaving,
+        Err(response) => return response,
+    };
+    match state.photo_store.move_people_to_person_group(
+        group_id,
+        payload.person_ids.clone(),
+        GroupsToLeave::Only(&leaving),
+    ) {
         Ok(Some(group)) => {
             emit_photo_event(
                 &state,
@@ -148,9 +164,13 @@ pub async fn unassign_people_from_person_groups(
     if !group_members_visible(&state, &payload.person_ids, uid) {
         return (StatusCode::NOT_FOUND, "Person not found").into_response();
     }
+    let leaving = match person_groups_to_leave(&state, &payload.person_ids, uid) {
+        Ok(leaving) => leaving,
+        Err(response) => return response,
+    };
     match state
         .photo_store
-        .unassign_people_from_person_groups(payload.person_ids.clone())
+        .unassign_people_from_person_groups(payload.person_ids.clone(), GroupsToLeave::Only(&leaving))
     {
         Ok(()) => {
             emit_photo_event(
@@ -178,8 +198,9 @@ pub async fn patch_person_group(
         return response;
     }
     let uid = extract_uid(&headers);
-    // The group, not only the new members: a rename asked nothing (PA-60).
-    if let Err(response) = require_person_group_visible(&state, group_id, uid) {
+    // The group, not only the new members: a rename asked nothing (PA-60),
+    // and seeing its members was not enough (SC-61).
+    if let Err(response) = require_person_group_writable(&state, group_id, uid) {
         return response;
     }
     if let Some(members) = payload.members.as_ref() {
@@ -187,8 +208,17 @@ pub async fn patch_person_group(
             return (StatusCode::NOT_FOUND, "Person not found").into_response();
         }
     }
+    if let Some(parents) = payload.parent_group_ids.as_ref() {
+        if let Err(response) = require_person_groups_writable(&state, parents, uid) {
+            return response;
+        }
+    }
     let member_person_ids = payload.members.as_ref().cloned().unwrap_or_default();
     let result = if payload.exclusive_members {
+        let leaving = match person_groups_to_leave(&state, &member_person_ids, uid) {
+            Ok(leaving) => leaving,
+            Err(response) => return response,
+        };
         state
             .photo_store
             .update_person_group_with_exclusive_members(
@@ -197,6 +227,7 @@ pub async fn patch_person_group(
                 payload.description,
                 payload.parent_group_ids,
                 payload.members,
+                GroupsToLeave::Only(&leaving),
             )
     } else {
         state.photo_store.update_person_group(
@@ -236,7 +267,7 @@ pub async fn delete_person_group(
     // Same rule as patch_person_group: the caller must be able to see the
     // people in the group, otherwise the group does not exist for them.
     let uid = extract_uid(&headers);
-    let group = match require_person_group_visible(&state, group_id, uid) {
+    let group = match require_person_group_writable(&state, group_id, uid) {
         Ok(group) => group,
         Err(response) => return response,
     };

@@ -342,6 +342,71 @@ pub(crate) fn require_person_group_visible(
     }
 }
 
+/// Whether `uid` may change `group` (its name, members, parents, or delete
+/// it): an admin; whoever made it; or one who may change every member
+/// ([`person_writable`]). An empty group made by someone else (or outside
+/// the API) has no member to ask, so only its maker and admins: the rule of
+/// a person with no cluster. Seeing every member was enough, and a
+/// read-only share showed them (security-review-2026-10-07.md SC-61).
+pub(crate) fn person_group_writable(state: &crate::api::ApiState, group: &PhotoPersonGroup, uid: u32) -> bool {
+    if state.is_admin_uid(uid)
+        || state.photo_store.person_group_creator(group.id).ok().flatten() == Some(uid)
+    {
+        return true;
+    }
+    !group.members.is_empty()
+        && group.members.iter().all(|person_id| {
+            matches!(state.photo_store.get_person(*person_id), Ok(Some(person)) if person_writable(state, &person, uid))
+        })
+}
+
+/// [`require_person_group_visible`] (404), then [`person_group_writable`]
+/// (403).
+pub(crate) fn require_person_group_writable(
+    state: &crate::api::ApiState,
+    group_id: i64,
+    uid: u32,
+) -> Result<PhotoPersonGroup, Response> {
+    let group = require_person_group_visible(state, group_id, uid)?;
+    if person_group_writable(state, &group, uid) {
+        Ok(group)
+    } else {
+        Err(write_denied())
+    }
+}
+
+/// Every group in `group_ids` must be one `uid` may change: a group made a
+/// parent gains a child (SC-61).
+pub(crate) fn require_person_groups_writable(
+    state: &crate::api::ApiState,
+    group_ids: &[i64],
+    uid: u32,
+) -> Result<(), Response> {
+    for group_id in group_ids {
+        require_person_group_writable(state, *group_id, uid)?;
+    }
+    Ok(())
+}
+
+/// The groups holding one of `person_ids` that `uid` may change: what a move
+/// or an unassign takes them out of (SC-61).
+pub(crate) fn person_groups_to_leave(
+    state: &crate::api::ApiState,
+    person_ids: &[i64],
+    uid: u32,
+) -> Result<HashSet<i64>, Response> {
+    let people = person_ids.iter().copied().collect::<HashSet<_>>();
+    Ok(state
+        .photo_store
+        .list_person_groups()
+        .map_err(store_error)?
+        .into_iter()
+        .filter(|group| group.members.iter().any(|id| people.contains(id)))
+        .filter(|group| person_group_writable(state, group, uid))
+        .map(|group| group.id)
+        .collect())
+}
+
 /// Whether the group list shows `group` to someone who sees `visible_people`:
 /// when one of its members is among them, or it has none. A group of only
 /// other users' people is left out, name and all (PA-60).

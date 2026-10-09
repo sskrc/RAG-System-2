@@ -61,6 +61,24 @@ impl PhotoStore {
         Ok(())
     }
 
+    /// Who made person group `group_id` through the API, if anyone did
+    /// (SC-61).
+    pub fn person_group_creator(
+        &self,
+        group_id: i64,
+    ) -> Result<Option<u32>, Box<dyn std::error::Error + Send + Sync>> {
+        let creator = self
+            .reader()
+            .query_row(
+                "SELECT created_by FROM photo_person_groups WHERE id = ?1",
+                params![group_id],
+                |row| row.get::<_, Option<i64>>(0),
+            )
+            .optional()?
+            .flatten();
+        Ok(creator.and_then(|uid| u32::try_from(uid).ok()))
+    }
+
     pub fn get_person_group(
         &self,
         group_id: i64,
@@ -94,11 +112,12 @@ impl PhotoStore {
         members: Vec<i64>,
     ) -> Result<PhotoPersonGroup, Box<dyn std::error::Error + Send + Sync>> {
         self.create_person_group_with_membership_mode(
+            None,
             name,
             description,
             parent_group_ids,
             members,
-            false,
+            None,
         )
     }
 
@@ -108,23 +127,49 @@ impl PhotoStore {
         description: Option<String>,
         parent_group_ids: Vec<i64>,
         members: Vec<i64>,
+        leaving: GroupsToLeave<'_>,
     ) -> Result<PhotoPersonGroup, Box<dyn std::error::Error + Send + Sync>> {
         self.create_person_group_with_membership_mode(
+            None,
             name,
             description,
             parent_group_ids,
             members,
-            true,
+            Some(leaving),
         )
     }
 
-    pub(super) fn create_person_group_with_membership_mode(
+    /// A group `uid` makes through the API, which it may change afterwards
+    /// whoever its members are (SC-61). `exclusive`: the members leave their
+    /// other groups (those it names).
+    pub fn create_person_group_by(
         &self,
+        uid: u32,
         name: String,
         description: Option<String>,
         parent_group_ids: Vec<i64>,
         members: Vec<i64>,
-        exclusive_members: bool,
+        exclusive: Option<GroupsToLeave<'_>>,
+    ) -> Result<PhotoPersonGroup, Box<dyn std::error::Error + Send + Sync>> {
+        self.create_person_group_with_membership_mode(
+            Some(uid),
+            name,
+            description,
+            parent_group_ids,
+            members,
+            exclusive,
+        )
+    }
+
+    /// `exclusive`: the members leave their other groups (those it names).
+    pub(super) fn create_person_group_with_membership_mode(
+        &self,
+        created_by: Option<u32>,
+        name: String,
+        description: Option<String>,
+        parent_group_ids: Vec<i64>,
+        members: Vec<i64>,
+        exclusive: Option<GroupsToLeave<'_>>,
     ) -> Result<PhotoPersonGroup, Box<dyn std::error::Error + Send + Sync>> {
         let name = clean_group_name(name)?;
         let description = clean_optional(description);
@@ -134,15 +179,15 @@ impl PhotoStore {
         tx.execute(
             r#"
             INSERT INTO photo_person_groups (
-                name, description, created_at, updated_at
-            ) VALUES (?1, ?2, ?3, ?3)
+                name, description, created_at, updated_at, created_by
+            ) VALUES (?1, ?2, ?3, ?3, ?4)
             "#,
-            params![name, description, now],
+            params![name, description, now, created_by.map(i64::from)],
         )?;
         let group_id = tx.last_insert_rowid();
         replace_person_group_parents(&tx, group_id, &parent_group_ids, now)?;
-        if exclusive_members {
-            move_people_to_person_group(&tx, group_id, &members, now)?;
+        if let Some(leaving) = exclusive {
+            move_people_to_person_group(&tx, group_id, &members, leaving, now)?;
         } else {
             replace_person_group_members(&tx, group_id, &members, now)?;
         }
@@ -166,7 +211,7 @@ impl PhotoStore {
             description,
             parent_group_ids,
             members,
-            false,
+            None,
         )
     }
 
@@ -177,6 +222,7 @@ impl PhotoStore {
         description: Option<String>,
         parent_group_ids: Option<Vec<i64>>,
         members: Option<Vec<i64>>,
+        leaving: GroupsToLeave<'_>,
     ) -> Result<Option<PhotoPersonGroup>, Box<dyn std::error::Error + Send + Sync>> {
         self.update_person_group_with_membership_mode(
             group_id,
@@ -184,7 +230,7 @@ impl PhotoStore {
             description,
             parent_group_ids,
             members,
-            true,
+            Some(leaving),
         )
     }
 
@@ -195,7 +241,7 @@ impl PhotoStore {
         description: Option<String>,
         parent_group_ids: Option<Vec<i64>>,
         members: Option<Vec<i64>>,
-        exclusive_members: bool,
+        exclusive: Option<GroupsToLeave<'_>>,
     ) -> Result<Option<PhotoPersonGroup>, Box<dyn std::error::Error + Send + Sync>> {
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
@@ -222,9 +268,9 @@ impl PhotoStore {
             replace_person_group_parents(&tx, group_id, &parent_group_ids, now)?;
         }
         if let Some(members) = members {
-            if exclusive_members {
+            if let Some(leaving) = exclusive {
                 replace_person_group_members(&tx, group_id, &members, now)?;
-                move_people_to_person_group(&tx, group_id, &members, now)?;
+                move_people_to_person_group(&tx, group_id, &members, leaving, now)?;
             } else {
                 replace_person_group_members(&tx, group_id, &members, now)?;
             }
@@ -238,6 +284,7 @@ impl PhotoStore {
         &self,
         group_id: i64,
         person_ids: Vec<i64>,
+        leaving: GroupsToLeave<'_>,
     ) -> Result<Option<PhotoPersonGroup>, Box<dyn std::error::Error + Send + Sync>> {
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
@@ -245,7 +292,7 @@ impl PhotoStore {
             return Ok(None);
         }
         let now = unix_now();
-        move_people_to_person_group(&tx, group_id, &person_ids, now)?;
+        move_people_to_person_group(&tx, group_id, &person_ids, leaving, now)?;
         let group = load_person_group(&tx, group_id)?;
         tx.commit()?;
         Ok(group)
@@ -254,10 +301,11 @@ impl PhotoStore {
     pub fn unassign_people_from_person_groups(
         &self,
         person_ids: Vec<i64>,
+        leaving: GroupsToLeave<'_>,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
-        unassign_people_from_person_groups(&tx, &person_ids, unix_now())?;
+        unassign_people_from_person_groups(&tx, &person_ids, leaving, unix_now())?;
         tx.commit()?;
         Ok(())
     }
@@ -769,10 +817,55 @@ pub(super) fn replace_person_group_members(
     Ok(())
 }
 
+/// Which groups a move or an unassign takes people out of. A person is in
+/// groups other users made, and taking them out of every one changed groups
+/// the caller could not (security-review-2026-10-07.md SC-61).
+#[derive(Debug, Clone, Copy)]
+pub enum GroupsToLeave<'a> {
+    /// Every group the people are in.
+    All,
+    /// These groups only; the people stay in the rest.
+    Only(&'a HashSet<i64>),
+}
+
+impl GroupsToLeave<'_> {
+    fn includes(self, group_id: i64) -> bool {
+        match self {
+            GroupsToLeave::All => true,
+            GroupsToLeave::Only(groups) => groups.contains(&group_id),
+        }
+    }
+}
+
+/// Takes each of `person_id`'s memberships `leaving` includes away, and
+/// returns the groups it took them from.
+fn leave_person_groups(
+    conn: &Connection,
+    person_id: i64,
+    leaving: GroupsToLeave<'_>,
+) -> Result<Vec<i64>, Box<dyn std::error::Error + Send + Sync>> {
+    let mut stmt =
+        conn.prepare("SELECT group_id FROM photo_person_group_memberships WHERE person_id = ?1")?;
+    let left = stmt
+        .query_map(params![person_id], |row| row.get::<_, i64>(0))?
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter()
+        .filter(|group_id| leaving.includes(*group_id))
+        .collect::<Vec<_>>();
+    for group_id in &left {
+        conn.execute(
+            "DELETE FROM photo_person_group_memberships WHERE person_id = ?1 AND group_id = ?2",
+            params![person_id, group_id],
+        )?;
+    }
+    Ok(left)
+}
+
 pub(super) fn move_people_to_person_group(
     conn: &Connection,
     group_id: i64,
     person_ids: &[i64],
+    leaving: GroupsToLeave<'_>,
     now: i64,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let target_exists = conn.query_row(
@@ -799,23 +892,14 @@ pub(super) fn move_people_to_person_group(
         if !person_exists {
             return Err(format!("person {person_id} not found").into());
         }
-        let mut stmt = conn
-            .prepare("SELECT group_id FROM photo_person_group_memberships WHERE person_id = ?1")?;
-        let existing_group_ids = stmt
-            .query_map(params![person_id], |row| row.get::<_, i64>(0))?
-            .collect::<Result<Vec<_>, _>>()?;
-        affected_group_ids.extend(existing_group_ids);
         people.push(*person_id);
     }
 
     for person_id in people {
-        conn.execute(
-            "DELETE FROM photo_person_group_memberships WHERE person_id = ?1",
-            params![person_id],
-        )?;
+        affected_group_ids.extend(leave_person_groups(conn, person_id, leaving)?);
         conn.execute(
             r#"
-            INSERT INTO photo_person_group_memberships (group_id, person_id, created_at)
+            INSERT OR IGNORE INTO photo_person_group_memberships (group_id, person_id, created_at)
             VALUES (?1, ?2, ?3)
             "#,
             params![group_id, person_id, now],
@@ -834,6 +918,7 @@ pub(super) fn move_people_to_person_group(
 pub(super) fn unassign_people_from_person_groups(
     conn: &Connection,
     person_ids: &[i64],
+    leaving: GroupsToLeave<'_>,
     now: i64,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let mut seen = HashSet::new();
@@ -851,20 +936,11 @@ pub(super) fn unassign_people_from_person_groups(
         if !person_exists {
             return Err(format!("person {person_id} not found").into());
         }
-        let mut stmt = conn
-            .prepare("SELECT group_id FROM photo_person_group_memberships WHERE person_id = ?1")?;
-        let existing_group_ids = stmt
-            .query_map(params![person_id], |row| row.get::<_, i64>(0))?
-            .collect::<Result<Vec<_>, _>>()?;
-        affected_group_ids.extend(existing_group_ids);
         people.push(*person_id);
     }
 
     for person_id in people {
-        conn.execute(
-            "DELETE FROM photo_person_group_memberships WHERE person_id = ?1",
-            params![person_id],
-        )?;
+        affected_group_ids.extend(leave_person_groups(conn, person_id, leaving)?);
     }
     for group_id in &affected_group_ids {
         conn.execute(
