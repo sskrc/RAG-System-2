@@ -33,7 +33,7 @@
 | 段 | 内容 | 状態 |
 | --- | --- | --- |
 | 1 | venv の pip・setuptools・wheel を、ハッシュ付きの一覧 (`apps/ai-worker/requirements-bootstrap.txt`) で入れる (本番と dev) | ✅ 生成の道具 `scripts/hashed-locks.sh` もここで作った (uv 0.12.24)。dev の新しい venv で入ることを確かめた |
-| 2 | pnpm: packageManager にハッシュ、セットアップは tarball を照合してから入れる (本番と dev) | ⬜ |
+| 2 | pnpm: packageManager にハッシュ、セットアップは tarball を照合してから入れる (本番と dev) | ✅ 16 進は registry の dist.integrity と一致した。CI の pnpm/action-setup@v4 は packageManager をそのまま `pnpm install` に渡すので、ハッシュ付きの指定をその形で入れられることを dev で確かめた。コンテナの `corepack pnpm` もハッシュを照合して動く |
 | 3 | run_code の像: ハッシュ付きの一覧で入れる。dev で像を作り直して確かめる | ⬜ |
 | 4 | AI ワーカー: 生成の道具 (`scripts/hashed-locks.sh`)、4 つの一覧、インストーラを一覧 1 つの `--require-hashes --only-binary :all: --no-deps` に。テスト (組み合わせの選び方、Python の版の照合) | ⬜ |
 | 5 | dev で確かめる: dev の組み合わせ (`pypi-cuda`) で新しい venv を作り、AI のサービスが今の venv と同じに動くこと | ⬜ |

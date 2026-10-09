@@ -2160,7 +2160,26 @@ install_rust() {
 }
 
 frontend_pnpm_version() {
-  python3 /opt/rag-system/scripts/setup/frontend_pnpm_version.py
+  python3 /opt/rag-system/scripts/setup/frontend_pnpm_version.py "$@"
+}
+
+# pnpm from its tarball, checked against the sha512 in package.json's
+# packageManager before npm installs it: `npm install -g pnpm@<version>` took
+# whatever the registry (or the way to it) gave (security-review-2026-10-07.md
+# SC-72). The configure_dev_runtime heredoc does the same.
+install_pinned_pnpm() {
+  local version sha512 dir tarball
+  version="$(frontend_pnpm_version)"
+  sha512="$(frontend_pnpm_version --sha512)"
+  dir="$(mktemp -d)"
+  (cd "$dir" && npm pack --silent "pnpm@${version}" >/dev/null)
+  tarball="$dir/pnpm-${version}.tgz"
+  if [[ ! -f "$tarball" || "$(sha512sum "$tarball" | awk '{print $1}')" != "$sha512" ]]; then
+    rm -rf "$dir"
+    die "pnpm ${version} の tarball の sha512 が package.json の packageManager と合いません"
+  fi
+  npm install -g "$tarball"
+  rm -rf "$dir"
 }
 
 install_frontend_toolchain() {
@@ -2173,7 +2192,7 @@ install_frontend_toolchain() {
   pnpm_version="$(frontend_pnpm_version)"
   if ! command -v pnpm >/dev/null 2>&1 || [[ "$(pnpm --version)" != "$pnpm_version" ]]; then
     log "Installing pnpm $pnpm_version"
-    npm install -g "pnpm@${pnpm_version}"
+    install_pinned_pnpm
   fi
 }
 
@@ -5051,7 +5070,16 @@ fi
 
 pnpm_version="$(python3 /opt/rag-system/scripts/setup/frontend_pnpm_version.py)"
 if ! command -v pnpm >/dev/null 2>&1 || [[ "$(pnpm --version)" != "$pnpm_version" ]]; then
-  npm install -g "pnpm@${pnpm_version}"
+  # The tarball, checked against package.json's sha512 (install_pinned_pnpm, SC-72).
+  pnpm_sha512="$(python3 /opt/rag-system/scripts/setup/frontend_pnpm_version.py --sha512)"
+  pnpm_dir="$(mktemp -d)"
+  (cd "$pnpm_dir" && npm pack --silent "pnpm@${pnpm_version}" >/dev/null)
+  if [[ "$(sha512sum "$pnpm_dir/pnpm-${pnpm_version}.tgz" 2>/dev/null | awk '{print $1}')" != "$pnpm_sha512" ]]; then
+    echo "pnpm ${pnpm_version} の tarball の sha512 が package.json の packageManager と合いません" >&2
+    exit 1
+  fi
+  npm install -g "$pnpm_dir/pnpm-${pnpm_version}.tgz"
+  rm -rf "$pnpm_dir"
 fi
 if [[ -L /opt/rag-system/apps/frontend-web/node_modules || -f /opt/rag-system/apps/frontend-web/node_modules ]]; then
   rm -f /opt/rag-system/apps/frontend-web/node_modules
