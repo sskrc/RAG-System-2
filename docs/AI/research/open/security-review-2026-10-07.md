@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 5 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 4 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 2 | ループバックの AI サービスに認証が無い (SC-24)、Ollama のユニットに分離が無い (SC-25) |
-| low | 3 | — |
+| low | 2 | — |
 
 出どころで分けると、次のとおり。
 
@@ -169,20 +169,6 @@ mount_dev_source はホストの DEV_SOURCE_DIR を shift=true で /opt/rag-syst
 検証: 今のコードで成り立つ。mount_dev_source は DEV_SOURCE_DIR を shift=true (失敗すれば shift なし) で /opt/rag-system に重ね、main の流れ (4925-4937) では unpack_repo (SR-82 で root の持ち物にした木) の後にこのマウントが戻る。dev の rag-ai は /opt/rag-system/apps/ai-worker/main.py を動かし (4229)、rag-frontend-dev.service は User= が無く root で pnpm install と pnpm dev を /opt/rag-system/apps/frontend-web で動かす (4392-4407)。configure_dev_runtime も root でマウントの中の install_worker_requirements.py と frontend_pnpm_version.py を動かす。prs の段の記録 (security-review-fixes-2026-10-06.md:350) に同じ観察があり、『dev がソースを書き換える前提なので触っていない』として残っている。コンテナの uid 1000 (ubuntu) で動くものは今は無く、ホストの uid 1000 はリポジトリの持ち主の運用者自身なので、今の構成で書き換えられる主体はいない。low のまま。
 
 元の候補: DEPLOY-11
-
-### SC-80 compose の全サービスが 1 つの既定ネットワークにいて、文書を解析する Collabora から認証の無い Valkey・SearXNG と、送信元を詐称できる Authentik の直の口に届く
-
-- 攻撃者: 細工したファイルを置く人
-- 場所: `async-setup.sh:2311-2428`、`scripts/setup/configure_authentik.py:321`
-
-docker-compose.yml は networks を書かないので、qdrant・searxng-core・valkey・collabora・authentik-postgresql・authentik-server・authentik-worker (と Authentik が ragstack_default に作る LDAP アウトポスト) が同じ ragstack_default にいる。Valkey は認証なし、SearXNG も認証なし。Authentik の server は compose の中から 9000 で直に届き、Authentik の既定の trusted_proxy_cidrs (127/8・10/8・172.16/12・192.168/16) に docker のネットワークが入るので、X-Forwarded-For をそのまま信じる。
-
-影響: 細工した文書で Collabora を乗っ取ると (パーサの欠陥が前提)、Authentik に任意の送信元を名乗ってログインを試し (評判や送信元ごとの制限を避ける)、Valkey の SearXNG のキャッシュを書き換えて AI チャットの検索結果に指示を混ぜられる。LDAP の bind も試せる (SC-73)。
-
-検証 (候補との違いあり): コードの事実は主張どおり: compose (2310-2428) にどのサービスにも networks: が無く、-p ragstack (2451-2452) なので qdrant・searxng-core・valkey・collabora・authentik-postgresql・authentik-server・authentik-worker が ragstack_default に並ぶ。アウトポストも docker_network: ragstack_default (configure_authentik.py:321)。valkey は command に requirepass が無く、SearXNG は container 内で 0.0.0.0 に待つ (2300)。AUTHENTIK_LISTEN__TRUSTED_PROXY_CIDRS の指定は無い (grep 0 件)。Qdrant だけは PA-297 で鍵を付けた。主張と違う所: (1) Valkey の書き換えで『AI チャットの検索結果に指示を混ぜる』は根拠が弱い。この設定は limiter: false (2304) で、SearXNG が Valkey を使うのは主に limiter とボット検出 (外の知識) で、検索結果を Valkey に貯める作りかはこの木からは言えない。しかも検索結果は誰でも書ける Web の中身で、もともと信頼しない入力なので、混ぜられる指示は増えない。(2) Authentik の直の口で送信元を詐称できるのは、Authentik の既定の trusted_proxy_cidrs に docker の 172.16/12 が入る、という外の知識が前提。残る影響は、Collabora (パーサの任意コード実行が前提) から Authentik の送信元ごとの記録・評判を避けてパスワードを試すことと、LDAP のアウトポストに直に bind を試すこと (SC-73 と同じ口) で、Collabora の乗っ取りそのものより先の境界は越えない。パーサの任意コード実行が前提だが、足されるのは網の分け方の多層防御だけなので low のまま。
-
-元の候補: DEPLOY-12
-
 
 ## 反証したもの
 

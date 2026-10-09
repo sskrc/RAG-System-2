@@ -2347,12 +2347,29 @@ server:
 valkey:
   url: "valkey://valkey:6379/0"
 EOF
+  # Authentik's network is made here rather than by compose, so that its
+  # gateway is known: Caddy (on this host) reaches Authentik through
+  # 127.0.0.1:9000 and docker-proxy, i.e. from that address, the one Authentik
+  # takes X-Forwarded-For from. Its default trusted every private range, the
+  # compose networks among them (security-review-2026-10-07.md SC-80).
+  local identity_gateway
+  docker network inspect ragstack_identity >/dev/null 2>&1 \
+    || docker network create --label rag-system.network=identity ragstack_identity >/dev/null
+  identity_gateway="$(docker network inspect ragstack_identity --format '{{(index .IPAM.Config 0).Gateway}}')"
+  [[ "$identity_gateway" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+    || die "ragstack_identity のゲートウェイが分かりません: ${identity_gateway:-なし}"
   install -m 0600 /dev/null /opt/rag-system/deploy/support-services/docker-compose.yml
   cat >/opt/rag-system/deploy/support-services/docker-compose.yml <<EOF
+# Each service is on the networks of what it talks to and no others: one that
+# a crafted file took over (Collabora parses documents) reached Valkey and
+# SearXNG, which ask for no key, and Authentik's own port, which trusted
+# whatever source it was told (security-review-2026-10-07.md SC-80).
 services:
   qdrant:
     image: ${QDRANT_IMAGE}
     restart: unless-stopped
+    networks:
+      - qdrant
     ports:
       - "127.0.0.1:6333:6333"
     environment:
@@ -2367,6 +2384,8 @@ services:
     container_name: searxng-core
     image: docker.io/searxng/searxng:${SEARXNG_VERSION}
     restart: unless-stopped
+    networks:
+      - search
     ports:
       - "127.0.0.1:${SEARXNG_PORT}:${SEARXNG_PORT}"
     volumes:
@@ -2378,12 +2397,18 @@ services:
     image: ${VALKEY_IMAGE}
     command: valkey-server --save 30 1 --loglevel warning
     restart: unless-stopped
+    # No key: on its network there is SearXNG only, which would hold it.
+    networks:
+      - search
     volumes:
       - "${searxng_valkey_volume}"
 
   collabora:
     image: ${COLLABORA_IMAGE}
     restart: unless-stopped
+    # Alone: it reaches the app through Caddy on this host (host-gateway).
+    networks:
+      - office
     ports:
       - "127.0.0.1:9980:9980"
     extra_hosts:
@@ -2407,6 +2432,8 @@ services:
       POSTGRES_DB: authentik
       POSTGRES_USER: authentik
       POSTGRES_PASSWORD: ${AUTHENTIK_PG_PASS}
+    networks:
+      - identity
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -d \$\${POSTGRES_DB} -U \$\${POSTGRES_USER}"]
       interval: 30s
@@ -2427,6 +2454,7 @@ services:
       - "127.0.0.1:9000:9000"
       - "127.0.0.1:9443:9443"
     environment:
+      AUTHENTIK_LISTEN__TRUSTED_PROXY_CIDRS: "${identity_gateway}/32"
       AUTHENTIK_POSTGRESQL__HOST: authentik-postgresql
       AUTHENTIK_POSTGRESQL__NAME: authentik
       AUTHENTIK_POSTGRESQL__USER: authentik
@@ -2440,7 +2468,7 @@ services:
       - "${authentik_data_volume}"
       - "${authentik_templates_volume}"
     networks:
-      - default
+      - identity
       # The LDAP outpost reaches it at authentik-server:9000 from its network.
       - ldap
 
@@ -2462,6 +2490,8 @@ services:
       AUTHENTIK_BOOTSTRAP_EMAIL: ${AUTHENTIK_BOOTSTRAP_EMAIL}
       AUTHENTIK_BOOTSTRAP_PASSWORD: ${AUTHENTIK_BOOTSTRAP_PASSWORD}
     shm_size: 512mb
+    networks:
+      - identity
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - "${authentik_data_volume}"
@@ -2469,6 +2499,12 @@ services:
       - "${authentik_templates_volume}"
 
 networks:
+  qdrant: {}
+  search: {}
+  office: {}
+  identity:
+    external: true
+    name: ragstack_identity
   # The LDAP outpost's network: Authentik's controller makes the outpost on it
   # (docker_network in configure_authentik.py) and publishes 389 / 636 for
   # SSSD and the backend. A port published with no address went to every
@@ -2589,6 +2625,9 @@ remove_outpost_off_its_network() {
       docker rm -f "$container" >/dev/null
     fi
   done
+  # The one network every service shared before they had their own (SC-80);
+  # it goes once nothing is on it.
+  docker network rm ragstack_default >/dev/null 2>&1 || true
 }
 
 # 値を、systemd の EnvironmentFile と bash の source のどちらでも同じ値に読める形で

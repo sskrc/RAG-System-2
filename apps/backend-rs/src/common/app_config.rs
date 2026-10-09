@@ -222,7 +222,7 @@ mod tests {
         );
         let server = compose.split("\n  authentik-server:\n").nth(1).unwrap();
         let server = &server[..server.find("\n  authentik-worker:\n").unwrap()];
-        assert!(server.contains("    networks:\n      - default\n") && server.contains("      - ldap\n"), "{server}");
+        assert!(server.contains("    networks:\n      - identity\n") && server.contains("      - ldap\n"), "{server}");
         let authentik = repo_file("../../scripts/setup/configure_authentik.py");
         assert!(authentik.contains("\"docker_network\": \"ragstack_ldap\","), "the outpost's network");
         // Before configure_authentik.py, whose outpost update has Authentik make it anew.
@@ -247,6 +247,54 @@ mod tests {
         assert!(authentik.contains("token = os.environ[\"AUTHENTIK_SETUP_TOKEN\"]"));
         assert!(authentik.contains("atexit.register(revoke_tokens)"));
         assert!(authentik.contains("(\"authentik-bootstrap-token\", os.environ[\"AUTHENTIK_SETUP_TOKEN_IDENTIFIER\"])"));
+    }
+
+    /// Each compose service is on the networks of what it talks to only, so
+    /// Collabora (which parses documents) reaches none of the others; and
+    /// Authentik takes X-Forwarded-For only from its network's gateway, where
+    /// Caddy's requests come from (security-review-2026-10-07.md SC-80).
+    #[test]
+    fn the_support_services_are_kept_apart() {
+        let script = repo_file("../../async-setup.sh");
+        let compose = script.split("docker-compose.yml <<EOF\n").nth(1).expect("the compose file");
+        let compose = &compose[..compose.find("\nEOF\n").unwrap()];
+        let services = compose.split("\nnetworks:\n").next().unwrap();
+        let expected: &[(&str, &[&str])] = &[
+            ("qdrant", &["qdrant"]),
+            ("core", &["search"]),
+            ("valkey", &["search"]),
+            ("collabora", &["office"]),
+            ("authentik-postgresql", &["identity"]),
+            ("authentik-server", &["identity", "ldap"]),
+            ("authentik-worker", &["identity"]),
+        ];
+        // Each service's lines, by the `  name:` that starts it.
+        let mut blocks: Vec<(String, Vec<&str>)> = Vec::new();
+        for line in services.lines().skip_while(|line| *line != "services:").skip(1) {
+            match line.strip_prefix("  ").and_then(|rest| rest.strip_suffix(':')) {
+                Some(name) if !name.starts_with(' ') => blocks.push((name.to_string(), Vec::new())),
+                _ => {
+                    if let Some((_, lines)) = blocks.last_mut() {
+                        lines.push(line);
+                    }
+                }
+            }
+        }
+        let names: Vec<&str> = blocks.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names, expected.iter().map(|(name, _)| *name).collect::<Vec<_>>(), "a service without its networks here");
+        for ((name, lines), (_, networks)) in blocks.iter().zip(expected) {
+            let listed: Vec<&str> = lines
+                .iter()
+                .skip_while(|line| **line != "    networks:")
+                .skip(1)
+                .take_while(|line| line.starts_with("      "))
+                .filter_map(|line| line.trim().strip_prefix("- "))
+                .collect();
+            assert_eq!(&listed, networks, "{name}");
+        }
+        assert!(compose.contains("      AUTHENTIK_LISTEN__TRUSTED_PROXY_CIDRS: \"${identity_gateway}/32\"\n"));
+        assert!(compose.contains("  identity:\n    external: true\n    name: ragstack_identity\n"));
+        assert!(script.contains("docker network create --label rag-system.network=identity ragstack_identity"));
     }
 
     /// Samba locks an account after wrong passwords: through the LXD proxy
