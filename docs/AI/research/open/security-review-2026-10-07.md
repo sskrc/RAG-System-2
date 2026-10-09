@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 50 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 47 件。
 
 ## 件数
 
@@ -21,8 +21,8 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 15 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、検索の件数の漏れ (SC-9・SC-22) |
-| low | 35 | — |
+| medium | 14 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、検索の件数の漏れ (SC-9・SC-22) |
+| low | 33 | — |
 
 出どころで分けると、次のとおり。
 
@@ -111,19 +111,6 @@ SC-4 は finder の critical を、検証役が high に下げた (スクリプ�
 ## high
 
 ## medium
-
-### SC-8 共同編集のセッションは開くときだけ大きさ (FS_EDITOR_COLLAB_MAX_BYTES) を見て、その後の doc_update と保存の merge による文書の成長に上限が無いので、自分のファイルに書ける利用者がバックエンドのメモリを使い切れる
-
-- 攻撃者: 一般ユーザー
-- 場所: `apps/backend-rs/src/api/editor_collab.rs:350`、`apps/backend-rs/src/api/editor_collab.rs:606`、`apps/backend-rs/src/api/editor_collab.rs:650`、`apps/backend-rs/src/api/editor_collab.rs:515`、`apps/backend-rs/src/api/editor_collab.rs:1124`、`apps/backend-rs/src/api/editor_collab.rs:1203`
-
-collab_max_bytes は load_text_content (開くとき・外の書き込みの取り込み) で inode.size を見るだけ。apply_doc_updates と merge_client_state は受けた Yjs の更新を検査なしに Y.Doc に適用し、適用後の文書の大きさ・セッションの合計・更新の頻度のどれも数えない。1 通は 16 MiB (EDITOR_WS_MAX_MESSAGE_BYTES) まで、通数の上限は無い。更新は broadcast にも積まれ (容量 512 件)、Sync の要求のたびに build_snapshot が文書全体を encode_state_as_update_v1 と base64 で 2 重に作る。
-
-影響: 認証済みの一般ユーザー 1 人が、自分のファイルの共同編集の接続から 16 MiB の更新を続けて送る (と Sync を繰り返す) だけで、root のバックエンドのメモリが尽きて OOM で落ちる。Web API・WebDAV・FUSE・SMB の裏が同時に止まる。
-
-検証: 主張どおり。collab_max_bytes を見るのは load_text_content (inode.size) だけ。apply_doc_updates は base64 を復号して Update::decode_v1 → apply_update するだけで、適用後の文書の大きさも通数も数えない。merge_client_state も同じ (保存の本文は 4×collab_max_bytes まで)。WebSocket は 1 通 16 MiB の上限だけで通数・頻度の上限は無く、Sync ごとに build_snapshot が encode_state_as_update_v1 と base64 で文書全体を 2 重に作る。加えて DocUpdate の base64 文字列は broadcast (容量 512) にそのまま積まれ、読まない受け手がいる間は保持されるので、1 セッションで最大 512×16 MiB まで溜まりうる。接続は自分のファイルへの write_denial が None なら通る。認証済みの一般ユーザーによる DoS なので medium のまま。
-
-元の候補: FILES-3
 
 ### SC-9 POST media-metadata/search は offset を全利用者の行で数えてから可視性で絞るので、自分の 1 件を目印にすれば、名前 (フォルダ名を含む)・場所・カメラの一致する他人の非公開のメディアの件数を数えられる
 
@@ -320,33 +307,6 @@ ollama.service は User=ollama と PATH だけで、NoNewPrivileges・PrivateTmp
 元の候補: DEPLOY-7
 
 ## low
-
-### SC-35 共同編集の接続と保存は書き込み権 (write_denial) だけを求め、読み取り権の無い Write だけの利用者 (投函箱) にもファイルの全文 (スナップショット・saved の通知・保存の応答) を返す
-
-- 攻撃者: 一般ユーザー
-- 場所: `apps/backend-rs/src/api/editor_collab.rs:1220`、`apps/backend-rs/src/api/editor_collab.rs:515`、`apps/backend-rs/src/api/editor_collab.rs:1324`、`apps/backend-rs/src/api/editor_collab.rs:1426`、`apps/backend-rs/src/api/editor_collab.rs:1036`
-
-websocket_events と save_document は write_denial が None (check_writable が真) なら通す。check_writable は ACL の Write だけで真になり、Read は求めない (util.rs:267 のとおり Write だけの投函箱を意図して認める)。接続した直後の snapshot は Y.Doc 全体 (= ファイルの本文) を返し、保存の応答は {"content": 全文}、ほかの人の保存は Saved { content } で全員に流れる。still_writable の見直しも Write だけを見る。
-
-影響: ACL で Write だけを与えられた利用者 (投函箱の運用、inherit で Write だけが付いたファイル) が、そのファイルの uuid を知っていれば本文を読める。uuid は v4 で一覧にも出ないので、実際に届くのは自分が入れたファイルをほかの人が書き直した場合などに限られる。
-
-検証: 主張どおり。check_writable は所有者の書き込みビットか ACL の Write (uid か *) だけで真になり Read を求めない (write_denial のコメントが Write だけの投函箱を明示)。websocket_events と save_document は write_denial が None なら通り、check_visible は無い。接続直後に build_snapshot の文書全体が送られ、保存の応答は {"content": 全文}、Saved { content } は全参加者に流れる。still_writable の見直しも check_writable だけ。uuid は見えないファイルの一覧に出ないが、inherit_owner の投函箱に自分で入れたファイル (アップロードの応答に file_uuid がある) なら分かるので、届く範囲は限られる。low のまま。
-
-元の候補: FILES-4
-
-### SC-36 awareness の更新の中の Yjs の clientID は接続に結び付いておらず、参加者が他人の clientID の状態を null や自分の名前で上書きでき、自分の切断で他人のカーソルを消す除去も流れる
-
-- 攻撃者: 一般ユーザー
-- 場所: `apps/backend-rs/src/api/editor_collab.rs:912`、`apps/backend-rs/src/api/editor_collab.rs:686`、`apps/backend-rs/src/api/editor_collab.rs:960`、`apps/backend-rs/src/api/editor_collab.rs:574`
-- 既知: SR-89 の修正の範囲の外に残っていた
-
-stamp_awareness は各状態の user.name・user.uid を接続の利用者に書き換えるが、状態の鍵である client (Yjs の clientID) と clock はクライアントの値のまま通し、null の状態 (除去) もそのまま通す。1 通に 64 状態まで入る。record_awareness_update は接続の client_id ごとに最後の更新を保存し、disconnect_client はその更新に入っていたすべての client に対する除去 (craft_awareness_removal) を全員に流す。SR-89 で接続の client_id は uid に結び付いたが、awareness の中の clientID は結び付いていない。
-
-影響: 書き込み権のある参加者が、ほかの参加者のカーソルと名前札を消したり、自分の名前のまま他人のカーソルの位置に置き換えたりできる。本文や権限には届かず、表示の欺きに限られる。
-
-検証: 主張どおり。stamp_awareness は各状態の user を接続の name/uid に置き換えるが、client (Yjs の clientID) と clock は受けた値のまま書き戻し、null の状態もそのまま通す。接続の client_id (SR-89 で uid に結び付いた文字列) と awareness の中の clientID の照合は無い。disconnect_client は保存していた最後の更新に含まれる全 client について clock+1 の null を全員に流す。名前はサーバーが刻むので他人の名前は名乗れず、本文・権限には届かない (表示の欺き・カーソルの消去だけ)。SR-56 (low) と同程度で low のまま。
-
-元の候補: FILES-5
 
 ### SC-39 公開共有の写真の SSE が、共有の外の写真の人物・類似グループの変更と、全体のスキャンの件数を流す
 

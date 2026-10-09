@@ -1,4 +1,4 @@
-use super::util::{check_writable, extract_uid};
+use super::util::extract_uid;
 use crate::api::ApiState;
 use crate::common::util::is_text_content;
 use axum::{
@@ -257,6 +257,14 @@ struct CollabSessionInner {
     /// Bumped on every connect/disconnect; used to invalidate scheduled
     /// grace-period cleanups when a client reconnects in time.
     generation: u64,
+    /// The document grew past the size a session is opened for; it takes no
+    /// more edits (security-review-2026-10-07.md SC-8).
+    oversized: bool,
+    /// The Yjs client id each connected client id's awareness speaks for,
+    /// fixed by its first awareness update. The ids inside an update were
+    /// taken as sent, so a participant could blank or move another's cursor,
+    /// and its leaving removed every cursor it had once named (SC-36).
+    awareness_clients: HashMap<String, u64>,
 }
 
 impl CollabSessionInner {
@@ -325,6 +333,69 @@ impl Default for CollabManager {
 /// the default here too.
 fn collab_max_bytes() -> u64 {
     crate::common::env::env_positive_u64("FS_EDITOR_COLLAB_MAX_BYTES", 8 * 1024 * 1024)
+}
+
+/// The error for an edit to a session whose document passed
+/// [`collab_max_bytes`]; the connection is closed with
+/// [`COLLAB_REFUSED_CLOSE_CODE`] for it.
+const DOCUMENT_TOO_LARGE: &str = "The document is too large for collaborative editing";
+
+/// The size was checked only when a session opened; an edit could grow the
+/// document without end, and a few large updates filled the backend's memory
+/// (security-review-2026-10-07.md SC-8). Past the limit the session takes no
+/// more edits.
+fn check_document_size(inner: &mut CollabSessionInner) -> Result<(), String> {
+    let text = inner.doc.get_or_insert_text(COLLAB_TEXT_NAME);
+    let length = u64::from(text.len(&inner.doc.transact()));
+    if length > collab_max_bytes() {
+        inner.oversized = true;
+        return Err(DOCUMENT_TOO_LARGE.to_string());
+    }
+    Ok(())
+}
+
+/// What one connection may send in [`RECEIVE_WINDOW`]: messages, and bytes
+/// (enough for a large paste or two). Past either, it is closed (SC-8).
+const RECEIVE_WINDOW: Duration = Duration::from_secs(10);
+const RECEIVE_MAX_MESSAGES: u32 = 400;
+fn receive_max_bytes() -> u64 {
+    collab_max_bytes()
+        .saturating_mul(2)
+        .saturating_add(EDITOR_WS_MAX_MESSAGE_BYTES as u64)
+}
+
+/// A connection's count against the receive limits.
+struct ReceiveBudget {
+    window_start: tokio::time::Instant,
+    messages: u32,
+    bytes: u64,
+}
+
+impl ReceiveBudget {
+    fn new() -> Self {
+        Self { window_start: tokio::time::Instant::now(), messages: 0, bytes: 0 }
+    }
+
+    /// Count a message of `len` bytes; false once past either limit.
+    fn take(&mut self, len: usize) -> bool {
+        if self.window_start.elapsed() >= RECEIVE_WINDOW {
+            *self = Self::new();
+        }
+        self.messages += 1;
+        self.bytes = self.bytes.saturating_add(len as u64);
+        self.messages <= RECEIVE_MAX_MESSAGES && self.bytes <= receive_max_bytes()
+    }
+}
+
+/// Why `uid` may not join or save `inode`'s session: as [`write_denial`],
+/// and also when they cannot read it. The session hands out the whole text -
+/// the first snapshot, every save - and Write alone (a drop box) is no right
+/// to read (SC-35).
+fn collab_denial(state: &ApiState, inode: &crate::common::inode::Inode, uid: u32) -> Option<StatusCode> {
+    if !super::util::check_visible(state, inode, uid) {
+        return Some(StatusCode::NOT_FOUND);
+    }
+    super::util::write_denial(state, inode, uid)
 }
 
 impl CollabManager {
@@ -508,6 +579,8 @@ impl CollabSession {
                 client_owners: HashMap::new(),
                 contributors: Default::default(),
                 generation: 0,
+                oversized: false,
+                awareness_clients: HashMap::new(),
             }),
         }
     }
@@ -584,6 +657,7 @@ impl CollabSession {
 
         inner.active_clients.remove(client_id);
         inner.client_owners.remove(client_id);
+        inner.awareness_clients.remove(client_id);
         let removed_awareness = inner.awareness_updates.remove(client_id);
         let now_empty = inner.active_clients.is_empty();
         let generation = inner.generation;
@@ -628,14 +702,20 @@ impl CollabSession {
             // Decoded `Update` values are !Send, so decode and apply them
             // inside a scope that never crosses an await point.
             let mut inner = self.inner.lock().await;
-            inner.contributors.insert(uid);
-            let mut txn = inner.doc.transact_mut();
-            for bytes in &decoded_bytes {
-                let update = Update::decode_v1(bytes)
-                    .map_err(|err| format!("Invalid doc update: {}", err))?;
-                txn.apply_update(update)
-                    .map_err(|err| format!("Failed to apply doc update: {}", err))?;
+            if inner.oversized {
+                return Err(DOCUMENT_TOO_LARGE.to_string());
             }
+            inner.contributors.insert(uid);
+            {
+                let mut txn = inner.doc.transact_mut();
+                for bytes in &decoded_bytes {
+                    let update = Update::decode_v1(bytes)
+                        .map_err(|err| format!("Invalid doc update: {}", err))?;
+                    txn.apply_update(update)
+                        .map_err(|err| format!("Failed to apply doc update: {}", err))?;
+                }
+            }
+            check_document_size(&mut inner)?;
         }
 
         let _ = self.event_tx.send(CollabBroadcastEvent::DocUpdate {
@@ -659,6 +739,9 @@ impl CollabSession {
             if inner.client_owners.get(client_id).is_some_and(|owner| *owner != uid) {
                 return Err(CLIENT_ID_IN_USE.to_string());
             }
+            if inner.oversized {
+                return Err(DOCUMENT_TOO_LARGE.to_string());
+            }
             inner.contributors.insert(uid);
             let before = inner.doc.transact().state_vector();
             {
@@ -668,6 +751,7 @@ impl CollabSession {
                 txn.apply_update(update)
                     .map_err(|err| format!("Failed to apply doc update: {}", err))?;
             }
+            check_document_size(&mut inner)?;
             let missing = inner.doc.transact().encode_state_as_update_v1(&before);
             missing
         };
@@ -690,9 +774,26 @@ impl CollabSession {
         identity: &CollabIdentity,
     ) -> Result<(), String> {
         let update = stamp_awareness(&update, identity)?;
+        let speaks_for = awareness_client_ids(&update).ok_or_else(|| "Invalid awareness update".to_string())?;
 
         let now = now_ms();
         let mut inner = self.inner.lock().await;
+        // One Yjs client per connection's client id, the one its first update
+        // named, and not one another connection already speaks for (SC-36).
+        let [yjs_client] = speaks_for.as_slice() else {
+            return Err("An awareness update speaks for one client".to_string());
+        };
+        let refused = || Err("Awareness for another client is not accepted".to_string());
+        match inner.awareness_clients.get(client_id) {
+            Some(bound) if bound != yjs_client => return refused(),
+            Some(_) => {}
+            None => {
+                if inner.awareness_clients.values().any(|bound| bound == yjs_client) {
+                    return refused();
+                }
+                inner.awareness_clients.insert(client_id.to_string(), *yjs_client);
+            }
+        }
         inner.awareness_updates.insert(
             client_id.to_string(),
             StoredAwareness {
@@ -955,6 +1056,26 @@ fn stamp_awareness(update_b64: &str, identity: &CollabIdentity) -> Result<String
     Ok(base64::engine::general_purpose::STANDARD.encode(out))
 }
 
+/// The Yjs client ids an awareness update speaks for, each once.
+fn awareness_client_ids(update_b64: &str) -> Option<Vec<u64>> {
+    let bytes = base64::engine::general_purpose::STANDARD.decode(update_b64.trim()).ok()?;
+    let mut pos = 0;
+    let count = read_var_u64(&bytes, &mut pos)?;
+    if count == 0 || count > 64 {
+        return None;
+    }
+    let mut ids = Vec::new();
+    for _ in 0..count {
+        let client = read_var_u64(&bytes, &mut pos)?;
+        read_var_u64(&bytes, &mut pos)?;
+        read_var_string(&bytes, &mut pos)?;
+        if !ids.contains(&client) {
+            ids.push(client);
+        }
+    }
+    Some(ids)
+}
+
 /// Builds a y-protocols awareness update that removes every client contained
 /// in `update_b64` (their last-known awareness state).
 fn craft_awareness_removal(update_b64: &str) -> Option<String> {
@@ -1035,10 +1156,29 @@ const COLLAB_REVOKED_CLOSE_CODE: u16 = 4403;
 /// connection; the next event or tick asks again.
 fn still_writable(state: &ApiState, file_uuid: &str, uid: u32) -> bool {
     match state.metadata.get_inode_by_uuid(file_uuid) {
-        Ok(Some(inode)) => check_writable(state, &inode, uid),
+        Ok(Some(inode)) => collab_denial(state, &inode, uid).is_none(),
         Ok(None) => false,
         Err(_) => true,
     }
+}
+
+/// Tell the client why and close with [`COLLAB_REFUSED_CLOSE_CODE`], on which
+/// it stops reconnecting and edits without a session.
+async fn close_refused(sender: &mut futures::stream::SplitSink<WebSocket, Message>, reason: &str) {
+    let _ = sender.send(Message::Text(error_json(reason))).await;
+    let mut short = String::new();
+    for ch in reason.chars() {
+        if short.len() + ch.len_utf8() > 120 {
+            break;
+        }
+        short.push(ch);
+    }
+    let _ = sender
+        .send(Message::Close(Some(axum::extract::ws::CloseFrame {
+            code: COLLAB_REFUSED_CLOSE_CODE,
+            reason: short.into(),
+        })))
+        .await;
 }
 
 async fn close_revoked(sender: &mut futures::stream::SplitSink<WebSocket, Message>) {
@@ -1095,6 +1235,7 @@ async fn handle_editor_socket(
         ACCESS_RECHECK_INTERVAL,
     );
 
+    let mut budget = ReceiveBudget::new();
     if send_json_message(&mut sender, &snapshot_json(&snapshot))
         .await
         .is_ok()
@@ -1118,9 +1259,18 @@ async fn handle_editor_socket(
 
                     match incoming {
                         Ok(Message::Text(text)) => {
+                            // Too much at once is closed, not queued (SC-8).
+                            if !budget.take(text.len()) {
+                                close_refused(&mut sender, "Too many edits at once").await;
+                                break;
+                            }
                             match serde_json::from_str::<CollabClientWsMessage>(&text) {
                                 Ok(CollabClientWsMessage::DocUpdate { updates }) => {
                                     if let Err(err) = session.apply_doc_updates(&client_id, identity.uid, updates).await {
+                                        if err == DOCUMENT_TOO_LARGE {
+                                            close_refused(&mut sender, DOCUMENT_TOO_LARGE).await;
+                                            break;
+                                        }
                                         let _ = sender.send(Message::Text(error_json(err))).await;
                                         let snapshot = session.resnapshot(&client_id).await;
                                         if send_json_message(&mut sender, &snapshot_json(&snapshot)).await.is_err() {
@@ -1153,7 +1303,11 @@ async fn handle_editor_socket(
                             }
                         }
                         Ok(Message::Pong(_)) => {}
-                        Ok(Message::Binary(_)) => {
+                        Ok(Message::Binary(payload)) => {
+                            if !budget.take(payload.len()) {
+                                close_refused(&mut sender, "Too many edits at once").await;
+                                break;
+                            }
                             let _ = sender.send(Message::Text(error_json("Binary messages are not supported"))).await;
                         }
                         Err(_) => break,
@@ -1233,7 +1387,8 @@ pub async fn websocket_events(
         Ok(None) => return (StatusCode::NOT_FOUND, "File not found").into_response(),
         Err(err) => return (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response(),
     };
-    match super::util::write_denial(&state, &inode, uid) {
+    // Write, and Read too: the session hands out the whole text (SC-35).
+    match collab_denial(&state, &inode, uid) {
         None => {}
         Some(StatusCode::FORBIDDEN) => {
             return (StatusCode::FORBIDDEN, "Write access denied").into_response()
@@ -1335,7 +1490,8 @@ pub async fn save_document(
         Ok(None) => return (StatusCode::NOT_FOUND, "File not found").into_response(),
         Err(err) => return (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response(),
     };
-    match super::util::write_denial(&state, &inode, uid) {
+    // Write, and Read too: the session hands out the whole text (SC-35).
+    match collab_denial(&state, &inode, uid) {
         None => {}
         Some(StatusCode::FORBIDDEN) => {
             return (StatusCode::FORBIDDEN, "Write access denied").into_response()
@@ -1615,6 +1771,93 @@ mod tests {
         ] {
             assert!(stamp_awareness(&refused, &identity).is_err(), "{refused}");
         }
+    }
+
+    /// An edit made in a client's own copy of the session, as the update it
+    /// sends.
+    fn client_edit(snapshot: &CollabSnapshot, at: u32, insert: &str) -> String {
+        let doc = Doc::new();
+        let text = doc.get_or_insert_text(COLLAB_TEXT_NAME);
+        {
+            let mut txn = doc.transact_mut();
+            let update = base64::engine::general_purpose::STANDARD.decode(&snapshot.update).unwrap();
+            txn.apply_update(Update::decode_v1(&update).unwrap()).unwrap();
+        }
+        let before = doc.transact().state_vector();
+        {
+            let mut txn = doc.transact_mut();
+            text.insert(&mut txn, at, insert);
+        }
+        let update = doc.transact().encode_state_as_update_v1(&before);
+        base64::engine::general_purpose::STANDARD.encode(update)
+    }
+
+    /// SC-8: a document grown past the size a session opens for takes no
+    /// more edits, and a connection that sends too much at once is cut.
+    #[tokio::test]
+    async fn a_document_past_its_size_takes_no_more_edits() {
+        let session = CollabSession::new(EditorText::from_file("hello"));
+        let (snapshot, _rx) = session.connect_and_snapshot("c1", 1000).await.unwrap();
+        let small = client_edit(&snapshot, 5, " world");
+        session.apply_doc_updates("c1", 1000, vec![small]).await.unwrap();
+
+        let huge = "x".repeat(collab_max_bytes() as usize + 1);
+        let snapshot = session.resnapshot("c1").await;
+        let grown = client_edit(&snapshot, 0, &huge);
+        assert_eq!(session.apply_doc_updates("c1", 1000, vec![grown]).await.unwrap_err(), DOCUMENT_TOO_LARGE);
+        let snapshot = session.resnapshot("c1").await;
+        let another = client_edit(&snapshot, 0, "y");
+        assert_eq!(session.apply_doc_updates("c1", 1000, vec![another.clone()]).await.unwrap_err(), DOCUMENT_TOO_LARGE);
+        assert_eq!(session.merge_client_state("c1", 1000, &another).await.unwrap_err(), DOCUMENT_TOO_LARGE);
+
+        let mut budget = ReceiveBudget::new();
+        for _ in 0..RECEIVE_MAX_MESSAGES {
+            assert!(budget.take(10));
+        }
+        assert!(!budget.take(10), "one message too many");
+        let mut budget = ReceiveBudget::new();
+        assert!(budget.take(EDITOR_WS_MAX_MESSAGE_BYTES));
+        assert!(!budget.take(receive_max_bytes() as usize), "too many bytes in the window");
+    }
+
+    /// SC-36: a connection's awareness speaks for one Yjs client, the one its
+    /// first update named, and for none another connection speaks for.
+    #[tokio::test]
+    async fn a_connection_speaks_for_its_own_cursor_only() {
+        let session = CollabSession::new(EditorText::from_file("hello"));
+        let carol = CollabIdentity { uid: 20_000, name: "carol".to_string() };
+        let dave = CollabIdentity { uid: 20_001, name: "dave".to_string() };
+        session.connect_and_snapshot("c1", 20_000).await.unwrap();
+        session.connect_and_snapshot("c2", 20_001).await.unwrap();
+        let state = r#"{"cursor":null}"#;
+        session.record_awareness_update("c1", awareness_update(&[(7, 1, state)]), &carol).await.unwrap();
+        session.record_awareness_update("c1", awareness_update(&[(7, 2, state)]), &carol).await.unwrap();
+        // Another id on the same connection, two at once, or carol's from dave.
+        assert!(session.record_awareness_update("c1", awareness_update(&[(8, 1, state)]), &carol).await.is_err());
+        assert!(session
+            .record_awareness_update("c2", awareness_update(&[(9, 1, state), (7, 3, "null")]), &dave)
+            .await
+            .is_err());
+        assert!(session.record_awareness_update("c2", awareness_update(&[(7, 3, "null")]), &dave).await.is_err());
+        session.record_awareness_update("c2", awareness_update(&[(9, 1, state)]), &dave).await.unwrap();
+        // Leaving frees the id; its removal names only its own cursor.
+        session.disconnect_client("c1").await;
+        assert!(!session.inner.lock().await.awareness_clients.contains_key("c1"));
+    }
+
+    /// SC-35: the session hands out the whole text, so Write alone (a drop
+    /// box) does not open it.
+    #[test]
+    fn writing_without_reading_does_not_open_a_session() {
+        use crate::api::test_support::{make_inode, test_state};
+        use crate::common::inode::{FileKind, Permission};
+        let state = test_state();
+        let mut file = make_inode(5, crate::common::metadata::ROOT_INODE, "drop.txt", FileKind::File, 2000);
+        file.acl.entries.insert("3000".to_string(), vec![Permission::Write]);
+        file.acl.entries.insert("3001".to_string(), vec![Permission::Read, Permission::Write]);
+        assert_eq!(collab_denial(&state, &file, 3000), Some(StatusCode::NOT_FOUND));
+        assert_eq!(collab_denial(&state, &file, 3001), None);
+        assert_eq!(collab_denial(&state, &file, 2000), None);
     }
 
     /// SR-12: a collaborative save is recorded as written by the one person
