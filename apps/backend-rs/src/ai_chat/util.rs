@@ -410,10 +410,9 @@ where
     let mut last_spawn_error: Option<String> = None;
     let mut last_output_error: Option<String> = None;
     for candidate in yt_dlp_command_candidates() {
-        let mut command = match workspace {
-            Some(workspace) => Converter::in_workspace(candidate.program, workspace),
-            None => Converter::new(candidate.program),
-        };
+        // The one converter that keeps the network: it fetches, through the
+        // egress proxy (security-review-2026-10-07.md SC-13).
+        let mut command = Converter::with_network(candidate.program, workspace);
         command.args(candidate.args);
         if let Some(proxy) = proxy {
             // Before the caller's arguments, which end with `--` and the target.

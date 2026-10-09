@@ -313,11 +313,55 @@ fn check(result: libc::c_int) -> io::Result<()> {
     }
 }
 
+/// A network namespace with nothing in it (not even a loopback that is up),
+/// made once, the first time a converter needs it, and kept for the rest of
+/// this process: a converter enters it, rather than a new one each run.
+///
+/// A converter ran in the backend's network: one that a crafted file took
+/// over could reach the services on the loopback that ask for no key
+/// (Ollama, Collabora) and send what it read anywhere
+/// (security-review-2026-10-07.md SC-13). yt-dlp alone keeps the network:
+/// it fetches, through the egress proxy ([`Converter::with_network`]).
+///
+/// `None` when it cannot be made (not root, or a kernel or container that
+/// refuses): the converters then run in this process's network, and the
+/// first failure is logged.
+fn empty_network() -> Option<RawFd> {
+    static NETWORK: OnceLock<Option<File>> = OnceLock::new();
+    NETWORK
+        .get_or_init(|| {
+            // On a thread of its own: unshare moves the calling thread only,
+            // and the handle keeps the namespace once the thread is gone.
+            let made = std::thread::spawn(|| -> io::Result<File> {
+                // SAFETY: unshare takes a flag and touches no memory.
+                check(unsafe { libc::unshare(libc::CLONE_NEWNET) })?;
+                File::open("/proc/thread-self/ns/net")
+            })
+            .join()
+            .unwrap_or_else(|_| Err(io::Error::other("the thread making it panicked")));
+            match made {
+                Ok(file) => Some(file),
+                Err(error) => {
+                    tracing::error!(%error, "an empty network namespace for the converters could not be made; they run in the backend's network");
+                    None
+                }
+            }
+        })
+        .as_ref()
+        .map(|file| file.as_raw_fd())
+}
+
 /// What the child does between fork and exec, after std has set up its
 /// stdio and working directory: none of this process's descriptors survive
-/// the exec (the ones handed over are reopened for it after this), the
-/// identity is dropped for good, and no exec can gain privileges.
-fn enter(become_: Option<&(u32, u32, Vec<u32>)>) -> io::Result<()> {
+/// the exec (the ones handed over are reopened for it after this), it
+/// enters `network` when given (an empty network namespace), the identity
+/// is dropped for good, and no exec can gain privileges.
+fn enter(become_: Option<&(u32, u32, Vec<u32>)>, network: Option<RawFd>) -> io::Result<()> {
+    if let Some(network) = network {
+        // SAFETY: setns on a namespace descriptor this process holds open,
+        // while still root.
+        check(unsafe { libc::setns(network, libc::CLONE_NEWNET) })?;
+    }
     close_on_exec_from(3)?;
     if let Some((uid, gid, groups)) = become_ {
         // SAFETY: plain system calls; `groups` was allocated before the fork.
@@ -335,8 +379,13 @@ fn enter(become_: Option<&(u32, u32, Vec<u32>)>) -> io::Result<()> {
 }
 
 /// `program` set up to run as `identity` in `directory`: environment,
-/// working directory and the step into the child (see [`enter`]).
+/// working directory and the step into the child (see [`enter`]), in the
+/// empty network namespace unless `network`.
 fn confined_command(program: &OsStr, identity: &Identity, directory: &Path) -> std::process::Command {
+    confined_command_in(program, identity, directory, false)
+}
+
+fn confined_command_in(program: &OsStr, identity: &Identity, directory: &Path, network: bool) -> std::process::Command {
     let mut command = std::process::Command::new(program);
     command.env_clear();
     for (name, value) in crate::common::env::environment_matching(converter_keeps_variable) {
@@ -352,9 +401,12 @@ fn confined_command(program: &OsStr, identity: &Identity, directory: &Path) -> s
         Identity::Become { uid, gid, groups } => Some((*uid, *gid, groups.clone())),
         Identity::Keep => None,
     };
+    // Only as root: entering a namespace takes the privilege the converter
+    // is about to drop.
+    let netns = if network || become_.is_none() { None } else { empty_network() };
     // SAFETY: `enter` makes system calls only, and allocates nothing.
     unsafe {
-        command.pre_exec(move || enter(become_.as_ref()));
+        command.pre_exec(move || enter(become_.as_ref(), netns));
     }
     command
 }
@@ -680,6 +732,25 @@ impl Converter {
         match identity().and_then(Workspace::create) {
             Ok(workspace) => Self::in_workspace(program, &workspace),
             Err(error) => Self::failed(program, error),
+        }
+    }
+
+    /// [`Converter::new`] that keeps this process's network: for yt-dlp,
+    /// which fetches (through the egress proxy). Every other converter runs
+    /// with no network at all (SC-13).
+    pub fn with_network(program: impl AsRef<OsStr>, workspace: Option<&Arc<Workspace>>) -> Self {
+        let workspace = match workspace {
+            Some(workspace) => workspace.clone(),
+            None => match identity().and_then(Workspace::create) {
+                Ok(workspace) => workspace,
+                Err(error) => return Self::failed(program, error),
+            },
+        };
+        Self {
+            command: confined_command_in(program.as_ref(), &workspace.identity, workspace.path(), true),
+            workspace: Some(workspace),
+            failed: None,
+            stdout_max: crate::common::process::DEFAULT_STDOUT_MAX,
         }
     }
 
@@ -1018,6 +1089,48 @@ mod tests {
                 assert_eq!(lines[0], unsafe { libc::geteuid() }.to_string());
             }
         }
+    }
+
+    /// SC-13: a converter has no network: not the loopback, not anywhere;
+    /// one started for yt-dlp keeps it.
+    #[test]
+    fn a_converter_has_no_network() {
+        if !root() {
+            return;
+        }
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let probe = format!("cat /proc/net/dev | tail -n +3 | cut -d: -f1 | tr -d ' '; (exec 3<>/dev/tcp/127.0.0.1/{port}) 2>/dev/null && echo reached || echo unreachable");
+        let mut command = Converter::new("bash");
+        command.args(["-c", &probe]);
+        let output = command.run_blocking(LIMIT).unwrap();
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "lo\nunreachable\n", "{}", text(&output));
+
+        let mut command = Converter::with_network("bash", None);
+        command.args(["-c", &probe]);
+        let output = command.run_blocking(LIMIT).unwrap();
+        assert!(String::from_utf8_lossy(&output.stdout).ends_with("reached\n"), "{}", text(&output));
+    }
+
+    /// Only yt-dlp keeps the network: no other code starts a converter with
+    /// it (SC-13).
+    #[test]
+    fn only_yt_dlp_keeps_the_network() {
+        use crate::common::source_scan::{production_lines, rust_sources};
+        let mut found = Vec::new();
+        for (rel, path) in rust_sources() {
+            if rel == "src/common/converter.rs" {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            for (n, line) in production_lines(&text) {
+                if line.contains("Converter::with_network(") {
+                    found.push(format!("{rel}:{}", n + 1));
+                }
+            }
+        }
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].starts_with("src/ai_chat/util.rs:"), "{found:?}");
     }
 
     /// SC-12: converters of two workspaces run as two uids, so neither can

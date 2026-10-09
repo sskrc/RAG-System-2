@@ -102,7 +102,7 @@ mod tests {
     #[test]
     fn every_child_is_contained() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/workers/rag_index_worker");
-        let converters = ["ffmpeg::ffmpeg(", "ffmpeg::ffprobe(", "Converter::new(", "Converter::in_workspace("];
+        let converters = ["ffmpeg::ffmpeg(", "ffmpeg::ffprobe(", "Converter::new(", "Converter::in_workspace(", "Converter::with_network("];
         let (mut contained_seen, mut converters_seen) = (0, 0);
         for entry in std::fs::read_dir(&dir).unwrap() {
             let path = entry.unwrap().path();

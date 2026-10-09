@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 19 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 18 件。
 
 ## 件数
 
@@ -21,7 +21,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 7 | 変換器の分離の穴 (SC-13・SC-16〜SC-18)、/tmp の固定名 (SC-21)、ループバックの AI サービスに認証が無い (SC-24) |
+| medium | 6 | 変換器の分離の穴 (SC-16〜SC-18)、/tmp の固定名 (SC-21)、ループバックの AI サービスに認証が無い (SC-24) |
 | low | 12 | — |
 
 出どころで分けると、次のとおり。
@@ -111,20 +111,6 @@ SC-4 は finder の critical を、検証役が high に下げた (スクリプ�
 ## high
 
 ## medium
-
-### SC-13 変換器 (rag-convert) にネットワークの制限が無く、ループバックの認証の無いサービスと外部に直接届く
-
-- 攻撃者: 乗っ取られた AI ノード・AI ワーカー・変換器
-- 場所: `apps/backend-rs/src/common/converter.rs:204`、`async-setup.sh:4290`、`async-setup.sh:2348`、`async-setup.sh:420`、`apps/backend-rs/src/common/egress_proxy.rs:1`
-- 既知: 前回の修正の記録 (security-review-fixes-2026-10-06.md) の「気づいた別の問題」に書かれていた。今のコードでも成り立つ
-
-enter() はネットワークの名前空間を分けず、rag-backend のユニットにも IPAddressDeny や rag-convert の uid に対するファイアウォールの規則が無い。egress_proxy は yt-dlp が自分で開く HTTP(S) の接続だけを検査し、変換器そのものの接続は止めない。
-
-影響: 細工したファイルで乗っ取られた変換器が、ループバックの認証の無いサービス (モデルの削除・取得による DoS、Collabora の変換口) を使え、SC-12 で得た他人のデータを外へ送れる。
-
-検証: 今のコードで成り立つ。enter() と confined_command() に unshare(CLONE_NEWNET) が無く (crate 全体の grep で unshare・CLONE_NEW は 0 件)、rag-backend.service は UMask と FUSE の前後処理だけで IPAddressDeny・PrivateNetwork・RestrictAddressFamilies を持たない (リポジトリ全体の grep で 0 件)。変換器は root の rag-backend の子として同じネットワークの名前空間にいる。ループバックには Ollama (OLLAMA_HOST 既定 127.0.0.1:11434、ユニットに鍵の設定なし) と Collabora (docker の 127.0.0.1:9980 公開、convert-to・adminws などは Caddy の CADDY_BLOCKED_PATHS でだけ塞ぎ、coolwsd は送信元で絞るだけで docker の転送を通ると private に見える) がある。バックエンドの内部 API は ensure_internal_request でトークンが要る。egress_proxy は yt-dlp に --proxy で渡すだけで、変換器の接続そのものは止めない。前提はパーサの任意コード実行なので medium のまま。
-
-元の候補: CONVERT-2
 
 ### SC-16 索引ワーカーと whisper サービスが起動する whisper-server は 127.0.0.1 の空きポートで認証なしに待ち受け、同じホストのどのプロセスからも操作できる
 
