@@ -63,6 +63,7 @@ SQLite の書き込み接続は `Database::writer()` の 1 本なので、誰か
 17 までは 2026-10-05 に閉じた (フロントの `pnpm audit --prod --audit-level high` は 0 件で、CI で失敗扱い)。
 2026-10-06 の精査 (security-review-2026-10-06.md) は 2026-10-07 にすべて直した。ここには、その方針で見送ると決めたもの (38) と、範囲の外に置いたもの (39) を置く。
 同じ日の 2 回目の精査 ([security-review-2026-10-07.md](../done/security-review-2026-10-07.md)、SC-1〜SC-80) は、その文書で扱う。
+2026-10-10 の 3 回目の精査 ([security-review-2026-10-10.md](security-review-2026-10-10.md)、SD-1〜SD-95) も、その文書で扱う。
 
 ## 38. Collabora のクライアントがアプリと同じオリジンで動く
 
