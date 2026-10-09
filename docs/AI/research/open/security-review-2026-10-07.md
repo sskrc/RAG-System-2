@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 42 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 40 件。
 
 ## 件数
 
@@ -21,7 +21,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 14 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、検索の件数の漏れ (SC-9・SC-22) |
+| medium | 12 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、顔のクラスタが利用者をまたぐ (SC-20) |
 | low | 28 | — |
 
 出どころで分けると、次のとおり。
@@ -111,20 +111,6 @@ SC-4 は finder の critical を、検証役が high に下げた (スクリプ�
 ## high
 
 ## medium
-
-### SC-9 POST media-metadata/search は offset を全利用者の行で数えてから可視性で絞るので、自分の 1 件を目印にすれば、名前 (フォルダ名を含む)・場所・カメラの一致する他人の非公開のメディアの件数を数えられる
-
-- 攻撃者: 一般ユーザー
-- 場所: `apps/backend-rs/src/api/media_meta.rs:597`、`apps/backend-rs/src/api/media_meta.rs:619`、`apps/backend-rs/src/stores/media_metadata.rs:719`、`apps/backend-rs/src/stores/media_metadata.rs:755`、`apps/backend-rs/src/stores/media_metadata.rs:783`、`apps/backend-rs/src/stores/media_metadata.rs:876`
-- 既知: SR-21 の修正の範囲の外に残っていた
-
-search_media_metadata は MediaMetadataQuery に利用者の offset をそのまま渡し、store の search は ACL の無い SQL の結果を offset+limit 行まで読んで offset 行を飛ばし、その後でハンドラが check_visible で絞る。offset と limit (要求の 4 倍、最大 320) は全利用者の行の単位で進む。q の語は dir_entries の全員の名前 (とその下のすべて)・place_label・full_address・postal_code・カメラ・レンズに LIKE で当たり、並びは captured_at の降順。
-
-影響: 認証済みの一般ユーザーが、任意の語 (例: 他人のフォルダ名やファイル名の一部、住所、病院名、カメラ) に一致する他人の非公開の写真・動画・音声の件数を数えられる。SR-21 と同じ、見えない行の件数の漏れ。
-
-検証: 主張どおり。ハンドラは limit を要求の 4 倍 (最大 320) にし、利用者の offset をそのまま MediaMetadataQuery に入れる。store の search は可視性の条件の無い SQL (dir_entries の全員の名前・named の再帰・place_label/full_address/postal_code/camera/lens の LIKE、captured_at 降順) を offset+limit 行まで集め、skip(offset) してから返す。check_visible はその後のハンドラの filter で、take(requested_limit) するだけ。したがって自分の見える 1 行が現れる offset から、それより前に並ぶ他人の行 (見えないものを含む) の数が分かる。dir_prefixes も resolve_directory で他人のフォルダのパスを解決する。ルートは build_router の media-metadata/search (POST) で層は無い。SR-21 (medium) が photos/assets と photos/search で直した形が、この経路に残っている。medium のまま。
-
-元の候補: FILES-7
 
 ### SC-12 変換器はすべて同じ uid (rag-convert) で動き、実行後の子孫も残るため、乗っ取られた変換器が同時・後続の他人の変換の作業場所を読み書きできる
 
@@ -262,21 +248,6 @@ find_or_create_face_cluster は status='active' の全クラスタ (全利用者
 検証: 検証役が自分で見つけて確かめたもの (finder の『次に見るべき点』)。コードの事実は全部読んで確かめた。構成の前提 (fs か Drive のバックエンドに写真がある) は、取り込みの経路 (get_local_path を持つバックエンドは local_fs と google_drive、object_storage は委譲) から確かめた。他の固定の /tmp の名前も見た: scratch の rag-system-work は RAG_DATA_DIR があれば使わず、ai_chat の rag_ai_edit_backups はプールが 1 つも無いときだけ使う。どちらも本番の構成では当たらない。
 
 元の候補: OPS-TMP-1, DEPLOY-1
-
-### SC-22 写真検索の語彙の候補は全利用者の写真から上位 300 件を取ってから可視性で絞るため、他人の写真の件数と順位が自分の結果の有無と並びに出る
-
-- 攻撃者: 一般ユーザー
-- 場所: `apps/backend-rs/src/api/photos/search_unified.rs:466`、`apps/backend-rs/src/api/photos/search_unified.rs:903`、`apps/backend-rs/src/stores/photo_store/search.rs:497`
-
-lexical_candidates は scope を受け取らず、search_fts は photo_search_fts を MATCH して bm25 順に LIMIT 300 (CANDIDATES_PER_RETRIEVER) を返す。CLIP と caption/OCR の検索は uid の ACL で事前に絞る (clip_filter の acl_prefilter、rag_search_photo_scored_uuids) のに、語彙の索引だけは全利用者の写真 (ファイル名・パスの末尾・キャプション・OCR・人物名の文書) で上位を切り、その後 fuse_kept の順位付けと filter_in_fused_order の可視性で絞る。
-
-影響: 呼び手は、自分で置いた写真が語彙の検索で出るか・何位かを見て、ある語を含む他人の写真が多いか (300 件を超えるか) を推し量れる (弱いメタデータの照会)。また他人の写真が多い構成では、自分の写真が名前や OCR の語で見つからなくなる。
-
-検証: lexical_candidates は scope を取らず、search_fts は photo_search_fts を MATCH して bm25 順に LIMIT 300 を返す (コメントに『No visibility filter: the caller intersects』とある)。順位は fuse_kept が見えない候補を含めた位置で作り、filter_in_fused_order で後から絞るので、finder の主張どおり順位と取りこぼしに他人の写真が効く。加えて search_meta.retrievers の lexical は絞る前の件数で、ログイン済みの全利用者に返る (debug=1 の管理者に限るのは debug 欄だけ)。clip と text の件数は uid の ACL で事前に絞った後の数。公開共有の検索 (shares.rs:2916) は search_meta を返さないので、共有の受け手には出ない。
-
-severity の見直し (low → medium): 順位からの推測だけでなく、語彙の候補の件数そのものが応答に出ている。unwrap_retriever が search_meta.retrievers.lexical に kept.len() (全利用者の一致件数、上限 300) を入れ、search_photos の応答 (UnifiedSearchResponse.search_meta) が一般ユーザーにそのまま返す。文書には OCR の文字・動画の書き起こし・キャプション・人物名・ファイル名が入るので、選んだ語を含む他人の写真・動画の件数を直接引ける。SR-21 (next_offset が見えない行を数える、medium) と同じ型。
-
-元の候補: OPS-5
 
 ### SC-24 Ollama (と SearXNG) が認証なしで 127.0.0.1 に待ち、細工したファイルを解析するプロセス (rag-convert・rag-ai) からも管理の API まで届く
 

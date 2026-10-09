@@ -30,6 +30,7 @@ use similarity::*;
 use sql::*;
 
 pub use assets::{AssetCatalogCount, AssetVisibilityFilter, CatalogAggregate, CatalogScope};
+pub(crate) use assets::append_file_visibility_filter;
 pub use faces::{ScopedFace, SeenFaceCounts, SeenFaces, VisibleIds, FACE_CLUSTERS_PAGE_MAX};
 pub use similarity::{SimilarityUpkeep, SIMILARITY_GROUPS_PAGE_MAX};
 pub use search::ClipPublishRow;
@@ -697,22 +698,22 @@ mod tests {
             fx.store.update_search_text(ino, &text).unwrap();
         }
 
-        assert_eq!(fx.store.search_fts("東京", 10).unwrap(), vec![21]);
-        assert_eq!(fx.store.search_fts("タワー", 10).unwrap(), vec![21]);
-        assert_eq!(fx.store.search_fts("松島", 10).unwrap(), vec![22]);
-        assert_eq!(fx.store.search_fts("IMG_0001.jpg", 10).unwrap(), vec![21]);
-        assert_eq!(fx.store.search_fts("ILCE-7M4", 10).unwrap(), vec![22]);
+        assert_eq!(fx.store.search_fts("東京", 10, None).unwrap(), vec![21]);
+        assert_eq!(fx.store.search_fts("タワー", 10, None).unwrap(), vec![21]);
+        assert_eq!(fx.store.search_fts("松島", 10, None).unwrap(), vec![22]);
+        assert_eq!(fx.store.search_fts("IMG_0001.jpg", 10, None).unwrap(), vec![21]);
+        assert_eq!(fx.store.search_fts("ILCE-7M4", 10, None).unwrap(), vec![22]);
         // Two words are ANDed, so a term from each photo matches neither.
-        assert!(fx.store.search_fts("東京 松島", 10).unwrap().is_empty());
+        assert!(fx.store.search_fts("東京 松島", 10, None).unwrap().is_empty());
         // Nothing searchable in it, and that is not an error.
-        assert!(fx.store.search_fts("の", 10).unwrap().is_empty());
+        assert!(fx.store.search_fts("の", 10, None).unwrap().is_empty());
         // One kanji finds it inside a word too (PA-137): 港 sits in 都港・港区,
         // 島 in 松島, and a lone 海 (a folder) is found either way.
-        assert_eq!(fx.store.search_fts("港", 10).unwrap(), vec![21]);
-        assert_eq!(fx.store.search_fts("島", 10).unwrap(), vec![22]);
-        assert_eq!(fx.store.search_fts("海", 10).unwrap(), vec![22]);
-        assert_eq!(fx.store.search_fts("港 東京", 10).unwrap(), vec![21]);
-        assert!(fx.store.search_fts("港 島", 10).unwrap().is_empty());
+        assert_eq!(fx.store.search_fts("港", 10, None).unwrap(), vec![21]);
+        assert_eq!(fx.store.search_fts("島", 10, None).unwrap(), vec![22]);
+        assert_eq!(fx.store.search_fts("海", 10, None).unwrap(), vec![22]);
+        assert_eq!(fx.store.search_fts("港 東京", 10, None).unwrap(), vec![21]);
+        assert!(fx.store.search_fts("港 島", 10, None).unwrap().is_empty());
     }
 
     #[test]
@@ -759,12 +760,12 @@ mod tests {
         let text = fx.store.search_text_for_asset(51).unwrap().unwrap();
         fx.store.update_search_text(51, &text).unwrap();
 
-        assert_eq!(fx.store.search_fts("渋谷区", 10).unwrap(), vec![51]);
-        assert_eq!(fx.store.search_fts("田中", 10).unwrap(), vec![51]);
-        assert_eq!(fx.store.search_fts("花子", 10).unwrap(), vec![51]);
-        assert_eq!(fx.store.search_fts("はなちゃん", 10).unwrap(), vec![51]);
+        assert_eq!(fx.store.search_fts("渋谷区", 10, None).unwrap(), vec![51]);
+        assert_eq!(fx.store.search_fts("田中", 10, None).unwrap(), vec![51]);
+        assert_eq!(fx.store.search_fts("花子", 10, None).unwrap(), vec![51]);
+        assert_eq!(fx.store.search_fts("はなちゃん", 10, None).unwrap(), vec![51]);
         // 渋谷 is there, 谷駅 is not: the bi-grams of one word must sit together.
-        assert!(fx.store.search_fts("渋谷駅", 10).unwrap().is_empty());
+        assert!(fx.store.search_fts("渋谷駅", 10, None).unwrap().is_empty());
     }
 
     /// With FTS5's automatic merging off, the writes leave their segments
@@ -793,8 +794,8 @@ mod tests {
             steps += 1;
             assert!(steps < 100, "merging never finished");
         }
-        assert_eq!(fx.store.search_fts("doc7", 10).unwrap(), vec![7]);
-        assert_eq!(fx.store.search_fts("shared", 100).unwrap().len(), docs as usize);
+        assert_eq!(fx.store.search_fts("doc7", 10, None).unwrap(), vec![7]);
+        assert_eq!(fx.store.search_fts("shared", 100, None).unwrap().len(), docs as usize);
     }
 
     #[test]
@@ -803,7 +804,7 @@ mod tests {
         fx.seed(test_asset_upsert("uuid-gone", 31, "gone.jpg")).unwrap();
         let text = fx.store.search_text_for_asset(31).unwrap().unwrap();
         fx.store.update_search_text(31, &text).unwrap();
-        assert_eq!(fx.store.search_fts("gone.jpg", 10).unwrap(), vec![31]);
+        assert_eq!(fx.store.search_fts("gone.jpg", 10, None).unwrap(), vec![31]);
 
         fx.store.delete_asset(31).unwrap();
         // The row is only dropped when the worker is told to; until then the
@@ -811,7 +812,7 @@ mod tests {
         // state the Delete job exists to clean up.
         assert!(fx.store.search_text_for_asset(31).unwrap().is_none());
         fx.store.delete_search_text(31).unwrap();
-        assert!(fx.store.search_fts("gone.jpg", 10).unwrap().is_empty());
+        assert!(fx.store.search_fts("gone.jpg", 10, None).unwrap().is_empty());
     }
 
     #[test]
@@ -831,8 +832,8 @@ mod tests {
         }
         let text = fx.store.search_text_for_asset(41).unwrap().unwrap();
         fx.store.update_search_text(41, &text).unwrap();
-        assert_eq!(fx.store.search_fts("展望台", 10).unwrap(), vec![41]);
-        assert_eq!(fx.store.search_fts("夜景", 10).unwrap(), vec![41]);
+        assert_eq!(fx.store.search_fts("展望台", 10, None).unwrap(), vec![41]);
+        assert_eq!(fx.store.search_fts("夜景", 10, None).unwrap(), vec![41]);
     }
 
     #[test]
@@ -1060,7 +1061,7 @@ mod tests {
         // reaches the lexical index.
         let text = store.search_text_for_asset(asset.id).unwrap().unwrap();
         store.update_search_text(asset.id, &text).unwrap();
-        assert_eq!(store.search_fts("東京", 10).unwrap(), vec![asset.id]);
+        assert_eq!(store.search_fts("東京", 10, None).unwrap(), vec![asset.id]);
     }
 
     #[test]

@@ -5,6 +5,7 @@ use crate::common::media_values::{
     format_f_number, format_focal_length, format_iso,
 };
 use crate::common::metadata::MetadataStore;
+use crate::stores::photo_store::AssetVisibilityFilter;
 use crate::storage::Storage;
 use crate::stores::db::Database;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension, ToSql};
@@ -709,10 +710,16 @@ impl MediaMetadataStore {
     /// the whole sorted query with a growing OFFSET for every batch until
     /// enough rows passed the Rust test: quadratic in the table for a query
     /// that matches little. Blocking; callers run it with spawn_blocking.
+    ///
+    /// Only the files `visibility` lets the caller see are rows, so the
+    /// offset and the limit count those; a folder scope is only a folder
+    /// `folder_visible` admits (security-review-2026-10-07.md SC-9).
     pub fn search(
         &self,
         metadata_store: &dyn MetadataStore,
         query: MediaMetadataQuery,
+        visibility: AssetVisibilityFilter,
+        folder_visible: &dyn Fn(u64) -> bool,
     ) -> Result<Vec<MediaMetadata>, Box<dyn std::error::Error + Send + Sync>> {
         let requested_limit = query.limit.clamp(1, 500);
         let requested_offset = query.offset.max(0);
@@ -726,6 +733,7 @@ impl MediaMetadataStore {
             let inos: Vec<u64> = dir_prefixes
                 .iter()
                 .filter_map(|prefix| resolve_directory(metadata_store, prefix))
+                .filter(|ino| folder_visible(*ino))
                 .collect();
             if inos.is_empty() {
                 return Ok(Vec::new());
@@ -734,7 +742,7 @@ impl MediaMetadataStore {
         };
         let word = q.as_deref().and_then(prefilter_word);
 
-        let (sql, params) = self.search_sql(&query, scope.as_deref(), word.as_deref());
+        let (sql, params) = self.search_sql(&query, scope.as_deref(), word.as_deref(), visibility);
         let conn = self.reader();
         let mut stmt = conn.prepare(&sql)?;
         let mut rows = stmt.query(params_from_iter(params.iter().map(|value| &**value)))?;
@@ -764,6 +772,7 @@ impl MediaMetadataStore {
         query: &MediaMetadataQuery,
         scope: Option<&[u64]>,
         word: Option<&str>,
+        visibility: AssetVisibilityFilter,
     ) -> (String, Vec<Box<dyn ToSql>>) {
         let mut params: Vec<Box<dyn ToSql>> = Vec::new();
         // The folders' subtrees, and the entries a plain word can match by
@@ -871,6 +880,13 @@ impl MediaMetadataStore {
             &places,
             query.place_match_all,
             &["place_label", "full_address", "postal_code"],
+        );
+
+        crate::stores::photo_store::append_file_visibility_filter(
+            &mut sql,
+            &mut params,
+            visibility,
+            "i.blob_id = m.blob_id",
         );
 
         sql.push_str(" ORDER BY COALESCE(captured_at, 0) DESC, COALESCE(modified_at, 0) DESC, ino DESC");
@@ -1543,6 +1559,13 @@ fn record_matches_query_text(record: &MediaMetadata, q: &str) -> bool {
 mod tests {
     use super::*;
 
+    /// Everything visible, as for an admin.
+    const ALL: AssetVisibilityFilter = AssetVisibilityFilter {
+        unrestricted: true,
+        uid: 0,
+        physical_storage_bypass: false,
+    };
+
     /// A file (inode) with `uuid` as its content, so derivatives of it are
     /// written (PA-134: none are for a blob no inode has).
     fn seed_file(db: &Arc<Database>, ino: u64, uuid: &str) {
@@ -1749,6 +1772,8 @@ mod tests {
                     limit: 20,
                     ..MediaMetadataQuery::default()
                 },
+                ALL,
+                &|_| true,
             )
             .unwrap();
         assert_eq!(found.len(), 1);
@@ -1764,6 +1789,8 @@ mod tests {
                     limit: 20,
                     ..MediaMetadataQuery::default()
                 },
+                ALL,
+                &|_| true,
             )
             .unwrap();
         assert_eq!(filename_search.len(), 1);
@@ -1778,6 +1805,8 @@ mod tests {
                     limit: 20,
                     ..MediaMetadataQuery::default()
                 },
+                ALL,
+                &|_| true,
             )
             .unwrap();
         assert_eq!(camera_any.len(), 2);
@@ -1791,6 +1820,8 @@ mod tests {
                     limit: 20,
                     ..MediaMetadataQuery::default()
                 },
+                ALL,
+                &|_| true,
             )
             .unwrap();
         assert_eq!(camera_all.len(), 1);
@@ -1807,6 +1838,8 @@ mod tests {
                         limit: 20,
                         ..MediaMetadataQuery::default()
                     },
+                    ALL,
+                    &|_| true,
                 )
                 .unwrap();
             assert!(found.is_empty(), "{literal}");
@@ -1820,6 +1853,8 @@ mod tests {
                     limit: 20,
                     ..MediaMetadataQuery::default()
                 },
+                ALL,
+                &|_| true,
             )
             .unwrap();
         assert_eq!(place_any.len(), 2);
@@ -1919,7 +1954,7 @@ mod tests {
         add(trips, "c.jpg", "in-trips", 402, Some("Nara"));
         add(other, "100%.jpg", "percent", 403, None);
         let search = |query: MediaMetadataQuery| -> Vec<String> {
-            store.search(&inodes, query).unwrap().into_iter().map(|row| row.file_uuid).collect()
+            store.search(&inodes, query, ALL, &|_| true).unwrap().into_iter().map(|row| row.file_uuid).collect()
         };
         let query = |q: Option<&str>, dirs: &[&str], limit: i64, offset: i64| MediaMetadataQuery {
             q: q.map(str::to_string),

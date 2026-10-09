@@ -933,12 +933,12 @@ mod tests {
         index(&state, 62, vec![1.0, 0.0], &[]);
         let mut worker = worker(MemoryIndex::default());
         publish_vector(&state, &mut worker, 62).await.unwrap();
-        assert_eq!(state.photo_store.search_fts("松島", 10).unwrap(), vec![62]);
+        assert_eq!(state.photo_store.search_fts("松島", 10, None).unwrap(), vec![62]);
 
         forget(&state, &worker, 62, "uuid-62").await.unwrap();
 
         assert!(worker.index.frames_of("uuid-62").is_empty());
-        assert!(state.photo_store.search_fts("松島", 10).unwrap().is_empty());
+        assert!(state.photo_store.search_fts("松島", 10, None).unwrap().is_empty());
     }
 
     /// PA-127: an `AssetChanged` for an asset whose vector is already there
@@ -1044,7 +1044,7 @@ mod tests {
         assert!(state.metadata.update_inode(70, &update).unwrap());
         state.photo_store.delete_search_text(71).unwrap();
         state.photo_store.update_search_text(99, "幽霊").unwrap();
-        assert!(state.photo_store.search_fts("松島", 10).unwrap().is_empty());
+        assert!(state.photo_store.search_fts("松島", 10, None).unwrap().is_empty());
 
         let (queue_tx, _queue_rx) = mpsc::channel(16);
         handle(&state, &queue_tx, &mut worker, PhotoSearchIndexJob::CatchUp)
@@ -1054,8 +1054,8 @@ mod tests {
         let principals =
             worker.index.points.lock().values().next().unwrap()["payload"]["acl_principals"].clone();
         assert_eq!(principals, json!(["1000", "2000"]));
-        assert_eq!(state.photo_store.search_fts("松島", 10).unwrap(), vec![71]);
-        assert!(state.photo_store.search_fts("幽霊", 10).unwrap().is_empty());
+        assert_eq!(state.photo_store.search_fts("松島", 10, None).unwrap(), vec![71]);
+        assert!(state.photo_store.search_fts("幽霊", 10, None).unwrap().is_empty());
         assert_eq!(*worker.index.upserts.lock(), 1, "no vector is sent again");
     }
 
@@ -1089,13 +1089,13 @@ mod tests {
             after = ino;
         }
         assert_eq!(walked, vec![101, 102, 103]);
-        assert!(store.search_fts("旅行", 10).unwrap().is_empty(), "the documents are stale");
+        assert!(store.search_fts("旅行", 10, None).unwrap().is_empty(), "the documents are stale");
 
         let rebuilt = rebuild_text_in(&state, TextScope::UnderPath("/旅行[2024]".to_string()))
             .await
             .unwrap();
         assert_eq!(rebuilt, 3);
-        let mut found = store.search_fts("旅行", 10).unwrap();
+        let mut found = store.search_fts("旅行", 10, None).unwrap();
         found.sort();
         assert_eq!(found, vec![101, 102, 103]);
     }
@@ -1115,14 +1115,14 @@ mod tests {
             .photo_store
             .create_person("山田".to_string(), Vec::new(), vec![yamada])
             .unwrap();
-        assert!(state.photo_store.search_fts("山田", 10).unwrap().is_empty());
+        assert!(state.photo_store.search_fts("山田", 10, None).unwrap().is_empty());
 
         let by_person = TextScope::People {
             person_ids: vec![person.id],
             cluster_ids: Vec::new(),
         };
         assert_eq!(rebuild_text_in(&state, by_person).await.unwrap(), 2);
-        let mut found = state.photo_store.search_fts("山田", 10).unwrap();
+        let mut found = state.photo_store.search_fts("山田", 10, None).unwrap();
         found.sort();
         assert_eq!(found, vec![110, 111]);
 

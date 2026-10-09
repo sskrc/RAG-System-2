@@ -1541,7 +1541,12 @@ pub(super) async fn media_search_impl(
     };
     let records = state
         .media_metadata_store
-        .search(state.metadata.as_ref(), query_struct)
+        .search(
+            state.metadata.as_ref(),
+            query_struct,
+            crate::api::photos::asset_visibility_filter(state, uid),
+            &|ino| crate::api::media_meta::folder_visible(state, ino, uid),
+        )
         .map_err(|e| e.to_string())?;
     let mut lines = vec!["メディアメタデータ検索結果:".to_string()];
     if let Some(line) = filters.describe() {

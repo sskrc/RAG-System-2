@@ -1004,6 +1004,34 @@ fn push_asset_visibility_predicate(
     params: &mut Vec<Box<dyn ToSql>>,
     visibility: AssetVisibilityFilter,
 ) {
+    push_file_visibility_predicate(sql, params, visibility, "i.ino = photo_asset_view.ino");
+}
+
+/// [`append_asset_visibility_filter`] for a table other than
+/// `photo_asset_view`: `inode_match` picks the file's row of `inodes` (as
+/// `i`). Rows whose inode is not in this database are dropped. Searches
+/// that counted their offset and limit over every user's rows and filtered
+/// afterwards told how many of others' files matched
+/// (security-review-2026-10-07.md SC-9).
+pub(crate) fn append_file_visibility_filter(
+    sql: &mut String,
+    params: &mut Vec<Box<dyn ToSql>>,
+    visibility: AssetVisibilityFilter,
+    inode_match: &str,
+) {
+    if visibility.unrestricted {
+        return;
+    }
+    sql.push_str(" AND ");
+    push_file_visibility_predicate(sql, params, visibility, inode_match);
+}
+
+fn push_file_visibility_predicate(
+    sql: &mut String,
+    params: &mut Vec<Box<dyn ToSql>>,
+    visibility: AssetVisibilityFilter,
+    inode_match: &str,
+) {
     // `api::util::is_physical_storage`: a non-empty, purely numeric UUID.
     let bypass = if visibility.physical_storage_bypass {
         " OR (i.blob_id IS NOT NULL AND i.blob_id <> '' AND NOT i.blob_id GLOB '*[^0-9]*')"
@@ -1015,7 +1043,7 @@ fn push_asset_visibility_predicate(
         EXISTS (
             SELECT 1
             FROM inodes i
-            WHERE i.ino = photo_asset_view.ino
+            WHERE {inode_match}
               AND (
                 i.uid = ?
                 OR EXISTS (

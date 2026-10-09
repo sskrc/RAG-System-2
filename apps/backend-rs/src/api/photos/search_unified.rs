@@ -464,7 +464,7 @@ async fn ranked_assets_with_debug(
     let (clip, text, lexical) = tokio::join!(
         clip_candidates(state, scope, &query_text, depth, media_type),
         text_candidates(state, scope, &query_text, depth, media_type),
-        lexical_candidates(state, &query_text, depth),
+        lexical_candidates(state, scope.gate.clone(), &query_text, depth),
     );
 
     let mut meta = SearchMeta::default();
@@ -902,12 +902,15 @@ async fn text_candidates(
 /// The lexical index: exact words, names and identifiers the vectors blur.
 async fn lexical_candidates(
     state: &Arc<crate::api::ApiState>,
+    gate: Option<AssetGate>,
     query: &str,
     depth: usize,
 ) -> Result<Retrieved, String> {
     let store = state.photo_store.clone();
     let query = query.to_string();
-    let inos = tokio::task::spawn_blocking(move || store.search_fts(&query, depth as i64))
+    // Within what the caller may see (SC-22), as the other two retrievers
+    // pre-filter by the caller's ACL.
+    let inos = tokio::task::spawn_blocking(move || store.search_fts(&query, depth as i64, gate.as_ref()))
         .await
         .map_err(|error| error.to_string())?
         .map_err(|error| error.to_string())?;
@@ -987,7 +990,7 @@ mod tests {
         }
 
         fn lexical_only(state: &Arc<crate::api::ApiState>, query: &str) -> [Retrieved; 3] {
-            let inos = state.photo_store.search_fts(query, 300).unwrap();
+            let inos = state.photo_store.search_fts(query, 300, None).unwrap();
             [
                 Retrieved::empty(),
                 Retrieved::empty(),
@@ -997,6 +1000,35 @@ mod tests {
                     min_score: None,
                 },
             ]
+        }
+
+        /// SC-22: the lexical candidates are the best of the photos the
+        /// caller may see. Cut from everyone's, three of another user's
+        /// photos ranked ahead filled a depth of three, and the caller's own
+        /// match was not a candidate; the count told how many there were.
+        #[tokio::test]
+        async fn the_lexical_cut_is_made_over_the_callers_photos() {
+            let state = test_state();
+            for ino in 50..53 {
+                seed(&state, ino, &format!("東京駅 東京 東京 {ino}.jpg"), "image", "東京駅");
+                let mut theirs = (*state.metadata.get_inode(ino).unwrap().unwrap()).clone();
+                theirs.owner_uid = 2000;
+                theirs.mode = 0o600;
+                state.metadata.save_inode(Arc::new(theirs)).unwrap();
+            }
+            seed(&state, 60, "mine.jpg", "image", "東京");
+            assert_eq!(state.photo_store.search_fts("東京", 3, None).unwrap().len(), 3);
+            assert!(!state.photo_store.search_fts("東京", 3, None).unwrap().contains(&60));
+
+            let mine = lexical_candidates(&state, Some(visibility::owner_asset_gate(&state, 1000)), "東京", 3)
+                .await
+                .unwrap();
+            assert_eq!(mine.kept, vec![60]);
+            let theirs = lexical_candidates(&state, Some(visibility::owner_asset_gate(&state, 2000)), "東京", 3)
+                .await
+                .unwrap();
+            assert_eq!(theirs.kept.len(), 3);
+            assert!(!theirs.kept.contains(&60));
         }
 
         #[test]

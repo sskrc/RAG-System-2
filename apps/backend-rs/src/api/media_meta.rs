@@ -594,6 +594,16 @@ pub async fn get_media_metadata(
     }
 }
 
+/// Whether `uid` sees the folder `ino`, for a search scoped to it (SC-9).
+pub(crate) fn folder_visible(state: &super::ApiState, ino: u64, uid: u32) -> bool {
+    state
+        .metadata
+        .get_inode(ino)
+        .ok()
+        .flatten()
+        .is_some_and(|inode| check_visible(state, &inode, uid))
+}
+
 pub async fn search_media_metadata(
     headers: axum::http::HeaderMap,
     State(state): State<Arc<super::ApiState>>,
@@ -614,9 +624,8 @@ pub async fn search_media_metadata(
         date_from: payload.date_from,
         date_to: payload.date_to,
         dir_prefixes: payload.dir_prefixes,
-        // Fetch extra candidates because ACL filtering happens through the
-        // filesystem metadata abstraction, not inside this auxiliary DB.
-        limit: (requested_limit * 4).min(320),
+        // Counted over the files the caller sees, in SQL (SC-9).
+        limit: requested_limit,
         offset: payload.offset.unwrap_or(0),
     };
     // A pass over the table with a path lookup per row it reads: off the
@@ -625,7 +634,12 @@ pub async fn search_media_metadata(
     let found = tokio::task::spawn_blocking(move || {
         let records = searching
             .media_metadata_store
-            .search(searching.metadata.as_ref(), query)
+            .search(
+                searching.metadata.as_ref(),
+                query,
+                crate::api::photos::asset_visibility_filter(&searching, uid),
+                &|ino| folder_visible(&searching, ino, uid),
+            )
             .map_err(|error| error.to_string())?;
         Ok::<Vec<_>, String>(
             records
@@ -653,6 +667,48 @@ pub async fn search_media_metadata(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// SC-9: the offset and the limit count the files the caller sees. Two
+    /// of the four photos taken in Kyoto are another user's; an offset past
+    /// the caller's own two used to land on theirs and return the caller's
+    /// last one, telling how many of theirs came first.
+    #[tokio::test]
+    async fn a_search_pages_over_the_callers_files_only() {
+        let state = crate::api::test_support::test_state();
+        for ino in 10..=13 {
+            crate::api::test_support::seed_photo_asset(&state, ino, &format!("p{ino}.jpg"), "image", Some("Kyoto"));
+        }
+        for ino in [11, 12] {
+            let mut theirs = (*state.metadata.get_inode(ino).unwrap().unwrap()).clone();
+            theirs.owner_uid = 2000;
+            theirs.mode = 0o600;
+            state.metadata.save_inode(Arc::new(theirs)).unwrap();
+        }
+        let page = |uid: u32, offset: i64, limit: i64| {
+            let state = state.clone();
+            async move {
+                let mut headers = axum::http::HeaderMap::new();
+                headers.insert("X-User-ID", uid.to_string().parse().unwrap());
+                let request: SearchMediaMetadataRequest = serde_json::from_value(serde_json::json!({
+                    "place": "Kyoto", "offset": offset, "limit": limit,
+                }))
+                .unwrap();
+                let response = search_media_metadata(headers, State(state), Json(request)).await.into_response();
+                let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+                let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                body["assets"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|asset| asset["file_uuid"].as_str().unwrap().to_string())
+                    .collect::<Vec<_>>()
+            }
+        };
+        assert_eq!(page(1000, 0, 2).await, ["uuid-13", "uuid-10"]);
+        assert_eq!(page(1000, 1, 1).await, ["uuid-10"]);
+        assert!(page(1000, 2, 1).await.is_empty(), "past the caller's own");
+        assert_eq!(page(2000, 0, 5).await, ["uuid-12", "uuid-11"]);
+    }
 
     /// PA-92: the index asks the backend for a video's subtitle track, read
     /// from the stored blob; a file without one answers 204.

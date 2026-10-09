@@ -492,12 +492,16 @@ impl PhotoStore {
     /// Inos best-match first, or an empty list when the query has nothing
     /// searchable in it (a lone kana, punctuation).
     ///
-    /// No visibility filter: the caller intersects the result with the SQL
-    /// filter pass, which is where the ACL and per-user index rules live.
+    /// The best `limit` of the photos `gate` lets through: cut from every
+    /// user's photos and filtered afterwards, the cut and the count told
+    /// how many of others' photos held a word
+    /// (security-review-2026-10-07.md SC-22). `None` only where every row
+    /// may be seen (tests).
     pub fn search_fts(
         &self,
         query: &str,
         limit: i64,
+        gate: Option<&super::AssetGate>,
     ) -> Result<Vec<i64>, Box<dyn std::error::Error + Send + Sync>> {
         // A one-kanji word is looked up in `kanji`, every other word in
         // `grams` (PA-137); the expression names the columns, so the MATCH
@@ -506,13 +510,17 @@ impl PhotoStore {
         else {
             return Ok(Vec::new());
         };
+        let mut sql = String::from("SELECT rowid FROM photo_search_fts WHERE photo_search_fts MATCH ?");
+        let mut values: Vec<Box<dyn ToSql>> = vec![Box::new(expression.clone())];
+        if let Some(gate) = gate {
+            sql.push_str(" AND rowid IN ");
+            super::assets::push_gated_asset_ids(&mut sql, &mut values, gate);
+        }
+        sql.push_str(" ORDER BY bm25(photo_search_fts) LIMIT ?");
+        values.push(Box::new(limit.max(1)));
         let conn = self.reader();
-        let mut stmt = conn.prepare(
-            "SELECT rowid FROM photo_search_fts
-             WHERE photo_search_fts MATCH ?1
-             ORDER BY bm25(photo_search_fts) LIMIT ?2",
-        )?;
-        let inos = match stmt.query_map(params![expression, limit.max(1)], |row| row.get(0)) {
+        let mut stmt = conn.prepare(&sql)?;
+        let inos = match stmt.query_map(params_from_iter(values.iter().map(|value| &**value)), |row| row.get(0)) {
             Ok(rows) => rows.collect::<Result<Vec<i64>, _>>()?,
             // A malformed MATCH is a user-input problem, not a server error:
             // the search still has two other retrievers.
