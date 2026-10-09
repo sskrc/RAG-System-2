@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 22 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 21 件。
 
 ## 件数
 
@@ -21,7 +21,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 10 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、ループバックの AI サービスに認証が無い (SC-24) |
+| medium | 9 | 変換器の分離の穴 (SC-12〜SC-14・SC-16〜SC-18)、/tmp の固定名 (SC-21)、ループバックの AI サービスに認証が無い (SC-24) |
 | low | 12 | — |
 
 出どころで分けると、次のとおり。
@@ -152,19 +152,6 @@ process::run と run_blocking は stdout・stderr を read_to_end で Vec に溜
 検証: 成り立つ。run は read_to_end を Vec::new() に、run_blocking_inner は drain のスレッドで read_to_end を Vec::new() に溜め、どちらも大きさの上限が無い。Converter の run 系 5 つは全部ここに渡すので、変換器の側に別の上限は無い。上限は時間だけ (サムネイル・プレビューは DECODER_LIMIT や SINGLE_FRAME_LIMIT=120 秒) で、その間は書き続けられる。高解像度化は stdout を lines() で、stderr を String に足し続け、840 行の本番の呼び出しには時間の上限も無い (1483 行の timeout はベンチマークだけ)。yt-dlp は command.output() で stdout を丸ごと抱え、時間の上限は無い (kill_on_drop のみ)。別の所での歯止めも探したが無い: rag-backend.service に MemoryMax・MemoryHigh・OOMScoreAdjust は無く、リポジトリに LXD の limits.memory も無い。正しく動く変換器の出力は ImageMagick の policy.xml (area 256MP・width/height 32KP) などで大きさが決まるので、上限なしに膨らむのは変換器が乗っ取られた場合 (パーサの任意コード実行が前提) で、medium のまま。影響はホスト全体のメモリ不足と、OOM killer による root のバックエンドの停止 (Restart=always で 5 秒後に戻る)。
 
 元の候補: CONVERT-3
-
-### SC-15 run_blocking の時間の上限は直接の子しか止めず、子孫がパイプを持つと呼び手が戻らない (soffice の索引で索引ワーカーが止まり続ける)
-
-- 攻撃者: 細工したファイルを置く人
-- 場所: `apps/backend-rs/src/common/process.rs:244`、`apps/backend-rs/src/common/process.rs:263`、`apps/backend-rs/src/workers/rag_index_worker/documents.rs:253`、`apps/backend-rs/src/workers/rag_index_worker/documents.rs:312`、`apps/backend-rs/src/workers/rag_index_worker/ingestion.rs:885`
-
-run_blocking_inner は期限で child.kill()・child.wait() をしたあと、stdout・stderr を読むスレッドを join で待つ。読むスレッドは EOF まで終わらないので、パイプを継いだ孫が生きている限り戻らない。kill はプロセスグループに掛けない。
-
-影響: 取り込みの途中で固まる文書 (doc/ppt/xls など) を 1 つ置くと、索引ワーカーの実行スレッドが戻らず、文書の索引が再起動まで止まる。残った soffice.bin が CPU とプロファイルを持ち続け、後の文書の抽出も失敗する。認証済みの利用者による DoS。バックエンドの run_blocking (サムネイル・プレビュー) でも、子孫を作る変換器なら同じく slot ごと止まる。
-
-検証: コードの部分は成り立つ。run_blocking_inner は期限で child.kill() (直接の子の pid への SIGKILL) と wait() のあと、stdout・stderr の drain スレッドを期限なしの join で待つ。drain は read_to_end なので、パイプの書き手を継いだ子孫が 1 つでも生きていれば EOF が来ず戻らない (子が正常に終わっても同じ)。contained() は環境を空にするだけで process_group も setsid も無く (crate 全体の grep で 0 件)、killpg もしない。async の run は timeout が読みも包むので戻る (このずれは run_blocking だけ)。呼び出しの経路: extract_document_text (doc/ppt/xls と is_document_extension の残り) → extract_with_soffice → run_extraction_command → run_blocking、その上は build_document_units → build_document_modality (async の中の同期呼び出し、spawn_blocking なし) → process_ingestion → coordinate_or_finalize で、これは main の runtime.block_on(run()) が直接回す主ループの中にある。なので止まるのは文書の索引だけでなく、主ループ全体 (index・delete・repath のキューの取り出しと段の割り振り)。プロセスは終わらないので Restart=always も効かず、WatchdogSec も無い。テスト (mod.rs:1290) は sleep の直接の子だけを見ていて、子孫は固定していない。soffice が起動スクリプト → oosplash → soffice.bin の形で、oosplash を止めても soffice.bin が stdout を持ったまま残るのは LibreOffice の側の仕組みで、リポジトリのコードからは確かめられない (呼び方は which("soffice") に --headless --convert-to を渡すだけで、-env:UserInstallation も無いことは確かめた)。前提は LibreOffice を固まらせる文書 (任意コード実行ではない) を一般ユーザーが置くことで、認証済みの利用者による DoS なので medium のまま。
-
-元の候補: CONVERT-4
 
 ### SC-16 索引ワーカーと whisper サービスが起動する whisper-server は 127.0.0.1 の空きポートで認証なしに待ち受け、同じホストのどのプロセスからも操作できる
 

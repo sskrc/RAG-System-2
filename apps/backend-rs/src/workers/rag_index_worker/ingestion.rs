@@ -881,8 +881,14 @@ pub(super) async fn build_document_modality(ctx: &IngestionContext<'_>) -> Modal
             .get_bytes(&format!("files/{file_uuid}"), Duration::from_secs(180), MAX_DOCUMENT_FETCH_BYTES)
             .await
         {
+            // On a blocking thread: the extractors (pdftotext, soffice) are
+            // synchronous, and a slow one held this loop and every queue it
+            // serves (SC-15).
             Ok(Some(Fetched::Body(bytes, _content_type))) => {
-                build_document_units(filename, Some(path), &bytes, config)
+                let (name, at, config) = (filename.to_string(), path.to_string(), config.clone());
+                tokio::task::spawn_blocking(move || build_document_units(&name, Some(&at), &bytes, &config))
+                    .await
+                    .unwrap_or_default()
             }
             // Indexed by its name only, as a document nothing could be read
             // from is.

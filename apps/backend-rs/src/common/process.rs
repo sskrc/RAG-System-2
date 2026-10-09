@@ -33,6 +33,42 @@ impl std::fmt::Display for RunError {
 
 impl std::error::Error for RunError {}
 
+/// A child's process group, killed whole when this is dropped: when the
+/// child is done, has timed out, or the call that waits on it goes away.
+///
+/// Each runner here starts its child as the leader of a group of its own.
+/// Killing only the child left what it had started running: a document
+/// that wedged soffice kept `soffice.bin` alive with the pipes open, and the
+/// call that read them never returned, nor did the index worker's main loop
+/// (security-review-2026-10-07.md SC-15).
+struct ProcessGroup(Option<i32>);
+
+impl ProcessGroup {
+    fn of(pid: Option<u32>) -> Self {
+        Self(pid.and_then(|pid| i32::try_from(pid).ok()).filter(|pid| *pid > 1))
+    }
+
+    fn kill(&self) {
+        if let Some(group) = self.0 {
+            // SAFETY: a signal to a process group this module made; ESRCH
+            // when nothing is left in it.
+            unsafe { libc::killpg(group, libc::SIGKILL) };
+        }
+    }
+}
+
+impl Drop for ProcessGroup {
+    fn drop(&mut self) {
+        self.kill();
+    }
+}
+
+/// How long the readers of a finished child's pipes are waited for once its
+/// group is gone. Something outside the group can still hold a pipe (a
+/// descendant that started a session of its own); its output is given up
+/// rather than the caller.
+const PIPE_DRAIN_GRACE: Duration = Duration::from_secs(5);
+
 /// Where a media command waits for its turn. The one gate today is this
 /// process's `media_jobs`; PA-203 shares it between processes, which is a new
 /// implementation of this, not a change to the callers.
@@ -113,10 +149,13 @@ pub fn clear_environment(command: &mut std::process::Command) {
 /// Run `command` to completion, collecting its output, killing it after
 /// `limit`. stdout and stderr are piped; stdin is left as the caller set it.
 pub async fn run(mut command: tokio::process::Command, limit: Duration) -> Result<Output, RunError> {
+    use std::os::unix::process::CommandExt;
     use std::process::Stdio;
     use tokio::io::AsyncReadExt;
+    command.as_std_mut().process_group(0);
     command.kill_on_drop(true).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = command.spawn().map_err(RunError::Spawn)?;
+    let group = ProcessGroup::of(child.id());
     let mut stdout = child.stdout.take();
     let mut stderr = child.stderr.take();
     let finished = tokio::time::timeout(limit, async {
@@ -134,7 +173,14 @@ pub async fn run(mut command: tokio::process::Command, limit: Duration) -> Resul
             }
             buffer
         };
-        let (status, stdout, stderr) = tokio::join!(child.wait(), read_out, read_err);
+        // Once the child is done, what it started goes too, so the pipes
+        // reach their end.
+        let wait = async {
+            let status = child.wait().await;
+            group.kill();
+            status
+        };
+        let (status, stdout, stderr) = tokio::join!(wait, read_out, read_err);
         status.map(|status| Output { status, stdout, stderr })
     })
     .await;
@@ -214,11 +260,14 @@ fn run_blocking_inner(
     if input.is_some() {
         command.stdin(Stdio::piped());
     }
+    use std::os::unix::process::CommandExt;
     let mut child = command
+        .process_group(0)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(RunError::Spawn)?;
+    let group = ProcessGroup::of(Some(child.id()));
     if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
         // A write error means the child stopped reading; its exit status
         // tells the rest.
@@ -227,13 +276,15 @@ fn run_blocking_inner(
         });
     }
     let drain = |pipe: Option<Box<dyn Read + Send>>| {
+        let (sender, receiver) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let mut buffer = Vec::new();
             if let Some(mut pipe) = pipe {
                 let _ = pipe.read_to_end(&mut buffer);
             }
-            buffer
-        })
+            let _ = sender.send(buffer);
+        });
+        receiver
     };
     let stdout = drain(child.stdout.take().map(|pipe| Box::new(pipe) as Box<dyn Read + Send>));
     let stderr = drain(child.stderr.take().map(|pipe| Box::new(pipe) as Box<dyn Read + Send>));
@@ -260,8 +311,16 @@ fn run_blocking_inner(
             }
         }
     };
-    let stdout = stdout.join().unwrap_or_default();
-    let stderr = stderr.join().unwrap_or_default();
+    // The rest of the group too, so the readers reach the end of the pipes.
+    group.kill();
+    let drain_until = Instant::now() + PIPE_DRAIN_GRACE;
+    let collect = |receiver: std::sync::mpsc::Receiver<Vec<u8>>| {
+        receiver
+            .recv_timeout(drain_until.saturating_duration_since(Instant::now()))
+            .unwrap_or_default()
+    };
+    let stdout = collect(stdout);
+    let stderr = collect(stderr);
     status.map(|status| Output { status, stdout, stderr })
 }
 
@@ -283,6 +342,50 @@ mod tests {
         let output = run(command, Duration::from_secs(5)).await.unwrap();
         assert!(output.status.success());
         assert_eq!((output.stdout.as_slice(), output.stderr.as_slice()), (b"out".as_slice(), b"err".as_slice()));
+    }
+
+    /// SC-15: what the child started goes with it. A grandchild holding the
+    /// pipes kept the call from returning after the child had ended or
+    /// been killed, and outlived it.
+    #[test]
+    fn the_childs_whole_group_is_killed() {
+        let pid_file = std::env::temp_dir().join(format!("rag-group-{}", std::process::id()));
+        let script = format!("sleep 30 & echo $! > {}; wait", pid_file.display());
+        for (limit, ends_well) in [(Duration::from_millis(400), false), (Duration::from_secs(20), true)] {
+            let mut command = std::process::Command::new("sh");
+            // A grandchild that keeps the pipes: on its own when the child
+            // ends at once, killed with the child when it times out.
+            if ends_well {
+                command.args(["-c", &format!("(sleep 30 & echo $! > {}) ; true", pid_file.display())]);
+            } else {
+                command.args(["-c", &script]);
+            }
+            let started = Instant::now();
+            let result = run_blocking(command, limit);
+            assert!(started.elapsed() < Duration::from_secs(10), "returned in {:?}", started.elapsed());
+            assert_eq!(result.is_ok(), ends_well, "{result:?}");
+            let grandchild: i32 = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
+            std::thread::sleep(Duration::from_millis(100));
+            // SAFETY: signal 0 only asks whether the process exists.
+            assert_ne!(unsafe { libc::kill(grandchild, 0) }, 0, "the grandchild is gone");
+        }
+        let _ = std::fs::remove_file(&pid_file);
+    }
+
+    #[tokio::test]
+    async fn the_async_runner_kills_the_group_too() {
+        let pid_file = std::env::temp_dir().join(format!("rag-group-async-{}", std::process::id()));
+        let mut command = tokio::process::Command::new("sh");
+        command.args(["-c", &format!("(sleep 30 & echo $! > {}) ; printf done", pid_file.display())]);
+        let started = Instant::now();
+        let output = run(command, Duration::from_secs(20)).await.unwrap();
+        assert_eq!(output.stdout, b"done");
+        assert!(started.elapsed() < Duration::from_secs(10));
+        let grandchild: i32 = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        // SAFETY: as above.
+        assert_ne!(unsafe { libc::kill(grandchild, 0) }, 0);
+        let _ = std::fs::remove_file(&pid_file);
     }
 
     #[test]

@@ -319,7 +319,12 @@ pub(super) fn extract_with_soffice(source_path: &Path, timeout_seconds: u64) -> 
     };
 
     let workspace = temp_workspace("rag-soffice");
-    let args = vec![
+    // A profile of this run's own: the shared one stayed locked by a
+    // soffice that wedged, and every later document failed (SC-15).
+    let profile = url::Url::from_directory_path(workspace.path().join("profile"))
+        .map(|url| format!("-env:UserInstallation={url}"))
+        .unwrap_or_default();
+    let mut args = vec![
         "--headless".to_string(),
         "--convert-to".to_string(),
         "txt:Text".to_string(),
@@ -327,6 +332,9 @@ pub(super) fn extract_with_soffice(source_path: &Path, timeout_seconds: u64) -> 
         workspace.path().to_string_lossy().to_string(),
         source_path.to_string_lossy().to_string(),
     ];
+    if !profile.is_empty() {
+        args.insert(0, profile);
+    }
     let output = run_extraction_command(&binary, &args, timeout_seconds);
     let result = match output {
         Ok(output) if output.status.success() => {
