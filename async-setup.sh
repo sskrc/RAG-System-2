@@ -224,6 +224,7 @@ FS_MOUNT_POINT|cb|/mnt/rag|FUSE ファイルシステムのマウントポイン
 FS_SYSTEM_CONFIG_DB|cb|$RAG_CONTAINER_DATA_DIR/system/system_config.db|システム設定 SQLite のパス
 FS_BACKENDS|cb|!code|ストレージバックエンド定義 (JSON配列。既定はデータDir配下のobjectストア)
 FS_AUTH_ENABLED|cb|true|認証を有効にするか (false は開発用)
+ALLOW_NO_AUTH_REMOTE|h|false|true のときだけ、無認証の構成 (FS_AUTH_ENABLED=false) をループバック以外の PUBLIC_BIND_ADDRESS に出す。そのアドレスに届く全員が管理者として全 API に入れる。false なら止まる
 FS_NO_AUTH_UID|cb|1000|認証無効時に全リクエストが名乗る UID。この UID が唯一の運用者になるため管理者として扱われる (0 は指定不可)
 FS_AI_PROCESSING_ENABLED|cb|true|AI処理 (インデックス等) の全体スイッチ
 FS_IMAGE_AI_PROCESSING_ENABLED|cb|true|画像のAI処理を有効にするか
@@ -250,7 +251,7 @@ FS_YOMITOKU_OCR_ENABLED|cb|true|Yomitoku OCR を有効にするか
 FS_WHISPER_TRANSCRIPTION_ENABLED|cb|true|Whisper 文字起こしを有効にするか
 FS_AUDIT_LEVEL|cb|write|FUSE 監査ログの粒度 (off / write=変更操作のみ / all=lookup・open・read・access も記録。all は読み取り 1 回ごとに 1 行増える)
 FS_ATTR_TTL_SECONDS|cb|1|FUSE がカーネルに許すメタデータ (dentry / 属性) キャッシュの秒数。既定 1 は意図的に短い — Web API / WebDAV / SMB / ワーカーも同じメタデータを書き、書いてもカーネルのキャッシュは無効化されないため、この値がマウントとそれらの食い違う最大時間になる。マウントが唯一の書き手である構成でだけ上げる (getattr / lookup が 1 回ごとに 3 クエリ引くので、読み取り中心の木ではメタデータ問い合わせが桁で減る)。上限 3600
-FS_ATTR_CACHE_PRIVATE|cb|false|dentry と属性を FS_ATTR_TTL_SECONDS の間カーネルにキャッシュさせるか。カーネルのキャッシュは全ユーザー共有で、既定 false では他人の名前を当てたユーザー (アプリの利用者でないローカルのアカウントを含む) に存在・大きさ・時刻が見えないように毎回問い合わせる (lookup / stat が数倍〜数十倍遅くなる)。ACL で * に Read のあるものも同じ (* が当たるのはアプリの利用者だけのため)。マウントを使うユーザーが 1 人だけの構成で true にする。無認証の構成では、この値に関係なくキャッシュする
+FS_ATTR_CACHE_PRIVATE|cb|false|dentry と属性を FS_ATTR_TTL_SECONDS の間カーネルにキャッシュさせるか。カーネルのキャッシュは全ユーザー共有で、既定 false では他人の名前を当てたユーザー (アプリの利用者でないローカルのアカウントを含む) に存在・大きさ・時刻が見えないように毎回問い合わせる (lookup / stat が数倍〜数十倍遅くなる)。ACL で * に Read のあるものも同じ (* が当たるのはアプリの利用者だけのため)。マウントを使うユーザーが 1 人だけの構成で true にする。無認証の構成でも同じ (運用者が引いた名前を、ほかのローカルのアカウントがキャッシュから stat できるため)
 FS_LOG_FORMAT|cbiwl|text|バックエンド/ワーカーのログ形式 (text=人が読む形式 / json=tracing の JSON フォーマッタ)。レベルは RUST_LOG (既定 info)
 RAG_AUDIT_LOG_RETENTION_DAYS|cb|365|監査ログを保持する日数 (これより古い行は起動時に削除)
 RAG_STARTUP_BENCHMARKS|cb|auto|起動時の AI モデルベンチマーク (auto=モデル/エンドポイント/バイナリが前回と同じなら 7 日間は前回結果を再利用 / always=起動と設定保存のたびに全モデルを読み込んで実行 / off=実行しない)
@@ -835,6 +836,19 @@ source_config() {
   case "${FS_AUTH_ENABLED,,}" in
     true|false|1|0|yes|no|on|off) ;;
     *) die "FS_AUTH_ENABLED=${FS_AUTH_ENABLED@Q} は真偽値ではありません (true か false)" ;;
+  esac
+  # 無認証の構成では、届く全員が管理者として全 API に入れる。ループバック以外の
+  # アドレスに出すのは、明示の確認があるときだけ (SC-77)。外からの要求は Caddy が
+  # ループバックから中継するので、FS_API_BIND_HOST では絞れない。
+  case "${FS_AUTH_ENABLED,,}" in
+    false|0|no|off)
+      if [[ "${RAG_NODE_ROLE:-full}" != "ai" &&
+            ! "${PUBLIC_BIND_ADDRESS,,}" =~ ^(localhost|127(\.[0-9]{1,3}){3}|::1|\[::1\])$ ]]; then
+        [[ "${ALLOW_NO_AUTH_REMOTE,,}" == "true" ]] ||
+          die "FS_AUTH_ENABLED=false のまま PUBLIC_BIND_ADDRESS=${PUBLIC_BIND_ADDRESS@Q} に出そうとしています。そのアドレスに届く全員が、管理者として全利用者のファイルと設定に入れます。PUBLIC_BIND_ADDRESS をループバック (127.0.0.1) にするか、認めるなら ALLOW_NO_AUTH_REMOTE = true を書いてください"
+        log "WARNING: 認証なしで $PUBLIC_BIND_ADDRESS に出します (ALLOW_NO_AUTH_REMOTE=true)。届く全員が管理者です"
+      fi
+      ;;
   esac
 
   # SSSD_LDAP_URI には SSSD の bind パスワードと、WebDAV の Basic 認証で backend が

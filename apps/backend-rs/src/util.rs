@@ -52,21 +52,20 @@ fn parse_ttl_seconds(raw: Option<&str>) -> u64 {
 /// so the decision can be made per inode again; today it does not depend on
 /// it.
 ///
+/// Without authentication too: the operator is the admin and sees every
+/// name, and another local account stat'ed what the operator had just looked
+/// up (security-review-2026-10-07.md SC-45). No inode is one every local
+/// account may see (`*` is the app's accounts only), so none is cached.
+///
 /// Not caching costs: on dev, 500 lstat of private files went from ~26 ms to
-/// ~120 ms cold and from ~2 ms to ~115 ms warm. Without authentication the
-/// operator is the admin and the cache stays; and `FS_ATTR_CACHE_PRIVATE`
-/// keeps it where one user has the mount to itself.
+/// ~120 ms cold and from ~2 ms to ~115 ms warm. `FS_ATTR_CACHE_PRIVATE` keeps
+/// the cache where one user has the mount to itself.
 pub fn ttl_for(_inode: &crate::common::inode::Inode) -> Duration {
-    if kernel_may_cache(crate::common::no_auth::auth_disabled(), cache_private()) {
+    if cache_private() {
         ttl()
     } else {
         Duration::ZERO
     }
-}
-
-/// [`ttl_for`]'s rule, apart from the process-wide state it reads.
-fn kernel_may_cache(auth_disabled: bool, cache_private: bool) -> bool {
-    auth_disabled || cache_private
 }
 
 fn cache_private() -> bool {
@@ -203,14 +202,15 @@ mod tests {
         assert_eq!(parse_ttl_seconds(Some("86400")), 3600);
     }
 
-    /// PA-132, SR-92: the kernel's caches are shared by all users, so
-    /// nothing an ACL decides is cached, an inode `*` may read included
-    /// (`ttl_for` also reads the process-wide auth state, which other tests
-    /// flip, so its rule is tested alone).
+    /// PA-132, SR-92, SC-45: the kernel's caches are shared by all users,
+    /// so nothing an ACL decides is cached, an inode `*` may read included,
+    /// with authentication or without (`ttl_for` no longer reads it).
     #[test]
     fn nothing_an_acl_decides_is_cached_by_the_kernel() {
-        assert!(!kernel_may_cache(false, false), "with authentication");
-        assert!(kernel_may_cache(true, false), "the no-auth operator's mount");
-        assert!(kernel_may_cache(false, true), "FS_ATTR_CACHE_PRIVATE");
+        use crate::common::inode::{FileKind, Permission};
+        let mut open = crate::api::test_support::make_inode(2, 1, "open.txt", FileKind::File, 0);
+        open.acl.entries.insert("*".to_string(), vec![Permission::Read]);
+        assert!(!cache_private(), "FS_ATTR_CACHE_PRIVATE is off in tests");
+        assert_eq!(ttl_for(&open), Duration::ZERO);
     }
 }

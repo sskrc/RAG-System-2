@@ -1632,7 +1632,7 @@ pub async fn auth_middleware(
             tracing::warn!(
                 source = "API",
                 uid = crate::common::no_auth::uid(),
-                "authentication is DISABLED; serving all requests without credentials, as this uid, with admin privileges. Set auth_enabled=true (or FS_API_BIND_HOST=127.0.0.1) if this is not intended."
+                "authentication is DISABLED; serving all requests without credentials, as this uid, with admin privileges, to everyone who reaches this site. Set auth_enabled=true if this is not intended."
             );
         });
         if let Ok(header_val) =

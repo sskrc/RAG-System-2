@@ -24,7 +24,7 @@ AI エージェントとの作業記録。運用規約はリポジトリ直下�
 | --- | --- |
 | [remaining.md](research/open/remaining.md) | 常設の残課題表。個別監査と 2026-09-12 の全体監査の未解決分。項目番号はコード中の 100 箇所以上から参照されている |
 | [project-audit-2026-09-25.md](research/done/project-audit-2026-09-25.md) | プロジェクト全体の監査。未修正の 1 件 (PA-n)。直したものは本文から消す |
-| [security-review-2026-10-07.md](research/open/security-review-2026-10-07.md) | 2 回目のセキュリティの精査。未修正の 44 件 (SC-n、critical 0 / high 0 / medium 14 / low 30)。直したものは本文から消す |
+| [security-review-2026-10-07.md](research/open/security-review-2026-10-07.md) | 2 回目のセキュリティの精査。未修正の 42 件 (SC-n、critical 0 / high 0 / medium 14 / low 28)。直したものは本文から消す |
 
 ### plan/open
 

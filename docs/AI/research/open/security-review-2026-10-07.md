@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 44 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 42 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 14 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、検索の件数の漏れ (SC-9・SC-22) |
-| low | 30 | — |
+| low | 28 | — |
 
 出どころで分けると、次のとおり。
 
@@ -321,20 +321,6 @@ ollama.service は User=ollama と PATH だけで、NoNewPrivileges・PrivateTmp
 検証: 主張どおり。フォルダの共有の購読は scope.owner_headers() で作成者の uid になり、photo_still_seen_by は作成者が見えるかだけを見るので、共有の外で作成者に見える写真の顔・類似の変更が、asset_id を落として person_ids・cluster_ids・group_id 付きで流れる。finder はアルバムの側だけ挙げたが、asset_id の無い SimilarityChanged はフォルダの共有にも流れる (最後の腕)。ScanCompleted は件数 4 つ、DerivativesInvalidated と AssetsMoved (アルバム) は件数と reason だけ。名前・パスは出ない。SR-62・SR-94 が閉じた範囲の取りこぼし。
 
 元の候補: SHARE-6
-
-### SC-45 無認証の構成では FUSE の dentry と属性を全部 1 秒キャッシュさせ、運用者以外のローカルのアカウントにも可視性の判定を通らない stat が通る
-
-- 攻撃者: サーバー上のローカルの非特権ユーザー
-- 場所: `apps/backend-rs/src/util.rs:59-70`、`apps/backend-rs/src/vfs/attr.rs:49-73`、`apps/backend-rs/src/vfs/attr.rs:86-89`
-- 既知: 前回の修正の記録 (security-review-fixes-2026-10-06.md) の「気づいた別の問題」に書かれていた。今のコードでも成り立つ
-
-ttl_for は kernel_may_cache(auth_disabled, cache_private) が真なら inode に関係なく ttl() (既定 1 秒) を返す。無認証の構成では auth_disabled が真なので、ACL で運用者だけに見えるものも含めて全 inode の dentry と属性をカーネルにキャッシュさせる。マウントは allow_other で default_permissions を付けないので、キャッシュから答えた lookup・getattr は is_visible を通らない。
-
-影響: 運用者がある名前を引いた直後の約 1 秒間、ほかのローカルのアカウントもその名前で stat でき、大きさ・時刻・所有者が分かる。open と一覧は FUSE に届くので断られ、中身は読めない。
-
-検証 (候補との違いあり): コードの事実は主張どおり。ttl_for は kernel_may_cache(auth_disabled, cache_private) が真なら inode に関係なく ttl() を返し、無認証の構成では全 inode の dentry と属性を 1 秒キャッシュさせる。lookup・getattr はキャッシュから答えると is_visible を通らない。prs の段 8 の「気づいた別の問題」の 1 つ目と同じで、今も変わっていない。ただし影響は主張より小さい: 同じ無認証の構成では、auth_middleware (api/mod.rs:1571-1590) が資格情報なしの HTTP 要求をすべて FS_NO_AUTH_UID・X-User-Is-Admin: true として通す。GET は refuse_cross_site_change にも掛からない。運用者以外のローカルのアカウントも、127.0.0.1 を含む API の口に届けば、全ファイルを管理者として読める。この構成では FUSE で運用者だけに見えるものは守られた境界ではないので、1 秒の stat の漏れが足すものは無い。FUSE と Web の判定をそろえる意味での堅牢化として low のまま。
-
-元の候補: STORAGE-5
 
 ### SC-47 whisper サービス (rag-ai) は dump 可のままで、同じ uid で動く子 (ffmpeg・whisper.cpp) から環境の AI トークンを読める
 
@@ -664,19 +650,6 @@ AUTHENTIK_BOOTSTRAP_TOKEN は configure_authentik.py が Authentik を構成す�
 検証: リポジトリから言えること: configure_authentik.py は AUTHENTIK_BOOTSTRAP_TOKEN を Bearer に使うだけで、終わっても失効・回転させない (token の grep は 16-17 の 2 行と OIDC の項目だけ)。compose は authentik-server と worker の environment に毎回渡し (2398・2421)、写しはデータディレクトリの system/setup-secrets.env (0600 root、2240-2253) とホストの secrets.env にある。Caddy の Authentik のブロックは経路を絞らずに 127.0.0.1:9000 へ中継する (3935-3941)。前提 (外の知識): Authentik はこの値で akadmin の API 用トークンを期限なしで作る。毎起動で bootstrap が当て直されるかどうか (失効させても戻るか) は版次第で、この木からは決められない。影響の幅: 同じ写しには AUTHENTIK_BOOTSTRAP_PASSWORD (akadmin のパスワード) と FS_INTERNAL_API_TOKEN も入っているので、写しが漏れた時点で別の経路でも全権に届く。このトークンが足すのは『セットアップの後に akadmin のパスワードを変えても API の全権が残る』ことだけ。/api/v3 はフローの実行 (/api/v3/flows/executor/) にも使うので経路ごと塞ぐことはできない。low のまま。
 
 元の候補: DEPLOY-8
-
-### SC-77 無認証の構成 (FS_AUTH_ENABLED=false) を、セットアップは公開のアドレスのまま黙って通し、バックエンドの警告は効かない対処 (FS_API_BIND_HOST=127.0.0.1) を案内する
-
-- 攻撃者: 未認証のインターネット利用者
-- 場所: `async-setup.sh:226`、`async-setup.sh:817-822`、`async-setup.sh:4527-4544`、`apps/backend-rs/src/api/mod.rs:1570-1583`
-
-source_config は FS_AUTH_ENABLED が真偽値かだけを見て、false のときも PUBLIC_BIND_ADDRESS:APP_SERVICE_PORT の LXD proxy・Caddy・WebDAV・SMB をそのまま公開する。警告も出さない (print_summary にも無い)。バックエンドは無認証を一度だけ警告するが、文面は『意図しないなら auth_enabled=true か FS_API_BIND_HOST=127.0.0.1』で、このセットアップでは FS_API_BIND_HOST は既定で 127.0.0.1 であり、外からは Caddy (127.0.0.1 から中継) を通って届くので、後者は何も絞らない。
-
-影響: 開発用のつもりで false にしたまま (dev の構成のように) 公開のアドレスに出すと、そのポートに届く全員が管理者として全利用者のファイル・設定・AI チャットの全権を持つ。運用者が警告を読んで FS_API_BIND_HOST を直しても閉じない。
-
-検証: 今のコードで成り立つ。source_config は FS_AUTH_ENABLED の値の形だけを見て (819-821)、false でも rag_app の LXD proxy を PUBLIC_BIND_ADDRESS に作り (4542)、セットアップのどこにも無認証の警告は無い (auth の grep は表と 819-821 だけ)。バックエンドの警告文 (mod.rs:1581) は FS_API_BIND_HOST=127.0.0.1 を対処に挙げるが、表の既定がすでに 127.0.0.1 (222) で、外からの要求は Caddy がループバックから中継するので何も絞らない。無認証のときは全要求が FS_NO_AUTH_UID と X-User-Is-Admin: true になる (1585-1594)。dev の設定の生成 (637-668) は FS_AUTH_ENABLED を書かず、既定は true。false にするのは運用者の選択で、既定の PUBLIC_BIND_ADDRESS は Tailscale の範囲 (100.89.33.65) なので、欠陥として残るのは『公開のアドレスでも止めも警告もしない』ことと『効かない対処を案内する警告』で、堅牢化の low。
-
-元の候補: DEPLOY-9
 
 ### SC-78 文書が案内する任意の名前の設定ファイル (my-config.toml など) は .gitignore にも git-update.sh の拒否にも掛からず、使っていない別の設定はコンテナへのペイロードにも入る
 
