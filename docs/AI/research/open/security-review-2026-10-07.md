@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 10 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 9 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 2 | ループバックの AI サービスに認証が無い (SC-24)、Ollama のユニットに分離が無い (SC-25) |
-| low | 8 | — |
+| low | 7 | — |
 
 出どころで分けると、次のとおり。
 
@@ -168,19 +168,6 @@ install_ai_worker と dev の configure_dev_runtime は root で `pip install --
 検証: リポジトリから言えること: アウトポストの設定は docker_map_ports: True・docker_network: ragstack_default で、待ち受けのアドレスを決める項目は無い。セットアップは /etc/docker/daemon.json の "ip" (公開の既定アドレス) を書かず (grep 0 件)、compose の他のサービスは全部 127.0.0.1: を付けて公開している (2316・2331・2346・2398-2399)。SSSD (2622-2631 は 127.0.0.1:389 を待つ) とバックエンドは SSSD_LDAP_URI の既定 ldap://127.0.0.1:389 を使い、source_config は平文の ldap:// をループバックに限る (827-830)。LXD の proxy は app・auth・AI ゲートウェイ・445 だけ (4538-4557) で 389/636 は外に出さない。前提 (外の知識): Authentik の docker のコントローラは docker_map_ports のとき host 側のポートをアドレス無しで渡し、docker の既定で全アドレス (0.0.0.0) に公開される。これが正しければ、LXD コンテナのブリッジのアドレスの 389/636 が、ホストの利用者と同じブリッジのコンテナから届く。dev で ss -lnt は見ていない (読むだけの規則)。主張との違い: 『ブリッジ上を流れる bind のパスワードが暗号化されない』は、正規の利用者 (SSSD・バックエンド) がループバックで繋ぐので、攻撃者自身の通信の話にしかならない。compose のコンテナは ragstack_default の上でアウトポストのコンテナの 3389 に直に届くので、公開の有無で変わらない (SC-80 の範囲)。残る影響は、ホストのローカルの利用者・ほかの LXD コンテナが Caddy の送信元の記録を通らずにパスワードを試せること。low のまま。
 
 元の候補: DEPLOY-4
-
-### SC-74 sssd.conf (LDAP の bind のパスワード入り) を書いてから 0600 にしている
-
-- 攻撃者: サーバー上のローカルの非特権ユーザー
-- 場所: `async-setup.sh:2637-2684`
-
-configure_sssd は `cat >/etc/sssd/sssd.conf <<EOF` で ldap_default_authtok (AUTHENTIK_LDAP_BIND_PASSWORD) を含む本文を書き、その後で chmod 0600 する。ファイルが無い最初のセットアップでは、root の umask 022 で 0644 として作られ、書き終えて chmod するまで他人が読める。env ファイル (write_env_file の mktemp)・SearXNG の設定・compose (install -m 0600 /dev/null の後に書く) は SR-37 / PA-179 で「0600 で作ってから書く」に直したが、ここだけ前の形が残る。
-
-影響: 最初のセットアップの数ミリ秒の間に、コンテナのローカルの利用者が bind のパスワードを読める可能性がある。このアカウントは search_full_directory を持つので、LDAP から全利用者・グループの一覧を引ける。
-
-検証: 今のコードで成り立つ。configure_sssd は `cat >/etc/sssd/sssd.conf <<EOF` で ldap_default_authtok を含む本文を書いてから 2684 で chmod 0600 する。コンテナのスクリプトに全体の umask の指定は無く (umask は 2177-2197 の unpack_repo で 022 にして戻すだけ)、root の既定の 022 なので、ファイルが無い初回は 0644 で作られる。2 回目以降は既存の 0600 のファイルを切り詰めて書くのでモードは保たれる。/etc/sssd のモードはパッケージ次第 (Debian/Ubuntu の sssd-common は 0711 と記憶しているが、この木からは確かめられない。0711 でも名前を知っていれば開ける)。窓は初回のセットアップの書き込みから chmod までの間だけで、その時点でコンテナの中に root 以外の足場を持つ者が要るので low のまま。
-
-元の候補: DEPLOY-5
 
 ### SC-75 SMB (445) は送信元を渡さない LXD proxy の先にあり、smbd には全員が 127.0.0.1 に見え、失敗の回数の上限も無い
 

@@ -174,6 +174,38 @@ mod tests {
         DIFFERS_ON_PURPOSE.iter().any(|(name, at)| *name == field && *at == place)
     }
 
+    /// A file the setup writes a secret into (a password, a key, a token) is
+    /// made 0600 before the secret goes in: `cat >file <<EOF` under root's
+    /// umask makes a new file 0644, readable until a chmod after it
+    /// (security-review-2026-10-07.md SC-74; SR-37 and PA-179 for the
+    /// others). A quoted heredoc (`<<'EOF'`) expands nothing and is left out.
+    #[test]
+    fn a_setup_file_holding_a_secret_is_made_private_before_it_is_written() {
+        let script = repo_file("../../async-setup.sh");
+        let lines: Vec<&str> = script.lines().collect();
+        let start = regex::Regex::new(r#"cat >\s*"?([^"<\s]+)"?\s*<<-?\s*(\w+)\s*$"#).unwrap();
+        let secret = regex::Regex::new(r"\$\{?[A-Z_]*(PASSWORD|SECRET|TOKEN|_KEY|AUTHTOK)").unwrap();
+        let mut checked = 0;
+        let mut open = Vec::new();
+        for (index, line) in lines.iter().enumerate() {
+            let Some(found) = start.captures(line) else { continue };
+            let (path, tag) = (&found[1], &found[2]);
+            let body = lines[index + 1..].iter().take_while(|body| body.trim() != tag);
+            if !body.clone().any(|body| secret.is_match(body)) {
+                continue;
+            }
+            checked += 1;
+            let made = lines[index.saturating_sub(8)..index]
+                .iter()
+                .any(|before| before.contains("install -m 0600") && before.contains(path));
+            if !made {
+                open.push(format!("async-setup.sh:{}: {}", index + 1, line.trim()));
+            }
+        }
+        assert!(checked >= 3, "found only {checked} files with a secret; did the heredocs change?");
+        assert!(open.is_empty(), "made with the umask, then written with a secret:\n{}", open.join("\n"));
+    }
+
     /// The defaults used to be written out by hand in four places and drifted
     /// (remaining.md 8). `bootstrap/setup.rs` now reads `AppConfig::default()`;
     /// the settings table in async-setup.sh and the web form's

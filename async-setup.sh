@@ -2666,6 +2666,10 @@ configure_sssd() {
     return 1
   }
   bind_dn="cn=${AUTHENTIK_LDAP_BIND_USERNAME},ou=users,${AUTHENTIK_LDAP_BASE_DN}"
+  # Made 0600 before the bind password goes in: written under root's umask
+  # 022, the first one was 0644 until the chmod after it
+  # (security-review-2026-10-07.md SC-74).
+  install -m 0600 -o root -g root /dev/null /etc/sssd/sssd.conf
   cat >/etc/sssd/sssd.conf <<EOF
 [sssd]
 domains = ${SSSD_DOMAIN}
@@ -2713,7 +2717,6 @@ filter_users = root
 memcache_timeout = 0
 reconnection_retries = 3
 EOF
-  chmod 0600 /etc/sssd/sssd.conf
   systemctl disable --now sssd-nss.socket >/dev/null 2>&1 || true
   systemctl enable --now sssd
   sss_cache -E >/dev/null 2>&1 || true
