@@ -1282,28 +1282,7 @@ mod tests {
         );
     }
 
-    use super::{
-        build_media_transcript_units_from_text, chunk_text, run_extraction_command,
-        video_frame_timestamps,
-    };
-
-    /// The configured `pdf_to_text_timeout_seconds` / `soffice_timeout_seconds`
-    /// used to be accepted and ignored, so a wedged converter hung the worker
-    /// forever.
-    #[test]
-    fn extraction_command_is_killed_once_it_outlives_its_timeout() {
-        let error = run_extraction_command("sleep", &["30".to_string()], 1)
-            .expect_err("a command over its budget must fail");
-        assert!(error.contains("timed out"), "unexpected error: {error}");
-    }
-
-    #[test]
-    fn extraction_command_returns_output_within_its_timeout() {
-        let output =
-            run_extraction_command("echo", &["hello".to_string()], 10).expect("echo must succeed");
-        assert!(output.status.success());
-        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "hello");
-    }
+    use super::{build_media_transcript_units_from_text, chunk_text, video_frame_timestamps};
 
     #[test]
     fn chunk_text_splits_oversized_single_line() {

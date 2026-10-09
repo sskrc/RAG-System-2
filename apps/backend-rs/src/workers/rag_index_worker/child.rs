@@ -1,8 +1,10 @@
 //! The one way this worker starts a program (security-review-2026-10-06.md
 //! SR-38).
 //!
-//! pdftotext, soffice, ffprobe, ffmpeg and whisper.cpp read files anyone can
-//! upload. This process holds the full internal token, `QDRANT_API_KEY` and
+//! whisper.cpp reads WAVs made from files anyone can upload (pdftotext,
+//! soffice, ffprobe and ffmpeg read the files themselves, and start through
+//! `common::converter` as users of their own, security-review-2026-10-07.md
+//! SC-18). This process holds the full internal token, `QDRANT_API_KEY` and
 //! the AI token in its environment, and a child inherits all of it unless told
 //! otherwise: code run inside a parser had the keys for a getenv. Every child
 //! is made through [`contained`], which empties its environment down to what
@@ -60,12 +62,9 @@ mod tests {
         command.env("WHISPER_MARK", "set-after");
         let output = command.output().await.unwrap();
         let printed = String::from_utf8_lossy(&output.stdout).to_string();
-        // The document extraction's blocking runner.
-        let extracted = run_extraction_command("env", &[], 10).unwrap();
-        let extracted = String::from_utf8_lossy(&extracted.stdout).to_string();
         crate::common::env::set_for_test(SECRET, None);
 
-        for listing in [&printed, &extracted] {
+        for listing in [&printed] {
             assert!(!listing.contains(SECRET), "{listing}");
             assert!(!listing.contains("full-token-value"), "{listing}");
             assert!(listing.lines().any(|line| line.starts_with("PATH=")), "{listing}");
@@ -83,7 +82,8 @@ mod tests {
     }
 
     /// Every program this worker starts is built inside `contained`, or is a
-    /// converter (ffmpeg / ffprobe) started through `common::converter`,
+    /// converter (ffmpeg, ffprobe, pdftotext, soffice) started through
+    /// `common::converter`,
     /// which empties the environment itself (its own tests check); the
     /// embedding CLI, in `common`, clears its environment itself too. A new
     /// call site that builds a command any other way fails here.
@@ -111,10 +111,10 @@ mod tests {
                 }
             }
         }
-        // pdftotext/soffice and the two whisper.cpp binaries; ffprobe and
-        // ffmpeg for frames, ffmpeg for transcription.
-        assert!(contained_seen >= 3, "found only {contained_seen} commands; did the files move?");
-        assert!(converters_seen >= 3, "found only {converters_seen} converters; did the files move?");
+        // The two whisper.cpp binaries; ffprobe and ffmpeg for frames,
+        // ffmpeg for transcription, pdftotext and soffice.
+        assert!(contained_seen >= 2, "found only {contained_seen} commands; did the files move?");
+        assert!(converters_seen >= 5, "found only {converters_seen} converters; did the files move?");
 
         let embedding = std::fs::read_to_string(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/common/embedding_native.rs"),

@@ -1,7 +1,8 @@
 //! The one way this crate starts an external converter on a file it did not
 //! write: ffmpeg, ffprobe, ImageMagick, exiftool, heif-thumbnailer,
-//! JxrDecApp, rsvg-convert, realesrgan-ncnn-vulkan and yt-dlp
-//! (security-review-2026-10-06.md SR-44).
+//! JxrDecApp, rsvg-convert, realesrgan-ncnn-vulkan, yt-dlp
+//! (security-review-2026-10-06.md SR-44), and the index worker's pdftotext
+//! and soffice (security-review-2026-10-07.md SC-18).
 //!
 //! The backend runs as root, and an upload is enough to start these on the
 //! uploaded bytes. A converter that fell to a crafted file had everything
@@ -1634,8 +1635,7 @@ mod tests {
             ("src/common/code_sandbox.rs", "docker, for run_code's own sandbox (SR-27, SR-70)"),
             ("src/ai_chat/startup_benchmarks.rs", "the whisper.cpp / llama.cpp benchmarks, on the repository's sample"),
             ("src/api/smb.rs", "smbpasswd / pdbedit: the Samba accounts, no user file"),
-            ("src/workers/rag_index_worker/whisper.rs", "whisper.cpp in rag-index / rag-ai, through contained (SR-38)"),
-            ("src/workers/rag_index_worker/documents.rs", "pdftotext / soffice in rag-index, through contained (SR-38)"),
+            ("src/workers/rag_index_worker/whisper.rs", "whisper.cpp in rag-index / rag-ai, through contained (SR-38); on WAVs ffmpeg made (SC-18)"),
         ];
         let mut found = Vec::new();
         for (rel, path) in rust_sources() {

@@ -245,181 +245,89 @@ pub(super) fn extract_rtf_text(data: &[u8], mime: &str) -> DocumentTextResult {
     }
 }
 
-/// Run a text-extraction command, killing it once it outlives the configured
-/// timeout.
-///
-/// The timeouts from `RuntimeConfig` used to be accepted and then ignored, so
-/// a wedged `pdftotext`/`soffice` hung this worker indefinitely.
-pub(super) fn run_extraction_command(
-    program: &str,
-    args: &[String],
-    timeout_seconds: u64,
-) -> Result<std::process::Output, String> {
-    let mut command = contained(std::process::Command::new(program));
-    command.args(args).stdin(std::process::Stdio::null());
-    crate::common::process::run_blocking(command, Duration::from_secs(timeout_seconds.max(1)))
-        .map_err(|error| error.to_string())
-}
-
-pub(super) fn extract_pdf_text(source_path: &Path, timeout_seconds: u64) -> DocumentTextResult {
-    let Some(binary) = which("pdftotext") else {
-        return DocumentTextResult {
-            text: String::new(),
-            method: "pdftotext".to_string(),
-            warnings: vec!["pdftotext is not available".to_string()],
-        };
+/// What pdftotext or soffice printed, as a result: the text on success,
+/// what it said (or how it ended) otherwise.
+fn extraction_result(
+    method: &str,
+    output: Result<std::process::Output, crate::common::process::RunError>,
+    text: impl FnOnce(&str) -> String,
+) -> DocumentTextResult {
+    let failed = |warning: String| DocumentTextResult {
+        text: String::new(),
+        method: method.to_string(),
+        warnings: vec![warning],
     };
-
-    let args = vec![
-        "-layout".to_string(),
-        "-enc".to_string(),
-        "UTF-8".to_string(),
-        "-nopgbrk".to_string(),
-        source_path.to_string_lossy().to_string(),
-        "-".to_string(),
-    ];
-    let output = run_extraction_command(&binary, &args, timeout_seconds);
     match output {
         Ok(output) if output.status.success() => DocumentTextResult {
-            text: String::from_utf8_lossy(&output.stdout).trim().to_string(),
-            method: "pdftotext".to_string(),
+            text: text(&String::from_utf8_lossy(&output.stdout)),
+            method: method.to_string(),
             warnings: Vec::new(),
         },
         Ok(output) => {
             let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
             let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
-            let detail = if !stderr.is_empty() {
+            failed(if !stderr.is_empty() {
                 stderr
             } else if !stdout.is_empty() {
                 stdout
             } else {
-                format!("pdftotext exited with {}", output.status)
-            };
-            DocumentTextResult {
-                text: String::new(),
-                method: "pdftotext".to_string(),
-                warnings: vec![detail],
-            }
+                format!("{method} exited with {}", output.status)
+            })
         }
-        Err(error) => DocumentTextResult {
-            text: String::new(),
-            method: "pdftotext".to_string(),
-            warnings: vec![format!("pdftotext failed: {error}")],
-        },
+        Err(error) => failed(format!("{method} failed: {error}")),
     }
 }
 
+/// pdftotext and soffice start through the converter launcher, like ffmpeg:
+/// as a user of their own, in a workspace of their own, and from a worker
+/// that is not root, through the converter broker. They ran as this worker
+/// (rag-index), so one that a crafted document took over kept its HOME and
+/// scratch directory, and with them the documents of whoever was indexed
+/// after (security-review-2026-10-07.md SC-18).
+pub(super) fn extract_pdf_text(source_path: &Path, timeout_seconds: u64) -> DocumentTextResult {
+    if which("pdftotext").is_none() {
+        return DocumentTextResult {
+            text: String::new(),
+            method: "pdftotext".to_string(),
+            warnings: vec!["pdftotext is not available".to_string()],
+        };
+    }
+    // The PDF on stdin: a descriptor this worker opened. The stdin of a
+    // regular file seeks, which a PDF needs.
+    let mut command = crate::common::converter::Converter::new("pdftotext");
+    command
+        .args(["-layout", "-enc", "UTF-8", "-nopgbrk", "-", "-"])
+        .stdin_file(source_path);
+    let output = command.run_blocking(Duration::from_secs(timeout_seconds.max(1)));
+    extraction_result("pdftotext", output, |text| text.trim().to_string())
+}
+
 pub(super) fn extract_with_soffice(source_path: &Path, timeout_seconds: u64) -> DocumentTextResult {
-    let Some(binary) = which("soffice").or_else(|| which("libreoffice")) else {
+    let Some(program) = ["soffice", "libreoffice"].into_iter().find(|name| which(name).is_some()) else {
         return DocumentTextResult {
             text: String::new(),
             method: "soffice".to_string(),
             warnings: vec!["soffice is not available".to_string()],
         };
     };
-
-    let workspace = temp_workspace("rag-soffice");
-    // A profile of this run's own: the shared one stayed locked by a
-    // soffice that wedged, and every later document failed (SC-15).
-    let profile = url::Url::from_directory_path(workspace.path().join("profile"))
-        .map(|url| format!("-env:UserInstallation={url}"))
-        .unwrap_or_default();
-    let mut args = vec![
-        "--headless".to_string(),
-        "--convert-to".to_string(),
-        "txt:Text".to_string(),
-        "--outdir".to_string(),
-        workspace.path().to_string_lossy().to_string(),
-        source_path.to_string_lossy().to_string(),
-    ];
-    if !profile.is_empty() {
-        args.insert(0, profile);
-    }
-    let output = run_extraction_command(&binary, &args, timeout_seconds);
-    let result = match output {
-        Ok(output) if output.status.success() => {
-            let expected_names = vec![
-                source_path
-                    .with_extension("txt")
-                    .file_name()
-                    .map(|s| s.to_os_string()),
-                Some(std::ffi::OsString::from(format!(
-                    "{}.txt",
-                    source_path
-                        .file_stem()
-                        .and_then(|s| s.to_str())
-                        .unwrap_or("output")
-                ))),
-            ];
-            let mut found = None;
-            for candidate in expected_names.into_iter().flatten() {
-                let candidate_path = workspace.path().join(candidate);
-                if candidate_path.exists() {
-                    found = Some(candidate_path);
-                    break;
-                }
-            }
-            if found.is_none() {
-                if let Ok(entries) = std::fs::read_dir(workspace.path()) {
-                    for entry in entries.flatten() {
-                        if entry
-                            .path()
-                            .extension()
-                            .and_then(|s| s.to_str())
-                            .map(|ext| ext.eq_ignore_ascii_case("txt"))
-                            .unwrap_or(false)
-                        {
-                            found = Some(entry.path());
-                            break;
-                        }
-                    }
-                }
-            }
-            if let Some(path) = found {
-                match std::fs::read_to_string(&path) {
-                    Ok(text) => DocumentTextResult {
-                        text: normalize_whitespace(&text),
-                        method: "soffice".to_string(),
-                        warnings: Vec::new(),
-                    },
-                    Err(error) => DocumentTextResult {
-                        text: String::new(),
-                        method: "soffice".to_string(),
-                        warnings: vec![format!("failed to read soffice output: {error}")],
-                    },
-                }
-            } else {
-                DocumentTextResult {
-                    text: String::new(),
-                    method: "soffice".to_string(),
-                    warnings: vec!["soffice did not create a text file".to_string()],
-                }
-            }
-        }
-        Ok(output) => {
-            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-            let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
-            let detail = if !stderr.is_empty() {
-                stderr
-            } else if !stdout.is_empty() {
-                stdout
-            } else {
-                format!("soffice exited with {}", output.status)
-            };
-            DocumentTextResult {
-                text: String::new(),
-                method: "soffice".to_string(),
-                warnings: vec![detail],
-            }
-        }
-        Err(error) => DocumentTextResult {
-            text: String::new(),
-            method: "soffice".to_string(),
-            warnings: vec![format!("soffice failed: {error}")],
-        },
-    };
-    drop(workspace);
-    result
+    // soffice takes only a path: a copy in its workspace. `--cat` prints the
+    // text with the filter `--convert-to txt:Text` used, so nothing comes
+    // back as a file. The profile goes in the workspace, new each run
+    // (SC-15): `$HOME` is soffice's own expansion of the workspace it is
+    // given as HOME. Left to find its home, a converter uid with no account
+    // stops with "User installation could not be completed", or hangs.
+    let extension = source_path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .filter(|ext| ext.bytes().all(|byte| byte.is_ascii_alphanumeric()))
+        .unwrap_or("bin");
+    let name = format!("input.{extension}");
+    let mut command = crate::common::converter::Converter::new(program);
+    command
+        .copy_in(source_path, &name)
+        .args(["-env:UserInstallation=file://$HOME/profile", "--headless", "--cat", &name]);
+    let output = command.run_blocking(Duration::from_secs(timeout_seconds.max(1)));
+    extraction_result("soffice", output, normalize_whitespace)
 }
 
 pub(super) fn extract_document_text(
@@ -480,6 +388,61 @@ pub(super) fn which(program: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A one-page PDF that says `text`, with its cross-reference table.
+    fn pdf_saying(text: &str) -> Vec<u8> {
+        let stream = format!("BT /F1 24 Tf 20 60 Td ({text}) Tj ET");
+        let objects = [
+            "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 144] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>".to_string(),
+            format!("<< /Length {} >>\nstream\n{stream}\nendstream", stream.len()),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_string(),
+        ];
+        let mut pdf = b"%PDF-1.4\n".to_vec();
+        let mut offsets = Vec::new();
+        for (index, object) in objects.iter().enumerate() {
+            offsets.push(pdf.len());
+            pdf.extend(format!("{} 0 obj\n{object}\nendobj\n", index + 1).bytes());
+        }
+        let xref = pdf.len();
+        pdf.extend(format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).bytes());
+        for offset in offsets {
+            pdf.extend(format!("{offset:010} 00000 n \n").bytes());
+        }
+        pdf.extend(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", objects.len() + 1).bytes());
+        pdf
+    }
+
+    /// pdftotext and soffice start through the converter launcher (SC-18)
+    /// and still give the text: pdftotext reads the PDF on its stdin,
+    /// soffice a copy in its workspace and prints it with `--cat`.
+    #[test]
+    fn pdftotext_and_soffice_give_the_text_through_the_converter() {
+        let dir = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "rag-sc18-documents").unwrap();
+        if crate::common::converter::installed("pdftotext") {
+            let pdf = dir.path().join("input.pdf");
+            std::fs::write(&pdf, pdf_saying("Hello SC18 pdf")).unwrap();
+            let result = extract_pdf_text(&pdf, 60);
+            assert!(result.text.contains("Hello SC18 pdf"), "{result:?}");
+            assert!(result.warnings.is_empty(), "{result:?}");
+        } else {
+            crate::common::converter::skipped("pdftotext is not installed");
+        }
+        if crate::common::converter::installed("soffice") {
+            let rtf = dir.path().join("input.rtf");
+            std::fs::write(&rtf, "{\\rtf1\\ansi Hello SC18 soffice\\par}").unwrap();
+            let result = extract_with_soffice(&rtf, 120);
+            assert!(result.text.contains("Hello SC18 soffice"), "{result:?}");
+            // A file soffice could not read: an error, not an empty text.
+            let broken = dir.path().join("input.xls");
+            std::fs::write(&broken, [0u8; 64]).unwrap();
+            let result = extract_with_soffice(&broken, 120);
+            assert!(result.text.is_empty() && !result.warnings.is_empty(), "{result:?}");
+        } else {
+            crate::common::converter::skipped("soffice is not installed");
+        }
+    }
 
     /// The three OOXML entry-name patterns used to be compiled inside the
     /// per-entry loop. Hoisting them must not change which entries match.
