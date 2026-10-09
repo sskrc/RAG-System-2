@@ -1205,6 +1205,7 @@ pub(super) async fn execute_pending_operation(
         "mcp_call" => execute_mcp_operation(operation).await,
         READ_TOOL_KIND => execute_read_tool_operation(state, uid, operation).await,
         WEB_SEARCH_KIND => execute_web_search_operation(state, operation).await,
+        TASK_DELEGATE_KIND => execute_task_delegate_operation(state, uid, operation).await,
         "code_sandbox_save" => execute_code_sandbox_save(state, uid, operation).await,
         _ => Err(format!("unsupported operation kind: {kind}")),
     }

@@ -531,6 +531,126 @@ async fn run_subagent(run: &SubagentRun<'_>, spec: SubagentSpec, row: LlmModel) 
     outcome
 }
 
+/// The kind of the card a task becomes when a child runs on a row that
+/// confirms reads (security-review-2026-10-07.md SC-59).
+pub(super) const TASK_DELEGATE_KIND: &str = "task_delegate";
+
+/// For a task with a child on a row that wants each read confirmed (another
+/// node, by default), the card that stands for it, unless the policy runs it
+/// now. The prompt is the parent's to write, with what it has read in it,
+/// and it went to that row with no click: the read card stopped the child's
+/// own reads only. The card shows each prompt and the row, and pins the rows
+/// so that what runs after the click is what it showed.
+#[allow(clippy::too_many_arguments)]
+fn delegation_card(
+    call: &ParsedToolCall,
+    step: usize,
+    assignments: &[(SubagentSpec, LlmModel)],
+    selected_parent_path: &str,
+    parent_model_id: Option<&str>,
+    language: language::ReplyLanguage,
+    parent_has_read: bool,
+    approval: &ApprovalPolicy,
+) -> Option<ToolResult> {
+    if !assignments.iter().any(|(_, row)| row.confirm_reads) || approval.auto_reason(TASK_DELEGATE_KIND).is_some() {
+        return None;
+    }
+    let tasks = assignments
+        .iter()
+        .map(|(spec, row)| {
+            json!({
+                "description": spec.description,
+                "prompt": spec.prompt,
+                "agent": spec.agent,
+                "model_id": row.id,
+            })
+        })
+        .collect::<Vec<_>>();
+    let rows = assignments
+        .iter()
+        .map(|(_, row)| row.label.clone())
+        .collect::<Vec<_>>()
+        .join(", ");
+    let summary = format!("サブエージェント {} 件に依頼文を渡します ({rows})", assignments.len());
+    let mut pending = pending_operation(
+        TASK_DELEGATE_KIND,
+        json!({
+            "arguments": {"tasks": tasks},
+            "selected_parent_path": selected_parent_path,
+            "parent_model_id": parent_model_id,
+            "language": if language == language::ReplyLanguage::En { "en" } else { "ja" },
+            "parent_has_read": parent_has_read,
+        }),
+        rows,
+        TASK_TOOL_NAME.to_string(),
+        summary.clone(),
+        "依頼文は、読み取りを確かめる設定の行 (別のノードのモデル) に渡ります。読んだファイルの中身が入っていないか確かめてください。頼んでいない委任なら却下してください。",
+    );
+    if let Some(preview) = pending.get_mut("preview").and_then(Value::as_object_mut) {
+        preview.insert(
+            "arguments".to_string(),
+            Value::String(serde_json::to_string_pretty(&tasks).unwrap_or_else(|_| "[]".to_string())),
+        );
+    }
+    Some(ToolResult::pending(
+        TASK_TOOL_NAME,
+        &call.id,
+        step,
+        format!("{summary} ユーザーの確認待ちです。確認されると、報告が次のメッセージで届きます。"),
+        pending,
+    ))
+}
+
+/// Runs an approved delegation card: the tasks as the card showed them,
+/// their events dropped (the turn that asked is over), their reports handed
+/// back as the follow-up. A child's own card stops it, as in a turn.
+pub(super) async fn execute_task_delegate_operation(
+    state: &Arc<ApiState>,
+    uid: u32,
+    operation: &Value,
+) -> Result<Value, String> {
+    let args = operation.get("arguments").unwrap_or(&Value::Null);
+    let call = ParsedToolCall {
+        id: field_str(operation, "operation_id").unwrap_or("approved-task").to_string(),
+        name: TASK_TOOL_NAME.to_string(),
+        arguments: args.get("arguments").cloned().unwrap_or_else(|| json!({})),
+    };
+    let language = field_str(args, "language")
+        .and_then(language::ReplyLanguage::from_tag)
+        .unwrap_or_default();
+    let (tx, mut rx) = mpsc::channel::<Value>(64);
+    let drain = tokio::spawn(async move { while rx.recv().await.is_some() {} });
+    let approval = ApprovalPolicy {
+        full_access: false,
+        auto_kinds: HashSet::from([TASK_DELEGATE_KIND.to_string()]),
+    };
+    let result = run_task_tool(
+        state,
+        uid,
+        &call,
+        0,
+        field_str(args, "selected_parent_path").unwrap_or("/"),
+        field_str(args, "parent_model_id"),
+        &approval,
+        &tx,
+        language,
+        None,
+        args.get("parent_has_read").and_then(Value::as_bool).unwrap_or(true),
+    )
+    .await;
+    drop(tx);
+    let _ = drain.await;
+    let result = result?;
+    if let Some(error) = result.error.clone() {
+        return Err(error);
+    }
+    Ok(json!({
+        "status": "executed",
+        "action": TASK_DELEGATE_KIND,
+        "context": trim_text(&result.content, 16_000),
+    }))
+}
+
 /// Runs every task in `call`, at most `MAX_PARALLEL_TASKS` at once, and
 /// folds the reports into one tool result for the parent.
 #[allow(clippy::too_many_arguments)]
@@ -557,6 +677,9 @@ pub(super) async fn run_task_tool(
     for (index, spec) in specs.into_iter().enumerate() {
         let row = pick_subagent_row(&models, parent.as_ref(), spec.model_id.as_deref(), index)?;
         assignments.push((spec, row));
+    }
+    if let Some(card) = delegation_card(call, step, &assignments, selected_parent_path, parent_model_id, language, parent_has_read, approval) {
+        return Ok(card);
     }
     let run = SubagentRun {
         state,
@@ -749,6 +872,37 @@ mod tests {
             context_length: None,
             confirm_reads: false,
         }
+    }
+
+    /// SC-59: a task with a child on a row that confirms reads is a card
+    /// that shows each prompt and pins the row; one on rows that do not, or
+    /// with "always allow" or full access, runs.
+    #[test]
+    fn a_task_to_a_row_that_confirms_reads_is_a_card() {
+        let spec = |prompt: &str| SubagentSpec {
+            description: "調べる".to_string(),
+            prompt: prompt.to_string(),
+            agent: "explore".to_string(),
+            model_id: None,
+        };
+        let mut remote = row("remote", "node2");
+        remote.confirm_reads = true;
+        let call = ParsedToolCall { id: "c1".into(), name: TASK_TOOL_NAME.into(), arguments: json!({}) };
+        let ask = ApprovalPolicy { full_access: false, auto_kinds: HashSet::new() };
+        let assignments = vec![(spec("社外秘の本文: ..."), remote.clone()), (spec("other"), row("b", "gpu2"))];
+        let card = delegation_card(&call, 2, &assignments, "/", Some("a"), language::ReplyLanguage::Ja, true, &ask).unwrap();
+        let pending = card.pending_operation.unwrap();
+        assert_eq!(pending["kind"], TASK_DELEGATE_KIND);
+        assert!(pending["preview"]["arguments"].as_str().unwrap().contains("社外秘の本文"));
+        assert_eq!(pending["arguments"]["arguments"]["tasks"][0]["model_id"], "remote");
+        assert_eq!(pending["arguments"]["arguments"]["tasks"][1]["model_id"], "b");
+
+        let local_only = vec![(spec("x"), row("b", "gpu2"))];
+        assert!(delegation_card(&call, 2, &local_only, "/", Some("a"), language::ReplyLanguage::Ja, true, &ask).is_none());
+        let always = ApprovalPolicy { full_access: false, auto_kinds: HashSet::from([TASK_DELEGATE_KIND.to_string()]) };
+        assert!(delegation_card(&call, 2, &assignments, "/", Some("a"), language::ReplyLanguage::Ja, true, &always).is_none());
+        let full = ApprovalPolicy { full_access: true, auto_kinds: HashSet::new() };
+        assert!(delegation_card(&call, 2, &assignments, "/", Some("a"), language::ReplyLanguage::Ja, true, &full).is_none());
     }
 
     #[test]

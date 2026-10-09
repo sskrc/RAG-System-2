@@ -20,10 +20,12 @@ export const APPROVED_RESULT_CHARS = 4_000;
  * An approved read (a read tool on a row that confirms reads,
  * security-review-2026-10-06.md SR-25) passes on what the read tools return
  * in a turn (`DEFAULT_MAX_READ_CHARS`): the model reads the file this way.
- * So does an approved web search (a search after a read,
- * security-review-2026-10-07.md SC-51).
+ * So do an approved web search (a search after a read,
+ * security-review-2026-10-07.md SC-51) and an approved delegation (the
+ * children's reports, SC-59).
  */
 export const READ_RESULT_CHARS = 16_000;
+const READ_RESULT_KINDS = new Set(['read_tool', 'web_search', 'task_delegate']);
 const ERROR_DETAIL_CHARS = 700;
 
 export const truncateInlineText = (value: unknown, maxLength: number) => {
@@ -99,7 +101,7 @@ export const buildOperationFollowUpText = (
     if (detail) {
         const limit = outcome !== 'approved'
             ? ERROR_DETAIL_CHARS
-            : operation?.kind === 'read_tool' || operation?.kind === 'web_search' ? READ_RESULT_CHARS : APPROVED_RESULT_CHARS;
+            : READ_RESULT_KINDS.has(String(operation?.kind)) ? READ_RESULT_CHARS : APPROVED_RESULT_CHARS;
         lines.push(t('chat.prompts.operationResult', { detail: truncateInlineText(detail, limit) }));
     }
     lines.push(
