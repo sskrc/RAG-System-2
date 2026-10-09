@@ -261,7 +261,7 @@ pub(super) fn base_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef> {
     if media_conversion_tools_enabled {
         tools.push(tool_def_schema(
             "ffmpeg_convert",
-            "ffmpeg 変換の確認待ち操作を作成します。",
+            "ffmpeg 変換の確認待ち操作を作成します。1 回に 20 件まで。",
             object_schema(
                 json!({
                     "source": {"type": "string"},

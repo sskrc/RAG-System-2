@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 27 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 26 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 10 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、ループバックの AI サービスに認証が無い (SC-24) |
-| low | 17 | — |
+| low | 16 | — |
 
 出どころで分けると、次のとおり。
 
@@ -349,19 +349,6 @@ resolve_inode_by_path は lookup で名前が見つかった inode が check_vis
 検証 (候補との違いあり): 文言を分けていることは主張どおり (fs_helpers.rs:955-962、operations.rs:255-257 の mkdir の経路も同じ)。ただし辿り方は 1 段ずつで、見えない段に当たった時点で permission denied を返して止まる。だから、見えないフォルダの中の名前は、あってもなくても同じ permission denied になり、確かめられない。分かるのは『見えているディレクトリ (ゴーストトラバーサルで子孫から見えているものを含む) の直下に、見えない名前があるか』だけ。主張の『読めない他人のフォルダの中に』は、そのフォルダが子孫の共有などで見えている場合に限って成り立つ。比較: FUSE の lookup は見えない子に ENOENT を返して隠している (vfs/attr.rs:66-80) ので、チャットだけが食い違う。SR-54 の範囲は Web API の inode / uuid の経路で、チャットのパスの解決は plan にも prs にも出てこない (意図的な除外の記録は無い)。write_file は error.contains("permission denied") で既存を見分けて Err にしている (tools.rs:513) ので、文言をそろえるときは別に持つ必要がある (finder の fix のとおり)。low のまま。
 
 元の候補: CHAT-7
-
-### SC-58 ffmpeg_convert のカードは最初の 1 件だけを出し、承認すると件数に上限の無い sources を全部変換して書き込む
-
-- 攻撃者: プロンプトインジェクション
-- 場所: `apps/backend-rs/src/ai_chat/tools.rs:740-804`、`apps/backend-rs/src/ai_chat/operations.rs:465-563`、`apps/frontend-web/src/components/AIChat/ToolTraceView.tsx:488-510`
-
-dispatch_tool の ffmpeg_convert は source / sources / files を件数の上限なしに集め、全部を pending_args.sources に入れるが、カードの summary と target は `sources.first()` だけ (`ffmpeg 変換を開始します: <1 件目>`)。preview.arguments も無いので、画面のカードは残りの件数も path も出さない。execute_ffmpeg_operation は sources の全部について変換のジョブを起こし、それぞれ元と同じフォルダへ新しいファイルを書く。
-
-影響: 読んだ文書の指示で、利用者が『1 件の変換』と見て承認したカードが、利用者の書けるフォルダ全体の動画や音声を何百件も変換し、出力ファイルを書き散らす (ディスクと変換キューの消費)。上書きや削除は起きない。
-
-検証: 主張どおり (行番号は今の木で tools.rs:751-810)。dispatch は source / sources / files を件数の上限なしに集めて pending_args.sources に全部入れるが、target と summary は sources.first() だけ。カードの描画 (renderPendingOperation) は summary・diff・arguments (このカードには無い)・warning・target.path だけで、件数も 2 件目以降も出ない。execute_ffmpeg_operation は sort・dedup した全部について ensure_conversion_output_writable の後に start_job を起こし、元と同じフォルダへ新しい名前で書く。start_job にも件数や利用者ごとの上限は無い。書き込めるのは利用者が書けるフォルダだけで、上書き・削除は無い (変換 API で利用者自身ができることの範囲)。前回の扱い: plan の SR-4 は yt-dlp だけ、PA-321 は yt_dlp_download を 1 件に絞った件で、ffmpeg_convert の複数件を受け入れた記録は無い。同意の材料が欠ける (カードが範囲を偽る) ことと、ディスクと変換キューの消費。low のまま。
-
-元の候補: CHAT-10
 
 ### SC-60 stdio の MCP サーバーはバックエンドと同じ root で動くので、環境を外しても (SR-69) /proc の environ や backend.env から秘密を読め、モデルの引数も root の権限で処理される
 

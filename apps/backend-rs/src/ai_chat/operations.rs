@@ -462,6 +462,18 @@ pub(super) async fn ensure_conversion_output_writable(
     Ok(inode)
 }
 
+/// Most files one `ffmpeg_convert` card converts (SC-58).
+pub(super) const MAX_CONVERSIONS_PER_CARD: usize = 20;
+
+pub(super) fn check_conversion_count(count: usize) -> Result<(), String> {
+    if count > MAX_CONVERSIONS_PER_CARD {
+        return Err(format!(
+            "一度に変換できるのは {MAX_CONVERSIONS_PER_CARD} 件までです ({count} 件が指定されました)。分けて依頼してください。"
+        ));
+    }
+    Ok(())
+}
+
 pub(super) async fn execute_ffmpeg_operation(
     state: &Arc<ApiState>,
     uid: u32,
@@ -482,6 +494,7 @@ pub(super) async fn execute_ffmpeg_operation(
     if sources.is_empty() {
         return Err("source is required".to_string());
     }
+    check_conversion_count(sources.len())?;
     for source in &sources {
         if !source.starts_with('/') {
             return Err(
@@ -1236,6 +1249,54 @@ mod conversion_output_tests {
             .unwrap_err();
         assert!(err.contains("書き込み権限"), "{err}");
         assert!(ensure_conversion_output_writable(&state, 2000, "/bob/clip.mp4").await.is_ok());
+    }
+}
+
+#[cfg(test)]
+mod conversion_card_tests {
+    use super::*;
+    use crate::api::test_support::{make_inode, test_state};
+    use crate::common::metadata::ROOT_INODE;
+
+    /// SC-58: the card says how many files it converts and lists each one;
+    /// more than the cap is refused, at the card and at the click.
+    #[tokio::test]
+    async fn a_conversion_card_shows_every_file_and_has_a_cap() {
+        let state = test_state();
+        let folder = make_inode(2, ROOT_INODE, "mine", FileKind::Directory, 1000);
+        state.metadata.save_inode(Arc::new(folder)).unwrap();
+        state.metadata.link_child(ROOT_INODE, "mine", 2).unwrap();
+        for index in 0..=MAX_CONVERSIONS_PER_CARD {
+            let id = 10 + index as u64;
+            let name = format!("v{index:02}.mov");
+            state.metadata.save_inode(Arc::new(make_inode(id, 2, &name, FileKind::File, 1000))).unwrap();
+            state.metadata.link_child(2, &name, id).unwrap();
+        }
+        let call = |count: usize| ParsedToolCall {
+            id: "c1".into(),
+            name: "ffmpeg_convert".into(),
+            arguments: json!({
+                "sources": (0..count).map(|index| format!("/mine/v{index:02}.mov")).collect::<Vec<_>>(),
+                "target_format": "mp4",
+            }),
+        };
+        let card = dispatch_tool(&state, 1000, &call(3), 1, "/", None, None).await.unwrap();
+        let pending = card.pending_operation.unwrap();
+        let summary = pending["preview"]["summary"].as_str().unwrap();
+        assert!(summary.contains("3 件") && summary.contains("ほか 2 件"), "{summary}");
+        let listed = pending["preview"]["arguments"].as_str().unwrap();
+        assert_eq!(listed.lines().count(), 3, "{listed}");
+        assert!(listed.contains("/mine/v02.mov"));
+
+        let error = dispatch_tool(&state, 1000, &call(MAX_CONVERSIONS_PER_CARD + 1), 1, "/", None, None)
+            .await
+            .unwrap_err();
+        assert!(error.contains("20 件まで"), "{error}");
+        let mut too_many = pending.clone();
+        too_many["arguments"]["sources"] =
+            json!((0..=MAX_CONVERSIONS_PER_CARD).map(|index| format!("/mine/v{index:02}.mov")).collect::<Vec<_>>());
+        let error = execute_ffmpeg_operation(&state, 1000, &too_many).await.unwrap_err();
+        assert!(error.contains("20 件まで"), "{error}");
     }
 }
 

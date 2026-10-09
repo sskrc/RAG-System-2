@@ -756,11 +756,14 @@ pub(super) async fn dispatch_tool(
                 let mut out = parse_source_values(call.arguments.get("source"));
                 out.extend(parse_source_values(call.arguments.get("sources")));
                 out.extend(parse_source_values(call.arguments.get("files")));
+                out.sort();
+                out.dedup();
                 out
             };
             if sources.is_empty() {
                 return Err("ffmpeg source is required".to_string());
             }
+            check_conversion_count(sources.len())?;
             for source in &sources {
                 if !source.starts_with('/') {
                     return Err(
@@ -796,15 +799,29 @@ pub(super) async fn dispatch_tool(
                 .unwrap_or("/")
                 .to_string();
             let (_, name) = virtual_parent_and_name(&target);
-            let summary = format!("ffmpeg 変換を開始します: {target}");
-            let pending = pending_operation(
+            // Every file, not the first: the card said "convert <one file>"
+            // and the click converted all of them (SC-58).
+            let summary = if sources.len() == 1 {
+                format!("ffmpeg 変換を開始します ({target_format}): {target}")
+            } else {
+                format!(
+                    "ffmpeg 変換を開始します ({target_format}、{} 件): {target} ほか {} 件",
+                    sources.len(),
+                    sources.len() - 1
+                )
+            };
+            let mut pending = pending_operation(
                 "ffmpeg_convert",
                 pending_args,
                 target,
                 name,
                 summary.clone(),
-                "ffmpeg 変換は確認待ち操作です。",
+                "ffmpeg 変換は確認待ち操作です。変換後のファイルは、それぞれ元と同じフォルダに書かれます。",
             );
+            if let Some(preview) = pending.get_mut("preview").and_then(Value::as_object_mut) {
+                preview.insert("arguments".to_string(), Value::String(sources.join("\n")));
+                preview.insert("source_count".to_string(), json!(sources.len()));
+            }
             Ok(ToolResult::pending(
                 &call.name, &call.id, step, summary, pending,
             ))
