@@ -158,6 +158,8 @@ GPU を持つ別のマシンに、選んだ AI サービスだけ (Ollama / Yomi
 外に開くのは AI ゲートウェイの 1 ポート (`AI_GATEWAY_PORT`, 既定 28090) だけです。
 コンテナ内の Caddy が `/ollama/*` `/yomitoku/*` `/face/*` `/clip/*` `/whisper/*` を各サービスへ振り分け、`X-Internal-Token` が `FS_AI_INTERNAL_API_TOKEN` と一致しないリクエストは 403 で落とします (`GET /healthz` だけ無認証)。
 ゲートウェイを通ったリクエストも、ai-worker (Yomitoku・顔・CLIP) と whisper のサービスが同じトークンをもう一度確かめます。Ollama は自分ではトークンを確かめません (既定ではループバックでだけ待ち受けます。`OLLAMA_HOST`)。
+そこで、ゲートウェイは `/ollama/*` のうち推論と pull の経路 (`/api/{version,tags,ps,show,chat,generate,embed,embeddings,pull}` と `/v1/{models,chat/completions,completions,embeddings}`) だけを中継し、モデルを作る・写す・消す・送る経路 (`create`・`copy`・`delete`・`push`・`blobs`) は 403 にします。
+ノードの中では、Ollama のポートに接続できる利用者を nftables で root (バックエンド)・rag-index・caddy・ollama に限ります (`rag-ollama-guard.service` が `/etc/rag-system/ollama-guard.nft` を読み込む)。変換器や AI のサービスのパーサが乗っ取られても、ループバックから Ollama のモデルを書き換えられないようにするためです (security-review-2026-10-07.md SC-24)。利用者の uid はセットアップのときに書くので、利用者を足したらセットアップを流し直してください。
 
 ### AI ノード側
 

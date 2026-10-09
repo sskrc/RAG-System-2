@@ -1962,7 +1962,7 @@ install_base_packages() {
     build-essential pkg-config cmake ninja-build python3-dev libssl-dev libxml2-dev libxslt1-dev zlib1g-dev git \
     ffmpeg exiftool imagemagick librsvg2-bin heif-thumbnailer libjxr-tools libheif-plugin-libde265 poppler-utils libreoffice unoconv \
     va-driver-all vainfo \
-    fuse3 sssd sssd-ldap ldap-utils caddy tmux samba acl zstd \
+    fuse3 sssd sssd-ldap ldap-utils caddy tmux samba acl zstd nftables \
     libgl1 libglib2.0-0 libvulkan1 libvulkan-dev mesa-vulkan-drivers vulkan-tools glslc spirv-headers libgomp1 tzdata
 }
 
@@ -3790,10 +3790,19 @@ ai_gateway_caddy_block() {
   local service upstream routes=""
   while read -r service upstream; do
     [[ -n "$service" ]] || continue
+    local only=""
+    if [[ "$service" == "ollama" ]]; then
+      # Inference and pull only: with the AI token, the rest (create, copy,
+      # delete, push, blobs) changed the models every chat and caption used
+      # (security-review-2026-10-07.md SC-24).
+      only="
+            @not_served not path /api/version /api/tags /api/ps /api/show /api/chat /api/generate /api/embed /api/embeddings /api/pull /v1/models /v1/models/* /v1/chat/completions /v1/completions /v1/embeddings
+            respond @not_served \"not served through the AI gateway\" 403"
+    fi
     routes+="$(cat <<EOF
 
         # /${service}/api/... -> http://${upstream}/api/...
-        handle_path /${service}/* {
+        handle_path /${service}/* {${only}
             reverse_proxy ${upstream} {
                 header_up Host {upstream_hostport}
                 flush_interval -1
@@ -4449,6 +4458,53 @@ ai_unit_hide_lines() {
   return 0
 }
 
+# Ollama asks for no key, and anything on this host reached it: a converter
+# or a parser in rag-ai or rag-index that a crafted file took over could
+# delete models or make one under an existing name with its own SYSTEM prompt,
+# and so speak in every user's chat (security-review-2026-10-07.md SC-24).
+# The kernel lets only those that talk to it connect: root (the backend), the
+# index worker, Caddy (the AI gateway) and Ollama itself. IPAddressDeny= in
+# the units cannot: it goes by address, and rag-index and rag-ai reach other
+# services on the loopback. The uids are the ones there when the setup runs.
+write_ollama_guard() {
+  if [[ "${INSTALL_OLLAMA:-true}" != "true" ]]; then
+    systemctl disable --now rag-ollama-guard >/dev/null 2>&1 || true
+    rm -f /etc/systemd/system/rag-ollama-guard.service /etc/rag-system/ollama-guard.nft
+    return 0
+  fi
+  local port uids user
+  port="${OLLAMA_HOST##*:}"
+  [[ "$port" =~ ^[0-9]+$ ]] || die "OLLAMA_HOST のポートが分かりません: $OLLAMA_HOST"
+  uids="0"
+  for user in "$RAG_INDEX_USER" caddy ollama; do
+    id -u "$user" >/dev/null 2>&1 && uids+=", $(id -u "$user")"
+  done
+  install -d -m 0755 /etc/rag-system
+  cat >/etc/rag-system/ollama-guard.nft <<EOF
+destroy table inet rag_ollama_guard
+table inet rag_ollama_guard {
+  chain output {
+    type filter hook output priority filter; policy accept;
+    tcp dport ${port} fib daddr type local meta skuid != { ${uids} } reject with tcp reset
+  }
+}
+EOF
+  cat >/etc/systemd/system/rag-ollama-guard.service <<EOF
+[Unit]
+Description=RAG System: who may connect to Ollama
+Before=ollama.service rag-backend.service rag-index-worker.service caddy.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/rag-system/ollama-guard.nft
+ExecStop=/usr/sbin/nft destroy table inet rag_ollama_guard
+
+[Install]
+WantedBy=multi-user.target
+EOF
+}
+
 write_systemd_services() {
   log "Writing systemd services"
   ensure_ai_service_user
@@ -4768,7 +4824,12 @@ EOF
     systemctl disable --now rag-frontend-dev >/dev/null 2>&1 || true
   fi
 
+  write_ollama_guard
   systemctl daemon-reload
+  if [[ "${INSTALL_OLLAMA:-true}" == "true" ]]; then
+    systemctl enable rag-ollama-guard >/dev/null 2>&1
+    systemctl restart rag-ollama-guard
+  fi
   if [[ "${DEV_MODE:-false}" != "true" ]]; then
     systemctl enable rag-convert.socket
     systemctl restart rag-convert.socket

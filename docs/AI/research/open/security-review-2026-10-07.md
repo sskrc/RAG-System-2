@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 2 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 1 件。
 
 ## 件数
 
@@ -21,7 +21,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 1 | ループバックの AI サービスに認証が無い (SC-24)、Ollama のユニットに分離が無い (SC-25) |
+| medium | 0 | — |
 | low | 1 | — |
 
 出どころで分けると、次のとおり。
@@ -111,20 +111,6 @@ SC-4 は finder の critical を、検証役が high に下げた (スクリプ�
 ## high
 
 ## medium
-
-### SC-24 Ollama (と SearXNG) が認証なしで 127.0.0.1 に待ち、細工したファイルを解析するプロセス (rag-convert・rag-ai) からも管理の API まで届く
-
-- 攻撃者: 乗っ取られた AI ノード・AI ワーカー・変換器
-- 場所: `async-setup.sh:420`、`async-setup.sh:3208-3236`、`async-setup.sh:4167-4175`、`async-setup.sh:4288-4307`、`async-setup.sh:2326-2331`、`async-setup.sh:3630-3641`
-- 既知: 前回の修正の記録 (security-review-fixes-2026-10-06.md) の「気づいた別の問題」に書かれていた。今のコードでも成り立つ
-
-ollama.service は OLLAMA_HOST=127.0.0.1:11434 で待つが、Ollama は自分では認証しない (docs/setup.md もそう書く)。SearXNG も 127.0.0.1:8080 で認証なし。rag-ai / rag-index のユニット (ai_unit_sandbox_lines) にも rag-backend にも IPAddressDeny=・RestrictAddressFamilies= が無く、バックエンドが起動する変換器 (rag-convert) もバックエンドのネットワークをそのまま持つ。AI ゲートウェイは FS_AI_INTERNAL_API_TOKEN さえあれば /ollama/* を丸ごと (pull・create・delete・copy を含めて) 中継する。
-
-影響: 細工したファイルで変換器か AI サービスを乗っ取れば、Ollama のモデルを消す・取り替える (同じ名前で TEMPLATE / SYSTEM を書き換えたモデルを作る) ことができ、全利用者のチャットとキャプションに攻撃者の指示が入る (モデルの段のプロンプトインジェクション)。AI ノードを使う構成では、メインノードの rag-ai から盗んだ AI 用のトークンで、ゲートウェイ越しに AI ノードの Ollama も同じく書き換えられる。SearXNG は外向きの検索の踏み台になる。
-
-検証: コードの事実は主張どおり。ollama.service と override.conf は OLLAMA_HOST・OLLAMA_MODELS・OLLAMA_NO_CLOUD だけで、前に認証を置かない (Ollama が自分で鍵を持たないのは外の知識)。ai_unit_sandbox_lines にネットワークの指定は無い (リポジトリ全体で IPAddressDeny・RestrictAddressFamilies・PrivateNetwork は 0 件)。AI ゲートウェイ (AI ノードでは常に有効、847。メインノードでは AI_GATEWAY_ENABLED で任意) は PUBLIC_BIND_ADDRESS の AI_GATEWAY_PORT に公開され (4545-4546)、route の中で /healthz の後に X-Internal-Token の完全一致 (rand_b64 なので * の前方・後方一致は起きない) を見て、通った要求を handle_path /ollama/* で丸ごと中継する。経路の絞りは無く、/api/delete・/api/create・/api/copy・/api/push も通る。トークンを持つのは表の cbaiw (445): メインノードの backend・index-worker・ai-worker・whisper の env。SC-13 との切り分け: 変換器から 127.0.0.1:11434 に届く部分は SC-13 と同じ根。この候補で別に残るのは (1) サービスの側に認証が無いので、細工したファイルを扱う rag-index・rag-ai (どちらもバックエンドの内部 API などのためにループバックが要る) からも管理の API に届くこと、(2) ゲートウェイがトークンさえあれば管理の経路まで中継するので、メインノードの rag-index / rag-ai が乗っ取られると AI ノードの Ollama のモデルを消す・別名で取り込んで既存の名前に copy する・create で SYSTEM を差し替える、までできること。前提はパーサの任意コード実行なので medium のまま。finder の直し方の注意: rag-ai / rag-index は 127.0.0.1 のバックエンド・Qdrant・埋め込みに繋ぐので IPAddressDeny / IPAddressAllow (アドレス単位) では 11434 だけを塞げない。また backend と index worker は /api/pull を使う (model_pull.rs:109、ollama.rs:107) ので、ゲートウェイの許可一覧から pull を外すと AI ノードでの自動 pull が壊れる。SearXNG は 127.0.0.1 の公開で認証なしだが、届く者は外に直接も出られる (SC-13) ので、足す影響は小さい。
-
-元の候補: DEPLOY-3
 
 ## low
 

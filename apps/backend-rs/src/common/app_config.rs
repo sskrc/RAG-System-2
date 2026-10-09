@@ -328,6 +328,30 @@ mod tests {
         assert!(install.find("sandbox.conf").unwrap() < install.find("systemctl restart ollama").unwrap());
     }
 
+    /// Ollama asks for no key: the gateway passes inference and pull only,
+    /// and on the node only the users that talk to it may connect
+    /// (security-review-2026-10-07.md SC-24).
+    #[test]
+    fn ollama_is_reached_for_inference_by_its_own_clients_only() {
+        let script = repo_file("../../async-setup.sh");
+        let gateway = script.split("\nai_gateway_caddy_block() {\n").nth(1).expect("the gateway");
+        let gateway = &gateway[..gateway.find("\n# --- AI gateway").unwrap()];
+        let allowed = gateway.split("@not_served not path ").nth(1).expect("the allowed paths");
+        let allowed: Vec<&str> = allowed[..allowed.find('\n').unwrap()].split(' ').collect();
+        for path in ["/api/chat", "/api/pull", "/api/show", "/api/version", "/v1/chat/completions"] {
+            assert!(allowed.contains(&path), "{path}");
+        }
+        for path in ["/api/create", "/api/copy", "/api/delete", "/api/push"] {
+            assert!(!allowed.iter().any(|allowed| allowed.starts_with(path) || path.starts_with(allowed.trim_end_matches('*'))), "{path}");
+        }
+        assert!(allowed.iter().all(|path| !path.starts_with("/api/blobs")));
+        let guard = script.split("\nwrite_ollama_guard() {\n").nth(1).expect("the guard");
+        assert!(guard.contains("tcp dport ${port} fib daddr type local meta skuid != { ${uids} } reject with tcp reset"));
+        assert!(guard.contains("for user in \"$RAG_INDEX_USER\" caddy ollama; do"));
+        let services = script.split("\nwrite_systemd_services() {\n").nth(1).unwrap();
+        assert!(services.contains("\n  write_ollama_guard\n") && services.contains("systemctl restart rag-ollama-guard"));
+    }
+
     /// Samba locks an account after wrong passwords: through the LXD proxy
     /// every try comes from 127.0.0.1, so the count per account is the one
     /// limit there is (security-review-2026-10-07.md SC-75).
