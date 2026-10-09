@@ -466,6 +466,15 @@ pub(super) async fn ensure_conversion_output_writable(
     Ok(inode)
 }
 
+/// The formats a download may pick: over HTTP(S) (DASH included) or HLS that
+/// yt-dlp fetches itself. A page could name a format on rtmp, rtsp or an
+/// HLS that ffmpeg fetches, and the program yt-dlp handed it to connected
+/// straight to the address it named, past the egress proxy, which carries
+/// HTTP only (security-review-2026-10-07.md SC-48). With `--downloader
+/// native` and no live stream, nothing but yt-dlp itself fetches.
+pub(super) const YTDLP_VIDEO_FORMATS: &str = "bv*[protocol^=http]+ba[protocol^=http]/b[protocol^=http]/bv*[protocol=m3u8_native]+ba[protocol=m3u8_native]/b[protocol=m3u8_native]";
+pub(super) const YTDLP_AUDIO_FORMATS: &str = "ba[protocol^=http]/b[protocol^=http]/ba[protocol=m3u8_native]/b[protocol=m3u8_native]";
+
 /// Most files one `ffmpeg_convert` card converts (SC-58).
 pub(super) const MAX_CONVERSIONS_PER_CARD: usize = 20;
 
@@ -850,6 +859,12 @@ pub(super) async fn execute_yt_dlp_operation(
         // (security-review-2026-10-06.md SR-23).
         let target = checked_ytdlp_target(&target).await?;
         let mut ytdlp_args = vec![
+            // yt-dlp's own downloaders, and no live stream: what the egress
+            // proxy sees (security-review-2026-10-07.md SC-48).
+            "--downloader".to_string(),
+            "native".to_string(),
+            "--match-filter".to_string(),
+            "!is_live".to_string(),
             "--no-playlist".to_string(),
             "--no-progress".to_string(),
             "--no-warnings".to_string(),
@@ -886,13 +901,13 @@ pub(super) async fn execute_yt_dlp_operation(
             };
             ytdlp_args.extend([
                 "-f".to_string(),
-                "bestaudio/best".to_string(),
+                YTDLP_AUDIO_FORMATS.to_string(),
                 "--extract-audio".to_string(),
                 "--audio-format".to_string(),
                 audio_format.to_string(),
             ]);
         } else {
-            ytdlp_args.extend(["-f".to_string(), "bestvideo*+bestaudio/best".to_string()]);
+            ytdlp_args.extend(["-f".to_string(), YTDLP_VIDEO_FORMATS.to_string()]);
             if matches!(target_format_l.as_str(), "mp4" | "webm" | "mkv") {
                 ytdlp_args.extend(["--merge-output-format".to_string(), target_format_l.clone()]);
             }
@@ -1245,6 +1260,27 @@ mod conversion_output_tests {
             .unwrap_err();
         assert!(err.contains("書き込み権限"), "{err}");
         assert!(ensure_conversion_output_writable(&state, 2000, "/bob/clip.mp4").await.is_ok());
+    }
+}
+
+#[cfg(test)]
+mod ytdlp_format_tests {
+    use super::*;
+
+    /// SC-48: every alternative of the download formats names its protocol:
+    /// HTTP(S) or the HLS yt-dlp fetches itself.
+    #[test]
+    fn every_download_format_names_its_protocol() {
+        for formats in [YTDLP_VIDEO_FORMATS, YTDLP_AUDIO_FORMATS] {
+            for alternative in formats.split('/') {
+                for part in alternative.split('+') {
+                    assert!(
+                        part.ends_with("[protocol^=http]") || part.ends_with("[protocol=m3u8_native]"),
+                        "{part} in {formats}"
+                    );
+                }
+            }
+        }
     }
 }
 

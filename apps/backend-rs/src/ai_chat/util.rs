@@ -340,9 +340,12 @@ fn yt_dlp_command_candidates() -> Vec<YtDlpCommandCandidate> {
 /// lets only the public web's addresses and ports through
 /// (security-review-2026-10-06.md SR-23). yt-dlp follows redirects to any
 /// host and port and resolves names itself, so checking the URL first did not
-/// keep it off the loopback; the proxy checks each connection, redirects and
-/// the ffmpeg yt-dlp starts included. `AI_YTDLP_ALLOW_PRIVATE_URLS` turns the
-/// URL checks off, and the proxy with them.
+/// keep it off the loopback; the proxy checks each connection yt-dlp opens,
+/// redirects included. It carries HTTP only: a download fetches with
+/// yt-dlp's own downloaders (`--downloader native`) and only the formats on
+/// HTTP(S) or native HLS (`YTDLP_VIDEO_FORMATS`, SC-48), so that no other
+/// program connects past it. `AI_YTDLP_ALLOW_PRIVATE_URLS` turns the URL
+/// checks off, and the proxy with them.
 pub(super) async fn run_ytdlp_command<S>(args: &[S]) -> Result<std::process::Output, String>
 where
     S: AsRef<str>,

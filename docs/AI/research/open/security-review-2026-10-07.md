@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 17 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 16 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 5 | 変換器の分離の穴 (SC-16・SC-18)、/tmp の固定名 (SC-21)、ループバックの AI サービスに認証が無い (SC-24) |
-| low | 12 | — |
+| low | 11 | — |
 
 出どころで分けると、次のとおり。
 
@@ -198,20 +198,6 @@ ollama.service は User=ollama と PATH だけで、NoNewPrivileges・PrivateTmp
 検証: 今のコードで成り立つ。crate 全体で PR_SET_DUMPABLE を呼ぶのは bin/rag_index_worker.rs の forbid_inspection だけで、bin/whisper_service.rs の main は logging と runtime だけ。whisper サービスは rag-ai (EnvironmentFile=/etc/rag-system/whisper.env) で動き、ai_internal_api_token_from_env() でプロセスの環境の AI トークンを使う。whisper サービスの ffmpeg は Converter を通るが、root でないので resolve() が Identity::Keep を返し rag-ai のまま、whisper.cpp も contained() (環境を空にするだけ) で rag-ai のまま。dump 可の同じ uid のプロセスの /proc/<pid>/environ は yama に関係なく読める。Python の AI サービス (ai-worker) にも prctl は無い。AI トークンで届く backend の口は ensure_internal_or_ai_request の worker-config だけで、返すのは機能のスイッチ 5 つ (鍵は含まない)。パーサの任意コード実行が前提で、取れるのが限られた鍵なので low のまま。
 
 元の候補: CONVERT-6
-
-### SC-48 yt-dlp の中継 (egress_proxy) は HTTP(S) の接続しか覆わず、取得先のページが示す HTTP 以外のプロトコルの形式は ffmpeg などが中継を通らずに直接つなぐ
-
-- 攻撃者: プロンプトインジェクション
-- 場所: `apps/backend-rs/src/ai_chat/util.rs:392`、`apps/backend-rs/src/ai_chat/operations.rs:880`、`apps/backend-rs/src/common/egress_proxy.rs:1`、`apps/backend-rs/src/common/converter.rs:204`
-- 既知: SR-23 の修正の範囲の外に残っていた
-
-中継は yt-dlp に --proxy を渡すだけで、プロトコルを絞る形式の指定 (-f の [protocol^=http] など) や --downloader の制限が無い。yt-dlp がページの情報から選んだ形式が rtmp・rtsp などなら、外部の downloader (ffmpeg など) がその宛先へ直接 TCP でつなぎ、HTTP の中継の検査を通らない。変換器にネットワークの制限が無い (SC-13) ので、宛先がループバックや私設のアドレスでも止まらない。
-
-影響: 利用者が承認した公開ページの取得から、内部のアドレス・任意ポートへの非 HTTP の接続が出る (応答の読めないブラインドの接続に限られる)。SR-23 の中継が保証する範囲が文書より狭い。
-
-検証 (候補との違いあり): コードから言える範囲: 中継は run_ytdlp_in が yt-dlp に --proxy http://127.0.0.1:<port> を足すだけで、環境変数 (HTTP_PROXY など) は渡さず、ネットワークの名前空間も無い (SC-13)。中継は CONNECT と絶対形式の平文 HTTP だけを 80/443 の公開アドレスへ通す。ダウンロードの引数は -f 'bestvideo*+bestaudio/best' (音声は 'bestaudio/best') で protocol の条件が無く、--downloader / --external-downloader / --downloader-args / --hls-prefer-native の指定も無い (crate 全体の grep で 0 件。--ignore-config はテストの中だけ)。最初の URL は check_public_http_url_shape と validate_public_http_url で公開の http(s) に限られるが、形式の URL はページの内容が決める。なので『中継が覆うのは yt-dlp の HTTP(S) の層と、HTTP_PROXY を見る下位のプログラムの http/tls だけ』という核心は成り立ち、util.rs の注記『redirects and the ffmpeg yt-dlp starts included』は保証の範囲を言い過ぎている。主張と違う点: rtmp・rtmpe・rtsp・mms の形式の既定の downloader は ffmpeg ではなく rtmpdump と mpv/mplayer で、セットアップはどれも入れない (apt の一覧は ffmpeg・libreoffice など、yt-dlp は pip の専用 venv)。入っていなければ yt-dlp はその形式を失敗にし、つながない。残る経路は yt-dlp が非 HTTP の URL を ffmpeg (FFmpegFD) に渡す場合 (live の HLS/DASH・m3u8 の非 native・rtmp_ffmpeg) で、ffmpeg は HTTP_PROXY を http/tls にしか使わない。どの場合に FFmpegFD が選ばれるかは yt-dlp (2026.8.19 に固定) の中の判断で、リポジトリのコードからは確かめられない。前提 (確認待ちの承認・ページの内容・yt-dlp の内部の経路) が重なり、届いても応答の読めない接続に限られるので low のまま。
-
-元の候補: CONVERT-7
 
 ### SC-49 run_code のコンテナは、バックエンドが落ちたときや docker rm が 30 秒で終わらないときに数えられないまま残り、起動時の掃除も無い
 
