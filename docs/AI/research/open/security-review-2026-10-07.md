@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 33 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 32 件。
 
 ## 件数
 
@@ -21,7 +21,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 11 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、AI チャットの外への経路 (SC-19) |
+| medium | 10 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、ループバックの AI サービスに認証が無い (SC-24) |
 | low | 22 | — |
 
 出どころで分けると、次のとおり。
@@ -207,19 +207,6 @@ contained() は環境を空にするだけで利用者を替えず、HOME と XD
 検証: 今のコードで成り立つ。contained() は clear_environment を呼ぶだけで利用者を替えず、process.rs の表は HOME・USER・LOGNAME・TMPDIR と XDG_ の接頭辞を残す。索引ワーカーの ffmpeg は Converter を通るが、rag-index は root でないので resolve() が Identity::Keep を返し rag-index のまま。rag-index は --home-dir /var/lib/rag-index の system user で、ユニットは User=rag-index・ReadWritePaths=/var/lib/rag-index と data/tmp/index・BindPaths で、HOME は再起動をまたいで残る (PrivateTmp で消えるのは /tmp だけ)。soffice の引数は --headless --convert-to txt:Text --outdir <作業場所> <入力> だけで -env:UserInstallation が無いので、プロファイルは HOME の下に置かれ全実行で共有される。文書の写しと抽出の出力は temp_workspace (data/tmp/index/<prefix>-<uuid>) に rag-index の持ち物として置かれ、ワーカーは出力を名前で読む (extract_with_soffice の expected_names と read_dir)。親の索引ワーカーは forbid_inspection で dump 不可 (SR-38) だが、子どうし・後の子は同じ uid で dump 可なので、残った子孫やプロファイルの書き換えから後の文書の写しを読み、出力を差し替えられる。子孫は process_group も killpg も無いので期限でも残る (SC-15)。前提はパーサの任意コード実行なので medium のまま。
 
 元の候補: CONVERT-10
-
-### SC-19 MCP のツールは既定で確認待ちにならず、モデルが決めた引数をそのまま外部の MCP サーバーへ送る
-
-- 攻撃者: プロンプトインジェクション
-- 場所: `apps/backend-rs/src/ai_chat/mcp.rs:240-244`、`apps/backend-rs/src/ai_chat/mcp.rs:1080-1098`、`apps/backend-rs/src/ai_chat/mcp.rs:1432-1484`、`apps/backend-rs/src/ai_chat/tools.rs:1025-1031`
-
-McpServerSpec::from_value の require_approval は requireApproval が無ければ false (unwrap_or(false))。call_tool は mapping.require_approval が false なら execute_named_tool を即座に呼ぶ。resource_tools / prompt_tools のメタツール (read_resource の uri、get_prompt の arguments) も同じ既定を継ぐ。
-
-影響: 管理者が MCP サーバー (メール・チャット・チケット・HTTP 取得など) を requireApproval 無しで足すと、読んだファイルや Web の中身に書かれた指示で、モデルが読んだ内容を引数に入れて外部へ送る・外部の状態を変える呼び出しが、利用者のクリック無しに走る。ask モードでも止まらない。
-
-検証: コードは主張どおり。require_approval は requireApproval が無ければ false (mcp.rs:240-244)、call_tool は false なら execute_named_tool を即実行 (1087-1097)、resource/prompt のメタツールも同じフラグを継ぐ。READ_TOOLS (approval.rs:137-151) に mcp__ は無く confirm_reads の行でもカードにならない。general の子は MCP のツールを全部受け取る (subagent.rs:224-226)。登録できるのは管理者だけ: 定義の出所は AI_MCP_CONFIG_JSON / AI_MCP_CONFIG_PATH の env (mcp.rs:820-839) だけで、backend.env (0600 root) に setup が書く (async-setup.sh:386 の既定は {})。Web の設定画面からは変えられない。前回の扱い: plan の『着手前に決めたこと』にも prs の段 3 の『方針の表と違うところ』にも MCP の既定の承認の判断は無い。SR-26・SR-66 は『requireApproval=true で設定していること』を前提に置き、既定値そのものは検討していない (意図的に範囲外にした記録は無く、抜け)。AI_Chat.md は requireApproval=true の挙動と『信頼できる MCP サーバーだけを設定』とだけ書き、既定が確認なしであることも、例示の定義 (requireApproval 無し) がそのまま確認なしになることも書いていない。severity: 既定の構成 ({}) では経路が無く、管理者が送信系のツールを持つ MCP サーバーを requireApproval 無しで足した構成が要る。その構成ではプロンプトインジェクションで承認なしの外部送信 (high の型) になるので、珍しい構成として medium のまま (SR-26 と同じ理屈)。
-
-元の候補: CHAT-1
 
 ### SC-21 写真のプレビューの代わりの置き場 (/tmp/rag_photo_previews・/tmp/rag_photo_heic_high_quality) は名前が決まっていて、既にあるディレクトリの持ち主と種類を確かめずに使う。そのうえ書き込みの一部と配信が symlink を辿るので、先にディレクトリを作ったローカルの利用者が、root による任意のファイルの切り詰め・上書きと、root で読んだファイルの配信を起こせる
 

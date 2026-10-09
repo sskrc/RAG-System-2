@@ -169,9 +169,21 @@ struct McpServerSpec {
     expose_resources: bool,
     expose_prompts: bool,
     require_approval: bool,
+    /// Tools (by the server's name for them, meta-tools included) that run
+    /// without a card although the server asks for one.
+    auto_approve: HashSet<String>,
 }
 
 impl McpServerSpec {
+    /// Whether a call of `tool` waits for the user's card. Every MCP tool
+    /// does unless the admin's definition lets it go: with no
+    /// `requireApproval` it ran at once, and a prompt injection could send
+    /// what the chat had read through any tool the server has
+    /// (security-review-2026-10-07.md SC-19).
+    fn requires_approval(&self, tool: &str) -> bool {
+        self.require_approval && !self.auto_approve.contains(tool)
+    }
+
     fn from_value(server_name: &str, spec: &Value) -> Option<Self> {
         let obj = spec.as_object()?;
         if obj.get("enabled").and_then(Value::as_bool) == Some(false)
@@ -245,13 +257,18 @@ impl McpServerSpec {
                 .get("requireApproval")
                 .or_else(|| obj.get("require_approval"))
                 .and_then(Value::as_bool)
-                .unwrap_or(false),
+                .unwrap_or(true),
+            auto_approve: value_string_list(obj.get("autoApprove").or_else(|| obj.get("auto_approve")))
+                .into_iter()
+                .collect::<HashSet<_>>(),
         })
     }
 
     fn to_value(&self) -> Value {
         let allow_tools = self.allow_tools.iter().cloned().collect::<Vec<_>>();
         let deny_tools = self.deny_tools.iter().cloned().collect::<Vec<_>>();
+        let mut auto_approve = self.auto_approve.iter().cloned().collect::<Vec<_>>();
+        auto_approve.sort();
         json!({
             "name": self.name,
             "transport": self.transport,
@@ -265,6 +282,7 @@ impl McpServerSpec {
             "expose_resources": self.expose_resources,
             "expose_prompts": self.expose_prompts,
             "require_approval": self.require_approval,
+            "auto_approve": auto_approve,
         })
     }
 }
@@ -951,10 +969,11 @@ impl McpHost {
                                 .and_then(Value::as_str)
                                 .unwrap_or("tool")
                                 .to_string(),
+                            // Unsaid is asked (SC-19).
                             require_approval: metadata
                                 .get("requires_approval")
                                 .and_then(Value::as_bool)
-                                .unwrap_or(false),
+                                .unwrap_or(true),
                         };
                         tool_map.insert(name, mapping);
                         tools.push(tool);
@@ -1027,9 +1046,9 @@ impl McpHost {
                     "parameters": params,
                     "mcp": {
                         "server": server_name,
+                        "requires_approval": spec.requires_approval(&name),
                         "tool": name,
                         "kind": "tool",
-                        "requires_approval": spec.require_approval,
                     }
                 }))
             }));
@@ -1054,7 +1073,7 @@ impl McpHost {
                     })
                 }));
             }
-            tools.extend(resource_tools(server_name, spec.require_approval));
+            tools.extend(resource_tools(server_name, |tool| spec.requires_approval(tool)));
         }
         if spec.expose_prompts && client.server_has_prompts().unwrap_or(false) {
             if let Ok(list) = client.request_prompt_list(None).await {
@@ -1065,7 +1084,7 @@ impl McpHost {
                     })
                 }));
             }
-            tools.extend(prompt_tools(server_name, spec.require_approval));
+            tools.extend(prompt_tools(server_name, |tool| spec.requires_approval(tool)));
         }
         client.shut_down().await.ok();
         Ok(DiscoveredServer {
@@ -1429,7 +1448,7 @@ pub(super) fn merge_json_values(base: &mut Value, override_value: Value) {
     }
 }
 
-pub(super) fn resource_tools(server_name: &str, require_approval: bool) -> Vec<Value> {
+pub(super) fn resource_tools(server_name: &str, require_approval: impl Fn(&str) -> bool) -> Vec<Value> {
     vec![
         json!({
             "name": format!("mcp__{}__list_resources", safe_name_with_fallback(server_name, "server")),
@@ -1439,7 +1458,7 @@ pub(super) fn resource_tools(server_name: &str, require_approval: bool) -> Vec<V
                 "server": server_name,
                 "tool": "list_resources",
                 "kind": "resource_list",
-                "requires_approval": require_approval,
+                "requires_approval": require_approval("list_resources"),
             }
         }),
         json!({
@@ -1450,13 +1469,13 @@ pub(super) fn resource_tools(server_name: &str, require_approval: bool) -> Vec<V
                 "server": server_name,
                 "tool": "read_resource",
                 "kind": "resource_read",
-                "requires_approval": require_approval,
+                "requires_approval": require_approval("read_resource"),
             }
         }),
     ]
 }
 
-pub(super) fn prompt_tools(server_name: &str, require_approval: bool) -> Vec<Value> {
+pub(super) fn prompt_tools(server_name: &str, require_approval: impl Fn(&str) -> bool) -> Vec<Value> {
     vec![
         json!({
             "name": format!("mcp__{}__list_prompts", safe_name_with_fallback(server_name, "server")),
@@ -1466,7 +1485,7 @@ pub(super) fn prompt_tools(server_name: &str, require_approval: bool) -> Vec<Val
                 "server": server_name,
                 "tool": "list_prompts",
                 "kind": "prompt_list",
-                "requires_approval": require_approval,
+                "requires_approval": require_approval("list_prompts"),
             }
         }),
         json!({
@@ -1477,7 +1496,7 @@ pub(super) fn prompt_tools(server_name: &str, require_approval: bool) -> Vec<Val
                 "server": server_name,
                 "tool": "get_prompt",
                 "kind": "prompt_get",
-                "requires_approval": require_approval,
+                "requires_approval": require_approval("get_prompt"),
             }
         }),
     ]
@@ -1559,6 +1578,30 @@ mod card_tests {
             kind: "tool".to_string(),
             require_approval: true,
         }
+    }
+
+    /// SC-19: a definition that says nothing about approval asks before
+    /// every call, meta-tools included; the admin lets a server go with
+    /// `requireApproval: false`, or named tools with `autoApprove`.
+    #[test]
+    fn an_mcp_tool_waits_for_a_card_unless_the_admin_lets_it_go() {
+        let spec = |extra: Value| {
+            let mut definition = json!({"command": "mail-server"});
+            definition.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            McpServerSpec::from_value("mail", &definition).unwrap()
+        };
+        let unsaid = spec(json!({}));
+        assert!(unsaid.requires_approval("send"));
+        assert!(unsaid.requires_approval("read_resource"));
+        let meta = resource_tools("mail", |tool| unsaid.requires_approval(tool));
+        assert!(meta.iter().all(|tool| tool["mcp"]["requires_approval"] == true));
+
+        assert!(!spec(json!({"requireApproval": false})).requires_approval("send"));
+        let some = spec(json!({"autoApprove": ["search", "list_resources"]}));
+        assert!(!some.requires_approval("search"));
+        assert!(!some.requires_approval("list_resources"));
+        assert!(some.requires_approval("send"));
+        assert_eq!(some.to_value()["auto_approve"], json!(["list_resources", "search"]));
     }
 
     /// security-review-2026-10-06.md SR-26: the card shows what the call
