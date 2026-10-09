@@ -23,6 +23,8 @@
 ./async-setup.sh settings --toml
 ```
 
+リポジトリ直下の設定ファイル (`*.toml`・`*.env` と、その `.bak` などの写し) は、名前を問わず鍵やトークンを持つものとして扱います。`.gitignore` で無視し、`git-update.sh` は追加を断り、コンテナへ送るペイロードにも入れません。追跡するのは `*.example` だけです (security-review-2026-10-07.md SC-78)。
+
 ## セットアップの流れ
 
 ### ホスト側

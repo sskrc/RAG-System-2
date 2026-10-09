@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 9 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 8 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 2 | ループバックの AI サービスに認証が無い (SC-24)、Ollama のユニットに分離が無い (SC-25) |
-| low | 7 | — |
+| low | 6 | — |
 
 出どころで分けると、次のとおり。
 
@@ -194,19 +194,6 @@ AUTHENTIK_BOOTSTRAP_TOKEN は configure_authentik.py が Authentik を構成す�
 検証: リポジトリから言えること: configure_authentik.py は AUTHENTIK_BOOTSTRAP_TOKEN を Bearer に使うだけで、終わっても失効・回転させない (token の grep は 16-17 の 2 行と OIDC の項目だけ)。compose は authentik-server と worker の environment に毎回渡し (2398・2421)、写しはデータディレクトリの system/setup-secrets.env (0600 root、2240-2253) とホストの secrets.env にある。Caddy の Authentik のブロックは経路を絞らずに 127.0.0.1:9000 へ中継する (3935-3941)。前提 (外の知識): Authentik はこの値で akadmin の API 用トークンを期限なしで作る。毎起動で bootstrap が当て直されるかどうか (失効させても戻るか) は版次第で、この木からは決められない。影響の幅: 同じ写しには AUTHENTIK_BOOTSTRAP_PASSWORD (akadmin のパスワード) と FS_INTERNAL_API_TOKEN も入っているので、写しが漏れた時点で別の経路でも全権に届く。このトークンが足すのは『セットアップの後に akadmin のパスワードを変えても API の全権が残る』ことだけ。/api/v3 はフローの実行 (/api/v3/flows/executor/) にも使うので経路ごと塞ぐことはできない。low のまま。
 
 元の候補: DEPLOY-8
-
-### SC-78 文書が案内する任意の名前の設定ファイル (my-config.toml など) は .gitignore にも git-update.sh の拒否にも掛からず、使っていない別の設定はコンテナへのペイロードにも入る
-
-- 攻撃者: 未認証のインターネット利用者 (リポジトリを読める者)
-- 場所: `.gitignore:12-17`、`git-update.sh:47-53`、`async-setup.sh:1329-1355`、`docs/setup.md:16-17`
-
-.gitignore が無視するのは rag-deploy.env / rag-dev.env / rag-dev.env.bak / rag-deploy.toml / rag-dev.toml と *.secrets.env だけ。docs/setup.md は `./async-setup.sh --dev my-config.toml` と任意の名前を案内する。git-update.sh の拒否は *.secrets.env・*.pem・*.key・id_rsa*・*.env で、*.toml を見ない。build_and_push_payload_archive の除外は rag-*.toml・rag-*.env*・*.secrets.env と今使う設定の名前だけなので、同じディレクトリにある別の名前の設定 (本番用と dev 用を分けた場合など) は /opt/rag-system に 0644 (umask 022) で展開される。
-
-影響: rag-deploy / rag-dev 以外の名前の設定を使うと、git-update.sh --include-untracked で API の鍵や AI 用のトークンがコミット・push されうる。別の名前の設定が同じディレクトリにあれば、その秘密がコンテナの /opt/rag-system に誰でも読める形で置かれ、rag-ai や変換器から読める。
-
-検証: 今のコードで成り立つ。.gitignore は rag-deploy.env・rag-dev.env・rag-dev.env.bak・rag-deploy.toml・rag-dev.toml と *.secrets.env だけ (rag-*.toml の一般形も無い)。docs/setup.md:17 は `--dev my-config.toml` と任意の名前を案内する。git-update.sh の拒否は *.secrets.env・*.pem・*.key・id_rsa* と example 等を除く *.env だけで *.toml を見ず、--include-untracked では git ls-files --others --exclude-standard の全部を対象にする。ペイロードの tar の除外は rag-*.toml・rag-*.env*・*.secrets.env と今の設定の名前 (と同名の secrets) だけなので、rag- で始まらない別の設定は本番の /opt/rag-system に入り、unpack_repo の umask 022 と --no-same-permissions で 0644 になる。rag-deploy.toml.example は AI ノードの FS_AI_INTERNAL_API_TOKEN と行の api_key・OPENAI_API_KEY を設定ファイルに手で書く例を示すので、設定ファイルに秘密が入るのは想定どおり。前提は運用者が既定以外の名前の設定を作ることと、--include-untracked で流すこと (または 2 つの設定を同じディレクトリに置くこと) なので low のまま。
-
-元の候補: DEPLOY-10
 
 ### SC-79 dev の構成では /opt/rag-system がホストのリポジトリ (コンテナの uid 1000 の物) で、root と rag-ai がそこからコードを読み、ビルドし、実行する
 

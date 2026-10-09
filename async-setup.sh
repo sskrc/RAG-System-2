@@ -1358,6 +1358,10 @@ build_and_push_payload_archive() {
   # kept the host user's uid, i.e. a user inside the container (PA-179).
   # The entries are recorded as root's; unpack_repo also refuses the owners
   # (--no-same-owner), so an older archive cannot bring them back (SR-82).
+  # Every settings file at the top goes too, whatever its name: another one
+  # beside the one in use (one for production, one for dev) reached
+  # /opt/rag-system 0644 with its keys (security-review-2026-10-07.md SC-78).
+  # Anchored and not across '/', so a Cargo.toml below stays.
   local config_name="${CONFIG_FILE##*/}"
   tar -C "$SCRIPT_DIR" \
     --exclude='rag-*.toml' \
@@ -1383,6 +1387,11 @@ build_and_push_payload_archive() {
     --exclude='setup-run*.log' \
     --exclude='setup-*.log' \
     --exclude='参考資料' \
+    --anchored --no-wildcards-match-slash \
+    --exclude='./*.toml' \
+    --exclude='./*.toml.*' \
+    --exclude='./*.env' \
+    --exclude='./*.env.*' \
     --owner=0 --group=0 --numeric-owner \
     -czf "$archive" .
 

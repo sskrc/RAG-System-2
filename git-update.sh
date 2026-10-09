@@ -51,6 +51,13 @@ for f in "${files[@]}"; do
     *.secrets.env|*.pem|*.key|id_rsa*) bad+=("$f (秘密らしいファイル)") ;;
     *.env) [[ "$f" == *example* || "$f" == *sample* || "$f" == *template* ]] || bad+=("$f (.env は追跡しない)") ;;
   esac
+  # 直下の設定ファイルは名前を問わず鍵やトークンを持つ (docs/setup.md は
+  # --dev my-config.toml のように任意の名前を案内する。SC-78)。
+  case "$f" in
+    */*) ;;
+    *.toml|*.toml.*|*.env.*)
+      [[ "$f" == *example* || "$f" == *sample* || "$f" == *template* ]] || bad+=("$f (設定ファイルは追跡しない)") ;;
+  esac
   if [[ -f "$f" ]]; then
     size="$(stat -c %s "$f")"
     (( size > limit )) && bad+=("$f ($((size / 1024 / 1024)) MB > ${max_mb} MB)")
