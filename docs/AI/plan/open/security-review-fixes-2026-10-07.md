@@ -16,9 +16,9 @@
 | 6 | ファイル API・共同編集・ストレージ | 11 | 11 |
 | 7 | 写真の可視性と流すもの | 9 | 9 |
 | 8 | AI チャット | 11 | 11 |
-| 9 | 変換器と子プロセス | 12 | 2 |
+| 9 | 変換器と子プロセス | 12 | 3 |
 | 10 | 構築と配置 | 11 | 1 |
-| 計 | | 80 | 60 |
+| 計 | | 80 | 61 |
 
 ## 進め方
 
@@ -190,7 +190,7 @@
 | --- | --- | --- | --- |
 | SC-15 | medium | 子を process_group(0) で起動し、期限と終了で killpg する。読むスレッドの join にも期限を付ける。soffice には実行ごとの UserInstallation を渡し、抽出は spawn_blocking に出す | ✅ |
 | SC-14 | medium | 変換器の stdout に呼び手ごとの上限を持たせ、超えたら止めて失敗にする。stderr は末尾だけ残す | ✅ |
-| SC-12 | medium | 変換ごとに、予約した範囲の uid で動かす。終わったら killpg で子孫を残さない (決めること 2) | ⬜ |
+| SC-12 | medium | 変換ごとに、予約した範囲の uid で動かす。終わったら killpg で子孫を残さない (決めること 2) | ✅ |
 | SC-13 | medium | 変換器を、起動時に作った空のネットワーク名前空間に入れる (yt-dlp だけ除く。決めること 2) | ⬜ |
 | SC-17 | medium | 変換器に RLIMIT_NPROC・RLIMIT_FSIZE・RLIMIT_CORE=0 と、呼び手ごとの RLIMIT_AS を付ける。委譲した子の cgroup で TasksMax・MemoryMax を分ける (決めること 2) | ⬜ |
 | SC-48 | low | yt-dlp の形式の選択を HTTP(S) と m3u8_native に限り、外部の downloader と live を断る | ⬜ |

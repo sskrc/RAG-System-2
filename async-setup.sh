@@ -4359,8 +4359,10 @@ EOF
   # the way to it, here and in the backend) is 0755 for Samba and the host's
   # users. No mount namespace: the FUSE mount it makes has to be seen by
   # everyone (security-review-2026-10-06.md SR-16). The converters it starts
-  # on uploaded files run as rag-convert, handed the files as descriptors,
-  # with a workspace of their own each (ensure_converter_user, SR-44).
+  # on uploaded files run with rag-convert's groups, handed the files as
+  # descriptors, with a workspace of their own each (ensure_converter_user,
+  # SR-44), as a uid of that workspace's own above 3000000 (no account: root
+  # may become it; security-review-2026-10-07.md SC-12).
   cat >/etc/systemd/system/rag-backend.service <<EOF
 [Unit]
 Description=RAG System Backend

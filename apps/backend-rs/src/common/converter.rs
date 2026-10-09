@@ -71,6 +71,122 @@ const CONVERTER_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:
 /// hold: a picture for a tool that takes only a path.
 pub const COPY_IN_MAX_BYTES: u64 = 1024 * 1024 * 1024;
 
+/// The uids a workspace's converters run as, one per workspace while it
+/// lives: `CONVERTER_UID_BASE` and the `CONVERTER_UID_COUNT - 1` above it.
+/// Every converter ran as the one converter user, so one that a crafted file
+/// took over could read and replace the files of every other converter
+/// running then or later, and wait for them with what it left running
+/// (security-review-2026-10-07.md SC-12). Root may become a uid no account
+/// has; none of these has one, and they sit above the directory's users
+/// (`AUTHENTIK_LDAP_UID_START`) and groups (`AUTHENTIK_LDAP_GID_START`).
+const CONVERTER_UID_BASE: u32 = 3_000_000;
+const CONVERTER_UID_COUNT: u32 = 4096;
+
+/// Which converter uids are taken, and where the next search starts: they
+/// are handed out in turn, so a uid comes back as late as it can.
+struct UidPool {
+    next: u32,
+    taken: std::collections::HashSet<u32>,
+}
+
+fn uid_pool() -> &'static std::sync::Mutex<UidPool> {
+    static POOL: OnceLock<std::sync::Mutex<UidPool>> = OnceLock::new();
+    POOL.get_or_init(|| std::sync::Mutex::new(UidPool { next: 0, taken: std::collections::HashSet::new() }))
+}
+
+/// Whether this process's user namespace maps every uid and gid of the pool
+/// (an LXD container maps a range of its own).
+fn pool_is_mapped() -> bool {
+    static MAPPED: OnceLock<bool> = OnceLock::new();
+    *MAPPED.get_or_init(|| {
+        let covers = |file: &str| {
+            std::fs::read_to_string(file).is_ok_and(|map| {
+                map.lines().any(|line| {
+                    let fields: Vec<u64> = line.split_whitespace().filter_map(|field| field.parse().ok()).collect();
+                    fields.len() == 3
+                        && fields[0] <= u64::from(CONVERTER_UID_BASE)
+                        && fields[0] + fields[2] >= u64::from(CONVERTER_UID_BASE) + u64::from(CONVERTER_UID_COUNT)
+                })
+            })
+        };
+        let mapped = covers("/proc/self/uid_map") && covers("/proc/self/gid_map");
+        if !mapped {
+            tracing::error!(
+                base = CONVERTER_UID_BASE,
+                count = CONVERTER_UID_COUNT,
+                "the converters' own uids are not mapped in this user namespace; every converter runs as the one converter user"
+            );
+        }
+        mapped
+    })
+}
+
+/// A converter uid, taken from the pool until this is dropped.
+#[derive(Debug)]
+struct UidLease(u32);
+
+impl UidLease {
+    /// A free uid, or `None` when the pool cannot be used here.
+    fn take() -> io::Result<Option<UidLease>> {
+        if !pool_is_mapped() {
+            return Ok(None);
+        }
+        let mut pool = uid_pool().lock().map_err(|_| io::Error::other("the converter uid pool is poisoned"))?;
+        for step in 0..CONVERTER_UID_COUNT {
+            let offset = (pool.next + step) % CONVERTER_UID_COUNT;
+            let uid = CONVERTER_UID_BASE + offset;
+            if pool.taken.insert(uid) {
+                pool.next = (offset + 1) % CONVERTER_UID_COUNT;
+                return Ok(Some(UidLease(uid)));
+            }
+        }
+        Err(io::Error::new(io::ErrorKind::WouldBlock, "every converter uid is in use"))
+    }
+}
+
+impl Drop for UidLease {
+    fn drop(&mut self) {
+        if let Ok(mut pool) = uid_pool().lock() {
+            pool.taken.remove(&self.0);
+        }
+    }
+}
+
+fn is_pool_uid(uid: u32) -> bool {
+    (CONVERTER_UID_BASE..CONVERTER_UID_BASE + CONVERTER_UID_COUNT).contains(&uid)
+}
+
+/// `base` (the converter user, with its groups) as `uid`: its own group
+/// `uid` in place of the converter user's, the rest of the groups (video /
+/// render for the GPU) kept.
+fn as_run_uid(base: &Identity, uid: u32) -> Identity {
+    match base {
+        Identity::Become { gid, groups, .. } => {
+            let mut groups: Vec<u32> = groups.iter().copied().filter(|group| group != gid).collect();
+            groups.push(uid);
+            groups.sort_unstable();
+            groups.dedup();
+            Identity::Become { uid, gid: uid, groups }
+        }
+        Identity::Keep => Identity::Keep,
+    }
+}
+
+/// Kill every process running as `identity`'s uid: `kill -1` as that uid
+/// reaches them all, the ones that left their process group with it. The
+/// shell's own `kill` (procps' reads `-1` as an option).
+fn kill_everything_of(identity: &Identity) {
+    if let Identity::Become { .. } = identity {
+        let mut command = confined_command(OsStr::new("sh"), identity, Path::new("/"));
+        command
+            .args(["-c", "kill -9 -1"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        let _ = crate::common::process::run_blocking(command, Duration::from_secs(10));
+    }
+}
+
 /// The rights a converter runs with.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Identity {
@@ -295,6 +411,8 @@ pub struct Workspace {
     path: PathBuf,
     directory: File,
     identity: Identity,
+    /// The uid its converters run as, given back when it is gone.
+    lease: Option<UidLease>,
 }
 
 impl Workspace {
@@ -304,6 +422,15 @@ impl Workspace {
     }
 
     fn create(identity: Identity) -> io::Result<Arc<Workspace>> {
+        // Its converters run as a uid of their own (SC-12).
+        let lease = match identity {
+            Identity::Become { .. } => UidLease::take()?,
+            Identity::Keep => None,
+        };
+        let identity = match &lease {
+            Some(lease) => as_run_uid(&identity, lease.0),
+            None => identity,
+        };
         let base = workspace_base(&identity)?;
         let path = base.join(format!("rag-convert-{}", uuid::Uuid::new_v4().simple()));
         std::fs::DirBuilder::new().mode(0o700).create(&path)?;
@@ -314,7 +441,7 @@ impl Workspace {
                 return Err(error);
             }
         }
-        Ok(Arc::new(Workspace { path, directory, identity }))
+        Ok(Arc::new(Workspace { path, directory, identity, lease }))
     }
 
     pub fn path(&self) -> &Path {
@@ -481,6 +608,12 @@ fn remove_empty(path: &Path) -> bool {
 
 impl Drop for Workspace {
     fn drop(&mut self) {
+        // What its converters left running goes first, so nothing writes
+        // while the directory is removed, nor waits for the next converter
+        // given this uid; the uid goes back to the pool last (`lease`).
+        if self.lease.is_some() {
+            kill_everything_of(&self.identity);
+        }
         self.remove();
     }
 }
@@ -503,7 +636,14 @@ pub fn sweep_workspaces() {
             continue;
         }
         if let Ok(directory) = open_directory(&path) {
-            drop(Workspace { path, directory, identity: identity.clone() });
+            // As the uid it was made for: the converter user's, or one of
+            // the pool's (SC-12), whose leftovers are killed first.
+            let owner = directory.metadata().map(|meta| meta.uid()).unwrap_or(0);
+            let identity = if is_pool_uid(owner) { as_run_uid(&identity, owner) } else { identity.clone() };
+            if is_pool_uid(owner) {
+                kill_everything_of(&identity);
+            }
+            drop(Workspace { path, directory, identity, lease: None });
         }
     }
 }
@@ -857,8 +997,13 @@ mod tests {
         let lines: Vec<&str> = printed.lines().collect();
         assert!(lines[3].ends_with("\t1"), "no_new_privs: {printed}");
         match identity {
-            Identity::Become { uid, gid, groups } => {
+            Identity::Become { uid: base_uid, .. } => {
                 assert!(root());
+                // A uid of the pool, with the converter user's groups but its
+                // own in place of the converter user's (SC-12).
+                let run: u32 = lines[0].parse().unwrap();
+                assert!(is_pool_uid(run) && run != base_uid, "{printed}");
+                let Identity::Become { uid, gid, groups } = as_run_uid(&identity, run) else { unreachable!() };
                 assert_eq!(lines[0], uid.to_string());
                 assert_eq!(lines[1], gid.to_string());
                 let mut seen: Vec<u32> = lines[2].split_whitespace().map(|g| g.parse().unwrap()).collect();
@@ -873,6 +1018,45 @@ mod tests {
                 assert_eq!(lines[0], unsafe { libc::geteuid() }.to_string());
             }
         }
+    }
+
+    /// SC-12: converters of two workspaces run as two uids, so neither can
+    /// open the other's files; what one leaves running is killed when its
+    /// workspace goes, and its uid comes back to the pool.
+    #[test]
+    fn each_workspace_runs_as_a_uid_of_its_own() {
+        if !root() {
+            return;
+        }
+        let first = Workspace::new().unwrap();
+        let second = Workspace::new().unwrap();
+        let uid_of = |workspace: &Arc<Workspace>| workspace.identity.owner();
+        assert_ne!(uid_of(&first), uid_of(&second));
+        assert!(is_pool_uid(uid_of(&first)) && is_pool_uid(uid_of(&second)));
+
+        let mut secret = second.create_file("input.png").unwrap();
+        secret.write_all(b"another user's picture").unwrap();
+        let mut command = Converter::in_workspace("sh", &first);
+        command.args(["-c", &format!("cat {}/input.png", second.path().display())]);
+        let output = command.run_blocking(LIMIT).unwrap();
+        assert!(!output.status.success() && output.stdout.is_empty(), "{}", text(&output));
+
+        // A process that left its process group (before the group was
+        // killed) stays only until the workspace goes.
+        let pid_file = first.path().join("pid");
+        let mut command = Converter::in_workspace("sh", &first);
+        command.args(["-c", &format!("setsid sleep 60 > /dev/null 2>&1 < /dev/null & echo $! > {}; sleep 0.5", pid_file.display())]);
+        assert!(command.run_blocking(LIMIT).unwrap().status.success());
+        std::thread::sleep(Duration::from_millis(200));
+        let pid: i32 = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
+        // SAFETY: signal 0 only asks whether the process exists.
+        assert_eq!(unsafe { libc::kill(pid, 0) }, 0, "still running while the workspace lives");
+        let uid = uid_of(&first);
+        drop(first);
+        std::thread::sleep(Duration::from_millis(200));
+        // SAFETY: as above.
+        assert_ne!(unsafe { libc::kill(pid, 0) }, 0, "killed with its workspace");
+        assert!(!uid_pool().lock().unwrap().taken.contains(&uid), "back in the pool");
     }
 
     /// Root without the converter user starts nothing, and certainly not as
@@ -922,7 +1106,12 @@ mod tests {
     #[test]
     fn only_the_descriptors_handed_over_reach_the_converter() {
         let (_dir, blob) = closed_directory();
-        let leaked = File::open(&blob).unwrap();
+        let opened = File::open(&blob).unwrap();
+        // Under a high number: a converter's uid has no passwd entry (SC-12),
+        // and bash looking itself up opens an NSS socket at the lowest free
+        // one, which a leaked 3 would be mistaken for.
+        // SAFETY: F_DUPFD on a descriptor this test owns; the copy is ours.
+        let leaked = unsafe { File::from_raw_fd(libc::fcntl(opened.as_raw_fd(), libc::F_DUPFD, 70)) };
         // SAFETY: fcntl on a descriptor this test owns.
         unsafe { libc::fcntl(leaked.as_raw_fd(), libc::F_SETFD, 0) };
         // bash: sh (dash) takes single-digit descriptors only.

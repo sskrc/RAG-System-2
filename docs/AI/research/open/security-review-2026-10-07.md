@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 20 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 19 件。
 
 ## 件数
 
@@ -21,7 +21,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 8 | 変換器の分離の穴 (SC-12・SC-13・SC-16〜SC-18)、/tmp の固定名 (SC-21)、ループバックの AI サービスに認証が無い (SC-24) |
+| medium | 7 | 変換器の分離の穴 (SC-13・SC-16〜SC-18)、/tmp の固定名 (SC-21)、ループバックの AI サービスに認証が無い (SC-24) |
 | low | 12 | — |
 
 出どころで分けると、次のとおり。
@@ -111,20 +111,6 @@ SC-4 は finder の critical を、検証役が high に下げた (スクリプ�
 ## high
 
 ## medium
-
-### SC-12 変換器はすべて同じ uid (rag-convert) で動き、実行後の子孫も残るため、乗っ取られた変換器が同時・後続の他人の変換の作業場所を読み書きできる
-
-- 攻撃者: 乗っ取られた AI ノード・AI ワーカー・変換器
-- 場所: `apps/backend-rs/src/common/converter.rs:97`、`apps/backend-rs/src/common/converter.rs:204`、`apps/backend-rs/src/common/converter.rs:328`、`apps/backend-rs/src/common/process.rs:146`、`apps/backend-rs/src/common/process.rs:248`
-- 既知: 前回の修正の記録 (security-review-fixes-2026-10-06.md) の「気づいた別の問題」に書かれていた。今のコードでも成り立つ
-
-resolve() は全変換器に同じ Identity::Become{uid,gid} を返し、enter() は setresuid のあとに名前空間も dumpable の制御も入れない (exec で dumpable は 1 に戻る)。作業場所は rag-convert の 0700 で、名前は /proc/<pid>/cwd・environ(HOME) から同じ uid に見える。Workspace::open が確かめるのは『持ち主が rag-convert』だけで、どの変換器が書いたかは区別しない。時間切れの kill は直接の子だけで、子孫や setsid したプロセスはサービスの再起動まで残る。
-
-影響: 細工したファイルで 1 つの変換器が乗っ取られると、その変換と同時か後に走る別の利用者の変換の入力の写しを読め、出力 (高解像度化の結果・キーフレーム・HEIC の PNG・yt-dlp の取得物) を差し替えて、他人のストレージや索引に入れさせられる。残した子孫は以後の変換を待ち受けられる。データディレクトリ・鍵・root には届かない。
-
-検証: 今のコードで成り立つ。identity() は OnceLock でプロセスに 1 つの Identity::Become を返し、全変換器が同じ rag-convert の uid/gid になる。enter() は close_range・setgroups・setresgid・setresuid・NO_NEW_PRIVS だけで、unshare も新しいプロセスグループも無い (crate 全体の grep で unshare/setsid/process_group/killpg/CLONE_NEW は 0 件)。exec 後は real=effective=saved なので dumpable は 1 に戻り、同じ uid のプロセスから /proc/<pid>/cwd・environ(HOME) で他の変換器の作業場所の名前が分かる (rag-backend.service に ProtectProc は無く、あっても同じ uid には効かない)。作業場所は rag-convert の 0700 なので同じ uid は入れる。Workspace::open/read/copy_out は O_NOFOLLOW・通常のファイル・持ち主が identity.owner() であることだけを見るので、同じ uid が書き換えた出力 (output.png、realesrgan の出力、yt-dlp の取得物) はそのまま読み戻される。run は期限で child.kill() (直接の子の pid) だけ、run_blocking も child.kill()/wait() だけで、二重 fork した子孫はユニットの停止 (KillMode の既定 control-group) まで残る。ptrace と pidfd_getfd は yama の設定次第なので数えていない (/proc の cwd と作業場所の読み書きだけで成り立つ)。前提はパーサの任意コード実行なので medium のまま。
-
-元の候補: CONVERT-1
 
 ### SC-13 変換器 (rag-convert) にネットワークの制限が無く、ループバックの認証の無いサービスと外部に直接届く
 
