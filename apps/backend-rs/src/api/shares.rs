@@ -2746,17 +2746,23 @@ fn public_similarity_group_response(
     if items.len() < 2 {
         return None;
     }
+    let (group_key, score) = crate::api::photos::similarity_key_and_score_as_seen(
+        group.id,
+        &group.group_key,
+        group.representative_asset_id,
+        items.iter().map(|item| (item.asset.asset.id, item.score)),
+    );
     let representative_asset_id = group
         .representative_asset_id
         .filter(|id| items.iter().any(|item| item.asset.asset.id == *id))
         .or_else(|| items.first().map(|item| item.asset.asset.id));
     Some(PublicPhotoSimilarityGroupResponse {
         id: group.id,
-        group_key: group.group_key,
+        group_key,
         reason: group.reason,
         time_window_seconds: group.time_window_seconds,
         representative_asset_id,
-        score: group.score,
+        score,
         status: group.status,
         created_at: group.created_at,
         updated_at: group.updated_at,

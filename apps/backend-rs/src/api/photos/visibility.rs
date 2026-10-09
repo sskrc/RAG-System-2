@@ -414,28 +414,37 @@ pub(crate) fn group_listed_for(group: &PhotoPersonGroup, visible_people: &HashSe
     group.members.is_empty() || group.members.iter().any(|id| visible_people.contains(id))
 }
 
-/// The similarity group `group_id` with only the photos `uid` can see, or a
-/// 404 if that leaves none. Checked before the status is changed: the
-/// PATCH used to write first and look afterwards (PA-57).
-pub(crate) fn require_similarity_group_visible(
+/// The similarity group `group_id` with only the photos `uid` can see, when
+/// `uid` may change its status. A group is made from every user's photos
+/// and its status is everyone's: seeing one of its photos was enough to
+/// change it, and the answer told whether a private photo was in it
+/// (security-review-2026-10-07.md SC-62). As in the list, a group of fewer
+/// than two photos the caller sees is not there (404); one with a photo the
+/// caller may not write is not theirs to change (403). Checked before the
+/// status is changed: the PATCH used to write first and look afterwards
+/// (PA-57).
+pub(crate) fn require_similarity_group_writable(
     state: &crate::api::ApiState,
     group_id: i64,
     uid: u32,
 ) -> Result<PhotoSimilarityGroup, Response> {
-    match state.photo_store.get_similarity_group(group_id) {
-        Ok(Some(mut group)) => {
-            group
-                .items
-                .retain(|item| asset_visible_in_photo_index(state, &item.asset, uid));
-            if group.items.is_empty() {
-                Err(not_found("Similarity group not found"))
-            } else {
-                Ok(group)
-            }
-        }
-        Ok(None) => Err(not_found("Similarity group not found")),
-        Err(e) => Err(store_error(e)),
+    let mut group = match state.photo_store.get_similarity_group(group_id) {
+        Ok(Some(group)) => group,
+        Ok(None) => return Err(not_found("Similarity group not found")),
+        Err(e) => return Err(store_error(e)),
+    };
+    let writable = state.is_admin_uid(uid)
+        || group.items.iter().all(|item| asset_writable_by(state, &item.asset, uid));
+    group
+        .items
+        .retain(|item| asset_visible_in_photo_index(state, &item.asset, uid));
+    if group.items.len() < 2 {
+        return Err(not_found("Similarity group not found"));
     }
+    if !writable {
+        return Err(write_denied());
+    }
+    Ok(group)
 }
 
 /// Whether `uid` may write the file behind `asset`: its owner, Write by its

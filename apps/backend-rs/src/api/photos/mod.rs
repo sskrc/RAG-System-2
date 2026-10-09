@@ -540,7 +540,44 @@ fn asset_response(asset: PhotoAsset) -> PhotoAssetResponse {
         match_frame_ms: None,
     }
 }
+/// A similarity group's key and score as made from the photos a viewer sees
+/// (`items`, as `(asset id, score)`). The stored key names the photo the
+/// group was made from and the start of its hash, and the stored score is
+/// its best match: either may be a photo the viewer cannot see
+/// (security-review-2026-10-07.md SC-62). The key stays while that photo is
+/// seen; the score is the best of the seen matches.
+pub(crate) fn similarity_key_and_score_as_seen(
+    group_id: i64,
+    group_key: &str,
+    anchor: Option<i64>,
+    items: impl Iterator<Item = (i64, Option<f64>)>,
+) -> (String, Option<f64>) {
+    let mut anchor_seen = false;
+    let mut score: Option<f64> = None;
+    for (asset_id, item_score) in items {
+        if anchor == Some(asset_id) {
+            anchor_seen = true;
+            continue;
+        }
+        if let Some(item_score) = item_score {
+            score = Some(score.map_or(item_score, |best| best.max(item_score)));
+        }
+    }
+    let key = if anchor_seen {
+        group_key.to_string()
+    } else {
+        format!("similar_group_{group_id}")
+    };
+    (key, score)
+}
+
 fn similarity_group_response(group: PhotoSimilarityGroup) -> PhotoSimilarityGroupResponse {
+    let (group_key, score) = similarity_key_and_score_as_seen(
+        group.id,
+        &group.group_key,
+        group.representative_asset_id,
+        group.items.iter().map(|item| (item.asset.id, item.score)),
+    );
     let items = group
         .items
         .into_iter()
@@ -556,11 +593,11 @@ fn similarity_group_response(group: PhotoSimilarityGroup) -> PhotoSimilarityGrou
         .or_else(|| items.first().map(|item| item.asset.asset.id));
     PhotoSimilarityGroupResponse {
         id: group.id,
-        group_key: group.group_key,
+        group_key,
         reason: group.reason,
         time_window_seconds: group.time_window_seconds,
         representative_asset_id,
-        score: group.score,
+        score,
         status: group.status,
         created_at: group.created_at,
         updated_at: group.updated_at,
@@ -1022,30 +1059,57 @@ mod tests {
         assert_eq!((shared[0].face_count, shared[0].representative_face_id), (0, None));
     }
 
-    /// PA-57: the status of a group of 2000's photos stays as it was.
+    /// PA-57, SC-62: a similarity group's status is changed only by one who
+    /// sees two of its photos (404, as the list) and may write all of them
+    /// (403): 2000's photo and 1000's, shared read-only with 1000, are 1000's
+    /// to look at, not to dismiss. The key and the score are made from the
+    /// photos the viewer sees.
     #[tokio::test]
-    async fn a_hidden_similarity_group_is_not_changed() {
+    async fn a_similarity_group_is_changed_only_by_who_may_write_its_photos() {
         use axum::extract::{Path, State};
         let fx = photo_people_fixture();
-        let response = super::patch_similarity_group(
-            as_uid(1000),
-            Path(fx.their_similarity),
-            State(fx.state.clone()),
-            json_body(serde_json::json!({"status": "dismissed"})),
-        )
-        .await;
-        assert_eq!(status_of(response).await, StatusCode::NOT_FOUND);
-        let group = fx.state.photo_store.get_similarity_group(fx.their_similarity).unwrap().unwrap();
-        assert_eq!(group.status, "pending");
+        let state = fx.state.clone();
+        let patch = |uid: u32, group: i64| {
+            super::patch_similarity_group(
+                as_uid(uid),
+                Path(group),
+                State(state.clone()),
+                json_body(serde_json::json!({"status": "dismissed"})),
+            )
+        };
+        assert_eq!(status_of(patch(1000, fx.their_similarity).await).await, StatusCode::NOT_FOUND);
+        assert_eq!(status_of(patch(2000, fx.their_similarity).await).await, StatusCode::NOT_FOUND, "one photo is no group");
+        assert_eq!(state.photo_store.get_similarity_group(fx.their_similarity).unwrap().unwrap().status, "pending");
 
-        let response = super::patch_similarity_group(
-            as_uid(2000),
-            Path(fx.their_similarity),
-            State(fx.state.clone()),
-            json_body(serde_json::json!({"status": "dismissed"})),
-        )
-        .await;
-        assert_eq!(status_of(response).await, StatusCode::OK);
+        let pair = state.photo_store.seed_similarity_group_for_tests("similar_11_abcd", &[11, 10]);
+        assert_eq!(status_of(patch(1000, pair).await).await, StatusCode::NOT_FOUND, "1000 sees one of them");
+        let mut shared = (*state.metadata.get_inode(11).unwrap().unwrap()).clone();
+        shared
+            .acl
+            .entries
+            .insert("1000".to_string(), vec![crate::common::inode::Permission::Read]);
+        state.metadata.save_inode(std::sync::Arc::new(shared)).unwrap();
+        assert_eq!(status_of(patch(1000, pair).await).await, StatusCode::FORBIDDEN);
+        assert_eq!(state.photo_store.get_similarity_group(pair).unwrap().unwrap().status, "pending");
+        assert_eq!(status_of(patch(0, pair).await).await, StatusCode::OK, "an admin");
+
+        // Made from 11 (the anchor) with 10 and 12 as matches.
+        let group = state.photo_store.get_similarity_group(pair).unwrap().unwrap();
+        let seen = |items: &[(i64, f64)]| {
+            super::similarity_key_and_score_as_seen(
+                group.id,
+                "similar_11_abcd",
+                Some(11),
+                items.iter().map(|(id, score)| (*id, Some(*score))),
+            )
+        };
+        assert_eq!(seen(&[(11, 1.0), (10, 0.91), (12, 0.97)]), ("similar_11_abcd".to_string(), Some(0.97)));
+        assert_eq!(
+            seen(&[(10, 0.91), (12, 0.97)]),
+            (format!("similar_group_{}", group.id), Some(0.97)),
+            "without the anchor, neither its id nor its hash"
+        );
+        assert_eq!(seen(&[(11, 1.0), (10, 0.91)]), ("similar_11_abcd".to_string(), Some(0.91)), "not the unseen best");
     }
 
     /// PA-60: a person group of 2000's people alone is neither listed to

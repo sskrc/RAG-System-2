@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 38 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 37 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 12 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、顔のクラスタが利用者をまたぐ (SC-20) |
-| low | 26 | — |
+| low | 25 | — |
 
 出どころで分けると、次のとおり。
 
@@ -487,19 +487,6 @@ create_mcp_client の stdio 分岐は StdioTransport::create_with_server_launch 
 検証 (候補との違いあり): コードの事実は主張どおり。stdio の MCP は `/usr/bin/env -u ... -- <command>` を StdioTransport で起動するだけで uid・gid・名前空間を変えず、rag-backend.service に User= は無い (root、UMask=0077 だけ)。バックエンドは PR_SET_DUMPABLE を落としていない (forbid_inspection は索引ワーカーだけ) ので、root の子は /proc/<backend>/environ も backend.env も読める。主張と違う点: (1) root のまま動かすことは意図的な判断として記録がある。prs の SR-44 の『対象外にしたもの』に『ai_chat/mcp.rs: 管理者が設定した stdio の MCP サーバー。環境は SR-69 で空にした』とある。(2) 登録できるのは backend.env (0600 root) か AI_MCP_CONFIG_PATH のファイルを書ける者、つまりホストの root だけで、Web の設定画面からは変えられない。管理者が選んだプログラムを root で動かすこと自体は『アプリの管理者 → root は境界でない』に当たる。(3) SR-69 の掃除は、元の調査が挙げた 2 つの筋のうち『環境を返すツールをモデル経由で呼ばれる』には効いている (サーバーの環境に秘密が無い)。なお MCP の子は rust-mcp-transport の中で Command::new されるので、converter.rs の every_program_the_crate_starts_is_accounted_for の表 (この crate の中の Command::new だけを見る) には載らず、除外の記録は prs の文だけ。効かないのはもう 1 つの『第三者のパッケージの MCP サーバーの侵害』(悪意のあるコードが root で動く) だけ。だから『境界として効いていない』は言い過ぎで、正しくは『SR-69 が自分で挙げた筋の片方を閉じておらず、SR-44 の除外の理由がその片方に頼っている』。モデルの引数を root で処理する面は、MCP サーバー自身のパス検査などの欠陥が前提 (パーサの欠陥と同じ型)。前提が重く、MCP は既定で無い ({}) ので SR-69 と同じ low のまま。
 
 元の候補: CHAT-12
-
-### SC-62 類似グループの状態の変更は 1 枚見えるだけで通り、他人の非公開の写真と組んだグループの存在・group_key・score を返す
-
-- 攻撃者: 一般ユーザー
-- 場所: `apps/backend-rs/src/api/photos/faces.rs:371`、`apps/backend-rs/src/api/photos/visibility.rs:355`、`apps/backend-rs/src/stores/photo_store/similarity.rs:181`、`apps/backend-rs/src/stores/photo_store/similarity.rs:532`、`apps/backend-rs/src/stores/photo_store/similarity.rs:654`
-
-類似グループは全利用者の写真から作られる (refresh_similarity_for_asset の候補の SQL は時刻の窓と phash だけで、所有者で絞らない)。patch_similarity_group は require_similarity_group_visible (見える項目が 1 つ以上) だけで共有のグループの status を書き換える。一覧 (list_visible_similarity_groups) が求める『見える項目が 2 つ以上』より緩い。応答は項目を見えるものに絞るが、group_key ("similar_<基点の asset id>_<phash の先頭>")・score (最も近い候補との類似度)・reason はグループのまま返す。
-
-影響: 自分の写真が他人の非公開の写真の近似重複としてグループになっていることが、グループ id を PATCH で引くと 200/404 で分かる (他人がその写真を持つかの照会)。グループの状態 (accepted・dismissed) を持ち主に断りなく変えられる。
-
-検証: 候補の SELECT は photo_asset_view を id・phash・時刻の窓だけで引き、所有者・可視性の条件が無いので、グループは利用者をまたぐ。patch_similarity_group は require_similarity_group_visible (見える項目が 1 つ以上) だけで update_similarity_group_status を呼び、書き込み権の判定は無い。一覧は見える項目 2 つ以上 (similarity.rs:88-93) を求めるので、PATCH の方が緩い。similarity_group_response は items と representative_asset_id を見えるものに絞るが、group_key (基点の asset id と phash の先頭)・score・reason・status はそのまま返す。グループ id は連番。既存のテスト a_hidden_similarity_group_is_not_changed は全部見えないグループしか見ていない。
-
-元の候補: OPS-3
 
 ### SC-64 写真の SSE は、他人のフォルダの移動 (AssetsMoved の件数) と起動時の全件の走査の件数を、全購読者とアルバムの共有の匿名の閲覧者に流す
 

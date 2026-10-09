@@ -383,7 +383,7 @@ pub async fn patch_similarity_group(
     let uid = extract_uid(&headers);
     // Before the write: this used to change the status and only then find
     // that the caller could see none of the photos (PA-57).
-    if let Err(response) = require_similarity_group_visible(&state, group_id, uid) {
+    if let Err(response) = require_similarity_group_writable(&state, group_id, uid) {
         return response;
     }
     match state
@@ -403,7 +403,7 @@ pub async fn patch_similarity_group(
             group
                 .items
                 .retain(|item| asset_visible_in_photo_index(&state, &item.asset, uid));
-            if group.items.is_empty() {
+            if group.items.len() < 2 {
                 (StatusCode::NOT_FOUND, "Similarity group not found").into_response()
             } else {
                 (StatusCode::OK, Json(similarity_group_response(group))).into_response()
