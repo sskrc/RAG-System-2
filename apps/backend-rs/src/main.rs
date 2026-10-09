@@ -143,7 +143,14 @@ fn is_env_config_explicitly_complete() -> bool {
 }
 
 fn main() {
+    // Before anything is started: a child of the same user (an MCP server
+    // run by hand, a tool) cannot read the backend's keys through /proc
+    // (security-review-2026-10-07.md SC-60).
+    let undumpable = fs::common::process::forbid_inspection();
     fs::common::logging::init();
+    if let Err(error) = undumpable {
+        tracing::error!(%error, "the backend could not make itself undumpable");
+    }
 
     // 1. Initialize System Config Store (localized SQLite)
     let config_db_path = fs::stores::config_store::system_config_db_path();

@@ -345,7 +345,7 @@ fn create_mcp_client(
     let client_details = mcp_client_details(&roots);
     let handler = AiChatMcpClientHandler::new(roots);
     if spec.transport == "stdio" {
-        let (command, args) = stdio_launch(spec);
+        let (command, args) = stdio_launch(spec)?;
         let transport = StdioTransport::create_with_server_launch(
             command,
             args,
@@ -406,6 +406,48 @@ fn create_mcp_client(
 /// (security-review-2026-10-06.md SR-69). The rest is taken out.
 const STDIO_KEPT_ENV: &[&str] = &["PATH", "HOME", "LANG"];
 
+/// The user a stdio MCP server runs as when the backend is root, and its
+/// home (made by the setup, `ensure_mcp_user`). As root, a server (or a
+/// package npx fetched for it) that was taken over had the backend's keys in
+/// backend.env and /proc, the data directory and the whole host; emptying
+/// its environment (SR-69) did not stop that (security-review-2026-10-07.md
+/// SC-60).
+pub const MCP_USER: &str = "rag-mcp";
+pub const MCP_HOME: &str = "/var/lib/rag-mcp";
+
+/// The user the tests become when they run as root, and where they start:
+/// rag-mcp and its home are not there before the setup makes them.
+#[cfg(test)]
+const MCP_TEST_USER: &str = "nobody";
+#[cfg(test)]
+const MCP_WORKDIR: &str = "/";
+/// Where a server starts: its home, not the backend's working directory, so
+/// that what it writes beside itself stays in a place of its own.
+#[cfg(not(test))]
+const MCP_WORKDIR: &str = MCP_HOME;
+
+/// The uid and gid a stdio MCP server runs as: `None` when this process is
+/// not root (nobody to become). Root without the user starts nothing,
+/// rather than the server as root.
+fn mcp_identity() -> Result<Option<(u32, u32)>, String> {
+    // SAFETY: no arguments.
+    if unsafe { libc::geteuid() } != 0 {
+        return Ok(None);
+    }
+    #[cfg(test)]
+    let name = MCP_TEST_USER;
+    #[cfg(not(test))]
+    let name = MCP_USER;
+    let user = users::get_user_by_name(name).ok_or_else(|| {
+        format!("the MCP user {name} does not exist (the setup makes it); stdio MCP servers are not run as root")
+    })?;
+    let (uid, gid) = (user.uid(), user.primary_group_id());
+    if uid == 0 || gid == 0 {
+        return Err(format!("the MCP user {name} is root's uid or group"));
+    }
+    Ok(Some((uid, gid)))
+}
+
 /// The command line that starts a stdio MCP server with only
 /// `STDIO_KEPT_ENV` and the definition's own `env`
 /// (security-review-2026-10-06.md SR-69). rust-mcp-transport adds the `env`
@@ -414,7 +456,11 @@ const STDIO_KEPT_ENV: &[&str] = &["PATH", "HOME", "LANG"];
 /// server is started through `env -u NAME ...` for every other variable. Only
 /// names go on the command line: the definition's values still travel in the
 /// environment, out of `ps`.
-fn stdio_launch(spec: &McpServerSpec) -> (String, Vec<String>) {
+///
+/// As root, it goes through `setpriv` to [`MCP_USER`] first: no other
+/// groups, no new privileges, its own home (SC-60).
+fn stdio_launch(spec: &McpServerSpec) -> Result<(String, Vec<String>), String> {
+    let identity = mcp_identity()?;
     let mut args = Vec::new();
     let mut names = crate::common::env::environment_names();
     names.sort();
@@ -425,15 +471,32 @@ fn stdio_launch(spec: &McpServerSpec) -> (String, Vec<String>) {
         args.push("-u".to_string());
         args.push(name);
     }
-    args.push("--".to_string());
+    if identity.is_some() {
+        args.push(format!("--chdir={MCP_WORKDIR}"));
+        args.push("--".to_string());
+        args.push(format!("HOME={MCP_HOME}"));
+    } else {
+        args.push("--".to_string());
+    }
     args.push(spec.command.clone());
     args.extend(spec.args.iter().cloned());
-    let env = if std::path::Path::new("/usr/bin/env").exists() {
-        "/usr/bin/env"
-    } else {
-        "env"
+    let found = |path: &'static str, name: &'static str| {
+        if std::path::Path::new(path).exists() { path } else { name }
     };
-    (env.to_string(), args)
+    let env = found("/usr/bin/env", "env");
+    let Some((uid, gid)) = identity else {
+        return Ok((env.to_string(), args));
+    };
+    let mut launch = vec![
+        format!("--reuid={uid}"),
+        format!("--regid={gid}"),
+        "--clear-groups".to_string(),
+        "--no-new-privs".to_string(),
+        "--".to_string(),
+        env.to_string(),
+    ];
+    launch.extend(args);
+    Ok((found("/usr/bin/setpriv", "setpriv").to_string(), launch))
 }
 
 fn mcp_request_timeout() -> Duration {
@@ -1654,6 +1717,51 @@ mod card_tests {
 mod stdio_env_tests {
     use super::*;
 
+    /// The user and home the setup makes are the ones named here (SC-60).
+    #[test]
+    fn the_setup_makes_the_mcp_user_named_here() {
+        let setup = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../async-setup.sh")).unwrap();
+        assert!(setup.contains(&format!("\nRAG_MCP_USER={MCP_USER}\n")), "the user's name");
+        assert!(setup.contains(&format!("\nRAG_MCP_HOME={MCP_HOME}\n")), "the user's home");
+        let services = setup.split("\nwrite_systemd_services() {").nth(1).expect("write_systemd_services");
+        let services = &services[..services.find("\n}\n").unwrap()];
+        assert!(services.contains("ensure_mcp_user"), "the services are written without the user");
+    }
+
+    /// SC-60: as root, a stdio server runs as the MCP user (here `nobody`,
+    /// the tests' stand-in), with no other groups and no new privileges,
+    /// in its own home, and with no descriptor of the backend's; root's
+    /// environment and files are out of its reach.
+    #[test]
+    fn a_stdio_server_does_not_run_as_root() {
+        let spec = McpServerSpec::from_value(
+            "probe",
+            &json!({"command": "/bin/sh", "args": ["-c", "id -u; id -G; echo $HOME; grep NoNewPrivs /proc/self/status; pwd; ls /proc/$$/fd | tr '\\n' ' '"]}),
+        )
+        .unwrap();
+        let (command, args) = stdio_launch(&spec).unwrap();
+        // SAFETY: no arguments.
+        if unsafe { libc::geteuid() } != 0 {
+            assert!(command.ends_with("env"), "nobody to become: {command}");
+            return;
+        }
+        assert!(command.ends_with("setpriv"), "{command} {args:?}");
+        let output = std::process::Command::new(&command).args(&args).output().unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let printed = String::from_utf8_lossy(&output.stdout).to_string();
+        let lines: Vec<&str> = printed.lines().collect();
+        let nobody = users::get_user_by_name(MCP_TEST_USER).unwrap();
+        assert_eq!(lines[0], nobody.uid().to_string(), "{printed}");
+        assert_eq!(lines[1], nobody.primary_group_id().to_string(), "no other group: {printed}");
+        assert_eq!(lines[2], MCP_HOME);
+        assert!(lines[3].ends_with("\t1"), "no new privileges: {printed}");
+        assert_eq!(lines[4], MCP_WORKDIR, "not the backend's directory: {printed}");
+        // Nothing of the backend's but the three it is given: everything
+        // the backend opens is close-on-exec (Rust's default), and the
+        // transport has no way to close the rest.
+        assert_eq!(lines[5].trim(), "0 1 2", "descriptors: {printed}");
+    }
+
     /// security-review-2026-10-06.md SR-69: the server sees PATH, HOME, LANG
     /// and what its definition sets, and none of the backend's secrets. The
     /// launch is run the way rust-mcp-transport runs it: `envs(env)` on top of
@@ -1671,7 +1779,7 @@ mod stdio_env_tests {
         )
         .unwrap();
         let before = crate::common::env::environment_names();
-        let (command, args) = stdio_launch(&spec);
+        let (command, args) = stdio_launch(&spec).unwrap();
         assert!(!args.iter().any(|arg| arg.contains("its-own-key")), "values stay off the command line: {args:?}");
         let output = std::process::Command::new(&command)
             .envs(&spec.env)

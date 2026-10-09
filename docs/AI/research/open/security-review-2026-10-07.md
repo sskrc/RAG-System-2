@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 12 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 11 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 3 | 索引ワーカーの子の分離 (SC-18)、ループバックの AI サービスに認証が無い (SC-24) |
-| low | 9 | — |
+| low | 8 | — |
 
 出どころで分けると、次のとおり。
 
@@ -155,20 +155,6 @@ ollama.service は User=ollama と PATH だけで、NoNewPrivileges・PrivateTmp
 元の候補: DEPLOY-7
 
 ## low
-
-### SC-60 stdio の MCP サーバーはバックエンドと同じ root で動くので、環境を外しても (SR-69) /proc の environ や backend.env から秘密を読め、モデルの引数も root の権限で処理される
-
-- 攻撃者: 乗っ取られた AI ノード・AI ワーカー・変換器
-- 場所: `apps/backend-rs/src/ai_chat/mcp.rs:323-345`、`apps/backend-rs/src/ai_chat/mcp.rs:389-419`
-- 既知: SR-69 の修正の範囲の外に残っていた
-
-create_mcp_client の stdio 分岐は StdioTransport::create_with_server_launch で `/usr/bin/env -u ... -- <command> <args>` を起動するだけで、uid・gid・名前空間を変えない。rag-backend は root で動くので、MCP サーバーとその子 (npx が取ってくるパッケージを含む) は root のまま。
-
-影響: 管理者が入れた MCP サーバー (や npx で毎回取る依存) が乗っ取られている・欠陥を持つとき、内部トークンと全部の秘密、データディレクトリ、ホストの全体に届く。SR-69 の環境の掃除は境界として効いていない。
-
-検証 (候補との違いあり): コードの事実は主張どおり。stdio の MCP は `/usr/bin/env -u ... -- <command>` を StdioTransport で起動するだけで uid・gid・名前空間を変えず、rag-backend.service に User= は無い (root、UMask=0077 だけ)。バックエンドは PR_SET_DUMPABLE を落としていない (forbid_inspection は索引ワーカーだけ) ので、root の子は /proc/<backend>/environ も backend.env も読める。主張と違う点: (1) root のまま動かすことは意図的な判断として記録がある。prs の SR-44 の『対象外にしたもの』に『ai_chat/mcp.rs: 管理者が設定した stdio の MCP サーバー。環境は SR-69 で空にした』とある。(2) 登録できるのは backend.env (0600 root) か AI_MCP_CONFIG_PATH のファイルを書ける者、つまりホストの root だけで、Web の設定画面からは変えられない。管理者が選んだプログラムを root で動かすこと自体は『アプリの管理者 → root は境界でない』に当たる。(3) SR-69 の掃除は、元の調査が挙げた 2 つの筋のうち『環境を返すツールをモデル経由で呼ばれる』には効いている (サーバーの環境に秘密が無い)。なお MCP の子は rust-mcp-transport の中で Command::new されるので、converter.rs の every_program_the_crate_starts_is_accounted_for の表 (この crate の中の Command::new だけを見る) には載らず、除外の記録は prs の文だけ。効かないのはもう 1 つの『第三者のパッケージの MCP サーバーの侵害』(悪意のあるコードが root で動く) だけ。だから『境界として効いていない』は言い過ぎで、正しくは『SR-69 が自分で挙げた筋の片方を閉じておらず、SR-44 の除外の理由がその片方に頼っている』。モデルの引数を root で処理する面は、MCP サーバー自身のパス検査などの欠陥が前提 (パーサの欠陥と同じ型)。前提が重く、MCP は既定で無い ({}) ので SR-69 と同じ low のまま。
-
-元の候補: CHAT-12
 
 ### SC-72 root で入れる ai-worker の venv・pnpm・run_code の像の pip が、ハッシュも sdist の禁止も無く、一部は版も固定せずに取る
 

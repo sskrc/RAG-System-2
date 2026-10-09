@@ -4058,6 +4058,20 @@ ensure_service_user() {  # <user> <home>
 RAG_CONVERT_USER=rag-convert
 RAG_CONVERT_WORKSPACES=/var/lib/rag-convert
 
+# The user stdio MCP servers run as (security-review-2026-10-07.md SC-60): the
+# backend is root, and starts them through setpriv as this user, with its own
+# home for what npx and the servers keep. The name and the home are fixed in
+# the backend too (ai_chat/mcp.rs; a test compares them).
+RAG_MCP_USER=rag-mcp
+RAG_MCP_HOME=/var/lib/rag-mcp
+
+ensure_mcp_user() {
+  if ! id "$RAG_MCP_USER" >/dev/null 2>&1; then
+    useradd --system --user-group --no-create-home --home-dir "$RAG_MCP_HOME" --shell /usr/sbin/nologin "$RAG_MCP_USER"
+  fi
+  install -d -o "$RAG_MCP_USER" -g "$RAG_MCP_USER" -m 0700 "$RAG_MCP_HOME"
+}
+
 ensure_converter_user() {
   local group
   if ! id "$RAG_CONVERT_USER" >/dev/null 2>&1; then
@@ -4280,6 +4294,7 @@ write_systemd_services() {
   ensure_ai_service_user
   if [[ "${RAG_NODE_ROLE:-full}" != "ai" ]]; then
     ensure_converter_user
+    ensure_mcp_user
   fi
   local ai_user_lines index_user_lines
   ai_user_lines="$(ai_service_user_lines "$RAG_AI_USER")"
