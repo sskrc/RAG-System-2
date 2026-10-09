@@ -384,13 +384,13 @@
 ## AIサービスの既定ポート (通常はユニットごとの 8601-8603 が優先)
 #AI_WORKER_PORT = "8000"
 
-## torch を取得する pip インデックス (auto=GPUから自動判定)
+## torch を取得するインデックス (auto=GPU から自動判定 / pypi / cpu / cu126)。選んだ組み合わせのハッシュ付きの一覧 (apps/ai-worker/locks) で入れる。一覧の無い組み合わせや自前の URL では止まる
 #AI_WORKER_TORCH_INDEX_URL = "auto"
 
-## onnxruntime の配布指定 (auto/cpu/cuda/gpu/openvino またはパッケージ名)
+## onnxruntime の配布指定 (auto/cpu/cuda/gpu)。openvino は Python 3.14 の wheel が無く一覧が無いので止まる (auto は Intel のアクセラレータでも CPU 版)
 #AI_WORKER_ONNXRUNTIME_PACKAGE = "auto"
 
-## onnxruntime の wheel インデックス (auto/default/none/pypi/cuda12 または URL)
+## onnxruntime の wheel インデックス (auto/default/none/pypi/cuda12)。cu126 の torch とだけ cuda12 を組み合わせられる
 #AI_WORKER_ONNXRUNTIME_INDEX_URL = "auto"
 
 ## AIサービスが 1 回の推論でまとめる最大件数

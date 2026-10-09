@@ -293,9 +293,9 @@ RAG_COLLECTION_NAME|cbi|rag_units_v3|Qdrant のコレクション名
 PHOTO_CLIP_COLLECTION_NAME|cb|photo_clip_v1|写真の画像ベクトル用 Qdrant コレクション名
 AI_WORKER_HOST|ca|127.0.0.1|AIサービス (yomitoku/face/clip) のバインドアドレス
 AI_WORKER_PORT|ca|8000|AIサービスの既定ポート (通常はユニットごとの 8601-8603 が優先)
-AI_WORKER_TORCH_INDEX_URL|c|auto|torch を取得する pip インデックス (auto=GPUから自動判定)
-AI_WORKER_ONNXRUNTIME_PACKAGE|c|auto|onnxruntime の配布指定 (auto/cpu/cuda/gpu/openvino またはパッケージ名)
-AI_WORKER_ONNXRUNTIME_INDEX_URL|c|auto|onnxruntime の wheel インデックス (auto/default/none/pypi/cuda12 または URL)
+AI_WORKER_TORCH_INDEX_URL|c|auto|torch を取得するインデックス (auto=GPU から自動判定 / pypi / cpu / cu126)。選んだ組み合わせのハッシュ付きの一覧 (apps/ai-worker/locks) で入れる。一覧の無い組み合わせや自前の URL では止まる
+AI_WORKER_ONNXRUNTIME_PACKAGE|c|auto|onnxruntime の配布指定 (auto/cpu/cuda/gpu)。openvino は Python 3.14 の wheel が無く一覧が無いので止まる (auto は Intel のアクセラレータでも CPU 版)
+AI_WORKER_ONNXRUNTIME_INDEX_URL|c|auto|onnxruntime の wheel インデックス (auto/default/none/pypi/cuda12)。cu126 の torch とだけ cuda12 を組み合わせられる
 AI_WORKER_MAX_INFERENCE_BATCH|ca|16|AIサービスが 1 回の推論でまとめる最大件数
 AI_WORKER_IDLE_RESTART_SECONDS|ca|600|完全アイドルがこの秒数続いたら自己再起動してメモリをOSへ返す (0以下=無効)
 AI_WORKER_MODEL_IDLE_TIMEOUT|ca|120|読み込んだモデルをこの秒数使わなかったら外して (V)RAM を返す (0 以下=外さない)
@@ -3042,10 +3042,7 @@ install_ai_worker() {
     /opt/rag-system/apps/ai-worker/requirements.txt \
     /opt/rag-system/apps/ai-worker/requirements-bootstrap.txt \
     /opt/rag-system/apps/ai-worker/install_worker_requirements.py \
-    /opt/rag-system/apps/ai-worker/requirements.lock \
-    /opt/rag-system/apps/ai-worker/requirements-torch-pypi.txt \
-    /opt/rag-system/apps/ai-worker/requirements-torch-cpu.txt \
-    /opt/rag-system/apps/ai-worker/requirements-torch-cu126.txt \
+    /opt/rag-system/apps/ai-worker/locks/*.txt \
     | sha256sum | awk '{print $1}')"
   # The venv and its marker are outside the source tree (PA-168), so a new
   # tree with the same requirements keeps the venv.
@@ -5052,10 +5049,7 @@ req_hash="$(sha256sum \
   /opt/rag-system/apps/ai-worker/requirements.txt \
   /opt/rag-system/apps/ai-worker/requirements-bootstrap.txt \
   /opt/rag-system/apps/ai-worker/install_worker_requirements.py \
-  /opt/rag-system/apps/ai-worker/requirements.lock \
-  /opt/rag-system/apps/ai-worker/requirements-torch-pypi.txt \
-  /opt/rag-system/apps/ai-worker/requirements-torch-cpu.txt \
-  /opt/rag-system/apps/ai-worker/requirements-torch-cu126.txt \
+  /opt/rag-system/apps/ai-worker/locks/*.txt \
   | sha256sum | awk '{print $1}')"
 venv=/var/lib/rag-system/dev/ai-worker-venv
 marker=/var/lib/rag-system/dev/ai-worker-requirements.sha256

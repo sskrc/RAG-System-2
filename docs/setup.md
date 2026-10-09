@@ -287,11 +287,23 @@ llama-server -m <model>.gguf --port 8080 -c 32768 -ngl 99 --jinja --reasoning-fo
 | rustup | async-setup.sh の `RUSTUP_INIT_VERSION` と `RUSTUP_INIT_SHA256` (x86_64・aarch64) | `https://static.rust-lang.org/rustup/archive/<版>/<target>/rustup-init.sha256` |
 | apt のリポジトリの鍵 | async-setup.sh の `CADDY_REPO_KEY_FINGERPRINT` `DOCKER_REPO_KEY_FINGERPRINT` `APT_FAST_REPO_KEY_FINGERPRINT` | 配布元の文書に載る指紋と、取った鍵の `gpg --show-keys <鍵のファイル>` の指紋が同じこと。鍵のファイルには、その鍵 1 つだけが入っていなければならない |
 | Real-ESRGAN | async-setup.sh の `REALESRGAN_ZIP_SHA256` | リリースの zip の sha256 |
+| AI ワーカーの venv (torch・onnxruntime と全部の依存) | `apps/ai-worker/locks/<選び方>-<機械>.txt` (ハッシュ)。入力は `requirements.txt` と `requirements.lock` (版) と `requirements-torch-<インデックス>.txt` | 下の手順 (`scripts/hashed-locks.sh`) |
+| venv の pip・setuptools・wheel | `apps/ai-worker/requirements-bootstrap.in` (版) と、そこから作る `requirements-bootstrap.txt` (ハッシュ) | 下の手順 |
+| run_code の像の pip | `deploy/code-sandbox/requirements.in` (版) と、そこから作る `requirements.txt` (ハッシュ) | 下の手順 |
+| pnpm | `apps/frontend-web/package.json` の `packageManager` (`pnpm@<版>+sha512.<16 進>`) | `npm pack pnpm@<版>` で取った tarball の `sha512sum`。`npm view pnpm@<版> dist.integrity` (base64) と同じ値であることを確かめる |
 
 - Ollama の版は `OLLAMA_VERSION` でも選べますが、`PINNED_OLLAMA_VERSION` と違う版を書くとセットアップが止まります (ハッシュを固定していない版は入れない)
 - 設定ファイルにダイジェストの無いイメージ (例: `AUTHENTIK_IMAGE = "ghcr.io/goauthentik/server:2026.5.6"`) を書くと、タグの指す中身をそのまま pull し、セットアップが警告を出します
 - `AUTHENTIK_OUTPOST_IMAGE` にはダイジェストを付けません。LDAP のアウトポストは Authentik の worker が自分で pull し、この値が動いているイメージのタグに無いと、アウトポストのコンテナを作り直すためです (ダイジェストを付けた値はタグと一致しないので、作り直し続けるおそれがある) (worker のイメージはダイジェストで固定している)
 - データの形式が変わるもの (PostgreSQL のメジャー版、Qdrant、Authentik) は、上流の移行の手順を読んでから上げます
+
+Python の一覧 (AI ワーカーの venv、pip・setuptools・wheel、run_code の像) は、セットアップが `pip install --require-hashes --only-binary :all:` で入れます。どれも `scripts/hashed-locks.sh` が uv で作ります。版は `.in`・`requirements.lock`・`requirements-torch-*.txt` に書き、一覧 (`.txt`) は手で書きません。AI ワーカーは、インストーラが GPU に合わせて選ぶ組み合わせ (`pypi-cuda`・`cu126`・`pypi-cpu`・`cpu`) と機械 (x86_64・aarch64) ごとに一覧が 1 つあり、一覧の無い組み合わせ (onnxruntime-openvino など) は入れずに止まります (security-review-2026-10-07.md SC-72)。
+
+```bash
+python3 -m venv /tmp/uv && /tmp/uv/bin/pip install uv
+# .in や requirements.lock を書き換えてから
+scripts/hashed-locks.sh /tmp/uv/bin/uv
+```
 
 yt-dlp は、サイトの仕様が変わると古い版では動かなくなります。そのときは、版を上げて一覧を作り直します。
 

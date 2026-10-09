@@ -1,7 +1,7 @@
 # root が入れる Python と pnpm をハッシュで固定する (SC-72) の方針 (2026-10-10)
 
 調査: [security-review-2026-10-07.md](../../research/open/security-review-2026-10-07.md) の SC-72。
-元の計画: [security-review-fixes-2026-10-07.md](security-review-fixes-2026-10-07.md) の段 10 の SC-72 (AI ワーカーの venv はインデックスと GPU の組み合わせごとに固定が要り、規模 L なのでここに切り出した。結果は元の計画の SC-72 の行に書く)。
+元の計画: [security-review-fixes-2026-10-07.md](../open/security-review-fixes-2026-10-07.md) の段 10 の SC-72 (AI ワーカーの venv はインデックスと GPU の組み合わせごとに固定が要り、規模 L なのでここに切り出した。結果は元の計画の SC-72 の行に書く)。
 
 ## 何を直すか
 
@@ -35,5 +35,23 @@
 | 1 | venv の pip・setuptools・wheel を、ハッシュ付きの一覧 (`apps/ai-worker/requirements-bootstrap.txt`) で入れる (本番と dev) | ✅ 生成の道具 `scripts/hashed-locks.sh` もここで作った (uv 0.12.24)。dev の新しい venv で入ることを確かめた |
 | 2 | pnpm: packageManager にハッシュ、セットアップは tarball を照合してから入れる (本番と dev) | ✅ 16 進は registry の dist.integrity と一致した。CI の pnpm/action-setup@v4 は packageManager をそのまま `pnpm install` に渡すので、ハッシュ付きの指定をその形で入れられることを dev で確かめた。コンテナの `corepack pnpm` もハッシュを照合して動く |
 | 3 | run_code の像: ハッシュ付きの一覧で入れる。dev で像を作り直して確かめる | ✅ 像は「無ければ作る」だったので、Dockerfile と一覧が変わっても作り直されなかった。作った元のハッシュをラベルに持たせ、違えば作り直す。dev で作り直し、run_code の実物のテスト (19 件) が通った |
-| 4 | AI ワーカー: 生成の道具 (`scripts/hashed-locks.sh`)、4 つの一覧、インストーラを一覧 1 つの `--require-hashes --only-binary :all: --no-deps` に。テスト (組み合わせの選び方、Python の版の照合) | ⬜ |
-| 5 | dev で確かめる: dev の組み合わせ (`pypi-cuda`) で新しい venv を作り、AI のサービスが今の venv と同じに動くこと | ⬜ |
+| 4 | AI ワーカー: 生成の道具 (`scripts/hashed-locks.sh`)、4 つの一覧、インストーラを一覧 1 つの `--require-hashes --only-binary :all: --no-deps` に。テスト (組み合わせの選び方、Python の版の照合) | ✅ 一覧は 7 つ (`pypi-cuda`・`pypi-cpu`・`cpu` を x86_64 と aarch64、`cu126` を x86_64)。下の「結果」の 3 つの違いがある |
+| 5 | dev で確かめる: dev の組み合わせ (`pypi-cuda`) で新しい venv を作り、AI のサービスが今の venv と同じに動くこと | ✅ dev の venv をこの形で作り直した。下の「結果」 |
+
+## 結果 (2026-10-10)
+
+全部の段を入れた。記録は [security-review-fixes-2026-10-07.md](../../prs/security-review-fixes-2026-10-07.md) の段 10 の SC-72。
+
+方針から変えたところ:
+
+- **sdist を 1 つだけ許す**。yomitoku が使う omegaconf は `antlr4-python3-runtime==4.9.3` を求め、これは sdist しか無い (純 Python)。`--only-binary :all: --no-binary antlr4-python3-runtime` にし、ほかは wheel だけ。sdist もハッシュで固定し、`--no-build-isolation` で venv の (ハッシュで入れた) setuptools で作る。build isolation のままだと、作るための道具がハッシュ無しで入る。許すものは `SDIST_PACKAGES` (インストーラ) と `ai_sdists` (生成の道具) の 2 か所に同じ名前で書く。
+- **openvino は一覧が無い**。onnxruntime-openvino には Python 3.14 の wheel が 1 つも無い。自動の選び方は、Intel のアクセラレータがあっても CPU 版にする (今までも、ここで sdist を作ろうとして失敗していたはず)。明示して選んだときは止める。
+- **`cpu` (pytorch の cpu インデックス) の一覧も作った**。`AI_WORKER_TORCH_INDEX_URL=cpu` は今もある上書きで、CUDA のライブラリを持たない小さな venv になる。自前のインデックスの URL は、一覧が無いので受けない。
+- cu126 は 3 つのインデックス (pytorch cu126・Azure の CUDA 12 フィード・PyPI) から解決する。onnxruntime-gpu 1.29.0 は PyPI にも同じファイル名 (別の中身、CUDA 13) があるので、uv は `unsafe-first-match` でフィードを先に見る。一覧のハッシュはフィードのものだけで、PyPI の同名のファイルのハッシュは 1 つも入っていない (確かめた)。pip はハッシュの合う候補しか取らないので、PyPI の方は入らない。
+
+dev で確かめたこと:
+
+- 新しい venv (`pypi-cuda-x86_64`): torch 2.14.0+cu130 が RTX 2060 で CUDA を使い、onnxruntime-gpu 1.30.0 に CUDA の実行プロバイダがあり、torchvision の C の演算 (nms) が動く。ai-worker のテスト 109 件が通った。前の venv との違いは cuda-bindings と cuda-pathfinder のパッチ版だけ (前の lock の制約の外だったもの)。
+- dev の venv をセットアップと同じ手順で作り直して、yomitoku・face・clip を動かした。CLIP の文の埋め込み (768 次元)、Yomitoku の OCR (CUDA で「HELLO 2026」を読んだ)、insightface の読み込み (CUDA) が通った。
+- `cpu` の一覧も捨てる venv に入れ、torch 2.14.0+cpu が pytorch の cpu インデックスからハッシュの照合つきで入ることを見た。cu126 は実機 (Pascal) が無いので入れていない。解決とハッシュの出どころだけを確かめた。
+

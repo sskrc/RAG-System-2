@@ -12,8 +12,8 @@ cat <<EOF
 # 再生成: scripts/ai-worker-freeze-lock.sh <venv>/bin/python > apps/ai-worker/requirements.lock
 # 生成元: $("$python" --version 2>&1) / $(uname -m) linux / $(date -u +%Y-%m-%d)
 #
-# install_worker_requirements.py が pip の constraints (-c) として使う: requirements.txt の
-# 直接依存を解決するとき、ここにある版に固定される (ここに無い新規パッケージは自由に解決)。
+# scripts/hashed-locks.sh が uv の constraints (-c) として使い、ここにある版で locks/ の
+# ハッシュ付きの一覧を作る (SC-72)。インストーラが読むのは一覧だけ。
 # torch / torchvision / onnxruntime とその CUDA ランタイム (nvidia-* / cuda-* / triton) は
 # 取得インデックスで版が変わるためこのファイルには含めず、requirements-torch-{pypi,cpu,cu126}.txt で固定する。
 EOF

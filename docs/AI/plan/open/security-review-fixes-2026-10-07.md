@@ -17,8 +17,8 @@
 | 7 | 写真の可視性と流すもの | 9 | 9 |
 | 8 | AI チャット | 11 | 11 |
 | 9 | 変換器と子プロセス | 12 | 12 |
-| 10 | 構築と配置 | 11 | 10 |
-| 計 | | 80 | 79 |
+| 10 | 構築と配置 | 11 | 11 |
+| 計 | | 80 | 80 |
 
 ## 進め方
 
@@ -212,7 +212,7 @@
 | SC-76 | low | configure_authentik.py の最後に bootstrap のトークンを失効させ、次のセットアップはその回だけの短い期限のトークンで入る | ✅ |
 | SC-75 | low | Samba のロックアウト (bad lockout attempt・lockout duration) を設定する。445 を出すアドレスを信頼できる網に限ることを文書に書く | ✅ |
 | SC-80 | low | compose を用途ごとのネットワークに分ける。Valkey に requirepass を付け、Authentik の trusted_proxy_cidrs を Caddy の来る 1 アドレスに絞る | ✅ |
-| SC-72 | low | ai-worker の venv と run_code の像の pip を、インデックスごとのハッシュ付きの一覧 (`--require-hashes --only-binary :all:`) で入れる。pnpm は packageManager のハッシュで固定する | ⬜ |
+| SC-72 | low | ai-worker の venv と run_code の像の pip を、インデックスごとのハッシュ付きの一覧 (`--require-hashes --only-binary :all:`) で入れる。pnpm は packageManager のハッシュで固定する。規模 L なので [hashed-installs-2026-10-10.md](../done/hashed-installs-2026-10-10.md) に切り出して入れた | ✅ |
 | SC-79 | low | dev の rag-frontend-dev を非特権の利用者で動かし、node_modules をマウントの外に置く | ✅ |
 | SC-25 | medium | ollama.service に rag-ai と同じ分離を drop-in で付ける。チャットから LLM に渡す画像は、変換器で再符号化した縮小コピーにする | ✅ |
 | SC-24 | medium | AI ゲートウェイの /ollama を推論と pull の経路だけにする。ローカルの 11434 への接続を nftables で決めた uid に限る (決めること 6) | ✅ |

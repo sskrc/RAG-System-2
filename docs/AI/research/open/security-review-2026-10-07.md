@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 1 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 0 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 0 | — |
-| low | 1 | — |
+| low | 0 | — |
 
 出どころで分けると、次のとおり。
 
@@ -113,20 +113,6 @@ SC-4 は finder の critical を、検証役が high に下げた (スクリプ�
 ## medium
 
 ## low
-
-### SC-72 root で入れる ai-worker の venv・pnpm・run_code の像の pip が、ハッシュも sdist の禁止も無く、一部は版も固定せずに取る
-
-- 攻撃者: 未認証のインターネット利用者 (配布元・インデックスを乗っ取った者)
-- 場所: `async-setup.sh:2859-2864`、`async-setup.sh:4619-4624`、`async-setup.sh:2136`、`async-setup.sh:4630`、`apps/ai-worker/install_worker_requirements.py:41-52`、`apps/ai-worker/install_worker_requirements.py:404-477`、`apps/ai-worker/requirements.lock:5-8`、`deploy/code-sandbox/Dockerfile:19-23`
-- 既知: 前回の修正の記録 (security-review-fixes-2026-10-06.md) の「気づいた別の問題」に書かれていた。今のコードでも成り立つ
-
-install_ai_worker と dev の configure_dev_runtime は root で `pip install --upgrade pip wheel setuptools` (版なし) を流し、install_worker_requirements.py は torch・onnxruntime を --index-url (download.pytorch.org / Azure Artifacts の onnxruntime-cuda-12。後者は PyPI を中継する) から、残りを requirements.txt と requirements.lock (-c の制約のみ) で入れる。どれも --require-hashes も --only-binary も無い。lock は『ここに無い新規パッケージは自由に解決』で推移的な依存の一部は版も固定されない。NVIDIA_RUNTIME_BUMPS は `--upgrade nvidia-cuda-runtime-cu12>=12.9,<13` などで常に最新を取る。pnpm は `npm install -g pnpm@<版>` (整合性の固定なし)。run_code の像の pip も版だけ。yt-dlp (SR-80 で --require-hashes --only-binary) と同じ扱いになっていない。
-
-影響: 配布元 (PyPI・pytorch のインデックス・Azure のフィード・npm) か、そこへの経路の一つが侵害されると、コンテナの root でコードが動き、全利用者のデータと全部の秘密に届く。版を固定しない部分は、侵害が起きた後のセットアップでそのまま入る。
-
-検証: 今のコードで成り立つ。本番 (2861) と dev (4621) の両方で root が `pip install --upgrade pip wheel setuptools` を版もハッシュも無しに流し、install_worker_requirements.py の run_pip の 4 か所 (torch・残り・onnxruntime・NVIDIA の引き上げ) はどれも --require-hashes・--only-binary を付けない。requirements*.txt と requirements.lock の sha256 は 0 件で、lock は -c の制約だけ (lock の先頭の注記どおり、無い新規パッケージは自由に解決)。NVIDIA_RUNTIME_BUMPS は範囲指定の --upgrade。pnpm は `npm install -g pnpm@<版>` で整合性の固定が無い。run_code の像は版だけ。インストーラは /root/rag-dev.env を set -a で読んだ環境 (1714-1716) で動くので、sdist のビルドはその環境を継ぐ。prs の段の「気づいた別の問題」(security-review-fixes-2026-10-06.md:349) に同じ観察があり、SR-80 の表の外として残っている。前提は配布元か経路の侵害で、利用者の境界を越える攻撃者の手の届く範囲ではないので low のまま。
-
-元の候補: DEPLOY-2
 
 ## 反証したもの
 
