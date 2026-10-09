@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 29 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 28 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 10 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、ループバックの AI サービスに認証が無い (SC-24) |
-| low | 19 | — |
+| low | 18 | — |
 
 出どころで分けると、次のとおり。
 
@@ -362,20 +362,6 @@ resolve_inode_by_path は lookup で名前が見つかった inode が check_vis
 検証: 主張どおり。承認の後、フロントは result.context を『結果: {detail}』(read_tool は 16,000 文字、ほかは 4,000 文字) に入れた文を system_followup として送り、begin_turn は MessageRole::System・hidden で保存し、load_history は保存した役のまま {"role":"system"} で毎ターン入れる。同じ結果をターン内で通す settle_pending_result (approval.rs:92-111) は tool の結果の content に入れるので、クリックの経路だけが system に上がる。プロンプト (prompt.rs:270) は取得した本文を『信頼できないデータ』とするが、system の役の文はその対象と読まれにくい。前回の扱い: 『次のターンで結果を system メッセージとして伝える』は chat-agent-upgrade-2026-09-20.md に書かれた既存の設計で、SR-4 (700→4,000 文字)・SR-25 (16,000 文字) はこの経路で渡す量を意識して増やしたが、役の扱いはどこでも検討していない (意図的に受け入れた記録は無い)。system_followup は利用者のクライアントが書く欄なので、利用者自身が任意の system 文を入れられること自体は境界ではない (自分の会話)。それ自体で境界を越えないので low のまま。
 
 元の候補: CHAT-8
-
-### SC-57 読み取りの確認 (confirm_reads) の行でも、編集のツールのカードの差分とヒントでファイルの今の中身がカード無しにモデルへ渡る
-
-- 攻撃者: 乗っ取られた AI ノード・AI ワーカー・変換器
-- 場所: `apps/backend-rs/src/ai_chat/approval.rs:139-160`、`apps/backend-rs/src/ai_chat/tools.rs:461-492`、`apps/backend-rs/src/ai_chat/fs_helpers.rs:389-400`、`apps/backend-rs/src/ai_chat/fs_helpers.rs:330-345`、`apps/backend-rs/src/ai_chat/safety.rs:117-184`、`apps/backend-rs/src/ai_chat/prompt.rs:140-145`
-- 既知: SR-25 の修正の範囲の外に残っていた
-
-READ_TOOLS は検索と読み取りの 12 個だけで、edit_file_lines・edit_file_replace・write_file (overwrite) は read_confirmation_card の対象外。edit_file_lines は start_line/end_line だけで作れ、カードの preview.diff (unified_diff、160 行まで) に置き換える前の行がそのまま入る。edit_file_replace の不一致のエラーは search_mismatch_hint で近い箇所の本文を返す。tool_result_message は pending_operation を ai_visible_value (文字列 4,000 字まで) でモデルに見せる。
-
-影響: SR-25 が想定する乗っ取られた別ノードのモデルが、利用者が直近 6 時間に (どの会話でも) 読ませたテキストファイルの中身を、読み取りの確認なしに繰り返し取り出せる。範囲は read 記録のあるファイルに限られる。
-
-検証: 主張どおり。READ_TOOLS は 12 個で編集系を含まず、edit_file_lines・edit_file_replace・write_file (overwrite) は read_confirmation_card を通らない。どれも set_pending_diff で unified_diff (前後 3 行、160 行まで) を preview.diff に入れ、tool_result_message は pending_operation を ai_visible_value (文字列 4,000 字、diff のキーは伏せない) でモデルに見せる。edit_file_replace の不一致のヒントも本文を最大 600 字返す (verify の後なので同じ前提)。唯一の前提の verify_read_before_edit は (uid, 正規化パス) → sha256 のプロセス全体の表 (TTL 既定 6 時間) で、会話にも行にも結び付かない。記録は read_file の実行 (fs_helpers.rs:106、read_tool のカードの承認後も同じ) と AI の書き込みの後に付く。前回の扱い: prs の SR-25 は『ファイルを読む・探す 12 のツールと input_files 付きの run_code』をカードにしたと書き、編集系の差分を範囲外にした判断の記録は無い (抜け)。制約: confirm_reads の行のモデルは list_files・search_files もカードなので、パスは会話の履歴か推測で知る必要がある (SC-55 の文言の差と、無いパスの path not found で当てられる)。読めるのは同じ利用者が直近 6 時間にどこかの会話で読ませた (か AI が書いた) テキストだけ (AI_EDIT_REQUIRE_READ=false なら見える全テキスト)。前提 (別ノードの乗っ取り) と範囲が狭いので low のまま。
-
-元の候補: CHAT-9
 
 ### SC-58 ffmpeg_convert のカードは最初の 1 件だけを出し、承認すると件数に上限の無い sources を全部変換して書き込む
 

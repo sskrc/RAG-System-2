@@ -106,6 +106,8 @@ pub(super) async fn run_chat_request(
         language,
         // An attachment, or an earlier turn that read something, is in the
         // window already (SC-51).
+        confirm_reads: selected_chat_model(&state, request.model_id.as_deref())
+            .is_some_and(|row| row.confirm_reads),
         has_read: !request.attachments.is_empty()
             || request.image.is_some()
             || turn

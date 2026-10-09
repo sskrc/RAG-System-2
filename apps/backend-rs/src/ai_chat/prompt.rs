@@ -103,14 +103,23 @@ pub(super) fn tool_result_message(result: &ToolResult, ctx: &ChatSessionState) -
             .to_string(),
         ),
     );
+    // On a row whose reads wait for a click, an edit's miss does not quote
+    // the file (SC-57).
+    let shown = |text: &str| {
+        if ctx.confirm_reads {
+            without_quoted_file_text(text)
+        } else {
+            text.to_string()
+        }
+    };
     visible.insert(
         "content".to_string(),
-        Value::String(ai_visible_text(&result.content, 24_000)),
+        Value::String(ai_visible_text(&shown(&result.content), 24_000)),
     );
     if let Some(error) = &result.error {
         visible.insert(
             "error".to_string(),
-            Value::String(ai_visible_text(error, 4_000)),
+            Value::String(ai_visible_text(&shown(error), 4_000)),
         );
     }
     if let Some(retryable) = result.retryable {
@@ -141,10 +150,16 @@ pub(super) fn tool_result_message(result: &ToolResult, ctx: &ChatSessionState) -
         );
     }
     if let Some(pending) = &result.pending_operation {
-        visible.insert(
-            "pending_operation".to_string(),
-            ai_visible_value(pending, 0),
-        );
+        let mut pending = ai_visible_value(pending, 0);
+        // The card's diff holds the lines it replaces: the screen shows
+        // them, and a row whose reads wait for a click does not get them
+        // (SC-57).
+        if ctx.confirm_reads {
+            if let Some(preview) = pending.get_mut("preview").and_then(Value::as_object_mut) {
+                preview.remove("diff");
+            }
+        }
+        visible.insert("pending_operation".to_string(), pending);
     }
     if let Some(reason) = &result.auto_approved {
         // Ran without a click (full access / always allow): the model must
@@ -496,6 +511,39 @@ mod tests {
             "relevance": 0.9,
             "caption_model": Value::Null,
         })
+    }
+
+    /// SC-57: on a row whose reads wait for a click, the model is shown
+    /// neither an edit card's diff (the lines it replaces) nor the file text
+    /// a miss quotes; other rows, and the card itself, keep them.
+    #[test]
+    fn a_row_that_confirms_reads_is_not_shown_the_files_lines() {
+        let mut pending = pending_operation(
+            "edit_file_lines",
+            json!({"target": "/secret.txt", "start_line": 1, "end_line": 3}),
+            "/".to_string(),
+            "secret.txt".to_string(),
+            "/secret.txt の 1-3 行目を置換".to_string(),
+            "",
+        );
+        set_pending_diff(&mut pending, "給与 900 万円\n", "x\n");
+        let card = ToolResult::pending("edit_file_lines", "c1", 1, "置換".to_string(), pending);
+        let miss = ToolResult::err(
+            "edit_file_replace",
+            "c2",
+            1,
+            format!("{SEARCH_NOT_FOUND}。空白/インデントだけが異なる箇所が 1〜1 行目にあります。実際のテキスト:\n給与 900 万円\nread_file の内容と一致する文字列を search に指定してください。"),
+        );
+        let mut ctx = ChatSessionState::default();
+        let shown = |result: &ToolResult, ctx: &ChatSessionState| tool_result_message(result, ctx)["content"].as_str().unwrap().to_string();
+        assert!(shown(&card, &ctx).contains("給与 900 万円"));
+        assert!(shown(&miss, &ctx).contains("給与 900 万円"));
+        ctx.confirm_reads = true;
+        assert!(!shown(&card, &ctx).contains("給与"), "{}", shown(&card, &ctx));
+        assert!(shown(&card, &ctx).contains("added_lines"));
+        let missed = shown(&miss, &ctx);
+        assert!(!missed.contains("給与") && missed.contains(SEARCH_NOT_FOUND), "{missed}");
+        card.pending_operation.as_ref().unwrap()["preview"]["diff"].as_str().unwrap();
     }
 
     #[test]

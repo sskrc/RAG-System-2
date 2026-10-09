@@ -404,6 +404,9 @@ struct ChatSessionState {
     /// results, attachments): from then on a web search is a card
     /// (security-review-2026-10-07.md SC-51).
     has_read: bool,
+    /// The row wants each read confirmed: what an edit card shows of the
+    /// file (its diff, a near match) is the user's, not the model's (SC-57).
+    confirm_reads: bool,
 }
 
 mod approval;

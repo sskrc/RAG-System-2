@@ -237,6 +237,21 @@ fn cap_snippet_chars(text: &str, max_chars: usize) -> String {
 
 /// SEARCH 不一致時に、ファイル内の最も近い箇所を行番号つきで返す。
 /// LLM が空白・インデント違いを自己修正できるようにするためのヒント。
+/// The start of an `edit_file_replace` miss, after which the hint quotes the
+/// file.
+pub(super) const SEARCH_NOT_FOUND: &str = "SEARCH ブロックに一致する文字列が見つかりません";
+
+/// `message` without the file's text a miss's hint quotes, for a row whose
+/// reads wait for a click: the hint gave it the file's current lines with
+/// none (security-review-2026-10-07.md SC-57).
+pub(super) fn without_quoted_file_text(message: &str) -> String {
+    if message.starts_with(SEARCH_NOT_FOUND) && message.len() > SEARCH_NOT_FOUND.len() {
+        format!("{SEARCH_NOT_FOUND}。read_file の内容と一致する文字列を search に指定してください。")
+    } else {
+        message.to_string()
+    }
+}
+
 pub(super) fn search_mismatch_hint(text: &str, search: &str) -> Option<String> {
     let file_lines = text.lines().collect::<Vec<_>>();
     if file_lines.is_empty() {
@@ -332,7 +347,7 @@ pub(super) fn apply_edit_replace_blocks(
             return Err("SEARCH ブロックが空です".to_string());
         }
         let Some(hits) = locate(&updated, search, replace) else {
-            let base = "SEARCH ブロックに一致する文字列が見つかりません".to_string();
+            let base = SEARCH_NOT_FOUND.to_string();
             return Err(match search_mismatch_hint(&updated, search) {
                 Some(hint) => format!(
                     "{base}。{hint}\nread_file の内容と一致する文字列を search に指定してください。"

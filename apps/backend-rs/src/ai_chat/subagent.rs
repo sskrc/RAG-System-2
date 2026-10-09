@@ -350,6 +350,7 @@ async fn run_subagent(run: &SubagentRun<'_>, spec: SubagentSpec, row: LlmModel) 
         mode: "subagent".to_string(),
         language: run.language,
         has_read: run.parent_has_read,
+        confirm_reads: row.confirm_reads || run.parent_confirms_reads,
         ..Default::default()
     };
     let max_steps = subagent_max_steps();
