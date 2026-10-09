@@ -237,6 +237,9 @@ pub fn render_svg_png(path: &Path, max_edge: u32) -> Result<Vec<u8>, String> {
     let edge = max_edge.max(1).to_string();
     let mut command = Converter::new("rsvg-convert");
     command.args(["--width", &edge, "--height", &edge, "--keep-aspect-ratio", "--format", "png"]);
+    // A PNG within `max_edge`: far below this, unless the converter is not
+    // what it was (SC-14).
+    command.limit_stdout(64 * 1024 * 1024);
     let output = command
         .run_blocking_with_input(svg, DECODER_LIMIT)
         .map_err(|error| format!("rsvg-convert {error}"))?;

@@ -19,6 +19,8 @@ pub enum RunError {
     Wait(std::io::Error),
     /// Killed after running for this long.
     TimedOut(Duration),
+    /// Killed after writing more than this many bytes to stdout.
+    OutputTooLarge(usize),
 }
 
 impl std::fmt::Display for RunError {
@@ -27,6 +29,7 @@ impl std::fmt::Display for RunError {
             RunError::Spawn(error) => write!(f, "could not start: {error}"),
             RunError::Wait(error) => write!(f, "failed while running: {error}"),
             RunError::TimedOut(limit) => write!(f, "timed out after {}s and was killed", limit.as_secs().max(1)),
+            RunError::OutputTooLarge(max) => write!(f, "wrote more than {max} bytes and was killed"),
         }
     }
 }
@@ -61,6 +64,87 @@ impl Drop for ProcessGroup {
     fn drop(&mut self) {
         self.kill();
     }
+}
+
+/// The most a child may write to stdout before it is killed, unless its
+/// caller sets its own ([`run_capped`], [`run_blocking_capped`],
+/// `Converter::limit_stdout`). Both pipes were read whole into memory: a
+/// converter that a crafted file took over could fill the root backend's
+/// with no end (security-review-2026-10-07.md SC-14).
+pub const DEFAULT_STDOUT_MAX: usize = 256 * 1024 * 1024;
+
+/// How much of stderr is kept: its end, where the error is.
+pub const STDERR_TAIL: usize = 64 * 1024;
+
+/// Bytes read from a pipe at a time.
+const READ_CHUNK: usize = 64 * 1024;
+
+/// Appends `chunk` to `buffer` and keeps only the last `STDERR_TAIL` bytes.
+fn keep_tail(buffer: &mut Vec<u8>, chunk: &[u8]) {
+    buffer.extend_from_slice(chunk);
+    if buffer.len() > 2 * STDERR_TAIL {
+        buffer.drain(..buffer.len() - STDERR_TAIL);
+    }
+}
+
+fn tail(mut buffer: Vec<u8>) -> Vec<u8> {
+    if buffer.len() > STDERR_TAIL {
+        buffer.drain(..buffer.len() - STDERR_TAIL);
+    }
+    buffer
+}
+
+/// Reads `pipe` to its end a line at a time (a line ends at `\n` or `\r`),
+/// handing each to `each`; a line longer than `max_line` bytes is cut
+/// there. For a child's progress output, read as it comes: `lines()` held a
+/// line with no end in memory for as long as it grew (SC-14).
+pub async fn for_each_line<R>(mut pipe: R, max_line: usize, mut each: impl FnMut(&str))
+where
+    R: tokio::io::AsyncRead + Unpin,
+{
+    use tokio::io::AsyncReadExt;
+    let mut chunk = vec![0u8; READ_CHUNK];
+    let mut line: Vec<u8> = Vec::new();
+    let mut cut = false;
+    loop {
+        let read = match pipe.read(&mut chunk).await {
+            Ok(0) | Err(_) => break,
+            Ok(read) => read,
+        };
+        for &byte in &chunk[..read] {
+            if byte == b'\n' || byte == b'\r' {
+                if !line.is_empty() {
+                    each(&String::from_utf8_lossy(&line));
+                }
+                line.clear();
+                cut = false;
+            } else if line.len() < max_line {
+                line.push(byte);
+            } else if !cut {
+                cut = true;
+            }
+        }
+    }
+    if !line.is_empty() {
+        each(&String::from_utf8_lossy(&line));
+    }
+}
+
+/// Reads `pipe` to its end and keeps the last [`STDERR_TAIL`] bytes.
+pub async fn read_tail<R>(mut pipe: R) -> Vec<u8>
+where
+    R: tokio::io::AsyncRead + Unpin,
+{
+    use tokio::io::AsyncReadExt;
+    let mut chunk = vec![0u8; READ_CHUNK];
+    let mut buffer = Vec::new();
+    loop {
+        match pipe.read(&mut chunk).await {
+            Ok(0) | Err(_) => break,
+            Ok(read) => keep_tail(&mut buffer, &chunk[..read]),
+        }
+    }
+    tail(buffer)
 }
 
 /// How long the readers of a finished child's pipes are waited for once its
@@ -148,7 +232,17 @@ pub fn clear_environment(command: &mut std::process::Command) {
 
 /// Run `command` to completion, collecting its output, killing it after
 /// `limit`. stdout and stderr are piped; stdin is left as the caller set it.
-pub async fn run(mut command: tokio::process::Command, limit: Duration) -> Result<Output, RunError> {
+/// stdout is capped at [`DEFAULT_STDOUT_MAX`], stderr kept by its end.
+pub async fn run(command: tokio::process::Command, limit: Duration) -> Result<Output, RunError> {
+    run_capped(command, limit, DEFAULT_STDOUT_MAX).await
+}
+
+/// [`run`] with a stdout cap of the caller's.
+pub async fn run_capped(
+    mut command: tokio::process::Command,
+    limit: Duration,
+    stdout_max: usize,
+) -> Result<Output, RunError> {
     use std::os::unix::process::CommandExt;
     use std::process::Stdio;
     use tokio::io::AsyncReadExt;
@@ -162,16 +256,34 @@ pub async fn run(mut command: tokio::process::Command, limit: Duration) -> Resul
         let read_out = async {
             let mut buffer = Vec::new();
             if let Some(pipe) = stdout.as_mut() {
-                let _ = pipe.read_to_end(&mut buffer).await;
+                let mut chunk = vec![0u8; READ_CHUNK];
+                loop {
+                    match pipe.read(&mut chunk).await {
+                        Ok(0) | Err(_) => break,
+                        Ok(read) if buffer.len() + read > stdout_max => {
+                            // Stopped where it went past the cap; the child
+                            // with it, so its wait ends.
+                            group.kill();
+                            return Err(RunError::OutputTooLarge(stdout_max));
+                        }
+                        Ok(read) => buffer.extend_from_slice(&chunk[..read]),
+                    }
+                }
             }
-            buffer
+            Ok(buffer)
         };
         let read_err = async {
             let mut buffer = Vec::new();
             if let Some(pipe) = stderr.as_mut() {
-                let _ = pipe.read_to_end(&mut buffer).await;
+                let mut chunk = vec![0u8; READ_CHUNK];
+                loop {
+                    match pipe.read(&mut chunk).await {
+                        Ok(0) | Err(_) => break,
+                        Ok(read) => keep_tail(&mut buffer, &chunk[..read]),
+                    }
+                }
             }
-            buffer
+            tail(buffer)
         };
         // Once the child is done, what it started goes too, so the pipes
         // reach their end.
@@ -181,11 +293,12 @@ pub async fn run(mut command: tokio::process::Command, limit: Duration) -> Resul
             status
         };
         let (status, stdout, stderr) = tokio::join!(wait, read_out, read_err);
-        status.map(|status| Output { status, stdout, stderr })
+        let stdout = stdout?;
+        status.map(|status| Output { status, stdout, stderr }).map_err(RunError::Wait)
     })
     .await;
     match finished {
-        Ok(output) => output.map_err(RunError::Wait),
+        Ok(output) => output,
         Err(_) => {
             // Kill and reap before returning, so a slot held around this call
             // is freed only once the process is really gone.
@@ -205,6 +318,17 @@ pub async fn run_media_command(
     run_gated(media_gate(), command, limit, class).await
 }
 
+/// [`run_media_command`] with a stdout cap of the caller's.
+pub async fn run_media_command_capped(
+    command: tokio::process::Command,
+    limit: Duration,
+    class: MediaJobClass,
+    stdout_max: usize,
+) -> Result<Output, RunError> {
+    let _slot = media_gate().enter(class).await;
+    run_capped(command, limit, stdout_max).await
+}
+
 /// [`run_media_command`] at a given gate.
 pub async fn run_gated(
     gate: &dyn MediaGate,
@@ -220,7 +344,12 @@ pub async fn run_gated(
 /// thumbnailing): both pipes are drained on their own threads so a full one
 /// cannot stall the child, and a child past `limit` is killed and reaped.
 pub fn run_blocking(command: std::process::Command, limit: Duration) -> Result<Output, RunError> {
-    run_blocking_inner(command, None, limit)
+    run_blocking_inner(command, None, limit, DEFAULT_STDOUT_MAX)
+}
+
+/// [`run_blocking`] with a stdout cap of the caller's.
+pub fn run_blocking_capped(command: std::process::Command, limit: Duration, stdout_max: usize) -> Result<Output, RunError> {
+    run_blocking_inner(command, None, limit, stdout_max)
 }
 
 /// [`run_blocking`] with `input` written to the child's stdin (on its own
@@ -231,7 +360,17 @@ pub fn run_blocking_with_input(
     input: Vec<u8>,
     limit: Duration,
 ) -> Result<Output, RunError> {
-    run_blocking_inner(command, Some(input), limit)
+    run_blocking_inner(command, Some(input), limit, DEFAULT_STDOUT_MAX)
+}
+
+/// [`run_blocking_with_input`] with a stdout cap of the caller's.
+pub fn run_blocking_with_input_capped(
+    command: std::process::Command,
+    input: Vec<u8>,
+    limit: Duration,
+    stdout_max: usize,
+) -> Result<Output, RunError> {
+    run_blocking_inner(command, Some(input), limit, stdout_max)
 }
 
 /// [`run_blocking`] after a turn at the media-job gate for `class`, for a
@@ -244,16 +383,27 @@ pub fn run_media_command_blocking(
     limit: Duration,
     class: MediaJobClass,
 ) -> Result<Output, RunError> {
+    run_media_command_blocking_capped(command, limit, class, DEFAULT_STDOUT_MAX)
+}
+
+/// [`run_media_command_blocking`] with a stdout cap of the caller's.
+pub fn run_media_command_blocking_capped(
+    command: std::process::Command,
+    limit: Duration,
+    class: MediaJobClass,
+    stdout_max: usize,
+) -> Result<Output, RunError> {
     let _slot = tokio::runtime::Handle::try_current()
         .ok()
         .map(|runtime| runtime.block_on(media_gate().enter(class)));
-    run_blocking(command, limit)
+    run_blocking_capped(command, limit, stdout_max)
 }
 
 fn run_blocking_inner(
     mut command: std::process::Command,
     input: Option<Vec<u8>>,
     limit: Duration,
+    stdout_max: usize,
 ) -> Result<Output, RunError> {
     use std::io::{Read, Write};
     use std::process::Stdio;
@@ -275,19 +425,39 @@ fn run_blocking_inner(
             let _ = stdin.write_all(&input);
         });
     }
-    let drain = |pipe: Option<Box<dyn Read + Send>>| {
-        let (sender, receiver) = std::sync::mpsc::channel();
+    // Each pipe on a thread of its own. stdout past `stdout_max` kills the
+    // group (`None`); stderr keeps its end.
+    let group_id = group.0;
+    let drain = |pipe: Option<Box<dyn Read + Send>>, cap: Option<usize>| {
+        let (sender, receiver) = std::sync::mpsc::channel::<Option<Vec<u8>>>();
         std::thread::spawn(move || {
             let mut buffer = Vec::new();
             if let Some(mut pipe) = pipe {
-                let _ = pipe.read_to_end(&mut buffer);
+                let mut chunk = vec![0u8; READ_CHUNK];
+                loop {
+                    match pipe.read(&mut chunk) {
+                        Ok(0) | Err(_) => break,
+                        Ok(read) => match cap {
+                            Some(cap) if buffer.len() + read > cap => {
+                                if let Some(group) = group_id {
+                                    // SAFETY: as in `ProcessGroup::kill`.
+                                    unsafe { libc::killpg(group, libc::SIGKILL) };
+                                }
+                                let _ = sender.send(None);
+                                return;
+                            }
+                            Some(_) => buffer.extend_from_slice(&chunk[..read]),
+                            None => keep_tail(&mut buffer, &chunk[..read]),
+                        },
+                    }
+                }
             }
-            let _ = sender.send(buffer);
+            let _ = sender.send(Some(if cap.is_some() { buffer } else { tail(buffer) }));
         });
         receiver
     };
-    let stdout = drain(child.stdout.take().map(|pipe| Box::new(pipe) as Box<dyn Read + Send>));
-    let stderr = drain(child.stderr.take().map(|pipe| Box::new(pipe) as Box<dyn Read + Send>));
+    let stdout = drain(child.stdout.take().map(|pipe| Box::new(pipe) as Box<dyn Read + Send>), Some(stdout_max));
+    let stderr = drain(child.stderr.take().map(|pipe| Box::new(pipe) as Box<dyn Read + Send>), None);
     let deadline = Instant::now() + limit;
     // Polled from 1 ms up to 50 ms: most of these tools finish in a few
     // milliseconds, and a fixed 50 ms step made every call that long.
@@ -314,13 +484,16 @@ fn run_blocking_inner(
     // The rest of the group too, so the readers reach the end of the pipes.
     group.kill();
     let drain_until = Instant::now() + PIPE_DRAIN_GRACE;
-    let collect = |receiver: std::sync::mpsc::Receiver<Vec<u8>>| {
+    let collect = |receiver: std::sync::mpsc::Receiver<Option<Vec<u8>>>| {
         receiver
             .recv_timeout(drain_until.saturating_duration_since(Instant::now()))
-            .unwrap_or_default()
+            .unwrap_or(Some(Vec::new()))
     };
     let stdout = collect(stdout);
-    let stderr = collect(stderr);
+    let stderr = collect(stderr).unwrap_or_default();
+    let Some(stdout) = stdout else {
+        return Err(RunError::OutputTooLarge(stdout_max));
+    };
     status.map(|status| Output { status, stdout, stderr })
 }
 
@@ -370,6 +543,32 @@ mod tests {
             assert_ne!(unsafe { libc::kill(grandchild, 0) }, 0, "the grandchild is gone");
         }
         let _ = std::fs::remove_file(&pid_file);
+    }
+
+    /// SC-14: stdout past the cap kills the child and fails the call;
+    /// stderr keeps its end only.
+    #[tokio::test]
+    async fn output_past_the_cap_is_refused_and_stderr_keeps_its_end() {
+        let flood = "head -c 50000000 /dev/zero";
+        let mut command = std::process::Command::new("sh");
+        command.args(["-c", flood]);
+        let started = Instant::now();
+        assert!(matches!(run_blocking_capped(command, Duration::from_secs(20), 1 << 20), Err(RunError::OutputTooLarge(_))));
+        assert!(started.elapsed() < Duration::from_secs(10));
+        let mut command = tokio::process::Command::new("sh");
+        command.args(["-c", flood]);
+        assert!(matches!(run_capped(command, Duration::from_secs(20), 1 << 20).await, Err(RunError::OutputTooLarge(_))));
+
+        let mut command = std::process::Command::new("sh");
+        command.args(["-c", "head -c 1000000 /dev/zero >&2; printf END >&2; printf ok"]);
+        let output = run_blocking(command, Duration::from_secs(20)).unwrap();
+        assert_eq!(output.stdout, b"ok");
+        assert_eq!(output.stderr.len(), STDERR_TAIL);
+        assert!(output.stderr.ends_with(b"END"));
+        let mut command = tokio::process::Command::new("sh");
+        command.args(["-c", "head -c 1000000 /dev/zero >&2; printf END >&2"]);
+        let output = run(command, Duration::from_secs(20)).await.unwrap();
+        assert!(output.stderr.len() <= STDERR_TAIL && output.stderr.ends_with(b"END"));
     }
 
     #[tokio::test]

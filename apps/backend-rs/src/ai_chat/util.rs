@@ -388,6 +388,12 @@ where
     run_ytdlp_in(Some(&proxy), args, Some(workspace)).await
 }
 
+/// How long one yt-dlp run may take: a long download, not one that never ends.
+const YTDLP_RUN_LIMIT: Duration = Duration::from_secs(6 * 60 * 60);
+
+/// The most yt-dlp may print: the JSON of a search or a playlist.
+const YTDLP_STDOUT_MAX: usize = 64 * 1024 * 1024;
+
 /// yt-dlp through the converter launcher: it parses pages from anywhere and
 /// runs ffmpeg on what it downloads, so it runs as the converter user, with
 /// an emptied environment, in a workspace of its own (or `workspace`)
@@ -417,10 +423,10 @@ where
         let (command, _workspace) = command
             .into_command()
             .map_err(|error| format!("yt-dlp を起動できませんでした: {error}"))?;
-        let mut command = tokio::process::Command::from(command);
-        // Stops with whatever stops the operation (PA-252).
-        command.kill_on_drop(true);
-        match command.output().await {
+        let command = tokio::process::Command::from(command);
+        // Stops with whatever stops the operation (PA-252); its stdout is
+        // capped and stderr kept by its end, as every converter's (SC-14).
+        match crate::common::process::run_capped(command, YTDLP_RUN_LIMIT, YTDLP_STDOUT_MAX).await {
             Ok(output) => {
                 if output.status.success() {
                     return Ok(output);
@@ -435,15 +441,16 @@ where
                 }
                 return Err(error);
             }
-            Err(error) if yt_dlp_spawn_retryable(&error) => {
+            Err(crate::common::process::RunError::Spawn(error)) if yt_dlp_spawn_retryable(&error) => {
                 last_spawn_error = Some(format!(
                     "{candidate_program}: {error}",
                     candidate_program = candidate.program
                 ));
             }
-            Err(error) => {
+            Err(crate::common::process::RunError::Spawn(error)) => {
                 return Err(format!("yt-dlp を起動できませんでした: {error}"));
             }
+            Err(error) => return Err(format!("yt-dlp: {error}")),
         }
     }
 

@@ -520,6 +520,8 @@ pub struct Converter {
     command: std::process::Command,
     workspace: Option<Arc<Workspace>>,
     failed: Option<io::Error>,
+    /// The most it may write to stdout (SC-14).
+    stdout_max: usize,
 }
 
 impl std::fmt::Debug for Converter {
@@ -548,6 +550,7 @@ impl Converter {
             command: confined_command(program.as_ref(), &workspace.identity, workspace.path()),
             workspace: Some(workspace.clone()),
             failed: None,
+            stdout_max: crate::common::process::DEFAULT_STDOUT_MAX,
         }
     }
 
@@ -557,6 +560,7 @@ impl Converter {
             command: std::process::Command::new(program),
             workspace: None,
             failed: Some(error),
+            stdout_max: crate::common::process::DEFAULT_STDOUT_MAX,
         }
     }
 
@@ -564,6 +568,19 @@ impl Converter {
         if self.failed.is_none() {
             self.failed = Some(error);
         }
+    }
+
+    /// The most this converter may write to stdout before it is killed and
+    /// the run fails (security-review-2026-10-07.md SC-14), below
+    /// [`crate::common::process::DEFAULT_STDOUT_MAX`].
+    pub fn limit_stdout(&mut self, bytes: usize) -> &mut Self {
+        self.stdout_max = bytes.min(crate::common::process::DEFAULT_STDOUT_MAX);
+        self
+    }
+
+    /// What [`Self::limit_stdout`] set.
+    pub fn stdout_max(&self) -> usize {
+        self.stdout_max
     }
 
     pub fn arg(&mut self, arg: impl AsRef<OsStr>) -> &mut Self {
@@ -682,32 +699,38 @@ impl Converter {
 
     /// [`crate::common::process::run`].
     pub async fn run(self, limit: Duration) -> Result<Output, RunError> {
+        let stdout_max = self.stdout_max;
         let (command, _workspace) = self.into_command().map_err(RunError::Spawn)?;
-        crate::common::process::run(tokio::process::Command::from(command), limit).await
+        crate::common::process::run_capped(tokio::process::Command::from(command), limit, stdout_max).await
     }
 
     /// [`crate::common::process::run_media_command`].
     pub async fn run_media(self, limit: Duration, class: MediaJobClass) -> Result<Output, RunError> {
+        let stdout_max = self.stdout_max;
         let (command, _workspace) = self.into_command().map_err(RunError::Spawn)?;
-        crate::common::process::run_media_command(tokio::process::Command::from(command), limit, class).await
+        crate::common::process::run_media_command_capped(tokio::process::Command::from(command), limit, class, stdout_max)
+            .await
     }
 
     /// [`crate::common::process::run_blocking`].
     pub fn run_blocking(self, limit: Duration) -> Result<Output, RunError> {
+        let stdout_max = self.stdout_max;
         let (command, _workspace) = self.into_command().map_err(RunError::Spawn)?;
-        crate::common::process::run_blocking(command, limit)
+        crate::common::process::run_blocking_capped(command, limit, stdout_max)
     }
 
     /// [`crate::common::process::run_blocking_with_input`].
     pub fn run_blocking_with_input(self, input: Vec<u8>, limit: Duration) -> Result<Output, RunError> {
+        let stdout_max = self.stdout_max;
         let (command, _workspace) = self.into_command().map_err(RunError::Spawn)?;
-        crate::common::process::run_blocking_with_input(command, input, limit)
+        crate::common::process::run_blocking_with_input_capped(command, input, limit, stdout_max)
     }
 
     /// [`crate::common::process::run_media_command_blocking`].
     pub fn run_media_blocking(self, limit: Duration, class: MediaJobClass) -> Result<Output, RunError> {
+        let stdout_max = self.stdout_max;
         let (command, _workspace) = self.into_command().map_err(RunError::Spawn)?;
-        crate::common::process::run_media_command_blocking(command, limit, class)
+        crate::common::process::run_media_command_blocking_capped(command, limit, class, stdout_max)
     }
 }
 

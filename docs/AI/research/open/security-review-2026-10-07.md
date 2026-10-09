@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 21 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 20 件。
 
 ## 件数
 
@@ -21,7 +21,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 9 | 変換器の分離の穴 (SC-12〜SC-14・SC-16〜SC-18)、/tmp の固定名 (SC-21)、ループバックの AI サービスに認証が無い (SC-24) |
+| medium | 8 | 変換器の分離の穴 (SC-12・SC-13・SC-16〜SC-18)、/tmp の固定名 (SC-21)、ループバックの AI サービスに認証が無い (SC-24) |
 | low | 12 | — |
 
 出どころで分けると、次のとおり。
@@ -139,19 +139,6 @@ enter() はネットワークの名前空間を分けず、rag-backend のユニ
 検証: 今のコードで成り立つ。enter() と confined_command() に unshare(CLONE_NEWNET) が無く (crate 全体の grep で unshare・CLONE_NEW は 0 件)、rag-backend.service は UMask と FUSE の前後処理だけで IPAddressDeny・PrivateNetwork・RestrictAddressFamilies を持たない (リポジトリ全体の grep で 0 件)。変換器は root の rag-backend の子として同じネットワークの名前空間にいる。ループバックには Ollama (OLLAMA_HOST 既定 127.0.0.1:11434、ユニットに鍵の設定なし) と Collabora (docker の 127.0.0.1:9980 公開、convert-to・adminws などは Caddy の CADDY_BLOCKED_PATHS でだけ塞ぎ、coolwsd は送信元で絞るだけで docker の転送を通ると private に見える) がある。バックエンドの内部 API は ensure_internal_request でトークンが要る。egress_proxy は yt-dlp に --proxy で渡すだけで、変換器の接続そのものは止めない。前提はパーサの任意コード実行なので medium のまま。
 
 元の候補: CONVERT-2
-
-### SC-14 変換器の標準出力・標準エラーを root のバックエンドが上限なしにメモリへ読むので、変換器の側からバックエンドのメモリを使い切らせられる
-
-- 攻撃者: 乗っ取られた AI ノード・AI ワーカー・変換器
-- 場所: `apps/backend-rs/src/common/process.rs:123`、`apps/backend-rs/src/common/process.rs:229`、`apps/backend-rs/src/workers/image_upscale_worker.rs:1270`、`apps/backend-rs/src/common/thumbnail.rs:230`、`apps/backend-rs/src/api/photos/preview.rs:1410`、`apps/backend-rs/src/ai_chat/util.rs:401`
-
-process::run と run_blocking は stdout・stderr を read_to_end で Vec に溜め、大きさの上限が無い。高解像度化の stderr も行を String に足し続ける。変換器の出力の大半 (ImageMagick・ffmpeg の image2pipe・rsvg-convert・exiftool の -o -) は標準出力で受け取る。
-
-影響: 細工したファイルで乗っ取られた変換器 (あるいは巨大な画素数の画像を正しく描いた出力) が、root のバックエンドのメモリを使い切らせ、OOM でバックエンド (Web・WebDAV・FUSE・SMB の裏) を落とせる。
-
-検証: 成り立つ。run は read_to_end を Vec::new() に、run_blocking_inner は drain のスレッドで read_to_end を Vec::new() に溜め、どちらも大きさの上限が無い。Converter の run 系 5 つは全部ここに渡すので、変換器の側に別の上限は無い。上限は時間だけ (サムネイル・プレビューは DECODER_LIMIT や SINGLE_FRAME_LIMIT=120 秒) で、その間は書き続けられる。高解像度化は stdout を lines() で、stderr を String に足し続け、840 行の本番の呼び出しには時間の上限も無い (1483 行の timeout はベンチマークだけ)。yt-dlp は command.output() で stdout を丸ごと抱え、時間の上限は無い (kill_on_drop のみ)。別の所での歯止めも探したが無い: rag-backend.service に MemoryMax・MemoryHigh・OOMScoreAdjust は無く、リポジトリに LXD の limits.memory も無い。正しく動く変換器の出力は ImageMagick の policy.xml (area 256MP・width/height 32KP) などで大きさが決まるので、上限なしに膨らむのは変換器が乗っ取られた場合 (パーサの任意コード実行が前提) で、medium のまま。影響はホスト全体のメモリ不足と、OOM killer による root のバックエンドの停止 (Restart=always で 5 秒後に戻る)。
-
-元の候補: CONVERT-3
 
 ### SC-16 索引ワーカーと whisper サービスが起動する whisper-server は 127.0.0.1 の空きポートで認証なしに待ち受け、同じホストのどのプロセスからも操作できる
 

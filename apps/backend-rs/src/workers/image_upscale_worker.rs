@@ -17,7 +17,6 @@ use parking_lot::Mutex;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::fs;
-use tokio::io::{AsyncBufReadExt, BufReader as AsyncBufReader};
 use tokio::process::Command;
 use tokio::sync::{watch, Semaphore};
 use uuid::Uuid;
@@ -1270,22 +1269,16 @@ impl ImageUpscaleManager {
             .take()
             .ok_or_else(|| "Failed to capture realesrgan stdout".to_string())?;
         let stderr = child.stderr.take();
+        // stderr's end only, and stdout a bounded line at a time: both were
+        // held whole (security-review-2026-10-07.md SC-14).
         let stderr_reader = tokio::spawn(async move {
-            let mut text = String::new();
-            if let Some(stderr) = stderr {
-                let mut reader = AsyncBufReader::new(stderr).lines();
-                while let Ok(Some(line)) = reader.next_line().await {
-                    if !text.is_empty() {
-                        text.push('\n');
-                    }
-                    text.push_str(line.trim_end());
-                }
+            match stderr {
+                Some(stderr) => String::from_utf8_lossy(&crate::common::process::read_tail(stderr).await).into_owned(),
+                None => String::new(),
             }
-            text
         });
-        let mut reader = AsyncBufReader::new(stdout).lines();
-        while let Ok(Some(line)) = reader.next_line().await {
-            if let Some(percent) = parse_progress_percent(&line) {
+        crate::common::process::for_each_line(stdout, 4096, |line| {
+            if let Some(percent) = parse_progress_percent(line) {
                 let _ = update_job_snapshot(jobs, job_id, |job| {
                     job.progress = (20.0 + (percent.min(100.0) * 0.72)).min(95.0);
                     job.stage = Some("upscaling".to_string());
@@ -1300,7 +1293,8 @@ impl ImageUpscaleManager {
                     ));
                 });
             }
-        }
+        })
+        .await;
 
         let stderr_text = stderr_reader.await.unwrap_or_default();
         let status = child
