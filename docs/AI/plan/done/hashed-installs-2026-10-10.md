@@ -1,7 +1,7 @@
 # root が入れる Python と pnpm をハッシュで固定する (SC-72) の方針 (2026-10-10)
 
-調査: [security-review-2026-10-07.md](../../research/open/security-review-2026-10-07.md) の SC-72。
-元の計画: [security-review-fixes-2026-10-07.md](../open/security-review-fixes-2026-10-07.md) の段 10 の SC-72 (AI ワーカーの venv はインデックスと GPU の組み合わせごとに固定が要り、規模 L なのでここに切り出した。結果は元の計画の SC-72 の行に書く)。
+調査: [security-review-2026-10-07.md](../../research/done/security-review-2026-10-07.md) の SC-72。
+元の計画: [security-review-fixes-2026-10-07.md](security-review-fixes-2026-10-07.md) の段 10 の SC-72 (AI ワーカーの venv はインデックスと GPU の組み合わせごとに固定が要り、規模 L なのでここに切り出した。結果は元の計画の SC-72 の行に書く)。
 
 ## 何を直すか
 

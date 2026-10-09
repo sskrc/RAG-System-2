@@ -1,6 +1,6 @@
 # セキュリティの精査の修正 (2026-10-07)
 
-[security-review-2026-10-07.md](../../research/open/security-review-2026-10-07.md) の SC-1〜SC-80 を直す。
+[security-review-2026-10-07.md](../../research/done/security-review-2026-10-07.md) の SC-1〜SC-80 を直す。
 段は「同じ部品を触るものをまとめる」「critical・high と未認証で届くものを先に」で並べた。
 1 件直して検証が通るごとに、表の状態を ✅ にする。直した件は調査の文書から節を消す (SR・PA と同じ規約)。
 

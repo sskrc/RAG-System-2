@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 0 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/done/security-review-fixes-2026-10-07.md)。未修正は 0 件。
 
 ## 件数
 
