@@ -3016,6 +3016,7 @@ install_ai_worker() {
   local req_hash marker
   req_hash="$(sha256sum \
     /opt/rag-system/apps/ai-worker/requirements.txt \
+    /opt/rag-system/apps/ai-worker/requirements-bootstrap.txt \
     /opt/rag-system/apps/ai-worker/install_worker_requirements.py \
     /opt/rag-system/apps/ai-worker/requirements.lock \
     /opt/rag-system/apps/ai-worker/requirements-torch-pypi.txt \
@@ -3031,7 +3032,9 @@ install_ai_worker() {
   fi
   rm -rf "$venv"
   python3 -m venv "$venv"
-  "$venv/bin/python" -m pip install --upgrade pip wheel setuptools
+  # The venv's own tools from a hashed list, wheels only (SC-72).
+  "$venv/bin/python" -m pip install --require-hashes --only-binary :all: \
+    -r /opt/rag-system/apps/ai-worker/requirements-bootstrap.txt
   "$venv/bin/python" /opt/rag-system/apps/ai-worker/install_worker_requirements.py \
     --python "$venv/bin/python" \
     --requirements /opt/rag-system/apps/ai-worker/requirements.txt
@@ -5023,6 +5026,7 @@ set -Eeuo pipefail
 mkdir -p /var/lib/rag-system/dev/ai-worker-runtime /var/lib/rag-system/dev/backend-target
 req_hash="$(sha256sum \
   /opt/rag-system/apps/ai-worker/requirements.txt \
+  /opt/rag-system/apps/ai-worker/requirements-bootstrap.txt \
   /opt/rag-system/apps/ai-worker/install_worker_requirements.py \
   /opt/rag-system/apps/ai-worker/requirements.lock \
   /opt/rag-system/apps/ai-worker/requirements-torch-pypi.txt \
@@ -5036,7 +5040,9 @@ if [[ ! -x "$venv/bin/python" || "$req_hash" != "$(cat "$marker" 2>/dev/null || 
   # already satisfy unpinned requirements (e.g. PyPI torchvision vs +cu126).
   rm -rf "$venv"
   python3 -m venv "$venv"
-  "$venv/bin/python" -m pip install --upgrade pip wheel setuptools
+  # The venv's own tools from a hashed list, wheels only (SC-72).
+  "$venv/bin/python" -m pip install --require-hashes --only-binary :all: \
+    -r /opt/rag-system/apps/ai-worker/requirements-bootstrap.txt
   "$venv/bin/python" /opt/rag-system/apps/ai-worker/install_worker_requirements.py \
     --python "$venv/bin/python" \
     --requirements /opt/rag-system/apps/ai-worker/requirements.txt
