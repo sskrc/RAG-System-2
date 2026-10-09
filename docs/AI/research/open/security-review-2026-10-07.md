@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 24 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 22 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 10 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、ループバックの AI サービスに認証が無い (SC-24) |
-| low | 14 | — |
+| low | 12 | — |
 
 出どころで分けると、次のとおり。
 
@@ -293,34 +293,6 @@ stop_container は docker rm --force を 30 秒で諦めて警告だけを出し
 検証: 今のコードで成り立つ。stop_container は client を kill した後 docker rm --force を 30 秒の timeout で待ち、失敗も時間切れも tracing::warn だけ。run_python の時間切れの経路は running.stop() で child を取り出してから drop(running) するので、Drop は child が None で早く戻り、slot (SandboxSlot) はフィールドとしてそのまま落ちて返る。コンテナが消えたかは確かめない。バックエンドが落ちた場合、docker run の client が死んでもコンテナは動き続け (--rm は終了時の削除だけ)、作業場所の tmpfs (rag-code-<id>) も残る。main.rs の起動処理は sweep_stale_derivative_temp_files と converter::sweep_workspaces だけで、crate 全体に rag-code-* のコンテナを消す処理も、/tmp/rag-code-* のマウントを外す処理も無い (grep の rag-code はコンテナ名・作業場所の作成・テストだけ)。コンテナには --label も付かない。残ったコンテナは --memory・--cpus・--pids-limit の内側だが時間の上限は無く、SandboxGate の数の外になる。一般ユーザーが docker rm の失敗やバックエンドの停止を起こす直接の手段は見つからないので low のまま。
 
 元の候補: CONVERT-9
-
-### SC-52 ツールのトレースの画像 (web_search と MCP の結果) は外部の URL のまま自動で読み込まれる (SR-6 の画像の判定が掛かっていない)
-
-- 攻撃者: プロンプトインジェクション
-- 場所: `apps/frontend-web/src/components/AIChat/ToolTraceView.tsx:690-735`、`apps/backend-rs/src/ai_chat/mcp.rs:83-153`、`apps/backend-rs/src/ai_chat/mcp.rs:1219`、`apps/backend-rs/src/ai_chat/runtime.rs:665-683`
-- 既知: SR-6 の修正の範囲の外に残っていた
-
-renderSearchImages は trace.images の thumbnail_url / image_url を `<img src>` にそのまま入れ、読み込みに失敗すると image_url で再度読む。isLocalImageSrc を通さない。backend は mcp_visible_images で MCP の structuredContent の images[].image_url / thumbnail_url をそのまま拾い、event_result_for_user は MCP と web_search の結果だけ images を消さずに画面へ送る。
-
-影響: MCP のツールが引数を URL に入れて返す形 (画像生成・URL 取得など) なら、モデルが選んだ URL がクリック無しに利用者のブラウザから読まれる。web_search では URL は検索結果の側が決めるが、検索語はモデルが決め (SC-51 で確認なし)、images カテゴリの結果の img_src は元のサイトの URL なので、攻撃者が値ごとに用意して索引させたページが『その語で検索されたか』を、利用者のブラウザが攻撃者のサーバーへ画像を取りに行くことで知らせる (値の種類が少ない秘密に限る)。ほかは利用者の IP と閲覧の時刻が結果のサイトへ漏れる程度。
-
-検証: 主張どおり。renderSearchImages は trace.images の thumbnail_url / image_url を <img src> にそのまま入れ、onError で image_url に差し替える。isLocalImageSrc は import されているが、この格子には掛かっていない (使うのは 237 と 833 の GrowiMarkdownPreview だけ)。バックエンドの mcp_visible_images と searxng の画像の組み立ては文字列を切るだけで、スキームもオリジンも見ない。web_search は images カテゴリが無いと 2 回目の検索を自動で出す (searxng.rs:126-140) ので、普通の web 検索でも最大 12 枚の外部の画像を利用者のブラウザが取りに行く。トレースは保存されるので会話を開き直すたびに読む。前回の扱い: prs の SR-6 は『チャットの 3 か所 (回答・途中の回答・サブエージェントの報告)』に加えて PlantUML・Mermaid に広げたことは記録しているが、ツールのトレースの画像の格子を範囲外にした判断の記録は無い (plan の SR-6 の行も『チャットの回答の画像』)。意図的な除外ではなく抜け。SC-53 とは根が別: こちらは格子に画像の判定が掛かっていないこと、SC-53 は判定そのものが同一オリジンの /api/ を通すこと。直し方も別 (SC-52 を直しても SC-53 は残り、逆も同じ) なので dup にしない。severity: 外部の画像の宛先はモデルではなく検索結果か MCP サーバーが決め、攻撃者が選んだ宛先に読んだ内容を載せるには MCP の構成 (引数を URL に返すツール) か、検索結果に自分の画像を載せる迂遠な前提が要る。web_search だけでは利用者の IP と時刻が結果のサイトへ漏れる程度。low のまま。
-
-元の候補: CHAT-4
-
-### SC-53 チャットの回答の同一オリジンの画像は Cookie 付きの GET になり、/api/auth/logout を書けば会話を開くたびにログアウトさせられる
-
-- 攻撃者: プロンプトインジェクション
-- 場所: `apps/frontend-web/src/components/Markdown/imagePolicy.ts:21-31`、`apps/frontend-web/src/components/Markdown/GrowiMarkdownPreview.tsx:749-768`、`apps/backend-rs/src/api/mod.rs:983-985`、`apps/backend-rs/src/api/auth.rs:941-964`
-- 既知: SR-6 の修正の範囲の外に残っていた
-
-isLocalImageSrc は相対パスを含む同一オリジンの URL を全部許す。チャットの回答の `![](/api/auth/logout)` は `<img src>` になり、ブラウザは Cookie 付きで GET を送る。logout_handler は GET でセッションの行を消し (end_session)、管理者の付与も取り消し、Cookie を消す。
-
-影響: 読んだ文書の指示で、利用者がその会話を開くたびに、そのブラウザのセッションが切れる (行を消すので同じ Cookie のタブも全部切れ、OIDC のログアウトへも飛ぶ)。持ち出しには使えず、迷惑の範囲。
-
-検証: 主張どおり。isLocalImageSrc は相対パスを含め url.origin === origin なら全部許す。MarkdownImage は許された src をそのまま img / ZoomableImage にする。/api/auth/logout は get(auth::logout_handler) で、Origin や Sec-Fetch-* を見ずに end_session で行を消し、管理者の付与を取り消し、Cookie を消して OIDC のログアウトへ 307。同一オリジンの img は Lax の Cookie を付ける。状態を変える GET は logout と frontchannel-logout だけ (api/mod.rs の get( を grep した)。ToolTraceView の格子 (SC-52) に相対 URL が来ても同じことが起きる。SC-52 とは根が別 (判定の範囲 vs 判定の掛け忘れ) なので dup にしない。前回の扱い: SR-6 は『同じオリジン・data:・blob: は描く』を意図した設計として決めている (run_code の図などのため) が、同一オリジンの /api/ の GET の副作用は検討していない。logout の GET はトップレベルの遷移の CSRF としても元から成り立つが、チャットではクリック無しで、会話を開くたびに起きる。影響はログアウトだけで、読み出しや書き込みには使えない。low のまま。
-
-元の候補: CHAT-5
 
 ### SC-60 stdio の MCP サーバーはバックエンドと同じ root で動くので、環境を外しても (SR-69) /proc の environ や backend.env から秘密を読め、モデルの引数も root の権限で処理される
 

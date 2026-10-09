@@ -12,7 +12,7 @@ import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Bot, Check, ChevronDown, ChevronUp, Circle, CircleCheck, CircleDot, CircleX, Code2, ExternalLink, Image as ImageIcon, ListChecks, Loader2, ShieldCheck, X } from 'lucide-react';
 import { api } from '../../lib/api';
 import GrowiMarkdownPreview from '../Markdown/GrowiMarkdownPreview';
-import { isLocalImageSrc } from '../Markdown/imagePolicy';
+import { isChatImageSrc } from './chatImagePolicy';
 import ZoomableImage from '../common/ZoomableImage';
 import { getStatusString } from '../../services/ConversionService';
 import type { ImageUpscaleJob } from '../../services/ImageUpscaleService';
@@ -234,7 +234,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                         {t(`chat.discardedReply.${trace.discarded}`, { defaultValue: t('chat.discardedReply.default') })}
                     </div>
                 )}
-                <GrowiMarkdownPreview content={content} normalizeMathDelimiters zoomableMedia allowImageSrc={isLocalImageSrc} />
+                <GrowiMarkdownPreview content={content} normalizeMathDelimiters zoomableMedia allowImageSrc={isChatImageSrc} />
             </div>
         );
     };
@@ -698,7 +698,12 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                 </div>
                 <div className="chat-image-grid" style={{ display: 'grid', width: '100%', minWidth: 0 }}>
                     {trace.images.map((image, imageIndex) => {
-                        const previewSource = image.thumbnail_url || image.image_url;
+                        // Only a picture the chat may load by itself: a search's
+                        // or an MCP server's are elsewhere, and stay links
+                        // (security-review-2026-10-07.md SC-52).
+                        const fallbackSource = image.image_url && isChatImageSrc(image.image_url) ? image.image_url : undefined;
+                        const previewSource = (image.thumbnail_url && isChatImageSrc(image.thumbnail_url) ? image.thumbnail_url : undefined)
+                            || fallbackSource;
                         const targetUrl = image.page_url || image.image_url;
                         const title = image.title || image.page_url || image.image_url || t('chat.toolTrace.imageFallback');
                         return (
@@ -730,9 +735,9 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                                             onError={(event) => {
                                                 const imageElement = event.currentTarget;
                                                 if (imageElement.dataset.fallbackApplied === 'true') return;
-                                                if (imageElement.src !== image.image_url && image.image_url) {
+                                                if (fallbackSource && imageElement.src !== fallbackSource) {
                                                     imageElement.dataset.fallbackApplied = 'true';
-                                                    imageElement.src = image.image_url;
+                                                    imageElement.src = fallbackSource;
                                                 }
                                             }}
                                             style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
@@ -830,7 +835,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                         )}
                         {info?.report && (
                             <div className="chat-subagent-report">
-                                <GrowiMarkdownPreview content={info.report} normalizeMathDelimiters zoomableMedia allowImageSrc={isLocalImageSrc} />
+                                <GrowiMarkdownPreview content={info.report} normalizeMathDelimiters zoomableMedia allowImageSrc={isChatImageSrc} />
                             </div>
                         )}
                         {info?.error && (
