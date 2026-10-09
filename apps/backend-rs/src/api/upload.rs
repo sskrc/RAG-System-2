@@ -1341,7 +1341,9 @@ mod disk_floor_tests {
         let free = crate::common::scratch::free_bytes(&dir).expect("the temp dir's disk is measurable");
         assert!(DiskFloor::at(dir.clone(), 0, u64::MAX).is_ok(), "0 turns the check off");
         assert!(DiskFloor::at(dir.clone(), 1, 0).is_ok());
-        let refused = DiskFloor::at(dir.clone(), 1, free.saturating_add(1)).err().unwrap();
+        // Far past what is free: other tests write to and free the same
+        // disk meanwhile, and one byte past it did not always stay past it.
+        let refused = DiskFloor::at(dir.clone(), 1, free.saturating_mul(4).max(1 << 50)).err().unwrap();
         assert_eq!(refused.0, StatusCode::INSUFFICIENT_STORAGE);
         // A directory not made yet is measured by the one above it.
         assert!(DiskFloor::at(dir.join("not-made-yet/below"), 1, 0).is_ok());
