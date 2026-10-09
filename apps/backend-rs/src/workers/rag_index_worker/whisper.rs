@@ -177,6 +177,41 @@ pub(super) fn pick_free_port() -> Option<u16> {
         .map(|addr| addr.port())
 }
 
+/// Whether the socket listening on 127.0.0.1:`port` is one process `pid`
+/// holds. `pick_free_port` frees the port before the child binds it, and the
+/// start check took any answer on it: a local user who took the port in
+/// between was sent the WAVs made from other users' videos and answered with
+/// transcripts of their own (security-review-2026-10-07.md SC-16).
+pub(super) fn listener_belongs_to(pid: u32, port: u16) -> bool {
+    let Some(inode) = listening_inode(port) else {
+        return false;
+    };
+    let Ok(entries) = std::fs::read_dir(format!("/proc/{pid}/fd")) else {
+        return false;
+    };
+    let wanted = format!("socket:[{inode}]");
+    entries
+        .flatten()
+        .any(|entry| std::fs::read_link(entry.path()).is_ok_and(|target| target.as_os_str() == wanted.as_str()))
+}
+
+/// The inode of the socket listening on 127.0.0.1:`port`, from
+/// `/proc/net/tcp`.
+fn listening_inode(port: u16) -> Option<u64> {
+    let table = std::fs::read_to_string("/proc/net/tcp").ok()?;
+    table.lines().skip(1).find_map(|line| {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        // sl local_address rem_address st ... inode (the tenth field);
+        // 0A is LISTEN. The address is in host byte order.
+        if fields.len() < 10 || fields[3] != "0A" {
+            return None;
+        }
+        let (address, local_port) = fields[1].split_once(':')?;
+        let loopback = address == "0100007F" || address == "7F000001";
+        (loopback && u16::from_str_radix(local_port, 16).ok()? == port).then(|| fields[9].parse().ok())?
+    })
+}
+
 /// A running whisper-server child holding the model for one batch.
 pub(crate) struct WhisperServerSession {
     pub(super) child: tokio::process::Child,
@@ -287,6 +322,12 @@ impl WhisperRuntime {
                 continue;
             }
             let port = pick_free_port()?;
+            // A path of this start's own in front of every route: the
+            // server takes no key, and anything on this host could load
+            // another model or send it requests (SC-16). The version in use
+            // has neither a key nor a UNIX socket; the path does what a key
+            // would, for whoever cannot read the child's command line.
+            let route = format!("/{}", Uuid::new_v4().simple());
             let mut command = contained(Command::new(&server_bin));
             command.args([
                 "-m",
@@ -295,6 +336,8 @@ impl WhisperRuntime {
                 "127.0.0.1",
                 "--port",
                 &port.to_string(),
+                "--request-path",
+                &route,
                 "-l",
                 "auto",
                 "-ml",
@@ -326,7 +369,7 @@ impl WhisperRuntime {
                 }
             };
             let client = reqwest::Client::new();
-            let base_url = format!("http://127.0.0.1:{port}");
+            let base_url = format!("http://127.0.0.1:{port}{route}");
             let mut ready = false;
             for _ in 0..240 {
                 if let Ok(Some(status)) = child.try_wait() {
@@ -337,22 +380,34 @@ impl WhisperRuntime {
                     );
                     break;
                 }
+                // The page under the start's own path: only this server
+                // answers it with a 200.
                 if let Ok(response) = client
-                    .get(&base_url)
+                    .get(format!("{base_url}/"))
                     .timeout(Duration::from_secs(2))
                     .send()
                     .await
                 {
-                    if response.status().is_success() || response.status().is_client_error() {
-                        ready = true;
+                    if response.status().is_success() {
+                        // The answer has to be the child's (SC-16).
+                        if child.id().is_some_and(|pid| listener_belongs_to(pid, port)) {
+                            ready = true;
+                        } else {
+                            tracing::warn!(
+                                port,
+                                candidate = %candidate.display_label(),
+                                "another process answered on whisper-server's port; not using it"
+                            );
+                        }
                         break;
                     }
                 }
                 tokio::time::sleep(Duration::from_millis(500)).await;
             }
             if ready {
+                // The port, not the URL: its path is the key.
                 tracing::info!(
-                    base_url,
+                    port,
                     candidate = %candidate.display_label(),
                     "whisper-server ready"
                 );
@@ -1049,6 +1104,53 @@ pub(super) async fn process_whisper_batch(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// SC-16: a whisper-server answers under a path of its start's own
+    /// only, and is taken for ready only by its own answer there. Run where
+    /// the prebuilt whisper.cpp and the tiny test model are (rag-system-dev).
+    #[tokio::test]
+    async fn a_whisper_server_answers_only_under_its_own_path() {
+        let bin = "/opt/rag-system/native-stack/prebuilt-binaries/whisper.cpp-rocm/v1.8.4/vulkan/whisper-cli";
+        let model = "/opt/rag-system/native-stack/native/whisper.cpp/models/for-tests-ggml-tiny.en.bin";
+        if !Path::new(bin).is_file() || !Path::new(model).is_file() {
+            crate::common::converter::skipped("no prebuilt whisper.cpp here");
+            return;
+        }
+        let runtime = WhisperRuntime {
+            enabled: true,
+            candidates: vec![WhisperCandidate { bin: bin.to_string(), selection: None }],
+            model: Some(model.to_string()),
+            threads: 2,
+            max_len: 0,
+            beam_size: 1,
+            no_gpu: true,
+            backend_state_dir: None,
+            work_kind: "whisper-test",
+        };
+        let session = runtime.start_server().await.expect("whisper-server started");
+        let url = reqwest::Url::parse(&session.base_url).unwrap();
+        let route = url.path().to_string();
+        assert_eq!(route.len(), 33, "a path of its own: {route}");
+        let bare = format!("http://127.0.0.1:{}/inference", url.port().unwrap());
+        let refused = reqwest::Client::new().get(&bare).send().await.unwrap();
+        assert_eq!(refused.status(), reqwest::StatusCode::NOT_FOUND, "no route without the path");
+        session.shutdown().await;
+    }
+
+    /// SC-16: the listener on a port is this process's own socket or
+    /// another's; a port nobody listens on is no one's.
+    #[test]
+    fn a_listener_is_known_by_the_process_that_holds_it() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        assert!(listener_belongs_to(std::process::id(), port));
+        let mut other = std::process::Command::new("sleep").arg("5").spawn().unwrap();
+        assert!(!listener_belongs_to(other.id(), port), "a process that does not hold it");
+        let _ = other.kill();
+        let _ = other.wait();
+        drop(listener);
+        assert!(!listener_belongs_to(std::process::id(), port), "nobody listens any more");
+    }
 
     /// PA-330: the Whisper service's files live in its own directory, which
     /// the index worker's start does not empty.

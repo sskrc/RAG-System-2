@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 14 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 13 件。
 
 ## 件数
 
@@ -21,7 +21,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 4 | 変換器の分離の穴 (SC-16・SC-18)、ループバックの AI サービスに認証が無い (SC-24) |
+| medium | 3 | 索引ワーカーの子の分離 (SC-18)、ループバックの AI サービスに認証が無い (SC-24) |
 | low | 10 | — |
 
 出どころで分けると、次のとおり。
@@ -111,21 +111,6 @@ SC-4 は finder の critical を、検証役が high に下げた (スクリプ�
 ## high
 
 ## medium
-
-### SC-16 索引ワーカーと whisper サービスが起動する whisper-server は 127.0.0.1 の空きポートで認証なしに待ち受け、同じホストのどのプロセスからも操作できる
-
-- 攻撃者: サーバー上のローカルの非特権ユーザー
-- 場所: `apps/backend-rs/src/workers/rag_index_worker/whisper.rs:290`、`apps/backend-rs/src/workers/rag_index_worker/whisper.rs:291`
-
-whisper-server を --host 127.0.0.1 --port <空き> で起動し、鍵も UNIX ソケットも使わない。whisper.cpp の server は推論のほかにモデルの読み直しの口も持つ。
-
-影響: ローカルの非特権の利用者や乗っ取られた変換器が、索引中の whisper-server にモデルの差し替えや不正な要求を送り、文字起こしを止める・結果を狂わせる (索引の汚染)。ほかの利用者の音声の結果は要求した側にしか返らないので、読み出しには直結しない。
-
-検証 (候補との違いあり): 核心は成り立つ: whisper-server を -m・--host 127.0.0.1・--port <空き>・-l・-ml・-bs・-t (と -ng) だけで起動し、鍵も UNIX ソケットも無い。主張と違う点: start_server() を呼ぶのは whisper サービス (rag-whisper、rag-ai) の load と transcribe だけで、索引ワーカーは whisper.cpp の CLI (transcribe_media_file) か whisper サービスへの HTTP を使い、whisper-server を起動しない (コードは rag_index_worker/whisper.rs にあるが呼び手は whisper_service.rs)。whisper サービスの server は明示の unload まで常駐するので、待ち受けの時間は長い。届く範囲: rag-whisper のユニットは ai_unit_sandbox_lines (NoNewPrivileges・PrivateTmp・ProtectSystem=strict・ProtectProc=invisible・ReadWritePaths・TemporaryFileSystem) だけで、PrivateNetwork・IPAddressDeny・RestrictAddressFamilies が無い (リポジトリ全体で 0 件)。ProtectProc はユニットの中から見える /proc を絞るだけで、外の利用者からは whisper-server の /proc/<pid>/cmdline (--port の値) もループバックのポートも見える。加えて finder が書いていない点: pick_free_port は 127.0.0.1:0 に bind して番号だけ取り、すぐ閉じる。子が bind するまでの間に別のプロセスがその番号を取ると、子は bind に失敗するが、起動の確認 (331-352 行) は try_wait の直後に GET を送り、2xx か 4xx の応答なら誰の応答でも ready にする。以後の /inference (他の利用者の動画・音声から作った WAV) はその相手に送られ、返った JSON がそのまま文字起こしとして使われる。/load (パスを指定してモデルを読み直す口) が今の whisper.cpp の版にあるかは、版を固定したソースがリポジトリに無いので確かめていない。
-
-severity の見直し (low → medium): finder の挙げた『正規の whisper-server を操作される』に加え、起動側が相手を確かめないので、同じホストのローカルの利用者が先にポートを取ると、他の利用者の音声 (WAV) を受け取り、偽の文字起こしを返せる。攻撃者 7 が利用者の境界を越えるが、ローカルのアカウントと起動の時の競争が要るので medium。
-
-元の候補: CONVERT-5
 
 ### SC-18 索引ワーカーの子 (pdftotext・soffice・ffmpeg・whisper.cpp) は今も rag-index のまま、書ける HOME (LibreOffice のプロファイル) と作業場所を共有するので、1 つの文書で乗っ取られると以後の他人の文書の抽出に残り続けられる
 
