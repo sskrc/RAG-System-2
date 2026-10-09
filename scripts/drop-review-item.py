@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Remove fixed items (### SR-n / ### PA-n sections) from an audit document.
+"""Remove fixed items (### SR-n / SC-n / SD-n / PA-n sections) from an audit document.
 
     scripts/drop-review-item.py <document.md> SR-12 [SR-13 ...]
 
