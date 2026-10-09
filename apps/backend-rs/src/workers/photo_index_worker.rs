@@ -1554,10 +1554,12 @@ fn combine_child_results(
         // A failed or skipped stage leaves what it produces as it was: its
         // field stays unset (PA-24).
         if let Some(error) = value.get("error").and_then(serde_json::Value::as_str) {
-            if let Some(reason) = error.strip_prefix(FACES_SKIPPED) {
-                unavailable.push(format!("{kind}: {reason}"));
-            } else if let Some(reason) = error.strip_prefix(INPUT_UNAVAILABLE) {
-                unavailable.push(format!("{kind}: {reason}"));
+            // The marker stays in the text: what the row keeps of it is
+            // its class (`stored_failure`, SC-65).
+            if error.starts_with(FACES_SKIPPED) {
+                unavailable.push(format!("{kind}: {error}"));
+            } else if error.starts_with(INPUT_UNAVAILABLE) {
+                unavailable.push(format!("{kind}: {error}"));
                 // Analysed with today's model, and it has no vector to
                 // give: not stale until the model changes.
                 if kind == "clip" {

@@ -242,6 +242,8 @@ impl PhotoStore {
         status: &str,
         error: Option<&str>,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        // Its class only; the caller logs the text (SC-65).
+        let error = error.map(stored_failure);
         let conn = self.writer();
         conn.execute(
             r#"
@@ -301,8 +303,16 @@ impl PhotoStore {
     pub fn apply_index_result(
         &self,
         asset_id: i64,
-        result: PhotoIndexResult,
+        mut result: PhotoIndexResult,
     ) -> Result<PhotoIndexApplySummary, Box<dyn std::error::Error + Send + Sync>> {
+        // The text to the log, its class to the row (SC-65).
+        if let Some(raw) = result.error.take() {
+            let stored = stored_failure(&raw);
+            if stored != raw {
+                tracing::info!(asset_id, status = ?result.status, error = %raw, "photo index result with an error");
+            }
+            result.error = Some(stored);
+        }
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
         let now = unix_now();
@@ -943,6 +953,70 @@ pub struct AssetCatalogCount {
     pub foreign: Vec<PhotoAsset>,
 }
 
+/// What `last_error` and `derivative_error` keep of a failure: for each
+/// stage (`face: ...; clip: ...`), a short class. They held the text of a
+/// failed request to the AI node (its address and port), the AI worker's
+/// exception and ffmpeg's stderr, and every viewer of the photo read them, a
+/// public share's included (security-review-2026-10-07.md SC-65). Messages
+/// this server writes itself name nothing and are kept.
+pub(crate) fn stored_failure(raw: &str) -> String {
+    raw.split("; ")
+        .map(|part| match part.split_once(": ") {
+            Some((stage, text)) if matches!(stage, "face" | "clip") => {
+                format!("{stage}: {}", failure_class(text))
+            }
+            _ => failure_class(part),
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+/// Fixed messages of this server's own, kept as they are.
+const PLAIN_FAILURES: &[&str] = &[
+    derivative_status::ORIGINAL_NOT_FOUND,
+    "AI processing is disabled",
+    "Photo Explorer is disabled",
+    "photo video analysis is disabled",
+    "no video stream",
+    "no Photo Explorer analysis features are enabled",
+    "no analysis result",
+];
+
+fn failure_class(text: &str) -> String {
+    let text = text.trim();
+    if PLAIN_FAILURES.contains(&text) {
+        return text.to_string();
+    }
+    if text.starts_with("unsupported photo media type") {
+        return "unsupported photo media type".to_string();
+    }
+    if text.starts_with("faces skipped") {
+        return "faces skipped".to_string();
+    }
+    if text.starts_with("input unavailable") {
+        return "input unavailable".to_string();
+    }
+    let lower = text.to_ascii_lowercase();
+    if lower.contains("timed out") || lower.contains("timeout") {
+        return "timed out".to_string();
+    }
+    if lower.contains("error sending request") || lower.contains("connect") {
+        return "AI service unreachable".to_string();
+    }
+    if let Some(code) = lower
+        .find("http ")
+        .map(|at| &lower[at + 5..])
+        .and_then(|rest| rest.get(..3))
+        .filter(|code| code.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return format!("AI service error (HTTP {code})");
+    }
+    if lower.starts_with("ffmpeg ") || lower.contains("magick") {
+        return "conversion failed".to_string();
+    }
+    "failed".to_string()
+}
+
 /// SQL twin of `api::util::check_visible`, for photo assets only.
 ///
 /// Photo assets are always files, so `check_visible`'s directory-only ghost
@@ -1285,9 +1359,10 @@ pub(super) fn map_asset(row: &rusqlite::Row<'_>) -> rusqlite::Result<PhotoAsset>
         face_count: row.get(29)?,
         photo_index_status: row.get(30)?,
         last_indexed_at: row.get(31)?,
-        last_error: row.get(32)?,
+        // Rows written before SC-65 hold the text itself.
+        last_error: row.get::<_, Option<String>>(32)?.as_deref().map(stored_failure),
         derivative_status: row.get(33)?,
-        derivative_error: row.get(34)?,
+        derivative_error: row.get::<_, Option<String>>(34)?.as_deref().map(stored_failure),
         derivative_updated_at: row.get(35)?,
     })
 }

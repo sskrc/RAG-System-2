@@ -510,6 +510,34 @@ pub mod derivative_status {
 mod tests {
     use super::*;
     use crate::common::inode::{Acl, FileKind, Inode, Permission};
+
+    /// SC-65: what the error columns keep of a failure names no address,
+    /// path or exception, per stage; this server's own messages stay.
+    #[test]
+    fn a_stored_failure_is_its_class() {
+        use super::assets::stored_failure;
+        assert_eq!(
+            stored_failure("clip: error sending request for url (http://10.0.0.5:8601/api/ai/photo/analyze)"),
+            "clip: AI service unreachable"
+        );
+        assert_eq!(
+            stored_failure("face: HTTP 500 Internal Server Error: Traceback /opt/models/x.onnx; clip: operation timed out"),
+            "face: AI service error (HTTP 500); clip: timed out"
+        );
+        assert_eq!(
+            stored_failure("face: faces skipped: face detection is disabled"),
+            "face: faces skipped"
+        );
+        assert_eq!(
+            stored_failure("clip: input unavailable: ffmpeg failed: /var/lib/rag-system/tmp/x.jpg: Invalid data"),
+            "clip: input unavailable"
+        );
+        assert_eq!(stored_failure("ffmpeg failed: /var/lib/rag-system/cache/p.webp: No such file"), "conversion failed");
+        assert_eq!(stored_failure(derivative_status::ORIGINAL_NOT_FOUND), derivative_status::ORIGINAL_NOT_FOUND);
+        assert_eq!(stored_failure("no video stream"), "no video stream");
+        assert_eq!(stored_failure("unsupported photo media type: x-foo"), "unsupported photo media type");
+        assert_eq!(stored_failure("KeyError: '/home/user/secret'"), "failed");
+    }
     use crate::common::metadata::{MetadataStore, ROOT_INODE};
     use crate::stores::media_metadata::{MediaMetadata, MediaMetadataStore};
     use crate::stores::metadata_store_sqlite::SqliteMetadataStore;

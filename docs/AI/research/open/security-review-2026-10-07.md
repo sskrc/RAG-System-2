@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 35 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 34 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 12 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、顔のクラスタが利用者をまたぐ (SC-20) |
-| low | 23 | — |
+| low | 22 | — |
 
 出どころで分けると、次のとおり。
 
@@ -473,20 +473,6 @@ create_mcp_client の stdio 分岐は StdioTransport::create_with_server_launch 
 検証 (候補との違いあり): コードの事実は主張どおり。stdio の MCP は `/usr/bin/env -u ... -- <command>` を StdioTransport で起動するだけで uid・gid・名前空間を変えず、rag-backend.service に User= は無い (root、UMask=0077 だけ)。バックエンドは PR_SET_DUMPABLE を落としていない (forbid_inspection は索引ワーカーだけ) ので、root の子は /proc/<backend>/environ も backend.env も読める。主張と違う点: (1) root のまま動かすことは意図的な判断として記録がある。prs の SR-44 の『対象外にしたもの』に『ai_chat/mcp.rs: 管理者が設定した stdio の MCP サーバー。環境は SR-69 で空にした』とある。(2) 登録できるのは backend.env (0600 root) か AI_MCP_CONFIG_PATH のファイルを書ける者、つまりホストの root だけで、Web の設定画面からは変えられない。管理者が選んだプログラムを root で動かすこと自体は『アプリの管理者 → root は境界でない』に当たる。(3) SR-69 の掃除は、元の調査が挙げた 2 つの筋のうち『環境を返すツールをモデル経由で呼ばれる』には効いている (サーバーの環境に秘密が無い)。なお MCP の子は rust-mcp-transport の中で Command::new されるので、converter.rs の every_program_the_crate_starts_is_accounted_for の表 (この crate の中の Command::new だけを見る) には載らず、除外の記録は prs の文だけ。効かないのはもう 1 つの『第三者のパッケージの MCP サーバーの侵害』(悪意のあるコードが root で動く) だけ。だから『境界として効いていない』は言い過ぎで、正しくは『SR-69 が自分で挙げた筋の片方を閉じておらず、SR-44 の除外の理由がその片方に頼っている』。モデルの引数を root で処理する面は、MCP サーバー自身のパス検査などの欠陥が前提 (パーサの欠陥と同じ型)。前提が重く、MCP は既定で無い ({}) ので SR-69 と同じ low のまま。
 
 元の候補: CHAT-12
-
-### SC-65 写真の last_error と derivative_error に AI ノードへの要求の失敗文 (URL を含む) と変換器の stderr が入り、写真を見られる一般ユーザーに返る
-
-- 攻撃者: 一般ユーザー
-- 場所: `apps/backend-rs/src/workers/photo_index_worker.rs:191`、`apps/backend-rs/src/workers/photo_index_worker.rs:1378`、`apps/backend-rs/src/workers/photo_index_worker.rs:1543`、`apps/backend-rs/src/stores/photo_store/assets.rs:404`、`apps/backend-rs/src/workers/photo_preview_worker.rs:210`、`apps/backend-rs/src/api/photos/preview.rs:1385`、`apps/backend-rs/src/stores/photo_store/assets.rs:1076`、`apps/ai-worker/main.py:549`
-- 既知: SR-51 の修正の範囲の外に残っていた
-
-写真の解析の失敗は、reqwest のエラー文 ("error sending request for url (http://<AI ノード>:<port>/api/ai/photo/analyze)" の形で URL を含む)・AI ワーカーの 500 の detail (Python の例外の str)・HTTP の本文をそのまま child result の error にし、combine_child_results が result.error にまとめ、apply_index_result が photo_assets.last_error に保存する。プレビューの失敗は "ffmpeg failed: <stderr>" を derivative_error に保存する。PhotoAsset はこの 2 列を serde でそのまま出す (ASSET_SELECT_COLUMNS に入っている)。
-
-影響: 写真を 1 枚見られる一般ユーザー (読むだけの共有の受け手を含む) が、AI ノードの内部アドレスとポート、AI ワーカーの例外文 (ファイルパスやモデルの場所を含みうる)、変換器のエラー出力を読める (内部の情報の漏れ)。
-
-検証: 経路を確かめた: post_analyze / analyze_image の Err は reqwest の Error の to_string() (reqwest 0.12 の Display は要求の URL を含み、without_url はこの経路で呼ばれていない) か『HTTP <status>: <本文>』。analyze_inputs_individually が要素の error にし、face/clip_child_result が Err にし、task_queue.fail が回数切れで子の結果 {"error": ...} にする。combine_child_results は errors を result.error にまとめ、apply_index_result の UPDATE が last_error に入れる。ai-worker は例外の str(e) を 500 の detail で返す。接続そのものが落ちたときは photo_service_reachable が偽になり release されるので、URL 入りの文が残るのは主に到達できるのに要求が失敗・時間切れになったとき。プレビューは run_ffmpeg の stderr を derivative_error に入れる (SR-44 で入力は記述子になったので、出るのは出力の一時パスなどサーバー内の情報)。PhotoAsset は Serialize でこの 2 列を持ち、PhotoAssetResponse が flatten で返す。補足: 公開共有の応答 (PublicPhotoAssetResponse も PhotoAsset を flatten し、public_photo_asset_response は virtual_path だけ書き換える) にも 2 列が出るので、共有リンクを持つ匿名の閲覧者にも届く。
-
-元の候補: OPS-7
 
 ### SC-72 root で入れる ai-worker の venv・pnpm・run_code の像の pip が、ハッシュも sdist の禁止も無く、一部は版も固定せずに取る
 
