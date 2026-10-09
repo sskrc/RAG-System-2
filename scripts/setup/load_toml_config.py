@@ -20,6 +20,9 @@ REMOVED = {
     'AI_CHAT_IMAGE_INPUT_MODE': _DEAD,
     'AI_INDEX_BACKEND_ACTIVITY_CHECK': _DEAD,
     'SEARXNG_HOST': 'SearXNG のバインドは docker-compose 側で 0.0.0.0 固定です (SEARXNG_PORT / SEARXNG_BASE_URL を使ってください)',
+    # 2026-10-10: Authentik は期限の無い akadmin の API トークンをこの値から作っていた。
+    # セットアップが実行ごとに 30 分のトークンを作り、終わりに消す (SC-76)。
+    'AUTHENTIK_BOOTSTRAP_TOKEN': 'Authentik の API トークンは、セットアップが実行ごとに作って終わりに消します。設定から消してください',
 }
 known = set()
 generated = set()

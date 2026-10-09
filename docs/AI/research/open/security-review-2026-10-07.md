@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 7 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 6 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 2 | ループバックの AI サービスに認証が無い (SC-24)、Ollama のユニットに分離が無い (SC-25) |
-| low | 5 | — |
+| low | 4 | — |
 
 出どころで分けると、次のとおり。
 
@@ -168,19 +168,6 @@ FS_SMB_ENABLED=true のとき、upsert_proxy rag_smb は proxy_protocol=false (c
 検証: 今のコードで成り立つ。upsert_proxy の第 6 引数の既定は false で、rag_smb だけそれを渡さない (4555) ので、LXD の proxy はコンテナの中から 127.0.0.1:445 に繋ぎ、smbd から見える送信元は全部 127.0.0.1。smb.conf (2705-2734) に hosts allow も無く、tdbsam のロックアウトを入れる処理はリポジトリに無い (lockout の grep 0 件。Samba の既定の bad lockout attempt は 0 = 無制限、という前提は外の知識)。api/smb.rs は Authentik で確かめた平文のパスワードを smbpasswd -s -a に標準入力で渡して同期するので、SMB の資格は Authentik のパスワードそのもの。補足: PUBLIC_BIND_ADDRESS の既定は 100.89.33.65 (Tailscale の範囲、179) なので、既定ではインターネットではなくその網の参加者に届く。FS_SMB_ENABLED も既定 false。公開のアドレスに出したときだけ未認証のインターネットから試せる。low のまま。
 
 元の候補: DEPLOY-6
-
-### SC-76 Authentik の bootstrap トークン (akadmin の期限の無い API トークン) が、セットアップの後も公開の Authentik の API で使えるまま残る
-
-- 攻撃者: 未認証のインターネット利用者 (秘密の写しを手に入れた者)
-- 場所: `async-setup.sh:439`、`async-setup.sh:2398`、`async-setup.sh:2421`、`async-setup.sh:3935-3941`、`scripts/setup/configure_authentik.py:15-17`
-
-AUTHENTIK_BOOTSTRAP_TOKEN は configure_authentik.py が Authentik を構成するためだけに使うが、compose の authentik-server / worker の環境に毎回渡し、Authentik はこれを akadmin (スーパーユーザー) の API トークンとして持つ (Authentik の bootstrap の既定では期限なし)。セットアップの後に失効・回転させる処理は無い。Authentik のサイト (AUTHENTIK_SERVICE_PORT) は /api/v3 を含めて丸ごと公開する。
-
-影響: 秘密の写しのどれか (ホストの secrets.env のバックアップ、データディレクトリのバックアップの setup-secrets.env など) が漏れると、インターネットから Authentik の管理 API を全権で使え、任意の利用者を作って RAG-Admin に入れ、アプリの管理者としてログインできる。管理者のパスワードを変えても、このトークンは生き続ける。
-
-検証: リポジトリから言えること: configure_authentik.py は AUTHENTIK_BOOTSTRAP_TOKEN を Bearer に使うだけで、終わっても失効・回転させない (token の grep は 16-17 の 2 行と OIDC の項目だけ)。compose は authentik-server と worker の environment に毎回渡し (2398・2421)、写しはデータディレクトリの system/setup-secrets.env (0600 root、2240-2253) とホストの secrets.env にある。Caddy の Authentik のブロックは経路を絞らずに 127.0.0.1:9000 へ中継する (3935-3941)。前提 (外の知識): Authentik はこの値で akadmin の API 用トークンを期限なしで作る。毎起動で bootstrap が当て直されるかどうか (失効させても戻るか) は版次第で、この木からは決められない。影響の幅: 同じ写しには AUTHENTIK_BOOTSTRAP_PASSWORD (akadmin のパスワード) と FS_INTERNAL_API_TOKEN も入っているので、写しが漏れた時点で別の経路でも全権に届く。このトークンが足すのは『セットアップの後に akadmin のパスワードを変えても API の全権が残る』ことだけ。/api/v3 はフローの実行 (/api/v3/flows/executor/) にも使うので経路ごと塞ぐことはできない。low のまま。
-
-元の候補: DEPLOY-8
 
 ### SC-79 dev の構成では /opt/rag-system がホストのリポジトリ (コンテナの uid 1000 の物) で、root と rag-ai がそこからコードを読み、ビルドし、実行する
 

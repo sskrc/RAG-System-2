@@ -437,7 +437,6 @@ SSSD_DOMAIN|c|authentik|sssd のドメイン名
 SSSD_LDAP_URI|cb|ldap://127.0.0.1:389|SSSD と backend (WebDAV の認証) が接続する LDAP URI。ループバック以外は ldaps:// (平文の ldap:// はセットアップが止める)
 SSSD_WAIT_TIMEOUT_SECONDS|c|900|sssd 起動待ちのタイムアウト秒
 AUTHENTIK_BOOTSTRAP_PASSWORD|c|!secret:24|Authentik 初期管理者パスワード (自動生成)
-AUTHENTIK_BOOTSTRAP_TOKEN|c|!secret:36|Authentik ブートストラップAPIトークン (自動生成)
 AUTHENTIK_SECRET_KEY|c|!secret:60|Authentik のアプリ秘密鍵 (自動生成)
 AUTHENTIK_PG_PASS|c|!secret:36|Authentik 用 PostgreSQL パスワード (自動生成)
 OIDC_CLIENT_SECRET|c|!secret:36|OIDC クライアントシークレット (自動生成)
@@ -2436,7 +2435,6 @@ services:
       AUTHENTIK_BOOTSTRAP_USERNAME: ${AUTHENTIK_BOOTSTRAP_USERNAME}
       AUTHENTIK_BOOTSTRAP_EMAIL: ${AUTHENTIK_BOOTSTRAP_EMAIL}
       AUTHENTIK_BOOTSTRAP_PASSWORD: ${AUTHENTIK_BOOTSTRAP_PASSWORD}
-      AUTHENTIK_BOOTSTRAP_TOKEN: ${AUTHENTIK_BOOTSTRAP_TOKEN}
     shm_size: 512mb
     volumes:
       - "${authentik_data_volume}"
@@ -2463,7 +2461,6 @@ services:
       AUTHENTIK_BOOTSTRAP_USERNAME: ${AUTHENTIK_BOOTSTRAP_USERNAME}
       AUTHENTIK_BOOTSTRAP_EMAIL: ${AUTHENTIK_BOOTSTRAP_EMAIL}
       AUTHENTIK_BOOTSTRAP_PASSWORD: ${AUTHENTIK_BOOTSTRAP_PASSWORD}
-      AUTHENTIK_BOOTSTRAP_TOKEN: ${AUTHENTIK_BOOTSTRAP_TOKEN}
     shm_size: 512mb
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
@@ -2525,7 +2522,57 @@ ensure_code_sandbox_image() {
 configure_authentik() {
   log "Configuring Authentik OIDC, LDAP provider, groups, role, and outpost"
   remove_outpost_off_its_network
-  python3 /opt/rag-system/scripts/setup/configure_authentik.py
+  local token_lines token_key token_identifier
+  token_lines="$(authentik_setup_token)" || die "Authentik に、このセットアップの API トークンを作れませんでした (AUTHENTIK_WAIT_TIMEOUT_SECONDS=${AUTHENTIK_WAIT_TIMEOUT_SECONDS})"
+  token_key="$(sed -n 's/^RAG_SETUP_TOKEN_KEY=//p' <<<"$token_lines")"
+  token_identifier="$(sed -n 's/^RAG_SETUP_TOKEN_IDENTIFIER=//p' <<<"$token_lines")"
+  AUTHENTIK_SETUP_TOKEN="$token_key" AUTHENTIK_SETUP_TOKEN_IDENTIFIER="$token_identifier" \
+    python3 /opt/rag-system/scripts/setup/configure_authentik.py
+}
+
+# An API token for this setup's run of configure_authentik.py only: 30
+# minutes, and the script deletes it when it is done. Authentik made the old
+# one (authentik-bootstrap-token) from AUTHENTIK_BOOTSTRAP_TOKEN in its
+# environment, as akadmin's, with no expiry, again on each start; anyone
+# holding a copy of the setup's secrets kept the whole admin API, whatever
+# akadmin's password became (security-review-2026-10-07.md SC-76). Made with
+# `ak shell` in the worker, for the bootstrap user (or a superuser), once
+# Authentik has made it. Prints the identifier and the key.
+authentik_setup_token() {
+  local worker code output attempt attempts
+  code='
+import os, secrets
+from datetime import timedelta
+from django.utils.timezone import now
+from authentik.core.models import Token, TokenIntents, User
+users = User.objects.filter(is_active=True)
+user = users.filter(username=os.environ["RAG_SETUP_ADMIN"]).first() or users.filter(ak_groups__is_superuser=True).first()
+if user is None:
+    raise SystemExit("no admin yet")
+token = Token.objects.create(
+    identifier="rag-setup-" + secrets.token_hex(8),
+    intent=TokenIntents.INTENT_API,
+    user=user,
+    expiring=True,
+    expires=now() + timedelta(minutes=30),
+    description="RAG System setup (one run)",
+)
+print("RAG_SETUP_TOKEN_IDENTIFIER=" + token.identifier)
+print("RAG_SETUP_TOKEN_KEY=" + token.key)
+'
+  attempts=$(( (AUTHENTIK_WAIT_TIMEOUT_SECONDS + 4) / 5 ))
+  (( attempts >= 1 )) || attempts=1
+  for attempt in $(seq 1 "$attempts"); do
+    worker="$(docker ps -q --filter label=com.docker.compose.project=ragstack --filter label=com.docker.compose.service=authentik-worker | head -1)"
+    if [[ -n "$worker" ]] \
+      && output="$(docker exec -e RAG_SETUP_ADMIN="${AUTHENTIK_BOOTSTRAP_USERNAME:-akadmin}" "$worker" ak shell -c "$code" 2>/dev/null)" \
+      && [[ "$output" == *RAG_SETUP_TOKEN_KEY=* ]]; then
+      grep '^RAG_SETUP_TOKEN_' <<<"$output"
+      return 0
+    fi
+    (( attempt < attempts )) && sleep 5
+  done
+  return 1
 }
 
 # An LDAP outpost made before it had a network of its own (ragstack_ldap)

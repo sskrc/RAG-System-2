@@ -5,6 +5,7 @@
 
 async-setup.sh から呼ばれる (元は同スクリプト内のヒアドキュメント)。
 """
+import atexit
 import json
 import os
 import time
@@ -13,8 +14,28 @@ from urllib.parse import urljoin
 import requests
 
 base = "http://127.0.0.1:9000/api/v3/"
-token = os.environ["AUTHENTIK_BOOTSTRAP_TOKEN"]
+# A token for this run only, made by async-setup.sh (authentik_setup_token):
+# 30 minutes, and deleted when the script ends, whichever way it ends
+# (security-review-2026-10-07.md SC-76).
+token = os.environ["AUTHENTIK_SETUP_TOKEN"]
 headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+
+
+def revoke_tokens():
+    # The bootstrap token earlier setups had Authentik make from
+    # AUTHENTIK_BOOTSTRAP_TOKEN (akadmin's, with no expiry) first, then this
+    # run's own, which the requests are made with.
+    for identifier in ("authentik-bootstrap-token", os.environ["AUTHENTIK_SETUP_TOKEN_IDENTIFIER"]):
+        try:
+            response = requests.delete(urljoin(base, f"core/tokens/{identifier}/"), headers=headers, timeout=30)
+        except requests.RequestException as error:
+            print(f"WARNING: the Authentik token {identifier} could not be deleted: {error}")
+            continue
+        if response.status_code not in (204, 404):
+            print(f"WARNING: the Authentik token {identifier} could not be deleted: {response.status_code}")
+
+
+atexit.register(revoke_tokens)
 
 def api(method, path, **kwargs):
     url = urljoin(base, path.lstrip("/"))

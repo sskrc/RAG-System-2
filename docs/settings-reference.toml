@@ -816,9 +816,6 @@
 ## Authentik 初期管理者パスワード (自動生成)
 #AUTHENTIK_BOOTSTRAP_PASSWORD = "(自動生成)"
 
-## Authentik ブートストラップAPIトークン (自動生成)
-#AUTHENTIK_BOOTSTRAP_TOKEN = "(自動生成)"
-
 ## Authentik のアプリ秘密鍵 (自動生成)
 #AUTHENTIK_SECRET_KEY = "(自動生成)"
 

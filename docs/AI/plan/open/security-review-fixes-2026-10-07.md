@@ -17,8 +17,8 @@
 | 7 | 写真の可視性と流すもの | 9 | 9 |
 | 8 | AI チャット | 11 | 11 |
 | 9 | 変換器と子プロセス | 12 | 12 |
-| 10 | 構築と配置 | 11 | 4 |
-| 計 | | 80 | 73 |
+| 10 | 構築と配置 | 11 | 5 |
+| 計 | | 80 | 74 |
 
 ## 進め方
 
@@ -209,7 +209,7 @@
 | SC-78 | low | .gitignore と git-update.sh の拒否を、設定の `*.toml`・`*.env` 全般に広げる (example を除く)。ペイロードの tar からも除く | ✅ |
 | SC-77 | low | 無認証の構成で公開のアドレスなら、セットアップを止めるか明示の確認の設定を求める。バックエンドの警告文から FS_API_BIND_HOST の案内を外す | ✅ |
 | SC-73 | low | LDAP のアウトポストの docker_map_ports を外し、compose で 127.0.0.1 にだけ公開する | ✅ |
-| SC-76 | low | configure_authentik.py の最後に bootstrap のトークンを失効させ、次のセットアップはその回だけの短い期限のトークンで入る | ⬜ |
+| SC-76 | low | configure_authentik.py の最後に bootstrap のトークンを失効させ、次のセットアップはその回だけの短い期限のトークンで入る | ✅ |
 | SC-75 | low | Samba のロックアウト (bad lockout attempt・lockout duration) を設定する。445 を出すアドレスを信頼できる網に限ることを文書に書く | ⬜ |
 | SC-80 | low | compose を用途ごとのネットワークに分ける。Valkey に requirepass を付け、Authentik の trusted_proxy_cidrs を Caddy の来る 1 アドレスに絞る | ⬜ |
 | SC-72 | low | ai-worker の venv と run_code の像の pip を、インデックスごとのハッシュ付きの一覧 (`--require-hashes --only-binary :all:`) で入れる。pnpm は packageManager のハッシュで固定する | ⬜ |

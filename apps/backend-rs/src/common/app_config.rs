@@ -225,7 +225,28 @@ mod tests {
         assert!(server.contains("    networks:\n      - default\n") && server.contains("      - ldap\n"), "{server}");
         let authentik = repo_file("../../scripts/setup/configure_authentik.py");
         assert!(authentik.contains("\"docker_network\": \"ragstack_ldap\","), "the outpost's network");
-        assert!(script.contains("\n  remove_outpost_off_its_network\n  python3 /opt/rag-system/scripts/setup/configure_authentik.py\n"));
+        // Before configure_authentik.py, whose outpost update has Authentik make it anew.
+        let removed = script.find("\n  remove_outpost_off_its_network\n").expect("the stale outpost is removed");
+        let configured = script.find("python3 /opt/rag-system/scripts/setup/configure_authentik.py\n").unwrap();
+        assert!(removed < configured);
+    }
+
+    /// Authentik is not given a bootstrap token (it made akadmin's API token
+    /// from it, with no expiry, on every start); the setup makes one for its
+    /// run of configure_authentik.py, which deletes it and the old one when it
+    /// ends (security-review-2026-10-07.md SC-76).
+    #[test]
+    fn authentik_keeps_no_api_token_of_the_setup() {
+        let script = repo_file("../../async-setup.sh");
+        let compose = script.split("docker-compose.yml <<EOF\n").nth(1).expect("the compose file");
+        let compose = &compose[..compose.find("\nEOF\n").unwrap()];
+        assert!(!compose.contains("AUTHENTIK_BOOTSTRAP_TOKEN"), "the setup still hands Authentik a bootstrap token");
+        assert!(!script.contains("\nAUTHENTIK_BOOTSTRAP_TOKEN|"), "the setting is gone");
+        assert!(script.contains("expires=now() + timedelta(minutes=30)"), "the run's token expires");
+        let authentik = repo_file("../../scripts/setup/configure_authentik.py");
+        assert!(authentik.contains("token = os.environ[\"AUTHENTIK_SETUP_TOKEN\"]"));
+        assert!(authentik.contains("atexit.register(revoke_tokens)"));
+        assert!(authentik.contains("(\"authentik-bootstrap-token\", os.environ[\"AUTHENTIK_SETUP_TOKEN_IDENTIFIER\"])"));
     }
 
     /// The defaults used to be written out by hand in four places and drifted
