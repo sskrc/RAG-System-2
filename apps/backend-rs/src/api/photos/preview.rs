@@ -238,7 +238,7 @@ pub async fn get_face_thumbnail(
             if is_heic && !crate::common::thumbnail::heic_primary_cache_marker_path(path).exists() {
                 continue;
             }
-            if let Ok(file) = File::open(path).await {
+            if let Ok(file) = open_derivative(path).map(File::from_std) {
                 let stream = ReaderStream::new(file);
                 return axum::response::Response::builder()
                     .header(header::CONTENT_TYPE, "image/webp")
@@ -325,9 +325,61 @@ pub(crate) fn safe_preview_cache_name(uuid: &str, extension: &str) -> String {
     safe
 }
 
+/// Where previews go for a file whose blob is not in a pool (a file of the
+/// fs or Google Drive backend): `PHOTO_PREVIEW_CACHE_DIR`, else below the
+/// data directory. It was a fixed name in /tmp, which a local user could
+/// make first, and the backend wrote, truncated and served through it as
+/// root (security-review-2026-10-07.md SC-21). Used only once
+/// [`prepare_fallback_dir`] has found it the backend's own.
 pub(crate) fn fallback_photo_preview_base_dir() -> std::path::PathBuf {
-    crate::common::env::env_path("PHOTO_PREVIEW_CACHE_DIR")
-        .unwrap_or_else(|| std::env::temp_dir().join("rag_photo_previews"))
+    crate::common::env::env_path("PHOTO_PREVIEW_CACHE_DIR").unwrap_or_else(|| fallback_cache_root().join("photo-previews"))
+}
+
+fn fallback_cache_root() -> std::path::PathBuf {
+    cache_root_in(crate::common::env::env_path("RAG_DATA_DIR"))
+}
+
+/// `<data directory>/cache`, or a directory in the temp dir without one
+/// (tests, a run by hand).
+fn cache_root_in(data: Option<std::path::PathBuf>) -> std::path::PathBuf {
+    data.map(|data| data.join("cache"))
+        .unwrap_or_else(|| std::env::temp_dir().join("rag-photo-cache"))
+}
+
+/// Before a derivative is written into `parent`: when that is one of the
+/// fallback directories, it has to be the backend's own (SC-21); a pool's
+/// directory is made as before.
+pub(crate) fn prepare_derivative_dir(parent: &std::path::Path) -> std::io::Result<()> {
+    if parent == fallback_photo_preview_base_dir() || parent == fallback_photo_heic_high_quality_base_dir() {
+        crate::common::scratch::prepare_private_dir(parent)
+    } else {
+        std::fs::create_dir_all(parent)
+    }
+}
+
+/// A derivative file written whole: created anew (an old one removed, a
+/// link not followed), mode 0600 (SC-21).
+pub(crate) fn write_derivative(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+    crate::common::converter::create_output(path)
+        .and_then(|mut file| file.write_all(bytes))
+        .map_err(|error| error.to_string())
+}
+
+/// `path` opened to be served: a regular file of this process's own, not
+/// reached through a link (SC-21).
+pub(crate) fn open_derivative(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)?;
+    let meta = file.metadata()?;
+    // SAFETY: geteuid takes nothing and cannot fail.
+    if !meta.is_file() || meta.uid() != unsafe { libc::geteuid() } {
+        return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "not a derivative of this process's own"));
+    }
+    Ok(file)
 }
 
 pub(crate) fn fallback_photo_preview_path(uuid: &str, extension: &str) -> std::path::PathBuf {
@@ -341,9 +393,10 @@ pub(crate) fn fallback_photo_preview_paths(uuid: &str) -> Vec<std::path::PathBuf
         .collect()
 }
 
+/// [`fallback_photo_preview_base_dir`] for the HEIC high-quality PNGs.
 pub(crate) fn fallback_photo_heic_high_quality_base_dir() -> std::path::PathBuf {
     crate::common::env::env_path("PHOTO_HEIC_HIGH_QUALITY_CACHE_DIR")
-        .unwrap_or_else(|| std::env::temp_dir().join("rag_photo_heic_high_quality"))
+        .unwrap_or_else(|| fallback_cache_root().join("photo-heic-high-quality"))
 }
 
 pub(crate) fn fallback_photo_heic_high_quality_path(uuid: &str) -> std::path::PathBuf {
@@ -438,8 +491,10 @@ pub(crate) async fn serve_preview_file(
     content_type: &'static str,
     cache_control: &'static str,
 ) -> Result<axum::response::Response, (StatusCode, String)> {
-    let file_meta = tokio::fs::metadata(path)
-        .await
+    // Opened once, as the backend's own file, and served from that handle.
+    let opened = open_derivative(path).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let file_meta = opened
+        .metadata()
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let file_size = file_meta.len();
     // Preview files are regenerated in place (e.g. after an EXIF rotation), so tag
@@ -481,9 +536,7 @@ pub(crate) async fn serve_preview_file(
             .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string())),
         PreviewRange::Partial { start, end } => {
             let content_length = end - start + 1;
-            let mut file = File::open(path)
-                .await
-                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            let mut file = File::from_std(opened);
             use tokio::io::{AsyncReadExt, AsyncSeekExt};
             file.seek(std::io::SeekFrom::Start(start))
                 .await
@@ -504,9 +557,7 @@ pub(crate) async fn serve_preview_file(
                 .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
         }
         PreviewRange::Full => {
-            let file = File::open(path)
-                .await
-                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            let file = File::from_std(opened);
             let stream = ReaderStream::new(file);
             axum::response::Response::builder()
                 .status(StatusCode::OK)
@@ -1002,7 +1053,7 @@ pub(crate) async fn ensure_cached_photo_heic_high_quality(
         let parent = task_output_path
             .parent()
             .ok_or_else(|| "HEIC high-quality output path has no parent".to_string())?;
-        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        prepare_derivative_dir(parent).map_err(|error| error.to_string())?;
         let filename = task_output_path
             .file_name()
             .and_then(|name| name.to_str())
@@ -1143,7 +1194,7 @@ pub(crate) async fn ensure_cached_photo_preview(
     .await?;
     if is_heic {
         let marker = crate::common::thumbnail::heic_primary_cache_marker_path(&primary);
-        if let Err(e) = tokio::fs::write(&marker, b"").await {
+        if let Err(e) = write_derivative(&marker, b"") {
             tracing::warn!(
                 marker = %marker.display(),
                 error = %e,
@@ -1175,7 +1226,7 @@ pub(crate) async fn ensure_cached_photo_preview(
             );
         } else if is_heic {
             let marker = crate::common::thumbnail::heic_primary_cache_marker_path(mirror);
-            let _ = tokio::fs::write(marker, b"").await;
+            let _ = write_derivative(&marker, b"");
         }
     }
 
@@ -1208,7 +1259,7 @@ pub(crate) async fn generate_photo_preview_file(
         let output_parent = output_path
             .parent()
             .ok_or_else(|| "Preview output path has no parent directory".to_string())?;
-        std::fs::create_dir_all(output_parent).map_err(|e| e.to_string())?;
+        prepare_derivative_dir(output_parent).map_err(|e| e.to_string())?;
 
         let output_filename = output_path
             .file_name()
@@ -1275,9 +1326,7 @@ pub(crate) async fn generate_photo_preview_file(
                         crate::common::thumbnail::encode_webp_lossy(&image, quality)
                             .ok_or_else(|| "Failed to encode HEIC preview as WebP".to_string())
                     })
-                    .and_then(|webp| {
-                        std::fs::write(&temp_path, webp).map_err(|error| error.to_string())
-                    })
+                    .and_then(|webp| write_derivative(&temp_path, &webp))
             } else if ext == "jxr" {
                 crate::common::thumbnail::decode_jxr_primary_png(&read_path, max_edge)
                     .and_then(|png| {
@@ -1288,9 +1337,7 @@ pub(crate) async fn generate_photo_preview_file(
                         crate::common::thumbnail::encode_webp_lossy(&image, quality)
                             .ok_or_else(|| "Failed to encode JXR preview as WebP".to_string())
                     })
-                    .and_then(|webp| {
-                        std::fs::write(&temp_path, webp).map_err(|error| error.to_string())
-                    })
+                    .and_then(|webp| write_derivative(&temp_path, &webp))
             } else if ext == "svg" {
                 // Not ImageMagick, which draws SVG through MVG (PA-154).
                 let edge = max_edge.unwrap_or(SVG_UNLIMITED_PREVIEW_EDGE);
@@ -1303,9 +1350,7 @@ pub(crate) async fn generate_photo_preview_file(
                         crate::common::thumbnail::encode_webp_lossy(&image, quality)
                             .ok_or_else(|| "Failed to encode SVG preview as WebP".to_string())
                     })
-                    .and_then(|webp| {
-                        std::fs::write(&temp_path, webp).map_err(|error| error.to_string())
-                    })
+                    .and_then(|webp| write_derivative(&temp_path, &webp))
             } else {
                 let imagemagick_result = build_legacy_image_preview_args(
                     ext.as_str(),
@@ -1521,4 +1566,58 @@ pub(crate) async fn generate_face_thumbnail_data(
     })
     .await
     .unwrap_or(None)
+}
+
+#[cfg(test)]
+mod derivative_file_tests {
+    use super::*;
+    use std::os::unix::fs::{symlink, MetadataExt, PermissionsExt};
+
+    /// SC-21: a derivative is written anew without following a link, served
+    /// only as this process's own regular file, and kept in a fallback
+    /// directory only when that directory is this process's own.
+    #[test]
+    fn a_derivative_is_neither_written_nor_served_through_a_link() {
+        let base = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "rag-sc21").unwrap();
+        let target = base.path().join("secret.env");
+        std::fs::write(&target, b"FS_INTERNAL_API_TOKEN=x").unwrap();
+        let preview = base.path().join("a.webp");
+        symlink(&target, &preview).unwrap();
+
+        // Writing replaces the link and leaves what it named alone.
+        write_derivative(&preview, b"webp bytes").unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"FS_INTERNAL_API_TOKEN=x");
+        assert!(std::fs::symlink_metadata(&preview).unwrap().is_file());
+        assert_eq!(std::fs::metadata(&preview).unwrap().mode() & 0o777, 0o600);
+
+        // Serving refuses a link, and serves the file it wrote.
+        let served = base.path().join("b.webp");
+        symlink(&target, &served).unwrap();
+        assert!(open_derivative(&served).is_err());
+        assert!(open_derivative(&preview).is_ok());
+
+        // A fallback directory someone else made first is not used.
+        let theirs = base.path().join("theirs");
+        std::fs::create_dir(&theirs).unwrap();
+        std::fs::set_permissions(&theirs, std::fs::Permissions::from_mode(0o777)).unwrap();
+        // SAFETY: plain chown of a directory this test made.
+        if unsafe { libc::geteuid() } == 0 {
+            std::os::unix::fs::chown(&theirs, Some(65534), Some(65534)).unwrap();
+            assert!(crate::common::scratch::prepare_private_dir(&theirs).is_err());
+        }
+        let own = base.path().join("own");
+        crate::common::scratch::prepare_private_dir(&own).unwrap();
+        assert_eq!(std::fs::metadata(&own).unwrap().mode() & 0o777, 0o700);
+    }
+
+    /// The fallback directories are below the data directory, not fixed
+    /// names in /tmp. (The variables are not set here: they are the whole
+    /// process's, and other tests write scratch files below the data
+    /// directory.)
+    #[test]
+    fn the_fallback_directories_are_below_the_data_directory() {
+        let data = std::path::PathBuf::from("/srv/rag-data");
+        assert_eq!(cache_root_in(Some(data)), std::path::PathBuf::from("/srv/rag-data/cache"));
+        assert!(!cache_root_in(None).starts_with("/tmp/rag_photo_previews"));
+    }
 }

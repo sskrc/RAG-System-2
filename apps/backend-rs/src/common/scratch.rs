@@ -57,6 +57,47 @@ impl Drop for ScratchPath {
     }
 }
 
+/// Makes `dir` this process's own: a directory (not a symlink) owned by it,
+/// mode 0700, below directories nobody else may rename it out of (owned by
+/// root or this process; writable by others only when sticky, as /tmp is).
+/// One someone else made first, or one reached through theirs, is refused
+/// (security-review-2026-10-06.md SR-46, 2026-10-07.md SC-21).
+pub fn prepare_private_dir(dir: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+    // SAFETY: geteuid takes nothing and cannot fail.
+    let own_uid = unsafe { libc::geteuid() };
+    if let Some(parent) = dir.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    match std::fs::DirBuilder::new().mode(0o700).create(dir) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(error) => return Err(error),
+    }
+    let meta = std::fs::symlink_metadata(dir)?;
+    if !meta.is_dir() || meta.uid() != own_uid {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            format!("{} is not a directory of this process's own", dir.display()),
+        ));
+    }
+    if meta.mode() & 0o077 != 0 {
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+    }
+    for ancestor in dir.ancestors().skip(1).filter(|path| !path.as_os_str().is_empty()) {
+        let meta = std::fs::metadata(ancestor)?;
+        let writable_by_others = meta.mode() & 0o022 != 0;
+        let sticky = meta.mode() & 0o1000 != 0;
+        if (meta.uid() != 0 && meta.uid() != own_uid) || (writable_by_others && !sticky) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                format!("{} is below {}, which others may change", dir.display(), ancestor.display()),
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// The working directory for scratch files of one `kind`
 /// (`$RAG_DATA_DIR/tmp/<kind>`), created on first use.
 ///

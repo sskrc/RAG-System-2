@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 16 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 15 件。
 
 ## 件数
 
@@ -21,7 +21,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 5 | 変換器の分離の穴 (SC-16・SC-18)、/tmp の固定名 (SC-21)、ループバックの AI サービスに認証が無い (SC-24) |
+| medium | 4 | 変換器の分離の穴 (SC-16・SC-18)、ループバックの AI サービスに認証が無い (SC-24) |
 | low | 11 | — |
 
 出どころで分けると、次のとおり。
@@ -140,20 +140,6 @@ contained() は環境を空にするだけで利用者を替えず、HOME と XD
 検証: 今のコードで成り立つ。contained() は clear_environment を呼ぶだけで利用者を替えず、process.rs の表は HOME・USER・LOGNAME・TMPDIR と XDG_ の接頭辞を残す。索引ワーカーの ffmpeg は Converter を通るが、rag-index は root でないので resolve() が Identity::Keep を返し rag-index のまま。rag-index は --home-dir /var/lib/rag-index の system user で、ユニットは User=rag-index・ReadWritePaths=/var/lib/rag-index と data/tmp/index・BindPaths で、HOME は再起動をまたいで残る (PrivateTmp で消えるのは /tmp だけ)。soffice の引数は --headless --convert-to txt:Text --outdir <作業場所> <入力> だけで -env:UserInstallation が無いので、プロファイルは HOME の下に置かれ全実行で共有される。文書の写しと抽出の出力は temp_workspace (data/tmp/index/<prefix>-<uuid>) に rag-index の持ち物として置かれ、ワーカーは出力を名前で読む (extract_with_soffice の expected_names と read_dir)。親の索引ワーカーは forbid_inspection で dump 不可 (SR-38) だが、子どうし・後の子は同じ uid で dump 可なので、残った子孫やプロファイルの書き換えから後の文書の写しを読み、出力を差し替えられる。子孫は process_group も killpg も無いので期限でも残る (SC-15)。前提はパーサの任意コード実行なので medium のまま。
 
 元の候補: CONVERT-10
-
-### SC-21 写真のプレビューの代わりの置き場 (/tmp/rag_photo_previews・/tmp/rag_photo_heic_high_quality) は名前が決まっていて、既にあるディレクトリの持ち主と種類を確かめずに使う。そのうえ書き込みの一部と配信が symlink を辿るので、先にディレクトリを作ったローカルの利用者が、root による任意のファイルの切り詰め・上書きと、root で読んだファイルの配信を起こせる
-
-- 攻撃者: サーバー上のローカルの非特権ユーザー。読み出しの経路は、その写真を見られるアプリの利用者か共有の受け手と組み合わさるときだけ
-- 場所: `apps/backend-rs/src/api/photos/preview.rs:328-352`、`apps/backend-rs/src/api/photos/preview.rs:362-374`、`apps/backend-rs/src/storage/mod.rs:386-424`、`apps/backend-rs/src/storage/local_fs_backend.rs:705-709`、`apps/backend-rs/src/storage/google_drive_backend.rs:912-915`、`apps/backend-rs/src/api/photos/preview.rs:1211`、`apps/backend-rs/src/api/photos/preview.rs:1222`、`apps/backend-rs/src/common/converter.rs:754-766`、`apps/backend-rs/src/api/photos/preview.rs:1279`、`apps/backend-rs/src/api/photos/preview.rs:1292`、`apps/backend-rs/src/api/photos/preview.rs:1307`、`apps/backend-rs/src/api/photos/preview.rs:1362`、`apps/backend-rs/src/api/photos/preview.rs:1144-1152`、`apps/backend-rs/src/api/photos/preview.rs:139-151`、`apps/backend-rs/src/api/photos/preview.rs:441`、`apps/backend-rs/src/api/photos/preview.rs:484`、`apps/backend-rs/src/api/photos/preview.rs:507`、`apps/backend-rs/src/api/photos/preview.rs:189-195`、`apps/backend-rs/src/api/photos/preview.rs:832-849`、`apps/backend-rs/src/workers/photo_preview_worker.rs:540-553`、`apps/backend-rs/src/api/shares.rs:2977-2994`、`apps/backend-rs/src/api/shares.rs:3578`、`apps/backend-rs/src/common/scratch.rs:59-66`、`async-setup.sh:272-273`、`async-setup.sh:4278-4303`
-- 既知: SR-16 の修正の範囲の外に残っていた。ユニットのコメントは『/tmp のプレビューのキャッシュも root だけのもの』としているが、ディレクトリが先にある場合を見ていない
-
-(1) 置き場: get_photo_preview_paths / get_photo_heic_high_quality_paths は blob がオンラインのプールにあるときだけプールの下を返し、無いとき (fs バックエンドと Google Drive の写真。読む元は metadata.get_local_path) は fallback_photo_*_base_dir、つまり環境の表 (async-setup.sh:272-273) が既定で入れる /tmp/rag_photo_previews と /tmp/rag_photo_heic_high_quality に落ちる。(2) 作り方: generate_photo_preview_file と ensure_cached_photo_heic_high_quality は std::fs::create_dir_all だけで、既にあるディレクトリの持ち主・モード・symlink でないことを見ない。バックエンドはこのディレクトリを起動時にも構築でも作らず、最初の生成のときに初めて作る。clear_photo_preview_cache / clear_photo_heic_high_quality_cache は remove_dir_all で消すので、キャッシュを捨てるたびにまた無くなる。(3) 書き方: 一時ファイルは create_output (create_new + O_NOFOLLOW + 0600) で作るが、HEIC・JXR・SVG の分岐は、デコードの後で std::fs::write(&temp_path, webp) とパスで開き直す (O_CREAT|O_TRUNC、symlink を辿る)。HEIC の印 (<uuid>.webp.heic-primary-v1) は名前が決まっていて、tokio::fs::write(&marker, b"") で symlink を辿って書く。(4) 配り方: cached_photo_preview_path は path.exists() だけを見て、serve_preview_file は tokio::fs::metadata と File::open でパスを開く (symlink を辿る。持ち主も見ない)。high-quality も同じ。公開共有のプレビューも preview_asset を通る。(5) rag-backend のユニットは root・UMask=0077 で、PrivateTmp が無い (FUSE のマウントを皆に見せるため、名前空間を作らないとユニットのコメントにある)。
-
-影響: fs バックエンドか Google Drive の写真がある構成で、ローカルの非特権ユーザーが: (a) HEIC の写真のプレビューが作り直されるときに、root に任意のファイルを 0 バイトに切り詰めさせる (印のパス)。HEIC・JXR・SVG では、競争に勝てば WebP のバイト列で上書きさせる (中身は選べない。完全性と可用性の侵害で、そのまま root のコード実行にはならない)。(b) 生成済みのプレビューを任意のファイルへの symlink に差し替えて、その写真のプレビューを見る人 (自分がアプリの利用者か共有の受け手なら自分) に、root で読んだ中身を配らせる。/etc/rag-system/backend.env の秘密やメタデータ DB も含む。(c) 他人の写真のプレビューを、自分の選んだ画像に差し替える。プールだけの構成では代わりの置き場は使われず、影響は無い。
-
-検証: 検証役が自分で見つけて確かめたもの (finder の『次に見るべき点』)。コードの事実は全部読んで確かめた。構成の前提 (fs か Drive のバックエンドに写真がある) は、取り込みの経路 (get_local_path を持つバックエンドは local_fs と google_drive、object_storage は委譲) から確かめた。他の固定の /tmp の名前も見た: scratch の rag-system-work は RAG_DATA_DIR があれば使わず、ai_chat の rag_ai_edit_backups はプールが 1 つも無いときだけ使う。どちらも本番の構成では当たらない。
-
-元の候補: OPS-TMP-1, DEPLOY-1
 
 ### SC-24 Ollama (と SearXNG) が認証なしで 127.0.0.1 に待ち、細工したファイルを解析するプロセス (rag-convert・rag-ai) からも管理の API まで届く
 

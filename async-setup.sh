@@ -270,8 +270,8 @@ PHOTO_SIMILARITY_DETECTION_ENABLED|cba|true|類似写真検出を有効にする
 PHOTO_SEMANTIC_SEARCH_ENABLED|cba|true|写真の意味検索 (CLIP テキスト→画像) を有効にするか
 PHOTO_VIDEO_ANALYSIS_ENABLED|cb|true|動画のフレーム解析を有効にするか
 PHOTO_PREVIEW_WORKERS|cb||プレビュー生成ワーカーの並列数 (空=CPU数から自動、上限4)
-PHOTO_PREVIEW_CACHE_DIR|cb|/tmp/rag_photo_previews|プレビュー派生画像のフォールバック置き場
-PHOTO_HEIC_HIGH_QUALITY_CACHE_DIR|cb|/tmp/rag_photo_heic_high_quality|HEIC 高品質変換のフォールバック置き場
+PHOTO_PREVIEW_CACHE_DIR|cb||プール外のファイル (fs・Google Drive のバックエンド) のプレビューの置き場 (空=コンテナのデータディレクトリの cache/photo-previews)。バックエンドだけの 0700 のディレクトリでなければ使わない。/tmp の決まった名前は、ローカルの利用者が先に作れた
+PHOTO_HEIC_HIGH_QUALITY_CACHE_DIR|cb||プール外のファイルの HEIC 高品質変換の置き場 (空=コンテナのデータディレクトリの cache/photo-heic-high-quality)。PHOTO_PREVIEW_CACHE_DIR と同じく、バックエンドだけのディレクトリでなければ使わない
 FS_ALLOW_SHARING|cb|true|ユーザー間共有を許可するか
 FS_ALLOW_PUBLISHING|cb|true|外部公開リンクを許可するか
 FS_SMB_ENABLED|cb|false|SMB (Samba) 共有を有効にするか

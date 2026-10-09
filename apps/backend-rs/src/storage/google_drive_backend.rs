@@ -607,42 +607,8 @@ fn default_cache_dir(name: &str) -> PathBuf {
 /// files where they can read or swap them (SR-46). `create_dir_all` took
 /// whatever was there, and made the rest 0755.
 fn prepare_cache_dir(dir: &Path) -> Result<(), BoxError> {
-    use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
-    // SAFETY: geteuid takes nothing and cannot fail.
-    let own_uid = unsafe { libc::geteuid() };
-    if let Some(parent) = dir.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    match fs::DirBuilder::new().mode(0o700).create(dir) {
-        Ok(()) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-        Err(error) => return Err(error.into()),
-    }
-    let meta = fs::symlink_metadata(dir)?;
-    if !meta.is_dir() || meta.uid() != own_uid {
-        return Err(format!(
-            "the Google Drive cache {} is not a directory of this process's own",
-            dir.display()
-        )
-        .into());
-    }
-    if meta.mode() & 0o077 != 0 {
-        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
-    }
-    for ancestor in dir.ancestors().skip(1).filter(|path| !path.as_os_str().is_empty()) {
-        let meta = fs::metadata(ancestor)?;
-        let writable_by_others = meta.mode() & 0o022 != 0;
-        let sticky = meta.mode() & 0o1000 != 0;
-        if (meta.uid() != 0 && meta.uid() != own_uid) || (writable_by_others && !sticky) {
-            return Err(format!(
-                "the Google Drive cache {} is below {}, which others may change",
-                dir.display(),
-                ancestor.display()
-            )
-            .into());
-        }
-    }
-    Ok(())
+    crate::common::scratch::prepare_private_dir(dir)
+        .map_err(|error| format!("the Google Drive cache {}: {error}", dir.display()).into())
 }
 
 /// Options for a file in the cache: never through a symlink, and readable

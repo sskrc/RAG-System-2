@@ -16,9 +16,9 @@
 | 6 | ファイル API・共同編集・ストレージ | 11 | 11 |
 | 7 | 写真の可視性と流すもの | 9 | 9 |
 | 8 | AI チャット | 11 | 11 |
-| 9 | 変換器と子プロセス | 12 | 6 |
+| 9 | 変換器と子プロセス | 12 | 7 |
 | 10 | 構築と配置 | 11 | 1 |
-| 計 | | 80 | 64 |
+| 計 | | 80 | 65 |
 
 ## 進め方
 
@@ -194,7 +194,7 @@
 | SC-13 | medium | 変換器を、起動時に作った空のネットワーク名前空間に入れる (yt-dlp だけ除く。決めること 2) | ✅ |
 | SC-17 | medium | 変換器に RLIMIT_NPROC・RLIMIT_FSIZE・RLIMIT_CORE=0 と、呼び手ごとの RLIMIT_AS を付ける。委譲した子の cgroup で TasksMax・MemoryMax を分ける (決めること 2) | ✅ |
 | SC-48 | low | yt-dlp の形式の選択を HTTP(S) と m3u8_native に限り、外部の downloader と live を断る | ✅ |
-| SC-21 | medium | プレビューの代わりの置き場をデータディレクトリの下にする。HEIC・JXR・SVG の分岐と印は create_output の記述子に書き、配信は O_NOFOLLOW で開いて持ち主を確かめる | ⬜ |
+| SC-21 | medium | プレビューの代わりの置き場をデータディレクトリの下にする。HEIC・JXR・SVG の分岐と印は create_output の記述子に書き、配信は O_NOFOLLOW で開いて持ち主を確かめる | ✅ |
 | SC-47 | low | whisper サービスと Python の AI サービスも、起動直後に PR_SET_DUMPABLE=0 にする | ⬜ |
 | SC-16 | medium | whisper-server を UNIX ソケットか起動ごとの鍵で待たせ、起動の確認ではその鍵で答えることを見る (使っている版が対応するかを先に確かめる) | ⬜ |
 | SC-49 | low | run_code のコンテナにラベルを付け、起動時と定期に消す。docker rm が成功するまで枠を返さない | ⬜ |
