@@ -561,11 +561,41 @@ fn dead_prop_xattr_key(name: &DavQName) -> String {
     )
 }
 
+/// Whether `c` may start an XML name (XML 1.0, 5th ed., `NameStartChar`),
+/// the colon aside.
+fn is_name_start_char(c: char) -> bool {
+    matches!(c,
+        'A'..='Z' | '_' | 'a'..='z'
+        | '\u{C0}'..='\u{D6}' | '\u{D8}'..='\u{F6}' | '\u{F8}'..='\u{2FF}'
+        | '\u{370}'..='\u{37D}' | '\u{37F}'..='\u{1FFF}' | '\u{200C}'..='\u{200D}'
+        | '\u{2070}'..='\u{218F}' | '\u{2C00}'..='\u{2FEF}' | '\u{3001}'..='\u{D7FF}'
+        | '\u{F900}'..='\u{FDCF}' | '\u{FDF0}'..='\u{FFFD}' | '\u{10000}'..='\u{EFFFF}')
+}
+
+/// Whether `name` is an XML name without a colon (an NCName): what may stand
+/// as a property's element name in a multistatus.
+fn is_ncname(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(is_name_start_char)
+        && chars.all(|c| {
+            is_name_start_char(c)
+                || matches!(c, '-' | '.' | '0'..='9' | '\u{B7}' | '\u{300}'..='\u{36F}' | '\u{203F}'..='\u{2040}')
+        })
+}
+
+/// The property an xattr holds, when its name is one: the local part has to
+/// be an NCName. It is written into the multistatus as an element name, and
+/// FUSE and SMB let a user set `user.webdav.prop.<ns>|<anything>`; written
+/// as it came, markup went into other users' PROPFIND answers
+/// (security-review-2026-10-07.md SC-42). Anything else is not listed.
 fn parse_dead_prop_xattr_key(key: &str) -> Option<DavQName> {
     let raw = key.strip_prefix(DEAD_PROP_XATTR_PREFIX)?;
     let (namespace, local_name) = raw.split_once('|')?;
     let namespace = percent_decode(namespace).ok()?;
     let local_name = percent_decode(local_name).ok()?;
+    if !is_ncname(&local_name) {
+        return None;
+    }
     let namespace = if namespace.is_empty() {
         None
     } else {
@@ -575,6 +605,13 @@ fn parse_dead_prop_xattr_key(key: &str) -> Option<DavQName> {
         namespace,
         local_name,
     })
+}
+
+/// Whether an xattr may be set under `name` from outside WebDAV (FUSE, SMB):
+/// a name under the dead-property prefix has to be one PROPFIND can list
+/// (SC-42).
+pub(crate) fn xattr_name_allowed(name: &str) -> bool {
+    !name.starts_with(DEAD_PROP_XATTR_PREFIX) || parse_dead_prop_xattr_key(name).is_some()
 }
 
 fn percent_encode(input: &str) -> String {
@@ -1043,7 +1080,17 @@ fn collect_propfind_entries(
     }
 
     if include_self {
-        entries.push((inode.clone(), segments.clone()));
+        // A folder seen only through something below it is listed without
+        // its properties, as the Web and FUSE show it (SR-53, SR-60): they
+        // describe what the caller cannot read (SC-43).
+        let shown = if super::util::seen_only_through_descendants(state, &inode, uid) {
+            let mut bare = (*inode).clone();
+            bare.xattrs.clear();
+            Arc::new(bare)
+        } else {
+            inode.clone()
+        };
+        entries.push((shown, segments.clone()));
     }
     if depth == DavDepth::Zero || inode.kind != FileKind::Directory {
         return;
@@ -2124,12 +2171,18 @@ fn copy_inode_to_destination(
     }
 
     let (owner_uid, owner_gid, mode, acl) = inherited_child_metadata(&dest_parent, &source, uid);
-    let webdav_xattrs = source
-        .xattrs
-        .iter()
-        .filter(|(key, _)| key.starts_with(DEAD_PROP_XATTR_PREFIX))
-        .map(|(key, value)| (key.clone(), value.clone()))
-        .collect::<HashMap<_, _>>();
+    // Not the properties of a folder the caller sees only through what is
+    // below it: a copy would hand them over (SC-43).
+    let webdav_xattrs = if super::util::seen_only_through_descendants(state, &source, uid) {
+        HashMap::new()
+    } else {
+        source
+            .xattrs
+            .iter()
+            .filter(|(key, _)| key.starts_with(DEAD_PROP_XATTR_PREFIX))
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect::<HashMap<_, _>>()
+    };
     match source.kind {
         FileKind::File => {
             let source_file = source_file(state, &source)
@@ -2660,6 +2713,106 @@ mod tests {
         let _ = std::fs::remove_dir_all(&pool);
     }
 
+    /// SC-42: a dead property's name is written as an element name. One set
+    /// through FUSE or SMB that is not an NCName is not listed, and FUSE's
+    /// setxattr refuses it; a name PROPPATCH stores still round-trips, and
+    /// other xattrs are left alone.
+    #[test]
+    fn a_dead_property_name_that_is_not_an_xml_name_is_not_listed() {
+        let mut inode = sample_inode();
+        for bad in [
+            "urn%3Ax|a%3E%3C%2FD%3Aprop%3E%3Cx",
+            "urn%3Ax|a></D:prop><x",
+            "urn%3Ax|1st",
+            "urn%3Ax|a%3Ab",
+            "urn%3Ax|",
+            "no-separator",
+        ] {
+            let key = format!("{DEAD_PROP_XATTR_PREFIX}{bad}");
+            assert!(!xattr_name_allowed(&key), "{bad}");
+            inode.xattrs.insert(key, b"v".to_vec());
+        }
+        let colour = DavQName {
+            namespace: Some("urn:x".to_string()),
+            local_name: "\u{8272}-2.v".to_string(),
+        };
+        let key = dead_prop_xattr_key(&colour);
+        assert!(xattr_name_allowed(&key));
+        inode.xattrs.insert(key, b"red".to_vec());
+
+        let props = dead_properties_for_inode(&inode);
+        assert_eq!(props.len(), 1, "{props:?}");
+        assert_eq!(props[0].0, colour);
+        assert!(xattr_name_allowed("user.comment"));
+        assert!(xattr_name_allowed("user.webdav.lock"));
+    }
+
+    /// SC-43: a folder 1002 sees only through a file shared from inside it
+    /// is listed and copied without its dead properties, as the Web and FUSE
+    /// show it. Its owner still gets them.
+    #[tokio::test]
+    async fn a_folder_seen_through_its_contents_has_no_dead_properties() {
+        use crate::common::inode::Permission::Read;
+        use crate::common::metadata::ROOT_INODE;
+        let (state, pool) = crate::api::test_support::test_state_with_pool();
+        let projects = state
+            .metadata
+            .create_directory(ROOT_INODE, "projects", 1001, 1001, 0o700, Acl::default())
+            .unwrap();
+        let mut noted = (*projects).clone();
+        noted
+            .xattrs
+            .insert(format!("{DEAD_PROP_XATTR_PREFIX}urn%3Ax|note"), b"bonus list".to_vec());
+        state.metadata.save_inode(Arc::new(noted)).unwrap();
+        let source = pool.join("upload");
+        std::fs::write(&source, b"plan").unwrap();
+        state
+            .metadata
+            .import_file(projects.id, "plan.txt", &source, 1001, 1001, 0o600, acl_of(&[("1002", &[Read])]), None)
+            .unwrap();
+        state.metadata.refresh_visibility(projects.id).unwrap();
+        state
+            .metadata
+            .create_directory(ROOT_INODE, "mine", 1002, 1002, 0o755, Acl::default())
+            .unwrap();
+
+        let propfind = |uid: u32| {
+            let state = state.clone();
+            async move {
+                let mut headers = dav_request_as(uid, None);
+                headers.insert("depth", "0".parse().unwrap());
+                let response =
+                    handle_propfind(&headers, state, vec!["projects".to_string()], Bytes::new()).await;
+                assert_eq!(response.status().as_u16(), 207);
+                let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+                String::from_utf8(body.to_vec()).unwrap()
+            }
+        };
+        let ghost = propfind(1002).await;
+        assert!(ghost.contains("<D:href>/dav/projects/</D:href>"), "{ghost}");
+        assert!(!ghost.contains("bonus list") && !ghost.contains("urn:x"), "{ghost}");
+        let owner = propfind(1001).await;
+        assert!(owner.contains("bonus list"), "{owner}");
+
+        let copied = handle_copy_move(
+            &dav_request_as(1002, Some("/mine/projects")),
+            state.clone(),
+            vec!["projects".to_string()],
+            false,
+        )
+        .await;
+        assert_eq!(copied.status(), StatusCode::CREATED);
+        let mine = state.metadata.lookup(ROOT_INODE, "mine").unwrap().unwrap();
+        let copy = state.metadata.lookup(mine, "projects").unwrap().unwrap();
+        let copy = state.metadata.get_inode(copy).unwrap().unwrap();
+        assert!(
+            !copy.xattrs.keys().any(|key| key.starts_with(DEAD_PROP_XATTR_PREFIX)),
+            "{:?}",
+            copy.xattrs
+        );
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
     /// PA-48: a name WebDAV creates is held to the same rule as an upload.
     #[test]
     fn a_name_webdav_creates_follows_the_shared_rule() {
@@ -2696,7 +2849,9 @@ mod tests {
 
     #[test]
     fn dead_property_keys_round_trip() {
-        let name = DavQName::new(Some("urn:test/ns"), "display:name");
+        // A local name never holds a colon (it is an NCName, SC-42), but
+        // may hold what the key has to escape.
+        let name = DavQName::new(Some("urn:test/ns"), "display\u{B7}name.\u{8272}");
         let key = dead_prop_xattr_key(&name);
         assert_eq!(parse_dead_prop_xattr_key(&key), Some(name));
     }

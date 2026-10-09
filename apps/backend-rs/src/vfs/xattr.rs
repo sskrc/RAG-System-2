@@ -211,6 +211,13 @@ impl VirtualFS {
             return;
         }
 
+        // A WebDAV property's name has to be one PROPFIND can write as an
+        // element (SC-42).
+        if !crate::api::webdav::xattr_name_allowed(&name_string) {
+            reply.error(libc::EINVAL);
+            return;
+        }
+
         // The file's metadata: the owner or someone with Write (PA-27).
         if !self.can_change_xattrs(&inode, req.uid()) {
             reply.error(libc::EACCES);

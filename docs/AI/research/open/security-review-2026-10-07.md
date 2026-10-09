@@ -13,7 +13,7 @@ critical の SC-1 と、high の SC-2・SC-3・SC-4 は、手でもコードを�
 ID (`SC-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 47 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-07.md](../../plan/open/security-review-fixes-2026-10-07.md)。未修正は 45 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SC-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 14 | 変換器の分離の穴 (SC-12〜SC-18)、/tmp の固定名 (SC-21)、検索の件数の漏れ (SC-9・SC-22) |
-| low | 33 | — |
+| low | 31 | — |
 
 出どころで分けると、次のとおり。
 
@@ -321,33 +321,6 @@ ollama.service は User=ollama と PATH だけで、NoNewPrivileges・PrivateTmp
 検証: 主張どおり。フォルダの共有の購読は scope.owner_headers() で作成者の uid になり、photo_still_seen_by は作成者が見えるかだけを見るので、共有の外で作成者に見える写真の顔・類似の変更が、asset_id を落として person_ids・cluster_ids・group_id 付きで流れる。finder はアルバムの側だけ挙げたが、asset_id の無い SimilarityChanged はフォルダの共有にも流れる (最後の腕)。ScanCompleted は件数 4 つ、DerivativesInvalidated と AssetsMoved (アルバム) は件数と reason だけ。名前・パスは出ない。SR-62・SR-94 が閉じた範囲の取りこぼし。
 
 元の候補: SHARE-6
-
-### SC-42 FUSE・SMB で置いた user.webdav.prop.* の名前の部分が、PROPFIND の応答に要素名としてエスケープなしで出る
-
-- 攻撃者: 一般ユーザー (共有フォルダのファイルに Write を持つ人、または自分のファイルを共有フォルダに置く人)
-- 場所: `apps/backend-rs/src/api/webdav.rs:564-578`、`apps/backend-rs/src/api/webdav.rs:1182-1236`、`apps/backend-rs/src/api/webdav.rs:152-161`、`apps/backend-rs/src/api/webdav.rs:1296-1317`、`apps/backend-rs/src/vfs/xattr.rs:204-223`
-
-parse_dead_prop_xattr_key は xattr の名前 `user.webdav.prop.<ns>|<local>` の local をパーセント復号しただけで返し、qname_to_xml_name・append_property_element はそれを `<` の直後と閉じタグにそのまま書く。値 (SR-19 で is_well_formed_fragment を通す) と名前空間 (xml_escape) は守られているが、名前は XML の Name として確かめもエスケープもしない。
-
-影響: そのファイルを見られる他の利用者の WebDAV クライアントが受け取る multistatus に、任意のマークアップが入る。フォルダの一覧の XML を壊して一覧できなくする、偽の <D:response> (存在しない href や別の名前) を一覧に混ぜる、ができる。応答は application/xml でブラウザが PROPFIND を発行することはないので、スクリプト実行には至らない。
-
-検証: 主張どおり。parse_dead_prop_xattr_key は `user.webdav.prop.` の後を `|` で割り、名前空間と local をパーセント復号しただけで返す (文字の検査なし)。qname_to_xml_name は local をそのまま返し、append_property_element は `<`・閉じタグに local_name をエスケープなしで書く (名前空間は xml_escape、値は is_well_formed_fragment を通る)。FUSE の setxattr は名前の長さ・値の大きさ・接頭辞 (user./system./security./trusted.)・can_change_xattrs (所有者か Write)・xattr_fits だけを見て、user.webdav.prop.* の名前の形は見ない。PROPPATCH 経由は roxmltree のタグ名なので正しい名前になる。応答は WebDAV クライアントが読む multistatus で、スクリプトの実行には届かない。low のまま。
-
-元の候補: STORAGE-2
-
-### SC-43 WebDAV の PROPFIND と COPY は、子孫からだけ見えるフォルダの dead property (xattr) をそのまま出し・写す
-
-- 攻撃者: 一般ユーザー (他人の非公開フォルダの下の 1 ファイルだけを共有された人)
-- 場所: `apps/backend-rs/src/api/webdav.rs:1076-1157`、`apps/backend-rs/src/api/webdav.rs:1239-1248`、`apps/backend-rs/src/api/webdav.rs:1296-1317`、`apps/backend-rs/src/api/webdav.rs:2124-2130`、`apps/backend-rs/src/api/webdav.rs:2172-2180`、`apps/backend-rs/src/api/util.rs:219-226`
-- 既知: SR-53 の修正の範囲の外に残っていた
-
-Web の inode_for_viewer (SR-53) と FUSE の xattr_view (SR-60) は、子孫からだけ見えるフォルダの xattr を空にして返す。WebDAV の append_propfind_response は seen_only_through_descendants を見ずに available_properties_for_inode (dead property = user.webdav.prop.* の xattr を全部) を出す。COPY の copy_inode_to_destination も、source の user.webdav.prop.* をそのまま写しの xattrs に入れる。
-
-影響: 他人の非公開フォルダの WebDAV のプロパティ (クライアントが置くコメント・タグ・独自属性など) が、その下の 1 ファイルを共有されただけの利用者に読める。Web と FUSE では SR-53・SR-60 で塞いだ同じ情報。ACL や他のファイルの名前は出ない。
-
-検証: 主張どおり。seen_only_through_descendants の呼び手は api/files.rs:99 (inode_for_viewer) と vfs/xattr.rs:39 (sees_only_through_descendants) だけで、webdav.rs には無い。collect_propfind_entries は check_visible (子孫経由を含む) で入れ、append_propfind_response は uid を受け取らずに available_properties_for_inode (dead property = user.webdav.prop.* の xattr 全部) を allprop・propname・prop で出す。copy_inode_to_destination も check_visible の後に source の user.webdav.prop.* を写しの xattrs に入れ、写しは呼び手の持ち物になる。Web の batch-copy (files.rs の copy_inode_recursive) は xattr を写さないので、漏れるのは WebDAV の経路だけ。SR-53/SR-60 (low) と同じ情報なので low のまま。
-
-元の候補: STORAGE-3
 
 ### SC-44 gdrive の get_inode_by_uuid は、要求の uuid を検査せずに Drive API の URL パスへ埋め、未知の uuid ごとに Google へ問い合わせる (共有リンクの受け手からも届く)
 
