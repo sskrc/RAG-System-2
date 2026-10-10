@@ -1107,7 +1107,7 @@ pub(super) fn direct_image_input_enabled() -> bool {
     env_flag_enabled("AI_CHAT_DIRECT_IMAGE_INPUT", true)
 }
 
-fn direct_image_max_bytes() -> usize {
+pub(super) fn direct_image_max_bytes() -> usize {
     env_usize("AI_CHAT_DIRECT_IMAGE_MAX_BYTES", 20 * 1024 * 1024)
 }
 

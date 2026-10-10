@@ -362,6 +362,27 @@ pub(super) async fn execute_code_sandbox_save(
     }))
 }
 
+/// The copies of a run's inline figures that the model may be shown, as
+/// base64, and how many figures could not be given. At most the bytes the
+/// other direct image inputs allow, in all of a run's figures.
+async fn figure_copies_for_model(outputs: &[crate::common::code_sandbox::SandboxOutput]) -> (Vec<String>, usize) {
+    let mut images = Vec::new();
+    let mut skipped = 0usize;
+    for output in outputs.iter().filter(|output| output.is_inline_image()) {
+        match super::image_copy::from_bytes(output.bytes.clone(), &output.mime).await {
+            Ok(copy) if copy.bytes.len() <= direct_image_max_bytes() => {
+                images.push(BASE64_STANDARD.encode(&copy.bytes));
+            }
+            Ok(_) => skipped += 1,
+            Err(error) => {
+                tracing::warn!(name = %output.name, %error, "run_code: a figure was not given to the model");
+                skipped += 1;
+            }
+        }
+    }
+    (images, skipped)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn run_code_impl(
     state: &Arc<ApiState>,
@@ -440,13 +461,25 @@ pub(super) async fn run_code_impl(
     result.file_count = Some(run.outputs.len());
 
     // A vision model can look at its own chart and notice the axis is wrong.
-    if !figures.is_empty() && chat_model_supports_images(state, chat_model_id).await {
-        result.llm_images = run
-            .outputs
-            .iter()
-            .filter(|output| output.is_inline_image())
-            .map(|output| BASE64_STANDARD.encode(&output.bytes))
-            .collect();
+    //
+    // What it is shown is a copy a converter decoded and encoded again, as for
+    // every other image the model is given (image_copy.rs). The figure's own
+    // bytes are whatever the model's code wrote to the file, a name ending
+    // `.png` or not, and went to the model's server as they were
+    // (security-review-2026-10-10.md SD-22). One that does not convert is
+    // left on the screen only.
+    if !figures.is_empty()
+        && direct_image_input_enabled()
+        && chat_model_supports_images(state, chat_model_id).await
+    {
+        let (images, skipped) = figure_copies_for_model(&run.outputs).await;
+        result.llm_images = images;
+        if skipped > 0 {
+            result.content = format!(
+                "{}\n図のうち {skipped} 枚は、モデルに見せられる形に変換できなかったので、画面にだけ出しています。",
+                result.content
+            );
+        }
     }
 
     result.raw = Some(json!({
@@ -493,4 +526,42 @@ pub(super) async fn run_code_impl(
     }
 
     Ok(result)
+}
+
+#[cfg(test)]
+mod figure_tests {
+    use super::*;
+    use crate::common::code_sandbox::SandboxOutput;
+
+    fn output(name: &str, mime: &str, bytes: Vec<u8>) -> SandboxOutput {
+        SandboxOutput { name: name.to_string(), mime: mime.to_string(), bytes }
+    }
+
+    /// SD-22: a figure the model's own code wrote is not handed on as it
+    /// is. What is not an image, whatever its name and type say, is left
+    /// on the screen; what is one goes as the converter's JPEG, not as the
+    /// bytes the sandbox wrote. An SVG is not a figure for the model.
+    #[tokio::test]
+    async fn the_model_is_shown_a_converted_copy_of_a_figure() {
+        let fake = output("chart.png", "image/png", b"\x89PNG\r\n\x1a\nnot really a picture".to_vec());
+        let svg = output("chart.svg", "image/svg+xml", b"<svg/>".to_vec());
+        let text = output("note.txt", "text/plain", b"hello".to_vec());
+        let (images, skipped) = figure_copies_for_model(&[fake, svg, text]).await;
+        assert!(images.is_empty(), "{images:?}");
+        assert_eq!(skipped, 1);
+
+        if !crate::common::imagemagick::PROGRAMS.iter().any(|program| crate::common::converter::installed(program)) {
+            crate::common::converter::skipped("ImageMagick is not installed");
+            return;
+        }
+        let image = image::RgbImage::from_fn(64, 48, |x, y| image::Rgb([x as u8, y as u8, 7]));
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgb8(image).write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let png = png.into_inner();
+        let (images, skipped) = figure_copies_for_model(&[output("chart.png", "image/png", png.clone())]).await;
+        assert_eq!(skipped, 0);
+        let copy = BASE64_STANDARD.decode(&images[0]).unwrap();
+        assert!(copy.starts_with(&[0xff, 0xd8]), "a JPEG the converter wrote");
+        assert_ne!(copy, png);
+    }
 }
