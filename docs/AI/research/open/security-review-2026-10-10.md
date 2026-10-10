@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 83 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 80 件。
 
 ## 件数
 
@@ -22,8 +22,8 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 1 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
-| medium | 32 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
-| low | 50 | — |
+| medium | 30 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
+| low | 49 | — |
 
 出どころで分けると、次のとおり。
 
@@ -482,20 +482,6 @@ claim: create_share (api/shares.rs:68-175) は hash_password (Argon2::default、
 
 元の候補: PHOTO-V1
 
-### SD-32 GDS の AREF は、参照先が祖先 (循環) か深さの上限に当たると展開の予算を 1 つも減らさず、列×行 (最大 32767×32767) を全部回してタブが固まる
-
-- 攻撃者: 細工したファイルを置く人
-- 場所: `apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/ic/gdsParser.ts:85`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/ic/gdsParser.ts:183`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/ic/gdsParser.ts:184`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/ic/gdsParser.ts:204`、`apps/frontend-web/src/components/FileExplorer/Viewers/Common/parseLimits.ts:91`
-- 既知: PA-225
-
-AREF の二重ループ (gdsParser.ts:204-208) の継続条件は stop() = full || budget.exhausted だけで、1 回ごとの visit() は budget.enter() に入る。enter() は祖先に同じ名前がある (循環) と cyclic を立てて、深さが maxDepth に達していると tooDeep を立てて、どちらも take() を呼ばずに戻る (parseLimits.ts:92-99)。このため循環または深さ上限に当たる AREF は 1 回も予算を減らさず、cols×rows 回すべて回る。
-
-影響: 1 要素あたり最大約 1.07×10^9 回反復し、各回で確保と三角関数が走る。数百バイトのファイルでもメインスレッドが数十秒〜分単位で止まる (例外にならないので try/catch では止まらない)。PA-225 の修正 (空のセルと無いセルへの AREF) の取りこぼし。
-
-検証: ExpansionBudget.enter (parseLimits.ts:91-100) は、祖先に同じキーがあれば cyclic、深さが maxDepth なら tooDeep を立てて戻る。どちらの道も take() を呼ばない。flattenGDS の AREF の二重ループ (gdsParser.ts:204-208) が止まる条件は、stop() = full || budget.exhausted (:183) だけ。visit (:184-187) の draws(name) はメモ付きで、図形を持つセルなら true のまま。このため、図形を持つ自分自身 (または祖先) への AREF や、深さ 25 (MAX_FLAT_DEPTH、:136) の位置の AREF は、反復が予算を 1 つも減らさない。減るのは、walk が要素ごとに取る 1 回 (:194) だけ。cols/rows は int16 (:85) で、最大 32767×32767 ≈ 1.07e9 回になる。反復ごとに mul と refMat (:108-119) が配列を 2 つ作り、cos/sin を計算する。この 1 反復の仕事だけを node で 1e7 回測ると 161ms で、AREF 1 個あたり約 17 秒。AREF 要素を並べるとその数だけ掛かる (1 要素 60 バイトほど)。止める処理を探した: IcLayoutPreview.tsx:108-110 は全体を arrayBuffer で読み、大きさの上限は無い。flattenGDS はメインスレッドで同期に走る (:90 の applyTop)。例外にならないので、:117 の catch も効かない。limits.test.ts:174 の『自分を置くセル』は SREF だけで、AREF の循環と深さの上限は試していない。前の監査との関係: ExpansionBudget と drawingCells は PA-225 の修正 (2a388f10) で入った。今回のは、その修正の取りこぼし (退行ではない)。
-
-元の候補: FRONTPARSE-5
-
 ### SD-33 KiCad の expandVars は置換を 4 回で止めるが長さを見ないので、title_block の値が自分を何度も参照すると、テキスト 1 つが数十 MB に膨らむ
 
 - 攻撃者: 細工したファイルを置く人
@@ -508,20 +494,6 @@ expandVars は置換を最大 4 回で打ち切る (自己参照で回り続け�
 検証: kicadSexpr.ts:208-223 の expandVars は、`${...}` の置換を最大 4 回くり返す。出力の長さは判定しない。look が返す TITLE/COMPANY/COMMENTn は、title_block の生の文字列 (kicadSch.ts:291-297、kicadPcb.ts:216-222)。schVar (kicadSch.ts:262-274) と varOf (kicadPcb.ts:315-327) は、それを展開せずに返す。TITLE の値が `${TITLE}` を k 個含み、テキストが j 個含むと、4 回後の長さは約 8·j·k^4 文字になる (1 回目 j·8k → 2 回目 8jk² → …)。k=50 で 1 テキスト 5e7 文字 (50MB)。k≥91 なら V8 の文字列の長さの上限 (約 5.4 億) を超えて RangeError になり、EcadPreview.tsx:260 の catch がエラーの表示にする。上限より少し下の値なら、テキスト 1 つあたり数十〜数百 MB の文字列を D.texts・fields・PCB の texts に持つ。テキストを数十個並べれば GB 級になる。呼び出し元は kicadSch.ts:349 (text)・:379 (シンボルのフィールド)・kicadPcb.ts:433。その文字列を PCB は読み込み中に measureText し (textBB、kicadPcb.ts:442 → kicadText.ts textWidth)、描画では毎フレーム fillText する (kicadText.ts:44)。どちらも長さの切り詰めが無い。止める処理を探した: EcadPreview.tsx:163-166 は全体を読み、大きさの上限は無い。ファイルは数 KB で足りる。
 
 元の候補: FRONTPARSE-6
-
-### SD-34 GDS の平坦化の上限は図形の数と訪問の数だけで頂点の数を見ないので、8191 点の多角形を AREF で並べると、タブのメモリを使い切る
-
-- 攻撃者: 細工したファイルを置く人
-- 場所: `apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/ic/gdsParser.ts:91`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/ic/gdsParser.ts:128`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/ic/gdsParser.ts:211`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/ic/gdsParser.ts:229`
-- 既知: PA-225
-
-XY レコード 1 個は最大で約 8191 点を持てる (長さ 16 ビット)。flattenGDS は配置 1 回ごとにその点列を変換して新しい配列にコピーするが、止める上限は MAX_FLAT_SHAPES (図形 40 万個) と MAX_FLAT_WORK (要素 500 万個) だけで、どちらも頂点数を見ない。
-
-影響: 図形の上限 40 万 × 約 1.6 万個の数値 ≒ 6.5×10^9 個の double。上限に届く前にタブのメモリを使い切って落ちる。ファイルは 70KB 程度で足りる。
-
-検証: XY レコードは長さが 16 ビットなので、最大 16382 個の int32 (8191 点) を持てる (gdsParser.ts:91)。flattenGDS は配置ごとに全点を変換し、新しい配列 pts に積む (:211-218)。打ち切りは図形の数 MAX_FLAT_SHAPES 40 万 (:229) と、訪問の予算 MAX_FLAT_WORK 500 万だけ。どちらも頂点を数えない。図形を持つセルへの AREF は、配置 1 回につき enter で 1、walk の要素で 1 を引くので、予算より先に図形の上限 40 万に当たる。40 万 × 16382 個の double ≈ 6.5e9 個 (約 52GB) で、実際には V8 のヒープの上限 (数 GB) に 3 万図形ほどで届いて落ちる。ファイルは XY 1 つ (65KB) と AREF 1 つで足りる。止める処理を探した: IcLayoutPreview.tsx:108-110 は大きさの上限なしに全体を読む。limits.test.ts:152 の『32767×32767 の AREF が 40 万で止まる』は 4 点の箱だけを試している。前の監査との関係: PA-225 の修正 (2a388f10) の外。SD-32 とは根が別 (5 は予算を減らさない道、7 は頂点を数えない上限) なので、別の件として残す。
-
-元の候補: FRONTPARSE-7
 
 ### SD-35 小分子 CIF の単位胞の充填はブロックごとに 20 万原子まで許し、ファイル全体の原子数の上限には非対称単位の原子しか足さないので、ブロックを並べると原子が数千万個になる
 
@@ -1187,20 +1159,6 @@ parseLocation は `join(1..2,3..4,...)` の各要素を spans に積み (locatio
 検証: location.ts:169-170 `Math.min(...local.map(...))` / `Math.max(...)` は、try (:160-165) の外にある。local の件数は、join の要素数そのまま。readExpr の `parts.push(...readExpr(...))` (:132-135) も入れ子の join で展開するが、こちらは try の中なので、その feature の error 文字列になるだけ。location の続きの行は、長さの上限なしに連結される (parse.ts:604 `feat.loc += body.trim()`)。読み込みの上限は MAX_SEQUENCE_BYTES 256MB の fetchHead (SequencePreview.tsx:82・886) で、約 0.7MB の 1 つの location (13 万要素ほど) より大きい。呼び出しは finishFeature (parse.ts:478-482) → parseSequenceFile → SequencePreview.tsx:892 で、例外は :894 の catch がエラーの表示にする。PA-210 で入れた arrayMin/arrayMax (utils/arrayExtent.ts) を、ここだけ使っていない。
 
 元の候補: FRONTPARSE-4
-
-### SD-87 GDS の drawingCells の draws は、MAX_FLAT_DEPTH より前に参照の鎖を再帰でたどり、深さの上限が無いので、長い鎖で RangeError になる (エラーの表示で止まる)
-
-- 攻撃者: 細工したファイルを置く人
-- 場所: `apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/ic/gdsParser.ts:154`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/ic/gdsParser.ts:185`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/IcLayoutPreview.tsx:117`
-- 既知: PA-225
-
-visit() は budget.enter() (深さ 25 まで) より前に draws(name) を呼ぶ。draws はセルの参照の鎖を再帰でたどり、深さの上限を持たない。異なるセルが 1 本の鎖で参照し合うと、鎖の長さだけ再帰する。
-
-影響: RangeError になるが IcLayoutPreview.tsx:108-117 の try/catch が受けて、エラー表示で止まる。タブは固まらない。
-
-検証: visit (gdsParser.ts:184-187) は、budget.enter (深さ 25) より前に draws(name) を呼ぶ。draws (:154-172) は busy とメモで循環は止めるが、深さを数えない。異なるセルが 1 本の鎖で参照し合うと、鎖の長さだけ再帰する。1 セル 60〜70 バイトほどで、数千〜1 万段 (数百 KB) でスタックが尽きる。最初の flattenGDS は、IcLayoutPreview.tsx:108-117 の try の中の applyTop で走る。RangeError はエラーの表示になる。トップセルの切り替え (:539 の onClick) で起きた場合は、イベントハンドラの例外になり、console に出るだけ。drawingCells は PA-225 の修正 (2a388f10) で入ったコード。SD-32・7 とは根が別。
-
-元の候補: FRONTPARSE-12
 
 ### SD-88 pcap の IP-in-IP (proto 4/41) の入れ子に深さの上限が無く、全長 0 のヘッダーを重ねた大きなパケットで、取り込んだ長さぶん再帰して RangeError になる
 

@@ -82,19 +82,42 @@ export class ExpansionBudget {
     }
 
     /**
+     * Whether `n` more expansions would fit, without spending them. When they
+     * would not (or `n` is not a finite count), the budget is exhausted from
+     * now on, exactly as a refused `take`. For a loop whose bound comes from
+     * the file: one call before it refuses an array of 32767 x 32767 as a
+     * whole, instead of finding out one iteration at a time.
+     */
+    fits(n: number): boolean {
+        if (this.exhausted) return false;
+        if (!Number.isFinite(n) || n < 0 || this.used + n > this.maxVisits) {
+            this.exhausted = true;
+            return false;
+        }
+        return true;
+    }
+
+    /**
      * Expand `key` inside `fn`: one visit is charged and `key` is on the
      * ancestor stack while `fn` runs. Returns `fn`'s result, or `undefined`
      * without calling it when `key` is already being expanded (a cycle, which
      * sets `cyclic`), the stack is `maxDepth` deep (`tooDeep`; only this
      * branch is dropped, the walk goes on), or the budget is spent.
+     *
+     * A reference that is refused is charged one visit as well. The caller
+     * still looked at it, and a loop of refused references (an array whose
+     * cell is its own ancestor) must run out of budget like any other loop
+     * instead of going round for as long as the file says (SD-32).
      */
     enter<T>(key: string, fn: () => T): T | undefined {
         if (this.path.has(key)) {
             this.cyclic = true;
+            this.take();
             return undefined;
         }
         if (this.path.size >= this.maxDepth) {
             this.tooDeep = true;
+            this.take();
             return undefined;
         }
         if (!this.take()) return undefined;

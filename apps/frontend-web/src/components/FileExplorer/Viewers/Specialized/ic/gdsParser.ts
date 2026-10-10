@@ -133,6 +133,12 @@ export const MAX_FLAT_SHAPES = 400000;
  * never stopped - 232 bytes held the tab for good (PA-225).
  */
 export const MAX_FLAT_WORK = 5_000_000;
+/**
+ * Points allowed in the flattened output, over all shapes. 5 million points
+ * are 10 million numbers (about 80 MB); an ordinary large layout is well
+ * under it, and it is what stops a big polygon placed thousands of times.
+ */
+export const MAX_FLAT_VERTICES = 5_000_000;
 const MAX_FLAT_DEPTH = 25;
 
 export interface FlatResult {
@@ -150,25 +156,56 @@ export interface FlatResult {
  */
 function drawingCells(lib: GdsLibrary): (name: string) => boolean {
     const memo = new Map<string, boolean>();
-    const busy = new Set<string>();
+    // The decision walks the chain of references on an explicit stack: a file
+    // can chain thousands of distinct cells, and a recursive walk ran the JS
+    // stack out before MAX_FLAT_DEPTH ever applied (SD-87).
+    interface Frame { name: string; elements: GdsElement[]; next: number }
     const draws = (name: string): boolean => {
         const known = memo.get(name);
         if (known !== undefined) return known;
-        const c = lib.cells.get(name);
-        if (!c || busy.has(name)) return false;
-        busy.add(name);
-        let found = false;
-        for (const e of c.elements) {
-            if (e.type === 'sref' || e.type === 'aref') {
-                if (e.xy.length >= 2 && draws(e.sname)) { found = true; break; }
-            } else if (e.xy.length >= 2) {
-                found = true;
-                break;
+        const top = lib.cells.get(name);
+        if (!top) return false;
+        const busy = new Set<string>([name]);
+        const stack: Frame[] = [{ name, elements: top.elements, next: 0 }];
+        // The answer of the frame that was just closed, for its parent.
+        let answer = false;
+        let returning = false;
+        while (stack.length > 0) {
+            const f = stack[stack.length - 1];
+            if (returning) {
+                returning = false;
+                if (!answer) f.next++;
             }
+            let decided: boolean | null = null;
+            let pushed = false;
+            while (decided === null && !pushed && f.next < f.elements.length) {
+                const e = f.elements[f.next];
+                if (e.type === 'sref' || e.type === 'aref') {
+                    if (e.xy.length < 2) { f.next++; continue; }
+                    const k = memo.get(e.sname);
+                    if (k === true) { decided = true; break; }
+                    const c = lib.cells.get(e.sname);
+                    // Known to draw nothing, missing, or still being decided
+                    // further up (a cycle): empty on this path.
+                    if (k === false || !c || busy.has(e.sname)) { f.next++; continue; }
+                    busy.add(e.sname);
+                    stack.push({ name: e.sname, elements: c.elements, next: 0 });
+                    pushed = true;
+                } else if (e.xy.length >= 2) {
+                    decided = true;
+                } else {
+                    f.next++;
+                }
+            }
+            if (pushed) continue;
+            if (decided === null) decided = false;
+            busy.delete(f.name);
+            memo.set(f.name, decided);
+            stack.pop();
+            answer = decided;
+            returning = true;
         }
-        busy.delete(name);
-        memo.set(name, found);
-        return found;
+        return answer;
     };
     return draws;
 }
@@ -180,6 +217,7 @@ export function flattenGDS(lib: GdsLibrary, top: string): FlatResult {
     // stops a cell that places itself, not a cell placed twice.
     const budget = new ExpansionBudget(MAX_FLAT_WORK, MAX_FLAT_DEPTH);
     let full = false;
+    let vertices = 0;
     const stop = () => full || budget.exhausted;
     function visit(name: string, T: Affine) {
         if (stop() || !draws(name)) return;
@@ -198,6 +236,10 @@ export function flattenGDS(lib: GdsLibrary, top: string): FlatResult {
                     visit(e.sname, mul(T, refMat(e.xy[0], e.xy[1], e.angle, e.mag, e.mirror)));
                 } else if (e.xy.length >= 6) {
                     const nc = Math.max(1, e.cols), nr = Math.max(1, e.rows);
+                    // The whole array against what is left of the budget, before
+                    // the loop: columns x rows is the file's number (up to
+                    // 32767 x 32767), and each placement is also charged below.
+                    if (!budget.fits(nc * nr)) return;
                     const x0 = e.xy[0], y0 = e.xy[1];
                     const cx = (e.xy[2] - x0) / nc, cy = (e.xy[3] - y0) / nc;
                     const rx = (e.xy[4] - x0) / nr, ry = (e.xy[5] - y0) / nr;
@@ -208,6 +250,10 @@ export function flattenGDS(lib: GdsLibrary, top: string): FlatResult {
                     }
                 }
             } else {
+                // The output's vertices are counted too: one XY record holds
+                // 8191 points, so the shape ceiling alone let a few tens of
+                // thousands of placements of one big polygon fill the heap (SD-34).
+                if (vertices + e.xy.length / 2 > MAX_FLAT_VERTICES) { full = true; return; }
                 const pts: number[] = [];
                 let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
                 for (let i = 0; i + 1 < e.xy.length; i += 2) {
@@ -217,6 +263,7 @@ export function flattenGDS(lib: GdsLibrary, top: string): FlatResult {
                     if (q[1] < y0) y0 = q[1]; if (q[1] > y1) y1 = q[1];
                 }
                 if (pts.length < 2) continue;
+                vertices += pts.length / 2;
                 const sc = Math.hypot(T[0], T[1]) || 1;
                 if (e.type === 'text') {
                     out.push({ type: 'text', layer: e.layer, dt: e.dt, x: pts[0], y: pts[1], text: e.text, x0: pts[0], y0: pts[1], x1: pts[0], y1: pts[1] });

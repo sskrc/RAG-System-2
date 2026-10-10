@@ -18,9 +18,9 @@
 | 8 | AI チャット | 11 | 0 |
 | 9 | 写真 | 9 | 0 |
 | 10 | ストレージ・FUSE | 6 | 0 |
-| 11 | ビューアのパーサ | 14 | 1 |
+| 11 | ビューアのパーサ | 14 | 4 |
 | 12 | 構築と配置 | 3 | 0 |
-| 計 | | 95 | 12 |
+| 計 | | 95 | 15 |
 
 ## 進め方
 
@@ -224,9 +224,9 @@
 | SD | severity | 直し方 | 状態 |
 | --- | --- | --- | --- |
 | SD-31 | medium | Vensim と GDS の背景グリッドを Common/ticks.ts の tickValues に移す。fit の倍率も minScale・maxScale で挟む | ✅ |
-| SD-32 | medium | ExpansionBudget.enter の循環と深さの上限の分岐でも take() する。AREF はループの前に列×行をまとめて予算に照らす | ⬜ |
+| SD-32 | medium | ExpansionBudget.enter の循環と深さの上限の分岐でも take() する。AREF はループの前に列×行をまとめて予算に照らす | ✅ |
 | SD-33 | medium | KiCad の expandVars で、各回の後に出力の長さに上限を持たせ、超えたら展開をやめて元の文字列を返す | ⬜ |
-| SD-34 | medium | GDS の平坦化で、出力した頂点の総数にも上限を設ける | ⬜ |
+| SD-34 | medium | GDS の平坦化で、出力した頂点の総数にも上限を設ける | ✅ |
 | SD-35 | medium | CIF の単位胞に詰めた原子の数も全体の上限に足し、超えたら詰め込みをやめる | ⬜ |
 | SD-36 | medium | VOX の XYZI の個数を、チャンクの長さと全体の上限で boundedCount する | ⬜ |
 | SD-37 | medium | EAGLE の基板の部品×パッケージと、回路図のシンボル実体×ライブラリの図形に ExpansionBudget を通し、超えたら「一部だけ描画」と出す | ⬜ |
@@ -235,7 +235,7 @@
 | SD-84 | low | EAGLE バイナリの block() に入れ子の深さの上限を持たせる | ⬜ |
 | SD-85 | low | VCD の $scope の入れ子に深さの上限を設け、countVars を反復にする | ⬜ |
 | SD-86 | low | GenBank の location の min・max を arrayMin・arrayMax (PA-210) で取る | ⬜ |
-| SD-87 | low | GDS の drawingCells の draws を明示のスタックで反復にする | ⬜ |
+| SD-87 | low | GDS の drawingCells の draws を明示のスタックで反復にする | ✅ |
 | SD-88 | low | pcap のトンネルの入れ子に深さの上限 (8 程度) を設ける | ⬜ |
 
 ## 段 12: 構築と配置

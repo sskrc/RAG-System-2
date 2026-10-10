@@ -99,4 +99,43 @@ describe('ExpansionBudget', () => {
         budget.enter('a', () => { ran = true; });
         expect(ran).toBe(true);
     });
+
+    it('charges a reference that is refused as a cycle or as too deep, so a loop of them ends (SD-32)', () => {
+        const cyc = new ExpansionBudget(50);
+        let rounds = 0;
+        cyc.enter('a', () => {
+            // An array of 1e9 elements of its own ancestor.
+            for (let i = 0; i < 1e9 && !cyc.exhausted; i++, rounds++) cyc.enter('a', () => undefined);
+        });
+        expect(rounds).toBeLessThanOrEqual(50);
+        expect(cyc.cyclic).toBe(true);
+        expect(cyc.exhausted).toBe(true);
+
+        const deep = new ExpansionBudget(50, 1);
+        let rounds2 = 0;
+        deep.enter('a', () => {
+            for (let i = 0; i < 1e9 && !deep.exhausted; i++, rounds2++) deep.enter('b', () => undefined);
+        });
+        expect(rounds2).toBeLessThanOrEqual(50);
+        expect(deep.tooDeep).toBe(true);
+        expect(deep.exhausted).toBe(true);
+    });
+
+    it('does not make a few cycles look like a truncation', () => {
+        const budget = new ExpansionBudget(100);
+        budget.enter('a', () => { budget.enter('a', () => undefined); budget.enter('a', () => undefined); });
+        expect(budget.cyclic).toBe(true);
+        expect(budget.truncated).toBe(false);
+        expect(budget.visits).toBe(3);
+    });
+
+    it('fits() asks whether n more would be allowed without spending them', () => {
+        const budget = new ExpansionBudget(10);
+        expect(budget.fits(10)).toBe(true);
+        expect(budget.visits).toBe(0);
+        expect(budget.fits(11)).toBe(false);
+        expect(budget.exhausted).toBe(true);
+        expect(new ExpansionBudget(10).fits(NaN)).toBe(false);
+        expect(new ExpansionBudget(10).fits(Infinity)).toBe(false);
+    });
 });

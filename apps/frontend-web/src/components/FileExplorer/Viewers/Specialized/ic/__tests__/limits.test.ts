@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { parseSexpr } from '../kicadSexpr';
 import { MAX_SYMBOL_UNITS, newSymbolIndex, parseLibLegacy, parseSymLib } from '../kicadSym';
 import { parseXschem } from '../xschemParser';
-import { MAX_FLAT_SHAPES, flattenGDS, parseGDS } from '../gdsParser';
+import { MAX_FLAT_SHAPES, MAX_FLAT_VERTICES, flattenGDS, parseGDS } from '../gdsParser';
 
 // Crafted inputs for the counts these parsers take from the file (PA-223,
 // PA-224, PA-225, PA-226). Each one hung the tab or ran it out of memory
@@ -179,6 +179,95 @@ describe('GDS flattening (PA-225)', () => {
         ));
         const flat = flattenGDS(lib, 'TOP');
         expect(flat.shapes).toHaveLength(3);
+        expect(flat.truncated).toBe(false);
+    });
+});
+
+describe('GDS flattening, round two (SD-32, SD-34, SD-87)', () => {
+    const bigPoly = (points: number) => [
+        rec(0x08, 0x00),
+        rec(0x0d, 0x02, i16(1)),
+        rec(0x0e, 0x02, i16(0)),
+        rec(0x10, 0x03, i32(...Array.from({ length: points * 2 }, (_, i) => i))),
+        rec(0x11, 0x00),
+    ];
+
+    it('does not loop over an array whose cell is its own ancestor (SD-32)', () => {
+        // TOP -> LOOP, LOOP draws and holds a 2000 x 2000 array of itself:
+        // every placement was refused as a cycle, for free, 4 million times.
+        const lib = parseGDS(gds(
+            cell('LOOP', [...box(), ...aref('LOOP', 2000, 2000)]),
+            cell('TOP', sref('LOOP')),
+        ));
+        const flat = fast(() => flattenGDS(lib, 'TOP'), 3000);
+        expect(flat.shapes).toHaveLength(1);
+    });
+
+    it('refuses an array that does not fit what is left of the budget, as a whole (SD-32)', () => {
+        const lib = parseGDS(gds(
+            cell('LOOP', [...box(), ...aref('LOOP', 32767, 32767)]),
+            cell('TOP', sref('LOOP')),
+        ));
+        const flat = fast(() => flattenGDS(lib, 'TOP'), 200);
+        expect(flat.truncated).toBe(true);
+    });
+
+    it('does not loop over an array placed at the depth ceiling (SD-32)', () => {
+        // L0 -> L1 -> ... -> L30, the last one holds a 2000 x 2000 array of a
+        // drawing cell, 30 levels down: tooDeep refused every placement for free.
+        const cells: number[][] = [cell('LEAF', box())];
+        for (let i = 0; i < 30; i++) cells.push(cell(`L${i}`, i === 29 ? aref('LEAF', 2000, 2000) : sref(`L${i + 1}`)));
+        const lib = parseGDS(gds(...cells));
+        const flat = fast(() => flattenGDS(lib, 'L0'), 3000);
+        expect(flat.truncated).toBe(true);
+    });
+
+    it('stops one big polygon placed in an array on the vertex ceiling, not at the heap (SD-34)', () => {
+        const lib = parseGDS(gds(cell('BIG', bigPoly(8191)), cell('TOP', aref('BIG', 1000, 1000))));
+        const flat = fast(() => flattenGDS(lib, 'TOP'), 5000);
+        const vertices = flat.shapes.reduce((n, s) => n + (s.type === 'text' ? 1 : s.pts.length / 2), 0);
+        expect(vertices).toBeLessThanOrEqual(MAX_FLAT_VERTICES);
+        expect(vertices).toBeGreaterThan(MAX_FLAT_VERTICES - 8191);
+        expect(flat.truncated).toBe(true);
+    });
+
+    it('still draws an ordinary layout in full', () => {
+        const lib = parseGDS(gds(cell('UNIT', box()), cell('TOP', aref('UNIT', 100, 100))));
+        const flat = flattenGDS(lib, 'TOP');
+        expect(flat.shapes).toHaveLength(10000);
+        expect(flat.truncated).toBe(false);
+    });
+
+    it('decides which cells draw along a chain of 30000 distinct cells without recursing (SD-87)', () => {
+        const cells: number[][] = [];
+        const n = 30000;
+        for (let i = 0; i < n; i++) cells.push(cell(`C${i}`, i === n - 1 ? box() : sref(`C${i + 1}`)));
+        const lib = parseGDS(gds(...cells));
+        const flat = fast(() => flattenGDS(lib, 'C0'), 5000);
+        // The chain draws, so the walk goes in until the depth ceiling cuts it.
+        expect(flat.truncated).toBe(true);
+        expect(flat.shapes).toHaveLength(0);
+    });
+
+    it('decides the chain from its far end too, and reuses what it found (SD-87)', () => {
+        const cells: number[][] = [];
+        const n = 30000;
+        for (let i = 0; i < n; i++) cells.push(cell(`C${i}`, i === n - 1 ? box() : [...sref(`C${i + 1}`), ...sref('C0')]));
+        const lib = parseGDS(gds(...cells));
+        const flat = fast(() => flattenGDS(lib, 'C0'), 5000);
+        expect(flat.truncated).toBe(true);
+    });
+
+    it('keeps the old answers for cycles and empty cells', () => {
+        const lib = parseGDS(gds(
+            cell('A', [...sref('B')]),
+            cell('B', [...sref('A'), ...sref('E')]),
+            cell('E', []),
+            cell('D', [...sref('A'), ...box()]),
+            cell('TOP', [...sref('A'), ...sref('D')]),
+        ));
+        const flat = flattenGDS(lib, 'TOP');
+        expect(flat.shapes).toHaveLength(1);
         expect(flat.truncated).toBe(false);
     });
 });
