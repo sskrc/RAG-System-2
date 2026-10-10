@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 56 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 55 件。
 
 ## 件数
 
@@ -23,7 +23,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
 | medium | 16 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
-| low | 40 | — |
+| low | 39 | — |
 
 出どころで分けると、次のとおり。
 
@@ -491,20 +491,6 @@ update_config は管理者なら auth_enabled をそのまま保存し (config.r
 検証 (候補との違いあり): 事実は主張どおり: update_config (api/config.rs:438 で is_admin_uid、462-464 で payload.auth_enabled をそのまま保存) の前後にバインドのアドレスや ALLOW_NO_AUTH_REMOTE の確認は無く、config.rs:681 で no_auth の旗をその場で立てる。画面のスイッチは UnifiedConfigForm.tsx:1222 の checkbox で、確認のダイアログは無い。SC-77 の確認は source_config の FS_AUTH_ENABLED だけを見る (async-setup.sh:841-852)。運用者が書かなかった b の設定は RAG_DEFAULTED_SETTINGS に入り (async-setup.sh:794-802)、バックエンドは overlay(overlay(defaults, stored), explicit) (main.rs:195) で DB の値を既定値の上に置くので、画面で切った認証は流し直しでも戻らず、セットアップの確認も既定の true を見て通る。候補との違い (攻撃者と severity の扱い): 前提は管理者の操作で、脅威モデルの『管理者ができて当然のこと』に当たる。盗んだ管理者のセッションを恒久の全開放に変えられる点も、管理者は同じ PATCH /config で OIDC の issuer・client (config.rs:646-656) を替えるなど別の恒久の手段を元から持つので、足される力は無い。残るのは SC-77 が入れた『ループバック以外の無認証は明示の確認があるときだけ』が画面の経路で成り立たないこと (誤操作の防止、流し直しで気づけない) で、SC-77 と同じ堅牢化の low。attacker は『未認証のインターネット利用者』ではなく、管理者の誤操作の後に届く全員。
 
 元の候補: AUTH-11
-
-### SD-51 FUSE の create・mkdir・rename は validate_component_name を通らないので、バックスラッシュや制御文字の名前がプールの仮想の木に入り、ZIP の流し出しはそれを項目名にそのまま書く
-
-- 攻撃者: サーバー上のローカルの非特権ユーザー
-- 場所: `apps/backend-rs/src/vfs/file.rs:191`、`apps/backend-rs/src/vfs/dir.rs:125`、`apps/backend-rs/src/vfs/file.rs:905`、`apps/backend-rs/src/api/files.rs:2940`、`apps/backend-rs/src/common/names.rs:1`
-- 既知: SR-55 (名前に制御文字が来る前提)
-
-names.rs は『木に名前を入れる全ての入口が validate_component_name を通る』と定めるが、FUSE の create・mkdir・rename は UTF-8 かどうかしか見ない (local_fs_backend は自前で検査するが、プールの object バックエンドは見ない)。カーネルは '/' と NUL しか止めないので、'\\' や改行・ESC などの制御文字、255 バイトを超える名前が入る。stream_zip_response はその名前を `prefix/relative` のまま zip.start_file に渡すので、`..\\..\\x.bat` のような項目を含む ZIP が共有のダウンロードで配られる。
-
-影響: 共有フォルダに FUSE で書ける人が、バックスラッシュを区切りとして扱う展開ツールで ZIP の外へ書き出される項目名や、ログ・端末を乱す制御文字の名前を、ほかの利用者や共有の受け手のダウンロードに混ぜられる。
-
-検証: vfs/file.rs:180-197 create、vfs/dir.rs:116-131 mkdir、vfs/file.rs:877-916 rename は name.to_str() (UTF-8 か) だけを見て EILSEQ を返し、ほかの検査は無い。VFS とストアで validate_component_name を呼ぶのは storage/local_fs_backend.rs:29-32・105 (fs バックエンドの safe_child_path) だけ (grep で確かめた)。既定のプール (object_storage_backend) とメタデータの側は名前を見ないので、カーネルが止めない '\\'・改行・ESC などの制御文字の名前が入る。common/names.rs:1-9 の入口の一覧に FUSE は無い。ZIP: collect_directory (files.rs:2741-2748) と walk_directory (files.rs:2768) は名前から `{prefix}/{relative}` を作り、stream_zip_response (files.rs:2939-2941) の zip.start_file にそのまま渡す。マウントは allow_other (main.rs:930) で、書き込みは FUSE の ACL (req.uid) で決まる。Samba も同じマウントを全利用者に出す (async-setup.sh:2917-2920) が、SMB から '\\' や制御文字の名前を作れるかは確かめていない。STORAGE の候補 (SD-59 は Google Drive の '/' の名前) とは別の入口で、重複ではない。
-
-元の候補: FILES-9
 
 ### SD-54 管理画面から後で足した fs バックエンドのホストのディレクトリは AI のユニット (rag-ai・rag-index・rag-whisper・rag-convert@) から隠れない。バックエンドの変換器からは、どの fs バックエンドも隠れない (gdrive のキャッシュは root の 0700 なので影響しない)
 

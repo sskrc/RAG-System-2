@@ -2990,6 +2990,49 @@ mod zip_collection_tests {
     }
 }
 
+#[cfg(test)]
+mod zip_entry_name_tests {
+    use super::*;
+
+    /// SD-51: a name the tree holds from FUSE or SMB is written to the ZIP
+    /// without a backslash or a control character, and two that come to the
+    /// same entry stay two.
+    #[test]
+    fn entry_names_carry_no_backslash_or_control_character() {
+        let mut taken = std::collections::HashSet::new();
+        let name = |path: &str, taken: &mut std::collections::HashSet<String>| zip_entry_name(path, taken);
+        assert_eq!(name("photos/a.jpg", &mut taken), "photos/a.jpg");
+        assert_eq!(name("share/..\\..\\x.bat", &mut taken), "share/.._.._x.bat");
+        assert_eq!(name("a\nb/c\u{1b}[2J.txt", &mut taken), "a_b/c_[2J.txt");
+        assert_eq!(name("share/日本語 名前.txt", &mut taken), "share/日本語 名前.txt");
+        // The same entry twice (two selected files of one name, or two names that fold together).
+        assert_eq!(name("photos/a.jpg", &mut taken), "photos/a (2).jpg");
+        assert_eq!(name("photos/a.jpg", &mut taken), "photos/a (3).jpg");
+        assert_eq!(name("x/a\\b", &mut taken), "x/a_b");
+        assert_eq!(name("x/a_b", &mut taken), "x/a_b (2)");
+        // No extension in a folder name that has a dot.
+        assert_eq!(name("v1.2/readme", &mut taken), "v1.2/readme");
+        assert_eq!(name("v1.2/readme", &mut taken), "v1.2/readme (2)");
+        assert_eq!(name("", &mut taken), "_");
+    }
+
+    /// The writer end to end: the entry names of a real stream.
+    #[test]
+    fn a_zip_of_odd_names_has_plain_entries() {
+        use std::io::Write;
+        let mut taken = std::collections::HashSet::new();
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for path in ["d/..\\..\\x.bat", "d/a\nb", "d/..\\..\\x.bat"] {
+            zip.start_file(zip_entry_name(path, &mut taken), SimpleFileOptions::default()).unwrap();
+            zip.write_all(b"x").unwrap();
+        }
+        let bytes = zip.finish().unwrap().into_inner();
+        let archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        let names: Vec<_> = archive.file_names().map(str::to_string).collect();
+        assert_eq!(names, ["d/.._.._x.bat", "d/a_b", "d/.._.._x (2).bat"]);
+    }
+}
+
 #[derive(serde::Deserialize)]
 pub struct DownloadBatchRequest {
     pub ids: Vec<u64>,
@@ -3108,6 +3151,7 @@ pub(crate) fn stream_zip_response(
             let options = SimpleFileOptions::default()
                 .compression_method(zip::CompressionMethod::Deflated)
                 .unix_permissions(0o644);
+            let mut taken = std::collections::HashSet::new();
             for (path, uuid) in files {
                 let Some(physical_path) = state.storage.get_read_path(&uuid) else {
                     continue;
@@ -3115,7 +3159,7 @@ pub(crate) fn stream_zip_response(
                 let Ok(mut file) = std::fs::File::open(&physical_path) else {
                     continue;
                 };
-                zip.start_file(path, options)
+                zip.start_file(zip_entry_name(&path, &mut taken), options)
                     .map_err(std::io::Error::other)?;
                 std::io::copy(&mut file, &mut zip)?;
             }
@@ -3136,6 +3180,39 @@ pub(crate) fn stream_zip_response(
         .header("Content-Disposition", content_disposition)
         .body(body)
         .unwrap()
+}
+
+/// A ZIP entry's name from a path in the tree (security-review-2026-10-10.md
+/// SD-51). Names reach the tree from FUSE, SMB and Google Drive that the
+/// Web's name check never saw; a backslash is a separator to the tools that
+/// unpack on Windows (`..\\..\\x.bat` leaves the folder), and a control
+/// character garbles a terminal. Both become `_` in each component. Two paths
+/// that come to the same name (`a\\b` and `a_b`, or two selected files of one
+/// name) are told apart with ` (2)`, ` (3)`, ... before the extension, as the
+/// writer refuses a name it has.
+fn zip_entry_name(path: &str, taken: &mut std::collections::HashSet<String>) -> String {
+    let name: String = path
+        .split('/')
+        .filter(|part| !part.is_empty() && *part != "." && *part != "..")
+        .map(|part| {
+            part.chars()
+                .map(|ch| if ch == '\\' || ch.is_control() { '_' } else { ch })
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join("/");
+    let name = if name.is_empty() { "_".to_string() } else { name };
+    if taken.insert(name.clone()) {
+        return name;
+    }
+    let (stem, extension) = match name.rfind('.') {
+        Some(dot) if dot > name.rfind('/').map_or(0, |slash| slash + 1) => name.split_at(dot),
+        _ => (name.as_str(), ""),
+    };
+    (2..)
+        .map(|n| format!("{stem} ({n}){extension}"))
+        .find(|candidate| taken.insert(candidate.clone()))
+        .expect("an unbounded range")
 }
 
 /// Largest single archive entry that may be extracted into memory for

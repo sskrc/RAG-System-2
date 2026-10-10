@@ -1,6 +1,6 @@
 use crate::common::metadata::MetadataStore;
 use crate::vfs::def::DirEntrySnapshot;
-use crate::vfs::def::VirtualFS;
+use crate::vfs::def::{refuse_new_name, VirtualFS};
 use crate::common::inode::FileKind;
 use crate::util::ttl_for;
 use fuser::{FileType, ReplyDirectory, ReplyEmpty, ReplyEntry, ReplyOpen};
@@ -129,11 +129,22 @@ impl VirtualFS {
                 return;
             }
         };
+        if let Some(errno) = refuse_new_name(&name_str) {
+            reply.error(errno);
+            return;
+        }
 
         if let Ok(Some(parent_inode)) = self.metadata.get_inode(parent) {
             if parent_inode.kind != FileKind::Directory {
                 reply.error(ENOTDIR);
                 return;
+            }
+            // A folder's path is kept whole in a row of its own (SD-12).
+            if let Ok(Some(parent_path)) = self.metadata.get_path(parent) {
+                if crate::common::names::ensure_path_fits(&parent_path, &name_str).is_err() {
+                    reply.error(libc::ENAMETOOLONG);
+                    return;
+                }
             }
             // 親ディレクトリの書き込み権限チェック (ACL-based)
             if !self.check_acl(

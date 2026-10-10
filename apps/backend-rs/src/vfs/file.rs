@@ -1,6 +1,6 @@
 use crate::common::event::FsEvent;
 use crate::common::metadata::MetadataStore;
-use crate::vfs::def::{VirtualFS, WRITE_METADATA_FLUSH_INTERVAL};
+use crate::vfs::def::{refuse_new_name, VirtualFS, WRITE_METADATA_FLUSH_INTERVAL};
 use crate::common::inode::{FileKind, Inode};
 use crate::util::ttl_for;
 use fuser::{ReplyCreate, ReplyEmpty, ReplyEntry, ReplyOpen};
@@ -30,6 +30,10 @@ impl VirtualFS {
                 return;
             }
         };
+        if let Some(errno) = refuse_new_name(&name_str) {
+            reply.error(errno);
+            return;
+        }
 
         let parent_inode_arc = match self.metadata.get_inode(parent) {
             Ok(Some(p)) => p,
@@ -195,6 +199,10 @@ impl VirtualFS {
                 return;
             }
         };
+        if let Some(errno) = refuse_new_name(&name_str) {
+            reply.error(errno);
+            return;
+        }
 
         let parent_inode_arc = match self.metadata.get_inode(parent) {
             Ok(Some(p)) => p,
@@ -914,6 +922,10 @@ impl VirtualFS {
                 return;
             }
         };
+        if let Some(errno) = refuse_new_name(&newname_str) {
+            reply.error(errno);
+            return;
+        }
 
         let old_parent_arc = match self.metadata.get_inode(parent) {
             Ok(Some(p)) => p,

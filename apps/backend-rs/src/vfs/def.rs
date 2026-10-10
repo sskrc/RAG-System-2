@@ -45,6 +45,19 @@ pub struct DirEntrySnapshot {
     pub kind: FileKind,
 }
 
+/// The errno for a name an entry made here may not take, `None` when it may
+/// (security-review-2026-10-10.md SD-51). The kernel stops only `/` and NUL, so
+/// a backslash, a newline or an escape sequence in a name came into the tree from
+/// here and out again in a ZIP's entry names, a log, a terminal. Every entry
+/// that gives something a name asks this first: `create`, `mknod`, `mkdir`,
+/// `symlink`, `link`, and the new name of `rename`; what is already named is
+/// not asked about, so it can still be renamed away.
+pub(crate) fn refuse_new_name(name: &str) -> Option<i32> {
+    crate::common::names::validate_component_name(name)
+        .err()
+        .map(|_| libc::EINVAL)
+}
+
 /// Who sent a FUSE request: the `uid` and `gid` copied out of fuser's
 /// `Request`, which borrows the receive buffer and so cannot go to the
 /// thread that handles the request (fuse-concurrent-dispatch-2026-10-06.md).
@@ -1815,5 +1828,51 @@ mod tests {
         let mut solid = inline.clone();
         solid.inline_pattern = None;
         assert_eq!(vfs.resolve_open_inline_pattern(9999, &solid), None);
+    }
+}
+
+#[cfg(test)]
+mod new_name_tests {
+    use super::*;
+
+    #[test]
+    fn a_new_name_is_held_to_the_trees_rule() {
+        for ok in ["report.pdf", "写真 2026", ".hidden", "a b", "..x", &"x".repeat(255)] {
+            assert_eq!(refuse_new_name(ok), None, "{ok}");
+        }
+        for bad in ["a\\b", "..\\..\\x.bat", "line\nbreak", "esc\u{1b}[2J", "tab\there", "", "  ", &"x".repeat(256)] {
+            assert_eq!(refuse_new_name(bad), Some(libc::EINVAL), "{bad:?}");
+        }
+    }
+
+    /// Each entry of the VFS that gives something a name asks. The handlers
+    /// take a `fuser` reply that a test cannot make, so the source is read:
+    /// the check is in the body of each.
+    #[test]
+    fn every_entry_that_names_something_asks_first() {
+        let sources = [
+            ("create", include_str!("file.rs")),
+            ("mknod", include_str!("file.rs")),
+            ("rename", include_str!("file.rs")),
+            ("mkdir", include_str!("dir.rs")),
+            ("symlink", include_str!("link.rs")),
+            ("link", include_str!("link.rs")),
+        ];
+        for (name, source) in sources {
+            let start = source.find(&format!("pub fn {name}(")).unwrap_or_else(|| panic!("{name}"));
+            let rest = &source[start + 1..];
+            let end = rest.find("\n    pub fn ").unwrap_or(rest.len());
+            assert!(rest[..end].contains("refuse_new_name("), "{name} does not check the name it is given");
+        }
+    }
+
+    /// A folder made through FUSE is held to the path limit as the Web's is
+    /// (SD-12); the check reads the parent's path from the store.
+    #[test]
+    fn mkdir_asks_the_path_limit() {
+        let source = include_str!("dir.rs");
+        let start = source.find("pub fn mkdir(").unwrap();
+        let body = &source[start..start + source[start..].find("\n    pub fn ").unwrap_or(source.len() - start)];
+        assert!(body.contains("ensure_path_fits("));
     }
 }

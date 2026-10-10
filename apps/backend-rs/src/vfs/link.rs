@@ -1,5 +1,5 @@
 use crate::common::metadata::MetadataStore;
-use crate::vfs::def::VirtualFS;
+use crate::vfs::def::{refuse_new_name, VirtualFS};
 use crate::common::inode::FileKind;
 use crate::util::ttl_for;
 use fuser::{ReplyData, ReplyEntry};
@@ -25,6 +25,10 @@ impl VirtualFS {
                 return;
             }
         };
+        if let Some(errno) = refuse_new_name(&name_str) {
+            reply.error(errno);
+            return;
+        }
         let link_str = match link.to_str() {
             Some(s) => s.to_string(),
             None => {
@@ -160,6 +164,10 @@ impl VirtualFS {
                 return;
             }
         };
+        if let Some(errno) = refuse_new_name(&name_str) {
+            reply.error(errno);
+            return;
+        }
 
         let parent_inode = match self.metadata.get_inode(newparent) {
             Ok(Some(p)) => p,
