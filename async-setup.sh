@@ -470,6 +470,7 @@ SEARXNG_SECRET|c|!secret:36|SearXNG のアプリ秘密鍵 (自動生成)
 # --- 以下は生成ファイル内で専用ロジックが書き込む項目 (文書化のみ) ---
 FS_COOKIE_SECURE|cb|!code|認証クッキーの Secure 属性 (空=APP_PUBLIC_URL が https なら true)
 MALLOC_ARENA_MAX|x|2|ai-worker.env / backend.env 固定値: glibc malloc アリーナ数制限 (解放済みメモリを OS へ返すため。backend は画像デコード後の arena 残留 700MB を実測して追加)
+FS_NO_AUTH_ALLOWED|x|!code|backend.env 導出値: 設定画面の認証のスイッチを無効にできる構成か。PUBLIC_BIND_ADDRESS がループバックか、ALLOW_NO_AUTH_REMOTE=true のときだけ true (設定画面では、認証を有効から無効へは切り替えられない)
 FS_ENV_DEFAULTED|x|!code|backend.env 導出値: 運用者が書かず既定値で埋めた設定の名前 (空白区切り)。バックエンドは設定 DB に無い値だけをこれで埋め、管理画面で保存した値には重ねない
 FS_OIDC_ISSUER_URL|x|!code|backend.env 導出値: AUTHENTIK_PUBLIC_URL から生成
 FS_OIDC_CLIENT_ID|x|!code|backend.env 導出値: OIDC_CLIENT_ID の別名
@@ -799,6 +800,9 @@ source_config() {
   secret_names=" $(settings_secret_names | tr '\n' ' ') "
   for defaulted_name in $(settings_for_dest b); do
     [[ "$secret_names" == *" $defaulted_name "* ]] && continue
+    # 認証のスイッチは、書かなくても既定値ではなく運用者の値として扱う。設定画面で
+    # 切った値が、セットアップの確認 (SC-77) を通らずに残るのを防ぐ (SD-49)。
+    [[ "$defaulted_name" == FS_AUTH_ENABLED ]] && continue
     if [[ -z "${!defaulted_name:-}" ]]; then
       RAG_DEFAULTED_SETTINGS+="${RAG_DEFAULTED_SETTINGS:+ }$defaulted_name"
     fi
@@ -2727,6 +2731,7 @@ write_backend_env() {
     # 上の値のうち既定値で埋めたもの (運用者は書いていない)。バックエンドは
     # 設定 DB に無いところだけをこれで埋める (PA-16)。
     env_line FS_ENV_DEFAULTED "${RAG_DEFAULTED_SETTINGS:-}"
+    env_line FS_NO_AUTH_ALLOWED "${RAG_NO_AUTH_ALLOWED:-false}"
     env_line MALLOC_ARENA_MAX 2
     env_line AI_EMBEDDING_NATIVE_BACKEND_STATE_DIR /run/rag-system/native-backends/llama
     env_line GGML_BACKEND_STATE_DIR /run/rag-system/native-backends/llama

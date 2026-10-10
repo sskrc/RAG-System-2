@@ -456,6 +456,22 @@ mod tests {
         assert!(script.lines().filter(|line| line.contains("http://:${")).all(|line| !line.contains("127.0.0.1")));
     }
 
+    /// The setup's authentication switch is the operator's even when they wrote
+    /// nothing (never listed in FS_ENV_DEFAULTED), and the settings screen may
+    /// turn authentication off only where the setup says no-auth can be
+    /// (FS_NO_AUTH_ALLOWED), the same condition as the guard above
+    /// (security-review-2026-10-10.md SD-49).
+    #[test]
+    fn the_settings_screen_cannot_turn_authentication_off_past_the_setups_checks() {
+        let script = repo_file("../../async-setup.sh");
+        assert!(script.contains("[[ \"$defaulted_name\" == FS_AUTH_ENABLED ]] && continue\n"));
+        assert!(script.contains("env_line FS_NO_AUTH_ALLOWED \"${RAG_NO_AUTH_ALLOWED:-false}\"\n"));
+        assert!(script.contains("\nFS_NO_AUTH_ALLOWED|x|!code|"));
+        let allowed = script.split("  # 無認証に「なれる」構成か").nth(1).expect("the derivation");
+        let allowed = &allowed[..allowed.find("\n  fi\n").unwrap()];
+        assert!(allowed.contains("localhost|127(") && allowed.contains("ALLOW_NO_AUTH_REMOTE,,}\" == \"true\""), "{allowed}");
+    }
+
     /// An LXD proxy device sends its PROXY header to a port of Caddy's own that
     /// only root reaches, not to the public one, where 127.0.0.1 is any local
     /// user (security-review-2026-10-10.md SD-89). The numbers are in the

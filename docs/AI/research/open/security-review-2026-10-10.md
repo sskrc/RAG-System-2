@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 36 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 35 件。
 
 ## 件数
 
@@ -23,7 +23,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
 | medium | 8 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
-| low | 28 | — |
+| low | 27 | — |
 
 出どころで分けると、次のとおり。
 
@@ -330,20 +330,6 @@ departed_uids (auth.rs:435-441) は、uids が空でなく、居ない者の数�
 検証: departed_uids (api/auth.rs:435-441) は `!uids.is_empty() && departed.len() == uids.len()` のとき空を返す。uids は session_store.uids() (stores/session_store.rs:154-159、`SELECT DISTINCT uid FROM auth_sessions` で期限の条件なし)。期限切れの行は create の中 (session_store.rs:63-66) でしか消えないので、誰かがログインするたびに古い行は減る。結果、行を持つのが去った利用者だけ (1 人で使う構成・ほかの利用者の行が掃除済み・しばらく誰も Web にログインしていない) なら、5 分ごとの掃除 (auth.rs:447-470) は何回回っても end_sessions_of を呼ばない。ディレクトリの応答を利用者の集合と別に確かめる処理 (既知の管理者グループや固定のアカウントの getgrnam/getpwnam) は無い。この近道は prs/security-review-fixes-2026-10-07.md の SC-33 の行に『誰も居なければディレクトリの不通とみなして何もしない』と書かれ、テスト a_users_sessions_can_be_ended_and_departed_users_are_found が固定しているが、行を持つのが去った者だけの場合の扱いは書かれていない。remaining.md にも無い。管理者が DELETE /api/v1/internal/admin/sessions/:uid (api/mod.rs:833、auth.rs:414) を呼べば切れる。
 
 元の候補: AUTH-10
-
-### SD-49 設定画面の認証のスイッチ (PATCH /config の auth_enabled=false) は SC-77 の確認 (ループバック以外への無認証の公開は ALLOW_NO_AUTH_REMOTE が要る) を通らず、保存した値はセットアップを流し直しても残り、確認も出ない。管理者の操作なので境界は越えず、SC-77 の不変条件の堅牢化の抜けとして low
-
-- 攻撃者: 管理者の誤操作 (堅牢化)
-- 場所: `apps/backend-rs/src/api/config.rs:462`、`apps/backend-rs/src/api/config.rs:681`、`apps/backend-rs/src/main.rs:195`、`apps/frontend-web/src/components/Config/UnifiedConfigForm.tsx:1222`、`async-setup.sh:226`、`async-setup.sh:793`、`async-setup.sh:844`
-- 既知: SC-77
-
-update_config は管理者なら auth_enabled をそのまま保存し (config.rs:462-464)、その場で no_auth の旗を立てる (config.rs:681)。設定画面 (Settings が UnifiedConfigForm を使い、UnifiedConfigForm.tsx:1222 にスイッチ) から 1 回の操作で無認証になる。SC-77 の確認はセットアップの TOML の FS_AUTH_ENABLED だけを見る (async-setup.sh:844-851)。運用者が FS_AUTH_ENABLED を書いていなければ、その値は FS_ENV_DEFAULTED (async-setup.sh:793-801) に入り、バックエンドは起動時に設定 DB の値を既定値より優先する (main.rs:195 `overlay(overlay(defaults, stored), explicit)`) ので、画面で切った認証はセットアップを流し直しても戻らず、確認も出ない。
-
-影響: 管理者が設定画面で認証を切ると (誤操作や、Cookie を盗んだ者の 1 時間の管理者のセッションでも)、PUBLIC_BIND_ADDRESS に届く全員が、IP の直書きの Host で全 API に管理者として入れる。セッションの失効 (SC-33・FS_SESSION_GENERATION) では止まらない。SC-77 が『明示の確認があるときだけ』とした状態に、画面からは確認無しで入る。
-
-検証 (候補との違いあり): 事実は主張どおり: update_config (api/config.rs:438 で is_admin_uid、462-464 で payload.auth_enabled をそのまま保存) の前後にバインドのアドレスや ALLOW_NO_AUTH_REMOTE の確認は無く、config.rs:681 で no_auth の旗をその場で立てる。画面のスイッチは UnifiedConfigForm.tsx:1222 の checkbox で、確認のダイアログは無い。SC-77 の確認は source_config の FS_AUTH_ENABLED だけを見る (async-setup.sh:841-852)。運用者が書かなかった b の設定は RAG_DEFAULTED_SETTINGS に入り (async-setup.sh:794-802)、バックエンドは overlay(overlay(defaults, stored), explicit) (main.rs:195) で DB の値を既定値の上に置くので、画面で切った認証は流し直しでも戻らず、セットアップの確認も既定の true を見て通る。候補との違い (攻撃者と severity の扱い): 前提は管理者の操作で、脅威モデルの『管理者ができて当然のこと』に当たる。盗んだ管理者のセッションを恒久の全開放に変えられる点も、管理者は同じ PATCH /config で OIDC の issuer・client (config.rs:646-656) を替えるなど別の恒久の手段を元から持つので、足される力は無い。残るのは SC-77 が入れた『ループバック以外の無認証は明示の確認があるときだけ』が画面の経路で成り立たないこと (誤操作の防止、流し直しで気づけない) で、SC-77 と同じ堅牢化の low。attacker は『未認証のインターネット利用者』ではなく、管理者の誤操作の後に届く全員。
-
-元の候補: AUTH-11
 
 ### SD-54 管理画面から後で足した fs バックエンドのホストのディレクトリは AI のユニット (rag-ai・rag-index・rag-whisper・rag-convert@) から隠れない。バックエンドの変換器からは、どの fs バックエンドも隠れない (gdrive のキャッシュは root の 0700 なので影響しない)
 

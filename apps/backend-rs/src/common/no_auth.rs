@@ -53,6 +53,24 @@ pub fn auth_disabled() -> bool {
     AUTH_DISABLED.load(Ordering::Relaxed)
 }
 
+/// Whether the setup let this deployment run without a sign-in: the address
+/// it is served on is the loopback, or the operator wrote
+/// `ALLOW_NO_AUTH_REMOTE` (`FS_NO_AUTH_ALLOWED`, derived by async-setup.sh).
+/// Unset means not allowed: a backend that was not started by the setup has not
+/// had the address checked.
+pub fn switching_off_is_allowed() -> bool {
+    crate::common::env::env_opt_in("FS_NO_AUTH_ALLOWED", false)
+}
+
+/// Whether a change of the authentication switch is refused. Turning it off
+/// from the settings screen must not do what the setup refuses to
+/// (security-review-2026-10-10.md SD-49): authentication that is on goes off
+/// only where the setup allows it. Leaving it as it is (the form sends the
+/// whole page back) and turning it on are always accepted.
+pub fn switch_off_refused(currently_enabled: bool, requested: Option<bool>, allowed: bool) -> bool {
+    currently_enabled && requested == Some(false) && !allowed
+}
+
 /// Whether `candidate` is the operator of a running no-auth deployment.
 ///
 /// False whenever auth is enabled, so an `FS_NO_AUTH_UID` left in the
@@ -70,6 +88,27 @@ mod tests {
     /// `set_for_test` mutates process-wide environment, so these two cannot
     /// run at the same time as each other.
     static GUARD: Mutex<()> = Mutex::new(());
+
+    /// SD-49: only an enabled authentication, asked to go off where the setup
+    /// has not allowed that, is refused.
+    #[test]
+    fn authentication_goes_off_only_where_the_setup_allows_it() {
+        assert!(switch_off_refused(true, Some(false), false));
+        assert!(!switch_off_refused(true, Some(false), true));
+        // Sent back as it is, turned on, or not mentioned: nothing to refuse.
+        assert!(!switch_off_refused(false, Some(false), false));
+        assert!(!switch_off_refused(true, Some(true), false));
+        assert!(!switch_off_refused(true, None, false));
+        assert!(!switch_off_refused(false, Some(true), false));
+        let _lock = GUARD.lock().unwrap_or_else(|error| error.into_inner());
+        set_for_test("FS_NO_AUTH_ALLOWED", None);
+        assert!(!switching_off_is_allowed(), "unset is not allowed");
+        set_for_test("FS_NO_AUTH_ALLOWED", Some("true"));
+        assert!(switching_off_is_allowed());
+        set_for_test("FS_NO_AUTH_ALLOWED", Some("ture"));
+        assert!(!switching_off_is_allowed(), "a typo is not allowed either");
+        set_for_test("FS_NO_AUTH_ALLOWED", None);
+    }
 
     /// The whole point of the module: with auth off the no-auth uid is an
     /// operator, and with auth on the very same uid is nobody special.

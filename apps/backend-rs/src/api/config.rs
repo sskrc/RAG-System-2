@@ -459,6 +459,19 @@ pub async fn update_config(
     let heic_high_quality_changed = payload.photo_heic_high_quality_enabled.is_some()
         && cfg.photo_heic_high_quality_enabled != payload.photo_heic_high_quality_enabled;
 
+    // The screen does not turn authentication off where the setup would not
+    // have started it that way (SD-49).
+    if crate::common::no_auth::switch_off_refused(
+        cfg.auth_enabled.unwrap_or(false),
+        payload.auth_enabled,
+        crate::common::no_auth::switching_off_is_allowed(),
+    ) {
+        return (
+            axum::http::StatusCode::FORBIDDEN,
+            "Authentication cannot be turned off here: this deployment is served on an address other than the loopback, and the setup was not told to allow no authentication there (ALLOW_NO_AUTH_REMOTE)",
+        )
+            .into_response();
+    }
     if let Some(val) = payload.auth_enabled {
         cfg.auth_enabled = Some(val);
     }

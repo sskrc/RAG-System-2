@@ -764,6 +764,21 @@ pub struct StoragePool {
     pub group: String,
 }
 
+/// The names `FS_ENV_DEFAULTED` lists, less the one switch that is never a
+/// default: the setup's `FS_AUTH_ENABLED` is always the operator's. A value
+/// saved from the settings screen must not stand in for it, or a screen that
+/// turned authentication off would stay off through every setup, with none of
+/// the setup's checks of the address it is served on (security-review-2026-10-10.md
+/// SD-49). An older setup lists it; this drops it.
+fn defaulted_names(listed: Option<&str>) -> std::collections::HashSet<String> {
+    listed
+        .unwrap_or_default()
+        .split_whitespace()
+        .filter(|name| *name != "FS_AUTH_ENABLED")
+        .map(str::to_string)
+        .collect()
+}
+
 impl Config {
     /// The environment in two parts: what the operator set, and what
     /// async-setup.sh filled in with its own defaults (listed by name in
@@ -772,11 +787,7 @@ impl Config {
     /// the defaults back over whatever the admin had saved in the UI on every
     /// restart (PA-16). The defaults still fill what the DB does not have.
     pub fn load_from_env_split() -> Result<(Self, Self), Box<dyn std::error::Error>> {
-        let defaulted: std::collections::HashSet<String> = crate::common::env::env_optional_string("FS_ENV_DEFAULTED")
-            .unwrap_or_default()
-            .split_whitespace()
-            .map(str::to_string)
-            .collect();
+        let defaulted = defaulted_names(crate::common::env::env_optional_string("FS_ENV_DEFAULTED").as_deref());
         let explicit = with_env_view(EnvView::Explicit(defaulted.clone()), Self::load_from_env)?;
         let defaults = with_env_view(EnvView::Defaults(defaulted), Self::load_from_env)?;
         Ok((explicit, defaults))
@@ -1360,6 +1371,22 @@ mod env_layering_tests {
         assert!(from(&[("FS_AUTH_ENABLED", "ture")]).is_err());
         let config = from(&[("FS_ALLOW_SHARING", "nope"), ("FS_ALLOW_PUBLISHING", "FALSE")]).unwrap();
         assert_eq!((config.allow_sharing, config.allow_publishing), (None, Some(false)));
+    }
+
+    /// SD-49: whatever setup listed as a default, the authentication switch is
+    /// read as the operator's, so it wins over the value saved from the screen.
+    #[test]
+    fn the_authentication_switch_is_never_a_default() {
+        let listed = "FS_ALLOW_SHARING FS_AUTH_ENABLED  FS_ALLOW_PUBLISHING";
+        let defaulted = defaulted_names(Some(listed));
+        assert!(!defaulted.contains("FS_AUTH_ENABLED"));
+        assert!(defaulted.contains("FS_ALLOW_SHARING") && defaulted.contains("FS_ALLOW_PUBLISHING"));
+        assert!(defaulted_names(None).is_empty());
+        let stored = Config { auth_enabled: Some(false), ..Config::default() };
+        let explicit = from(&[("FS_AUTH_ENABLED", "true")]).unwrap();
+        let merged = Config::overlay(Config::overlay(Config::default(), stored.clone()), explicit.clone());
+        assert_eq!(merged.auth_enabled, Some(true));
+        assert_eq!(Config::overridden_keys(&stored, &explicit), ["auth_enabled"]);
     }
 
     /// PA-16: setup's defaults fill what the settings DB lacks, but no longer

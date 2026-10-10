@@ -909,6 +909,9 @@
 ## ai-worker.env / backend.env 固定値: glibc malloc アリーナ数制限 (解放済みメモリを OS へ返すため。backend は画像デコード後の arena 残留 700MB を実測して追加) (生成ファイル内の導出値 -- 設定不可)
 #MALLOC_ARENA_MAX = "2"
 
+## backend.env 導出値: 設定画面の認証のスイッチを無効にできる構成か。PUBLIC_BIND_ADDRESS がループバックか、ALLOW_NO_AUTH_REMOTE=true のときだけ true (設定画面では、認証を有効から無効へは切り替えられない) (生成ファイル内の導出値 -- 設定不可)
+#FS_NO_AUTH_ALLOWED = "(自動導出)"
+
 ## backend.env 導出値: 運用者が書かず既定値で埋めた設定の名前 (空白区切り)。バックエンドは設定 DB に無い値だけをこれで埋め、管理画面で保存した値には重ねない (生成ファイル内の導出値 -- 設定不可)
 #FS_ENV_DEFAULTED = "(自動導出)"
 
