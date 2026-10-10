@@ -563,6 +563,45 @@ impl SqliteMetadataStore {
         rows.collect()
     }
 
+    /// Recompute the sets from `starts` (a node and whether it pushes its
+    /// parents whatever happens) upward. `starts` is built inside the write
+    /// transaction, so the parents it names are the ones the rows hold now.
+    fn refresh_visibility_of(
+        &self,
+        starts: impl FnOnce(&Transaction<'_>) -> rusqlite::Result<VecDeque<(u64, bool)>>,
+    ) -> Result<Vec<(u64, u64)>, BoxError> {
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
+        let mut changed = Vec::new();
+        let mut seen: HashSet<u64> = HashSet::new();
+        // (node, must_propagate): the starting node of `refresh_visibility`
+        // always pushes its parents, because the change may be in its own
+        // direct visibility rather than in the set stored for it.
+        let mut queue = starts(&tx)?;
+        while let Some((node, force)) = queue.pop_front() {
+            if !seen.insert(node) {
+                continue;
+            }
+            let new = Self::compute_visibility(&tx, node)?;
+            let old = Self::stored_visibility(&tx, node)?;
+            let differs = new != old;
+            if differs {
+                Self::write_visibility(&tx, node, &new)?;
+            }
+            if differs || force {
+                let parents = Self::parents_of(&tx, node)?;
+                if differs {
+                    changed.push((node, parents.first().copied().unwrap_or(0)));
+                }
+                for parent in parents {
+                    queue.push_back((parent, false));
+                }
+            }
+        }
+        tx.commit()?;
+        Ok(changed)
+    }
+
     fn write_visibility(
         tx: &Transaction<'_>,
         ino: u64,
@@ -1086,36 +1125,20 @@ impl MetadataStore for SqliteMetadataStore {
     }
 
     fn refresh_visibility(&self, from: u64) -> Result<Vec<(u64, u64)>, BoxError> {
-        let mut conn = self.writer();
-        let tx = crate::stores::db::begin_write(&mut conn)?;
-        let mut changed = Vec::new();
-        let mut seen: HashSet<u64> = HashSet::new();
-        // (node, must_propagate): the starting node always pushes its parents,
-        // because the change may be in its own direct visibility rather than
-        // in the set stored for it.
-        let mut queue: VecDeque<(u64, bool)> = VecDeque::from([(from, true)]);
-        while let Some((node, force)) = queue.pop_front() {
-            if !seen.insert(node) {
-                continue;
-            }
-            let new = Self::compute_visibility(&tx, node)?;
-            let old = Self::stored_visibility(&tx, node)?;
-            let differs = new != old;
-            if differs {
-                Self::write_visibility(&tx, node, &new)?;
-            }
-            if differs || force {
-                let parents = Self::parents_of(&tx, node)?;
-                if differs {
-                    changed.push((node, parents.first().copied().unwrap_or(0)));
-                }
-                for parent in parents {
-                    queue.push_back((parent, false));
-                }
-            }
-        }
-        tx.commit()?;
-        Ok(changed)
+        self.refresh_visibility_of(|_| Ok(VecDeque::from([(from, true)])))
+    }
+
+    fn refresh_visibility_above(&self, ino: u64) -> Result<Vec<(u64, u64)>, BoxError> {
+        // Every directory the inode is named in: a hard-linked file has one
+        // per name, and `parent_id` is only the first (SD-55). Each of them
+        // sums the inode's owner and ACL into its set, so each is computed
+        // anew and pushes further up only when its set changed.
+        self.refresh_visibility_of(|tx| {
+            Ok(Self::parents_of(tx, ino)?
+                .into_iter()
+                .map(|parent| (parent, false))
+                .collect())
+        })
     }
 
     fn rebuild_visibility(&self) -> Result<(), BoxError> {
@@ -2168,6 +2191,52 @@ mod tests {
         store.rebuild_visibility().unwrap();
         assert!(store.is_visible_via_descendants(a, 1001).unwrap());
         assert!(!store.is_visible_via_descendants(a, 4242).unwrap());
+    }
+
+    /// SD-55: a file named in two folders. Taking Read away from it is
+    /// refreshed from the first name's folder only by `refresh_visibility`
+    /// (what `Inode::parent_id` gives), so the other folder and its
+    /// ancestors kept the principal; `refresh_visibility_above` reaches both.
+    #[test]
+    fn a_hard_linked_file_is_refreshed_above_every_name() {
+        let store = store();
+        // Root -> A -> B and Root -> C -> D; f is named in B and in D.
+        let a = add(&store, create_test_dir(2), ROOT_INODE, "A");
+        let b = add(&store, create_test_dir(3), a, "B");
+        let c = add(&store, create_test_dir(4), ROOT_INODE, "C");
+        let d = add(&store, create_test_dir(5), c, "D");
+        let mut f = create_test_inode(6);
+        f.acl.entries.insert("1001".to_string(), vec![Permission::Read]);
+        let f = add(&store, f, b, "f");
+        store.link_child(d, "g", f).unwrap();
+        store.refresh_visibility_above(f).unwrap();
+        for dir in [b, a, d, c] {
+            assert!(store.is_visible_via_descendants(dir, 1001).unwrap());
+        }
+
+        // Read taken away. The first name's folder alone leaves the other.
+        let mut inode = (*store.get_inode(f).unwrap().unwrap()).clone();
+        inode.acl.entries.clear();
+        store.save_inode(Arc::new(inode)).unwrap();
+        let first = store.get_inode(f).unwrap().unwrap().parent_id;
+        store.refresh_visibility(first).unwrap();
+        let stale = if first == b { d } else { b };
+        assert!(
+            store.is_visible_via_descendants(stale, 1001).unwrap(),
+            "the folder of the other name is not reached from the first"
+        );
+
+        let changed = store.refresh_visibility_above(f).unwrap();
+        for dir in [b, a, d, c, ROOT_INODE] {
+            assert!(!store.is_visible_via_descendants(dir, 1001).unwrap());
+        }
+        assert!(changed.iter().any(|(ino, _)| *ino == stale));
+        // The owner stays: the file is still theirs.
+        assert!(store.is_visible_via_descendants(c, 1000).unwrap());
+
+        // A file with one name, and the root, are handled too.
+        assert!(store.refresh_visibility_above(ROOT_INODE).unwrap().is_empty());
+        assert!(store.refresh_visibility_above(9999).unwrap().is_empty());
     }
 
     #[test]

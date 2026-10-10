@@ -1290,6 +1290,38 @@ mod acl_update_tests {
         assert!(outcome.modified.iter().any(|(ino, _)| *ino == 3));
     }
 
+    /// SD-55: a file named in two folders loses a grantee through the Web
+    /// ACL edit. Both folders and their ancestors stop showing the folder
+    /// ghost to that grantee, not only the first name's.
+    #[test]
+    fn an_acl_edit_refreshes_the_folders_of_every_name_of_a_hard_link() {
+        let store = SqliteMetadataStore::new(Arc::new(Database::open_temp().unwrap())).unwrap();
+        for (id, parent, name) in [(2, ROOT_INODE, "a"), (3, 2, "b"), (4, ROOT_INODE, "c"), (5, 4, "d")] {
+            store
+                .save_inode(Arc::new(make_inode(id, FileKind::Directory, 1000)))
+                .unwrap();
+            store.link_child(parent, name, id).unwrap();
+        }
+        let mut file = make_inode(6, FileKind::File, 1000);
+        file.acl.entries.insert("1001".to_string(), vec![Permission::Read]);
+        store.save_inode(Arc::new(file)).unwrap();
+        store.link_child(3, "f", 6).unwrap();
+        store.link_child(5, "g", 6).unwrap();
+        store.refresh_visibility_above(6).unwrap();
+        assert!(store.is_visible_via_descendants(4, 1001).unwrap());
+
+        let outcome =
+            apply_acl_update(&store, 6, &Acl::default(), OwnerChange::default(), false, &|_| true, &|_| true)
+                .unwrap();
+
+        for dir in [2, 3, 4, 5, ROOT_INODE] {
+            assert!(!store.is_visible_via_descendants(dir, 1001).unwrap(), "folder {dir}");
+        }
+        for dir in [3, 5] {
+            assert!(outcome.visibility.iter().any(|(ino, _)| *ino == dir), "folder {dir} is announced");
+        }
+    }
+
     /// An fs backend shared through its settings (SR-17): owned by 20001,
     /// readable by `*`, holding `a.txt`.
     fn fixed_access_backend() -> (Arc<crate::storage::local_fs_backend::LocalFSBackend>, std::path::PathBuf) {
@@ -3774,10 +3806,10 @@ fn apply_acl_update(
         }
         outcome.modified.push((inode.id, parent_ino));
 
-        if parent_ino != 0 && new_direct_users != old_direct_users {
+        if new_direct_users != old_direct_users {
             outcome
                 .visibility
-                .extend(crate::vfs::def::VirtualFS::propagate_visibility(metadata, parent_ino));
+                .extend(crate::vfs::def::VirtualFS::propagate_visibility_above(metadata, inode.id));
         }
 
         stack.extend(children_of(&inode)?);

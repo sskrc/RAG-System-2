@@ -202,6 +202,38 @@ impl RoutingMetadataStore {
             && !(ino == ROOT_INODE && self.root_backend_idx.is_some())
     }
 
+    /// Run a visibility refresh in the backend that holds `ino` and put the
+    /// `(ino, parent_ino)` pairs it returns back into the global numbers.
+    fn refresh_in_backend_of(
+        &self,
+        ino: u64,
+        refresh: impl Fn(
+            &Arc<dyn StorageBackend>,
+            u64,
+        ) -> Result<Vec<(u64, u64)>, Box<dyn std::error::Error + Send + Sync>>,
+    ) -> Result<Vec<(u64, u64)>, Box<dyn std::error::Error + Send + Sync>> {
+        if self.is_pure_virtual(ino) {
+            return Ok(Vec::new());
+        }
+        let idx = match self.get_backend_index(ino) {
+            Some(i) if i < self.backends.len() => i,
+            _ => return Ok(Vec::new()),
+        };
+        Ok(refresh(&self.backends[idx], self.to_local_ino(ino))?
+            .into_iter()
+            .map(|(ino, parent)| {
+                (
+                    self.to_global_ino(idx, ino),
+                    if parent == 0 {
+                        0
+                    } else {
+                        self.to_global_ino(idx, parent)
+                    },
+                )
+            })
+            .collect())
+    }
+
     /// Entries contributed by the virtual routing layer under `parent`
     /// (mount points and nested virtual directories).
     fn virtual_entries(&self, parent: u64) -> Vec<DirEntry> {
@@ -480,27 +512,14 @@ impl MetadataStore for RoutingMetadataStore {
         &self,
         from: u64,
     ) -> Result<Vec<(u64, u64)>, Box<dyn std::error::Error + Send + Sync>> {
-        if self.is_pure_virtual(from) {
-            return Ok(Vec::new());
-        }
-        let idx = match self.get_backend_index(from) {
-            Some(i) if i < self.backends.len() => i,
-            _ => return Ok(Vec::new()),
-        };
-        Ok(self.backends[idx]
-            .refresh_visibility(self.to_local_ino(from))?
-            .into_iter()
-            .map(|(ino, parent)| {
-                (
-                    self.to_global_ino(idx, ino),
-                    if parent == 0 {
-                        0
-                    } else {
-                        self.to_global_ino(idx, parent)
-                    },
-                )
-            })
-            .collect())
+        self.refresh_in_backend_of(from, |backend, local| backend.refresh_visibility(local))
+    }
+
+    fn refresh_visibility_above(
+        &self,
+        ino: u64,
+    ) -> Result<Vec<(u64, u64)>, Box<dyn std::error::Error + Send + Sync>> {
+        self.refresh_in_backend_of(ino, |backend, local| backend.refresh_visibility_above(local))
     }
 
     fn rebuild_visibility(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {

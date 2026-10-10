@@ -378,6 +378,19 @@ pub trait MetadataStore: Send + Sync {
         Ok(Vec::new())
     }
 
+    /// [`Self::refresh_visibility`] for a change to `ino` itself (its ACL or
+    /// owner): every directory `ino` is named in is computed anew, not only
+    /// the one `Inode::parent_id` names. A hard-linked file has a parent per
+    /// name, and the others kept the principal whose Read was taken away
+    /// (security-review-2026-10-10.md SD-55). A store that keeps no index
+    /// has nothing to refresh.
+    fn refresh_visibility_above(
+        &self,
+        _ino: u64,
+    ) -> Result<Vec<(u64, u64)>, Box<dyn std::error::Error + Send + Sync>> {
+        Ok(Vec::new())
+    }
+
     /// Rebuild the whole descendant-visibility index from scratch.
     fn rebuild_visibility(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         Ok(())

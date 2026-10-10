@@ -174,8 +174,8 @@ impl VirtualFS {
                 }
             }
 
-            if new_visible != old_visible && inode.parent_id != 0 {
-                self.refresh_visibility_from(inode.parent_id);
+            if new_visible != old_visible {
+                self.refresh_visibility_above_from(ino);
             }
             // The inode's own permissions changed even when the
             // visible-principal set did not (e.g. Write granted).
@@ -305,8 +305,8 @@ impl VirtualFS {
                     return;
                 }
 
-                if new_visible != old_visible && parent_id != 0 {
-                    self.refresh_visibility_from(parent_id);
+                if new_visible != old_visible {
+                    self.refresh_visibility_above_from(ino);
                 }
                 self.send_event(crate::common::event::FsEvent::AclUpdated {
                     ino,

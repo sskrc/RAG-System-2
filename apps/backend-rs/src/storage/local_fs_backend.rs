@@ -568,15 +568,31 @@ impl MetadataStore for LocalFSBackend {
         let Ok(handle) = self.open_beneath(&path, libc::O_PATH) else {
             return Ok(());
         };
-        if handle.metadata().map(|meta| meta.file_type().is_symlink()).unwrap_or(true) {
+        let Ok(meta) = handle.metadata() else {
+            return Ok(());
+        };
+        if meta.file_type().is_symlink() {
             return Ok(());
         }
         let target = Self::fd_path(&handle);
 
         // The backend is root: set-user-ID and set-group-ID bits a user
         // asked for would make root's file run as root (SR-17).
-        let permissions = fs::Permissions::from_mode(inode.mode & SETTABLE_MODE_BITS);
-        let _ = fs::set_permissions(&target, permissions);
+        //
+        // A mode that is already the file's is not set again, which also
+        // leaves alone the bits of a file this does not write. One that
+        // would change is refused for a file with other hard links or with
+        // a set-user-ID / set-group-ID bit, as a write is (SC-46): the other
+        // link may name a file outside the root, and root's chmod would
+        // change that file's mode (security-review-2026-10-10.md SD-56).
+        use std::os::unix::fs::MetadataExt;
+        let wanted = inode.mode & SETTABLE_MODE_BITS;
+        if wanted != meta.mode() & SETTABLE_MODE_BITS {
+            if meta.file_type().is_file() {
+                Self::may_write(&meta)?;
+            }
+            let _ = fs::set_permissions(&target, fs::Permissions::from_mode(wanted));
+        }
 
         if let Ok(existing) = xattr::list(&target) {
             for attr in existing {
@@ -1027,6 +1043,58 @@ mod tests {
         }
         assert_eq!(std::fs::read(outside.join("target")).unwrap(), b"keep");
         assert_eq!(std::fs::read(root.join("suid")).unwrap(), b"keep");
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&outside);
+    }
+
+    /// SD-56: the mode of a file with another hard link (it may name a file
+    /// outside the root, with another owner) or with a set-user-ID bit is
+    /// not changed either; the same mode, and anything else about the file,
+    /// still goes through. An ordinary file and a directory are changed.
+    #[test]
+    fn the_mode_of_a_hard_linked_or_set_user_id_file_is_not_changed() {
+        use crate::common::metadata::InodeUpdate;
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("rag-localfs-{}", uuid::Uuid::new_v4()));
+        let outside = std::env::temp_dir().join(format!("rag-localfs-outside-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(root.join("dir")).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("target"), b"keep").unwrap();
+        std::fs::set_permissions(outside.join("target"), std::fs::Permissions::from_mode(0o660)).unwrap();
+        std::fs::hard_link(outside.join("target"), root.join("linked")).unwrap();
+        std::fs::write(root.join("suid"), b"keep").unwrap();
+        std::fs::set_permissions(root.join("suid"), std::fs::Permissions::from_mode(0o4755)).unwrap();
+        std::fs::write(root.join("plain"), b"keep").unwrap();
+        std::fs::set_permissions(root.join("plain"), std::fs::Permissions::from_mode(0o644)).unwrap();
+        let backend = LocalFSBackend::new(root.clone(), BackendAccess::admin_only());
+        let mode_of = |path: std::path::PathBuf| std::fs::metadata(path).unwrap().permissions().mode() & 0o7777;
+
+        let open_up = InodeUpdate { mode: Some(0o777), ..Default::default() };
+        for (name, kept) in [("linked", outside.join("target")), ("suid", root.join("suid"))] {
+            let ino = backend.lookup(ROOT_INODE, name).unwrap().unwrap();
+            let before = mode_of(kept.clone());
+            let refused = backend.update_inode(ino, &open_up).unwrap_err();
+            let refused = refused.downcast_ref::<std::io::Error>().expect("an I/O error");
+            assert_eq!(refused.kind(), std::io::ErrorKind::PermissionDenied, "{name}");
+            assert_eq!(mode_of(kept), before, "{name} keeps its mode");
+        }
+
+        // What leaves the mode as it is passes, and does not strip a bit.
+        let ino = backend.lookup(ROOT_INODE, "suid").unwrap().unwrap();
+        let touch = InodeUpdate { ctime: Some(std::time::SystemTime::now()), ..Default::default() };
+        assert!(backend.update_inode(ino, &touch).unwrap());
+        assert_eq!(mode_of(root.join("suid")), 0o4755);
+        let ino = backend.lookup(ROOT_INODE, "linked").unwrap().unwrap();
+        assert!(backend.update_inode(ino, &touch).unwrap());
+        assert_eq!(mode_of(outside.join("target")), 0o660);
+
+        // Ordinary files and directories are changed as before.
+        for (name, to) in [("plain", 0o600), ("dir", 0o700)] {
+            let ino = backend.lookup(ROOT_INODE, name).unwrap().unwrap();
+            let update = InodeUpdate { mode: Some(to), ..Default::default() };
+            assert!(backend.update_inode(ino, &update).unwrap(), "{name}");
+            assert_eq!(mode_of(root.join(name)), to, "{name}");
+        }
         let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::remove_dir_all(&outside);
     }

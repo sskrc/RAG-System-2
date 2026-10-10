@@ -259,6 +259,12 @@ impl MetadataStore for ObjectStorageBackend {
     ) -> Result<Vec<(u64, u64)>, Box<dyn std::error::Error + Send + Sync>> {
         self.metadata.refresh_visibility(from)
     }
+    fn refresh_visibility_above(
+        &self,
+        ino: u64,
+    ) -> Result<Vec<(u64, u64)>, Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.refresh_visibility_above(ino)
+    }
     fn rebuild_visibility(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         self.metadata.rebuild_visibility()
     }

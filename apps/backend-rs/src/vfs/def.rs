@@ -332,6 +332,12 @@ impl VirtualFS {
         self.notify_visibility_changes(affected);
     }
 
+    /// `propagate_visibility_above` + `notify_visibility_changes`.
+    pub fn refresh_visibility_above_from(&self, ino: u64) {
+        let affected = Self::propagate_visibility_above(&*self.metadata, ino);
+        self.notify_visibility_changes(affected);
+    }
+
     pub fn send_event(&self, event: FsEvent) {
         let _ = self.event_tx.send(event);
     }
@@ -846,6 +852,19 @@ impl VirtualFS {
             Ok(changed) => changed,
             Err(e) => {
                 tracing::warn!("visibility refresh from {} failed: {}", from, e);
+                Vec::new()
+            }
+        }
+    }
+
+    /// [`Self::propagate_visibility`] for a change to `ino` itself (ACL,
+    /// owner, mode): from every directory it is named in, not only the one
+    /// `Inode::parent_id` names (security-review-2026-10-10.md SD-55).
+    pub fn propagate_visibility_above(metadata: &dyn MetadataStore, ino: u64) -> Vec<(u64, u64)> {
+        match metadata.refresh_visibility_above(ino) {
+            Ok(changed) => changed,
+            Err(e) => {
+                tracing::warn!("visibility refresh above {} failed: {}", ino, e);
                 Vec::new()
             }
         }
@@ -1748,7 +1767,7 @@ mod tests {
         file.xattrs.insert("user.tag".to_string(), b"x".to_vec());
         vfs.metadata.create_linked_inode(Arc::new(file), ROOT_INODE, "kept.txt").unwrap();
 
-        vfs.chmod(14, 0o600);
+        vfs.chmod(14, 0o600).unwrap();
         vfs.chown(14, None, Some(7));
         let when = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
         vfs.utimens(14, None, Some(fuser::TimeOrNow::SpecificTime(when)));

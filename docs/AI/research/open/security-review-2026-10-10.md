@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 9 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 7 件。
 
 ## 件数
 
@@ -23,7 +23,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
 | medium | 0 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
-| low | 9 | — |
+| low | 7 | — |
 
 出どころで分けると、次のとおり。
 
@@ -164,35 +164,6 @@ AI のユニット (rag-ai・rag-index・rag-convert@) が隠すデータディ�
 違い: google_cache_dir は prepare_cache_dir → prepare_private_dir (google_drive_backend.rs:609-612) で root の 0700 に直され、ファイルは 0600・O_NOFOLLOW (617-622)。隠れなくても、root でない AI のユニットや変換器には読めない。storage_pools と db_connection も、バックエンドの UMask=0077 (async-setup.sh:4636) で作られた物は 0700 / 0600。漏れるのは fs バックエンドの path だけで、ファイルはホストでの自身のモードを保つ (local_fs_backend.rs:370・878・937)。そのうち other に読み権のある物に限られる。/mnt の下に置いた物は TemporaryFileSystem で隠れる。変換器の側は converter.rs:473-507 にマウント名前空間が無いためで、SD-15・SD-61 と同じ根。
 
 元の候補: STORAGE-2
-
-### SD-55 ハードリンクのあるファイルの ACL・所有者を変えると、ゴーストの可視性の索引 (inode_visibility) は最初の名前の親からしか計算し直さない。ほかの名前の親とその祖先に、取り消した利用者が残る
-
-- 攻撃者: 一般ユーザー
-- 場所: `apps/backend-rs/src/stores/metadata_store_sqlite.rs:361`、`apps/backend-rs/src/stores/metadata_store_sqlite.rs:1088`、`apps/backend-rs/src/api/files.rs:3384`、`apps/backend-rs/src/api/files.rs:3403`、`apps/backend-rs/src/vfs/xattr.rs:178`、`apps/backend-rs/src/vfs/xattr.rs:309`、`apps/backend-rs/src/vfs/attr.rs:338`
-
-inode_visibility はディレクトリごとに『下の何かを見られる主体』を持ち、変更のたびに呼び手が refresh_visibility(from) を呼ぶ。refresh は from から上にしか登らない。ACL・所有者の変更 (Web の update_acl、FUSE の setxattr / removexattr system.acl、setattr の chown) は from に inode.parent_id を渡すが、load_inodes の parent_id は dir_entries の最小の parent_ino (最初の名前) だけ。ハードリンクで別のディレクトリにも名前があるファイルから Read を取り消すと、2 つ目以降の名前の親とその祖先の行は前の主体のまま残る。リンクを作ったとき (link は newparent から refresh) に入った主体は、ほかの変更がその親に起きるまで消えない。
-
-影響: 共有を取り消された利用者に、所有者の別のフォルダ (2 つ目の名前の親と祖先) がゴーストとして見え続ける (Web・WebDAV・FUSE の一覧と lookup)。中のファイルは個々の可視性で絞られるので、漏れるのはフォルダの名前と存在だけ。
-
-検証: load_inodes (metadata_store_sqlite.rs:356-362) の parent_id は `ORDER BY d.parent_ino, d.name LIMIT 1` の 1 つだけ。refresh_visibility (1088-1119) は from から始め、parents_of (490-498) で全ての親へ上る。ただし from はディレクトリで、親は 1 つしか無い。ACL・所有者を変える呼び手は、どれも from に inode.parent_id を渡す: apply_acl_update (files.rs:3384・3401-3404)、setxattr の system.acl (vfs/xattr.rs:177-179)、removexattr (308-310)、setattr の chown・chmod (vfs/attr.rs:334-339)。compute_visibility (543-557) は子の uid・read の ACL・子の索引の和なので、from に対象のファイル自身を渡せば parents_of で全部の親を直せる。しかし、そう呼ぶ所は無い。link (vfs/link.rs:217-218) は newparent から refresh するので、取り消しの前に 2 つ目の親にも主体が入る。後から直す経路も無い。rebuild_visibility_cache (def.rs:841) には呼び手が無い (grep。routing の rebuild_visibility もそこからだけ)。FsEvent::AclUpdated の受け手 (rag_event_worker.rs:92、photo_search_index_worker.rs:751、api/mod.rs:363、api/system.rs:60) は inode_visibility に触らない。その親かその下で、別の作成・削除・移動が起きたときにだけ計算し直される。ハードリンクを作れるのは FUSE の link だけ (SMB も FUSE の上)。Web・WebDAV・AI チャットに入口は無く、fs と gdrive の link_child はディスクにリンクを作らない。authorize_link (def.rs:778-796) は、所有者か Read+Write を持つ人に限る。
-
-元の候補: STORAGE-3
-
-### SD-56 fs バックエンドの save_inode の chmod はリンク数を見ない。ホストの側でルートの中に置かれたハードリンクを通して、root がルートの外のファイルのモードを変える (SC-46 の横の経路)
-
-- 攻撃者: サーバー上のローカルの非特権ユーザー
-- 場所: `apps/backend-rs/src/storage/local_fs_backend.rs:555`、`apps/backend-rs/src/storage/local_fs_backend.rs:579`、`apps/backend-rs/src/storage/local_fs_backend.rs:538`、`apps/backend-rs/src/vfs/attr.rs:175`
-- 既知: SC-46
-
-SC-46 で書き込み (open の書き込み・O_TRUNC・truncate・置き換え) はリンク数 2 以上と set-user-ID / set-group-ID を断るようにした (may_write)。ところが update_inode → save_inode は open_beneath(O_PATH) の記述子を /proc/self/fd 越しに fs::set_permissions するだけで、nlink を見ない。ホストのディレクトリに書けるローカルの利用者が、自分は所有しないが読み書きできるファイル (protected_hardlinks が許す範囲) をルートの中にハードリンクすると、その inode の mode を root が変える。
-
-影響: fs バックエンドの設定上の所有者 (アプリの利用者) とホストのディレクトリに書けるローカルの利用者が同じ人なら、FUSE の chmod で、他人が所有するグループ書き込み可のファイルなどを 0777 / sticky にできる (set-user-ID は SETTABLE_MODE_BITS で落ちる)。ファイルの中身は変えられない。
-
-検証: save_inode (local_fs_backend.rs:555-598) は open_beneath(O_PATH) で symlink だけを断り、/proc/self/fd 越しに fs::set_permissions(mode & SETTABLE_MODE_BITS=0o1777) をかける (578-579)。may_write (217-227: nlink>1 と suid/sgid) を呼ぶのは open_regular_beneath の書き込みの分岐 (200-203) だけ。update_inode (538-553) は refusal (所有者・ACL) だけを見て save_inode を呼ぶ。get_inode は nlink を常に 1 と答える (388)。
-ハードリンクができる経路: アプリの中には無い。fs の link_child (456-469) はキャッシュするだけでディスクにリンクを作らず、import_file (843-) と create_directory (910-) は O_EXCL の新規。できるのは、ホストのディレクトリに書けるローカルの利用者が直接 link(2) したときだけ。protected_hardlinks=1 の下では、その人が所有するか読み書きできるファイルに限られる。
-chmod の可否: setattr (vfs/attr.rs:237-251) は root・管理者・inode.owner_uid に限る。fs の owner_uid は設定の値で、未設定なら 0 (backend_access.rs:52、管理者だけ)。Web API と WebDAV に mode を変える入口は無い (grep)。PROPPATCH と FUSE の setxattr も update_inode → save_inode を通る。ただし書く mode は今の mode のままで、suid/sgid を落とすだけ (他人の suid のファイルは protected_hardlinks でリンクできない)。管理者・root の操作は境界の外なので、意味のある前提は『管理者が owner_uid に指定した利用者が、ホストのディレクトリにも書けるローカルの利用者でもある』こと。得るのは、所有しないが既に読み書きできるファイルのモードの変更 (other に開く・実行ビットを付ける・000 にして他人を締め出す)。中身は may_write で断られる。
-
-元の候補: STORAGE-4
 
 ### SD-57 FUSE の setxattr は、PROPPATCH が断る DAV: 名前空間の dead property (resourcetype・getetag など) と xmlns の予約の名前空間を通す。そのため他人の PROPFIND で live property が上書きされ、応答が壊れる (SC-42 の横の経路)
 

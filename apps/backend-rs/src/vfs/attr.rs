@@ -172,13 +172,25 @@ impl VirtualFS {
     // whole inode read before undid what another writer changed meanwhile
     // (PA-86).
 
-    pub fn chmod(&self, ino: u64, mode: u32) {
+    /// `Err(EPERM)` when the backend would not change the mode: a file with
+    /// other hard links or a set-user-ID / set-group-ID bit on an fs backend
+    /// (SD-56). Any other failure was never reported and still is not.
+    pub fn chmod(&self, ino: u64, mode: u32) -> Result<(), i32> {
         let update = InodeUpdate {
             mode: Some(mode & 0o7777), // Keep all 12 bits (rwx + special)
             ctime: Some(SystemTime::now()),
             ..InodeUpdate::default()
         };
-        let _ = self.metadata.update_inode(ino, &update);
+        match self.metadata.update_inode(ino, &update) {
+            Err(error)
+                if error
+                    .downcast_ref::<std::io::Error>()
+                    .is_some_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied) =>
+            {
+                Err(EPERM)
+            }
+            _ => Ok(()),
+        }
     }
 
     pub fn chown(&self, ino: u64, uid: Option<u32>, gid: Option<u32>) {
@@ -282,7 +294,10 @@ impl VirtualFS {
         let mut attrs_changed = false;
 
         if let Some(m) = mode {
-            self.chmod(ino, m);
+            if let Err(errno) = self.chmod(ino, m) {
+                reply.error(errno);
+                return;
+            }
             permission_changed = true;
         }
 
@@ -334,9 +349,7 @@ impl VirtualFS {
         if permission_changed {
             // mode / owner feed is_visible(); refresh the ghost-visibility
             // index exactly like setxattr(system.acl) does.
-            if parent_ino != 0 {
-                self.refresh_visibility_from(parent_ino);
-            }
+            self.refresh_visibility_above_from(ino);
             self.send_event(FsEvent::AclUpdated { ino, parent_ino });
         }
         if content_changed {
