@@ -170,10 +170,13 @@ GPU を持つ別のマシンに、選んだ AI サービスだけ (Ollama / Yomi
 | AI ゲートウェイのポート | rag-ai 以外 (外からの接続は LXD の proxy が root として繋ぐ) |
 | Authentik の 9000・9443 (ブリッジ上のアドレスも) | root (docker-proxy)・caddy |
 | Caddy の LXD proxy 用の口 (18401〜18403) | root |
+| Caddy のアプリの口 (`APP_SERVICE_PORT` と 18401)。無認証になれる構成だけ | ループバックと Docker のブリッジ。LXD のブリッジ側 (eth0) からは繋げない |
 
 Ollama と whisper-server のポートは起動のたびに変わるので、サービスの cgroup で見ます (`socket cgroupv2`、Linux 5.13 以降)。cgroup は再起動のたびに作り直されるので、ollama.service と rag-whisper.service は起動の前に自分の表を読み直します (`ExecStartPre`)。表を読み込めなかったときは、サービスを黙って開けたままにせず、セットアップを止めます。利用者の uid はセットアップのときに書くので、利用者を足したらセットアップを流し直してください。
 
 Caddy の公開のポート (`APP_SERVICE_PORT`・`AUTHENTIK_SERVICE_PORT`・`AI_GATEWAY_PORT`) は、PROXY ヘッダを読みません。LXD の proxy は送信元を PROXY ヘッダで渡しますが、その先は 18401〜18403 の専用の口で、ここだけが 127.0.0.1 からのヘッダを読みます。この 3 つの番号を公開のポートに使うと、セットアップが止まります。
+
+コンテナの Caddy は、コンテナの全アドレスで待ちます。無認証の構成 (`FS_AUTH_ENABLED = false`) では、届いた要求がすべて管理者の要求になります。LXD のブリッジ (`lxdbr0`) にはホストのインターフェースがあるので、ホストのどの利用者も、同じブリッジの別のコンテナも、コンテナの eth0 のアドレスへ直に繋げます。`PUBLIC_BIND_ADDRESS` をループバックにしても、これは塞がりません (security-review-2026-10-10.md SD-40)。そこで、無認証になれる構成 (`PUBLIC_BIND_ADDRESS` がループバックか、`ALLOW_NO_AUTH_REMOTE = true`) では、アプリの口 (`APP_SERVICE_PORT` と 18401) への接続を、ループバックと Docker のブリッジ (`docker0`・`br-*`) からのものに限ります。LXD の proxy はコンテナの中のループバックから繋ぐので、通常の経路は変わりません。Collabora が文書を読み書きしに戻ってくる経路 (Docker のブリッジのゲートウェイ) も通ります。Caddy を 127.0.0.1 だけで待たせると、この経路が切れて Office が動かなくなるので、そうはしていません。認証を有効にしている構成では、サインインが守るので、この規則は入りません。
 
 ### AI ノード側
 

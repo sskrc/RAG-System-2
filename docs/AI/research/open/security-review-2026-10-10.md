@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 37 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 36 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
-| medium | 9 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
+| medium | 8 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
 | low | 28 | — |
 
 出どころで分けると、次のとおり。
@@ -245,20 +245,6 @@ asset_gate は foreign_catalog_assets (inodes に行の無い写真を範囲の�
 検証 (候補との違いあり): 根は SD-25 と同じ (複数バックエンドで photo_assets.ino が大域の番号になり、実行用の DB の inodes・inode_paths に行が無い)。asset_gate (api/photos/visibility.rs:37-59) は foreign_catalog_assets → undecidable_catalog_assets (stores/photo_store/assets.rs:802-826、NOT EXISTS inodes の行を範囲の中から全件) を読み、1 件ずつ allows を呼ぶ。公開共有の allows は photo_asset_visible_for_share (shares.rs:1393-1411、get_inode + check_visible + asset_index_visible_for_user)。list_public_photo_face_clusters (shares.rs:3196-3245) は自分の gate を 1 回作り、fill_page (api/photos/mod.rs:411-444) の keep でページの各クラスタ (最大 FACE_CLUSTERS_PAGE_MAX=500) に cluster_visible_for_share (2535-2553) → list_share_photo_assets (2507-2533) → asset_gate を作り直す。続く clusters_as_seen_by (visibility.rs:223-255) も foreign の顔ごとに allows を呼ぶ。spawn_blocking も heavy_read の門も無い (heavy_read の使い手は shares.rs:2707 の人物の集計だけ)。主張との違い: 複数バックエンドでは photo_asset_view の virtual_path が '' (0001_init.sql:349 の inode_paths の相関副問い合わせが当たらない) なので、フォルダの共有の CatalogScope::Directory (assets.rs:894-905) と SharePhotoScope::contains (shares.rs:1531-1541) は何にも当たらず、foreign は空になる (その構成のフォルダの写真共有は写真を 1 枚も出さない、機能の問題)。重い経路が成り立つのは範囲が virtual_path に依らないアルバムの共有 (CatalogScope::Album) と、根 '/' の共有だけ。ログイン済みの一覧・検索・集計の owner_asset_gate (visibility.rs:62-64) は、同じ構成で要求ごとにライブラリの全写真に asset_visible (get_inode) を回す。補足: 単一のバックエンドでも、この一覧はクラスタごとに asset_gate と list_assets の SQL を 1 回ずつ作業スレッドで走らせる (未計測)。 規模の目安: remaining.md の W-24 の測定では get_inode は 1 回 15.7 µs (release) なので、アルバム 1,000 枚・ページのクラスタ 500 なら 1 要求で get_inode だけで約 50 万回・約 8 秒 (check_visible と索引の規則の SQL は別) になる。
 
 元の候補: PHOTO-11
-
-### SD-40 無認証の構成を PUBLIC_BIND_ADDRESS=127.0.0.1 に限らせる SC-77 の検査は LXD の proxy の待ち受けしか見ず、コンテナの Caddy は全アドレスで待つので、LXD のブリッジのアドレスからホストのローカルの利用者や同じブリッジのコンテナが管理者として入れる
-
-- 攻撃者: サーバー上のローカルの非特権ユーザー
-- 場所: `async-setup.sh:841-853`、`async-setup.sh:4158`、`async-setup.sh:4195`、`async-setup.sh:3844`、`apps/backend-rs/src/api/util.rs:718-751`
-- 既知: SC-77 (直しの範囲の外の経路)
-
-SC-77 の直しは、FS_AUTH_ENABLED=false のとき PUBLIC_BIND_ADDRESS がループバックでなければ止める (ALLOW_NO_AUTH_REMOTE で上書き)。これは LXD の proxy の待ち受けだけを見ている。コンテナの中の Caddy は `http://:${APP_SERVICE_PORT}` で全アドレスに待つので、コンテナの eth0 (lxdbr0 の上のアドレス) にも公開サイトが出ている。lxdbr0 にはホストのインターフェースがあり、ホストのどの利用者も、同じブリッジのほかのコンテナも、そのアドレスに直につなげる。無認証の構成のバックエンドは全要求を FS_NO_AUTH_UID の管理者として扱い、SC-6 の Host の検査は IP アドレスの直書きを通す。
-
-影響: PUBLIC_BIND_ADDRESS をループバックにして無認証で動かした構成でも、LXD のホストのローカルの利用者 (別の研究室の利用者など) と、同じ lxdbr0 のほかのコンテナが、管理者として全利用者のファイル・設定・AI チャットに入れる。運用者は SC-77 の検査を通ったので閉じていると考える。
-
-検証 (候補との違いあり): async-setup.sh:844-853 は FS_AUTH_ENABLED が偽のとき PUBLIC_BIND_ADDRESS だけを見て、止めるときの文言自体が『ループバック (127.0.0.1) にする』を勧める。upsert_proxy (634-641) は listen=tcp:${PUBLIC_BIND_ADDRESS}・connect=tcp:127.0.0.1 なので、絞れるのはホスト側の待ち受けだけ。コンテナの Caddy のサイトは 3844・4158・4195 とも `http://:<port>` で bind が無く、コンテナの全アドレス (LXD のネットワークの eth0、Docker のブリッジ) で待つ。コンテナに入りの絞りは無い (nftables は rag_ollama_guard の output の 1 表、4507-4514)。コンテナは `lxc launch` の既定のプロファイル (1151-1154) に置かれ、このホストでは lxdbr0 に 10.172.186.1/24 と fd42:...::1/64 があるので、ホストのどの利用者もコンテナのアドレスに直に繋げる。同じブリッジのほかのコンテナも同様 (LXD のブリッジは既定でコンテナ同士を隔てない)。バックエンドの無認証の枝 (mod.rs:1614-1650) は host_is_this_site だけを見て X-User-ID を無認証の uid・X-User-Is-Admin=true にし、host_allowed (util.rs:742-747) は IP の直書きの Host を無条件に通すので、ブリッジのアドレスを Host にした要求は通る。/api/setup の remote_ip の門 (3914-3915) はブリッジからは 127.0.0.1 にならないので効く。既定は FS_AUTH_ENABLED=true (226、『false は開発用』) で、無認証は珍しい構成 → medium のまま。違い (直し方): finder の『各サイトを 127.0.0.1 に bind』は、Collabora が WOPI のコールバックで host.docker.internal:${APP_SERVICE_PORT} (289・2433-2435 の host-gateway) に来るので、Docker のブリッジのゲートウェイのアドレスも待たないと Office が壊れる。LXD のネットワーク側 (eth0) だけを閉じる bind か入りの規則が要る。補足: 同じ根で、無認証の構成では Docker のコンテナ (Collabora・SearXNG など) もゲートウェイ経由で公開サイトに届き、Host を IP にすれば管理者になる (パーサの乗っ取りが前提)。ホストが lxdbr0 の網を LAN に経路で出しているかは確かめていない。
-
-元の候補: DEPLOY-9
 
 ## low
 

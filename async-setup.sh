@@ -859,6 +859,15 @@ source_config() {
       fi
       ;;
   esac
+  # 無認証に「なれる」構成か: 待ち受けがループバックか、ALLOW_NO_AUTH_REMOTE の確認が
+  # あるとき。設定画面の認証のスイッチ (SD-49) と、コンテナの Caddy の口を LXD の
+  # ブリッジから閉じる規則 (SD-40) が、これを見る。
+  if [[ "${PUBLIC_BIND_ADDRESS,,}" =~ ^(localhost|127(\.[0-9]{1,3}){3}|::1|\[::1\])$ ||
+        "${ALLOW_NO_AUTH_REMOTE,,}" == "true" ]]; then
+    RAG_NO_AUTH_ALLOWED=true
+  else
+    RAG_NO_AUTH_ALLOWED=false
+  fi
 
   # SSSD_LDAP_URI には SSSD の bind パスワードと、WebDAV の Basic 認証で backend が
   # bind する利用者のパスワードが送られる。平文の ldap:// はループバックだけにし、
@@ -1340,6 +1349,7 @@ push_payload_support_files() {
     # ([env] の名前は運用者が足したものなので、どの env ファイルにも書く)
     printf 'RAG_BACKEND_ENV_VARS=%q\n' "$(settings_for_dest b | tr '\n' ' ')${RAG_EXTRA_ENV_VARS:+ $RAG_EXTRA_ENV_VARS}"
     printf 'RAG_DEFAULTED_SETTINGS=%q\n' "${RAG_DEFAULTED_SETTINGS:-}"
+    printf 'RAG_NO_AUTH_ALLOWED=%q\n' "${RAG_NO_AUTH_ALLOWED:-false}"
     printf 'RAG_AI_ENV_VARS=%q\n' "$(settings_for_dest a | tr '\n' ' ')${RAG_EXTRA_ENV_VARS:+ $RAG_EXTRA_ENV_VARS}"
     printf 'RAG_INDEX_ENV_VARS=%q\n' "$(settings_for_dest i | tr '\n' ' ')${RAG_EXTRA_ENV_VARS:+ $RAG_EXTRA_ENV_VARS}"
     printf 'RAG_WHISPER_ENV_VARS=%q\n' "$(settings_for_dest w | tr '\n' ' ')${RAG_EXTRA_ENV_VARS:+ $RAG_EXTRA_ENV_VARS}"
@@ -4657,6 +4667,25 @@ guard_caddy_proxy_ports() {
   printf '%s' "${ports[*]}"
 }
 
+# What may reach the app's ports of Caddy, which listens on every address of
+# the container (the Docker bridges' gateway is where Collabora calls back to
+# the app). With no authentication every request is the administrator's, so
+# where that can be, only the loopback (the LXD proxy devices connect from
+# there) and the Docker bridges are let in: not eth0 on the LXD bridge, where
+# any local user of the host and any container on the bridge can connect
+# (security-review-2026-10-10.md SD-40). The Docker bridges are docker0 and the
+# br-* of the compose networks. Where no-auth cannot be (RAG_NO_AUTH_ALLOWED),
+# the sign-in is what keeps others out and nothing is added.
+guard_app_input_chain() {
+  [[ "${RAG_NO_AUTH_ALLOWED:-false}" == "true" && "${RAG_NODE_ROLE:-full}" != "ai" ]] || return 0
+  cat <<EOF
+  chain input {
+    type filter hook input priority filter; policy accept;
+    tcp dport { ${APP_SERVICE_PORT}, ${CADDY_PROXY_PORT_APP} } iifname != { "lo", "docker0", "br-*" } reject with tcp reset
+  }
+EOF
+}
+
 write_loopback_guard() {
   local dir="$LOOPBACK_GUARD_DIR" static rules="" uids port subnet ai_uid
   # What this was before it covered more than Ollama. Ollama's drop-in went
@@ -4708,6 +4737,7 @@ table inet rag_loopback_guard {
   chain output {
     type filter hook output priority filter; policy accept;
 ${rules}  }
+$(guard_app_input_chain)
 }
 EOF
   cat >/etc/systemd/system/rag-loopback-guard.service <<EOF
@@ -4758,6 +4788,15 @@ write_loopback_guard_early() {
   start_loopback_guard
 }
 
+# Whether `nft list table inet <table>` shows <needle>. Not a pipe into
+# grep -q: under pipefail, grep leaves at the first match and nft, still
+# writing, dies of SIGPIPE, so the table looked empty (found on dev).
+guard_table_has() {  # <table> <needle>
+  local listing
+  listing="$(nft list table inet "$1" 2>/dev/null)" || return 1
+  [[ "$listing" == *"$2"* ]]
+}
+
 # Loads what write_loopback_guard wrote, and stops the setup if a table is not
 # there afterwards: a oneshot unit that failed, or one that succeeded on a
 # kernel that took the file without the rule, both leave the services open.
@@ -4767,7 +4806,7 @@ start_loopback_guard() {
   systemctl enable rag-loopback-guard >/dev/null 2>&1 || true
   systemctl reload-or-restart rag-loopback-guard ||
     die "rag-loopback-guard が読み込めません (journalctl -u rag-loopback-guard)。このホストの核か nftables が表を作れないので、サービスを誰からでも使える状態のままにしないよう止めます"
-  nft list table inet rag_loopback_guard 2>/dev/null | grep -qF 'reject with tcp reset' ||
+  guard_table_has rag_loopback_guard 'reject with tcp reset' ||
     die "nft list table inet rag_loopback_guard に規則がありません。サービスを誰からでも使える状態のままにしないよう止めます"
   # The tables of the services that run now (the others load theirs when they
   # start). Their cgroup is there to be named only while they run.
@@ -4780,7 +4819,7 @@ start_loopback_guard() {
     systemctl is-active --quiet "$unit" || continue
     nft -f "$file" ||
       die "$file が読み込めません。核が socket cgroupv2 (Linux 5.13 以降) に対応していないと、$unit のポートを守れないので止めます"
-    nft list table inet "$table" 2>/dev/null | grep -qF 'socket cgroupv2' ||
+    guard_table_has "$table" 'socket cgroupv2' ||
       die "nft list table inet $table に規則がありません"
   done
 }

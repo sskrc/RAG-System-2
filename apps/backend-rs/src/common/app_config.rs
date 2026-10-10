@@ -377,8 +377,14 @@ mod tests {
         let loader = script.split("\nstart_loopback_guard() {\n").nth(1).expect("the loader");
         let loader = &loader[..loader.find("\n}\n").unwrap()];
         assert!(loader.contains("systemctl reload-or-restart rag-loopback-guard ||\n    die "));
-        assert!(loader.contains("nft list table inet rag_loopback_guard") && loader.contains("grep -qF 'reject with tcp reset' ||\n    die "));
-        assert!(loader.contains("grep -qF 'socket cgroupv2' ||\n      die "));
+        assert!(loader.contains("guard_table_has rag_loopback_guard 'reject with tcp reset' ||\n    die "));
+        assert!(loader.contains("guard_table_has \"$table\" 'socket cgroupv2' ||\n      die "));
+        // Not `nft list ... | grep -q`: under pipefail grep leaves at the first
+        // match, nft dies of SIGPIPE and the table looks empty (seen on dev).
+        let has = script.split("\nguard_table_has() {").nth(1).expect("the check");
+        let has = &has[..has.find("\n}\n").unwrap()];
+        assert!(has.contains("listing=\"$(nft list table inet \"$1\" 2>/dev/null)\" || return 1"), "{has}");
+        assert!(!has.contains("| grep"), "{has}");
         // On a first setup Ollama is started by install_ollama, ahead of
         // write_systemd_services: the guard goes in before that start.
         let install = script.split("\ninstall_ollama() {\n").nth(1).expect("install_ollama");
@@ -420,6 +426,34 @@ mod tests {
         assert!(guard.contains("ip daddr { 127.0.0.0/8${subnet:+, $subnet} }"));
         // Caddy's ports for the proxy devices: root only.
         assert!(guard.contains("tcp dport { $(guard_caddy_proxy_ports) } meta skuid != 0 reject with tcp reset"));
+    }
+
+    /// Caddy listens on every address of the container. Where the app can run
+    /// without a sign-in, the app's ports take connections from the loopback
+    /// (the LXD proxy devices) and the Docker bridges (Collabora's call back to
+    /// the app) only, not from eth0 on the LXD bridge (security-review-2026-10-10.md
+    /// SD-40). Caddy is not bound to 127.0.0.1: that would shut the Docker
+    /// bridges out too.
+    #[test]
+    fn the_apps_ports_do_not_take_connections_from_the_lxd_bridge_where_no_auth_can_be() {
+        let script = repo_file("../../async-setup.sh");
+        let chain = script.split("\nguard_app_input_chain() {\n").nth(1).expect("the input chain");
+        let chain = &chain[..chain.find("\n}\n").unwrap()];
+        assert!(chain.contains("[[ \"${RAG_NO_AUTH_ALLOWED:-false}\" == \"true\" && \"${RAG_NODE_ROLE:-full}\" != \"ai\" ]] || return 0"));
+        assert!(chain.contains("tcp dport { ${APP_SERVICE_PORT}, ${CADDY_PROXY_PORT_APP} } iifname != { \"lo\", \"docker0\", \"br-*\" } reject with tcp reset"));
+        assert!(chain.contains("hook input"));
+        // The chain is in the static table, which the guard unit loads.
+        let guard = script.split("\nwrite_loopback_guard() {\n").nth(1).unwrap();
+        let guard = &guard[..guard.find("\nstart_loopback_guard() {\n").unwrap()];
+        assert!(guard.contains("${rules}  }\n$(guard_app_input_chain)\n}\nEOF\n"));
+        // What decides it: a loopback bind or the operator's ALLOW_NO_AUTH_REMOTE,
+        // passed into the container.
+        assert!(script.contains("\"${ALLOW_NO_AUTH_REMOTE,,}\" == \"true\" ]]; then\n    RAG_NO_AUTH_ALLOWED=true"));
+        assert!(script.contains("printf 'RAG_NO_AUTH_ALLOWED=%q\\n' \"${RAG_NO_AUTH_ALLOWED:-false}\""));
+        // No site of Caddy's is bound to a single address.
+        let sites = script.lines().filter(|line| line.contains("http://:${")).count();
+        assert!(sites >= 3);
+        assert!(script.lines().filter(|line| line.contains("http://:${")).all(|line| !line.contains("127.0.0.1")));
     }
 
     /// An LXD proxy device sends its PROXY header to a port of Caddy's own that
