@@ -5,6 +5,7 @@ import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
 import { disposeThreeScene } from '../Common/disposeThreeScene';
+import { parseVox } from './voxParser';
 
 // MagicaVoxel (.vox) viewer: minimal parser for the RIFF-style VOX format
 // (SIZE / XYZI / RGBA chunks, multiple models), rendered as instanced cubes
@@ -18,108 +19,12 @@ interface VoxPreviewProps {
     compact?: boolean;
 }
 
-interface VoxModel {
-    sizeX: number;
-    sizeY: number;
-    sizeZ: number;
-    voxels: Array<{ x: number; y: number; z: number; colorIndex: number }>;
-}
-
-interface VoxFile {
-    models: VoxModel[];
-    palette: number[]; // RGBA packed
-}
-
-// Default MagicaVoxel palette (generated the same way the reference
-// implementation does when no RGBA chunk is present)
-const buildDefaultPalette = (): number[] => {
-    const palette: number[] = [0];
-    const steps = [255, 204, 153, 102, 51, 0];
-    for (const r of steps) for (const g of steps) for (const b of steps) {
-        palette.push((r << 24) | (g << 16) | (b << 8) | 255);
-    }
-    while (palette.length < 256) palette.push(255);
-    return palette;
-};
-
-const parseVox = (buffer: ArrayBuffer): VoxFile => {
-    const view = new DataView(buffer);
-    const magic = new TextDecoder().decode(new Uint8Array(buffer, 0, 4));
-    if (magic !== 'VOX ') throw new Error('Not a VOX file');
-
-    const models: VoxModel[] = [];
-    let palette: number[] | null = null;
-    let pendingSize: { x: number; y: number; z: number } | null = null;
-
-    const readChunkId = (offset: number) => new TextDecoder().decode(new Uint8Array(buffer, offset, 4));
-
-    let offset = 8; // magic + version
-    const walk = (end: number) => {
-        while (offset < end) {
-            const id = readChunkId(offset);
-            const contentSize = view.getUint32(offset + 4, true);
-            const childrenSize = view.getUint32(offset + 8, true);
-            const contentStart = offset + 12;
-
-            if (id === 'MAIN') {
-                offset = contentStart + contentSize;
-                walk(contentStart + contentSize + childrenSize);
-                continue;
-            }
-
-            if (id === 'SIZE') {
-                pendingSize = {
-                    x: view.getUint32(contentStart, true),
-                    y: view.getUint32(contentStart + 4, true),
-                    z: view.getUint32(contentStart + 8, true),
-                };
-            } else if (id === 'XYZI') {
-                const count = view.getUint32(contentStart, true);
-                const voxels: VoxModel['voxels'] = [];
-                for (let i = 0; i < count; i++) {
-                    const base = contentStart + 4 + i * 4;
-                    voxels.push({
-                        x: view.getUint8(base),
-                        y: view.getUint8(base + 1),
-                        z: view.getUint8(base + 2),
-                        colorIndex: view.getUint8(base + 3),
-                    });
-                }
-                models.push({
-                    sizeX: pendingSize?.x || 0,
-                    sizeY: pendingSize?.y || 0,
-                    sizeZ: pendingSize?.z || 0,
-                    voxels,
-                });
-                pendingSize = null;
-            } else if (id === 'RGBA') {
-                palette = [0];
-                for (let i = 0; i < 255; i++) {
-                    const base = contentStart + i * 4;
-                    palette.push(
-                        (view.getUint8(base) << 24)
-                        | (view.getUint8(base + 1) << 16)
-                        | (view.getUint8(base + 2) << 8)
-                        | view.getUint8(base + 3)
-                    );
-                }
-            }
-
-            offset = contentStart + contentSize + childrenSize;
-        }
-    };
-    walk(buffer.byteLength);
-
-    if (models.length === 0) throw new Error('No voxel models found');
-    return { models, palette: palette || buildDefaultPalette() };
-};
-
 const VoxPreview: React.FC<VoxPreviewProps> = ({ fileUuid, filename, shareToken, compact = false }) => {
     const { t } = useTranslation();
     const mountRef = useRef<HTMLDivElement>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
-    const [stats, setStats] = useState<{ voxels: number; models: number } | null>(null);
+    const [stats, setStats] = useState<{ voxels: number; models: number; truncated: boolean } | null>(null);
 
     useEffect(() => {
         let disposed = false;
@@ -246,7 +151,7 @@ const VoxPreview: React.FC<VoxPreviewProps> = ({ fileUuid, filename, shareToken,
                     disposeThreeScene(scene, renderer, controls);
                 };
 
-                setStats({ voxels: totalVoxels, models: voxFile.models.length });
+                setStats({ voxels: totalVoxels, models: voxFile.models.length, truncated: voxFile.truncated });
                 setLoading(false);
             } catch (e) {
                 if (!disposed) {
@@ -275,6 +180,7 @@ const VoxPreview: React.FC<VoxPreviewProps> = ({ fileUuid, filename, shareToken,
             {!compact && stats && (
                 <div className="vw-plate vw-plate--top-left vw-plate-dim">
                     {filename} · {t('preview.vox.stats', { voxels: stats.voxels.toLocaleString(), models: stats.models })}
+                    {stats.truncated && <span className="vw-plate-warning"> · {t('preview.vox.clipped')}</span>}
                 </div>
             )}
             <div ref={mountRef} style={{ width: '100%', height: '100%' }} />

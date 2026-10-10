@@ -666,7 +666,8 @@
             "renderError": "Failed to render AsciiDoc"
         },
         "vox": {
-            "stats": "{{voxels}} voxels / {{models}} models"
+            "stats": "{{voxels}} voxels / {{models}} models",
+            "clipped": "Too many voxels; only part of the model is drawn"
         },
         "dxf": {
             "entityCount": "{{value}} entities",

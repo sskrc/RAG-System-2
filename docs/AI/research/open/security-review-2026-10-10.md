@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 74 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 73 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
-| medium | 26 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
+| medium | 25 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
 | low | 48 | — |
 
 出どころで分けると、次のとおり。
@@ -465,19 +465,6 @@ claim: create_share (api/shares.rs:68-175) は hash_password (Argon2::default、
 検証: 検証役が読み直す途中で見つけた。
 
 元の候補: PHOTO-V1
-
-### SD-36 VOX の XYZI の個数をチャンクの長さと照らさず、次のチャンクの位置は contentSize で進めるので、後のチャンクが同じバイトを読み直し、ボクセル数がファイル長の 2 乗で増える
-
-- 攻撃者: 細工したファイルを置く人
-- 場所: `apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/VoxPreview.tsx:77`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/VoxPreview.tsx:108`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/VoxPreview.tsx:169`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/VoxPreview.tsx:173`
-
-XYZI の count (u32) をそのままループの回数にし、contentSize とも合計の上限とも照らさない。読み取りはファイルの終わりで DataView が例外を投げるまで続く。一方、次のチャンクの位置は contentSize で進める (108) ので、count が contentSize より大きい XYZI は後続のチャンクの領域まで読み、その後続の XYZI もまた同じ残りを読む。
-
-影響: 1 チャンクのボクセル数は『残りのバイト数 / 4』までだが、チャンクの数だけ積み上がるので合計はファイル長のおおよそ 2 乗で増える。100KB 程度で数千万個のオブジェクトと、それに比例する InstancedMesh の配列 (1 個 64 バイト) になり、メモリを使い切るか RangeError になる。
-
-検証: uncertain を詰めた。VoxPreview.tsx:76-87 は count (u32) をループの回数にし、contentSize とも合計の上限とも照らさない。次のチャンクの位置は contentStart + contentSize + childrenSize (:108)。contentSize=4 の XYZI (12+4=16 バイト) を並べ、それぞれの count を『そのチャンクから終わりまでのバイト数 / 4』にすると、読みはどれも buffer の範囲に収まって例外にならない。合計は Σ(L−16i)/4 ≈ L²/128 になる。L=50KB で約 2e7 ボクセル (1 個 {x,y,z,colorIndex} のオブジェクト)、100KB で約 7.8e7。count が残りより大きいと getUint8 が RangeError を投げるので、外れの個数は弾かれる。ただし、範囲の中に収まる個数は弾かれない。その後、VoxPreview.tsx:171-173 で合計を数え、InstancedMesh(cube, material, totalVoxels) で 1 個 64 バイトの行列と色の配列を確保する (2e7 個なら行列だけで 1.28GB)。止める処理を探した: :138 は res.arrayBuffer() で全体を読み、大きさの上限は無い。パースはメインスレッドで同期に走る。例外は :132 の try が受けるが、メモリを使い切って落ちるのは受けられない。ついでに見つけた点: MAIN のチャンクは walk を再帰で呼ぶので (:63-66)、MAIN を入れ子にすると 12 バイトごとに 1 段深くなる。これは RangeError で、同じ try に落ちるだけ (low 相当、この件に含める)。
-
-元の候補: FRONTPARSE-9
 
 ### SD-38 NIfTI は体積のバイト数 (1GB) だけを上限にし、1 枚の断面の画素数を見ないので、断面が平たく広い体積では、ImageData と Float32Array が体積の 8 倍の大きさになり、再描画ごとに 1 億画素以上を回す
 

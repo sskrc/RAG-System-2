@@ -666,7 +666,8 @@
             "renderError": "AsciiDoc のレンダリングに失敗しました"
         },
         "vox": {
-            "stats": "{{voxels}} ボクセル / {{models}} モデル"
+            "stats": "{{voxels}} ボクセル / {{models}} モデル",
+            "clipped": "ボクセルが多いため一部のみ描画しています"
         },
         "dxf": {
             "entityCount": "{{value}} エンティティ",
