@@ -63,15 +63,15 @@ export function renderScalar(
     }
 }
 
-/** RGB24 / RGBA32 slice straight to RGBA (the file's own colours). */
-export function renderColor(vol: NiftiVolume, g: SliceGeometry, fixed: number, t: number, out: Uint8ClampedArray): void {
+/** RGB24 / RGBA32 slice straight to RGBA (the file's own colours); `stride` as in `extractSlice`. */
+export function renderColor(vol: NiftiVolume, g: SliceGeometry, fixed: number, t: number, out: Uint8ClampedArray, stride = 1): void {
     const { base, colStep, rowStep } = sliceIndexing(vol, g, fixed, t);
     const c = vol.components;
     const d = vol.data;
     let q = 0;
-    for (let r = 0; r < g.height; r++) {
+    for (let r = 0; r < g.height; r += stride) {
         let idx = base + r * rowStep;
-        for (let col = 0; col < g.width; col++, idx += colStep) {
+        for (let col = 0; col < g.width; col += stride, idx += colStep * stride) {
             const o = idx * c;
             out[q] = d[o]; out[q + 1] = d[o + 1]; out[q + 2] = d[o + 2];
             out[q + 3] = c === 4 ? d[o + 3] : 255;

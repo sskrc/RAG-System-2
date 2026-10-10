@@ -1254,6 +1254,7 @@
             "descrip": "Description",
             "oblique": "Oblique acquisition (up to {{deg}}°): shown in the nearest standard orientation without resampling. Coordinates are exact.",
             "convertedNote": "64-bit integers are shown as doubles, complex values as magnitudes.",
+            "strided": "Large slice: shown every {{stride}} voxels (the readout uses the full data).",
             "affine": "Voxel → world matrix"
         },
         "edf": {

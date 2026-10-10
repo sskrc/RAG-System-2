@@ -13,7 +13,7 @@ import {
 import { AbortedError, InflateTooLargeError, MAX_INFLATED_BYTES } from './nifti/gzip';
 import { fetchNiftiBytes } from './nifti/fetchNifti';
 import {
-    VIEWS, applyAffine, colToVoxel, extractSlice, fitSlice, orientationOf, rowToVoxel, sliceGeometry,
+    VIEWS, applyAffine, colToVoxel, extractSlice, fitSlice, orientationOf, rowToVoxel, sliceGeometry, sliceStride, strideSize,
     voxelSpacing, voxelToCol, voxelToRow, voxelToWorld,
     type Affine, type AffineSource, type Convention, type Orientation, type SliceGeometry, type ViewName,
 } from './nifti/orientation';
@@ -100,18 +100,23 @@ const SlicePane: React.FC<PaneProps> = ({
         if (size.w < 2 || size.h < 2) return;
         const { vol } = loaded;
         const W = geom.width, H = geom.height;
+        // A slice with more pixels than `MAX_SLICE_PIXELS` is sampled; the
+        // buffers are the sampled size and are stretched over the slice's
+        // whole rectangle below, so the crosshair and picking stay in voxels.
+        const stride = sliceStride(geom);
+        const SW = strideSize(W, stride), SH = strideSize(H, stride);
         let buf = bufRef.current;
-        if (!buf || buf.img.width !== W || buf.img.height !== H) {
+        if (!buf || buf.img.width !== SW || buf.img.height !== SH) {
             const off = buf?.off ?? document.createElement('canvas');
-            off.width = W; off.height = H;
-            buf = { off, img: new ImageData(W, H), values: new Float32Array(W * H) };
+            off.width = SW; off.height = SH;
+            buf = { off, img: new ImageData(SW, SH), values: new Float32Array(SW * SH) };
             bufRef.current = buf;
         }
         if (vol.components === 1) {
-            extractSlice(vol, geom, fixed, t, buf.values);
-            renderScalar(buf.values, W * H, lo, hi, lut, buf.img.data);
+            extractSlice(vol, geom, fixed, t, buf.values, stride);
+            renderScalar(buf.values, SW * SH, lo, hi, lut, buf.img.data);
         } else {
-            renderColor(vol, geom, fixed, t, buf.img.data);
+            renderColor(vol, geom, fixed, t, buf.img.data, stride);
         }
         buf.off.getContext('2d')?.putImageData(buf.img, 0, 0);
 
@@ -643,6 +648,9 @@ const NiftiPreview: React.FC<NiftiPreviewProps> = ({ fileUuid, filename, shareTo
                                 <div className="vw-note">{t('preview.nifti.oblique', { deg: loaded.orient.obliqueDeg.toFixed(1) })}</div>
                             )}
                             {vol!.converted && <div className="vw-note">{t('preview.nifti.convertedNote')}</div>}
+                            {geoms && Math.max(...VIEWS.map(v => sliceStride(geoms[v]))) > 1 && (
+                                <div className="vw-note">{t('preview.nifti.strided', { stride: Math.max(...VIEWS.map(v => sliceStride(geoms[v]))) })}</div>
+                            )}
 
                             <div className="vw-section">{t('preview.nifti.affine')}</div>
                             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 'var(--space-1) var(--space-3)', fontFamily: 'var(--font-mono)', fontSize: 'var(--text-1)', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>

@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 73 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 72 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
-| medium | 25 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
+| medium | 24 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
 | low | 48 | — |
 
 出どころで分けると、次のとおり。
@@ -465,20 +465,6 @@ claim: create_share (api/shares.rs:68-175) は hash_password (Argon2::default、
 検証: 検証役が読み直す途中で見つけた。
 
 元の候補: PHOTO-V1
-
-### SD-38 NIfTI は体積のバイト数 (1GB) だけを上限にし、1 枚の断面の画素数を見ないので、断面が平たく広い体積では、ImageData と Float32Array が体積の 8 倍の大きさになり、再描画ごとに 1 億画素以上を回す
-
-- 攻撃者: 細工したファイルを置く人
-- 場所: `apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/nifti/niftiParser.ts:290`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/NiftiPreview.tsx:102`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/NiftiPreview.tsx:107`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/nifti/render.ts:56`
-- 既知: PA-211
-
-niftiLayout は nx×ny×nz×nvol×bytes ≤ 1GB だけを確かめる。断面の描画は W×H (例: 軸位断なら nx×ny) の ImageData と Float32Array を確保し、renderScalar が W×H 画素を回す。UINT8 で nz=1 なら nx×ny は 2^30 まで通るので、断面のバッファは ImageData 4GB + Float32Array 4GB になる。
-
-影響: 数百 KB〜1MB の .nii.gz で、断面 1 枚に数 GB を確保しようとしてタブが落ちるか RangeError になる。届かない大きさでも 2.7 億画素を描画ごとに回して数秒止まる。
-
-検証 (候補との違いあり): uncertain を詰めた。niftiLayout (niftiParser.ts:275-297) は、nx·ny·nz·nvol·bytes ≤ MAX_VOXEL_BYTES 1GB (:99・:290) だけを見る。断面 1 枚の大きさには上限が無い。SlicePane の draw (NiftiPreview.tsx:96-125) は、W×H の off-screen canvas・new ImageData(W,H)・new Float32Array(W*H) を作り、extractSlice と renderScalar (render.ts:51-62) で W×H 画素を回す。UINT8 で nz=1 なら、1 画素あたり、体積の 1 バイトに対して ImageData 4 + Float32 4 = 8 バイトを確保する。データは実在が要る (niftiParser.ts:312-314 の TRUNCATED)。ただ .nii.gz なら 0 埋めは約 1000 分の 1 に縮み、展開の上限 MAX_INFLATED_BYTES は 1GB (gzip.ts:11)。細部の違い: 最大の 2^30 画素 (32768² 付近) では、ImageData の 4·W·H が 32 ビットを超える。Blink は確保の前に RangeError を投げると見られ、それはビューアの ErrorBoundary に落ちてエラーの表示になる (low 相当)。害が大きいのはその手前で、例えば 16384×16384×1 (体積 256MB、.gz で数百 KB) では ImageData 1GB + Float32Array 1GB を確保し、再描画 (窓の調整・断面の移動) のたびに 2.7e8 画素を 2 回回す。ブラウザでは動かしていないので、落ちるか、確保できて毎回数秒止まるかは、端末のメモリによる。止める処理を探した: fetchNifti は 1GB で切るだけ。fitSlice は表示の縮尺だけで、バッファは原寸のまま作る。前の監査との関係: PA-211 (取得の上限) の外。
-
-元の候補: FRONTPARSE-11
 
 ### SD-40 無認証の構成を PUBLIC_BIND_ADDRESS=127.0.0.1 に限らせる SC-77 の検査は LXD の proxy の待ち受けしか見ず、コンテナの Caddy は全アドレスで待つので、LXD のブリッジのアドレスからホストのローカルの利用者や同じブリッジのコンテナが管理者として入れる
 

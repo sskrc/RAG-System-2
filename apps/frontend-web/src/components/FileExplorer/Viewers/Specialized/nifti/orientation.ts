@@ -212,15 +212,39 @@ export function sliceIndexing(vol: Pick<NiftiVolume, 'nx' | 'ny' | 'nz'>, g: Sli
     return { base, colStep: g.hReverse ? -sh : sh, rowStep: g.vReverse ? -sv : sv };
 }
 
-/** Scaled values of a slice, row-major in screen order, into `out` (length ≥ width·height). */
-export function extractSlice(vol: NiftiVolume, g: SliceGeometry, fixed: number, t: number, out: Float32Array): Float32Array {
+/**
+ * Pixels one slice is drawn with, at most. A volume only has to fit the byte
+ * limit, so a single slice can be 16384 x 16384: buffers of that size (an
+ * ImageData and a Float32Array, 8 bytes a pixel) and a loop over all of them
+ * on every redraw were more than a tab holds (SD-38). A larger slice is drawn
+ * from every `stride`-th column and row, like a large FITS image.
+ */
+export const MAX_SLICE_PIXELS = 4 * 1024 * 1024;
+
+/** Columns / rows `g` is drawn with at `stride`. */
+export const strideSize = (n: number, stride: number) => Math.ceil(n / stride);
+
+/** The smallest step between sampled columns and rows that keeps a slice within `MAX_SLICE_PIXELS`. */
+export function sliceStride(g: Pick<SliceGeometry, 'width' | 'height'>): number {
+    let stride = Math.max(1, Math.ceil(Math.sqrt((g.width * g.height) / MAX_SLICE_PIXELS)));
+    while (stride > 1 && strideSize(g.width, stride) * strideSize(g.height, stride) > MAX_SLICE_PIXELS) stride++;
+    while (stride > 1 && strideSize(g.width, stride - 1) * strideSize(g.height, stride - 1) <= MAX_SLICE_PIXELS) stride--;
+    return stride;
+}
+
+/**
+ * Scaled values of a slice, row-major in screen order, into `out` (length ≥
+ * the sampled width x height). With `stride` > 1 only every `stride`-th column
+ * and row is taken: the output is `strideSize(width) x strideSize(height)`.
+ */
+export function extractSlice(vol: NiftiVolume, g: SliceGeometry, fixed: number, t: number, out: Float32Array, stride = 1): Float32Array {
     const { base, colStep, rowStep } = sliceIndexing(vol, g, fixed, t);
     const { data, slope, inter } = vol;
     const W = g.width, H = g.height;
     let p = 0;
-    for (let r = 0; r < H; r++) {
+    for (let r = 0; r < H; r += stride) {
         let idx = base + r * rowStep;
-        for (let c = 0; c < W; c++, idx += colStep) out[p++] = data[idx] * slope + inter;
+        for (let c = 0; c < W; c += stride, idx += colStep * stride) out[p++] = data[idx] * slope + inter;
     }
     return out;
 }
