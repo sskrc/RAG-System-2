@@ -1,4 +1,5 @@
 import createDOMPurify, { type Config, type DOMPurify as Purifier } from 'dompurify';
+import { offlineDocumentPolicy, withOfflinePolicy } from './offlineSrcDoc';
 
 /**
  * E-book sections (MOBI / AZW3 / FB2, and EPUB content under another name)
@@ -44,24 +45,60 @@ const PURIFY_OPTIONS: Config = {
     ALLOWED_URI_REGEXP: ALLOWED_URI,
 };
 
+const XHTML_NS = 'http://www.w3.org/1999/xhtml';
+
+/**
+ * The offline policy (offlineSrcDoc.ts) as the first element of an XHTML
+ * section's head, so nothing the section names is fetched from the network:
+ * a `<link>`, a `url()` or `@import` in a style, a font, an image. The
+ * sanitizer does not look inside styles, and the frame the section opens in
+ * is the app's own origin with scripts allowed, so the app's policy (scripts
+ * only) is all it would otherwise inherit (SD-80). A string cannot be put in
+ * front of XML - the declaration has to come first and `<meta>` is not
+ * well-formed XML anyway - so the element goes in the tree.
+ *
+ * A section whose root is not `<html>` (a bare `<svg>` cover) is wrapped in an
+ * HTML document that has one, because there is no head to put a policy in.
+ * Returns the markup and the media type it is to be served as.
+ */
+const withPolicyInXhtml = (doc: Document): { markup: string; mediaType: string } => {
+    const root = doc.documentElement;
+    const serializer = new XMLSerializer();
+    if (root.namespaceURI !== XHTML_NS || root.localName !== 'html') {
+        const wrapped = withOfflinePolicy(`<!DOCTYPE html>\n<html><head></head><body>${serializer.serializeToString(root)}</body></html>`);
+        return { markup: wrapped, mediaType: 'text/html' };
+    }
+    let head = Array.from(root.children).find((child) => child.namespaceURI === XHTML_NS && child.localName === 'head');
+    if (!head) {
+        head = doc.createElementNS(XHTML_NS, 'head');
+        root.insertBefore(head, root.firstChild);
+    }
+    const meta = doc.createElementNS(XHTML_NS, 'meta');
+    meta.setAttribute('http-equiv', 'Content-Security-Policy');
+    meta.setAttribute('content', offlineDocumentPolicy());
+    head.insertBefore(meta, head.firstChild);
+    return { markup: serializer.serializeToString(doc), mediaType: 'application/xhtml+xml' };
+};
+
 /**
  * The cleaned section and the media type to serve it as. The document is
  * parsed the way foliate would parse it and cleaned in place: DOMPurify's own
  * whole-document mode re-wraps XHTML input inside a new <body>, which breaks
  * every section. A section that is not well-formed XML is cleaned and served
- * as HTML instead, which is how a browser would have shown it anyway.
+ * as HTML instead, which is how a browser would have shown it anyway. Either
+ * way it opens with the offline policy.
  */
 export function sanitizeBookSection(markup: string, mediaType: string): { markup: string; mediaType: string } {
     if (isXmlType(mediaType)) {
         const doc = new DOMParser().parseFromString(markup, 'application/xhtml+xml');
         if (!doc.querySelector('parsererror')) {
             bookPurifier().sanitize(doc.documentElement, { ...PURIFY_OPTIONS, PARSER_MEDIA_TYPE: 'application/xhtml+xml' });
-            return { markup: new XMLSerializer().serializeToString(doc), mediaType: 'application/xhtml+xml' };
+            return withPolicyInXhtml(doc);
         }
     }
     const doc = new DOMParser().parseFromString(markup, 'text/html');
     bookPurifier().sanitize(doc.documentElement, { ...PURIFY_OPTIONS, PARSER_MEDIA_TYPE: 'text/html' });
-    return { markup: `<!DOCTYPE html>\n${doc.documentElement.outerHTML}`, mediaType: 'text/html' };
+    return { markup: withOfflinePolicy(`<!DOCTYPE html>\n${doc.documentElement.outerHTML}`), mediaType: 'text/html' };
 }
 
 /**

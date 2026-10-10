@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 93 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 92 件。
 
 ## 件数
 
@@ -23,7 +23,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 4 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
 | medium | 35 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
-| low | 54 | — |
+| low | 53 | — |
 
 出どころで分けると、次のとおり。
 
@@ -1244,20 +1244,6 @@ resolve_people_from_query と resolve_people_for_share_query は、名前が語�
 検証: store の resolve_people (stores/photo_store/people.rs:443-474) は photo_people 全体から normalized_name の完全一致・LIKE '%語%'・aliases の LIKE を、完全一致を先・display_name COLLATE NOCASE の順で LIMIT 20 で切る (持ち主・可視性の条件なし)。resolve_people_from_query (api/photos/assets.rs:468-492) は、見える人物の名前が語に含まれないときだけこれに落ち、その後に visible_people で絞る。公開共有の resolve_people_for_share_query (api/shares.rs:2985-3000) も同じく resolve_people の 20 件を summaries で絞る。結果は search_unified.rs:375-417 と assets.rs:136-224 の resolved_people として応答に出る。前段 (見える人物の名前が語に含まれるか) は見える人物だけで判定しているので、他人の名前が直接出ることは無く、分かるのは目印の人物が 20 件の中に残るか (語を含む他人の人物の名前の数と並び) だけ。SC-22 と同じ『上位 N 件を絞る前に切る』型で、PA-55 の修正 (見えない人物を返さない) の後に残った件数の漏れ。low のまま。
 
 元の候補: PHOTO-9
-
-### SD-80 MOBI・AZW3・FB2 (foliate-js) の章は DOMPurify の掃除だけで CSP が無く、開いただけで本の作者のサーバーへ画像・CSS・フォントを取りに行く (章はアプリと同じオリジン)
-
-- 攻撃者: 細工したファイルを置く人
-- 場所: `apps/frontend-web/src/utils/bookSanitize.ts:18`、`apps/frontend-web/src/utils/bookSanitize.ts:37`、`apps/frontend-web/src/utils/bookSanitize.ts:91`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/EbookPreview.tsx:89`
-- 既知: SC-67 の修正の範囲の外 (foliate の経路)
-
-SC-67 で AsciiDoc・MHTML・ノートブック・EPUB の章には offlineDocumentPolicy の CSP を入れたが、foliate-js で開く電子書籍 (MOBI/AZW/AZW3/FB2) の章は sanitizeBookSection の DOMPurify だけを通る。ALLOWED_URI は https: を許し、<link rel=stylesheet> は残し、<style> と style 属性の url()・@import・@font-face は DOMPurify が見ない。章は foliate の iframe (allow-same-origin allow-scripts の blob:) で開かれ、継ぐのはアプリの CSP (img-src・style-src・font-src の制限なし) だけ。
-
-影響: 本を開いた人の IP・時刻・UA が作者に届く (SC-67 と同じ型の漏れ)。枠はアプリと同じオリジンなので、/api/... を指す画像は閲覧者の Cookie 付きの GET になる (SC-53 の型。今は副作用のある GET は見つけていない)。
-
-検証: bookSanitize.ts:18 ALLOWED_URI は https? を許す。:26-30 のフックは link を stylesheet だけに絞るが外部の href は残す。PURIFY_OPTIONS (:37-45) は meta・base・iframe 系を禁じるだけで、<style> と style 属性の url()・@import・@font-face は DOMPurify が見ない。sanitizeBookSections (:89-115) は掃除した文字列を blob: にするだけで、EPUB の withOfflinePolicy (offlineSrcDoc.ts:15-36) に当たる CSP の meta を足さない。EbookPreview.tsx:89-92 は makeBook→sanitizeBookSections→view.open。foliate-js@1.0.1 paginator.js:234・fixed-layout.js:87 は sandbox='allow-same-origin allow-scripts'、:274/:104 で iframe.src に blob: を入れる。同じオリジンで作った blob: の文書はアプリの文書の CSP を継ぐが、それは async-setup.sh:4027 の script-src・worker-src・object-src・base-uri だけで img-src・style-src・font-src・connect-src が無い。よって外部の取得は止まらない。章の枠はアプリと同じオリジンなので、/api/... を指す画像は閲覧者の Cookie 付きの GET になる (副作用のある GET は FRONT-V の確かめで見つからず)。
-
-元の候補: FRONT-3
 
 ### SD-81 .torrent のプレビューは開いただけで WebTorrent がファイルの announce の ws/wss のトラッカーへつなぎ、WebRTC の offer も送る (pause は止めない)。外部の設定の切り替えにも載っていない
 

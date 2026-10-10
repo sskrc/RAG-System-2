@@ -21,7 +21,7 @@ describe('sanitizeBookSection', () => {
     it('removes everything that can run, and keeps the book readable', () => {
         const { markup: out, mediaType } = sanitizeBookSection(hostile, 'application/xhtml+xml');
         expect(mediaType).toBe('application/xhtml+xml');
-        for (const bad of ['<script', 'onclick', 'onerror', 'javascript:', '<iframe', '<meta', 'rel="import"']) {
+        for (const bad of ['<script', 'onclick', 'onerror', 'javascript:', '<iframe', 'refresh', 'rel="import"']) {
             expect(out, bad).not.toContain(bad);
         }
         expect(out).toContain('href="blob:http://app/css-1"');
@@ -46,6 +46,93 @@ describe('sanitizeBookSection', () => {
         expect(mediaType).toBe('text/html');
         expect(markup).not.toContain('<script');
         expect(markup).toContain('unclosed');
+    });
+});
+
+// security-review-2026-10-10.md SD-80: a section the sanitizer cleans still
+// names images, styles and fonts by URL, and the frame it opens in is the
+// app's own origin. The offline policy goes in first, in every form a section
+// can arrive in.
+describe('sanitizeBookSection and the offline policy', () => {
+    const NAMES_THE_NETWORK = `<?xml version="1.0" encoding="utf-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml"><head><title>t</title>
+<link rel="stylesheet" href="https://t.example/a.css"/>
+<style>@import url(https://t.example/b.css); @font-face { font-family: f; src: url(https://t.example/f.woff) } p { background: url(//t.example/bg.png) }</style>
+</head><body><img src="https://t.example/p.png"/><p style="background: url(https://t.example/q.png)">x</p></body></html>`;
+
+    const policyOf = (doc: Document) =>
+        doc.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute('content') ?? '';
+
+    const expectOffline = (policy: string) => {
+        expect(policy).toContain("default-src 'none'");
+        expect(policy).toContain('img-src data: blob:');
+        expect(policy).toContain('font-src data: blob:');
+        expect(policy).not.toMatch(/https?:|\*/);
+        // The sections are cleaned of scripts; the policy does not let one back in.
+        expect(policy).not.toContain('script-src');
+    };
+
+    it('puts it first in the head of an XHTML section, still well-formed', () => {
+        const { markup, mediaType } = sanitizeBookSection(NAMES_THE_NETWORK, 'application/xhtml+xml');
+        expect(mediaType).toBe('application/xhtml+xml');
+        const doc = new DOMParser().parseFromString(markup, 'application/xhtml+xml');
+        expect(doc.querySelector('parsererror')).toBeNull();
+        expect(doc.head?.firstElementChild?.localName).toBe('meta');
+        expect(doc.head?.firstElementChild?.namespaceURI).toBe('http://www.w3.org/1999/xhtml');
+        expectOffline(policyOf(doc));
+        // The book's own styling is untouched; the policy is what stops the fetch.
+        expect(markup).toContain('@font-face');
+    });
+
+    it('makes a head when the section has none', () => {
+        const { markup } = sanitizeBookSection(
+            '<html xmlns="http://www.w3.org/1999/xhtml"><body><img src="https://t.example/p.png"/></body></html>',
+            'application/xhtml+xml',
+        );
+        const doc = new DOMParser().parseFromString(markup, 'application/xhtml+xml');
+        expect(doc.querySelector('parsererror')).toBeNull();
+        expect(doc.documentElement.firstElementChild?.localName).toBe('head');
+        expectOffline(policyOf(doc));
+    });
+
+    it('puts it first in an HTML section', () => {
+        const { markup, mediaType } = sanitizeBookSection(`<style>p{background:url(https://t.example/b.png)}</style><img src="https://t.example/p.png">`, 'text/html');
+        expect(mediaType).toBe('text/html');
+        const doc = new DOMParser().parseFromString(markup, 'text/html');
+        expect(doc.head.firstElementChild?.getAttribute('http-equiv')).toBe('Content-Security-Policy');
+        expectOffline(policyOf(doc));
+        expect(markup.indexOf('Content-Security-Policy')).toBeLessThan(markup.indexOf('t.example'));
+    });
+
+    it('puts it first in an XHTML section that is not well-formed and is served as HTML', () => {
+        const { markup, mediaType } = sanitizeBookSection('<img src="https://t.example/p.png"><p>unclosed', 'application/xhtml+xml');
+        expect(mediaType).toBe('text/html');
+        const doc = new DOMParser().parseFromString(markup, 'text/html');
+        expect(doc.head.firstElementChild?.getAttribute('http-equiv')).toBe('Content-Security-Policy');
+        expectOffline(policyOf(doc));
+    });
+
+    it('gives a section whose root is not <html> a document that has a head', () => {
+        const { markup, mediaType } = sanitizeBookSection(
+            '<svg xmlns="http://www.w3.org/2000/svg"><image href="https://t.example/p.png"/></svg>',
+            'application/xhtml+xml',
+        );
+        expect(mediaType).toBe('text/html');
+        const doc = new DOMParser().parseFromString(markup, 'text/html');
+        expect(doc.head.firstElementChild?.getAttribute('http-equiv')).toBe('Content-Security-Policy');
+        expect(doc.querySelector('svg image')).not.toBeNull();
+        expectOffline(policyOf(doc));
+    });
+
+    it('does not let the book bring its own policy or refresh', () => {
+        const { markup } = sanitizeBookSection(
+            `<html xmlns="http://www.w3.org/1999/xhtml"><head>
+<meta http-equiv="Content-Security-Policy" content="default-src *"/><meta http-equiv="refresh" content="0;url=https://t.example/"/></head><body/></html>`,
+            'application/xhtml+xml',
+        );
+        const doc = new DOMParser().parseFromString(markup, 'application/xhtml+xml');
+        expect(doc.querySelectorAll('meta')).toHaveLength(1);
+        expectOffline(policyOf(doc));
     });
 });
 

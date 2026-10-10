@@ -9,7 +9,7 @@
 | 段 | 内容 | 件数 | 済み |
 | --- | --- | --- | --- |
 | 1 | アーカイブと ZIP の重い経路 | 6 | 0 |
-| 2 | マークダウンと外部の読み込み | 6 | 2 |
+| 2 | マークダウンと外部の読み込み | 6 | 3 |
 | 3 | 共有と公開ページ | 8 | 0 |
 | 4 | ファイル API・アップロード・共同編集 | 6 | 0 |
 | 5 | 変換器と子プロセス | 12 | 0 |
@@ -20,7 +20,7 @@
 | 10 | ストレージ・FUSE | 6 | 0 |
 | 11 | ビューアのパーサ | 14 | 0 |
 | 12 | 構築と配置 | 3 | 0 |
-| 計 | | 95 | 2 |
+| 計 | | 95 | 3 |
 
 ## 進め方
 
@@ -108,7 +108,7 @@
 | --- | --- | --- | --- |
 | SD-5 | high | サニタイズの表から `picture`・`source` を外し、`srcSet` を持てる要素を無くす (決めること 2)。チャットの返答・ツールのトレース・サブエージェントの報告・.md と ipynb のプレビューで同じ表が使われることをテストで確かめる | ✅ |
 | SD-79 | low | HLS のマニフェストを hls.js と同じ規則で属性ごとに読み (引用符の有無・重複)、URI を含む名前の属性を全部書き換える。外部の URI が 1 つでも残る行は落とす。hls.js の loader でも同じオリジンと blob:・data: 以外を断る | ✅ |
-| SD-80 | low | MOBI・AZW3・FB2 の章にも、offlineDocumentPolicy の meta を withLeadingMeta で入れる (script-src なし) | ⬜ |
+| SD-80 | low | MOBI・AZW3・FB2 の章にも、offlineDocumentPolicy の meta を withLeadingMeta で入れる (script-src なし) | ✅ |
 | SD-81 | low | .torrent のプレビューは parse-torrent で解析だけを行い、WebTorrent はダウンロードのボタンを押した後に起こす。外部へ出る機能として外部の設定の切り替えに載せる | ⬜ |
 | SD-82 | low | TSX のプレビューの文書の先頭に、`connect-src 'none'` などの CSP の meta を withLeadingMeta で置く (script-src は 'unsafe-inline' と /libs/tsx-preview/ だけ) | ⬜ |
 | SD-83 | low | Excalidraw に渡す前に場面を掃除する。iframe・embeddable の要素を落とし、files は data:image/ の dataURL だけを残す。`validateEmbeddable={false}` を渡す | ⬜ |
