@@ -4,7 +4,7 @@
  * well under a second now.
  */
 import { describe, expect, it } from 'vitest';
-import { entryMolecule, newAtom } from '../model';
+import { LIMITS, entryMolecule, newAtom } from '../model';
 import { perceiveBonds, resolveBonds } from '../bonds';
 import { cellVectors, fracToCart, parseSymop } from '../cif';
 import { parseMoleculeText } from '../parse';
@@ -163,5 +163,44 @@ describe('head of a longer molecule file (PA-211)', () => {
         expect(file.truncated).toBe(true);
         expect(entryMolecule(file.entries[0]).atoms).toHaveLength(2);
         expect(parseMoleculeBytes(new TextEncoder().encode(text).buffer, 'x.pdb').truncated).toBe(false);
+    });
+});
+
+describe('CIF unit cells packed in many blocks (SD-35)', () => {
+    // One block: 1000 atoms and 192 operators pack to 192 000 atoms (under the
+    // per-block 200 000). Blocks side by side added up without a file-wide limit.
+    const ops = Array.from({ length: 192 }, (_, i) => `x+${i % 8}/8,y+${Math.floor(i / 8) % 8}/8,z+${Math.floor(i / 64)}/3`);
+    const block = (n: number) => [
+        `data_b${n}`,
+        '_cell_length_a 100', '_cell_length_b 100', '_cell_length_c 100',
+        '_cell_angle_alpha 90', '_cell_angle_beta 90', '_cell_angle_gamma 90',
+        'loop_', '_symmetry_equiv_pos_as_xyz', ...ops.map(o => `'${o}'`),
+        'loop_', '_atom_site_label', '_atom_site_type_symbol', '_atom_site_fract_x', '_atom_site_fract_y', '_atom_site_fract_z',
+        ...Array.from({ length: 1000 }, (_, i) => `C${i} C ${((i * 7919) % 1000) / 8000} ${((i * 104729) % 1000) / 8000} ${(i % 10) / 30}`),
+    ].join('\n');
+
+    it('counts the packed atoms of every block against the one ceiling', () => {
+        // The ceiling is lowered for the test so that it does not need millions of atoms.
+        const saved = LIMITS.maxTotalAtoms;
+        LIMITS.maxTotalAtoms = 300_000;
+        try {
+            const text = Array.from({ length: 6 }, (_, i) => block(i)).join('\n');
+            const [file, ms] = timed(() => parseMoleculeText(text, 'cif'));
+            let atoms = 0;
+            for (const e of file.entries) atoms += entryMolecule(e).atoms.length;
+            // One packed cell (192 000) fits next to its 1 000 atoms; the next one does not.
+            expect(atoms).toBeLessThanOrEqual(LIMITS.maxTotalAtoms);
+            expect(file.entries.filter(e => e.variant === 'cell')).toHaveLength(1);
+            expect(ms).toBeLessThan(15_000);
+        } finally {
+            LIMITS.maxTotalAtoms = saved;
+        }
+    });
+
+    it('still packs the cell of an ordinary file', () => {
+        const [file] = [parseMoleculeText(block(0), 'cif')];
+        const cell = file.entries.find(e => e.variant === 'cell');
+        expect(cell).toBeTruthy();
+        expect(entryMolecule(cell!).atoms.length).toBeGreaterThan(1000);
     });
 });

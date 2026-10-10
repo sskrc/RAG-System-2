@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 75 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 74 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
-| medium | 27 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
+| medium | 26 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
 | low | 48 | — |
 
 出どころで分けると、次のとおり。
@@ -465,20 +465,6 @@ claim: create_share (api/shares.rs:68-175) は hash_password (Argon2::default、
 検証: 検証役が読み直す途中で見つけた。
 
 元の候補: PHOTO-V1
-
-### SD-35 小分子 CIF の単位胞の充填はブロックごとに 20 万原子まで許し、ファイル全体の原子数の上限には非対称単位の原子しか足さないので、ブロックを並べると原子が数千万個になる
-
-- 攻撃者: 細工したファイルを置く人
-- 場所: `apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/molecule/cif.ts:187`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/molecule/cif.ts:204`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/molecule/cif.ts:405`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/molecule/cif.ts:448`
-- 既知: PA-209
-
-smallMolecule は対称操作 (最大 192 個) で原子を複製し、atoms × ops ≤ 20 万をブロックごとに確かめる (cif.ts:405)。parseCif が LIMITS.maxTotalAtoms と照らす total には small.asym.atoms.length しか足さない (187)。詰め込んだ原子はブロックの数だけ積み上がり、全体の上限が効かない。
-
-影響: 20 万原子に必要なのは約 1000 原子と 192 個の操作 (数十 KB)。そのブロックを並べると、ファイル 1MB 程度で数百万〜1 千万個の原子オブジェクト (GB 級) ができ、タブのメモリを使い切る。
-
-検証: smallMolecule は、atoms × ops > 200,000 のときだけ充填をやめる (cif.ts:405)。対称操作は MAX_SYMOPS 192 個まで (:283・:401)。parseCif は total に small.asym.atoms.length だけを足し (:187)、LIMITS.maxTotalAtoms 250 万 (model.ts:125) と照らす (:204)。充填した packed の原子 (:448、配置ごとに原子のオブジェクトを作る) は数えない。1 ブロックは、約 1040 原子の行 (1 行 15 バイトほど) と 192 個の操作で約 18KB になり、20 万原子を生む。全体の上限が効くのは非対称単位の 250 万原子、つまり約 2400 ブロックで、そこまでに 4.8 億原子を作ることになる。実際には 100 ブロック (約 2MB) で 2000 万原子 (1 個 200 バイトとして約 4GB) になり、タブのメモリを使い切る。止める処理を探した: MoleculePreview.tsx:116 の fetchHead は LIMITS.maxBytes 96MB で、それより十分小さい。パースはメインスレッドで同期に走る (:118)。entries は全部 setFile で持つ。前の監査との関係: PA-209 で直したのは重複判定の計算量で、充填の原子数の上限 (893dbc7a からある) はその外。
-
-元の候補: FRONTPARSE-8
 
 ### SD-36 VOX の XYZI の個数をチャンクの長さと照らさず、次のチャンクの位置は contentSize で進めるので、後のチャンクが同じバイトを読み直し、ボクセル数がファイル長の 2 乗で増える
 

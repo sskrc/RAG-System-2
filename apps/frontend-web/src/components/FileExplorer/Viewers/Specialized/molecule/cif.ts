@@ -182,9 +182,9 @@ export function parseCif(text: string): MoleculeFile {
         }
         const f = findLoop(block, '_atom_site_fract_x');
         if (f) {
-            const small = smallMolecule(block, f);
+            const small = smallMolecule(block, f, LIMITS.maxTotalAtoms - total);
             if (!small) continue;
-            total += small.asym.atoms.length;
+            total += small.asym.atoms.length + (small.packed?.atoms.length ?? 0);
             const name = item(block, '_chemical_name_common') ?? item(block, '_chemical_name_systematic') ?? block.name;
             if (!title) title = name;
             entries.push({ label: block.name || String(entries.length + 1), mol: { ...small.asym, title: name } });
@@ -356,7 +356,13 @@ export function parseSymop(op: string): number[][] | null {
     return rows;
 }
 
-function smallMolecule(block: CifBlock, l: CifLoop): { asym: Molecule; packed?: Molecule } | null {
+/**
+ * `room` is how many atoms the whole file may still add (the file-wide ceiling
+ * minus what earlier blocks took). The unit cell is packed only when its atoms
+ * fit in what is left after the asymmetric unit, so the packed atoms of every
+ * block count against the one ceiling (SD-35).
+ */
+function smallMolecule(block: CifBlock, l: CifLoop, room: number): { asym: Molecule; packed?: Molecule } | null {
     const a = cifNum(item(block, '_cell_length_a')), b = cifNum(item(block, '_cell_length_b')), c = cifNum(item(block, '_cell_length_c'));
     const al = cifNum(item(block, '_cell_angle_alpha')) || 90, be = cifNum(item(block, '_cell_angle_beta')) || 90, ga = cifNum(item(block, '_cell_angle_gamma')) || 90;
     if (!(a > 0 && b > 0 && c > 0)) return null;
@@ -402,7 +408,7 @@ function smallMolecule(block: CifBlock, l: CifLoop): { asym: Molecule; packed?: 
         const m = parseSymop(opsLoop.values[r * opsLoop.tags.length + oc]);
         if (m) ops.push(m);
     }
-    if (ops.length <= 1 || atoms.length * ops.length > 200_000) return { asym };
+    if (ops.length <= 1 || atoms.length * ops.length > Math.min(200_000, room - atoms.length)) return { asym };
     const packed: Atom[] = [];
     const wrap = (t: number) => { const w = t - Math.floor(t); return w > 0.9999 ? 0 : w; };
     // Images closer than DUP_DIST are the same site. They are looked up in a
