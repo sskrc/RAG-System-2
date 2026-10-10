@@ -408,28 +408,17 @@ pub(super) async fn run_chat_request(
                             result.retryable = Some(false);
                         }
                     }
-                    ctx.file_operations.record(
-                        &call.name,
-                        &call.arguments,
-                        result.error.as_deref(),
-                    );
-                    if let Some(error) = result.error.as_deref() {
-                        ctx.repeat_guard.record_failure(signature.clone(), error);
-                    } else if result.auto_approved.is_some() {
-                        // An operation ran: storage is not what the earlier
-                        // failures saw.
-                        ctx.repeat_guard.forget();
-                    }
                     if tool_returned_error {
+                        ctx.note_failed_call(&call, signature.clone(), &result);
                         last_tool_turn_had_retryable_error =
                             result.retryable.unwrap_or(true) || last_tool_turn_had_retryable_error;
-                        ctx.failed_calls.push(json!({
-                            "tool": call.name,
-                            "tool_call_id": call.id,
-                            "arguments": call.arguments,
-                            "error": result.error.clone(),
-                            "retryable": result.retryable,
-                        }));
+                    } else {
+                        ctx.file_operations.record(&call.name, &call.arguments, None);
+                        if result.auto_approved.is_some() {
+                            // An operation ran: storage is not what the
+                            // earlier failures saw.
+                            ctx.repeat_guard.forget();
+                        }
                     }
                     if let Some(pending) = still_pending {
                         // 承認時はサーバー側に登録した内容だけを実行する
@@ -526,19 +515,9 @@ pub(super) async fn run_chat_request(
                     }
                     result.duration_ms = Some(started.elapsed().as_millis());
                     result.mode = Some(ctx.mode.clone());
-                    if let Some(error) = result.error.as_deref() {
-                        ctx.repeat_guard.record_failure(signature, error);
-                        ctx.file_operations.record(&call.name, &call.arguments, Some(error));
-                    }
+                    ctx.note_failed_call(&call, signature, &result);
                     last_tool_turn_had_retryable_error =
                         result.retryable.unwrap_or(true) || last_tool_turn_had_retryable_error;
-                    ctx.failed_calls.push(json!({
-                        "tool": call.name,
-                        "tool_call_id": call.id,
-                        "arguments": call.arguments,
-                        "error": result.error.clone(),
-                        "retryable": result.retryable,
-                    }));
                     let event = result.clone().into_event();
                     ctx.tool_trace.push(event.clone());
                     let _ = tx.send(event).await;
@@ -1040,7 +1019,7 @@ fn tool_error_hint(tool_name: &str, error: &str) -> Option<String> {
     }
 }
 
-fn retryable_tool_error_reprompt(ctx: &ChatSessionState) -> Value {
+pub(super) fn retryable_tool_error_reprompt(ctx: &ChatSessionState) -> Value {
     let last_failed = ctx
         .failed_calls
         .last()

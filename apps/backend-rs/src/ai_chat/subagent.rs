@@ -478,14 +478,8 @@ async fn run_subagent(run: &SubagentRun<'_>, spec: SubagentSpec, row: LlmModel) 
             };
             result.duration_ms = Some(call_started.elapsed().as_millis());
             result.mode = Some(ctx.mode.clone());
-            if let Some(error) = result.error.as_deref() {
-                ctx.repeat_guard.record_failure(signature, error);
-                ctx.failed_calls.push(json!({
-                    "tool": call.name,
-                    "tool_call_id": call.id,
-                    "arguments": call.arguments,
-                    "error": result.error.clone(),
-                }));
+            if result.error.is_some() {
+                ctx.note_failed_call(&call, signature, &result);
             } else {
                 if result.auto_approved.is_some() {
                     ctx.repeat_guard.forget();

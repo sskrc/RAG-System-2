@@ -209,6 +209,21 @@ fn image_upscale_source_parts(
     Ok((inode, source_uuid, source_path))
 }
 
+/// A failed edit as `dispatch_tool` hands it back. One made of the file's
+/// content is a result that carries both texts (`ToolResult::error_for_model`
+/// picks by the row); any other is the plain error, as before.
+fn edit_error_outcome(
+    call: &ParsedToolCall,
+    step: usize,
+    error: EditError,
+) -> Result<ToolResult, String> {
+    if error.file_free.is_some() {
+        Ok(ToolResult::err_of_file(&call.name, &call.id, step, &error))
+    } else {
+        Err(error.message)
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn dispatch_tool(
     state: &Arc<ApiState>,
@@ -440,7 +455,10 @@ pub(super) async fn dispatch_tool(
             let current = read_edit_text_for_inode(state, inode.as_ref())?;
             let expected_sha256 = sha256_text(&current);
             verify_read_before_edit(uid, target, &expected_sha256)?;
-            let outcome = prepare_edit_replace_text(&current, &call.arguments)?;
+            let outcome = match prepare_edit_replace_text(&current, &call.arguments) {
+                Ok(outcome) => outcome,
+                Err(error) => return edit_error_outcome(call, step, error),
+            };
             let (parent, name) = virtual_parent_and_name(target);
             let mut summary = format!(
                 "{target} の SEARCH/REPLACE を {} 箇所適用",
@@ -483,7 +501,10 @@ pub(super) async fn dispatch_tool(
             let expected_sha256 = sha256_text(&current);
             verify_read_before_edit(uid, target, &expected_sha256)?;
             let (new_content, start_line, end_line) =
-                prepare_edit_lines_text(&current, &call.arguments)?;
+                match prepare_edit_lines_text(&current, &call.arguments) {
+                    Ok(prepared) => prepared,
+                    Err(error) => return edit_error_outcome(call, step, error),
+                };
             let (parent, name) = virtual_parent_and_name(target);
             let summary = format!("{target} の {start_line}-{end_line} 行目を置換");
             let mut pending = pending_operation(

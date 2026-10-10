@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 22 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 21 件。
 
 ## 件数
 
@@ -23,7 +23,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
 | medium | 6 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
-| low | 16 | — |
+| low | 15 | — |
 
 出どころで分けると、次のとおり。
 
@@ -320,20 +320,6 @@ Drive の名前は `/`・制御文字・`..` を含められるが、list_entrie
 検証: list_entries (google_drive_backend.rs:497-511) と drive_file_to_inode (443-490) は file.name をそのまま使う。lookup (783-789) と readdir (791-793) も同じ名前。Drive の経路に validate_component_name の呼び手は無い (呼び手は upload・files・webdav・shares・ai_chat・local_fs_backend だけ、grep)。既定の get_children_metadata (common/metadata.rs:662-677) が entry.name を inode.name にし、opendir (vfs/dir.rs:40-50) のスナップショットから readdir (85-97) の reply.add に渡る。fuser は名前を検査しない。Linux の fs/fuse/readdir.c の parse_dirfile は、名前に '/' があるか長さが FUSE_NAME_MAX を超えると -EIO を返す (上流のソースの記憶。dev では試していない)。一覧は名前順 (511) なので、その名前より後ろの項目は readdir に出ず、ls と SMB の一覧は EIO で止まる。名前を知っていれば lookup は通る。Web の ZIP (walk_directory、files.rs:2757-) は Drive のファイルを get_read_path (storage/mod.rs:357-369、プールだけを見る) で引けずに飛ばす。そのため '/' や '..' の名前が ZIP の項目名に出ることは無い。SD-51 とは『木に入る名前が validate_component_name を通らない』型が同じ。ただし入口 (アプリの外の Drive の書き手と、FUSE の create・mkdir・rename) も影響 (FUSE の一覧の EIO と、ZIP の項目名) も別なので、重複ではない。
 
 元の候補: STORAGE-7
-
-### SD-66 confirm_reads の行でも、編集の道具の失敗の生のエラー (ファイルの行の引用) が workflow_state.failed_calls・再試行の催促・未完了の催促・同じ引数の拒否の文で渡り、edit_file_lines の expected_text の不一致は前置きが違って外れないので、ファイルの中身が読み取りのカード無しにモデルへ届く (SC-57 の修正が効いていない)
-
-- 攻撃者: 乗っ取られた AI ノード・AI ワーカー
-- 場所: `apps/backend-rs/src/ai_chat/prompt.rs:197-204`、`apps/backend-rs/src/ai_chat/fs_helpers.rs:587-620`、`apps/backend-rs/src/ai_chat/fs_helpers.rs:241-253`、`apps/backend-rs/src/ai_chat/prompt.rs:106-123`、`apps/backend-rs/src/ai_chat/runtime.rs:286-296`、`apps/backend-rs/src/ai_chat/runtime.rs:1033-1050`、`apps/backend-rs/src/ai_chat/loop_guard.rs:190-199`、`apps/backend-rs/src/ai_chat/fs_helpers.rs:360-399`、`apps/backend-rs/src/ai_chat/tools.rs:436-506`
-- 既知: SC-57 の修正の抜け (SR-25 の範囲)
-
-SC-57 の修正は tool_result_message の content と error だけを、confirm_reads の行なら without_quoted_file_text に通す。これは文が SEARCH_NOT_FOUND で始まるときだけ本文を外す。(0) 同じ tool_result_message の workflow_state.failed_calls は ctx.failed_calls を ai_visible_value (文字列 4,000 字) で入れ、そこには外す前の生の error が入っている。ループは ToolResult::err を作った直後に failed_calls へ push してから tool_result_message を呼ぶので、edit_file_replace の不一致のヒント (ファイルの行 600 字まで) は外した error と並んで、同じメッセージにそのまま載る。子 (subagent.rs) も同じ順。(1) edit_file_lines に expected_text を付けて外すと、assert_expected_lines_text が『実際の内容:\n<その行範囲の 600 字まで>』を返し、前置きが違うので content/error でも外れない。行範囲を変えて繰り返せばファイル全体になる。(2) 道具を呼ばない返答をすると、retryable_tool_error_reprompt が failed_calls.last() の生の error を user の役で、unfinished_work_reprompt が失敗の error を 200 字まで渡す。(3) edit_file_replace は search=replace にすると、見つかれば『置換後の内容が元ファイルと同じです』、無ければ SEARCH_NOT_FOUND、複数なら行番号を返すので、ターンを止めずに文字列の有無を当てられる。前提は verify_read_before_edit の read 記録 (uid とパスだけの鍵、どの会話・どの行でも 6 時間) だけ。
-
-影響: SR-25 が想定する乗っ取られた別ノードのモデルが、利用者が直近 6 時間に (どの会話・どの行でも) 読ませたテキストファイルの中身を、読み取りのカード無しに全部取り出せる (AI_EDIT_REQUIRE_READ=false なら見える全テキスト)。SC-57 で閉じたはずの経路が別の文で残っている。
-
-検証 (候補との違いあり): SC-57 の剥がしは prompt.rs:107-123 で tool_result の content と error だけに without_quoted_file_text (fs_helpers.rs:246-252) を掛け、これは starts_with(SEARCH_NOT_FOUND) のときだけ本文を外す。(0) 同じメッセージの workflow_state.failed_calls (prompt.rs:197-203、ai_visible_items(&ctx.failed_calls, 12) → ai_visible_value で文字列 4,000 字) には剥がす前の error が入る: runtime.rs:509-531 (Err 分岐) と 413-422 (Ok だが error) は failed_calls に result.error を push してから tool_result_message を呼ぶ。subagent.rs:481-498 も push → tool_result_message。edit_file_replace の不一致 (fs_helpers.rs:349-356) は『SEARCH_NOT_FOUND。<search_mismatch_hint: ファイルの行 600 字まで>』なので、content/error は剥がれても failed_calls に同じ本文が並ぶ。ToolResult::err (mod.rs:309-315) は content=error だが、failed_calls は別の写し。(1) assert_expected_lines_text (fs_helpers.rs:587-620) の Err は『expected_text が N〜M 行目の現内容と一致しません。実際の内容:\n<その行範囲 600 字>』で始まり SEARCH_NOT_FOUND でないので content/error でも外れない。tools.rs:477-484 は verify_read_before_edit の後に prepare_edit_lines_text を呼ぶ。(2) runtime.rs:286-296 + 1033-1050 retryable_tool_error_reprompt は failed_calls.last() を丸ごと user の役で渡し、loop_guard.rs:173-199 unfinished_work_reprompt は ledger の error を 200 字 (edit 系は loop_guard.rs:109 で記録される)。error_is_permanent (util.rs:35-56) はこれらの文を retryable と見る。(3) edit_file_replace で search=replace にすると、一致すれば fs_helpers.rs:393-395『置換後の内容が元ファイルと同じです』、無ければ SEARCH_NOT_FOUND、複数なら行番号 (360-368) で、有無の当て物になる。違い (追加の経路): (4) loop_guard.rs RepeatGuard::refusal は同じ署名が 2 回失敗すると『同じ引数の … 前回のエラー: <生の error 400 字>』を返し、これも前置きが違うので剥がれない。前提は safety.rs:148-176 verify_read_before_edit の read 記録で、鍵は (uid, パス) だけ・TTL 6 時間 (safety.rs:108-110)、記録は別の会話・別の行の read_file (fs_helpers.rs:106) や承認した書き込み (operations.rs:28・1186) でも付く (SC-57 の『read の記録の鍵に会話を足す』は行わないと決めた)。テスト a_row_that_confirms_reads_is_not_shown_the_files_lines (prompt.rs:520-547) は failed_calls が空の ctx で content だけを見る。
-
-元の候補: CHAT-3
 
 ### SD-67 has_read は編集の道具 (edit_file_lines・edit_file_replace・write_file) を読み取りに数えないので、失敗のエラーが引用したファイルの本文が窓にあっても web_search がカードにならない (SC-51 の抜け)
 

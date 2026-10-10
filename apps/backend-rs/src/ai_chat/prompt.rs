@@ -103,23 +103,18 @@ pub(super) fn tool_result_message(result: &ToolResult, ctx: &ChatSessionState) -
             .to_string(),
         ),
     );
-    // On a row whose reads wait for a click, an edit's miss does not quote
-    // the file (SC-57).
-    let shown = |text: &str| {
-        if ctx.confirm_reads {
-            without_quoted_file_text(text)
-        } else {
-            text.to_string()
-        }
-    };
+    // On a row whose reads wait for a click, an edit's miss is the fixed
+    // sentence, not the file's lines (SC-57, SD-66). The error is the
+    // content of a failed call, so the two are told the same text.
+    let fixed = result.file_free_error_for(ctx.confirm_reads);
     visible.insert(
         "content".to_string(),
-        Value::String(ai_visible_text(&shown(&result.content), 24_000)),
+        Value::String(ai_visible_text(fixed.unwrap_or(&result.content), 24_000)),
     );
-    if let Some(error) = &result.error {
+    if let Some(error) = result.error_for_model(ctx.confirm_reads) {
         visible.insert(
             "error".to_string(),
-            Value::String(ai_visible_text(&shown(error), 4_000)),
+            Value::String(ai_visible_text(error, 4_000)),
         );
     }
     if let Some(retryable) = result.retryable {
@@ -528,11 +523,11 @@ mod tests {
         );
         set_pending_diff(&mut pending, "給与 900 万円\n", "x\n");
         let card = ToolResult::pending("edit_file_lines", "c1", 1, "置換".to_string(), pending);
-        let miss = ToolResult::err(
+        let miss = ToolResult::err_of_file(
             "edit_file_replace",
             "c2",
             1,
-            format!("{SEARCH_NOT_FOUND}。空白/インデントだけが異なる箇所が 1〜1 行目にあります。実際のテキスト:\n給与 900 万円\nread_file の内容と一致する文字列を search に指定してください。"),
+            &EditError::of_file(format!("{SEARCH_NOT_FOUND}。空白/インデントだけが異なる箇所が 1〜1 行目にあります。実際のテキスト:\n給与 900 万円\nread_file の内容と一致する文字列を search に指定してください。")),
         );
         let mut ctx = ChatSessionState::default();
         let shown = |result: &ToolResult, ctx: &ChatSessionState| tool_result_message(result, ctx)["content"].as_str().unwrap().to_string();
@@ -542,8 +537,45 @@ mod tests {
         assert!(!shown(&card, &ctx).contains("給与"), "{}", shown(&card, &ctx));
         assert!(shown(&card, &ctx).contains("added_lines"));
         let missed = shown(&miss, &ctx);
-        assert!(!missed.contains("給与") && missed.contains(SEARCH_NOT_FOUND), "{missed}");
+        assert!(!missed.contains("給与") && missed.contains(EDIT_NOT_APPLIED), "{missed}");
         card.pending_operation.as_ref().unwrap()["preview"]["diff"].as_str().unwrap();
+    }
+
+    /// SD-66: the fixed sentence is what a row whose reads wait for a click
+    /// is told in every place a failure is told again: the tool message (its
+    /// content, error and `workflow_state.failed_calls`), the repeat guard's
+    /// refusal, the reprompt for unfinished work and the retry reprompt. A
+    /// row that does not confirm reads gets the whole message in each.
+    #[test]
+    fn a_miss_of_the_file_reaches_the_model_as_one_sentence_in_every_place() {
+        let miss = ToolResult::err_of_file(
+            "edit_file_replace",
+            "c1",
+            1,
+            &EditError::of_file(format!("{SEARCH_NOT_FOUND}。類似する箇所 (3行目付近):\n3: 給与 900 万円")),
+        );
+        let call = ParsedToolCall {
+            id: "c1".to_string(),
+            name: "edit_file_replace".to_string(),
+            arguments: json!({"target": "/s.txt", "search": "x", "replace": "y"}),
+        };
+        let signature = call_signature(&call.name, &call.arguments);
+        for confirm_reads in [true, false] {
+            let mut ctx = ChatSessionState { confirm_reads, ..Default::default() };
+            // Twice: the second failure is what makes the guard refuse.
+            ctx.note_failed_call(&call, signature.clone(), &miss);
+            ctx.note_failed_call(&call, signature.clone(), &miss);
+            let told = [
+                ("tool message", tool_result_message(&miss, &ctx).to_string()),
+                ("repeat guard", ctx.repeat_guard.refusal(&call.name, &signature).unwrap()),
+                ("unfinished work", unfinished_work_reprompt(&ctx.file_operations, &[]).unwrap().to_string()),
+                ("retry reprompt", super::runtime::retryable_tool_error_reprompt(&ctx).to_string()),
+            ];
+            for (place, text) in &told {
+                assert_eq!(text.contains("給与"), !confirm_reads, "{place}: {text}");
+                assert_eq!(text.contains(EDIT_NOT_APPLIED), confirm_reads, "{place}: {text}");
+            }
+        }
     }
 
     #[test]

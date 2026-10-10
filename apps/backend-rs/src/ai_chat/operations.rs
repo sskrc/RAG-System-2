@@ -1104,7 +1104,11 @@ pub(super) async fn execute_edit_operation(
             }
             let content = read_edit_text_for_inode(state, inode.as_ref())?;
             assert_expected_hash(&content, expected_sha256)?;
-            let outcome = prepare_edit_replace_text(&content, args)?;
+            // What the model is told of the run is this text (`OperationRun`),
+            // and the file is the same as when the card was made, so a
+            // failure here is rare; it gets the sentence without the file.
+            let outcome = prepare_edit_replace_text(&content, args)
+                .map_err(|error| error.without_file().to_string())?;
             let (added, removed) = change_counts(&content, &outcome.text);
             apply_text_edit(state, uid, target, outcome.text).await?;
             Ok(json!({
@@ -1123,7 +1127,8 @@ pub(super) async fn execute_edit_operation(
             let inode = resolve_inode_by_path(state, target, uid).await?;
             let content = read_edit_text_for_inode(state, inode.as_ref())?;
             assert_expected_hash(&content, expected_sha256)?;
-            let (new_content, start_line, end_line) = prepare_edit_lines_text(&content, args)?;
+            let (new_content, start_line, end_line) = prepare_edit_lines_text(&content, args)
+                .map_err(|error| error.without_file().to_string())?;
             apply_text_edit(state, uid, target, new_content).await?;
             Ok(json!({
                 "status": "executed",

@@ -241,14 +241,53 @@ fn cap_snippet_chars(text: &str, max_chars: usize) -> String {
 /// file.
 pub(super) const SEARCH_NOT_FOUND: &str = "SEARCH ブロックに一致する文字列が見つかりません";
 
-/// `message` without the file's text a miss's hint quotes, for a row whose
-/// reads wait for a click: the hint gave it the file's current lines with
-/// none (security-review-2026-10-07.md SC-57).
-pub(super) fn without_quoted_file_text(message: &str) -> String {
-    if message.starts_with(SEARCH_NOT_FOUND) && message.len() > SEARCH_NOT_FOUND.len() {
-        format!("{SEARCH_NOT_FOUND}。read_file の内容と一致する文字列を search に指定してください。")
-    } else {
-        message.to_string()
+/// What a row whose reads wait for a click is told of an edit that did not
+/// apply because of what the file holds, whichever way it did not: no quoted
+/// lines, no line numbers, and no sign of which of the misses it was. A
+/// different sentence for "no match", "two matches" and "no change" let the
+/// model test guesses at the file's text without a card, and a miss that
+/// quoted the file gave it the lines outright (security-review-2026-10-10.md
+/// SD-66; SC-57 cut the quotation of one kind by its first words and left
+/// the rest).
+pub(super) const EDIT_NOT_APPLIED: &str = "編集を適用できませんでした。read_file で今の内容を確かめ、search (または行範囲と expected_text) を指定し直してください。";
+
+/// A failed edit, with the sentence for the model that holds nothing of the
+/// file where the failure is made of the file's content. The type carries
+/// both because the loop that tells the model decides which one by the row
+/// (`confirm_reads`): the screen and the log are told the whole of it, a row
+/// whose reads wait for a click only the fixed sentence, in every place the
+/// failure is told again (the tool result, `failed_calls`, the repeat guard,
+/// the ledger of unfinished work).
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct EditError {
+    pub message: String,
+    /// `Some` when `message` quotes the file, names a line number, or says
+    /// which kind of miss it was.
+    pub file_free: Option<&'static str>,
+}
+
+impl EditError {
+    /// A failure made of what the file holds.
+    pub(super) fn of_file(message: impl Into<String>) -> Self {
+        Self { message: message.into(), file_free: Some(EDIT_NOT_APPLIED) }
+    }
+
+    /// The text that is safe wherever the model may be told it: the fixed
+    /// sentence for a failure of the file, else the message.
+    pub(super) fn without_file(&self) -> &str {
+        self.file_free.unwrap_or(&self.message)
+    }
+}
+
+impl From<String> for EditError {
+    fn from(message: String) -> Self {
+        Self { message, file_free: None }
+    }
+}
+
+impl std::fmt::Display for EditError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
     }
 }
 
@@ -338,22 +377,22 @@ pub(super) fn apply_edit_replace_blocks(
     text: &str,
     blocks: &[(String, String)],
     replace_all: bool,
-) -> Result<EditReplaceOutcome, String> {
+) -> Result<EditReplaceOutcome, EditError> {
     let mut updated = text.to_string();
     let mut replacements = 0usize;
     let mut strategies = Vec::new();
     for (search, replace) in blocks {
         if search.is_empty() {
-            return Err("SEARCH ブロックが空です".to_string());
+            return Err("SEARCH ブロックが空です".to_string().into());
         }
         let Some(hits) = locate(&updated, search, replace) else {
             let base = SEARCH_NOT_FOUND.to_string();
-            return Err(match search_mismatch_hint(&updated, search) {
+            return Err(EditError::of_file(match search_mismatch_hint(&updated, search) {
                 Some(hint) => format!(
                     "{base}。{hint}\nread_file の内容と一致する文字列を search に指定してください。"
                 ),
                 None => base,
-            });
+            }));
         };
         if hits.matches.len() > 1 && !replace_all {
             let lines = hits
@@ -362,10 +401,10 @@ pub(super) fn apply_edit_replace_blocks(
                 .map(|located| located.line.to_string())
                 .collect::<Vec<_>>()
                 .join(", ");
-            return Err(format!(
+            return Err(EditError::of_file(format!(
                 "SEARCH ブロックが {} 箇所に一致しました ({lines} 行目)。前後の行を含めて一意にするか replace_all=true を指定してください。",
                 hits.matches.len()
-            ));
+            )));
         }
         if hits.strategy != "exact" {
             strategies.push(hits.strategy);
@@ -387,14 +426,14 @@ pub(super) fn apply_edit_replace_blocks(
 pub(super) fn prepare_edit_replace_text(
     text: &str,
     args: &Value,
-) -> Result<EditReplaceOutcome, String> {
+) -> Result<EditReplaceOutcome, EditError> {
     let replace_all = as_bool(args.get("replace_all"))
         .or_else(|| as_bool(args.get("replaceAll")))
         .unwrap_or(false);
     let blocks = parse_edit_replace_blocks(args)?;
     let outcome = apply_edit_replace_blocks(text, &blocks, replace_all)?;
     if outcome.text == text {
-        return Err("置換後の内容が元ファイルと同じです".to_string());
+        return Err(EditError::of_file("置換後の内容が元ファイルと同じです"));
     }
     Ok(outcome)
 }
@@ -530,23 +569,25 @@ pub(super) fn replace_line_range(
     start_line: usize,
     end_line: usize,
     replacement: &str,
-) -> Result<String, String> {
+) -> Result<String, EditError> {
     if start_line < 1 || end_line < start_line {
         return Err(
-            "start_line/end_line は 1-based で start_line <= end_line にしてください".to_string(),
+            "start_line/end_line は 1-based で start_line <= end_line にしてください"
+                .to_string()
+                .into(),
         );
     }
     let newline = preferred_newline(text);
     // The lines read_file numbered: a lone `\r` does not end one (PA-118).
     let lines = super::lines::lines_with_endings(text);
     if lines.is_empty() && start_line != 1 {
-        return Err("空ファイルに対しては start_line=1 のみ指定できます".to_string());
+        return Err(EditError::of_file("空ファイルに対しては start_line=1 のみ指定できます"));
     }
     let line_count = lines.len().max(1);
     if start_line > line_count || end_line > line_count {
-        return Err(format!(
+        return Err(EditError::of_file(format!(
             "行範囲がファイル行数を超えています (行数: {line_count})"
-        ));
+        )));
     }
 
     let mut replacement_text = replacement.to_string();
@@ -589,7 +630,7 @@ fn assert_expected_lines_text(
     start_line: usize,
     end_line: usize,
     expected: &str,
-) -> Result<(), String> {
+) -> Result<(), EditError> {
     if expected.trim().is_empty() {
         return Ok(());
     }
@@ -611,10 +652,10 @@ fn assert_expected_lines_text(
             .to_string()
     };
     if normalize(&actual) != normalize(expected) {
-        return Err(format!(
+        return Err(EditError::of_file(format!(
             "expected_text が {start_line}〜{end_line} 行目の現内容と一致しません。実際の内容:\n{}\nread_file で行番号を確認し直してください。",
             cap_snippet_chars(&actual, 600)
-        ));
+        )));
     }
     Ok(())
 }
@@ -622,7 +663,7 @@ fn assert_expected_lines_text(
 pub(super) fn prepare_edit_lines_text(
     text: &str,
     args: &Value,
-) -> Result<(String, usize, usize), String> {
+) -> Result<(String, usize, usize), EditError> {
     let start_line = usize_arg_any(args, &["start_line", "start"])?.unwrap_or(0);
     let end_line = usize_arg_any(args, &["end_line", "end"])?.unwrap_or(start_line);
     if let Some(expected) = string_arg_exact(args, "expected_text") {
@@ -631,7 +672,7 @@ pub(super) fn prepare_edit_lines_text(
     let replacement = replacement_line_text(args);
     let updated = replace_line_range(text, start_line, end_line, &replacement)?;
     if updated == text {
-        return Err("行置換後の内容が元ファイルと同じです".to_string());
+        return Err(EditError::of_file("行置換後の内容が元ファイルと同じです"));
     }
     Ok((updated, start_line, end_line))
 }
@@ -1488,7 +1529,7 @@ mod tests {
     fn edit_replace_rejects_multiple_matches_without_replace_all() {
         let args = json!({"search": "foo", "replace": "bar"});
         let error = prepare_edit_replace_text("foo foo", &args).unwrap_err();
-        assert!(error.contains("2 箇所"));
+        assert!(error.message.contains("2 箇所"));
 
         let args = json!({"search": "foo", "replace": "bar", "replace_all": true});
         let outcome = prepare_edit_replace_text("foo foo", &args).unwrap();
@@ -1516,8 +1557,8 @@ mod tests {
             &json!({"search": "x", "replace": "y"}),
         )
         .unwrap_err();
-        assert!(ambiguous.contains("2 箇所"), "{ambiguous}");
-        assert!(ambiguous.contains("2, 4 行目"), "{ambiguous}");
+        assert!(ambiguous.message.contains("2 箇所"), "{ambiguous}");
+        assert!(ambiguous.message.contains("2, 4 行目"), "{ambiguous}");
 
         let all = prepare_edit_replace_text(
             "a\n  x\nb\n    x\n",
@@ -1585,16 +1626,19 @@ beta = 20
         assert!(
             prepare_edit_replace_text("text", &json!({"search": "", "replace": "x"}))
                 .unwrap_err()
+                .message
                 .contains("空です")
         );
         assert!(
             prepare_edit_replace_text("text", &json!({"search": "missing", "replace": "x"}))
                 .unwrap_err()
+                .message
                 .contains("見つかりません")
         );
         assert!(
             prepare_edit_replace_text("text", &json!({"search": "text", "replace": "text"}))
                 .unwrap_err()
+                .message
                 .contains("同じです")
         );
     }
@@ -1623,8 +1667,8 @@ beta = 20
             &json!({"search": "let total = 99;", "replace": "let total = 0;"}),
         )
         .unwrap_err();
-        assert!(error.contains("見つかりません"));
-        assert!(error.contains("let total = 10;"));
+        assert!(error.message.contains("見つかりません"));
+        assert!(error.message.contains("let total = 10;"));
     }
 
     #[test]
@@ -1641,8 +1685,8 @@ beta = 20
             &json!({"start_line": 2, "end_line": 2, "replacement": "TWO", "expected_text": "three"}),
         )
         .unwrap_err();
-        assert!(error.contains("expected_text"));
-        assert!(error.contains("two"));
+        assert!(error.message.contains("expected_text"));
+        assert!(error.message.contains("two"));
     }
 
     #[test]
@@ -1660,13 +1704,53 @@ beta = 20
             &json!({"start_line": 3, "end_line": 3, "replacement": "x"})
         )
         .unwrap_err()
+        .message
         .contains("行範囲"));
         assert!(prepare_edit_lines_text(
             "a\n",
             &json!({"start_line": 1, "end_line": 1, "replacement": "a\n"})
         )
         .unwrap_err()
+        .message
         .contains("同じです"));
+    }
+
+    /// SD-66: every way an edit can miss because of what the file holds has
+    /// the one fixed sentence for a row whose reads wait for a click, with
+    /// none of the file's text, line numbers or counts; a failure that says
+    /// nothing of the file (a missing argument, an empty search) has none.
+    #[test]
+    fn a_miss_of_the_file_has_one_sentence_that_holds_nothing_of_it() {
+        let text = "給与 900 万円\n賞与 100 万円\n給与 900 万円\n";
+        let replace = |args: Value| prepare_edit_replace_text(text, &args).unwrap_err();
+        let lines = |args: Value| prepare_edit_lines_text(text, &args).unwrap_err();
+        let misses = [
+            replace(json!({"search": "給与 800 万円", "replace": "x"})),
+            replace(json!({"search": "給与 900 万円", "replace": "x"})),
+            replace(json!({"search": "賞与 100 万円", "replace": "賞与 100 万円"})),
+            replace(json!({"search": "万円", "replace": "x"})),
+            lines(json!({"start_line": 2, "end_line": 2, "replacement": "x", "expected_text": "給与 900 万円"})),
+            lines(json!({"start_line": 9, "end_line": 9, "replacement": "x"})),
+            lines(json!({"start_line": 2, "end_line": 2, "replacement": "賞与 100 万円\n"})),
+            prepare_edit_lines_text("", &json!({"start": 3, "replacement": "x"})).unwrap_err(),
+        ];
+        for miss in &misses[..] {
+            assert_eq!(miss.file_free, Some(EDIT_NOT_APPLIED), "{}", miss.message);
+            assert_eq!(miss.without_file(), EDIT_NOT_APPLIED);
+        }
+        // The kinds the message tells apart are not told apart by the sentence.
+        assert!(misses[0].message != misses[1].message);
+        assert!(!EDIT_NOT_APPLIED.chars().any(|c| c.is_ascii_digit()));
+        assert!(!EDIT_NOT_APPLIED.contains("給与"));
+        // These say nothing of the file.
+        for plain in [
+            replace(json!({"search": "", "replace": "x"})),
+            replace(json!({"replace": "x"})),
+            lines(json!({"start_line": 0, "replacement": "x"})),
+        ] {
+            assert_eq!(plain.file_free, None, "{}", plain.message);
+            assert_eq!(plain.without_file(), plain.message);
+        }
     }
 
     #[test]
@@ -1678,6 +1762,7 @@ beta = 20
         assert!(
             prepare_edit_lines_text("", &json!({"start": 2, "replacement": "hello"}))
                 .unwrap_err()
+                .message
                 .contains("空ファイル")
         );
     }

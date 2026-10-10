@@ -259,6 +259,11 @@ struct ToolResult {
     operation_result: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     raw: Option<Value>,
+    /// `error` told without what it quotes of a file, when it quotes any
+    /// (`EditError`). What the model is told on a row whose reads wait for a
+    /// click; the screen and the trace keep `error` whole. Not sent.
+    #[serde(skip)]
+    file_free_error: Option<String>,
 }
 
 impl ToolResult {
@@ -303,6 +308,7 @@ impl ToolResult {
             auto_approved: None,
             operation_result: None,
             raw: None,
+            file_free_error: None,
         }
     }
 
@@ -313,6 +319,28 @@ impl ToolResult {
         out.error = Some(error);
         out.retryable = Some(true);
         out
+    }
+
+    /// An edit that did not apply because of what the file holds.
+    fn err_of_file(tool: &str, call_id: &str, step: usize, error: &fs_helpers::EditError) -> Self {
+        let mut out = Self::err(tool, call_id, step, error.message.clone());
+        out.file_free_error = error.file_free.map(str::to_string);
+        out
+    }
+
+    /// The failure as the model is told it. A row whose reads wait for a
+    /// click is not told what the failure quotes of a file: that is a read
+    /// without a card (security-review-2026-10-10.md SD-66). Every place the
+    /// loop keeps a failure for the model asks here, so the same text is
+    /// told in each.
+    fn error_for_model(&self, confirm_reads: bool) -> Option<&str> {
+        let error = self.error.as_deref()?;
+        Some(self.file_free_error_for(confirm_reads).unwrap_or(error))
+    }
+
+    /// The sentence that stands in for the error, if one does on this row.
+    fn file_free_error_for(&self, confirm_reads: bool) -> Option<&str> {
+        self.file_free_error.as_deref().filter(|_| confirm_reads)
     }
 
     fn pending(
@@ -409,6 +437,31 @@ struct ChatSessionState {
     /// The row wants each read confirmed: what an edit card shows of the
     /// file (its diff, a near match) is the user's, not the model's (SC-57).
     confirm_reads: bool,
+}
+
+impl ChatSessionState {
+    /// Keeps a failed call where the loop tells the model of it again: the
+    /// ledger of unfinished work, the repeat guard (whose refusal repeats the
+    /// last error) and `failed_calls` (the next tool message's workflow state
+    /// and the retry reprompt). All three get the one text this row is told
+    /// (`ToolResult::error_for_model`); each of them used to take `error`
+    /// whole, and a miss that quoted the file went out through them after
+    /// the tool result itself had been cut (security-review-2026-10-10.md
+    /// SD-66).
+    fn note_failed_call(&mut self, call: &ParsedToolCall, signature: String, result: &ToolResult) {
+        let Some(error) = result.error_for_model(self.confirm_reads).map(str::to_string) else {
+            return;
+        };
+        self.file_operations.record(&call.name, &call.arguments, Some(&error));
+        self.repeat_guard.record_failure(signature, &error);
+        self.failed_calls.push(json!({
+            "tool": call.name,
+            "tool_call_id": call.id,
+            "arguments": call.arguments,
+            "error": error,
+            "retryable": result.retryable,
+        }));
+    }
 }
 
 mod approval;
