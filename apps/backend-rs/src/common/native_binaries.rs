@@ -138,8 +138,22 @@ fn is_executable_file(path: &Path) -> bool {
     }
 }
 
+/// A command for a probe (`--help`, `--list-devices`, `nvidia-smi`, `rocminfo`,
+/// `ldconfig`): started with an emptied environment, as every other child of
+/// the backend and the workers is (`common::process::clear_environment`). The
+/// probes read no input of anyone's, so nothing here crosses a boundary by
+/// itself; but in the index worker and the Whisper service the environment
+/// holds the internal token, the AI token and the Qdrant key, and a probe
+/// reaches the native bundle, the GPU driver and what it reads
+/// (security-review-2026-10-10.md SD-44).
+fn probe_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    let mut command = Command::new(program);
+    crate::common::process::clear_environment(&mut command);
+    command
+}
+
 fn command_succeeds(program: &str, args: &[&str]) -> bool {
-    Command::new(program)
+    probe_command(program)
         .args(args)
         .output()
         .map(|output| output.status.success())
@@ -147,7 +161,7 @@ fn command_succeeds(program: &str, args: &[&str]) -> bool {
 }
 
 fn ldconfig_has_library(library_name: &str) -> bool {
-    let Ok(output) = Command::new("ldconfig").arg("-p").output() else {
+    let Ok(output) = probe_command("ldconfig").arg("-p").output() else {
         return false;
     };
     if !output.status.success() {
@@ -205,7 +219,7 @@ fn parse_compute_caps(output: &str) -> Vec<f32> {
 fn nvidia_max_compute_cap() -> Option<f32> {
     static CACHE: OnceLock<Option<f32>> = OnceLock::new();
     *CACHE.get_or_init(|| {
-        let output = Command::new("nvidia-smi")
+        let output = probe_command("nvidia-smi")
             .args(["--query-gpu=compute_cap", "--format=csv,noheader"])
             .output()
             .ok()
@@ -285,7 +299,7 @@ fn openvino_accelerator_available() -> bool {
 }
 
 fn rocm_arch_hint() -> Option<&'static str> {
-    let output = Command::new("rocminfo").output().ok()?;
+    let output = probe_command("rocminfo").output().ok()?;
     if !output.status.success() {
         return None;
     }
@@ -677,7 +691,7 @@ fn run_probe_command(
     selection: &NativeBinarySelection,
     args: &[&str],
 ) -> Result<(std::process::ExitStatus, String), String> {
-    let mut command = Command::new(&selection.executable_path);
+    let mut command = probe_command(&selection.executable_path);
     command
         .args(args)
         .stdin(Stdio::null())
@@ -1074,6 +1088,32 @@ pub fn llama_runtime_library_path(selection: &NativeBinarySelection) -> Option<S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// SD-44: a probe starts with an emptied environment: none of the
+    /// backend's keys, the GPU runtimes' variables and the locale kept.
+    #[test]
+    fn a_probe_starts_with_an_emptied_environment() {
+        const SECRET: &str = "RAG_SD44_PROBE_INTERNAL_TOKEN";
+        crate::common::env::set_for_test(SECRET, Some("a-full-token"));
+        crate::common::env::set_for_test("CUDA_VISIBLE_DEVICES", Some("1"));
+        let output = probe_command("sh").args(["-c", "echo \"[${RAG_SD44_PROBE_INTERNAL_TOKEN-unset}][${CUDA_VISIBLE_DEVICES-unset}]\""]).output().unwrap();
+        crate::common::env::set_for_test(SECRET, None);
+        crate::common::env::set_for_test("CUDA_VISIBLE_DEVICES", None);
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "[unset][1]");
+        assert!(command_succeeds("sh", &["-c", "exit 0"]));
+        assert!(!command_succeeds("sh", &["-c", "exit 1"]));
+    }
+
+    /// Every program the probes start goes through `probe_command`.
+    #[test]
+    fn every_probe_goes_through_probe_command() {
+        let text = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/common/native_binaries.rs")).unwrap();
+        let starts = crate::common::source_scan::production_lines(&text)
+            .into_iter()
+            .filter(|(_, line)| line.contains("Command::new(") && !line.trim_start().starts_with("//"))
+            .count();
+        assert_eq!(starts, 1, "only probe_command starts a process here");
+    }
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
     use std::sync::Mutex;

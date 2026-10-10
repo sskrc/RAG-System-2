@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 47 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 46 件。
 
 ## 件数
 
@@ -23,7 +23,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
 | medium | 10 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
-| low | 37 | — |
+| low | 36 | — |
 
 出どころで分けると、次のとおり。
 
@@ -317,20 +317,6 @@ POST /ai/chat はターンを tokio::spawn で切り離して走らせ (runtime.
 検証: 公開の共有: load_public_share_record (api/shares.rs:927-948) は sharing_enabled・get_share・is_share_valid (期限)・ensure_share_cookie だけ。load_public_share (shares.rs:1117-1151) は作成者の uid で check_visible (shares.rs:1145)。check_visible (api/util.rs:191-212) は is_admin_uid → 物理ストレージの迂回 → inode.is_visible_by_owner_or_acl(uid) (common/inode.rs:279-287、owner_uid の一致・ACL の uid の文字列・`*`) → ゴーストの可視性で、uid が NSS に居るかは見ない。ACL の主体は uid の文字列と `*` だけで、グループを NSS で引き直す分岐も無い (uid_is_member_of の呼び手は vfs/attr.rs:258 と files.rs:3443 だけ)。したがって去った利用者の持ち物と、その uid を名指しした ACL・`*` の物は通り続ける (管理者の判定は NSS のグループなので外れ、管理者の素通しは無くなる)。書き込み: upload_public_share_file (shares.rs:2088-) は load_public_share_record と allow_write の後、作成者 (scope の owner) で書く。公開ページ: pages.rs:440-447 は page.owner_uid で check_visible するだけ。SC-33 の end_sessions_of (auth.rs:404-409)・sweep_departed_sessions (auth.rs:447-470) はセッションの行・管理者の付与・長い接続だけで、shares・pages の表に触れない。docs/sharing.md にも『作成者が去った後の共有』の記述は無い (grep)。管理者は一覧 (shares.rs:225 で管理者には全件の token) から 1 件ずつ消せる。
 
 元の候補: AUTH-3
-
-### SD-44 ネイティブのバイナリの起動時のプローブ (--help・--list-devices) と nvidia-smi・rocminfo・ldconfig は環境を空にせずに動き、索引ワーカー (rag-index) と whisper サービス (rag-ai) では親の鍵 (内部トークン・AI トークン・Qdrant の鍵) を子に渡す。root のバックエンドでは環境を空にしても守るものは増えない
-
-- 攻撃者: サーバー上のローカルの非特権ユーザー
-- 場所: `apps/backend-rs/src/common/native_binaries.rs:676`、`apps/backend-rs/src/common/native_binaries.rs:141`、`apps/backend-rs/src/common/native_binaries.rs:934`、`apps/backend-rs/src/common/process.rs:233`、`apps/backend-rs/src/api/mod.rs:396`
-- 既知: prs/security-review-fixes-2026-10-06.md の『気づいた別の問題』(763 行、ネイティブのプローブ)。前回の『見ていない範囲』
-
-run_probe_command (native_binaries.rs:676) は Command::new(executable_path) に GGML_BACKEND_STATE_DIR を外し LD_LIBRARY_PATH を足すだけで、process::clear_environment (process.rs:233、SR-38 で子の環境を許可の表に絞る部品) を通さない。command_succeeds (141)・ldconfig・nvidia-smi・rocminfo も同じ。バックエンドは起動時に warm_resolution_cache (mod.rs:396 → native_binaries.rs:934) でこれを root のまま走らせ、状態の画面とチャットの問い合わせでも走る。索引ワーカー (rag-index) と whisper サービス (rag-ai) の中でも同じ。
-
-影響: 細工できる入力は無いので、単独では境界を越えない。ただしプローブの経路 (ネイティブのバンドル・GPU ドライバ・それが読む設定) のどこかに欠陥があれば、root で全部の鍵を持った状態になる。分けた uid の設計 (SR-37・SR-44) と揃っていない多層防御の穴。
-
-検証 (候補との違いあり): run_probe_command (common/native_binaries.rs:676-) は Command::new(executable_path) に env_remove(GGML_BACKEND_STATE_DIR) と llama.cpp の LD_LIBRARY_PATH を足すだけで env_clear も process::clear_environment (common/process.rs:233-249) も通らない。command_succeeds (native_binaries.rs:141-147)・ldconfig_has_library (149-) も同じ。env_clear / clear_environment の呼び手は converter.rs:518・convert_broker.rs:434・embedding_native.rs:268・rag_index_worker/child.rs:42 だけ (grep)。プローブを走らせるのは: バックエンドの起動時 (api/mod.rs:396 warm_resolution_cache)・状態の画面とチャット (ai_chat/status_payload.rs:395-420・rag_search.rs:941・startup_benchmarks.rs)・索引ワーカー (rag_index_worker/qdrant.rs:96・whisper.rs:251)・llama-native-launcher (bin/llama-native-launcher.rs:35-49)。バックエンドは自分の環境から秘密を消さない (common/env.rs の set/remove だけ、起動時の消去は無い)。候補との違い: (a) root のバックエンドのプローブは root の子なので、環境を空にしても /etc/rag-system/backend.env (0600 root) と /proc を読めることに変わりは無く、『鍵を全部持ったまま root で走る』の害は環境の継承でなく root で動くこと自体 (fix の後半の Converter で動かす案だけが効く)。環境の継承に意味があるのは rag-index と rag-ai の中で、索引ワーカーは forbid_inspection で dump 不可にして子の環境を空にしている (SR-38) のに、プローブの子だけが内部トークン・AI トークン・QDRANT_API_KEY を持つ。(b) プローブは細工できる入力を読まない (決まった引数、入力のファイル無し)。本番の native-stack はペイロードの展開で root:root・umask 022 (async-setup.sh:2235-2251、SR-82) なので、非特権のローカルの利用者は差し替えられない。dev は /opt/rag-system がホストのリポジトリ (SC-79 の残り)。prs/security-review-fixes-2026-10-06.md の SR-38 の節で『細工できる入力を読まず、信頼できるバイナリを決まった引数で動かすだけ』として意図して外し、『気づいた別の問題』で『同じ clear_environment に寄せると表がそろう』と残したもの。堅牢化の low のまま。
-
-元の候補: AUTH-5
 
 ### SD-45 AI トークンを既定のヘッダに持つ ai_client を、AI のサービスでない SearXNG と Qdrant への要求にも使うので、AI ゲートウェイの鍵がそれらのコンテナ (と、外の SearXNG を指す構成ではその運営者) に渡る
 

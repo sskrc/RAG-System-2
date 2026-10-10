@@ -12,7 +12,7 @@
 | 2 | マークダウンと外部の読み込み | 6 | 6 |
 | 3 | 共有と公開ページ | 8 | 8 |
 | 4 | ファイル API・アップロード・共同編集 | 6 | 6 |
-| 5 | 変換器と子プロセス | 12 | 8 |
+| 5 | 変換器と子プロセス | 12 | 9 |
 | 6 | ループバックの口と送信元 | 6 | 0 |
 | 7 | 認証とセッション | 8 | 0 |
 | 8 | AI チャット | 11 | 0 |
@@ -20,7 +20,7 @@
 | 10 | ストレージ・FUSE | 6 | 0 |
 | 11 | ビューアのパーサ | 14 | 14 |
 | 12 | 構築と配置 | 3 | 0 |
-| 計 | | 95 | 48 |
+| 計 | | 95 | 49 |
 
 ## 進め方
 
@@ -151,7 +151,7 @@
 | SD-20 | medium | yt-dlp の後処理を止め (取得だけ)、結合と音声の取り出しはネットワークの無い別の Converter で行う | ✅ |
 | SD-61 | low | rag-convert@・rag-index・rag-ai のユニットに `SystemCallFilter=@system-service` と RestrictNamespaces を足す。バックエンドの変換器は共通部品 3 に加えて、ユーザー名前空間を作れないようにする | ⬜ |
 | SD-62 | low | rag_convert_run の最初に、自分が PID 名前空間の 1 番であることを確かめ、違えば断る。セットアップで systemd の版 (257 以上) を確かめる | ⬜ |
-| SD-44 | low | ネイティブのプローブ (run_probe_command・command_succeeds) に process::clear_environment を通す | ⬜ |
+| SD-44 | low | ネイティブのプローブ (run_probe_command・command_succeeds) に process::clear_environment を通す | ✅ |
 | SD-64 | low | stdio の MCP の起動を「root のうちに env で環境を空にする → setpriv で rag-mcp に降りる → サーバー」の順にする。呼び出しの後に rag-mcp の残りのプロセスを止める | ⬜ |
 
 ## 段 6: ループバックの口と送信元
