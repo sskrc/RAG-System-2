@@ -435,9 +435,10 @@ pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
         )
         // Shares (Internal)
         .merge(shares::internal_router())
-        // PUT reads its own body, up to BODY_LIMIT_FILE, after the file and
-        // the caller's Write are checked (SR-88); a layer here would read
-        // as a limit it no longer is.
+        // PUT reads its own body, up to BODY_LIMIT_FILE (a JSON save: the
+        // collaborative editor's size, SD-9), after the file and the
+        // caller's Write are checked (SR-88); a layer here would read as a
+        // limit it no longer is.
         .route(
             "/api/v1/internal/files/:uuid",
             get(files::get_file_content).put(files::update_file_content),
@@ -730,7 +731,10 @@ pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
         .route("/api/v1/internal/fs/upload/init", post(upload::upload_init))
         .route(
             "/api/v1/internal/fs/upload/chunk/:upload_id",
-            // Chunks are 10 MB (web) and 4 MB (mobile), held in memory.
+            // Chunks are 10 MB (web) and 4 MB (mobile). The handler streams
+            // the body to the session's directory after the session's owner
+            // is known, and holds it to `upload::chunk_body_limit` itself
+            // (SD-9); this layer is only the ceiling the route has always had.
             post(upload::upload_chunk).layer(DefaultBodyLimit::max(BODY_LIMIT_LARGE_JSON)),
         )
         .route(

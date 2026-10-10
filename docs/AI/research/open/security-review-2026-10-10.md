@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 61 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 60 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
-| medium | 20 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
+| medium | 19 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
 | low | 41 | — |
 
 出どころで分けると、次のとおり。
@@ -145,20 +145,6 @@ SC-8 の修正の check_document_size は `get_or_insert_text("monaco").len()` (
 検証: editor_collab.rs:347-355 check_document_size は get_or_insert_text("monaco").len() (yrs-0.24.0 types/text.rs:160-162 で Branch::content_len、見える文字数) だけを比べる。apply_doc_updates (editor_collab.rs:700-726) は Update::decode_v1 → apply_update の後にこの検査だけを通し、受け取った updates をそのまま event_tx.send する。yrs-0.24.0 block.rs:508-512 は TypePtr::Named の親を store.get_or_create_type で作るので、別の名前の root 型への項目はそのまま doc に残り、検査に数えられない。既に当てた更新の再送は doc を変えずに検査を通り、全文が DocUpdate として broadcast (容量 512、editor_collab.rs:34) に載る。tokio-1.52.3 sync/broadcast.rs:1712-1718 は全受信者が読むまで slot の値を落とさない。handle_editor_socket の select (editor_collab.rs:1243-1344) は send_json_message の await 中は broadcast_rx.recv を呼ばないので、読まない相手の接続 1 本で 512 通が残る。1 通は 16 MiB まで (editor_collab.rs:1369・1442-1443)、受け取りは接続ごとに 10 秒 400 通・約 32 MiB (editor_collab.rs:357-386) で、接続の本数の上限は無い。保存は monaco の文字列だけを書くので膨らんだ分はファイルに出ない。
 
 元の候補: FILES-5
-
-### SD-9 PUT files/:uuid の JSON の形は 1 GiB まで丸ごとメモリに読んで String に解析し、チャンクのアップロードはセッションの持ち主を確かめる前に 64 MiB をメモリに読む。どちらも同時本数の上限が無い
-
-- 攻撃者: 一般ユーザー
-- 場所: `apps/backend-rs/src/api/files.rs:1976`、`apps/backend-rs/src/api/files.rs:1996`、`apps/backend-rs/src/api/upload.rs:489`、`apps/backend-rs/src/api/upload.rs:494`、`apps/backend-rs/src/api/mod.rs:734`
-- 既知: SR-88 (方針の表と違うところ) / SC-2 の型
-
-update_file_content は本文を一時ファイルに受けた後、Content-Type が JSON なら std::fs::read で丸ごと読み (最大 BODY_LIMIT_FILE = 1 GiB)、serde で String に解析し、replace_file_contents に渡す。1 要求で 2 GiB 程度を持ち、並列の本数に上限が無い。upload_chunk は `body: Bytes` の取り出しでハンドラの前に最大 64 MiB を読み、その後で ensure_upload_session_owner を見る。前回の型 2 (1 要求の上限はあるが同時の上限が無い) の残り。
-
-影響: 自分のファイルに書ける一般ユーザー (誰でも自分のファイルを持つ) が、1 GiB の JSON の PUT を数本並べるだけでバックエンドのメモリを数 GiB 単位で取り、Web・WebDAV・FUSE のプロセスを OOM にできる。チャンクの方は upload_id を知らなくても 64 MiB ずつ取れる。
-
-検証: files.rs:1976-1990 は上限を BODY_LIMIT_FILE (api/mod.rs:215、1 GiB) にして StagedBody で一時ファイルに受け、files.rs:1993-1999 で JSON なら std::fs::read で全部を Vec に読み、serde_json で UpdateFileRequest (content: String) に解析して replace_file_contents に渡す (1 要求で最大およそ 2 GiB)。write_denial (files.rs:1969-1975) の後なので届くのは書けるファイルを持つ認証済みの利用者 (誰でも自分のファイルを持つ)。prs 10-06:527 は『型 1 ではない』として残したが、remaining.md の確定した制限には無い。upload_chunk (upload.rs:489-495) は引数の `body: Bytes` で、ルートの DefaultBodyLimit (api/mod.rs:732-734、BODY_LIMIT_LARGE_JSON 64 MiB) までをハンドラの前にメモリに読み、ensure_upload_session_owner (upload.rs:497-499) はその後。両ルートとも auth_middleware の内側 (api/mod.rs:441-444・730-735) で、同時本数・利用者ごとの上限は無い。
-
-元の候補: FILES-7
 
 ### SD-10 上書きのアップロードは削除の認可 (中身ごと) を本文を読む前に 1 回だけ取り、取り込みの後は名前が同じ inode を指していれば見直さずに delete_name で再帰に消すので、本文を送る間に他人が入れた見えない物や取り消された権限を見ずに消せる
 

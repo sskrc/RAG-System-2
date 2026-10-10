@@ -2053,6 +2053,13 @@ pub struct UpdateFileRequest {
     pub content: String,
 }
 
+/// How many JSON saves of `PUT /files/:uuid` are parsed at once (SD-9): each
+/// holds the text it makes, up to the JSON limit.
+fn json_content_slots() -> &'static tokio::sync::Semaphore {
+    static SLOTS: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
+    SLOTS.get_or_init(|| tokio::sync::Semaphore::new(4))
+}
+
 /// `PUT /files/:uuid` — replace a file's contents.
 ///
 /// Accepts either the legacy JSON body `{"content": "<text>"}` (text editors,
@@ -2099,7 +2106,14 @@ pub async fn update_file_content(
         Some(status) => return (status, "File not found").into_response(),
     }
 
-    let limit = super::BODY_LIMIT_FILE as u64;
+    // The JSON form is a text editor's save: the same size the editor opens
+    // for (SD-9). It is parsed into a String, so a 1 GiB body of it held
+    // about 2 GiB per request; the raw form is only copied from the file.
+    let limit = if is_json {
+        super::editor_collab::collab_save_body_limit()
+    } else {
+        super::BODY_LIMIT_FILE as u64
+    };
     let declared = headers
         .get(axum::http::header::CONTENT_LENGTH)
         .and_then(|value| value.to_str().ok())
@@ -2113,13 +2127,28 @@ pub async fn update_file_content(
     };
 
     // Off the async threads: the JSON form is parsed from the staged file,
-    // the raw form is copied from it into the blob in place.
+    // the raw form is copied from it into the blob in place. Only a few
+    // parses run at once, each holding the text it makes.
+    let _parse_slot = if is_json {
+        match json_content_slots().acquire().await {
+            Ok(permit) => Some(permit),
+            Err(_) => {
+                staged.discard().await;
+                return (StatusCode::SERVICE_UNAVAILABLE, "Try again").into_response();
+            }
+        }
+    } else {
+        None
+    };
     let metadata = state.metadata.clone();
     let (ino, payload) = (inode.id, staged.payload.clone());
     let replaced = tokio::task::spawn_blocking(move || {
         if is_json {
-            let raw = std::fs::read(&payload).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-            let parsed = serde_json::from_slice::<UpdateFileRequest>(&raw)
+            // Read from the file as it is parsed: reading it whole first
+            // held the body twice.
+            let file = std::fs::File::open(&payload)
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            let parsed = serde_json::from_reader::<_, UpdateFileRequest>(std::io::BufReader::new(file))
                 .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid JSON payload: {}", e)))?;
             metadata.replace_file_contents(ino, parsed.content.as_bytes())
         } else {
@@ -5567,6 +5596,54 @@ mod put_body_tests {
         assert_eq!(put(1001, uuid(&private), json, b"{not json").await, (StatusCode::BAD_REQUEST, true));
         assert_eq!(std::fs::read(pool.join(uuid(&private))).unwrap(), b"from json");
         assert_eq!(state.metadata.get_inode_by_uuid(&uuid(&private)).unwrap().unwrap().id, private.id);
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    /// SD-9: the JSON form is held to the size the editor opens for (it was
+    /// the 1 GiB of a raw body, parsed into a String); the raw form keeps its
+    /// larger cap, and both are checked while the body is read, not only by
+    /// the declared length.
+    #[tokio::test]
+    async fn a_json_save_is_held_to_the_editors_size() {
+        let (state, pool) = crate::api::test_support::test_state_with_pool();
+        let source = pool.join("upload");
+        std::fs::write(&source, b"old").unwrap();
+        let file = state
+            .metadata
+            .import_file(ROOT_INODE, "doc.txt", &source, 1001, 1001, 0o644, Acl::default(), None)
+            .unwrap();
+        let uuid = file.file_uuid.clone().unwrap();
+        let limit = crate::api::editor_collab::collab_save_body_limit();
+        assert!(limit < super::super::BODY_LIMIT_FILE as u64);
+
+        let put = |json: bool, declared: Option<u64>, body: Vec<u8>| {
+            let (state, uuid) = (state.clone(), uuid.clone());
+            async move {
+                let mut headers = as_user(1001);
+                if json {
+                    headers.insert("content-type", "application/json".parse().unwrap());
+                }
+                if let Some(declared) = declared {
+                    headers.insert("content-length", declared.to_string().parse().unwrap());
+                }
+                let request = axum::http::Request::put("/").body(axum::body::Body::from(body)).unwrap();
+                update_file_content(headers, Path(uuid), State(state), request).await.into_response().status()
+            }
+        };
+        // Declared past the JSON limit: refused. The raw form takes the same.
+        assert_eq!(put(true, Some(limit + 1), b"{}".to_vec()).await, StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(put(false, Some(limit + 1), b"raw".to_vec()).await, StatusCode::OK);
+        // Not declared: refused while it is written.
+        let mut body = br#"{"content":""#.to_vec();
+        body.resize(limit as usize + 1, b'x');
+        assert_eq!(put(true, None, body).await, StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(std::fs::read(pool.join(&uuid)).unwrap(), b"raw", "a refused save changes nothing");
+        // Up to the limit it is parsed and saved.
+        let mut body = br#"{"content":""#.to_vec();
+        body.resize(limit as usize - 2, b'x');
+        body.extend_from_slice(b"\"}");
+        assert_eq!(put(true, None, body).await, StatusCode::OK);
+        assert_eq!(std::fs::read(pool.join(&uuid)).unwrap().len(), limit as usize - 14);
         let _ = std::fs::remove_dir_all(&pool);
     }
 }

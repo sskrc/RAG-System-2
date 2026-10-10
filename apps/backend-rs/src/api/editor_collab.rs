@@ -1468,7 +1468,7 @@ pub async fn websocket_events(
 /// a file of at most `collab_max_bytes`. Four times that leaves room for the
 /// base64 and the edits a session accumulates; never below the socket's own
 /// message cap.
-fn collab_save_body_limit() -> u64 {
+pub(crate) fn collab_save_body_limit() -> u64 {
     collab_max_bytes()
         .saturating_mul(4)
         .max(EDITOR_WS_MAX_MESSAGE_BYTES as u64)

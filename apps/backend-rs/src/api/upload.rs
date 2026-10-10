@@ -1,6 +1,5 @@
 use super::util::extract_uid;
 use crate::common::inode::{Acl, FileKind, Inode};
-use axum::body::Bytes;
 use axum::{
     extract::{Multipart, Path as AxumPath, Query, State},
     http::StatusCode,
@@ -486,12 +485,23 @@ pub struct ChunkQuery {
     pub index: u32,
 }
 
+/// The largest chunk the route takes: the setting, and never past the
+/// route's own 64 MiB (`BODY_LIMIT_LARGE_JSON`), which was the cap while the
+/// body was read into memory.
+fn chunk_body_limit() -> u64 {
+    (upload_max_chunk_bytes() as u64).min(super::BODY_LIMIT_LARGE_JSON as u64)
+}
+
+/// A chunk goes to the session's directory as it arrives. It was a `Bytes`
+/// argument: up to 64 MiB read into memory before the session's owner was
+/// looked at, for any upload id, from any number of requests at once
+/// (security-review-2026-10-10.md SD-9).
 pub async fn upload_chunk(
     headers: axum::http::HeaderMap,
     State(_state): State<Arc<super::ApiState>>,
     AxumPath(upload_id): AxumPath<String>,
     Query(query): Query<ChunkQuery>,
-    body: Bytes,
+    request: axum::extract::Request,
 ) -> impl IntoResponse {
     let uid = extract_uid(&headers);
     let temp_dir = upload_temp_dir(&upload_id);
@@ -505,23 +515,67 @@ pub async fn upload_chunk(
         )
             .into_response();
     }
-    if body.len() > upload_max_chunk_bytes() {
+    let limit = chunk_body_limit();
+    let declared = headers
+        .get(axum::http::header::CONTENT_LENGTH)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<u64>().ok());
+    if declared.is_some_and(|length| length > limit) {
         return (StatusCode::PAYLOAD_TOO_LARGE, "Chunk too large").into_response();
     }
-    if let Err(response) = DiskFloor::enter(body.len() as u64) {
-        return response.into_response();
-    }
+    let mut floor = match DiskFloor::enter(declared.unwrap_or(0)) {
+        Ok(floor) => floor,
+        Err(response) => return response.into_response(),
+    };
 
+    // Written beside the chunk under another name and renamed when whole, so
+    // a body that stops half way never leaves a short chunk to be combined.
     let chunk_path = temp_dir.join(query.index.to_string());
-    if let Err(e) = tokio::fs::write(&chunk_path, &body).await {
-        return (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("Failed to write chunk: {}", e),
-        )
-            .into_response();
+    let partial = temp_dir.join(format!("{}.part", query.index));
+    let written = write_body_to_file(request.into_body(), &partial, limit, &mut floor).await;
+    let refusal = match written {
+        Ok(_) => tokio::fs::rename(&partial, &chunk_path).await.err().map(|e| {
+            (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to write chunk: {e}")).into_response()
+        }),
+        Err(response) => Some(response),
+    };
+    if let Some(response) = refusal {
+        let _ = tokio::fs::remove_file(&partial).await;
+        return response;
     }
 
     StatusCode::OK.into_response()
+}
+
+/// A request body written to `path` as it arrives, past `limit` bytes refused
+/// with 413 (what is written is the caller's to remove). Returns the length.
+async fn write_body_to_file(
+    body: axum::body::Body,
+    path: &FsPath,
+    limit: u64,
+    floor: &mut DiskFloor,
+) -> Result<u64, axum::response::Response> {
+    use tokio_stream::StreamExt;
+    let internal = |e: std::io::Error| {
+        (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to write chunk: {e}")).into_response()
+    };
+    let mut file = File::create(path).await.map_err(internal)?;
+    let mut stream = body.into_data_stream();
+    let mut received: u64 = 0;
+    while let Some(piece) = stream.next().await {
+        // A client that stops half way is not a server error.
+        let piece = piece.map_err(|e| {
+            (StatusCode::BAD_REQUEST, format!("Failed to read the request body: {e}")).into_response()
+        })?;
+        received += piece.len() as u64;
+        if received > limit {
+            return Err((StatusCode::PAYLOAD_TOO_LARGE, "Chunk too large").into_response());
+        }
+        floor.wrote(piece.len() as u64).map_err(IntoResponse::into_response)?;
+        file.write_all(&piece).await.map_err(internal)?;
+    }
+    file.sync_all().await.map_err(internal)?;
+    Ok(received)
 }
 
 #[derive(serde::Deserialize)]
@@ -1562,6 +1616,91 @@ mod overwrite_tests {
             .unwrap();
         let year = state.metadata.lookup(ROOT_INODE, "2026").unwrap().unwrap();
         assert_eq!(state.metadata.lookup(year, "09").unwrap(), Some(made));
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+}
+
+#[cfg(test)]
+mod chunk_upload_tests {
+    use super::*;
+    use crate::api::test_support::test_state_with_pool;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    fn as_user(uid: u32) -> axum::http::HeaderMap {
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert("X-User-ID", uid.to_string().parse().unwrap());
+        headers
+    }
+
+    /// A body that records whether anything read it.
+    fn watched(read: &Arc<AtomicBool>, bytes: &'static [u8]) -> axum::body::Body {
+        let read = read.clone();
+        axum::body::Body::from_stream(futures::stream::once(async move {
+            read.store(true, Ordering::SeqCst);
+            Ok::<_, std::io::Error>(axum::body::Bytes::from_static(bytes))
+        }))
+    }
+
+    /// SD-9: a chunk is looked at for its session's owner before its body is
+    /// read (it was a `Bytes` argument: 64 MiB in memory for any upload id),
+    /// and it goes to the session's directory as it arrives, whole or not at
+    /// all.
+    #[tokio::test]
+    async fn a_chunk_is_refused_before_its_body_is_read_and_streamed_to_the_session() {
+        let (state, pool) = test_state_with_pool();
+        let init = upload_init(
+            as_user(0),
+            State(state.clone()),
+            Json(UploadInitRequest { filename: "big.bin".into(), parent_id: crate::common::metadata::ROOT_INODE, path: None }),
+        )
+        .await
+        .into_response();
+        assert_eq!(init.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(init.into_body(), usize::MAX).await.unwrap();
+        let upload_id = serde_json::from_slice::<serde_json::Value>(&body).unwrap()["upload_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        let send = |uid: u32, id: &str, index: u32, declared: Option<u64>, bytes: &'static [u8]| {
+            let (state, id) = (state.clone(), id.to_string());
+            async move {
+                let read = Arc::new(AtomicBool::new(false));
+                let mut headers = as_user(uid);
+                if let Some(declared) = declared {
+                    headers.insert("content-length", declared.to_string().parse().unwrap());
+                }
+                let request = axum::http::Request::post("/").body(watched(&read, bytes)).unwrap();
+                let status = upload_chunk(headers, State(state), AxumPath(id), Query(ChunkQuery { index }), request)
+                    .await
+                    .into_response()
+                    .status();
+                (status, read.load(Ordering::SeqCst))
+            }
+        };
+
+        // Someone else's session, and one that does not exist: not read.
+        assert_eq!(send(1001, &upload_id, 0, None, b"x").await, (StatusCode::NOT_FOUND, false));
+        assert_eq!(send(0, "no-such-session", 0, None, b"x").await, (StatusCode::NOT_FOUND, false));
+        // Declared past the chunk limit, or an index past the limit: not read.
+        let past = chunk_body_limit() + 1;
+        assert_eq!(send(0, &upload_id, 0, Some(past), b"x").await, (StatusCode::PAYLOAD_TOO_LARGE, false));
+        assert_eq!(send(0, &upload_id, MAX_UPLOAD_CHUNKS, None, b"x").await, (StatusCode::BAD_REQUEST, false));
+
+        // The owner's chunk is written under its index, with nothing left over.
+        assert_eq!(send(0, &upload_id, 3, None, b"chunk three").await, (StatusCode::OK, true));
+        let dir = upload_temp_dir(&upload_id);
+        assert_eq!(std::fs::read(dir.join("3")).unwrap(), b"chunk three");
+        assert!(!dir.join("3.part").exists());
+
+        // A body past the limit while it is written is 413 and leaves no chunk.
+        let mut floor = DiskFloor::enter(0).unwrap();
+        let refused = write_body_to_file(axum::body::Body::from(vec![b'x'; 11]), &dir.join("9.part"), 10, &mut floor).await;
+        assert_eq!(refused.err().unwrap().status(), StatusCode::PAYLOAD_TOO_LARGE);
+        let written = write_body_to_file(axum::body::Body::from(vec![b'x'; 10]), &dir.join("8.part"), 10, &mut floor).await;
+        assert_eq!(written.ok(), Some(10));
+
+        cleanup_temp_dir(&dir).await;
         let _ = std::fs::remove_dir_all(&pool);
     }
 }
