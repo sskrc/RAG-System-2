@@ -23,7 +23,7 @@ import type {
     Footprint, LayerBucket, Pad, PcbDoc, PcbText, Track, Via, Zone,
 } from './kicadPcb';
 import { symXform, XP, type SchComp, type SchDoc, type SchSeg } from './kicadSch';
-import { parseXml, xAttr, xKid, xKids, xNum, type XmlNode } from './xmlLite';
+import { findBreadthFirst as findDeep, parseXml, xAttr, xKid, xKids, xNum, type XmlNode } from './xmlLite';
 
 /** EAGLE's 16-colour default palette, in layer-colour index order. */
 const PALETTE = [
@@ -83,17 +83,6 @@ function readLayers(root: XmlNode): Map<number, EagleLayer> {
         });
     }
     return out;
-}
-
-/** Breadth-first descendant lookup; `<layers>` sits under `<drawing>`. */
-function findDeep(n: XmlNode, tag: string): XmlNode | null {
-    const queue = [...n.children];
-    while (queue.length) {
-        const c = queue.shift() as XmlNode;
-        if (c.tag === tag) return c;
-        queue.push(...c.children);
-    }
-    return null;
 }
 
 interface RotSpec { deg: number; mirror: boolean }

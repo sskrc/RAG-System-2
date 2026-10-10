@@ -45,6 +45,11 @@ export function parseXml(src: string): XmlNode {
     const n = src.length;
     const root: XmlNode = { tag: '#document', attrs: {}, children: [], text: '' };
     const stack: XmlNode[] = [root];
+    // How many open elements of each name are on the stack. A close tag with
+    // no open element of its name is dropped without looking: walking the
+    // whole stack for it, once per stray close tag, was depth x close tags
+    // (SD-39).
+    const open = new Map<string, number>();
 
     const cur = () => stack[stack.length - 1];
 
@@ -90,9 +95,12 @@ export function parseXml(src: string): XmlNode {
             const end = src.indexOf('>', i);
             const name = src.slice(i + 2, end < 0 ? n : end).trim();
             i = end < 0 ? n : end + 1;
-            for (let s = stack.length - 1; s > 0; s--) {
-                if (stack[s].tag === name) { stack.length = s; break; }
-            }
+            if (!open.get(name)) continue;
+            let s = stack.length - 1;
+            for (; s > 0 && stack[s].tag !== name; s--) open.set(stack[s].tag, open.get(stack[s].tag)! - 1);
+            // stack[s] is the element being closed.
+            open.set(name, open.get(name)! - 1);
+            stack.length = s;
             continue;
         }
 
@@ -107,7 +115,7 @@ export function parseXml(src: string): XmlNode {
         if (!tag) continue;
         const node: XmlNode = { tag, attrs: sp < 0 ? {} : readAttrs(inner.slice(sp)), children: [], text: '' };
         cur().children.push(node);
-        if (!selfClose) stack.push(node);
+        if (!selfClose) { stack.push(node); open.set(tag, (open.get(tag) ?? 0) + 1); }
     }
     return root.children[0] ?? EMPTY;
 }
@@ -145,11 +153,21 @@ export const xKid = (n: XmlNode | null | undefined, tag: string): XmlNode | null
 /** First descendant with this tag, breadth-first. */
 export function xFind(n: XmlNode | null | undefined, tag: string): XmlNode | null {
     if (!n) return null;
-    const queue = [...n.children];
-    while (queue.length) {
-        const c = queue.shift() as XmlNode;
+    return findBreadthFirst(n, tag);
+}
+
+/**
+ * Breadth-first descendant lookup. The queue is walked by an index: `shift()`
+ * on a long array moves everything that is left, once per node, and
+ * `push(...children)` passes every child as an argument, which fails outright
+ * for an element with a few hundred thousand of them (SD-39).
+ */
+export function findBreadthFirst(n: XmlNode, tag: string): XmlNode | null {
+    const queue: XmlNode[] = n.children.slice();
+    for (let head = 0; head < queue.length; head++) {
+        const c = queue[head];
         if (c.tag === tag) return c;
-        queue.push(...c.children);
+        for (let i = 0; i < c.children.length; i++) queue.push(c.children[i]);
     }
     return null;
 }

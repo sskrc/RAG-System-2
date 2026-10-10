@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 78 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 77 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 1 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
-| medium | 29 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
+| medium | 28 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
 | low | 48 | — |
 
 出どころで分けると、次のとおり。
@@ -536,21 +536,6 @@ niftiLayout は nx×ny×nz×nvol×bytes ≤ 1GB だけを確かめる。断面�
 検証 (候補との違いあり): uncertain を詰めた。niftiLayout (niftiParser.ts:275-297) は、nx·ny·nz·nvol·bytes ≤ MAX_VOXEL_BYTES 1GB (:99・:290) だけを見る。断面 1 枚の大きさには上限が無い。SlicePane の draw (NiftiPreview.tsx:96-125) は、W×H の off-screen canvas・new ImageData(W,H)・new Float32Array(W*H) を作り、extractSlice と renderScalar (render.ts:51-62) で W×H 画素を回す。UINT8 で nz=1 なら、1 画素あたり、体積の 1 バイトに対して ImageData 4 + Float32 4 = 8 バイトを確保する。データは実在が要る (niftiParser.ts:312-314 の TRUNCATED)。ただ .nii.gz なら 0 埋めは約 1000 分の 1 に縮み、展開の上限 MAX_INFLATED_BYTES は 1GB (gzip.ts:11)。細部の違い: 最大の 2^30 画素 (32768² 付近) では、ImageData の 4·W·H が 32 ビットを超える。Blink は確保の前に RangeError を投げると見られ、それはビューアの ErrorBoundary に落ちてエラーの表示になる (low 相当)。害が大きいのはその手前で、例えば 16384×16384×1 (体積 256MB、.gz で数百 KB) では ImageData 1GB + Float32Array 1GB を確保し、再描画 (窓の調整・断面の移動) のたびに 2.7e8 画素を 2 回回す。ブラウザでは動かしていないので、落ちるか、確保できて毎回数秒止まるかは、端末のメモリによる。止める処理を探した: fetchNifti は 1GB で切るだけ。fitSlice は表示の縮尺だけで、バッファは原寸のまま作る。前の監査との関係: PA-211 (取得の上限) の外。
 
 元の候補: FRONTPARSE-11
-
-### SD-39 xmlLite の閉じタグの巻き戻しと findDeep/xFind の shift の幅優先が要素数の 2 乗になり、大きさの上限が無いので、数 MB の細工した EAGLE XML でタブが 1 分以上固まる
-
-- 攻撃者: 細工したファイルを置く人
-- 場所: `apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/ic/xmlLite.ts:93`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/ic/xmlLite.ts:146`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/ic/eagleXml.ts:89`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/ic/eagleXml.ts:978`
-
-閉じタグは毎回スタックを深い方から全段比べて一致を探す (一致しなければ全段を見て終わる)。閉じていない開きタグを積んだ後に一致しない閉じタグが並ぶと、閉じタグの数 × 深さ回の比較になる。findDeep/xFind は queue.shift() と queue.push(...children) で幅優先に回り、大きな配列では shift が配列のコピーになり、子が非常に多いと push の引数の展開が RangeError になる。parseEagleTree はこれを最大 3 回呼ぶ。
-
-影響: 数百 KB で数秒〜十数秒止まる。数千バイトでは目立たない。
-
-検証 (候補との違いあり): uncertain を詰めた。parseXml の閉じタグ (xmlLite.ts:89-97) は、名前が一致するまでスタックを深い方から全段比べる。一致しなければ全段を見て終わる。閉じていない開きタグを N 個積んだ後に一致しない閉じタグを M 個置くと、N×M 回の比較になる。同じループを node で再現して測ると、N=4 万・M=3 万 (約 340KB) で 2.0 秒。2 乗なので 1MB で約 20 秒、2MB で約 75 秒になる。findDeep (eagleXml.ts:89-96) と xFind (xmlLite.ts:146-154) は、queue.shift() で幅優先に回る。V8 は大きな配列 (large object space) の shift を左詰めの memmove で行うので、O(n) になる。根の直下に 25 万個の子 (約 1MB) を置くと、node で findDeep 1 回が 3.4 秒。board も schematic も無いファイルでは、parseEagleTree (eagleXml.ts:975-985) が findDeep を 2 回とも最後まで回す。子が十数万を超える節では、`queue.push(...c.children)` の展開が RangeError になり、エラーの表示になる (2 乗の道とは別の結果)。止める処理を探した: EcadPreview.tsx:163-166 は全体を読み、大きさの上限は無い。パースはメインスレッドで同期に走る。細部の違い: finder は『数百 KB で数秒〜十数秒』としたが、上限が無いので数 MB で分の単位になる。普通の大きなライブラリ (.lbr) でも、幅優先の列が 3 万を超えると shift が O(n) になり、数秒かかり得る (実物では測っていない)。
-
-severity の見直し (low → medium): low → medium。EcadPreview に大きさの上限が無く、2 乗の仕事なので、ファイルを大きくすれば止まる時間をいくらでも延ばせる (2MB で 1 分を超える)。『数秒の遅れ』ではなく、細工したファイルでタブが固まる型。
-
-元の候補: FRONTPARSE-14
 
 ### SD-40 無認証の構成を PUBLIC_BIND_ADDRESS=127.0.0.1 に限らせる SC-77 の検査は LXD の proxy の待ち受けしか見ず、コンテナの Caddy は全アドレスで待つので、LXD のブリッジのアドレスからホストのローカルの利用者や同じブリッジのコンテナが管理者として入れる
 
