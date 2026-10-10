@@ -766,8 +766,8 @@ mod tests {
     /// SC-39, SC-64: a share's listener hears of its own photos only, and of
     /// no scan, invalidation or similarity change no photo is behind. Who
     /// signed in hears a scan or an invalidation without the library's
-    /// numbers (an admin with them), and a move only when it sees some of
-    /// the photos moved, counted as it sees them.
+    /// numbers (an admin with them), and a move as the signal alone, for
+    /// everyone (SD-27: counting for each stream was a catalog scan each).
     #[test]
     fn library_news_reaches_listeners_without_the_librarys_numbers() {
         use super::events::{photo_event_as_seen_by, photo_event_relevant};
@@ -795,10 +795,14 @@ mod tests {
         assert!(heard(1000, &in_a_share, dropped.clone()).is_none());
         assert!(matches!(heard(1000, &everywhere, dropped), Some(PhotoEvent::DerivativesInvalidated { count: 0, .. })));
 
-        // Both photos are at the top: 1000 and 2000 see one each, 3000 none.
+        // A move is the signal alone: no one is counted, and no one counts
+        // photos for each stream that listens (SD-27).
         let moved = PhotoEvent::AssetsMoved { old_path: "/old".into(), new_path: "/".into(), count: 2 };
-        assert!(matches!(heard(1000, &everywhere, moved.clone()), Some(PhotoEvent::AssetsMoved { count: 1, .. })));
-        assert!(heard(3000, &everywhere, moved).is_none());
+        for uid in [1000, 3000, 0] {
+            assert!(matches!(heard(uid, &everywhere, moved.clone()), Some(PhotoEvent::AssetsMoved { count: 0, .. })), "{uid}");
+        }
+        let elsewhere = PhotoEvent::AssetsMoved { old_path: "/x".into(), new_path: "/y".into(), count: 2 };
+        assert!(heard(1000, &in_a_share, elsewhere).is_none(), "a move outside the share's root");
 
         // 1000 sees its photo; the share of /album does not hold it.
         let people = PhotoEvent::PeopleChanged {

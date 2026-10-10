@@ -14,11 +14,67 @@ pub async fn stream_photo_events(
     }
 
     let uid = extract_uid(&headers);
+    // A stream is a subscriber to every event of the process, and the cost of
+    // judging each one for it is its own: how many one user keeps open is
+    // bounded (SD-27).
+    let slot = match PhotoStreamSlot::take(uid) {
+        Ok(slot) => slot,
+        Err(response) => return response,
+    };
     let rx = state.event_tx.subscribe();
-    let stream = photo_event_stream(state, uid, query, rx);
+    let stream = photo_event_stream(state, uid, query, rx).map(move |item| {
+        // Held for as long as the stream is.
+        let _held = &slot;
+        item
+    });
     Sse::new(stream)
         .keep_alive(axum::response::sse::KeepAlive::default())
         .into_response()
+}
+
+/// How many photo event streams one signed-in user may have open at once: a
+/// gallery in a few tabs, with room to spare.
+const PHOTO_STREAMS_PER_USER: usize = 16;
+
+fn photo_stream_counts() -> &'static std::sync::Mutex<HashMap<u32, usize>> {
+    static COUNTS: std::sync::OnceLock<std::sync::Mutex<HashMap<u32, usize>>> = std::sync::OnceLock::new();
+    COUNTS.get_or_init(Default::default)
+}
+
+/// One open photo event stream of `uid`, counted until it is dropped (with
+/// the stream).
+struct PhotoStreamSlot(u32);
+
+impl PhotoStreamSlot {
+    fn take(uid: u32) -> Result<Self, axum::response::Response> {
+        Self::take_within(uid, PHOTO_STREAMS_PER_USER)
+    }
+
+    fn take_within(uid: u32, limit: usize) -> Result<Self, axum::response::Response> {
+        let mut counts = photo_stream_counts().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let open = counts.entry(uid).or_insert(0);
+        if *open >= limit {
+            return Err((
+                StatusCode::TOO_MANY_REQUESTS,
+                "Too many event streams are open; close one and retry",
+            )
+                .into_response());
+        }
+        *open += 1;
+        Ok(Self(uid))
+    }
+}
+
+impl Drop for PhotoStreamSlot {
+    fn drop(&mut self) {
+        let mut counts = photo_stream_counts().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(open) = counts.get_mut(&self.0) {
+            *open = open.saturating_sub(1);
+            if *open == 0 {
+                counts.remove(&self.0);
+            }
+        }
+    }
 }
 
 pub(crate) fn photo_event_stream(
@@ -206,8 +262,8 @@ pub(crate) fn photo_event_relevant(
         // Directory moves are rare and rewrite many paths at once; every
         // listener reloads rather than reasoning about old/new prefixes here
         // -- except a scoped (public share) listener, who only hears about
-        // moves inside its own subtree. Who sees none of the photos moved
-        // hears nothing ([`photo_event_as_seen_by`]).
+        // moves inside its own subtree. What it hears is the signal and no
+        // number ([`photo_event_as_seen_by`]).
         PhotoEvent::AssetsMoved {
             old_path, new_path, ..
         } => query.scope_root.as_deref().is_none_or(|root| {
@@ -333,9 +389,13 @@ fn seen_people_and_clusters(
 /// An event [`photo_event_relevant`] let through, as `uid` hears it, or
 /// nothing. The counts of a scan and of dropped derivatives are the whole
 /// library's, and a move's count was every photo below the folder, whoever's
-/// (security-review-2026-10-07.md SC-64): an admin hears them; anyone else
-/// hears a scan or an invalidation without them, and a move only when it
-/// sees some of the photos moved, with that many.
+/// (security-review-2026-10-07.md SC-64): an admin hears the scan's and the
+/// invalidation's; anyone else hears them without. A move is heard as the
+/// signal alone, for everyone. Counting what each listener sees below the
+/// folder made every rename a scan of the photo catalog for each open stream,
+/// on the thread that serves the web API, and anyone could cause it by
+/// renaming a folder of their own (SD-27). The gallery reloads on the signal
+/// and reads no number from it.
 pub(crate) fn photo_event_as_seen_by(
     state: &crate::api::ApiState,
     uid: u32,
@@ -357,42 +417,12 @@ pub(crate) fn photo_event_as_seen_by(
             old_path,
             new_path,
             ..
-        } => {
-            // A share counts within itself; a move out of it still tells
-            // its listener to reload, with nothing to count.
-            let counted = match query.scope_root.as_deref() {
-                Some(root) if path_is_under(&new_path, root) => Some(new_path.as_str()),
-                Some(root) if path_is_under(root, &new_path) => Some(root),
-                Some(_) => None,
-                None => Some(new_path.as_str()),
-            };
-            let count = counted.map_or(0, |path| visible_photos_under(state, uid, path));
-            (count > 0 || query.scope_root.is_some()).then_some(PhotoEvent::AssetsMoved {
-                old_path,
-                new_path,
-                count,
-            })
-        }
+        } => Some(PhotoEvent::AssetsMoved {
+            old_path,
+            new_path,
+            count: 0,
+        }),
         other => Some(people_event_as_seen_by(state, uid, other)),
-    }
-}
-
-/// How many photos at or below `path` `uid` sees.
-fn visible_photos_under(state: &crate::api::ApiState, uid: u32, path: &str) -> usize {
-    match state.photo_store.count_assets_for_index_catalog(
-        Some(uid),
-        asset_visibility_filter(state, uid),
-        &CatalogScope::Directory(path.to_string()),
-    ) {
-        Ok(counted) => {
-            counted.visible.max(0) as usize
-                + counted
-                    .foreign
-                    .iter()
-                    .filter(|asset| asset_visible(state, asset, uid))
-                    .count()
-        }
-        Err(_) => 0,
     }
 }
 
@@ -660,5 +690,27 @@ mod scope_tests {
             assert!(!json.contains("/home/bob") && !json.contains("uuid-secret"), "{json}");
             assert!(!json.contains("readers") && !json.contains("20002"), "{json}");
         }
+    }
+}
+
+#[cfg(test)]
+mod stream_slot_tests {
+    use super::*;
+
+    /// SD-27: one user keeps a bounded number of photo event streams open,
+    /// and a closed one gives its place back.
+    #[test]
+    fn a_user_keeps_a_bounded_number_of_streams() {
+        let uid = 4_000_001;
+        let first = PhotoStreamSlot::take_within(uid, 2).unwrap();
+        let second = PhotoStreamSlot::take_within(uid, 2).unwrap();
+        let refused = PhotoStreamSlot::take_within(uid, 2).err().expect("a third is refused");
+        assert_eq!(refused.status(), StatusCode::TOO_MANY_REQUESTS);
+        // Another user is not held to it.
+        let _other = PhotoStreamSlot::take_within(uid + 1, 2).unwrap();
+        drop(first);
+        let third = PhotoStreamSlot::take_within(uid, 2).unwrap();
+        drop((second, third));
+        assert!(!photo_stream_counts().lock().unwrap().contains_key(&uid), "nothing left behind");
     }
 }

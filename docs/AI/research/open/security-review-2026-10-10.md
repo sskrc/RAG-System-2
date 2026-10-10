@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 11 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 10 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
-| medium | 2 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
+| medium | 1 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
 | low | 9 | — |
 
 出どころで分けると、次のとおり。
@@ -131,20 +131,6 @@ SD-28 は、同じ型の SD-23 を検証役が medium に上げたので、取�
 ## high
 
 ## medium
-
-### SD-27 SC-64 で足した AssetsMoved の『見える件数』は、購読者ごとに写真の目録の範囲の全件の集計を SSE の filter_map の中 (tokio の作業スレッド) で同期に走らせ、誰でも自分のフォルダの改名で起こせる
-
-- 攻撃者: 一般ユーザー
-- 場所: `apps/backend-rs/src/api/photos/events.rs:30`、`apps/backend-rs/src/api/photos/events.rs:356`、`apps/backend-rs/src/api/photos/events.rs:381`、`apps/backend-rs/src/stores/photo_store/assets.rs:842`、`apps/backend-rs/src/workers/photo_event_worker.rs:552`
-- 既知: SC-64 の修正で入った。SC-10 と同じ型 (重い読みを非同期の作業スレッドで行う)
-
-photo_event_stream は BroadcastStream の filter_map の同期クロージャで photo_event_as_seen_by を呼び、AssetsMoved ごとに visible_photos_under → count_assets_for_index_catalog (photo_asset_view の virtual_path は行ごとの相関副問い合わせ、索引の規則とACLの EXISTS も行ごと) と、別バックエンドの行の get_inode を、購読者 1 本ごとに 1 回走らせる。spawn_blocking も重い読みの門も通らない。AssetsMoved は誰でも自分のフォルダの名前を変えるだけで出せ (photo_event_worker.rs:552-560)、ログイン済みの SSE の本数に上限は見当たらない。
-
-影響: 写真の入ったフォルダの名前を往復で変え続け、同時に自分で SSE を多数開いておくと、1 回の改名ごとに (購読者の数) × (目録の全件の走査) が tokio の作業スレッドを塞ぎ、Web の API 全体が止まる。SC-10 で人物の集計を spawn_blocking と門に出したのと同じ型。複数バックエンドの構成では foreign が全件になり get_inode が写真の数だけ走る。
-
-検証: photo_event_stream (api/photos/events.rs:24-45) は BroadcastStream の filter_map の同期のクロージャで photo_event_relevant と photo_event_as_seen_by を呼ぶ。AssetsMoved はログイン済みの購読者 (scope_root なし) には全員に relevant (events.rs:210-215) で、photo_event_as_seen_by (341-375) は counted = new_path として visible_photos_under (381-398) を呼ぶ。これは count_assets_for_index_catalog (stores/photo_store/assets.rs:842-863: photo_asset_view の COUNT。virtual_path は行ごとの相関副問い合わせ (0001_init.sql:349)、範囲は substr の比較 (assets.rs:894-905) で索引が効かず、利用者の索引の規則 (settings.rs:183-) も行ごと) と undecidable_catalog_assets (802-826、もう 1 回の走査) を回し、foreign の各行に asset_visible (get_inode) を呼ぶ。spawn_blocking も heavy_read の門も無い (heavy_read の使い手は shares.rs:2707・db.rs・files.rs だけ)。発火: handle_directory_moved (workers/photo_event_worker.rs:523-569) はディレクトリの改名・移動ごとに、新しいパスの下に写真が 1 枚でもあれば AssetsMoved を出し、デバウンスしない (300-317 の『Not debounced』)。改名に要るのは自分のフォルダへの書き込み権だけで、写真を 1 枚置いたフォルダを往復で改名すれば足りる。SSE の本数の上限は無く (Semaphore の使い手を grep で確かめた)、event_tx は容量 1024 (main.rs:677)。公開のフォルダの共有の SSE (匿名、本数の上限なし) も、改名が共有の根の下なら同じ集計を走らせる (events.rs:356-361)。複数バックエンドの構成 (SD-25) では foreign が全件になり get_inode が写真の数だけ走る。実機での 1 回の時間は測っていない。
-
-元の候補: PHOTO-7
 
 ### SD-28 写真の索引ワーカーと CLIP の語の符号化は AI ノードの応答を大きさの上限なしで読み、顔の数・次元にも上限が無いので、乗っ取られた AI ノード・AI ワーカーが root のバックエンドのメモリと SQLite の書き込みの鍵を使い切らせられる
 

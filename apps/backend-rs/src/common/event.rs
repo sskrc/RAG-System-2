@@ -122,7 +122,9 @@ pub enum PhotoEvent {
     },
     /// A directory was renamed or moved and the denormalized `virtual_path`
     /// of every asset below it was rewritten. Clients should reload any
-    /// path-scoped listing instead of patching assets one by one.
+    /// path-scoped listing instead of patching assets one by one. `count`
+    /// is what the worker found below the folder; a photo stream sends 0
+    /// (the signal alone, SD-27).
     AssetsMoved {
         old_path: String,
         new_path: String,
