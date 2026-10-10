@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { VcdError, indexAt, parseTimescale, parseVcd, valueAt, varPath, type VcdFile } from '../vcdParser';
+import { MAX_SCOPE_DEPTH, VcdError, countVars, indexAt, parseTimescale, parseVcd, valueAt, varPath, type VcdFile } from '../vcdParser';
 import {
     extendBits, formatBits, formatReal, formatTime, formatTimeIn, formatValue, niceStep, pickUnit, valueClass,
 } from '../vcdFormat';
@@ -274,5 +274,39 @@ describe('ruler past 1.1e15 ticks (PA-235)', () => {
         // step 100 (0..900: 10 majors, labelled), minor 20 (0..900: 46).
         expect(calls.get('fillText')).toBe(10);
         expect(calls.get('moveTo')).toBe(10 + 10 + 46 + 1);
+    });
+});
+
+describe('scope nesting (SD-85)', () => {
+    const nested = (depth: number) => [
+        '$timescale 1ns $end',
+        ...Array.from({ length: depth }, (_, i) => `$scope module m${i} $end`),
+        '$var wire 1 ! deep $end',
+        ...Array.from({ length: depth }, () => '$upscope $end'),
+        '$var wire 1 " after $end',
+        '$enddefinitions $end',
+        '#0', '1!', '0"',
+    ].join('\n');
+
+    it('keeps 100000 nested scopes off the call stack', () => {
+        const f = parseVcd(nested(100_000));
+        // Both vars are there; the deep one sits in the deepest scope that was kept.
+        expect(f.vars.map(v => v.name)).toEqual(['deep', 'after']);
+        let depth = 0;
+        for (let s = f.root; s.scopes.length; s = s.scopes[0]) depth++;
+        expect(depth).toBe(MAX_SCOPE_DEPTH);
+        expect(f.vars[1].scope).toBe(f.root);
+        expect(countVars(f.root)).toBe(2);
+    });
+
+    it('counts a scope chain thousands deep without recursing', () => {
+        const root = { name: '', type: 'root', path: '', parent: null, scopes: [], vars: [] } as unknown as Parameters<typeof countVars>[0];
+        let cur = root;
+        for (let i = 0; i < 200_000; i++) {
+            const c = { name: 'x', type: 'module', path: 'x', parent: cur, scopes: [], vars: [{}] } as unknown as typeof root;
+            cur.scopes.push(c);
+            cur = c;
+        }
+        expect(countVars(root)).toBe(200_000);
     });
 });

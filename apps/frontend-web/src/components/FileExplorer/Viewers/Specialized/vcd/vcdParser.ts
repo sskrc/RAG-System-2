@@ -57,6 +57,9 @@ export interface Timescale {
     seconds: number;
 }
 
+/** Deepest `$scope` nesting kept; a design is a few dozen levels deep, at most. */
+export const MAX_SCOPE_DEPTH = 128;
+
 export interface VcdFile {
     date: string;
     version: string;
@@ -150,6 +153,8 @@ export class VcdParser {
     private maxChanges: number;
     private chunk: number;
     private stack: VcdScope[];
+    /** `$scope`s past `MAX_SCOPE_DEPTH` whose `$upscope` has not come yet. */
+    private skippedScopes = 0;
     readonly file: VcdFile;
 
     constructor(text: string, opts: ParserOptions = {}) {
@@ -221,6 +226,10 @@ export class VcdParser {
             case '$comment': this.textUntilEnd(); return;
             case '$scope': {
                 const a = this.untilEnd();
+                // Past the depth limit a scope is not kept: what is declared in
+                // it goes to the deepest scope that was, and its `$upscope`
+                // is matched against the count (SD-85).
+                if (this.stack.length > MAX_SCOPE_DEPTH) { this.skippedScopes++; return; }
                 const parent = this.stack[this.stack.length - 1];
                 const name = a[1] ?? a[0] ?? '?';
                 const scope: VcdScope = {
@@ -234,7 +243,8 @@ export class VcdParser {
             }
             case '$upscope':
                 this.untilEnd();
-                if (this.stack.length > 1) this.stack.pop();
+                if (this.skippedScopes > 0) this.skippedScopes--;
+                else if (this.stack.length > 1) this.stack.pop();
                 return;
             case '$var': {
                 const a = this.untilEnd();
@@ -382,7 +392,13 @@ export function varPath(v: VcdVar): string {
 
 /** Number of vars in a scope and everything under it. */
 export function countVars(s: VcdScope): number {
-    let n = s.vars.length;
-    for (const c of s.scopes) n += countVars(c);
+    // An explicit stack: a chain of scopes as long as the file allows would
+    // run a recursive count off the call stack (SD-85).
+    let n = 0;
+    const todo: VcdScope[] = [s];
+    for (let scope = todo.pop(); scope; scope = todo.pop()) {
+        n += scope.vars.length;
+        for (const c of scope.scopes) todo.push(c);
+    }
     return n;
 }

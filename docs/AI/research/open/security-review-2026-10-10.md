@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 72 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 71 件。
 
 ## 件数
 
@@ -23,7 +23,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
 | medium | 24 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
-| low | 48 | — |
+| low | 47 | — |
 
 出どころで分けると、次のとおり。
 
@@ -1020,19 +1020,6 @@ resolve_people_from_query と resolve_people_for_share_query は、名前が語�
 検証: store の resolve_people (stores/photo_store/people.rs:443-474) は photo_people 全体から normalized_name の完全一致・LIKE '%語%'・aliases の LIKE を、完全一致を先・display_name COLLATE NOCASE の順で LIMIT 20 で切る (持ち主・可視性の条件なし)。resolve_people_from_query (api/photos/assets.rs:468-492) は、見える人物の名前が語に含まれないときだけこれに落ち、その後に visible_people で絞る。公開共有の resolve_people_for_share_query (api/shares.rs:2985-3000) も同じく resolve_people の 20 件を summaries で絞る。結果は search_unified.rs:375-417 と assets.rs:136-224 の resolved_people として応答に出る。前段 (見える人物の名前が語に含まれるか) は見える人物だけで判定しているので、他人の名前が直接出ることは無く、分かるのは目印の人物が 20 件の中に残るか (語を含む他人の人物の名前の数と並び) だけ。SC-22 と同じ『上位 N 件を絞る前に切る』型で、PA-55 の修正 (見えない人物を返さない) の後に残った件数の漏れ。low のまま。
 
 元の候補: PHOTO-9
-
-### SD-85 VCD の $scope の入れ子に深さの上限が無く、一覧の行ごとに呼ぶ countVars が鎖の深さだけ再帰して、描画中の RangeError でビューアがエラーの表示になる
-
-- 攻撃者: 細工したファイルを置く人
-- 場所: `apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/vcd/vcdParser.ts:222`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/vcd/vcdParser.ts:384`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/VcdPreview.tsx:377`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/VcdPreview.tsx:395`
-
-$scope は this.stack に push するだけで深さ上限が無く (vcdParser.ts:222-234)、ネストした VcdScope 木ができる。countVars (vcdParser.ts:384-388) は木を丸ごと再帰し、renderScope (VcdPreview.tsx:377-410) も子スコープへ再帰する。どちらも木の深さだけ JS スタック/React を積む。MAX_CHANGES や MAX_BYTES はバイト数と変化数は切るが、スコープのネスト深さは切らない。
-
-影響: 深い再帰で RangeError になるが、render 中の例外はビューアの ErrorBoundary が受けてエラー表示になるだけでタブは固まらない。freeze ではない。数千バイトでは深さが足りない。
-
-検証 (候補との違いあり): vcdParser.ts:222-233 は $scope を stack に積むだけで、深さを判定しない。countVars (vcdParser.ts:384-388) は木全体を再帰する。VcdPreview.tsx:395 が、描いたスコープの行ごとに countVars(s) を呼ぶ。細部の違い: renderScope (VcdPreview.tsx:377-406) は開いたスコープだけを下る。初期に開くのは深さ 2 まで (defaultExpanded、VcdPreview.tsx:44-53) なので、renderScope 自体は 3 段しか再帰しない。落ちるのは、深さ 1 の行の countVars が鎖の全段を下るところ。止める処理を探した: MAX_BYTES 128MB (VcdPreview.tsx:29) と MAX_CHANGES は深さを見ない。1 段 18 バイトで、1 万段 (約 200KB) あればスタックが尽きる。render 中の例外は、ビューアの ErrorBoundary (FullPreviewOverlay.tsx:1843-1849) が受けてエラーの表示にする。path は `${parent.path}.${name}` (vcdParser.ts:228) の連結文字列 (cons string) で、描いた行の分しか平らにならないので、メモリは 2 乗にならない。
-
-元の候補: FRONTPARSE-3
 
 ### SD-86 GenBank の location の join の要素を Math.min/Math.max に展開しており、要素が十数万を超えると RangeError で読み込み全体がエラーになる
 
