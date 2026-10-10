@@ -121,7 +121,10 @@ mod tests {
         assert_eq!(CATCH_UP.recv(&mut rx).await, None);
     }
 
-    #[tokio::test]
+    /// On a paused clock: with real sleeps, a loaded machine stretched a 30 ms
+    /// gap past the 60 ms `settle`, the pass ran before the burst was over, and
+    /// the test failed.
+    #[tokio::test(start_paused = true)]
     async fn requests_during_a_burst_make_one_pass_after_it() {
         static CATCH_UP: CatchUp = CatchUp::new("test");
         let settle = Duration::from_millis(60);
@@ -131,10 +134,10 @@ mod tests {
                 tokio::time::sleep(Duration::from_millis(30)).await;
             }
         });
-        let started = Instant::now();
+        let started = tokio::time::Instant::now();
         CATCH_UP.requested(settle).await;
-        // The last request came ~90 ms in; the pass waits `settle` after it.
-        assert!(started.elapsed() >= Duration::from_millis(140), "{:?}", started.elapsed());
+        // The last request came 90 ms in; the pass waits `settle` after it.
+        assert!(started.elapsed() >= Duration::from_millis(150), "{:?}", started.elapsed());
         burst.await.unwrap();
         // Nothing is left over for a second pass.
         let again = tokio::time::timeout(Duration::from_millis(100), CATCH_UP.requested(settle)).await;

@@ -388,13 +388,19 @@ impl WriterHoldStats {
     }
 
     fn snapshot(&self) -> serde_json::Value {
+        self.snapshot_of_the_longest(HOLD_SITES_REPORTED)
+    }
+
+    /// [`Self::snapshot`] with `reported` call sites rather than the usual
+    /// few.
+    fn snapshot_of_the_longest(&self, reported: usize) -> serde_json::Value {
         let mut sites: Vec<(&'static Location<'static>, SiteHold)> =
             self.sites.lock().iter().map(|(at, site)| (*at, *site)).collect();
         sites.sort_by_key(|(_, site)| std::cmp::Reverse(site.total_us));
         let mut out = self.times.snapshot("hold");
         out["longest_in_total"] = sites
             .into_iter()
-            .take(HOLD_SITES_REPORTED)
+            .take(reported)
             .map(|(at, site)| {
                 serde_json::json!({
                     "at": format!("{}:{}", at.file(), at.line()),
@@ -930,7 +936,10 @@ mod tests {
             let _guard = db.writer();
             std::thread::sleep(Duration::from_millis(20));
         }
-        let stats = writer_hold_stats();
+        // Every site, not the 15 longest: the record is the process's, and the
+        // tests running at the same time hold the writer for longer in total,
+        // which pushed this one's 20 ms out of the list under load.
+        let stats = writer_hold().snapshot_of_the_longest(usize::MAX);
         let here = format!("{}:{line}", file!());
         let site = stats["longest_in_total"]
             .as_array()

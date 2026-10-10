@@ -273,8 +273,10 @@ mod tests {
     use super::*;
 
     /// PA-143: events that keep arriving inside the debounce no longer hold
-    /// the batch back past its cap.
-    #[tokio::test]
+    /// the batch back past its cap. On a paused clock, where the cap is
+    /// exact: a loaded machine took longer than the 1.5 s the real clock
+    /// allowed.
+    #[tokio::test(start_paused = true)]
     async fn a_steady_stream_of_events_cannot_postpone_a_batch_past_the_cap() {
         let (tx, mut rx) = mpsc::channel(1024);
         tokio::spawn(async move {

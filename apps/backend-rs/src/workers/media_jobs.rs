@@ -400,7 +400,7 @@ const LEASE_REAP_INTERVAL: Duration = Duration::from_secs(5);
 /// borrower died).
 pub struct LeaseTable {
     gate: &'static MediaJobGate,
-    leases: Mutex<HashMap<String, (MediaJobPermit, Instant)>>,
+    leases: Mutex<HashMap<String, (MediaJobPermit, tokio::time::Instant)>>,
     ttl: Duration,
 }
 
@@ -420,7 +420,7 @@ impl LeaseTable {
         let lease_id = uuid::Uuid::new_v4().to_string();
         self.leases
             .lock()
-            .insert(lease_id.clone(), (permit, Instant::now() + self.ttl));
+            .insert(lease_id.clone(), (permit, tokio::time::Instant::now() + self.ttl));
         Some(lease_id)
     }
 
@@ -428,7 +428,7 @@ impl LeaseTable {
     pub fn renew(&self, lease_id: &str) -> bool {
         match self.leases.lock().get_mut(lease_id) {
             Some((_, expires)) => {
-                *expires = Instant::now() + self.ttl;
+                *expires = tokio::time::Instant::now() + self.ttl;
                 true
             }
             None => false,
@@ -442,7 +442,7 @@ impl LeaseTable {
 
     /// Takes back the slots of borrowers that stopped renewing.
     pub fn reap(&self) -> usize {
-        let now = Instant::now();
+        let now = tokio::time::Instant::now();
         let expired: Vec<MediaJobPermit> = {
             let mut leases = self.leases.lock();
             let ids: Vec<String> = leases
@@ -686,8 +686,10 @@ mod tests {
     }
 
     /// PA-203: a lent slot is the gate's slot until given back, a renewal
-    /// keeps it, and one nobody renews comes back by itself.
-    #[tokio::test]
+    /// keeps it, and one nobody renews comes back by itself. On a paused
+    /// clock: the leases' ages are tens of milliseconds, which a loaded
+    /// machine stretched past the lease before it was renewed.
+    #[tokio::test(start_paused = true)]
     async fn lent_slots_come_back() {
         let gate = test_gate(2);
         let mut table = LeaseTable::new(gate);
