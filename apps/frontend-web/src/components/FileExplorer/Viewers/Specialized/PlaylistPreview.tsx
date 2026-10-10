@@ -6,7 +6,7 @@ import { createAssetResolver } from '../Common/siblings';
 import { formatMediaTime, isBrowserPlayableAudio } from '../../../../utils/fileUtils';
 import { apiFetch, apiFetchOptional } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
-import { isExternalUrl, rewriteManifest } from './hlsManifest';
+import { isExternalUrl, rewriteManifest, withLocalOnlyLoader } from './hlsManifest';
 
 // Playlist viewer for M3U / M3U8 / PLS / CUE. Entries pointing at files in
 // the same folder are resolved through the sibling listing (same mechanism
@@ -71,7 +71,14 @@ const HlsPlayer: React.FC<HlsPlayerProps> = ({ manifestText, resolveLocation, fe
                 const { default: Hls } = await import('hls.js');
                 if (cancelled) return;
                 if (Hls.isSupported()) {
-                    const instance = new Hls({ enableWorker: true });
+                    // Nothing outside this origin is loaded, whatever the manifest
+                    // says (SD-79); interstitials are the part of hls.js that loads
+                    // a second list and a second player from the manifest's tags.
+                    const instance = new Hls({
+                        enableWorker: true,
+                        enableInterstitialPlayback: false,
+                        loader: withLocalOnlyLoader(Hls.DefaultConfig.loader, window.location.origin),
+                    });
                     hls = instance;
                     instance.on(Hls.Events.ERROR, (_event, data) => {
                         if (data.fatal) setError(`${data.type}: ${data.details}`);

@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 94 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 93 件。
 
 ## 件数
 
@@ -23,7 +23,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 4 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
 | medium | 35 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
-| low | 55 | — |
+| low | 54 | — |
 
 出どころで分けると、次のとおり。
 
@@ -1244,20 +1244,6 @@ resolve_people_from_query と resolve_people_for_share_query は、名前が語�
 検証: store の resolve_people (stores/photo_store/people.rs:443-474) は photo_people 全体から normalized_name の完全一致・LIKE '%語%'・aliases の LIKE を、完全一致を先・display_name COLLATE NOCASE の順で LIMIT 20 で切る (持ち主・可視性の条件なし)。resolve_people_from_query (api/photos/assets.rs:468-492) は、見える人物の名前が語に含まれないときだけこれに落ち、その後に visible_people で絞る。公開共有の resolve_people_for_share_query (api/shares.rs:2985-3000) も同じく resolve_people の 20 件を summaries で絞る。結果は search_unified.rs:375-417 と assets.rs:136-224 の resolved_people として応答に出る。前段 (見える人物の名前が語に含まれるか) は見える人物だけで判定しているので、他人の名前が直接出ることは無く、分かるのは目印の人物が 20 件の中に残るか (語を含む他人の人物の名前の数と並び) だけ。SC-22 と同じ『上位 N 件を絞る前に切る』型で、PA-55 の修正 (見えない人物を返さない) の後に残った件数の漏れ。low のまま。
 
 元の候補: PHOTO-9
-
-### SD-79 HLS のマニフェストの書き換えはタグの行の最初の URI="..." しか見ないので、引用符の無い URI=・2 つ目の URI=・X-ASSET-LIST の外部の URL が残り、hls.js が閲覧者のブラウザから取りに行く
-
-- 攻撃者: 細工したファイルを置く人
-- 場所: `apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/hlsManifest.ts:42`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/PlaylistPreview.tsx:74`
-- 既知: SC-67 の HLS の修正の抜け
-
-rewriteManifest はタグの行で /URI="([^"]+)"/ の最初の一致だけを書き換える。hls.js 1.6.16 の AttrList.parseAttrList は引用符の無い値も (警告だけで) 受け、同じ名前の属性は後のものが勝つ。#EXT-X-KEY:METHOD=AES-128,URI=https://外部/k や、URI="seg.key",URI="https://外部/k"、X-URI="a",URI="https://外部" (正規表現が X-URI の中に一致する) は外部の URI が残り、hls.js が開いた時点で鍵・初期化の断片 (EXT-X-MAP)・別の音声の再生リストを取りに行く。
-
-影響: ファイルを開いた人の IP・時刻・UA が作者のサーバーに届く (SC-67 で塞いだはずの型)。内部のアドレスを書けば、閲覧者のブラウザから内部の網へ要求が出る (応答は読めない)。
-
-検証: hlsManifest.ts:40-45 は # の行で line.match(/URI="([^"]+)"/) の最初の一致だけを置き換える (X-URI=".." や SERVER-URI=".." の中にも一致する)。hls.js@1.6.16 src/utils/attr-list.ts:7 ATTR_LIST_REGEX は引用符の無い値も取り、:148-184 は URI などに warn するだけで :188 attrs[name]=value (同じ名前は後勝ち)。m3u8-parser.ts:843-862 parseKey は keyAttrs.URI を M3U8Parser.resolve (:94-96 buildAbsoluteURL、スキームのある URL は base を無視) に渡す。MAP・PART・PRELOAD-HINT・RENDITION-REPORT・SESSION-KEY も同じ AttrList。加えて EXT-X-DATERANGE の X-ASSET-LIST は名前に URI= を含まず、正規表現が全く掛からない (interstitial-event.ts:280-282、import が解決する dist/hls.mjs は interstitials 込み、config.ts:452。読む時期は再生の位置次第で静的には確かめ切れない)。PlaylistPreview.tsx:74-80 は new Hls({enableWorker:true}) で loadSource→attachMedia (autoStartLoad の既定 true, config.ts:365)。止める処理を探した: 本文の行 (:51) は rewriteUri→resolveLocation→createAssetResolver で // や https: も data:, になるが、# の行の 2 つ目以降の属性はどこも通らない。アプリの CSP (async-setup.sh:4027) に connect-src が無く、hls.js の XHR は止まらない。
-
-元の候補: FRONT-2
 
 ### SD-80 MOBI・AZW3・FB2 (foliate-js) の章は DOMPurify の掃除だけで CSP が無く、開いただけで本の作者のサーバーへ画像・CSS・フォントを取りに行く (章はアプリと同じオリジン)
 
