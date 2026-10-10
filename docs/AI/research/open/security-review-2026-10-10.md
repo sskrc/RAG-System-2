@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 71 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 70 件。
 
 ## 件数
 
@@ -23,7 +23,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
 | medium | 24 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
-| low | 47 | — |
+| low | 46 | — |
 
 出どころで分けると、次のとおり。
 
@@ -1020,20 +1020,6 @@ resolve_people_from_query と resolve_people_for_share_query は、名前が語�
 検証: store の resolve_people (stores/photo_store/people.rs:443-474) は photo_people 全体から normalized_name の完全一致・LIKE '%語%'・aliases の LIKE を、完全一致を先・display_name COLLATE NOCASE の順で LIMIT 20 で切る (持ち主・可視性の条件なし)。resolve_people_from_query (api/photos/assets.rs:468-492) は、見える人物の名前が語に含まれないときだけこれに落ち、その後に visible_people で絞る。公開共有の resolve_people_for_share_query (api/shares.rs:2985-3000) も同じく resolve_people の 20 件を summaries で絞る。結果は search_unified.rs:375-417 と assets.rs:136-224 の resolved_people として応答に出る。前段 (見える人物の名前が語に含まれるか) は見える人物だけで判定しているので、他人の名前が直接出ることは無く、分かるのは目印の人物が 20 件の中に残るか (語を含む他人の人物の名前の数と並び) だけ。SC-22 と同じ『上位 N 件を絞る前に切る』型で、PA-55 の修正 (見えない人物を返さない) の後に残った件数の漏れ。low のまま。
 
 元の候補: PHOTO-9
-
-### SD-86 GenBank の location の join の要素を Math.min/Math.max に展開しており、要素が十数万を超えると RangeError で読み込み全体がエラーになる
-
-- 攻撃者: 細工したファイルを置く人
-- 場所: `apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/sequence/location.ts:169`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/sequence/location.ts:170`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/sequence/parse.ts:481`
-- 既知: PA-210
-
-parseLocation は `join(1..2,3..4,...)` の各要素を spans に積み (location.ts:132-135 の while ループ、要素数はファイル依存)、その後 try/catch の外で `Math.min(...local.map(s=>s.start))` と `Math.max(...)` にスプレッドする。要素数が JS の引数上限 (~65535/~数十万) を超えると spread が RangeError を投げる。PA-210 で直したのは SequencePreview の品質配列で、この location の min/max は同じ型の別経路として残っている。
-
-影響: スプレッドで RangeError になるが parse.ts:481 の parseLocation は上位の読み込み try/catch で握られる見込みで、freeze にはならずエラー表示に落ちる。PA-210 と同種のパターンの取りこぼし。
-
-検証: location.ts:169-170 `Math.min(...local.map(...))` / `Math.max(...)` は、try (:160-165) の外にある。local の件数は、join の要素数そのまま。readExpr の `parts.push(...readExpr(...))` (:132-135) も入れ子の join で展開するが、こちらは try の中なので、その feature の error 文字列になるだけ。location の続きの行は、長さの上限なしに連結される (parse.ts:604 `feat.loc += body.trim()`)。読み込みの上限は MAX_SEQUENCE_BYTES 256MB の fetchHead (SequencePreview.tsx:82・886) で、約 0.7MB の 1 つの location (13 万要素ほど) より大きい。呼び出しは finishFeature (parse.ts:478-482) → parseSequenceFile → SequencePreview.tsx:892 で、例外は :894 の catch がエラーの表示にする。PA-210 で入れた arrayMin/arrayMax (utils/arrayExtent.ts) を、ここだけ使っていない。
-
-元の候補: FRONTPARSE-4
 
 ### SD-88 pcap の IP-in-IP (proto 4/41) の入れ子に深さの上限が無く、全長 0 のヘッダーを重ねた大きなパケットで、取り込んだ長さぶん再帰して RangeError になる
 

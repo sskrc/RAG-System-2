@@ -14,6 +14,13 @@
  * sequence highlight need - plus the overall extent and strand.
  */
 
+import { arrayMax, arrayMin } from '../../../../../utils/arrayExtent';
+
+/** `into.push(...items)` without the argument limit. */
+const pushAll = <T>(into: T[], items: T[]): void => {
+    for (let k = 0; k < items.length; k++) into.push(items[k]);
+};
+
 export type Strand = 1 | -1;
 
 export interface LocationSpan {
@@ -129,10 +136,10 @@ const readExpr = (c: Cursor, top: { op: string | null }): LocationSpan[] => {
                 return [];
             }
             const parts: LocationSpan[] = [];
-            parts.push(...readExpr(c, top));
+            pushAll(parts, readExpr(c, top));
             while (peek(c) === ',') {
                 c.i += 1;
-                parts.push(...readExpr(c, top));
+                pushAll(parts, readExpr(c, top));
             }
             expect(c, ')');
             if (word === 'complement') {
@@ -168,8 +175,10 @@ export function parseLocation(raw: string): FeatureLocation {
     let end = 0;
     let strand: 1 | -1 | 0 = 0;
     if (local.length) {
-        start = Math.min(...local.map(s => s.start));
-        end = Math.max(...local.map(s => s.end));
+        // Not `Math.min(...)`: a join of a few hundred thousand pieces passes
+        // more arguments than the engine takes (SD-86, PA-210).
+        start = arrayMin(local, s => s.start);
+        end = arrayMax(local, s => s.end);
         strand = local.every(s => s.strand === 1) ? 1 : local.every(s => s.strand === -1) ? -1 : 0;
     }
     return { text, spans, strand, start, end, operator: top.op ?? 'single', ...(error ? { error } : {}) };

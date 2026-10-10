@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { SequenceParseError, parseSequenceFile, sniffFormat } from '../parse';
+import { parseLocation } from '../location';
 import { bytesToString } from '../seqOps';
 import { gcOfComposition, qualityProfile, residueComposition, summariseLengths } from '../stats';
 
@@ -222,5 +223,26 @@ describe('head of a longer file (PA-211)', () => {
         const f = parseSequenceFile(enc(fastq(3)));
         expect(f.records).toHaveLength(3);
         expect(f.stoppedEarly).toBe(false);
+    });
+});
+
+describe('a join of very many pieces (SD-86)', () => {
+    const join = (n: number) => `join(${Array.from({ length: n }, (_, i) => `${i * 2 + 1}..${i * 2 + 2}`).join(',')})`;
+
+    it('reads the extent of a 300000-piece join without spreading it into Math.min', () => {
+        const loc = parseLocation(join(300_000));
+        expect(loc.error).toBeUndefined();
+        expect(loc.spans).toHaveLength(300_000);
+        expect(loc.start).toBe(1);
+        expect(loc.end).toBe(600_000);
+        expect(loc.strand).toBe(1);
+    });
+
+    it('keeps a nested join of many pieces whole', () => {
+        const inner = join(200_000);
+        const loc = parseLocation(`complement(${inner})`);
+        expect(loc.error).toBeUndefined();
+        expect(loc.spans).toHaveLength(200_000);
+        expect(loc.strand).toBe(-1);
     });
 });
