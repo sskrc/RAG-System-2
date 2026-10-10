@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 68 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 66 件。
 
 ## 件数
 
@@ -22,8 +22,8 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
-| medium | 23 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
-| low | 45 | — |
+| medium | 22 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
+| low | 44 | — |
 
 出どころで分けると、次のとおり。
 
@@ -436,20 +436,6 @@ asset_gate は foreign_catalog_assets (inodes に行の無い写真を範囲の�
 検証 (候補との違いあり): 根は SD-25 と同じ (複数バックエンドで photo_assets.ino が大域の番号になり、実行用の DB の inodes・inode_paths に行が無い)。asset_gate (api/photos/visibility.rs:37-59) は foreign_catalog_assets → undecidable_catalog_assets (stores/photo_store/assets.rs:802-826、NOT EXISTS inodes の行を範囲の中から全件) を読み、1 件ずつ allows を呼ぶ。公開共有の allows は photo_asset_visible_for_share (shares.rs:1393-1411、get_inode + check_visible + asset_index_visible_for_user)。list_public_photo_face_clusters (shares.rs:3196-3245) は自分の gate を 1 回作り、fill_page (api/photos/mod.rs:411-444) の keep でページの各クラスタ (最大 FACE_CLUSTERS_PAGE_MAX=500) に cluster_visible_for_share (2535-2553) → list_share_photo_assets (2507-2533) → asset_gate を作り直す。続く clusters_as_seen_by (visibility.rs:223-255) も foreign の顔ごとに allows を呼ぶ。spawn_blocking も heavy_read の門も無い (heavy_read の使い手は shares.rs:2707 の人物の集計だけ)。主張との違い: 複数バックエンドでは photo_asset_view の virtual_path が '' (0001_init.sql:349 の inode_paths の相関副問い合わせが当たらない) なので、フォルダの共有の CatalogScope::Directory (assets.rs:894-905) と SharePhotoScope::contains (shares.rs:1531-1541) は何にも当たらず、foreign は空になる (その構成のフォルダの写真共有は写真を 1 枚も出さない、機能の問題)。重い経路が成り立つのは範囲が virtual_path に依らないアルバムの共有 (CatalogScope::Album) と、根 '/' の共有だけ。ログイン済みの一覧・検索・集計の owner_asset_gate (visibility.rs:62-64) は、同じ構成で要求ごとにライブラリの全写真に asset_visible (get_inode) を回す。補足: 単一のバックエンドでも、この一覧はクラスタごとに asset_gate と list_assets の SQL を 1 回ずつ作業スレッドで走らせる (未計測)。 規模の目安: remaining.md の W-24 の測定では get_inode は 1 回 15.7 µs (release) なので、アルバム 1,000 枚・ページのクラスタ 500 なら 1 要求で get_inode だけで約 50 万回・約 8 秒 (check_visible と索引の規則の SQL は別) になる。
 
 元の候補: PHOTO-11
-
-### SD-30 ファイル・フォルダの共有の作成の再利用の判定は、同じ inode の自分の既存の共有ごとに Argon2 の照合を async のハンドラの中で同期に回すので、パスワード付きの共有を作り重ねた利用者が作業スレッドを長く塞げる
-
-- 攻撃者: 一般ユーザー
-- 場所: `apps/backend-rs/src/api/shares.rs:68-175`、`apps/backend-rs/src/api/shares.rs:1679-1685`、`apps/backend-rs/src/common/util.rs:133-142`
-- 既知: SD-77 (SC-38 のロック) と同じ照合のループ
-
-claim: create_share (api/shares.rs:68-175) は hash_password (Argon2::default、19 MiB・t=2) を 1 回計算した後、list_shares_for_inode(ino) の全行について `share.created_by == uid && share_password_matches(..) && share.expires_at == expires_at && ..` を評価する (130-150)。share_password_matches (1679-1685) は verify_password (common/util.rs:133-142、Argon2 の照合) で、expires_at の比較より前に走る。evidence: 期限 (expires_in_seconds) を変えれば再利用されずに新しい行が増え (152-170)、1 つの inode あたり・1 利用者あたりの共有の数の上限は無い (MAX_SHARES 相当の検査は grep で見当たらない)。N 個のパスワード付きの共有がある inode に同じ利用者が作成を送ると、1 要求で N 回の Argon2 が tokio の作業スレッドで走る。spawn_blocking も heavy_read の門も無く、アルバムの共有 (SD-77) と違ってロックも無いので、並列の要求はそれぞれ別の作業スレッドを塞ぐ。ルートは internal_router の POST /api/v1/internal/files/:ino/shares (1660-1665、認証あり。書き込み権のある自分のファイルで足りる)。実機の時間は測っていない (Argon2 の既定は 1 回数十 ms の桁)。
-
-影響: 認証済みの利用者が、自分のファイルにパスワード付きの共有を数百作ったうえで同じファイルへの共有の作成を並列に送ると、作業スレッドが Argon2 の照合で埋まり Web の API 全体が止まる (認証済みユーザーによる DoS)。
-
-検証: 検証役が読み直す途中で見つけた。
-
-元の候補: PHOTO-V1
 
 ### SD-40 無認証の構成を PUBLIC_BIND_ADDRESS=127.0.0.1 に限らせる SC-77 の検査は LXD の proxy の待ち受けしか見ず、コンテナの Caddy は全アドレスで待つので、LXD のブリッジのアドレスからホストのローカルの利用者や同じブリッジのコンテナが管理者として入れる
 
@@ -977,20 +963,6 @@ search_public_photo_assets の SearchScope は prefilter_uid = 作成者で、cl
 検証: search_public_photo_assets (api/shares.rs:3030-3048) の SearchScope は index_uid・prefilter_uid とも作成者で、gate (共有の範囲) は lexical_candidates (search_unified.rs:903-921) と filter_in_fused_order の base_query (706-713) にだけ渡る。clip_candidates (787-833) は clip_filter(scope.prefilter_uid) (674-685、作成者の ACL の acl_prefilter だけ) で Qdrant から depth=300 を取り、足切りの中央値 (median_score、117) もその 300 件で決める。text_candidates (867-900) は rag_search_photo_scored_uuids(scope.index_uid=作成者) で 300 件を取って text_min_score で切る。共有の範囲は fuse_kept の後の filter_in_fused_order の scope.allows (534-575) で初めて掛かる。公開の応答 (PublicPhotoSearchResponse) に search_meta は無く、件数そのものは出ない (SC-22 が medium だった理由の件数の漏れは無い) ので low のまま。
 
 元の候補: PHOTO-5
-
-### SD-77 SC-38 のアルバムの共有の全体で 1 本のロックの中で、アルバムの全写真の書き込みの検査・Argon2 のハッシュ・自分の既存の共有ごとの Argon2 の照合を非同期の作業スレッドで行うので、1 人が全員のアルバムへの追加と共有の作成を止められる
-
-- 攻撃者: 一般ユーザー
-- 場所: `apps/backend-rs/src/api/photos/albums.rs:13`、`apps/backend-rs/src/api/shares.rs:268`、`apps/backend-rs/src/api/shares.rs:291`、`apps/backend-rs/src/api/photos/albums.rs:237`
-- 既知: SC-38 の修正で入った
-
-ALBUM_SHARING はプロセス全体で 1 本の tokio::Mutex。create_photo_album_share はこれを取ったまま、アルバムの全写真について get_asset と asset_writable_by (get_inode) を同期に回し、続けて hash_password (Argon2 の既定) を計算し、行を書く。アルバムの写真の数に上限は無く (1 回の追加は 500 件まで、回数は無制限)、共有の作成の回数にも上限が見当たらない。コメントは『store の呼び出しの間だけ持つ』だが、ハッシュと全件の検査も中に入っている。
-
-影響: 大きなアルバムを持つ利用者がパスワード付きの共有の作成を繰り返すと、全利用者のアルバムへの写真の追加とアルバムの共有の作成がロック待ちで止まり、同時に作業スレッドも同期の DB 読みと Argon2 で塞がる。影響はアルバムの操作に限られる。
-
-検証 (候補との違いあり): ALBUM_SHARING はプロセス全体で 1 本の tokio::sync::Mutex (api/photos/albums.rs:7-13)。create_photo_album_share (api/shares.rs:242-330) はこれを取った後に list_album_asset_ids の全件で get_asset と asset_writable_by (get_inode + check_writable) を同期に回し (268-281)、hash_password (Argon2::default()、common/util.rs:116-128) を計算し (288-291)、さらに再利用の判定で list_shares_for_photo_album の各行に `created_by == uid && share_password_matches(..)` を評価する (293-310)。share_password_matches (1679-1685) は Argon2 の verify_password で、expires_at の比較より先に走るので、同じ利用者が期限を変えてパスワード付きの共有を作り重ねるほど、1 回の作成がロックの中で行う Argon2 の数が増える (共有の数の上限は無い、grep で確かめた)。主張との違いはこの再利用の照合の分で、ロックを持つ時間は利用者自身が選べる共有の数で伸びる。add_album_items (albums.rs:237-253) も同じロックを待つ。どれも spawn_blocking に出していない。ロック待ちは tokio の Mutex なので待つ側はスレッドを塞がず、塞がるのはロックを持つ 1 本の作業スレッドとアルバムの操作だけなので low のまま。全体の API を止める型は同じ照合の別の入口 (SD-30) に分けた。
-
-元の候補: PHOTO-8
 
 ### SD-78 検索の語から人物を引く resolve_people は全利用者の人物で LIMIT 20 を切ってから可視性 (共有なら共有の人物) で絞るので、他人の人物の名前の数と並びが結果の有無に出る
 

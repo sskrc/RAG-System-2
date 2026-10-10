@@ -709,6 +709,11 @@ pub trait MetadataStore: Send + Sync {
         inode_id: u64,
     ) -> Result<Vec<Share>, Box<dyn std::error::Error + Send + Sync>>;
     fn list_all_shares(&self) -> Result<Vec<Share>, Box<dyn std::error::Error + Send + Sync>>;
+    /// How many shares (of files, folders and albums) `uid` has made: what
+    /// the cap on one user's shares counts.
+    fn count_shares_created_by(&self, uid: u32) -> Result<usize, Box<dyn std::error::Error + Send + Sync>> {
+        Ok(self.list_all_shares()?.iter().filter(|share| share.created_by == uid).count())
+    }
     fn list_shares_for_photo_album(
         &self,
         album_id: i64,

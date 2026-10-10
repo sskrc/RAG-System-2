@@ -121,33 +121,35 @@ pub async fn create_share(
     // An empty password is no password, as for album shares: stored, it
     // asked visitors for a password nobody can type (PA-145).
     let requested_password = payload.password.filter(|password| !password.is_empty());
-    let password_hash = requested_password
-        .as_deref()
-        .map(crate::common::util::hash_password);
 
     // Reuse the caller's own share with the same settings. Only their own: a
     // share acts with its creator's rights, and handing back another user's
     // token gave a writer the owner's reach (security-review-2026-10-07.md
     // SC-3; list_shares hides the token for the same reason).
-    if let Ok(existing_shares) = state.metadata.list_shares_for_inode(ino) {
-        for share in existing_shares {
-            if share.created_by == uid
-                && share_password_matches(
-                share.password_hash.as_deref(),
-                requested_password.as_deref(),
-            ) && share.expires_at == expires_at
-                && share.allow_write == allow_write
-                && share.allow_photo_mode == allow_photo_mode
-            {
-                return Ok(Json(serde_json::json!({
-                    "token": share.token,
-                    "expires_at": share.expires_at,
-                    "allow_write": share.allow_write,
-                    "allow_photo_mode": share.allow_photo_mode,
-                })));
-            }
-        }
+    let mine: Vec<Share> = state
+        .metadata
+        .list_shares_for_inode(ino)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|share| share.created_by == uid)
+        .collect();
+    let same_settings = |share: &Share| {
+        share.expires_at == expires_at
+            && share.allow_write == allow_write
+            && share.allow_photo_mode == allow_photo_mode
+    };
+    if let Some(share) =
+        find_reusable_share(&mine, same_settings, requested_password.as_deref()).await
+    {
+        return Ok(Json(serde_json::json!({
+            "token": share.token,
+            "expires_at": share.expires_at,
+            "allow_write": share.allow_write,
+            "allow_photo_mode": share.allow_photo_mode,
+        })));
     }
+    ensure_share_quota(&state, uid, mine.len())?;
+    let password_hash = hash_requested_password(requested_password).await?;
 
     let share = Share {
         token: token.clone(),
@@ -263,22 +265,16 @@ pub async fn create_photo_album_share(
     // shares: seeing a photo was enough to put it on a public link
     // (security-review-2026-10-06.md SR-57). Photos added later are held to
     // the same rule while the album is shared (`add_album_items`), and the
-    // lock keeps a photo from going in between this check and the share
-    // (SC-38).
-    let _sharing = crate::api::photos::ALBUM_SHARING.lock().await;
-    let asset_ids = state
-        .photo_store
-        .list_album_asset_ids(album_id, uid)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    for asset_id in asset_ids {
-        let writable = matches!(
-            state.photo_store.get_asset(asset_id),
-            Ok(Some(asset)) if crate::api::photos::asset_writable_by(&state, &asset, uid)
-        );
-        if !writable {
-            return Ok(crate::api::photos::album_photo_not_writable());
-        }
-    }
+    // album's lock keeps a photo from going in between the last check and
+    // the share (SC-38). What takes time is done before taking the lock: the
+    // check of the whole album and the Argon2 work. Inside it, only the
+    // photos that came since are checked, and the share is written
+    // (SD-77).
+    let checked = match album_assets_not_writable(&state, album_id, uid, HashSet::new()).await {
+        Ok(Ok(checked)) => checked,
+        Ok(Err(())) => return Ok(crate::api::photos::album_photo_not_writable()),
+        Err(error) => return Err(error),
+    };
 
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -286,22 +282,21 @@ pub async fn create_photo_album_share(
         .as_secs();
     let expires_at = payload.expires_in_seconds.map(|seconds| now + seconds);
     let requested_password = payload.password.filter(|password| !password.is_empty());
-    let password_hash = requested_password
-        .as_deref()
-        .map(crate::common::util::hash_password);
 
-    let existing_shares = state
+    let mine: Vec<Share> = state
         .metadata
         .list_shares_for_photo_album(album_id)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    if let Some(share) = existing_shares.into_iter().find(|share| {
-        share.created_by == uid
-            && share_password_matches(
-                share.password_hash.as_deref(),
-                requested_password.as_deref(),
-            )
-            && share.expires_at == expires_at
-    }) {
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .into_iter()
+        .filter(|share| share.created_by == uid)
+        .collect();
+    if let Some(share) = find_reusable_share(
+        &mine,
+        |share| share.expires_at == expires_at,
+        requested_password.as_deref(),
+    )
+    .await
+    {
         return Ok(Json(serde_json::json!({
             "token": share.token,
             "expires_at": share.expires_at,
@@ -311,7 +306,15 @@ pub async fn create_photo_album_share(
         }))
         .into_response());
     }
+    ensure_share_quota(&state, uid, mine.len())?;
+    let password_hash = hash_requested_password(requested_password).await?;
 
+    let _sharing = crate::api::photos::lock_album_sharing(album_id).await;
+    match album_assets_not_writable(&state, album_id, uid, checked).await {
+        Ok(Ok(_)) => {}
+        Ok(Err(())) => return Ok(crate::api::photos::album_photo_not_writable()),
+        Err(error) => return Err(error),
+    }
     let token = Uuid::new_v4().to_string().replace('-', "");
     state
         .metadata
@@ -336,6 +339,41 @@ pub async fn create_photo_album_share(
         "is_photo_album": true,
     }))
     .into_response())
+}
+
+/// Whether the caller may write every photo in the album that is not in
+/// `already_checked`, on a blocking thread. `Ok(Ok(all))` is the set of the
+/// album's photos (what was checked before and now), `Ok(Err(()))` a photo
+/// the caller may not write.
+async fn album_assets_not_writable(
+    state: &Arc<ApiState>,
+    album_id: i64,
+    uid: u32,
+    already_checked: HashSet<i64>,
+) -> Result<Result<HashSet<i64>, ()>, (StatusCode, String)> {
+    let state = state.clone();
+    tokio::task::spawn_blocking(move || {
+        let asset_ids = state
+            .photo_store
+            .list_album_asset_ids(album_id, uid)
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        let mut checked = HashSet::with_capacity(asset_ids.len());
+        for asset_id in asset_ids {
+            if !already_checked.contains(&asset_id) {
+                let writable = matches!(
+                    state.photo_store.get_asset(asset_id),
+                    Ok(Some(asset)) if crate::api::photos::asset_writable_by(&state, &asset, uid)
+                );
+                if !writable {
+                    return Ok(Err(()));
+                }
+            }
+            checked.insert(asset_id);
+        }
+        Ok(Ok(checked))
+    })
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
 }
 
 pub async fn list_photo_album_shares(
@@ -1672,16 +1710,70 @@ pub fn internal_router() -> Router<Arc<ApiState>> {
         )
 }
 
-/// Whether an existing share's password setting equals the one being requested.
-/// Stored hashes are Argon2 with a random salt, so two hashes of the same
-/// password never compare equal — the plaintext has to be verified against the
-/// stored hash instead.
-fn share_password_matches(existing_hash: Option<&str>, requested: Option<&str>) -> bool {
-    match (existing_hash, requested) {
-        (None, None) => true,
-        (Some(hash), Some(password)) => crate::common::util::verify_password(password, hash),
-        _ => false,
+/// Shares one user may keep on one file, folder or album, and in all
+/// (security-review-2026-10-10.md SD-30: a share could be made again and
+/// again with a new expiry, and each one is one more Argon2 check on every
+/// later request to make the same share).
+const MAX_OWN_SHARES_PER_TARGET: usize = 100;
+const MAX_SHARES_PER_USER: usize = 5000;
+
+fn ensure_share_quota(
+    state: &Arc<ApiState>,
+    uid: u32,
+    own_on_target: usize,
+) -> Result<(), (StatusCode, String)> {
+    let too_many = |what: &str| {
+        (StatusCode::TOO_MANY_REQUESTS, format!("Too many shares {what}; delete some first"))
+    };
+    if own_on_target >= MAX_OWN_SHARES_PER_TARGET {
+        return Err(too_many("on this item"));
     }
+    match state.metadata.count_shares_created_by(uid) {
+        Ok(count) if count >= MAX_SHARES_PER_USER => Err(too_many("by this user")),
+        Ok(_) => Ok(()),
+        Err(error) => Err((StatusCode::INTERNAL_SERVER_ERROR, format!("Database error: {error}"))),
+    }
+}
+
+/// The hash of the password a new share asks for (none for none), made on a
+/// blocking thread.
+async fn hash_requested_password(
+    requested: Option<String>,
+) -> Result<Option<String>, (StatusCode, String)> {
+    let Some(password) = requested else {
+        return Ok(None);
+    };
+    crate::common::util::hash_password_blocking(password)
+        .await
+        .map(Some)
+        .ok_or((StatusCode::INTERNAL_SERVER_ERROR, "Could not hash the password".to_string()))
+}
+
+/// Which of the caller's own shares of a target a request for the same
+/// settings can take back. The cheap parts (`same_settings`, whether there
+/// is a password at all) decide first; the password is checked, with one
+/// Argon2 run each on a blocking thread, only against what is left
+/// (SD-30, SD-77).
+async fn find_reusable_share(
+    mine: &[Share],
+    same_settings: impl Fn(&Share) -> bool,
+    requested_password: Option<&str>,
+) -> Option<Share> {
+    let candidates: Vec<&Share> = mine
+        .iter()
+        .filter(|share| same_settings(share))
+        .filter(|share| share.password_hash.is_some() == requested_password.is_some())
+        .collect();
+    let Some(password) = requested_password else {
+        return candidates.first().map(|share| (*share).clone());
+    };
+    let hashes: Vec<String> = candidates
+        .iter()
+        .filter_map(|share| share.password_hash.clone())
+        .collect();
+    let index =
+        crate::common::util::find_matching_password_blocking(password.to_string(), hashes).await?;
+    candidates.get(index).map(|share| (*share).clone())
 }
 
 pub fn public_router() -> Router<Arc<ApiState>> {
@@ -4975,7 +5067,7 @@ mod album_share_write_tests {
         // An add waits while a share is being made; once the share is in,
         // the photo it may only read is refused.
         let album = state.photo_store.create_album(20_001, "a".into(), None).unwrap();
-        let held = crate::api::photos::ALBUM_SHARING.lock().await;
+        let held = crate::api::photos::lock_album_sharing(album.id).await;
         let adding = tokio::spawn({
             let state = state.clone();
             async move { add(&state, album.id, 20_001, 11).await }
@@ -5003,7 +5095,7 @@ mod album_share_write_tests {
         // the share is refused.
         let album = state.photo_store.create_album(20_001, "b".into(), None).unwrap();
         state.photo_store.add_album_items(album.id, 20_001, &[10]).unwrap();
-        let held = crate::api::photos::ALBUM_SHARING.lock().await;
+        let held = crate::api::photos::lock_album_sharing(album.id).await;
         let sharing = tokio::spawn({
             let state = state.clone();
             async move { share(&state, album.id, 20_001).await }
@@ -5042,6 +5134,193 @@ mod album_share_write_tests {
         assert_eq!(resolve_shared_inode_by_uuid(&state, root.clone(), "uuid-10", 1000).unwrap().id, 10);
         let refused = resolve_shared_inode_by_uuid(&state, root, "uuid-11", 1000).unwrap_err();
         assert_eq!(refused.0, StatusCode::NOT_FOUND);
+    }
+
+    /// SD-77: the lock is the album's own, so one album being shared (or
+    /// added to) does not hold up another's.
+    #[tokio::test]
+    async fn the_sharing_lock_is_per_album() {
+        let state = test_state();
+        seed_photo_asset(&state, 10, "mine.jpg", "image", None);
+        let busy = state.photo_store.create_album(1000, "busy".into(), None).unwrap();
+        let other = state.photo_store.create_album(1000, "other".into(), None).unwrap();
+        state.photo_store.add_album_items(other.id, 1000, &[10]).unwrap();
+        let held = crate::api::photos::lock_album_sharing(busy.id).await;
+        let (status, body) = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            share(&state, other.id, 1000),
+        )
+        .await
+        .expect("another album's share waited for this album's lock");
+        assert_eq!(status, StatusCode::OK, "{body}");
+        drop(held);
+        // The table of locks forgets albums nobody holds.
+        let _ = crate::api::photos::lock_album_sharing(busy.id).await;
+    }
+
+    /// SD-77: the check of a whole album is done before the lock; inside it
+    /// only a photo that is not among those already checked is looked at.
+    #[tokio::test]
+    async fn only_photos_not_yet_checked_are_checked_again() {
+        let state = test_state();
+        for (ino, owner) in [(10u64, 20_001u32), (11, 20_002)] {
+            seed_photo_asset(&state, ino, &format!("p{ino}.jpg"), "image", None);
+            let mut inode = (*state.metadata.get_inode(ino).unwrap().unwrap()).clone();
+            inode.owner_uid = owner;
+            inode.acl.entries.insert("20001".to_string(), vec![Permission::Read]);
+            state.metadata.save_inode(Arc::new(inode)).unwrap();
+        }
+        let album = state.photo_store.create_album(20_001, "a".into(), None).unwrap();
+        state.photo_store.add_album_items(album.id, 20_001, &[10, 11]).unwrap();
+        // 11 is only readable: refused when it is looked at ...
+        assert!(album_assets_not_writable(&state, album.id, 20_001, HashSet::new())
+            .await
+            .unwrap()
+            .is_err());
+        // ... and passed over when it was already checked, which is the
+        // lock's second look (the first one saw it).
+        let seen: HashSet<i64> = state
+            .photo_store
+            .list_album_asset_ids(album.id, 20_001)
+            .unwrap()
+            .into_iter()
+            .collect();
+        let again = album_assets_not_writable(&state, album.id, 20_001, seen.clone())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(again, seen);
+    }
+}
+
+#[cfg(test)]
+mod share_reuse_tests {
+    use super::*;
+    use crate::api::test_support::{make_inode, test_state};
+    use crate::common::inode::FileKind;
+    use crate::common::metadata::ROOT_INODE;
+
+    fn as_user(uid: u32) -> axum::http::HeaderMap {
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert("x-user-id", uid.to_string().parse().unwrap());
+        headers
+    }
+
+    fn seed(state: &Arc<ApiState>) {
+        state.metadata.save_inode(Arc::new(make_inode(40, ROOT_INODE, "doc.txt", FileKind::File, 1000))).unwrap();
+        state.metadata.link_child(ROOT_INODE, "doc.txt", 40).unwrap();
+    }
+
+    async fn create(
+        state: &Arc<ApiState>,
+        password: Option<&str>,
+        expires_in_seconds: Option<u64>,
+    ) -> Result<String, (StatusCode, String)> {
+        let request = CreateShareRequest {
+            password: password.map(str::to_string),
+            expires_in_seconds,
+            allow_write: None,
+            allow_photo_mode: None,
+        };
+        let response = create_share(State(state.clone()), Path(40), as_user(1000), Json(request))
+            .await?
+            .into_response();
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        Ok(json["token"].as_str().unwrap().to_string())
+    }
+
+    fn share_row(token: &str, hash: Option<&str>, expires_at: Option<u64>) -> Share {
+        Share {
+            token: token.to_string(),
+            inode_id: Some(40),
+            password_hash: hash.map(str::to_string),
+            expires_at,
+            created_at: 0,
+            created_by: 1000,
+            allow_write: false,
+            allow_photo_mode: false,
+            photo_album_id: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn the_same_settings_give_back_the_same_share() {
+        let state = test_state();
+        seed(&state);
+        let plain = create(&state, None, None).await.unwrap();
+        assert_eq!(create(&state, None, None).await.unwrap(), plain);
+        let locked = create(&state, Some("pw"), None).await.unwrap();
+        assert_ne!(locked, plain);
+        assert_eq!(create(&state, Some("pw"), None).await.unwrap(), locked);
+        // Another password is another share.
+        let other = create(&state, Some("other"), None).await.unwrap();
+        assert_ne!(other, locked);
+        assert_eq!(state.metadata.list_shares_for_inode(40).unwrap().len(), 3);
+    }
+
+    /// SD-30: shares that differ in the cheap settings never reach Argon2.
+    /// A lookup against many password shares of another expiry takes less
+    /// than one check does.
+    #[tokio::test]
+    async fn the_cheap_settings_are_compared_before_any_argon2() {
+        let hash = crate::common::util::hash_password("pw");
+        let started = std::time::Instant::now();
+        assert!(crate::common::util::verify_password("pw", &hash));
+        let one_check = started.elapsed();
+
+        let mine: Vec<Share> = (0..50)
+            .map(|i| share_row(&format!("t{i}"), Some(&hash), Some(1_000 + i)))
+            .collect();
+        let started = std::time::Instant::now();
+        let found = find_reusable_share(&mine, |share| share.expires_at == Some(5), Some("pw")).await;
+        assert!(found.is_none());
+        assert!(started.elapsed() < one_check, "{:?} vs {:?}", started.elapsed(), one_check);
+
+        // A share without a password never matches a request with one, nor
+        // the other way round, and neither costs a check.
+        let plain = vec![share_row("plain", None, None)];
+        let started = std::time::Instant::now();
+        assert!(find_reusable_share(&plain, |_| true, Some("pw")).await.is_none());
+        assert_eq!(find_reusable_share(&plain, |_| true, None).await.unwrap().token, "plain");
+        let locked = vec![share_row("locked", Some(&hash), None)];
+        assert!(find_reusable_share(&locked, |_| true, None).await.is_none());
+        assert!(started.elapsed() < one_check);
+        // And the one that matches is the one found among several.
+        let two = vec![
+            share_row("first", Some(&crate::common::util::hash_password("nope")), None),
+            share_row("second", Some(&hash), None),
+        ];
+        assert_eq!(find_reusable_share(&two, |_| true, Some("pw")).await.unwrap().token, "second");
+    }
+
+    #[tokio::test]
+    async fn one_user_cannot_pile_up_shares_on_one_item() {
+        let state = test_state();
+        seed(&state);
+        for i in 0..MAX_OWN_SHARES_PER_TARGET {
+            let expires = (i > 0).then_some(10_000 + i as u64);
+            state.metadata.create_share(share_row(&format!("t{i}"), None, expires)).unwrap();
+        }
+        // A request for settings that already exist is answered; one that
+        // would be the 101st is not.
+        assert_eq!(create(&state, None, None).await.unwrap(), "t0");
+        let refused = create(&state, None, Some(7)).await.unwrap_err();
+        assert_eq!(refused.0, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(state.metadata.list_shares_for_inode(40).unwrap().len(), MAX_OWN_SHARES_PER_TARGET);
+    }
+
+    #[tokio::test]
+    async fn a_users_shares_in_all_are_capped() {
+        let state = test_state();
+        seed(&state);
+        for i in 0..MAX_SHARES_PER_USER {
+            state.metadata.create_share(share_row(&format!("u{i}"), None, Some(10_000 + i as u64))).unwrap();
+        }
+        assert_eq!(state.metadata.count_shares_created_by(1000).unwrap(), MAX_SHARES_PER_USER);
+        assert_eq!(state.metadata.count_shares_created_by(2000).unwrap(), 0);
+        assert_eq!(ensure_share_quota(&state, 1000, 0).unwrap_err().0, StatusCode::TOO_MANY_REQUESTS);
+        assert!(ensure_share_quota(&state, 2000, 0).is_ok());
     }
 }
 

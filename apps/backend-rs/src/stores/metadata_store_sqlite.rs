@@ -1645,6 +1645,16 @@ impl MetadataStore for SqliteMetadataStore {
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
+    fn count_shares_created_by(&self, uid: u32) -> Result<usize, BoxError> {
+        let conn = self.reader();
+        let count: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM shares WHERE created_by = ?1",
+            params![uid],
+            |row| row.get(0),
+        )?;
+        Ok(count.max(0) as usize)
+    }
+
     fn list_all_shares(&self) -> Result<Vec<crate::common::metadata::Share>, BoxError> {
         let conn = self.reader();
         let mut stmt =

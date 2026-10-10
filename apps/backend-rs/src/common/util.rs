@@ -218,12 +218,53 @@ fn insert_trusted(
     );
 }
 
-/// [`verify_password`] on a blocking thread: an Argon2 check takes tens of
-/// milliseconds and 19 MiB, which must not sit on an async worker.
+/// How many Argon2 runs go at once (19 MiB each, tens of milliseconds of
+/// CPU). The check used to run on the async workers, which bounded it by
+/// their number; on blocking threads it needs a bound of its own, or a
+/// burst of requests holds hundreds of runs (and their memory) at the same
+/// time.
+fn argon2_slots() -> std::sync::Arc<tokio::sync::Semaphore> {
+    static SLOTS: std::sync::OnceLock<std::sync::Arc<tokio::sync::Semaphore>> =
+        std::sync::OnceLock::new();
+    SLOTS
+        .get_or_init(|| {
+            let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
+            std::sync::Arc::new(tokio::sync::Semaphore::new(cores.clamp(2, 8)))
+        })
+        .clone()
+}
+
+/// Run `work` (Argon2) on a blocking thread, holding one of the slots until
+/// it has finished, even if the caller goes away meanwhile.
+async fn argon2_blocking<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    let permit = argon2_slots().acquire_owned().await.ok()?;
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        work()
+    })
+    .await
+    .ok()
+}
+
+/// [`verify_password`] without holding an async worker.
 pub async fn verify_password_blocking(password: String, stored: String) -> bool {
-    tokio::task::spawn_blocking(move || verify_password(&password, &stored))
+    argon2_blocking(move || verify_password(&password, &stored)).await.unwrap_or(false)
+}
+
+/// The index of the first of `stored` that `password` matches, checked in
+/// one blocking task (security-review-2026-10-10.md SD-30: a share that is
+/// asked for again compares against the caller's own shares of the target).
+pub async fn find_matching_password_blocking(password: String, stored: Vec<String>) -> Option<usize> {
+    argon2_blocking(move || stored.iter().position(|hash| verify_password(&password, hash)))
         .await
-        .unwrap_or(false)
+        .flatten()
+}
+
+/// [`hash_password`] without holding an async worker.
+pub async fn hash_password_blocking(password: String) -> Option<String> {
+    argon2_blocking(move || hash_password(&password)).await
 }
 
 pub fn is_text_content(data: &[u8]) -> bool {

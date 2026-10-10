@@ -1175,6 +1175,17 @@ impl MetadataStore for RoutingMetadataStore {
             .collect())
     }
 
+    fn count_shares_created_by(
+        &self,
+        uid: u32,
+    ) -> Result<usize, Box<dyn std::error::Error + Send + Sync>> {
+        let mut total = 0;
+        for backend in &self.backends {
+            total += backend.count_shares_created_by(uid)?;
+        }
+        Ok(total)
+    }
+
     fn list_all_shares(
         &self,
     ) -> Result<Vec<crate::common::metadata::Share>, Box<dyn std::error::Error + Send + Sync>> {
