@@ -1370,6 +1370,30 @@ push_payload_support_files() {
   rm -rf "$tmpdir"
 }
 
+# The directories at the top of the repository that start with a dot and that
+# git does not track (.claude/ with its worktrees, .pytest_cache, an editor's
+# directory, ...): what a person or a tool left in the working tree, which the
+# name table of the archive cannot list. .claude/worktrees/ (an older copy of
+# the tree, 100 MB) and .claude/settings.local.json reached the container's
+# /opt/rag-system 0644 that way (security-review-2026-10-10.md SD-95). The ones
+# git tracks (.github) stay. Without git (a copy of the tree with no .git),
+# .github is the one that stays. One name a line.
+payload_untracked_hidden_dirs() {
+  local root="$1" entry name tracked
+  tracked="$(git -C "$root" ls-files 2>/dev/null | sed -n 's|^\(\.[^/]*\)/.*|\1|p' | sort -u)" || tracked=""
+  if ! git -C "$root" rev-parse --git-dir >/dev/null 2>&1; then
+    tracked=".github"
+  fi
+  for entry in "$root"/.[!.]* "$root"/..?*; do
+    [[ -d "$entry" || -L "$entry" ]] || continue
+    name="${entry##*/}"
+    if grep -qxF -- "$name" <<<"$tracked"; then
+      continue
+    fi
+    printf '%s\n' "$name"
+  done
+}
+
 build_and_push_payload_archive() {
   local tmpdir archive
   tmpdir="$(mktemp -d)"
@@ -1389,6 +1413,13 @@ build_and_push_payload_archive() {
   # /opt/rag-system 0644 with its keys (security-review-2026-10-07.md SC-78).
   # Anchored and not across '/', so a Cargo.toml below stays.
   local config_name="${CONFIG_FILE##*/}"
+  # The hidden directories git does not track, at the top only, go after
+  # --anchored.
+  local -a hidden_excludes=()
+  local hidden_name
+  while IFS= read -r hidden_name; do
+    [[ -n "$hidden_name" ]] && hidden_excludes+=("--exclude=./$hidden_name")
+  done < <(payload_untracked_hidden_dirs "$SCRIPT_DIR")
   tar -C "$SCRIPT_DIR" \
     --exclude='rag-*.toml' \
     --exclude='rag-*.env*' \
@@ -1399,6 +1430,7 @@ build_and_push_payload_archive() {
     --exclude='*/.git' \
     --exclude='*/.code' \
     --exclude='*/.agent' \
+    --exclude='*/.claude' \
     --exclude='*/test' \
     --exclude='native-stack/work' \
     --exclude='*/native-stack/work' \
@@ -1418,6 +1450,7 @@ build_and_push_payload_archive() {
     --exclude='./*.toml.*' \
     --exclude='./*.env' \
     --exclude='./*.env.*' \
+    "${hidden_excludes[@]}" \
     --owner=0 --group=0 --numeric-owner \
     -czf "$archive" .
 

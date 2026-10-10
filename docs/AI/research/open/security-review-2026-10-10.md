@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 24 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 23 件。
 
 ## 件数
 
@@ -23,7 +23,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
 | medium | 6 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
-| low | 18 | — |
+| low | 17 | — |
 
 出どころで分けると、次のとおり。
 
@@ -460,21 +460,6 @@ compose の像 (Qdrant・SearXNG・Valkey・Collabora・Authentik・PostgreSQL) 
 検証 (候補との違いあり): async-setup.sh:201 の既定は ghcr.io/goauthentik/ldap:2026.5.2 でダイジェスト無し、configure_authentik.py:346 がそのまま container_image に渡す。warn_unpinned_images (2547-2553) の対象に AUTHENTIK_OUTPOST_IMAGE は無く、async-setup.sh・scripts/setup に RepoDigests などの照合は無い (grep で 0 件)。違い: (1) known が空だが、SR-80 の記録 (prs 10-06『方針の表と違うところ』の SR-80 の項、docs/setup.md:297) が、Authentik がタグの一致で作り直すことと pull の失敗で自分の版のタグに落ちることを理由に、値をタグのままにすると決めている。finder の直し方 (作られた後に RepoDigests を固定の値と照合) はその判断と衝突しない新しい案。(2) 攻撃者は『未認証のインターネット利用者』でなく配布元か取得の経路の侵害 (SC-72・SR-80 と同じ型)。アウトポストは 127.0.0.1:389/636 で SSSD とバックエンドの WebDAV/SMB の bind を受けるので、差し替えられれば影響は大きいが、前提が供給網なので low のまま。
 
 元の候補: DEPLOY-7
-
-### SD-95 ペイロードの tar は追跡されないローカルの物を名前の表で除くだけで、.claude/worktrees/ (今 106 MB の古い版の木) と .claude/settings.local.json がコンテナの /opt/rag-system に 0644 で入る
-
-- 攻撃者: サーバー上のローカルの非特権ユーザー
-- 場所: `async-setup.sh:1346-1394`
-- 既知: security-review-fixes-2026-10-07.md 段 10 の「気づいた別の問題」(.claude/worktrees/ がペイロードに入る)
-
-build_and_push_payload_archive は `tar -C $SCRIPT_DIR ... .` でリポジトリのディレクトリを丸ごと詰め、除外は名前の表 (rag-*.toml・*.secrets.env・node_modules・target など) と直下の *.toml・*.env だけ。.gitignore が無視する .claude/worktrees/・.claude/settings.local.json・.pytest_cache などは除外に無いので入る。直下の設定の除外 (SC-78) は --anchored なので、作業木の中にある rag- で始まらない名前の設定 (./.claude/worktrees/<名前>/my-config.toml など) は除かれない。
-
-影響: 古い版の木とローカルの設定の写しが、コンテナのローカルの利用者と rag-ai などから読める場所に置かれる。今の作業木に秘密は無いが、エージェントが作業木で dev の設定を作れば、その鍵がコンテナに 0644 で入る。
-
-検証: async-setup.sh:1365-1394 の除外に .claude は無い。--anchored の前の除外 (rag-*.toml・rag-*.env*・*.secrets.env・$config_name) は GNU tar の既定 (非固定) なのでどの深さでも効き、作業木の中の rag-*.toml なども除かれる。抜けるのはそれ以外の名前 (rag- で始まらない設定など) と --anchored の後の直下だけの *.toml・*.env。2026-10-10 の作業ツリー: .claude/worktrees/agent-aa51d3f19ffef4b31 (106M、直下は apps・async-setup.sh・docs・rag-deploy.toml.example など、直下に *.toml・*.env は無い) と .claude/settings.local.json (274 B) がある。.gitignore:51 が .claude/worktrees/ を無視するが tar は .gitignore を見ない。unpack_repo (2235-2238) は --no-same-owner --no-same-permissions と umask 022 で展開するので 0644/0755 になる。known は prs 10-07:469 (気づいた別の問題、未対応)。
-
-元の候補: DEPLOY-8
-
 
 ## 反証したもの
 
