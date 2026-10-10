@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 14 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 12 件。
 
 ## 件数
 
@@ -22,8 +22,8 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
-| medium | 3 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
-| low | 11 | — |
+| medium | 2 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
+| low | 10 | — |
 
 出どころで分けると、次のとおり。
 
@@ -131,20 +131,6 @@ SD-28 は、同じ型の SD-23 を検証役が medium に上げたので、取�
 ## high
 
 ## medium
-
-### SD-26 人物の名前 (photo_people.normalized_name) が全利用者で 1 つの UNIQUE なので、作成と改名の 400 が他人の非公開の人物の名前の有無を伝え、先に取られた名前は誰も自分の人物に付けられない
-
-- 攻撃者: 一般ユーザー
-- 場所: `apps/backend-rs/src/stores/migrations/0001_init.sql:418`、`apps/backend-rs/src/stores/photo_store/people.rs:360`、`apps/backend-rs/src/stores/photo_store/people.rs:412`、`apps/backend-rs/src/api/photos/people.rs:336`、`apps/backend-rs/src/api/photos/people.rs:404`
-- 既知: SC-20 の続き (人物の名前を利用者ごとに分けた修正の外)
-
-photo_people.normalized_name は UNIQUE で、持ち主の区別が無い。SC-20 でクラスタを利用者ごとにし、人物も事実上利用者ごとになったが、名前の一意性は全体のまま。create_person・update_person は INSERT/UPDATE の制約違反をそのまま Err にし、ハンドラは 400 と e.to_string() (UNIQUE constraint failed: photo_people.normalized_name) を返す。
-
-影響: 自分の人物の名前を候補の名前に変えて 400 か 200 かを見るだけで、他の利用者が非公開の写真に付けた人物の名前 (例: 実名) が存在するかを、何度でも跡を残さずに確かめられる (成功したら元に戻す)。逆に、ある利用者が『母』『父』などを先に作れば、他の全員はその名前を自分の人物に付けられない。空の人物は全員に見えるので、先取りした名前は一覧にも出続ける。
-
-検証: スキーマを確かめた: 0001_init.sql:415-428 の photo_people.normalized_name は `TEXT NOT NULL UNIQUE` で、持ち主や created_by を含まない全体の一意。0005 (photo_person_groups.created_by を足すだけ) と 0006 (photo_face_clusters.owner_uid) は photo_people に触らず、ほかの番号付きの移行にも normalized_name の変更は無い (grep)。store の create_person_with_unnamed_state (stores/photo_store/people.rs:342-385) は normalize_person_name の値をそのまま INSERT し、update_person (387-) も UPDATE で同じ列を書く。事前の名前の照合は無く、制約違反の rusqlite のエラーがそのまま Err になる。ハンドラ create_person (api/photos/people.rs:296-337) は cluster_ids が空なら require_clusters_writable を素通りし、Err を 400 と e.to_string() で返す。patch_person (339-401) は自分の作った人物なら require_person_writable を通り (created_by の分岐)、同じく 400 と本文を返す。見えない人物は visible_people で一覧から外されている (PA-60) ので、この 400 だけが他人の非公開の人物の名前の存在を伝える。改名は元に戻せるので跡が残りにくい (PeopleChanged のイベントと updated_at だけ)。
-
-元の候補: PHOTO-6
 
 ### SD-27 SC-64 で足した AssetsMoved の『見える件数』は、購読者ごとに写真の目録の範囲の全件の集計を SSE の filter_map の中 (tokio の作業スレッド) で同期に走らせ、誰でも自分のフォルダの改名で起こせる
 
@@ -306,20 +292,6 @@ search_public_photo_assets の SearchScope は prefilter_uid = 作成者で、cl
 検証: search_public_photo_assets (api/shares.rs:3030-3048) の SearchScope は index_uid・prefilter_uid とも作成者で、gate (共有の範囲) は lexical_candidates (search_unified.rs:903-921) と filter_in_fused_order の base_query (706-713) にだけ渡る。clip_candidates (787-833) は clip_filter(scope.prefilter_uid) (674-685、作成者の ACL の acl_prefilter だけ) で Qdrant から depth=300 を取り、足切りの中央値 (median_score、117) もその 300 件で決める。text_candidates (867-900) は rag_search_photo_scored_uuids(scope.index_uid=作成者) で 300 件を取って text_min_score で切る。共有の範囲は fuse_kept の後の filter_in_fused_order の scope.allows (534-575) で初めて掛かる。公開の応答 (PublicPhotoSearchResponse) に search_meta は無く、件数そのものは出ない (SC-22 が medium だった理由の件数の漏れは無い) ので low のまま。
 
 元の候補: PHOTO-5
-
-### SD-78 検索の語から人物を引く resolve_people は全利用者の人物で LIMIT 20 を切ってから可視性 (共有なら共有の人物) で絞るので、他人の人物の名前の数と並びが結果の有無に出る
-
-- 攻撃者: 一般ユーザー
-- 場所: `apps/backend-rs/src/stores/photo_store/people.rs:443`、`apps/backend-rs/src/api/photos/assets.rs:486`、`apps/backend-rs/src/api/shares.rs:2988`
-- 既知: SC-22 と同じ型 (くり返し出た型 6)。SD-26 (名前の一意性) と同じ根 (人物の名前が全利用者で 1 つの空間)
-
-resolve_people_from_query と resolve_people_for_share_query は、名前が語に含まれる人物が見つからないと store の resolve_people(query) に落ちる。これは normalized_name / aliases の LIKE '%語%' を、完全一致を先・display_name の順で LIMIT 20 で切り、その後に visible_people (共有なら summaries) で絞る。SC-22 と同じ『上位 N 件を絞る前に切る』型。
-
-影響: 自分の人物 (名前は改名で自由に決められる) を目印にして、語 s で検索したときに目印が resolved_people に出るかを見れば、s を含む他人の人物の名前が目印より前に 20 件以上あるかが分かる。目印の名前を動かせば、他の利用者の非公開の人物の名前の分布を粗く探れる。共有の受け手は、共有の中の人物が引けるかどうかが共有の外の人物の数で変わる。
-
-検証: store の resolve_people (stores/photo_store/people.rs:443-474) は photo_people 全体から normalized_name の完全一致・LIKE '%語%'・aliases の LIKE を、完全一致を先・display_name COLLATE NOCASE の順で LIMIT 20 で切る (持ち主・可視性の条件なし)。resolve_people_from_query (api/photos/assets.rs:468-492) は、見える人物の名前が語に含まれないときだけこれに落ち、その後に visible_people で絞る。公開共有の resolve_people_for_share_query (api/shares.rs:2985-3000) も同じく resolve_people の 20 件を summaries で絞る。結果は search_unified.rs:375-417 と assets.rs:136-224 の resolved_people として応答に出る。前段 (見える人物の名前が語に含まれるか) は見える人物だけで判定しているので、他人の名前が直接出ることは無く、分かるのは目印の人物が 20 件の中に残るか (語を含む他人の人物の名前の数と並び) だけ。SC-22 と同じ『上位 N 件を絞る前に切る』型で、PA-55 の修正 (見えない人物を返さない) の後に残った件数の漏れ。low のまま。
-
-元の候補: PHOTO-9
 
 ### SD-93 dev では SC-79 の後も root が uid 1000 の木を扱い、rag-frontend-dev の root の ExecStartPre の install -d は木の中の symlink をたどって任意のディレクトリを rag-frontend-dev の物にし、セットアップは木の Python と cargo build を root で動かす
 

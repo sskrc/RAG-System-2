@@ -292,6 +292,41 @@ pub async fn delete_person_group(
     }
 }
 
+/// The answer to a person whose name another person of the same creator has
+/// (0009): the same 409, with the same words, whether the name was found by
+/// asking first (among the people `uid` can see) or by the store's unique
+/// index, so a refusal says nothing of anyone else's people (SD-26).
+fn name_taken() -> axum::response::Response {
+    (StatusCode::CONFLICT, "A person with that name already exists").into_response()
+}
+
+/// Whether `creator` has a person named `display_name` (other than `except`)
+/// that `uid` can see. Decided over those only: the people the caller cannot
+/// see are not a reason to refuse.
+fn person_name_taken(
+    state: &crate::api::ApiState,
+    creator: Option<u32>,
+    display_name: &str,
+    except: Option<i64>,
+    uid: u32,
+) -> bool {
+    state
+        .photo_store
+        .people_named_by(creator, display_name, except)
+        .unwrap_or_default()
+        .iter()
+        .any(|person| person_has_visible_assets(state, person, uid))
+}
+
+/// An error of the store's, as the answer to the request: a name that is
+/// taken as [`name_taken`], anything else as the 400 it always was.
+fn person_store_error(error: Box<dyn std::error::Error + Send + Sync>) -> axum::response::Response {
+    if error.downcast_ref::<crate::stores::photo_store::PersonNameTaken>().is_some() {
+        return name_taken();
+    }
+    (StatusCode::BAD_REQUEST, error.to_string()).into_response()
+}
+
 pub async fn create_person(
     headers: axum::http::HeaderMap,
     State(state): State<Arc<crate::api::ApiState>>,
@@ -305,23 +340,28 @@ pub async fn create_person(
     if let Err(response) = require_clusters_writable(&state, &payload.cluster_ids, uid) {
         return response;
     }
+    if person_name_taken(&state, Some(uid), &payload.display_name, None, uid) {
+        return name_taken();
+    }
+    // Recorded with the person: who may change it while it has no cluster
+    // (SR-22), and whose people its name has to differ from (SD-26).
     let result = if payload.is_unnamed {
-        state.photo_store.create_unnamed_person(
+        state.photo_store.create_unnamed_person_as(
+            Some(uid),
             payload.display_name,
             payload.aliases,
             payload.cluster_ids,
         )
     } else {
-        state
-            .photo_store
-            .create_person(payload.display_name, payload.aliases, payload.cluster_ids)
+        state.photo_store.create_person_as(
+            Some(uid),
+            payload.display_name,
+            payload.aliases,
+            payload.cluster_ids,
+        )
     };
     match result {
         Ok(person) => {
-            // Who may change it while it has no cluster (SR-22).
-            if let Err(error) = state.photo_store.set_person_creator(person.id, uid) {
-                tracing::warn!(person_id = person.id, %error, "could not record who created a person");
-            }
             emit_photo_event(
                 &state,
                 PhotoEvent::PeopleChanged {
@@ -333,7 +373,7 @@ pub async fn create_person(
             );
             (StatusCode::CREATED, Json(person_as_seen_by(&state, person, uid))).into_response()
         }
-        Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
+        Err(e) => person_store_error(e),
     }
 }
 
@@ -381,6 +421,12 @@ pub async fn patch_person(
         );
         requested
     });
+    if let Some(name) = payload.display_name.as_deref().filter(|name| !name.trim().is_empty()) {
+        let creator = state.photo_store.person_creator(person_id).ok().flatten();
+        if person_name_taken(&state, creator, name, Some(person_id), uid) {
+            return name_taken();
+        }
+    }
     match state.photo_store.update_person(
         person_id,
         payload.display_name,
@@ -401,7 +447,7 @@ pub async fn patch_person(
             (StatusCode::OK, Json(person_as_seen_by(&state, person, uid))).into_response()
         }
         Ok(None) => (StatusCode::NOT_FOUND, "Person not found").into_response(),
-        Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
+        Err(e) => person_store_error(e),
     }
 }
 

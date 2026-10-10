@@ -476,6 +476,7 @@ pub(crate) fn resolve_people_from_query(state: &crate::api::ApiState, query: &st
         return Vec::new();
     }
     let all_people = visible_people(state, state.photo_store.list_people().unwrap_or_default(), uid);
+    let visible_ids = all_people.iter().map(|person| person.id).collect::<HashSet<_>>();
     let normalized_query = query.to_lowercase();
     let mut resolved = Vec::new();
     for person in all_people {
@@ -488,7 +489,8 @@ pub(crate) fn resolve_people_from_query(state: &crate::api::ApiState, query: &st
         }
     }
     if resolved.is_empty() {
-        visible_people(state, state.photo_store.resolve_people(query).unwrap_or_default(), uid)
+        // Cut in SQL from the people the caller sees (SD-78).
+        visible_people(state, state.photo_store.resolve_people(query, &visible_ids).unwrap_or_default(), uid)
     } else {
         resolved
     }

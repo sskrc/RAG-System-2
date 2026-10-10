@@ -327,7 +327,19 @@ impl PhotoStore {
         aliases: Vec<String>,
         cluster_ids: Vec<i64>,
     ) -> Result<PhotoPerson, Box<dyn std::error::Error + Send + Sync>> {
-        self.create_person_with_unnamed_state(display_name, aliases, cluster_ids, false)
+        self.create_person_as(None, display_name, aliases, cluster_ids)
+    }
+
+    /// [`Self::create_person`] recording who created it, whose people its
+    /// name has to differ from (0009).
+    pub fn create_person_as(
+        &self,
+        creator: Option<u32>,
+        display_name: String,
+        aliases: Vec<String>,
+        cluster_ids: Vec<i64>,
+    ) -> Result<PhotoPerson, Box<dyn std::error::Error + Send + Sync>> {
+        self.create_person_with_unnamed_state(creator, display_name, aliases, cluster_ids, false)
     }
 
     pub fn create_unnamed_person(
@@ -336,11 +348,51 @@ impl PhotoStore {
         aliases: Vec<String>,
         cluster_ids: Vec<i64>,
     ) -> Result<PhotoPerson, Box<dyn std::error::Error + Send + Sync>> {
-        self.create_person_with_unnamed_state(display_name, aliases, cluster_ids, true)
+        self.create_unnamed_person_as(None, display_name, aliases, cluster_ids)
+    }
+
+    pub fn create_unnamed_person_as(
+        &self,
+        creator: Option<u32>,
+        display_name: String,
+        aliases: Vec<String>,
+        cluster_ids: Vec<i64>,
+    ) -> Result<PhotoPerson, Box<dyn std::error::Error + Send + Sync>> {
+        self.create_person_with_unnamed_state(creator, display_name, aliases, cluster_ids, true)
+    }
+
+    /// The people `creator` made that are named `display_name` (the same
+    /// name once case and spacing are set aside), other than `except`. The
+    /// caller decides which of them the user it answers may know of (SD-26).
+    pub fn people_named_by(
+        &self,
+        creator: Option<u32>,
+        display_name: &str,
+        except: Option<i64>,
+    ) -> Result<Vec<PhotoPerson>, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.reader();
+        let mut stmt = conn.prepare(
+            "SELECT id FROM photo_people
+             WHERE COALESCE(created_by, -1) = COALESCE(?1, -1) AND normalized_name = ?2 AND id IS NOT ?3",
+        )?;
+        let ids = stmt
+            .query_map(
+                params![creator.map(i64::from), normalize_person_name(display_name), except],
+                |row| row.get::<_, i64>(0),
+            )?
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut people = Vec::new();
+        for id in ids {
+            if let Some(person) = load_person(&conn, id)? {
+                people.push(person);
+            }
+        }
+        Ok(people)
     }
 
     pub(super) fn create_person_with_unnamed_state(
         &self,
+        creator: Option<u32>,
         display_name: String,
         aliases: Vec<String>,
         cluster_ids: Vec<i64>,
@@ -360,17 +412,20 @@ impl PhotoStore {
         tx.execute(
             r#"
             INSERT INTO photo_people (
-                display_name, normalized_name, aliases, primary_cluster_id, created_at, updated_at
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?5)
+                display_name, normalized_name, aliases, primary_cluster_id, created_at, updated_at,
+                created_by
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6)
             "#,
             params![
                 display_name,
                 normalized_name,
                 aliases_json,
                 primary_cluster_id,
-                now
+                now,
+                creator.map(i64::from)
             ],
-        )?;
+        )
+        .map_err(name_conflict)?;
         let person_id = tx.last_insert_rowid();
         if is_unnamed {
             tx.execute(
@@ -427,7 +482,8 @@ impl PhotoStore {
                 now,
                 person_id
             ],
-        )?;
+        )
+        .map_err(name_conflict)?;
         if has_explicit_name {
             conn.execute(
                 "DELETE FROM photo_unnamed_people WHERE person_id = ?1",
@@ -440,9 +496,15 @@ impl PhotoStore {
         Ok(load_person(&conn, person_id)?)
     }
 
+    /// The people `query` names among `allowed`, the ones the caller may see:
+    /// the 20 are cut from those. Cut from everyone's and filtered
+    /// afterwards, a person of the caller's own (named as they pleased) was a
+    /// marker for whether 20 or more names of other people's came before it
+    /// (SD-78).
     pub fn resolve_people(
         &self,
         query: &str,
+        allowed: &HashSet<i64>,
     ) -> Result<Vec<PhotoPerson>, Box<dyn std::error::Error + Send + Sync>> {
         let needle = normalize_person_name(query);
         if needle.is_empty() {
@@ -454,15 +516,18 @@ impl PhotoStore {
             r#"
             SELECT id
             FROM photo_people
-            WHERE normalized_name = ?1
-               OR normalized_name LIKE ?2 ESCAPE '\'
-               OR aliases LIKE ?2 ESCAPE '\'
+            WHERE (normalized_name = ?1
+                   OR normalized_name LIKE ?2 ESCAPE '\'
+                   OR aliases LIKE ?2 ESCAPE '\')
+              AND id IN (SELECT value FROM json_each(?3))
             ORDER BY CASE WHEN normalized_name = ?1 THEN 0 ELSE 1 END, display_name COLLATE NOCASE
             LIMIT 20
             "#,
         )?;
+        let mut allowed_ids = allowed.iter().copied().collect::<Vec<_>>();
+        allowed_ids.sort_unstable();
         let ids = stmt
-            .query_map(params![needle, pattern], |row| row.get::<_, i64>(0))?
+            .query_map(params![needle, pattern, serde_json::to_string(&allowed_ids)?], |row| row.get::<_, i64>(0))?
             .collect::<Result<Vec<_>, _>>()?;
         let mut people = Vec::new();
         for id in ids {
@@ -627,6 +692,19 @@ pub(super) fn clean_aliases(values: Vec<String>) -> Vec<String> {
             .filter(|value| !value.is_empty())
             .collect(),
     )
+}
+
+/// A name another person of the same creator has taken, as [`PersonNameTaken`]
+/// rather than SQLite's own text (SD-26).
+fn name_conflict(error: rusqlite::Error) -> Box<dyn std::error::Error + Send + Sync> {
+    match &error {
+        rusqlite::Error::SqliteFailure(failure, _)
+            if failure.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE =>
+        {
+            Box::new(PersonNameTaken)
+        }
+        _ => Box::new(error),
+    }
 }
 
 pub(super) fn normalize_person_name(value: &str) -> String {

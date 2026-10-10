@@ -89,6 +89,20 @@ pub struct PhotoGeocodeMetadata {
     pub postal_code: Option<String>,
 }
 
+/// A person of that name already exists for the same creator (0009). The
+/// message holds nothing of the store's: the SQL error it replaces named the
+/// column of every person's names (SD-26).
+#[derive(Debug)]
+pub struct PersonNameTaken;
+
+impl std::fmt::Display for PersonNameTaken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "a person with that name already exists")
+    }
+}
+
+impl std::error::Error for PersonNameTaken {}
+
 #[derive(Debug, Clone)]
 pub struct PhotoAssetUpsert {
     pub file_uuid: String,
@@ -941,8 +955,9 @@ mod tests {
         assert_eq!(inos(PhotoAssetQuery { cameras: vec!["X_T".to_string()], ..Default::default() }), vec![81]);
         assert!(inos(PhotoAssetQuery { q: Some("0%".to_string()), ..Default::default() }).is_empty());
         let named = fx.store.create_person("a_b".to_string(), Vec::new(), Vec::new()).unwrap();
-        fx.store.create_person("axb".to_string(), Vec::new(), Vec::new()).unwrap();
-        let found: Vec<i64> = fx.store.resolve_people("_b").unwrap().into_iter().map(|p| p.id).collect();
+        let other = fx.store.create_person("axb".to_string(), Vec::new(), Vec::new()).unwrap();
+        let everyone: HashSet<i64> = [named.id, other.id].into();
+        let found: Vec<i64> = fx.store.resolve_people("_b", &everyone).unwrap().into_iter().map(|p| p.id).collect();
         assert_eq!(found, vec![named.id]);
     }
 
@@ -2619,6 +2634,55 @@ mod tests {
         };
         assert_eq!(listed(Vec::new()), vec![global(1) as i64]);
         assert_eq!(listed(vec![global(2) as i64]), vec![global(1) as i64, global(2) as i64]);
+    }
+
+    /// SD-78: the 20 people a search word names are cut from the people the
+    /// caller may see. Cut from everyone's, 20 names of other people's that
+    /// came first hid the caller's own.
+    #[test]
+    fn the_people_a_word_names_are_cut_from_those_allowed() {
+        let fx = fixture();
+        let store = &fx.store;
+        let mut others = HashSet::new();
+        for index in 0..25 {
+            let person = store.create_person(format!("Aaa taro {index:02}"), Vec::new(), Vec::new()).unwrap();
+            others.insert(person.id);
+        }
+        let mine = store.create_person("Zzz taro".to_string(), Vec::new(), Vec::new()).unwrap();
+        let everyone = others.iter().copied().chain([mine.id]).collect::<HashSet<_>>();
+        let found = |allowed: &HashSet<i64>| {
+            store.resolve_people("taro", allowed).unwrap().into_iter().map(|p| p.id).collect::<Vec<_>>()
+        };
+        assert_eq!(found(&everyone).len(), 20);
+        assert!(!found(&everyone).contains(&mine.id), "cut by the 20 before it");
+        assert_eq!(found(&[mine.id].into()), vec![mine.id]);
+        assert!(found(&HashSet::new()).is_empty());
+    }
+
+    /// SD-26: a name is taken per creator. Two people of different creators
+    /// share a name; the same creator's second one is refused with the
+    /// store's own error, not SQLite's text.
+    #[test]
+    fn a_name_is_taken_per_creator() {
+        let fx = fixture();
+        let store = &fx.store;
+        let mine = store.create_person_as(Some(1000), "Mother".to_string(), Vec::new(), Vec::new()).unwrap();
+        let theirs = store.create_person_as(Some(2000), " mother ".to_string(), Vec::new(), Vec::new()).unwrap();
+        assert_ne!(mine.id, theirs.id);
+        let again = store.create_person_as(Some(1000), "MOTHER".to_string(), Vec::new(), Vec::new());
+        assert!(again.unwrap_err().downcast_ref::<PersonNameTaken>().is_some());
+        // A rename into a name of the same creator's is refused the same way.
+        let other = store.create_person_as(Some(1000), "Father".to_string(), Vec::new(), Vec::new()).unwrap();
+        let renamed = store.update_person(other.id, Some("mother".to_string()), None, None, None);
+        assert!(renamed.unwrap_err().downcast_ref::<PersonNameTaken>().is_some());
+        // And another creator's rename to it is not (theirs has "mother" too).
+        assert_eq!(store.people_named_by(Some(1000), "Mother", Some(mine.id)).unwrap().len(), 0);
+        assert_eq!(store.people_named_by(Some(1000), "Mother", None).unwrap().len(), 1);
+        assert_eq!(store.people_named_by(Some(2000), "mother", None).unwrap().len(), 1);
+        // People with no recorded creator share one space among themselves.
+        store.create_person("Uncle".to_string(), Vec::new(), Vec::new()).unwrap();
+        assert!(store.create_person("uncle".to_string(), Vec::new(), Vec::new()).is_err());
+        store.create_person_as(Some(1000), "Uncle".to_string(), Vec::new(), Vec::new()).unwrap();
     }
 
     /// SD-24: the faces of a cluster are cut in pages over the faces the gate

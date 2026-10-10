@@ -3157,9 +3157,11 @@ fn resolve_people_for_share_query(
         })
         .collect::<Vec<_>>();
     if people.is_empty() {
+        // Cut in SQL from the share's people (SD-78).
+        let shown = summaries.keys().copied().collect::<HashSet<_>>();
         people = state
             .photo_store
-            .resolve_people(query)
+            .resolve_people(query, &shown)
             .unwrap_or_default()
             .into_iter()
             .filter_map(|person| {

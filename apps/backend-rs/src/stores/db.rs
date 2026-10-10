@@ -44,7 +44,18 @@ const MIGRATIONS: &[(i32, &str)] = &[
     (6, include_str!("migrations/0006_face_cluster_owner.sql")),
     (7, include_str!("migrations/0007_ai_chat_session_read.sql")),
     (8, include_str!("migrations/0008_photo_asset_owner.sql")),
+    (9, include_str!("migrations/0009_person_name_per_creator.sql")),
 ];
+
+/// Migrations that rebuild a table other tables reference with ON DELETE
+/// CASCADE, and the referencing tables. With foreign keys on, the DROP of the
+/// old table deletes the rows that point at it, so the runner switches them
+/// off for these (it cannot be done inside the transaction), and checks the
+/// referencing tables before it commits and switches them on again.
+const REBUILDS_REFERENCED_TABLES: &[(i32, &[&str])] = &[(
+    9,
+    &["photo_unnamed_people", "photo_person_clusters", "photo_person_group_memberships"],
+)];
 
 /// PRAGMAs applied to every connection (writer and readers alike).
 /// `journal_mode` is persistent and set once by the bootstrap connection.
@@ -90,6 +101,9 @@ pub enum DatabaseError {
     NewerSchema { path: PathBuf, found: i32, supported: i32 },
     /// The linked SQLite lacks a feature the schema is built on.
     MissingFeature(&'static str),
+    /// A migration that rebuilt a table left rows of `table` pointing at
+    /// nothing; it was rolled back.
+    BrokenReferences { version: i32, table: String },
 }
 
 impl std::fmt::Display for DatabaseError {
@@ -117,6 +131,10 @@ impl std::fmt::Display for DatabaseError {
                 f,
                 "the linked SQLite was built without {feature}, which the photo search index \
                  needs; build with rusqlite's bundled SQLite"
+            ),
+            DatabaseError::BrokenReferences { version, table } => write!(
+                f,
+                "migration {version} left rows of {table} pointing at rows that are gone; it was rolled back"
             ),
         }
     }
@@ -644,11 +662,42 @@ impl Database {
             if *version <= current {
                 continue;
             }
-            let tx = conn.transaction()?;
-            tx.execute_batch(sql)?;
-            tx.pragma_update(None, "user_version", version)?;
-            tx.commit()?;
+            let rebuilt = REBUILDS_REFERENCED_TABLES
+                .iter()
+                .find(|(rebuilding, _)| rebuilding == version)
+                .map(|(_, tables)| *tables);
+            if rebuilt.is_some() {
+                // Not possible inside the transaction below.
+                conn.execute_batch("PRAGMA foreign_keys = OFF")?;
+            }
+            let applied = Self::apply_migration(conn, *version, sql, rebuilt);
+            if rebuilt.is_some() {
+                conn.execute_batch("PRAGMA foreign_keys = ON")?;
+            }
+            applied?;
         }
+        Ok(())
+    }
+
+    fn apply_migration(
+        conn: &mut Connection,
+        version: i32,
+        sql: &str,
+        referencing: Option<&[&str]>,
+    ) -> Result<(), DatabaseError> {
+        let tx = conn.transaction()?;
+        tx.execute_batch(sql)?;
+        for table in referencing.unwrap_or_default() {
+            // Dropped with the transaction (rolled back) on the way out.
+            let broken = tx
+                .prepare(&format!("PRAGMA foreign_key_check({table})"))?
+                .exists([])?;
+            if broken {
+                return Err(DatabaseError::BrokenReferences { version, table: table.to_string() });
+            }
+        }
+        tx.pragma_update(None, "user_version", version)?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -666,7 +715,57 @@ mod tests {
     /// Bumped by every new migration; the tests assert against it rather than
     /// a literal so adding one does not silently leave them checking the old
     /// version.
-    const LATEST_SCHEMA_VERSION: i32 = 8;
+    const LATEST_SCHEMA_VERSION: i32 = 9;
+
+    /// 0009 rebuilds `photo_people`, which three tables reference with ON
+    /// DELETE CASCADE. A database that already has people and what hangs off
+    /// them comes out with all of it, the names unique per creator, and
+    /// foreign keys on again (SD-26).
+    #[test]
+    fn rebuilding_the_people_table_keeps_what_references_it() {
+        let dir = std::env::temp_dir().join(format!("rag-db-0009-{}-{}", std::process::id(), uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("metadata.db");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(CONNECTION_PRAGMAS).unwrap();
+            for (version, sql) in MIGRATIONS.iter().filter(|(version, _)| *version < 9) {
+                conn.execute_batch(sql).unwrap();
+                conn.pragma_update(None, "user_version", version).unwrap();
+            }
+            conn.execute_batch(
+                "INSERT INTO photo_face_clusters (cluster_key, created_at, updated_at) VALUES ('face_a', 1, 1);
+                 INSERT INTO photo_people (id, display_name, normalized_name, created_by, created_at, updated_at)
+                     VALUES (7, 'Alice', 'alice', 1000, 1, 1), (8, 'Bob', 'bob', NULL, 1, 1);
+                 INSERT INTO photo_unnamed_people (person_id) VALUES (8);
+                 INSERT INTO photo_person_clusters (person_id, cluster_id, created_at) VALUES (7, 1, 1);
+                 INSERT INTO photo_person_groups (id, name, created_at, updated_at) VALUES (3, 'family', 1, 1);
+                 INSERT INTO photo_person_group_memberships (group_id, person_id, created_at) VALUES (3, 7, 1);",
+            )
+            .unwrap();
+        }
+        let db = Database::open(&path).unwrap();
+        assert_eq!(db.schema_version().unwrap(), 9);
+        let conn = db.writer();
+        let count = |table: &str| -> i64 {
+            conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| row.get(0)).unwrap()
+        };
+        assert_eq!(count("photo_people"), 2);
+        assert_eq!(count("photo_unnamed_people"), 1);
+        assert_eq!(count("photo_person_clusters"), 1);
+        assert_eq!(count("photo_person_group_memberships"), 1);
+        let fk: i32 = conn.query_row("PRAGMA foreign_keys", [], |r| r.get(0)).unwrap();
+        assert_eq!(fk, 1, "switched back on");
+        // The cascade still works, and the name is now unique per creator.
+        conn.execute("INSERT INTO photo_people (display_name, normalized_name, created_by, created_at, updated_at) VALUES ('Alice', 'alice', 2000, 1, 1)", []).unwrap();
+        assert!(conn.execute("INSERT INTO photo_people (display_name, normalized_name, created_by, created_at, updated_at) VALUES ('Alice', 'alice', 1000, 1, 1)", []).is_err());
+        conn.execute("DELETE FROM photo_people WHERE id = 7", []).unwrap();
+        assert_eq!(count("photo_person_clusters"), 0);
+        assert_eq!(count("photo_person_group_memberships"), 0);
+        drop(conn);
+        drop(db);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn fresh_database_is_migrated_to_latest_version() {

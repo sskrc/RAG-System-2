@@ -836,6 +836,47 @@ mod tests {
         axum::response::IntoResponse::into_response(response).status()
     }
 
+    /// SD-26: a name is taken per creator. Another user's person of that name
+    /// is no reason to refuse (and not something a refusal can show), and a
+    /// refusal is the same 409 with no SQL text in it.
+    #[tokio::test]
+    async fn a_person_name_is_refused_only_for_the_same_creators_people() {
+        use axum::extract::{Path, State};
+        let state = crate::api::test_support::test_state();
+        let create = |uid: u32, name: &str| {
+            super::create_person(
+                as_uid(uid),
+                State(state.clone()),
+                json_body(serde_json::json!({"display_name": name, "cluster_ids": []})),
+            )
+        };
+        let body_of = |response: axum::response::Response| async move {
+            let status = response.status();
+            let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            (status, String::from_utf8_lossy(&body).to_string())
+        };
+        let first = axum::response::IntoResponse::into_response(create(1000, "Mother").await);
+        assert_eq!(first.status(), StatusCode::CREATED);
+        // Another user's person of the name does not stand in the way.
+        assert_eq!(status_of(create(2000, "mother").await).await, StatusCode::CREATED);
+        let (status, message) = body_of(axum::response::IntoResponse::into_response(create(1000, "MOTHER").await)).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(message, "A person with that name already exists");
+        // A rename into one of its own creator's names is the same refusal.
+        let father = axum::response::IntoResponse::into_response(create(1000, "Father").await);
+        let body = axum::body::to_bytes(father.into_body(), usize::MAX).await.unwrap();
+        let father_id = serde_json::from_slice::<serde_json::Value>(&body).unwrap()["id"].as_i64().unwrap();
+        let renamed = super::patch_person(
+            as_uid(1000),
+            Path(father_id),
+            State(state.clone()),
+            json_body(serde_json::json!({"display_name": "mother"})),
+        )
+        .await;
+        let (status, message) = body_of(axum::response::IntoResponse::into_response(renamed)).await;
+        assert_eq!((status, message.as_str()), (StatusCode::CONFLICT, "A person with that name already exists"));
+    }
+
     /// PA-22: a person another user's photos alone show is not there for
     /// 1000: not readable, not renamable, its cluster not takeable.
     #[tokio::test]
