@@ -473,13 +473,14 @@ fn split_cgroup(base: &Path) -> io::Result<File> {
 /// given (an empty network namespace), it takes the converters' rlimits, it
 /// gets a mount namespace of its own when `mounts` is given (the FUSE mount
 /// and the data directory out of sight, its workspace for `/tmp`, SD-15 and
-/// SD-21), the identity is dropped for good, and no exec can gain
-/// privileges.
+/// SD-21), the identity is dropped for good, no exec can gain privileges, and
+/// the system calls in `seccomp` are refused from here on (SD-61).
 fn enter(
     become_: Option<&(u32, u32, Vec<u32>)>,
     network: Option<RawFd>,
     cgroup: Option<RawFd>,
     mounts: Option<&crate::common::converter_sandbox::MountPlan>,
+    seccomp: Option<&[libc::sock_filter]>,
 ) -> io::Result<()> {
     if let Some(cgroup) = cgroup {
         // "0": the writer itself. Before anything it could start.
@@ -518,7 +519,14 @@ fn enter(
         }
     }
     // SAFETY: as above.
-    check(unsafe { libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) })
+    check(unsafe { libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) })?;
+    if let Some(program) = seccomp {
+        // After `no_new_privs`, which an unprivileged process needs to install
+        // a filter: no new user namespace, no io_uring, bpf, perf and the
+        // rest a converter has no use for (SD-61).
+        crate::common::converter_sandbox::seccomp::install(program)?;
+    }
+    Ok(())
 }
 
 /// `program` set up to run as `identity` in `directory`: environment,
@@ -564,9 +572,12 @@ fn confined_command_in(
     } else {
         None
     };
+    // Built before the fork, like the mounts; for a converter, not the
+    // helpers (`rm`, `kill`) that this module runs itself.
+    let seccomp = contained.then(crate::common::converter_sandbox::seccomp::filter);
     // SAFETY: `enter` makes system calls only, and allocates nothing.
     unsafe {
-        command.pre_exec(move || enter(become_.as_ref(), netns, cgroup, mounts.as_ref()));
+        command.pre_exec(move || enter(become_.as_ref(), netns, cgroup, mounts.as_ref(), seccomp));
     }
     command
 }
@@ -1870,6 +1881,7 @@ mod tests {
             ("src/common/code_sandbox.rs", "docker, for run_code's own sandbox (SR-27, SR-70)"),
             ("src/ai_chat/startup_benchmarks.rs", "the whisper.cpp / llama.cpp benchmarks, on the repository's sample"),
             ("src/api/smb.rs", "smbpasswd / pdbedit: the Samba accounts, no user file"),
+            ("src/ai_chat/mcp.rs", "setpriv, to kill what the MCP user left (SD-64): no file; the servers themselves start as rag-mcp through rust-mcp-transport"),
             ("src/workers/rag_index_worker/whisper.rs", "whisper.cpp in rag-index / rag-ai, through contained (SR-38); on WAVs ffmpeg made (SC-18)"),
         ];
         let mut found = Vec::new();
@@ -1946,7 +1958,7 @@ mod tests {
         command.args(["-c", &format!("cat {}", mount_point.join("everyone").display())]);
         assert_eq!(command.run_blocking(LIMIT).unwrap().stdout, b"readable by all");
 
-        let hidden = Hidden { dirs: vec![mount_parent.clone()], files: vec![database.clone()] };
+        let hidden = Hidden { dirs: vec![mount_parent.clone()], files: vec![database.clone()], ..Hidden::default() };
         with_test_view(hidden, vec![tmp.clone()], || {
             let workspace = Workspace::new().unwrap();
             let mut command = Converter::in_workspace("sh", &workspace);
@@ -1988,7 +2000,7 @@ mod tests {
     fn what_a_converter_needs_is_not_covered() {
         use crate::common::converter_sandbox::{hidden_for, Hidden};
         let hidden = hidden_for("/mnt/rag", Some(Path::new("/srv/rag-data")), &[], None);
-        assert_eq!(hidden, Hidden { dirs: vec!["/mnt".into(), "/srv/rag-data".into()], files: vec![] });
+        assert_eq!(hidden, Hidden { dirs: vec!["/mnt".into(), "/srv/rag-data".into()], ..Hidden::default() });
         // A mount point straight under `/` covers itself, not the root, and
         // so does one whose parent holds something the converters need; one
         // that lies in what they need is left alone.
@@ -2056,7 +2068,7 @@ mod tests {
             .status()
             .unwrap();
         assert!(made.success());
-        let hidden = Hidden { dirs: vec![PathBuf::from("/srv")], files: vec![] };
+        let hidden = Hidden { dirs: vec![PathBuf::from("/srv")], ..Hidden::default() };
         with_test_view(hidden, scratch_places(), || {
             let mut probe = crate::common::ffmpeg::ffprobe(&video);
             probe.args(["-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1"]);
@@ -2079,5 +2091,80 @@ mod tests {
             let output = shrink.run_blocking_with_input(output.stdout, LIMIT).unwrap();
             assert!(output.stdout.starts_with(b"\x89PNG"), "{}", text(&output));
         });
+    }
+
+    /// SD-61: a converter cannot make a user namespace (`unshare`, or `clone`
+    /// with the flag; `clone3` answers "no such call", so libc takes `clone`),
+    /// nor use io_uring, bpf, perf and the rest a converter has no use for;
+    /// and what it does need still works: a fork, a thread, a mapping.
+    #[test]
+    fn a_converter_cannot_make_a_user_namespace() {
+        // Python: ctypes for the raw calls, threads and processes for the rest.
+        if !installed("python3") {
+            skipped("no python3");
+            return;
+        }
+        let script = r#"
+import ctypes, os, sys, threading
+libc = ctypes.CDLL(None, use_errno=True)
+def call(number, *args):
+    ctypes.set_errno(0)
+    result = libc.syscall(number, *[ctypes.c_long(a) for a in args])
+    return -1 if result == -1 else 0, ctypes.get_errno()
+numbers = dict(arg.split("=") for arg in sys.argv[1:])
+n = lambda name: int(numbers[name])
+print("unshare_user", call(n("unshare"), 0x10000000))
+print("unshare_plain", call(n("unshare"), 0))
+print("clone_user", call(n("clone"), 0x10000000 | 17, 0, 0, 0, 0))
+print("clone3", call(n("clone3"), 0, 0))
+for name in ("io_uring_setup", "bpf", "perf_event_open", "userfaultfd", "keyctl", "setns", "mount"):
+    print(name, call(n(name), 0, 0, 0, 0, 0))
+# What it does need.
+done = []
+t = threading.Thread(target=lambda: done.append("thread")); t.start(); t.join()
+pid = os.fork()
+if pid == 0:
+    os._exit(7)
+_, status = os.waitpid(pid, 0)
+done.append("fork:%d" % os.waitstatus_to_exitcode(status))
+done.append("spawn:%d" % os.system("true"))
+print("works", done)
+"#;
+        let numbers = [
+            ("unshare", libc::SYS_unshare),
+            ("clone", libc::SYS_clone),
+            ("clone3", libc::SYS_clone3),
+            ("io_uring_setup", libc::SYS_io_uring_setup),
+            ("bpf", libc::SYS_bpf),
+            ("perf_event_open", libc::SYS_perf_event_open),
+            ("userfaultfd", libc::SYS_userfaultfd),
+            ("keyctl", libc::SYS_keyctl),
+            ("setns", libc::SYS_setns),
+            ("mount", libc::SYS_mount),
+        ];
+        let mut command = Converter::new("python3");
+        command.args(["-c", script]);
+        command.args(numbers.iter().map(|(name, number)| format!("{name}={number}")));
+        let output = command.run_blocking(LIMIT).unwrap();
+        let printed = String::from_utf8_lossy(&output.stdout).to_string();
+        assert!(output.status.success(), "{}", text(&output));
+        let line = |name: &str| printed.lines().find(|line| line.starts_with(&format!("{name} "))).unwrap_or_else(|| panic!("{name}: {printed}")).to_string();
+        let eperm = format!("(-1, {})", libc::EPERM);
+        assert!(line("unshare_user").ends_with(&eperm), "{}", line("unshare_user"));
+        assert!(!line("unshare_plain").ends_with(&eperm), "an unshare without the flag is not refused here: {}", line("unshare_plain"));
+        assert!(line("clone_user").ends_with(&eperm), "{}", line("clone_user"));
+        assert!(line("clone3").ends_with(&format!("(-1, {})", libc::ENOSYS)), "{}", line("clone3"));
+        for name in ["io_uring_setup", "bpf", "perf_event_open", "userfaultfd", "keyctl", "setns", "mount"] {
+            assert!(line(name).ends_with(&eperm), "{}", line(name));
+        }
+        assert!(line("works").contains("'thread'") && line("works").contains("'fork:7'") && line("works").contains("'spawn:0'"), "{}", line("works"));
+    }
+
+    /// The same program, built here, for this architecture: it has a size the
+    /// kernel takes (at most 4096 instructions) and the jumps are short.
+    #[test]
+    fn the_filter_is_a_program_the_kernel_takes() {
+        let program = crate::common::converter_sandbox::seccomp::program();
+        assert!(program.len() > 10 && program.len() < 200, "{} instructions", program.len());
     }
 }

@@ -417,6 +417,27 @@ fn watch(connection: &UnixStream, child: &mut std::process::Child) -> io::Result
     }
 }
 
+/// Why a run should not start in this process, if it should not: the units'
+/// runs are kept from each other by a PID namespace of their own
+/// (`PrivatePIDs=yes`, systemd 257 and up), in which the run is the first
+/// process, pid 1. An older systemd logs "Unknown key name" and starts the
+/// run without one, and then a converter that a crafted file took over could
+/// see the other runs at the same time in `/proc`, as the same uid, and read
+/// their directories (the copy of another user's document soffice was
+/// given) through `/proc/<pid>/cwd` (security-review-2026-10-10.md SD-62).
+pub fn isolation_problem(pid: libc::pid_t) -> Option<String> {
+    (pid != 1).then(|| {
+        format!(
+            "this run is process {pid}, not the first of a PID namespace of its own: PrivatePIDs=yes did not take effect (it needs systemd 257 or later); a converter would see the other runs"
+        )
+    })
+}
+
+/// Tell the client that its run is not started, for `reason`.
+pub fn refuse_run(connection: &UnixStream, reason: String) -> io::Result<()> {
+    refuse(connection, reason)
+}
+
 fn send_reply(connection: &UnixStream, reply: &Reply) -> io::Result<()> {
     let mut writer = connection;
     writer.write_all(&frame(reply)?)
@@ -999,14 +1020,52 @@ pub(crate) mod tests {
             "\nPrivateNetwork=yes\n",
             "\nProtectSystem=strict\n",
             "\nTemporaryFileSystem=${data}:ro\n",
+            // SD-61: the system calls of a service, and no new namespace.
+            "\nSystemCallFilter=@system-service\n",
+            "\nSystemCallErrorNumber=EPERM\n",
+            "\nRestrictNamespaces=yes\n",
         ] {
             assert!(run.contains(line), "the run unit lacks {line:?}");
+        }
+        // The same for the units of the index worker and the AI services,
+        // which share one list of sandbox lines.
+        let sandbox = setup.split("\nai_unit_sandbox_lines() {").nth(1).expect("ai_unit_sandbox_lines");
+        let sandbox = &sandbox[..sandbox.find("\n}\n").unwrap()];
+        for word in ["SystemCallFilter=@system-service", "SystemCallErrorNumber=EPERM", "SystemCallArchitectures=native", "RestrictNamespaces=yes"] {
+            assert!(sandbox.contains(word), "the AI units lack {word}");
         }
         // The binary is this crate's, in the dev and the production place.
         assert_eq!(setup.matches("release/rag_convert_run\"\n").count(), 2, "convert_run_exec");
         assert!(!setup.contains("\nRAG_CONVERT_USER=rag-convert-run\n"), "the run's user is not the converter user");
         assert!(setup.contains("rag_index_wants=\"rag-backend.service rag-llama-embedding.service rag-convert.socket "), "the index worker");
         assert!(setup.contains("Wants=rag-convert.socket network-online.target"), "the Whisper service");
+    }
+
+    /// SD-62: a run that is not the first process of its own PID namespace
+    /// is refused, and the client is told why; the unit asks for the
+    /// namespace and `rag_convert_run` checks it.
+    #[test]
+    fn a_run_outside_a_pid_namespace_of_its_own_is_refused() {
+        assert!(isolation_problem(1).is_none());
+        let problem = isolation_problem(4242).unwrap();
+        assert!(problem.contains("4242") && problem.contains("PrivatePIDs") && problem.contains("257"), "{problem}");
+        // The client is told.
+        let (server, client) = UnixStream::pair().unwrap();
+        refuse_run(&server, problem.clone()).unwrap();
+        client.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        let mut reader = &client;
+        let mut head = [0u8; 4];
+        reader.read_exact(&mut head).unwrap();
+        let mut body = vec![0u8; u32::from_le_bytes(head) as usize];
+        reader.read_exact(&mut body).unwrap();
+        assert_eq!(serde_json::from_slice::<Reply>(&body).unwrap(), Reply::Refused { reason: problem });
+        // The binary asks before it serves, and the setup checks the version.
+        let main = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/bin/rag_convert_run.rs")).unwrap();
+        assert!(main.contains("isolation_problem(") && main.find("isolation_problem(") < main.find("serve("), "the run checks before it serves");
+        let setup = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../async-setup.sh")).unwrap();
+        let services = setup.split("\nwrite_systemd_services() {").nth(1).expect("write_systemd_services");
+        let services = &services[..services.find("\n}\n").unwrap()];
+        assert!(services.contains("require_private_pids"), "the setup does not check systemd's version");
     }
 
     #[test]

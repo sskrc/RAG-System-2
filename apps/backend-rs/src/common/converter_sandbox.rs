@@ -37,9 +37,15 @@ use std::sync::{OnceLock, RwLock};
 pub(crate) struct Hidden {
     pub dirs: Vec<PathBuf>,
     pub files: Vec<PathBuf>,
+    /// Paths a converter is configured to run from (the upscaler and its
+    /// models): a directory that holds one is not covered, whatever else asks
+    /// for it. The setup keeps them out of the data directory; a host set up
+    /// before that, or by hand, would otherwise have its converter start to
+    /// fail with the covering.
+    pub keep: Vec<PathBuf>,
 }
 
-static HIDDEN: RwLock<Hidden> = RwLock::new(Hidden { dirs: Vec::new(), files: Vec::new() });
+static HIDDEN: RwLock<Hidden> = RwLock::new(Hidden { dirs: Vec::new(), files: Vec::new(), keep: Vec::new() });
 
 /// The places a converter writes in as if they were the host's: its
 /// workspace is bound over each.
@@ -154,12 +160,25 @@ pub(crate) fn hidden_for(
 pub fn hide_from_converters(config: &Config) {
     let data_dir = crate::common::env::env_path("RAG_DATA_DIR");
     let config_db = crate::common::env::env_path("FS_SYSTEM_CONFIG_DB");
-    let hidden = hidden_for(
+    let mut hidden = hidden_for(
         &config.mount_point,
         data_dir.as_deref(),
         config.backends.as_deref().unwrap_or_default(),
         config_db.as_deref(),
     );
+    hidden.keep = ["AI_IMAGE_UPSCALE_BINARY", "AI_IMAGE_UPSCALE_MODEL_DIR"]
+        .into_iter()
+        .filter_map(crate::common::env::env_path)
+        .collect();
+    for dir in &hidden.dirs {
+        if let Some(needed) = hidden.keep.iter().find(|needed| needed.starts_with(dir)) {
+            tracing::warn!(
+                covered = %dir.display(),
+                needed = %needed.display(),
+                "a converter's own program is in a directory that would be hidden from converters; it is left visible (the setup puts these outside the data directory)"
+            );
+        }
+    }
     if let Ok(mut now) = HIDDEN.write() {
         *now = hidden;
     }
@@ -244,7 +263,12 @@ impl MountPlan {
         }
         let cstring = |path: &Path| CString::new(path.as_os_str().as_bytes()).ok();
         Some(MountPlan {
-            cover_dirs: hidden.dirs.iter().filter(|dir| may_cover(dir, Some(workspace))).filter_map(|dir| cstring(dir)).collect(),
+            cover_dirs: hidden
+                .dirs
+                .iter()
+                .filter(|dir| may_cover(dir, Some(workspace)) && !hidden.keep.iter().any(|needed| needed.starts_with(dir)))
+                .filter_map(|dir| cstring(dir))
+                .collect(),
             cover_files: hidden.files.iter().filter_map(|file| cstring(file)).collect(),
             workspace: cstring(workspace)?,
             places: places.iter().filter_map(|place| cstring(place)).collect(),
@@ -302,6 +326,190 @@ impl MountPlan {
     }
 }
 
+/// The system calls a converter may not make (security-review-2026-10-10.md
+/// SD-61).
+///
+/// A converter that a crafted file took over has the kernel's whole system-call
+/// surface, and the unprivileged ones are the way in to the kernel's own bugs:
+/// a user namespace gives it root over a namespace (and with it mounts and the
+/// network stack's setup calls), io_uring and bpf and perf are a large and
+/// recently buggy surface, userfaultfd and the key ring have been used to win
+/// races. A converter reads a file and writes a file; it needs none of them.
+/// `rag-convert@.service` has the same by `RestrictNamespaces=` and
+/// `SystemCallFilter=`; this is the backend's half.
+///
+/// Two ways to refuse: `EPERM` for what a converter has no use for, and
+/// `ENOSYS` for `clone3`, whose flags a filter cannot see (they are in a
+/// struct): libc falls back to `clone`, whose flags it can. A deny list, not
+/// an allow list: the converters are ffmpeg with every codec, ImageMagick with
+/// its delegates, LibreOffice and a Python, and an allow list that missed one
+/// call would fail them in the field.
+pub(crate) mod seccomp {
+    use std::io;
+    use std::sync::OnceLock;
+
+    /// `AUDIT_ARCH_*` of the architecture this is built for.
+    #[cfg(target_arch = "x86_64")]
+    const AUDIT_ARCH: u32 = 0xC000_003E;
+    #[cfg(target_arch = "aarch64")]
+    const AUDIT_ARCH: u32 = 0xC000_00B7;
+
+    /// `struct seccomp_data`: where the number, the architecture and the
+    /// first argument (its low half, little-endian) are.
+    const OFFSET_NR: u32 = 0;
+    const OFFSET_ARCH: u32 = 4;
+    const OFFSET_ARG0: u32 = 16;
+
+    /// Calls refused with `EPERM`, whatever the arguments.
+    const DENIED: &[libc::c_long] = &[
+        libc::SYS_setns,
+        libc::SYS_io_uring_setup,
+        libc::SYS_io_uring_enter,
+        libc::SYS_io_uring_register,
+        libc::SYS_keyctl,
+        libc::SYS_add_key,
+        libc::SYS_request_key,
+        libc::SYS_bpf,
+        libc::SYS_perf_event_open,
+        libc::SYS_userfaultfd,
+        libc::SYS_kexec_load,
+        libc::SYS_init_module,
+        libc::SYS_finit_module,
+        libc::SYS_delete_module,
+        libc::SYS_mount,
+        libc::SYS_umount2,
+        libc::SYS_pivot_root,
+        libc::SYS_swapon,
+        libc::SYS_swapoff,
+        libc::SYS_reboot,
+        libc::SYS_open_by_handle_at,
+        libc::SYS_mount_setattr,
+        libc::SYS_move_mount,
+        libc::SYS_open_tree,
+        libc::SYS_fsopen,
+        libc::SYS_fsconfig,
+        libc::SYS_fsmount,
+        libc::SYS_fspick,
+    ];
+
+    /// Calls refused with `EPERM` when the first argument has
+    /// `CLONE_NEWUSER`: `clone` and `unshare`.
+    const NO_USER_NAMESPACE: &[libc::c_long] = &[libc::SYS_clone, libc::SYS_unshare];
+
+    #[derive(Clone, Copy)]
+    enum Label {
+        Allow,
+        Deny,
+        NoSys,
+        UserNamespace,
+    }
+
+    /// One instruction, jumps by label until the layout is known.
+    enum Step {
+        Load(u32),
+        /// Equal: skip this many instructions; not equal: the next.
+        EqualsSkip(u32, u8),
+        EqualsOr(u32, Label),
+        BitSet(u32, Label),
+        Jump(Label),
+        Return(u32),
+    }
+
+    fn assemble(steps: &[Step], at: impl Fn(Label) -> usize) -> Vec<libc::sock_filter> {
+        let code = |op: u32| op as u16;
+        steps
+            .iter()
+            .enumerate()
+            .map(|(index, step)| match step {
+                Step::Load(offset) => libc::sock_filter { code: code(libc::BPF_LD | libc::BPF_W | libc::BPF_ABS), jt: 0, jf: 0, k: *offset },
+                Step::Return(value) => libc::sock_filter { code: code(libc::BPF_RET | libc::BPF_K), jt: 0, jf: 0, k: *value },
+                Step::Jump(label) => libc::sock_filter { code: code(libc::BPF_JMP /* | BPF_JA, which is 0 */), jt: 0, jf: 0, k: (at(*label) - index - 1) as u32 },
+                Step::EqualsSkip(value, skip) => libc::sock_filter {
+                    code: code(libc::BPF_JMP | libc::BPF_JEQ | libc::BPF_K),
+                    jt: *skip,
+                    jf: 0,
+                    k: *value,
+                },
+                Step::EqualsOr(value, label) => libc::sock_filter {
+                    code: code(libc::BPF_JMP | libc::BPF_JEQ | libc::BPF_K),
+                    jt: (at(*label) - index - 1) as u8,
+                    jf: 0,
+                    k: *value,
+                },
+                Step::BitSet(mask, label) => libc::sock_filter {
+                    code: code(libc::BPF_JMP | libc::BPF_JSET | libc::BPF_K),
+                    jt: (at(*label) - index - 1) as u8,
+                    jf: 0,
+                    k: *mask,
+                },
+            })
+            .collect()
+    }
+
+    /// The program: a wrong architecture is refused, then the calls above.
+    pub(crate) fn program() -> Vec<libc::sock_filter> {
+        let eperm = libc::SECCOMP_RET_ERRNO | libc::EPERM as u32;
+        let enosys = libc::SECCOMP_RET_ERRNO | libc::ENOSYS as u32;
+        let mut steps = vec![
+            // Not this architecture (a 32-bit call on a 64-bit kernel numbers
+            // them differently): refused, the numbers below are not its.
+            Step::Load(OFFSET_ARCH),
+            Step::EqualsSkip(AUDIT_ARCH, 1),
+            Step::Return(eperm),
+            Step::Load(OFFSET_NR),
+        ];
+        // x32 calls on x86-64 have this bit in the number.
+        #[cfg(target_arch = "x86_64")]
+        steps.push(Step::BitSet(0x4000_0000, Label::Deny));
+        for &call in NO_USER_NAMESPACE {
+            steps.push(Step::EqualsOr(call as u32, Label::UserNamespace));
+        }
+        steps.push(Step::EqualsOr(libc::SYS_clone3 as u32, Label::NoSys));
+        for &call in DENIED {
+            steps.push(Step::EqualsOr(call as u32, Label::Deny));
+        }
+        steps.push(Step::Jump(Label::Allow));
+        // The first argument of `clone` and `unshare`: a new user namespace
+        // is refused, the rest is as the process asked.
+        let user_namespace = steps.len();
+        steps.push(Step::Load(OFFSET_ARG0));
+        steps.push(Step::BitSet(libc::CLONE_NEWUSER as u32, Label::Deny));
+        steps.push(Step::Jump(Label::Allow));
+        let deny = steps.len();
+        steps.push(Step::Return(eperm));
+        let no_sys = steps.len();
+        steps.push(Step::Return(enosys));
+        let allow = steps.len();
+        steps.push(Step::Return(libc::SECCOMP_RET_ALLOW));
+        assemble(&steps, |label| match label {
+            Label::Allow => allow,
+            Label::Deny => deny,
+            Label::NoSys => no_sys,
+            Label::UserNamespace => user_namespace,
+        })
+    }
+
+    /// The program, made once and kept: the child that installs it may make
+    /// system calls only, so it is built before the fork.
+    pub(crate) fn filter() -> &'static [libc::sock_filter] {
+        static PROGRAM: OnceLock<Vec<libc::sock_filter>> = OnceLock::new();
+        PROGRAM.get_or_init(program)
+    }
+
+    /// In the child, after `no_new_privs`: refuse these calls for the rest of
+    /// its life, and its children's. System calls only.
+    pub(crate) fn install(program: &[libc::sock_filter]) -> io::Result<()> {
+        let fprog = libc::sock_fprog { len: program.len() as u16, filter: program.as_ptr() as *mut libc::sock_filter };
+        // SAFETY: prctl reads the program given, which lives through the call.
+        let done = unsafe { libc::prctl(libc::PR_SET_SECCOMP, libc::SECCOMP_MODE_FILTER as libc::c_ulong, &fprog as *const libc::sock_fprog as libc::c_ulong) };
+        if done == -1 {
+            Err(io::Error::last_os_error())
+        } else {
+            Ok(())
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -343,6 +551,21 @@ mod tests {
         ] {
             assert!(files.contains(&expected), "{expected} in {files:?}");
         }
+    }
+
+    /// A directory that holds a program a converter is set to run (the
+    /// upscaler) is left visible.
+    #[test]
+    fn a_directory_holding_the_converters_own_program_is_not_covered() {
+        let workspace = Path::new("/var/lib/rag-convert/w");
+        let hidden = Hidden {
+            dirs: vec!["/srv/data".into(), "/srv/other".into()],
+            files: vec![],
+            keep: vec!["/srv/data/tools/realesrgan-ncnn-vulkan/realesrgan-ncnn-vulkan".into()],
+        };
+        let plan = with_test_view(hidden, vec![], || MountPlan::for_workspace(workspace)).expect("a mount namespace here");
+        let covered: Vec<String> = plan.cover_dirs.iter().map(|dir| dir.to_string_lossy().to_string()).collect();
+        assert_eq!(covered, vec!["/srv/other".to_string()]);
     }
 
     /// The workspace's own directory is never covered, whatever is asked.

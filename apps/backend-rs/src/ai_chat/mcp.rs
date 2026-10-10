@@ -467,12 +467,16 @@ fn mcp_identity() -> Result<Option<(u32, u32)>, String> {
 /// SD-64). `setpriv` drops to [`MCP_USER`]: no other groups, no new
 /// privileges, its own home (SC-60).
 fn stdio_launch(spec: &McpServerSpec) -> Result<(String, Vec<String>), String> {
+    stdio_launch_taking_out(spec, crate::common::env::environment_names())
+}
+
+/// [`stdio_launch`], for a backend whose environment holds `names`.
+fn stdio_launch_taking_out(spec: &McpServerSpec, mut names: Vec<String>) -> Result<(String, Vec<String>), String> {
     let identity = mcp_identity()?;
     let found = |path: &'static str, name: &'static str| {
         if std::path::Path::new(path).exists() { path } else { name }
     };
     let mut args = Vec::new();
-    let mut names = crate::common::env::environment_names();
     names.sort();
     for name in names {
         if STDIO_KEPT_ENV.contains(&name.as_str()) || spec.env.contains_key(&name) || name.contains('=') {
@@ -1851,19 +1855,23 @@ mod stdio_env_tests {
         if unsafe { libc::geteuid() } != 0 {
             return;
         }
-        crate::common::env::set_for_test("RAG_TEST_SD64_INTERNAL_TOKEN", Some("full-access-secret"));
+        // The backend's environment holds a key: it is on the command's
+        // environment here, and its name in the list of what is taken out,
+        // not in this process's, which the other tests share.
+        const KEY: &str = "RAG_TEST_SD64_INTERNAL_TOKEN";
         let spec = McpServerSpec::from_value("probe", &json!({"command": "/bin/true", "env": {"MCP_SERVER_KEY": "its-own-key"}})).unwrap();
-        let (command, mut args) = stdio_launch(&spec).unwrap();
+        let mut names = crate::common::env::environment_names();
+        names.push(KEY.to_string());
+        let (command, mut args) = stdio_launch_taking_out(&spec, names).unwrap();
         let at = args.iter().position(|arg| arg.ends_with("setpriv")).expect("setpriv is in the launch");
         // setpriv, its four options and the `--`, then the server: the
         // server's place is the printed environment.
         args.splice(at..at + 6, ["/usr/bin/env".to_string()]);
         args.truncate(at + 1);
-        let output = std::process::Command::new(&command).envs(&spec.env).args(&args).output().unwrap();
-        crate::common::env::set_for_test("RAG_TEST_SD64_INTERNAL_TOKEN", None);
+        let output = std::process::Command::new(&command).envs(&spec.env).env(KEY, "sd64-key-value").args(&args).output().unwrap();
         assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
         let seen = String::from_utf8_lossy(&output.stdout);
-        assert!(!seen.contains("full-access-secret") && !seen.contains("RAG_TEST_SD64"), "the process that changes the user held the key: {seen}");
+        assert!(!seen.contains("sd64-key-value") && !seen.contains("RAG_TEST_SD64"), "the process that changes the user held the key: {seen}");
         assert!(seen.contains("MCP_SERVER_KEY=its-own-key") && seen.contains(&format!("HOME={MCP_HOME}")), "{seen}");
     }
 

@@ -47,6 +47,16 @@ fn main() {
         // SAFETY: dup2 over this process's own stdin.
         unsafe { libc::dup2(null.as_raw_fd(), 0) };
     }
+    // Alone in a PID namespace, or not at all: the unit's `PrivatePIDs=yes`
+    // is what keeps the runs that are going at once from seeing each other
+    // (they share a uid), and an older systemd starts the run without it
+    // (security-review-2026-10-10.md SD-62).
+    // SAFETY: getpid takes no arguments.
+    if let Some(problem) = fs::common::convert_broker::isolation_problem(unsafe { libc::getpid() }) {
+        tracing::error!(%problem, "a converter run was refused");
+        let _ = fs::common::convert_broker::refuse_run(&connection, problem);
+        std::process::exit(1);
+    }
     let base = std::env::temp_dir();
     if let Err(error) = fs::common::convert_broker::serve(connection, &clients(), &base) {
         tracing::error!(%error, "a converter run ended in an error");

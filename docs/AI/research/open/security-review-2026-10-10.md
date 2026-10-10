@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 45 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 43 件。
 
 ## 件数
 
@@ -23,7 +23,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
 | medium | 10 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
-| low | 35 | — |
+| low | 33 | — |
 
 出どころで分けると、次のとおり。
 
@@ -472,34 +472,6 @@ Drive の名前は `/`・制御文字・`..` を含められるが、list_entrie
 検証: list_entries (google_drive_backend.rs:497-511) と drive_file_to_inode (443-490) は file.name をそのまま使う。lookup (783-789) と readdir (791-793) も同じ名前。Drive の経路に validate_component_name の呼び手は無い (呼び手は upload・files・webdav・shares・ai_chat・local_fs_backend だけ、grep)。既定の get_children_metadata (common/metadata.rs:662-677) が entry.name を inode.name にし、opendir (vfs/dir.rs:40-50) のスナップショットから readdir (85-97) の reply.add に渡る。fuser は名前を検査しない。Linux の fs/fuse/readdir.c の parse_dirfile は、名前に '/' があるか長さが FUSE_NAME_MAX を超えると -EIO を返す (上流のソースの記憶。dev では試していない)。一覧は名前順 (511) なので、その名前より後ろの項目は readdir に出ず、ls と SMB の一覧は EIO で止まる。名前を知っていれば lookup は通る。Web の ZIP (walk_directory、files.rs:2757-) は Drive のファイルを get_read_path (storage/mod.rs:357-369、プールだけを見る) で引けずに飛ばす。そのため '/' や '..' の名前が ZIP の項目名に出ることは無い。SD-51 とは『木に入る名前が validate_component_name を通らない』型が同じ。ただし入口 (アプリの外の Drive の書き手と、FUSE の create・mkdir・rename) も影響 (FUSE の一覧の EIO と、ZIP の項目名) も別なので、重複ではない。
 
 元の候補: STORAGE-7
-
-### SD-61 バックエンドの変換器と rag-index・rag-ai のユニットには seccomp のフィルタも名前空間の制限も無く、仲介の実行も RestrictNamespaces 等の systemd の既定の絞りだけで SystemCallFilter が無いので、乗っ取られたパーサがカーネルの攻撃面を広く使える
-
-- 攻撃者: 細工したファイルを置く人
-- 場所: `apps/backend-rs/src/common/converter.rs:473`、`apps/backend-rs/src/common/convert_broker.rs:323`、`async-setup.sh:4762`、`async-setup.sh:4452`
-- 既知: SC-12・SC-13・SC-17 (変換器の分離の続き)
-
-バックエンドの変換器の pre_exec (converter.rs:473-507) は cgroup・rlimit・空の netns・降格・NO_NEW_PRIVS だけで、seccomp のフィルタを付けない。仲介の実行 (convert_broker.rs:323-341 と rag-convert@.service) も SystemCallFilter= が無く、SystemCallArchitectures=native だけ。rag-index・rag-ai のユニット (ai_unit_sandbox_lines) も同じ。バックエンドの変換器はマウントの名前空間を分けず、ホストのファイルシステム全体 (/mnt/rag の FUSE を含む、SD-15) を見る。
-
-影響: 細工したファイルでパーサを乗っ取った後 (medium の前提)、カーネルの欠陥を突く系の呼び出し (unshare(CLONE_NEWUSER)、io_uring、keyctl、perf など) をそのまま使え、root への昇格の足場になる。多層防御の穴。
-
-検証 (候補との違いあり): リポジトリに SystemCallFilter・seccomp・PR_SET_SECCOMP は 0 件 (grep。native-stack の上流のソースを除く)。バックエンドの変換器: common/converter.rs:473-507 enter は cgroup・rlimit・setns(NET)・降格・NO_NEW_PRIVS だけで、rag-backend.service も root で絞りが無い。rag-index・rag-ai: async-setup.sh:4452-4458 ai_unit_sandbox_lines は NoNewPrivileges・PrivateTmp・ProtectSystem=strict・ProtectProc・TemporaryFileSystem だけで、RestrictNamespaces も無い。違い: 仲介の実行 (rag-convert@、async-setup.sh:4766-4806) は『seccomp が無い』わけではない。systemd は RestrictNamespaces=yes (4790)・SystemCallArchitectures=native・RestrictRealtime・RestrictSUIDSGID・LockPersonality・ProtectClock・ProtectKernelModules・PrivateDevices (@raw-io を止める) を seccomp で実装するので、この経路では unshare(CLONE_NEWUSER) などの名前空間の作成は止まる。残るのは許可の表 (SystemCallFilter=@system-service) が無いことで、io_uring・keyctl・bpf・perf などは通る。したがってユーザー名前空間の足場はバックエンドの変換器と rag-index・rag-ai の側の話。LXD の中で非特権のユーザー名前空間を作れるか (AppArmor の restrict_unprivileged_userns) は確かめていない。
-
-元の候補: CONVERT-9
-
-### SD-62 仲介の実行どうしの分離は PrivatePIDs=yes (systemd 257 から) だけに頼り、古い systemd では『Unknown key』として無視されるのに、セットアップは版も実行が PID 名前空間に入ったかも確かめない
-
-- 攻撃者: 細工したファイルを置く人
-- 場所: `async-setup.sh:4773`、`async-setup.sh:4775`、`async-setup.sh:177`、`apps/backend-rs/src/common/convert_broker.rs:278`
-- 既知: SC-18
-
-rag-convert@ は DynamicUser=yes・User=rag-convert-run で、同時の実行は 1 つの uid を分け合う (plan の結果)。互いのプロセスを見えなくしているのは PrivatePIDs=yes だけで、ProtectProc=invisible は同じ uid には効かない。PrivatePIDs= は systemd 257 で入った設定で、それより前の版は『Unknown key name』と記録して無視する。LXD_IMAGE は設定で替えられ (既定 ubuntu:26.04)、セットアップは systemd の版も、実行が PID 名前空間に入ったかも確かめない。
-
-影響: 古い systemd の上では、乗っ取られた変換器 (パーサの欠陥が前提) が同時に動く別の実行を /proc で見つけ、/proc/<pid>/cwd 越しにその実行のディレクトリ (soffice に渡した他の利用者の文書の写し) を読み、出力を書き換えられる。
-
-検証: async-setup.sh:4766-4806 の rag-convert@ は DynamicUser=yes・User=rag-convert-run (4773-4774) で、同時の実行は 1 つの動的な uid を分け合う (4736-4745 のコメント、plan/done/index-worker-converter-broker-2026-10-09.md:57)。互いを隔てるのは PrivatePIDs=yes (4775) で、ProtectProc=invisible (4782) は同じ uid に効かず、PrivateTmp は /proc/<pid>/root・cwd 越しには隔てない (同じ uid で dumpable なら PTRACE_MODE_READ が通り、Yama は attach しか止めない)。LXD_IMAGE は設定で替えられ (177 の既定 ubuntu:26.04)、expected_ubuntu_version (1057-1061) は既存のコンテナとの一致を見るだけで下限は無い。systemd の版の確認も、bin/rag_convert_run.rs・convert_broker.rs::serve での PID 1 の確認も無い (grep)。既定の 26.04 では起きない。
-
-元の候補: CONVERT-11
 
 ### SD-65 前のターンが読んだかを保存の形から推し量るので、前のターンの添付 (本文・画像の説明・文字起こし) と、512 KiB を超えて捨てられたトレースの読み取りが数えられず、後のターンの web_search が確認なしで外へ出る (SC-51 の抜け)
 

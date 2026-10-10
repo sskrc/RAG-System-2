@@ -4478,6 +4478,15 @@ PY
 ai_unit_sandbox_lines() {  # <home> <BindPaths= value, or ""> <more ReadWritePaths=, or ""> <ai_unit_hide_lines>
   local home="$1" binds="$2" writable="$3" hide="$4"
   printf '%s\n' NoNewPrivileges=yes PrivateTmp=yes ProtectSystem=strict ProtectProc=invisible
+  # What these units run parses files that anyone could have made (OCR, face,
+  # CLIP, whisper.cpp, the embedding server). A taken-over parser had the whole
+  # of the kernel's system calls and could make itself a user namespace: now
+  # the calls of a service (@system-service: no mount, no ptrace, no bpf, no
+  # perf, no module, no reboot), none in another architecture, and no new
+  # namespace; a refused call is an error, not a kill (security-review-2026-10-10.md
+  # SD-61). Tried in rag-system-dev on its GPU (CLIP, face, OCR, whisper.cpp
+  # and the embedding server, all on CUDA).
+  printf '%s\n' SystemCallFilter=@system-service SystemCallErrorNumber=EPERM SystemCallArchitectures=native RestrictNamespaces=yes
   printf 'ReadWritePaths=%s\n' "$home${writable:+ $writable}"
   printf 'TemporaryFileSystem=%s:ro\n' "$RAG_CONTAINER_DATA_DIR"
   [[ -n "$binds" ]] && printf 'BindPaths=%s\n' "$binds"
@@ -4555,8 +4564,23 @@ WantedBy=multi-user.target
 EOF
 }
 
+# PrivatePIDs=yes (systemd 257) is what keeps the converter broker's runs, which
+# share one dynamic uid, from seeing each other in /proc. An older systemd only
+# logs "Unknown key name" and starts the run without it; the run checks that it
+# is alone in its PID namespace and refuses otherwise, but the setup stops
+# before it comes to that (security-review-2026-10-10.md SD-62). The version is
+# the one in the container, where the units run.
+require_private_pids() {
+  local version
+  version="$(systemctl --version 2>/dev/null | awk 'NR==1 { print $2 }')"
+  if ! [[ "$version" =~ ^[0-9]+$ ]] || (( version < 257 )); then
+    die "systemd ${version:-?} では rag-convert@.service の PrivatePIDs=yes が効きません (257 以上が要ります)。LXD_IMAGE を ubuntu:26.04 のような新しい版にしてください"
+  fi
+}
+
 write_systemd_services() {
   log "Writing systemd services"
+  require_private_pids
   ensure_ai_service_user
   if [[ "${RAG_NODE_ROLE:-full}" != "ai" ]]; then
     ensure_converter_user
@@ -4830,6 +4854,8 @@ RestrictSUIDSGID=yes
 RestrictAddressFamilies=AF_UNIX
 LockPersonality=yes
 SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
 CapabilityBoundingSet=
 UMask=0077
 LimitCORE=0
