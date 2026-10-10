@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 87 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 85 件。
 
 ## 件数
 
@@ -23,7 +23,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 2 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
 | medium | 33 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
-| low | 52 | — |
+| low | 50 | — |
 
 出どころで分けると、次のとおり。
 
@@ -1180,34 +1180,6 @@ resolve_people_from_query と resolve_people_for_share_query は、名前が語�
 検証: store の resolve_people (stores/photo_store/people.rs:443-474) は photo_people 全体から normalized_name の完全一致・LIKE '%語%'・aliases の LIKE を、完全一致を先・display_name COLLATE NOCASE の順で LIMIT 20 で切る (持ち主・可視性の条件なし)。resolve_people_from_query (api/photos/assets.rs:468-492) は、見える人物の名前が語に含まれないときだけこれに落ち、その後に visible_people で絞る。公開共有の resolve_people_for_share_query (api/shares.rs:2985-3000) も同じく resolve_people の 20 件を summaries で絞る。結果は search_unified.rs:375-417 と assets.rs:136-224 の resolved_people として応答に出る。前段 (見える人物の名前が語に含まれるか) は見える人物だけで判定しているので、他人の名前が直接出ることは無く、分かるのは目印の人物が 20 件の中に残るか (語を含む他人の人物の名前の数と並び) だけ。SC-22 と同じ『上位 N 件を絞る前に切る』型で、PA-55 の修正 (見えない人物を返さない) の後に残った件数の漏れ。low のまま。
 
 元の候補: PHOTO-9
-
-### SD-82 .tsx/.jsx のプレビュー (プレートモード) はファイルのコードを opaque origin の枠で動かし、文書に CSP の meta が無いので、枠の中から外部や内部の網へ自由に要求を出せる (アプリのオリジン・閲覧者のファイルには届かない)
-
-- 攻撃者: 細工したファイルを置く人
-- 場所: `apps/frontend-web/src/components/FileExplorer/Viewers/Code/TextEditor.tsx:434`、`apps/frontend-web/src/components/FileExplorer/Viewers/Code/TextEditor.tsx:808`、`async-setup.sh:4031`
-- 既知: PA-315 の門が TSX に掛かっていない
-
-HTML のプレビューは withPreviewCsp で connect-src 'none'・img-src data: blob: などの meta を先頭に置き、スクリプトは閲覧者が「スクリプトを実行」を押すまで動かさない (PA-315)。TSX のプレビューは同じ ScriptedPreviewFrame で、表示を preview/split にした時点でファイルのコードを動かし、tsxPreviewContent に CSP の meta が無い。preview-frame.html のヘッダは sandbox allow-scripts allow-popups だけなので、fetch・WebSocket・画像・WebRTC の宛先に制限が無い。
-
-影響: 共有された .tsx を開いてプレビューに切り替えただけで、作者のサーバーへ閲覧者の IP・時刻が届く (SC-67 の型)。閲覧者のブラウザから内部の網への要求 (no-cors の GET/POST) や計算資源の消費もできる。オリジンは opaque で、アプリのセッションには届かない。
-
-検証 (候補との違いあり): 核心は主張どおり: tsxPreviewContent (TextEditor.tsx:434-529) は <meta charset>・style・importmap・スクリプトだけで CSP の meta を持たず、:807-813 で ScriptedPreviewFrame (sandbox='allow-scripts allow-popups') に渡る。HTML の withPreviewCsp (htmlPreviewSrcDoc.ts:17-33, connect-src 'none'・img-src data: blob: など) と PA-315 の門 (:301-309 htmlHasScripts/scriptsAllowedFor) は isHtml だけ。枠の文書の制限は async-setup.sh:4031 PREVIEW_FRAME_CONTENT_SECURITY_POLICY='sandbox allow-scripts allow-popups' だけで、fetch・WebSocket・画像・WebRTC の宛先を限らない。違い: (1) 実行の場所は枠の中: ScriptedPreviewFrame.tsx:68-76 は src=/preview-frame.html を allow-same-origin 無しの sandbox で開き、preview-frame.js が document.write するので opaque origin (ヘッダの sandbox でも重ねて opaque)。アプリの DOM・セッションには届かず、rag_session は SameSite=Lax で opaque の枠からの要求に付かない。(2) 『確認なし』は言い過ぎ: 表示は既定で 'edit' (TextEditor.tsx:130-134、ファイルごとに edit に戻る) で、プレビューは閲覧者が Play のアイコンの『プレートモード』タブ (:697-699) か分割を押した時だけ。(3) PA-315 の門の趣旨は『枠に埋め込んだ閲覧者のファイルを外へ出させない』(htmlPreviewSrcDoc.ts:1-16、project-audit-untrusted-content-2026-09-29.md) で、TSX の文書に閲覧者のファイルは埋め込まれない (コンパイル結果と固定の runtime だけ)。残るのは SC-67 の型の外向きの要求 (作者のサーバーへ IP・時刻、内部の網への no-cors の要求) だけ。
-
-元の候補: FRONT-5
-
-### SD-83 Excalidraw のプレビューはファイルの場面を掃除せずに部品へ渡すので、iframe 要素の HTML (srcdoc)・既定の許可表の埋め込み・画像の dataURL が、開いた時点で外部へ取りに行く
-
-- 攻撃者: 細工したファイルを置く人
-- 場所: `apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/ExcalidrawPreview.tsx:80`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/ExcalidrawPreview.tsx:51`
-- 既知: SC-67 の範囲の外 (ベンダーの部品が作る srcdoc)
-
-ExcalidrawPreview はファイルの elements をそのまま initialData に渡す。@excalidraw/excalidraw 0.18.1 は type が iframe の要素を復元で残し (customData も保つ)、customData.generationData の HTML を srcDoc にした iframe を描く。枠の sandbox は allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox などで、allow-same-origin は無い (opaque)。srcdoc が継ぐのはアプリの CSP (script-src などだけ) で、画像・CSS・フォームの送り先・枠自身の移動は制限されない。SC-67 で他の srcdoc に入れた offlineDocumentPolicy に当たるものが無い。 また、場面の files の dataURL は data: に限られず (addMissingFiles は SVG だけ正規化し、loadHTMLImageElement は new Image().src にそのまま入れる)、アプリの文書の中で任意の URL の画像として読まれる。embeddable 要素は validateEmbeddable の既定の許可表 (YouTube など) の範囲で外部の iframe になる。
-
-影響: ファイルを開いただけで、作者のサーバーから画像などを取りに行く (開いた人の IP・時刻が漏れる、SC-67 の型)。アプリのプレビューの中に、ファイルの作者が決めた見た目のフォームや外部のページを出せる。枠は opaque で、アプリのセッションには届かない。dev (SPA に CSP が無い) では枠の中のスクリプトも動く。
-
-検証: ExcalidrawPreview.tsx:80-91 は initialData に scene.elements・appState (collaborators だけ消す)・files をそのまま渡し、validateEmbeddable なども指定しない。@excalidraw/excalidraw@0.18.1 (本番は dist/prod の同じ処理、行は dist/dev): chunk-4FTI6OG3.js:20610-20612 の restore は type が iframe・embeddable の要素を restoreElementWithProperties で残し、:20484-20485 で customData を保つ。index.js:29598-29640 の renderEmbeddables は iframe 要素なら customData.generationData.status==='done' の html をそのまま srcdoc にする。呼ばれる場所 (:30107) は viewModeEnabled を見ない (表示域に入れば描く)。枠の属性 (:29806-29813) は sandbox に allow-scripts・allow-forms・allow-popups・allow-popups-to-escape-sandbox などを持ち、iframe 要素では allow-same-origin が付かない (opaque origin)。srcdoc が継ぐのはアプリの CSP (async-setup.sh:4027) だけで、img-src・style-src・form-action・frame-src を限らず、SC-67 で他の srcdoc に入れた offlineDocumentPolicy (offlineSrcDoc.ts:15) に当たるものが無い。本番ではインラインのスクリプトはこの CSP で止まるが、画像・CSS・外部へのフォーム・meta refresh (sandbox に allow-scripts があるので働く) で枠を外部のページに移すことは止まらない。embeddable 要素は chunk-4FTI6OG3.js:16983-16997 の既定の許可表 (youtube・figma・gist・x.com など) の範囲で外部の iframe になる (index.js:24784-24800 updateEmbeddables)。files は index.js:25904-25925 の addMissingFiles が SVG だけ作り直し、chunk-4FTI6OG3.js:17999-18008 loadHTMLImageElement が dataURL を new Image().src に入れる (:18019-18036、data: に限らない) ので、任意の URL がアプリの文書の中の画像として読まれる。
-
-元の候補: FRONT-6
 
 ### SD-84 EAGLE バイナリの block() の再帰の深さに上限が無く、入れ子のレコードを連ねたファイルで RangeError になる (エラーの表示で止まる)
 

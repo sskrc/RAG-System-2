@@ -15,3 +15,11 @@ export const TSX_PREVIEW_RUNTIME = {
     'react-dom/client': `${base}/libs/tsx-preview/react-dom-client.js`,
     'lucide-react': `${base}/libs/tsx-preview/lucide-react.js`,
 } as const;
+
+/**
+ * Where the frame may load scripts from, for its policy (script-src): inline,
+ * and anything under the runtime's folder on this origin. The frame's own
+ * origin is opaque, so `'self'` would match nothing; the page that builds the
+ * document names the origin.
+ */
+export const tsxPreviewScriptSrc = (origin: string): string => `'unsafe-inline' ${origin}${base}/libs/tsx-preview/`;

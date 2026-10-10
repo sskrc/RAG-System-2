@@ -5,6 +5,7 @@ import '@excalidraw/excalidraw/index.css';
 import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
+import { sanitizeExcalidrawScene, type ExcalidrawScene } from './excalidrawScene';
 
 // Read-only viewer for .excalidraw scene files, rendered with the official
 // component. Fonts are vendored under public/libs/excalidraw/ so nothing is
@@ -24,12 +25,6 @@ interface ExcalidrawPreviewProps {
     filename: string;
     shareToken?: string;
     shareSubPath?: string;
-}
-
-interface ExcalidrawScene {
-    elements?: unknown[];
-    appState?: Record<string, unknown>;
-    files?: Record<string, unknown>;
 }
 
 const ExcalidrawPreview: React.FC<ExcalidrawPreviewProps> = ({ fileUuid, filename, shareToken }) => {
@@ -52,7 +47,9 @@ const ExcalidrawPreview: React.FC<ExcalidrawPreviewProps> = ({ fileUuid, filenam
                 if (!parsed || !Array.isArray(parsed.elements)) {
                     throw new Error(t('preview.excalidraw.invalid'));
                 }
-                setScene(parsed);
+                // What the file may bring to the component is decided here, not by
+                // it (excalidrawScene.ts).
+                setScene({ appState: parsed.appState, ...sanitizeExcalidrawScene(parsed) });
             } catch (e) {
                 if (!cancelled) setError(e instanceof Error ? e.message : String(e));
             } finally {
@@ -79,7 +76,7 @@ const ExcalidrawPreview: React.FC<ExcalidrawPreviewProps> = ({ fileUuid, filenam
         <div style={{ width: '100%', height: '100%' }} title={filename}>
             <Excalidraw
                 initialData={{
-                    elements: scene.elements as never[],
+                    elements: (scene.elements || []) as never[],
                     appState: {
                         ...(scene.appState || {}),
                         collaborators: undefined,
@@ -88,6 +85,9 @@ const ExcalidrawPreview: React.FC<ExcalidrawPreviewProps> = ({ fileUuid, filenam
                     scrollToContent: true,
                 }}
                 viewModeEnabled
+                // The same refusal on the component's side, for an embeddable
+                // that gets in some other way (SD-83).
+                validateEmbeddable={false}
                 theme="dark"
             />
         </div>
