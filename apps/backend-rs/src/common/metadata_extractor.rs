@@ -252,8 +252,10 @@ pub fn extraction_does_work(filename: &str) -> bool {
 }
 
 /// [`extract_inode_rich_metadata`] for the request-driven re-extraction in the
-/// rich-metadata endpoint, which holds a heavy-read slot (SD-8). Uploads and
-/// workers use the plain form: they are not a visitor's request to meter.
+/// rich-metadata endpoint, which holds a heavy-read slot (SD-8). Uploads take
+/// theirs in [`extract_inode_rich_metadata_metered`]; the thumbnail and
+/// upscale workers use the plain form: they are not a visitor's request to
+/// meter.
 pub async fn extract_inode_rich_metadata_holding(
     path: &Path,
     filename: &str,
@@ -265,9 +267,49 @@ pub async fn extract_inode_rich_metadata_holding(
     extract_metadata_holding(path, filename, Some(slot)).await
 }
 
+/// [`extract_inode_rich_metadata`] for a file an upload has just taken in,
+/// one of the heavy reads the gate counts: the probe or the ZIP scan is the
+/// same work as the endpoint's, and an upload (a share's, with no account)
+/// reaches it as often as it is sent. A file with nothing to extract takes no
+/// slot. When the gate gives none in time the upload is not failed for it: the
+/// file goes in without, and the rich-metadata endpoint extracts it when asked
+/// (security-review-2026-10-10.md, the note of SD-8).
+pub async fn extract_inode_rich_metadata_metered(path: &Path, filename: &str) -> Option<String> {
+    if !extraction_does_work(filename) {
+        return None;
+    }
+    let slot = crate::common::heavy_read::enter().await?;
+    extract_inode_rich_metadata_holding(path, filename, slot).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every upload entrance extracts through the gate, none past it.
+    #[test]
+    fn uploads_extract_through_the_heavy_read_gate() {
+        let sources = [
+            ("api/upload.rs", include_str!("../api/upload.rs"), 2),
+            ("api/shares.rs", include_str!("../api/shares.rs"), 1),
+            ("api/webdav.rs", include_str!("../api/webdav.rs"), 1),
+        ];
+        for (name, source, metered) in sources {
+            let production = source.split("#[cfg(test)]\nmod ").next().unwrap();
+            assert_eq!(
+                production.matches("extract_inode_rich_metadata_metered(").count(),
+                metered,
+                "{name}"
+            );
+            assert_eq!(production.matches("extract_inode_rich_metadata(").count(), 0, "{name}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_file_with_nothing_to_extract_takes_no_slot() {
+        assert_eq!(extract_inode_rich_metadata_metered(Path::new("/nonexistent"), "notes.txt").await, None);
+        assert_eq!(extract_inode_rich_metadata_metered(Path::new("/nonexistent"), "photo.jpg").await, None);
+    }
 
     fn entries(names: &[&str]) -> Option<Vec<String>> {
         gerber_entries(names.iter().map(|s| s.to_string()))

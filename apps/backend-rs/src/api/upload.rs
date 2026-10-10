@@ -163,7 +163,7 @@ pub async fn upload_file(
             let acl = inherited_acl(&parent);
             let (owner_uid, owner_gid) = resolve_owner(&parent, uid, user_default_gid);
             let rich_metadata =
-                crate::common::metadata_extractor::extract_inode_rich_metadata(&temp_file, &filename).await;
+                crate::common::metadata_extractor::extract_inode_rich_metadata_metered(&temp_file, &filename).await;
 
             let new_inode = match import_uploaded_file(
                 &state,
@@ -684,7 +684,7 @@ pub async fn upload_finish(
     let acl = inherited_acl(&parent);
     let (owner_uid, owner_gid) = resolve_owner(&parent, uid, user_default_gid);
     let rich_metadata =
-        crate::common::metadata_extractor::extract_inode_rich_metadata(&payload_path, &filename).await;
+        crate::common::metadata_extractor::extract_inode_rich_metadata_metered(&payload_path, &filename).await;
 
     let new_inode = match import_uploaded_file(
         &state,
