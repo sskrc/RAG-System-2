@@ -336,6 +336,8 @@ impl PhotoStore {
         asset_id: i64,
         mut result: PhotoIndexResult,
     ) -> Result<PhotoIndexApplySummary, Box<dyn std::error::Error + Send + Sync>> {
+        // Before the write lock is taken, not inside it (SD-28).
+        result.check()?;
         // The text to the log, its class to the row (SC-65).
         if let Some(raw) = result.error.take() {
             let stored = stored_failure(&raw);

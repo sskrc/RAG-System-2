@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 10 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 9 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
-| medium | 1 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
+| medium | 0 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
 | low | 9 | — |
 
 出どころで分けると、次のとおり。
@@ -131,21 +131,6 @@ SD-28 は、同じ型の SD-23 を検証役が medium に上げたので、取�
 ## high
 
 ## medium
-
-### SD-28 写真の索引ワーカーと CLIP の語の符号化は AI ノードの応答を大きさの上限なしで読み、顔の数・次元にも上限が無いので、乗っ取られた AI ノード・AI ワーカーが root のバックエンドのメモリと SQLite の書き込みの鍵を使い切らせられる
-
-- 攻撃者: 乗っ取られた AI ノード・AI ワーカー
-- 場所: `apps/backend-rs/src/workers/photo_index_worker.rs:293`、`apps/backend-rs/src/workers/photo_index_worker.rs:362`、`apps/backend-rs/src/workers/photo_index_worker.rs:283`、`apps/backend-rs/src/workers/photo_index_worker.rs:89`、`apps/backend-rs/src/stores/photo_store/assets.rs:1222`
-
-photo_index_worker はバックエンドのプロセスの中 (main.rs:808 の tokio::spawn) で動き、AI ノードの /api/ai/photo/analyze の応答を response.json() で丸ごと読む (エラーのときは response.text() で丸ごと読んでエラー文に入れる)。PhotoAnalyzeResponse.faces は Vec で数の上限が無く、replace_asset_faces は 1 つの書き込みトランザクションの中で顔ごとに find_or_create_face_cluster (持ち主の全クラスタとの比較) と INSERT を行う。
-
-影響: AI ノードを乗っ取った者は、巨大な JSON か数百万件の顔を返すだけで、root で動くバックエンドのメモリを使い切らせるか、SQLite の書き込みの鍵を長く握らせて全利用者の書き込みを止められる。顔の行とクラスタも無制限に増える。
-
-検証: photo_index_worker はバックエンドのプロセスの中で動く (main.rs:808 の tokio::spawn)。analyze_image (workers/photo_index_worker.rs:279-296) と analyze_images (339-374) は成功なら response.json::<..>() で本文を丸ごと読み、失敗なら response.text() を丸ごと読んでエラー文に入れる。post_analyze (191-236) と ai_client_builder (common/http.rs:63-70) はリダイレクトを止め (SR-67)、接続の期限を付けるだけで、本文の大きさ・Content-Length は見ない。PhotoAnalyzeResponse.faces (84-97) は上限の無い Vec で、replace_asset_faces (stores/photo_store/assets.rs:1221-1296) は 1 つの書き込みトランザクションの中で顔ごとに find_or_create_face_cluster (faces.rs:731-797、持ち主の全 active クラスタの埋め込みを読んで余弦を計算) と INSERT を行う。同じ根で、検索の要求の経路の encode_texts (common/photo_embedding.rs:55-97) も成功の本文を json() で丸ごと読み、失敗の本文は全部読んでから 300 文字に切る。上限を付けて読む部品は rag_index_worker/backend.rs:86-218 の read_capped にあるが、写真の経路は使っていない。AI ノードの前のゲートウェイ (async-setup.sh の ai_gateway_caddy_block) は AI ノードの上の Caddy なので、ノードが乗っ取られた前提では守りにならず、Caddy は応答の大きさを絞らない。SD-23 (LLM の行の応答) と同じ型だが入口が別。
-
-severity の見直し (low → medium): 同じ型 (AI ノードの応答を上限なしに読む) の SD-23 を、SC-14・SD-18 にそろえて medium にしたので、これもそろえた (取りまとめで変えた)。
-
-元の候補: PHOTO-10
 
 ## low
 

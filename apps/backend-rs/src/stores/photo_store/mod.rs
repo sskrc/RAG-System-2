@@ -228,7 +228,77 @@ pub struct PhotoIndexResult {
     pub clip_analyzed: Option<bool>,
 }
 
+/// The most faces taken from one image's analysis. A crowd has hundreds; the
+/// result of an AI worker that was taken over could have millions, each one
+/// matched against every cluster of its owner inside the one write
+/// transaction (SD-28).
+pub const MAX_FACES_PER_IMAGE: usize = 256;
+
+/// The most per-moment vectors taken for one video.
+pub const MAX_FRAME_EMBEDDINGS: usize = 512;
+
+/// Longest perceptual hash and detector id taken as they are.
+const MAX_HASH_CHARS: usize = 128;
+
+/// An embedding the model could have produced: not empty, not longer than
+/// [`crate::common::photo_embedding::MAX_EMBEDDING_DIM`], all finite.
+fn plausible_embedding(vector: &[f32]) -> bool {
+    !vector.is_empty()
+        && vector.len() <= crate::common::photo_embedding::MAX_EMBEDDING_DIM
+        && vector.iter().all(|value| value.is_finite())
+}
+
+impl PhotoIndexFaceInput {
+    /// A box inside the image, in ratios of its width and height (the AI
+    /// worker clips the detector's box and divides by the image's size), with
+    /// a size. Anything else is not a face's box (SD-28).
+    fn has_plausible_box(&self) -> bool {
+        const SLACK: f64 = 0.01;
+        let finite = [self.bbox_x, self.bbox_y, self.bbox_w, self.bbox_h].iter().all(|v| v.is_finite());
+        finite
+            && (0.0..=1.0).contains(&self.bbox_x)
+            && (0.0..=1.0).contains(&self.bbox_y)
+            && self.bbox_w > 0.0
+            && self.bbox_h > 0.0
+            && self.bbox_x + self.bbox_w <= 1.0 + SLACK
+            && self.bbox_y + self.bbox_h <= 1.0 + SLACK
+    }
+}
+
 impl PhotoIndexResult {
+    /// Hold what an AI worker sent to what it can be (SD-28): the vectors to
+    /// a plausible length and finite, the faces to a plausible box and to
+    /// [`MAX_FACES_PER_IMAGE`] (the first of them, in the detector's order:
+    /// manual work follows a face by that order and its embedding), the
+    /// per-moment vectors to [`MAX_FRAME_EMBEDDINGS`]. A result with a
+    /// vector that is not one is refused.
+    pub fn check(&mut self) -> Result<(), String> {
+        if self.image_embedding.as_deref().is_some_and(|vector| !plausible_embedding(vector)) {
+            return Err("photo index result has an image embedding no model produced".to_string());
+        }
+        if self.perceptual_hash.as_deref().is_some_and(|hash| hash.chars().count() > MAX_HASH_CHARS) {
+            return Err("photo index result has a perceptual hash that is too long".to_string());
+        }
+        if self.frame_embeddings.len() > MAX_FRAME_EMBEDDINGS
+            || self.frame_embeddings.iter().any(|frame| !plausible_embedding(&frame.embedding))
+        {
+            return Err("photo index result has moment embeddings no model produced".to_string());
+        }
+        if let Some(faces) = self.faces.as_mut() {
+            faces.retain(PhotoIndexFaceInput::has_plausible_box);
+            faces.truncate(MAX_FACES_PER_IMAGE);
+            for face in faces.iter_mut() {
+                if face.embedding.as_deref().is_some_and(|vector| !plausible_embedding(vector)) {
+                    return Err("photo index result has a face embedding no model produced".to_string());
+                }
+                face.confidence = face.confidence.filter(|confidence| confidence.is_finite());
+                face.detector_face_id =
+                    face.detector_face_id.take().map(|id| id.chars().take(MAX_HASH_CHARS).collect());
+            }
+        }
+        Ok(())
+    }
+
     pub fn clip_ran(&self) -> bool {
         self.clip_analyzed.unwrap_or(
             self.image_embedding_model.is_some()
@@ -2254,6 +2324,82 @@ mod tests {
         assert_eq!((owner_of(first), owner_of(theirs)), (Some(1000), Some(2000)));
     }
 
+    /// SD-28: what an AI worker sends is held to what it can be before it is
+    /// written: a crowd's worth of faces and no more, boxes inside the image,
+    /// vectors of a model's length, and a result that has a vector that is
+    /// not one is refused.
+    #[test]
+    fn an_index_result_is_held_to_what_a_model_could_send() {
+        let face = |x: f64, w: f64, embedding: Vec<f32>| PhotoIndexFaceInput {
+            frame_ms: None,
+            detector_face_id: Some("insightface:0:0".to_string()),
+            bbox_x: x,
+            bbox_y: 0.1,
+            bbox_w: w,
+            bbox_h: 0.2,
+            confidence: Some(0.9),
+            embedding_model: Some("arcface".to_string()),
+            embedding: Some(embedding),
+        };
+        let result = |faces: Vec<PhotoIndexFaceInput>| PhotoIndexResult {
+            task_id: None,
+            file_uuid: None,
+            ino: None,
+            size: None,
+            modified_at: None,
+            status: Some("ready".to_string()),
+            error: None,
+            image_embedding_model: None,
+            image_embedding: None,
+            frame_embeddings: Vec::new(),
+            perceptual_hash: None,
+            faces: Some(faces),
+            clip_analyzed: Some(false),
+        };
+
+        // Too many faces: the first of them, in the detector's order.
+        let mut crowd = result((0..MAX_FACES_PER_IMAGE + 50).map(|_| face(0.1, 0.2, vec![1.0, 0.0])).collect());
+        crowd.check().unwrap();
+        assert_eq!(crowd.faces.as_ref().unwrap().len(), MAX_FACES_PER_IMAGE);
+
+        // A box that is not inside the image is not a face.
+        let mut boxes = result(vec![
+            face(0.1, 0.2, vec![1.0]),
+            face(f64::NAN, 0.2, vec![1.0]),
+            face(-5.0, 0.2, vec![1.0]),
+            face(0.1, 1e30, vec![1.0]),
+            face(0.1, 0.0, vec![1.0]),
+            face(0.95, 0.2, vec![1.0]),
+        ]);
+        boxes.check().unwrap();
+        assert_eq!(boxes.faces.as_ref().unwrap().len(), 1);
+
+        // A vector no model sends refuses the whole result.
+        for bad in [vec![], vec![0.0; crate::common::photo_embedding::MAX_EMBEDDING_DIM + 1], vec![f32::NAN]] {
+            assert!(result(vec![face(0.1, 0.2, bad.clone())]).check().is_err());
+            let mut image = result(Vec::new());
+            image.image_embedding = Some(bad.clone());
+            assert!(image.check().is_err());
+            let mut frames = result(Vec::new());
+            frames.frame_embeddings = vec![FrameEmbedding { frame_ms: 0, embedding: bad }];
+            assert!(frames.check().is_err());
+        }
+        let mut videos = result(Vec::new());
+        videos.frame_embeddings = (0..MAX_FRAME_EMBEDDINGS as i64 + 1)
+            .map(|frame_ms| FrameEmbedding { frame_ms, embedding: vec![1.0] })
+            .collect();
+        assert!(videos.check().is_err());
+        let mut hash = result(Vec::new());
+        hash.perceptual_hash = Some("f".repeat(5000));
+        assert!(hash.check().is_err());
+
+        // And the store refuses it too, before it takes the write lock.
+        let fx = fixture();
+        let asset = fx.seed(test_asset_upsert("checked", 51, "checked.jpg")).unwrap();
+        assert!(fx.store.apply_index_result(asset.id, result(vec![face(0.1, 0.2, vec![f32::NAN])])).is_err());
+        assert!(fx.store.list_asset_faces(asset.id).unwrap().is_empty());
+    }
+
     /// SD-25: with two backends a photo's ino is a global number and its
     /// inode is not in this database, so the owner comes from the row (0008).
     /// Another user's photo of the same face makes its own cluster, and a
@@ -2426,7 +2572,7 @@ mod tests {
                 result(vec![
                     face(0, vec![0.05, 0.99, 0.0], 0.3),
                     face(1, vec![0.99, 0.05, 0.0], 0.7),
-                    face(2, vec![0.0, 0.0, 1.0], 0.9),
+                    face(2, vec![0.0, 0.0, 1.0], 0.75),
                 ]),
             )
             .unwrap();
@@ -2434,7 +2580,7 @@ mod tests {
         let status_at = |x: f64| after.iter().find(|f| (f.bbox_x - x).abs() < 1e-9).unwrap().manual_status.clone();
         assert_eq!(status_at(0.7), "confirmed", "alice's confirmation followed alice");
         assert_eq!(status_at(0.3), "not_a_face", "the poster stayed not-a-face");
-        assert_eq!(status_at(0.9), "none", "a new face starts clean");
+        assert_eq!(status_at(0.75), "none", "a new face starts clean");
     }
 
     /// PA-24: a result whose face stage did not run keeps the faces and the

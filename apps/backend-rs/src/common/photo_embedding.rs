@@ -16,6 +16,11 @@ use std::time::Duration;
 /// search must not sit on it.
 const ENCODE_TIMEOUT: Duration = Duration::from_secs(20);
 
+/// The longest vector taken from the AI worker (an image, a face, a text).
+/// The models in use have 512 to 1024 dimensions; a reply with more than this
+/// is not an embedding (SD-28).
+pub const MAX_EMBEDDING_DIM: usize = 4096;
+
 /// The model id every photo vector in the collection was produced with.
 ///
 /// Read from the environment rather than the config store because the AI
@@ -78,15 +83,17 @@ pub async fn encode_texts(
         .map_err(|error| format!("text encode request failed: {error}"))?;
     let status = response.status();
     if !status.is_success() {
-        let body = response.text().await.unwrap_or_default();
+        let body = crate::common::http::read_error_body(response).await;
         return Err(format!(
             "text encode failed: HTTP {status}: {}",
             body.chars().take(300).collect::<String>()
         ));
     }
-    let payload: EncodeTextResponse = response
-        .json()
+    // Read up to a limit: the worker may be one that was taken over (SD-28).
+    let body = crate::common::http::read_text_capped(response, crate::common::http::AI_RESPONSE_MAX_BYTES)
         .await
+        .map_err(|error| format!("text encode returned an unreadable body: {error}"))?;
+    let payload: EncodeTextResponse = serde_json::from_str(&body)
         .map_err(|error| format!("text encode returned an unreadable body: {error}"))?;
     if payload.vectors.len() != texts.len() {
         return Err(format!(
@@ -94,6 +101,9 @@ pub async fn encode_texts(
             payload.vectors.len(),
             texts.len()
         ));
+    }
+    if payload.vectors.iter().flatten().any(|vector| vector.len() > MAX_EMBEDDING_DIM) {
+        return Err("text encode returned a vector longer than any embedding".to_string());
     }
     Ok((payload.model.unwrap_or_else(model_id), payload.vectors))
 }

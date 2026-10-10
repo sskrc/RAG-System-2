@@ -101,6 +101,15 @@ struct PhotoAnalyzeBatchResponse {
     results: Vec<PhotoAnalyzeResponse>,
 }
 
+/// An analysis reply of the AI worker, read to the end only up to
+/// [`crate::common::http::AI_RESPONSE_MAX_BYTES`]. The worker may be one
+/// that was taken over, and this process holds the web API, WebDAV and FUSE
+/// as well (SD-28).
+async fn read_analysis<T: serde::de::DeserializeOwned>(response: reqwest::Response) -> Result<T, String> {
+    let text = crate::common::http::read_text_capped(response, crate::common::http::AI_RESPONSE_MAX_BYTES).await?;
+    serde_json::from_str(&text).map_err(|error| error.to_string())
+}
+
 /// バッチ送信の失敗理由。`Unsupported` は「このエンドポイントは `images[]` を
 /// 解さない」= 以後 1 枚ずつ送る、`Failed` は「今回のバッチが失敗した」=
 /// 要素ごとに送り直す。
@@ -281,7 +290,7 @@ impl PhotoIndexAiClient {
             .await?;
         if !response.status().is_success() {
             let status = response.status();
-            let detail = response.text().await.unwrap_or_default();
+            let detail = crate::common::http::read_error_body(response).await;
             return Err(format!(
                 "photo analysis failed: HTTP {}{}{}",
                 status.as_u16(),
@@ -290,10 +299,7 @@ impl PhotoIndexAiClient {
             ));
         }
 
-        response
-            .json::<PhotoAnalyzeResponse>()
-            .await
-            .map_err(|error| error.to_string())
+        read_analysis(response).await
     }
 
     /// 複数枚を 1 往復で解析する。CLIP はワーカー側で 1 回の forward にまとめ
@@ -342,7 +348,7 @@ impl PhotoIndexAiClient {
             .map_err(PhotoBatchError::Failed)?;
         let status = response.status();
         if !status.is_success() {
-            let detail = response.text().await.unwrap_or_default();
+            let detail = crate::common::http::read_error_body(response).await;
             let detail = format!(
                 "HTTP {}{}{}",
                 status.as_u16(),
@@ -358,8 +364,7 @@ impl PhotoIndexAiClient {
             });
         }
 
-        let body = response
-            .json::<PhotoAnalyzeBatchResponse>()
+        let body = read_analysis::<PhotoAnalyzeBatchResponse>(response)
             .await
             // 単体形式の応答が返ってきた場合もここに落ちる = バッチ非対応。
             .map_err(|error| {
@@ -1801,7 +1806,12 @@ async fn unload_group_neighbors(
                 .send()
                 .await
             {
-                if let Ok(payload) = response.json::<serde_json::Value>().await {
+                if let Ok(payload) = crate::common::http::read_json_capped(
+                    response,
+                    crate::common::http::AI_RESPONSE_MAX_BYTES,
+                )
+                .await
+                {
                     let models: Vec<String> = payload
                         .get("models")
                         .and_then(serde_json::Value::as_array)
@@ -2296,6 +2306,30 @@ mod tests {
         PHOTO_ANALYSIS_BATCH_TIMEOUT_MAX_SECS, PHOTO_ANALYSIS_TIMEOUT_SECS,
         PHOTO_ANALYZE_BATCH_MAX_BYTES, PHOTO_ANALYZE_BATCH_SIZE,
     };
+
+    /// SD-28: a reply of the AI worker is read only up to a limit. An endless
+    /// one is refused instead of being held in this process's memory.
+    #[tokio::test]
+    async fn an_endless_analysis_reply_is_refused() {
+        use tokio::io::AsyncWriteExt;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                tokio::spawn(async move {
+                    let mut request = [0u8; 4096];
+                    let _ = tokio::io::AsyncReadExt::read(&mut stream, &mut request).await;
+                    let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"faces\":[";
+                    let _ = stream.write_all(head.as_bytes()).await;
+                    let chunk = [b' '; 65536];
+                    while stream.write_all(&chunk).await.is_ok() {}
+                });
+            }
+        });
+        let response = reqwest::Client::new().get(format!("http://127.0.0.1:{port}/")).send().await.unwrap();
+        let error = super::read_analysis::<PhotoAnalyzeResponse>(response).await.unwrap_err();
+        assert!(error.contains("larger than"), "{error}");
+    }
 
     fn switches(face: bool, similarity: bool, semantic_search: bool, video: bool) -> PhotoIndexSwitches {
         PhotoIndexSwitches {
