@@ -1,4 +1,4 @@
-import { defineConfig, loadEnv, type Plugin } from 'vite'
+import { build as viteBuild, defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { fileURLToPath, URL } from 'node:url'
 import type { ClientRequest, IncomingMessage } from 'node:http'
@@ -123,7 +123,15 @@ const tsxPreviewRuntimePlugin = (): Plugin => {
   const entryDir = fileURLToPath(new URL('./preview-runtime/', import.meta.url))
   let pending: Promise<Map<string, string>> | null = null
 
-  const cacheDirFor = (key: string) => join(projectRoot, 'node_modules', '.cache', 'tsx-preview-runtime', key)
+  // Beside Vite's own cache (the `cacheDir` below) when the service sets
+  // XDG_CACHE_HOME: the dev server runs as a user that owns that directory and
+  // nothing in the source tree, so a write into the tree would need a root
+  // that prepares one (security-review-2026-10-10.md SD-93). Otherwise, as
+  // before, under node_modules.
+  const cacheRoot = process.env.XDG_CACHE_HOME
+    ? join(process.env.XDG_CACHE_HOME, 'tsx-preview-runtime')
+    : join(projectRoot, 'node_modules', '.cache', 'tsx-preview-runtime')
+  const cacheDirFor = (key: string) => join(cacheRoot, key)
 
   const readCached = (key: string): Map<string, string> | null => {
     try {
@@ -155,10 +163,13 @@ const tsxPreviewRuntimePlugin = (): Plugin => {
         const cached = readCached(key)
         if (cached) return cached
       }
-      // Imported lazily and with `configFile: false` so this nested build does
-      // not re-enter this very config.
-      const { build } = await import('vite')
-      const result = await build({
+      // With `configFile: false` so this nested build does not re-enter this
+      // very config. `build` is imported at the top, not here: the dev server
+      // loads this file with `--configLoader runner` (it writes no bundled
+      // copy of the config into node_modules, SD-93), and a dynamic import
+      // from a config the runner has finished loading fails ("module runner
+      // has been closed").
+      const result = await viteBuild({
         configFile: false,
         root: projectRoot,
         mode: 'production',

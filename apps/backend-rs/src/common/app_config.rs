@@ -297,9 +297,12 @@ mod tests {
         assert!(script.contains("docker network create --label rag-system.network=identity ragstack_identity"));
     }
 
-    /// dev's Vite runs as a user of its own; the install before it is root's
-    /// but runs no script or pnpmfile of the tree, which the container's uid
-    /// 1000 can change (security-review-2026-10-07.md SC-79).
+    /// dev's Vite runs as a user of its own, and so does the install before it:
+    /// the tree is the host's repository, which the container's uid 1000 can
+    /// write, and what root does in it follows a link that uid put there. The
+    /// one step that is root's (`+`) touches only the state outside the tree
+    /// (security-review-2026-10-07.md SC-79, security-review-2026-10-10.md
+    /// SD-93).
     #[test]
     fn the_dev_frontend_does_not_run_the_tree_as_root() {
         let script = repo_file("../../async-setup.sh");
@@ -307,12 +310,72 @@ mod tests {
         let unit = &unit[..unit.find("\nEOF\n").unwrap()];
         assert!(unit.contains("\nUser=${RAG_FRONTEND_DEV_USER}\nGroup=${RAG_FRONTEND_DEV_USER}\n"), "{unit}");
         assert!(unit.contains("pnpm install --frozen-lockfile --prefer-offline --ignore-scripts --ignore-pnpmfile"));
-        for line in unit.lines().filter(|line| line.starts_with("ExecStart")) {
-            // What runs as root is marked so; Vite itself is not.
-            assert_eq!(line.starts_with("ExecStartPre=+"), line.starts_with("ExecStartPre"), "{line}");
-        }
+        let pre: Vec<&str> = unit.lines().filter(|line| line.starts_with("ExecStartPre")).collect();
+        let (root, user): (Vec<&str>, Vec<&str>) = pre.iter().partition(|line| line.starts_with("ExecStartPre=+"));
+        // The step that is root's does not name the tree; the install, which
+        // reads the tree's lock files and .npmrc, is the Vite user's.
+        assert_eq!(root.len(), 1, "{pre:?}");
+        assert!(!root[0].contains("/opt/rag-system"), "{}", root[0]);
+        assert_eq!(user.len(), 1, "{pre:?}");
+        assert!(user[0].contains("pnpm install"), "{}", user[0]);
+        // Vite does not write a bundled copy of its config into node_modules
+        // for root to prepare a directory for, and the preview runtime's cache
+        // is in the cache directory the unit already has.
+        assert!(unit.contains("pnpm dev --configLoader runner "));
+        assert!(!unit.contains("install -d -o ${RAG_FRONTEND_DEV_USER} -g ${RAG_FRONTEND_DEV_USER} node_modules"));
+        assert!(!unit.contains(".vite-temp") && !unit.contains(".cache/tsx-preview-runtime"));
+        // A missing path in ReadWritePaths= would stop the unit at NAMESPACE
+        // before the root step that makes it has run.
+        let paths = unit.lines().find_map(|line| line.strip_prefix("ReadWritePaths=")).expect("ReadWritePaths");
+        assert!(paths.split(' ').all(|path| path.starts_with('-')), "{paths}");
+        // `%s` in a unit is the user's shell.
+        assert!(!unit.contains("printf \"%s"), "{unit}");
         assert!(unit.contains("\nNoNewPrivileges=yes\n") && unit.contains("\nProtectSystem=strict\n"));
         assert!(script.contains("\nRAG_FRONTEND_DEV_USER=rag-frontend-dev\n"));
+        // Vite reads the same cache directory the unit sets.
+        let config = repo_file("../frontend-web/vite.config.ts");
+        assert!(config.contains("join(process.env.XDG_CACHE_HOME, 'tsx-preview-runtime')"));
+        assert!(unit.contains("\nEnvironment=XDG_CACHE_HOME=/var/lib/rag-system/dev/frontend-cache\n"));
+    }
+
+    /// dev's setup does not build what the tree holds as root: the AI workers'
+    /// Python environment and the backend (cargo runs the tree's build scripts
+    /// and proc-macros) go through a user of their own, with an empty
+    /// environment and no new privileges, and root writes in the tree only the
+    /// directory that is handed to the Vite user (security-review-2026-10-10.md
+    /// SD-93).
+    #[test]
+    fn the_dev_setup_builds_the_tree_as_a_user_of_its_own() {
+        let script = repo_file("../../async-setup.sh");
+        let user = script.split("\nensure_dev_build_user() {\n").nth(1).expect("the user");
+        let user = &user[..user.find("\n}\n").unwrap()];
+        assert!(user.contains("useradd --system --user-group --no-create-home --home-dir \"$RAG_DEV_BUILD_HOME\" --shell /usr/sbin/nologin"));
+        // What is inside the user's home is the user's: root does not
+        // `install -d` there (it would follow a link the user left), only the
+        // user makes the temporary directory.
+        assert!(user.contains("install -d -o \"$RAG_DEV_BUILD_USER\" -g \"$RAG_DEV_BUILD_USER\" -m 0700 \"$RAG_DEV_BUILD_HOME\"\n"), "{user}");
+        assert!(user.contains("--no-new-privs -- \\\n    mkdir -p -m 0700 \"$RAG_DEV_BUILD_HOME/tmp\""), "{user}");
+        // The user exists before configure_dev_runtime and build_dev_backend
+        // run: the unit-writing step of the worker phase makes it.
+        assert!(script.contains("    ensure_frontend_dev_user\n    ensure_dev_build_user\n"));
+        let runtime = script.split("\nconfigure_dev_runtime() {\n").nth(1).expect("configure_dev_runtime");
+        let runtime = &runtime[..runtime.find("\nCONTAINER\n").unwrap()];
+        let switch = "setpriv --reuid=\"$build_user\" --regid=\"$build_user\" --init-groups --no-new-privs --";
+        assert!(runtime.contains(switch), "{runtime}");
+        // Every command that reads the tree's Python is the build user's.
+        let logical = runtime.replace("\\\n", " ");
+        for line in logical.lines().filter(|line| !line.contains("sha256sum") && (line.contains("install_worker_requirements.py") || line.contains("frontend_pnpm_version.py") || line.contains("-m venv"))) {
+            assert!(line.contains("as_build_user "), "{line}");
+        }
+        assert!(!logical.lines().any(|line| line.trim_start().starts_with("python3 ")), "root runs no script of the tree");
+        // node_modules is the Vite user's, handed over without following links.
+        assert!(runtime.contains("rm -f \"$node_modules\"") && runtime.contains("chown -R -h \"$frontend_user:$frontend_user\" \"$node_modules\""));
+        let build = script.split("\nbuild_dev_backend() {\n").nth(1).expect("build_dev_backend");
+        let build = &build[..build.find("\nCONTAINER\n").unwrap()];
+        assert!(build.contains(switch), "{build}");
+        assert!(build.contains("cargo build --release --bins --locked"));
+        assert!(build.contains("CARGO_HOME=\"$build_home/cargo\" CARGO_TARGET_DIR=\"$target\""));
+        assert!(!build.contains("cargo build --release --bins\n"), "a build that does not stop at a Cargo.lock that is out of date");
     }
 
     /// Ollama runs in the rag-ai units' sandbox, with its models bound back

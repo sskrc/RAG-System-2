@@ -19,8 +19,8 @@
 | 9 | 写真 | 9 | 5 |
 | 10 | ストレージ・FUSE | 6 | 0 |
 | 11 | ビューアのパーサ | 14 | 14 |
-| 12 | 構築と配置 | 3 | 2 |
-| 計 | | 95 | 83 |
+| 12 | 構築と配置 | 3 | 3 |
+| 計 | | 95 | 84 |
 
 ## 進め方
 
@@ -244,4 +244,4 @@
 | --- | --- | --- | --- |
 | SD-95 | low | ペイロードの tar の除外の表に `.claude` を足し、直下の追跡されない隠しディレクトリを除く | ✅ |
 | SD-94 | low | アウトポストが作られた後に、セットアップが動いている像のダイジェストを固定の値と照合し、違えば警告する (SR-80 のタグの判断とぶつからない)。上げる手順を docs/setup.md に足す | ✅ |
-| SD-93 | low | dev の rag-frontend-dev の root の ExecStartPre から木の中の書き込みを無くし、.vite-temp などは木の外に置く。dev の pnpm install・Python の導入・cargo build も非特権の利用者で流す | ⬜ |
+| SD-93 | low | dev の rag-frontend-dev の root の ExecStartPre から木の中の書き込みを無くし、.vite-temp などは木の外に置く。dev の pnpm install・Python の導入・cargo build も非特権の利用者で流す | ✅ |

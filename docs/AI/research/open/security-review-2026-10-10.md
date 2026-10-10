@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 12 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 11 件。
 
 ## 件数
 
@@ -23,7 +23,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
 | medium | 2 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
-| low | 10 | — |
+| low | 9 | — |
 
 出どころで分けると、次のとおり。
 
@@ -292,20 +292,6 @@ search_public_photo_assets の SearchScope は prefilter_uid = 作成者で、cl
 検証: search_public_photo_assets (api/shares.rs:3030-3048) の SearchScope は index_uid・prefilter_uid とも作成者で、gate (共有の範囲) は lexical_candidates (search_unified.rs:903-921) と filter_in_fused_order の base_query (706-713) にだけ渡る。clip_candidates (787-833) は clip_filter(scope.prefilter_uid) (674-685、作成者の ACL の acl_prefilter だけ) で Qdrant から depth=300 を取り、足切りの中央値 (median_score、117) もその 300 件で決める。text_candidates (867-900) は rag_search_photo_scored_uuids(scope.index_uid=作成者) で 300 件を取って text_min_score で切る。共有の範囲は fuse_kept の後の filter_in_fused_order の scope.allows (534-575) で初めて掛かる。公開の応答 (PublicPhotoSearchResponse) に search_meta は無く、件数そのものは出ない (SC-22 が medium だった理由の件数の漏れは無い) ので low のまま。
 
 元の候補: PHOTO-5
-
-### SD-93 dev では SC-79 の後も root が uid 1000 の木を扱い、rag-frontend-dev の root の ExecStartPre の install -d は木の中の symlink をたどって任意のディレクトリを rag-frontend-dev の物にし、セットアップは木の Python と cargo build を root で動かす
-
-- 攻撃者: サーバー上のローカルの非特権ユーザー
-- 場所: `async-setup.sh:4833-4842`、`async-setup.sh:5045-5086`、`async-setup.sh:5101-5108`、`async-setup.sh:5023-5036`
-- 既知: SC-79 (直しの範囲の外に残った経路)
-
-SC-79 の直しは Vite を rag-frontend-dev で動かし、root の pnpm install から scripts と pnpmfile を外しただけで、/opt/rag-system (ホストのリポジトリ、コンテナの uid 1000 の物) を root が扱う所は残る。(1) 2 つ目の ExecStartPre=+ (root、名前空間なし) は木の中で `install -d -o rag-frontend-dev node_modules/.vite-temp node_modules/.cache/tsx-preview-runtime` を走らせる。node_modules は uid 1000 の apps/frontend-web の下にあり、uid 1000 は名前の変更で自分のディレクトリに差し替えられる (最初の ExecStartPre が消すのは node_modules そのものが symlink かファイルのときだけ)。GNU install -d は既にあるディレクトリにも symlink をたどって chown するので、.vite-temp を任意のディレクトリへの symlink にすると、それが rag-frontend-dev の物になる。ユニットの ReadWritePaths= も symlink を解決して同じ先を書けるようにするので、uid 1000 が書ける vite.config.ts は rag-frontend-dev としてそこへ書ける。(2) 同じ ExecStartPre の root の pnpm install は木の .npmrc・package.json (packageManager)・pnpm-workspace.yaml を読み、uid 1000 が差し替えた node_modules に書く。(3) configure_dev_runtime は木の install_worker_requirements.py と frontend_pnpm_version.py を root で動かし、build_dev_backend は木で root の cargo build (build.rs と .cargo/config.toml) を流す。
-
-影響: コンテナの中に uid 1000 で動ける主体が現れれば、次の rag-frontend-dev の起動で /etc/systemd/system などを rag-frontend-dev の物にして書き、root で動くユニットを置ける。dev の次のセットアップでは cargo の build.rs や木の Python でも root になる。本番 (SR-82 で木は root の物) には無い。
-
-検証: async-setup.sh:4833 の 1 つ目の ExecStartPre=+ は node_modules が -L/-f のときだけ消す。4834 の 2 つ目 (root、`+`) は木の中で pnpm install と `install -d -o rag-frontend-dev ... node_modules/.vite-temp node_modules/.cache/tsx-preview-runtime` を走らせる。ホストでは apps/frontend-web が riichi (uid 1000) の 0755、node_modules が root:root なので、uid 1000 は node_modules を改名して自分のディレクトリに差し替えられる。scratchpad で GNU coreutils 9.4 の `install -d -m 0700` を試し、既にある symlink は先のディレクトリのモードが変わり、途中の名前が symlink なら先の中に新しいディレクトリができた (-o でも同じ経路で持ち主が変わる)。ubuntu:26.04 のコンテナの install が uutils 版なら挙動は未確認。configure_dev_runtime (5049-5066) は木の install_worker_requirements.py と frontend_pnpm_version.py を root で、build_dev_backend (5104-5108) は木で root の cargo build を流すので、木を書ける主体は次の dev のセットアップで root になる。主体の現実性: コンテナの uid 1000 (ubuntu) で動くものは無く、ホストの uid 1000 (riichi) は lxd・docker・sudo の群にいて既に root と同等なので、今の dev で越えられる境界は無い。本番 (SR-82 で木は root の物) には無い。
-
-元の候補: DEPLOY-5
 
 ## 反証したもの
 

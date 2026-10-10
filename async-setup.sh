@@ -4433,6 +4433,29 @@ ensure_frontend_dev_user() {
   fi
 }
 
+# dev only: the user that builds what the tree holds (the Python environment of
+# the AI workers and the backend with cargo) in place of root. The tree is the
+# host's repository, which the container's uid 1000 can write, and a build
+# script, a proc-macro or a setup script in it ran as root
+# (security-review-2026-10-10.md SD-93). It owns the build outputs and its own
+# home; the tree only reads. Its home is under the dev state directory, as the
+# venv and the cargo target are. configure_dev_runtime and build_dev_backend
+# (the host's script, run inside the container) switch to it with setpriv.
+RAG_DEV_BUILD_USER=rag-dev-build
+RAG_DEV_BUILD_HOME=/var/lib/rag-system/dev/build-home
+
+ensure_dev_build_user() {
+  if ! id "$RAG_DEV_BUILD_USER" >/dev/null 2>&1; then
+    useradd --system --user-group --no-create-home --home-dir "$RAG_DEV_BUILD_HOME" --shell /usr/sbin/nologin "$RAG_DEV_BUILD_USER"
+  fi
+  # root touches only the home itself (its parent is root's). What is inside
+  # is the user's, so the temporary directory is made as that user: an
+  # `install -d` as root would follow a link the user put there.
+  install -d -o "$RAG_DEV_BUILD_USER" -g "$RAG_DEV_BUILD_USER" -m 0700 "$RAG_DEV_BUILD_HOME"
+  setpriv --reuid="$RAG_DEV_BUILD_USER" --regid="$RAG_DEV_BUILD_USER" --init-groups --no-new-privs -- \
+    mkdir -p -m 0700 "$RAG_DEV_BUILD_HOME/tmp"
+}
+
 ensure_converter_user() {
   local group
   if ! id "$RAG_CONVERT_USER" >/dev/null 2>&1; then
@@ -5239,15 +5262,30 @@ EOF
 
   if [[ "${DEV_MODE:-false}" == "true" ]]; then
     ensure_frontend_dev_user
-    # Vite runs as rag-frontend-dev; only the install before it is root's,
-    # since node_modules stays where the host's eslint / tsc and the tests
-    # in the container find it. The install runs no script and no pnpmfile
-    # of the tree's, which the container's uid 1000 can change (SC-79). Vite
-    # writes its bundled config to node_modules/.vite-temp and the preview
-    # runtime to node_modules/.cache/tsx-preview-runtime: those two are its.
+    ensure_dev_build_user
+    # Nothing in the tree is written by root here. The tree is the host's
+    # repository, which the container's uid 1000 can write: a root that wrote
+    # in it (install -d on node_modules/.vite-temp, which follows a symlink
+    # that uid put there, or pnpm install reading its .npmrc) was a way to
+    # root (security-review-2026-10-10.md SD-93).
+    #  - The first ExecStartPre is root's and touches only the state outside
+    #    the tree: the pnpm store and home and Vite's cache are the Vite user's.
+    #  - The install is the Vite user's (no `+`): node_modules is its, which
+    #    the setup hands over once (prepare_dev_frontend_tree in
+    #    configure_dev_runtime), and the install runs no script and no pnpmfile
+    #    of the tree's (SC-79).
+    #  - Vite loads its config in memory (--configLoader runner) rather than
+    #    writing a bundled copy to node_modules/.vite-temp, and the preview
+    #    runtime's cache goes to XDG_CACHE_HOME/tsx-preview-runtime (the config
+    #    follows it), so the tree is only read.
+    # ReadWritePaths= entries carry a `-` (a path that is missing is left out),
+    # since systemd sets the namespace up even for the root step, and the cache
+    # is made by that step: without it a first start stops at NAMESPACE.
     # A cache Vite wrote while it ran as root starts anew (emptied, rather
     # than chown -R as root over a tree another user can write; the directory
-    # itself stays, as the unit binds it).
+    # itself stays, as the unit binds it). The marker of the installed lock
+    # files sits in that cache: a `%s` in a unit is the user's shell, so the
+    # marker used to hold "/bin/bash" and the install ran at every start.
     cat >/etc/systemd/system/rag-frontend-dev.service <<EOF
 [Unit]
 Description=RAG System Frontend Vite Dev Server
@@ -5263,16 +5301,16 @@ Environment=CHOKIDAR_USEPOLLING=true
 Environment=INTERNAL_COLLABORA_URL=${APP_PUBLIC_URL%/}
 Environment=PNPM_HOME=/var/lib/rag-system/dev/pnpm-home
 Environment=XDG_CACHE_HOME=/var/lib/rag-system/dev/frontend-cache
-ExecStartPre=+/bin/sh -lc 'if [ -L /opt/rag-system/apps/frontend-web/node_modules ] || [ -f /opt/rag-system/apps/frontend-web/node_modules ]; then rm -f /opt/rag-system/apps/frontend-web/node_modules; fi; mkdir -p /opt/rag-system/apps/frontend-web/node_modules /var/lib/rag-system/dev/pnpm-store /var/lib/rag-system/dev/pnpm-home && if [ -n "\$(find /var/lib/rag-system/dev/frontend-cache -maxdepth 2 -user root 2>/dev/null | head -1)" ]; then find /var/lib/rag-system/dev/frontend-cache -mindepth 1 -delete; fi && install -d -o ${RAG_FRONTEND_DEV_USER} -g ${RAG_FRONTEND_DEV_USER} -m 0700 /var/lib/rag-system/dev/frontend-cache'
-ExecStartPre=+/bin/sh -lc 'cd /opt/rag-system/apps/frontend-web && pnpm config set store-dir /var/lib/rag-system/dev/pnpm-store && lock_hash="\$(sha256sum package.json pnpm-lock.yaml .npmrc 2>/dev/null | sha256sum | cut -d" " -f1)" && marker=/var/lib/rag-system/dev/frontend-pnpm-lock.sha256 && if [ ! -x node_modules/.bin/vite ] || [ "\$(cat "\$marker" 2>/dev/null)" != "\$lock_hash" ]; then CI=true pnpm install --frozen-lockfile --prefer-offline --ignore-scripts --ignore-pnpmfile && printf "%s\n" "\$lock_hash" >"\$marker"; fi && install -d -o ${RAG_FRONTEND_DEV_USER} -g ${RAG_FRONTEND_DEV_USER} node_modules/.vite-temp node_modules/.cache/tsx-preview-runtime'
-ExecStart=/bin/sh -lc 'exec pnpm dev --host 127.0.0.1 --port ${DEV_FRONTEND_PORT}'
+ExecStartPre=+/bin/sh -lc 'mkdir -p /var/lib/rag-system/dev/pnpm-store /var/lib/rag-system/dev/pnpm-home && if [ -n "\$(find /var/lib/rag-system/dev/frontend-cache -maxdepth 2 -user root 2>/dev/null | head -1)" ]; then find /var/lib/rag-system/dev/frontend-cache -mindepth 1 -delete; fi && install -d -o ${RAG_FRONTEND_DEV_USER} -g ${RAG_FRONTEND_DEV_USER} -m 0700 /var/lib/rag-system/dev/frontend-cache && if [ -n "\$(find /var/lib/rag-system/dev/pnpm-store /var/lib/rag-system/dev/pnpm-home -maxdepth 2 ! -user ${RAG_FRONTEND_DEV_USER} 2>/dev/null | head -1)" ]; then chown -R -h ${RAG_FRONTEND_DEV_USER}:${RAG_FRONTEND_DEV_USER} /var/lib/rag-system/dev/pnpm-store /var/lib/rag-system/dev/pnpm-home; fi'
+ExecStartPre=/bin/sh -lc 'cd /opt/rag-system/apps/frontend-web && lock_hash="\$(sha256sum package.json pnpm-lock.yaml .npmrc 2>/dev/null | sha256sum | cut -d" " -f1)" && marker=/var/lib/rag-system/dev/frontend-cache/pnpm-lock.sha256 && if [ ! -x node_modules/.bin/vite ] || [ "\$(cat "\$marker" 2>/dev/null)" != "\$lock_hash" ]; then CI=true pnpm install --frozen-lockfile --prefer-offline --ignore-scripts --ignore-pnpmfile --store-dir /var/lib/rag-system/dev/pnpm-store && printf "%%s\n" "\$lock_hash" >"\$marker"; fi'
+ExecStart=/bin/sh -lc 'exec pnpm dev --configLoader runner --host 127.0.0.1 --port ${DEV_FRONTEND_PORT}'
 Restart=always
 RestartSec=5
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=yes
-ReadWritePaths=/var/lib/rag-system/dev/frontend-cache -/opt/rag-system/apps/frontend-web/node_modules/.vite-temp -/opt/rag-system/apps/frontend-web/node_modules/.cache/tsx-preview-runtime
+ReadWritePaths=-/var/lib/rag-system/dev/frontend-cache -/var/lib/rag-system/dev/pnpm-store -/var/lib/rag-system/dev/pnpm-home -/opt/rag-system/apps/frontend-web/node_modules
 
 [Install]
 WantedBy=multi-user.target
@@ -5490,6 +5528,21 @@ configure_dev_runtime() {
     -- bash -s <<'CONTAINER'
 set -Eeuo pipefail
 
+# What the tree holds is read and run by the build user, not by root: the tree
+# is the host's repository, which the container's uid 1000 can write
+# (security-review-2026-10-10.md SD-93). The user is made in the bootstrap phase
+# (ensure_dev_build_user in the container installer); this heredoc has no
+# functions of that script, so the one command it needs is written out.
+build_user=rag-dev-build
+build_home=/var/lib/rag-system/dev/build-home
+frontend_user=rag-frontend-dev
+id -u "$build_user" >/dev/null 2>&1 || { echo "$build_user がありません (container の installer の bootstrap が作る)" >&2; exit 1; }
+id -u "$frontend_user" >/dev/null 2>&1 || { echo "$frontend_user がありません (container の installer の bootstrap が作る)" >&2; exit 1; }
+as_build_user() {
+  setpriv --reuid="$build_user" --regid="$build_user" --init-groups --no-new-privs -- \
+    env -i HOME="$build_home" TMPDIR="$build_home/tmp" PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 "$@"
+}
+
 mkdir -p /var/lib/rag-system/dev/ai-worker-runtime /var/lib/rag-system/dev/backend-target
 req_hash="$(sha256sum \
   /opt/rag-system/apps/ai-worker/requirements.txt \
@@ -5503,20 +5556,26 @@ if [[ ! -x "$venv/bin/python" || "$req_hash" != "$(cat "$marker" 2>/dev/null || 
   # Recreate from scratch: an in-place reinstall keeps stale wheels that
   # already satisfy unpinned requirements (e.g. PyPI torchvision vs +cu126).
   rm -rf "$venv"
-  python3 -m venv "$venv"
+  install -d -o "$build_user" -g "$build_user" -m 0755 "$venv"
+  as_build_user python3 -m venv "$venv"
   # The venv's own tools from a hashed list, wheels only (SC-72).
-  "$venv/bin/python" -m pip install --require-hashes --only-binary :all: \
+  as_build_user "$venv/bin/python" -m pip install --require-hashes --only-binary :all: \
     -r /opt/rag-system/apps/ai-worker/requirements-bootstrap.txt
-  "$venv/bin/python" /opt/rag-system/apps/ai-worker/install_worker_requirements.py \
+  as_build_user "$venv/bin/python" /opt/rag-system/apps/ai-worker/install_worker_requirements.py \
     --python "$venv/bin/python" \
     --requirements /opt/rag-system/apps/ai-worker/requirements.txt
   printf '%s\n' "$req_hash" >"$marker"
+elif [[ "$(stat -c %U "$venv")" != "$build_user" ]]; then
+  # A venv an earlier setup made as root, whose wheels were checked against
+  # the hashes: it becomes the build user's rather than being fetched again
+  # (6 GB), so the next change of the requirements can rebuild it as that user.
+  chown -R -h "$build_user:$build_user" "$venv"
 fi
 
-pnpm_version="$(python3 /opt/rag-system/scripts/setup/frontend_pnpm_version.py)"
+pnpm_version="$(as_build_user python3 /opt/rag-system/scripts/setup/frontend_pnpm_version.py)"
 if ! command -v pnpm >/dev/null 2>&1 || [[ "$(pnpm --version)" != "$pnpm_version" ]]; then
   # The tarball, checked against package.json's sha512 (install_pinned_pnpm, SC-72).
-  pnpm_sha512="$(python3 /opt/rag-system/scripts/setup/frontend_pnpm_version.py --sha512)"
+  pnpm_sha512="$(as_build_user python3 /opt/rag-system/scripts/setup/frontend_pnpm_version.py --sha512)"
   pnpm_dir="$(mktemp -d)"
   (cd "$pnpm_dir" && npm pack --silent "pnpm@${pnpm_version}" >/dev/null)
   if [[ "$(sha512sum "$pnpm_dir/pnpm-${pnpm_version}.tgz" 2>/dev/null | awk '{print $1}')" != "$pnpm_sha512" ]]; then
@@ -5526,10 +5585,22 @@ if ! command -v pnpm >/dev/null 2>&1 || [[ "$(pnpm --version)" != "$pnpm_version
   npm install -g "$pnpm_dir/pnpm-${pnpm_version}.tgz"
   rm -rf "$pnpm_dir"
 fi
-if [[ -L /opt/rag-system/apps/frontend-web/node_modules || -f /opt/rag-system/apps/frontend-web/node_modules ]]; then
-  rm -f /opt/rag-system/apps/frontend-web/node_modules
+# The Vite unit (rag-frontend-dev) installs and serves as its own user and
+# never writes the tree as root, so node_modules is handed over to that user
+# here, once for each setup. The one place root writes in the tree is the
+# directory itself: a symlink or file another user left there goes
+# (rm -f does not follow it), the directory is made if it is missing, and
+# chown -R -h changes owners without following a link. The pnpm store and home
+# are the Vite user's too (the install hard-links node_modules from the store).
+node_modules=/opt/rag-system/apps/frontend-web/node_modules
+if [[ -L "$node_modules" || -f "$node_modules" ]]; then
+  rm -f "$node_modules"
 fi
-mkdir -p /opt/rag-system/apps/frontend-web/node_modules /var/lib/rag-system/dev/pnpm-store
+[[ -d "$node_modules" ]] || mkdir "$node_modules"
+mkdir -p /var/lib/rag-system/dev/pnpm-store /var/lib/rag-system/dev/pnpm-home
+chown -R -h "$frontend_user:$frontend_user" "$node_modules" /var/lib/rag-system/dev/pnpm-store /var/lib/rag-system/dev/pnpm-home
+# The marker of the lock files the install saw moved into Vite's cache.
+rm -f /var/lib/rag-system/dev/frontend-pnpm-lock.sha256
 
   docker rm -f rag-frontend-dev >/dev/null 2>&1 || true
   systemctl daemon-reload
@@ -5547,11 +5618,44 @@ CONTAINER
 build_dev_backend() {
   [[ "$DEV_MODE" == "true" ]] || return 0
   log "Building backend from mounted source"
-  lxc exec "$LXD_CONTAINER_NAME" -- bash -lc '
-    source "$HOME/.cargo/env" 2>/dev/null || true
-    cd /opt/rag-system/apps/backend-rs
-    CARGO_TARGET_DIR=/var/lib/rag-system/dev/backend-target cargo build --release --bins
-  '
+  # cargo runs as the build user, not as root: the build scripts and
+  # proc-macros of the crates, and the tree's own cargo configuration, are
+  # run by it (security-review-2026-10-10.md SD-93). The toolchain is root's
+  # (rustup in /root, which only root can enter), so what the build needs of it
+  # is copied to a directory the user can read: hard links where the disk is
+  # the same one, so the copy costs nothing and a later `rustup update` (which
+  # puts new files beside the old) leaves it as it was. The cargo home (the
+  # crates it fetches) and the target directory are the user's. --locked: a
+  # Cargo.lock that is out of date is an error, not a file cargo rewrites in
+  # the tree.
+  lxc exec "$LXD_CONTAINER_NAME" -- bash -s <<'CONTAINER'
+set -Eeuo pipefail
+build_user=rag-dev-build
+build_home=/var/lib/rag-system/dev/build-home
+target=/var/lib/rag-system/dev/backend-target
+toolchain=/var/lib/rag-system/dev/rust-toolchain
+id -u "$build_user" >/dev/null 2>&1 || { echo "$build_user がありません (container の installer の bootstrap が作る)" >&2; exit 1; }
+# shellcheck disable=SC1091
+source "$HOME/.cargo/env" 2>/dev/null || true
+sysroot="$(rustc --print sysroot)"
+stamp="$(rustc -vV | sha256sum | awk '{print $1}')"
+if [[ "$(cat "$toolchain/.stamp" 2>/dev/null || true)" != "$stamp" ]]; then
+  rm -rf "$toolchain"
+  cp -al "$sysroot" "$toolchain" 2>/dev/null || { rm -rf "$toolchain"; cp -a "$sysroot" "$toolchain"; }
+  printf '%s\n' "$stamp" >"$toolchain/.stamp"
+fi
+mkdir -p "$target"
+# What a root build left in the target (a cargo run by hand) is the user's again.
+if [[ -n "$(find "$target" ! -user "$build_user" -print -quit)" ]]; then
+  chown -R -h "$build_user:$build_user" "$target"
+fi
+cd /opt/rag-system/apps/backend-rs
+setpriv --reuid="$build_user" --regid="$build_user" --init-groups --no-new-privs -- \
+  env -i HOME="$build_home" TMPDIR="$build_home/tmp" LANG=C.UTF-8 \
+    PATH="$toolchain/bin:/usr/local/bin:/usr/bin:/bin" \
+    CARGO_HOME="$build_home/cargo" CARGO_TARGET_DIR="$target" \
+    cargo build --release --bins --locked
+CONTAINER
 }
 
 DEV_PARALLEL_LOG_DIR=""

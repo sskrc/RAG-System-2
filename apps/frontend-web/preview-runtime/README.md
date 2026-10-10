@@ -17,7 +17,7 @@ iframe から見ると `/libs/tsx-preview/*` は別オリジンで、モジュ�
 ここの `react.ts`・`react-dom-client.ts`・`lucide-react.ts` が importmap の 3 つの実体で、`vite.config.ts` の `tsxPreviewRuntimePlugin` が `node_modules` の実物を束ねる。
 開発サーバーでは要求が来たときに束ねて返し、本番のビルドでは `/libs/tsx-preview/` の下にファイルとして出力する。
 3 エントリは 1 回のビルドで共有チャンクに分割されるので、`react-dom` が見る React は `react.js` が公開するものと同一インスタンスになる (別々に束ねると React が 2 つになり、hooks が壊れる)。
-束ねた結果は、react・react-dom・lucide-react・vite の版とこの 3 ファイルの中身をキーにして `node_modules/.cache/tsx-preview-runtime/` に残し、どれも変わらなければビルドのたびに束ね直さない。
+束ねた結果は、react・react-dom・lucide-react・vite の版とこの 3 ファイルの中身をキーにして `node_modules/.cache/tsx-preview-runtime/` (環境変数 XDG_CACHE_HOME があれば `$XDG_CACHE_HOME/tsx-preview-runtime/`) に残し、どれも変わらなければビルドのたびに束ね直さない。
 
 バージョンは `node_modules` に入っている実物に自動で追従する。
 ただし `react.ts` は React の名前付きエクスポートを手で並べている。React は CommonJS なので、`export * from 'react'` と書いても何も書き出されないためである。
