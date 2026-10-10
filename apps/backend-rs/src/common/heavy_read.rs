@@ -285,6 +285,7 @@ pub enum Sent {
 /// The sending end of a body's channel, for the blocking thread that builds
 /// the body. `blocking_send` waited for as long as the connection stayed
 /// open; [`Outlet::send`] waits at most the stall limit.
+#[derive(Clone)]
 pub struct Outlet {
     tx: tokio::sync::mpsc::Sender<io::Result<bytes::Bytes>>,
     stalled: Arc<AtomicBool>,
@@ -316,6 +317,12 @@ impl Outlet {
     /// Whether the client has gone away (nothing more will be taken).
     pub fn is_gone(&self) -> bool {
         self.tx.is_closed()
+    }
+
+    /// Whether a send gave up on a client that took nothing: the body already
+    /// ends in an error, and the channel is full, so nothing more is sent.
+    pub fn is_stalled(&self) -> bool {
+        self.stalled.load(Ordering::SeqCst)
     }
 
     fn send_item(&self, item: io::Result<bytes::Bytes>) -> Sent {

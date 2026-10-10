@@ -14,14 +14,14 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 89 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 88 件。
 
 ## 件数
 
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
 | critical | 0 | — |
-| high | 3 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
+| high | 2 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
 | medium | 34 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
 | low | 52 | — |
 
@@ -145,24 +145,6 @@ list_archive と extract_archive_entry は sevenz_rust2::ArchiveReader::open で
 手で確かめたこと: sevenz-rust2 0.22.2 の reader.rs:379-397 は、圧縮されたヘッダを宣言の大きさまで take().read_to_end で読む (事前には確保しないが、実際に展開した分だけ伸びる)。lzma-rust2 0.20.1 の lz_decoder.rs:46-58 は、辞書を宣言の大きさで try_reserve_exact し、resize で 0 を書く。呼び手は開く前に大きさもヘッダも見ない。high のままにした理由: 数 KB の .7z 1 つと要求 1 本で、root のバックエンドが数 GiB を確保する。置けるのは一般ユーザーと書き込みの共有の受け手 (アカウント不要) で、開くのは共有リンクの受け手でもよい。前回、自分の共有の細工した .db を medium とした SC-7 は、1 要求の重さが CPU と時間だった。こちらは 1 要求でプロセスごと落ちうる。
 
 元の候補: FILES-2
-
-### SD-3 ZIP の流し出しは要求ごとに blocking の thread を 1 本取り、相手が読まなければ blocking_send で止まったまま持ち続け、本数の上限も送信の期限も無いので、公開のフォルダの共有から読まない接続を並べると blocking の pool (512) が尽きる
-
-- 攻撃者: 共有リンクの受け手
-- 場所: `apps/backend-rs/src/api/files.rs:2917`、`apps/backend-rs/src/api/files.rs:2922`、`apps/backend-rs/src/api/files.rs:2892`、`apps/backend-rs/src/api/shares.rs:3722`、`apps/backend-rs/src/api/shares.rs:3892`、`apps/backend-rs/src/main.rs:226`
-- 既知: SC-2 の型 (同時実行の上限が無い) の横の経路
-
-stream_zip_response は要求ごとに spawn_blocking で ZipWriter を回し、容量 4 の channel に blocking_send する。相手が本文を読まなければ channel が埋まり、その thread は相手が去るまで blocking_send で止まる。この経路には重い読みの門も、同時本数の上限も、書き出しの期限も無い。tokio の blocking の pool は既定の 512 本で、tokio::fs の読み書き (ReaderStream の読みを含む) と spawn_blocking はみな同じ pool を使う。
-
-影響: フォルダの共有リンクの URL を知る人が、ZIP のダウンロードを数百本開いて読まずに置くと、blocking の pool が埋まり、以後の tokio::fs と spawn_blocking (通常のダウンロード・プレビュー・アップロードの一時ファイル・WebDAV の一部・SQLite のプレビューなど) が待ち続ける。バックエンドの Web API の大半が応答しなくなる。
-
-検証: files.rs:2916-2951 stream_zip_response は spawn_blocking (files.rs:2922) で ZipWriter を回し、容量 4 の channel (files.rs:2921) へ 256 KiB ずつ ChannelWriter::send_buf の blocking_send (files.rs:2892) で送る。止まるのは相手が去って channel が閉じたときだけで、期限は無い。heavy_read の門を使うのは files.rs:4224・db.rs:114・shares.rs:2707 の 3 か所だけ (grep で確かめた) で、ZIP の経路は通らない。公開の入口: shares.rs:1726-1728 のルート (public_router、api/mod.rs:1053-1057 で auth_middleware の外) → get_public_share_download (shares.rs:3722-3783、フォルダならアルバム・collect_share_zip の後に build_zip_download_response) と post_public_share_download_selection (shares.rs:3785-3830) → shares.rs:3880-3897 → stream_zip_response。load_public_share のパスワードの検査のほかに、送信元や共有ごとの本数の制限は無い (shares.rs の rate 系はパスワードの失敗の数だけ、shares.rs:3542)。Caddy は global options (async-setup.sh:4007-4021) にも reverse_proxy (async-setup.sh:3947-3955) にも timeouts・max_conns・rate_limit が無く、既定で応答の書き込みの期限が無いので、読まない下流は上流の読みを止めるだけになる。API とワーカーの Runtime は main.rs:756 の既定の Runtime::new (blocking の上限 512、max_blocking_threads の設定は grep で無し)。finder の main.rs:226 は初期設定用のサーバーの Runtime で、行だけ違う (結論は同じ)。TCP と Caddy の緩衝 (数 MB) を超える量のフォルダが要る。 他の領域との重複: SHARE-5 (公開共有の ZIP の blocking_send、同じ根・同じ直し方)。こちらを代表として確かめた。
-
-手で確かめたこと: files.rs:2917-2950 の stream_zip_response は、spawn_blocking の中で ChannelWriter (容量 4 の mpsc) に blocking_send で書く。本数の上限も期限も無く、相手が読まない間は thread が止まったまま残る。呼び手は files.rs:2866 と、公開共有の download の shares.rs:3892。
-
-補足 (SHARE-5 から、同じ根の重複としてまとめた): 根は FILES-3 と同じ: files.rs:2916-2956 stream_zip_response は spawn_blocking の中で ZipWriter を回し、ChannelWriter::send_buf (files.rs:2886-2896) が容量 4 の channel (files.rs:2921) へ blocking_send する。期限は無く、相手が切ったときだけ Err で抜ける。heavy_read の門の外。API の Runtime は main.rs:756 の Runtime::new() (blocking の上限は既定の 512)。代表に足す事実: 公開の入口は 3 つあり、どれも load_public_share と Cookie (パスワード付きのときだけ) だけで届く: shares.rs:3722-3783 get_public_share_download のフォルダの枝 (collect_share_zip、shares.rs:3835-3846 で spawn_blocking、PA-202 の件数と総量の上限だけ)、同じ関数のアルバムの枝 (shares.rs:3759-3774、share_children と get_inode・check_visible をハンドラの中で同期に回してから ZIP、SD-14 の走査も伴う)、shares.rs:3785-3833 post_public_share_download_selection (選択した uuid ごとに resolve_shared_inode_by_uuid と share_relative_path、アルバムでは share_children を項目ごとにもう 1 回)。build_zip_download_response (shares.rs:3880-3898) は空でなければそのまま stream_zip_response。Caddyfile (async-setup.sh:4077-4200) に timeouts・max_conns・rate_limit は無い。
-
-元の候補: FILES-3, SHARE-5
 
 ### SD-4 zip_open は中央ディレクトリの件数だけを見て大きさを見ないので、名前・extra・comment の長い項目を並べた zip は 1 回開くだけでファイルの約 3 倍のメモリを取り、門の無い ROM の判定と Gerber の走査から並列に開かせられる
 

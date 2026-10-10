@@ -3892,10 +3892,18 @@ async fn build_zip_download_response(
         ));
     }
 
+    // The ZIP is built and sent by a thread of its own for as long as the
+    // client reads it, so it takes one of a few stream slots per requester
+    // and per share (SD-3). All three public routes - the folder, the album
+    // and the selection - come through here.
+    let Some(slot) = crate::common::heavy_read::enter_stream().await else {
+        return Ok(crate::common::heavy_read::busy());
+    };
     Ok(crate::api::files::stream_zip_response(
         state.clone(),
         files_to_zip,
         crate::api::util::attachment_disposition(&filename),
+        slot,
     ))
 }
 

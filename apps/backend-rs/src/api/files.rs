@@ -2918,6 +2918,10 @@ pub async fn download_batch(
 ) -> impl IntoResponse {
     let uid = extract_uid(&headers);
     let roots: Vec<(u64, Option<String>)> = payload.ids.into_iter().map(|id| (id, None)).collect();
+    // One of a few ZIP streams at a time per requester (SD-3).
+    let Some(slot) = crate::common::heavy_read::enter_stream().await else {
+        return crate::common::heavy_read::busy();
+    };
     let collect_state = state.clone();
     let files_to_zip = match tokio::task::spawn_blocking(move || {
         collect_zip_entries(&collect_state, &roots, uid)
@@ -2937,31 +2941,44 @@ pub async fn download_batch(
         state,
         files_to_zip,
         "attachment; filename=\"download.zip\"".to_string(),
+        slot,
     )
 }
 
 /// Chunk size handed from the ZIP writer thread to the HTTP response.
 const ZIP_STREAM_CHUNK: usize = 256 * 1024;
+/// Chunks the ZIP writer may run ahead of the client.
+const ZIP_STREAM_CHUNKS_IN_FLIGHT: usize = 4;
 
 /// `Write` adapter that forwards buffered chunks to the response body channel.
 /// Runs on the blocking thread that drives the `ZipWriter`; if the client
 /// disconnects the channel closes and the next write fails, which stops the
-/// archive early instead of building it for nobody.
+/// archive early instead of building it for nobody. A client that stays
+/// connected but takes nothing for the stall limit ends it the same way
+/// (SD-3): the thread used to wait for it for as long as the connection
+/// stayed open, and a few hundred such waits filled the blocking pool that
+/// every `tokio::fs` call and `spawn_blocking` shares.
 struct ChannelWriter {
-    tx: tokio::sync::mpsc::Sender<Result<bytes::Bytes, std::io::Error>>,
+    out: crate::common::heavy_read::Outlet,
     buf: Vec<u8>,
 }
 
 impl ChannelWriter {
     fn send_buf(&mut self) -> std::io::Result<()> {
+        use crate::common::heavy_read::Sent;
         if self.buf.is_empty() {
             return Ok(());
         }
         let chunk = bytes::Bytes::from(std::mem::take(&mut self.buf));
         self.buf.reserve(ZIP_STREAM_CHUNK);
-        self.tx.blocking_send(Ok(chunk)).map_err(|_| {
-            std::io::Error::new(std::io::ErrorKind::BrokenPipe, "client disconnected")
-        })
+        match self.out.send(chunk) {
+            Sent::Taken => Ok(()),
+            Sent::Gone => Err(std::io::Error::new(std::io::ErrorKind::BrokenPipe, "client disconnected")),
+            Sent::Stalled => Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "the client did not read the download in time",
+            )),
+        }
     }
 }
 
@@ -2984,17 +3001,24 @@ impl Write for ChannelWriter {
 /// incrementally (data-descriptor mode), so memory use is independent of the
 /// total download size. Shared by the batch download and the public share
 /// download endpoints.
+///
+/// `slot` (from [`crate::common::heavy_read::enter_stream`]) goes into the
+/// thread that builds the archive and is given back when that thread ends,
+/// however the client behaves.
 pub(crate) fn stream_zip_response(
     state: Arc<super::ApiState>,
     files: Vec<(String, String)>,
     content_disposition: String,
+    slot: crate::common::heavy_read::HeavyRead,
 ) -> axum::response::Response {
-    let (tx, rx) = tokio::sync::mpsc::channel::<Result<bytes::Bytes, std::io::Error>>(4);
+    let (out, body_stream) =
+        crate::common::heavy_read::outlet(ZIP_STREAM_CHUNKS_IN_FLIGHT, crate::common::heavy_read::stall_limit());
     tokio::task::spawn_blocking(move || {
-        let error_tx = tx.clone();
+        let _slot = slot;
+        let error_out = out.clone();
         let result = (|| -> std::io::Result<()> {
             let mut zip = zip::ZipWriter::new_stream(ChannelWriter {
-                tx,
+                out,
                 buf: Vec::with_capacity(ZIP_STREAM_CHUNK),
             });
             let options = SimpleFileOptions::default()
@@ -3014,12 +3038,15 @@ pub(crate) fn stream_zip_response(
             let mut writer = zip.finish().map_err(std::io::Error::other)?;
             writer.flush()
         })();
+        // A stalled body is already broken, and its channel is full.
         if let Err(error) = result {
-            let _ = error_tx.blocking_send(Err(error));
+            if !error_out.is_stalled() && !error_out.is_gone() {
+                let _ = error_out.send_error(error);
+            }
         }
     });
 
-    let body = Body::from_stream(tokio_stream::wrappers::ReceiverStream::new(rx));
+    let body = Body::from_stream(body_stream);
     axum::response::Response::builder()
         .header("Content-Type", "application/zip")
         .header("Content-Disposition", content_disposition)
@@ -5483,5 +5510,120 @@ mod archive_extract_tests {
             broken |= chunk.is_err();
         }
         assert!(broken);
+    }
+}
+
+/// SD-3: the ZIP stream's thread does not wait for a client that reads
+/// nothing.
+#[cfg(test)]
+mod zip_stream_tests {
+    use super::*;
+
+    /// A client that holds the connection and reads nothing ends the write
+    /// after the stall limit, with an error the ZipWriter passes on, and
+    /// the body is broken rather than finished.
+    #[test]
+    fn a_client_that_reads_nothing_ends_the_write() {
+        let (out, mut body) =
+            crate::common::heavy_read::outlet(ZIP_STREAM_CHUNKS_IN_FLIGHT, std::time::Duration::from_millis(100));
+        let mut writer = ChannelWriter { out, buf: Vec::new() };
+        let chunk = vec![7u8; ZIP_STREAM_CHUNK];
+        let started = std::time::Instant::now();
+        let mut written = 0;
+        let error = loop {
+            match writer.write(&chunk) {
+                Ok(_) => written += 1,
+                Err(error) => break error,
+            }
+            assert!(written <= 16, "the write never gave up");
+        };
+        assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+        assert_eq!(written, ZIP_STREAM_CHUNKS_IN_FLIGHT, "as many chunks as the channel holds were taken");
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+        assert!(writer.out.is_stalled());
+        drop(writer);
+        let mut items = Vec::new();
+        while let Some(item) = futures::executor::block_on(futures::StreamExt::next(&mut body)) {
+            items.push(item);
+        }
+        assert_eq!(items.len(), ZIP_STREAM_CHUNKS_IN_FLIGHT + 1);
+        assert!(items.last().unwrap().is_err());
+    }
+
+    /// The whole path: a file goes out as a ZIP through the stream gate, and
+    /// the slot is back once the thread has ended.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_zip_streams_out_and_gives_its_slot_back() {
+        use crate::common::heavy_read::enter_stream;
+        use crate::common::inode::Acl;
+        use crate::common::metadata::ROOT_INODE;
+        let (state, pool) = crate::api::test_support::test_state_with_pool();
+        let source = pool.join("upload");
+        std::fs::write(&source, b"zipped bytes").unwrap();
+        let file = state
+            .metadata
+            .import_file(ROOT_INODE, "a.txt", &source, 1000, 1000, 0o644, Acl::default(), None)
+            .unwrap();
+        let uuid = file.file_uuid.clone().unwrap();
+
+        let slot = enter_stream().await.expect("a free stream slot");
+        let response = stream_zip_response(
+            state.clone(),
+            vec![("dir/a.txt".to_string(), uuid)],
+            "attachment; filename=\"x.zip\"".to_string(),
+            slot,
+        );
+        let body = axum::body::to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+        let mut archive = crate::common::zip_open::open(std::io::Cursor::new(body.to_vec())).unwrap();
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut archive.by_name("dir/a.txt").unwrap(), &mut text).unwrap();
+        assert_eq!(text, "zipped bytes");
+
+        // The thread ends just after the body does; its slot, with it.
+        let mut again = Vec::new();
+        for _ in 0..100 {
+            again.clear();
+            while let Some(slot) = enter_stream().await {
+                again.push(slot);
+            }
+            if again.len() == 4 {
+                break;
+            }
+            again.clear();
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        assert_eq!(again.len(), 4, "the requester may hold 4 stream slots again");
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    /// A client that went away is a broken pipe, as before.
+    #[test]
+    fn a_client_that_went_away_ends_the_write() {
+        let (out, body) = crate::common::heavy_read::outlet(1, std::time::Duration::from_secs(30));
+        drop(body);
+        let mut writer = ChannelWriter { out, buf: Vec::new() };
+        let error = writer.write(&vec![1u8; ZIP_STREAM_CHUNK]).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe);
+    }
+
+    /// No thread waits on a channel with `blocking_send` but the outlet,
+    /// which gives up; a stream built any other way would bring the
+    /// unbounded wait back.
+    #[test]
+    fn nothing_waits_on_a_body_channel_without_a_limit() {
+        use crate::common::source_scan::{production_lines, rust_sources};
+        let mut found = Vec::new();
+        for (rel, path) in rust_sources() {
+            if rel == "src/common/heavy_read.rs" {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            for (n, line) in production_lines(&text) {
+                if line.contains("blocking_send(") {
+                    found.push(format!("{rel}:{}: {}", n + 1, line.trim()));
+                }
+            }
+        }
+        assert!(found.is_empty(), "send through heavy_read::Outlet (SD-3):\n{}", found.join("\n"));
     }
 }
