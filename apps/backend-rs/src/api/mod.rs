@@ -52,6 +52,9 @@ pub struct ApiState {
     pub ai_chat_store: Arc<crate::stores::ai_chat_store::AiChatStore>,
     /// The rows behind the session cookie (security-review-2026-10-06.md SR-48).
     pub session_store: Arc<crate::stores::session_store::SessionStore>,
+    /// Whether the accounts behind shares and pages are still the directory's
+    /// (security-review-2026-10-10.md SD-43).
+    pub directory: Arc<crate::common::directory_accounts::Directory>,
     /// What visitors have put into each writable share (SC-40).
     pub share_uploads: Arc<crate::stores::share_uploads::ShareUploadStore>,
     pub photo_similarity_tx:
@@ -282,6 +285,7 @@ pub async fn start_api_server(
         photo_store,
         ai_chat_store,
         session_store,
+        directory: Arc::new(crate::common::directory_accounts::Directory::new()),
         share_uploads,
         photo_similarity_tx,
         photo_search_index_tx: photo_search_index_tx.clone(),

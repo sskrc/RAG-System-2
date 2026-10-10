@@ -978,6 +978,12 @@ pub(crate) fn load_public_share_record(
         .get_share(token)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .ok_or((StatusCode::NOT_FOUND, "Share not found".to_string()))?;
+    // A link acts as the account that made it. One whose creator the identity
+    // provider no longer has is not served, whatever it was set to allow
+    // (security-review-2026-10-10.md SD-43).
+    if state.directory.account_is_gone(share.created_by) {
+        return Err((StatusCode::NOT_FOUND, "Share not found".to_string()));
+    }
     is_share_valid(&share)?;
 
     if let Some(headers) = headers {
@@ -3883,6 +3889,9 @@ pub async fn verify_public_share(
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
     let share = share.ok_or((StatusCode::NOT_FOUND, "Share not found".to_string()))?;
+    if state.directory.account_is_gone(share.created_by) {
+        return Err((StatusCode::NOT_FOUND, "Share not found".to_string()));
+    }
     is_share_valid(&share)?;
 
     // Someone who already holds the unlock cookie is not asked again, and
@@ -5107,6 +5116,41 @@ mod share_token_disclosure_tests {
             .await
             .unwrap();
         assert!(state.metadata.get_share("alice-secret-token").unwrap().is_none());
+    }
+
+    /// SD-43: a link made by an account the directory no longer has serves
+    /// nothing (and takes no password), while the directory is there to say
+    /// so; a directory that does not answer is not taken for everyone leaving.
+    #[tokio::test]
+    async fn a_share_whose_creator_has_left_the_directory_is_not_served() {
+        use crate::common::directory_accounts::ScriptedDirectory;
+        let mut state = test_state();
+        seed(&state);
+        let served = |state: &Arc<ApiState>| load_public_share_record(state, "alice-secret-token", None).is_ok();
+        assert!(served(&state), "a directory that has everyone");
+
+        // alice (1000) is gone; the directory answers.
+        Arc::get_mut(&mut state).unwrap().directory = ScriptedDirectory::of(&[2000, 3000], Some(true)).directory();
+        let gone = load_public_share_record(&state, "alice-secret-token", None).err().unwrap();
+        assert_eq!(gone.0, StatusCode::NOT_FOUND);
+        let verify = verify_public_share(
+            State(state.clone()),
+            Path("alice-secret-token".to_string()),
+            axum::http::HeaderMap::new(),
+            Json(VerifyShareRequest { password: None }),
+        )
+        .await;
+        assert_eq!(verify.err().unwrap().0, StatusCode::NOT_FOUND);
+
+        // The same lookups with the directory silent: served.
+        Arc::get_mut(&mut state).unwrap().directory = ScriptedDirectory::of(&[2000, 3000], Some(false)).directory();
+        assert!(served(&state));
+        // ... and with no group to ask.
+        Arc::get_mut(&mut state).unwrap().directory = ScriptedDirectory::of(&[2000, 3000], None).directory();
+        assert!(served(&state));
+        // alice still there: served.
+        Arc::get_mut(&mut state).unwrap().directory = ScriptedDirectory::of(&[1000], Some(true)).directory();
+        assert!(served(&state));
     }
 }
 

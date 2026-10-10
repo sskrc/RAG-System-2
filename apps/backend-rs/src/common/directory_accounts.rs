@@ -15,6 +15,9 @@
 //! user may read, and write what every user may write.
 
 use crate::common::env::env_optional_u64;
+use parking_lot::Mutex;
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 /// The first uid Authentik's LDAP provider hands out (its `uid_start_number`,
 /// AUTHENTIK_LDAP_UID_START in the setup). A directory account is this plus
@@ -59,6 +62,162 @@ pub(crate) fn directory_uid_allowed_from(uid: u32, start: u32) -> bool {
         && !matches!(uid, 65_534 | 65_535 | 4_294_967_294 | u32::MAX)
 }
 
+/// How long what the directory said, about an account or about itself, is kept.
+/// An account taken away at the identity provider stops being served this
+/// long after sssd stops knowing it.
+const ACCOUNT_VERDICT_TTL: Duration = Duration::from_secs(60);
+/// The most accounts kept at once; the cache is emptied when it fills.
+const ACCOUNT_CACHE_LIMIT: usize = 4096;
+
+/// Where the answers come from: NSS (sssd, behind the LDAP outpost), or what
+/// a test says.
+pub trait DirectorySource: Send + Sync {
+    /// Whether NSS has an account with this uid.
+    fn has_account(&self, uid: u32) -> bool;
+    /// Whether the directory answers, asked of something it always has: an
+    /// admin group. `None` when there is nothing to ask.
+    fn answers(&self) -> Option<bool>;
+}
+
+/// The host's NSS.
+pub struct NssDirectory;
+
+impl DirectorySource for NssDirectory {
+    fn has_account(&self, uid: u32) -> bool {
+        users::get_user_by_uid(uid).is_some()
+    }
+
+    fn answers(&self) -> Option<bool> {
+        crate::common::admin_groups::resolver().directory_answers()
+    }
+}
+
+/// Whether the accounts that things were made by are still the directory's.
+///
+/// A share link and a published page act as the account that made them. An
+/// account taken away at the identity provider (or disabled there) leaves
+/// every one of them working, and the uid's files and the ACLs that name it
+/// stay in the inodes, so the person who is gone keeps reading, and with a
+/// writable share writing, through the link (security-review-2026-10-10.md
+/// SD-43). The public routes ask here: a creator the directory no longer has
+/// serves nothing.
+///
+/// "No longer has" needs the directory to be answering. When sssd or the LDAP
+/// outpost is down every lookup fails, and every link would go dark with it,
+/// so an account counts as gone only while an admin group (something that is
+/// always there) still resolves. The cleanup of sessions asks the same thing
+/// before it logs anyone out (SD-48). Nothing is asked in no-auth mode (the
+/// one operator is a host account), for root, or where there is no admin
+/// group to ask.
+pub struct Directory {
+    source: Box<dyn DirectorySource>,
+    verdicts: Mutex<HashMap<u32, (bool, Instant)>>,
+    answering: Mutex<Option<(Option<bool>, Instant)>>,
+}
+
+impl Directory {
+    pub fn new() -> Self {
+        Self::over(Box::new(NssDirectory))
+    }
+
+    pub fn over(source: Box<dyn DirectorySource>) -> Self {
+        Self { source, verdicts: Mutex::new(HashMap::new()), answering: Mutex::new(None) }
+    }
+
+    /// Whether `uid` is an account the directory has taken away.
+    pub fn account_is_gone(&self, uid: u32) -> bool {
+        if uid == 0 || crate::common::no_auth::auth_disabled() {
+            return false;
+        }
+        if let Some((gone, at)) = self.verdicts.lock().get(&uid) {
+            if at.elapsed() < ACCOUNT_VERDICT_TTL {
+                return *gone;
+            }
+        }
+        let gone = !self.source.has_account(uid) && self.is_answering() == Some(true);
+        let mut verdicts = self.verdicts.lock();
+        if verdicts.len() >= ACCOUNT_CACHE_LIMIT {
+            verdicts.clear();
+        }
+        verdicts.insert(uid, (gone, Instant::now()));
+        gone
+    }
+
+    /// Whether the directory answers right now, as far as it can be told:
+    /// `Some(true)` the admin group resolves, `Some(false)` it does not (sssd
+    /// or the outpost is down, or the group is gone), `None` there is no group
+    /// to ask. Kept for half of [`ACCOUNT_VERDICT_TTL`].
+    pub fn is_answering(&self) -> Option<bool> {
+        if let Some((answer, at)) = *self.answering.lock() {
+            if at.elapsed() < ACCOUNT_VERDICT_TTL / 2 {
+                return answer;
+            }
+        }
+        let answer = self.source.answers();
+        *self.answering.lock() = Some((answer, Instant::now()));
+        answer
+    }
+
+    /// Which of `uids` the directory no longer has, asked directly of the
+    /// source (no cache: the sweep runs every few minutes). Empty when the
+    /// directory is not answering. With no admin group to ask, it falls back
+    /// to what the users alone say: if none of them is found, it is taken
+    /// for the directory not answering.
+    pub fn departed(&self, uids: &[u32]) -> Vec<u32> {
+        let departed: Vec<u32> = uids.iter().copied().filter(|uid| !self.source.has_account(*uid)).collect();
+        match self.source.answers() {
+            Some(true) => departed,
+            Some(false) => Vec::new(),
+            None if !uids.is_empty() && departed.len() == uids.len() => Vec::new(),
+            None => departed,
+        }
+    }
+}
+
+impl Default for Directory {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// A directory a test writes by hand. `accounts` of `None` is a directory
+/// that has every uid (what the tests of everything else run over).
+#[cfg(test)]
+pub struct ScriptedDirectory {
+    pub accounts: Mutex<Option<std::collections::HashSet<u32>>>,
+    pub answers: Mutex<Option<bool>>,
+}
+
+#[cfg(test)]
+impl ScriptedDirectory {
+    pub fn everyone() -> std::sync::Arc<Self> {
+        std::sync::Arc::new(Self { accounts: Mutex::new(None), answers: Mutex::new(Some(true)) })
+    }
+
+    pub fn of(accounts: &[u32], answers: Option<bool>) -> std::sync::Arc<Self> {
+        std::sync::Arc::new(Self { accounts: Mutex::new(Some(accounts.iter().copied().collect())), answers: Mutex::new(answers) })
+    }
+
+    /// A [`Directory`] over this script.
+    pub fn directory(self: &std::sync::Arc<Self>) -> std::sync::Arc<Directory> {
+        std::sync::Arc::new(Directory::over(Box::new(ScriptHandle(self.clone()))))
+    }
+}
+
+#[cfg(test)]
+struct ScriptHandle(std::sync::Arc<ScriptedDirectory>);
+
+#[cfg(test)]
+impl DirectorySource for ScriptHandle {
+    fn has_account(&self, uid: u32) -> bool {
+        self.0.accounts.lock().as_ref().is_none_or(|accounts| accounts.contains(&uid))
+    }
+
+    fn answers(&self) -> Option<bool> {
+        *self.0.answers.lock()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -87,6 +246,39 @@ mod tests {
         assert!(directory_uid_allowed_from(65_520, 10_000));
         assert!(directory_uid_allowed_from(10_000 + 999_999, 10_000));
         assert!(!directory_uid_allowed_from(10_000 + 1_000_000, 10_000));
+    }
+
+    /// SD-43, SD-48: an account is gone only while the directory answers; root
+    /// never is; the verdict is kept for a while; and the sweep's list is
+    /// empty for a directory that does not answer.
+    #[test]
+    fn an_account_is_gone_only_while_the_directory_answers() {
+        let script = ScriptedDirectory::of(&[20_001], Some(true));
+        let directory = script.directory();
+        assert!(!directory.account_is_gone(20_001));
+        assert!(directory.account_is_gone(20_002));
+        assert!(!directory.account_is_gone(0), "root is never the directory's to take away");
+        // Kept: the account that came back, and a silent directory, are not
+        // seen until the verdict is old.
+        script.accounts.lock().as_mut().unwrap().insert(20_002);
+        *script.answers.lock() = Some(false);
+        assert!(directory.account_is_gone(20_002));
+        // A directory that is silent from the start: nobody is gone.
+        let silent = ScriptedDirectory::of(&[20_001], Some(false)).directory();
+        assert!(!silent.account_is_gone(20_002));
+        let unasked = ScriptedDirectory::of(&[20_001], None).directory();
+        assert!(!unasked.account_is_gone(20_002), "no group to ask: left alone");
+
+        let script = ScriptedDirectory::of(&[20_001, 20_003], Some(true));
+        let directory = script.directory();
+        assert_eq!(directory.departed(&[20_001, 20_002, 20_003]), vec![20_002]);
+        assert_eq!(directory.departed(&[20_002, 20_004]), vec![20_002, 20_004], "the directory answers: all of them are gone");
+        *script.answers.lock() = Some(false);
+        assert!(directory.departed(&[20_002, 20_004]).is_empty());
+        *script.answers.lock() = None;
+        assert!(directory.departed(&[20_002, 20_004]).is_empty(), "with nothing to ask, none found means silent");
+        assert_eq!(directory.departed(&[20_001, 20_002]), vec![20_002]);
+        assert!(directory.departed(&[]).is_empty());
     }
 
     /// The setup refuses a start that would let the directory reach the

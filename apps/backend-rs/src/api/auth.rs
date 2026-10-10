@@ -427,19 +427,6 @@ pub async fn end_user_sessions(
 /// How often the sessions' users are looked up in the directory.
 const DEPARTED_SWEEP_INTERVAL: Duration = Duration::from_secs(5 * 60);
 
-/// Of `uids` (the users with a session), those the directory no longer has.
-/// None when it has none of them: that is the directory not answering (sssd
-/// down, the LDAP outpost restarting), not every user leaving at once, and
-/// logging everyone out for it would be worse than waiting for the next
-/// sweep.
-fn departed_uids(uids: &[u32], in_directory: impl Fn(u32) -> bool) -> Vec<u32> {
-    let departed: Vec<u32> = uids.iter().copied().filter(|uid| !in_directory(*uid)).collect();
-    if !uids.is_empty() && departed.len() == uids.len() {
-        return Vec::new();
-    }
-    departed
-}
-
 /// Every few minutes, log out the users the directory no longer has: an
 /// account disabled or deleted at the IdP drops out of LDAP, and a login
 /// found its uid there by name (`host_uid_for_login`), so this asks the same
@@ -451,25 +438,42 @@ pub async fn sweep_departed_sessions(state: Arc<ApiState>) {
     );
     loop {
         interval.tick().await;
-        let uids = match state.session_store.uids() {
-            Ok(uids) => uids,
-            Err(error) => {
-                tracing::warn!(source = "API", %error, "could not list the sessions' users");
-                continue;
-            }
-        };
-        let departed = tokio::task::spawn_blocking(move || {
-            departed_uids(&uids, |uid| users::get_user_by_uid(uid).is_some())
-        })
-        .await
-        .unwrap_or_default();
-        for uid in departed {
-            match end_sessions_of(&state, uid) {
-                Ok(ended) => tracing::info!(source = "API", uid, ended, "logged out a user the directory no longer has"),
-                Err(error) => tracing::warn!(source = "API", uid, %error, "could not log out a departed user"),
-            }
+        sweep_departed_once(&state).await;
+    }
+}
+
+/// One pass of [`sweep_departed_sessions`]. Whether the directory is there
+/// to ask is looked at apart from the users: an admin group that is always
+/// in it (`Directory::departed`). It used to be "none of the signed-in users
+/// were found", which also hid a user who was the only one with a session
+/// (security-review-2026-10-10.md SD-48).
+pub(crate) async fn sweep_departed_once(state: &Arc<ApiState>) -> Vec<u32> {
+    let uids = match state.session_store.uids() {
+        Ok(uids) => uids,
+        Err(error) => {
+            tracing::warn!(source = "API", %error, "could not list the sessions' users");
+            return Vec::new();
+        }
+    };
+    let directory = state.directory.clone();
+    let departed = tokio::task::spawn_blocking(move || {
+        if directory.is_answering() == Some(false) {
+            tracing::warn!(
+                source = "API",
+                "the directory does not answer (the admin group is not found); no one is logged out as departed until it does"
+            );
+        }
+        directory.departed(&uids)
+    })
+    .await
+    .unwrap_or_default();
+    for uid in &departed {
+        match end_sessions_of(state, *uid) {
+            Ok(ended) => tracing::info!(source = "API", uid, ended, "logged out a user the directory no longer has"),
+            Err(error) => tracing::warn!(source = "API", uid, %error, "could not log out a departed user"),
         }
     }
+    departed
 }
 
 /// Log out the session a cookie value stands for. Returns its uid.
@@ -1380,11 +1384,34 @@ mod tests {
         assert!(resolve_session(&state, &other).is_some());
         assert!(!state.oidc_admin_uids.is_admin(20_000));
 
-        let directory = [20_001u32, 20_003];
-        let has = |uid: u32| directory.contains(&uid);
-        assert_eq!(departed_uids(&[20_001, 20_002, 20_003], has), vec![20_002]);
-        assert_eq!(departed_uids(&[20_002, 20_004], has), Vec::<u32>::new(), "nobody found: the directory is down");
-        assert_eq!(departed_uids(&[], has), Vec::<u32>::new());
+    }
+
+    /// SD-48: whether the directory is there is asked of the admin group, not
+    /// guessed from the signed-in users, so a user who is the only one with a
+    /// session is still found to be gone, and a directory that does not answer
+    /// logs nobody out.
+    #[tokio::test]
+    async fn a_lone_departed_user_is_logged_out_and_a_silent_directory_logs_out_nobody() {
+        use crate::common::directory_accounts::ScriptedDirectory;
+        let mut state = crate::api::test_support::test_state();
+        let alone = issue_session(&state, 20_020, false, None).unwrap();
+        let script = ScriptedDirectory::of(&[20_001], Some(true));
+        Arc::get_mut(&mut state).unwrap().directory = script.directory();
+        // The directory answers and has not this user: the only session goes.
+        assert_eq!(sweep_departed_once(&state).await, vec![20_020]);
+        assert!(resolve_session(&state, &alone).is_none());
+        // The directory is not answering: the same user is left alone.
+        let again = issue_session(&state, 20_020, false, None).unwrap();
+        *script.answers.lock() = Some(false);
+        assert!(sweep_departed_once(&state).await.is_empty());
+        assert!(resolve_session(&state, &again).is_some());
+        // With no group to ask, it is the old guess: nobody found, so silent;
+        // some found, so the others are gone.
+        *script.answers.lock() = None;
+        assert!(sweep_departed_once(&state).await.is_empty());
+        let kept = issue_session(&state, 20_001, false, None).unwrap();
+        assert_eq!(sweep_departed_once(&state).await, vec![20_020]);
+        assert!(resolve_session(&state, &kept).is_some() && resolve_session(&state, &again).is_none());
     }
 
     /// SC-29: the front channel ends only what the IdP names. The session

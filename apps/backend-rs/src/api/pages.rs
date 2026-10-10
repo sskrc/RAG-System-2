@@ -414,6 +414,11 @@ pub async fn serve_page(
         Ok(Some(p)) => p,
         _ => return StatusCode::NOT_FOUND.into_response(),
     };
+    // Served as its owner: an owner the identity provider no longer has serves
+    // nothing (security-review-2026-10-10.md SD-43).
+    if state.directory.account_is_gone(page.owner_uid) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
 
     if let Err((status, msg)) = ensure_page_authorized(&page, slug, &headers) {
         if status == StatusCode::UNAUTHORIZED {
@@ -596,6 +601,9 @@ pub async fn verify_public_page(
         }
     };
 
+    if state.directory.account_is_gone(page.owner_uid) {
+        return (StatusCode::NOT_FOUND, "Published page not found").into_response();
+    }
     if crate::api::util::is_expired(page.expires_at) {
         return (StatusCode::GONE, "Published page has expired").into_response();
     }
@@ -930,6 +938,26 @@ mod tests {
         team.acl.entries.clear();
         state.metadata.save_inode(Arc::new(team)).unwrap();
         assert_eq!(serve(&state, "t/").await.status(), StatusCode::NOT_FOUND);
+    }
+
+    /// SD-43: a page whose owner the directory no longer has serves nothing,
+    /// while the directory is there to say so.
+    #[tokio::test]
+    async fn a_page_whose_owner_has_left_the_directory_serves_nothing() {
+        use crate::common::directory_accounts::ScriptedDirectory;
+        let mut state = test_state();
+        seed(&state);
+        assert_eq!(publish(&state, 1000, "t", 8).await, StatusCode::OK);
+        assert_eq!(serve(&state, "t/").await.status(), StatusCode::OK);
+
+        Arc::get_mut(&mut state).unwrap().directory = ScriptedDirectory::of(&[2000], Some(true)).directory();
+        assert_eq!(serve(&state, "t/").await.status(), StatusCode::NOT_FOUND);
+
+        Arc::get_mut(&mut state).unwrap().directory = ScriptedDirectory::of(&[2000], Some(false)).directory();
+        assert_eq!(serve(&state, "t/").await.status(), StatusCode::OK, "the directory is not answering");
+
+        Arc::get_mut(&mut state).unwrap().directory = ScriptedDirectory::of(&[1000], Some(true)).directory();
+        assert_eq!(serve(&state, "t/").await.status(), StatusCode::OK);
     }
 
     #[tokio::test]

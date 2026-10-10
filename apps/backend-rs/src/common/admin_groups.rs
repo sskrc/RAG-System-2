@@ -21,21 +21,26 @@ pub struct GroupAdminResolver {
     /// Lowercased group names that confer admin, parsed like the OIDC role
     /// check in api::auth (FS_OIDC_ADMIN_ROLES, comma-separated).
     admin_groups: Vec<String>,
+    /// The same names as written: NSS looks a group up by its exact name
+    /// (the directory's `RAG-Admin` is not found as `rag-admin`).
+    group_names: Vec<String>,
     cache: Mutex<HashMap<u32, (bool, Instant)>>,
 }
 
 impl GroupAdminResolver {
     fn from_env() -> Self {
-        let admin_groups = crate::common::env::env_raw("FS_OIDC_ADMIN_ROLES")
+        let group_names = crate::common::env::env_raw("FS_OIDC_ADMIN_ROLES")
             .map(|v| {
                 v.split(',')
-                    .map(|s| s.trim().to_ascii_lowercase())
+                    .map(|s| s.trim().to_string())
                     .filter(|s| !s.is_empty())
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default();
+        let admin_groups = group_names.iter().map(|name| name.to_ascii_lowercase()).collect();
         Self {
             admin_groups,
+            group_names,
             cache: Mutex::new(HashMap::new()),
         }
     }
@@ -57,6 +62,22 @@ impl GroupAdminResolver {
             .lock()
             .insert(uid, (verdict, Instant::now()));
         verdict
+    }
+
+    /// Whether the directory answers right now, asked of something it always
+    /// has and that does not depend on who has signed in: an admin group.
+    /// `Some(false)` is sssd or the LDAP outpost not answering (or the group
+    /// gone); `None` is nothing to ask, no admin group being configured.
+    /// Without this, "the directory does not know these users" and "the
+    /// directory is not answering" look the same from the users alone
+    /// (security-review-2026-10-10.md SD-48).
+    pub fn directory_answers(&self) -> Option<bool> {
+        if self.group_names.is_empty() {
+            return None;
+        }
+        Some(self.group_names.iter().any(|name| {
+            users::get_group_by_name(name).is_some() || users::get_group_by_name(&name.to_ascii_lowercase()).is_some()
+        }))
     }
 
     fn lookup(&self, uid: u32) -> bool {

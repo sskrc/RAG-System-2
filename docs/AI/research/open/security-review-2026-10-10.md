@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 35 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 33 件。
 
 ## 件数
 
@@ -23,7 +23,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
 | medium | 8 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
-| low | 27 | — |
+| low | 25 | — |
 
 出どころで分けると、次のとおり。
 
@@ -276,20 +276,6 @@ POST /ai/chat はターンを tokio::spawn で切り離して走らせ (runtime.
 
 元の候補: AUTH-2
 
-### SD-43 IdP から去った利用者 (SC-33 の掃除の対象) や管理者がセッションを切った利用者が作った共有リンク・公開ページは、作成者の uid のまま動き続け、書き込み可の共有なら書き込みも続く
-
-- 攻撃者: 一般ユーザー
-- 場所: `apps/backend-rs/src/api/shares.rs:926`、`apps/backend-rs/src/api/shares.rs:1117`、`apps/backend-rs/src/api/shares.rs:2088`、`apps/backend-rs/src/api/pages.rs:444`、`apps/backend-rs/src/api/auth.rs:447`
-- 既知: SC-33 (修正がセッションの行に閉じている)
-
-公開の共有は load_public_share_record (shares.rs:926) で期限とパスワードの Cookie だけを見て、作成者がまだディレクトリに居るか・セッションを切られたかを見ない。load_public_share (shares.rs:1117) と公開ページ (pages.rs:444) は作成者の uid で check_visible を取り、uid の持ち物と ACL はアカウントが消えても inode に残るので通る。SC-33 の end_sessions_of と sweep_departed_sessions はセッションの行だけを消し、共有・公開ページに触れない。
-
-影響: 退職・不正で IdP から外し、SC-33 でセッションを全部切った利用者でも、前もって作った共有リンク (書き込み可を含む) と公開ページを通して、自分のファイルと自分に共有されていたチームのフォルダを読み続け、書き込み可の共有なら書き込み続けられる。管理者が共有を 1 件ずつ消すまで続く。
-
-検証: 公開の共有: load_public_share_record (api/shares.rs:927-948) は sharing_enabled・get_share・is_share_valid (期限)・ensure_share_cookie だけ。load_public_share (shares.rs:1117-1151) は作成者の uid で check_visible (shares.rs:1145)。check_visible (api/util.rs:191-212) は is_admin_uid → 物理ストレージの迂回 → inode.is_visible_by_owner_or_acl(uid) (common/inode.rs:279-287、owner_uid の一致・ACL の uid の文字列・`*`) → ゴーストの可視性で、uid が NSS に居るかは見ない。ACL の主体は uid の文字列と `*` だけで、グループを NSS で引き直す分岐も無い (uid_is_member_of の呼び手は vfs/attr.rs:258 と files.rs:3443 だけ)。したがって去った利用者の持ち物と、その uid を名指しした ACL・`*` の物は通り続ける (管理者の判定は NSS のグループなので外れ、管理者の素通しは無くなる)。書き込み: upload_public_share_file (shares.rs:2088-) は load_public_share_record と allow_write の後、作成者 (scope の owner) で書く。公開ページ: pages.rs:440-447 は page.owner_uid で check_visible するだけ。SC-33 の end_sessions_of (auth.rs:404-409)・sweep_departed_sessions (auth.rs:447-470) はセッションの行・管理者の付与・長い接続だけで、shares・pages の表に触れない。docs/sharing.md にも『作成者が去った後の共有』の記述は無い (grep)。管理者は一覧 (shares.rs:225 で管理者には全件の token) から 1 件ずつ消せる。
-
-元の候補: AUTH-3
-
 ### SD-45 AI トークンを既定のヘッダに持つ ai_client を、AI のサービスでない SearXNG と Qdrant への要求にも使うので、AI ゲートウェイの鍵がそれらのコンテナ (と、外の SearXNG を指す構成ではその運営者) に渡る
 
 - 攻撃者: サーバー上のローカルの非特権ユーザー
@@ -316,20 +302,6 @@ SC-27 で WOPI の JWT に sid を入れ、validate_wopi_token (wopi.rs:215) が
 検証: バックエンドの側は主張どおり: validate_wopi_token (api/wopi.rs:215-234) の sid の検査 (SessionBinding::still_holds) は CheckFileInfo・GetFile・PutFile の要求のときだけ走る。logout_handler (auth.rs:1128-1159)・end_sessions_of (auth.rs:404-409) は announce_sessions_ended だけで、その購読者は SSE の包み (auth.rs:360-398) と共同編集の WebSocket だけ。coolwsd の編集の WebSocket は Caddy から coolwsd へ直接 (`/cool collabora -`、async-setup.sh の CADDY_PROXY_ROUTES) で、バックエンドを通らない。ホストから coolwsd のビューを閉じる経路も無い (/cool/adminws は Caddy で 403、async-setup.sh:3890、バックエンドからの呼び出しも無い、grep)。フロントは access_token を cool.html の URL に入れて iframe を開くだけ (DocumentPreview.tsx:92)。SC-26 の修正で共同編集 (テキスト) には session_ended の枝を入れたが、Office の編集は同じ手当てを受けていない。確かめていない点: coolwsd が編集中に CheckFileInfo を呼び直すか、PutFile が 401 のときに別の参加者のトークンで保存し直すか (coolwsd のソースは見ていない)。したがって『攻撃者の入力が他の参加者の保存に乗る』は coolwsd の挙動次第。前提は SC-26・SC-27 と同じ Cookie の写しで、届くのは開いていた文書だけなので low のまま。
 
 元の候補: AUTH-7
-
-### SD-48 SC-33 の去った利用者の掃除は『セッションの行を持つ全員が NSS に居ない』ときは何もしないので、行を持つのが去った利用者だけの間は、その人のセッションが切られない
-
-- 攻撃者: 一般ユーザー
-- 場所: `apps/backend-rs/src/api/auth.rs:435`、`apps/backend-rs/src/api/auth.rs:447`、`apps/backend-rs/src/stores/session_store.rs:57`
-- 既知: SC-33
-
-departed_uids (auth.rs:435-441) は、uids が空でなく、居ない者の数が uids の数と等しいとき、ディレクトリの不通とみなして空を返す。uids は session_store.uids() の行のある uid で、期限切れの行は誰かが次にログインしたとき (create の掃除、session_store.rs:57-) にしか消えない。したがって行を持つのが去った利用者だけ (小さな構成、他の利用者がしばらく Web にログインしていない、ほかの行が掃除済み) なら、掃除は何回回っても何もしない。
-
-影響: IdP から消した利用者が、その時点でセッションの行を持つ唯一の利用者なら、SC-33 の自動の掃除は効かず、セッション (非管理者なら最大 7 日) と、そこから開いた SSE・共同編集・WOPI のトークンが残る。管理者が手で DELETE /admin/sessions/:uid を呼べば切れる。
-
-検証: departed_uids (api/auth.rs:435-441) は `!uids.is_empty() && departed.len() == uids.len()` のとき空を返す。uids は session_store.uids() (stores/session_store.rs:154-159、`SELECT DISTINCT uid FROM auth_sessions` で期限の条件なし)。期限切れの行は create の中 (session_store.rs:63-66) でしか消えないので、誰かがログインするたびに古い行は減る。結果、行を持つのが去った利用者だけ (1 人で使う構成・ほかの利用者の行が掃除済み・しばらく誰も Web にログインしていない) なら、5 分ごとの掃除 (auth.rs:447-470) は何回回っても end_sessions_of を呼ばない。ディレクトリの応答を利用者の集合と別に確かめる処理 (既知の管理者グループや固定のアカウントの getgrnam/getpwnam) は無い。この近道は prs/security-review-fixes-2026-10-07.md の SC-33 の行に『誰も居なければディレクトリの不通とみなして何もしない』と書かれ、テスト a_users_sessions_can_be_ended_and_departed_users_are_found が固定しているが、行を持つのが去った者だけの場合の扱いは書かれていない。remaining.md にも無い。管理者が DELETE /api/v1/internal/admin/sessions/:uid (api/mod.rs:833、auth.rs:414) を呼べば切れる。
-
-元の候補: AUTH-10
 
 ### SD-54 管理画面から後で足した fs バックエンドのホストのディレクトリは AI のユニット (rag-ai・rag-index・rag-whisper・rag-convert@) から隠れない。バックエンドの変換器からは、どの fs バックエンドも隠れない (gdrive のキャッシュは root の 0700 なので影響しない)
 
