@@ -37,12 +37,9 @@ pub(super) async fn run_chat_request(
     .await;
     let effective_prompt = request_message_content(&request, &attachment_context);
     // An answered card: the server's own sentence as `system`, the card and
-    // its result ahead of the user message (SC-56).
+    // its result as what a tool returned, ahead of the user message (SC-56,
+    // SD-70). The user message holds only what the user sent.
     let followup = operation_followup(&state, uid, &request, language);
-    let effective_prompt = match &followup {
-        Some((_, details)) => format!("{details}\n\n{effective_prompt}"),
-        None => effective_prompt,
-    };
     let tool_defs = build_tool_definitions(&state, request.model_id.as_deref()).await;
     let tool_schema = native_tool_schema(&tool_defs);
     let tools_enabled = !tool_schema.is_empty();
@@ -55,7 +52,7 @@ pub(super) async fn run_chat_request(
         uid,
         &request,
         &effective_prompt,
-        followup.as_ref().map(|(system, _)| system.as_str()),
+        followup.as_ref().map(|followup| followup.system.as_str()),
         &tx,
     )
     .await;
@@ -70,7 +67,8 @@ pub(super) async fn run_chat_request(
             // window has left after it.
             let fixed_tokens = estimate_tokens(&system_content)
                 + estimate_tokens(&serde_json::to_string(&tool_schema).unwrap_or_default())
-                + estimate_tokens(&effective_prompt);
+                + estimate_tokens(&effective_prompt)
+                + followup.as_ref().map_or(0, |followup| estimate_tokens(&followup.text));
             // The last step's window; the first turn has none, and no history.
             let window = state
                 .ai_chat_store
@@ -89,6 +87,9 @@ pub(super) async fn run_chat_request(
         "content": system_content,
     }));
     messages.extend(history);
+    if let Some(followup) = followup.as_ref() {
+        followup.splice_into(&mut messages);
+    }
     let mut selected_parent_path = "/".to_string();
     if let Some(selected_uuid) = request.selected_file_uuid.as_deref() {
         let selected_uuid = selected_uuid.trim();

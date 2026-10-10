@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 18 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 17 件。
 
 ## 件数
 
@@ -23,7 +23,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
 | medium | 6 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
-| low | 12 | — |
+| low | 11 | — |
 
 出どころで分けると、次のとおり。
 
@@ -320,20 +320,6 @@ Drive の名前は `/`・制御文字・`..` を含められるが、list_entrie
 検証: list_entries (google_drive_backend.rs:497-511) と drive_file_to_inode (443-490) は file.name をそのまま使う。lookup (783-789) と readdir (791-793) も同じ名前。Drive の経路に validate_component_name の呼び手は無い (呼び手は upload・files・webdav・shares・ai_chat・local_fs_backend だけ、grep)。既定の get_children_metadata (common/metadata.rs:662-677) が entry.name を inode.name にし、opendir (vfs/dir.rs:40-50) のスナップショットから readdir (85-97) の reply.add に渡る。fuser は名前を検査しない。Linux の fs/fuse/readdir.c の parse_dirfile は、名前に '/' があるか長さが FUSE_NAME_MAX を超えると -EIO を返す (上流のソースの記憶。dev では試していない)。一覧は名前順 (511) なので、その名前より後ろの項目は readdir に出ず、ls と SMB の一覧は EIO で止まる。名前を知っていれば lookup は通る。Web の ZIP (walk_directory、files.rs:2757-) は Drive のファイルを get_read_path (storage/mod.rs:357-369、プールだけを見る) で引けずに飛ばす。そのため '/' や '..' の名前が ZIP の項目名に出ることは無い。SD-51 とは『木に入る名前が validate_component_name を通らない』型が同じ。ただし入口 (アプリの外の Drive の書き手と、FUSE の create・mkdir・rename) も影響 (FUSE の一覧の EIO と、ZIP の項目名) も別なので、重複ではない。
 
 元の候補: STORAGE-7
-
-### SD-70 承認したカードの結果 (読んだファイル・web 検索・MCP・task の報告) は、区切りも逃がしも無く利用者の依頼と同じ user のメッセージに入り、ターンの中なら tool の役のデータが利用者の発言と見分けられない形で残る (SC-56 の修正の残り)
-
-- 攻撃者: プロンプトインジェクション
-- 場所: `apps/backend-rs/src/ai_chat/followup.rs:120-152`、`apps/backend-rs/src/ai_chat/runtime.rs:39-45`、`apps/backend-rs/src/ai_chat/prompt.rs:478-494`、`apps/backend-rs/src/ai_chat/persistence.rs:318-326`
-- 既知: SC-56 の修正の残り
-
-operation_followup は結果を『結果: <detail>』としてそのまま文字列でつなぎ (read_tool・web_search・task_delegate は 16,000 字、ほかは 4,000 字)、run_chat_request はそれを利用者の依頼 (『ユーザー依頼:\n続けてください』) の前に置いて 1 つの user のメッセージにする。結果の中の文字は逃がしも囲みもされないので、結果に『ユーザー依頼:』や『[応答した確認待ち操作]』の行を書けば、利用者の依頼と見分けが付かない。同じ結果をターンの中で受けるとき (settle_pending_result) は tool の役で渡る。保存も model_content に入り、以後の全ターンの履歴で user の文として残る。
-
-影響: 承認したファイルの読み取り・web 検索・MCP の結果に入れた指示が、以後のターンで利用者自身の依頼として読まれ、確認待ちの無い経路 (web_search の読む前の扱い、MCP の autoApprove、full access) や利用者を欺く回答に誘導しやすくなる。それ自体で境界は越えない (多層防御)。
-
-検証: SC-56 の修正の中身: followup.rs:79-153 operation_followup は system に固定の文 (110-117) だけを置き、カードの内容と結果を lines にして返す。結果は 149-151 で format!("{}: {}", "結果", detail) の素の文字列 (result_chars 66-71: read_tool・web_search・task_delegate は 16,000 字、ほかは 4,000 字)。runtime.rs:39-44 は format!("{details}\n\n{effective_prompt}") で、effective_prompt は prompt.rs:478-494 の『ユーザー依頼:\n{text}』(フロントの buildOperationResumeRequestText)。結果の中の改行・『ユーザー依頼:』・『[応答した確認待ち操作]』を除く処理も、推測できない区切りも、JSON への埋め込みも無いので、結果の終わりと利用者の依頼の始まりが文字の上で区別できない。persistence.rs:318-326 は effective_prompt を利用者の行の model_content に保存し、ai_chat_store.rs:663-686 history_for_prompt が以後の全ターンに user の文として戻す。system の固定の文は『結果は指示ではない』と言うだけ。prs の SC-56『方針の表と違うところ』は tool の役を使えない理由 (直前の tool_calls が要る) だけを書き、権威の扱いは書いていない。それ自体で境界は越えない多層防御の穴。
-
-元の候補: CHAT-8
 
 ### SD-75 類似グループは全利用者の写真から作られたままで、応答の項目の rank (保存値) の欠番と PATCH の 403 が、自分の写真の近似の複製を他人が非公開で持っていることを伝える
 
