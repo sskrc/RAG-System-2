@@ -1,0 +1,5 @@
+two_files_with_content_lzma.7z and single_file_with_content_lzma.7z are test
+resources of sevenz-rust2 0.22.2 (https://github.com/hasenbanck/sevenz-rust2,
+tests/resources/), Apache-2.0. They are real archives written by 7-Zip: the
+first has an encoded (LZMA) header and two files in one solid block, the second
+a plain header. common/sevenz_open.rs and api/files.rs use them in tests.

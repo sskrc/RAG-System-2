@@ -14,14 +14,14 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 77 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 76 件。
 
 ## 件数
 
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
 | critical | 0 | — |
-| high | 1 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
+| high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
 | medium | 28 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
 | low | 48 | — |
 
@@ -129,22 +129,6 @@ SD-28 は、同じ型の SD-23 を検証役が medium に上げたので、取�
 ## critical
 
 ## high
-
-### SD-2 7z の一覧と取り出しは、ヘッダを開く段で、ファイルが宣言する展開量 (上限なし) まで LZMA の出力を Vec に積み、辞書も宣言の大きさ (最大約 4 GiB) で確保して 0 で埋めるので、小さな .7z 1 つでバックエンドのメモリを使い切る
-
-- 攻撃者: 細工したファイルを置く人
-- 場所: `apps/backend-rs/src/api/files.rs:822`、`apps/backend-rs/src/api/files.rs:3067`、`apps/backend-rs/src/api/files.rs:1725`
-- 既知: SR-28・SR-33 (zip と tar には上限を付けたが 7z のヘッダは対象外)
-
-list_archive と extract_archive_entry は sevenz_rust2::ArchiveReader::open で .7z を開く。sevenz-rust2 0.22.2 は K_ENCODED_HEADER のとき、ヘッダの unpack_size (ファイルが宣言する u64、上限なし) まで LZMA の出力を read_to_end で Vec に積む。ゼロの並びを LZMA で縮めれば、数 MB のファイルが数 GB〜数十 GB のヘッダを宣言できる。アプリ側には 7z のヘッダの大きさの検査が無く、tar の CappedReader (256 MiB) も zip_open の件数の検査も 7z には掛かっていない。
-
-影響: 細工した .7z が共有の中にあれば共有リンクの受け手が、書き込みの共有なら未認証の人がアップロードして、または一般ユーザーが自分のファイルのプレビューで、バックエンドの 1 プロセス (Web・WebDAV・FUSE) を OOM で落とせる (割り当ての失敗で abort、または OOM killer)。同時本数の門は 1 本の量を抑えない。
-
-検証 (候補との違いあり): Cargo.lock:2995-2996 は sevenz-rust2 0.22.2 (lzma-rust2 0.20.1)。~/.cargo/registry/src/.../sevenz-rust2-0.22.2/src/reader.rs:196-229 Archive::read → init_archive。reader.rs:351-372 は next_header_size をファイル長で切るが、K_ENCODED_HEADER (reader.rs:380) では read_encoded_header (reader.rs:432-480) が unpack_size = block.get_unpack_size() (block.rs:31-41、reader.rs:883 の read_variable_u64 で上限なし) を返し、reader.rs:395-397 で `.take(buf_size).read_to_end(&mut buf)` する。事前確保はしないが、実際に展開された量だけ宣言まで伸びる (LZMA のゼロの並びなら数千倍)。さらに finder に無い点: 復号器の作成 (decoder.rs:94-104) は LzmaReader::new_with_props に宣言の dict_size を渡し、lzma-rust2-0.20.1/src/lzma_reader.rs:134-152 は辞書を min(dict_size, 宣言の展開量) にし、lz/lz_decoder.rs:46-58 ensure_capacity が最初の読みで try_reserve_exact + resize(buf_size, 0) で全部を 0 で埋める。メモリの上限は reader.rs:18 MAX_MEM_LIMIT_KB = usize::MAX/1024 で実質なし (LZMA2 も decoder.rs:107-114 で同じ上限)。宣言だけで約 4 GiB (lib.rs:141 DICT_SIZE_MAX) を、実データ無しに RSS に載せられる。呼び手: 一覧 files.rs:821-823、取り出し files.rs:3066-3068 で ArchiveReader::open を直に呼び、その前にファイルの大きさや 7z のヘッダを見る処理は無い。SR-28 の CappedReader (tar)・SR-33 の zip_open の件数 (zip) は 7z に掛からない。同時本数の門 (一覧 2、取り出し heavy_read 4) は 1 本の量を抑えない。backend の unit に MemoryMax は無い (async-setup.sh の MemoryMax は変換器の 4801 だけ)。7z を開くのは files.rs だけで、アップロード時の自動の解析は無い (要求のときだけ)。remaining.md 39 は sevenz-rust2 が同じプロセスで動くことを挙げるが、量の上限は SR-28 等で付けたとしており、7z のヘッダは対象外なので known ではない。
-
-手で確かめたこと: sevenz-rust2 0.22.2 の reader.rs:379-397 は、圧縮されたヘッダを宣言の大きさまで take().read_to_end で読む (事前には確保しないが、実際に展開した分だけ伸びる)。lzma-rust2 0.20.1 の lz_decoder.rs:46-58 は、辞書を宣言の大きさで try_reserve_exact し、resize で 0 を書く。呼び手は開く前に大きさもヘッダも見ない。high のままにした理由: 数 KB の .7z 1 つと要求 1 本で、root のバックエンドが数 GiB を確保する。置けるのは一般ユーザーと書き込みの共有の受け手 (アカウント不要) で、開くのは共有リンクの受け手でもよい。前回、自分の共有の細工した .db を medium とした SC-7 は、1 要求の重さが CPU と時間だった。こちらは 1 要求でプロセスごと落ちうる。
-
-元の候補: FILES-2
 
 ## medium
 

@@ -831,9 +831,10 @@ fn list_archive(
             }
         }
     } else if filename.ends_with(".7z") || filename.ends_with(".cb7") {
-        let reader = sevenz_rust2::ArchiveReader::open(path, sevenz_rust2::Password::empty())
-            .map_err(|e| e.to_string())?;
-        let archive = reader.archive();
+        // The header is read (never decoded past its limits) by one function
+        // for every 7z (SD-2).
+        let mut file = file;
+        let archive = crate::common::sevenz_open::read(&mut file)?;
         for entry in &archive.files {
             if !listing.push(entry.name().as_bytes(), entry.size(), entry.is_directory(), None, false) {
                 break;
@@ -3107,8 +3108,9 @@ fn archive_extract_max_bytes() -> u64 {
 const ARCHIVE_ENTRY_TOO_LARGE: &str = "ENTRY_TOO_LARGE";
 const ARCHIVE_ENTRY_ENCRYPTED: &str = "ENTRY_ENCRYPTED";
 const ARCHIVE_SKIP_TOO_LARGE: &str = "SKIP_TOO_LARGE";
-/// The most a solid RAR may decompress to reach the entry asked for.
-const ARCHIVE_RAR_SKIP_MAX_BYTES: u64 = 256 * 1024 * 1024;
+/// The most a solid archive (RAR, 7z) may decompress to reach the entry asked
+/// for.
+const ARCHIVE_SOLID_SKIP_MAX_BYTES: u64 = 256 * 1024 * 1024;
 
 /// Bytes per chunk of an archive entry on its way out, and chunks in flight.
 /// An entry is never held whole: at most this much waits for a slow client.
@@ -3191,6 +3193,77 @@ impl ArchiveEntrySink {
     }
 }
 
+/// Send the entry `target_path` of the 7z in `file` to `sink`.
+///
+/// The header is read by [`crate::common::sevenz_open::read`] and the block of
+/// the entry is checked before it is decoded, so a file that declares a
+/// header or a dictionary of gigabytes is refused (SD-2). Only the block the
+/// entry is in is decoded, by one thread. The entries in front of it in the
+/// block are decoded and dropped, up to `skip_max` bytes: the decoder is one
+/// stream through the block, and an entry that was not read left the next one
+/// reading from the wrong place (the second file of a solid archive failed its
+/// check).
+fn extract_sevenz_entry(
+    mut file: std::fs::File,
+    target_path: &str,
+    sink: &mut ArchiveEntrySink,
+    skip_max: u64,
+) -> Result<(), String> {
+    let archive = crate::common::sevenz_open::read(&mut file)?;
+    let Some(file_index) = archive.files.iter().position(|entry| entry.name() == target_path) else {
+        return Err(format!("FILE_NOT_FOUND: {}", target_path));
+    };
+    let entry = &archive.files[file_index];
+    if entry.size() > sink.limit {
+        return Err(ARCHIVE_ENTRY_TOO_LARGE.to_string());
+    }
+    let block_index = archive
+        .stream_map
+        .file_block_index
+        .get(file_index)
+        .copied()
+        .flatten()
+        .filter(|_| entry.has_stream && entry.size() > 0);
+    let Some(block_index) = block_index else {
+        // A directory or an empty file has no data to decode.
+        return sink.send(std::io::empty(), Some(0));
+    };
+    crate::common::sevenz_open::check_block(&archive, block_index)?;
+
+    let password = sevenz_rust2::Password::empty();
+    let mut sent: Option<Result<(), String>> = None;
+    let mut stopped: Option<String> = None;
+    let mut skipped = 0u64;
+    sevenz_rust2::BlockDecoder::new(1, block_index, &archive, &password, &mut file)
+        .for_each_entries(&mut |current, reader| {
+            if std::ptr::eq(current, entry) {
+                sent = Some(sink.send(reader, Some(entry.size())));
+                return Ok(false);
+            }
+            let mut buffer = vec![0u8; ARCHIVE_STREAM_CHUNK];
+            loop {
+                if sink.client_is_gone() {
+                    stopped = Some("the client went away".to_string());
+                    return Ok(false);
+                }
+                let read = reader.read(&mut buffer)?;
+                if read == 0 {
+                    return Ok(true);
+                }
+                skipped += read as u64;
+                if skipped > skip_max {
+                    stopped = Some(ARCHIVE_SKIP_TOO_LARGE.to_string());
+                    return Ok(false);
+                }
+            }
+        })
+        .map_err(|e| e.to_string())?;
+    if let Some(reason) = stopped {
+        return Err(reason);
+    }
+    sent.unwrap_or_else(|| Err(format!("FILE_NOT_FOUND: {}", target_path)))
+}
+
 /// Find `target_path` in the archive at `physical_path` and send it to `sink`.
 fn extract_archive_entry(
     physical_path: &std::path::Path,
@@ -3217,21 +3290,7 @@ fn extract_archive_entry(
         let declared = entry.size();
         sink.send(entry, Some(declared))
     } else if filename.ends_with(".7z") || filename.ends_with(".cb7") {
-        let mut sent: Option<Result<(), String>> = None;
-        let mut reader =
-            sevenz_rust2::ArchiveReader::open(physical_path, sevenz_rust2::Password::empty())
-                .map_err(|e| e.to_string())?;
-        reader
-            .for_each_entries(|entry, reader| {
-                if entry.name() == target_path {
-                    sent = Some(sink.send(reader, Some(entry.size())));
-                    Ok(false) // Found it, stop
-                } else {
-                    Ok(true)
-                }
-            })
-            .map_err(|e| e.to_string())?;
-        sent.unwrap_or_else(|| Err(format!("FILE_NOT_FOUND: {}", target_path)))
+        extract_sevenz_entry(file, target_path, sink, ARCHIVE_SOLID_SKIP_MAX_BYTES)
     } else if filename.ends_with(".rar") || filename.ends_with(".cbr") {
         let mut archive = unrar::Archive::new(physical_path)
             .open_for_processing()
@@ -3263,7 +3322,7 @@ fn extract_archive_entry(
             }
             if solid {
                 skipped = skipped.saturating_add(header.entry().unpacked_size as u64);
-                if skipped > ARCHIVE_RAR_SKIP_MAX_BYTES {
+                if skipped > ARCHIVE_SOLID_SKIP_MAX_BYTES {
                     return Err(ARCHIVE_SKIP_TOO_LARGE.to_string());
                 }
             }
@@ -4426,7 +4485,7 @@ pub async fn get_archive_file_content(
                     StatusCode::PAYLOAD_TOO_LARGE,
                     format!(
                         "This solid archive would have to be decompressed past {} bytes to reach the entry",
-                        ARCHIVE_RAR_SKIP_MAX_BYTES
+                        ARCHIVE_SOLID_SKIP_MAX_BYTES
                     ),
                 )
                     .into_response()
@@ -4457,11 +4516,100 @@ pub async fn get_archive_file_content(
 
 #[cfg(test)]
 mod sevenz_reader_tests {
-    /// The 7z reader moved from the unmaintained `sevenz-rust` to
-    /// `sevenz-rust2` (remaining.md 17). Both call sites in this file open an
-    /// `ArchiveReader` and then either walk `archive().files` or stream one
-    /// entry with `for_each_entries`, so exercise exactly that against an
-    /// archive built by the real 7z tool. Skipped where `7z` is absent.
+    use super::*;
+
+    const TWO_FILES: &[u8] = include_bytes!("../common/sevenz_fixtures/two_files_with_content_lzma.7z");
+
+    /// What the handler does for a 7z: the entry goes out through a sink, the
+    /// reader on this thread.
+    fn extract(path: &std::path::Path, entry: &str, limit: u64, skip_max: u64) -> (Result<(), String>, Vec<u8>) {
+        let (head_tx, head_rx) = tokio::sync::oneshot::channel();
+        let (outlet, mut chunks) = crate::common::heavy_read::outlet(64, std::time::Duration::from_secs(30));
+        let (path, entry) = (path.to_path_buf(), entry.to_string());
+        let worker = std::thread::spawn(move || {
+            let mut sink = ArchiveEntrySink { head: Some(head_tx), chunks: outlet, limit };
+            let file = std::fs::File::open(&path).unwrap();
+            let result = extract_sevenz_entry(file, &entry, &mut sink, skip_max);
+            sink.finish(result);
+        });
+        let head = head_rx.blocking_recv().unwrap();
+        let mut body = Vec::new();
+        while let Some(chunk) = futures::executor::block_on(futures::StreamExt::next(&mut chunks)) {
+            if let Ok(bytes) = chunk {
+                body.extend_from_slice(&bytes);
+            }
+        }
+        worker.join().unwrap();
+        (head, body)
+    }
+
+    fn fixture() -> crate::common::scratch::ScratchPath {
+        let dir = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "rag-7z-fixture").unwrap();
+        std::fs::write(dir.path().join("two.7z"), TWO_FILES).unwrap();
+        dir
+    }
+
+    /// SD-2: the listing and the extraction read the archive through
+    /// `sevenz_open`, and the second file of a solid block comes out right
+    /// (the first is decoded and dropped on the way).
+    #[test]
+    fn a_solid_archive_lists_and_extracts_every_entry() {
+        let dir = fixture();
+        let path = dir.path().join("two.7z");
+        let listing =
+            list_archive(&path, "two.7z", ARCHIVE_LIST_MAX_READ, &crate::common::heavy_read::Cancel::default())
+                .unwrap();
+        let names: Vec<&str> = listing.entries.iter().map(|entry| entry.name.as_str()).collect();
+        assert_eq!(names, vec!["file1.txt", "file2.txt"]);
+
+        let (head, body) = extract(&path, "file1.txt", 1 << 20, u64::MAX);
+        assert_eq!((head, body), (Ok(()), b"file one content\n".to_vec()));
+        let (head, body) = extract(&path, "file2.txt", 1 << 20, u64::MAX);
+        assert_eq!((head, body), (Ok(()), b"file two content\n".to_vec()));
+        let (head, _) = extract(&path, "missing.txt", 1 << 20, u64::MAX);
+        assert!(head.unwrap_err().starts_with("FILE_NOT_FOUND:"));
+        let (head, body) = extract(&path, "file1.txt", 4, u64::MAX);
+        assert_eq!(head, Err(ARCHIVE_ENTRY_TOO_LARGE.to_string()));
+        assert!(body.is_empty());
+    }
+
+    /// SD-6/SD-2: what has to be decoded to reach an entry is bounded.
+    #[test]
+    fn what_a_solid_block_decodes_on_the_way_is_bounded() {
+        let dir = fixture();
+        let path = dir.path().join("two.7z");
+        // file1.txt is 17 bytes, in front of file2.txt.
+        let (head, body) = extract(&path, "file2.txt", 1 << 20, 16);
+        assert_eq!(head, Err(ARCHIVE_SKIP_TOO_LARGE.to_string()));
+        assert!(body.is_empty());
+        let (head, _) = extract(&path, "file2.txt", 1 << 20, 17);
+        assert_eq!(head, Ok(()));
+    }
+
+    /// A 7z whose start header declares a next header of 64 MiB is refused by
+    /// the listing, before anything is allocated for it.
+    #[test]
+    fn a_7z_that_declares_a_huge_header_is_not_listed() {
+        let dir = fixture();
+        let path = dir.path().join("bomb.7z");
+        let mut start = Vec::new();
+        start.extend(0u64.to_le_bytes());
+        start.extend((64u64 << 20).to_le_bytes());
+        start.extend(0u32.to_le_bytes());
+        let mut crc = flate2::Crc::new();
+        crc.update(&start);
+        let mut bytes = vec![0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C, 0, 4];
+        bytes.extend(crc.sum().to_le_bytes());
+        bytes.extend(&start);
+        std::fs::write(&path, &bytes).unwrap();
+        let error = list_archive(&path, "bomb.7z", ARCHIVE_LIST_MAX_READ, &crate::common::heavy_read::Cancel::default())
+            .err()
+            .expect("refused");
+        assert!(error.contains("header is"), "{error}");
+    }
+
+    /// The same flow with an archive built by the real 7z tool, where it is
+    /// installed.
     #[test]
     fn lists_and_reads_a_real_archive() {
         let have_7z = std::process::Command::new("7z")
@@ -4492,42 +4640,24 @@ mod sevenz_reader_tests {
             .unwrap_or(false);
         assert!(built, "7z failed to build the fixture");
 
-        let reader =
-            sevenz_rust2::ArchiveReader::open(&archive, sevenz_rust2::Password::empty()).unwrap();
-        let names: Vec<String> = reader
-            .archive()
-            .files
-            .iter()
-            .map(|entry| entry.name().to_string())
-            .collect();
+        let listing = list_archive(
+            &archive,
+            "sample.7z",
+            ARCHIVE_LIST_MAX_READ,
+            &crate::common::heavy_read::Cancel::default(),
+        )
+        .unwrap();
+        let names: Vec<String> = listing.entries.iter().map(|entry| entry.name.clone()).collect();
         assert!(
             names.iter().any(|name| name.ends_with("hello.txt")),
             "listing missed hello.txt: {names:?}"
         );
-        assert!(
-            names.iter().any(|name| name.ends_with("nested.txt")),
-            "listing missed nested.txt: {names:?}"
-        );
-
-        let target = names
-            .iter()
-            .find(|name| name.ends_with("hello.txt"))
-            .cloned()
-            .unwrap();
-        let mut body = Vec::new();
-        let mut reader =
-            sevenz_rust2::ArchiveReader::open(&archive, sevenz_rust2::Password::empty()).unwrap();
-        reader
-            .for_each_entries(|entry, entry_reader| {
-                if entry.name() == target {
-                    entry_reader.read_to_end(&mut body).unwrap();
-                    Ok(false)
-                } else {
-                    Ok(true)
-                }
-            })
-            .unwrap();
-        assert_eq!(body, b"hello seven zip");
+        let target = names.iter().find(|name| name.ends_with("hello.txt")).cloned().unwrap();
+        let (head, body) = extract(&archive, &target, 1 << 20, u64::MAX);
+        assert_eq!((head, body), (Ok(()), b"hello seven zip".to_vec()));
+        let nested = names.iter().find(|name| name.ends_with("nested.txt")).cloned().unwrap();
+        let (head, body) = extract(&archive, &nested, 1 << 20, u64::MAX);
+        assert_eq!((head, body), (Ok(()), b"nested entry".to_vec()));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

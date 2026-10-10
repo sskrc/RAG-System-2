@@ -32,6 +32,7 @@ pub mod photo_embedding;
 pub mod qdrant;
 pub mod rank_fusion;
 pub mod scratch;
+pub mod sevenz_open;
 #[cfg(test)]
 pub mod source_scan;
 pub mod subtitles;
