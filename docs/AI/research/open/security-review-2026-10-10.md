@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 64 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 63 件。
 
 ## 件数
 
@@ -23,7 +23,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
 | medium | 20 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
-| low | 44 | — |
+| low | 43 | — |
 
 出どころで分けると、次のとおり。
 
@@ -887,24 +887,6 @@ read_confirmation_card の approval_key は『read_tool:<道具名>』で、カ�
 検証: approval.rs:275-278 read_confirmation_card の key = format!("{READ_TOOL_KIND}:{}", call.name) で、policy.auto_reason(&key) なら None (カード無し)。300-301 で同じ鍵を approval_key に入れる。row.id は鍵に無い。子も subagent.rs:408-415 で同じ関数・同じ鍵。task_delegate は subagent.rs:556、web_search は approval.rs:180-183 で種類だけ。ApprovalPolicy::from_request (approval.rs:24-41) は auto_approve_kinds をそのまま受ける。フロントは AIChat.tsx:214 autoApproveKindsRef (ページの間だけの Set) に 232-235 で足すだけで、会話・モデルの切り替えで消す所は無く (grep で clear/delete/再代入なし)、1750 で毎回 auto_approve_kinds として送る。operationFollowUp.ts:21-26 alwaysAllowKey は approval_key をそのまま使う。SR-66 は MCP だけを mcp_call:<server>/<tool> に絞った。
 
 元の候補: CHAT-12
-
-### SD-74 公開の写真共有の SSE は開いた時に一度だけ共有を確かめ、共有の削除・期限切れ・パスワードの変更・写真モードの無効化の後も流れ続ける
-
-- 攻撃者: 共有リンクの受け手
-- 場所: `apps/backend-rs/src/api/shares.rs:3455`、`apps/backend-rs/src/api/shares.rs:3480`、`apps/backend-rs/src/api/auth.rs:376`
-- 既知: SC-26 (セッションの側だけ直った)
-
-stream_public_photo_events は ensure_photo_share_context を接続の始めに 1 回呼ぶだけで、その後は broadcast を読み続ける。SC-26 で入れた end_streams_with_session はセッションで通った要求の応答だけを包むので、セッションの無い公開共有の SSE には掛からない。アルバムの共有は開いた時のアルバムの写真の id の集合を持ち続け、後でアルバムから外した写真の変化も流す。
-
-影響: 共有を消した・期限が来た・パスワードを替えた後も、受け手は接続を開いたままにすれば、共有の範囲の写真の追加・変更・削除の合図 (asset_id・ino・種類・索引の状態・理由)、顔の人物とクラスタの id、フォルダの移動の件数を受け取り続ける。中身は流れないが、取り消しが効かない。
-
-検証: 事実は主張どおり (SHARE-3・AUTH-9 と同じ根なので SHARE-3 を代表にした)。stream_public_photo_events (api/shares.rs:3455-3519) は ensure_photo_share_context (2419-2432) を接続の始めに 1 回呼ぶだけ。フォルダの共有は scope.owner_headers() で photos::stream_photo_events に渡し、アルバムの共有は開いた時の asset_ids (HashSet の写し) と照合する BroadcastStream で、どちらも Sse::new(..).keep_alive で終わりが無い。SC-26 の end_streams_with_session (api/auth.rs:380-399) は auth_middleware のセッションの分岐 (api/mod.rs:1737) で包むだけで、公開のルートには掛からない。delete_share (shares.rs:498-540) は行を消すだけで、流れを止める合図を出さない。auth.rs の sessions_ended_channel に相当する共有の失効の合図は無い (grep で take_until の使い手は auth.rs だけ)。流れるのは合図 (asset_id・種類・索引の状態など) で中身ではないので low のまま。
-
-補足 (AUTH-9 から、同じ根の重複としてまとめた): 根は PHOTO-3 と同じ: stream_public_photo_events (api/shares.rs:3455-3520) は ensure_photo_share_context を 1 回だけ呼び、Sse::new(..).keep_alive で返す。公開の経路は auth_middleware の外なので end_streams_with_session (auth.rs:380-398) が掛からない。コードの事実は読み直して一致した。AUTH-9 との細部の違い: フォルダの共有の流れは photos::stream_photo_events に作成者の見出しで渡り、事件ごとに photo_event_relevant (api/photos/events.rs:193-) が作成者の uid で可視性を見直すので、『作成者の可視性の喪失』は流れを切らないが事件の中身は絞られる。アルバムの共有は接続時の asset_ids で固定 (shares.rs:3481-3516)。作成者が去った場合 (SD-43) も同じく流れ続ける。
-
-補足 (SHARE-3 から、同じ根の重複としてまとめた): 根は PHOTO-3 と同じ: shares.rs:3455-3461 stream_public_photo_events は ensure_photo_share_context を 1 回だけ呼び、フォルダの共有は events.rs:7-22 stream_photo_events (終わりの条件なし)、アルバムの共有は shares.rs:3479-3518 の BroadcastStream を返す。end_streams_with_session (auth.rs:380) の呼び手は mod.rs:1737 の auth_middleware だけで、public_router (mod.rs:1054-1058) には掛からない。AUTH-9 も同じ根。代表に足す事実: (1) アルバムの枝は shares.rs:2397-2402 の開いた時の list_album_asset_ids の写しとの照合だけで、作成者の今の可視性 (check_visible) も今のアルバムの中身も見ないので、作成者が見えなくなった写真・アルバムから外した写真の AssetChanged/AssetDeleted/PeopleChanged/SimilarityChanged も流れる (asset_id・ino・media_type・status・reason は redact_photo_event_for_client の後も残る、events.rs:53-75)。(2) 公開ルートの SSE に共有ごと・送信元ごとの本数の上限は無く (Semaphore の使い手に無い)、Caddyfile にも timeouts・max_conns が無い (async-setup.sh:4077-4200)。フォルダの枝では閲覧者が person_id・cluster_id・tab を選べ (shares.rs:3466-3469 は dir_prefixes・scope_root・dir_prefix だけを上書き)、person_id を付けた購読はイベントごとに list_asset_faces を引く (events.rs:466-477) ので、匿名の購読の本数 × イベントの数だけ同期の DB の照会が非同期の作業スレッドで走る。
-
-元の候補: PHOTO-3, AUTH-9, SHARE-3
 
 ### SD-75 類似グループは全利用者の写真から作られたままで、応答の項目の rank (保存値) の欠番と PATCH の 403 が、自分の写真の近似の複製を他人が非公開で持っていることを伝える
 

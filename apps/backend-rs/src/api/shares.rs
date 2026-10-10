@@ -422,6 +422,7 @@ pub(crate) fn delete_photo_album_shares(state: &ApiState, album_id: i64) {
     for share in shares {
         let _ = state.metadata.delete_share(&share.token);
     }
+    announce_shares_changed();
 }
 
 pub async fn list_all_shares(
@@ -574,6 +575,7 @@ pub async fn delete_share(
                 format!("Database error: {}", e),
             )
         })?;
+        announce_shares_changed();
     }
 
     Ok(StatusCode::NO_CONTENT)
@@ -3616,6 +3618,209 @@ pub async fn patch_public_photo_similarity_group(
     Ok(public_photo_mutation_denied())
 }
 
+/// How often a public stream looks at its share again. A deleted share also
+/// tells them to look at once ([`announce_shares_changed`]).
+#[cfg(not(test))]
+const SHARE_STREAM_RECHECK: std::time::Duration = std::time::Duration::from_secs(30);
+#[cfg(test)]
+const SHARE_STREAM_RECHECK: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// Public photo streams one share, and one address, may hold open at once.
+const PUBLIC_STREAMS_PER_SHARE: usize = 64;
+const PUBLIC_STREAMS_PER_SOURCE: usize = 8;
+
+fn shares_changed_channel() -> &'static tokio::sync::broadcast::Sender<()> {
+    static CHANNEL: std::sync::OnceLock<tokio::sync::broadcast::Sender<()>> = std::sync::OnceLock::new();
+    CHANNEL.get_or_init(|| tokio::sync::broadcast::channel(16).0)
+}
+
+/// Tell every public stream to look at its share now: one was deleted.
+pub(crate) fn announce_shares_changed() {
+    let _ = shares_changed_channel().send(());
+}
+
+/// One open public stream, counted against its share and its address until
+/// it is dropped (with the stream).
+struct PublicStreamSlot {
+    keys: [String; 2],
+}
+
+fn public_stream_counts() -> &'static std::sync::Mutex<HashMap<String, usize>> {
+    static COUNTS: std::sync::OnceLock<std::sync::Mutex<HashMap<String, usize>>> = std::sync::OnceLock::new();
+    COUNTS.get_or_init(Default::default)
+}
+
+impl PublicStreamSlot {
+    /// A place for one more stream of `token` from this address, or the
+    /// refusal (SD-74: nothing bounded how many an anonymous visitor kept
+    /// open, each one a subscriber to every event of the process).
+    fn take(token: &str, headers: &axum::http::HeaderMap) -> Result<Self, (StatusCode, String)> {
+        Self::take_within(token, headers, PUBLIC_STREAMS_PER_SHARE, PUBLIC_STREAMS_PER_SOURCE)
+    }
+
+    fn take_within(
+        token: &str,
+        headers: &axum::http::HeaderMap,
+        per_share: usize,
+        per_source: usize,
+    ) -> Result<Self, (StatusCode, String)> {
+        let keys = [
+            format!("share:{token}"),
+            format!("source:{}", crate::common::heavy_read::source_key(&crate::api::util::client_ip(headers))),
+        ];
+        let mut counts = public_stream_counts().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if counts.get(&keys[0]).copied().unwrap_or(0) >= per_share
+            || counts.get(&keys[1]).copied().unwrap_or(0) >= per_source
+        {
+            return Err((
+                StatusCode::TOO_MANY_REQUESTS,
+                "Too many event streams are open; close one and retry".to_string(),
+            ));
+        }
+        for key in &keys {
+            *counts.entry(key.clone()).or_insert(0) += 1;
+        }
+        Ok(Self { keys })
+    }
+}
+
+impl Drop for PublicStreamSlot {
+    fn drop(&mut self) {
+        let mut counts = public_stream_counts().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        for key in &self.keys {
+            if let Some(count) = counts.get_mut(key) {
+                *count = count.saturating_sub(1);
+                if *count == 0 {
+                    counts.remove(key);
+                }
+            }
+        }
+    }
+}
+
+/// Whether a photo share still lets its visitor in: the checks that opened
+/// the stream, asked again. The share is there, not expired, sharing and the
+/// photo explorer are on, the visitor's unlock cookie still matches the
+/// password, photo mode is allowed, and what the share points at is still
+/// there for its creator (the album, or the shared folder as they see it).
+fn photo_share_still_open(
+    state: &Arc<ApiState>,
+    token: &str,
+    headers: &axum::http::HeaderMap,
+) -> bool {
+    if ensure_photo_feature_enabled(state).is_err() {
+        return false;
+    }
+    let Ok(share) = load_public_share_record(state, token, Some(headers)) else {
+        return false;
+    };
+    if !share.allow_photo_mode {
+        return false;
+    }
+    match share.photo_album_id {
+        Some(album_id) => matches!(state.photo_store.get_album(album_id, share.created_by), Ok(Some(_))),
+        None => load_public_share(state, token, Some(headers)).is_ok(),
+    }
+}
+
+/// Resolves once the share the stream was opened on no longer lets the
+/// visitor in: at the next look after a deletion (at once) or the periodic
+/// one.
+async fn public_share_closed(state: Arc<ApiState>, token: String, headers: axum::http::HeaderMap) {
+    let mut changed = shares_changed_channel().subscribe();
+    let mut recheck = tokio::time::interval_at(
+        tokio::time::Instant::now() + SHARE_STREAM_RECHECK,
+        SHARE_STREAM_RECHECK,
+    );
+    recheck.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            _ = recheck.tick() => {}
+            // Lagged or not, look; the sender lives as long as the process.
+            _ = changed.recv() => {}
+        }
+        if !photo_share_still_open(&state, &token, &headers) {
+            return;
+        }
+    }
+}
+
+/// `response`, with an SSE body cut off when its public share stops letting
+/// the visitor in, and holding `slot` for as long as the body lives. The
+/// public routes have no session to bind a stream to (`auth.rs`
+/// `end_streams_with_session`), so the share is what it is held to
+/// (SD-74).
+fn end_stream_with_share(
+    response: axum::response::Response,
+    state: Arc<ApiState>,
+    token: String,
+    headers: axum::http::HeaderMap,
+    slot: PublicStreamSlot,
+) -> axum::response::Response {
+    let is_stream = response
+        .headers()
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.starts_with("text/event-stream"));
+    if !is_stream {
+        return response;
+    }
+    let (parts, body) = response.into_parts();
+    let ended = futures::StreamExt::take_until(
+        body.into_data_stream(),
+        Box::pin(public_share_closed(state, token, headers)),
+    );
+    let body = tokio_stream::StreamExt::map(ended, move |chunk| {
+        let _held = &slot;
+        chunk
+    });
+    axum::response::Response::from_parts(parts, axum::body::Body::from_stream(body))
+}
+
+/// Whether an album share's visitor may hear of `event`: for a photo that is
+/// in the album *now* and that its creator still sees, not the album as it
+/// was when the stream opened (a photo taken out of the album, or one the
+/// creator can no longer see, went on being announced). A deletion is also
+/// told for a photo the album had when the stream opened, since the visitor's
+/// gallery holds it.
+fn album_event_relevant(
+    state: &Arc<ApiState>,
+    album_id: i64,
+    owner_uid: u32,
+    opened_with: &HashSet<i64>,
+    event: &PhotoEvent,
+) -> bool {
+    let in_album_and_seen = |asset_id: i64| {
+        state
+            .photo_store
+            .album_has_asset(album_id, owner_uid, asset_id)
+            .unwrap_or(false)
+            && state
+                .photo_store
+                .get_asset(asset_id)
+                .ok()
+                .flatten()
+                .is_some_and(|asset| crate::api::photos::asset_visible_in_photo_index(state, &asset, owner_uid))
+    };
+    match event {
+        PhotoEvent::AssetChanged { asset_id, .. } => in_album_and_seen(*asset_id),
+        PhotoEvent::AssetDeleted { asset_id, .. } => opened_with.contains(asset_id),
+        // A people change no photo is behind names people and clusters
+        // of anyone's photos, nothing of the album's
+        // (security-review-2026-10-06.md SR-94).
+        PhotoEvent::PeopleChanged { asset_id, .. } => asset_id.is_some_and(in_album_and_seen),
+        // The album's photos only: a change no photo is behind, a scan,
+        // a folder moved or the derivatives dropped are the library's
+        // news, with its numbers (security-review-2026-10-07.md SC-39,
+        // SC-64). The album's own photos announce themselves as they
+        // change.
+        PhotoEvent::SimilarityChanged { asset_id, .. } => asset_id.is_some_and(in_album_and_seen),
+        PhotoEvent::ScanCompleted { .. }
+        | PhotoEvent::AssetsMoved { .. }
+        | PhotoEvent::DerivativesInvalidated { .. } => false,
+    }
+}
+
 pub async fn stream_public_photo_events(
     State(state): State<Arc<ApiState>>,
     Path(token): Path<String>,
@@ -3623,6 +3828,7 @@ pub async fn stream_public_photo_events(
     Query(mut query): Query<crate::api::photos::PhotoEventsQuery>,
 ) -> Result<axum::response::Response, (StatusCode, String)> {
     let (share, root) = ensure_photo_share_context(&state, &token, &headers)?;
+    let slot = PublicStreamSlot::take(&token, &headers)?;
     if let Some((directory_path, scope)) =
         share_scope::scope_photo_directory(&headers, &root, share.created_by)
     {
@@ -3631,45 +3837,26 @@ pub async fn stream_public_photo_events(
         query.dir_prefixes = None;
         query.scope_root = Some(directory_path.clone());
         query.dir_prefix = Some(directory_path);
-        return Ok(crate::api::photos::stream_photo_events(
+        let response = crate::api::photos::stream_photo_events(
             scope.owner_headers(),
-            State(state),
+            State(state.clone()),
             Query(query),
         )
         .await
-        .into_response());
+        .into_response();
+        return Ok(end_stream_with_share(response, state, token, headers, slot));
     }
 
-    let SharePhotoScope::Album { asset_ids, .. } = root else {
+    let SharePhotoScope::Album { album_id, owner_uid, asset_ids } = root else {
         unreachable!();
     };
     let rx = state.event_tx.subscribe();
+    let event_state = state.clone();
     let stream = BroadcastStream::new(rx).filter_map(move |result| {
         let Ok(FsEvent::PhotoUpdate { event }) = result else {
             return None;
         };
-        let relevant = match &event {
-            PhotoEvent::AssetChanged { asset_id, .. }
-            | PhotoEvent::AssetDeleted { asset_id, .. } => asset_ids.contains(asset_id),
-            // A people change no photo is behind names people and clusters
-            // of anyone's photos, nothing of the album's
-            // (security-review-2026-10-06.md SR-94).
-            PhotoEvent::PeopleChanged { asset_id, .. } => {
-                asset_id.is_some_and(|asset_id| asset_ids.contains(&asset_id))
-            }
-            // The album's photos only: a change no photo is behind, a scan,
-            // a folder moved or the derivatives dropped are the library's
-            // news, with its numbers (security-review-2026-10-07.md SC-39,
-            // SC-64). The album's own photos announce themselves as they
-            // change.
-            PhotoEvent::SimilarityChanged { asset_id, .. } => {
-                asset_id.is_some_and(|asset_id| asset_ids.contains(&asset_id))
-            }
-            PhotoEvent::ScanCompleted { .. }
-            | PhotoEvent::AssetsMoved { .. }
-            | PhotoEvent::DerivativesInvalidated { .. } => false,
-        };
-        if !relevant {
+        if !album_event_relevant(&event_state, album_id, owner_uid, &asset_ids, &event) {
             return None;
         }
         Event::default()
@@ -3677,9 +3864,10 @@ pub async fn stream_public_photo_events(
             .ok()
             .map(Ok::<Event, Infallible>)
     });
-    Ok(Sse::new(stream)
+    let response = Sse::new(stream)
         .keep_alive(axum::response::sse::KeepAlive::default())
-        .into_response())
+        .into_response();
+    Ok(end_stream_with_share(response, state, token, headers, slot))
 }
 
 pub async fn verify_public_share(
@@ -5008,7 +5196,7 @@ mod public_disclosure_tests {
         let response = get_public_share_metadata(
             State(state),
             Path("tok".to_string()),
-            Query(Default::default()),
+            Query(serde_json::from_value(serde_json::json!({})).unwrap()),
             axum::http::HeaderMap::new(),
         )
         .await
@@ -6001,5 +6189,251 @@ mod share_upload_body_tests {
         // "/drop" and 255-byte names under it: 4096 bytes hold 15 of them.
         assert!((14..=16).contains(&made), "{made}");
         let _ = std::fs::remove_dir_all(pool);
+    }
+}
+
+#[cfg(test)]
+mod public_stream_tests {
+    use super::*;
+    use crate::api::test_support::{make_inode, seed_photo_asset, test_state};
+    use crate::common::inode::FileKind;
+    use crate::common::metadata::ROOT_INODE;
+    use axum::body::Body;
+    use tower::ServiceExt;
+
+    fn from(address: &str) -> axum::http::HeaderMap {
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert("x-rag-client-address", address.parse().unwrap());
+        headers
+    }
+
+    fn share(token: &str, inode_id: Option<u64>, album: Option<i64>, password_hash: Option<String>) -> Share {
+        Share {
+            token: token.to_string(),
+            inode_id,
+            password_hash,
+            expires_at: None,
+            created_at: 0,
+            created_by: 20_001,
+            allow_write: false,
+            allow_photo_mode: true,
+            photo_album_id: album,
+        }
+    }
+
+    async fn open(state: &Arc<ApiState>, token: &str, cookie: Option<&str>) -> axum::response::Response {
+        let mut request = axum::http::Request::get(format!("/api/v1/public/shares/{token}/photos/events"));
+        if let Some(cookie) = cookie {
+            request = request.header(axum::http::header::COOKIE, cookie);
+        }
+        crate::api::build_router(state.clone())
+            .oneshot(request.body(Body::empty()).unwrap())
+            .await
+            .unwrap()
+    }
+
+    /// Whether the body of `response` ends within a few seconds (a stream
+    /// with nothing to say otherwise keeps open).
+    async fn ends_within(response: axum::response::Response, secs: u64) -> bool {
+        let mut data = response.into_body().into_data_stream();
+        tokio::time::timeout(std::time::Duration::from_secs(secs), async {
+            while futures::StreamExt::next(&mut data).await.is_some() {}
+        })
+        .await
+        .is_ok()
+    }
+
+    fn seed_folder_share(state: &Arc<ApiState>, token: &str, password_hash: Option<String>) {
+        let mut inode = make_inode(2, ROOT_INODE, "pics", FileKind::Directory, 20_001);
+        inode.mode = 0o755;
+        state.metadata.save_inode(Arc::new(inode)).unwrap();
+        state.metadata.link_child(ROOT_INODE, "pics", 2).unwrap();
+        state.metadata.create_share(share(token, Some(2), None, password_hash)).unwrap();
+    }
+
+    /// SD-74: a stream that was open on a share ends when the share is
+    /// deleted, at once.
+    #[tokio::test]
+    async fn a_folder_stream_ends_when_its_share_is_deleted() {
+        let state = test_state();
+        let token = "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab11";
+        seed_folder_share(&state, token, None);
+        let response = open(&state, token, None).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        state.metadata.delete_share(token).unwrap();
+        announce_shares_changed();
+        assert!(ends_within(response, 5).await, "the stream stayed open after its share was deleted");
+    }
+
+    /// ... or expires, with nothing announced: the periodic look finds out.
+    #[tokio::test]
+    async fn a_stream_ends_when_its_share_expires() {
+        let state = test_state();
+        let token = "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab12";
+        seed_folder_share(&state, token, None);
+        let response = open(&state, token, None).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let mut expired = share(token, Some(2), None, None);
+        expired.expires_at = Some(1);
+        state.metadata.delete_share(token).unwrap();
+        state.metadata.create_share(expired).unwrap();
+        assert!(ends_within(response, 5).await);
+    }
+
+    /// ... or its creator can no longer see what it shares.
+    #[tokio::test]
+    async fn a_folder_stream_ends_when_its_creator_loses_sight_of_the_folder() {
+        let state = test_state();
+        let token = "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab18";
+        seed_folder_share(&state, token, None);
+        let response = open(&state, token, None).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let mut inode = (*state.metadata.get_inode(2).unwrap().unwrap()).clone();
+        inode.owner_uid = 20_002;
+        state.metadata.save_inode(Arc::new(inode)).unwrap();
+        assert!(ends_within(response, 5).await);
+    }
+
+    /// ... or its password is changed, so the visitor's cookie no longer
+    /// matches; or photo mode is turned off.
+    #[tokio::test]
+    async fn a_stream_ends_when_the_password_changes_or_photo_mode_goes() {
+        for change in ["password", "photo mode"] {
+            let state = test_state();
+            let token = "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab13";
+            let hash = crate::common::util::hash_password("pw");
+            seed_folder_share(&state, token, Some(hash.clone()));
+            let cookie = format!("share_{token}={}", crate::common::util::sign_access_token(token, &hash));
+            let response = open(&state, token, Some(&cookie)).await;
+            assert_eq!(response.status(), StatusCode::OK, "{change}");
+            let mut changed = share(token, Some(2), None, Some(hash.clone()));
+            match change {
+                "password" => changed.password_hash = Some(crate::common::util::hash_password("other")),
+                _ => changed.allow_photo_mode = false,
+            }
+            state.metadata.delete_share(token).unwrap();
+            state.metadata.create_share(changed).unwrap();
+            assert!(ends_within(response, 5).await, "{change}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_album_stream_ends_when_its_album_goes() {
+        let state = test_state();
+        let token = "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab14";
+        let album = state.photo_store.create_album(20_001, "trip".into(), None).unwrap();
+        state.metadata.create_share(share(token, None, Some(album.id), None)).unwrap();
+        let response = open(&state, token, None).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        state.photo_store.delete_album(album.id, 20_001).unwrap();
+        announce_shares_changed();
+        assert!(ends_within(response, 5).await);
+    }
+
+    /// A stream whose share is fine goes on.
+    #[tokio::test]
+    async fn a_stream_of_a_share_that_stands_stays_open() {
+        let state = test_state();
+        let token = "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab15";
+        seed_folder_share(&state, token, None);
+        let response = open(&state, token, None).await;
+        announce_shares_changed();
+        assert!(!ends_within(response, 1).await);
+    }
+
+    /// SD-74: an album's stream hears of a photo that is in the album and
+    /// that its creator sees, as the album is now.
+    #[test]
+    fn an_album_stream_follows_the_album_as_it_is_now() {
+        let state = test_state();
+        for (ino, owner) in [(10u64, 20_001u32), (11, 20_002)] {
+            seed_photo_asset(&state, ino, &format!("p{ino}.jpg"), "image", None);
+            let mut inode = (*state.metadata.get_inode(ino).unwrap().unwrap()).clone();
+            inode.owner_uid = owner;
+            state.metadata.save_inode(Arc::new(inode)).unwrap();
+        }
+        let album = state.photo_store.create_album(20_001, "a".into(), None).unwrap();
+        state.photo_store.add_album_items(album.id, 20_001, &[10, 11]).unwrap();
+        let opened_with: HashSet<i64> = [10, 11].into_iter().collect();
+        let changed = |asset_id: i64| PhotoEvent::AssetChanged {
+            asset_id,
+            ino: asset_id as u64,
+            file_uuid: String::new(),
+            virtual_path: String::new(),
+            media_type: "image".into(),
+            status: "ready".into(),
+            reason: "test".into(),
+        };
+        let deleted = |asset_id: i64| PhotoEvent::AssetDeleted {
+            asset_id,
+            ino: asset_id as u64,
+            file_uuid: String::new(),
+            virtual_path: String::new(),
+            media_type: "image".into(),
+            readers: Vec::new(),
+        };
+        let relevant = |event: &PhotoEvent| album_event_relevant(&state, album.id, 20_001, &opened_with, event);
+        assert!(relevant(&changed(10)));
+        // 11 is another user's, not shared with the creator: in the album
+        // list but not seen.
+        assert!(!relevant(&changed(11)));
+        assert!(!relevant(&changed(99)));
+        // Taken out of the album: no longer announced ...
+        state.photo_store.remove_album_items(album.id, 20_001, &[10]).unwrap();
+        assert!(!relevant(&changed(10)));
+        // ... except that it is gone, for a gallery that still holds it.
+        assert!(relevant(&deleted(10)));
+        assert!(!relevant(&deleted(99)));
+        assert!(!relevant(&PhotoEvent::ScanCompleted { scanned: 1, indexed: 1, queued: 0, skipped: 0 }));
+    }
+
+    #[test]
+    fn open_streams_are_counted_per_share_and_per_address_and_given_back() {
+        let token = "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab16";
+        let a = from("198.51.100.1");
+        let mut held = Vec::new();
+        for _ in 0..3 {
+            held.push(PublicStreamSlot::take_within(token, &a, 100, 3).unwrap());
+        }
+        // The address is at its limit (even on another share); another address is not.
+        assert!(PublicStreamSlot::take_within(token, &a, 100, 3).is_err());
+        assert!(PublicStreamSlot::take_within("another-share-token", &a, 100, 3).is_err());
+        let b = from("198.51.100.2");
+        held.push(PublicStreamSlot::take_within(token, &b, 4, 3).unwrap());
+        // The share is at its limit of 4, whoever asks.
+        assert!(PublicStreamSlot::take_within(token, &from("198.51.100.3"), 4, 3).is_err());
+        // A closed stream gives its place back.
+        held.pop();
+        assert!(PublicStreamSlot::take_within(token, &from("198.51.100.3"), 4, 3).is_ok());
+        drop(held);
+        assert!(public_stream_counts().lock().unwrap().keys().all(|key| !key.contains(token)));
+    }
+
+    #[tokio::test]
+    async fn the_handler_refuses_a_stream_over_the_address_limit() {
+        let state = test_state();
+        let token = "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab17";
+        seed_folder_share(&state, token, None);
+        let open_from = |address: &'static str| {
+            let state = state.clone();
+            async move {
+                stream_public_photo_events(
+                    State(state),
+                    Path(token.to_string()),
+                    from(address),
+                    Query(serde_json::from_value(serde_json::json!({})).unwrap()),
+                )
+                .await
+            }
+        };
+        let mut open_streams = Vec::new();
+        for _ in 0..PUBLIC_STREAMS_PER_SOURCE {
+            open_streams.push(open_from("198.51.100.77").await.unwrap());
+        }
+        assert_eq!(open_from("198.51.100.77").await.unwrap_err().0, StatusCode::TOO_MANY_REQUESTS);
+        // Another address is not held to this one's count.
+        assert!(open_from("198.51.100.78").await.is_ok());
+        drop(open_streams.pop());
+        assert!(open_from("198.51.100.77").await.is_ok());
     }
 }
