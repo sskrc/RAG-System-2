@@ -288,7 +288,7 @@ async fn probe_qdrant(state: &ApiState, base_url: &str) -> Value {
 
     let started = Instant::now();
     let response = state
-        .ai_client
+        .support_client
         .get(format!("{}/healthz", base_url))
         .timeout(Duration::from_secs(2))
         .send()

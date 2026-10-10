@@ -208,7 +208,7 @@ pub async fn start_photo_search_index_worker(
 ) {
     let mut worker = WorkerState {
         index: QdrantPhotoIndex {
-            client: state.ai_client.clone(),
+            client: state.support_client.clone(),
             collection: qdrant::photo_collection_name(),
         },
         model: photo_embedding::model_id(),

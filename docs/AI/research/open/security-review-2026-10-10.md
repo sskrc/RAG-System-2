@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 31 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 30 件。
 
 ## 件数
 
@@ -23,7 +23,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
 | medium | 8 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
-| low | 23 | — |
+| low | 22 | — |
 
 出どころで分けると、次のとおり。
 
@@ -247,19 +247,6 @@ asset_gate は foreign_catalog_assets (inodes に行の無い写真を範囲の�
 元の候補: PHOTO-11
 
 ## low
-
-### SD-45 AI トークンを既定のヘッダに持つ ai_client を、AI のサービスでない SearXNG と Qdrant への要求にも使うので、AI ゲートウェイの鍵がそれらのコンテナ (と、外の SearXNG を指す構成ではその運営者) に渡る
-
-- 攻撃者: サーバー上のローカルの非特権ユーザー
-- 場所: `apps/backend-rs/src/api/mod.rs:248`、`apps/backend-rs/src/common/http.rs:63`、`apps/backend-rs/src/ai_chat/searxng.rs:270`、`apps/backend-rs/src/ai_chat/searxng.rs:307`、`apps/backend-rs/src/api/ai.rs:811`、`apps/backend-rs/src/workers/photo_search_index_worker.rs:211`、`apps/backend-rs/src/ai_chat/rag_search.rs:1032`、`apps/backend-rs/src/common/openai_compat.rs:84`
-
-state.ai_client は ai_client_builder(ai_internal_token) で X-Internal-Token (AI トークン) を既定のヘッダに持つ (mod.rs:248、http.rs:63)。これを AI のサービス以外にも使っている: SearXNG の検索 (searxng.rs:270、URL は SEARXNG_URL、既定は compose の SearXNG)、Qdrant の scroll と検索 (ai.rs:811、photo_search_index_worker.rs:211、rag_search.rs:1032)。openai_compat.rs:84 は『X-Internal-Token は第三者に渡してはならない』として専用の client を作っているが、SearXNG と Qdrant には同じ配慮が無い。
-
-影響: 外部の検索エンジンの応答を解析する SearXNG のコンテナや Qdrant のコンテナが乗っ取られると、AI ノードのゲートウェイで推論・モデルの pull (ディスクを埋める)・文字起こしを使える。SEARXNG_URL を外のインスタンスに向けた構成では、その運営者に鍵が渡る。境界は越えないが、鍵を AI のサービスに限る設計 (remaining.md 12) から外れる。
-
-検証: api/mod.rs:241-248 で ai_client = ai_client_builder(ai_internal_token) を作り、common/http.rs:63-69 が default_headers(internal_token_headers(..)) で全要求に X-Internal-Token (AI トークン) を付ける。これを AI のサービス以外に使う所: SearXNG の検索 (ai_chat/searxng.rs:270-278、URL は SEARXNG_URL、既定 http://127.0.0.1:8080、searxng.rs:306-307)、Qdrant の scroll (api/ai.rs:810-818)、写真検索の索引ワーカーの Qdrant (workers/photo_search_index_worker.rs:211)、RAG の検索 (ai_chat/rag_search.rs:1031 → common::qdrant::query_points(&state.ai_client, ..))。Qdrant には api-key を別に付けるが、X-Internal-Token も一緒に乗る。対して openai_compat は第三者に渡さないよう既定のヘッダの無い client を使う (openai_compat.rs:84)。compose の qdrant・search のネットワークは internal でなく外へ出られる (async-setup.sh:2520-2522、SC-80 で分けたが egress は残る) ので、乗っ取られたコンテナから AI ノードのゲートウェイ (AI_GATEWAY_PORT、トークンの一致だけを見る、async-setup.sh:3846-3849) に届く。AI トークンで通るのは、ゲートウェイの Ollama の推論と pull・whisper・OCR・顔・CLIP と、バックエンドの worker-config (ensure_internal_or_ai_request) だけ。remaining.md・prs に記述は無い (grep)。前提は SearXNG・Qdrant のコンテナの乗っ取り (外の検索エンジンの応答の解析など) か、管理者が SEARXNG_URL を外のインスタンスに向けた構成で、得るものも限られるので low のまま。
-
-元の候補: AUTH-6
 
 ### SD-46 ログアウト・強制ログアウトの後も、それより前に開いた Collabora の編集画面 (coolwsd の WebSocket) は切られない。SC-27 の sid の検査は coolwsd がホストへ WOPI の要求を送ったときにしか効かない
 

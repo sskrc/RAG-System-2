@@ -113,6 +113,9 @@ async fn run_probe(state: &ApiState, target: ProbeTarget) -> ServiceHealth {
             }
             builder
         }
+        // The AI services take the AI client (its token); the plain HTTP checks
+        // (Collabora, Qdrant, the embedding server) are not given it (SD-45).
+        Probe::HttpOk(_) => state.support_client.get(probe_url).timeout(PROBE_TIMEOUT),
         _ => state.ai_client.get(probe_url).timeout(PROBE_TIMEOUT),
     };
     if matches!(target.probe, Probe::AiWorkerStatus) {

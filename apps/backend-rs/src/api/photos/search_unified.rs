@@ -798,7 +798,7 @@ async fn clip_candidates(
     let collection = qdrant::photo_collection_name();
     let search = |filter| {
         qdrant::query_point_groups(
-            &state.ai_client,
+            &state.support_client,
             &collection,
             serde_json::json!(vector),
             "ino",

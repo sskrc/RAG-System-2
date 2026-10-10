@@ -69,6 +69,22 @@ pub fn ai_client_builder(internal_token: Option<&str>) -> reqwest::ClientBuilder
         .default_headers(internal_token_headers(internal_token))
 }
 
+/// Client builder for the services that are not AI services: SearXNG, Qdrant,
+/// Collabora and the like. The same timeouts and no redirects as
+/// [`ai_client_builder`], but no default headers. The AI client carries the AI
+/// gateway's token in every request, and what these services are given they
+/// can read, and use: a SearXNG that parses what an external search engine
+/// sends, a Qdrant in its own container, or, where SearXNG points at an
+/// instance outside, the operator of that instance (security-review-2026-10-10.md
+/// SD-45). Qdrant gets its own `api-key` per request (`common::qdrant`).
+pub fn support_client_builder() -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(5))
+        .pool_idle_timeout(Duration::from_secs(60))
+        .tcp_keepalive(Duration::from_secs(30))
+        .redirect(reqwest::redirect::Policy::none())
+}
+
 /// What a `Range` header asks of a body of `size` bytes: one byte range
 /// (RFC 9110 14.1.2). Every range handler goes through this; five copies
 /// disagreed on the suffix form and on reversed ranges (PA-110, PA-120).
@@ -154,6 +170,115 @@ mod tests {
         assert_eq!(range("bytes=10-"), NotSatisfiable);
         assert_eq!(range("bytes=-0"), NotSatisfiable);
         assert_eq!(parse_byte_range(Some("bytes=-3"), 0), NotSatisfiable);
+    }
+
+    /// SD-45: what the AI client carries (the AI gateway's token) goes to AI
+    /// services only. A request to SearXNG, Qdrant or Collabora goes through
+    /// the support client, which has no default header. The clients are told
+    /// apart by what each sends to a server of its own, and by the files that
+    /// use the AI client: a new one has to be added to the list on purpose, and
+    /// none of its uses may be the statement of a call to a service that is not
+    /// an AI service.
+    #[tokio::test]
+    async fn the_ai_token_goes_to_ai_services_only() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (seen_tx, mut seen_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let seen_tx = seen_tx.clone();
+                tokio::spawn(async move {
+                    let mut buffer = [0u8; 4096];
+                    let read = stream.read(&mut buffer).await.unwrap_or(0);
+                    let _ = seen_tx.send(String::from_utf8_lossy(&buffer[..read]).to_ascii_lowercase());
+                    let _ = stream.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n").await;
+                    let _ = stream.shutdown().await;
+                });
+            }
+        });
+        let url = format!("http://127.0.0.1:{port}/");
+        let ai = ai_client_builder(Some("ai-gateway-token")).build().unwrap();
+        let support = support_client_builder().build().unwrap();
+        ai.get(&url).send().await.unwrap();
+        assert!(seen_rx.recv().await.unwrap().contains("x-internal-token: ai-gateway-token"));
+        support.get(&url).send().await.unwrap();
+        let request = seen_rx.recv().await.unwrap();
+        assert!(!request.contains("x-internal-token") && !request.contains("ai-gateway-token"), "{request}");
+        // Qdrant's own key is the one thing it is given, per request.
+        support.get(&url).header("api-key", "qdrant-key").send().await.unwrap();
+        assert!(seen_rx.recv().await.unwrap().contains("api-key: qdrant-key"));
+    }
+
+    #[test]
+    fn the_ai_client_is_used_for_ai_services_only() {
+        // The files that talk to AI services (the AI worker, Ollama and the
+        // gateway, whisper, the LLM endpoints) with the AI client.
+        const AI_SERVICE_FILES: &[&str] = &[
+            "ai_chat/attachments.rs",
+            "ai_chat/media.rs",
+            "ai_chat/ollama.rs",
+            "ai_chat/provider.rs",
+            "ai_chat/runtime.rs",
+            "ai_chat/startup_benchmarks.rs",
+            "ai_chat/status_payload.rs",
+            "api/mod.rs",
+            "api/service_health.rs",
+            "api/test_support.rs",
+            "common/http.rs",
+            "common/photo_embedding.rs",
+        ];
+        // What is not an AI service: asked through `support_client`.
+        const NOT_AI: &[&str] = &["qdrant", "searxng", "/healthz", "/hosting/discovery", "collabora"];
+        fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for entry in std::fs::read_dir(dir).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    walk(&path, out);
+                } else if path.extension().is_some_and(|extension| extension == "rs") {
+                    out.push(path);
+                }
+            }
+        }
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = Vec::new();
+        walk(&root, &mut files);
+        for file in files {
+            let relative = file.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
+            let text = std::fs::read_to_string(&file).unwrap();
+            let lines: Vec<&str> = text.lines().collect();
+            for (index, line) in lines.iter().enumerate() {
+                if !line.contains("ai_client") || line.contains("ai_client_builder") || line.contains("PhotoIndexAiClient") {
+                    continue;
+                }
+                // The workers' own AI client type is not the state's.
+                if relative.starts_with("workers/photo_index_worker") {
+                    continue;
+                }
+                assert!(
+                    AI_SERVICE_FILES.contains(&relative.as_str()),
+                    "{relative}:{} uses the AI client, which carries the AI token; a service that is not an AI service takes `support_client`, and a new AI file goes in the list: {line}",
+                    index + 1
+                );
+                let window = lines[index.saturating_sub(2)..(index + 7).min(lines.len())].join("\n").to_ascii_lowercase();
+                // The definitions and the test list of this file name them.
+                if relative == "common/http.rs" || relative == "api/mod.rs" || relative == "api/test_support.rs" {
+                    continue;
+                }
+                // The probes name Qdrant and Collabora; which client each gets is
+                // the match below.
+                if relative == "api/service_health.rs" {
+                    assert!(
+                        text.contains("Probe::HttpOk(_) => state.support_client.get(probe_url)"),
+                        "the plain HTTP probes (Collabora, Qdrant, the embedding server) go through the support client"
+                    );
+                    continue;
+                }
+                for word in NOT_AI {
+                    assert!(!window.contains(word), "{relative}:{} sends the AI client to {word}: {line}", index + 1);
+                }
+            }
+        }
     }
 
     /// security-review-2026-10-06.md SR-67: a 307 from an AI service is

@@ -1388,7 +1388,7 @@ async fn run_photo_embedding_benchmark(
     let worker = fetch_ai_worker_image_embedding(state, &base_url, &token).await;
     let collection = crate::common::qdrant::photo_collection_name();
     let collection_size =
-        crate::common::qdrant::collection_vector_size(&state.ai_client, &collection)
+        crate::common::qdrant::collection_vector_size(&state.support_client, &collection)
             .await
             .ok()
             .flatten();

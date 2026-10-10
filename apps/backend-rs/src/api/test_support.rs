@@ -129,6 +129,7 @@ fn state_over_with_storage(
             ),
         ),
         ai_client: reqwest::Client::new(),
+        support_client: reqwest::Client::new(),
         event_tx,
         audit_level: Arc::new(crate::common::audit::AuditLevelHandle::new(crate::common::audit::AuditLevel::Off)),
         editor_collab: Arc::new(crate::api::editor_collab::CollabManager::new()),

@@ -808,7 +808,7 @@ async fn qdrant_scroll_page(
     }
 
     let mut request = state
-        .ai_client
+        .support_client
         .post(format!(
             "{}/collections/{}/points/scroll",
             qdrant_base_url(),

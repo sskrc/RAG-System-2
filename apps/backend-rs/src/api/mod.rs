@@ -71,7 +71,13 @@ pub struct ApiState {
     pub mount_point: String,
     pub conversion_manager: Arc<crate::workers::ffmpeg_worker::ConversionManager>,
     pub image_upscale_manager: Arc<crate::workers::image_upscale_worker::ImageUpscaleManager>,
+    /// For the AI services only: it carries the AI gateway's token in every
+    /// request. Anything else (SearXNG, Qdrant, Collabora) is asked through
+    /// [`Self::support_client`] (SD-45; a test holds the call sites to it).
     pub ai_client: reqwest::Client,
+    /// The same without any default header, for the services that are not AI
+    /// services.
+    pub support_client: reqwest::Client,
     pub event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
     /// Live FUSE audit level, shared with `VirtualFS`; `PATCH /config` updates it.
     pub audit_level: Arc<crate::common::audit::AuditLevelHandle>,
@@ -249,6 +255,7 @@ pub async fn start_api_server(
     // internal token outward would hand it to the box we are trying to
     // contain (remaining.md 12).
     let ai_client = crate::common::http::ai_client_builder(ai_internal_token.as_deref()).build()?;
+    let support_client = crate::common::http::support_client_builder().build()?;
     // Dedicated signing key for WOPI access tokens. Never falls back to the
     // internal API token: a leaked WOPI token must not double as a worker
     // credential (or vice versa). Without the variable a per-process key is
@@ -297,6 +304,7 @@ pub async fn start_api_server(
         conversion_manager,
         image_upscale_manager,
         ai_client,
+        support_client,
         event_tx,
         audit_level,
         editor_collab: editor_collab.clone(),

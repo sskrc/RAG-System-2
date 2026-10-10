@@ -1029,7 +1029,7 @@ async fn qdrant_query_points(
     payload_fields: Option<&[&str]>,
 ) -> Result<Vec<Value>, String> {
     crate::common::qdrant::query_points(
-        &state.ai_client,
+        &state.support_client,
         &crate::common::qdrant::collection_name(),
         json!(vector),
         limit,
