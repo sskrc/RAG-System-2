@@ -3379,6 +3379,10 @@ pub async fn create_directory(
         return (StatusCode::BAD_REQUEST, "Parent is not a directory").into_response();
     }
 
+    if let Err(message) = super::util::ensure_new_folder_fits(&state, payload.parent_id, &payload.name) {
+        return (StatusCode::BAD_REQUEST, message).into_response();
+    }
+
     if let Ok(Some(existing_ino)) = state.metadata.lookup(payload.parent_id, &payload.name) {
         if payload.overwrite.unwrap_or(false) {
             // Overwriting deletes what was there, contents and all (PA-8).

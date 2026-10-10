@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 65 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 64 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
-| medium | 21 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
+| medium | 20 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
 | low | 44 | — |
 
 出どころで分けると、次のとおり。
@@ -187,22 +187,6 @@ websocket_events は upgrade の前に open_session を呼び、ファイルを�
 検証: websocket_events (editor_collab.rs:1371-1407) は collab_denial の後、upgrade の前に open_session (editor_collab.rs:439-462) を呼ぶ。open_session は load_text_content (editor_collab.rs:405-432、8 MiB まで tokio::fs::read で全部) → CollabSession::new (editor_collab.rs:562-578、Y.Doc に全文を挿入し saved_text にも同じ String) → sessions に insert → schedule_idle_cleanup(…, 0)。schedule_idle_cleanup (editor_collab.rs:466-482) は grace (SESSION_GRACE 120 秒、editor_collab.rs:33) の後に、誰も入っていなければ消すだけ。セッションの数・利用者ごとの数・合計の大きさを見る所は無い (grep で sessions への insert は open_session の 1 か所)。鍵は file_uuid なので、ハードリンクでは増えず、別のファイルが要る (batch_copy で自分のファイルを複製できる)。ルートは auth_middleware と require_same_origin の内側 (api/mod.rs:445-451) で、届くのは書けて読めるファイルを持つ認証済みの利用者。
 
 元の候補: FILES-12
-
-### SD-12 書き込み共有のフォルダの作成は SC-40 の量・件数の上限にも空きの下限にも数えられず、深さの上限も無いので、受け手は件数と inode_paths の長さ (深さの 2 乗) で DB とディスクを育て、深い木の改名で唯一の書き込みの接続を長く握らせられる
-
-- 攻撃者: 共有リンクの受け手
-- 場所: `apps/backend-rs/src/api/shares.rs:1984-2009`、`apps/backend-rs/src/api/files.rs:3120-3215`、`apps/backend-rs/src/stores/migrations/0001_init.sql:73-77`、`apps/backend-rs/src/stores/metadata_store_sqlite.rs:1017-1031`
-- 既知: SC-40 (横の経路)
-
-SC-40 で書き込み共有のアップロードには share_upload_usage の量と件数の上限と DiskFloor を掛けたが、同じ共有の POST /directories (create_public_share_directory → files::create_directory) はどちらも通らない。1 要求は 1 MiB 以下の JSON で、回数・件数・深さの上限が無い。inode_paths は 1 行に全パスを主キーとして持つので、名前 255 バイトのフォルダを入れ子に N 段作ると行の長さが段ごとに伸び、合計は N の 2 乗に比例する。上の段の名前を変える (rename_public_share_path) と、部分木の全行を 1 つの書き込みのトランザクションで書き直す。
-
-影響: 書き込み共有のリンクを知る人 (漏れれば誰でも) が、量の上限 (既定 10 GiB / 1 万件) の外で、メタデータの DB とディスクを膨らませ、深い木の改名で唯一の書き込みの接続を長く握らせられる。共有を消しても作ったフォルダは残る。
-
-検証: shares.rs:1984-2009 create_public_share_directory は validate_component_name (names.rs:30 の 1 成分 255 バイトだけ) と ensure_share_writable_dir の後、files::create_directory を作成者の名で呼ぶ。share_uploads (usage・reserve) も DiskFloor も見ない (DiskFloor::enter の呼び手は upload.rs:77・511・1046・1270 と shares.rs:2158 のアップロードだけ: grep)。files.rs:3120-3230 create_directory に件数・深さ・パスの長さの検査は無い (PATH_MAX・深さの定数は backend の作成の経路に無い: grep。files.rs:1394 RELATIVE_PATH_MAX_STEPS は相対パスの解決の段数で、作成の深さではない)。0001_init.sql:73-77 inode_paths は全パスを主キー (WITHOUT ROWID) に持つ。metadata_store_sqlite.rs:1017-1023 の改名は部分木の全行を 1 文の UPDATE で書き直し、files.rs:3943- rename_file → rename_entry は spawn_blocking を通らず async のハンドラで同期に走る。prs 10-07 の SC-40 の節は『Web の受け取りの全部に掛けた』とするが、フォルダの作成は含まれない。公開ルートに送信元ごとの回数の上限は無い (Caddyfile にも rate_limit なし、async-setup.sh:4077-4200)。SC-41 の層は Cookie の有る別オリジンだけを止めるので、リンクを知る人が直接送るのは止めない。
-
-severity の見直し (low → medium): 書き込み可の共有 (作成者が明示的に開いたもの) が前提。ディスクを埋めるだけなら SC-40 (low) と同じ型だが、空きの下限 (DiskFloor) も件数の上限も外れ、深い木の改名は 1 要求で唯一の書き込みの接続と tokio の作業スレッドを長く握れるので、リンクだけで全体の書き込みを止める DoS として medium に上げた (前提つきの未認証の DoS)
-
-元の候補: SHARE-2
 
 ### SD-15 変換器の uid (3,000,000〜3,004,095) が上限の無い directory_uid_allowed に入る。バックエンドから fork される変換器はマウント名前空間を分けないので、乗っ取られると /mnt/rag (FUSE) で ACL の `*` を得る (SR-61 の退行)。仲介 (rag-convert@) の経路は既定ではマウントの親が隠れて届かない
 

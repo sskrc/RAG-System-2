@@ -1675,6 +1675,9 @@ async fn handle_mkcol(
     if matches!(state.metadata.lookup(parent.id, &dirname), Ok(Some(_))) {
         return (StatusCode::METHOD_NOT_ALLOWED, "Collection already exists").into_response();
     }
+    if let Err(message) = super::util::ensure_new_folder_fits(&state, parent.id, &dirname) {
+        return (StatusCode::BAD_REQUEST, message).into_response();
+    }
 
     let acl = super::upload::inherited_acl(&parent);
     let (owner_uid, owner_gid) = super::upload::resolve_owner(&parent, uid, user_default_gid);

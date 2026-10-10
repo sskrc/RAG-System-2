@@ -857,6 +857,21 @@ pub async fn check_link_password(
     }
 }
 
+/// Whether a folder called `name` may be made under `parent_id`
+/// ([`crate::common::names::ensure_path_fits`]): the parent's path is one
+/// lookup. The error is safe to return to clients.
+pub fn ensure_new_folder_fits(
+    state: &ApiState,
+    parent_id: u64,
+    name: &str,
+) -> Result<(), String> {
+    match state.metadata.get_path(parent_id) {
+        Ok(Some(parent_path)) => crate::common::names::ensure_path_fits(&parent_path, name),
+        // No path on record (a synthetic parent): nothing to measure.
+        _ => Ok(()),
+    }
+}
+
 pub fn log_api_error(ino: u64, uuid: Option<&str>, path: Option<&str>, message: &str) {
     tracing::error!(source = "API", ino, uuid, path, "{message}");
 }

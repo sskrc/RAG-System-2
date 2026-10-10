@@ -2135,16 +2135,27 @@ pub async fn create_public_share_directory(
     Json(payload): Json<PublicCreateDirectoryRequest>,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     ensure_safe_child_name(&payload.name)?;
-    let (_share, parent, scope) = ensure_share_writable_dir(
+    let (share, parent, scope) = ensure_share_writable_dir(
         &state,
         &token,
         &headers,
         payload.parent_uuid.as_ref(),
         payload.path.as_ref(),
     )?;
-    Ok(crate::api::files::create_directory(
+    // A folder is one of the share's entries, as a file is: it counts
+    // against the share's file allowance (and is given back if it is not
+    // made), and the disk's floor holds it too (SC-40; SD-12 - the folders
+    // had neither).
+    let limits = crate::stores::share_uploads::ShareUploadLimits::from_env();
+    crate::api::upload::DiskFloor::enter(0)?;
+    match state.share_uploads.reserve(&share.token, 0, limits) {
+        Ok(true) => {}
+        Ok(false) => return Err(share_upload_quota_spent()),
+        Err(e) => return Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string())),
+    }
+    let response = crate::api::files::create_directory(
         scope.owner_headers(),
-        State(state),
+        State(state.clone()),
         Json(crate::api::files::CreateDirectoryRequest {
             parent_id: parent.id,
             name: payload.name,
@@ -2152,7 +2163,13 @@ pub async fn create_public_share_directory(
         }),
     )
     .await
-    .into_response())
+    .into_response();
+    if !response.status().is_success() {
+        if let Err(error) = state.share_uploads.release(&share.token, 0) {
+            tracing::warn!(source = "API", %error, "could not give back a share's upload allowance");
+        }
+    }
+    Ok(response)
 }
 
 pub async fn delete_public_share_path(
@@ -5910,5 +5927,79 @@ mod share_upload_body_tests {
         state.metadata.create_share(share(token, true, None)).unwrap();
         assert_eq!(upload_named(&state, token, "a.txt").await, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(state.share_uploads.usage(token).unwrap(), (0, 0));
+    }
+
+    /// POST /directories to a share: the status.
+    async fn make_folder(state: &Arc<ApiState>, token: &str, path: &str, name: &str) -> StatusCode {
+        let body = serde_json::json!({ "path": path, "name": name }).to_string();
+        let request = axum::http::Request::post(format!("/api/v1/public/shares/{token}/directories"))
+            .header(axum::http::header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body))
+            .unwrap();
+        crate::api::build_router(state.clone()).oneshot(request).await.unwrap().status()
+    }
+
+    /// SD-12: a folder made through a writable share counts as one of the
+    /// share's entries, is given back when it is not made, and stops at the
+    /// share's limit.
+    #[tokio::test]
+    async fn a_share_counts_its_folders_and_stops_at_its_limit() {
+        let token = "0123456789abcdef0123456789abcd07";
+        let limits = crate::stores::share_uploads::ShareUploadLimits::from_env();
+        let (state, pool) = crate::api::test_support::test_state_with_pool();
+        state
+            .metadata
+            .save_inode(Arc::new(make_inode(2, ROOT_INODE, "drop", FileKind::Directory, 1000)))
+            .unwrap();
+        state.metadata.link_child(ROOT_INODE, "drop", 2).unwrap();
+        state.metadata.create_share(share(token, true, None)).unwrap();
+
+        assert!(make_folder(&state, token, "", "one").await.is_success());
+        assert_eq!(state.share_uploads.usage(token).unwrap(), (0, 1));
+        // A folder that was not made (it is there already) is not counted.
+        assert_eq!(make_folder(&state, token, "", "one").await, StatusCode::CONFLICT);
+        assert_eq!(state.share_uploads.usage(token).unwrap(), (0, 1));
+
+        // Up to the last entry the share may take.
+        for _ in 1..limits.max_files - 1 {
+            assert!(state.share_uploads.reserve(token, 0, limits).unwrap());
+        }
+        assert!(make_folder(&state, token, "", "last").await.is_success());
+        assert_eq!(make_folder(&state, token, "", "past").await, StatusCode::INSUFFICIENT_STORAGE);
+        assert!(state.metadata.lookup(2, "past").unwrap().is_none());
+        assert_eq!(state.share_uploads.usage(token).unwrap().1, limits.max_files);
+        let _ = std::fs::remove_dir_all(pool);
+    }
+
+    /// SD-12: nested folders stop at the longest path a folder may have.
+    #[tokio::test]
+    async fn folders_nest_only_as_deep_as_the_path_limit_allows() {
+        let token = "0123456789abcdef0123456789abcd08";
+        let (state, pool) = crate::api::test_support::test_state_with_pool();
+        state
+            .metadata
+            .save_inode(Arc::new(make_inode(2, ROOT_INODE, "drop", FileKind::Directory, 1000)))
+            .unwrap();
+        state.metadata.link_child(ROOT_INODE, "drop", 2).unwrap();
+        state.metadata.create_share(share(token, true, None)).unwrap();
+        let name = "n".repeat(crate::common::names::MAX_COMPONENT_BYTES);
+        let mut path = String::new();
+        let mut made = 0;
+        let refused = loop {
+            let status = make_folder(&state, token, &path, &name).await;
+            if !status.is_success() {
+                break status;
+            }
+            made += 1;
+            assert!(made < 40, "no limit was reached");
+            if !path.is_empty() {
+                path.push('/');
+            }
+            path.push_str(&name);
+        };
+        assert_eq!(refused, StatusCode::BAD_REQUEST);
+        // "/drop" and 255-byte names under it: 4096 bytes hold 15 of them.
+        assert!((14..=16).contains(&made), "{made}");
+        let _ = std::fs::remove_dir_all(pool);
     }
 }

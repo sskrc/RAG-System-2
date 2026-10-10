@@ -737,6 +737,9 @@ async fn create_dir_if_not_exists(
         ));
     }
 
+    super::util::ensure_new_folder_fits(state, parent_id, name)
+        .map_err(|message| (StatusCode::BAD_REQUEST, message))?;
+
     let acl = inherited_acl(&parent);
     let (owner_uid, owner_gid) = resolve_owner(&parent, uid, user_default_gid);
     let mode = if (parent.mode & 0o2000) != 0 {

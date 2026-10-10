@@ -15,6 +15,22 @@ use std::path::Path;
 /// materialised by a local backend.
 pub const MAX_COMPONENT_BYTES: usize = 255;
 
+/// The longest absolute path a folder may be created at (Linux's `PATH_MAX`).
+/// `inode_paths` keeps every path whole, one row each, so a tree made of
+/// 255-byte names nested without a bound makes its rows (and the rewrite of
+/// all of them when a folder near the top is renamed) grow with the square of
+/// its depth (security-review-2026-10-10.md SD-12).
+pub const MAX_PATH_BYTES: usize = 4096;
+
+/// Whether a folder called `name` fits under the folder at `parent_path`.
+pub fn ensure_path_fits(parent_path: &str, name: &str) -> Result<(), String> {
+    let length = parent_path.trim_end_matches('/').len() + 1 + name.len();
+    if length > MAX_PATH_BYTES {
+        return Err(format!("Path too long: more than {MAX_PATH_BYTES} bytes"));
+    }
+    Ok(())
+}
+
 /// Reject names that are not a single, plain path component.
 ///
 /// Rejected: empty / whitespace-only names, `.`, `..`, anything containing
@@ -79,5 +95,18 @@ mod tests {
         assert!(validate_component_name(&long).is_err());
         let ok = "x".repeat(MAX_COMPONENT_BYTES);
         assert!(validate_component_name(&ok).is_ok());
+    }
+
+    #[test]
+    fn a_folder_path_is_held_to_the_path_limit() {
+        let name = "x".repeat(MAX_COMPONENT_BYTES);
+        assert!(ensure_path_fits("/", "a").is_ok());
+        assert!(ensure_path_fits("/team/docs", &name).is_ok());
+        let deep = format!("/{}", vec![name.as_str(); 16].join("/"));
+        assert!(ensure_path_fits(&deep, &name).is_err());
+        // Exactly at the limit still fits; one more byte does not.
+        let parent = format!("/{}", "p".repeat(MAX_PATH_BYTES - 3));
+        assert!(ensure_path_fits(&parent, "a").is_ok());
+        assert!(ensure_path_fits(&parent, "ab").is_err());
     }
 }
