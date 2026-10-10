@@ -1256,27 +1256,41 @@ fn upload_min_free_bytes() -> u64 {
     crate::common::env::env_u64("FS_UPLOAD_MIN_FREE_BYTES", 1024 * 1024 * 1024)
 }
 
-/// How much an upload writes between two looks at the free space.
+/// How much all the uploads together write between two looks at the free
+/// space.
 const DISK_FLOOR_RECHECK_BYTES: u64 = 64 * 1024 * 1024;
+
+/// What every upload has written since the free space was last measured and
+/// found above the floor. One count for the whole process: each request
+/// looked only at its own 64 MiB, so N in parallel went N times past the
+/// floor before any of them looked (security-review-2026-10-10.md SD-50).
+/// A look that finds the disk under the floor leaves it as it is, so every
+/// write after it looks again, and refuses.
+static UNCHECKED_UPLOAD_BYTES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Holds an upload to the free-space floor while it is written: checked
 /// before the first byte (with what is known to be coming) and again every
-/// [`DISK_FLOOR_RECHECK_BYTES`].
+/// [`DISK_FLOOR_RECHECK_BYTES`] of what all uploads write.
 pub(crate) struct DiskFloor {
     dir: PathBuf,
     floor: u64,
-    since_check: u64,
+    unchecked: &'static std::sync::atomic::AtomicU64,
 }
 
 impl DiskFloor {
     /// `incoming` is what is known to be on its way (0 when the size is not
     /// known up front).
     pub(crate) fn enter(incoming: u64) -> Result<Self, (StatusCode, String)> {
-        Self::at(upload_temp_root(), upload_min_free_bytes(), incoming)
+        Self::at(upload_temp_root(), upload_min_free_bytes(), incoming, &UNCHECKED_UPLOAD_BYTES)
     }
 
-    fn at(dir: PathBuf, floor: u64, incoming: u64) -> Result<Self, (StatusCode, String)> {
-        let guard = Self { dir, floor, since_check: 0 };
+    fn at(
+        dir: PathBuf,
+        floor: u64,
+        incoming: u64,
+        unchecked: &'static std::sync::atomic::AtomicU64,
+    ) -> Result<Self, (StatusCode, String)> {
+        let guard = Self { dir, floor, unchecked };
         guard.ensure(incoming)?;
         Ok(guard)
     }
@@ -1302,14 +1316,18 @@ impl DiskFloor {
         }
     }
 
-    /// Note `bytes` written; past the recheck interval, look again.
+    /// Note `bytes` written; once all uploads have written past the recheck
+    /// interval, look again.
     pub(crate) fn wrote(&mut self, bytes: u64) -> Result<(), (StatusCode, String)> {
-        self.since_check += bytes;
-        if self.since_check < DISK_FLOOR_RECHECK_BYTES {
+        use std::sync::atomic::Ordering::Relaxed;
+        let total = self.unchecked.fetch_add(bytes, Relaxed).saturating_add(bytes);
+        if total < DISK_FLOOR_RECHECK_BYTES {
             return Ok(());
         }
-        self.since_check = 0;
-        self.ensure(0)
+        self.ensure(0)?;
+        // Only what this look has seen: others have written meanwhile.
+        let _ = self.unchecked.fetch_update(Relaxed, Relaxed, |now| Some(now.saturating_sub(total)));
+        Ok(())
     }
 }
 
@@ -1421,27 +1439,62 @@ pub(crate) fn resolve_user_default_gid(uid: u32) -> u32 {
 mod disk_floor_tests {
     use super::*;
 
+    fn meter() -> &'static std::sync::atomic::AtomicU64 {
+        Box::leak(Box::new(std::sync::atomic::AtomicU64::new(0)))
+    }
+
     /// SC-40: an upload is refused when it would leave the disk below the
     /// floor, before it starts and again while it is written.
     #[test]
     fn an_upload_keeps_the_disks_floor() {
         let dir = std::env::temp_dir();
         let free = crate::common::scratch::free_bytes(&dir).expect("the temp dir's disk is measurable");
-        assert!(DiskFloor::at(dir.clone(), 0, u64::MAX).is_ok(), "0 turns the check off");
-        assert!(DiskFloor::at(dir.clone(), 1, 0).is_ok());
+        assert!(DiskFloor::at(dir.clone(), 0, u64::MAX, meter()).is_ok(), "0 turns the check off");
+        assert!(DiskFloor::at(dir.clone(), 1, 0, meter()).is_ok());
         // Far past what is free: other tests write to and free the same
         // disk meanwhile, and one byte past it did not always stay past it.
-        let refused = DiskFloor::at(dir.clone(), 1, free.saturating_mul(4).max(1 << 50)).err().unwrap();
+        let refused = DiskFloor::at(dir.clone(), 1, free.saturating_mul(4).max(1 << 50), meter()).err().unwrap();
         assert_eq!(refused.0, StatusCode::INSUFFICIENT_STORAGE);
         // A directory not made yet is measured by the one above it.
-        assert!(DiskFloor::at(dir.join("not-made-yet/below"), 1, 0).is_ok());
+        assert!(DiskFloor::at(dir.join("not-made-yet/below"), 1, 0, meter()).is_ok());
 
         // Past the floor while writing: noticed at the next recheck.
-        let mut floor = DiskFloor::at(dir.clone(), 1, 0).unwrap();
+        let mut floor = DiskFloor::at(dir.clone(), 1, 0, meter()).unwrap();
         floor.floor = u64::MAX;
         assert!(floor.wrote(1).is_ok(), "between checks");
         let refused = floor.wrote(DISK_FLOOR_RECHECK_BYTES).err().unwrap();
         assert_eq!(refused.0, StatusCode::INSUFFICIENT_STORAGE);
+    }
+
+    /// SD-50: the recheck interval is counted over every upload at once, so N
+    /// uploads each under it still look when together they are past it, and
+    /// once the disk is found under the floor, none of them goes on writing.
+    #[test]
+    fn uploads_in_parallel_are_counted_together() {
+        let dir = std::env::temp_dir();
+        let together = meter();
+        let mut uploads: Vec<DiskFloor> = (0..4).map(|_| DiskFloor::at(dir.clone(), 1, 0, together).unwrap()).collect();
+        for upload in &mut uploads {
+            upload.floor = u64::MAX;
+        }
+        let each = DISK_FLOOR_RECHECK_BYTES / 4;
+        // Each is far under 64 MiB, and the first three together too.
+        for upload in &mut uploads[..3] {
+            assert!(upload.wrote(each).is_ok());
+        }
+        // The fourth brings them to the interval: it looks, and the disk is under the floor.
+        assert_eq!(uploads[3].wrote(each).err().unwrap().0, StatusCode::INSUFFICIENT_STORAGE);
+        // Every one of them looks at its next write, not only after another 64 MiB.
+        for upload in &mut uploads {
+            assert_eq!(upload.wrote(1).err().unwrap().0, StatusCode::INSUFFICIENT_STORAGE);
+        }
+        // A disk that is fine resets the count: the next look is 64 MiB away.
+        for upload in &mut uploads {
+            upload.floor = 1;
+        }
+        assert!(uploads[0].wrote(1).is_ok());
+        assert_eq!(together.load(std::sync::atomic::Ordering::Relaxed), 0, "counted from zero again");
+        assert!(uploads[1].wrote(DISK_FLOOR_RECHECK_BYTES - 1).is_ok());
     }
 }
 

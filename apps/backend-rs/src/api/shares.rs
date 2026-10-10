@@ -2296,18 +2296,20 @@ pub async fn upload_public_share_file(
             crate::api::upload::plan_upload_target(&state, &parent, &filename, overwrite, owner)
                 .await?;
 
-        // What this share may still take, and the disk's floor (SC-40):
-        // checked before the body is staged and while it is, and the size
-        // is taken from the share before the file goes in.
+        // What this share may still take, and the disk's floor (SC-40): the
+        // file is taken before the body is staged and the bytes as it is, a
+        // block at a time, so parallel uploads share what is left instead of
+        // each writing up to all of it (SD-50). Given back if it fails.
         let limits = crate::stores::share_uploads::ShareUploadLimits::from_env();
-        let (used_bytes, used_files) = state
-            .share_uploads
-            .usage(&share.token)
-            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-        if used_files >= limits.max_files || used_bytes >= limits.max_bytes {
-            return Err(share_upload_quota_spent());
-        }
-        let room = limits.max_bytes - used_bytes;
+        let mut hold = match crate::stores::share_uploads::ShareReservation::take(
+            &state.share_uploads,
+            &share.token,
+            limits,
+        ) {
+            Ok(Some(hold)) => hold,
+            Ok(None) => return Err(share_upload_quota_spent()),
+            Err(e) => return Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string())),
+        };
         let mut floor = crate::api::upload::DiskFloor::enter(0)?;
 
         let upload_id = Uuid::new_v4().to_string();
@@ -2337,9 +2339,16 @@ pub async fn upload_public_share_file(
                         sampled = true;
                     }
                     total_size += chunk.len() as u64;
-                    if total_size > room {
-                        crate::api::upload::cleanup_temp_dir(&temp_dir).await;
-                        return Err(share_upload_quota_spent());
+                    match hold.grow_to(total_size) {
+                        Ok(true) => {}
+                        Ok(false) => {
+                            crate::api::upload::cleanup_temp_dir(&temp_dir).await;
+                            return Err(share_upload_quota_spent());
+                        }
+                        Err(e) => {
+                            crate::api::upload::cleanup_temp_dir(&temp_dir).await;
+                            return Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string()));
+                        }
                     }
                     if let Err(error) = floor.wrote(chunk.len() as u64) {
                         crate::api::upload::cleanup_temp_dir(&temp_dir).await;
@@ -2380,18 +2389,10 @@ pub async fn upload_public_share_file(
                 return Err(error);
             }
         };
-        // Taken in one conditional update, so parallel uploads cannot both
-        // take the last of the share.
-        match state.share_uploads.reserve(&share.token, total_size, limits) {
-            Ok(true) => {}
-            Ok(false) => {
-                crate::api::upload::cleanup_temp_dir(&temp_dir).await;
-                return Err(share_upload_quota_spent());
-            }
-            Err(e) => {
-                crate::api::upload::cleanup_temp_dir(&temp_dir).await;
-                return Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string()));
-            }
+        // The part of the last block the body did not fill goes back.
+        if let Err(e) = hold.settle(total_size) {
+            crate::api::upload::cleanup_temp_dir(&temp_dir).await;
+            return Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string()));
         }
 
         let user_default_gid = crate::api::upload::resolve_user_default_gid(owner);
@@ -2415,16 +2416,15 @@ pub async fn upload_public_share_file(
             crate::api::util::NOBODY_UID,
         )
         .await
+        // Not in: the reservation is dropped with the error, and gives the
+        // share back what it held.
         .map_err(|e| {
-            // Not in, so not counted against the share.
-            if let Err(error) = state.share_uploads.release(&share.token, total_size) {
-                tracing::warn!(source = "API", %error, "could not give back a share's upload allowance");
-            }
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 format!("Failed to import uploaded file: {}", e),
             )
         })?;
+        hold.keep();
 
         crate::api::upload::cleanup_temp_dir(&temp_dir).await;
         let new_inode = crate::api::upload::commit_upload_target(

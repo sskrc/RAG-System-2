@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 59 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 58 件。
 
 ## 件数
 
@@ -23,7 +23,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
 | medium | 18 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
-| low | 41 | — |
+| low | 40 | — |
 
 出どころで分けると、次のとおり。
 
@@ -519,20 +519,6 @@ update_config は管理者なら auth_enabled をそのまま保存し (config.r
 検証 (候補との違いあり): 事実は主張どおり: update_config (api/config.rs:438 で is_admin_uid、462-464 で payload.auth_enabled をそのまま保存) の前後にバインドのアドレスや ALLOW_NO_AUTH_REMOTE の確認は無く、config.rs:681 で no_auth の旗をその場で立てる。画面のスイッチは UnifiedConfigForm.tsx:1222 の checkbox で、確認のダイアログは無い。SC-77 の確認は source_config の FS_AUTH_ENABLED だけを見る (async-setup.sh:841-852)。運用者が書かなかった b の設定は RAG_DEFAULTED_SETTINGS に入り (async-setup.sh:794-802)、バックエンドは overlay(overlay(defaults, stored), explicit) (main.rs:195) で DB の値を既定値の上に置くので、画面で切った認証は流し直しでも戻らず、セットアップの確認も既定の true を見て通る。候補との違い (攻撃者と severity の扱い): 前提は管理者の操作で、脅威モデルの『管理者ができて当然のこと』に当たる。盗んだ管理者のセッションを恒久の全開放に変えられる点も、管理者は同じ PATCH /config で OIDC の issuer・client (config.rs:646-656) を替えるなど別の恒久の手段を元から持つので、足される力は無い。残るのは SC-77 が入れた『ループバック以外の無認証は明示の確認があるときだけ』が画面の経路で成り立たないこと (誤操作の防止、流し直しで気づけない) で、SC-77 と同じ堅牢化の low。attacker は『未認証のインターネット利用者』ではなく、管理者の誤操作の後に届く全員。
 
 元の候補: AUTH-11
-
-### SD-50 アップロードの空き容量の下限は要求ごとに書く前と 64 MiB おきに見るだけで、書きかけの量を合算しないので、並列の要求で下限を要求の数 × 64 MiB まで下回れる (書き込みの共有の量の上限も取り込みの直前にしか取らない)
-
-- 攻撃者: 共有リンクの受け手
-- 場所: `apps/backend-rs/src/api/upload.rs:1178`、`apps/backend-rs/src/api/upload.rs:1218`、`apps/backend-rs/src/api/shares.rs:2152`、`apps/backend-rs/src/api/shares.rs:2222`
-- 既知: SC-40
-
-DiskFloor は要求ごとに書く前と 64 MiB ごとに statvfs を見るだけで、並列の要求の書きかけの量を足し合わせない。N 本が同時に書けば、下限 (既定 1 GiB) を最大 N × 64 MiB 下回るまで気付かない。書き込みの共有では、要求ごとに『残り』を書く前に読むだけで、取るのは取り込みの直前 (reserve) なので、並列の要求は皆、残りいっぱいまで一時領域に書ける。
-
-影響: 書き込みの共有の URL を知る人が、並列のアップロードでデータディレクトリのディスクを埋め、メタデータの DB の書き込みを失敗させられる (下限の SC-40 の狙いが並列では効かない)。一時ファイルは失敗すれば消えるので、埋まるのは一時的。
-
-検証 (候補との違いあり): upload.rs:1196-1215 ensure は statvfs の空きと floor+incoming を比べるだけ、upload.rs:1218-1226 wrote は 64 MiB (DISK_FLOOR_RECHECK_BYTES、upload.rs:1171) ごとにしか見ない。並列の要求の書きかけを足し合わせる数は無い。公開共有のアップロード (shares.rs:2088-) は shares.rs:2150-2157 で usage を読んで room を決め、DiskFloor::enter(0) (shares.rs:2158)、書きながら room と floor.wrote (shares.rs:2187-2195) を見て、取る (reserve) のは本文を全部書いた後の shares.rs:2222。並列の要求はそれぞれ room いっぱい (1 要求は BODY_LIMIT_FILE 1 GiB まで) を一時領域 (upload.rs:1157-1160、データディレクトリの scratch) に書ける。細部の違い: finder は『埋まるのは一時的』とするが、本文の受け取りに期限が無く (Caddy の global options・reverse_proxy に timeouts なし、async-setup.sh:4007-4021・3947-3955)、64 MiB 未満で止めて本文を細く送り続ければ再検査が来ないので、相手が接続を開けている間は持ち続けられる。それでも量は接続の数 × 64 MiB 弱で、SC-40 (low) と同じ型の多層防御の穴なので low のまま。
-
-元の候補: FILES-8
 
 ### SD-51 FUSE の create・mkdir・rename は validate_component_name を通らないので、バックスラッシュや制御文字の名前がプールの仮想の木に入り、ZIP の流し出しはそれを項目名にそのまま書く
 
