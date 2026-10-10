@@ -413,6 +413,13 @@ fn main() {
         mount_point: mountpoint.clone(),
         ..config.clone()
     });
+    // The same for the AI units, whose drop-ins hold what the setup knew: the
+    // storage the admin added since is written in, and the units restarted
+    // (SD-54).
+    fs::common::ai_unit_storage::hide_storage_from_ai_units(&fs::common::config::Config {
+        mount_point: mountpoint.clone(),
+        ..config.clone()
+    });
 
     let db_type = "sqlite".to_string();
 

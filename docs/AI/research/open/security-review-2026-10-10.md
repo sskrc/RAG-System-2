@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 2 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 1 件。
 
 ## 件数
 
@@ -23,7 +23,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
 | medium | 0 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
-| low | 2 | — |
+| low | 1 | — |
 
 出どころで分けると、次のとおり。
 
@@ -149,21 +149,6 @@ SC-27 で WOPI の JWT に sid を入れ、validate_wopi_token (wopi.rs:215) が
 実験で確かめた (2026-10-10、dev の Docker の collabora/code:latest = coolwsd 26.04.4.1。WOPI の口を模した小さなサーバーを別に立て、coolwsd の WebSocket に直接つないで、要求を全部記録した): (1) CheckFileInfo と GetFile は、文書を開いた (あるいは別の参加者が加わった) ときに 1 回ずつだけで、200 秒の編集の間も呼び直さない。(2) PutFile は、保存を起こした参加者のトークンで来る。(3) 参加者 A のトークンを 401 にすると、A の保存は `saveunauthorized` (「Invalid or expired access token」) で失敗するが、A の WebSocket は切られず、A は編集と受信を続ける。直後に、同じ内容 (A の入力を含む 5413 バイト) が B のトークンの PutFile として 200 で保存された。つまり『攻撃者の入力が他の参加者の保存に乗る』は成り立つ。(4) `access_token_ttl` を 30 秒後にして開いても、coolwsd は期限を自分では強制しない。期限後も A のトークンで自動保存の PutFile が出る。切れたときの通知 (`tokenexpired`) はブラウザのページ宛てで、記録した範囲では来なかった。(5) coolwsd の管理コンソールの命令は `kill <pid>` (文書の全員を落とす)・`shutdown` などで、1 つの参加者だけを切る命令は無い。ブラウザからのトークンの差し替え (`Reset_Access_Token` → `resetaccesstoken`) はある。
 
 元の候補: AUTH-7
-
-### SD-54 管理画面から後で足した fs バックエンドのホストのディレクトリは AI のユニット (rag-ai・rag-index・rag-whisper・rag-convert@) から隠れない。バックエンドの変換器からは、どの fs バックエンドも隠れない (gdrive のキャッシュは root の 0700 なので影響しない)
-
-- 攻撃者: 細工したファイルを置く人
-- 場所: `async-setup.sh:4397`、`async-setup.sh:4465`、`apps/backend-rs/src/api/config.rs:658`、`apps/backend-rs/src/common/converter.rs:473`
-- 既知: prs security-review-fixes-2026-10-06 の「気づいた別の問題」(管理画面から後で足したストレージは名前では隠れない)。今も成り立つ。変換器の側は SD-15 と同じ根
-
-AI のユニット (rag-ai・rag-index・rag-convert@) が隠すデータディレクトリの外の置き場は、セットアップの時点の FS_BACKENDS から storage_paths_outside_data_dir が作る InaccessiblePaths= だけ。PATCH /api/fs/config で後から足した fs バックエンドの path や google_cache_dir は DB に入り (セットアップの既定より優先)、ユニットは書き直されないので見える。バックエンドの中の変換器は名前空間を持たないので、セットアップの時点のものも含めてどの置き場も見える。
-
-影響: AI のサービスか変換器のパーサを細工したファイルで乗っ取ると、その uid で読める (other に読み権のある) fs バックエンドのホストのディレクトリを直接読める。fs バックエンドの設定の ACL (既定は管理者だけ) を素通りする。
-
-検証 (候補との違いあり): storage_paths_outside_data_dir (async-setup.sh:4397-4437) は環境の FS_BACKENDS と FS_SYSTEM_CONFIG_DB だけを読む。ai_unit_hide_lines (4465-4483) がそれを InaccessiblePaths= にし、ユニットはセットアップのときに 1 回書かれるだけ。update_config (api/config.rs:658-667) は backends を設定の DB に保存し、common/config.rs:767-774 (PA-16) のとおり DB の値がセットアップの既定に勝つ。バックエンドにユニットを書き直す処理は無く、async-setup.sh:4449 のコメント自身が『storage added later from the admin screen is not known here』と書く。prs security-review-fixes-2026-10-06.md:493 の「気づいた別の問題」のまま、remaining.md にも無い。
-違い: google_cache_dir は prepare_cache_dir → prepare_private_dir (google_drive_backend.rs:609-612) で root の 0700 に直され、ファイルは 0600・O_NOFOLLOW (617-622)。隠れなくても、root でない AI のユニットや変換器には読めない。storage_pools と db_connection も、バックエンドの UMask=0077 (async-setup.sh:4636) で作られた物は 0700 / 0600。漏れるのは fs バックエンドの path だけで、ファイルはホストでの自身のモードを保つ (local_fs_backend.rs:370・878・937)。そのうち other に読み権のある物に限られる。/mnt の下に置いた物は TemporaryFileSystem で隠れる。変換器の側は converter.rs:473-507 にマウント名前空間が無いためで、SD-15・SD-61 と同じ根。
-
-元の候補: STORAGE-2
 
 ## 反証したもの
 

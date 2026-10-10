@@ -3566,8 +3566,11 @@ EOF
   # directory (security-review-2026-10-07.md SC-25).
   cat >/etc/systemd/system/ollama.service.d/sandbox.conf <<EOF
 [Service]
-$(ai_unit_sandbox_lines /usr/share/ollama "$OLLAMA_MODELS" "" "$(ai_unit_hide_lines)")
+$(ai_unit_sandbox_lines /usr/share/ollama "$OLLAMA_MODELS" "")
 EOF
+  # What lies outside the data directory, hidden the same way (a drop-in the
+  # backend writes again when storage is added).
+  apply_storage_hide ollama
 
   # The guard goes in before Ollama starts (and Ollama will not start without
   # it): on a first setup the later write_systemd_services comes after this.
@@ -4587,7 +4590,9 @@ unit_may_hide() {
 }
 
 # Storage and databases that FS_BACKENDS and FS_SYSTEM_CONFIG_DB put outside
-# the data directory, one per line (a database with its -wal / -shm / -journal).
+# the data directory, one per line: "d <directory>" for a backend's directory,
+# a pool or a cache, "f <file>" for a database (with its -wal / -shm /
+# -journal).
 storage_paths_outside_data_dir() {
   python3 - "${FS_BACKENDS:-[]}" "${FS_SYSTEM_CONFIG_DB:-}" "$RAG_CONTAINER_DATA_DIR" <<'PY'
 import json, os, sys
@@ -4602,9 +4607,10 @@ def add(path, database=False):
     path = os.path.normpath(path)
     if path == data or path.startswith(data + "/"):
         return
-    found.append(path)
     if database:
-        found.extend(path + suffix for suffix in ("-wal", "-shm", "-journal"))
+        found.extend(("f", path + suffix) for suffix in ("", "-wal", "-shm", "-journal"))
+    else:
+        found.append(("d", path))
 
 
 try:
@@ -4625,8 +4631,8 @@ add(config_db, database=True)
 if os.path.isabs(config_db):
     # Beside the settings DB the backend keeps runtime_metadata.db.
     add(os.path.join(os.path.dirname(config_db), "runtime_metadata.db"), database=True)
-for path in dict.fromkeys(found):
-    print(path)
+for kind, path in dict.fromkeys(found):
+    print(kind, path)
 PY
 }
 
@@ -4635,16 +4641,14 @@ PY
 # The data directory is an empty read-only tmpfs with only the directories the
 # process writes bound into it, so the storage pool, metadata.db, the settings
 # DB and Qdrant's data are not there at all, whatever modes the backend gave
-# them. The FUSE mount's parent (/mnt) is emptied the same way: through the
-# mount, an ACL of `*` lets any local user in. A tmpfs over the parent rather
-# than InaccessiblePaths= on the mount point, since the backend mounts it again
-# on every restart and a mount made later shows through in the unit (tried in
-# rag-system-dev). Storage and databases set outside the data directory are
-# hidden by name; storage added later from the admin screen is not known here.
+# them. What lies outside the data directory is hidden by the drop-in
+# storage-hide.conf (ai_unit_hide_lines), not here: it changes when the admin
+# adds storage, and the backend writes that file again then
+# (apply_storage_hide).
 # ProtectProc=invisible hides other users' processes; between processes of one
 # uid it does nothing (SR-37 gives the index worker a user of its own).
-ai_unit_sandbox_lines() {  # <home> <BindPaths= value, or ""> <more ReadWritePaths=, or ""> <ai_unit_hide_lines>
-  local home="$1" binds="$2" writable="$3" hide="$4"
+ai_unit_sandbox_lines() {  # <home> <BindPaths= value, or ""> <more ReadWritePaths=, or "">
+  local home="$1" binds="$2" writable="$3"
   printf '%s\n' NoNewPrivileges=yes PrivateTmp=yes ProtectSystem=strict ProtectProc=invisible
   # What these units run parses files that anyone could have made (OCR, face,
   # CLIP, whisper.cpp, the embedding server). A taken-over parser had the whole
@@ -4658,31 +4662,154 @@ ai_unit_sandbox_lines() {  # <home> <BindPaths= value, or ""> <more ReadWritePat
   printf 'ReadWritePaths=%s\n' "$home${writable:+ $writable}"
   printf 'TemporaryFileSystem=%s:ro\n' "$RAG_CONTAINER_DATA_DIR"
   [[ -n "$binds" ]] && printf 'BindPaths=%s\n' "$binds"
-  [[ -n "$hide" ]] && printf '%s\n' "$hide"
   return 0
 }
 
-# The lines of ai_unit_sandbox_lines that hide what lies outside the data
-# directory: the FUSE mount's parent and the storage set elsewhere. Worked out
-# once for all the units (with one warning for what cannot be hidden).
+# True when a unit may hide the directory <path> as a whole, which only a place
+# in the table below may be: where storage is put (a mount, a disk, a share,
+# a home), not the system's own directories. It may be hidden (unit_may_hide),
+# it is not inside what the units run from or write to either, it is there
+# (systemd makes a mount point that is missing, on the host's disk), and it is
+# in one of these.
+unit_may_hide_parent() {
+  local path="$1" needed place
+  unit_may_hide "$path" && [[ -d "$path" ]] || return 1
+  for needed in "$RAG_CONTAINER_DATA_DIR" /opt/rag-system "$RAG_STATE_DIR" "$RAG_AI_HOME" \
+    "$RAG_INDEX_HOME" /run /usr /etc /bin /sbin /lib /lib64 /proc /sys /dev /tmp /var/tmp; do
+    [[ "$path" == "$needed"/* ]] && return 1
+  done
+  # (RAG_STORAGE_HIDE_PLACES replaces the table: the test of this function.)
+  for place in ${RAG_STORAGE_HIDE_PLACES:-/mnt /media /srv /data /storage /home}; do
+    [[ "$path" == "$place" || "$path" == "$place"/* ]] && return 0
+  done
+  return 1
+}
+
+# The lines of storage-hide.conf: what lies outside the data directory, out of
+# the AI units' sight. The FUSE mount's parent; the storage set elsewhere
+# (FS_BACKENDS, FS_SYSTEM_CONFIG_DB), by the directory that holds it, which a
+# place the table allows (unit_may_hide_parent) hides whole, so that storage
+# put beside it later is hidden too (security-review-2026-10-10.md SD-54), else
+# by its own name; a database by its own name. One that cannot be hidden at all
+# is said so. Worked out once for all the units.
 ai_unit_hide_lines() {
-  local mount_point="${FS_MOUNT_POINT:-/mnt/rag}" mount_parent path
+  local mount_point="${FS_MOUNT_POINT:-/mnt/rag}" mount_parent entry kind path parent line pass
+  local -a covered=() entries=()
   mount_parent="$(dirname "$mount_point")"
   if [[ "$mount_point" == "$RAG_CONTAINER_DATA_DIR"/* ]]; then
     :
   elif unit_may_hide "$mount_parent"; then
     printf 'TemporaryFileSystem=%s:ro\n' "$mount_parent"
+    covered+=("$mount_parent")
   else
     log "WARNING: FS_MOUNT_POINT の親 ($mount_parent) は隠せないので、AI のサービスから FUSE のマウントが見える" >&2
   fi
-  while IFS= read -r path; do
-    if unit_may_hide "$path"; then
-      printf 'InaccessiblePaths=-%s\n' "$path"
-    else
-      log "WARNING: $path は AI のサービスから隠せない (サービスが使う場所を含むか、systemd が読めない文字がある)" >&2
-    fi
-  done < <(storage_paths_outside_data_dir)
+  mapfile -t entries < <(storage_paths_outside_data_dir)
+  # The directories first, so that a database file inside one that is hidden
+  # whole is not named again.
+  for pass in d f; do
+    for entry in "${entries[@]}"; do
+      kind="${entry%% *}"
+      path="${entry#* }"
+      [[ "$kind" == "$pass" ]] || continue
+      # Under a directory that is hidden whole already.
+      for parent in "${covered[@]}"; do
+        [[ "$path" == "$parent" || "$path" == "$parent"/* ]] && continue 2
+      done
+      parent="$(dirname "$path")"
+      if [[ "$kind" == d ]] && unit_may_hide_parent "$parent"; then
+        line="TemporaryFileSystem=${parent}:ro"
+        covered+=("$parent")
+      elif unit_may_hide "$path"; then
+        line="InaccessiblePaths=-${path}"
+      else
+        log "WARNING: $path は AI のサービスから隠せない (サービスが使う場所を含むか、systemd が読めない文字がある)" >&2
+        continue
+      fi
+      printf '%s\n' "$line"
+    done
+  done
   return 0
+}
+
+# The units that hide the storage (ai_unit_hide_lines): Ollama, the embedding
+# server, the index worker, the AI services and the converter broker's run.
+# One that this host does not have (an AI node has no index worker) is left out
+# when the files are written.
+ai_hiding_units() {
+  printf '%s\n' ollama rag-llama-embedding rag-index-worker rag-yomitoku rag-face rag-clip rag-whisper 'rag-convert@'
+}
+
+# Write storage-hide.conf (a drop-in) for each of those units, or for the ones
+# named. With --restart, a unit whose file changed and that is running is
+# restarted: systemd reads a drop-in when it starts the unit, so storage the
+# admin adds to the settings is hidden from the AI units only then. The
+# broker's run starts anew each time, and needs none. Run by the setup, and by
+# the backend whenever its settings are saved or it starts
+# (/usr/local/lib/rag-system/apply-storage-hide, install_storage_hide_tool),
+# from the same functions.
+apply_storage_hide() {  # [--restart] [unit...]
+  local restart=false
+  if [[ "${1:-}" == "--restart" ]]; then
+    restart=true
+    shift
+  fi
+  (
+    flock 9
+    apply_storage_hide_locked "$restart" "$@"
+  ) 9>"${RAG_STORAGE_HIDE_LOCK:-/run/rag-storage-hide.lock}"
+}
+
+apply_storage_hide_locked() {  # <restart: true|false> [unit...]
+  local restart="$1" unit_dir="${RAG_UNIT_DIR:-/etc/systemd/system}" hide unit conf new
+  shift
+  local -a units=("$@") changed=()
+  [[ ${#units[@]} -gt 0 ]] || mapfile -t units < <(ai_hiding_units)
+  hide="$(ai_unit_hide_lines)"
+  new="[Service]"$'\n'"${hide:+$hide$'\n'}"
+  for unit in "${units[@]}"; do
+    [[ -e "$unit_dir/$unit.service" ]] || continue
+    conf="$unit_dir/$unit.service.d/storage-hide.conf"
+    if [[ -f "$conf" && "$(cat "$conf"; echo x)" == "${new}x" ]]; then
+      continue
+    fi
+    install -d -o root -g root -m 0755 "$unit_dir/$unit.service.d"
+    printf '%s' "$new" >"$conf.new"
+    chmod 0644 "$conf.new"
+    mv -f "$conf.new" "$conf"
+    changed+=("$unit")
+  done
+  [[ ${#changed[@]} -gt 0 ]] || return 0
+  systemctl daemon-reload
+  [[ "$restart" == "true" ]] || return 0
+  for unit in "${changed[@]}"; do
+    [[ "$unit" == *@ ]] && continue
+    systemctl try-restart "$unit.service" ||
+      log "WARNING: $unit を起動し直せなかった。次の起動から、足した置き場が隠れる"
+  done
+  return 0
+}
+
+# What the backend runs after its settings are saved (and when it starts): the
+# functions above as they are, with the paths of this setup. The backend hands
+# it FS_BACKENDS (the directories and databases of the storage), FS_MOUNT_POINT
+# and FS_SYSTEM_CONFIG_DB in its environment.
+install_storage_hide_tool() {
+  local dir=/usr/local/lib/rag-system tool=/usr/local/lib/rag-system/apply-storage-hide
+  install -d -o root -g root -m 0755 "$dir"
+  {
+    printf '#!/usr/bin/env bash\n# Written by async-setup.sh (install_storage_hide_tool); the next setup writes it again.\nset -euo pipefail\n'
+    printf 'RAG_CONTAINER_DATA_DIR=%q\nRAG_STATE_DIR=%q\nRAG_AI_HOME=%q\nRAG_INDEX_HOME=%q\n' \
+      "$RAG_CONTAINER_DATA_DIR" "$RAG_STATE_DIR" "$RAG_AI_HOME" "$RAG_INDEX_HOME"
+    printf ': "${FS_MOUNT_POINT:=%s}"\n' "${FS_MOUNT_POINT:-/mnt/rag}"
+    printf 'log() { printf "%%s\\n" "$*" >&2; }\n'
+    declare -f unit_may_hide unit_may_hide_parent storage_paths_outside_data_dir ai_unit_hide_lines \
+      ai_hiding_units apply_storage_hide apply_storage_hide_locked
+    printf 'apply_storage_hide "$@"\n'
+  } >"$tool.new"
+  chown root:root "$tool.new"
+  chmod 0755 "$tool.new"
+  mv -f "$tool.new" "$tool"
 }
 
 # Who may connect to what, on the loopback. The services here ask for no key
@@ -4978,8 +5105,7 @@ write_systemd_services() {
   local ai_user_lines index_user_lines
   ai_user_lines="$(ai_service_user_lines "$RAG_AI_USER")"
   index_user_lines="$(ai_service_user_lines "$RAG_INDEX_USER")"
-  local data="$RAG_CONTAINER_DATA_DIR" hide
-  hide="$(ai_unit_hide_lines)"
+  local data="$RAG_CONTAINER_DATA_DIR"
   local rag_ai_after rag_ai_wants backend_exec ai_workdir ai_exec
   local rag_index_after rag_index_wants rag_index_workdir rag_index_exec
   local llama_embedding_exec convert_run_exec convert_clients
@@ -5044,7 +5170,7 @@ RestartSec=5
 # Hardening: no key in its environment but its own (LLAMA_API_KEY), nothing
 # of the data directory, and it writes only the launcher's record
 # (security-review-2026-10-06.md SR-16 / SR-37 / SR-74).
-$(ai_unit_sandbox_lines "$RAG_AI_HOME" "" "-/run/rag-system/native-backends/llama" "$hide")
+$(ai_unit_sandbox_lines "$RAG_AI_HOME" "" "-/run/rag-system/native-backends/llama")
 
 [Install]
 WantedBy=multi-user.target
@@ -5111,7 +5237,7 @@ RestartSec=5
 # and the whisper.cpp log (logs/native-index, bound over logs/native, so it
 # shares no writable directory with rag-ai). /run/rag-system stays read-only:
 # it only reads the launcher's record there (SR-16).
-$(ai_unit_sandbox_lines "$RAG_INDEX_HOME" "${data}/tmp/index ${data}/logs/native-index:${data}/logs/native" "" "$hide")
+$(ai_unit_sandbox_lines "$RAG_INDEX_HOME" "${data}/tmp/index ${data}/logs/native-index:${data}/logs/native" "")
 
 [Install]
 WantedBy=multi-user.target
@@ -5142,7 +5268,7 @@ RestartSec=5
 # Hardening: model caches live under the service user's HOME (/var/lib/rag-ai:
 # ~/.cache, ~/.insightface), so HOME stays writable; the rest of the system
 # does not, and the data directory is empty to them (SR-16).
-$(ai_unit_sandbox_lines "$RAG_AI_HOME" "" "" "$hide")
+$(ai_unit_sandbox_lines "$RAG_AI_HOME" "" "")
 
 [Install]
 WantedBy=multi-user.target
@@ -5171,7 +5297,7 @@ RestartSec=5
 # Hardening: the AI token is its only key (SR-37). It writes the media it is
 # sent (tmp/whisper), the whisper.cpp log (logs/native) and whisper's state
 # (SR-16).
-$(ai_unit_sandbox_lines "$RAG_AI_HOME" "${data}/tmp/whisper ${data}/logs/native" "-/run/rag-system/native-backends/whisper" "$hide")
+$(ai_unit_sandbox_lines "$RAG_AI_HOME" "${data}/tmp/whisper ${data}/logs/native" "-/run/rag-system/native-backends/whisper")
 
 [Install]
 WantedBy=multi-user.target
@@ -5257,7 +5383,7 @@ TasksMax=${FS_CONVERTER_TASKS_MAX:-2048}
 MemoryMax=${FS_CONVERTER_MEMORY_MAX:-8G}
 RuntimeMaxSec=4h
 TemporaryFileSystem=${data}:ro
-${hide}
+# What lies outside the data directory: storage-hide.conf (SD-54).
 EOF
 
   if [[ "${DEV_MODE:-false}" == "true" ]]; then
@@ -5318,6 +5444,12 @@ EOF
   else
     systemctl disable --now rag-frontend-dev >/dev/null 2>&1 || true
   fi
+
+  # What lies outside the data directory, hidden from these units by a drop-in
+  # of each (SD-54). The backend runs the same code again, through the tool,
+  # when storage is added in the settings; the units are started below.
+  [[ "${RAG_NODE_ROLE:-full}" == "ai" ]] || install_storage_hide_tool
+  apply_storage_hide
 
   write_loopback_guard
   start_loopback_guard

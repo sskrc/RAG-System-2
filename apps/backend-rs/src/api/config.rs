@@ -693,6 +693,12 @@ pub async fn update_config(
         mount_point: state.mount_point.clone(),
         ..cfg.clone()
     });
+    // And from the AI units, which read their drop-in when they start: it is
+    // written again and the ones it changed restart (SD-54).
+    crate::common::ai_unit_storage::hide_storage_from_ai_units(&crate::common::config::Config {
+        mount_point: state.mount_point.clone(),
+        ..cfg.clone()
+    });
 
     // Same reason as the audit level: the FUSE layer consults this without a
     // remount, so toggling auth here must move the no-auth admin grant with it

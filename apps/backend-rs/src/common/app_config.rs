@@ -384,11 +384,13 @@ mod tests {
     fn ollama_runs_in_the_ai_units_sandbox() {
         let script = repo_file("../../async-setup.sh");
         assert!(script.contains(
-            "cat >/etc/systemd/system/ollama.service.d/sandbox.conf <<EOF\n[Service]\n$(ai_unit_sandbox_lines /usr/share/ollama \"$OLLAMA_MODELS\" \"\" \"$(ai_unit_hide_lines)\")\nEOF\n"
+            "cat >/etc/systemd/system/ollama.service.d/sandbox.conf <<EOF\n[Service]\n$(ai_unit_sandbox_lines /usr/share/ollama \"$OLLAMA_MODELS\" \"\")\nEOF\n"
         ));
         let install = script.split("\ninstall_ollama() {\n").nth(1).expect("install_ollama");
         let install = &install[..install.find("\n}\n").unwrap()];
         assert!(install.find("sandbox.conf").unwrap() < install.find("systemctl restart ollama").unwrap());
+        // What lies outside the data directory is its drop-in too (SD-54).
+        assert!(install.find("  apply_storage_hide ollama\n").unwrap() < install.find("systemctl restart ollama").unwrap());
     }
 
     /// Ollama asks for no key: the gateway passes inference and pull only,

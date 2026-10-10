@@ -17,10 +17,10 @@
 | 7 | 認証とセッション | 8 | 7 |
 | 8 | AI チャット | 11 | 11 |
 | 9 | 写真 | 9 | 9 |
-| 10 | ストレージ・FUSE | 6 | 5 |
+| 10 | ストレージ・FUSE | 6 | 6 |
 | 11 | ビューアのパーサ | 14 | 14 |
 | 12 | 構築と配置 | 3 | 3 |
-| 計 | | 95 | 93 |
+| 計 | | 95 | 94 |
 
 ## 進め方
 
@@ -217,7 +217,7 @@
 | SD-57 | low | FUSE の setxattr でも、DAV: の名前は displayname 以外を断り、名前空間は空でなく xmlns・xml の予約でないものに限る (PROPPATCH と同じ表) | ✅ |
 | SD-58 | low | Google Drive の parent_id には、マウントの内側と確かめた親だけを使う。drive_id_for_ino で引く ino も、内側と確かめた id に限る | ✅ |
 | SD-59 | low | Google Drive の項目名を一覧に出す前に validate_component_name で確かめ、外れるものは置き換えた表示名にする (lookup も同じ写像で引く) | ✅ |
-| SD-54 | low | AI のユニットは、置き場を許可の表で足す形 (親ごと TemporaryFileSystem で隠す) にする。設定の保存で置き場が増えたら、ユニットの drop-in を書き直して起動し直す | ⬜ |
+| SD-54 | low | AI のユニットは、置き場を許可の表で足す形 (親ごと TemporaryFileSystem で隠す) にする。設定の保存で置き場が増えたら、ユニットの drop-in を書き直して起動し直す | ✅ |
 
 ## 段 11: ビューアのパーサ
 
