@@ -2784,6 +2784,10 @@ pub async fn get_file_thumbnail(
 /// were collected with no bound, by walking the whole tree below the chosen
 /// folders on the async runtime (PA-202).
 const ZIP_MAX_FILES: usize = 50_000;
+/// Most items (files and folders) one ZIP download may be asked for. Each is
+/// resolved with its own lookups before the file count limit is reached, and a
+/// request body of 1 MiB holds tens of thousands of them.
+pub(crate) const ZIP_MAX_SELECTION: usize = 10_000;
 const ZIP_MAX_BYTES: u64 = 64 * 1024 * 1024 * 1024;
 
 /// What a ZIP download collects so far, against its bounds.
@@ -2991,6 +2995,27 @@ mod zip_collection_tests {
 }
 
 #[cfg(test)]
+mod zip_selection_tests {
+    use super::*;
+
+    /// A selection past the cap is refused before anything is looked up.
+    #[tokio::test]
+    async fn a_selection_past_the_cap_is_refused() {
+        let state = crate::api::test_support::test_state();
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert("X-User-ID", "1000".parse().unwrap());
+        let response = download_batch(
+            headers,
+            State(state),
+            Json(DownloadBatchRequest { ids: vec![1; ZIP_MAX_SELECTION + 1] }),
+        )
+        .await
+        .into_response();
+        assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    }
+}
+
+#[cfg(test)]
 mod zip_entry_name_tests {
     use super::*;
 
@@ -3044,6 +3069,9 @@ pub async fn download_batch(
     Json(payload): Json<DownloadBatchRequest>,
 ) -> impl IntoResponse {
     let uid = extract_uid(&headers);
+    if payload.ids.len() > ZIP_MAX_SELECTION {
+        return (StatusCode::PAYLOAD_TOO_LARGE, "Too many items selected for one ZIP").into_response();
+    }
     let roots: Vec<(u64, Option<String>)> = payload.ids.into_iter().map(|id| (id, None)).collect();
     // One of a few ZIP streams at a time per requester (SD-3).
     let Some(slot) = crate::common::heavy_read::enter_stream().await else {

@@ -4160,6 +4160,10 @@ pub async fn post_public_share_download_selection(
     Json(payload): Json<PublicDownloadSelectionRequest>,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     let PublicDownloadSelectionRequest { uuids, paths } = payload;
+    // Each is resolved with lookups of its own, for anyone with the link.
+    if uuids.len().max(paths.len()) > crate::api::files::ZIP_MAX_SELECTION {
+        return Err((StatusCode::PAYLOAD_TOO_LARGE, "Too many items selected for one ZIP".to_string()));
+    }
     let uuids = uuids
         .into_iter()
         .map(|uuid| uuid.trim().to_string())
