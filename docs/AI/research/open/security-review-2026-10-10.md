@@ -14,14 +14,14 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 85 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 84 件。
 
 ## 件数
 
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
 | critical | 0 | — |
-| high | 2 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
+| high | 1 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
 | medium | 33 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
 | low | 50 | — |
 
@@ -145,24 +145,6 @@ list_archive と extract_archive_entry は sevenz_rust2::ArchiveReader::open で
 手で確かめたこと: sevenz-rust2 0.22.2 の reader.rs:379-397 は、圧縮されたヘッダを宣言の大きさまで take().read_to_end で読む (事前には確保しないが、実際に展開した分だけ伸びる)。lzma-rust2 0.20.1 の lz_decoder.rs:46-58 は、辞書を宣言の大きさで try_reserve_exact し、resize で 0 を書く。呼び手は開く前に大きさもヘッダも見ない。high のままにした理由: 数 KB の .7z 1 つと要求 1 本で、root のバックエンドが数 GiB を確保する。置けるのは一般ユーザーと書き込みの共有の受け手 (アカウント不要) で、開くのは共有リンクの受け手でもよい。前回、自分の共有の細工した .db を medium とした SC-7 は、1 要求の重さが CPU と時間だった。こちらは 1 要求でプロセスごと落ちうる。
 
 元の候補: FILES-2
-
-### SD-4 zip_open は中央ディレクトリの件数だけを見て大きさを見ないので、名前・extra・comment の長い項目を並べた zip は 1 回開くだけでファイルの約 3 倍のメモリを取り、門の無い ROM の判定と Gerber の走査から並列に開かせられる
-
-- 攻撃者: 共有リンクの受け手 (書き込みの共有ならアカウント不要) / 一般ユーザー
-- 場所: `apps/backend-rs/src/common/zip_open.rs:42-54`、`apps/backend-rs/src/api/files.rs:743`、`apps/backend-rs/src/api/files.rs:853`、`apps/backend-rs/src/api/files.rs:3049`、`apps/backend-rs/src/common/metadata_extractor.rs:201`、`apps/backend-rs/src/api/shares.rs:3939-3951`、`apps/backend-rs/src/api/shares.rs:4072-4175`
-- 既知: SR-33 (zip_open) の修正の範囲の外
-
-claim: SR-33 の zip_open (common/zip_open.rs:1-11・42-54) は『1 項目およそ 200 バイトの記録』を前提に件数 (MAX_ENTRIES 20 万、MIN_ENTRY_BYTES 76 バイト/件) だけを断る。zip 8.6.0 は ZipArchive::new で中央ディレクトリを全部読み、項目ごとに名前 (最大 64 KiB)・extra (64 KiB)・comment (64 KiB) を持つ: read.rs:523-525 で 3 つを読み、526-534 で名前と comment を Box<str> に写し、552-556 で file_name・file_name_raw・extra_field を残し、read/zip_archive.rs:51 で file_name_raw.clone() を索引の鍵にする (名前は 3 つ写しがある)。中央ディレクトリはファイルの中にあればよいので、名前の長い項目だけの zip (1 GiB なら 64 KiB の名前を約 1.6 万件) は zip_open の検査を通り、1 回の open でファイルの大きさの約 3 倍を確保する。evidence: 開く所は files.rs:743 (一覧、ARCHIVE_LIST_SLOTS 2 だが SD-1 で外れる)・files.rs:853 (ROM の判定、門なし、files.rs:1785)・files.rs:3049 (取り出し、heavy_read 4 枠、4 本で 12 GiB 相当)・metadata_extractor.rs:201 (Gerber の走査、門なし、rich-metadata の GET ごと)。いずれも公開共有の URL から届く (shares.rs:1754・1758・1738・1770)。共有へのアップロードは 1 ファイル 1 GiB (BODY_LIMIT_FILE)、共有ごと 10 GiB まで。アカウント持ちは FUSE・WebDAV・チャンクでさらに大きいファイルを置ける。backend の unit に MemoryMax は無い。fix の方向: zip_open で中央ディレクトリの大きさ (EOCD の directory size) にも上限を掛け、ROM の判定と Gerber の走査を門に入れる。
-
-影響: 細工した .zip が書き込みの共有にアップロードされるか共有の中にあれば、共有リンクの URL を知る人が ROM の判定などを並べるだけで、1 本あたりファイルの約 3 倍のメモリを取らせてバックエンドを OOM にできる。
-
-検証: 検証役が読み直す途中で見つけた。
-
-手で確かめたこと: zip_open.rs:42-54 の検査は件数と「件数×76 バイト≦大きさ」だけだった。zip 8.6.0 の read.rs:523-556 は項目ごとに名前・拡張欄・注釈を長さどおりに読み、名前と注釈を Box<str> に写して、生の名前と一緒に残す。
-
-補足 (SHARE-V1 から、同じ根の重複としてまとめた): claim: SR-33 の zip_open (common/zip_open.rs:19-55) は MAX_ENTRIES=200_000 と claimed×MIN_ENTRY_BYTES(76)≦size だけを検査し、コメント (zip_open.rs:19『a few tens of MB of zip's records』) は 1 項目を小さな固定の大きさとみている。だが 1 項目の中央の記録は名前・拡張欄・注釈がそれぞれ最大 65535 バイトで、zip 8.6.0 は ZipArchive::new の中で全項目を読み切って保持する。evidence: zip-8.6.0 src/read.rs:523-535 で file_name_raw・extra_field・file_comment_raw を長さどおりに確保し、file_name と file_comment を UTF-8 に直して別に持つ (UTF-8 の旗が無ければ cp437.rs:17-31 で 0x80 以上の 1 バイトを 2〜3 バイトの文字に、旗があれば不正なバイトを U+FFFD の 3 バイトに)。read/zip_archive.rs:47-51 は file_name_raw をもう 1 度複製して IndexMap の鍵にする。中央ディレクトリの大きさの上限はクレートにも無い (spec.rs の central_directory_size は検査に使われない)。したがって名前を長くした記録で中央ディレクトリを埋めた ZIP は、1 回の open でファイルの大きさの約 5 倍 (名前の生 2 回 + 変換後の最大 3 倍) を確保する。共有へのアップロード 1 本は BODY_LIMIT_FILE=1 GiB (api/mod.rs:215)、量の上限は 10 GiB。入口 (どれもファイルの大きさの上限を見ない): /archive/contents (shares.rs:4106-4117 → files.rs:1693-1726 list_archive → files.rs:737-751 list_zip_entries。同時 2 本の枠は SD-1 のとおり切断で外れる。一覧の 1 万件・8 MiB の上限は open の後にしか効かない)、/archive/extract (shares.rs:4072-4104 → files.rs:3049 extract_archive_entry。重い読みの門 4 枠の中だが、札は 1 本の量を抑えないので 4 本で約 20 倍。SD-6 のとおり読まない相手には持ち続けられる)、/rom/detect (shares.rs:4163-4175 → files.rs:1740-1793、門なし、files.rs:853。ROM の拡張子の名前は standard_rom_candidates にもう 1 度複製)、/metadata/rich の .zip (shares.rs:3939-3951 → metadata_extractor.rs:98・199-205、門なし、名前を Vec<String> にもう 1 度複製)。backend のユニットに MemoryMax は無い (async-setup.sh の MemoryMax は変換器の 4801 だけ)。SD-1 (枠の持ち方)・SD-2 (7z のヘッダの展開量)・SD-6 (札の保持)・SD-8 (ROM と rich-metadata に門が無い) とは根が別で、どれを直しても 1 回の open の量は抑えられない。ほかの形式は確かめた: CAB は cab-0.5.0 string.rs:7-23 が名前を 255 バイトで切る、7z の件数は sevenz-rust2 reader.rs:520 の bounded_count でヘッダの大きさに縛られる (ヘッダの展開量は SD-2)、tar は CappedReader の 256 MiB (SR-28)。直し方の方向: zip_open で EOCD の central_directory_size (または名前・拡張欄・注釈の合計) に上限 (数十 MiB) を置き、超える ZIP は開かない。
-
-元の候補: FILES-V1, SHARE-V1
 
 ## medium
 

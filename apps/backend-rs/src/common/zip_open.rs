@@ -1,4 +1,5 @@
-//! The one way this crate opens a ZIP (security-review-2026-10-06.md SR-33).
+//! The one way this crate opens a ZIP (security-review-2026-10-06.md SR-33,
+//! security-review-2026-10-10.md SD-4).
 //!
 //! `ZipArchive::new` reserves a record (about 200 bytes) for every entry the
 //! end of the central directory claims, before it reads any of them. zip's
@@ -13,11 +14,33 @@
 //! takes the first one that holds together. This reads every candidate near
 //! the end and goes by the largest claim among them, so it never judges by
 //! a smaller count than zip would use.
+//!
+//! The count alone does not bound what `ZipArchive::new` takes. Each entry's
+//! name, extra field and comment may be 64 KiB, zip keeps the name three
+//! times over, and a file of 1 GiB filled with such entries made one open take
+//! about three times the file in memory (SD-4). zip does not look at the
+//! central directory's declared size (it looks for the first entry header at
+//! or after the offset the end record names, then reads the claimed number of
+//! entries one after the other), so a cap on the declared size alone is
+//! bypassed by declaring a small one. So the entries are walked here the way
+//! zip walks them, adding up what they hold, and a directory past
+//! [`MAX_DIRECTORY_BYTES`] is not opened. The declared size is refused too,
+//! for an archive that says honestly how big it is.
 
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{BufReader, Read, Seek, SeekFrom};
 
 /// The most entries a ZIP may list: a few tens of MB of zip's records.
 pub const MAX_ENTRIES: u64 = 200_000;
+/// The most the central directory may take in the file (every entry's header,
+/// name, extra field and comment). zip holds each name three times over, so an
+/// open takes up to a few times this.
+pub const MAX_DIRECTORY_BYTES: u64 = 32 * 1024 * 1024;
+const CENTRAL_HEADER_SIGNATURE: [u8; 4] = [0x50, 0x4b, 0x01, 0x02];
+const CENTRAL_HEADER_LEN: usize = 46;
+/// How far past the offset an end record names zip is let look for the first
+/// entry header (it looks for the first one, so the bytes in front of the
+/// archive - a self-extractor's stub - are searched through).
+const HEADER_SEARCH_WINDOW: u64 = 64 * 1024 * 1024;
 /// The least room one entry takes in the file: a local header and a central
 /// one, with an empty name.
 const MIN_ENTRY_BYTES: u64 = 30 + 46;
@@ -37,18 +60,87 @@ const TAIL_WINDOW: u64 = EOCD_LEN as u64 + u16::MAX as u64 + 64 * 1024;
 const EOCD64_WINDOW: u64 = 4 * 1024 * 1024;
 
 /// `reader` as a ZIP, once its end records claim no more entries than it can
-/// hold.
+/// hold and its central directory is no larger than [`MAX_DIRECTORY_BYTES`].
 pub fn open<R: Read + Seek>(mut reader: R) -> Result<zip::ZipArchive<R>, String> {
     let size = reader.seek(SeekFrom::End(0)).map_err(|error| error.to_string())?;
-    let claimed = claimed_entries(&mut reader, size)?;
+    let claims = claims(&mut reader, size)?;
+    let claimed = claims.iter().map(|claim| claim.count).max().unwrap_or(0);
     if claimed > MAX_ENTRIES {
         return Err(format!("the ZIP claims {claimed} entries; more than {MAX_ENTRIES} are not opened"));
     }
     if claimed.saturating_mul(MIN_ENTRY_BYTES) > size {
         return Err(format!("the ZIP claims {claimed} entries, more than its {size} bytes can hold"));
     }
+    for claim in &claims {
+        if claim.declared_size > MAX_DIRECTORY_BYTES {
+            return Err(format!(
+                "the ZIP's central directory is {} bytes; more than {MAX_DIRECTORY_BYTES} are not opened",
+                claim.declared_size
+            ));
+        }
+        if let Some(start) = claim.start {
+            check_directory(&mut reader, start, claim.count)?;
+        }
+    }
     reader.seek(SeekFrom::Start(0)).map_err(|error| error.to_string())?;
     zip::ZipArchive::new(reader).map_err(|error| error.to_string())
+}
+
+/// What one end record leads zip to: how many entries, where it starts
+/// reading them (when it can be told), and the directory size it declares.
+struct Claim {
+    count: u64,
+    start: Option<u64>,
+    declared_size: u64,
+}
+
+/// Walk the entries zip would read from `start`, up to `count` of them, and
+/// refuse the directory when their headers, names, extra fields and comments
+/// add up to more than [`MAX_DIRECTORY_BYTES`]. A header that is not one ends
+/// the walk quietly: zip refuses such an archive itself.
+fn check_directory<R: Read + Seek>(reader: &mut R, start: u64, count: u64) -> Result<(), String> {
+    let mut walker = BufReader::with_capacity(64 * 1024, reader);
+    walker.seek(SeekFrom::Start(start)).map_err(|error| error.to_string())?;
+    let mut total = 0u64;
+    for _ in 0..count {
+        let mut header = [0u8; CENTRAL_HEADER_LEN];
+        if walker.read_exact(&mut header).is_err() || header[..4] != CENTRAL_HEADER_SIGNATURE {
+            return Ok(());
+        }
+        let variable = u16_at(&header, 28) + u16_at(&header, 30) + u16_at(&header, 32);
+        total += CENTRAL_HEADER_LEN as u64 + variable;
+        if total > MAX_DIRECTORY_BYTES {
+            return Err(format!(
+                "the ZIP's central directory holds more than {MAX_DIRECTORY_BYTES} bytes of entries; it is not opened"
+            ));
+        }
+        if walker.seek_relative(variable as i64).is_err() {
+            return Ok(());
+        }
+    }
+    Ok(())
+}
+
+/// Where the first entry header is, looking from `from` up to `end`, as zip
+/// looks for it. `None` when there is none within the search window.
+fn first_central_header<R: Read + Seek>(reader: &mut R, from: u64, end: u64) -> Result<Option<u64>, String> {
+    let end = end.min(from.saturating_add(HEADER_SEARCH_WINDOW));
+    let mut at = from;
+    const BLOCK: usize = 64 * 1024;
+    while at < end {
+        let len = ((end - at) as usize).min(BLOCK + 3);
+        let block = read_at(reader, at, len)?;
+        if let Some(found) = block.windows(4).position(|window| window == CENTRAL_HEADER_SIGNATURE) {
+            return Ok(Some(at + found as u64));
+        }
+        if block.len() < len || len <= 3 {
+            break;
+        }
+        // The next block starts 3 bytes early, so a signature that straddles
+        // the boundary is found.
+        at += (len - 3) as u64;
+    }
+    Ok(None)
 }
 
 fn read_at<R: Read + Seek>(reader: &mut R, offset: u64, len: usize) -> Result<Vec<u8>, String> {
@@ -71,11 +163,12 @@ fn u64_at(bytes: &[u8], at: usize) -> u64 {
     u64::from_le_bytes(word)
 }
 
-/// The largest entry count any end record near the end of the file claims.
-fn claimed_entries<R: Read + Seek>(reader: &mut R, size: u64) -> Result<u64, String> {
+/// What every end record near the end of the file leads zip to.
+fn claims<R: Read + Seek>(reader: &mut R, size: u64) -> Result<Vec<Claim>, String> {
     let tail_start = size.saturating_sub(TAIL_WINDOW);
     let tail = read_at(reader, tail_start, (size - tail_start) as usize)?;
-    let mut claimed = None;
+    let mut claims = Vec::new();
+    let mut found_end_record = false;
     for at in (0..tail.len().saturating_sub(EOCD_LEN - 1)).rev() {
         if tail[at..at + 4] != EOCD_SIGNATURE {
             continue;
@@ -86,46 +179,69 @@ fn claimed_entries<R: Read + Seek>(reader: &mut R, size: u64) -> Result<u64, Str
         if position + EOCD_LEN as u64 + u16_at(record, 20) > size {
             continue;
         }
+        found_end_record = true;
         // 0xFFFF says "see the ZIP64 record"; zip then takes that record's.
         let count16 = u16_at(record, 8).max(u16_at(record, 10));
-        let count = match zip64_claim(reader, position)? {
-            Some(count64) if count16 == u16::MAX as u64 => count64,
-            Some(count64) => count16.max(count64),
-            None => count16,
-        };
-        claimed = Some(claimed.unwrap_or(0).max(count));
+        let records = zip64_records(reader, position)?;
+        if records.is_empty() {
+            let relative_offset = u32_at(record, 16);
+            let start = if count16 > 0 && relative_offset < position {
+                first_central_header(reader, relative_offset, position)?
+            } else {
+                None
+            };
+            claims.push(Claim { count: count16, start, declared_size: u32_at(record, 12) });
+        }
+        for found in records {
+            let count = if count16 == u16::MAX as u64 { found.count } else { count16.max(found.count) };
+            claims.push(Claim { count, start: found.start, declared_size: found.declared_size });
+        }
     }
-    claimed.ok_or_else(|| "no end of central directory near the end of the file".to_string())
+    if found_end_record {
+        Ok(claims)
+    } else {
+        Err("no end of central directory near the end of the file".to_string())
+    }
 }
 
-/// The largest count of the ZIP64 end records the locator before the end
-/// record at `eocd_position` can lead zip to, if there is a locator.
-fn zip64_claim<R: Read + Seek>(reader: &mut R, eocd_position: u64) -> Result<Option<u64>, String> {
+fn u32_at(bytes: &[u8], at: usize) -> u64 {
+    u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]) as u64
+}
+
+/// The ZIP64 end records the locator before the end record at `eocd_position`
+/// can lead zip to, if there is a locator.
+fn zip64_records<R: Read + Seek>(reader: &mut R, eocd_position: u64) -> Result<Vec<Claim>, String> {
     let Some(locator_position) = eocd_position.checked_sub(LOCATOR_LEN as u64) else {
-        return Ok(None);
+        return Ok(Vec::new());
     };
     let locator = read_at(reader, locator_position, LOCATOR_LEN)?;
     if locator.len() < LOCATOR_LEN || locator[..4] != LOCATOR_SIGNATURE {
-        return Ok(None);
+        return Ok(Vec::new());
     }
     let named = u64_at(&locator, 8);
     if named >= locator_position {
         // zip refuses this locator.
-        return Ok(None);
+        return Ok(Vec::new());
     }
     if locator_position - named > EOCD64_WINDOW {
         return Err("the ZIP64 end record is too far from where its locator says".to_string());
     }
     let region = read_at(reader, named, (locator_position - named) as usize)?;
-    let mut claimed = None;
+    let mut found = Vec::new();
     for at in 0..region.len().saturating_sub(EOCD64_LEN - 1) {
         if region[at..at + 4] == EOCD64_SIGNATURE {
             let record = &region[at..at + EOCD64_LEN];
-            let count = u64_at(record, 24).max(u64_at(record, 32));
-            claimed = Some(claimed.unwrap_or(0).max(count));
+            // zip reads the entries from the offset the record names, moved by
+            // how far this record is from where the locator said it would be.
+            let shifted = at as u64;
+            found.push(Claim {
+                count: u64_at(record, 24).max(u64_at(record, 32)),
+                start: u64_at(record, 48).checked_add(shifted),
+                declared_size: u64_at(record, 40),
+            });
         }
     }
-    Ok(claimed)
+    Ok(found)
 }
 
 #[cfg(test)]
@@ -213,6 +329,94 @@ mod tests {
         bytes.extend(&small);
         let error = open(Cursor::new(bytes)).unwrap_err();
         assert!(error.contains("claims 1000000 entries"), "{error}");
+    }
+
+    /// A ZIP of `count` empty entries whose names are `name_len` bytes long.
+    fn zip_of_names(count: usize, name_len: usize) -> Vec<u8> {
+        let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        for n in 0..count {
+            let mut name = format!("{n:08}");
+            name.push_str(&"x".repeat(name_len.saturating_sub(name.len())));
+            writer.start_file(name, options).unwrap();
+        }
+        writer.finish().unwrap().into_inner()
+    }
+
+    /// SD-4: names of 60 KB each, in a directory past the cap. The count is
+    /// small and the file is no bigger than its entries, so only the size of
+    /// the directory says what it would take.
+    #[test]
+    fn a_directory_of_long_names_is_refused() {
+        let bytes = zip_of_names(600, 60_000);
+        assert!(bytes.len() as u64 > MAX_DIRECTORY_BYTES);
+        let error = open(Cursor::new(bytes)).unwrap_err();
+        assert!(error.contains("central directory"), "{error}");
+    }
+
+    /// zip does not look at the directory size the end record declares, so a
+    /// size declared as 0 changes nothing for it - and must change nothing
+    /// here: the entries are measured as they are.
+    #[test]
+    fn a_directory_that_declares_a_small_size_is_measured_all_the_same() {
+        let mut bytes = zip_of_names(600, 60_000);
+        let eocd = bytes.len() - EOCD_LEN;
+        assert_eq!(bytes[eocd..eocd + 4], EOCD_SIGNATURE);
+        bytes[eocd + 12..eocd + 16].copy_from_slice(&0u32.to_le_bytes());
+        // The premise: zip opens it, and reads all of it.
+        let unchecked = zip::ZipArchive::new(Cursor::new(bytes.clone())).unwrap();
+        assert_eq!(unchecked.len(), 600);
+        let error = open(Cursor::new(bytes)).unwrap_err();
+        assert!(error.contains("central directory"), "{error}");
+    }
+
+    /// The honest declaration is refused before the walk.
+    #[test]
+    fn a_declared_size_past_the_cap_is_refused() {
+        let mut bytes = zip_of_names(2, 10);
+        let eocd = bytes.len() - EOCD_LEN;
+        bytes[eocd + 12..eocd + 16].copy_from_slice(&((MAX_DIRECTORY_BYTES + 1) as u32).to_le_bytes());
+        let error = open(Cursor::new(bytes)).unwrap_err();
+        assert!(error.contains("central directory is"), "{error}");
+    }
+
+    /// An archive with a lot of ordinary entries - past 65535, so with ZIP64
+    /// end records - and bytes in front of it (a self-extractor's stub) opens.
+    #[test]
+    fn a_big_zip64_archive_behind_a_stub_opens() {
+        let zip = zip_of_names(70_000, 40);
+        let mut bytes = vec![0xAAu8; 200_000];
+        bytes.extend(&zip);
+        let archive = open(Cursor::new(bytes)).unwrap();
+        assert_eq!(archive.len(), 70_000);
+    }
+
+    /// The same ZIP64 archive with names long enough to pass the cap is
+    /// refused, and the walk starts where zip starts (behind the stub).
+    #[test]
+    fn a_zip64_directory_of_long_names_behind_a_stub_is_refused() {
+        let zip = zip_of_names(66_000, 520);
+        let mut bytes = vec![0xAAu8; 100_000];
+        bytes.extend(&zip);
+        let error = open(Cursor::new(bytes)).unwrap_err();
+        assert!(error.contains("central directory"), "{error}");
+    }
+
+    /// The walk finds the entries of a ZIP64 directory by itself, behind a
+    /// stub and with the declared sizes zeroed.
+    #[test]
+    fn a_zip64_directory_that_declares_nothing_is_still_measured() {
+        let zip = zip_of_names(66_000, 520);
+        let mut bytes = vec![0xAAu8; 100_000];
+        bytes.extend(&zip);
+        let record = bytes.windows(4).rposition(|window| window == EOCD64_SIGNATURE).unwrap();
+        bytes[record + 40..record + 48].copy_from_slice(&0u64.to_le_bytes());
+        let eocd = bytes.len() - EOCD_LEN;
+        bytes[eocd + 12..eocd + 16].copy_from_slice(&0u32.to_le_bytes());
+        // zip itself opens it (and holds all of it), behind the stub.
+        assert_eq!(zip::ZipArchive::new(Cursor::new(bytes.clone())).unwrap().len(), 66_000);
+        let error = open(Cursor::new(bytes)).unwrap_err();
+        assert!(error.contains("holds more than"), "{error}");
     }
 
     #[test]
