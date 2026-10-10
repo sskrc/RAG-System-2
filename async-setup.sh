@@ -927,6 +927,11 @@ source_config() {
   validate_port APP_SERVICE_PORT "$APP_SERVICE_PORT"
   validate_port AUTHENTIK_SERVICE_PORT "$AUTHENTIK_SERVICE_PORT"
   [[ "$APP_SERVICE_PORT" != "$AUTHENTIK_SERVICE_PORT" ]] || die "APP_SERVICE_PORT and AUTHENTIK_SERVICE_PORT must be different"
+  local proxy_port
+  for proxy_port in "$CADDY_PROXY_PORT_APP" "$CADDY_PROXY_PORT_AUTH" "$CADDY_PROXY_PORT_AI"; do
+    [[ "$APP_SERVICE_PORT" != "$proxy_port" && "$AUTHENTIK_SERVICE_PORT" != "$proxy_port" && "${AI_GATEWAY_PORT:-}" != "$proxy_port" ]] ||
+      die "ポート $proxy_port は、LXD の proxy が Caddy へ PROXY ヘッダを送る口 (CADDY_PROXY_PORT_*) に使っています。APP_SERVICE_PORT・AUTHENTIK_SERVICE_PORT・AI_GATEWAY_PORT を変えてください"
+  done
   if [[ -n "$RAG_DATA_DIR" && "$RAG_DATA_DIR" != /* ]]; then
     die "RAG_DATA_DIR must be an absolute host path when set: $RAG_DATA_DIR"
   fi
@@ -3450,8 +3455,8 @@ EOF
 
   # The guard goes in before Ollama starts (and Ollama will not start without
   # it): on a first setup the later write_systemd_services comes after this.
-  write_ollama_guard
-  start_ollama_guard
+  write_loopback_guard
+  start_loopback_guard
   systemctl daemon-reload
   systemctl enable ollama >/dev/null 2>&1 || true
   systemctl restart ollama
@@ -3853,7 +3858,7 @@ EOF
   cat <<EOF
 
 # --- AI gateway: 1 ポート公開、パスでサービス振り分け、共有トークン必須 ---
-http://:${AI_GATEWAY_PORT} {
+http://:${AI_GATEWAY_PORT}, http://:${CADDY_PROXY_PORT_AI} {
     route {
         @healthz path /healthz
         respond @healthz "ok" 200
@@ -4008,28 +4013,46 @@ reload_caddy() {
   systemctl reload caddy || systemctl restart caddy
 }
 
+# The ports Caddy has for the LXD proxy devices, next to the public ones (the
+# host side holds the same numbers: CADDY_PROXY_PORT_* in configure_lxd_proxies'
+# part of the script, and a test keeps the two together). A public port reads
+# no PROXY header; these read one from 127.0.0.1, the address the devices
+# connect from, and the guard (write_loopback_guard) lets only root connect to
+# them (security-review-2026-10-10.md SD-89).
+CADDY_PROXY_PORT_APP=18401
+CADDY_PROXY_PORT_AUTH=18402
+CADDY_PROXY_PORT_AI=18403
+
+# The ports above that this node's Caddy has, one per line.
+caddy_proxy_ports() {
+  if [[ "${RAG_NODE_ROLE:-full}" != "ai" ]]; then
+    printf '%s\n%s\n' "$CADDY_PROXY_PORT_APP" "$CADDY_PROXY_PORT_AUTH"
+  fi
+  if [[ "${AI_GATEWAY_ENABLED:-false}" == "true" ]]; then
+    printf '%s\n' "$CADDY_PROXY_PORT_AI"
+  fi
+}
+
 # Global options of every Caddyfile the setup writes (PA-164). The LXD proxy
 # devices connect to Caddy from 127.0.0.1 and send a PROXY protocol header
 # with the real client address (configure_lxd_proxies); Caddy takes the
 # address from it, so X-Forwarded-For and the backend's per-client limits
-# (client_ip) see the client instead of 127.0.0.1 for everyone. Only
-# connections from 127.0.0.1 may carry the header, and for them it is
-# optional (Caddy's "use" policy), so local callers without it still work.
+# (client_ip) see the client instead of 127.0.0.1 for everyone. Only the
+# ports of caddy_proxy_ports read the header, and only from 127.0.0.1. On the
+# public ports 127.0.0.1 is anyone on this host: a local process that put a
+# header in front of its request named whatever client address it liked, and
+# so started every per-client limit over (SD-89). There the header is not read
+# (the request is refused as malformed).
 caddy_global_options() {
   caddy list-modules 2>/dev/null | grep -qx 'caddy.listeners.proxy_protocol' ||
     die "この Caddy ($(caddy version 2>/dev/null | awk '{print $1}')) には proxy_protocol の listener wrapper がありません (2.7 以降が要る。Caddy の apt リポジトリから入れる: ensure_caddy_repo)"
-  cat <<EOF
-{
-    admin unix/${CADDY_ADMIN_SOCKET}
-    servers {
-        listener_wrappers {
-            proxy_protocol {
-                allow 127.0.0.1/32
-            }
-        }
-    }
-}
-EOF
+  local port
+  printf '{\n    admin unix/%s\n' "${CADDY_ADMIN_SOCKET}"
+  while read -r port; do
+    [[ -n "$port" ]] || continue
+    printf '    servers :%s {\n        listener_wrappers {\n            proxy_protocol {\n                allow 127.0.0.1/32\n            }\n        }\n    }\n' "$port"
+  done < <(caddy_proxy_ports)
+  printf '}\n'
 }
 
 # The app's pages may run scripts from this server only, so a script injected
@@ -4167,7 +4190,7 @@ EOF
   write_caddyfile_contents <<EOF
 ${global_options}
 
-http://:${APP_SERVICE_PORT} {
+http://:${APP_SERVICE_PORT}, http://:${CADDY_PROXY_PORT_APP} {
     # Caddy's encoder buffers streaming responses before it has enough data to
     # emit a compressed block. EventSource requests advertise
     # Accept: text/event-stream, so keep them out of the encode handler while
@@ -4204,7 +4227,7 @@ ${proxy_handles}
 ${frontend_handle}
 }
 
-http://:${AUTHENTIK_SERVICE_PORT} {
+http://:${AUTHENTIK_SERVICE_PORT}, http://:${CADDY_PROXY_PORT_AUTH} {
     reverse_proxy 127.0.0.1:9000 {
         header_up Host ${auth_hostport}
         header_up X-Forwarded-Proto ${auth_scheme}
@@ -4231,6 +4254,8 @@ RAG_AI_USER=rag-ai
 RAG_AI_HOME=/var/lib/rag-ai
 RAG_INDEX_USER=rag-index
 RAG_INDEX_HOME=/var/lib/rag-index
+# The Whisper service's own port (whisper-server's is picked at random).
+WHISPER_SERVICE_PORT=8604
 
 ensure_service_user() {  # <user> <home>
   if ! id "$1" >/dev/null 2>&1; then
@@ -4521,81 +4546,243 @@ ai_unit_hide_lines() {
   return 0
 }
 
-# Ollama asks for no key, and anything on this host reached it: a converter
-# or a parser in rag-ai or rag-index that a crafted file took over could
-# delete models or make one under an existing name with its own SYSTEM prompt,
-# and so speak in every user's chat (security-review-2026-10-07.md SC-24).
-# The kernel lets only those that talk to it connect: root (the backend), the
-# index worker, Caddy (the AI gateway) and Ollama itself. IPAddressDeny= in
-# the units cannot: it goes by address, and rag-index and rag-ai reach other
-# services on the loopback. The uids are the ones there when the setup runs.
+# Who may connect to what, on the loopback. The services here ask for no key
+# of whoever connects, and a converter or a parser in rag-ai or rag-index that
+# a crafted file took over is a local user like any other. The kernel lets
+# only those that talk to a service connect: IPAddressDeny= in the units
+# cannot, it goes by address, and rag-index and rag-ai reach other services on
+# the loopback. The uids are the ones there when the setup runs.
 #
-# The table is made in three statements (add, delete, define) because
-# "destroy table" is nftables 1.0.8 and Linux 6.3 or newer, and the container
-# runs on the host's kernel: where it is not understood, nothing of the file
-# loaded and Ollama stayed open to everyone, with the setup saying it was done
-# (security-review-2026-10-10.md SD-92). Ollama now needs the guard to start,
-# and the setup looks at the table after loading it.
-write_ollama_guard() {
-  if [[ "${INSTALL_OLLAMA:-true}" != "true" ]]; then
-    systemctl disable --now rag-ollama-guard >/dev/null 2>&1 || true
-    rm -f /etc/systemd/system/rag-ollama-guard.service /etc/rag-system/ollama-guard.nft \
-      /etc/systemd/system/ollama.service.d/guard.conf
-    return 0
-  fi
-  local port uids user
-  port="${OLLAMA_HOST##*:}"
-  [[ "$port" =~ ^[0-9]+$ ]] || die "OLLAMA_HOST のポートが分かりません: $OLLAMA_HOST"
-  uids="0"
-  for user in "$RAG_INDEX_USER" caddy ollama; do
-    id -u "$user" >/dev/null 2>&1 && uids+=", $(id -u "$user")"
+# - Ollama (SC-24, SD-91): root (the backend), the index worker, Caddy (the AI
+#   gateway) and Ollama itself. Not only the API's port: a model's runner
+#   listens on a port of its own that nothing fixes, so every port of a socket
+#   in ollama.service's cgroup is covered.
+# - whisper-server (SD-17): rag-ai (the Whisper service that starts it) and
+#   root. It takes no key; a path of the start's own stands in for one, and
+#   that is on its command line, which any user reads in /proc. Its port is
+#   not fixed either, so the cgroup again; the Whisper service's own port is
+#   left out, the backend, the index worker and Caddy call it.
+# - the AI gateway's port (SD-47): rag-ai holds the AI token and would
+#   otherwise reach Ollama through it, from this host. Callers from other
+#   hosts come through the LXD proxy (root here).
+# - Authentik's 9000 and 9443 (SD-90): root (docker-proxy) and Caddy. Anything
+#   else that connects, directly or to the container's address, is the
+#   gateway of the network to Authentik, the one address it takes
+#   X-Forwarded-For from.
+# - Caddy's ports for the LXD proxy devices (SD-89): root only. They read a
+#   PROXY header from 127.0.0.1, and whoever writes one names the client.
+#
+# A packet's sender (its uid) is known going out, the receiving socket (its
+# cgroup) coming in. So the output chain marks the first packet of a
+# connection from a uid that may not connect, and the input chain turns away a
+# marked one that is bound for a socket of the service. A cgroup is matched by
+# its id, and a restarted service has a new one: the service's own table is
+# loaded by its ExecStartPre (a service that started before the table was
+# refreshed would be open), and the setup loads it again where it runs. The
+# level is the depth of the cgroup, from the root of this container's cgroups
+# on the kernels tried; a few more are written, as only the true one matches.
+#
+# Tables are made in three statements (add, delete, define) because "destroy
+# table" is nftables 1.0.8 and Linux 6.3 or newer, and the container runs on
+# the host's kernel: where it is not understood, nothing of the file loaded
+# and Ollama stayed open to everyone, with the setup saying it was done
+# (security-review-2026-10-10.md SD-92). The services need the guard to start,
+# and the setup looks at the tables after loading them.
+LOOPBACK_GUARD_DIR=/etc/rag-system/loopback-guard
+LOOPBACK_GUARD_MARK_OLLAMA=0x10000000
+LOOPBACK_GUARD_MARK_WHISPER=0x20000000
+
+# A uid, or nothing when there is no such user (yet).
+guard_uid() {  # <user>
+  id -u "$1" 2>/dev/null || true
+}
+
+# "0, 993, ..." for the users of <names> that exist, after root.
+guard_uid_list() {  # <user>...
+  local list="0" user uid
+  for user in "$@"; do
+    uid="$(guard_uid "$user")"
+    [[ -n "$uid" ]] && list+=", $uid"
   done
-  install -d -m 0755 /etc/rag-system
-  cat >/etc/rag-system/ollama-guard.nft <<EOF
-add table inet rag_ollama_guard
-delete table inet rag_ollama_guard
-table inet rag_ollama_guard {
+  printf '%s' "$list"
+}
+
+# The input chain's rules for the sockets of one service.
+guard_cgroup_rules() {  # <mark> <cgroup path from /sys/fs/cgroup> [<port the service itself serves>]
+  local mark="$1" path="$2" served="${3:-}" depth level except=""
+  depth="$(awk -F/ '{ print NF }' <<<"$path")"
+  [[ -n "$served" ]] && except="tcp dport != ${served} "
+  for level in $(seq "$depth" "$((depth + 3))"); do
+    printf '    iifname "lo" tcp flags & (syn | ack) == syn meta mark & %s != 0 %ssocket cgroupv2 level %s "%s" reject with tcp reset\n' \
+      "$mark" "$except" "$level" "$path"
+  done
+}
+
+# The table of one service: <table> <mark> <cgroup path> <uids that may connect> [<served port>]
+guard_service_table() {
+  local table="$1" mark="$2" path="$3" uids="$4" served="${5:-}"
+  cat <<EOF
+add table inet ${table}
+delete table inet ${table}
+table inet ${table} {
   chain output {
     type filter hook output priority filter; policy accept;
-    tcp dport ${port} fib daddr type local meta skuid != { ${uids} } reject with tcp reset
+    tcp flags & (syn | ack) == syn meta skuid != { ${uids} } meta mark set meta mark | ${mark}
+  }
+  chain input {
+    type filter hook input priority filter; policy accept;
+$(guard_cgroup_rules "$mark" "$path" "$served")
   }
 }
 EOF
-  cat >/etc/systemd/system/rag-ollama-guard.service <<EOF
+}
+
+# The Docker network of Authentik's subnet, or nothing.
+identity_network_subnet() {
+  local subnet
+  command -v docker >/dev/null 2>&1 || return 0
+  subnet="$(docker network inspect ragstack_identity --format '{{(index .IPAM.Config 0).Subnet}}' 2>/dev/null || true)"
+  [[ "$subnet" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/[0-9]+$ ]] && printf '%s' "$subnet"
+  return 0
+}
+
+# The ports of Caddy that the LXD proxy devices connect to (see
+# caddy_proxy_ports), as an nft set body.
+guard_caddy_proxy_ports() {
+  local ports=() port
+  while read -r port; do
+    [[ -n "$port" ]] && ports+=("$port")
+  done < <(caddy_proxy_ports)
+  local IFS=,
+  printf '%s' "${ports[*]}"
+}
+
+write_loopback_guard() {
+  local dir="$LOOPBACK_GUARD_DIR" static rules="" uids port subnet ai_uid
+  # What this was before it covered more than Ollama. Ollama's drop-in went
+  # first: it required that unit, and stopping the unit stopped Ollama.
+  if [[ -f /etc/systemd/system/rag-ollama-guard.service ]]; then
+    rm -f /etc/systemd/system/ollama.service.d/guard.conf
+    systemctl daemon-reload
+    systemctl disable --now rag-ollama-guard >/dev/null 2>&1 || true
+    rm -f /etc/systemd/system/rag-ollama-guard.service /etc/rag-system/ollama-guard.nft
+  fi
+  install -d -m 0755 /etc/rag-system "$dir"
+  ai_uid="$(guard_uid "$RAG_AI_USER")"
+
+  if [[ "${INSTALL_OLLAMA:-true}" == "true" ]]; then
+    port="${OLLAMA_HOST##*:}"
+    [[ "$port" =~ ^[0-9]+$ ]] || die "OLLAMA_HOST のポートが分かりません: $OLLAMA_HOST"
+    uids="$(guard_uid_list "$RAG_INDEX_USER" caddy ollama)"
+    rules+="    tcp dport ${port} fib daddr type local meta skuid != { ${uids} } reject with tcp reset
+"
+    guard_service_table rag_guard_ollama "$LOOPBACK_GUARD_MARK_OLLAMA" system.slice/ollama.service "$uids" >"$dir/ollama.nft"
+  else
+    rm -f "$dir/ollama.nft"
+  fi
+
+  if [[ "${INSTALL_AI_WHISPER:-true}" == "true" && -n "$ai_uid" ]]; then
+    guard_service_table rag_guard_whisper "$LOOPBACK_GUARD_MARK_WHISPER" system.slice/rag-whisper.service \
+      "$(guard_uid_list "$RAG_AI_USER")" "$WHISPER_SERVICE_PORT" >"$dir/whisper.nft"
+  else
+    rm -f "$dir/whisper.nft"
+  fi
+
+  if [[ "${AI_GATEWAY_ENABLED:-false}" == "true" && -n "$ai_uid" ]]; then
+    rules+="    tcp dport ${AI_GATEWAY_PORT} fib daddr type local meta skuid ${ai_uid} reject with tcp reset
+"
+  fi
+
+  if [[ "${RAG_NODE_ROLE:-full}" != "ai" ]]; then
+    subnet="$(identity_network_subnet)"
+    rules+="    ip daddr { 127.0.0.0/8${subnet:+, $subnet} } tcp dport { 9000, 9443 } meta skuid != { $(guard_uid_list caddy) } reject with tcp reset
+"
+  fi
+
+  rules+="    tcp dport { $(guard_caddy_proxy_ports) } meta skuid != 0 reject with tcp reset
+"
+  cat >"$dir/static.nft" <<EOF
+add table inet rag_loopback_guard
+delete table inet rag_loopback_guard
+table inet rag_loopback_guard {
+  chain output {
+    type filter hook output priority filter; policy accept;
+${rules}  }
+}
+EOF
+  cat >/etc/systemd/system/rag-loopback-guard.service <<EOF
 [Unit]
-Description=RAG System: who may connect to Ollama
-Before=ollama.service rag-backend.service rag-index-worker.service caddy.service
+Description=RAG System: who may connect to the services on the loopback
+Before=ollama.service rag-whisper.service rag-backend.service rag-index-worker.service caddy.service
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/sbin/nft -f /etc/rag-system/ollama-guard.nft
-ExecReload=/usr/sbin/nft -f /etc/rag-system/ollama-guard.nft
-ExecStop=-/usr/sbin/nft delete table inet rag_ollama_guard
+ExecStart=/usr/sbin/nft -f ${dir}/static.nft
+ExecReload=/usr/sbin/nft -f ${dir}/static.nft
+ExecStop=-/usr/sbin/nft delete table inet rag_loopback_guard
 
 [Install]
 WantedBy=multi-user.target
 EOF
-  # Ollama does not start without the guard, and not before it.
-  mkdir -p /etc/systemd/system/ollama.service.d
-  cat >/etc/systemd/system/ollama.service.d/guard.conf <<EOF
+  # Caddy does not start without the guard (its ports for the proxy devices
+  # take a PROXY header from 127.0.0.1), nor does Ollama; both load
+  # their cgroup rules again at every start.
+  mkdir -p /etc/systemd/system/caddy.service.d /etc/systemd/system/ollama.service.d
+  cat >/etc/systemd/system/caddy.service.d/loopback-guard.conf <<EOF
 [Unit]
-Requires=rag-ollama-guard.service
-After=rag-ollama-guard.service
+Requires=rag-loopback-guard.service
+After=rag-loopback-guard.service
 EOF
+  if [[ "${INSTALL_OLLAMA:-true}" == "true" ]]; then
+    cat >/etc/systemd/system/ollama.service.d/guard.conf <<EOF
+[Unit]
+Requires=rag-loopback-guard.service
+After=rag-loopback-guard.service
+
+[Service]
+ExecStartPre=+/usr/sbin/nft -f ${dir}/ollama.nft
+EOF
+  else
+    rm -f /etc/systemd/system/ollama.service.d/guard.conf
+  fi
 }
 
-# Loads what write_ollama_guard wrote, and stops the setup if the table is not
+# The guard goes in before Caddy is written and started: its ports for the LXD
+# proxy devices read a PROXY header from 127.0.0.1, and are open to every local
+# user until it does. The users it names are made here (write_systemd_services
+# makes them again, and writes the guard again for the ones it adds).
+write_loopback_guard_early() {
+  ensure_ai_service_user
+  write_loopback_guard
+  start_loopback_guard
+}
+
+# Loads what write_loopback_guard wrote, and stops the setup if a table is not
 # there afterwards: a oneshot unit that failed, or one that succeeded on a
-# kernel that took the file without the rule, both leave Ollama open.
-start_ollama_guard() {
-  [[ "${INSTALL_OLLAMA:-true}" == "true" ]] || return 0
+# kernel that took the file without the rule, both leave the services open.
+start_loopback_guard() {
+  local dir="$LOOPBACK_GUARD_DIR" entry unit file table needle
   systemctl daemon-reload
-  systemctl enable rag-ollama-guard >/dev/null 2>&1 || true
-  systemctl reload-or-restart rag-ollama-guard ||
-    die "rag-ollama-guard が読み込めません (journalctl -u rag-ollama-guard)。このホストの核か nftables が表を作れないので、Ollama を誰からでも使える状態のままにしないよう止めます"
-  nft list table inet rag_ollama_guard 2>/dev/null | grep -qF 'reject with tcp reset' ||
-    die "nft list table inet rag_ollama_guard に規則がありません。Ollama を誰からでも使える状態のままにしないよう止めます"
+  systemctl enable rag-loopback-guard >/dev/null 2>&1 || true
+  systemctl reload-or-restart rag-loopback-guard ||
+    die "rag-loopback-guard が読み込めません (journalctl -u rag-loopback-guard)。このホストの核か nftables が表を作れないので、サービスを誰からでも使える状態のままにしないよう止めます"
+  nft list table inet rag_loopback_guard 2>/dev/null | grep -qF 'reject with tcp reset' ||
+    die "nft list table inet rag_loopback_guard に規則がありません。サービスを誰からでも使える状態のままにしないよう止めます"
+  # The tables of the services that run now (the others load theirs when they
+  # start). Their cgroup is there to be named only while they run.
+  for entry in "ollama:ollama.service:rag_guard_ollama" "whisper:rag-whisper.service:rag_guard_whisper"; do
+    file="$dir/${entry%%:*}.nft"
+    unit="${entry#*:}"
+    table="${unit#*:}"
+    unit="${unit%%:*}"
+    [[ -f "$file" ]] || continue
+    systemctl is-active --quiet "$unit" || continue
+    nft -f "$file" ||
+      die "$file が読み込めません。核が socket cgroupv2 (Linux 5.13 以降) に対応していないと、$unit のポートを守れないので止めます"
+    nft list table inet "$table" 2>/dev/null | grep -qF 'socket cgroupv2' ||
+      die "nft list table inet $table に規則がありません"
+  done
 }
 
 # PrivatePIDs=yes (systemd 257) is what keeps the converter broker's runs, which
@@ -4797,15 +4984,19 @@ EOF
   cat >/etc/systemd/system/rag-whisper.service <<EOF
 [Unit]
 Description=RAG System AI service (whisper)
-After=rag-backend.service rag-convert.socket network-online.target
+After=rag-backend.service rag-convert.socket network-online.target rag-loopback-guard.service
 Wants=rag-convert.socket network-online.target
+Requires=rag-loopback-guard.service
 
 [Service]
 Type=simple
 ${ai_user_lines}
 WorkingDirectory=${rag_index_workdir}
 EnvironmentFile=/etc/rag-system/whisper.env
-Environment=WHISPER_SERVICE_PORT=8604
+Environment=WHISPER_SERVICE_PORT=${WHISPER_SERVICE_PORT}
+# The table that keeps whisper-server's port (SD-17) to this service's own
+# user: loaded at every start, as the cgroup it names is new each time.
+ExecStartPre=+/usr/sbin/nft -f ${LOOPBACK_GUARD_DIR}/whisper.nft
 ExecStart=${whisper_service_exec}
 Restart=always
 RestartSec=5
@@ -4945,8 +5136,8 @@ EOF
     systemctl disable --now rag-frontend-dev >/dev/null 2>&1 || true
   fi
 
-  write_ollama_guard
-  start_ollama_guard
+  write_loopback_guard
+  start_loopback_guard
   if [[ "${DEV_MODE:-false}" != "true" ]]; then
     systemctl enable rag-convert.socket
     systemctl restart rag-convert.socket
@@ -5013,6 +5204,7 @@ workers_container() {
   run_timed_step "Writing backend environment" write_backend_env
   run_timed_step "Writing AI worker environment" write_ai_env
   run_timed_step "Writing the other services' environments" write_service_envs
+  run_timed_step "Writing the loopback guard" write_loopback_guard_early
   run_timed_step "Writing Caddy configuration" write_caddyfile
   run_timed_step "Configuring Samba" configure_samba
   run_timed_step "Writing systemd services" write_systemd_services
@@ -5055,15 +5247,31 @@ INSTALL
 # container install has written the new Caddyfile (first setup, or an upgrade
 # from an older one) the devices go without it, and main() configures them
 # again after the install. SMB (445) never gets it: smbd does not speak it.
+#
+# The header goes to ports of their own, not to the public ones: a public port
+# is open to every local process, and one that put a header in front of its
+# request named the client address (security-review-2026-10-10.md SD-89).
+# Caddy reads the header there from 127.0.0.1, which the devices connect from
+# (as root: the guard in the container lets no one else connect to them). The
+# numbers are the container script's CADDY_PROXY_PORT_*, and a test keeps the
+# two together. An LXD proxy device cannot send the header to a UNIX socket
+# (the device is refused), so these are TCP ports.
+CADDY_PROXY_PORT_APP=18401
+CADDY_PROXY_PORT_AUTH=18402
+CADDY_PROXY_PORT_AI=18403
+
 caddy_proxy_protocol_ready() {
-  lxc exec "$LXD_CONTAINER_NAME" -- grep -qs 'proxy_protocol' /etc/caddy/Caddyfile
+  lxc exec "$LXD_CONTAINER_NAME" -- grep -Eqs '^    servers :[0-9]+ \{' /etc/caddy/Caddyfile
 }
 
 configure_lxd_proxies() {
   log "Configuring LXD proxy devices"
-  local proxy_protocol=false
+  local proxy_protocol=false app_connect="$APP_SERVICE_PORT" auth_connect="$AUTHENTIK_SERVICE_PORT" ai_connect="$AI_GATEWAY_PORT"
   if caddy_proxy_protocol_ready; then
     proxy_protocol=true
+    app_connect="$CADDY_PROXY_PORT_APP"
+    auth_connect="$CADDY_PROXY_PORT_AUTH"
+    ai_connect="$CADDY_PROXY_PORT_AI"
   fi
   lxc config device remove "$LXD_CONTAINER_NAME" rag_http >/dev/null 2>&1 || true
   lxc config device remove "$LXD_CONTAINER_NAME" rag_https >/dev/null 2>&1 || true
@@ -5074,11 +5282,11 @@ configure_lxd_proxies() {
     lxc config device remove "$LXD_CONTAINER_NAME" rag_app >/dev/null 2>&1 || true
     lxc config device remove "$LXD_CONTAINER_NAME" rag_auth >/dev/null 2>&1 || true
   else
-    upsert_proxy "$LXD_CONTAINER_NAME" rag_app "$PUBLIC_BIND_ADDRESS" "$APP_SERVICE_PORT" "$APP_SERVICE_PORT" "$proxy_protocol"
-    upsert_proxy "$LXD_CONTAINER_NAME" rag_auth "$PUBLIC_BIND_ADDRESS" "$AUTHENTIK_SERVICE_PORT" "$AUTHENTIK_SERVICE_PORT" "$proxy_protocol"
+    upsert_proxy "$LXD_CONTAINER_NAME" rag_app "$PUBLIC_BIND_ADDRESS" "$APP_SERVICE_PORT" "$app_connect" "$proxy_protocol"
+    upsert_proxy "$LXD_CONTAINER_NAME" rag_auth "$PUBLIC_BIND_ADDRESS" "$AUTHENTIK_SERVICE_PORT" "$auth_connect" "$proxy_protocol"
   fi
   if [[ "${AI_GATEWAY_ENABLED:-false}" == "true" ]]; then
-    upsert_proxy "$LXD_CONTAINER_NAME" rag_ai "$PUBLIC_BIND_ADDRESS" "$AI_GATEWAY_PORT" "$AI_GATEWAY_PORT" "$proxy_protocol"
+    upsert_proxy "$LXD_CONTAINER_NAME" rag_ai "$PUBLIC_BIND_ADDRESS" "$AI_GATEWAY_PORT" "$ai_connect" "$proxy_protocol"
   else
     lxc config device remove "$LXD_CONTAINER_NAME" rag_ai >/dev/null 2>&1 || true
   fi

@@ -161,7 +161,19 @@ GPU を持つ別のマシンに、選んだ AI サービスだけ (Ollama / Yomi
 コンテナ内の Caddy が `/ollama/*` `/yomitoku/*` `/face/*` `/clip/*` `/whisper/*` を各サービスへ振り分け、`X-Internal-Token` が `FS_AI_INTERNAL_API_TOKEN` と一致しないリクエストは 403 で落とします (`GET /healthz` だけ無認証)。
 ゲートウェイを通ったリクエストも、ai-worker (Yomitoku・顔・CLIP) と whisper のサービスが同じトークンをもう一度確かめます。Ollama は自分ではトークンを確かめません (既定ではループバックでだけ待ち受けます。`OLLAMA_HOST`)。
 そこで、ゲートウェイは `/ollama/*` のうち推論と pull の経路 (`/api/{version,tags,ps,show,chat,generate,embed,embeddings,pull}` と `/v1/{models,chat/completions,completions,embeddings}`) だけを中継し、モデルを作る・写す・消す・送る経路 (`create`・`copy`・`delete`・`push`・`blobs`) は 403 にします。
-ノードの中では、Ollama のポートに接続できる利用者を nftables で root (バックエンド)・rag-index・caddy・ollama に限ります (`rag-ollama-guard.service` が `/etc/rag-system/ollama-guard.nft` を読み込む)。変換器や AI のサービスのパーサが乗っ取られても、ループバックから Ollama のモデルを書き換えられないようにするためです (security-review-2026-10-07.md SC-24)。利用者の uid はセットアップのときに書くので、利用者を足したらセットアップを流し直してください。
+ノードの中では、ループバックで鍵なしに待つ口へ繋げる利用者を nftables で絞ります。変換器や AI のサービスのパーサが乗っ取られても、ほかのサービスを足がかりにされないようにするためです (security-review-2026-10-07.md SC-24、security-review-2026-10-10.md SD-17・SD-47・SD-89・SD-90・SD-91)。`rag-loopback-guard.service` が `/etc/rag-system/loopback-guard/` の表を読み込みます。
+
+| 口 | 繋げる利用者 |
+| --- | --- |
+| Ollama (API のポートと、モデルごとの runner のポートの全部) | root (バックエンド)・rag-index・caddy・ollama |
+| whisper-server (起動ごとのポート。Whisper サービス自身のポートは除く) | root・rag-ai |
+| AI ゲートウェイのポート | rag-ai 以外 (外からの接続は LXD の proxy が root として繋ぐ) |
+| Authentik の 9000・9443 (ブリッジ上のアドレスも) | root (docker-proxy)・caddy |
+| Caddy の LXD proxy 用の口 (18401〜18403) | root |
+
+Ollama と whisper-server のポートは起動のたびに変わるので、サービスの cgroup で見ます (`socket cgroupv2`、Linux 5.13 以降)。cgroup は再起動のたびに作り直されるので、ollama.service と rag-whisper.service は起動の前に自分の表を読み直します (`ExecStartPre`)。表を読み込めなかったときは、サービスを黙って開けたままにせず、セットアップを止めます。利用者の uid はセットアップのときに書くので、利用者を足したらセットアップを流し直してください。
+
+Caddy の公開のポート (`APP_SERVICE_PORT`・`AUTHENTIK_SERVICE_PORT`・`AI_GATEWAY_PORT`) は、PROXY ヘッダを読みません。LXD の proxy は送信元を PROXY ヘッダで渡しますが、その先は 18401〜18403 の専用の口で、ここだけが 127.0.0.1 からのヘッダを読みます。この 3 つの番号を公開のポートに使うと、セットアップが止まります。
 
 ### AI ノード側
 

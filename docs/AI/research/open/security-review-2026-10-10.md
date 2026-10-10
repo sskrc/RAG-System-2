@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 42 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 37 件。
 
 ## 件数
 
@@ -22,8 +22,8 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
-| medium | 10 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
-| low | 32 | — |
+| medium | 9 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
+| low | 28 | — |
 
 出どころで分けると、次のとおり。
 
@@ -131,20 +131,6 @@ SD-28 は、同じ型の SD-23 を検証役が medium に上げたので、取�
 ## high
 
 ## medium
-
-### SD-17 whisper-server の鍵代わりの起動ごとの経路はコマンドライン引数で渡り、ホストの /proc に hidepid が無いので別の uid からも /proc/<pid>/cmdline で読め、ループバックに届く者は <経路>/load で任意のパスのモデルを読ませて落とす・差し替えることができる (SC-16 の守りは同じ uid でなく全 uid に効いていない)
-
-- 攻撃者: サーバー上のローカルの非特権ユーザー
-- 場所: `apps/backend-rs/src/workers/rag_index_worker/whisper.rs:325`、`apps/backend-rs/src/workers/rag_index_worker/whisper.rs:331`、`apps/backend-rs/src/workers/whisper_service.rs:97`、`async-setup.sh:4454`
-- 既知: SC-16
-
-SC-16 は whisper-server に鍵が無いので、起動ごとの乱数の --request-path を『鍵の代わり』にした (whisper.rs:325-342 のコメント『the path does what a key would, for whoever cannot read the child's command line』)。prs は『経路は子のコマンドラインに出るので、同じ uid のプロセスからは見える』とするが、/proc/<pid>/cmdline は hidepid の無い /proc では全利用者が読める。ProtectProc=invisible は rag-index・rag-ai のユニットの中の /proc にだけ効き、外の利用者から子が隠れるわけではない。よって 127.0.0.1 に繋げるローカルの利用者は経路を読み、<経路>/load にサーバー側のパスを渡して whisper-server にモデルを読み直させられる。
-
-影響: (1) 存在するがモデルでないパスを渡すと whisper-server が終わり、索引と文字起こしの音声が失敗する。(2) 別のモデルに差し替えると、以後の全利用者の文字起こしが変わる (索引の改ざん)。(3) rag-index から読める場所 (ProtectHome が無いので /home の下、/dev/shm など) に置いた細工した GGML を読ませると、ggml のローダ (C/C++) に欠陥があれば rag-index で任意のコード実行になり、索引中の他人の文書の写し (data/tmp/index) に届く (パーサの欠陥が前提なので medium)。
-
-検証: rag_index_worker/whisper.rs:325-348 で route = 乱数 UUID を --request-path の引数に置き、336 で 127.0.0.1 に待たせる。workers/whisper_service.rs:97・197 も同じ start_server (rag-ai)。/proc/<pid>/cmdline は 0444 で ptrace の検査が無く、forbid_inspection (common/process.rs:45-54 の PR_SET_DUMPABLE 0) は親のワーカーだけで、cmdline には効かない。ProtectProc=invisible (async-setup.sh:4454 ai_unit_sandbox_lines) はユニットの中で作る procfs の見え方を変えるだけで、ホストの /proc から rag-index・rag-ai のプロセスは隠れない。リポジトリに hidepid・subset=pid の指定は 0 件 (grep)。nft はOllama のポートだけを uid で絞る (async-setup.sh:4507-4512)。上流: native-stack/native/whisper.cpp (1.9.1) の examples/server/server.cpp:1163 は request_path + "/load" を持ち、form の model のパスを is_file_exist の後 whisper_init_from_file_with_params で開き、失敗すると exit(1) (1190-1193)。prebuilt の whisper-server (whisper.cpp-rocm/v1.8.4/vulkan・whisper.cpp/v1.9.1/cpu・cuda13.2) にも strings で '/load' と 'model init  failed, no model loaded must exit' がある。prs/security-review-fixes-2026-10-07.md:384 の『経路は同じ uid のプロセスからは見える』は誤りで、全 uid から見える。届く者: ホストの netns と /proc を見るもの (ローカルの利用者、caddy・ollama、setpriv で起こす rag-mcp の MCP サーバー、ネットワークを持つ yt-dlp の変換器 = SD-20)。空の netns のバックエンドの変換器は 127.0.0.1 に届かない。rag-ai の他のサービスは ProtectProc で rag-index の子が見えない。listener_belongs_to (185-196) は答える側の取り違えだけを閉じる。
-
-元の候補: CONVERT-2
 
 ### SD-22 run_code の図は、サンドボックスの中のコードが書いたバイトのまま base64 でモデルのサーバーへ渡り、変換器のコピーを通らない (SC-25 の『チャットから LLM に渡す画像は変換器で再符号化したコピーにする』の抜け)
 
@@ -344,20 +330,6 @@ SC-27 で WOPI の JWT に sid を入れ、validate_wopi_token (wopi.rs:215) が
 検証: バックエンドの側は主張どおり: validate_wopi_token (api/wopi.rs:215-234) の sid の検査 (SessionBinding::still_holds) は CheckFileInfo・GetFile・PutFile の要求のときだけ走る。logout_handler (auth.rs:1128-1159)・end_sessions_of (auth.rs:404-409) は announce_sessions_ended だけで、その購読者は SSE の包み (auth.rs:360-398) と共同編集の WebSocket だけ。coolwsd の編集の WebSocket は Caddy から coolwsd へ直接 (`/cool collabora -`、async-setup.sh の CADDY_PROXY_ROUTES) で、バックエンドを通らない。ホストから coolwsd のビューを閉じる経路も無い (/cool/adminws は Caddy で 403、async-setup.sh:3890、バックエンドからの呼び出しも無い、grep)。フロントは access_token を cool.html の URL に入れて iframe を開くだけ (DocumentPreview.tsx:92)。SC-26 の修正で共同編集 (テキスト) には session_ended の枝を入れたが、Office の編集は同じ手当てを受けていない。確かめていない点: coolwsd が編集中に CheckFileInfo を呼び直すか、PutFile が 401 のときに別の参加者のトークンで保存し直すか (coolwsd のソースは見ていない)。したがって『攻撃者の入力が他の参加者の保存に乗る』は coolwsd の挙動次第。前提は SC-26・SC-27 と同じ Cookie の写しで、届くのは開いていた文書だけなので low のまま。
 
 元の候補: AUTH-7
-
-### SD-47 AI ゲートウェイのある構成 (AI ノードは常に、メインノードは AI_GATEWAY_ENABLED=true のとき) では、AI トークンを環境に持つ rag-ai がゲートウェイを通って Ollama の推論と pull を使える。ただし SC-24 が守ったモデルの改ざんはゲートウェイの経路の絞りで閉じたまま
-
-- 攻撃者: 細工したファイルを置く人
-- 場所: `async-setup.sh:445`、`async-setup.sh:3813`、`async-setup.sh:3849`、`async-setup.sh:520`、`apps/backend-rs/src/workers/whisper_service.rs:277`
-- 既知: SC-24
-
-SC-24 はローカルの Ollama のポートへの接続を root・rag-index・caddy・ollama の uid に限った。AI トークンは設定の表で a・w (ai-worker.env・whisper.env) にも書かれ (async-setup.sh:445)、rag-ai で動く yomitoku・face・clip・whisper が環境に持つ。AI ノードでは AI ゲートウェイが常に有効で、トークンを照合した後 Caddy (許された uid) が /ollama/* を Ollama に中継する (async-setup.sh:3826-3849、許す経路は推論と /api/pull)。rag-ai のプロセスは自分のノードのゲートウェイの待ち受けに届くので、uid の制限の外から Ollama を使える。
-
-影響: 細工したファイル (OCR・顔・CLIP・Whisper が解析するもの) で rag-ai のサービスを乗っ取った者は、ゲートウェイを通して Ollama で推論し (GPU を占有)、/api/pull で任意のレジストリのモデルを落としてディスクを埋められる。create・copy・delete・push はゲートウェイが断るので、使われているモデルの差し替えはできない。
-
-検証 (候補との違いあり): 事実: FS_AI_INTERNAL_API_TOKEN は設定の表で cbaiw (async-setup.sh:445) で、ai-worker.env (rag-yomitoku・rag-face・rag-clip) と whisper.env (rag-whisper、照合のため whisper_service.rs:277) に入り、どれも rag-ai で動く。rag-ollama-guard (async-setup.sh:4485-4527) は Ollama のポートへの接続を root・rag-index・caddy・ollama の uid に限るので rag-ai は直接は繋げないが、ゲートウェイ (async-setup.sh:3813-3852、`http://:${AI_GATEWAY_PORT}` で全アドレスに待つ) はトークンの一致だけを見て、caddy の uid で Ollama に中継する。送り手の uid は見ない。ゲートウェイは AI ノードでは常に有効 (async-setup.sh:878)、メインノードの既定は無効 (async-setup.sh:189)。候補との違い (SC-24 の目的との照合): SC-24 (prs/security-review-fixes-2026-10-07.md の段 10、plan/done/security-review-fixes-2026-10-07.md の決めること 6、async-setup.sh:4485-4492 のコメント) が守ったのは『乗っ取られた変換器・rag-ai・rag-index がモデルを消す・既存の名前で SYSTEM を差し替えたモデルを作り、全利用者のチャットに指示を入れる』こと。ゲートウェイの Ollama の経路は推論・情報・pull だけで (async-setup.sh:3821-3823)、create・copy・delete・push・blobs は 403 なので、rag-ai からもモデルの改ざんはできない。pull は名前に登録所のホストが入るので、既存のモデルの名前に攻撃者の中身を入れることもできない。残るのは推論 (GPU の占有) と pull (ディスクを埋める) で、rag-ai は元々 GPU を使い、データディレクトリの中に書けるので、足される力は小さい。もとの SC-24 の調査も『AI ノードの rag-ai から盗んだ AI 用のトークンでゲートウェイ越しに』を問題にしており、修正は経路を絞る形で受けた。前提はパーサの任意コード実行で、得るのが DoS 程度なので low のまま。
-
-元の候補: AUTH-8
 
 ### SD-48 SC-33 の去った利用者の掃除は『セッションの行を持つ全員が NSS に居ない』ときは何もしないので、行を持つのが去った利用者だけの間は、その人のセッションが切られない
 
@@ -640,48 +612,6 @@ resolve_people_from_query と resolve_people_for_share_query は、名前が語�
 検証: store の resolve_people (stores/photo_store/people.rs:443-474) は photo_people 全体から normalized_name の完全一致・LIKE '%語%'・aliases の LIKE を、完全一致を先・display_name COLLATE NOCASE の順で LIMIT 20 で切る (持ち主・可視性の条件なし)。resolve_people_from_query (api/photos/assets.rs:468-492) は、見える人物の名前が語に含まれないときだけこれに落ち、その後に visible_people で絞る。公開共有の resolve_people_for_share_query (api/shares.rs:2985-3000) も同じく resolve_people の 20 件を summaries で絞る。結果は search_unified.rs:375-417 と assets.rs:136-224 の resolved_people として応答に出る。前段 (見える人物の名前が語に含まれるか) は見える人物だけで判定しているので、他人の名前が直接出ることは無く、分かるのは目印の人物が 20 件の中に残るか (語を含む他人の人物の名前の数と並び) だけ。SC-22 と同じ『上位 N 件を絞る前に切る』型で、PA-55 の修正 (見えない人物を返さない) の後に残った件数の漏れ。low のまま。
 
 元の候補: PHOTO-9
-
-### SD-89 Caddy は 127.0.0.1 からの接続の PROXY ヘッダを任意で採るので、コンテナ内のローカルのプロセスは Caddy の公開サイト (と Authentik のサイト) を通して送信元を毎回名乗り直せ、SC-31 の送信元ごとの予算を外せる
-
-- 攻撃者: サーバー上のローカルの非特権ユーザー
-- 場所: `async-setup.sh:3999-4022`、`async-setup.sh:4100-4106`、`async-setup.sh:4158`、`apps/backend-rs/src/api/util.rs:572-625`、`apps/backend-rs/src/api/mod.rs:1456-1461`
-- 既知: SC-31 (直しの横の経路)
-
-caddy_global_options の listener_wrappers は proxy_protocol { allow 127.0.0.1/32 } で、許した送信元の PROXY ヘッダは任意 (Caddy の USE ポリシー。コメントも『local callers without it still work』と書く)。公開サイトは http://:${APP_SERVICE_PORT} で全アドレスに待つので、コンテナ内の 127.0.0.1 から Caddy につなぐプロセスは、接続の頭に自分で PROXY ヘッダを付ければ Caddy の remote_ip を好きな値にできる。Caddy はそれを X-Forwarded-For に書き、X-Rag-Proxy (FS_PROXY_SECRET) を付けて中継するので、SC-31 で入れた resolve_client_address は『Caddy から来た』と判断してその値を送信元として信じる。SC-31 が塞いだのはバックエンドの待ち受けへの直のつなぎだけで、同じ 127.0.0.1 にある Caddy の口が残った。
-
-影響: コンテナ内の非 root のプロセス (乗っ取られた rag-ai / rag-index、MCP の stdio サーバー、ローカルのログイン) は、WebDAV と共有・公開ページのパスワードの送信元ごとの予算 (10 回/5 分) を毎回作り直せ、残るのは名前ごと・リンクごとの上限だけになる。他人の送信元を名乗ってその鍵を 429 にもできる。Authentik の記録も同じ値になる。
-
-検証: async-setup.sh:4012-4017 の listener_wrappers は proxy_protocol { allow 127.0.0.1/32 } だけで fallback_policy も専用の口も無い。コメント 3999-4005 も『for them it is optional (Caddy's "use" policy)』と書き、allow に当たる送信元は USE (ヘッダがあれば採る) になる (Caddy の上流の listenerwrapper の知識と一致)。サイトは 4158・4195・3844 とも `http://:<port>` で bind 無し、グローバルに trusted_proxies も無いので、reverse_proxy は X-Forwarded-For を remote_ip (= PROXY ヘッダの値) で作り直し、4106 で X-Rag-Proxy を置き換えで付ける。util.rs:603-620 client_address_for は秘密が合えば X-Forwarded-For の最後の要素を採る。この値は mod.rs:1459-1468 webdav_client (WebDAV と smb.rs:224 の SMB 有効化のパスワード)・util.rs:800-812 password_attempt_keys (共有・公開ページ) の送信元の鍵に入る。止める処理は見つからない。残るのは名前ごと (mod.rs:1268 WEBDAV_MAX_FAILURES_PER_USER=30・1312) とリンクごと (util.rs:808-812) の上限。/api/setup の remote_ip の門 (3914-3915) は、127.0.0.1 しかヘッダを送れないので弱まらない。Docker のコンテナ (Collabora など) は host-gateway 経由で 127.0.0.1 ではないのでヘッダを送れない。補足: 同じ根で、LXD の proxy が proxy_protocol=false のまま Caddyfile が新しい状態 (main 5381→5386 の 2 回目の configure_lxd_proxies の前にセットアップが止まったとき、および prs 10-07:468 の dev) では、forkproxy が外の相手のバイトをそのまま 127.0.0.1 から渡すので、外の未認証の相手も先頭に PROXY ヘッダを置けば送信元を名乗れる (セットアップのトークンは残る)。
-
-元の候補: DEPLOY-1
-
-### SD-90 Authentik が X-Forwarded-For を信じるのは ragstack_identity のゲートウェイ/32 だが、コンテナ内のどのプロセスが 127.0.0.1:9000・9443 や authentik-server のアドレスに繋いでもその送信元になるので、ローカルのプロセスは Caddy を通らずに送信元を詐称できる
-
-- 攻撃者: サーバー上のローカルの非特権ユーザー
-- 場所: `async-setup.sh:2366-2378`、`async-setup.sh:2472-2476`、`async-setup.sh:4195-4201`
-- 既知: SC-80 (直しの残り)
-
-SC-80 の直しで AUTHENTIK_LISTEN__TRUSTED_PROXY_CIDRS を ragstack_identity のゲートウェイ/32 にした。Caddy は 127.0.0.1:9000 の docker-proxy を通るので、Authentik から見た送信元はこのゲートウェイになる。ところが同じことはコンテナの中のどのプロセスにも成り立つ: 127.0.0.1:9000・9443 (公開) につないでも、ブリッジ上の authentik-server のアドレスに直につないでも、送信元はホスト側のブリッジのアドレス = ゲートウェイになる。そこに uid などの絞りは無いので、ローカルのプロセスが送った X-Forwarded-For を Authentik はそのまま信じる。
-
-影響: コンテナ内の非 root のプロセス (乗っ取られた rag-ai・rag-index、MCP サーバー、ローカルのログイン) は、Authentik のログインを試すたびに任意の送信元を名乗れ、送信元ごとの評判・記録 (reputation のポリシーを結んだ場合はその制限) を外せる。Authentik のイベントの送信元も信用できなくなる。
-
-検証: async-setup.sh:2368-2378 でゲートウェイを取り、2474-2476 で 127.0.0.1:9000・9443 を公開し AUTHENTIK_LISTEN__TRUSTED_PROXY_CIDRS をゲートウェイ/32 にする。LXD コンテナの netns から docker-proxy (127.0.0.1) 経由でもブリッジのアドレスへの直の接続でも、送信元はブリッジのゲートウェイになるので Caddy と区別が付かない。コンテナの nftables は rag_ollama_guard の 1 表 (4507-4514、dport は Ollama のポートだけ) で、9000・9443・ブリッジへの uid の絞りは無い。Caddy の Authentik のサイト (4195-4200) は Host・X-Forwarded-Proto・X-Forwarded-Host を付けるだけで、Caddy を通らない経路は何も見ない。SC-80 の確認 (prs 10-07:459) は同じネットワークの worker などコンテナ側の相手だけを見ていた。なお Caddy を通る経路でも SD-89 の PROXY ヘッダで同じことができる (根は別)。configure_authentik.py に reputation のポリシーやセッションの送信元への結び付けの設定は無い (grep で 0 件) ので、効くのは記録と reputation の点数まで。
-
-元の候補: DEPLOY-2
-
-### SD-91 rag-ollama-guard の nftables は Ollama の API のポートだけを見るので、モデルを読み込んだ runner の子が 127.0.0.1 の別のポートで認証なしに待つなら、どの uid からもそこへ推論を投げられる
-
-- 攻撃者: サーバー上のローカルの非特権ユーザー
-- 場所: `async-setup.sh:4493-4529`、`async-setup.sh:4512`
-- 既知: SC-24 (直しの範囲の外)
-
-SC-24 の直しの規則は `tcp dport ${port} fib daddr type local meta skuid != {...} reject` で、port は OLLAMA_HOST のポート (11434) だけ。Ollama はモデルを読み込むたびに `ollama runner` の子を起動し、127.0.0.1 の空いたポートで HTTP を待たせて推論を中継する (Ollama の作りの知識)。この口は認証が無く、ポート番号は /proc/net/tcp から誰でも引ける。規則はこのポートを見ないので、root・rag-index・caddy・ollama 以外の uid も読み込まれたモデルの runner に直に推論・埋め込みを投げられる。
-
-影響: SC-24 で uid を絞った相手 (乗っ取られた rag-ai・MCP サーバー・ローカルのログイン) が、チャットとキャプションが使っているモデルの runner を占有して応答を止めたり、GPU を使ったりできる。runner の口からモデルの差し替え・SYSTEM の書き換えはできない (API の口で塞いだ部分は守られる)。
-
-検証: async-setup.sh:4500-4514: 規則は output のチェインに `tcp dport ${OLLAMA_HOST##*:} fib daddr type local meta skuid != {...} reject` の 1 行だけ。ollama.service (3405-3419)・override.conf (3428-3432)・sandbox.conf (3437-3439、中身は ai_unit_sandbox_lines 4452-4459 の NoNewPrivileges・PrivateTmp・ProtectSystem・ProtectProc・ReadWritePaths・TemporaryFileSystem・BindPaths) に IPAddressDeny・RestrictAddressFamilies・PrivateNetwork は無い。/proc/net/tcp は netns 単位で ProtectProc=invisible に隠されないので、待ち受けのポートは誰でも引ける。runner が 127.0.0.1 の TCP で認証なしに待つことは上流の作りの知識で、0.34.2 では確かめていない。ホストの Ollama 0.30.7 (/usr/local/bin/ollama、別の版) のバイナリには runner の『Port to listen on』の旗・`/load` の経路・`llama-server-cuda` の文字列があり、子のサーバーをポートで起こす作りと合う。runner の /load が読み込みの後も受けるか (LoraPath などで任意のファイルを読ませられるか) は未確認で、受けるなら影響は上がりうる。近い件: SD-47 (AI ノードのゲートウェイ経由の SC-24 の迂回) は根が別。
-
-元の候補: DEPLOY-3
 
 ### SD-93 dev では SC-79 の後も root が uid 1000 の木を扱い、rag-frontend-dev の root の ExecStartPre の install -d は木の中の symlink をたどって任意のディレクトリを rag-frontend-dev の物にし、セットアップは木の Python と cargo build を root で動かす
 

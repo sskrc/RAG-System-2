@@ -345,42 +345,120 @@ mod tests {
             assert!(!allowed.iter().any(|allowed| allowed.starts_with(path) || path.starts_with(allowed.trim_end_matches('*'))), "{path}");
         }
         assert!(allowed.iter().all(|path| !path.starts_with("/api/blobs")));
-        let guard = script.split("\nwrite_ollama_guard() {\n").nth(1).expect("the guard");
+        let guard = script.split("\nwrite_loopback_guard() {\n").nth(1).expect("the guard");
         assert!(guard.contains("tcp dport ${port} fib daddr type local meta skuid != { ${uids} } reject with tcp reset"));
-        assert!(guard.contains("for user in \"$RAG_INDEX_USER\" caddy ollama; do"));
+        assert!(guard.contains("uids=\"$(guard_uid_list \"$RAG_INDEX_USER\" caddy ollama)\""));
         let services = script.split("\nwrite_systemd_services() {\n").nth(1).unwrap();
-        assert!(services.contains("\n  write_ollama_guard\n  start_ollama_guard\n"));
+        assert!(services.contains("\n  write_loopback_guard\n  start_loopback_guard\n"));
     }
 
-    /// The guard's table is read by nft on the host's kernel, which may be older
-    /// than the one `destroy table` needs (6.3), and a file that is refused
-    /// loads nothing. The setup loads the table in three statements, looks at
-    /// it afterwards and stops if it is not there, and Ollama needs the unit
-    /// that loads it (security-review-2026-10-10.md SD-92).
+    /// The guard's tables are read by nft on the host's kernel, which may be
+    /// older than the one `destroy table` needs (6.3), and a file that is
+    /// refused loads nothing. The setup loads the tables in three statements,
+    /// looks at them afterwards and stops if they are not there, and the
+    /// services need the unit that loads them (security-review-2026-10-10.md
+    /// SD-92).
     #[test]
-    fn the_ollama_guard_loads_on_old_kernels_and_is_checked_after() {
+    fn the_loopback_guard_loads_on_old_kernels_and_is_checked_after() {
         let script = repo_file("../../async-setup.sh");
         assert!(
             script.lines().all(|line| !line.trim_start().starts_with("destroy ")),
             "an nft statement that an older kernel refuses"
         );
-        let guard = script.split("\nwrite_ollama_guard() {\n").nth(1).expect("the guard");
-        let guard = &guard[..guard.find("\nstart_ollama_guard() {\n").expect("the loader")];
-        assert!(guard.contains("add table inet rag_ollama_guard\ndelete table inet rag_ollama_guard\ntable inet rag_ollama_guard {"));
-        assert!(guard.contains("ExecStop=-/usr/sbin/nft delete table inet rag_ollama_guard"));
-        // Ollama does not start without it, and not before it.
-        assert!(guard.contains("ollama.service.d/guard.conf"));
-        assert!(guard.contains("Requires=rag-ollama-guard.service\nAfter=rag-ollama-guard.service"));
-        let loader = script.split("\nstart_ollama_guard() {\n").nth(1).expect("the loader");
+        let table = script.split("\nguard_service_table() {").nth(1).expect("the service table");
+        assert!(table.contains("add table inet ${table}\ndelete table inet ${table}\ntable inet ${table} {"));
+        let guard = script.split("\nwrite_loopback_guard() {\n").nth(1).expect("the guard");
+        let guard = &guard[..guard.find("\nstart_loopback_guard() {\n").expect("the loader")];
+        assert!(guard.contains("add table inet rag_loopback_guard\ndelete table inet rag_loopback_guard\ntable inet rag_loopback_guard {"));
+        assert!(guard.contains("ExecStop=-/usr/sbin/nft delete table inet rag_loopback_guard"));
+        // Ollama and Caddy do not start without it, and not before it.
+        assert!(guard.contains("ollama.service.d/guard.conf") && guard.contains("caddy.service.d/loopback-guard.conf"));
+        assert!(guard.matches("Requires=rag-loopback-guard.service\nAfter=rag-loopback-guard.service").count() >= 2);
+        let loader = script.split("\nstart_loopback_guard() {\n").nth(1).expect("the loader");
         let loader = &loader[..loader.find("\n}\n").unwrap()];
-        assert!(loader.contains("systemctl reload-or-restart rag-ollama-guard ||\n    die "));
-        assert!(loader.contains("nft list table inet rag_ollama_guard") && loader.contains("grep -qF 'reject with tcp reset' ||\n    die "));
+        assert!(loader.contains("systemctl reload-or-restart rag-loopback-guard ||\n    die "));
+        assert!(loader.contains("nft list table inet rag_loopback_guard") && loader.contains("grep -qF 'reject with tcp reset' ||\n    die "));
+        assert!(loader.contains("grep -qF 'socket cgroupv2' ||\n      die "));
         // On a first setup Ollama is started by install_ollama, ahead of
         // write_systemd_services: the guard goes in before that start.
         let install = script.split("\ninstall_ollama() {\n").nth(1).expect("install_ollama");
         let install = &install[..install.find("\n}\n").unwrap()];
-        let guarded = install.find("  write_ollama_guard\n  start_ollama_guard\n").expect("the guard in install_ollama");
+        let guarded = install.find("  write_loopback_guard\n  start_loopback_guard\n").expect("the guard in install_ollama");
         assert!(guarded < install.find("systemctl restart ollama").unwrap());
+        // ... and Caddy's ports open only after it has been written.
+        let workers = script.split("\nworkers_container() {\n").nth(1).unwrap();
+        assert!(
+            workers.find("write_loopback_guard_early").unwrap() < workers.find("run_timed_step \"Writing Caddy configuration\"").unwrap()
+        );
+    }
+
+    /// What each guarded service lets through (security-review-2026-10-10.md
+    /// SD-91, SD-17, SD-47, SD-90, SD-89): the cgroup of the service is named
+    /// for every port of its sockets, the Whisper service's own port is left
+    /// out of whisper-server's rule, and the services start with their table
+    /// loaded.
+    #[test]
+    fn the_loopback_guard_covers_every_port_of_the_services_it_guards() {
+        let script = repo_file("../../async-setup.sh");
+        let rules = script.split("\nguard_cgroup_rules() {").nth(1).expect("the cgroup rules");
+        let rules = &rules[..rules.find("\n}\n").unwrap()];
+        assert!(rules.contains("socket cgroupv2 level %s \"%s\" reject with tcp reset"));
+        assert!(rules.contains("tcp flags & (syn | ack) == syn meta mark & %s != 0"));
+        let tables = script.split("\nguard_service_table() {").nth(1).unwrap();
+        assert!(tables.contains("tcp flags & (syn | ack) == syn meta skuid != { ${uids} } meta mark set meta mark | ${mark}"));
+        let guard = script.split("\nwrite_loopback_guard() {\n").nth(1).unwrap();
+        // Ollama: root, the index worker, Caddy, Ollama; every port of its cgroup.
+        assert!(guard.contains("rag_guard_ollama \"$LOOPBACK_GUARD_MARK_OLLAMA\" system.slice/ollama.service \"$uids\""));
+        assert!(guard.contains("ExecStartPre=+/usr/sbin/nft -f ${dir}/ollama.nft"));
+        // whisper-server: rag-ai and root, the service's own port excepted.
+        assert!(guard.contains("system.slice/rag-whisper.service \\\n      \"$(guard_uid_list \"$RAG_AI_USER\")\" \"$WHISPER_SERVICE_PORT\""));
+        assert!(script.contains("ExecStartPre=+/usr/sbin/nft -f ${LOOPBACK_GUARD_DIR}/whisper.nft"));
+        assert!(script.contains("Environment=WHISPER_SERVICE_PORT=${WHISPER_SERVICE_PORT}\n"));
+        // The gateway's port: not from rag-ai. Authentik: root and Caddy.
+        assert!(guard.contains("tcp dport ${AI_GATEWAY_PORT} fib daddr type local meta skuid ${ai_uid} reject with tcp reset"));
+        assert!(guard.contains("tcp dport { 9000, 9443 } meta skuid != { $(guard_uid_list caddy) } reject with tcp reset"));
+        assert!(guard.contains("ip daddr { 127.0.0.0/8${subnet:+, $subnet} }"));
+        // Caddy's ports for the proxy devices: root only.
+        assert!(guard.contains("tcp dport { $(guard_caddy_proxy_ports) } meta skuid != 0 reject with tcp reset"));
+    }
+
+    /// An LXD proxy device sends its PROXY header to a port of Caddy's own that
+    /// only root reaches, not to the public one, where 127.0.0.1 is any local
+    /// user (security-review-2026-10-10.md SD-89). The numbers are in the
+    /// script twice (host and container) and must agree.
+    #[test]
+    fn the_proxy_devices_connect_to_caddy_ports_that_only_root_reaches() {
+        let script = repo_file("../../async-setup.sh");
+        let numbers: Vec<(String, String)> = script
+            .lines()
+            .filter_map(|line| line.strip_prefix("CADDY_PROXY_PORT_"))
+            .filter_map(|rest| rest.split_once('='))
+            .map(|(name, value)| (name.to_string(), value.to_string()))
+            .collect();
+        assert_eq!(numbers.len(), 6, "three in the host part and three in the container's: {numbers:?}");
+        for (name, value) in &numbers {
+            assert_eq!(numbers.iter().filter(|(other, _)| other == name).map(|(_, v)| v.as_str()).collect::<Vec<_>>(), vec![value; 2], "{name}");
+        }
+        let options = script.split("\ncaddy_global_options() {\n").nth(1).expect("the global options");
+        let options = &options[..options.find("\n}\n").unwrap()];
+        assert!(options.contains("servers :%s {"), "the wrapper is per port, not global");
+        assert!(options.contains("allow 127.0.0.1/32"));
+        assert!(!options.contains("    servers {"), "a wrapper on every server would read a header on the public ports");
+        for site in [
+            "http://:${APP_SERVICE_PORT}, http://:${CADDY_PROXY_PORT_APP} {",
+            "http://:${AUTHENTIK_SERVICE_PORT}, http://:${CADDY_PROXY_PORT_AUTH} {",
+            "http://:${AI_GATEWAY_PORT}, http://:${CADDY_PROXY_PORT_AI} {",
+        ] {
+            assert_eq!(script.matches(site).count(), 1, "{site}");
+        }
+        let devices = script.split("\nconfigure_lxd_proxies() {\n").nth(1).expect("the devices");
+        let devices = &devices[..devices.find("\n}\n").unwrap()];
+        for connect in ["\"$app_connect\"", "\"$auth_connect\"", "\"$ai_connect\""] {
+            assert!(devices.contains(connect), "{connect}");
+        }
+        assert!(devices.contains("app_connect=\"$CADDY_PROXY_PORT_APP\""));
+        // Whether the Caddyfile has them: a port-specific servers block.
+        assert!(script.contains("grep -Eqs '^    servers :[0-9]+ \\{' /etc/caddy/Caddyfile"));
     }
 
     /// Samba locks an account after wrong passwords: through the LXD proxy

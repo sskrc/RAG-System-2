@@ -13,14 +13,14 @@
 | 3 | 共有と公開ページ | 8 | 8 |
 | 4 | ファイル API・アップロード・共同編集 | 6 | 6 |
 | 5 | 変換器と子プロセス | 12 | 12 |
-| 6 | ループバックの口と送信元 | 6 | 1 |
+| 6 | ループバックの口と送信元 | 6 | 6 |
 | 7 | 認証とセッション | 8 | 0 |
 | 8 | AI チャット | 11 | 0 |
 | 9 | 写真 | 9 | 0 |
 | 10 | ストレージ・FUSE | 6 | 0 |
 | 11 | ビューアのパーサ | 14 | 14 |
 | 12 | 構築と配置 | 3 | 0 |
-| 計 | | 95 | 53 |
+| 計 | | 95 | 58 |
 
 ## 進め方
 
@@ -159,11 +159,11 @@
 | SD | severity | 直し方 | 状態 |
 | --- | --- | --- | --- |
 | SD-92 | low | guard の表の入れ替えを古い核でも通る形にし、読み込みの後に `nft list table` で確かめて、失敗ならセットアップを止める。ollama.service の drop-in に `Requires=`・`After=` を足す | ✅ |
-| SD-91 | low | 共通部品 4。Ollama の規則を ollama.service の cgroup 宛ての全ポートに掛け、runner の空いたポートも塞ぐ (決めること 4) | ⬜ |
-| SD-17 | medium | 共通部品 4。rag-whisper.service 宛ての接続を rag-ai に限る (決めること 4) | ⬜ |
-| SD-47 | low | 共通部品 4。AI ゲートウェイの待ち受けへの rag-ai からの接続を落とす | ⬜ |
-| SD-90 | low | 共通部品 4。Authentik の 127.0.0.1:9000・9443 と ragstack_identity のアドレスへの接続を、root (docker-proxy) と caddy に限る | ⬜ |
-| SD-89 | low | LXD の proxy の接続先を、PROXY のヘッダを受ける専用の口 (root だけが繋げる UNIX ソケットか専用のポート) にし、127.0.0.1 の公開の口では PROXY のヘッダを受けない | ⬜ |
+| SD-91 | low | 共通部品 4。Ollama の規則を ollama.service の cgroup 宛ての全ポートに掛け、runner の空いたポートも塞ぐ (決めること 4) | ✅ |
+| SD-17 | medium | 共通部品 4。rag-whisper.service 宛ての接続を rag-ai に限る (決めること 4) | ✅ |
+| SD-47 | low | 共通部品 4。AI ゲートウェイの待ち受けへの rag-ai からの接続を落とす | ✅ |
+| SD-90 | low | 共通部品 4。Authentik の 127.0.0.1:9000・9443 と ragstack_identity のアドレスへの接続を、root (docker-proxy) と caddy に限る | ✅ |
+| SD-89 | low | LXD の proxy の接続先を、PROXY のヘッダを受ける専用の口 (root だけが繋げる UNIX ソケットか専用のポート) にし、127.0.0.1 の公開の口では PROXY のヘッダを受けない | ✅ |
 
 ## 段 7: 認証とセッション
 
