@@ -340,24 +340,12 @@ fn enter(places: &[(RawFd, RawFd)], address_space: Option<u64>) -> io::Result<()
     check_os(unsafe { libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) }).map(drop)
 }
 
-/// Whether `pid`, a child of this process, has ended; it is not reaped, so
-/// its number (its group's) is not given to anyone else yet.
-fn ended(pid: libc::pid_t) -> io::Result<bool> {
-    // SAFETY: a zeroed siginfo_t is valid, and waitid writes it.
-    let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
-    check_os(unsafe {
-        libc::waitid(libc::P_PID, pid as libc::id_t, &mut info, libc::WEXITED | libc::WNOWAIT | libc::WNOHANG)
-    })?;
-    // SAFETY: si_pid is set by waitid (0 when nothing has ended).
-    Ok(unsafe { info.si_pid() } != 0)
-}
-
 /// Wait for `child`, then kill what it left in its process group; kill the
 /// group at once if the client hangs up first (`None` then).
 fn watch(connection: &UnixStream, child: &mut std::process::Child) -> io::Result<Option<std::process::ExitStatus>> {
     let group = child.id() as libc::pid_t;
     loop {
-        if ended(group)? {
+        if crate::common::process::leader_has_ended(group)? {
             // Before the reap, while the number is still the group's.
             // SAFETY: kill takes integers only.
             unsafe { libc::kill(-group, libc::SIGKILL) };

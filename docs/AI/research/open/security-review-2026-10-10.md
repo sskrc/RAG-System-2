@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 53 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 52 件。
 
 ## 件数
 
@@ -23,7 +23,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
 | medium | 14 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
-| low | 39 | — |
+| low | 38 | — |
 
 出どころで分けると、次のとおり。
 
@@ -542,20 +542,6 @@ Drive の名前は `/`・制御文字・`..` を含められるが、list_entrie
 検証: list_entries (google_drive_backend.rs:497-511) と drive_file_to_inode (443-490) は file.name をそのまま使う。lookup (783-789) と readdir (791-793) も同じ名前。Drive の経路に validate_component_name の呼び手は無い (呼び手は upload・files・webdav・shares・ai_chat・local_fs_backend だけ、grep)。既定の get_children_metadata (common/metadata.rs:662-677) が entry.name を inode.name にし、opendir (vfs/dir.rs:40-50) のスナップショットから readdir (85-97) の reply.add に渡る。fuser は名前を検査しない。Linux の fs/fuse/readdir.c の parse_dirfile は、名前に '/' があるか長さが FUSE_NAME_MAX を超えると -EIO を返す (上流のソースの記憶。dev では試していない)。一覧は名前順 (511) なので、その名前より後ろの項目は readdir に出ず、ls と SMB の一覧は EIO で止まる。名前を知っていれば lookup は通る。Web の ZIP (walk_directory、files.rs:2757-) は Drive のファイルを get_read_path (storage/mod.rs:357-369、プールだけを見る) で引けずに飛ばす。そのため '/' や '..' の名前が ZIP の項目名に出ることは無い。SD-51 とは『木に入る名前が validate_component_name を通らない』型が同じ。ただし入口 (アプリの外の Drive の書き手と、FUSE の create・mkdir・rename) も影響 (FUSE の一覧の EIO と、ZIP の項目名) も別なので、重複ではない。
 
 元の候補: STORAGE-7
-
-### SD-60 common::process は子を刈り取った後にプロセスグループを killpg するので、番号が一巡した直後に root のバックエンドが無関係のグループを SIGKILL しうる
-
-- 攻撃者: サーバー上のローカルの非特権ユーザー
-- 場所: `apps/backend-rs/src/common/process.rs:307`、`apps/backend-rs/src/common/process.rs:322`、`apps/backend-rs/src/common/process.rs:483`、`apps/backend-rs/src/common/process.rs:502`、`apps/backend-rs/src/common/process.rs:459`
-- 既知: security-review-fixes-2026-10-07.md 段 9「気づいた別の問題」(common::process は子を刈り取った後にグループを止める)
-
-run_capped は child.wait() (刈り取り) の後で group.kill() し (307-310)、期限切れでは child.kill().await で刈り取った後に ProcessGroup の Drop が killpg する (322)。run_blocking_inner も try_wait で刈り取った後に group.kill() (483-502)。stdout の上限の読み手のスレッドも、子が刈り取られた後に killpg しうる (459-462)。刈り取った後は pid とグループの番号が空き、別のプロセスがその番号でグループの長になりうる。
-
-影響: pid が一巡して同じ番号がグループの長になった直後の短い隙間に、root のバックエンドが関係の無いプロセスグループ (他のサービスや利用者のもの) を SIGKILL する。狙って起こすのは難しい。
-
-検証: 主張どおり。common/process.rs:307-310 の wait は child.wait().await (刈り取り) の後に group.kill()。317-324 の期限切れは child.kill().await (kill して刈り取る) の後に関数を抜け、ProcessGroup の Drop (80-84) が killpg する。通常の道でも Drop で 2 度目の killpg が刈り取りの後に走る。run_blocking_capped (407-516) は 483-497 の try_wait / kill+wait で刈り取った後、502 で group.kill()。stdout の上限の読み手 (459-462) も刈り取りの後に killpg しうる。convert_broker.rs:345-365 は waitid(WNOWAIT) で刈り取る前に止める形で、common::process は prs/security-review-fixes-2026-10-07.md:408 の『気づいた別の問題』に未対応として残っている。補足: Linux はグループの誰かが生きている間はその番号を pgid として使用中に保つので、外れるのはグループの全員が終わった後に、同じ番号のプロセスが自分でグループの長になった (setsid・setpgid) 場合だけで、刈り取りから killpg までの数マイクロ秒の間に pid が一巡する必要がある。狙って起こすのは非常に難しい。
-
-元の候補: CONVERT-5
 
 ### SD-61 バックエンドの変換器と rag-index・rag-ai のユニットには seccomp のフィルタも名前空間の制限も無く、仲介の実行も RestrictNamespaces 等の systemd の既定の絞りだけで SystemCallFilter が無いので、乗っ取られたパーサがカーネルの攻撃面を広く使える
 

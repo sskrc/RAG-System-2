@@ -61,25 +61,93 @@ pub fn forbid_inspection() -> std::io::Result<()> {
 /// that wedged soffice kept `soffice.bin` alive with the pipes open, and the
 /// call that read them never returned, nor did the index worker's main loop
 /// (security-review-2026-10-07.md SC-15).
-struct ProcessGroup(Option<i32>);
+///
+/// The group is killed while its leader is still there, ended or not, but not
+/// yet reaped: until then the leader's number is the group's, and no one else
+/// can have it. Once the leader is reaped the number goes back to the pool,
+/// and a `killpg` of it could reach a stranger's group, from a backend that
+/// is root (security-review-2026-10-10.md SD-60). So [`ProcessGroup::reaped`]
+/// is called as soon as the leader has been waited for, and the group is not
+/// signalled again.
+struct ProcessGroup {
+    group: Option<i32>,
+    reaped: std::sync::atomic::AtomicBool,
+}
 
 impl ProcessGroup {
     fn of(pid: Option<u32>) -> Self {
-        Self(pid.and_then(|pid| i32::try_from(pid).ok()).filter(|pid| *pid > 1))
+        Self {
+            group: pid.and_then(|pid| i32::try_from(pid).ok()).filter(|pid| *pid > 1),
+            reaped: std::sync::atomic::AtomicBool::new(false),
+        }
+    }
+
+    /// The leader's pid, while it has not been reaped.
+    fn leader(&self) -> Option<i32> {
+        self.group.filter(|_| !self.reaped.load(std::sync::atomic::Ordering::SeqCst))
     }
 
     fn kill(&self) {
-        if let Some(group) = self.0 {
-            // SAFETY: a signal to a process group this module made; ESRCH
-            // when nothing is left in it.
+        if let Some(group) = self.leader() {
+            // SAFETY: a signal to a process group this module made, whose
+            // leader is not reaped (so the number is still the group's);
+            // ESRCH when nothing is left in it.
             unsafe { libc::killpg(group, libc::SIGKILL) };
         }
+    }
+
+    /// The leader has been waited for: its number is no longer the group's
+    /// to signal.
+    fn reaped(&self) {
+        self.reaped.store(true, std::sync::atomic::Ordering::SeqCst);
     }
 }
 
 impl Drop for ProcessGroup {
     fn drop(&mut self) {
         self.kill();
+    }
+}
+
+/// Whether `pid`, a child of this process, has ended; it is not reaped, so
+/// its number (its group's) is not given to anyone else yet. `ECHILD` (not
+/// ours, or already reaped) is an end too.
+pub(crate) fn leader_has_ended(pid: libc::pid_t) -> std::io::Result<bool> {
+    // SAFETY: a zeroed siginfo_t is valid, and waitid writes it.
+    let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+    // SAFETY: as above.
+    let done = unsafe {
+        libc::waitid(libc::P_PID, pid as libc::id_t, &mut info, libc::WEXITED | libc::WNOWAIT | libc::WNOHANG)
+    };
+    if done == -1 {
+        let error = std::io::Error::last_os_error();
+        return if error.raw_os_error() == Some(libc::ECHILD) { Ok(true) } else { Err(error) };
+    }
+    // SAFETY: si_pid is set by waitid (0 when nothing has ended).
+    Ok(unsafe { info.si_pid() } != 0)
+}
+
+/// Wait until `pid`, a child of this process, has ended, without reaping it:
+/// the caller kills its group first, and reaps it after
+/// (security-review-2026-10-10.md SD-60). By its pidfd, which becomes
+/// readable when the process ends; polled where there is none.
+async fn leader_ends(pid: i32) {
+    use std::os::fd::{FromRawFd, OwnedFd};
+    // SAFETY: pidfd_open takes a pid and flags and gives a descriptor (or -1).
+    let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };
+    if fd >= 0 {
+        // SAFETY: a descriptor just made, owned by nobody else.
+        let pidfd = unsafe { OwnedFd::from_raw_fd(fd as i32) };
+        if let Ok(ready) = tokio::io::unix::AsyncFd::with_interest(pidfd, tokio::io::Interest::READABLE) {
+            if ready.readable().await.is_ok() {
+                return;
+            }
+        }
+    }
+    let mut pause = Duration::from_millis(1);
+    while !matches!(leader_has_ended(pid), Ok(true) | Err(_)) {
+        tokio::time::sleep(pause).await;
+        pause = (pause * 2).min(Duration::from_millis(50));
     }
 }
 
@@ -303,10 +371,15 @@ pub async fn run_capped(
             tail(buffer)
         };
         // Once the child is done, what it started goes too, so the pipes
-        // reach their end.
+        // reach their end: its group is killed while the leader is still not
+        // reaped (SD-60), and the leader reaped after.
         let wait = async {
-            let status = child.wait().await;
+            if let Some(pid) = group.leader() {
+                leader_ends(pid).await;
+            }
             group.kill();
+            let status = child.wait().await;
+            group.reaped();
             status
         };
         let (status, stdout, stderr) = tokio::join!(wait, read_out, read_err);
@@ -317,9 +390,12 @@ pub async fn run_capped(
     match finished {
         Ok(output) => output,
         Err(_) => {
-            // Kill and reap before returning, so a slot held around this call
-            // is freed only once the process is really gone.
-            let _ = child.kill().await;
+            // Kill the group, then reap the leader, before returning, so a
+            // slot held around this call is freed only once the process is
+            // really gone.
+            group.kill();
+            let _ = child.wait().await;
+            group.reaped();
             Err(RunError::TimedOut(limit))
         }
     }
@@ -442,11 +518,14 @@ fn run_blocking_inner(
             let _ = stdin.write_all(&input);
         });
     }
-    // Each pipe on a thread of its own. stdout past `stdout_max` kills the
-    // group (`None`); stderr keeps its end.
-    let group_id = group.0;
+    // Each pipe on a thread of its own. stdout past `stdout_max` makes the
+    // reader stop (`None`) and say so: the group is killed from here, while
+    // the leader is not reaped, never from a thread that cannot know whether
+    // it is (SD-60). stderr keeps its end.
+    let too_much = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let drain = |pipe: Option<Box<dyn Read + Send>>, cap: Option<usize>| {
         let (sender, receiver) = std::sync::mpsc::channel::<Option<Vec<u8>>>();
+        let too_much = too_much.clone();
         std::thread::spawn(move || {
             let mut buffer = Vec::new();
             if let Some(mut pipe) = pipe {
@@ -456,10 +535,7 @@ fn run_blocking_inner(
                         Ok(0) | Err(_) => break,
                         Ok(read) => match cap {
                             Some(cap) if buffer.len() + read > cap => {
-                                if let Some(group) = group_id {
-                                    // SAFETY: as in `ProcessGroup::kill`.
-                                    unsafe { libc::killpg(group, libc::SIGKILL) };
-                                }
+                                too_much.store(true, std::sync::atomic::Ordering::SeqCst);
                                 let _ = sender.send(None);
                                 return;
                             }
@@ -476,30 +552,32 @@ fn run_blocking_inner(
     let stdout = drain(child.stdout.take().map(|pipe| Box::new(pipe) as Box<dyn Read + Send>), Some(stdout_max));
     let stderr = drain(child.stderr.take().map(|pipe| Box::new(pipe) as Box<dyn Read + Send>), None);
     let deadline = Instant::now() + limit;
-    // Polled from 1 ms up to 50 ms: most of these tools finish in a few
-    // milliseconds, and a fixed 50 ms step made every call that long.
+    // The leader is looked at without being reaped (`waitid` with
+    // `WNOWAIT`), and its group killed before the reap, so that its number
+    // cannot have been given to anyone else (SD-60). Polled from 1 ms up to
+    // 50 ms: most of these tools finish in a few milliseconds, and a fixed
+    // 50 ms step made every call that long.
     let mut pause = Duration::from_millis(1);
     let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break Ok(status),
-            Ok(None) if Instant::now() >= deadline => {
-                let _ = child.kill();
-                let _ = child.wait();
-                break Err(RunError::TimedOut(limit));
-            }
-            Ok(None) => {
-                std::thread::sleep(pause);
-                pause = (pause * 2).min(Duration::from_millis(50));
-            }
-            Err(error) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                break Err(RunError::Wait(error));
-            }
+        let ended = leader_has_ended(child.id() as libc::pid_t);
+        let overflowed = too_much.load(std::sync::atomic::Ordering::SeqCst);
+        let timed_out = !matches!(ended, Ok(true)) && Instant::now() >= deadline;
+        if matches!(ended, Ok(true)) || overflowed || timed_out || ended.is_err() {
+            // The rest of the group too, so the readers reach the end of the
+            // pipes; then the leader is reaped.
+            group.kill();
+            let reaped = child.wait();
+            group.reaped();
+            break match (ended, overflowed, timed_out) {
+                (Err(error), _, _) => Err(RunError::Wait(error)),
+                (_, true, _) => Err(RunError::OutputTooLarge(stdout_max)),
+                (_, _, true) => Err(RunError::TimedOut(limit)),
+                _ => reaped.map_err(RunError::Wait),
+            };
         }
+        std::thread::sleep(pause);
+        pause = (pause * 2).min(Duration::from_millis(50));
     };
-    // The rest of the group too, so the readers reach the end of the pipes.
-    group.kill();
     let drain_until = Instant::now() + PIPE_DRAIN_GRACE;
     let collect = |receiver: std::sync::mpsc::Receiver<Option<Vec<u8>>>| {
         receiver
@@ -602,6 +680,64 @@ mod tests {
         // SAFETY: as above.
         assert_ne!(unsafe { libc::kill(grandchild, 0) }, 0);
         let _ = std::fs::remove_file(&pid_file);
+    }
+
+    /// SD-60: once the leader has been waited for, its number is not the
+    /// group's to signal any more: a process that has since become the
+    /// leader of that number (here: one that joined the group before the
+    /// leader was reaped, which keeps the number in use) is left alone. A
+    /// group not yet reaped is killed, whole.
+    #[test]
+    fn a_group_is_not_signalled_after_its_leader_is_reaped() {
+        use std::os::unix::process::CommandExt;
+        let sleeper = |group: i32| {
+            std::process::Command::new("sleep").arg("30").process_group(group).spawn().unwrap()
+        };
+        let alive = |pid: u32| {
+            // SAFETY: signal 0 only asks whether the process exists.
+            unsafe { libc::kill(pid as i32, 0) == 0 }
+        };
+        for reaped in [true, false] {
+            let mut leader = sleeper(0);
+            let number = leader.id();
+            let mut member = sleeper(number as i32);
+            let group = ProcessGroup::of(Some(number));
+            leader.kill().unwrap();
+            // Ended, not yet reaped.
+            while !leader_has_ended(number as i32).unwrap() {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert!(alive(number), "a leader that has ended is still there until it is reaped");
+            leader.wait().unwrap();
+            if reaped {
+                group.reaped();
+            }
+            drop(group);
+            std::thread::sleep(Duration::from_millis(100));
+            // The member (still in the group of the leader's number) is
+            // killed only where the group was not marked as reaped.
+            assert_eq!(member.try_wait().unwrap().is_some(), !reaped, "reaped: {reaped}");
+            let _ = member.kill();
+            let _ = member.wait();
+        }
+    }
+
+    /// The async wait for a leader's end, by its pidfd: it does not reap it
+    /// (the group is killed first), and ends when the child does.
+    #[tokio::test]
+    async fn a_leader_is_waited_for_without_being_reaped() {
+        use std::os::unix::process::CommandExt;
+        let mut child = std::process::Command::new("sh").args(["-c", "sleep 0.3"]).process_group(0).spawn().unwrap();
+        let pid = child.id() as i32;
+        assert!(!leader_has_ended(pid).unwrap());
+        let started = Instant::now();
+        tokio::time::timeout(Duration::from_secs(10), leader_ends(pid)).await.expect("the end is seen");
+        assert!(started.elapsed() >= Duration::from_millis(200), "waited for the end");
+        assert!(leader_has_ended(pid).unwrap(), "still there, as a zombie");
+        assert!(std::path::Path::new(&format!("/proc/{pid}")).exists(), "not reaped");
+        assert!(child.wait().unwrap().success());
+        // Reaped: a pid that is not ours is an end too.
+        assert!(leader_has_ended(pid).unwrap());
     }
 
     #[test]
