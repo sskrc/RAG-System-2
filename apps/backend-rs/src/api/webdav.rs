@@ -19,6 +19,9 @@ use tokio_util::io::ReaderStream;
 
 const DAV_NS: &str = "DAV:";
 const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
+/// The namespace `xmlns` stands in: Namespaces in XML forbids binding any
+/// prefix to it, so an element in it cannot be written.
+const XMLNS_NS: &str = "http://www.w3.org/2000/xmlns/";
 const DEAD_PROP_XATTR_PREFIX: &str = "user.webdav.prop.";
 const DAV_ALLOW: &str = "OPTIONS, PROPFIND, PROPPATCH, GET, HEAD, PUT, MKCOL, DELETE, MOVE, COPY";
 
@@ -583,11 +586,29 @@ fn is_ncname(name: &str) -> bool {
         })
 }
 
+/// Whether a property of this name may be stored as a dead property: one a
+/// user sets, by PROPPATCH or through an xattr (FUSE, SMB). `DAV:` is the
+/// server's own (`getetag`, `resourcetype`, ... are live; only `displayname`
+/// may be set), and a dead property overrides a live one of its name in a
+/// PROPFIND. The `xml` and `xmlns` namespaces are reserved: an element in
+/// `xmlns` cannot be written without breaking the document for a client that
+/// checks namespaces (security-review-2026-10-10.md SD-57). One table for
+/// both doors, so they cannot drift.
+fn dead_property_name_allowed(name: &DavQName) -> bool {
+    match name.namespace.as_deref() {
+        Some(DAV_NS) => name.local_name == "displayname",
+        Some(XML_NS) | Some(XMLNS_NS) => false,
+        _ => true,
+    }
+}
+
 /// The property an xattr holds, when its name is one: the local part has to
 /// be an NCName. It is written into the multistatus as an element name, and
 /// FUSE and SMB let a user set `user.webdav.prop.<ns>|<anything>`; written
 /// as it came, markup went into other users' PROPFIND answers
-/// (security-review-2026-10-07.md SC-42). Anything else is not listed.
+/// (security-review-2026-10-07.md SC-42). Anything else is not listed, and
+/// neither is a name PROPPATCH would refuse (SD-57), which one set before
+/// then is not shown either.
 fn parse_dead_prop_xattr_key(key: &str) -> Option<DavQName> {
     let raw = key.strip_prefix(DEAD_PROP_XATTR_PREFIX)?;
     let (namespace, local_name) = raw.split_once('|')?;
@@ -601,15 +622,16 @@ fn parse_dead_prop_xattr_key(key: &str) -> Option<DavQName> {
     } else {
         Some(namespace)
     };
-    Some(DavQName {
+    let name = DavQName {
         namespace,
         local_name,
-    })
+    };
+    dead_property_name_allowed(&name).then_some(name)
 }
 
 /// Whether an xattr may be set under `name` from outside WebDAV (FUSE, SMB):
 /// a name under the dead-property prefix has to be one PROPFIND can list
-/// (SC-42).
+/// (SC-42) and one PROPPATCH would store (SD-57).
 pub(crate) fn xattr_name_allowed(name: &str) -> bool {
     !name.starts_with(DEAD_PROP_XATTR_PREFIX) || parse_dead_prop_xattr_key(name).is_some()
 }
@@ -1382,7 +1404,7 @@ fn apply_proppatch_instruction(
 ) -> Result<(), StatusCode> {
     match instruction {
         ProppatchInstruction::Set { name, value_xml } => {
-            if name.namespace.as_deref() == Some(DAV_NS) && name.local_name != "displayname" {
+            if !dead_property_name_allowed(name) {
                 return Err(StatusCode::CONFLICT);
             }
             let key = dead_prop_xattr_key(name);
@@ -1393,7 +1415,7 @@ fn apply_proppatch_instruction(
             Ok(())
         }
         ProppatchInstruction::Remove { name } => {
-            if name.namespace.as_deref() == Some(DAV_NS) && name.local_name != "displayname" {
+            if !dead_property_name_allowed(name) {
                 return Err(StatusCode::CONFLICT);
             }
             inode.xattrs.remove(&dead_prop_xattr_key(name));
@@ -2748,6 +2770,61 @@ mod tests {
         assert_eq!(props[0].0, colour);
         assert!(xattr_name_allowed("user.comment"));
         assert!(xattr_name_allowed("user.webdav.lock"));
+    }
+
+    /// SD-57: FUSE's setxattr and PROPPATCH have one table. A name in `DAV:`
+    /// other than `displayname`, and one in the `xml` or `xmlns` namespace,
+    /// is not set through an xattr, and one set before is not listed, so a
+    /// PROPFIND's live `getetag` or `resourcetype` is not overridden and the
+    /// multistatus stays a document a namespace-checking client reads. The
+    /// names PROPPATCH stores pass.
+    #[test]
+    fn a_dead_property_set_through_an_xattr_follows_the_proppatch_table() {
+        let named = |namespace: Option<&str>, local: &str| DavQName {
+            namespace: namespace.map(str::to_string),
+            local_name: local.to_string(),
+        };
+        let refused = [
+            named(Some(DAV_NS), "resourcetype"),
+            named(Some(DAV_NS), "getetag"),
+            named(Some(DAV_NS), "getcontentlength"),
+            named(Some(DAV_NS), "getlastmodified"),
+            named(Some(DAV_NS), "getcontenttype"),
+            named(Some(DAV_NS), "lockdiscovery"),
+            named(Some(XMLNS_NS), "x"),
+            named(Some(XML_NS), "lang"),
+        ];
+        let allowed = [
+            named(Some(DAV_NS), "displayname"),
+            named(Some("urn:x"), "colour"),
+            named(Some("http://www.w3.org/2000/xmlns"), "near-miss"),
+            named(None, "unqualified"),
+        ];
+        let mut inode = sample_inode();
+        for name in &refused {
+            let key = dead_prop_xattr_key(name);
+            assert!(!xattr_name_allowed(&key), "{name:?}");
+            // Planted before the table was shared: not shown.
+            inode.xattrs.insert(key, b"fake".to_vec());
+            let instruction = ProppatchInstruction::Set { name: name.clone(), value_xml: "fake".to_string() };
+            assert_eq!(
+                apply_proppatch_instruction(&mut inode, &instruction).unwrap_err(),
+                StatusCode::CONFLICT,
+                "{name:?}"
+            );
+        }
+        assert!(dead_properties_for_inode(&inode).is_empty());
+        let live = available_properties_for_inode(&inode);
+        assert_ne!(live.get(&DavQName::dav("getetag")).cloned(), Some(PropertyValue::RawXml("fake".to_string())));
+        assert_ne!(live.get(&DavQName::dav("getetag")).cloned(), Some(PropertyValue::Text("fake".to_string())));
+
+        for name in allowed {
+            let key = dead_prop_xattr_key(&name);
+            assert!(xattr_name_allowed(&key), "{name:?}");
+            assert_eq!(parse_dead_prop_xattr_key(&key), Some(name.clone()), "{name:?}");
+            let instruction = ProppatchInstruction::Set { name, value_xml: "v".to_string() };
+            apply_proppatch_instruction(&mut sample_inode(), &instruction).unwrap();
+        }
     }
 
     /// SC-43: a folder 1002 sees only through a file shared from inside it

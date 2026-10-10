@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 7 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 6 件。
 
 ## 件数
 
@@ -23,7 +23,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
 | medium | 0 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
-| low | 7 | — |
+| low | 6 | — |
 
 出どころで分けると、次のとおり。
 
@@ -164,20 +164,6 @@ AI のユニット (rag-ai・rag-index・rag-convert@) が隠すデータディ�
 違い: google_cache_dir は prepare_cache_dir → prepare_private_dir (google_drive_backend.rs:609-612) で root の 0700 に直され、ファイルは 0600・O_NOFOLLOW (617-622)。隠れなくても、root でない AI のユニットや変換器には読めない。storage_pools と db_connection も、バックエンドの UMask=0077 (async-setup.sh:4636) で作られた物は 0700 / 0600。漏れるのは fs バックエンドの path だけで、ファイルはホストでの自身のモードを保つ (local_fs_backend.rs:370・878・937)。そのうち other に読み権のある物に限られる。/mnt の下に置いた物は TemporaryFileSystem で隠れる。変換器の側は converter.rs:473-507 にマウント名前空間が無いためで、SD-15・SD-61 と同じ根。
 
 元の候補: STORAGE-2
-
-### SD-57 FUSE の setxattr は、PROPPATCH が断る DAV: 名前空間の dead property (resourcetype・getetag など) と xmlns の予約の名前空間を通す。そのため他人の PROPFIND で live property が上書きされ、応答が壊れる (SC-42 の横の経路)
-
-- 攻撃者: 一般ユーザー
-- 場所: `apps/backend-rs/src/api/webdav.rs:591`、`apps/backend-rs/src/api/webdav.rs:613`、`apps/backend-rs/src/api/webdav.rs:1286`、`apps/backend-rs/src/api/webdav.rs:1229`、`apps/backend-rs/src/api/webdav.rs:1379`、`apps/backend-rs/src/vfs/xattr.rs:214`
-- 既知: SC-42
-
-SC-42 は xattr 名の local の部分が NCName かだけを見る。名前空間の側は percent_decode するだけ。(1) PROPPATCH (apply_proppatch_instruction) は DAV: の名前を displayname 以外 409 で断るが、FUSE の setxattr は `user.webdav.prop.DAV%3A|resourcetype` などを xattr_name_allowed で通す。PROPFIND は live の後に dead を同じ HashMap に入れるので、resourcetype・getcontentlength・getetag・getlastmodified・getcontenttype・lockdiscovery が書いた値で上書きされる。(2) 名前空間が `http://www.w3.org/2000/xmlns/` だと、append_property_element が `xmlns:nsXXXX="http://www.w3.org/2000/xmlns/"` を出す。Namespaces in XML はこの名前空間への束縛を禁じるので、名前空間を検査するクライアントは multistatus 全体を読めない。
-
-影響: 共有されたファイルに Write を持つ利用者 (FUSE を使えるサーバーのローカルの利用者) が、そのファイルやフォルダを見る他の利用者の WebDAV クライアントに、偽のサイズ・ETag・更新日時・種類 (ファイルをコレクションに見せる) を見せる。ETag を固定すれば同期クライアントが変更を取りに来なくなる。予約の名前空間なら、そのフォルダの Depth 1 の PROPFIND が名前空間を検査するクライアントで読めなくなる。
-
-検証: parse_dead_prop_xattr_key (webdav.rs:591-607) は local の部分が NCName かだけを見て、名前空間は percent_decode するだけ。xattr_name_allowed (613-615) はこれだけを使う。FUSE の setxattr (vfs/xattr.rs:216・222) は、これと can_change_xattrs (def.rs:798-803: root・管理者・所有者・Write) だけで書く。PROPPATCH の apply_proppatch_instruction (webdav.rs:1379-1400) は、DAV: の名前を displayname 以外 409 で断る。この表は FUSE の側に無い。available_properties_for_inode (1286-1295) は live → dead の順で同じ HashMap に入れる。append_propfind_response (1130) は、AllProp でも名指しの prop でもこの表から引くので、dead が live に勝つ (テスト propfind_dead_property_overrides_live_displayname、2936)。dead の値は、well-formed な断片なら生の XML として出る (1355-1358)。append_property_element (1229-1251) は名前空間を xml_escape して xmlns:<prefix> に書くだけ。xml_namespace_prefix (134-145) は DAV: を D に、XML の名前空間を xml に、それ以外を ns<hash> にする。http://www.w3.org/2000/xmlns/ も ns<hash> に束縛され、Namespaces in XML の制約に反する。GET の ETag ヘッダは live のままで、偽れるのは PROPFIND の値だけ。SMB の EA 名には `|` を使えない。
-
-元の候補: STORAGE-5
 
 ### SD-58 Google Drive の drive_file_to_inode は、項目の今の親 (parents の先頭) を、マウントしたフォルダの内側か確かめずに登録する。get_inode と list_entries も、登録済みの ino の内外を見直さない。そのため、内側で登録された後にマウントの外へ移された項目から、外のフォルダへ辿れる
 
