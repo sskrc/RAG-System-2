@@ -661,9 +661,6 @@ const ARCHIVE_LIST_MAX_NAME: usize = 4096;
 /// for far more: the whole stream was decompressed for one listing, with no
 /// end even after the request went away (security-review-2026-10-06.md SR-28).
 const ARCHIVE_LIST_MAX_READ: u64 = 256 * 1024 * 1024;
-/// Listings at once. Each may read up to [`ARCHIVE_LIST_MAX_READ`], and the
-/// public share's listing reaches it without an account.
-static ARCHIVE_LIST_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
 
 /// The entries of an archive, and whether a limit cut the list short.
 #[derive(Default)]
@@ -671,6 +668,8 @@ struct ArchiveListing {
     entries: Vec<ArchiveEntry>,
     name_bytes: usize,
     truncated: bool,
+    /// Set when the request went away: the listing stops (SD-1).
+    cancel: crate::common::heavy_read::Cancel,
 }
 
 impl ArchiveListing {
@@ -678,7 +677,8 @@ impl ArchiveListing {
     /// `false` once the listing is full, which marks it truncated.
     fn push(&mut self, name: &[u8], size: u64, is_dir: bool, last_modified: Option<String>, encrypted: bool) -> bool {
         let name = &name[..name.len().min(ARCHIVE_LIST_MAX_NAME)];
-        if self.entries.len() >= ARCHIVE_LIST_MAX_ENTRIES
+        if self.cancel.is_cancelled()
+            || self.entries.len() >= ARCHIVE_LIST_MAX_ENTRIES
             || self.name_bytes + name.len() > ARCHIVE_LIST_MAX_NAME_BYTES
         {
             self.truncated = true;
@@ -698,21 +698,27 @@ impl ArchiveListing {
 
 /// Reads at most `left` bytes of `inner`, then reports the end, setting `cut`
 /// if there was more. Seeks pass through uncounted: a seek skips the bytes it
-/// would otherwise read.
+/// would otherwise read. Once `cancel` is set (the request is gone) a read
+/// fails, so the decompression under it stops instead of running to the limit
+/// for nobody (SD-1).
 struct CappedReader<'a, R> {
     inner: R,
     left: u64,
     cut: &'a std::cell::Cell<bool>,
+    cancel: crate::common::heavy_read::Cancel,
 }
 
 impl<'a, R> CappedReader<'a, R> {
-    fn new(inner: R, left: u64, cut: &'a std::cell::Cell<bool>) -> Self {
-        Self { inner, left, cut }
+    fn new(inner: R, left: u64, cut: &'a std::cell::Cell<bool>, cancel: &crate::common::heavy_read::Cancel) -> Self {
+        Self { inner, left, cut, cancel: cancel.clone() }
     }
 }
 
 impl<R: std::io::Read> std::io::Read for CappedReader<'_, R> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.cancel.is_cancelled() {
+            return Err(std::io::Error::new(std::io::ErrorKind::Interrupted, "the request went away"));
+        }
         if self.left == 0 {
             let mut probe = [0u8; 1];
             if self.inner.read(&mut probe)? > 0 {
@@ -779,20 +785,26 @@ fn list_tar_entries<R: std::io::Read>(
 }
 
 /// The listing of the archive at `path`, by the format its `filename`
-/// (lowercased) names, reading at most `max_read` bytes through a tar.
-fn list_archive(path: &std::path::Path, filename: &str, max_read: u64) -> Result<ArchiveListing, String> {
+/// (lowercased) names, reading at most `max_read` bytes through a tar, and
+/// stopping early once `cancel` is set.
+fn list_archive(
+    path: &std::path::Path,
+    filename: &str,
+    max_read: u64,
+    cancel: &crate::common::heavy_read::Cancel,
+) -> Result<ArchiveListing, String> {
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
-    let mut listing = ArchiveListing::default();
+    let mut listing = ArchiveListing { cancel: cancel.clone(), ..ArchiveListing::default() };
     let cut = std::cell::Cell::new(false);
 
     if is_zip_container(filename) {
         list_zip_entries(file, &mut listing)?;
     } else if filename.ends_with(".tar.gz") || filename.ends_with(".tgz") {
-        let mut archive = tar::Archive::new(CappedReader::new(flate2::read::GzDecoder::new(file), max_read, &cut));
+        let mut archive = tar::Archive::new(CappedReader::new(flate2::read::GzDecoder::new(file), max_read, &cut, cancel));
         list_tar_entries(archive.entries().map_err(|e| e.to_string())?, &cut, &mut listing)?;
     } else if filename.ends_with(".tar") {
         // Seeks past each entry's data instead of reading it.
-        let mut archive = tar::Archive::new(CappedReader::new(file, max_read, &cut));
+        let mut archive = tar::Archive::new(CappedReader::new(file, max_read, &cut, cancel));
         list_tar_entries(archive.entries_with_seek().map_err(|e| e.to_string())?, &cut, &mut listing)?;
     } else if filename.ends_with(".lzh") || filename.ends_with(".lha") {
         let mut reader = std::io::BufReader::new(file);
@@ -831,7 +843,7 @@ fn list_archive(path: &std::path::Path, filename: &str, max_read: u64) -> Result
         || filename.ends_with(".tbz2")
         || filename.ends_with(".bz2")
     {
-        let mut archive = tar::Archive::new(CappedReader::new(bzip2::read::BzDecoder::new(file), max_read, &cut));
+        let mut archive = tar::Archive::new(CappedReader::new(bzip2::read::BzDecoder::new(file), max_read, &cut, cancel));
         list_tar_entries(archive.entries().map_err(|e| e.to_string())?, &cut, &mut listing)?;
     } else if filename.ends_with(".cab") {
         let cabinet = cab::Cabinet::new(file).map_err(|e| e.to_string())?;
@@ -1035,6 +1047,7 @@ mod rom_detection_tests {
 #[cfg(test)]
 mod archive_listing_limit_tests {
     use super::*;
+    use crate::common::heavy_read::Cancel;
     use std::io::Read;
 
     fn tar_gz(path: &std::path::Path, entries: &[(&str, usize)]) {
@@ -1062,7 +1075,7 @@ mod archive_listing_limit_tests {
         let names: Vec<String> = (0..=ARCHIVE_LIST_MAX_ENTRIES).map(|n| format!("f{n}")).collect();
         let entries: Vec<(&str, usize)> = names.iter().map(|name| (name.as_str(), 0)).collect();
         tar_gz(&path, &entries);
-        let listing = list_archive(&path, "many.tar.gz", ARCHIVE_LIST_MAX_READ).unwrap();
+        let listing = list_archive(&path, "many.tar.gz", ARCHIVE_LIST_MAX_READ, &Cancel::default()).unwrap();
         assert_eq!(listing.entries.len(), ARCHIVE_LIST_MAX_ENTRIES);
         assert!(listing.truncated);
     }
@@ -1074,12 +1087,12 @@ mod archive_listing_limit_tests {
         let dir = scratch();
         let path = dir.path().join("bomb.tar.gz");
         tar_gz(&path, &[("first", 10), ("zeros", 1024 * 1024), ("after", 10)]);
-        let listing = list_archive(&path, "bomb.tar.gz", 64 * 1024).unwrap();
+        let listing = list_archive(&path, "bomb.tar.gz", 64 * 1024, &Cancel::default()).unwrap();
         let names: Vec<&str> = listing.entries.iter().map(|entry| entry.name.as_str()).collect();
         assert_eq!(names, vec!["first", "zeros"]);
         assert!(listing.truncated);
 
-        let whole = list_archive(&path, "bomb.tar.gz", ARCHIVE_LIST_MAX_READ).unwrap();
+        let whole = list_archive(&path, "bomb.tar.gz", ARCHIVE_LIST_MAX_READ, &Cancel::default()).unwrap();
         assert_eq!(whole.entries.len(), 3);
         assert!(!whole.truncated);
     }
@@ -1099,9 +1112,57 @@ mod archive_listing_limit_tests {
             builder.append_data(&mut header, name, std::io::repeat(0).take(size)).unwrap();
         }
         builder.into_inner().unwrap();
-        let listing = list_archive(&path, "plain.tar", 64 * 1024).unwrap();
+        let listing = list_archive(&path, "plain.tar", 64 * 1024, &Cancel::default()).unwrap();
         assert_eq!(listing.entries.len(), 2);
         assert!(!listing.truncated);
+    }
+
+    /// SD-1: a listing told to stop reads no further, even through a stream
+    /// that has no end, and one told before it starts lists nothing.
+    #[test]
+    fn a_cancelled_listing_stops_reading() {
+        let cancel = Cancel::default();
+        let cut = std::cell::Cell::new(false);
+        let mut reader = CappedReader::new(std::io::repeat(1), u64::MAX, &cut, &cancel);
+        let mut buf = [0u8; 16];
+        assert_eq!(reader.read(&mut buf).unwrap(), 16);
+        let guard = cancel.on_drop();
+        drop(guard);
+        assert_eq!(reader.read(&mut buf).unwrap_err().kind(), std::io::ErrorKind::Interrupted);
+
+        let dir = scratch();
+        let path = dir.path().join("many.tar.gz");
+        tar_gz(&path, &[("a", 1), ("b", 1)]);
+        let listing = list_archive(&path, "many.tar.gz", ARCHIVE_LIST_MAX_READ, &cancel);
+        // Told before it began: no entries come out (an error or a cut list).
+        assert!(listing.map(|listing| listing.entries.is_empty()).unwrap_or(true));
+    }
+
+    /// SD-1: the thread that lists goes on holding the slot and stops itself
+    /// when the handler's future is dropped (the client hung up); the slot
+    /// came back only when the thread ended.
+    #[tokio::test]
+    async fn a_dropped_request_stops_the_listing_thread() {
+        let cancel = Cancel::default();
+        let (ended_tx, ended_rx) = std::sync::mpsc::channel();
+        let job_cancel = cancel.clone();
+        let handler = async move {
+            let _stop_when_dropped = job_cancel.on_drop();
+            let job_cancel = job_cancel.clone();
+            tokio::task::spawn_blocking(move || {
+                let cut = std::cell::Cell::new(false);
+                let mut reader = CappedReader::new(std::io::repeat(1), u64::MAX, &cut, &job_cancel);
+                let mut buf = vec![0u8; 64 * 1024];
+                while reader.read(&mut buf).is_ok() {}
+                let _ = ended_tx.send(());
+            })
+            .await
+            .unwrap();
+        };
+        // The client goes away while the thread is reading.
+        assert!(tokio::time::timeout(std::time::Duration::from_millis(100), handler).await.is_err());
+        ended_rx.recv_timeout(std::time::Duration::from_secs(10)).expect("the thread stopped");
+        assert!(cancel.is_cancelled());
     }
 
     #[test]
@@ -1717,12 +1778,21 @@ pub async fn list_archive_contents(
 
     let filename = inode.name.to_lowercase();
 
-    // 3. Read entries based on extension, one of a few listings at a time
-    let Ok(_slot) = ARCHIVE_LIST_SLOTS.acquire().await else {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    // 3. Read entries based on extension, one of a few heavy reads at a time.
+    // The slot goes into the thread that reads, not this future: a client
+    // that hangs up drops the future, and the thread - up to 256 MiB of
+    // decompression - used to run on with the slot already given back
+    // (SD-1). It is told to stop instead.
+    let Some(slot) = crate::common::heavy_read::enter().await else {
+        return crate::common::heavy_read::busy();
     };
-    let res =
-        tokio::task::spawn_blocking(move || list_archive(&path, &filename, ARCHIVE_LIST_MAX_READ)).await;
+    let cancel = crate::common::heavy_read::Cancel::default();
+    let _stop_when_dropped = cancel.on_drop();
+    let res = tokio::task::spawn_blocking(move || {
+        let _slot = slot;
+        list_archive(&path, &filename, ARCHIVE_LIST_MAX_READ, &cancel)
+    })
+    .await;
 
     match res {
         Ok(Ok(listing)) if listing.truncated => (

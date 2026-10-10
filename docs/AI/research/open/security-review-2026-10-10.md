@@ -14,14 +14,14 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 91 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 90 件。
 
 ## 件数
 
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
 | critical | 0 | — |
-| high | 4 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
+| high | 3 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
 | medium | 34 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
 | low | 53 | — |
 
@@ -129,22 +129,6 @@ SD-28 は、同じ型の SD-23 を検証役が medium に上げたので、取�
 ## critical
 
 ## high
-
-### SD-1 アーカイブの一覧の同時 2 本の札はハンドラの future が持つので、接続を切ると札だけ返り、展開 (tar.gz/tar.bz2 で最大 256 MiB) は blocking の thread で最後まで続く。公開共有の URL から並べられる
-
-- 攻撃者: 共有リンクの受け手
-- 場所: `apps/backend-rs/src/api/files.rs:666`、`apps/backend-rs/src/api/files.rs:1721`、`apps/backend-rs/src/api/files.rs:1725`、`apps/backend-rs/src/api/shares.rs:4105`、`apps/backend-rs/src/api/shares.rs:1755`
-- 既知: SC-2 (重い読みの門) の横の経路 / SR-28
-
-list_archive_contents は ARCHIVE_LIST_SLOTS の札 `_slot` をハンドラの async の中で持ち、spawn_blocking の結果を await する。相手が接続を切るとハンドラの future が捨てられて札が返るが、spawn_blocking の list_archive は取り消せずに最後まで走る。札を thread に移していないので、『一覧は同時 2 本』が切断で外れる。重い読みの門 (db.rs・files.rs の取り出し) は札を thread に移す形に直したが、一覧だけ SR-28 の時の形のまま残った。
-
-影響: 共有リンクの URL を知るだけの人が、要求を送ってすぐ切ることを繰り返すと、展開と名前の保持が blocking の thread の数 (512) まで並び、CPU とメモリ (1 本 最大 ~256 MiB) を使い切ってバックエンド (Web・WebDAV・FUSE) が落ちる。blocking の pool が埋まると tokio::fs の読み書きも止まる。
-
-検証 (候補との違いあり): files.rs:666 ARCHIVE_LIST_SLOTS は const_new(2)。files.rs:1721 `let Ok(_slot) = ARCHIVE_LIST_SLOTS.acquire().await` はハンドラのローカルで、files.rs:1724-1725 の spawn_blocking の閉包には移していない (db.rs:114・files.rs:4224・shares.rs:2707 の heavy_read は札を閉包に移している)。list_archive (files.rs:782-853) の tar は CappedReader で 256 MiB まで展開するが、相手が去っても止める旗は無い。切断で future が捨てられることは hyper 1.9.0 の proto/h1/conn.rs:491 mid_message_detect_eof (allow_half_close は既定 false、axum 0.7.9 の serve は変えない) で確かめた。Caddy 経由でも下流が切れれば上流の要求が取り消されて接続が閉じる。公開の入口は shares.rs:1754-1756 のルート → shares.rs:4106-4117 で、resolve_public_share_target の後に owner_headers で list_archive_contents を呼ぶ。public_router は auth_middleware の外 (api/mod.rs:1053-1057) で、付く層は本文の上限・CORS・client address だけ。Caddyfile (async-setup.sh:4007-4021 の global options、3947-3955 の reverse_proxy) に timeouts・rate_limit・max_conns は無い。backend の unit に MemoryMax は無い (async-setup.sh で MemoryMax は変換器の 4801 だけ)。細部の違い: finder の main.rs:226 は初期設定用のサーバーの Runtime で、API の Runtime は main.rs:756 (同じく既定の Runtime::new、blocking の上限 512)。
-
-手で確かめたこと: files.rs:1721-1725 で、札 `_slot` はハンドラのローカルのまま、spawn_blocking の閉包に移していない。取り出し (files.rs:4224) と SQLite のプレビュー (db.rs:114) は heavy_read::enter の札を閉包に移す形なので、一覧だけ前の形が残っている。
-
-元の候補: FILES-1
 
 ### SD-2 7z の一覧と取り出しは、ヘッダを開く段で、ファイルが宣言する展開量 (上限なし) まで LZMA の出力を Vec に積み、辞書も宣言の大きさ (最大約 4 GiB) で確保して 0 で埋めるので、小さな .7z 1 つでバックエンドのメモリを使い切る
 
