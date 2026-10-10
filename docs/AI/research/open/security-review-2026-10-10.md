@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 46 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 45 件。
 
 ## 件数
 
@@ -23,7 +23,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
 | medium | 10 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
-| low | 36 | — |
+| low | 35 | — |
 
 出どころで分けると、次のとおり。
 
@@ -500,22 +500,6 @@ rag-convert@ は DynamicUser=yes・User=rag-convert-run で、同時の実行は
 検証: async-setup.sh:4766-4806 の rag-convert@ は DynamicUser=yes・User=rag-convert-run (4773-4774) で、同時の実行は 1 つの動的な uid を分け合う (4736-4745 のコメント、plan/done/index-worker-converter-broker-2026-10-09.md:57)。互いを隔てるのは PrivatePIDs=yes (4775) で、ProtectProc=invisible (4782) は同じ uid に効かず、PrivateTmp は /proc/<pid>/root・cwd 越しには隔てない (同じ uid で dumpable なら PTRACE_MODE_READ が通り、Yama は attach しか止めない)。LXD_IMAGE は設定で替えられ (177 の既定 ubuntu:26.04)、expected_ubuntu_version (1057-1061) は既存のコンテナとの一致を見るだけで下限は無い。systemd の版の確認も、bin/rag_convert_run.rs・convert_broker.rs::serve での PID 1 の確認も無い (grep)。既定の 26.04 では起きない。
 
 元の候補: CONVERT-11
-
-### SD-64 stdio の MCP の起動は setpriv で rag-mcp に降りてから /usr/bin/env が環境を消すので、その env の間 (rag-mcp・dumpable=1) は backend.env の秘密を全部 /proc/<pid>/environ に持ち、残った rag-mcp のプロセスから読める (SC-60・SR-69 の抜け)。CONVERT-8 は同じ根
-
-- 攻撃者: 乗っ取られた AI ノード・AI ワーカー
-- 場所: `apps/backend-rs/src/ai_chat/mcp.rs:462-500`、`apps/backend-rs/src/ai_chat/mcp.rs:1235-1250`、`async-setup.sh:4635`、`async-setup.sh:4250-4255`
-- 既知: SC-60 (と SR-69) の修正の抜け
-
-stdio_launch は `setpriv --reuid=rag-mcp ... -- /usr/bin/env -u <バックエンドの全変数名> ... -- HOME=... <command>` を組む。順番が setpriv → env なので、setpriv が rag-mcp に降りてから exec した /usr/bin/env は、root のバックエンドの環境 (EnvironmentFile=/etc/rag-system/backend.env の FS_INTERNAL_API_TOKEN などの秘密) を丸ごと持ったまま rag-mcp で動き、command を exec するまでその環境が /proc/<pid>/environ に残る。uid を変えた後の exec なので dumpable は 1 に戻り、同じ uid のプロセスから environ を読める (Yama は attach だけを止める)。MCP のサーバーは呼び出しと発見のたびに起動し直され (execute_named_tool・discover_server が毎回 create_mcp_client)、rag-mcp のプロセスを掃除する処理も無い。
-
-影響: 管理者が入れた MCP サーバー (や npx が取るパッケージ) が乗っ取られると、rag-mcp で残したプロセスが次の MCP の起動ごとに env の段を止めて (同じ uid なので SIGSTOP も送れる) 環境を読み、内部トークンなどバックエンドの秘密を得られる。SC-60 で root から外したのに、SR-69 の環境の掃除が境界として効かないという SC-60 の元の筋が残る。
-
-検証 (候補との違いあり): mcp.rs:462-499 stdio_launch は [setpriv --reuid --regid --clear-groups --no-new-privs -- /usr/bin/env -u NAME... --chdir=... -- HOME=... command] を組む (setpriv が先)。rust-mcp-transport 0.9.1 stdio.rs:178-185 は Command::new(command).envs(spec.env) だけで env_clear しないので、setpriv と env はバックエンドの全環境を継ぐ。バックエンドの環境から秘密を外す処理は無い: common/env.rs は読むだけ (remove_var/set_var は #[cfg(test)] の set_for_test だけ)、common/process.rs:233 clear_environment の呼び手は embedding_native.rs:268 と rag_index_worker/child.rs:42 だけで MCP は通らない。rag-backend.service は EnvironmentFile=/etc/rag-system/backend.env (async-setup.sh:4635、User= なしで root)。backend.env には FS_INTERNAL_API_TOKEN (uid を選べる万能鍵)・FS_COOKIE_KEY・FS_WOPI_TOKEN_SECRET・FS_PROXY_SECRET・FS_SHARE_COOKIE_SECRET・FS_OIDC_CLIENT_SECRET・QDRANT_API_KEY が入る (async-setup.sh:291・444-450・473・2693-2715)。カーネルの条件: setpriv の setresuid で dumpable は suid_dumpable (0/2) に落ちるが、続く execve(/usr/bin/env) は uid==euid かつ実行ファイルが読めるので SUID_DUMP_USER(1) に戻る。/proc/<pid>/environ は PTRACE_MODE_READ_FSCREDS で、同じ uid・同じ gid・dumpable=1 なら通り、Yama (このホストは ptrace_scope=1) は ATTACH だけを見る。environ は exec 時点のスタックの文字列なので env が unsetenv しても消えず、次の execvp まで残る。hidepid: rag-backend.service に ProtectProc は無く (async-setup.sh の ProtectProc は 4454 の rag-ai 系と 4782 だけ)、あっても同じ uid は見える。同じ uid のプロセスは env に SIGSTOP も送れる。窓は env の実行の間 (ミリ秒以下) だけで、MCP は発見 (mcp.rs:1061、キャッシュ 60 秒) と呼び出し (1249) のたびに起動し直すので試行は繰り返せる。違い: finder は『kill_on_drop が直接の子は止める』と書いたが、stdio.rs:212-217 で Child は wait() する tokio タスクに move されるので、Child が drop されるのはプロセスが自分で終わった後で、kill_on_drop は事実上効かない。shut_down (stdio.rs:296-310) も取り消しの印を立てるだけ。サーバーが stdin の EOF で終わらなければ直接の子も rag-mcp のまま残り、rag-mcp の uid を掃除する処理 (cgroup・kill) も mcp.rs に無い。テスト a_stdio_server_starts_without_the_backends_environment (mcp.rs:1770-) と a_stdio_server_does_not_run_as_root (1736-) は最後の command の環境・uid だけを見る。CONVERT-8 (medium、攻撃者を『ローカルの非特権ユーザー』) は同じ欠陥。environ を読めるのは rag-mcp の uid のプロセスだけで、ほかのローカルの利用者は読めないので、攻撃者は乗っ取られた (か、利用者の承認・autoApprove でコードを動かせる) MCP サーバー。severity は SC-60 (root で動いていた件) と同じ前提なので low のまま。
-
-補足 (CONVERT-8 から、同じ根の重複としてまとめた): 根は CHAT-1 と同じ: ai_chat/mcp.rs:462-500 stdio_launch の launch は [--reuid, --regid, --clear-groups, --no-new-privs, --, /usr/bin/env, -u NAME..., --chdir, --, HOME=..., command] で、setpriv が先・env が後。setpriv が uid を揃えてから exec するので env は dumpable=1 の rag-mcp のプロセスとして、rust-mcp-transport が渡したバックエンドの全環境 (backend.env の FS_INTERNAL_API_TOKEN など) を持つ。CONVERT-8 との違い: attacker を『ローカルの非特権ユーザー』としているが、/proc/<pid>/environ は 0400 で PTRACE_MODE_READ の検査があり、別の uid の利用者は読めない。読めるのは同じ rag-mcp の uid のプロセス (乗っ取られた・悪意のある MCP サーバーが残したもの) だけで、CHAT-1 の見立てが正しい。severity の意見: 元の SC-60 は low (plan/done/security-review-fixes-2026-10-07.md:201) で、前提 (管理者が入れた stdio の MCP サーバーが悪意を持つか乗っ取られる) も同じなので、CHAT-1 の low にそろえるのが筋。ただ、得られるのは全利用者のデータに届く内部トークンなので、プロンプトインジェクションでコマンドを走らせられる型の MCP サーバー (シェル・コード実行) を入れた構成まで数えるなら medium も言える。
-
-元の候補: CHAT-1, CONVERT-8
 
 ### SD-65 前のターンが読んだかを保存の形から推し量るので、前のターンの添付 (本文・画像の説明・文字起こし) と、512 KiB を超えて捨てられたトレースの読み取りが数えられず、後のターンの web_search が確認なしで外へ出る (SC-51 の抜け)
 

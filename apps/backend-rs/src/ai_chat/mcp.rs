@@ -457,10 +457,20 @@ fn mcp_identity() -> Result<Option<(u32, u32)>, String> {
 /// names go on the command line: the definition's values still travel in the
 /// environment, out of `ps`.
 ///
-/// As root, it goes through `setpriv` to [`MCP_USER`] first: no other
-/// groups, no new privileges, its own home (SC-60).
+/// As root, it is `env` that runs first, still root, and `setpriv` after it:
+/// `env` empties the environment while the process is root's, so what
+/// `setpriv` starts, and the server it starts in turn, never had the
+/// backend's keys. The other way round (`setpriv`, then `env`), the process
+/// that emptied the environment already ran as [`MCP_USER`], with the keys
+/// still in its `/proc/<pid>/environ`, which any process of that user could
+/// read in the moment before the server was started (security-review-2026-10-10.md
+/// SD-64). `setpriv` drops to [`MCP_USER`]: no other groups, no new
+/// privileges, its own home (SC-60).
 fn stdio_launch(spec: &McpServerSpec) -> Result<(String, Vec<String>), String> {
     let identity = mcp_identity()?;
+    let found = |path: &'static str, name: &'static str| {
+        if std::path::Path::new(path).exists() { path } else { name }
+    };
     let mut args = Vec::new();
     let mut names = crate::common::env::environment_names();
     names.sort();
@@ -471,32 +481,93 @@ fn stdio_launch(spec: &McpServerSpec) -> Result<(String, Vec<String>), String> {
         args.push("-u".to_string());
         args.push(name);
     }
-    if identity.is_some() {
+    if let Some((uid, gid)) = identity {
         args.push(format!("--chdir={MCP_WORKDIR}"));
         args.push("--".to_string());
         args.push(format!("HOME={MCP_HOME}"));
+        args.extend([
+            found("/usr/bin/setpriv", "setpriv").to_string(),
+            format!("--reuid={uid}"),
+            format!("--regid={gid}"),
+            "--clear-groups".to_string(),
+            "--no-new-privs".to_string(),
+            "--".to_string(),
+        ]);
     } else {
         args.push("--".to_string());
     }
     args.push(spec.command.clone());
     args.extend(spec.args.iter().cloned());
-    let found = |path: &'static str, name: &'static str| {
-        if std::path::Path::new(path).exists() { path } else { name }
-    };
-    let env = found("/usr/bin/env", "env");
-    let Some((uid, gid)) = identity else {
-        return Ok((env.to_string(), args));
-    };
-    let mut launch = vec![
-        format!("--reuid={uid}"),
-        format!("--regid={gid}"),
-        "--clear-groups".to_string(),
-        "--no-new-privs".to_string(),
-        "--".to_string(),
-        env.to_string(),
-    ];
-    launch.extend(args);
-    Ok((found("/usr/bin/setpriv", "setpriv").to_string(), launch))
+    Ok((found("/usr/bin/env", "env").to_string(), args))
+}
+
+/// The stdio servers being run, and the sweep of what they leave. A server
+/// (or a package npx fetched for it) that was taken over could leave a
+/// process behind, as [`MCP_USER`], to wait for the next server's start and
+/// read what that one had (security-review-2026-10-10.md SD-64). All the
+/// servers share the one user, so the sweep waits for the last of them to be
+/// done: the count and the sweep are under one lock, so a server starting
+/// cannot be swept before it has begun.
+static STDIO_RUNS: std::sync::Mutex<usize> = std::sync::Mutex::new(0);
+
+#[cfg(test)]
+static STDIO_SWEEPS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// One stdio server's call, from before its client is made until after it is
+/// dropped. Declare it before the client: locals drop in reverse order.
+struct StdioRun(bool);
+
+impl StdioRun {
+    fn begin(spec: &McpServerSpec) -> StdioRun {
+        // Only a server that runs as the MCP user (the backend is root) is
+        // swept for: there is no one to sweep otherwise.
+        let swept = spec.transport == "stdio" && matches!(mcp_identity(), Ok(Some(_)));
+        if swept {
+            *STDIO_RUNS.lock().unwrap_or_else(std::sync::PoisonError::into_inner) += 1;
+        }
+        StdioRun(swept)
+    }
+}
+
+impl Drop for StdioRun {
+    fn drop(&mut self) {
+        if !self.0 {
+            return;
+        }
+        let mut runs = STDIO_RUNS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        *runs = runs.saturating_sub(1);
+        if *runs == 0 {
+            sweep_stdio_processes();
+        }
+    }
+}
+
+/// Kill what the MCP user left running (the tests only count it: it is a
+/// shared user there, `nobody`, and the other tests run as it too).
+fn sweep_stdio_processes() {
+    #[cfg(test)]
+    {
+        STDIO_SWEEPS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+    #[cfg(not(test))]
+    if let Ok(Some((uid, gid))) = mcp_identity() {
+        sweep_processes_of(uid, gid);
+    }
+}
+
+/// Kill every process of `uid`: `kill -9 -1` as that user reaches them all,
+/// the ones that left their process group too.
+fn sweep_processes_of(uid: u32, gid: u32) {
+    let mut command = std::process::Command::new("/usr/bin/setpriv");
+    command
+        .args([&format!("--reuid={uid}"), &format!("--regid={gid}"), "--clear-groups", "--no-new-privs", "--"])
+        // The shell's own `kill`: procps' reads `-1` as an option.
+        .args(["/bin/sh", "-c", "kill -9 -1"])
+        .env_clear()
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    let _ = crate::common::process::run_blocking(command, Duration::from_secs(10));
 }
 
 fn mcp_request_timeout() -> Duration {
@@ -1058,6 +1129,9 @@ impl McpHost {
     ) -> Result<DiscoveredServer, String> {
         let spec = McpServerSpec::from_value(server_name, &spec)
             .ok_or_else(|| format!("MCP server {server_name} is disabled or invalid"))?;
+        // Before the client (dropped after it): what the server leaves behind
+        // is swept once the last of them is done (SD-64).
+        let _run = StdioRun::begin(&spec);
         let client = create_mcp_client(&spec)?;
         client.clone().start().await.map_err(|e| e.to_string())?;
         let mut tools = Vec::new();
@@ -1246,6 +1320,7 @@ impl McpHost {
         drop(guard);
         let spec = McpServerSpec::from_value(&mapping.server, &config)
             .ok_or_else(|| format!("MCP server {} is disabled or invalid", mapping.server))?;
+        let _run = StdioRun::begin(&spec);
         let client = create_mcp_client(&spec)?;
         client.clone().start().await.map_err(|e| e.to_string())?;
         let result = if mapping.kind == "tool" {
@@ -1740,12 +1815,15 @@ mod stdio_env_tests {
         )
         .unwrap();
         let (command, args) = stdio_launch(&spec).unwrap();
+        // `env` first, whoever this is (SD-64); `setpriv` after it as root.
+        assert!(command.ends_with("env"), "{command}");
         // SAFETY: no arguments.
         if unsafe { libc::geteuid() } != 0 {
-            assert!(command.ends_with("env"), "nobody to become: {command}");
+            assert!(!args.iter().any(|arg| arg.ends_with("setpriv")), "nobody to become: {args:?}");
             return;
         }
-        assert!(command.ends_with("setpriv"), "{command} {args:?}");
+        let env_position = args.iter().position(|arg| arg == "--").unwrap();
+        assert!(args[env_position + 1..].iter().any(|arg| arg.ends_with("setpriv")), "{args:?}");
         let output = std::process::Command::new(&command).args(&args).output().unwrap();
         assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
         let printed = String::from_utf8_lossy(&output.stdout).to_string();
@@ -1760,6 +1838,93 @@ mod stdio_env_tests {
         // the backend opens is close-on-exec (Rust's default), and the
         // transport has no way to close the rest.
         assert_eq!(lines[5].trim(), "0 1 2", "descriptors: {printed}");
+    }
+
+    /// SD-64: as root, the environment is emptied before the user changes:
+    /// the process that runs `setpriv` has none of the backend's keys, so
+    /// none is ever in the `/proc/<pid>/environ` of a process of the MCP
+    /// user. The launch is run with `setpriv` and its options taken out and
+    /// `env` put in their place, which prints what `setpriv` would have had.
+    #[test]
+    fn the_environment_is_emptied_before_the_user_changes() {
+        // SAFETY: no arguments.
+        if unsafe { libc::geteuid() } != 0 {
+            return;
+        }
+        crate::common::env::set_for_test("RAG_TEST_SD64_INTERNAL_TOKEN", Some("full-access-secret"));
+        let spec = McpServerSpec::from_value("probe", &json!({"command": "/bin/true", "env": {"MCP_SERVER_KEY": "its-own-key"}})).unwrap();
+        let (command, mut args) = stdio_launch(&spec).unwrap();
+        let at = args.iter().position(|arg| arg.ends_with("setpriv")).expect("setpriv is in the launch");
+        // setpriv, its four options and the `--`, then the server: the
+        // server's place is the printed environment.
+        args.splice(at..at + 6, ["/usr/bin/env".to_string()]);
+        args.truncate(at + 1);
+        let output = std::process::Command::new(&command).envs(&spec.env).args(&args).output().unwrap();
+        crate::common::env::set_for_test("RAG_TEST_SD64_INTERNAL_TOKEN", None);
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let seen = String::from_utf8_lossy(&output.stdout);
+        assert!(!seen.contains("full-access-secret") && !seen.contains("RAG_TEST_SD64"), "the process that changes the user held the key: {seen}");
+        assert!(seen.contains("MCP_SERVER_KEY=its-own-key") && seen.contains(&format!("HOME={MCP_HOME}")), "{seen}");
+    }
+
+    /// SD-64: what a stdio server leaves running as the MCP user is killed
+    /// once the last of them is done, not after each: the servers share the
+    /// one user. (The count here, the kill on a user of its own; the tests'
+    /// MCP user is shared with the other tests.)
+    #[test]
+    fn what_a_server_leaves_is_swept_after_the_last_one() {
+        // SAFETY: no arguments.
+        if unsafe { libc::geteuid() } != 0 {
+            return;
+        }
+        use std::sync::atomic::Ordering::SeqCst;
+        let spec = McpServerSpec::from_value("probe", &json!({"command": "/bin/true"})).unwrap();
+        let sse = McpServerSpec::from_value("remote", &json!({"transport": "sse", "url": "http://127.0.0.1:1/sse"})).unwrap();
+        let before = STDIO_SWEEPS.load(SeqCst);
+        let first = StdioRun::begin(&spec);
+        let second = StdioRun::begin(&spec);
+        let _not_stdio = StdioRun::begin(&sse);
+        drop(first);
+        assert_eq!(STDIO_SWEEPS.load(SeqCst), before, "another server is still running");
+        drop(second);
+        assert_eq!(STDIO_SWEEPS.load(SeqCst), before + 1, "the last one sweeps");
+        // One that was not a stdio server counts for nothing.
+        drop(_not_stdio);
+        assert_eq!(STDIO_SWEEPS.load(SeqCst), before + 1);
+    }
+
+    /// SD-64: the sweep kills every process of a user, the ones that left
+    /// their process group too, and no one else's.
+    #[test]
+    fn the_sweep_kills_what_a_user_left_and_nothing_else() {
+        // SAFETY: no arguments.
+        if unsafe { libc::geteuid() } != 0 {
+            return;
+        }
+        let user = users::get_user_by_name("games").or_else(|| users::get_user_by_name("lp")).expect("a spare user");
+        let (uid, gid) = (user.uid(), user.primary_group_id());
+        let pid_file = std::env::temp_dir().join(format!("rag-sd64-{}", uuid::Uuid::new_v4()));
+        // As the user: a process in a session of its own, left behind.
+        let started = std::process::Command::new("/usr/bin/setpriv")
+            .args([&format!("--reuid={uid}"), &format!("--regid={gid}"), "--clear-groups", "--"])
+            .args(["/bin/sh", "-c", &format!("setsid sleep 60 > /dev/null 2>&1 < /dev/null & echo $! > {}", pid_file.display())])
+            .status()
+            .unwrap();
+        assert!(started.success());
+        std::thread::sleep(Duration::from_millis(300));
+        let left: i32 = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
+        // Ours: a process of the test's own user, which stays.
+        let mut ours = std::process::Command::new("sleep").arg("60").spawn().unwrap();
+        // SAFETY: signal 0 only asks whether the process exists.
+        assert_eq!(unsafe { libc::kill(left, 0) }, 0, "left running");
+        sweep_processes_of(uid, gid);
+        std::thread::sleep(Duration::from_millis(300));
+        // SAFETY: as above.
+        assert_ne!(unsafe { libc::kill(left, 0) }, 0, "swept");
+        assert!(ours.try_wait().unwrap().is_none(), "another user's process is not touched");
+        let _ = ours.kill();
+        let _ = ours.wait();
+        let _ = std::fs::remove_file(&pid_file);
     }
 
     /// security-review-2026-10-06.md SR-69: the server sees PATH, HOME, LANG
