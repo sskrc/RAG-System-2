@@ -133,15 +133,42 @@ pub(super) const READ_TOOL_KIND: &str = "read_tool";
 /// something (security-review-2026-10-07.md SC-51).
 pub(super) const WEB_SEARCH_KIND: &str = "web_search";
 
+/// What "always allow" is remembered by for a card that hands a result to a
+/// model row: the kind and the rows that see the result, so a click for one
+/// row (the one the card named) lets nothing through for another
+/// (security-review-2026-10-10.md SD-73). The rows are a parent's and, for
+/// a child's card, the child's too: the result reaches both. `tool` is the
+/// tool of a read, which is a key of its own as before.
+pub(super) fn row_approval_key(kind: &str, rows: &[&str], tool: Option<&str>) -> String {
+    let mut ids: Vec<&str> = rows.iter().copied().filter(|id| !id.is_empty()).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    let rows = ids.join("+");
+    match tool {
+        Some(tool) => format!("{kind}:{rows}:{tool}"),
+        None => format!("{kind}:{rows}"),
+    }
+}
+
 pub(super) fn is_web_search(name: &str) -> bool {
     matches!(name, "web_search" | "mcp__searxng__web_search")
 }
 
+/// The tools that change a file. A miss of theirs can hold the file's text
+/// (what `EditError` keeps from a row whose reads wait for a click is shown
+/// whole on the others), so a call of one counts as a read for the flag
+/// that makes a web search a card (security-review-2026-10-10.md SD-67).
+fn edits_storage(name: &str) -> bool {
+    matches!(name, "edit_file_lines" | "edit_file_replace" | "write_file")
+}
+
 /// Whether a call of `name` brings what the user can see into the
-/// conversation: a read tool, a task (its children read), or an MCP tool
-/// other than the built-in search.
+/// conversation: a read tool, an edit tool (whose miss can quote the file),
+/// a task (its children read), or an MCP tool other than the built-in
+/// search.
 pub(super) fn tool_reads(name: &str, arguments: &Value) -> bool {
     reads_storage(name, arguments)
+        || edits_storage(name)
         || name == super::subagent::TASK_TOOL_NAME
         || (name.starts_with("mcp__") && !is_web_search(name))
 }
@@ -168,9 +195,11 @@ pub(super) fn web_search_confirmation_card(
     call: &ParsedToolCall,
     step: usize,
     has_read: bool,
+    rows: &[&str],
     policy: &ApprovalPolicy,
 ) -> Option<ToolResult> {
-    if !has_read || !is_web_search(&call.name) || policy.auto_reason(WEB_SEARCH_KIND).is_some() {
+    let key = row_approval_key(WEB_SEARCH_KIND, rows, None);
+    if !has_read || !is_web_search(&call.name) || policy.auto_reason(&key).is_some() {
         return None;
     }
     let query = field_str(&call.arguments, "query").map(|text| trim_text(text, 512)).unwrap_or_default();
@@ -183,6 +212,9 @@ pub(super) fn web_search_confirmation_card(
         summary.clone(),
         "この会話はファイルや検索の結果を読んでいます。検索語にその中身が入っていないか確かめてください。頼んでいない検索なら却下してください。",
     );
+    if let Some(obj) = pending.as_object_mut() {
+        obj.insert("approval_key".to_string(), Value::String(key));
+    }
     if let Some(preview) = pending.get_mut("preview").and_then(Value::as_object_mut) {
         preview.insert(
             "arguments".to_string(),
@@ -259,10 +291,30 @@ pub(super) fn read_confirmation_card(
     selected_parent_path: &str,
     policy: &ApprovalPolicy,
 ) -> Option<ToolResult> {
+    read_confirmation_card_seen_by(row, &[row.id.as_str()], confirm, call, step, selected_parent_path, policy)
+}
+
+/// `read_confirmation_card` for a result that more than one row sees. `row`
+/// is the one the approved result is handed to, the conversation's: the
+/// card names it, and the follow-up goes to it. A child's read is a card on
+/// the parent's turn, so a child on this machine under a parent on another
+/// node names the parent's row, not its own (SD-69). `seen_by` are the ids
+/// that key "always allow": the child's too, since without the card the
+/// child's own model reads the result (SD-73).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn read_confirmation_card_seen_by(
+    row: &crate::common::config::LlmModel,
+    seen_by: &[&str],
+    confirm: bool,
+    call: &ParsedToolCall,
+    step: usize,
+    selected_parent_path: &str,
+    policy: &ApprovalPolicy,
+) -> Option<ToolResult> {
     if !confirm || !reads_storage(&call.name, &call.arguments) {
         return None;
     }
-    let key = format!("{READ_TOOL_KIND}:{}", call.name);
+    let key = row_approval_key(READ_TOOL_KIND, seen_by, Some(&call.name));
     if policy.auto_reason(&key).is_some() {
         return None;
     }
@@ -285,7 +337,11 @@ pub(super) fn read_confirmation_card(
         target.clone(),
         call.name.clone(),
         summary.clone(),
-        "このモデルの行は、ファイルを読んだ結果を渡す前に確かめる設定です (別のノードのモデル)。頼んでいない読み取りなら却下してください。",
+        if row.confirm_reads {
+            "このモデルの行は、ファイルを読んだ結果を渡す前に確かめる設定です (別のノードのモデル)。頼んでいない読み取りなら却下してください。"
+        } else {
+            "サブエージェントの行は、ファイルを読んだ結果を渡す前に確かめる設定です (別のノードのモデル)。確認すると結果は、この会話のモデルに渡ります。頼んでいない読み取りなら却下してください。"
+        },
     );
     if let Some(obj) = pending.as_object_mut() {
         obj.insert("approval_key".to_string(), Value::String(key));
@@ -558,7 +614,7 @@ mod read_confirmation_tests {
             .expect("a card");
         let pending = card.pending_operation.clone().unwrap();
         assert_eq!(pending["kind"], READ_TOOL_KIND);
-        assert_eq!(pending["approval_key"], "read_tool:read_file");
+        assert_eq!(pending["approval_key"], "read_tool:row:read_file");
         assert_eq!(pending["target"]["path"], "/a.txt");
         assert_eq!(pending["arguments"]["chat_model_id"], "row");
         assert_eq!(card.call_id, "call-read_file");
@@ -582,9 +638,59 @@ mod read_confirmation_tests {
         // Full access, and "always allow" for that one tool.
         let full = ApprovalPolicy { full_access: true, auto_kinds: HashSet::new() };
         assert!(read_confirmation_card(&row, true, &call("read_file", json!({"target": "/a"})), 1, "/", &full).is_none());
-        let always = ApprovalPolicy { full_access: false, auto_kinds: ["read_tool:read_file".to_string()].into() };
+        let always = ApprovalPolicy { full_access: false, auto_kinds: ["read_tool:row:read_file".to_string()].into() };
         assert!(read_confirmation_card(&row, true, &call("read_file", json!({"target": "/a"})), 1, "/", &always).is_none());
         assert!(read_confirmation_card(&row, true, &call("grep_files", json!({"pattern": "a"})), 1, "/", &always).is_some());
+    }
+
+    /// SD-69, SD-73: a child's read card is the parent turn's, so it names the
+    /// row the approved result goes to (the parent's) and pins the follow-up
+    /// to it; "always allow" is keyed by the parent's row and the child's, so
+    /// a click for one pair lets nothing through for another row, and the
+    /// parent's own reads have a key of their own.
+    #[test]
+    fn a_childs_read_card_names_the_parents_row_and_is_keyed_by_the_rows() {
+        let rows = llm_models(&resolve_ai_endpoints(Some(
+            &json!([
+                {"service": "ollama", "url": "http://100.119.12.1:11434", "group": "remote1", "model": "remote-model", "id": "parent"},
+                {"service": "ollama", "url": "http://127.0.0.1:11434", "group": "local", "model": "local-model", "id": "child", "confirm_reads": false},
+                {"service": "ollama", "url": "http://100.119.12.2:11434", "group": "remote2", "model": "other-model", "id": "other"},
+            ])
+            .to_string(),
+        )));
+        let (parent, child, other) = (&rows[0], &rows[1], &rows[2]);
+        assert!(parent.confirm_reads && !child.confirm_reads && other.confirm_reads);
+        let ask = ApprovalPolicy::default();
+        let read = call("read_file", json!({"target": "/a.txt"}));
+        let card = read_confirmation_card_seen_by(
+            parent,
+            &[parent.id.as_str(), child.id.as_str()],
+            true,
+            &read,
+            1,
+            "/",
+            &ask,
+        )
+        .expect("a card");
+        let pending = card.pending_operation.unwrap();
+        assert!(pending["preview"]["summary"].as_str().unwrap().contains(&parent.label), "{pending}");
+        assert!(!pending["preview"]["summary"].as_str().unwrap().contains(&child.label), "{pending}");
+        assert_eq!(pending["arguments"]["chat_model_id"], "parent");
+        assert_eq!(pending["approval_key"], "read_tool:child+parent:read_file");
+
+        let allowed = ApprovalPolicy { full_access: false, auto_kinds: ["read_tool:child+parent:read_file".to_string()].into() };
+        let card_for = |row: &crate::common::config::LlmModel, seen: &[&str], policy: &ApprovalPolicy| {
+            read_confirmation_card_seen_by(row, seen, true, &read, 1, "/", policy)
+        };
+        assert!(card_for(parent, &["parent", "child"], &allowed).is_none());
+        // The same pair named the other way round is the same key.
+        assert!(card_for(parent, &["child", "parent"], &allowed).is_none());
+        // Another parent row, another child, the parent alone, or the old key.
+        assert!(card_for(other, &["other", "child"], &allowed).is_some());
+        assert!(card_for(parent, &["parent", "other"], &allowed).is_some());
+        assert!(card_for(parent, &["parent"], &allowed).is_some());
+        let old = ApprovalPolicy { full_access: false, auto_kinds: ["read_tool:read_file".to_string()].into() };
+        assert!(card_for(parent, &["parent", "child"], &old).is_some());
     }
 
     /// The parent loop's dispatcher hands back the card instead of reading,
@@ -644,20 +750,28 @@ mod web_search_card_tests {
     fn a_search_after_a_read_waits_for_the_user() {
         let search = call("web_search", json!({"query": "社外秘 売上 2026"}));
         let ask = policy(false, &[]);
-        assert!(web_search_confirmation_card(&search, 1, false, &ask).is_none());
-        let card = web_search_confirmation_card(&search, 1, true, &ask).unwrap();
+        let rows = ["row"];
+        assert!(web_search_confirmation_card(&search, 1, false, &rows, &ask).is_none());
+        let card = web_search_confirmation_card(&search, 1, true, &rows, &ask).unwrap();
         let pending = card.pending_operation.unwrap();
         assert_eq!(pending["kind"], WEB_SEARCH_KIND);
         assert!(pending["preview"]["arguments"].as_str().unwrap().contains("社外秘 売上 2026"));
-        assert_eq!(approval_key(&pending), WEB_SEARCH_KIND);
-        assert!(web_search_confirmation_card(&search, 1, true, &policy(true, &[])).is_none());
-        assert!(web_search_confirmation_card(&search, 1, true, &policy(false, &[WEB_SEARCH_KIND])).is_none());
-        assert!(web_search_confirmation_card(&call("read_file", json!({})), 1, true, &ask).is_none());
+        assert_eq!(approval_key(&pending), "web_search:row");
+        assert!(web_search_confirmation_card(&search, 1, true, &rows, &policy(true, &[])).is_none());
+        assert!(web_search_confirmation_card(&search, 1, true, &rows, &policy(false, &["web_search:row"])).is_none());
+        // Another row, or the bare kind an old page sends, is not allowed.
+        assert!(web_search_confirmation_card(&search, 1, true, &["other"], &policy(false, &["web_search:row"])).is_some());
+        assert!(web_search_confirmation_card(&search, 1, true, &rows, &policy(false, &[WEB_SEARCH_KIND])).is_some());
+        assert!(web_search_confirmation_card(&call("read_file", json!({})), 1, true, &rows, &ask).is_none());
 
         for (name, reads) in [
             ("read_file", true),
             ("search_rag", true),
             ("task", true),
+            ("edit_file_lines", true),
+            ("edit_file_replace", true),
+            ("write_file", true),
+            ("delete_file", false),
             ("mcp__mail__list", true),
             ("web_search", false),
             ("mcp__searxng__web_search", false),

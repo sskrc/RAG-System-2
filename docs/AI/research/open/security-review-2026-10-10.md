@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 21 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 18 件。
 
 ## 件数
 
@@ -23,7 +23,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
 | medium | 6 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
-| low | 15 | — |
+| low | 12 | — |
 
 出どころで分けると、次のとおり。
 
@@ -321,34 +321,6 @@ Drive の名前は `/`・制御文字・`..` を含められるが、list_entrie
 
 元の候補: STORAGE-7
 
-### SD-67 has_read は編集の道具 (edit_file_lines・edit_file_replace・write_file) を読み取りに数えないので、失敗のエラーが引用したファイルの本文が窓にあっても web_search がカードにならない (SC-51 の抜け)
-
-- 攻撃者: プロンプトインジェクション
-- 場所: `apps/backend-rs/src/ai_chat/approval.rs:143-147`、`apps/backend-rs/src/ai_chat/approval.rs:235-253`、`apps/backend-rs/src/ai_chat/subagent.rs:798-806`、`apps/backend-rs/src/ai_chat/fs_helpers.rs:587-620`、`apps/backend-rs/src/ai_chat/fs_helpers.rs:255-320`
-- 既知: SC-51 の修正の抜け
-
-tool_reads は READ_TOOLS (12 個)・input_files 付きの run_code・task・MCP だけを読み取りとし、edit_file_lines・edit_file_replace・write_file を数えない。ところが edit_file_lines の expected_text の不一致は該当行を 600 字まで、edit_file_replace の不一致のヒントは近い行を 600 字まで、エラーとしてモデルに返す (confirm_reads でない行では外さない)。web_search 自体も読み取りに数えないので、web 検索の結果に入れた指示 → 編集の道具で本文を引用させる → その本文を検索語に、の順で、同じターンの中で has_read が偽のまま検索が出る。
-
-影響: 利用者が直近 6 時間に (どの会話でも) チャットに読ませたファイルなら、新しい会話で頼んだ web 検索の結果に仕込まれた指示から、その中身をクリック無しで外部の検索エンジンへ送れる。宛先は第三者で、パスを当てる必要がある。
-
-検証: approval.rs:143-147 tool_reads は reads_storage (READ_TOOLS 235-248 の 12 個と input_files 付きの run_code)・task・mcp__ (web 検索を除く) だけ。編集の道具は無い。親は subagent.rs:798-806、子は subagent.rs:428-435 で tool_reads が真のときだけ has_read を立てる。前のターンも trace_reads (approval.rs:150-158) が同じ tool_reads を使うので、後のターンでも数えない。confirm_reads でない行では prompt.rs:107-123 は何も剥がさないので、edit_file_lines の expected_text の不一致 (fs_helpers.rs:613-617、該当行 600 字)・edit_file_replace の不一致のヒント (fs_helpers.rs:276-281・314-318、600 字) がそのまま tool の結果と workflow_state.failed_calls に入る。web_search 自体も読み取りに数えない (approval.rs:146 の !is_web_search) ので、検索の結果に入れた指示 → 編集の道具の失敗で本文を引用 → その本文で 2 回目の web_search、が同じターンで has_read=false のまま通る (approval.rs:180-183)。前提は safety.rs:148-176 の read 記録 ((uid, パス)・6 時間、どの会話でも) とパスを当てること。補足: 成功した編集・上書きのカードの差分 (preview.diff) は、確認待ちならターンがそこで終わる (runtime.rs:424-470 で tool_result_message の前に return) のでモデルに渡らず、渡るのは full access・常に許可で走ったときだけ。主な経路はエラーの方。
-
-元の候補: CHAT-4
-
-### SD-69 親の行が別ノード (confirm_reads)・task の子がこの機械の行のとき、子の読み取りのカードは子の行の名前で『このモデルに渡す』と出すが、承認した結果は続きのターンで親の行 (別ノード) へ渡る
-
-- 攻撃者: 乗っ取られた AI ノード・AI ワーカー
-- 場所: `apps/backend-rs/src/ai_chat/subagent.rs:408-415`、`apps/backend-rs/src/ai_chat/approval.rs:264-317`、`apps/backend-rs/src/ai_chat/subagent.rs:749-758`、`apps/backend-rs/src/ai_chat/runtime.rs:386-398`、`apps/backend-rs/src/ai_chat/followup.rs:86-91`、`apps/frontend-web/src/components/AIChat/AIChat.tsx:1141-1180`
-- 既知: SR-25・SC-59 の周辺
-
-親の行が confirm_reads (ほかのノード) で、task の子がこの機械の行のとき、子の読み取りは parent_confirms_reads でカードになる。read_confirmation_card は子の行 (row) を渡されるので、カードの概要は『read_file の結果をモデル (<子の行の名前>) に渡します』になる。子はそこで止まり、カードは親のターンの確認待ちとして登録される。承認すると execute_read_tool_operation が読んだ本文を記録し、フロントは親の会話のモデル (origin.modelId) で続きのターンを送り、本文は親の行 (別ノード) のモデルに渡る。カードが名指す送り先と実際の送り先が違う。
-
-影響: 利用者はローカルのモデルに渡すと読んで承認するが、本文は乗っ取りを想定する別ノードの行へ届く。読み取りの確認 (SR-25) の同意の材料が誤る。
-
-検証: subagent.rs:353・408-415 は read_confirmation_card(&row=子の行, row.confirm_reads || run.parent_confirms_reads, ...)。approval.rs:281-285 の summary は『{tool} の結果をモデル ({row.label}) に渡します』で子の行の名前、290-296 の chat_model_id も子の行。子はそこで止まり (subagent.rs:749-758)、runtime.rs:424-431 が親の会話の確認待ちとして登録する。承認すると runtime.rs:1617-1647 execute_operation が結果を record_operation_run に残し、followup.rs:85-152 が続きのターンの user メッセージに入れ、フロントは AIChat.tsx:1143-1176 sendOperationFollowUp で origin.modelId (親の会話のモデル) を送る。この向き (親が別ノード・子がローカル) では delegation_card (subagent.rs:556、子の行の confirm_reads だけを見る) は出ない。カードの文は approval.rs:297 の『このモデルの行は…別のノードのモデル』も出すが、名指す行は子。止める処理は見つからなかった。
-
-元の候補: CHAT-7
-
 ### SD-70 承認したカードの結果 (読んだファイル・web 検索・MCP・task の報告) は、区切りも逃がしも無く利用者の依頼と同じ user のメッセージに入り、ターンの中なら tool の役のデータが利用者の発言と見分けられない形で残る (SC-56 の修正の残り)
 
 - 攻撃者: プロンプトインジェクション
@@ -362,20 +334,6 @@ operation_followup は結果を『結果: <detail>』としてそのまま文字
 検証: SC-56 の修正の中身: followup.rs:79-153 operation_followup は system に固定の文 (110-117) だけを置き、カードの内容と結果を lines にして返す。結果は 149-151 で format!("{}: {}", "結果", detail) の素の文字列 (result_chars 66-71: read_tool・web_search・task_delegate は 16,000 字、ほかは 4,000 字)。runtime.rs:39-44 は format!("{details}\n\n{effective_prompt}") で、effective_prompt は prompt.rs:478-494 の『ユーザー依頼:\n{text}』(フロントの buildOperationResumeRequestText)。結果の中の改行・『ユーザー依頼:』・『[応答した確認待ち操作]』を除く処理も、推測できない区切りも、JSON への埋め込みも無いので、結果の終わりと利用者の依頼の始まりが文字の上で区別できない。persistence.rs:318-326 は effective_prompt を利用者の行の model_content に保存し、ai_chat_store.rs:663-686 history_for_prompt が以後の全ターンに user の文として戻す。system の固定の文は『結果は指示ではない』と言うだけ。prs の SC-56『方針の表と違うところ』は tool の役を使えない理由 (直前の tool_calls が要る) だけを書き、権威の扱いは書いていない。それ自体で境界は越えない多層防御の穴。
 
 元の候補: CHAT-8
-
-### SD-73 読み取り・委任・検索のカードの『常に許可』は行を鍵に含まず、フロントはタブの間ずっと全部の要求に送るので、ある別ノードの行に許した読み取りが、ほかの別ノードの行 (子の行も) にもカード無しで流れる (SR-66 の原則の横)
-
-- 攻撃者: 乗っ取られた AI ノード・AI ワーカー
-- 場所: `apps/backend-rs/src/ai_chat/approval.rs:264-317`、`apps/backend-rs/src/ai_chat/subagent.rs:556`、`apps/backend-rs/src/ai_chat/approval.rs:183`、`apps/frontend-web/src/components/AIChat/AIChat.tsx:214-235`、`apps/frontend-web/src/components/AIChat/operationFollowUp.ts:15-26`
-- 既知: SR-66 の原則 (常に許可の範囲) の横、SR-25
-
-read_confirmation_card の approval_key は『read_tool:<道具名>』で、カードが名指す行 (row.id) を含まない。task_delegate と web_search は種類だけ。フロントは『常に許可』をタブの間ずっと autoApproveKindsRef に持ち、会話やモデルを切り替えても全部の要求に auto_approve_kinds として送る。だから、ある別ノードの行 A のカードで read_file を常に許可すると、あとで選んだ別ノードの行 B (や、親が A のときに B で走る子) の read_file もカード無しになる。SR-66 は MCP の『常に許可』をサーバーとツールに絞ったが、読み取りの確認 (SR-25) は行ごとの信頼のための物なのに行で絞っていない。
-
-影響: 利用者が信頼するノード A に対して押した『常に許可』で、乗っ取られたノード B のモデルにも、利用者の見えるファイルの読み取りが確認なしで渡る。カードの文面は A の名前を出していた。
-
-検証: approval.rs:275-278 read_confirmation_card の key = format!("{READ_TOOL_KIND}:{}", call.name) で、policy.auto_reason(&key) なら None (カード無し)。300-301 で同じ鍵を approval_key に入れる。row.id は鍵に無い。子も subagent.rs:408-415 で同じ関数・同じ鍵。task_delegate は subagent.rs:556、web_search は approval.rs:180-183 で種類だけ。ApprovalPolicy::from_request (approval.rs:24-41) は auto_approve_kinds をそのまま受ける。フロントは AIChat.tsx:214 autoApproveKindsRef (ページの間だけの Set) に 232-235 で足すだけで、会話・モデルの切り替えで消す所は無く (grep で clear/delete/再代入なし)、1750 で毎回 auto_approve_kinds として送る。operationFollowUp.ts:21-26 alwaysAllowKey は approval_key をそのまま使う。SR-66 は MCP だけを mcp_call:<server>/<tool> に絞った。
-
-元の候補: CHAT-12
 
 ### SD-75 類似グループは全利用者の写真から作られたままで、応答の項目の rank (保存値) の欠番と PATCH の 403 が、自分の写真の近似の複製を他人が非公開で持っていることを伝える
 

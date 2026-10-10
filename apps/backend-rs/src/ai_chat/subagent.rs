@@ -293,6 +293,10 @@ struct SubagentRun<'a> {
     /// row they run on, or a task would carry a read past the card
     /// (security-review-2026-10-06.md SR-25).
     parent_confirms_reads: bool,
+    /// The parent's row: the one an approved child's card hands its result
+    /// to (the card is the parent turn's), so the card names this row and
+    /// "always allow" is keyed by it (SD-69, SD-73).
+    parent_row: Option<LlmModel>,
     /// The parent's conversation has read something: a child's search is a
     /// card from the start, since its prompt may carry it (SC-51).
     parent_has_read: bool,
@@ -335,6 +339,10 @@ async fn run_subagent(run: &SubagentRun<'_>, spec: SubagentSpec, row: LlmModel) 
         }))
         .await;
 
+    // A child's card is the parent turn's: what is approved is handed to the
+    // parent's row, and without a card the child's row reads it.
+    let receiver = run.parent_row.as_ref().unwrap_or(&row);
+    let seen_by = [receiver.id.as_str(), row.id.as_str()];
     let priority = ChatGpuPriorityGuard::start(run.state.clone(), Some(&row.id));
     let backend = backend_for(&row);
     let tool_defs = subagent_tool_defs(run.state, &spec.agent).await;
@@ -405,8 +413,9 @@ async fn run_subagent(run: &SubagentRun<'_>, spec: SubagentSpec, row: LlmModel) 
                     &spec.description,
                 ))
                 .await;
-            let read_card = read_confirmation_card(
-                &row,
+            let read_card = read_confirmation_card_seen_by(
+                receiver,
+                &seen_by,
                 row.confirm_reads || run.parent_confirms_reads,
                 &call,
                 step,
@@ -427,7 +436,7 @@ async fn run_subagent(run: &SubagentRun<'_>, spec: SubagentSpec, row: LlmModel) 
                 ))
             } else if let Some(card) = read_card {
                 Ok(card)
-            } else if let Some(card) = web_search_confirmation_card(&call, step, ctx.has_read, run.approval) {
+            } else if let Some(card) = web_search_confirmation_card(&call, step, ctx.has_read, &seen_by, run.approval) {
                 Ok(card)
             } else {
                 if tool_reads(&call.name, &call.arguments) {
@@ -530,6 +539,11 @@ async fn run_subagent(run: &SubagentRun<'_>, spec: SubagentSpec, row: LlmModel) 
 /// confirms reads (security-review-2026-10-07.md SC-59).
 pub(super) const TASK_DELEGATE_KIND: &str = "task_delegate";
 
+/// The one-shot mark `execute_task_delegate_operation` puts on its policy: the
+/// card has been approved, so the run does not make it again. Not a key a
+/// user can allow always: the key of "always allow" has the rows in it.
+const TASK_DELEGATE_APPROVED: &str = "task_delegate_approved";
+
 /// For a task with a child on a row that wants each read confirmed (another
 /// node, by default), the card that stands for it, unless the policy runs it
 /// now. The prompt is the parent's to write, with what it has read in it,
@@ -547,7 +561,20 @@ fn delegation_card(
     parent_has_read: bool,
     approval: &ApprovalPolicy,
 ) -> Option<ToolResult> {
-    if !assignments.iter().any(|(_, row)| row.confirm_reads) || approval.auto_reason(TASK_DELEGATE_KIND).is_some() {
+    // The rows the prompts go to, with the parent's, whose reports come back:
+    // "always allow" for these rows lets nothing through for another
+    // (security-review-2026-10-10.md SD-73).
+    let confirming: Vec<&str> = assignments
+        .iter()
+        .filter(|(_, row)| row.confirm_reads)
+        .map(|(_, row)| row.id.as_str())
+        .chain(parent_model_id)
+        .collect();
+    let key = row_approval_key(TASK_DELEGATE_KIND, &confirming, None);
+    if !assignments.iter().any(|(_, row)| row.confirm_reads)
+        || approval.auto_reason(TASK_DELEGATE_APPROVED).is_some()
+        || approval.auto_reason(&key).is_some()
+    {
         return None;
     }
     let tasks = assignments
@@ -581,6 +608,9 @@ fn delegation_card(
         summary.clone(),
         "依頼文は、読み取りを確かめる設定の行 (別のノードのモデル) に渡ります。読んだファイルの中身が入っていないか確かめてください。頼んでいない委任なら却下してください。",
     );
+    if let Some(obj) = pending.as_object_mut() {
+        obj.insert("approval_key".to_string(), Value::String(key));
+    }
     if let Some(preview) = pending.get_mut("preview").and_then(Value::as_object_mut) {
         preview.insert(
             "arguments".to_string(),
@@ -617,7 +647,7 @@ pub(super) async fn execute_task_delegate_operation(
     let drain = tokio::spawn(async move { while rx.recv().await.is_some() {} });
     let approval = ApprovalPolicy {
         full_access: false,
-        auto_kinds: HashSet::from([TASK_DELEGATE_KIND.to_string()]),
+        auto_kinds: HashSet::from([TASK_DELEGATE_APPROVED.to_string()]),
     };
     let result = run_task_tool(
         state,
@@ -687,6 +717,7 @@ pub(super) async fn run_task_tool(
         parent_step: step,
         parent_call_id: &call.id,
         parent_confirms_reads: parent.as_ref().is_some_and(|row| row.confirm_reads),
+        parent_row: parent.clone(),
         parent_has_read,
     };
     let outcomes = futures::future::join_all(
@@ -790,7 +821,8 @@ pub(super) async fn dispatch_parent_tool(
         return Ok(card);
     }
     // A search after a read is the user's to send (SC-51).
-    if let Some(card) = web_search_confirmation_card(call, step, ctx.has_read, approval) {
+    let row_ids = [row.as_ref().map(|row| row.id.as_str()).unwrap_or("")];
+    if let Some(card) = web_search_confirmation_card(call, step, ctx.has_read, &row_ids, approval) {
         return Ok(card);
     }
     let had_read = ctx.has_read;
@@ -894,8 +926,20 @@ mod tests {
 
         let local_only = vec![(spec("x"), row("b", "gpu2"))];
         assert!(delegation_card(&call, 2, &local_only, "/", Some("a"), language::ReplyLanguage::Ja, true, &ask).is_none());
-        let always = ApprovalPolicy { full_access: false, auto_kinds: HashSet::from([TASK_DELEGATE_KIND.to_string()]) };
+        let always = ApprovalPolicy { full_access: false, auto_kinds: HashSet::from(["task_delegate:a+remote".to_string()]) };
+        assert_eq!(pending["approval_key"], "task_delegate:a+remote");
         assert!(delegation_card(&call, 2, &assignments, "/", Some("a"), language::ReplyLanguage::Ja, true, &always).is_none());
+        // SD-73: not for another parent row, another child row, or the bare kind.
+        assert!(delegation_card(&call, 2, &assignments, "/", Some("z"), language::ReplyLanguage::Ja, true, &always).is_some());
+        let mut other = row("remote2", "node3");
+        other.confirm_reads = true;
+        let moved = vec![(spec("x"), other)];
+        assert!(delegation_card(&call, 2, &moved, "/", Some("a"), language::ReplyLanguage::Ja, true, &always).is_some());
+        let bare = ApprovalPolicy { full_access: false, auto_kinds: HashSet::from([TASK_DELEGATE_KIND.to_string()]) };
+        assert!(delegation_card(&call, 2, &assignments, "/", Some("a"), language::ReplyLanguage::Ja, true, &bare).is_some());
+        // The approved card's own run makes no card.
+        let approved = ApprovalPolicy { full_access: false, auto_kinds: HashSet::from([TASK_DELEGATE_APPROVED.to_string()]) };
+        assert!(delegation_card(&call, 2, &assignments, "/", Some("a"), language::ReplyLanguage::Ja, true, &approved).is_none());
         let full = ApprovalPolicy { full_access: true, auto_kinds: HashSet::new() };
         assert!(delegation_card(&call, 2, &assignments, "/", Some("a"), language::ReplyLanguage::Ja, true, &full).is_none());
     }

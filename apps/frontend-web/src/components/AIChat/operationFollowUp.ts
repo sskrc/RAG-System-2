@@ -25,6 +25,26 @@ export const alwaysAllowKey = (operation: Record<string, unknown> | undefined): 
     return kind === 'mcp_call' ? '' : kind;
 };
 
+/**
+ * The kinds whose "always allow" key has a model row in it (`read_tool:<rows>:<tool>`,
+ * `web_search:<rows>`, `task_delegate:<rows>`): a read, a search and a delegation
+ * are the user's to allow for the row that gets the result
+ * (security-review-2026-10-10.md SD-73).
+ */
+const ROW_SCOPED_KEY_PREFIXES = ['read_tool:', 'web_search:', 'task_delegate:'];
+
+/**
+ * Takes the keys that are for a row out of `keys`: the page forgets them
+ * when the conversation or its model changes, so a click for one row is not
+ * still there for the next. The keys of other kinds (a write, an MCP tool)
+ * are the user's to keep for the page session, as before.
+ */
+export const dropRowScopedKeys = (keys: Set<string>): void => {
+    for (const key of Array.from(keys)) {
+        if (ROW_SCOPED_KEY_PREFIXES.some((prefix) => key.startsWith(prefix))) keys.delete(key);
+    }
+};
+
 /** Lines and characters a card's arguments show before "show all". */
 export const ARGUMENT_PREVIEW_LINES = 8;
 export const ARGUMENT_PREVIEW_CHARS = 800;

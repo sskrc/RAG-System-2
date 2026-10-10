@@ -95,7 +95,7 @@ import type { StreamedAnswer } from './chatMessages';
 import { createTurnController } from './turnController';
 import { conversionJobIdsIn, useConversionJobRows } from './useConversionJobRows';
 import type { ChatTurn, ViewStamp } from './turnController';
-import type { OperationFollowUp } from './operationFollowUp';
+import { dropRowScopedKeys, type OperationFollowUp } from './operationFollowUp';
 
 /**
  * How long a message waits for the server to finish with a turn this screen
@@ -229,6 +229,13 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         writeChatPreference('permissionMode', uid, next);
         setComposerNotice(null);
     };
+    // A read, a search or a delegation allowed for one model row is not
+    // allowed for the next: the keys that name a row go when the
+    // conversation or its model changes (SD-73).
+    const activeSessionId = sessions.activeId;
+    useEffect(() => {
+        dropRowScopedKeys(autoApproveKindsRef.current);
+    }, [activeSessionId, chatModelId]);
     const allowKindAlways = (kind: string) => {
         const trimmed = kind.trim();
         if (trimmed) autoApproveKindsRef.current.add(trimmed);

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ToolTraceView from '../ToolTraceView';
 import type { ToolTraceItem } from '../chatTypes';
-import { ARGUMENT_PREVIEW_CHARS, alwaysAllowKey, collapsedArguments } from '../operationFollowUp';
+import { ARGUMENT_PREVIEW_CHARS, alwaysAllowKey, collapsedArguments, dropRowScopedKeys } from '../operationFollowUp';
 
 const noop = () => undefined;
 
@@ -85,5 +85,28 @@ describe('alwaysAllowKey', () => {
         expect(alwaysAllowKey({ kind: 'mcp_call' })).toBe('');
         expect(alwaysAllowKey({ kind: 'write_file' })).toBe('write_file');
         expect(alwaysAllowKey(undefined)).toBe('');
+    });
+});
+
+describe('dropRowScopedKeys', () => {
+    // security-review-2026-10-10.md SD-73: a read, a search and a delegation
+    // allowed for one model row are not still allowed after the conversation
+    // or its model changes; the other kinds stay for the page session.
+    it('forgets the keys that name a row and keeps the rest', () => {
+        const keys = new Set([
+            'read_tool:parent+child:read_file',
+            'web_search:parent',
+            'task_delegate:a+b',
+            'mcp_call:mail/send',
+            'write_file',
+        ]);
+        dropRowScopedKeys(keys);
+        expect(Array.from(keys).sort()).toEqual(['mcp_call:mail/send', 'write_file']);
+        dropRowScopedKeys(keys);
+        expect(keys.size).toBe(2);
+    });
+
+    it('takes the approval key a card carries, row and all', () => {
+        expect(alwaysAllowKey({ kind: 'read_tool', approval_key: 'read_tool:row:read_file' })).toBe('read_tool:row:read_file');
     });
 });
