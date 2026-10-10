@@ -600,23 +600,25 @@ pub async fn verify_public_page(
         return (StatusCode::GONE, "Published page has expired").into_response();
     }
 
+    // Someone who already holds the unlock cookie is not asked again, and
+    // is not counted against the link's budgets (SD-13).
     if let Some(hash) = page.password_hash.as_deref() {
-        let (link_key, client_key) =
-            crate::api::util::password_attempt_keys("page", &slug, &headers);
-        if let Some(retry) = crate::api::util::password_rate_limited_for(&link_key, &client_key) {
-            return (
-                StatusCode::TOO_MANY_REQUESTS,
-                format!("Too many attempts. Retry in {retry}s."),
-            )
-                .into_response();
+        if ensure_page_authorized(&page, &slug, &headers).is_err() {
+            use crate::api::util::{check_link_password, LinkPasswordCheck};
+            match check_link_password("page", &slug, &headers, hash, payload.password).await {
+                LinkPasswordCheck::Right => {}
+                LinkPasswordCheck::Wrong => {
+                    return (StatusCode::UNAUTHORIZED, "Invalid password").into_response()
+                }
+                LinkPasswordCheck::Throttled(retry) => {
+                    return (
+                        StatusCode::TOO_MANY_REQUESTS,
+                        format!("Too many attempts. Retry in {retry}s."),
+                    )
+                        .into_response()
+                }
+            }
         }
-        let provided = payload.password.unwrap_or_default();
-        if !crate::common::util::verify_password(&provided, hash) {
-            crate::common::util::note_failed_password(&link_key);
-            crate::common::util::note_failed_password(&client_key);
-            return (StatusCode::UNAUTHORIZED, "Invalid password").into_response();
-        }
-        crate::common::util::clear_password_attempts(&client_key);
     }
 
     let cookie_name = format!("page_{}", slug);

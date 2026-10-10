@@ -793,27 +793,68 @@ pub async fn require_admin(
     next.run(request).await
 }
 
-/// Rate-limit check for public password verification: a small per-client
-/// budget (so one guesser cannot lock a link for everyone) plus a larger
-/// per-link budget (so distributed guessing is still capped). Returns the
-/// retry delay when either budget is exhausted, and the two keys to record a
-/// failure against.
+/// The two keys a public password check counts failures against: the link's
+/// and the visitor's. The visitor is the client address with an IPv6 one cut
+/// to its /64 (a visitor owns the whole range, so a fresh address in it is
+/// not a fresh visitor: security-review-2026-10-10.md SD-13).
 pub fn password_attempt_keys(
     scope: &str,
     link_id: &str,
     headers: &axum::http::HeaderMap,
 ) -> (String, String) {
     let link_key = format!("{scope}:{link_id}");
-    let client_key = format!("{scope}:{link_id}:{}", client_ip(headers));
+    let client_key = format!(
+        "{scope}:{link_id}:{}",
+        crate::common::heavy_read::source_key(&client_ip(headers))
+    );
     (link_key, client_key)
 }
 
-pub fn password_rate_limited_for(link_key: &str, client_key: &str) -> Option<u64> {
+/// How a public link's password check ended.
+pub enum LinkPasswordCheck {
+    Right,
+    Wrong,
+    /// Turned away before checking; retry after this many seconds.
+    Throttled(u64),
+}
+
+/// Check the password of a public share or page link, with the budgets of
+/// SD-13: each visitor gets a few failures per window, and a link that is
+/// being guessed at makes its checks take turns (never a lock-out for
+/// everyone). Whoever holds a valid unlock cookie must not come here: they
+/// are not counted.
+pub async fn check_link_password(
+    scope: &str,
+    link_id: &str,
+    headers: &axum::http::HeaderMap,
+    stored_hash: &str,
+    provided: Option<String>,
+) -> LinkPasswordCheck {
     use crate::common::util::{
-        password_rate_limited_with, PASSWORD_MAX_ATTEMPTS, PASSWORD_MAX_ATTEMPTS_PER_LINK,
+        clear_password_attempts, note_failed_password, pace_password_attempt,
+        password_rate_limited_with, trust_password_source, verify_password_blocking, PasswordGate,
+        PASSWORD_MAX_ATTEMPTS,
     };
-    password_rate_limited_with(client_key, PASSWORD_MAX_ATTEMPTS)
-        .or_else(|| password_rate_limited_with(link_key, PASSWORD_MAX_ATTEMPTS_PER_LINK))
+    let (link_key, client_key) = password_attempt_keys(scope, link_id, headers);
+    if let Some(retry) = password_rate_limited_with(&client_key, PASSWORD_MAX_ATTEMPTS) {
+        return LinkPasswordCheck::Throttled(retry);
+    }
+    match pace_password_attempt(&link_key, &client_key) {
+        PasswordGate::Open => {}
+        PasswordGate::Wait(wait) => tokio::time::sleep(wait).await,
+        PasswordGate::Refused { retry_after_secs } => {
+            return LinkPasswordCheck::Throttled(retry_after_secs)
+        }
+    }
+    if verify_password_blocking(provided.unwrap_or_default(), stored_hash.to_string()).await {
+        clear_password_attempts(&client_key);
+        trust_password_source(&client_key);
+        LinkPasswordCheck::Right
+    } else {
+        note_failed_password(&link_key);
+        note_failed_password(&client_key);
+        LinkPasswordCheck::Wrong
+    }
 }
 
 pub fn log_api_error(ino: u64, uuid: Option<&str>, path: Option<&str>, message: &str) {
@@ -1196,5 +1237,74 @@ mod tests {
         // No secret configured (a setup from before): as it was.
         assert_eq!(client_address_for(&forged, Some("127.0.0.1"), None), "198.51.100.7");
         assert_eq!(client_address_for(&headers(&[]), None, Some("s3cret")), "unknown");
+    }
+}
+
+#[cfg(test)]
+mod link_password_tests {
+    use super::*;
+
+    fn from(address: &str) -> axum::http::HeaderMap {
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert(CLIENT_ADDRESS_HEADER, address.parse().unwrap());
+        headers
+    }
+
+    #[test]
+    fn an_ipv6_visitor_is_one_key_for_its_whole_64() {
+        let (_, a) = password_attempt_keys("share", "tok", &from("2001:db8:1:2:aaaa::1"));
+        let (_, b) = password_attempt_keys("share", "tok", &from("2001:db8:1:2:bbbb:cccc:dddd:eeee"));
+        let (_, other) = password_attempt_keys("share", "tok", &from("2001:db8:1:3::1"));
+        assert_eq!(a, b);
+        assert_ne!(a, other);
+        let (_, v4) = password_attempt_keys("share", "tok", &from("198.51.100.7"));
+        assert_eq!(v4, "share:tok:198.51.100.7");
+    }
+
+    /// SD-13: addresses that fail again and again make the link slow, not
+    /// closed. A new visitor with the right password still gets in, and the
+    /// failed ones are turned into waits rather than a refusal for all.
+    #[tokio::test]
+    async fn a_guessed_link_still_opens_for_the_right_password() {
+        let hash = crate::common::util::hash_password("right");
+        let link = "guessed-link";
+        for i in 0..4 {
+            let from_here = from(&format!("203.0.113.{i}"));
+            // Each guesser stays within its own budget of 10. The link has
+            // the 20 free failures by the end; the checks were not paced.
+            for _ in 0..5 {
+                let _ = check_link_password("share", link, &from_here, &hash, Some("wrong".into())).await;
+            }
+        }
+        let reader = from("198.51.100.200");
+        match check_link_password("share", link, &reader, &hash, Some("right".into())).await {
+            LinkPasswordCheck::Right => {}
+            LinkPasswordCheck::Wrong => panic!("the right password was refused"),
+            LinkPasswordCheck::Throttled(_) => panic!("a new visitor was locked out"),
+        }
+        // Having got in once, the same visitor is no longer held back.
+        match check_link_password("share", link, &reader, &hash, Some("right".into())).await {
+            LinkPasswordCheck::Right => {}
+            _ => panic!("a trusted visitor was held back"),
+        }
+    }
+
+    /// One visitor still has its own small budget, and is turned away past it.
+    #[tokio::test]
+    async fn one_visitor_is_limited_to_its_own_budget() {
+        let hash = crate::common::util::hash_password("right");
+        let guesser = from("2001:db8:9:9::5");
+        for _ in 0..10 {
+            assert!(matches!(
+                check_link_password("share", "own-budget", &guesser, &hash, Some("x".into())).await,
+                LinkPasswordCheck::Wrong
+            ));
+        }
+        // An address elsewhere in the /64 shares the count.
+        let neighbour = from("2001:db8:9:9::77");
+        assert!(matches!(
+            check_link_password("share", "own-budget", &neighbour, &hash, Some("right".into())).await,
+            LinkPasswordCheck::Throttled(_)
+        ));
     }
 }

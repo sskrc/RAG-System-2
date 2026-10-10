@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 69 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 68 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
-| medium | 24 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
+| medium | 23 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
 | low | 45 | — |
 
 出どころで分けると、次のとおり。
@@ -203,21 +203,6 @@ SC-40 で書き込み共有のアップロードには share_upload_usage の量
 severity の見直し (low → medium): 書き込み可の共有 (作成者が明示的に開いたもの) が前提。ディスクを埋めるだけなら SC-40 (low) と同じ型だが、空きの下限 (DiskFloor) も件数の上限も外れ、深い木の改名は 1 要求で唯一の書き込みの接続と tokio の作業スレッドを長く握れるので、リンクだけで全体の書き込みを止める DoS として medium に上げた (前提つきの未認証の DoS)
 
 元の候補: SHARE-2
-
-### SD-13 共有・公開ページのパスワードの試行の上限はリンク全体の予算 (5 分 200 回) を正しいパスワードの確認の前に見るので、20 個の送信元 (IPv6 なら 1 つの /64 の中で足りる) から外し続けるだけで、そのリンクの解錠を正しい閲覧者を含む全員から締め出せる
-
-- 攻撃者: 共有リンクの受け手
-- 場所: `apps/backend-rs/src/api/shares.rs:3540-3555`、`apps/backend-rs/src/api/pages.rs:600-615`、`apps/backend-rs/src/api/util.rs:796-812`、`apps/backend-rs/src/api/util.rs:625-635`、`apps/backend-rs/src/common/util.rs:24-29`
-
-verify_public_share と verify_public_page は password_rate_limited_for で、送信元ごと (10 回/5 分) とリンクごと (200 回/5 分) の予算を、パスワードを確かめる前に見る。送信元の鍵は client_ip の文字列そのまま (IPv6 も /128) で、プレフィックスでまとめない。リンクの予算は失敗だけで増え、成功では送信元の鍵だけを消す。したがって 20 個のアドレスから 10 回ずつ外せばリンクの予算が尽き、窓 (5 分) の間は正しいパスワードを持つ人も 429 になる。くり返せば締め出しは続く。逆に推測の速さはリンクの予算 (1 日約 5.7 万回) で決まり、送信元の予算は IPv6 の利用者には効かない。
-
-影響: パスワード付きの共有・公開ページの URL を知る未認証の人が、そのリンクを新しく開く正しい閲覧者の解錠を止め続けられる (解錠済みの Cookie を持つ人は影響なし)。短いパスワードは、IPv6 のアドレスを替えながらリンクの予算いっぱい (5 分 200 回) で推測できる。
-
-検証: shares.rs:3538-3555 verify_public_share・pages.rs:600-615 verify_public_page は、password_rate_limited_for (util.rs:806-812) が Some なら verify_password の前に 429 を返す。password_rate_limited_for は client の鍵 (10 回) の次に link の鍵 (common/util.rs:28 PASSWORD_MAX_ATTEMPTS_PER_LINK=200、窓 300 秒) を見るので、link の予算が尽きると正しいパスワードを持つ新しい送信元も確かめられずに 429。失敗は link と client の両方に数え (shares.rs:3549-3550)、成功は client の鍵だけを消す (3553) ので、link の予算は成功で戻らない。common/util.rs:25-27 のコメントは『見知らぬ人がリンクを叩いても本当の閲覧者を締め出せない』を意図するが、client の鍵は util.rs:796-804 で `{scope}:{link}:{client_ip}` (client_ip は util.rs:555-561 の resolve_client_address の値そのまま、util.rs:625-635 は 64 文字で切るだけで IPv6 のプレフィックスにまとめない) なので、10 回 × 20 個の送信元で尽きる。Caddy は PROXY protocol の本当の送信元を渡す (async-setup.sh:4006-4020) ので、別々のアドレスは別々の鍵になる (SC-31 の後も送信元の数え方は変わらない)。止める処理: 解錠済みの Cookie は ensure_share_cookie (shares.rs:899-922) が予算を見ずに通すので、解錠済みの人は影響を受けない。窓は link の鍵の最初の失敗から 300 秒で、尽きた後は窓の終わりまで続き、繰り返せば締め出しは続く。
-
-severity の見直し (low → medium): 推測の速さの側は SC-31 (low) と同じ型だが、締め出しの側は URL を知る未認証の人がパスワード付きのリンクの新しい解錠を全員から止め続けられる可用性の欠陥で、common.md の『影響が限られる DoS』に当たるので medium に上げた (サービス全体ではないので high ではない)
-
-元の候補: SHARE-4
 
 ### SD-14 アルバムの共有は要求のたびに (パスワードの確認の前にも) アルバムの全写真を 1 枚ずつ同期の SQLite で引き直し、tokio の作業スレッドの上で走らせるので、大きなアルバムの共有のトークンだけで Web API 全体を詰まらせられる (SC-10 の横の経路)
 

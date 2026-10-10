@@ -3539,22 +3539,24 @@ pub async fn verify_public_share(
     let share = share.ok_or((StatusCode::NOT_FOUND, "Share not found".to_string()))?;
     is_share_valid(&share)?;
 
+    // Someone who already holds the unlock cookie is not asked again, and
+    // is not counted against the link's budgets (SD-13).
     if let Some(hash) = share.password_hash.as_deref() {
-        let (link_key, client_key) =
-            crate::api::util::password_attempt_keys("share", &token, &headers);
-        if let Some(retry) = crate::api::util::password_rate_limited_for(&link_key, &client_key) {
-            return Err((
-                StatusCode::TOO_MANY_REQUESTS,
-                format!("Too many attempts. Retry in {retry}s."),
-            ));
+        if ensure_share_cookie(&share, &token, &headers).is_err() {
+            use crate::api::util::{check_link_password, LinkPasswordCheck};
+            match check_link_password("share", &token, &headers, hash, payload.password).await {
+                LinkPasswordCheck::Right => {}
+                LinkPasswordCheck::Wrong => {
+                    return Err((StatusCode::UNAUTHORIZED, "Invalid password".to_string()))
+                }
+                LinkPasswordCheck::Throttled(retry) => {
+                    return Err((
+                        StatusCode::TOO_MANY_REQUESTS,
+                        format!("Too many attempts. Retry in {retry}s."),
+                    ))
+                }
+            }
         }
-        let provided = payload.password.unwrap_or_default();
-        if !crate::common::util::verify_password(&provided, hash) {
-            crate::common::util::note_failed_password(&link_key);
-            crate::common::util::note_failed_password(&client_key);
-            return Err((StatusCode::UNAUTHORIZED, "Invalid password".to_string()));
-        }
-        crate::common::util::clear_password_attempts(&client_key);
     }
 
     // Set a specialized cookie for this share. The value is an HMAC bound to the

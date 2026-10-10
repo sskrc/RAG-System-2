@@ -22,10 +22,17 @@ fn password_attempt_store(
 
 /// Attempts allowed per (link, client IP) window.
 pub const PASSWORD_MAX_ATTEMPTS: u32 = 10;
-/// Attempts allowed per link across all clients. Much higher than the per-IP
-/// budget so a stranger hammering a link cannot lock out its real viewers,
-/// while still capping distributed guessing.
-pub const PASSWORD_MAX_ATTEMPTS_PER_LINK: u32 = 200;
+/// Failures a link takes from all its visitors together before it starts to
+/// pace the next attempts (see [`pace_password_attempt`]).
+pub const PASSWORD_FREE_FAILURES_PER_LINK: u32 = 20;
+/// Gap between two checks on a link that is being paced.
+const PASSWORD_PACE_STEP: std::time::Duration = std::time::Duration::from_secs(1);
+/// The longest a check waits for its turn on a paced link. Past it the
+/// request is refused instead (the queue is full).
+const PASSWORD_PACE_MAX_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+/// How long a source that gave the right password stays out of the pacing.
+const PASSWORD_TRUST_SECS: u64 = 3600;
+const PASSWORD_TRUST_MAX_ENTRIES: usize = 4096;
 const PASSWORD_WINDOW_SECS: u64 = 300;
 
 /// Returns `Some(retry_after_secs)` if `key` has already exhausted its attempt
@@ -93,6 +100,130 @@ pub fn clear_password_attempts(key: &str) {
     if let Ok(mut store) = password_attempt_store().lock() {
         store.remove(key);
     }
+}
+
+/// What a link's password check does with the next attempt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PasswordGate {
+    /// Check now.
+    Open,
+    /// The link is being guessed at: check after this long.
+    Wait(std::time::Duration),
+    /// So many attempts are already waiting that this one is turned away.
+    Refused { retry_after_secs: u64 },
+}
+
+fn password_pace_store(
+) -> &'static std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>> {
+    static STORE: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>,
+    > = std::sync::OnceLock::new();
+    STORE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+fn password_trust_store(
+) -> &'static std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>> {
+    static STORE: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>,
+    > = std::sync::OnceLock::new();
+    STORE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+/// The link-wide part of the password budget (security-review-2026-10-10.md
+/// SD-13). It used to refuse everyone once the link had 200 failures in a
+/// window, so a stranger with a few addresses (or one IPv6 /64) could keep
+/// the real viewers out for as long as they liked. Now the link only slows
+/// down: after [`PASSWORD_FREE_FAILURES_PER_LINK`] failures, checks take
+/// turns one [`PASSWORD_PACE_STEP`] apart, whoever sends them, which bounds
+/// the guessing rate of every address together. Someone who has already
+/// given the right password from this source ([`trust_password_source`])
+/// is not held back, and the wait is capped; only a queue longer than the
+/// cap turns an attempt away. Call before checking, with the link's key and
+/// the source's key from [`crate::api::util::password_attempt_keys`].
+pub fn pace_password_attempt(link_key: &str, source_key: &str) -> PasswordGate {
+    pace_password_attempt_at(
+        link_key,
+        source_key,
+        failed_password_count(link_key),
+        std::time::Instant::now(),
+    )
+}
+
+fn pace_password_attempt_at(
+    link_key: &str,
+    source_key: &str,
+    link_failures: u32,
+    now: std::time::Instant,
+) -> PasswordGate {
+    if link_failures < PASSWORD_FREE_FAILURES_PER_LINK || source_is_trusted(source_key, now) {
+        return PasswordGate::Open;
+    }
+    let Ok(mut turns) = password_pace_store().lock() else {
+        return PasswordGate::Open;
+    };
+    // Forget links whose turns have all passed (by the real clock: `now` may
+    // be a test's).
+    let real = std::time::Instant::now();
+    turns.retain(|_, next| *next > real);
+    let next = turns.get(link_key).copied().unwrap_or(now).max(now);
+    let wait = next.saturating_duration_since(now);
+    if wait > PASSWORD_PACE_MAX_WAIT {
+        return PasswordGate::Refused { retry_after_secs: wait.as_secs().max(1) };
+    }
+    turns.insert(link_key.to_string(), next + PASSWORD_PACE_STEP);
+    if wait.is_zero() {
+        PasswordGate::Open
+    } else {
+        PasswordGate::Wait(wait)
+    }
+}
+
+fn source_is_trusted(source_key: &str, now: std::time::Instant) -> bool {
+    password_trust_store()
+        .lock()
+        .ok()
+        .and_then(|trusted| trusted.get(source_key).copied())
+        .is_some_and(|until| until > now)
+}
+
+/// Remember that `source_key` gave the right password: for an hour its
+/// attempts are not paced by the link's failures.
+pub fn trust_password_source(source_key: &str) {
+    trust_password_source_at(source_key, std::time::Instant::now());
+}
+
+fn trust_password_source_at(source_key: &str, now: std::time::Instant) {
+    if let Ok(mut trusted) = password_trust_store().lock() {
+        insert_trusted(&mut trusted, source_key, now);
+    }
+}
+
+fn insert_trusted(
+    trusted: &mut std::collections::HashMap<String, std::time::Instant>,
+    source_key: &str,
+    now: std::time::Instant,
+) {
+    if trusted.len() >= PASSWORD_TRUST_MAX_ENTRIES {
+        trusted.retain(|_, until| *until > now);
+    }
+    if trusted.len() >= PASSWORD_TRUST_MAX_ENTRIES {
+        // Still full of live entries: forget the one that ends first.
+        if let Some(oldest) = trusted.iter().min_by_key(|(_, until)| **until).map(|(k, _)| k.clone()) {
+            trusted.remove(&oldest);
+        }
+    }
+    trusted.insert(
+        source_key.to_string(),
+        now + std::time::Duration::from_secs(PASSWORD_TRUST_SECS),
+    );
+}
+
+/// [`verify_password`] on a blocking thread: an Argon2 check takes tens of
+/// milliseconds and 19 MiB, which must not sit on an async worker.
+pub async fn verify_password_blocking(password: String, stored: String) -> bool {
+    tokio::task::spawn_blocking(move || verify_password(&password, &stored))
+        .await
+        .unwrap_or(false)
 }
 
 pub fn is_text_content(data: &[u8]) -> bool {
@@ -263,6 +394,85 @@ mod tests {
         assert!(!text.contains('\u{2028}'));
         let back: serde_json::Value = serde_json::from_str(&text).unwrap();
         assert_eq!(back, value);
+    }
+
+    fn now() -> std::time::Instant {
+        std::time::Instant::now()
+    }
+
+    #[test]
+    fn a_link_below_its_free_failures_is_never_paced() {
+        let at = now();
+        for _ in 0..50 {
+            assert_eq!(
+                pace_password_attempt_at("pace-free", "src", PASSWORD_FREE_FAILURES_PER_LINK - 1, at),
+                PasswordGate::Open
+            );
+        }
+    }
+
+    #[test]
+    fn a_guessed_link_takes_turns_and_does_not_lock_anyone_out() {
+        let at = now();
+        let failures = PASSWORD_FREE_FAILURES_PER_LINK;
+        // The first one goes straight through, the next ones wait one step
+        // longer each: the link is slowed, not closed.
+        assert_eq!(pace_password_attempt_at("pace-slow", "a", failures, at), PasswordGate::Open);
+        for i in 1..=5u64 {
+            assert_eq!(
+                pace_password_attempt_at("pace-slow", &format!("s{i}"), failures, at),
+                PasswordGate::Wait(PASSWORD_PACE_STEP * i as u32)
+            );
+        }
+        // Time passing frees the turns again.
+        let later = at + std::time::Duration::from_secs(30);
+        assert_eq!(pace_password_attempt_at("pace-slow", "late", failures, later), PasswordGate::Open);
+    }
+
+    #[test]
+    fn only_a_queue_longer_than_the_cap_is_turned_away() {
+        let at = now();
+        let failures = PASSWORD_FREE_FAILURES_PER_LINK + 100;
+        let mut refused = 0;
+        for i in 0..40 {
+            match pace_password_attempt_at("pace-full", &format!("s{i}"), failures, at) {
+                PasswordGate::Refused { retry_after_secs } => {
+                    assert!(retry_after_secs >= 1);
+                    refused += 1;
+                }
+                PasswordGate::Wait(wait) => assert!(wait <= PASSWORD_PACE_MAX_WAIT),
+                PasswordGate::Open => {}
+            }
+        }
+        // 1 immediate + 15 waiting; the rest are refused.
+        assert_eq!(refused, 40 - 16);
+    }
+
+    #[test]
+    fn a_source_that_gave_the_right_password_is_not_paced() {
+        let at = now();
+        let failures = PASSWORD_FREE_FAILURES_PER_LINK + 100;
+        for i in 0..40 {
+            let _ = pace_password_attempt_at("pace-trust", &format!("s{i}"), failures, at);
+        }
+        trust_password_source_at("pace-trusted-source", at);
+        assert_eq!(
+            pace_password_attempt_at("pace-trust", "pace-trusted-source", failures, at),
+            PasswordGate::Open
+        );
+        // The trust ends with the hour.
+        let after = at + std::time::Duration::from_secs(PASSWORD_TRUST_SECS + 1);
+        assert!(!source_is_trusted("pace-trusted-source", after));
+    }
+
+    #[test]
+    fn the_trust_table_stays_bounded() {
+        let at = now();
+        let mut table = std::collections::HashMap::new();
+        for i in 0..(PASSWORD_TRUST_MAX_ENTRIES + 50) {
+            insert_trusted(&mut table, &format!("bounded-{i}"), at);
+        }
+        assert!(table.len() <= PASSWORD_TRUST_MAX_ENTRIES);
     }
 }
 

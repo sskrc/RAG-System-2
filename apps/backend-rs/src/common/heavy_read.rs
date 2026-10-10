@@ -81,7 +81,7 @@ impl Requester {
     }
 }
 
-fn source_key(address: &str) -> String {
+pub(crate) fn source_key(address: &str) -> String {
     match address.trim().parse::<std::net::IpAddr>() {
         Ok(std::net::IpAddr::V6(v6)) => {
             let mut octets = v6.octets();
