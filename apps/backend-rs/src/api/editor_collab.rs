@@ -361,7 +361,44 @@ impl Default for CollabManager {
 /// preview only opens text up to 8 MiB for editing (previewText.ts), which is
 /// the default here too.
 fn collab_max_bytes() -> u64 {
+    #[cfg(test)]
+    if let Some(limit) = test_limit::get() {
+        return limit;
+    }
     crate::common::env::env_positive_u64("FS_EDITOR_COLLAB_MAX_BYTES", 8 * 1024 * 1024)
+}
+
+/// The limit a test sets for itself. It was the process's environment
+/// variable, which every test running at the same time reads: a test that
+/// lowered it to 2,000 bytes made another one's 50,000-byte edit "too large"
+/// (one run in two or three). Each test runs on a thread of its own, so a
+/// thread-local keeps the value with the test that set it.
+#[cfg(test)]
+mod test_limit {
+    use std::cell::Cell;
+
+    thread_local! {
+        static LIMIT: Cell<Option<u64>> = const { Cell::new(None) };
+    }
+
+    pub(super) fn get() -> Option<u64> {
+        LIMIT.with(Cell::get)
+    }
+
+    /// Holds the limit for this thread until it is dropped (a failed
+    /// assertion included).
+    pub(super) struct Lowered;
+
+    pub(super) fn lower(limit: u64) -> Lowered {
+        LIMIT.with(|cell| cell.set(Some(limit)));
+        Lowered
+    }
+
+    impl Drop for Lowered {
+        fn drop(&mut self) {
+            LIMIT.with(|cell| cell.set(None));
+        }
+    }
 }
 
 /// The error for an edit to a session whose document passed
@@ -2047,7 +2084,7 @@ mod tests {
     /// updates that came add up to it.
     #[tokio::test]
     async fn the_whole_state_is_held_to_its_size_not_only_the_visible_text() {
-        crate::common::env::set_for_test("FS_EDITOR_COLLAB_MAX_BYTES", Some("2000"));
+        let _lowered = test_limit::lower(2000);
         let limit = collab_state_max_bytes();
         assert_eq!(limit, 8000);
         let session = CollabSession::new(EditorText::from_file("hello"));
@@ -2077,7 +2114,6 @@ mod tests {
         assert!(inner.oversized);
         assert_eq!(inner.current_text(), "hello", "the visible text never grew");
         drop(inner);
-        crate::common::env::set_for_test("FS_EDITOR_COLLAB_MAX_BYTES", None);
     }
 
     /// SD-7: an update the document already has changes nothing and is not
