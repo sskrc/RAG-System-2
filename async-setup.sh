@@ -461,7 +461,10 @@ FS_SHARE_UPLOAD_MAX_FILES|cb|10000|書き込みを許した共有 1 つが受け
 FS_ARCHIVE_EXTRACT_MAX_BYTES|cb|268435456|アーカイブ内プレビューで展開する 1 エントリの上限バイト数 (zip bomb 対策)
 FS_CONVERTER_TASKS_MAX|cb|2048|変換器 (ffmpeg・ImageMagick・exiftool など) をまとめて入れる cgroup のタスク数の上限 (pids.max)。乗っ取られた変換器がバックエンドの cgroup をタスクで埋めて、バックエンドがスレッドを作れなくなるのを防ぐ。rag-backend のユニットが cgroup を委譲しているとき (Delegate=yes) だけ効く。索引ワーカーと文字起こしサービスの変換 (rag-convert@) には 1 回ごとの上限として効く
 FS_CONVERTER_MEMORY_MAX|cb|8G|変換器をまとめて入れる cgroup のメモリの上限 (memory.max)。数に K / M / G / T を付けるか max。FS_CONVERTER_TASKS_MAX と同じく、委譲しているときだけ効き、rag-convert@ には 1 回ごとの上限として効く
-FS_HEAVY_READ_SLOTS|cb|4|1 要求で大きなメモリや CPU を使う処理 (アーカイブの中身の取り出し・SQLite のプレビュー・公開の写真共有の人物の集計) を同時に走らせる数の上限。空かなければ 10 秒待って 503
+FS_HEAVY_READ_SLOTS|cb|4|1 要求で大きなメモリや CPU を使う処理 (アーカイブの一覧と中身の取り出し・SQLite のプレビュー・公開の写真共有の人物の集計・ROM の判定) を同時に走らせる数の上限。空かなければ 10 秒待って 503
+FS_HEAVY_READ_PER_SOURCE|cb|2|重い読みの枠のうち、1 つの接続元 (IPv6 は /64) が同時に持てる数。公開共有を通る要求は、共有ごとにも (これより 1 つ多い数、ただし枠の全部は取らせない) 数える。超えた要求は待たずに 503
+FS_ZIP_STREAM_SLOTS|cb|16|ZIP の流し出し (フォルダ・選択・アルバムの一括ダウンロード) を同時に走らせる数の上限。長く続くので重い読みの枠とは別に数え、1 つの接続元には 1/4、1 つの共有には 1/2 まで。空かなければ 10 秒待って 503
+FS_STREAM_STALL_SECS|cb|120|流し出しの本体 (アーカイブの中身・ZIP) を相手が受け取らないまま待つ秒数の上限。超えたら接続を切って枠を返す。受け取っている相手は遅くても切らない
 SEARXNG_SECRET|c|!secret:36|SearXNG のアプリ秘密鍵 (自動生成)
 
 # --- 以下は生成ファイル内で専用ロジックが書き込む項目 (文書化のみ) ---

@@ -1869,6 +1869,9 @@ pub fn public_router() -> Router<Arc<ApiState>> {
             axum::routing::patch(patch_public_photo_similarity_group),
         )
         .route_layer(axum::middleware::from_fn(refuse_cross_site_share_change))
+        // The heavy-read gate counts a visitor's slots against the share as
+        // well as the address (SD-6).
+        .route_layer(axum::middleware::from_fn(crate::common::heavy_read::share_requester_scope))
 }
 
 /// A change to a share made with its password cookie comes from this site's

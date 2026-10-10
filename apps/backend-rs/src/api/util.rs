@@ -593,7 +593,12 @@ pub async fn resolve_client_address(
     if let Ok(value) = axum::http::HeaderValue::from_str(&address) {
         headers.insert(CLIENT_ADDRESS_HEADER, value);
     }
-    next.run(request).await
+    // What the heavy-read gate counts a slot against (SD-6).
+    crate::common::heavy_read::with_requester(
+        crate::common::heavy_read::Requester::from_address(&address),
+        next.run(request),
+    )
+    .await
 }
 
 fn proxy_secret() -> Option<String> {

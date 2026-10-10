@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 92 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 91 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 4 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
-| medium | 35 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
+| medium | 34 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
 | low | 53 | — |
 
 出どころで分けると、次のとおり。
@@ -199,22 +199,6 @@ claim: SR-33 の zip_open (common/zip_open.rs:1-11・42-54) は『1 項目およ
 元の候補: FILES-V1, SHARE-V1
 
 ## medium
-
-### SD-6 重い読みの門は全体で 4 枠で、アーカイブの取り出しは相手が読むまで札を持ったまま blocking_send で待ち、期限も送信元ごとの枠も無いので、共有リンクの受け手 1 人が読まない接続 4 本で門を塞げる (solid の rar は読み飛ばしで前の項目を全部展開する)
-
-- 攻撃者: 共有リンクの受け手
-- 場所: `apps/backend-rs/src/common/heavy_read.rs:20`、`apps/backend-rs/src/common/heavy_read.rs:46`、`apps/backend-rs/src/api/files.rs:4224`、`apps/backend-rs/src/api/files.rs:3013`、`apps/backend-rs/src/api/files.rs:3100`、`apps/backend-rs/src/api/shares.rs:4072`
-- 既知: SC-2・SC-7・SC-10 (門の公平さ)
-
-門はプロセス全体の Semaphore (既定 4 枠) で、利用者・送信元・共有ごとの割り当てが無い。取り出しの thread は札を持ったまま ArchiveEntrySink::send の blocking_send で相手を待ち、期限が無い。相手が本文を読まずに接続を開けたままにすれば、札は返らない。また rar の header.skip() は solid の書庫では前の項目を展開して読み飛ばすので、目当ての項目に届くまで sink を見ず、相手が去っても止まらず、読み飛ばしの総量にも上限が無い。
-
-影響: 共有リンクの受け手 1 人が、アーカイブの取り出しを 4 本開いて読まずに置く (または solid の 7z の後ろの項目を 4 本頼む) だけで、全利用者のアーカイブのプレビュー・SQLite のプレビュー・写真の共有の人物の一覧が 10 秒待った末に 503 になり続ける。
-
-検証 (候補との違いあり): heavy_read.rs:20 DEFAULT_SLOTS 4、heavy_read.rs:42-51 はプロセスに 1 つの Semaphore で、送信元・共有・利用者ごとの枠は無い。files.rs:4224-4234 で札を spawn_blocking の閉包に移し、ArchiveEntrySink::send (files.rs:2994-3019) は 64 KiB ずつ容量 8 の channel (files.rs:2976-2977・4229) に blocking_send (files.rs:3013) し、相手が読まなければ止まったまま札を持つ (期限なし。止まるのは channel が閉じたときだけ)。公開の入口は shares.rs:1758-1760 → get_public_share_archive_extract (shares.rs:4072-4104)。Caddy に書き込みの期限は無い (async-setup.sh:4007-4021・3947-3955)。項目が channel と TCP・Caddy の緩衝 (数 MB) より大きければ札は返らない。rar: files.rs:3086-3109 は名前の違う項目に header.skip() を繰り返し、unrar_sys-0.5.8/vendor/unrar/dll.cpp:331-345 は solid の書庫では RAR_SKIP を読み飛ばしでなく展開 (test) として行うので、目当ての項目までの展開量に上限が無く、その間は sink を見ないので相手が去っても止まらない。細部の違い: finder の『solid の 7z の後ろの項目』は成り立たない。sevenz-rust2-0.22.2/src/reader.rs:1870-1886 の for_each_entries は閉包が読まなかった項目を読み捨てず (BoundedReader に Drop の読み捨ては無い、reader.rs:25-49)、後ろの項目は前の項目のバイト列から読まれて CRC で失敗する (前を展開しないので重くはない。代わりに solid の 7z の 2 つ目以降の項目は正しく取り出せない、という機能の不具合。security ではない)。 他の領域との重複: SHARE-6 (重い読みの門の札を読まない接続で握る、同じ根)。こちらを代表として確かめた (rar の solid の読み飛ばしはこちらだけ)。
-
-補足 (SHARE-6 から、同じ根の重複としてまとめた): 根は FILES-4 と同じ: files.rs:4220-4233 get_archive_file_content は heavy_read::enter の札を spawn_blocking の閉包に移し (`let _slot = slot`)、ArchiveEntrySink::send (files.rs:2993-3017) が容量 8 (files.rs:2972) の channel へ 64 KiB ずつ blocking_send する。期限は無く、相手が切ったときだけ抜ける。heavy_read.rs:20-50 は全体で 1 つの Semaphore (既定 4、FS_HEAVY_READ_SLOTS)、10 秒待って 503。代表に足す事実: 公開の入口は shares.rs:4072-4104 get_public_share_archive_extract で、resolve_public_share_target (共有の有効性と Cookie) の後に作成者の headers でそのまま呼ぶ。共有ごと・送信元ごとの札の割り当ては無い。書き込み共有ではリンクを知る人が緩衝 (512 KiB とソケットの緩衝) より大きい項目を持つ zip を自分で置ける (SD-12 の量の上限の内で足りる)。同じ門を使う SQLite のプレビュー (shares.rs:4129-4157 → db.rs) と写真共有の人物の集計 (shares.rs:2707) も塞がる。
-
-元の候補: FILES-4, SHARE-6
 
 ### SD-7 共同編集の大きさの検査は 'monaco' の見える文字数だけを数えるので、別の名前の root 型への書き込みや同じ更新の再送でセッションと中継の緩衝 (最大 512 通) にメモリを上限なしに積める
 

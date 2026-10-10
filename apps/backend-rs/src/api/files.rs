@@ -2966,6 +2966,9 @@ fn archive_extract_max_bytes() -> u64 {
 
 const ARCHIVE_ENTRY_TOO_LARGE: &str = "ENTRY_TOO_LARGE";
 const ARCHIVE_ENTRY_ENCRYPTED: &str = "ENTRY_ENCRYPTED";
+const ARCHIVE_SKIP_TOO_LARGE: &str = "SKIP_TOO_LARGE";
+/// The most a solid RAR may decompress to reach the entry asked for.
+const ARCHIVE_RAR_SKIP_MAX_BYTES: u64 = 256 * 1024 * 1024;
 
 /// Bytes per chunk of an archive entry on its way out, and chunks in flight.
 /// An entry is never held whole: at most this much waits for a slow client.
@@ -2981,7 +2984,7 @@ const ARCHIVE_STREAM_CHUNKS_IN_FLIGHT: usize = 8;
 /// reading and stops when the client goes away.
 struct ArchiveEntrySink {
     head: Option<tokio::sync::oneshot::Sender<Result<(), String>>>,
-    chunks: tokio::sync::mpsc::Sender<std::io::Result<bytes::Bytes>>,
+    chunks: crate::common::heavy_read::Outlet,
     limit: u64,
 }
 
@@ -3010,11 +3013,23 @@ impl ArchiveEntrySink {
             if n == 0 {
                 return Ok(());
             }
-            if self.chunks.blocking_send(Ok(bytes::Bytes::copy_from_slice(&buf[..n]))).is_err() {
-                // The client went away.
-                return Ok(());
+            // Waits for the client to take a chunk, but not for ever: a client
+            // that holds the connection and reads nothing used to keep this
+            // thread, and its slot, until it left (SD-6). The stream is
+            // broken in that case, so the client sees a failed download.
+            match self.chunks.send(bytes::Bytes::copy_from_slice(&buf[..n])) {
+                crate::common::heavy_read::Sent::Taken => {}
+                crate::common::heavy_read::Sent::Gone | crate::common::heavy_read::Sent::Stalled => {
+                    return Ok(());
+                }
             }
         }
+    }
+
+    /// Whether the client has gone away, for work that goes on between
+    /// sends (reading past entries to reach the one asked for).
+    fn client_is_gone(&self) -> bool {
+        self.chunks.is_gone() || self.head.as_ref().is_some_and(|head| head.is_closed())
     }
 
     /// The end of the extraction: an error before the first byte becomes the
@@ -3029,7 +3044,7 @@ impl ArchiveEntrySink {
                 let _ = head.send(Err("FILE_NOT_FOUND: no entry was sent".to_string()));
             }
             (None, Err(error)) => {
-                let _ = self.chunks.blocking_send(Err(std::io::Error::other(error)));
+                let _ = self.chunks.send_error(std::io::Error::other(error));
             }
             (None, Ok(())) => {}
         }
@@ -3081,6 +3096,11 @@ fn extract_archive_entry(
         let mut archive = unrar::Archive::new(physical_path)
             .open_for_processing()
             .map_err(|e: unrar::error::UnrarError| e.to_string())?;
+        // In a solid archive unrar does not skip an entry, it decompresses
+        // it to go on, so the work to reach the one asked for is the size of
+        // everything before it (SD-6).
+        let solid = archive.is_solid();
+        let mut skipped = 0u64;
         loop {
             let header = match archive
                 .read_header()
@@ -3100,6 +3120,15 @@ fn extract_archive_entry(
                     .map_err(|e: unrar::error::UnrarError| e.to_string())?;
                 let declared = data.len() as u64;
                 return sink.send(std::io::Cursor::new(data), Some(declared));
+            }
+            if solid {
+                skipped = skipped.saturating_add(header.entry().unpacked_size as u64);
+                if skipped > ARCHIVE_RAR_SKIP_MAX_BYTES {
+                    return Err(ARCHIVE_SKIP_TOO_LARGE.to_string());
+                }
+            }
+            if sink.client_is_gone() {
+                return Err("the client went away".to_string());
             }
             archive = header
                 .skip()
@@ -4227,10 +4256,11 @@ pub async fn get_archive_file_content(
     let target_path_for_mime = target_path.clone();
     let limit = archive_extract_max_bytes();
     let (head_tx, head_rx) = tokio::sync::oneshot::channel();
-    let (chunk_tx, chunk_rx) = tokio::sync::mpsc::channel(ARCHIVE_STREAM_CHUNKS_IN_FLIGHT);
+    let (outlet, chunk_rx) =
+        crate::common::heavy_read::outlet(ARCHIVE_STREAM_CHUNKS_IN_FLIGHT, crate::common::heavy_read::stall_limit());
     tokio::task::spawn_blocking(move || {
         let _slot = slot;
-        let mut sink = ArchiveEntrySink { head: Some(head_tx), chunks: chunk_tx, limit };
+        let mut sink = ArchiveEntrySink { head: Some(head_tx), chunks: outlet, limit };
         let result = extract_archive_entry(&physical_path, &filename, &target_path, &mut sink);
         sink.finish(result);
     });
@@ -4246,12 +4276,21 @@ pub async fn get_archive_file_content(
             // stored-XSS case the guard exists for.
             guard_user_content(axum::response::Response::builder(), &mime)
                 .header("Content-Type", mime)
-                .body(Body::from_stream(tokio_stream::wrappers::ReceiverStream::new(chunk_rx)))
+                .body(Body::from_stream(chunk_rx))
                 .unwrap()
                 .into_response()
         }
         Ok(Err(e)) => {
-            if e.starts_with("FILE_NOT_FOUND:") {
+            if e == ARCHIVE_SKIP_TOO_LARGE {
+                (
+                    StatusCode::PAYLOAD_TOO_LARGE,
+                    format!(
+                        "This solid archive would have to be decompressed past {} bytes to reach the entry",
+                        ARCHIVE_RAR_SKIP_MAX_BYTES
+                    ),
+                )
+                    .into_response()
+            } else if e.starts_with("FILE_NOT_FOUND:") {
                 (StatusCode::NOT_FOUND, e).into_response()
             } else if e == ARCHIVE_ENTRY_ENCRYPTED {
                 (
@@ -5272,16 +5311,17 @@ mod archive_extract_tests {
     /// reader on this one.
     fn extract(path: &std::path::Path, entry: &str, limit: u64) -> Extracted {
         let (head_tx, head_rx) = tokio::sync::oneshot::channel();
-        let (chunk_tx, mut chunk_rx) = tokio::sync::mpsc::channel(ARCHIVE_STREAM_CHUNKS_IN_FLIGHT);
+        let (outlet, mut chunk_rx) =
+            crate::common::heavy_read::outlet(ARCHIVE_STREAM_CHUNKS_IN_FLIGHT, std::time::Duration::from_secs(30));
         let (path, entry) = (path.to_path_buf(), entry.to_string());
         let worker = std::thread::spawn(move || {
-            let mut sink = ArchiveEntrySink { head: Some(head_tx), chunks: chunk_tx, limit };
+            let mut sink = ArchiveEntrySink { head: Some(head_tx), chunks: outlet, limit };
             let result = extract_archive_entry(&path, "a.zip", &entry, &mut sink);
             sink.finish(result);
         });
         let head = head_rx.blocking_recv().unwrap();
         let (mut body, mut broken) = (Vec::new(), None);
-        while let Some(chunk) = chunk_rx.blocking_recv() {
+        while let Some(chunk) = futures::executor::block_on(futures::StreamExt::next(&mut chunk_rx)) {
             match chunk {
                 Ok(bytes) => body.extend_from_slice(&bytes),
                 Err(error) => broken = Some(error.to_string()),
@@ -5324,16 +5364,16 @@ mod archive_extract_tests {
     #[test]
     fn an_entry_larger_than_declared_breaks_the_stream_at_the_limit() {
         let (head_tx, head_rx) = tokio::sync::oneshot::channel();
-        let (chunk_tx, mut chunk_rx) = tokio::sync::mpsc::channel(64);
+        let (outlet, mut chunk_rx) = crate::common::heavy_read::outlet(64, std::time::Duration::from_secs(30));
         let limit = 100 * 1024;
-        let mut sink = ArchiveEntrySink { head: Some(head_tx), chunks: chunk_tx, limit };
+        let mut sink = ArchiveEntrySink { head: Some(head_tx), chunks: outlet, limit };
         let data = vec![7u8; 300 * 1024];
         let result = sink.send(std::io::Cursor::new(data), Some(10));
         assert_eq!(result, Err(ARCHIVE_ENTRY_TOO_LARGE.to_string()));
         sink.finish(result);
         assert_eq!(head_rx.blocking_recv().unwrap(), Ok(()));
         let (mut sent, mut broken) = (0usize, false);
-        while let Some(chunk) = chunk_rx.blocking_recv() {
+        while let Some(chunk) = futures::executor::block_on(futures::StreamExt::next(&mut chunk_rx)) {
             match chunk {
                 Ok(bytes) => sent += bytes.len(),
                 Err(_) => broken = true,
@@ -5347,11 +5387,31 @@ mod archive_extract_tests {
     #[test]
     fn a_client_that_goes_away_stops_the_reader() {
         let (head_tx, head_rx) = tokio::sync::oneshot::channel();
-        let (chunk_tx, chunk_rx) = tokio::sync::mpsc::channel(1);
+        let (outlet, chunk_rx) = crate::common::heavy_read::outlet(1, std::time::Duration::from_secs(30));
         drop(chunk_rx);
-        let mut sink = ArchiveEntrySink { head: Some(head_tx), chunks: chunk_tx, limit: u64::MAX };
+        let mut sink = ArchiveEntrySink { head: Some(head_tx), chunks: outlet, limit: u64::MAX };
         let endless = std::io::repeat(1);
         assert_eq!(sink.send(endless, None), Ok(()));
         assert_eq!(head_rx.blocking_recv().unwrap(), Ok(()));
+    }
+
+    /// SD-6: a client that holds the connection and reads nothing frees the
+    /// thread (and so the heavy-read slot) after the stall limit, and the
+    /// body is broken rather than ended.
+    #[test]
+    fn a_client_that_reads_nothing_does_not_hold_the_reader_for_ever() {
+        let (head_tx, head_rx) = tokio::sync::oneshot::channel();
+        let (outlet, mut chunk_rx) = crate::common::heavy_read::outlet(1, std::time::Duration::from_millis(100));
+        let mut sink = ArchiveEntrySink { head: Some(head_tx), chunks: outlet, limit: u64::MAX };
+        let started = std::time::Instant::now();
+        assert_eq!(sink.send(std::io::repeat(1), None), Ok(()));
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+        assert_eq!(head_rx.blocking_recv().unwrap(), Ok(()));
+        drop(sink);
+        let mut broken = false;
+        while let Some(chunk) = futures::executor::block_on(futures::StreamExt::next(&mut chunk_rx)) {
+            broken |= chunk.is_err();
+        }
+        assert!(broken);
     }
 }
