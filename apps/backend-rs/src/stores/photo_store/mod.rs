@@ -1421,6 +1421,37 @@ mod tests {
         assert_eq!(pending, 1);
     }
 
+    /// SD-75: a similarity group is made of one owner's photos. The same
+    /// picture on 2000's photo is no member of 1000's group, and a photo
+    /// whose owner is not known has none.
+    #[test]
+    fn a_similarity_group_holds_one_owners_photos() {
+        let fx = fixture();
+        let store = &fx.store;
+        let mut ids = Vec::new();
+        for (ino, owner) in [(601u64, 1000u32), (602, 2000), (603, 1000)] {
+            let asset = fx.seed(test_asset_upsert(&format!("own-{ino}"), ino, &format!("own-{ino}.jpg"))).unwrap();
+            let mut inode = (*fx.inodes.get_inode(ino).unwrap().unwrap()).clone();
+            inode.owner_uid = owner;
+            fx.inodes.save_inode(Arc::new(inode)).unwrap();
+            ids.push(asset.id);
+        }
+        // Another backend's photo, its owner only on the row.
+        let mut far = test_asset_upsert("own-far", (1u64 << 48) + 604, "own-far.jpg");
+        far.owner_uid = None;
+        let far = store.upsert_asset(far).unwrap();
+        store
+            .writer()
+            .execute("UPDATE photo_assets SET perceptual_hash = 'phash64:00000000000000ff'", [])
+            .unwrap();
+
+        let group = store.refresh_similarity_for_asset_by_id(ids[0]).unwrap().expect("1000 has two");
+        let members = store.get_similarity_group(group).unwrap().unwrap().items.into_iter().map(|item| item.asset.id).collect::<HashSet<_>>();
+        assert_eq!(members, HashSet::from([ids[0], ids[2]]), "not 2000's photo, not the unowned one");
+        assert!(store.refresh_similarity_for_asset_by_id(ids[1]).unwrap().is_none(), "2000 has no other photo");
+        assert!(store.refresh_similarity_for_asset_by_id(far.id).unwrap().is_none(), "no owner, no group");
+    }
+
     #[test]
     fn prune_removes_mirrored_duplicate_similarity_groups() {
         let fx = fixture();
@@ -2829,6 +2860,29 @@ mod tests {
         store.create_person("Uncle".to_string(), Vec::new(), Vec::new()).unwrap();
         assert!(store.create_person("uncle".to_string(), Vec::new(), Vec::new()).is_err());
         store.create_person_as(Some(1000), "Uncle".to_string(), Vec::new(), Vec::new()).unwrap();
+    }
+
+    /// SD-76: the photos a gate lets through, named for the vector indexes,
+    /// and `None` for a scope too large to name.
+    #[test]
+    fn the_photos_of_a_scope_are_named_unless_there_are_too_many() {
+        let fx = fixture();
+        for ino in [61u64, 62, 63] {
+            fx.seed(test_asset_upsert(&format!("scope-{ino}"), ino, &format!("{ino}.jpg"))).unwrap();
+        }
+        let gate = AssetGate {
+            index_uid: Some(1000),
+            visibility: AssetVisibilityFilter { unrestricted: true, uid: 1000, physical_storage_bypass: false },
+            visible_foreign: Vec::new(),
+            scope: CatalogScope::Everything,
+        };
+        let mut refs = fx.store.gated_asset_refs(&gate, 3).unwrap().expect("three fit");
+        refs.sort();
+        assert_eq!(
+            refs,
+            vec![(61, "scope-61".to_string()), (62, "scope-62".to_string()), (63, "scope-63".to_string())]
+        );
+        assert!(fx.store.gated_asset_refs(&gate, 2).unwrap().is_none(), "one too many");
     }
 
     /// SD-24: the faces of a cluster are cut in pages over the faces the gate

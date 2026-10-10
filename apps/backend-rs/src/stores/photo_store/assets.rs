@@ -870,6 +870,29 @@ impl PhotoStore {
         self.undecidable_catalog_assets(&conn, index_uid, visibility, scope)
     }
 
+    /// The `(ino, file uuid)` of every photo `gate` lets through, when there
+    /// are at most `max` of them; `None` when there are more. For a search
+    /// that has to ask its vector indexes about these photos only (SD-76).
+    pub fn gated_asset_refs(
+        &self,
+        gate: &AssetGate,
+        max: usize,
+    ) -> Result<Option<AssetRefs>, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.reader();
+        let mut sql = "SELECT id, file_uuid FROM photo_asset_view WHERE 1 = 1".to_string();
+        let mut params: Vec<Box<dyn ToSql>> = Vec::new();
+        append_gate_conditions(&mut sql, &mut params, gate);
+        sql.push_str(" LIMIT ?");
+        params.push(Box::new(max as i64 + 1));
+        let mut stmt = conn.prepare(&sql)?;
+        let refs = stmt
+            .query_map(params_from_iter(params.iter().map(|p| &**p)), |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok((refs.len() <= max).then_some(refs))
+    }
+
     pub fn count_assets_for_index_catalog(
         &self,
         index_uid: Option<u32>,
@@ -1138,6 +1161,9 @@ fn push_asset_visibility_predicate(
     );
     params.push(Box::new(visibility.uid as i64));
 }
+
+/// Photos by `(ino, file uuid)`.
+pub type AssetRefs = Vec<(i64, String)>;
 
 /// The photos [`push_asset_visibility_predicate`] cannot judge and the
 /// caller has to ask the routing metadata about: those whose inode is not in

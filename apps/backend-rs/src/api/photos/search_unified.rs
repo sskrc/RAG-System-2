@@ -182,8 +182,32 @@ pub(crate) struct SearchScope<'a> {
     /// (security-review-2026-10-06.md SR-21). `None`: SQL lets every row
     /// through and `visible` alone decides.
     pub gate: Option<AssetGate>,
+    /// The photos the search is held to, for the vector indexes to be asked
+    /// about those alone: a public share's. Otherwise the best 300 and the
+    /// cut taken from them were the creator's whole library's, and the
+    /// share's rows were found among them afterwards (SD-76). `None` for a
+    /// scope that is the whole library, and for a share too large to name.
+    pub within: Option<ScopeRefs>,
     /// The authority on whether a row may be returned.
     pub visible: Visibility<'a>,
+}
+
+/// The photos of a scope, by what each vector index knows them as.
+pub(crate) struct ScopeRefs {
+    pub inos: Vec<i64>,
+    pub uuids: Vec<String>,
+}
+
+/// The most photos of a scope that are named to the vector indexes. A share
+/// larger than this is searched as before, and its rows found among the
+/// library's best afterwards.
+pub(crate) const SCOPE_REFS_MAX: usize = 3000;
+
+impl ScopeRefs {
+    pub(crate) fn from_pairs(pairs: Vec<(i64, String)>) -> Self {
+        let (inos, uuids) = pairs.into_iter().unzip();
+        Self { inos, uuids }
+    }
 }
 
 /// How a row's visibility is decided. A closure would be simpler to read but
@@ -208,6 +232,7 @@ impl SearchScope<'_> {
                 && !crate::api::util::physical_storage_acl_bypass_enabled())
             .then_some(uid),
             gate: Some(visibility::owner_asset_gate(state, uid)),
+            within: None,
             visible: Visibility::Owner { state, uid },
         }
     }
@@ -669,10 +694,17 @@ fn normalized_media_type(media_type: Option<&str>) -> Option<&'static str> {
     }
 }
 
-/// The Qdrant filter for the CLIP retriever: the ACL hint and the media type,
-/// both optional.
-fn clip_filter(prefilter_uid: Option<u32>, media_type: Option<&str>) -> Option<serde_json::Value> {
+/// The Qdrant filter for the CLIP retriever: the ACL hint, the media type and
+/// the photos the search is held to, each optional.
+fn clip_filter(
+    prefilter_uid: Option<u32>,
+    media_type: Option<&str>,
+    within: Option<&[i64]>,
+) -> Option<serde_json::Value> {
     let mut must = Vec::new();
+    if let Some(inos) = within {
+        must.push(serde_json::json!({ "key": "ino", "match": { "any": inos } }));
+    }
     if let Some(media_type) = media_type {
         must.push(serde_json::json!({ "key": "media_type", "match": { "value": media_type } }));
     }
@@ -794,6 +826,12 @@ async fn clip_candidates(
     if !crate::api::config::resolve_app_config(state).photo_semantic_search_enabled {
         return Ok((Retrieved::empty(), HashMap::new()));
     }
+    let within = scope.within.as_ref().map(|refs| refs.inos.as_slice());
+    if within.is_some_and(<[i64]>::is_empty) {
+        // A scope with no photo has no answer, and an empty `any` is not a
+        // question Qdrant has to be asked.
+        return Ok((Retrieved::empty(), HashMap::new()));
+    }
     let (_model, vector) = photo_embedding::encode_query(state, query).await?;
     let collection = qdrant::photo_collection_name();
     let search = |filter| {
@@ -814,11 +852,11 @@ async fn clip_candidates(
     // baseline from the same query unnarrowed — one more Qdrant round trip,
     // only when a type is picked.
     let (hits, baseline) = match media_type {
-        None => (search(clip_filter(scope.prefilter_uid, None)).await?, None),
+        None => (search(clip_filter(scope.prefilter_uid, None, within)).await?, None),
         Some(_) => {
             let (narrowed, whole) = tokio::join!(
-                search(clip_filter(scope.prefilter_uid, media_type)),
-                search(clip_filter(scope.prefilter_uid, None)),
+                search(clip_filter(scope.prefilter_uid, media_type, within)),
+                search(clip_filter(scope.prefilter_uid, None, within)),
             );
             (narrowed?, Some(whole?))
         }
@@ -830,7 +868,18 @@ async fn clip_candidates(
     };
     // The floor alone lets a flat distribution through whole; the ratio
     // alone would cut a query that genuinely matches much of the library.
-    let min_score = clip_min_score().max(median * clip_min_median_ratio());
+    //
+    // A scope named to Qdrant has only its own photos to take the median
+    // from, and the median says "how far a photo it has nothing to do with"
+    // only when the list is mostly such photos: of 300 candidates from a
+    // share of 40 photos it is a photo the query is about, and the cut would
+    // rise above the best. A scope that small is cut at the floor alone.
+    let ratio_applies = within.is_none_or(|inos| inos.len() >= depth.saturating_mul(2));
+    let min_score = if ratio_applies {
+        clip_min_score().max(median * clip_min_median_ratio())
+    } else {
+        clip_min_score()
+    };
     let retrieved = Retrieved::cut("clip", query, min_score, scored);
     let kept: HashSet<i64> = retrieved.kept.iter().copied().collect();
     moments.retain(|ino, _| kept.contains(ino));
@@ -871,12 +920,17 @@ async fn text_candidates(
     depth: usize,
     media_type: Option<&str>,
 ) -> Result<Retrieved, String> {
+    let only_uuids = scope.within.as_ref().map(|refs| refs.uuids.as_slice());
+    if only_uuids.is_some_and(<[String]>::is_empty) {
+        return Ok(Retrieved::empty());
+    }
     let scored = crate::ai_chat::rag_search_photo_scored_uuids(
         state,
         scope.index_uid,
         query,
         depth,
         crate::ai_chat::photo_modalities_for(media_type),
+        only_uuids,
     )
     .await?;
     if scored.is_empty() {
@@ -1043,6 +1097,7 @@ mod tests {
                 index_uid: 1000,
                 prefilter_uid: None,
                 gate: None,
+                within: None,
                 visible: Visibility::Custom(&visible),
             };
             let payload = SearchPhotosRequest {
@@ -1075,6 +1130,7 @@ mod tests {
                 index_uid: 1000,
                 prefilter_uid: None,
                 gate: None,
+                within: None,
                 visible: Visibility::Custom(&visible),
             };
             let payload = SearchPhotosRequest {
@@ -1108,6 +1164,7 @@ mod tests {
                 index_uid: 1000,
                 prefilter_uid: None,
                 gate: None,
+                within: None,
                 visible: Visibility::Custom(&visible),
             };
             let mut payload = SearchPhotosRequest {
@@ -1143,16 +1200,30 @@ mod tests {
 
     #[test]
     fn the_clip_filter_narrows_to_the_media_type_and_keeps_the_acl_hint() {
-        assert_eq!(clip_filter(None, None), None);
+        assert_eq!(clip_filter(None, None, None), None);
         assert_eq!(
-            clip_filter(None, Some("video")),
+            clip_filter(None, Some("video"), None),
             Some(json!({ "must": [{ "key": "media_type", "match": { "value": "video" } }] }))
         );
-        let both = clip_filter(Some(7), Some("image")).expect("filter");
+        let both = clip_filter(Some(7), Some("image"), None).expect("filter");
         let must = both["must"].as_array().expect("must");
         assert_eq!(must.len(), 2);
         assert_eq!(must[0]["match"]["value"], "image");
         assert!(must[1]["should"].is_array(), "the ACL hint stays a nested should");
+    }
+
+    /// SD-76: a share's photos are named to Qdrant, so the best 300 are the
+    /// share's and not the library's.
+    #[test]
+    fn the_clip_filter_can_hold_the_search_to_a_set_of_photos() {
+        let held = clip_filter(Some(7), None, Some(&[11, 12])).expect("filter");
+        let must = held["must"].as_array().expect("must");
+        assert_eq!(must[0], json!({ "key": "ino", "match": { "any": [11, 12] } }));
+        assert!(must[1]["should"].is_array());
+        assert_eq!(
+            clip_filter(None, None, Some(&[])),
+            Some(json!({ "must": [{ "key": "ino", "match": { "any": [] } }] })),
+        );
     }
 
     #[test]

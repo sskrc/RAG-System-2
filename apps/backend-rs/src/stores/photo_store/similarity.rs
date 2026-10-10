@@ -528,6 +528,14 @@ pub(super) fn refresh_similarity_for_asset(
         .as_ref()
         .and_then(|blob| blob_to_f32_vec(blob));
 
+    // Among the photos of the base photo's owner only, as the face clusters
+    // are (SC-20): a group of photos of two users showed each of them, in
+    // the order of its items, that the other has a near copy of theirs, and
+    // other people's photos took the 200 places of a busy hour (SD-75). One
+    // whose owner is not known has no group.
+    let Some(owner) = super::faces::photo_owner_uid(conn, asset_id)? else {
+        return Ok(None);
+    };
     let mut candidates = Vec::new();
     let mut sql = String::from(
         r#"
@@ -547,7 +555,15 @@ pub(super) fn refresh_similarity_for_asset(
     sql.push_str(" AND COALESCE(captured_at, modified_at) BETWEEN ?2 AND ?3");
     params_vec.push(Box::new(anchor_time - SIMILARITY_TIME_WINDOW_SECONDS));
     params_vec.push(Box::new(anchor_time + SIMILARITY_TIME_WINDOW_SECONDS));
-    sql.push_str(" LIMIT 200");
+    // `photo_owner_uid`'s rule, for every row: the inode's uid when this
+    // database has the inode, else the owner the photo row recorded (0008).
+    sql.push_str(
+        " AND COALESCE((SELECT i.uid FROM inodes i WHERE i.ino = photo_asset_view.id),
+                       (SELECT a.owner_uid FROM photo_assets a WHERE a.ino = photo_asset_view.id)) = ?4",
+    );
+    params_vec.push(Box::new(owner));
+    sql.push_str(" ORDER BY ABS(COALESCE(captured_at, modified_at) - ?5), id LIMIT 200");
+    params_vec.push(Box::new(anchor_time));
 
     let params_ref = params_vec.iter().map(|p| &**p);
     let mut stmt = conn.prepare(&sql)?;

@@ -846,7 +846,7 @@ pub(super) fn create_face_cluster(
 /// photo row recorded when it does not, which is every photo once there are
 /// two backends and the ino is a global number (SD-25). `None` for a photo
 /// whose owner is not known at all.
-fn photo_owner_uid(conn: &Connection, asset_id: i64) -> rusqlite::Result<Option<i64>> {
+pub(super) fn photo_owner_uid(conn: &Connection, asset_id: i64) -> rusqlite::Result<Option<i64>> {
     let from_inode: Option<i64> = conn
         .query_row("SELECT uid FROM inodes WHERE ino = ?1", params![asset_id], |row| row.get(0))
         .optional()?;

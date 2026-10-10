@@ -3210,14 +3210,31 @@ pub async fn search_public_photo_assets(
     // The share's root and its creator's visibility in SQL as well: the
     // payload's prefixes, places and people searched the creator's whole
     // library, and the offsets counted it (security-review-2026-10-06.md
-    // SR-21).
-    let gate = crate::api::photos::asset_gate(&state, share.created_by, root.as_catalog_scope(), |asset| {
-        photo_asset_visible_for_share(&state, &root, asset, share.created_by)
-    });
+    // SR-21). With words, the photos it shows are also named to the vector
+    // indexes, so their best 300 and the cut taken from them are the share's
+    // own (SD-76). Built on a worker thread inside the gate: it judges the
+    // photos of another backend one by one.
+    let has_words = payload.query.as_deref().is_some_and(|query| !query.trim().is_empty());
+    let (work_state, work_root) = (state.clone(), root.clone());
+    let (gate, within) = share_heavy_read(move || {
+        let gate = share_asset_gate(&work_state, &work_root, creator);
+        let within = if has_words {
+            work_state
+                .photo_store
+                .gated_asset_refs(&gate, crate::api::photos::search_unified::SCOPE_REFS_MAX)
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+                .map(crate::api::photos::search_unified::ScopeRefs::from_pairs)
+        } else {
+            None
+        };
+        Ok((gate, within))
+    })
+    .await?;
     let scope = crate::api::photos::search_unified::SearchScope {
         index_uid: share.created_by,
         prefilter_uid: Some(share.created_by),
         gate: Some(gate),
+        within,
         visible: crate::api::photos::search_unified::Visibility::Custom(&visible),
     };
     let page = crate::api::photos::search_unified::run_page(&state, &scope, payload).await?;

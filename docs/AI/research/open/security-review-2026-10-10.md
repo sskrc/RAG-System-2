@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 4 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 2 件。
 
 ## 件数
 
@@ -23,7 +23,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
 | medium | 0 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
-| low | 4 | — |
+| low | 2 | — |
 
 出どころで分けると、次のとおり。
 
@@ -164,34 +164,6 @@ AI のユニット (rag-ai・rag-index・rag-convert@) が隠すデータディ�
 違い: google_cache_dir は prepare_cache_dir → prepare_private_dir (google_drive_backend.rs:609-612) で root の 0700 に直され、ファイルは 0600・O_NOFOLLOW (617-622)。隠れなくても、root でない AI のユニットや変換器には読めない。storage_pools と db_connection も、バックエンドの UMask=0077 (async-setup.sh:4636) で作られた物は 0700 / 0600。漏れるのは fs バックエンドの path だけで、ファイルはホストでの自身のモードを保つ (local_fs_backend.rs:370・878・937)。そのうち other に読み権のある物に限られる。/mnt の下に置いた物は TemporaryFileSystem で隠れる。変換器の側は converter.rs:473-507 にマウント名前空間が無いためで、SD-15・SD-61 と同じ根。
 
 元の候補: STORAGE-2
-
-### SD-75 類似グループは全利用者の写真から作られたままで、応答の項目の rank (保存値) の欠番と PATCH の 403 が、自分の写真の近似の複製を他人が非公開で持っていることを伝える
-
-- 攻撃者: 一般ユーザー
-- 場所: `apps/backend-rs/src/stores/photo_store/similarity.rs:531`、`apps/backend-rs/src/stores/photo_store/similarity.rs:682`、`apps/backend-rs/src/api/photos/mod.rs:584`、`apps/backend-rs/src/api/photos/visibility.rs:436`、`apps/backend-rs/src/api/shares.rs:2743`
-- 既知: SC-62 (key と score だけ直った)。SC-20 と同じ『利用者をまたいで束ねる』型
-
-候補の SQL は photo_asset_view 全体から持ち主を問わずに取り、rank を 0 (基点)・1..20 (候補) で保存する。SC-62 は key と score を見える項目から作り直したが、応答の項目の rank は保存値のままなので、見えない項目の分だけ欠番が出る (基点が見えなければ 0 が無い)。require_similarity_group_writable は見えない項目も含めて asset_writable_by を求めるので、見える項目が全部自分の物でも、他人の写真が混ざると 403 になり、混ざっていなければ 200 になる。
-
-影響: 自分の写真 2 枚以上の類似グループで、rank の欠番の数や 403 から、同じ時刻の近似の写真を他の利用者が非公開で何枚持っているかが分かる。他人の写真が混ざったグループは自分の写真だけでも閉じられない。LIMIT 200 は持ち主を問わないので、同じ 1 時間に大量の写真を置いた利用者が他人の候補を押し出せる。 公開の写真共有の類似グループ (shares.rs:2736-2745) も rank をそのまま返すので、受け手にも共有の外の近似の写真の数が欠番で出る。
-
-検証: 候補の SQL (stores/photo_store/similarity.rs:531-549) は photo_asset_view から id != 基点・perceptual_hash あり・時刻の窓だけで LIMIT 200 を取り、持ち主の条件が無い。保存は基点を rank 0、候補を rank 1.. (676-689)。一覧 (api/photos/faces.rs:325-372) は見えない項目を retain で落としてから similarity_group_response (api/photos/mod.rs:575-603) に渡し、key と score は similarity_key_and_score_as_seen で作り直すが rank は item.rank をそのまま返す。公開共有 (shares.rs:2729-2760) も同じく rank をそのまま返す。PATCH の require_similarity_group_writable (api/photos/visibility.rs:427-447) は writable を見えない項目を含めた全項目の asset_writable_by で決め、見える項目が 2 つ以上なら 403 を返すので、見える項目が全部自分で書ける物でも 403 か 200 かで書けない項目 (他人の写真) の有無が分かる。SC-62 のコメント (visibility.rs:419-426) は利用者をまたぐ設計を前提にしており、rank と 403 の差は扱っていない。
-
-元の候補: PHOTO-4
-
-### SD-76 公開の写真共有の検索で、CLIP と字幕・OCR の候補は作成者のライブラリ全体で上位 300 件と足切りを決めてから共有の範囲で絞る (SC-22 の gate は語の検索だけ)
-
-- 攻撃者: 共有リンクの受け手
-- 場所: `apps/backend-rs/src/api/shares.rs:3043`、`apps/backend-rs/src/api/photos/search_unified.rs:803`、`apps/backend-rs/src/api/photos/search_unified.rs:829`、`apps/backend-rs/src/api/photos/search_unified.rs:879`
-- 既知: SC-22 (lexical だけ直った)。くり返し出た型 6
-
-search_public_photo_assets の SearchScope は prefilter_uid = 作成者で、clip_candidates の Qdrant の絞りは作成者の ACL だけ、text_candidates は作成者の uid の RAG 検索。depth 300 の上位と、CLIP の足切り (300 件の中央値の 1.5 倍) は作成者の見える写真全体で決まり、共有の範囲 (scope.gate / visible) は融合の後の filter_in_fused_order で初めて掛かる。SC-22 は lexical にだけ gate を渡した。
-
-影響: 共有の中の写真が結果に出るかどうかが、共有の外の作成者の写真の構成で変わる。受け手は語を変えて共有の中の既知の写真が消えるかを見ることで、作成者の非公開の写真にその語に強く合う物が多いか (300 件を埋めるか、中央値を押し上げるか) を粗く推し量れる。共有の中の正しい答えが返らないこともある。
-
-検証: search_public_photo_assets (api/shares.rs:3030-3048) の SearchScope は index_uid・prefilter_uid とも作成者で、gate (共有の範囲) は lexical_candidates (search_unified.rs:903-921) と filter_in_fused_order の base_query (706-713) にだけ渡る。clip_candidates (787-833) は clip_filter(scope.prefilter_uid) (674-685、作成者の ACL の acl_prefilter だけ) で Qdrant から depth=300 を取り、足切りの中央値 (median_score、117) もその 300 件で決める。text_candidates (867-900) は rag_search_photo_scored_uuids(scope.index_uid=作成者) で 300 件を取って text_min_score で切る。共有の範囲は fuse_kept の後の filter_in_fused_order の scope.allows (534-575) で初めて掛かる。公開の応答 (PublicPhotoSearchResponse) に search_meta は無く、件数そのものは出ない (SC-22 が medium だった理由の件数の漏れは無い) ので low のまま。
-
-元の候補: PHOTO-5
 
 ## 反証したもの
 

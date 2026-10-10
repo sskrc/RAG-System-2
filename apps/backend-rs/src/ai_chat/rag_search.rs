@@ -80,6 +80,7 @@ pub(super) async fn rag_search_impl(
             Some(profile),
             &projections,
             None,
+            None,
         )
         .await?;
         if let Some(obj) = result.stats.as_object_mut() {
@@ -209,16 +210,28 @@ pub(crate) fn photo_modalities_for(media_type: Option<&str>) -> &'static [&'stat
 /// that is the whole library. `best_score` is the raw bge-m3 cosine of the
 /// file's best unit — the one number here that means the same thing from one
 /// query to the next.
+///
+/// With `only_uuids`, the search is asked of those files alone: the units
+/// Qdrant ranks are theirs, so the `max_files` best are the best of them and
+/// not of the whole library (a public share's search, SD-76).
 pub(crate) async fn rag_search_photo_scored_uuids(
     state: &Arc<ApiState>,
     uid: u32,
     query: &str,
     max_files: usize,
     modalities: &'static [&'static str],
+    only_uuids: Option<&[String]>,
 ) -> Result<Vec<(String, f64)>, String> {
-    let files =
-        rag_search_photo_files(state, uid, &[query.to_string()], false, max_files, modalities)
-            .await?;
+    let files = rag_search_photo_files(
+        state,
+        uid,
+        &[query.to_string()],
+        false,
+        max_files,
+        modalities,
+        only_uuids,
+    )
+    .await?;
     Ok(files
         .iter()
         .filter_map(|file| {
@@ -238,6 +251,7 @@ pub(crate) async fn rag_search_photo_files(
     query_match_all: bool,
     max_files: usize,
     modalities: &'static [&'static str],
+    only_uuids: Option<&[String]>,
 ) -> Result<Vec<Value>, String> {
     // The queries as typed, without the `person=` / `face=<key>` lines the
     // search_rag tool appends for a known name. No photo unit carries those
@@ -270,6 +284,7 @@ pub(crate) async fn rag_search_photo_files(
             Some(profile),
             &projections,
             Some(modalities),
+            only_uuids,
         )
         .await?
     } else {
@@ -353,6 +368,7 @@ async fn search_units(
     query_profile: Option<Value>,
     projections: &ProjectionCache,
     modalities: Option<&[&str]>,
+    only_uuids: Option<&[String]>,
 ) -> Result<RagSearchResult, String> {
     let query_profile = query_profile.unwrap_or_else(|| build_query_profile(query_text, top_k));
     let normalized_query = normalize_whitespace(query_text);
@@ -423,7 +439,7 @@ async fn search_units(
             Vec::new()
         }
     };
-    let acl_prefilter = search_prefilter(state, uid, modalities);
+    let acl_prefilter = search_prefilter(state, uid, modalities, only_uuids);
     let mut searched_embeddings: Vec<Vec<f64>> = Vec::new();
     for (variant, embedding) in search_variants.iter().zip(embeddings) {
         if searched_embeddings
@@ -590,11 +606,11 @@ async fn search_units_boolean(
             .collect(),
     );
     if normalized_queries.is_empty() {
-        return search_units(state, uid, "", top_k, None, projections, modalities).await;
+        return search_units(state, uid, "", top_k, None, projections, modalities, None).await;
     }
     if normalized_queries.len() == 1 {
         let mut result =
-            search_units(state, uid, &normalized_queries[0], top_k, None, projections, modalities)
+            search_units(state, uid, &normalized_queries[0], top_k, None, projections, modalities, None)
                 .await?;
         if let Some(obj) = result.stats.as_object_mut() {
             obj.insert("queries".to_string(), json!(normalized_queries));
@@ -627,6 +643,7 @@ async fn search_units_boolean(
                 Some(profile),
                 projections,
                 modalities,
+                None,
             )
             .await?,
         );
@@ -1005,18 +1022,29 @@ fn cosine_similarity(a: &[f64], b: &[f64]) -> f64 {
 /// it pays for every document hit Qdrant returns and then discards it in Rust.
 /// The two are nested rather than flattened so the meaning does not depend on
 /// how Qdrant combines a sibling `must` and `should`.
-fn search_prefilter(state: &Arc<ApiState>, uid: u32, modalities: Option<&[&str]>) -> Option<Value> {
+fn search_prefilter(
+    state: &Arc<ApiState>,
+    uid: u32,
+    modalities: Option<&[&str]>,
+    only_uuids: Option<&[String]>,
+) -> Option<Value> {
     let acl = (!state.is_admin_uid(uid)
         && !crate::api::util::physical_storage_acl_bypass_enabled())
     .then(|| crate::common::qdrant::acl_prefilter(uid, true));
     let modality = modalities.filter(|values| !values.is_empty()).map(|values| {
         json!({ "key": "modality", "match": { "any": values } })
     });
-    match (acl, modality) {
-        (None, None) => None,
-        (Some(acl), None) => Some(acl),
-        (None, Some(modality)) => Some(json!({ "must": [modality] })),
-        (Some(acl), Some(modality)) => Some(json!({ "must": [modality, acl] })),
+    // Only these files' units (a public share's search): without it the best
+    // of the whole library were taken first and the share's own were cut from
+    // them (SD-76).
+    let uuids = only_uuids.map(|uuids| json!({ "key": "uuid", "match": { "any": uuids } }));
+    match (acl, modality, uuids) {
+        (None, None, None) => None,
+        (Some(acl), None, None) => Some(acl),
+        (acl, modality, uuids) => {
+            let must: Vec<Value> = [modality, uuids, acl].into_iter().flatten().collect();
+            Some(json!({ "must": must }))
+        }
     }
 }
 
@@ -2110,6 +2138,27 @@ impl IfEmptyThen for String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// SD-76: a search held to a set of files names them to Qdrant as a
+    /// `must`, beside the modality and the ACL hint, which stay as they were
+    /// when no set is given.
+    #[test]
+    fn the_prefilter_can_hold_the_search_to_a_set_of_files() {
+        let state = crate::api::test_support::test_state();
+        let uuids = vec!["a".to_string(), "b".to_string()];
+        let held = search_prefilter(&state, 1000, Some(&["image"]), Some(&uuids)).expect("filter");
+        let must = held["must"].as_array().expect("must");
+        assert_eq!(must[0]["key"], "modality");
+        assert_eq!(must[1], json!({ "key": "uuid", "match": { "any": ["a", "b"] } }));
+        assert!(must[2]["should"].is_array(), "the ACL hint stays nested");
+        // As before when no set is given.
+        assert!(search_prefilter(&state, 1000, None, None).expect("acl")["should"].is_array());
+        let narrowed = search_prefilter(&state, 1000, Some(&["image"]), None).expect("filter");
+        assert_eq!(narrowed["must"].as_array().unwrap().len(), 2);
+        // An empty set matches nothing, and is not dropped.
+        let none = search_prefilter(&state, 1000, None, Some(&[])).expect("filter");
+        assert_eq!(none["must"][0], json!({ "key": "uuid", "match": { "any": [] } }));
+    }
 
     #[test]
     fn near_duplicate_embeddings_are_detected_by_cosine() {
