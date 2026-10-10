@@ -5756,8 +5756,11 @@ mod zip_stream_tests {
         let mut again = Vec::new();
         for _ in 0..100 {
             again.clear();
-            while let Some(slot) = enter_stream().await {
-                again.push(slot);
+            for _ in 0..4 {
+                match tokio::time::timeout(std::time::Duration::from_millis(200), enter_stream()).await {
+                    Ok(Some(slot)) => again.push(slot),
+                    _ => break,
+                }
             }
             if again.len() == 4 {
                 break;

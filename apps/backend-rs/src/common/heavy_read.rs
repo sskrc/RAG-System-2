@@ -18,8 +18,10 @@
 //!
 //! - **Who holds the slots.** A slot counts against the requester's address
 //!   and, on a public share, the share too, so one visitor (or one link) cannot
-//!   take the whole gate. A requester over its own limit is turned away at
-//!   once, without waiting. The requester comes from the request through a
+//!   take the whole gate. A requester over its own limit waits for its own
+//!   earlier requests to finish (a page that asks for three things at once is
+//!   served, one after another), holding none of the gate meanwhile, and is
+//!   turned away with the rest after [`WAIT`]. The requester comes from the request through a
 //!   task-local ([`with_requester`]), set by the layers that know the address
 //!   and the share, so the handlers that call [`enter`] do not each pass it on.
 //! - **How long a slot is held for a reader that does not read.** A thread
@@ -118,6 +120,9 @@ struct Gate {
     per_source: usize,
     per_share: usize,
     held: Arc<Mutex<Held>>,
+    /// Woken when a claim is given back, for the requests waiting on their own
+    /// limit.
+    released: Arc<tokio::sync::Notify>,
 }
 
 impl Gate {
@@ -127,6 +132,7 @@ impl Gate {
             per_source,
             per_share,
             held: Arc::default(),
+            released: Arc::default(),
         }
     }
 
@@ -145,13 +151,14 @@ impl Gate {
         if let Some(share) = &requester.share {
             *held.shares.entry(share.clone()).or_default() += 1;
         }
-        Some(Claim { held: self.held.clone(), requester: requester.clone() })
+        Some(Claim { held: self.held.clone(), released: self.released.clone(), requester: requester.clone() })
     }
 }
 
 /// A slot counted against its requester, uncounted when dropped.
 struct Claim {
     held: Arc<Mutex<Held>>,
+    released: Arc<tokio::sync::Notify>,
     requester: Requester,
 }
 
@@ -170,6 +177,8 @@ impl Drop for Claim {
         if let Some(share) = &self.requester.share {
             release(&mut held.shares, share);
         }
+        drop(held);
+        self.released.notify_waiters();
     }
 }
 
@@ -225,10 +234,22 @@ pub async fn enter_stream() -> Option<HeavyRead> {
 }
 
 async fn enter_within(gate: &Gate, requester: &Requester, wait: Duration) -> Option<HeavyRead> {
-    // Counted before the wait, so a requester cannot queue more waiters than
-    // it may hold slots.
-    let claim = gate.claim(requester)?;
-    match tokio::time::timeout(wait, gate.slots.clone().acquire_owned()).await {
+    let deadline = tokio::time::Instant::now() + wait;
+    // The requester's own limit first, so what it has waiting for the gate
+    // never exceeds what it may hold; and while it is over that limit it holds
+    // nothing of the gate.
+    let claim = loop {
+        let released = gate.released.notified();
+        tokio::pin!(released);
+        // Registered before the check, so a claim given back in between is not
+        // missed.
+        released.as_mut().enable();
+        if let Some(claim) = gate.claim(requester) {
+            break claim;
+        }
+        tokio::time::timeout_at(deadline, released).await.ok()?;
+    };
+    match tokio::time::timeout_at(deadline, gate.slots.clone().acquire_owned()).await {
         Ok(Ok(permit)) => Some(HeavyRead { _permit: permit, _claim: claim }),
         _ => None,
     }
@@ -444,24 +465,44 @@ mod tests {
         assert_eq!(gate.slots.available_permits(), 2);
     }
 
-    /// One address cannot take more than its share, and is turned away at
-    /// once (not after the wait); another address still gets in.
+    /// One address cannot take more than its share, and waits for its own
+    /// earlier requests while another address still gets in at once.
     #[tokio::test]
     async fn one_source_cannot_take_the_whole_gate() {
-        let gate = read_gate(4, 2);
+        let gate = Arc::new(read_gate(4, 2));
         let wait = Duration::from_secs(5);
         let abuser = requester("203.0.113.9");
         let one = enter_within(&gate, &abuser, wait).await.expect("a free slot");
         let two = enter_within(&gate, &abuser, wait).await.expect("a free slot");
+        // A third from the same address waits ...
+        let queued = {
+            let (gate, abuser) = (gate.clone(), abuser.clone());
+            tokio::spawn(async move { enter_within(&gate, &abuser, Duration::from_secs(5)).await.is_some() })
+        };
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(!queued.is_finished(), "it waits for its own earlier requests");
+        // ... and holds nothing of the gate meanwhile: another visitor gets in.
         let started = std::time::Instant::now();
-        assert!(enter_within(&gate, &abuser, wait).await.is_none());
-        assert!(started.elapsed() < Duration::from_secs(1), "turned away without waiting");
         let other = enter_within(&gate, &requester("198.51.100.1"), wait).await;
         assert!(other.is_some(), "another visitor still gets a slot");
-        // A slot given back is counted back.
+        assert!(started.elapsed() < Duration::from_secs(1));
+        assert_eq!(gate.slots.available_permits(), 1);
+        // A slot given back is counted back, and the queued request goes on.
         drop(one);
-        assert!(enter_within(&gate, &abuser, wait).await.is_some());
+        assert!(queued.await.unwrap());
         drop((two, other));
+    }
+
+    /// Waiting for its own limit ends with the wait, like waiting for a slot.
+    #[tokio::test]
+    async fn a_source_over_its_limit_is_turned_away_after_the_wait() {
+        let gate = read_gate(4, 1);
+        let source = requester("203.0.113.10");
+        let _held = enter_within(&gate, &source, Duration::from_secs(5)).await.unwrap();
+        let started = std::time::Instant::now();
+        assert!(enter_within(&gate, &source, Duration::from_millis(100)).await.is_none());
+        assert!(started.elapsed() >= Duration::from_millis(90));
+        assert!(started.elapsed() < Duration::from_secs(2));
     }
 
     /// Many addresses through one share still leave the gate room.
