@@ -99,6 +99,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
     const [fpQuery, setFpQuery] = useState('');
     const [netTab, setNetTab] = useState<'nets' | 'comps'>('nets');
     const [missing, setMissing] = useState<string[]>([]);
+    const [clipped, setClipped] = useState(false);
     const [sheetBusy, setSheetBusy] = useState('');
     const [layerVer, setLayerVer] = useState(0);
     const [status, setStatus] = useState<{ x: number; y: number } | null>(null);
@@ -149,7 +150,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
         setKind(null);
         setPcb(null); setSch(null); setSymbols([]); setLibSel(null); setNetlist(null); setProject(null);
         setEagle(null); setSheetIdx(0);
-        setSel(null); setHlNet(0); setMissing([]); setNetQuery(''); setFpQuery(''); setLibUnit(1);
+        setSel(null); setHlNet(0); setMissing([]); setClipped(false); setNetQuery(''); setFpQuery(''); setLibUnit(1);
         indexRef.current = newSymbolIndex();
         visRef.current = new Map();
         siblingsRef.current = null;
@@ -322,7 +323,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                 sch.missing.clear();
                 requestDraw();
                 // `missing` is repopulated while drawing, so read it on the next frame.
-                requestAnimationFrame(() => { if (!cancelled) setMissing([...sch.missing]); });
+                requestAnimationFrame(() => { if (!cancelled) { setMissing([...sch.missing]); setClipped(!!sch.clipped); } });
             }
         })();
         return () => { cancelled = true; };
@@ -393,7 +394,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
     // The renderer discovers unresolved symbols as it paints, so collect them after a frame.
     useEffect(() => {
         if (!sch) return;
-        const id = requestAnimationFrame(() => setMissing([...sch.missing]));
+        const id = requestAnimationFrame(() => { setMissing([...sch.missing]); setClipped(!!sch.clipped); });
         return () => cancelAnimationFrame(id);
     }, [sch]);
 
@@ -636,9 +637,10 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                     {loading && <StatusPane tone="loading" overlay>{t('preview.loadingPreview')}</StatusPane>}
                     {error && !loading && <StatusPane tone="error" overlay>{error}</StatusPane>}
 
-                    {isCanvasKind && !loading && !error && !compact && !narrow && badges.length > 0 && (
+                    {isCanvasKind && !loading && !error && !compact && !narrow && (badges.length > 0 || clipped || !!pcb?.clipped) && (
                         <div className="vw-plate vw-plate--bottom-left vw-plate-dim" style={{ pointerEvents: 'none' }}>
                             {badges.map((b, i) => <span key={i}>{b}</span>)}
+                            {(clipped || !!pcb?.clipped) && <span className="vw-plate-warning">{t('preview.kicad.clipped')}</span>}
                             {status && <span>X {fmt(status.x, 2)}</span>}
                             {status && <span>Y {fmt(status.y, 2)}</span>}
                         </div>

@@ -78,6 +78,8 @@ export interface SchDoc {
     bbox: BB;
     /** Symbol ids the renderer could not resolve; filled in while drawing. */
     missing: Set<string>;
+    /** Some parts were not drawn because their symbols add up past the per-frame limit; set while drawing. */
+    clipped?: boolean;
     /**
      * Sheet border, when the format states one explicitly (EAGLE `<frame>`).
      * Takes the place of `paper` for imported sheets.

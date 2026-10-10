@@ -798,6 +798,7 @@
             "unnamedNet": "(無名)",
             "missingSymbols": "未解決のシンボル",
             "missingSymbolsNote": "次のシンボルがライブラリに無いため代替の枠で描画しています:",
+            "clipped": "図形が多いため一部のみ描画しています",
             "noSymbols": "シンボルが含まれていません",
             "unit": "ユニット",
             "footprintCount": "部品 {{count}}",

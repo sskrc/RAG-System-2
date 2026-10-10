@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 76 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 75 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
-| medium | 28 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
+| medium | 27 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
 | low | 48 | — |
 
 出どころで分けると、次のとおり。
@@ -492,20 +492,6 @@ XYZI の count (u32) をそのままループの回数にし、contentSize と�
 検証: uncertain を詰めた。VoxPreview.tsx:76-87 は count (u32) をループの回数にし、contentSize とも合計の上限とも照らさない。次のチャンクの位置は contentStart + contentSize + childrenSize (:108)。contentSize=4 の XYZI (12+4=16 バイト) を並べ、それぞれの count を『そのチャンクから終わりまでのバイト数 / 4』にすると、読みはどれも buffer の範囲に収まって例外にならない。合計は Σ(L−16i)/4 ≈ L²/128 になる。L=50KB で約 2e7 ボクセル (1 個 {x,y,z,colorIndex} のオブジェクト)、100KB で約 7.8e7。count が残りより大きいと getUint8 が RangeError を投げるので、外れの個数は弾かれる。ただし、範囲の中に収まる個数は弾かれない。その後、VoxPreview.tsx:171-173 で合計を数え、InstancedMesh(cube, material, totalVoxels) で 1 個 64 バイトの行列と色の配列を確保する (2e7 個なら行列だけで 1.28GB)。止める処理を探した: :138 は res.arrayBuffer() で全体を読み、大きさの上限は無い。パースはメインスレッドで同期に走る。例外は :132 の try が受けるが、メモリを使い切って落ちるのは受けられない。ついでに見つけた点: MAIN のチャンクは walk を再帰で呼ぶので (:63-66)、MAIN を入れ子にすると 12 バイトごとに 1 段深くなる。これは RangeError で、同じ try に落ちるだけ (low 相当、この件に含める)。
 
 元の候補: FRONTPARSE-9
-
-### SD-37 EAGLE の基板の部品×パッケージの図形と、KiCad/EAGLE の回路図のシンボル実体×ライブラリの図形を、展開の予算なしに掛け算している (前者は読み込み時のメモリ、後者は毎フレームの描画)
-
-- 攻撃者: 細工したファイルを置く人
-- 場所: `apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/ic/eagleXml.ts:467`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/ic/eagleXml.ts:485`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/ic/eagleXml.ts:703`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/ic/kicadDraw.ts:572`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/ic/kicadDraw.ts:280`
-- 既知: PA-230, PA-236
-
-DXF (PA-230)・GDS・3MF の参照の展開には ExpansionBudget が付いたが、EAGLE と KiCad の参照には付いていない。EAGLE の基板は部品ごとにパッケージの図形全部を addPackage で読み込み時に展開する (eagleXml.ts:467-499)。KiCad の回路図は毎フレーム、部品ごとにライブラリのシンボルの図形全部を描き、compBB/symBB も部品ごとに図形全部を走査する (kicadDraw.ts:572-600、280-301)。どちらも出力は『部品の数 × 図形の数』で、ファイル長の 2 乗に比例する。
-
-影響: 数百 KB で数千万〜数億の図形 (EAGLE は読み込み時にメモリを使い切る)、KiCad はパンやズームの 1 フレームごとに数秒〜数十秒止まる。EAGLE の部品とパッケージが数千ずつあれば足りる。
-
-検証: uncertain を詰めた。EAGLE の基板: eagleBoard (eagleXml.ts:457-499) は element ごとに addPackage (:485 → :253-) を呼び、パッケージの子を全部その場で b.line・polys・circs などに展開する。上限も ExpansionBudget も無い。parseLimits.ts / boundedCount / MAX_ は、eagleXml.ts・eagleBin.ts・kicadSch.ts・kicadDraw.ts のどこにも無い (kicadSym.ts だけ)。パッケージに wire 5000 本 (1 本 60 バイト、約 300KB) と element 5000 個 (約 350KB) で 2.5e7 個の図形になり、読み込み中にメモリを使い切る。eagleBin.ts の木も同じ parseEagleTree に入る。KiCad の回路図: drawSchematic は毎フレーム D.comps を全部回し (kicadDraw.ts:572-575)、drawSymbolAt (:265-) がライブラリのシンボルの items を 1 つずつ stroke する。可視範囲の間引きは無い (全部同じ位置に置けば間引いても効かない)。lib_symbols の 1 シンボルに polyline 5000 本、symbol の実体 5000 個 (計 350KB ほど) で、1 フレーム 2.5e7 回の stroke になる。開いた直後の fit (EcadPreview.tsx:240、EAGLE は :193) とパン・ズームのたびに数十秒止まる。EAGLE の回路図も同じ描画に入る。symbolResolver (eagleXml.ts:698-731) のキャッシュのキーには、ファイルに書かれたゲート名がそのまま入る。無いゲート名でも gates[0] に落ちて eagleSymbol を作り直すので、実体ごとに違う名前にすると、実体の数 × シンボルの大きさの CPU になる (メモリは symAdd が既存のキーを飛ばすので増えない)。止める処理を探した: EcadPreview.tsx:163-166 は大きさの上限なしに全体を読む。普通の基板・回路図 (部品 1000 × 図形 50 程度) は 5 万程度で影響しない。前の監査との関係: PA-230 (DXF)・PA-236 (3MF)・PA-225 (GDS) で ExpansionBudget を入れた範囲の外。
-
-元の候補: FRONTPARSE-10
 
 ### SD-38 NIfTI は体積のバイト数 (1GB) だけを上限にし、1 枚の断面の画素数を見ないので、断面が平たく広い体積では、ImageData と Float32Array が体積の 8 倍の大きさになり、再描画ごとに 1 億画素以上を回す
 

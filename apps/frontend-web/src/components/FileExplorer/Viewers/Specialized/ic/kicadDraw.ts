@@ -255,6 +255,9 @@ export interface SchOptions {
 
 export const defaultSchOptions = (): SchOptions => ({ frame: true, fields: true, allFields: false, hidden: false });
 
+/** Symbol graphics drawn in one frame of a schematic, summed over its parts. */
+export const MAX_SCH_FRAME_WORK = 200_000;
+
 export interface SchDrawState {
     doc: SchDoc;
     index: SymbolIndex;
@@ -569,8 +572,18 @@ export function drawSch(ctx: CanvasRenderingContext2D, v: Viewport2D, st: SchDra
         }
     }
 
+    // Every part draws every graphic of its symbol, so the work of a frame is
+    // (parts x graphics): 5000 parts of a 5000-line symbol were 25 million
+    // strokes per pan. The graphics drawn in a frame are added up, and the
+    // parts after the limit are left out (SD-37).
+    let work = 0;
+    let clipped = false;
     for (const c of D.comps) {
         const sym = symFind(st.index, c.lib);
+        if (sym) {
+            work += sym.items.length + sym.pins.length + 1;
+            if (work > MAX_SCH_FRAME_WORK) { clipped = true; continue; }
+        }
         if (!sym) { D.missing.add(c.lib || '?'); drawMissing(ctx, c, px, k); }
         else drawSymbolAt(ctx, sym, c, px, k, st.opt.hidden);
         if (c.dnp) {
@@ -595,6 +608,7 @@ export function drawSch(ctx: CanvasRenderingContext2D, v: Viewport2D, st: SchDra
         }
     }
 
+    D.clipped = clipped;
     for (const l of D.labels) drawLabel(ctx, l, px, k);
     for (const t of D.texts) {
         if ((t.h || 1.27) * k < 3.5) continue;

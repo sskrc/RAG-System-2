@@ -798,6 +798,7 @@
             "unnamedNet": "(unnamed)",
             "missingSymbols": "Unresolved symbols",
             "missingSymbolsNote": "These symbols are missing from the library, so a placeholder box is drawn instead:",
+            "clipped": "Too many graphics; only part of the drawing is shown",
             "noSymbols": "No symbols in this library",
             "unit": "Unit",
             "footprintCount": "Parts {{count}}",

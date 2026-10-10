@@ -23,6 +23,7 @@ import type {
     Footprint, LayerBucket, Pad, PcbDoc, PcbText, Track, Via, Zone,
 } from './kicadPcb';
 import { symXform, XP, type SchComp, type SchDoc, type SchSeg } from './kicadSch';
+import { ExpansionBudget } from '../../Common/parseLimits';
 import { findBreadthFirst as findDeep, parseXml, xAttr, xKid, xKids, xNum, type XmlNode } from './xmlLite';
 
 /** EAGLE's 16-colour default palette, in layer-colour index order. */
@@ -443,6 +444,9 @@ function packageTable(scope: XmlNode | null): Map<string, Map<string, XmlNode>> 
     return out;
 }
 
+/** Shapes the packages of one board may add up to, counted per placed element. */
+export const MAX_PACKAGE_SHAPES = 400_000;
+
 export function eagleBoard(root: XmlNode, name: string): PcbDoc {
     const layers = readLayers(root);
     const board = findDeep(root, 'board');
@@ -453,6 +457,11 @@ export function eagleBoard(root: XmlNode, name: string): PcbDoc {
     const plain = xKid(board, 'plain');
     if (plain) addPackage(b, plain, IDENTITY, null);
 
+    // An element places every shape of its package, so the shapes of a board
+    // are (elements x package shapes). They are charged here, per element, and
+    // once the budget is spent the rest of the parts are listed without their
+    // shapes (SD-37).
+    const budget = new ExpansionBudget(MAX_PACKAGE_SHAPES);
     for (const el of xKids(xKid(board, 'elements'), 'element')) {
         const pkgName = xAttr(el, 'package');
         const pkg = packages.get(xAttr(el, 'library'))?.get(pkgName);
@@ -471,7 +480,7 @@ export function eagleBoard(root: XmlNode, name: string): PcbDoc {
         bbAdd(fp.bb, fp.x, fp.y);
 
         const p: Placement = { x: fp.x, y: fp.y, deg: spec.deg, mirror: spec.mirror, ref, value, attrs };
-        if (pkg) addPackage(b, pkg, p, fp);
+        if (pkg && budget.take(pkg.children.length + 1)) addPackage(b, pkg, p, fp);
 
         // A smashed element positions NAME / VALUE itself, in board coordinates.
         for (const [key, node] of attrs) {
@@ -486,6 +495,8 @@ export function eagleBoard(root: XmlNode, name: string): PcbDoc {
         }
         b.P.fps.push(fp);
     }
+
+    if (budget.exhausted) b.P.clipped = true;
 
     const copperNames = () => {
         const out: Array<[string, number]> = [];
@@ -698,9 +709,16 @@ function symbolResolver(scope: XmlNode | null, index: SymbolIndex, src: string) 
         const ds = xKids(xKid(lib, 'devicesets'), 'deviceset').find(d => xAttr(d, 'name') === part.deviceset);
         const gates = xKids(xKid(ds, 'gates'), 'gate');
         const gateNode = gates.find(g => xAttr(g, 'name') === gate) ?? gates[0];
+        // A gate name the device does not have falls back to its first gate.
+        // The symbol is cached under the gate that was found, not the name the
+        // file wrote: a name per part would build the same symbol once per
+        // part (SD-37).
+        const foundKey = `${part.library} ${part.deviceset} ${part.device} ${xAttr(gateNode, 'name')}`;
+        const sameGate = foundKey === cacheKey ? undefined : cache.get(foundKey);
+        if (sameGate !== undefined) { cache.set(cacheKey, sameGate); return sameGate; }
         const symName = xAttr(gateNode, 'symbol');
         const symNode = xKids(xKid(lib, 'symbols'), 'symbol').find(s => xAttr(s, 'name') === symName);
-        if (!symNode) { cache.set(cacheKey, null); return null; }
+        if (!symNode) { cache.set(cacheKey, null); cache.set(foundKey, null); return null; }
 
         const device = xKids(xKid(ds, 'devices'), 'device').find(d => xAttr(d, 'name') === part.device);
         const padOf = new Map<string, string>();
@@ -716,6 +734,7 @@ function symbolResolver(scope: XmlNode | null, index: SymbolIndex, src: string) 
         if (!index.syms.has(key)) symAdd(index, key, built.sym);
         const out: ResolvedSymbol = { key, anchors: built.anchors };
         cache.set(cacheKey, out);
+        cache.set(foundKey, out);
         return out;
     };
 }

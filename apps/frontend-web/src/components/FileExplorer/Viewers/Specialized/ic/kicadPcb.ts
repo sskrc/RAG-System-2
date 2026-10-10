@@ -135,6 +135,8 @@ export interface PcbDoc {
     ordOf: Map<string, number>;
     colorOf: Map<string, string>;
     isFp?: boolean;
+    /** Part of the file was left out because it expands past a limit (EAGLE packages). */
+    clipped?: boolean;
 }
 
 /** File format version that renumbered the layer ids (KiCad 9.0). */

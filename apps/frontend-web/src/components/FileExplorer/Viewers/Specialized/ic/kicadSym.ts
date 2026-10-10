@@ -362,8 +362,27 @@ export function parseSymLib(root: SNode, fname: string, index: SymbolIndex): KiS
     return out;
 }
 
-/** Outline of one symbol unit, in library space (y up). */
+/**
+ * Outline of one symbol unit, in library space (y up).
+ *
+ * Kept per symbol: a schematic places the same symbol thousands of times, and
+ * hit-testing and the cross-out of every part asked for the outline of the whole
+ * symbol each time, which made them (parts x graphics) per click (SD-37).
+ */
+const symBBCache = new WeakMap<KiSymbol, Map<string, BB>>();
+
 export function symBB(sym: KiSymbol, unit: number, conv: number, withFields: boolean): BB {
+    let per = symBBCache.get(sym);
+    if (!per) { per = new Map(); symBBCache.set(sym, per); }
+    const key = `${unit}/${conv}/${withFields ? 1 : 0}/${sym.items.length}/${sym.pins.length}`;
+    const known = per.get(key);
+    if (known) return [...known] as BB;
+    const b = computeSymBB(sym, unit, conv, withFields);
+    per.set(key, b);
+    return [...b] as BB;
+}
+
+function computeSymBB(sym: KiSymbol, unit: number, conv: number, withFields: boolean): BB {
     const b = bbNew();
     const inUnit = (it: { unit: number; conv: number }) => (!it.unit || it.unit === unit) && (!it.conv || it.conv === conv);
     for (const it of sym.items) {
