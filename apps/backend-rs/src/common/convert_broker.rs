@@ -876,6 +876,11 @@ pub(crate) mod tests {
         assert!(job.run_blocking(&socket, None, LIMIT, MAX, None).is_err());
     }
 
+    /// (The shell's descriptors are listed by a command of its own, with no pipe
+    /// and no redirection: a shell that had not yet closed the ends of a
+    /// pipeline it was running, or the file of a redirection, showed them in
+    /// the list now and then, and the test failed once in a few hundred runs.)
+    ///
     /// stdout, stderr and the status come back; a handed-over file is at its
     /// number and is the only descriptor past stdio; a copy is in the run's
     /// directory, which is HOME and the working directory; stdin is given.
@@ -887,7 +892,7 @@ pub(crate) mod tests {
         let copied = directory.path().join("copied");
         std::fs::write(&copied, "a copy\n").unwrap();
         let mut job = shell(
-            "cat /dev/fd/100; cat input.txt; [ \"$HOME\" = \"$(pwd)\" ] && echo home; cat; ls /proc/$$/fd | sort -n | tr '\\n' ' '; echo to-stderr >&2; exit 3",
+            "cat /dev/fd/100; cat input.txt; [ \"$HOME\" = \"$(pwd)\" ] && echo home; cat; ls /proc/$$/fd; echo to-stderr >&2; exit 3",
         );
         job.request.fds = vec![FIRST_FD];
         job.request.copies = vec!["input.txt".to_string()];
@@ -896,7 +901,7 @@ pub(crate) mod tests {
         let output = job.run_blocking(&socket, Some(b"from stdin\n".to_vec()), LIMIT, MAX, None).unwrap();
         let printed = String::from_utf8_lossy(&output.stdout);
         assert_eq!(output.status.code(), Some(3), "{printed}");
-        assert_eq!(printed, "through the number\na copy\nhome\nfrom stdin\n0 1 2 100 ");
+        assert_eq!(printed, "through the number\na copy\nhome\nfrom stdin\n0\n1\n100\n2\n");
         assert_eq!(String::from_utf8_lossy(&output.stderr), "to-stderr\n");
     }
 
