@@ -102,6 +102,9 @@
 ## Authentik LDAP outpost のイメージ (Authentik の worker が自分で pull する。ダイジェストは付けない: Authentik はこの値が動いているイメージのタグに無いとコンテナを作り直すので、ダイジェスト付きでは作り直し続けるおそれがある)
 #AUTHENTIK_OUTPOST_IMAGE = "ghcr.io/goauthentik/ldap:2026.5.2"
 
+## AUTHENTIK_OUTPOST_IMAGE のダイジェスト (sha256:...。タグの指す索引のダイジェスト)。アウトポストが作られた後に、動いている像のダイジェストとこの値を照合し、違えば警告する (止めはしない)。AUTHENTIK_OUTPOST_IMAGE のタグを変えたら取り直す。空なら照合しない
+#AUTHENTIK_OUTPOST_IMAGE_DIGEST = "sha256:854f32f92a863f8c4ed6c273c8b696579f40135690254658ede8a52b90d92683"
+
 ## Authentik 用 PostgreSQL イメージ (image:tag@sha256:ダイジェスト。メジャー版 16 のまま上げる)
 #AUTHENTIK_POSTGRES_IMAGE = "docker.io/library/postgres:16.15-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea"
 

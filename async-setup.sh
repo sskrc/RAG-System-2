@@ -199,6 +199,7 @@ INSTALL_OLLAMA|c|true|Ollama (チャット/キャプションLLM) をインス�
 INSTALL_NVIDIA_CUDA_TOOLKIT|c|false|CUDA Toolkit をコンテナに導入するか
 AUTHENTIK_IMAGE|c|ghcr.io/goauthentik/server:2026.5.2@sha256:3ddf09bbf69ded6a9634ecd753a01608d477f811e99bb5ffe9fc2ef7ad1c6581|Authentik サーバのコンテナイメージ (image:tag@sha256:ダイジェスト。ダイジェストの無い値はタグの指す中身をそのまま pull し、セットアップが警告する)
 AUTHENTIK_OUTPOST_IMAGE|c|ghcr.io/goauthentik/ldap:2026.5.2|Authentik LDAP outpost のイメージ (Authentik の worker が自分で pull する。ダイジェストは付けない: Authentik はこの値が動いているイメージのタグに無いとコンテナを作り直すので、ダイジェスト付きでは作り直し続けるおそれがある)
+AUTHENTIK_OUTPOST_IMAGE_DIGEST|c|sha256:854f32f92a863f8c4ed6c273c8b696579f40135690254658ede8a52b90d92683|AUTHENTIK_OUTPOST_IMAGE のダイジェスト (sha256:...。タグの指す索引のダイジェスト)。アウトポストが作られた後に、動いている像のダイジェストとこの値を照合し、違えば警告する (止めはしない)。AUTHENTIK_OUTPOST_IMAGE のタグを変えたら取り直す。空なら照合しない
 AUTHENTIK_POSTGRES_IMAGE|c|docker.io/library/postgres:16.15-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea|Authentik 用 PostgreSQL イメージ (image:tag@sha256:ダイジェスト。メジャー版 16 のまま上げる)
 AUTHENTIK_WAIT_TIMEOUT_SECONDS|c|900|Authentik 起動待ちのタイムアウト秒
 QDRANT_IMAGE|c|docker.io/qdrant/qdrant:v1.19.1@sha256:12364fe851b9f17356fc88189fc06d1b521262e04659ec7345975b00c9246a10|Qdrant (ベクトルDB) のイメージ (image:tag@sha256:ダイジェスト)
@@ -2648,6 +2649,7 @@ configure_authentik() {
   token_identifier="$(sed -n 's/^RAG_SETUP_TOKEN_IDENTIFIER=//p' <<<"$token_lines")"
   AUTHENTIK_SETUP_TOKEN="$token_key" AUTHENTIK_SETUP_TOKEN_IDENTIFIER="$token_identifier" \
     python3 /opt/rag-system/scripts/setup/configure_authentik.py
+  verify_authentik_outpost_image
 }
 
 # An API token for this setup's run of configure_authentik.py only: 30
@@ -2712,6 +2714,72 @@ remove_outpost_off_its_network() {
   # The one network every service shared before they had their own (SC-80);
   # it goes once nothing is on it.
   docker network rm ragstack_default >/dev/null 2>&1 || true
+}
+
+# The LDAP outpost's image is the one the compose file cannot pin: Authentik's
+# worker pulls it by the tag AUTHENTIK_OUTPOST_IMAGE (the controller makes the
+# container anew when the value is not the running image's tag, so a value
+# with a digest would make it anew again and again; security-review-2026-10-06.md
+# SR-80). The image that runs is checked here instead, once the outpost exists,
+# against AUTHENTIK_OUTPOST_IMAGE_DIGEST. A tag moved to another image, or a
+# way to the registry that gave one, is the case: the outpost answers every bind
+# of the WebDAV and SMB logins and the user and group lookups of SSSD
+# (security-review-2026-10-10.md SD-94). It warns and goes on: the setup has
+# nothing it could do with the container once it has run.
+#
+# 0: every outpost container runs the digest, 1: one runs another, 2: none yet.
+# The digest is what the image was pulled as (RepoDigests) or the image's own
+# id (the id is the digest where Docker keeps images in containerd).
+authentik_outpost_image_state() {
+  local expected="$1" container image_id repo_digests found=0 matched
+  for container in $(docker ps -aq --filter label=io.goauthentik.outpost-uuid); do
+    found=1
+    image_id="$(docker inspect -f '{{.Image}}' "$container" 2>/dev/null || true)"
+    repo_digests="$(docker image inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "$image_id" 2>/dev/null || true)"
+    matched=0
+    if [[ "$image_id" == "$expected" ]] || grep -qE -- "@${expected}\$" <<<"$repo_digests"; then
+      matched=1
+    fi
+    (( matched )) || return 1
+  done
+  (( found )) || return 2
+  return 0
+}
+
+verify_authentik_outpost_image() {
+  local expected="${AUTHENTIK_OUTPOST_IMAGE_DIGEST:-}" waited=0 limit="${OUTPOST_IMAGE_CHECK_SECONDS:-180}" state container actual
+  if [[ -z "$expected" ]]; then
+    log "WARNING: AUTHENTIK_OUTPOST_IMAGE_DIGEST が空なので、LDAP のアウトポストの像 (${AUTHENTIK_OUTPOST_IMAGE}) のダイジェストは照合しません (docs/setup.md「固定した版とハッシュの更新」)"
+    return 0
+  fi
+  if ! [[ "$expected" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+    log "WARNING: AUTHENTIK_OUTPOST_IMAGE_DIGEST=$expected は sha256:<64 桁の 16 進> の形ではないので、アウトポストの像は照合しません"
+    return 0
+  fi
+  # Authentik's worker makes the container some time after the outpost is
+  # saved (it pulls the image first), and an older container may still be
+  # there until then: wait for one that matches, and say what ran if none does.
+  while :; do
+    state=0
+    authentik_outpost_image_state "$expected" || state=$?
+    if (( state == 0 )); then
+      log "LDAP outpost image matches the pinned digest ($expected)"
+      return 0
+    fi
+    (( waited >= limit )) && break
+    sleep 5
+    waited=$(( waited + 5 ))
+  done
+  if (( state == 2 )); then
+    log "WARNING: LDAP のアウトポストのコンテナが ${limit} 秒たっても見つからないので、像のダイジェストを照合できませんでした (Authentik の worker のログを見てください)"
+    return 0
+  fi
+  actual=""
+  for container in $(docker ps -aq --filter label=io.goauthentik.outpost-uuid); do
+    actual+=" $(docker inspect -f '{{.Config.Image}} {{.Image}}' "$container" 2>/dev/null || true)"
+  done
+  log "WARNING: 動いている LDAP のアウトポストの像が固定したダイジェストと違います。固定: $expected、動いている像:${actual:- (取得できません)}。配布元か取得の経路で像が差し替わった可能性があります。意図して上げたなら AUTHENTIK_OUTPOST_IMAGE_DIGEST を取り直してください (docs/setup.md「固定した版とハッシュの更新」)"
+  return 0
 }
 
 # 値を、systemd の EnvironmentFile と bash の source のどちらでも同じ値に読める形で

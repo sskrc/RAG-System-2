@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 23 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 22 件。
 
 ## 件数
 
@@ -23,7 +23,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
 | medium | 6 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
-| low | 17 | — |
+| low | 16 | — |
 
 出どころで分けると、次のとおり。
 
@@ -446,20 +446,6 @@ SC-79 の直しは Vite を rag-frontend-dev で動かし、root の pnpm instal
 検証: async-setup.sh:4833 の 1 つ目の ExecStartPre=+ は node_modules が -L/-f のときだけ消す。4834 の 2 つ目 (root、`+`) は木の中で pnpm install と `install -d -o rag-frontend-dev ... node_modules/.vite-temp node_modules/.cache/tsx-preview-runtime` を走らせる。ホストでは apps/frontend-web が riichi (uid 1000) の 0755、node_modules が root:root なので、uid 1000 は node_modules を改名して自分のディレクトリに差し替えられる。scratchpad で GNU coreutils 9.4 の `install -d -m 0700` を試し、既にある symlink は先のディレクトリのモードが変わり、途中の名前が symlink なら先の中に新しいディレクトリができた (-o でも同じ経路で持ち主が変わる)。ubuntu:26.04 のコンテナの install が uutils 版なら挙動は未確認。configure_dev_runtime (5049-5066) は木の install_worker_requirements.py と frontend_pnpm_version.py を root で、build_dev_backend (5104-5108) は木で root の cargo build を流すので、木を書ける主体は次の dev のセットアップで root になる。主体の現実性: コンテナの uid 1000 (ubuntu) で動くものは無く、ホストの uid 1000 (riichi) は lxd・docker・sudo の群にいて既に root と同等なので、今の dev で越えられる境界は無い。本番 (SR-82 で木は root の物) には無い。
 
 元の候補: DEPLOY-5
-
-### SD-94 LDAP のアウトポストの像は Authentik の worker が docker.sock 越しにタグだけで pull し、セットアップは動いた像のダイジェストを確かめない (SR-80 でタグのままにすると決めた範囲の残り)
-
-- 攻撃者: 配布元か取得経路の侵害
-- 場所: `async-setup.sh:201`、`scripts/setup/configure_authentik.py:337-347`、`async-setup.sh:2546-2556`
-- 既知: SR-80 で「タグのまま」と決めた (prs/security-review-fixes-2026-10-06.md、docs/setup.md)
-
-compose の像 (Qdrant・SearXNG・Valkey・Collabora・Authentik・PostgreSQL) は SR-80 で image@sha256 に固定し、無ければ警告する。一方 AUTHENTIK_OUTPOST_IMAGE は ghcr.io/goauthentik/ldap:2026.5.2 とタグだけで、configure_authentik.py が container_image に渡し、Authentik の docker のコントローラが docker.sock で pull して動かす。セットアップは動いたアウトポストの像のダイジェストを確かめない。説明の行は、ダイジェスト付きだと Authentik が作り直し続けるおそれがあるので付けない、と書く。
-
-影響: ghcr のタグか取得の経路が侵害されると、差し替えた像が LDAP として動き、任意のパスワードで bind を通して WebDAV のログイン (管理者を含む) を通したり、SSSD に任意の uid/gid を返したりできる。アウトポストの API トークンも持つ。
-
-検証 (候補との違いあり): async-setup.sh:201 の既定は ghcr.io/goauthentik/ldap:2026.5.2 でダイジェスト無し、configure_authentik.py:346 がそのまま container_image に渡す。warn_unpinned_images (2547-2553) の対象に AUTHENTIK_OUTPOST_IMAGE は無く、async-setup.sh・scripts/setup に RepoDigests などの照合は無い (grep で 0 件)。違い: (1) known が空だが、SR-80 の記録 (prs 10-06『方針の表と違うところ』の SR-80 の項、docs/setup.md:297) が、Authentik がタグの一致で作り直すことと pull の失敗で自分の版のタグに落ちることを理由に、値をタグのままにすると決めている。finder の直し方 (作られた後に RepoDigests を固定の値と照合) はその判断と衝突しない新しい案。(2) 攻撃者は『未認証のインターネット利用者』でなく配布元か取得の経路の侵害 (SC-72・SR-80 と同じ型)。アウトポストは 127.0.0.1:389/636 で SSSD とバックエンドの WebDAV/SMB の bind を受けるので、差し替えられれば影響は大きいが、前提が供給網なので low のまま。
-
-元の候補: DEPLOY-7
 
 ## 反証したもの
 

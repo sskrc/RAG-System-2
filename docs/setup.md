@@ -303,6 +303,7 @@ llama-server -m <model>.gguf --port 8080 -c 32768 -ngl 99 --jinja --reasoning-fo
 | Ollama | async-setup.sh の `PINNED_OLLAMA_VERSION` と `PINNED_OLLAMA_SHA256` (amd64・arm64・amd64-rocm の 3 つ) | リリースの `sha256sum.txt` (`https://github.com/ollama/ollama/releases/download/v<版>/sha256sum.txt`) の `ollama-linux-<名前>.tar.zst` の行 |
 | yt-dlp と依存 | `scripts/setup/yt-dlp-requirements.in` (版) と、そこから作る `yt-dlp-requirements.txt` (ハッシュ) | 下の手順 |
 | Docker のイメージ | settings_table の `QDRANT_IMAGE` `COLLABORA_IMAGE` `AUTHENTIK_IMAGE` `AUTHENTIK_POSTGRES_IMAGE` `SEARXNG_VERSION` の既定値、async-setup.sh の `VALKEY_IMAGE`、`deploy/code-sandbox/Dockerfile` の `FROM` | `docker buildx imagetools inspect <イメージ>:<タグ>` の `Digest:` (アーキテクチャごとの像を束ねた索引のダイジェスト)。`<イメージ>:<タグ>@sha256:<ダイジェスト>` の形で書く |
+| LDAP のアウトポストの像 | settings_table の `AUTHENTIK_OUTPOST_IMAGE` (タグ) と `AUTHENTIK_OUTPOST_IMAGE_DIGEST` (ダイジェスト) の既定値 | 下の手順 |
 | rustup | async-setup.sh の `RUSTUP_INIT_VERSION` と `RUSTUP_INIT_SHA256` (x86_64・aarch64) | `https://static.rust-lang.org/rustup/archive/<版>/<target>/rustup-init.sha256` |
 | apt のリポジトリの鍵 | async-setup.sh の `CADDY_REPO_KEY_FINGERPRINT` `DOCKER_REPO_KEY_FINGERPRINT` `APT_FAST_REPO_KEY_FINGERPRINT` | 配布元の文書に載る指紋と、取った鍵の `gpg --show-keys <鍵のファイル>` の指紋が同じこと。鍵のファイルには、その鍵 1 つだけが入っていなければならない |
 | Real-ESRGAN | async-setup.sh の `REALESRGAN_ZIP_SHA256` | リリースの zip の sha256 |
@@ -314,7 +315,23 @@ llama-server -m <model>.gguf --port 8080 -c 32768 -ngl 99 --jinja --reasoning-fo
 - Ollama の版は `OLLAMA_VERSION` でも選べますが、`PINNED_OLLAMA_VERSION` と違う版を書くとセットアップが止まります (ハッシュを固定していない版は入れない)
 - 設定ファイルにダイジェストの無いイメージ (例: `AUTHENTIK_IMAGE = "ghcr.io/goauthentik/server:2026.5.6"`) を書くと、タグの指す中身をそのまま pull し、セットアップが警告を出します
 - `AUTHENTIK_OUTPOST_IMAGE` にはダイジェストを付けません。LDAP のアウトポストは Authentik の worker が自分で pull し、この値が動いているイメージのタグに無いと、アウトポストのコンテナを作り直すためです (ダイジェストを付けた値はタグと一致しないので、作り直し続けるおそれがある) (worker のイメージはダイジェストで固定している)
+- 代わりに、アウトポストが作られた後に、セットアップが動いている像のダイジェストを `AUTHENTIK_OUTPOST_IMAGE_DIGEST` と照合します。違えば警告を出します (止めはしません)。タグが別の像に動かされたか、取得の経路が別の像を返したときに気づくためです。worker が像を pull してコンテナを作るまでに時間がかかるので、合うまで最長 3 分待ちます。`AUTHENTIK_OUTPOST_IMAGE_DIGEST` を空にすると照合せず、その旨を警告します
 - データの形式が変わるもの (PostgreSQL のメジャー版、Qdrant、Authentik) は、上流の移行の手順を読んでから上げます
+
+LDAP のアウトポストの像を上げるときは、新しいタグの索引のダイジェストを 2 か所から取り、同じであることを確かめて、両方の既定値を書き換えます。
+
+```bash
+tag=2026.5.2   # 上げ先のタグ
+docker buildx imagetools inspect ghcr.io/goauthentik/ldap:$tag | sed -n 's/^Digest: *//p'
+# もう 1 か所: ghcr の API が返す Docker-Content-Digest
+token=$(curl -fsS "https://ghcr.io/token?scope=repository:goauthentik/ldap:pull" | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')
+curl -fsSI -H "Authorization: Bearer $token" \
+  -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json" \
+  "https://ghcr.io/v2/goauthentik/ldap/manifests/$tag" | grep -i '^docker-content-digest'
+```
+
+- `AUTHENTIK_OUTPOST_IMAGE` を `ghcr.io/goauthentik/ldap:<タグ>` に、`AUTHENTIK_OUTPOST_IMAGE_DIGEST` を取った `sha256:...` にします。Authentik のサーバの像 (`AUTHENTIK_IMAGE`) の版と同じにそろえます
+- タグだけ上げてダイジェストを残すと、セットアップの警告 (固定したダイジェストと違う) が出ます。警告が出たら、像を調べてから、ダイジェストを書き換えます
 
 Python の一覧 (AI ワーカーの venv、pip・setuptools・wheel、run_code の像) は、セットアップが `pip install --require-hashes --only-binary :all:` で入れます。どれも `scripts/hashed-locks.sh` が uv で作ります。版は `.in`・`requirements.lock`・`requirements-torch-*.txt` に書き、一覧 (`.txt`) は手で書きません。AI ワーカーは、インストーラが GPU に合わせて選ぶ組み合わせ (`pypi-cuda`・`cu126`・`pypi-cpu`・`cpu`) と機械 (x86_64・aarch64) ごとに一覧が 1 つあり、一覧の無い組み合わせ (onnxruntime-openvino など) は入れずに止まります (security-review-2026-10-07.md SC-72)。
 
