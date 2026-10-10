@@ -48,6 +48,17 @@ const EXIFTOOL_IMAGE_EXTENSIONS: &[&str] = &[
 ];
 
 pub async fn extract_metadata(path: &Path, filename: &str) -> Option<String> {
+    extract_metadata_holding(path, filename, None).await
+}
+
+/// [`extract_metadata`] for a request that took a heavy-read slot: the slot is
+/// held until the work is over, including a ZIP scan on a blocking thread that
+/// goes on after the request is gone (security-review-2026-10-10.md SD-8).
+async fn extract_metadata_holding(
+    path: &Path,
+    filename: &str,
+    slot: Option<crate::common::heavy_read::HeavyRead>,
+) -> Option<String> {
     let ext = filename.split('.').next_back().unwrap_or("").to_lowercase();
 
     // 1. Media (Audio/Video) via ffprobe
@@ -95,8 +106,11 @@ pub async fn extract_metadata(path: &Path, filename: &str) -> Option<String> {
         // Scanning every entry is synchronous file I/O, so it belongs on the
         // blocking pool rather than a runtime worker thread.
         let path = path.to_path_buf();
-        return tokio::task::spawn_blocking(move || scan_zip_for_gerber(&path))
-            .await
+        return tokio::task::spawn_blocking(move || {
+            let _slot = slot;
+            scan_zip_for_gerber(&path)
+        })
+        .await
             .ok()
             .flatten();
     }
@@ -223,6 +237,32 @@ pub async fn extract_inode_rich_metadata(path: &Path, filename: &str) -> Option<
         return None;
     }
     extract_metadata(path, filename).await
+}
+
+/// Whether [`extract_inode_rich_metadata`] would run a probe or scan a ZIP for
+/// `filename`, as opposed to returning nothing at once.
+pub fn extraction_does_work(filename: &str) -> bool {
+    if crate::common::media_types::media_kind_for_name(filename).is_some() {
+        return false;
+    }
+    let ext = filename.split('.').next_back().unwrap_or("").to_lowercase();
+    ext == "zip"
+        || FFPROBE_METADATA_EXTENSIONS.contains(&ext.as_str())
+        || EXIFTOOL_IMAGE_EXTENSIONS.contains(&ext.as_str())
+}
+
+/// [`extract_inode_rich_metadata`] for the request-driven re-extraction in the
+/// rich-metadata endpoint, which holds a heavy-read slot (SD-8). Uploads and
+/// workers use the plain form: they are not a visitor's request to meter.
+pub async fn extract_inode_rich_metadata_holding(
+    path: &Path,
+    filename: &str,
+    slot: crate::common::heavy_read::HeavyRead,
+) -> Option<String> {
+    if crate::common::media_types::media_kind_for_name(filename).is_some() {
+        return None;
+    }
+    extract_metadata_holding(path, filename, Some(slot)).await
 }
 
 #[cfg(test)]

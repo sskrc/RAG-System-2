@@ -1026,6 +1026,39 @@ mod rom_detection_tests {
         };
     }
 
+    /// SD-8: the endpoint goes through the heavy-read gate and still answers.
+    #[tokio::test]
+    async fn the_endpoint_reads_the_zip_inside_a_heavy_read_slot() {
+        let (state, pool) = crate::api::test_support::test_state_with_pool();
+        let source = pool.join("upload");
+        let zipped = write_zip(&[("game.gba", b"rom")]);
+        std::fs::copy(&zipped, &source).unwrap();
+        let _ = std::fs::remove_file(&zipped);
+        let inode = state
+            .metadata
+            .import_file(
+                crate::common::metadata::ROOT_INODE,
+                "game.zip",
+                &source,
+                1000,
+                1000,
+                0o644,
+                crate::common::inode::Acl::default(),
+                None,
+            )
+            .unwrap();
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert("X-User-ID", "1000".parse().unwrap());
+        let response = detect_rom_type(headers, Path(inode.file_uuid.clone().unwrap()), State(state))
+            .await
+            .into_response();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), 1 << 20).await.unwrap();
+        let detection: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(detection["system"], "mgba");
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
     #[test]
     fn an_encrypted_rom_is_not_offered_to_the_emulator() {
         let path = std::env::temp_dir().join(format!(
@@ -1845,7 +1878,17 @@ pub async fn detect_rom_type(
     };
     let path = readable.path().to_path_buf();
 
-    let result = tokio::task::spawn_blocking(move || detect_rom_from_zip_path(&path)).await;
+    // Reads a ZIP's whole central directory, for whoever asks (a share link
+    // reaches this without an account): one of a few heavy reads at a time,
+    // the slot held by the thread that reads (SD-8).
+    let Some(slot) = crate::common::heavy_read::enter().await else {
+        return crate::common::heavy_read::busy();
+    };
+    let result = tokio::task::spawn_blocking(move || {
+        let _slot = slot;
+        detect_rom_from_zip_path(&path)
+    })
+    .await;
     match result {
         Ok(Ok(detection)) => (StatusCode::OK, Json(detection)).into_response(),
         Ok(Err(e)) => (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),

@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 88 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 87 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 2 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
-| medium | 34 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
+| medium | 33 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
 | low | 52 | — |
 
 出どころで分けると、次のとおり。
@@ -179,20 +179,6 @@ SC-8 の修正の check_document_size は `get_or_insert_text("monaco").len()` (
 検証: editor_collab.rs:347-355 check_document_size は get_or_insert_text("monaco").len() (yrs-0.24.0 types/text.rs:160-162 で Branch::content_len、見える文字数) だけを比べる。apply_doc_updates (editor_collab.rs:700-726) は Update::decode_v1 → apply_update の後にこの検査だけを通し、受け取った updates をそのまま event_tx.send する。yrs-0.24.0 block.rs:508-512 は TypePtr::Named の親を store.get_or_create_type で作るので、別の名前の root 型への項目はそのまま doc に残り、検査に数えられない。既に当てた更新の再送は doc を変えずに検査を通り、全文が DocUpdate として broadcast (容量 512、editor_collab.rs:34) に載る。tokio-1.52.3 sync/broadcast.rs:1712-1718 は全受信者が読むまで slot の値を落とさない。handle_editor_socket の select (editor_collab.rs:1243-1344) は send_json_message の await 中は broadcast_rx.recv を呼ばないので、読まない相手の接続 1 本で 512 通が残る。1 通は 16 MiB まで (editor_collab.rs:1369・1442-1443)、受け取りは接続ごとに 10 秒 400 通・約 32 MiB (editor_collab.rs:357-386) で、接続の本数の上限は無い。保存は monaco の文字列だけを書くので膨らんだ分はファイルに出ない。
 
 元の候補: FILES-5
-
-### SD-8 ROM の判定と rich-metadata の再抽出は重い読みの門も同時本数の上限も通らず、要求のたびに zip の中央ディレクトリを読み、抽出が空なら保存しないので同じファイルへの GET ごとに ffprobe・exiftool か zip の走査をやり直す (公開共有からも)
-
-- 攻撃者: 共有リンクの受け手
-- 場所: `apps/backend-rs/src/api/files.rs:1740`、`apps/backend-rs/src/api/files.rs:1785`、`apps/backend-rs/src/api/media_meta.rs:451`、`apps/backend-rs/src/api/media_meta.rs:521`、`apps/backend-rs/src/common/metadata_extractor.rs:18`、`apps/backend-rs/src/common/metadata_extractor.rs:98`、`apps/backend-rs/src/api/shares.rs:4163`、`apps/backend-rs/src/api/shares.rs:3939`
-- 既知: SC-2 (門の入口の漏れ) / memory の『派生生成はアップロード限定 (リクエスト発火禁止)』
-
-detect_rom_type は門も枠も無く spawn_blocking で zip_open::open (中央ディレクトリを全件読む。上限 20 万件で数十 MB) を回す。get_rich_metadata は写真・動画以外 (音声・zip など) で保存済みの値が無いと、GET のたびに extract_inode_rich_metadata を走らせる。抽出が None (ffprobe の失敗、Gerber でない zip) なら何も保存しないので、同じファイルへの GET が毎回 ffprobe・exiftool (20 秒の期限) か zip の走査を起こす。run_probe は Converter::run で、media_jobs の門 (run_media) も通らない。どちらも公開共有の URL から認証なしで届く。
-
-影響: 共有リンクの URL を知る人が、壊れた音声ファイルや Gerber でない zip の rich-metadata、または大きな zip の ROM の判定を並べて叩くと、変換器の cgroup (pids.max・memory.max) と CPU、blocking の thread を埋め、サムネイル・変換・索引の変換器が待たされる。zip の走査は 1 本ずつ数十 MB をバックエンドの中で確保する。
-
-検証: files.rs:1740-1793 detect_rom_type は check_visible と local_read の後に spawn_blocking(detect_rom_from_zip_path) (files.rs:1785) を枠なしで回し、結果をどこにも残さない。detect_rom_from_zip_path (files.rs:851-) は zip_open::open (zip_open.rs:42-54、件数 20 万まで) で中央ディレクトリを全部読む。media_meta.rs:451-536 get_rich_metadata は media_kind (media_types.rs:238-247、写真の画像と動画だけ) に入らない名前 (音声・zip など) で、保存済みが無ければ extract_inode_rich_metadata (metadata_extractor.rs:218-226 → extract_metadata 51-110) を走らせ、None なら何も保存しない (media_meta.rs:521-535)。ffprobe が失敗する音声、Gerber でない普通の zip (scan_zip_for_gerber、metadata_extractor.rs:199-216 が None) は GET のたびにやり直しになる。run_probe (metadata_extractor.rs:18-30) は Converter::run (converter.rs:1225-1232) で、media_gate を通るのは run_media (converter.rs:1235-1244) だけ。公開の入口は shares.rs:1737-1740 → 3939-3952 (rich-metadata、VisibleInode::for_uid で作成者として) と shares.rs:1769-1772 → 4155-4167 (ROM)。止める処理 (門・キャッシュ・失敗の記録) は見つからなかった。細工した zip での 1 本あたりの量は finder の『数十 MB』より大きくなりうる (SD-4)。
-
-元の候補: FILES-6
 
 ### SD-9 PUT files/:uuid の JSON の形は 1 GiB まで丸ごとメモリに読んで String に解析し、チャンクのアップロードはセッションの持ち主を確かめる前に 64 MiB をメモリに読む。どちらも同時本数の上限が無い
 
