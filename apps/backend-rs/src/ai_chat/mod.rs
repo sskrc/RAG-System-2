@@ -337,7 +337,8 @@ struct AssistantReply {
     content: String,
     thinking: String,
     tool_calls: Vec<ParsedToolCall>,
-    raw_chunks: Vec<Value>,
+    /// How many chunks the reply came in (the chunks are not kept).
+    raw_chunk_count: usize,
     /// How full the window was for this step, when the backend says
     /// (chat-context-gauge-2026-09-22.md).
     usage: Option<ContextUsage>,

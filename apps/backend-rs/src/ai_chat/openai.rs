@@ -150,7 +150,7 @@ fn assistant_reply_from(reply: oai::ChatReply, context_length: Option<u64>) -> A
                 arguments: call.arguments,
             })
             .collect(),
-        raw_chunks: reply.raw_chunks,
+        raw_chunk_count: reply.raw_chunk_count,
         usage,
     }
 }
@@ -208,7 +208,7 @@ pub(super) async fn openai_chat_once(
     .map_err(|error| format!("openai-compatible chat request failed for {model}: {error}"))?;
     let status = response.status();
     if !status.is_success() {
-        let text = response.text().await.unwrap_or_default();
+        let text = crate::common::http::read_error_body(response).await;
         return Err(oai::error_text(status, &text, model));
     }
 
@@ -296,6 +296,33 @@ pub(super) mod test_server {
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         format!("http://{address}/v1")
     }
+
+    /// A chat completions endpoint that answers `status` with a body that
+    /// never ends: `piece` repeated for as long as the client reads.
+    pub(in crate::ai_chat) async fn endless_body_server(
+        status: u16,
+        content_type: &'static str,
+        piece: &'static str,
+    ) -> String {
+        use axum::routing::post;
+        let app = axum::Router::new().route(
+            "/v1/chat/completions",
+            post(move || async move {
+                let chunks = futures::stream::repeat_with(move || {
+                    Ok::<_, std::convert::Infallible>(bytes::Bytes::from(piece.repeat(1024)))
+                });
+                axum::response::Response::builder()
+                    .status(status)
+                    .header("Content-Type", content_type)
+                    .body(axum::body::Body::from_stream(chunks))
+                    .unwrap()
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        format!("http://{address}/v1")
+    }
 }
 
 #[cfg(test)]
@@ -341,6 +368,57 @@ mod tests {
         assert!(reply.content.starts_with("t0t1t2"), "{}", reply.content);
         assert!(streamed <= 4, "at most the chunk already in flight: {streamed}");
         assert!(started.elapsed() < std::time::Duration::from_secs(2), "{:?}", started.elapsed());
+    }
+
+    fn config_at(base_url: String) -> OpenAiConfig {
+        OpenAiConfig {
+            endpoint: oai::Endpoint { base_url, api_key: None },
+            chat_model: "m".to_string(),
+            temperature: None,
+            context_length: Some(4096),
+        }
+    }
+
+    /// SD-23: a server that streams one line that never ends, or a body that
+    /// never ends, is cut off with an error at the limit; before, both grew
+    /// in the backend's memory until the 600-second timeout.
+    #[tokio::test]
+    async fn an_endless_reply_is_cut_off_with_an_error() {
+        // A streamed line with no newline.
+        let base = test_server::endless_body_server(200, "text/event-stream", "x").await;
+        let started = std::time::Instant::now();
+        let error = openai_chat_once(&config_at(base), vec![], None, "m", true, None, None, None)
+            .await
+            .unwrap_err();
+        assert!(error.contains("longer than"), "{error}");
+
+        // A stream of events that never reaches [DONE].
+        let base = test_server::endless_body_server(
+            200,
+            "text/event-stream",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"a\"}}]}\n\n",
+        )
+        .await;
+        let error = openai_chat_once(&config_at(base), vec![], None, "m", true, None, None, None)
+            .await
+            .unwrap_err();
+        assert!(error.contains("longer than"), "{error}");
+
+        // A non-stream body.
+        let base = test_server::endless_body_server(200, "application/json", " ").await;
+        let error = openai_chat_once(&config_at(base), vec![], None, "m", false, None, None, None)
+            .await
+            .unwrap_err();
+        assert!(error.contains("larger than"), "{error}");
+
+        // The body of a failed answer is read only for its message.
+        let base = test_server::endless_body_server(500, "text/plain", "e").await;
+        let error = openai_chat_once(&config_at(base), vec![], None, "m", true, None, None, None)
+            .await
+            .unwrap_err();
+        assert!(error.contains("HTTP 500"), "{error}");
+        assert!(error.len() < 2_000, "{}", error.len());
+        assert!(started.elapsed() < std::time::Duration::from_secs(60), "{:?}", started.elapsed());
     }
 
     #[test]

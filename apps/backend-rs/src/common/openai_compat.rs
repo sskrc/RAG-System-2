@@ -385,7 +385,10 @@ pub struct ChatReply {
     pub usage: Option<Value>,
     /// llama-server's `timings` (`predicted_per_second` etc.).
     pub timings: Option<Value>,
-    pub raw_chunks: Vec<Value>,
+    /// How many chunks the reply came in. The chunks themselves are not kept:
+    /// nothing read them, and a server that sent many small ones made them
+    /// the largest part of the reply in memory (SD-23).
+    pub raw_chunk_count: usize,
     /// An `{"error": ...}` object seen in the stream instead of a choice.
     pub error: Option<String>,
 }
@@ -507,7 +510,7 @@ pub fn parse_non_stream(payload: &Value) -> Result<ChatReply, String> {
             .get("timings")
             .cloned()
             .filter(|timings| !timings.is_null()),
-        raw_chunks: vec![payload.clone()],
+        raw_chunk_count: 1,
         error: None,
     })
 }
@@ -533,9 +536,13 @@ struct PartialToolCall {
 /// it returns the deltas worth forwarding and keeps the tool-call fragments
 /// (`delta.tool_calls[].function.arguments` arrives in pieces keyed by
 /// `index`) until [`finish`](Self::finish).
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct StreamAccumulator {
     buffer: crate::common::byte_lines::ByteLineBuffer,
+    /// Bytes taken in so far, against [`AI_STREAM_MAX_BYTES`].
+    received: usize,
+    /// Why the stream was cut off at a limit; the reply's `error` after that.
+    limit_error: Option<String>,
     event_data: Vec<String>,
     reply: ChatReply,
     partial_tool_calls: BTreeMap<u64, PartialToolCall>,
@@ -543,19 +550,60 @@ pub struct StreamAccumulator {
     done: bool,
 }
 
+/// Most `data:` lines one event may gather before its blank line. A real
+/// event has one; a server that never ends one would make a string per line.
+const MAX_EVENT_LINES: usize = 1024;
+
+impl Default for StreamAccumulator {
+    fn default() -> Self {
+        Self {
+            buffer: crate::common::byte_lines::ByteLineBuffer::with_max_line(
+                crate::common::http::AI_STREAM_LINE_MAX_BYTES,
+            ),
+            received: 0,
+            limit_error: None,
+            event_data: Vec::new(),
+            reply: ChatReply::default(),
+            partial_tool_calls: BTreeMap::new(),
+            next_index: 0,
+            done: false,
+        }
+    }
+}
+
 impl StreamAccumulator {
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// The stream has ended, or was cut off at a limit: stop reading it.
     pub fn is_done(&self) -> bool {
-        self.done
+        self.done || self.limit_error.is_some()
     }
 
     pub fn push(&mut self, bytes: &[u8]) -> Vec<StreamEvent> {
         let mut events = Vec::new();
-        for line in self.buffer.push(bytes) {
-            self.push_line(&line, &mut events);
+        if self.limit_error.is_some() {
+            return events;
+        }
+        self.received = self.received.saturating_add(bytes.len());
+        if self.received > crate::common::http::AI_STREAM_MAX_BYTES {
+            self.limit_error = Some(format!(
+                "the stream is longer than {} bytes",
+                crate::common::http::AI_STREAM_MAX_BYTES
+            ));
+            return events;
+        }
+        match self.buffer.push(bytes) {
+            Ok(lines) => {
+                for line in lines {
+                    self.push_line(&line, &mut events);
+                    if self.limit_error.is_some() {
+                        break;
+                    }
+                }
+            }
+            Err(error) => self.limit_error = Some(error.to_string()),
         }
         events
     }
@@ -569,6 +617,11 @@ impl StreamAccumulator {
             return; // SSE comment / keep-alive
         }
         if let Some(data) = line.strip_prefix("data:") {
+            if self.event_data.len() >= MAX_EVENT_LINES {
+                self.limit_error =
+                    Some(format!("an event of the stream has more than {MAX_EVENT_LINES} lines"));
+                return;
+            }
             self.event_data.push(data.trim_start().to_string());
             return;
         }
@@ -600,17 +653,15 @@ impl StreamAccumulator {
         }
         match serde_json::from_str::<Value>(data) {
             Ok(chunk) => self.apply_chunk(chunk, events),
-            Err(_) => {
-                // Keep it for the trace; a malformed line must not kill the turn.
-                self.reply.raw_chunks.push(Value::String(data.to_string()));
-            }
+            // A malformed line must not kill the turn.
+            Err(_) => self.reply.raw_chunk_count += 1,
         }
     }
 
     fn apply_chunk(&mut self, chunk: Value, events: &mut Vec<StreamEvent>) {
         if let Some(error) = chunk.get("error") {
             self.reply.error = Some(error_message_from_value(error));
-            self.reply.raw_chunks.push(chunk);
+            self.reply.raw_chunk_count += 1;
             return;
         }
         if let Some(usage) = chunk.get("usage").filter(|usage| !usage.is_null()) {
@@ -652,7 +703,7 @@ impl StreamAccumulator {
                 }
             }
         }
-        self.reply.raw_chunks.push(chunk);
+        self.reply.raw_chunk_count += 1;
     }
 
     fn apply_tool_call_delta(&mut self, call: &Value) {
@@ -699,6 +750,11 @@ impl StreamAccumulator {
 
     /// Fold the buffered tail and the tool-call fragments into the reply.
     pub fn finish(mut self) -> ChatReply {
+        if let Some(error) = self.limit_error.take() {
+            // Cut off: what came in so far is not a reply to use.
+            self.reply.error = Some(error);
+            return self.reply;
+        }
         let mut events = Vec::new();
         if let Some(tail) = self.buffer.finish().filter(|tail| !tail.trim().is_empty()) {
             self.push_line(&tail, &mut events);
@@ -825,7 +881,12 @@ pub async fn list_models(
         .await
         .map_err(|error| error.to_string())?;
     let status = response.status();
-    let body = response.text().await.unwrap_or_default();
+    let body = if status.is_success() {
+        crate::common::http::read_text_capped(response, crate::common::http::AI_RESPONSE_MAX_BYTES)
+            .await?
+    } else {
+        crate::common::http::read_error_body(response).await
+    };
     if !status.is_success() {
         return Err(format!("HTTP {status}: {}", error_message(&body)));
     }
@@ -861,7 +922,10 @@ pub async fn llama_server_props(
     if !response.status().is_success() {
         return None;
     }
-    let payload = response.json::<Value>().await.ok()?;
+    let payload =
+        crate::common::http::read_json_capped(response, crate::common::http::AI_RESPONSE_MAX_BYTES)
+            .await
+            .ok()?;
     // Only llama-server has this shape; a reverse proxy answering 200 with
     // HTML or a different JSON is not it.
     payload.get("default_generation_settings").is_some().then_some(payload)
@@ -923,10 +987,16 @@ pub async fn chat_completion(
         .await
         .map_err(|error| format!("openai-compatible chat request failed for {model}: {error}"))?;
     let status = response.status();
-    let text = response.text().await.unwrap_or_default();
     if !status.is_success() {
+        let text = crate::common::http::read_error_body(response).await;
         return Err(error_text(status, &text, &model));
     }
+    let text = crate::common::http::read_text_capped(
+        response,
+        crate::common::http::AI_RESPONSE_MAX_BYTES,
+    )
+    .await
+    .map_err(|error| format!("openai-compatible chat failed for {model}: {error}"))?;
     let payload: Value = serde_json::from_str(&text)
         .map_err(|error| format!("openai-compatible chat returned invalid JSON: {error}"))?;
     parse_non_stream(&payload)
@@ -1304,5 +1374,46 @@ mod tests {
         assert_eq!(props_context_length(&props), Some(32768));
         assert_eq!(props_supports_vision(&props), Some(true));
         assert_eq!(props_supports_vision(&json!({})), None);
+    }
+
+    /// SD-23: a stream that goes on without end is cut off at a limit and
+    /// finishes as an error, not as a reply made of what came so far. The
+    /// three limits: one line, the whole stream, and the lines of one event.
+    #[test]
+    fn a_stream_past_a_limit_ends_as_an_error() {
+        let mut acc = StreamAccumulator::new();
+        let piece = vec![b'x'; 1024 * 1024];
+        for _ in 0..16 {
+            acc.push(&piece);
+            if acc.is_done() {
+                break;
+            }
+        }
+        assert!(acc.is_done());
+        assert!(acc.finish().error.unwrap().contains("longer than"));
+
+        let mut acc = StreamAccumulator::new();
+        let event = "data: {\"choices\":[{\"delta\":{\"content\":\"a\"}}]}\n\n".repeat(1000);
+        let mut sent = 0usize;
+        while !acc.is_done() {
+            acc.push(event.as_bytes());
+            sent += event.len();
+            assert!(sent < crate::common::http::AI_STREAM_MAX_BYTES + 2 * event.len());
+        }
+        let reply = acc.finish();
+        assert!(reply.error.unwrap().contains("stream is longer"));
+        assert!(reply.content.len() <= crate::common::http::AI_STREAM_MAX_BYTES);
+
+        let mut acc = StreamAccumulator::new();
+        acc.push("data: a\n".repeat(MAX_EVENT_LINES + 1).as_bytes());
+        assert!(acc.is_done());
+        assert!(acc.finish().error.unwrap().contains("lines"));
+
+        // An ordinary stream is untouched, and is counted in chunks.
+        let mut acc = StreamAccumulator::new();
+        acc.push(b"data: {\"choices\":[{\"delta\":{\"content\":\"a\"}}]}\n\ndata: [DONE]\n\n");
+        assert!(acc.is_done());
+        let reply = acc.finish();
+        assert_eq!((reply.content.as_str(), reply.error.is_none(), reply.raw_chunk_count), ("a", true, 1));
     }
 }

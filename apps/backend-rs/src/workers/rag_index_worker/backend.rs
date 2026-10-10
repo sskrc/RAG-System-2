@@ -85,34 +85,18 @@ pub(super) enum Fetched {
 /// body went on past them. A failed status is an error carrying what was read.
 async fn read_capped(
     path: &str,
-    mut response: reqwest::Response,
+    response: reqwest::Response,
     max_bytes: usize,
 ) -> Result<(Vec<u8>, String, bool), String> {
     let status = response.status();
-    let content_type = response
-        .headers()
-        .get(reqwest::header::CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or("")
-        .to_string();
-    let mut bytes = Vec::new();
-    let mut truncated = false;
-    while let Some(chunk) = response.chunk().await.map_err(|error| error.to_string())? {
-        let room = max_bytes - bytes.len();
-        if chunk.len() > room {
-            bytes.extend_from_slice(&chunk[..room]);
-            truncated = true;
-            break;
-        }
-        bytes.extend_from_slice(&chunk);
-    }
+    let body = crate::common::http::read_capped(response, max_bytes).await?;
     if !status.is_success() {
         return Err(format!(
             "GET {path} failed: HTTP {status}: {}",
-            String::from_utf8_lossy(&bytes)
+            String::from_utf8_lossy(&body.bytes)
         ));
     }
-    Ok((bytes, content_type, truncated))
+    Ok((body.bytes, body.content_type, body.truncated))
 }
 
 impl BackendClient {

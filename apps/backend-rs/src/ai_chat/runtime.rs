@@ -259,7 +259,7 @@ pub(super) async fn run_chat_request(
         let reply_content = reply.content.clone();
         ctx.transcript.push(json!({
             "step": step,
-            "llm_raw_response_chunk_count": reply.raw_chunks.len(),
+            "llm_raw_response_chunk_count": reply.raw_chunk_count,
             "parsed": {
                 "content": reply.content,
                 "thinking": reply.thinking,

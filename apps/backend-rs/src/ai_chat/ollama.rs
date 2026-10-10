@@ -154,14 +154,15 @@ pub(super) async fn ollama_show_model(
         .map_err(|error| error.to_string())?;
     let status = response.status();
     if status.is_success() {
-        let payload = response
-            .json::<Value>()
-            .await
-            .map_err(|error| error.to_string())?;
+        let payload = crate::common::http::read_json_capped(
+            response,
+            crate::common::http::AI_RESPONSE_MAX_BYTES,
+        )
+        .await?;
         return Ok(Some(payload));
     }
 
-    let body = response.text().await.unwrap_or_default();
+    let body = crate::common::http::read_error_body(response).await;
     if ollama_response_indicates_missing_model(status, &body) {
         return Ok(None);
     }
@@ -311,7 +312,7 @@ pub(super) async fn ollama_chat_once(
             .map_err(|e| e.to_string())?;
         let status = response.status();
         if !status.is_success() {
-            let body_text = response.text().await.unwrap_or_default();
+            let body_text = crate::common::http::read_error_body(response).await;
             if !retried_missing_model && ollama_response_indicates_missing_model(status, &body_text)
             {
                 retried_missing_model = true;
@@ -322,7 +323,12 @@ pub(super) async fn ollama_chat_once(
         }
 
         if !stream {
-            let payload: Value = response.json().await.map_err(|e| e.to_string())?;
+            let payload = crate::common::http::read_json_capped(
+                response,
+                crate::common::http::AI_RESPONSE_MAX_BYTES,
+            )
+            .await
+            .map_err(|error| format!("ollama chat failed: {error}"))?;
             let message = payload.get("message").and_then(Value::as_object);
             let content = message
                 .and_then(|m| m.get("content"))
@@ -350,17 +356,23 @@ pub(super) async fn ollama_chat_once(
                 content,
                 thinking,
                 tool_calls,
-                raw_chunks: vec![payload],
+                raw_chunk_count: 1,
                 usage,
             });
         }
 
         let mut stream = response.bytes_stream();
-        let mut buffer = crate::common::byte_lines::ByteLineBuffer::default();
+        let mut buffer = crate::common::byte_lines::ByteLineBuffer::with_max_line(
+            crate::common::http::AI_STREAM_LINE_MAX_BYTES,
+        );
+        let mut received = 0usize;
         let mut content = String::new();
         let mut thinking = String::new();
         let mut tool_calls = Vec::new();
-        let mut raw_chunks = Vec::new();
+        // Only the count and the last chunk are used; keeping every chunk
+        // made a flood of small ones the biggest thing in memory (SD-23).
+        let mut raw_chunk_count = 0usize;
+        let mut last_chunk: Option<Value> = None;
         // A stop from the user ends the reply where it is; closing the stream
         // makes Ollama stop generating (PA-194).
         while let Some(item) = tokio::select! {
@@ -368,7 +380,17 @@ pub(super) async fn ollama_chat_once(
             _ = until_turn_stopped() => None,
         } {
             let bytes = item.map_err(|e| e.to_string())?;
-            for line in buffer.push(&bytes) {
+            received = received.saturating_add(bytes.len());
+            if received > crate::common::http::AI_STREAM_MAX_BYTES {
+                return Err(format!(
+                    "ollama chat failed: the stream is longer than {} bytes",
+                    crate::common::http::AI_STREAM_MAX_BYTES
+                ));
+            }
+            let lines = buffer
+                .push(&bytes)
+                .map_err(|error| format!("ollama chat failed: {error}"))?;
+            for line in lines {
                 let line = line.trim();
                 if line.is_empty() {
                     continue;
@@ -377,7 +399,7 @@ pub(super) async fn ollama_chat_once(
                     Ok(value) => value,
                     Err(_) => continue,
                 };
-                raw_chunks.push(parsed.clone());
+                raw_chunk_count += 1;
                 if let Some(message) = parsed.get("message").and_then(Value::as_object) {
                     if let Some(chunk) = message.get("thinking").and_then(Value::as_str) {
                         if !chunk.is_empty() {
@@ -409,18 +431,19 @@ pub(super) async fn ollama_chat_once(
                         content,
                         thinking,
                         tool_calls,
-                        raw_chunks,
+                        raw_chunk_count,
                         usage,
                     });
                 }
+                last_chunk = Some(parsed);
             }
         }
-        let usage = raw_chunks.last().and_then(|last| ollama_usage(last, num_ctx));
+        let usage = last_chunk.as_ref().and_then(|last| ollama_usage(last, num_ctx));
         return Ok(AssistantReply {
             content,
             thinking,
             tool_calls,
-            raw_chunks,
+            raw_chunk_count,
             usage,
         });
     }
@@ -517,5 +540,64 @@ mod num_ctx_tests {
                 .completion_tokens,
             0
         );
+    }
+}
+
+#[cfg(test)]
+mod body_limit_tests {
+    use super::*;
+
+    /// A stand-in Ollama: `/api/show` answers, `/api/chat` answers `status`
+    /// with `piece` repeated for as long as the client reads.
+    async fn endless_chat_server(status: u16, piece: &'static str) -> String {
+        use axum::routing::post;
+        let app = axum::Router::new()
+            .route("/api/show", post(|| async { axum::Json(json!({"model_info": {}})) }))
+            .route(
+                "/api/chat",
+                post(move || async move {
+                    let chunks = futures::stream::repeat_with(move || {
+                        Ok::<_, std::convert::Infallible>(bytes::Bytes::from(piece.repeat(1024)))
+                    });
+                    axum::response::Response::builder()
+                        .status(status)
+                        .body(axum::body::Body::from_stream(chunks))
+                        .unwrap()
+                }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        format!("http://{address}")
+    }
+
+    async fn chat(base_url: String, stream: bool) -> Result<AssistantReply, String> {
+        let state = crate::api::test_support::test_state();
+        let cfg = OllamaConfig {
+            base_url,
+            chat_model: "m".to_string(),
+            num_ctx: 8192,
+            num_ctx_auto: false,
+        };
+        ollama_chat_once(&state, &cfg, vec![], None, stream, None, None, None).await
+    }
+
+    /// SD-23: an Ollama that never ends a line, never ends the stream, or
+    /// never ends a body is cut off with an error at the limit.
+    #[tokio::test]
+    async fn an_endless_reply_is_cut_off_with_an_error() {
+        let error = chat(endless_chat_server(200, "x").await, true).await.unwrap_err();
+        assert!(error.contains("longer than"), "{error}");
+
+        let lines = "{\"message\":{\"content\":\"a\"},\"done\":false}\n";
+        let error = chat(endless_chat_server(200, lines).await, true).await.unwrap_err();
+        assert!(error.contains("longer than"), "{error}");
+
+        let error = chat(endless_chat_server(200, " ").await, false).await.unwrap_err();
+        assert!(error.contains("larger than"), "{error}");
+
+        let error = chat(endless_chat_server(500, "e").await, true).await.unwrap_err();
+        assert!(error.contains("HTTP 500"), "{error}");
+        assert!(error.len() < 200_000, "{}", error.len());
     }
 }

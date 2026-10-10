@@ -29,7 +29,16 @@ async fn probe_openai(cfg: &OpenAiConfig) -> Value {
         Ok(resp) => {
             let latency_ms = started.elapsed().as_millis() as u64;
             let status = resp.status();
-            let body = resp.text().await.unwrap_or_default();
+            let body = if status.is_success() {
+                crate::common::http::read_text_capped(
+                    resp,
+                    crate::common::http::AI_RESPONSE_MAX_BYTES,
+                )
+                .await
+                .unwrap_or_default()
+            } else {
+                crate::common::http::read_error_body(resp).await
+            };
             if status.is_success() {
                 let listed = serde_json::from_str::<Value>(&body)
                     .ok()

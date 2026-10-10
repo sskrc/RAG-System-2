@@ -85,6 +85,102 @@ pub fn support_client_builder() -> reqwest::ClientBuilder {
         .redirect(reqwest::redirect::Policy::none())
 }
 
+// ---------------------------------------------------------------- bounded reads
+//
+// `response.text()`, `.json()` and `.bytes()` read a body of any size into the
+// process, and the only thing that ends a server that never stops is the
+// request's own timeout: ten minutes for an inference call. A compromised AI
+// node or an LLM provider that answers with an endless body could use up the
+// memory of the backend, which runs as root and serves every user's files
+// (security-review-2026-10-10.md SD-23, SD-28). Every read of what such a
+// server sends goes through here.
+
+/// One non-streaming LLM or AI-service body: JSON of a chat reply, a list of
+/// models, a caption. Replies are text; this is far above any of them.
+pub const AI_RESPONSE_MAX_BYTES: usize = 16 * 1024 * 1024;
+
+/// A streamed LLM reply in all (SSE or NDJSON), counted in bytes on the wire.
+pub const AI_STREAM_MAX_BYTES: usize = 32 * 1024 * 1024;
+
+/// One line of such a stream.
+pub const AI_STREAM_LINE_MAX_BYTES: usize = crate::common::byte_lines::DEFAULT_MAX_LINE_BYTES;
+
+/// The body of a failed response, which is only read for the message in it.
+pub const ERROR_BODY_MAX_BYTES: usize = 64 * 1024;
+
+/// What [`read_capped`] read of a response.
+#[derive(Debug)]
+pub struct CappedBody {
+    pub bytes: Vec<u8>,
+    pub content_type: String,
+    /// The body went on past the limit; `bytes` is its first `max_bytes`.
+    pub truncated: bool,
+}
+
+/// Up to `max_bytes` of `response`'s body and its Content-Type, reading no
+/// more than that off the wire.
+pub async fn read_capped(
+    mut response: reqwest::Response,
+    max_bytes: usize,
+) -> Result<CappedBody, String> {
+    let content_type = response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    let mut bytes = Vec::new();
+    let mut truncated = false;
+    while let Some(chunk) = response.chunk().await.map_err(|error| error.to_string())? {
+        let room = max_bytes - bytes.len();
+        if chunk.len() > room {
+            bytes.extend_from_slice(&chunk[..room]);
+            truncated = true;
+            break;
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(CappedBody { bytes, content_type, truncated })
+}
+
+/// The body of a failed response as text, for its message: at most
+/// [`ERROR_BODY_MAX_BYTES`], empty if it could not be read.
+pub async fn read_error_body(response: reqwest::Response) -> String {
+    match read_capped(response, ERROR_BODY_MAX_BYTES).await {
+        Ok(body) => String::from_utf8_lossy(&body.bytes).into_owned(),
+        Err(_) => String::new(),
+    }
+}
+
+/// A whole body as text, or an error when it is past `max_bytes` (stated by
+/// Content-Length before anything is read, or found while reading).
+pub async fn read_text_capped(
+    response: reqwest::Response,
+    max_bytes: usize,
+) -> Result<String, String> {
+    if response.content_length().is_some_and(|length| length > max_bytes as u64) {
+        return Err(body_too_large(max_bytes));
+    }
+    let body = read_capped(response, max_bytes).await?;
+    if body.truncated {
+        return Err(body_too_large(max_bytes));
+    }
+    Ok(String::from_utf8_lossy(&body.bytes).into_owned())
+}
+
+/// A whole JSON body, with the same limit as [`read_text_capped`].
+pub async fn read_json_capped(
+    response: reqwest::Response,
+    max_bytes: usize,
+) -> Result<serde_json::Value, String> {
+    let text = read_text_capped(response, max_bytes).await?;
+    serde_json::from_str(&text).map_err(|error| error.to_string())
+}
+
+pub fn body_too_large(max_bytes: usize) -> String {
+    format!("the response is larger than {max_bytes} bytes")
+}
+
 /// What a `Range` header asks of a body of `size` bytes: one byte range
 /// (RFC 9110 14.1.2). Every range handler goes through this; five copies
 /// disagreed on the suffix form and on reversed ranges (PA-110, PA-120).
@@ -327,6 +423,65 @@ mod tests {
             .unwrap();
         assert_eq!(response.status(), reqwest::StatusCode::TEMPORARY_REDIRECT);
         assert_eq!(inner_hits.load(Ordering::SeqCst), 0);
+    }
+
+    /// A local server that sends `head`, then `body` in pieces; with
+    /// `endless` set, it goes on with `body` until the client leaves.
+    async fn body_server(head: &'static str, body: &'static [u8], endless: bool) -> u16 {
+        use tokio::io::AsyncWriteExt;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut stream, _)) = listener.accept().await else { return };
+                tokio::spawn(async move {
+                    let mut request = [0u8; 4096];
+                    let _ = tokio::io::AsyncReadExt::read(&mut stream, &mut request).await;
+                    let _ = stream.write_all(head.as_bytes()).await;
+                    loop {
+                        if stream.write_all(body).await.is_err() || !endless {
+                            break;
+                        }
+                    }
+                    let _ = stream.shutdown().await;
+                });
+            }
+        });
+        port
+    }
+
+    /// SD-23: a body is read only up to its limit; past it the reader says so
+    /// and stops, instead of keeping everything an endless server sends.
+    #[tokio::test]
+    async fn a_body_is_read_only_up_to_its_limit() {
+        const HEAD: &str = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\n";
+        let client = reqwest::Client::new();
+
+        let port = body_server(HEAD, b"0123456789", false).await;
+        let response = client.get(format!("http://127.0.0.1:{port}/")).send().await.unwrap();
+        let body = read_capped(response, 100).await.unwrap();
+        assert_eq!((body.bytes.as_slice(), body.truncated), (b"0123456789".as_slice(), false));
+        assert_eq!(body.content_type, "text/plain");
+
+        let port = body_server(HEAD, &[b'a'; 4096], true).await;
+        let response = client.get(format!("http://127.0.0.1:{port}/")).send().await.unwrap();
+        let body = read_capped(response, 10_000).await.unwrap();
+        assert_eq!((body.bytes.len(), body.truncated), (10_000, true));
+
+        let response = client.get(format!("http://127.0.0.1:{port}/")).send().await.unwrap();
+        let error = read_text_capped(response, 10_000).await.unwrap_err();
+        assert!(error.contains("larger than 10000"), "{error}");
+
+        // The length it declares is enough, before a byte is read.
+        const BIG: &str = "HTTP/1.1 200 OK\r\nContent-Length: 99999999\r\nConnection: close\r\n\r\n";
+        let port = body_server(BIG, b"x", false).await;
+        let response = client.get(format!("http://127.0.0.1:{port}/")).send().await.unwrap();
+        assert!(read_json_capped(response, 1000).await.unwrap_err().contains("larger than"));
+
+        // A failed answer's body is cut at the error limit, not refused.
+        let port = body_server(HEAD, &[b'e'; 4096], true).await;
+        let response = client.get(format!("http://127.0.0.1:{port}/")).send().await.unwrap();
+        assert_eq!(read_error_body(response).await.len(), ERROR_BODY_MAX_BYTES);
     }
 
     #[test]

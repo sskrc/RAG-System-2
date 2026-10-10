@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 30 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 29 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
-| medium | 8 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
+| medium | 7 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
 | low | 22 | — |
 
 出どころで分けると、次のとおり。
@@ -145,21 +145,6 @@ SC-25 の修正で、open_original_file と添付の画像は ImageMagick (変�
 検証 (候補との違いあり): image_copy の呼び手は grep で 3 か所だけ: fs_helpers.rs:1145 (open_original_file、from_file)・attachments.rs:71 (composer の画像、from_bytes)・attachments.rs:131 (添付の画像、from_bytes)。モデルへの画像 (llm_images → prompt.rs:224-238 の tool メッセージの images) を作る所は run_code.rs:443-449・media.rs:1456-1460 (動画のフレーム)・tools.rs:397 (open_original_file の結果) の 3 か所で、run_code だけが image_copy を通らない。run_code.rs:443-449 は figures があり chat_model_supports_images なら run.outputs の is_inline_image を BASE64_STANDARD.encode(&output.bytes) で渡す。code_sandbox.rs:338-357 mime_for は拡張子だけ、210-221 is_image/is_inline_image は mime の前置きだけで、中身は見ない。上限は FS_CODE_SANDBOX_MAX_OUTPUT_FILES 8・MAX_OUTPUT_BYTES 8 MiB (code_sandbox.rs:73-74) だけ。SC-25 の方針 (plan/done/security-review-fixes-2026-10-07.md:217、段 10 の行) は『チャットから LLM に渡す画像は、変換器で再符号化した縮小コピーにする』で run_code の図も対象に読める。prs (security-review-fixes-2026-10-07.md:437・448) が外したと書くのは動画のフレーム (ffmpeg の出力) だけで、run_code の図には触れていない。違い: run_code の経路は AI_CHAT_DIRECT_IMAGE_INPUT (direct_image_input_enabled、fs_helpers.rs:1106) も AI_CHAT_DIRECT_IMAGE_MAX_BYTES も見ないので、管理者が画像の直接入力を切っても run_code の図は渡る (open_original_file 1148 と video_frames media.rs:1441 は見る)。前提はモデルのサーバー (Ollama・llama.cpp) の画像の復号器の任意コード実行なので medium (common.md のそろえ方、SC-25 と同じ)。run_code は input_files が無ければカードにも読み取りにもならない。
 
 元の候補: CHAT-5
-
-### SD-23 LLM の行 (Ollama・OpenAI 互換) の応答の本文は、ストリームの 1 行・内容・raw_chunks も、失敗と非ストリームの本文も、大きさの上限なしに root のバックエンドのメモリへ溜まる
-
-- 攻撃者: 乗っ取られた AI ノード・AI ワーカー
-- 場所: `apps/backend-rs/src/ai_chat/ollama.rs:310-322`、`apps/backend-rs/src/ai_chat/ollama.rs:355-410`、`apps/backend-rs/src/ai_chat/openai.rs:208-240`、`apps/backend-rs/src/common/openai_compat.rs:595-660`、`apps/backend-rs/src/common/openai_compat.rs:908-933`、`apps/backend-rs/src/common/byte_lines.rs:16-26`
-
-ollama_chat_once のストリームは content・thinking・raw_chunks (全行の JSON) を上限なしに積み、ByteLineBuffer は改行が来るまで 1 行を伸ばし続ける。OpenAI 互換の StreamAccumulator も content・reasoning・tool_calls の引数・raw_chunks を上限なしに積む。失敗の応答と非ストリームの応答は response.text() で丸ごと読む。止めるのは INFERENCE_REQUEST_TIMEOUT (600 秒) と利用者の停止だけ。画像の説明 (analyze_image)・task の子・題名づけも同じ道を通る。
-
-影響: 乗っ取られた別ノード (や SC-25 の前提で乗っ取られた Ollama) が、チャットの 1 回の要求に 600 秒間、改行の無い巨大な行か大量の断片を返し続けると、root のバックエンドがメモリを使い切り、全利用者のファイルの API・FUSE ごと止まる (dev では負荷でホストごと落ちた記録がある)。
-
-検証: ollama.rs:304-321 失敗の応答は response.text() を丸ごと format! に入れる。324 非ストリームは response.json() を丸ごと。357-404 ストリームは content.push_str・thinking.push_str・raw_chunks.push(parsed.clone()) を上限なしに積む。common/byte_lines.rs:15-28 ByteLineBuffer::push は改行が来るまで pending を伸ばし続けるので、改行の無い 1 行で上限なく育つ (この間は tx への送信も起きず、利用者側の背圧も効かない)。OpenAI 互換: openai.rs:209-212 失敗は text() を丸ごと、187-195 非ストリームは openai_compat.rs:908-933 chat_completion の text() を丸ごと。ストリームは openai_compat.rs:538 の ByteLineBuffer と 600-660 の StreamAccumulator (reasoning・content・content_chunks・tool_calls の arguments・raw_chunks を push) で上限なし。止めるのは common/http.rs:19 INFERENCE_REQUEST_TIMEOUT (600 秒) と利用者の停止だけで、ai_client_builder (http.rs:62-69) と openai_compat::client (84-98) にも本文の上限は無い。rag-backend.service に MemoryMax は無い (async-setup.sh:4627-4650、Delegate=yes で変換器の cgroup にだけ memory.max)。SD-28 (写真の索引ワーカーの AI ノードの応答と顔の数) とは同じ型 (AI ノードの応答を上限なしに読む) だが、場所 (photo_index_worker.rs) と直す所が違うので重複にはしない。直すときは common/http.rs に上限付きの本文の読みを 1 つ置いて両方で使える。
-
-severity の見直し (low → medium): 乗っ取られた AI ノード (や SC-25 の前提で乗っ取られた Ollama) が root のバックエンドを丸ごと落とせる DoS で、同じ型の SC-14 (変換器の stdout の上限なし) と SD-18 が medium なのにそろえた。境界は越えないので high にはしない。
-
-元の候補: CHAT-10
 
 ### SD-24 顔のクラスタの顔一覧 (ログイン済みと公開共有) は、クラスタの全部の顔で LIMIT/OFFSET を切ってから 1 件ずつ可視性で落とすので、見えない顔の件数と並びの位置が漏れる
 

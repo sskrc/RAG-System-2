@@ -125,7 +125,7 @@ pub(super) async fn pull_model_streaming(
     };
     let status = response.status();
     if !status.is_success() {
-        let body = response.text().await.unwrap_or_default();
+        let body = crate::common::http::read_error_body(response).await;
         let detail = ollama_error_text(&body);
         return Err(if detail.is_empty() {
             format!("ollama pull failed for {model}: HTTP {status}")
