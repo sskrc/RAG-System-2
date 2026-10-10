@@ -349,7 +349,38 @@ mod tests {
         assert!(guard.contains("tcp dport ${port} fib daddr type local meta skuid != { ${uids} } reject with tcp reset"));
         assert!(guard.contains("for user in \"$RAG_INDEX_USER\" caddy ollama; do"));
         let services = script.split("\nwrite_systemd_services() {\n").nth(1).unwrap();
-        assert!(services.contains("\n  write_ollama_guard\n") && services.contains("systemctl restart rag-ollama-guard"));
+        assert!(services.contains("\n  write_ollama_guard\n  start_ollama_guard\n"));
+    }
+
+    /// The guard's table is read by nft on the host's kernel, which may be older
+    /// than the one `destroy table` needs (6.3), and a file that is refused
+    /// loads nothing. The setup loads the table in three statements, looks at
+    /// it afterwards and stops if it is not there, and Ollama needs the unit
+    /// that loads it (security-review-2026-10-10.md SD-92).
+    #[test]
+    fn the_ollama_guard_loads_on_old_kernels_and_is_checked_after() {
+        let script = repo_file("../../async-setup.sh");
+        assert!(
+            script.lines().all(|line| !line.trim_start().starts_with("destroy ")),
+            "an nft statement that an older kernel refuses"
+        );
+        let guard = script.split("\nwrite_ollama_guard() {\n").nth(1).expect("the guard");
+        let guard = &guard[..guard.find("\nstart_ollama_guard() {\n").expect("the loader")];
+        assert!(guard.contains("add table inet rag_ollama_guard\ndelete table inet rag_ollama_guard\ntable inet rag_ollama_guard {"));
+        assert!(guard.contains("ExecStop=-/usr/sbin/nft delete table inet rag_ollama_guard"));
+        // Ollama does not start without it, and not before it.
+        assert!(guard.contains("ollama.service.d/guard.conf"));
+        assert!(guard.contains("Requires=rag-ollama-guard.service\nAfter=rag-ollama-guard.service"));
+        let loader = script.split("\nstart_ollama_guard() {\n").nth(1).expect("the loader");
+        let loader = &loader[..loader.find("\n}\n").unwrap()];
+        assert!(loader.contains("systemctl reload-or-restart rag-ollama-guard ||\n    die "));
+        assert!(loader.contains("nft list table inet rag_ollama_guard") && loader.contains("grep -qF 'reject with tcp reset' ||\n    die "));
+        // On a first setup Ollama is started by install_ollama, ahead of
+        // write_systemd_services: the guard goes in before that start.
+        let install = script.split("\ninstall_ollama() {\n").nth(1).expect("install_ollama");
+        let install = &install[..install.find("\n}\n").unwrap()];
+        let guarded = install.find("  write_ollama_guard\n  start_ollama_guard\n").expect("the guard in install_ollama");
+        assert!(guarded < install.find("systemctl restart ollama").unwrap());
     }
 
     /// Samba locks an account after wrong passwords: through the LXD proxy

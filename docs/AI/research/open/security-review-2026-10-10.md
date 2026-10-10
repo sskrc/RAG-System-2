@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 43 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 42 件。
 
 ## 件数
 
@@ -23,7 +23,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
 | medium | 10 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
-| low | 33 | — |
+| low | 32 | — |
 
 出どころで分けると、次のとおり。
 
@@ -682,20 +682,6 @@ SC-24 の直しの規則は `tcp dport ${port} fib daddr type local meta skuid !
 検証: async-setup.sh:4500-4514: 規則は output のチェインに `tcp dport ${OLLAMA_HOST##*:} fib daddr type local meta skuid != {...} reject` の 1 行だけ。ollama.service (3405-3419)・override.conf (3428-3432)・sandbox.conf (3437-3439、中身は ai_unit_sandbox_lines 4452-4459 の NoNewPrivileges・PrivateTmp・ProtectSystem・ProtectProc・ReadWritePaths・TemporaryFileSystem・BindPaths) に IPAddressDeny・RestrictAddressFamilies・PrivateNetwork は無い。/proc/net/tcp は netns 単位で ProtectProc=invisible に隠されないので、待ち受けのポートは誰でも引ける。runner が 127.0.0.1 の TCP で認証なしに待つことは上流の作りの知識で、0.34.2 では確かめていない。ホストの Ollama 0.30.7 (/usr/local/bin/ollama、別の版) のバイナリには runner の『Port to listen on』の旗・`/load` の経路・`llama-server-cuda` の文字列があり、子のサーバーをポートで起こす作りと合う。runner の /load が読み込みの後も受けるか (LoraPath などで任意のファイルを読ませられるか) は未確認で、受けるなら影響は上がりうる。近い件: SD-47 (AI ノードのゲートウェイ経由の SC-24 の迂回) は根が別。
 
 元の候補: DEPLOY-3
-
-### SD-92 rag-ollama-guard の読み込みに失敗してもセットアップは『完了』と記録して進み、ollama.service はそれを要らないので、表が無いまま Ollama が全 uid に開く (先頭の destroy table は Linux 6.3 未満の核では通らない)
-
-- 攻撃者: サーバー上のローカルの非特権ユーザー
-- 場所: `async-setup.sh:4507-4529`、`async-setup.sh:4851-4856`、`async-setup.sh:3405-3440`、`async-setup.sh:1730-1752`、`async-setup.sh:4918-4925`
-- 既知: SC-24 (直しの効き方)
-
-ollama-guard.nft は先頭が `destroy table inet rag_ollama_guard` で、nft -f は 1 つのトランザクションなので、この行が通らなければ表は 1 行も入らない。destroy は nftables 1.0.8 以上と Linux 6.3 以上の核が要り、LXD のコンテナはホストの核を使う。失敗しても (1) write_systemd_services は run_timed_step の `if "$@"` の中で動くので errexit が効かず、`systemctl restart rag-ollama-guard` の失敗はログの 1 行で終わる。(2) ollama.service は rag-ollama-guard を Requires/BindsTo せず、guard の側の Before= だけなので、再起動の後に guard が落ちても Ollama は起動する。(3) 読み込めたかの確認 (nft list table) も無い。
-
-影響: 核の古いホスト (Ubuntu 22.04 の GA の 5.15、Debian 12 の 6.1 など) や nft の失敗では、SC-24 の uid の絞りが黙って効かず、乗っ取られた変換器以外のローカルのプロセス (rag-ai など) が Ollama のモデルの作成・削除・コピーに届いたままになる。運用者は効いていないことに気づけない。
-
-検証: async-setup.sh:4508 の先頭が `destroy table inet rag_ollama_guard` で、nft -f は 1 つのトランザクションなので 1 行が断られれば表は入らない (destroy は nftables 1.0.8 と核 6.3 以上が要る、上流の知識)。4851-4856 は enable と restart だけで、`nft list table` などの確認は無い。write_systemd_services は workers_container (4925) から run_timed_step の `if "$@"` (1735-1739) の中で呼ばれるので関数の中で errexit が効かず、restart の失敗の後も続き、関数の最後の文 (frontend-dev の if、DEV_MODE でなければ偽で 0) で 0 を返すので、段は『completed』と記録される。ユニット (4516-4529) は Before= だけ、ollama.service (3405-3419) と drop-in に Requires=/BindsTo= は無い (async-setup.sh 全体で Requires=・BindsTo= は 0 件) ので、起動のたびに guard が落ちても Ollama は上がる。加えて初回は install_ollama (3445 で ollama を再起動。run_parallel_setup_phase 3771 から) が write_systemd_services (workers_container 4925) より前に走るので、その間は表が無い (一時的)。dev の核は 6.8 で通る。本番のホストの核は分からない。
-
-元の候補: DEPLOY-4
 
 ### SD-93 dev では SC-79 の後も root が uid 1000 の木を扱い、rag-frontend-dev の root の ExecStartPre の install -d は木の中の symlink をたどって任意のディレクトリを rag-frontend-dev の物にし、セットアップは木の Python と cargo build を root で動かす
 

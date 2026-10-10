@@ -3448,6 +3448,10 @@ EOF
 $(ai_unit_sandbox_lines /usr/share/ollama "$OLLAMA_MODELS" "" "$(ai_unit_hide_lines)")
 EOF
 
+  # The guard goes in before Ollama starts (and Ollama will not start without
+  # it): on a first setup the later write_systemd_services comes after this.
+  write_ollama_guard
+  start_ollama_guard
   systemctl daemon-reload
   systemctl enable ollama >/dev/null 2>&1 || true
   systemctl restart ollama
@@ -4525,10 +4529,18 @@ ai_unit_hide_lines() {
 # index worker, Caddy (the AI gateway) and Ollama itself. IPAddressDeny= in
 # the units cannot: it goes by address, and rag-index and rag-ai reach other
 # services on the loopback. The uids are the ones there when the setup runs.
+#
+# The table is made in three statements (add, delete, define) because
+# "destroy table" is nftables 1.0.8 and Linux 6.3 or newer, and the container
+# runs on the host's kernel: where it is not understood, nothing of the file
+# loaded and Ollama stayed open to everyone, with the setup saying it was done
+# (security-review-2026-10-10.md SD-92). Ollama now needs the guard to start,
+# and the setup looks at the table after loading it.
 write_ollama_guard() {
   if [[ "${INSTALL_OLLAMA:-true}" != "true" ]]; then
     systemctl disable --now rag-ollama-guard >/dev/null 2>&1 || true
-    rm -f /etc/systemd/system/rag-ollama-guard.service /etc/rag-system/ollama-guard.nft
+    rm -f /etc/systemd/system/rag-ollama-guard.service /etc/rag-system/ollama-guard.nft \
+      /etc/systemd/system/ollama.service.d/guard.conf
     return 0
   fi
   local port uids user
@@ -4540,7 +4552,8 @@ write_ollama_guard() {
   done
   install -d -m 0755 /etc/rag-system
   cat >/etc/rag-system/ollama-guard.nft <<EOF
-destroy table inet rag_ollama_guard
+add table inet rag_ollama_guard
+delete table inet rag_ollama_guard
 table inet rag_ollama_guard {
   chain output {
     type filter hook output priority filter; policy accept;
@@ -4557,11 +4570,32 @@ Before=ollama.service rag-backend.service rag-index-worker.service caddy.service
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/sbin/nft -f /etc/rag-system/ollama-guard.nft
-ExecStop=/usr/sbin/nft destroy table inet rag_ollama_guard
+ExecReload=/usr/sbin/nft -f /etc/rag-system/ollama-guard.nft
+ExecStop=-/usr/sbin/nft delete table inet rag_ollama_guard
 
 [Install]
 WantedBy=multi-user.target
 EOF
+  # Ollama does not start without the guard, and not before it.
+  mkdir -p /etc/systemd/system/ollama.service.d
+  cat >/etc/systemd/system/ollama.service.d/guard.conf <<EOF
+[Unit]
+Requires=rag-ollama-guard.service
+After=rag-ollama-guard.service
+EOF
+}
+
+# Loads what write_ollama_guard wrote, and stops the setup if the table is not
+# there afterwards: a oneshot unit that failed, or one that succeeded on a
+# kernel that took the file without the rule, both leave Ollama open.
+start_ollama_guard() {
+  [[ "${INSTALL_OLLAMA:-true}" == "true" ]] || return 0
+  systemctl daemon-reload
+  systemctl enable rag-ollama-guard >/dev/null 2>&1 || true
+  systemctl reload-or-restart rag-ollama-guard ||
+    die "rag-ollama-guard が読み込めません (journalctl -u rag-ollama-guard)。このホストの核か nftables が表を作れないので、Ollama を誰からでも使える状態のままにしないよう止めます"
+  nft list table inet rag_ollama_guard 2>/dev/null | grep -qF 'reject with tcp reset' ||
+    die "nft list table inet rag_ollama_guard に規則がありません。Ollama を誰からでも使える状態のままにしないよう止めます"
 }
 
 # PrivatePIDs=yes (systemd 257) is what keeps the converter broker's runs, which
@@ -4912,11 +4946,7 @@ EOF
   fi
 
   write_ollama_guard
-  systemctl daemon-reload
-  if [[ "${INSTALL_OLLAMA:-true}" == "true" ]]; then
-    systemctl enable rag-ollama-guard >/dev/null 2>&1
-    systemctl restart rag-ollama-guard
-  fi
+  start_ollama_guard
   if [[ "${DEV_MODE:-false}" != "true" ]]; then
     systemctl enable rag-convert.socket
     systemctl restart rag-convert.socket
