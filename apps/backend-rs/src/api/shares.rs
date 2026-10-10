@@ -2020,24 +2020,28 @@ pub fn public_router() -> Router<Arc<ApiState>> {
         .route_layer(axum::middleware::from_fn(crate::common::heavy_read::share_requester_scope))
 }
 
-/// A change to a share made with its password cookie comes from this site's
-/// own pages. The cookie is SameSite=Lax, so a page on another origin of the
-/// same site (another port, a sibling host) had the browser attach it, and a
-/// multipart upload needs no CORS preflight: such a page could upload into a
-/// password-protected share through a visitor who had unlocked it
-/// (security-review-2026-10-07.md SC-41). auth_middleware does the same for
-/// the session cookie (SR-87); these routes are outside it. A request without
-/// the cookie borrows nothing, so it is left to the share's own checks.
+/// A change to a share comes from this site's own pages. The cookie is
+/// SameSite=Lax, so a page on another origin of the same site (another port,
+/// a sibling host) had the browser attach it, and a multipart upload needs no
+/// CORS preflight: such a page could upload into a password-protected share
+/// through a visitor who had unlocked it (security-review-2026-10-07.md
+/// SC-41). auth_middleware does the same for the session cookie (SR-87); these
+/// routes are outside it.
+///
+/// Every change is held to it, whether or not it carries the share's cookie.
+/// It used to look for the cookie by the name in the path, which is the path
+/// as it was sent: a token with a letter written as `%61` found no cookie
+/// there, while the handler (which decodes it) found the share and its
+/// cookie (SD-53). A request without an `Origin` is no page's (the rule of
+/// [`crate::api::util::request_is_from_this_site`]), so scripts and the apps'
+/// own clients are not held back.
 async fn refuse_cross_site_share_change(
     request: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> axum::response::Response {
     use axum::http::Method;
     let changes = !matches!(*request.method(), Method::GET | Method::HEAD | Method::OPTIONS);
-    if changes
-        && carries_share_cookie(request.headers(), request.uri().path())
-        && !crate::api::util::request_is_from_this_site(request.headers())
-    {
+    if changes && !crate::api::util::request_is_from_this_site(request.headers()) {
         tracing::warn!(
             source = "API",
             method = %request.method(),
@@ -2048,23 +2052,6 @@ async fn refuse_cross_site_share_change(
         return (StatusCode::FORBIDDEN, "Cross-origin request refused").into_response();
     }
     next.run(request).await
-}
-
-/// Whether the request carries the unlock cookie of the share its path names.
-fn carries_share_cookie(headers: &axum::http::HeaderMap, path: &str) -> bool {
-    let Some(token) = path
-        .strip_prefix("/api/v1/public/shares/")
-        .and_then(|rest| rest.split('/').next())
-        .filter(|token| !token.is_empty())
-    else {
-        return false;
-    };
-    let name = format!("share_{token}");
-    headers
-        .get_all(axum::http::header::COOKIE)
-        .iter()
-        .filter_map(|value| value.to_str().ok())
-        .any(|cookies| crate::common::util::extract_cookie_value(cookies, &name).is_some())
 }
 
 #[derive(Deserialize)]
@@ -6063,11 +6050,43 @@ mod share_upload_body_tests {
         let (status, read) = send(Some("same-origin"), Some(cookie.clone())).await;
         assert_ne!(status, StatusCode::FORBIDDEN);
         assert!(read);
-        // Without the cookie the share asks for its password, as before.
-        assert_eq!(send(Some("same-site"), None).await, (StatusCode::UNAUTHORIZED, false));
-        // Another share's cookie borrows nothing for this one.
+        // Without the cookie it is held to the same rule (SD-53: the cookie's
+        // name was looked for in the path as sent, which a `%61` in the token
+        // got around) ...
+        assert_eq!(send(Some("same-site"), None).await, (StatusCode::FORBIDDEN, false));
         let other = format!("share_0123456789abcdef0123456789abcd06={}", "x");
-        assert_eq!(send(Some("same-site"), Some(other)).await.0, StatusCode::UNAUTHORIZED);
+        assert_eq!(send(Some("same-site"), Some(other)).await, (StatusCode::FORBIDDEN, false));
+        // ... and from this site, with no cookie, the share asks for its password.
+        assert_eq!(send(Some("same-origin"), None).await, (StatusCode::UNAUTHORIZED, false));
+    }
+
+    /// SD-53: a token written with a percent escape reaches the same share
+    /// in the handler, so it is held to the same-site rule too.
+    #[tokio::test]
+    async fn an_escaped_token_does_not_get_around_the_same_site_rule() {
+        let state = test_state();
+        state
+            .metadata
+            .save_inode(Arc::new(make_inode(2, ROOT_INODE, "drop", FileKind::Directory, 1000)))
+            .unwrap();
+        state.metadata.link_child(ROOT_INODE, "drop", 2).unwrap();
+        let hash = crate::common::util::hash_password("pw");
+        let locked = "0123456789abcdef0123456789abcd0a";
+        state.metadata.create_share(share(locked, true, Some(hash.clone()))).unwrap();
+        let cookie = format!("share_{locked}={}", crate::common::util::sign_access_token(locked, &hash));
+        // "...0a" written "...%30a": the same token once decoded.
+        let escaped = format!("{}%30a", &locked[..31]);
+        for (path_token, expected) in [(locked.to_string(), StatusCode::FORBIDDEN), (escaped, StatusCode::FORBIDDEN)] {
+            let request = axum::http::Request::post(format!("/api/v1/public/shares/{path_token}/upload"))
+                .header(axum::http::header::CONTENT_TYPE, format!("multipart/form-data; boundary={BOUNDARY}"))
+                .header("sec-fetch-site", "same-site")
+                .header(axum::http::header::ORIGIN, "http://other.example:8443")
+                .header(axum::http::header::COOKIE, cookie.clone())
+                .body(Body::from(multipart_body("missing")))
+                .unwrap();
+            let status = crate::api::build_router(state.clone()).oneshot(request).await.unwrap().status();
+            assert_eq!(status, expected, "{path_token}");
+        }
     }
 
     /// Upload `name` holding "hello" to the top of the share.

@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 63 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 62 件。
 
 ## 件数
 
@@ -23,7 +23,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
 | medium | 20 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
-| low | 43 | — |
+| low | 42 | — |
 
 出どころで分けると、次のとおり。
 
@@ -589,20 +589,6 @@ get_link_status は対象の check_visible だけを見て、ルートまでの�
 検証: files.rs:532-546 は対象の check_visible だけ。files.rs:567-578 で parent_id を辿って chain を作り (祖先の check_visible は無い)、files.rs:582-600 で各祖先の list_shares_for_inode を作成者で絞らずに見て、files.rs:602-617 で list_pages の全件から chain に入るものを数える。応答 (files.rs:619-626) は 4 つの真偽値。SR-54 (prs 10-06:366) は見えない対象を 404 にしただけで、返す中身の範囲は変えていない。
 
 元の候補: FILES-10
-
-### SD-53 SC-41 の自サイト検査の層は百分率符号のままのパスから Cookie 名を作るので、トークンの文字を %xx で書いた URL では Cookie を見つけずに素通りし、ハンドラは復号したトークンで解錠の Cookie を認める (WHATWG どおりパスを復号しないブラウザの閲覧者で成り立つ)
-
-- 攻撃者: 共有リンクの受け手
-- 場所: `apps/backend-rs/src/api/shares.rs:1882-1922`、`apps/backend-rs/src/api/shares.rs:2088-2098`、`apps/backend-rs/src/api/shares.rs:899-918`
-- 既知: SC-41 (修正の抜け)
-
-refuse_cross_site_share_change は request.uri().path() (百分率符号のまま) から `/api/v1/public/shares/` の次の区切りを取り、`share_<その文字列>` の Cookie があるときだけ request_is_from_this_site を求める (carries_share_cookie)。一方ハンドラは axum の Path でトークンを受け、axum 0.7 の Path は百分率符号を復号する。トークンの 16 進の 1 文字を %61 のように書いた URL は matchit の `:token` に合い、層は `share_%61…` という名前の Cookie を探して見つけず (検査しない)、ハンドラは復号した本来のトークンで get_share と ensure_share_cookie (`share_<token>` の Cookie) を通る。
-
-影響: SC-41 の前提 (トークンを知り、同一サイトの別オリジンにページを置け、解錠済みの閲覧者がそこを開く) で、パスワード付きの書き込み共有へ作成者の権限でアップロード (overwrite 指定も) できる。SC-41 の修正の効果が無くなる。
-
-検証 (候補との違いあり): 層: shares.rs:1882 で public_router 全体に route_layer。shares.rs:1907-1922 carries_share_cookie は request.uri().path() を strip_prefix して次の区切りをそのまま使い `share_<生の区切り>` で探す。shares.rs:1890-1893 は Cookie が無いと判断すれば request_is_from_this_site を見ない。ハンドラ: shares.rs:2088-2098 upload_public_share_file は axum::extract::Path で token を受ける。axum 0.7.9 (Cargo.lock) の routing/url_params.rs:25 が PercentDecodedStr::new で捕獲を復号 (util.rs:14 percent_decode)。shares.rs:924-946 load_public_share_record → get_share (metadata_store_sqlite.rs:1612-1615 `WHERE token = ?1`、復号後で一致) → shares.rs:899-922 ensure_share_cookie が復号後の `share_<token>` を探して通る。トークンは shares.rs:112 の UUID の 32 文字の 16 進なので全部が非予約文字。URI を書き換える層は無い (api/mod.rs:1054-1068 は merge で前置を剥がさず、NormalizePath・uri_mut は backend に無い: grep)。Caddy: async-setup.sh:3918-3925・3953-3958 の /api/v1/public の handle は uri/rewrite を持たず reverse_proxy するだけ。Go の url.URL は RawPath を保ち EscapedPath で送るので %61 は上流までそのまま届く見込み (Caddy の既定の挙動からの推論、実物で未確認)。テスト (shares.rs:5294) は符号の無いパスだけ。細部の違い: Chromium 系 (Chrome・Edge) の URL の正規化は http(s) のパスの非予約文字 (英数字と -._~) の %xx を送る前に復号する (url_canon_path の UNESCAPE) ので、その閲覧者では層が Cookie を見つけて 403 になる見込み。WHATWG どおり復号しない Firefox・Safari の閲覧者で通る (ブラウザの挙動は知識からで、実機で確かめていない)。また層の他の POST (人物・顔・ディレクトリの JSON) は Json 抽出器が application/json を求め、別オリジンからは preflight が要り CORS が資格情報を許さない (FS_CORS_ALLOWED_ORIGINS が空) ので、実際に通るのは SC-41 と同じ multipart のアップロードだけ。DELETE も preflight が要る。
-
-元の候補: SHARE-1
 
 ### SD-54 管理画面から後で足した fs バックエンドのホストのディレクトリは AI のユニット (rag-ai・rag-index・rag-whisper・rag-convert@) から隠れない。バックエンドの変換器からは、どの fs バックエンドも隠れない (gdrive のキャッシュは root の 0700 なので影響しない)
 
