@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 55 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 53 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
-| medium | 16 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
+| medium | 14 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
 | low | 39 | — |
 
 出どころで分けると、次のとおり。
@@ -132,27 +132,6 @@ SD-28 は、同じ型の SD-23 を検証役が medium に上げたので、取�
 
 ## medium
 
-### SD-15 変換器の uid (3,000,000〜3,004,095) が上限の無い directory_uid_allowed に入る。バックエンドから fork される変換器はマウント名前空間を分けないので、乗っ取られると /mnt/rag (FUSE) で ACL の `*` を得る (SR-61 の退行)。仲介 (rag-convert@) の経路は既定ではマウントの親が隠れて届かない
-
-- 攻撃者: 細工したファイルを置く人
-- 場所: `apps/backend-rs/src/common/directory_accounts.rs:30`、`apps/backend-rs/src/common/directory_accounts.rs:34`、`apps/backend-rs/src/vfs/def.rs:694`、`apps/backend-rs/src/common/converter.rs:87`、`apps/backend-rs/src/common/converter.rs:473`、`async-setup.sh:4620`
-- 既知: SR-61・SC-12。prs security-review-fixes-2026-10-06 の「気づいた別の問題」(ほかのローカルの利用者が FUSE の `*` を読む) の残り: SR-61 で 1000 番台のサービス利用者は外れたが、10000 以上の非ディレクトリ uid が残った
-
-SR-61 で FUSE の `*` は directory_uid_allowed(uid) の uid にだけ効くようにした。ところが directory_uid_allowed は `uid >= start` (既定 10000) と overflow id を見るだけで上限が無い。SC-12 で入った変換器の uid は 3,000,000〜3,004,095 で、この範囲に入る。変換器はバックエンド (root、マウント名前空間なし) から fork し、ネットワーク名前空間だけを分けるので、FUSE のマウント (/mnt/rag、0755、allow_other) がそのまま見える。FUSE の各判定 (is_visible・check_acl・sees_only_through_descendants) は wildcard_applies(req.uid()) を通るので、変換器の uid は「アプリの利用者」として `*` の Read / Write / ゴーストの可視性を得る。systemd の DynamicUser (61184〜65519) も同じく範囲に入る (rag-convert@ は /mnt の親を隠すが、隠せない FS_MOUNT_POINT のときは見える)。
-
-影響: 変換器 (ffmpeg・ImageMagick・exiftool など) を細工したファイルで乗っ取ると、その uid で /mnt/rag を通り、全利用者の `*` に Read のあるファイルを読み、`*` に Write のあるフォルダに書ける (作ったファイルの所有者は 3,000,xxx で、4096 件の一巡後に同じ uid の別の変換器のものになる)。共有リンクのアップロード (アカウントの無い人) から変換が走る場合、未認証からアプリの利用者全員向けのファイルに届く。SC-12 の『変換器ごとに uid を分けて閉じ込める』が FUSE の側で破れている。
-
-検証: uid の判定: directory_accounts.rs:34-35 は `uid != 0 && uid >= start && !matches!(uid, 65_534|65_535|4_294_967_294|u32::MAX)` で上限が無い (start は AUTHENTIK_LDAP_UID_START、既定 10000、20-25)。converter.rs:87-88 の BASE=3_000_000・COUNT=4096 は常にこの範囲に入る。FUSE の側: vfs/def.rs:694-696 wildcard_applies = directory_uid_allowed を、703 is_visible・724-726 sees_only_through_descendants・805-820 check_acl が使い、common/inode.rs:240・286 で `*` を数える。Caller は req.uid() をそのまま持ち (def.rs:69-72)、fuse.rs のディスパッチにも uid の絞り込みは無い。lookup・getattr・access (attr.rs:12-140)・opendir (dir.rs:13-58) は全部この判定。main.rs:929-930 は AllowOther だけで default_permissions が無いので、カーネルはモードを見ずに全部ここへ渡す。管理者にはならない: is_admin_uid (def.rs:674-683) はセッションの集合・getpwuid のグループ・no_auth の 1 uid だけで、プールの uid にはアカウントが無い。
-直接 fork の経路 (Converter): Workspace::create (converter.rs:605-613) が UidLease::take → as_run_uid でプールの uid を使う。pool_is_mapped (102-125) が偽なら rag-convert (システムの uid、範囲外) に戻るが、prs security-review-fixes-2026-10-07.md の SC-12 の節に『dev (LXD、idmap 0〜1e9) では写っている』とあり、テスト a_converter_runs_as_the_converter_user も root ではプールの uid を確かめている。enter (converter.rs:473-507) は cgroup・rlimit・setns(CLONE_NEWNET)・setgroups/setres[ug]id・NO_NEW_PRIVS だけ。CLONE_NEWNS・chroot・pivot_root・landlock・seccomp は backend-rs の中に無い (grep)。rag-backend.service (async-setup.sh:4626-4648) には ProtectSystem・InaccessiblePaths・TemporaryFileSystem・PrivateMounts が無く、4620 のコメントのとおりマウント名前空間を持たない。AppArmor の設定も無い (grep)。よって変換器はホストのマウント表をそのまま見て、0755 の /mnt/rag (ExecStartPre の umask 022) に入れる。
-仲介の経路 (rag-convert@): DynamicUser の uid (61184〜65519) も範囲に入るが、ユニット (async-setup.sh:4757-4805) は ${hide} (4543 の ai_unit_hide_lines、4465-4483) で TemporaryFileSystem=<FS_MOUNT_POINT の親>:ro を持ち、データディレクトリも TemporaryFileSystem で空にする。既定の /mnt/rag には届かない。unit_may_hide (4385-4393) が断る親 (/、/run、/opt/rag-system など) にマウントした構成だけ、警告を出したうえで見える (管理者の設定)。
-他の領域の AUTH-4・CONVERT-6 は同じ欠陥 (同じ根の重複)。SD-61・SD-21 も『バックエンドの変換器にマウント名前空間が無い』根を共有する。
-
-補足 (AUTH-4 から、同じ根の重複としてまとめた): 根は STORAGE-1 と同じ: directory_uid_allowed_from (common/directory_accounts.rs:34-36) は `uid != 0 && uid >= start` と overflow の id だけで上限が無く、CONVERTER_UID_BASE=3_000_000・COUNT=4096 (common/converter.rs:87-88) が範囲に入り、vfs/def.rs:694-696 wildcard_applies がそれを `*` の対象にする。コードの事実は読み直して一致した。AUTH-4 にだけある事実: (1) converter.rs:80-86 のコメントは『they sit above the directory's users and groups』と、UID と GID の開始値 (SC-32 で GID は 2,000,000 から) より上にあることを安全の根拠にしているが、directory_uid_allowed は下限しか見ないので、上にあることがそのまま『利用者』の側に入る理由になっている。(2) `*` に Write のあるフォルダに変換器の uid で作ったファイルは、所有者が誰のアカウントでもない uid になり、FUSE の監査の記録もその uid になる (4096 個を一巡すると別の変換の uid と重なる)。STORAGE-1 の検証の側で確かめること。
-
-補足 (CONVERT-6 から、同じ根の重複としてまとめた): 根は STORAGE-1 と同じ: common/directory_accounts.rs:34-36 は uid >= start で上限が無く、common/converter.rs:87-88 のプールの uid がそこに入り、vfs/def.rs:694-696 wildcard_applies を通る。converter.rs:473-507 enter は cgroup・rlimit・setns(CLONE_NEWNET)・降格・NO_NEW_PRIVS だけで CLONE_NEWNS は無く、/mnt/rag がそのまま見える。CONVERT-6 にしか無い事実: (1) yt-dlp は Converter::with_network (ai_chat/util.rs:416-421) で、converter.rs:533-535 の通り network=true なら空の netns に入らないまま同じプールの uid で動く。この変換器 (と yt-dlp が起こす後処理、SD-20) は FUSE の `*` で読んだ物を、--proxy を使わずに外やループバック・LAN に直接送れる。STORAGE-1 の影響の『読み書き』に『外への持ち出し』が足される。(2) rag-convert@ の DynamicUser (61184〜65519) も範囲に入るが、そのユニットは ${hide} の TemporaryFileSystem で FUSE の親を隠す (async-setup.sh:4804-4805、ai_unit_hide_lines 4466-4475)。隠せない FS_MOUNT_POINT は警告だけ。severity は STORAGE-1 と同じ medium (パーサの欠陥が前提) でよい。
-
-元の候補: STORAGE-1, AUTH-4, CONVERT-6
-
 ### SD-16 変換の仲介のソケットは誰でも繋げ、相手の確認が要求を読み切った後で、読みの期限も 1 回の read ごとなので、ローカルの任意の利用者が 32 本の接続を (1 本 4 時間ずつ、繋ぎ直しで続けて) 握り、索引と文字起こしの変換を全部止められる
 
 - 攻撃者: サーバー上のローカルの非特権ユーザー
@@ -222,20 +201,6 @@ SC-13 は変換器を空の netns に入れ、yt-dlp だけ Converter::with_netw
 検証 (候補との違いあり): ai_chat/util.rs:416-421 は Converter::with_network (common/converter.rs:902-920) で、confined_command_in (516-541) は network=true なら空の netns に入らない (533-535)。uid はプールの uid (workspace.identity)。--proxy は引数だけで、カーネルの側の絞りは nft の Ollama の口 (async-setup.sh:4507-4512) だけ。ai_chat/operations.rs:861-918 の引数に後処理を止める指定 (--fixup never・--no-post-overwrites 等) は無い。違い: 後処理は 2 つの指定のときだけではない。音声は --extract-audio (902-906) で必ず ffprobe・ffmpeg を通る。動画は YTDLP_VIDEO_FORMATS (operations.rs:475) の先頭が 'bv*[...]+ba[...]' なので、--merge-output-format (912、mp4・webm・mkv のときだけ) が無くても、映像と音声が別のときは結合の ffmpeg が走る。m3u8_native の取得の後の修正 (yt-dlp の既定の --fixup detect_or_warn) も ffmpeg を使う。yt-dlp の子の ffmpeg が同じ uid・netns・マウントを継ぐのは通常の fork/exec の動き (yt-dlp の中の起動は dev で見ていない)。SC-48 は取得の外部の downloader を止めたが、後処理の ffmpeg は残る (prs/security-review-fixes-2026-10-07.md:372・374)。
 
 元の候補: CONVERT-7
-
-### SD-21 バックエンドの変換器はホストの /tmp・/var/tmp・/dev/shm に書け、そこに残した物は uid を返しても消えないので、メモリ (tmpfs の課金) やルートのディスクを食い続け、同じ uid の次の借り手からも見える
-
-- 攻撃者: 細工したファイルを置く人
-- 場所: `apps/backend-rs/src/common/converter.rs:743`、`apps/backend-rs/src/common/converter.rs:790`、`apps/backend-rs/src/common/converter.rs:183`、`apps/backend-rs/src/common/converter.rs:442`
-- 既知: SC-12・SC-17
-
-SC-12 は作業場所ごとに uid を貸し、返す前に kill -9 -1 (183-193) と作業場所の削除 (743-779) をする。しかし変換器はバックエンドのマウントの名前空間でホストの全体を見るので、誰でも書ける /tmp・/var/tmp・/dev/shm にも書ける。そこに置いた物は掃除されず、4096 回後に同じ uid を借りた別の作業場所 (他の利用者のファイルの変換) からも、持ち主として読み書きできる。tmpfs (/dev/shm、tmpfs の /tmp) に書いたページは書いた cgroup (converters) に課金されたまま残る。
-
-影響: 乗っ取った変換器 (パーサの欠陥が前提) が /dev/shm や tmpfs の /tmp に数 GB を残すと、converters の cgroup の memory.max が埋まったままになり、以後の全利用者のサムネイル・プレビュー・変換が OOM で落ち続ける (再起動まで)。cgroup が委譲されていなければホストのメモリかルートのディスクを埋める。残した物は後で同じ uid を借りた変換器から読める。
-
-検証: rag-backend.service (async-setup.sh:4625-4646) には PrivateTmp も ProtectSystem も無く、コメント (4620) の通りマウント名前空間を持たない。converter.rs:473-507 enter と 516-541 confined_command_in は CLONE_NEWNS をせず、/tmp 等を差し替えない (HOME・TMPDIR を作業場所にするのは協力的なツール向けの既定だけ)。uid を返す時の掃除は Drop (790-799) の kill_everything_of (183-193、kill -9 -1 as uid) と Workspace::remove (743-779、作業場所の中だけ)、起動時の sweep_workspaces (804-830) も workspace_base の rag-convert-* だけを見る。プールの uid の持ち物を共有の書ける場所から探して消す処理は無い。converters の cgroup (split_cgroup 442-465) は全変換器で 1 つで、memory.max の既定は 8G。RLIMIT_FSIZE は 1 ファイル 128 GiB (363) で、数の上限は無い。補足: /var/tmp はルートのディスクにあるので、残した大きなファイルはメモリでなくディスクを埋め、SQLite の書き込みを含むサーバー全体に効く (再起動でも消えない)。tmpfs (/dev/shm) のページは書いた cgroup に課金されたまま残る (cgroup v2 の memcg の通常の動き。実機では見ていない)。
-
-元の候補: CONVERT-10
 
 ### SD-22 run_code の図は、サンドボックスの中のコードが書いたバイトのまま base64 でモデルのサーバーへ渡り、変換器のコピーを通らない (SC-25 の『チャットから LLM に渡す画像は変換器で再符号化したコピーにする』の抜け)
 

@@ -674,6 +674,13 @@ pub async fn update_config(
             .into_response();
     }
 
+    // The storage the admin set is out of the converters' sight from now on,
+    // not from the next restart (SD-15, SD-54).
+    crate::common::converter_sandbox::hide_from_converters(&crate::common::config::Config {
+        mount_point: state.mount_point.clone(),
+        ..cfg.clone()
+    });
+
     // Same reason as the audit level: the FUSE layer consults this without a
     // remount, so toggling auth here must move the no-auth admin grant with it
     // instead of waiting for the next request through `auth_middleware`

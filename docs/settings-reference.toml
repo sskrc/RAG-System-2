@@ -144,7 +144,7 @@
 ## LDAP ベースDN (sssd/SMB のID解決に使用)
 #AUTHENTIK_LDAP_BASE_DN = "DC=rag,DC=local"
 
-## LDAP が払い出す UID の開始値 (backend はこれより下の uid にログインさせない)
+## LDAP が払い出す UID の開始値 (backend はこれより下の uid にログインさせない。開始値から 100 万までが利用者の範囲で、2000000 を超えると止まる。systemd の動的な uid の 61184〜65519 は範囲から外れ、その番号を持つ利用者はログインできない)
 #AUTHENTIK_LDAP_UID_START = "10000"
 
 ## LDAP が払い出すグループの GID の開始値。利用者の UID の範囲 (AUTHENTIK_LDAP_UID_START から) より 100 万以上上にする (重なると、主グループの番号が管理者グループと同じ利用者が出る)

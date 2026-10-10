@@ -83,9 +83,11 @@ pub const COPY_IN_MAX_BYTES: u64 = 1024 * 1024 * 1024;
 /// running then or later, and wait for them with what it left running
 /// (security-review-2026-10-07.md SC-12). Root may become a uid no account
 /// has; none of these has one, and they sit above the directory's users
-/// (`AUTHENTIK_LDAP_UID_START`) and groups (`AUTHENTIK_LDAP_GID_START`).
-const CONVERTER_UID_BASE: u32 = 3_000_000;
-const CONVERTER_UID_COUNT: u32 = 4096;
+/// (`AUTHENTIK_LDAP_UID_START`, and no further than `DIRECTORY_UID_SPAN`
+/// above it: `directory_uid_allowed` ends there, which keeps an ACL's `*` off
+/// the converters, SD-15) and groups (`AUTHENTIK_LDAP_GID_START`).
+pub(crate) const CONVERTER_UID_BASE: u32 = 3_000_000;
+pub(crate) const CONVERTER_UID_COUNT: u32 = 4096;
 
 /// Which converter uids are taken, and where the next search starts: they
 /// are handed out in turn, so a uid comes back as late as it can.
@@ -468,9 +470,17 @@ fn split_cgroup(base: &Path) -> io::Result<File> {
 /// stdio and working directory: it joins the converters' cgroup when there
 /// is one, none of this process's descriptors survive the exec (the ones
 /// handed over are reopened for it after this), it enters `network` when
-/// given (an empty network namespace), it takes the converters' rlimits,
-/// the identity is dropped for good, and no exec can gain privileges.
-fn enter(become_: Option<&(u32, u32, Vec<u32>)>, network: Option<RawFd>, cgroup: Option<RawFd>) -> io::Result<()> {
+/// given (an empty network namespace), it takes the converters' rlimits, it
+/// gets a mount namespace of its own when `mounts` is given (the FUSE mount
+/// and the data directory out of sight, its workspace for `/tmp`, SD-15 and
+/// SD-21), the identity is dropped for good, and no exec can gain
+/// privileges.
+fn enter(
+    become_: Option<&(u32, u32, Vec<u32>)>,
+    network: Option<RawFd>,
+    cgroup: Option<RawFd>,
+    mounts: Option<&crate::common::converter_sandbox::MountPlan>,
+) -> io::Result<()> {
     if let Some(cgroup) = cgroup {
         // "0": the writer itself. Before anything it could start.
         // SAFETY: write on a descriptor this process holds open, from a
@@ -491,6 +501,11 @@ fn enter(become_: Option<&(u32, u32, Vec<u32>)>, network: Option<RawFd>, cgroup:
         check(unsafe { libc::setns(network, libc::CLONE_NEWNET) })?;
     }
     close_on_exec_from(3)?;
+    if let Some(mounts) = mounts {
+        // While still root: a mount needs the privilege the converter is
+        // about to drop.
+        mounts.enter()?;
+    }
     if let Some((uid, gid, groups)) = become_ {
         // SAFETY: plain system calls; `groups` was allocated before the fork.
         unsafe {
@@ -508,12 +523,22 @@ fn enter(become_: Option<&(u32, u32, Vec<u32>)>, network: Option<RawFd>, cgroup:
 
 /// `program` set up to run as `identity` in `directory`: environment,
 /// working directory and the step into the child (see [`enter`]), in the
-/// empty network namespace unless `network`.
+/// empty network namespace unless `network`. For the helpers this module
+/// runs itself (`rm`, `kill`) in the host's mounts: they run on no file of
+/// a user's, and `/` is not a workspace to bind.
 fn confined_command(program: &OsStr, identity: &Identity, directory: &Path) -> std::process::Command {
-    confined_command_in(program, identity, directory, false)
+    confined_command_in(program, identity, directory, false, false)
 }
 
-fn confined_command_in(program: &OsStr, identity: &Identity, directory: &Path, network: bool) -> std::process::Command {
+/// [`confined_command`] for a converter, `contained`: in a mount namespace
+/// of its own too, when this process is root.
+fn confined_command_in(
+    program: &OsStr,
+    identity: &Identity,
+    directory: &Path,
+    network: bool,
+    contained: bool,
+) -> std::process::Command {
     let mut command = std::process::Command::new(program);
     command.env_clear();
     for (name, value) in crate::common::env::environment_matching(converter_keeps_variable) {
@@ -533,9 +558,15 @@ fn confined_command_in(program: &OsStr, identity: &Identity, directory: &Path, n
     // is about to drop.
     let netns = if network || become_.is_none() { None } else { empty_network() };
     let cgroup = if become_.is_none() { None } else { converters_cgroup() };
+    // Worked out here: the child may make system calls only.
+    let mounts = if contained && become_.is_some() {
+        crate::common::converter_sandbox::MountPlan::for_workspace(directory)
+    } else {
+        None
+    };
     // SAFETY: `enter` makes system calls only, and allocates nothing.
     unsafe {
-        command.pre_exec(move || enter(become_.as_ref(), netns, cgroup));
+        command.pre_exec(move || enter(become_.as_ref(), netns, cgroup, mounts.as_ref()));
     }
     command
 }
@@ -911,7 +942,7 @@ impl Converter {
             },
         };
         Self {
-            command: confined_command_in(program.as_ref(), &workspace.identity, workspace.path(), true),
+            command: confined_command_in(program.as_ref(), &workspace.identity, workspace.path(), true, true),
             workspace: Some(workspace),
             failed: None,
             stdout_max: crate::common::process::DEFAULT_STDOUT_MAX,
@@ -926,7 +957,7 @@ impl Converter {
             return Self::failed(program, io::Error::other("a shared workspace does not cross the converter broker"));
         }
         Self {
-            command: confined_command(program.as_ref(), &workspace.identity, workspace.path()),
+            command: confined_command_in(program.as_ref(), &workspace.identity, workspace.path(), false, true),
             workspace: Some(workspace.clone()),
             failed: None,
             stdout_max: crate::common::process::DEFAULT_STDOUT_MAX,
@@ -1868,5 +1899,177 @@ mod tests {
         assert_eq!(std::fs::read(&target).unwrap(), b"ok");
         assert_eq!(std::fs::read(&elsewhere).unwrap(), b"keep");
         assert!(!std::fs::symlink_metadata(&target).unwrap().file_type().is_symlink());
+    }
+
+    /// SD-15, SD-21: a converter has a mount namespace of its own. What the
+    /// admin and the setup keep out of its sight (the FUSE mount's parent, a
+    /// database file) is covered; what it writes in `/tmp` (here a place
+    /// standing in for it) is its workspace, which goes with it; and the
+    /// host's own mounts are untouched.
+    #[test]
+    fn a_converter_has_mounts_of_its_own() {
+        use crate::common::converter_sandbox::{with_test_view, Hidden};
+        if !root() {
+            return;
+        }
+        // Not in /tmp: a path under what a converter needs is never covered.
+        let world = crate::common::scratch::ScratchPath::directory_in(Path::new("/var/lib"), "rag-sd15-world").unwrap();
+        let open = |path: &Path| std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        open(world.path());
+        let mount_parent = world.path().join("mnt");
+        let mount_point = mount_parent.join("rag");
+        std::fs::create_dir_all(&mount_point).unwrap();
+        open(&mount_parent);
+        open(&mount_point);
+        // What the FUSE mount shows to a uid an ACL's `*` names.
+        std::fs::write(mount_point.join("everyone"), b"readable by all").unwrap();
+        std::fs::set_permissions(mount_point.join("everyone"), std::fs::Permissions::from_mode(0o644)).unwrap();
+        let database = world.path().join("metadata.db");
+        std::fs::write(&database, b"rows").unwrap();
+        std::fs::set_permissions(&database, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let tmp = world.path().join("tmp");
+        std::fs::create_dir(&tmp).unwrap();
+        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o1777)).unwrap();
+        std::fs::write(tmp.join("left-by-the-last"), b"left over").unwrap();
+        std::fs::set_permissions(tmp.join("left-by-the-last"), std::fs::Permissions::from_mode(0o666)).unwrap();
+
+        // Without a view of its own, a converter sees the host's mounts.
+        let mut command = Converter::new("sh");
+        command.args(["-c", &format!("cat {}", mount_point.join("everyone").display())]);
+        assert_eq!(command.run_blocking(LIMIT).unwrap().stdout, b"readable by all");
+
+        let hidden = Hidden { dirs: vec![mount_parent.clone()], files: vec![database.clone()] };
+        with_test_view(hidden, vec![tmp.clone()], || {
+            let workspace = Workspace::new().unwrap();
+            let mut command = Converter::in_workspace("sh", &workspace);
+            command.args([
+                "-c",
+                &format!(
+                    "ls -A {parent}; echo ---; cat {point}/everyone 2>&1; echo ---; cat {db}; echo ---; ls -A {tmp}; echo ---; printf kept > {tmp}/made; ls -A {tmp}; echo ---; grep -c ' {parent} ' /proc/self/mountinfo",
+                    parent = mount_parent.display(),
+                    point = mount_point.display(),
+                    db = database.display(),
+                    tmp = tmp.display(),
+                ),
+            ]);
+            let output = command.run_blocking(LIMIT).unwrap();
+            let printed = String::from_utf8_lossy(&output.stdout).to_string();
+            let parts: Vec<&str> = printed.split("---\n").collect();
+            assert_eq!(parts.len(), 6, "{printed}{}", text(&output));
+            assert_eq!(parts[0], "", "the mount's parent is empty: {printed}");
+            assert!(parts[1].contains("No such file"), "the mount is out of sight: {printed}");
+            assert_eq!(parts[2], "", "the database reads empty: {printed}");
+            // The place is the workspace: not what the host has there.
+            assert!(!parts[3].contains("left-by-the-last"), "{printed}");
+            assert!(parts[4].contains("made") && !parts[4].contains("left-by-the-last"), "{printed}");
+            assert_eq!(parts[5].trim(), "1", "covered by one mount: {printed}");
+            // What it wrote is in its workspace, as its own.
+            assert_eq!(workspace.read("made", 64).unwrap(), b"kept");
+        });
+        // The host's side is as it was.
+        assert_eq!(std::fs::read(mount_point.join("everyone")).unwrap(), b"readable by all");
+        assert_eq!(std::fs::read(&database).unwrap(), b"rows");
+        assert!(tmp.join("left-by-the-last").exists() && !tmp.join("made").exists());
+        let mountinfo = std::fs::read_to_string("/proc/self/mountinfo").unwrap();
+        assert!(!mountinfo.contains(&mount_parent.display().to_string()), "this process's mounts are untouched");
+    }
+
+    /// SD-15: what a converter needs is never covered, nor anything that
+    /// holds it, nor `/`; the workspace's own directory either.
+    #[test]
+    fn what_a_converter_needs_is_not_covered() {
+        use crate::common::converter_sandbox::{hidden_for, Hidden};
+        let hidden = hidden_for("/mnt/rag", Some(Path::new("/srv/rag-data")), &[], None);
+        assert_eq!(hidden, Hidden { dirs: vec!["/mnt".into(), "/srv/rag-data".into()], files: vec![] });
+        // A mount point straight under `/` covers itself, not the root, and
+        // so does one whose parent holds something the converters need; one
+        // that lies in what they need is left alone.
+        for (mount, covered) in [("/rag", "/rag"), ("/var/lib/rag", "/var/lib/rag"), ("/opt/mnt", "/opt/mnt")] {
+            let hidden = hidden_for(mount, None, &[], None);
+            assert_eq!(hidden.dirs, vec![PathBuf::from(covered)], "{mount}");
+        }
+        for mount in ["/usr/local/rag", "/tmp/rag", "/proc/x"] {
+            assert!(hidden_for(mount, None, &[], None).dirs.is_empty(), "{mount}");
+        }
+        for data in ["/", "/usr", "/opt", "/var/lib", "relative/path"] {
+            assert!(hidden_for("", Some(Path::new(data)), &[], None).dirs.is_empty(), "{data}");
+        }
+    }
+
+    /// SD-21: through the places a converter really writes in (`/tmp`,
+    /// `/var/tmp`, `/dev/shm`), what it leaves lands in its workspace and
+    /// goes with it; the host's directories keep nothing of it.
+    #[test]
+    fn what_a_converter_leaves_in_tmp_goes_with_its_workspace() {
+        use crate::common::converter_sandbox::{scratch_places, with_test_view, Hidden};
+        if !root() {
+            return;
+        }
+        let names = ["rag-sd21-a", "rag-sd21-b", "rag-sd21-c"].map(|name| format!("{name}-{}", uuid::Uuid::new_v4().simple()));
+        let places = scratch_places();
+        assert_eq!(places.len(), 3);
+        let path = with_test_view(Hidden::default(), places.clone(), || {
+            let workspace = Workspace::new().unwrap();
+            let mut command = Converter::in_workspace("sh", &workspace);
+            let writes: Vec<String> = places.iter().zip(&names).map(|(place, name)| format!("printf left > {}/{name}", place.display())).collect();
+            command.args(["-c", &format!("{}; cat /tmp/{}", writes.join("; "), names[1])]);
+            let output = command.run_blocking(LIMIT).unwrap();
+            assert!(output.status.success(), "{}", text(&output));
+            // All three are the one workspace: the last place reads what the
+            // first wrote.
+            assert_eq!(output.stdout, b"left");
+            for name in &names {
+                assert_eq!(workspace.read(name, 16).unwrap(), b"left", "{name}");
+            }
+            workspace.path().to_path_buf()
+        });
+        for (place, name) in places.iter().zip(&names) {
+            assert!(!place.join(name).exists(), "{} reached the host's {}", name, place.display());
+        }
+        assert!(!path.exists(), "the workspace goes with the converter");
+    }
+
+    /// The mounts a converter is given are enough for the tools to work in:
+    /// ffprobe and ffmpeg on a descriptor, ImageMagick through a pipe, each
+    /// with `/tmp` as its workspace and the host's data covered.
+    #[test]
+    fn the_converters_work_in_the_mounts_they_are_given() {
+        use crate::common::converter_sandbox::{scratch_places, with_test_view, Hidden};
+        if !root() || !installed("ffmpeg") || !installed("ffprobe") {
+            skipped("not root, or no ffmpeg");
+            return;
+        }
+        let (dir, _) = closed_directory();
+        let video = dir.path().join("clip.mkv");
+        let made = std::process::Command::new("ffmpeg")
+            .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=64x48:rate=5:duration=2"])
+            .args(["-c:v", "mpeg4", "-f", "matroska"])
+            .arg(&video)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let hidden = Hidden { dirs: vec![PathBuf::from("/srv")], files: vec![] };
+        with_test_view(hidden, scratch_places(), || {
+            let mut probe = crate::common::ffmpeg::ffprobe(&video);
+            probe.args(["-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1"]);
+            let output = probe.run_blocking(LIMIT).unwrap();
+            let seconds: f64 = String::from_utf8_lossy(&output.stdout).trim().parse().unwrap_or_else(|_| panic!("{}", text(&output)));
+            assert!((seconds - 2.0).abs() < 0.3, "{seconds}");
+
+            let mut frame = crate::common::ffmpeg::ffmpeg();
+            frame.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-ss", "1"]);
+            frame.ffmpeg_input(&video).args(["-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "-"]);
+            let output = frame.run_blocking(LIMIT).unwrap();
+            assert!(output.stdout.starts_with(b"\x89PNG"), "{}", text(&output));
+
+            let Some(program) = ["magick", "convert"].into_iter().find(|program| installed(program)) else {
+                skipped("ImageMagick is not installed");
+                return;
+            };
+            let mut shrink = crate::common::imagemagick::command(program);
+            shrink.args(["png:-", "-resize", "32x24", "png:-"]);
+            let output = shrink.run_blocking_with_input(output.stdout, LIMIT).unwrap();
+            assert!(output.stdout.starts_with(b"\x89PNG"), "{}", text(&output));
+        });
     }
 }

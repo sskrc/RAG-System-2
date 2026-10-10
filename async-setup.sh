@@ -213,7 +213,7 @@ AUTHENTIK_LDAP_PROVIDER_NAME|c|RAG LDAP Provider|LDAP プロバイダ表示名
 AUTHENTIK_LDAP_APP_NAME|c|RAG LDAP|LDAP アプリ表示名
 AUTHENTIK_LDAP_OUTPOST_NAME|c|RAG LDAP Outpost|LDAP outpost 表示名
 AUTHENTIK_LDAP_BASE_DN|cb|DC=rag,DC=local|LDAP ベースDN (sssd/SMB のID解決に使用)
-AUTHENTIK_LDAP_UID_START|cb|10000|LDAP が払い出す UID の開始値 (backend はこれより下の uid にログインさせない)
+AUTHENTIK_LDAP_UID_START|cb|10000|LDAP が払い出す UID の開始値 (backend はこれより下の uid にログインさせない。開始値から 100 万までが利用者の範囲で、2000000 を超えると止まる。systemd の動的な uid の 61184〜65519 は範囲から外れ、その番号を持つ利用者はログインできない)
 AUTHENTIK_LDAP_GID_START|c|2000000|LDAP が払い出すグループの GID の開始値。利用者の UID の範囲 (AUTHENTIK_LDAP_UID_START から) より 100 万以上上にする (重なると、主グループの番号が管理者グループと同じ利用者が出る)
 AUTHENTIK_LDAP_BIND_USERNAME|c|ldap-bind|sssd が使う LDAP バインドユーザー
 AUTHENTIK_LDAP_SEARCH_MODE|c|direct|LDAP 検索モード
@@ -830,6 +830,11 @@ source_config() {
   # 番号と同じ利用者が、OS の上でその一員になる (SC-32)。グループは利用者の上に置く。
   if ! [[ "$AUTHENTIK_LDAP_UID_START" =~ ^[0-9]+$ && "$AUTHENTIK_LDAP_GID_START" =~ ^[0-9]+$ ]]; then
     die "AUTHENTIK_LDAP_UID_START / AUTHENTIK_LDAP_GID_START は数で指定してください"
+  fi
+  # 利用者の UID の範囲は、開始値から 100 万まで。変換器の uid (3000000 から) は
+  # その上に置く。範囲に入ると、ACL の `*` が変換器に効いてしまう (SD-15)。
+  if (( AUTHENTIK_LDAP_UID_START > 2000000 )); then
+    die "AUTHENTIK_LDAP_UID_START=${AUTHENTIK_LDAP_UID_START} は大きすぎます。2000000 以下にしてください (変換器の uid が 3000000 から始まり、その上に置く必要があります)"
   fi
   if (( AUTHENTIK_LDAP_GID_START < AUTHENTIK_LDAP_UID_START + 1000000 )); then
     die "AUTHENTIK_LDAP_GID_START=${AUTHENTIK_LDAP_GID_START} は利用者の UID の範囲と重なります。AUTHENTIK_LDAP_UID_START (${AUTHENTIK_LDAP_UID_START}) より 100 万以上大きくしてください"
@@ -4620,12 +4625,16 @@ EOF
   # run_code's code and inputs are made 0644 for the sandbox's uid 65534 on
   # the run's own mount, and the FUSE mount point (and any directory made on
   # the way to it, here and in the backend) is 0755 for Samba and the host's
-  # users. No mount namespace: the FUSE mount it makes has to be seen by
-  # everyone (security-review-2026-10-06.md SR-16). The converters it starts
-  # on uploaded files run with rag-convert's groups, handed the files as
-  # descriptors, with a workspace of their own each (ensure_converter_user,
-  # SR-44), as a uid of that workspace's own above 3000000 (no account: root
-  # may become it; security-review-2026-10-07.md SC-12).
+  # users. No mount namespace for the backend itself: the FUSE mount it makes
+  # has to be seen by everyone (security-review-2026-10-06.md SR-16). The
+  # converters it starts on uploaded files run with rag-convert's groups,
+  # handed the files as descriptors, with a workspace of their own each
+  # (ensure_converter_user, SR-44), as a uid of that workspace's own above
+  # 3000000 (no account: root may become it; security-review-2026-10-07.md
+  # SC-12), and each in a mount namespace of its own: the FUSE mount's parent,
+  # the data directory and the storage are covered, and the workspace is its
+  # /tmp, /var/tmp and /dev/shm (common/converter_sandbox.rs,
+  # security-review-2026-10-10.md SD-15, SD-21).
   cat >/etc/systemd/system/rag-backend.service <<EOF
 [Unit]
 Description=RAG System Backend

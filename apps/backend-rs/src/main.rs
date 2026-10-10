@@ -406,6 +406,14 @@ fn main() {
     // single-user operator needs to be an admin there too (common::no_auth).
     fs::common::no_auth::set_auth_disabled(!config.auth_enabled.unwrap_or(false));
 
+    // What the converters this process starts do not see: the FUSE mount, the
+    // data directory and the storage (security-review-2026-10-10.md SD-15).
+    // The admin screen sets it again when the configuration is saved.
+    fs::common::converter_sandbox::hide_from_converters(&fs::common::config::Config {
+        mount_point: mountpoint.clone(),
+        ..config.clone()
+    });
+
     let db_type = "sqlite".to_string();
 
     let mut db_paths = Vec::new();
