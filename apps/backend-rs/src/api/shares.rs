@@ -2370,6 +2370,16 @@ pub async fn upload_public_share_file(
             crate::api::upload::cleanup_temp_dir(&temp_dir).await;
             return Err(error);
         }
+        // The body took as long as its sender liked: the folder is read and
+        // the share creator's Write on it asked again before anything is put
+        // in (SD-10).
+        let parent = match crate::api::upload::load_writable_parent(&state, parent.id, owner) {
+            Ok(parent) => Arc::new(parent),
+            Err(error) => {
+                crate::api::upload::cleanup_temp_dir(&temp_dir).await;
+                return Err(error);
+            }
+        };
         // Taken in one conditional update, so parallel uploads cannot both
         // take the last of the share.
         match state.share_uploads.reserve(&share.token, total_size, limits) {

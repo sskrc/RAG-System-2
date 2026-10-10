@@ -151,6 +151,15 @@ pub async fn upload_file(
                 return response.into_response();
             }
 
+            // The body took as long as its sender liked: the folder is read
+            // and its Write asked again before anything is put in it (SD-10).
+            let parent = match load_writable_parent(&state, final_parent_id, uid) {
+                Ok(parent) => parent,
+                Err(response) => {
+                    cleanup_temp_dir(&temp_dir).await;
+                    return response.into_response();
+                }
+            };
             let acl = inherited_acl(&parent);
             let (owner_uid, owner_gid) = resolve_owner(&parent, uid, user_default_gid);
             let rich_metadata =
@@ -663,6 +672,15 @@ pub async fn upload_finish(
             }
         };
 
+    // Joining the chunks took time too: the folder's Write is asked again
+    // before anything is put in it (SD-10).
+    let parent = match load_writable_parent(&state, final_parent_id, uid) {
+        Ok(parent) => parent,
+        Err(response) => {
+            cleanup_temp_dir(&temp_dir).await;
+            return response.into_response();
+        }
+    };
     let acl = inherited_acl(&parent);
     let (owner_uid, owner_gid) = resolve_owner(&parent, uid, user_default_gid);
     let rich_metadata =
@@ -970,7 +988,7 @@ pub(crate) enum UploadTarget {
     Free,
     /// Import under `staging_name` (hidden, same folder), then
     /// [`commit_upload_target`] removes the old item and renames the new one.
-    Replace { existing: u64, staging_name: String },
+    Replace { staging_name: String },
 }
 
 impl UploadTarget {
@@ -1000,7 +1018,6 @@ pub(crate) async fn plan_upload_target(
     // Not derived from `filename`: a long name plus a suffix could pass the
     // 255-byte limit a local backend has.
     Ok(UploadTarget::Replace {
-        existing: existing_ino,
         staging_name: format!(".upload-{}", uuid::Uuid::new_v4()),
     })
 }
@@ -1023,9 +1040,16 @@ fn authorize_replacing(
 }
 
 /// After a successful import, give the new item its name: delete whatever
-/// holds the name now (checked again if it is no longer what was planned),
-/// then rename the staged import. Returns the inode as it now reads. If the
-/// rename fails the upload is still there under its staging name.
+/// holds the name now, then rename the staged import. Returns the inode as it
+/// now reads. If the rename fails the upload is still there under its staging
+/// name.
+///
+/// The body took as long as its sender liked, so what was decided before it
+/// was read is decided again here, whether the name still holds the planned
+/// inode or not: the caller's Write on the folder, and the delete of what
+/// holds the name, contents and all (what was put in the folder meanwhile may
+/// be something the caller cannot see; SD-10). A refusal removes the staged
+/// import, which the caller no longer has the right to leave there.
 pub(crate) async fn commit_upload_target(
     state: &Arc<super::ApiState>,
     target: &UploadTarget,
@@ -1034,17 +1058,24 @@ pub(crate) async fn commit_upload_target(
     uid: u32,
     imported: Arc<Inode>,
 ) -> Result<Arc<Inode>, (StatusCode, String)> {
-    let UploadTarget::Replace {
-        existing,
-        staging_name,
-    } = target
-    else {
+    let UploadTarget::Replace { staging_name } = target else {
         return Ok(imported);
     };
     let internal = |e: String| (StatusCode::INTERNAL_SERVER_ERROR, e);
+    let refuse = |refusal: (StatusCode, String)| {
+        let (state, staging_name, parent_id) = (state.clone(), staging_name.clone(), parent.id);
+        async move {
+            let _ = super::files::delete_name(&state, parent_id, staging_name).await;
+            refusal
+        }
+    };
+    let parent_now = match load_writable_parent(state, parent.id, uid) {
+        Ok(parent_now) => parent_now,
+        Err(refusal) => return Err(refuse(refusal).await),
+    };
     if let Ok(Some(current)) = state.metadata.lookup(parent.id, filename) {
-        if current != *existing {
-            authorize_replacing(state, parent, current, uid)?;
+        if let Err(refusal) = authorize_replacing(state, &parent_now, current, uid) {
+            return Err(refuse(refusal).await);
         }
         super::files::delete_name(state, parent.id, filename.to_string())
             .await
@@ -1535,6 +1566,71 @@ mod overwrite_tests {
             plan_upload_target(&state, &parent, "doc.txt", false, 0).await.err().map(|e| e.0),
             Some(StatusCode::CONFLICT)
         );
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    /// SD-10: what was decided before the body was read is decided again when
+    /// the upload is put in place, even when the name still holds the planned
+    /// inode: a folder that got something its caller cannot see meanwhile is
+    /// not deleted with it, and a folder the caller lost Write on takes
+    /// nothing. A refusal leaves the old item, and no staged import.
+    #[tokio::test]
+    async fn an_overwrite_is_authorized_again_once_the_body_is_in() {
+        let (state, pool) = test_state_with_pool();
+        let source = pool.join("upload-source");
+        std::fs::write(&source, b"body").unwrap();
+        let alice = 1001;
+        let make_dir = |parent: u64, name: &str| {
+            state
+                .metadata
+                .create_directory(parent, name, alice, alice, 0o755, Acl::default())
+                .unwrap()
+                .id
+        };
+        let work = make_dir(ROOT_INODE, "work");
+        let slot = make_dir(work, "slot");
+        let parent_of = |id: u64| (*state.metadata.get_inode(id).unwrap().unwrap()).clone();
+        let stage = |parent: &Inode, target: &UploadTarget| {
+            state
+                .metadata
+                .import_file(parent.id, target.import_name("slot"), &source, alice, alice, 0o644, Acl::default(), None)
+                .unwrap()
+        };
+
+        // Planned over an empty folder; meanwhile bob puts a private file in it.
+        let parent = parent_of(work);
+        let target = plan_upload_target(&state, &parent, "slot", true, alice).await.unwrap();
+        let staged = stage(&parent, &target);
+        state
+            .metadata
+            .import_file(slot, "secret.txt", &source, 1002, 1002, 0o600, Acl::default(), None)
+            .unwrap();
+        let refused = commit_upload_target(&state, &target, &parent, "slot", alice, staged.clone())
+            .await
+            .expect_err("the folder now holds what alice cannot see");
+        assert_eq!(refused.0, StatusCode::FORBIDDEN);
+        assert_eq!(state.metadata.lookup(work, "slot").unwrap(), Some(slot), "the folder stays");
+        assert!(state.metadata.lookup(slot, "secret.txt").unwrap().is_some(), "and so does bob's file");
+        assert!(state.metadata.get_inode(staged.id).unwrap().is_none(), "the staged import is removed");
+
+        // Planned while alice could write the folder; then she cannot.
+        let old = make_dir(work, "doc.txt");
+        let parent = parent_of(work);
+        let target = plan_upload_target(&state, &parent, "doc.txt", true, alice).await.unwrap();
+        let staged = state
+            .metadata
+            .import_file(work, target.import_name("doc.txt"), &source, alice, alice, 0o644, Acl::default(), None)
+            .unwrap();
+        let mut taken = parent_of(work);
+        taken.owner_uid = 1002;
+        taken.mode = 0o755;
+        state.metadata.save_inode(Arc::new(taken)).unwrap();
+        let refused = commit_upload_target(&state, &target, &parent, "doc.txt", alice, staged.clone())
+            .await
+            .expect_err("alice no longer writes the folder");
+        assert!(matches!(refused.0, StatusCode::FORBIDDEN | StatusCode::NOT_FOUND), "{refused:?}");
+        assert_eq!(state.metadata.lookup(work, "doc.txt").unwrap(), Some(old));
+        assert!(state.metadata.get_inode(staged.id).unwrap().is_none());
         let _ = std::fs::remove_dir_all(&pool);
     }
 

@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 60 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 59 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
-| medium | 19 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
+| medium | 18 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
 | low | 41 | — |
 
 出どころで分けると、次のとおり。
@@ -145,20 +145,6 @@ SC-8 の修正の check_document_size は `get_or_insert_text("monaco").len()` (
 検証: editor_collab.rs:347-355 check_document_size は get_or_insert_text("monaco").len() (yrs-0.24.0 types/text.rs:160-162 で Branch::content_len、見える文字数) だけを比べる。apply_doc_updates (editor_collab.rs:700-726) は Update::decode_v1 → apply_update の後にこの検査だけを通し、受け取った updates をそのまま event_tx.send する。yrs-0.24.0 block.rs:508-512 は TypePtr::Named の親を store.get_or_create_type で作るので、別の名前の root 型への項目はそのまま doc に残り、検査に数えられない。既に当てた更新の再送は doc を変えずに検査を通り、全文が DocUpdate として broadcast (容量 512、editor_collab.rs:34) に載る。tokio-1.52.3 sync/broadcast.rs:1712-1718 は全受信者が読むまで slot の値を落とさない。handle_editor_socket の select (editor_collab.rs:1243-1344) は send_json_message の await 中は broadcast_rx.recv を呼ばないので、読まない相手の接続 1 本で 512 通が残る。1 通は 16 MiB まで (editor_collab.rs:1369・1442-1443)、受け取りは接続ごとに 10 秒 400 通・約 32 MiB (editor_collab.rs:357-386) で、接続の本数の上限は無い。保存は monaco の文字列だけを書くので膨らんだ分はファイルに出ない。
 
 元の候補: FILES-5
-
-### SD-10 上書きのアップロードは削除の認可 (中身ごと) を本文を読む前に 1 回だけ取り、取り込みの後は名前が同じ inode を指していれば見直さずに delete_name で再帰に消すので、本文を送る間に他人が入れた見えない物や取り消された権限を見ずに消せる
-
-- 攻撃者: 一般ユーザー
-- 場所: `apps/backend-rs/src/api/upload.rs:929`、`apps/backend-rs/src/api/upload.rs:972`、`apps/backend-rs/src/api/upload.rs:988`、`apps/backend-rs/src/api/upload.rs:60`、`apps/backend-rs/src/api/files.rs:3656`、`apps/backend-rs/src/api/shares.rs:2140`
-- 既知: SC-37 (変換の取り込みの直前の見直し) と同じ型
-
-plan_upload_target は本文を読む前に authorize_unlink(…, with_contents=true) で既存の名前の削除を認可する。commit_upload_target は本文の受け取りと取り込みの後、名前が同じ inode を指していれば authorize_unlink を呼び直さずに delete_name で中身ごと再帰に消す。load_writable_parent も本文の前に 1 回だけ。本文の受け取りには期限が無いので、利用者は空 (または見える物だけ) のフォルダへの上書きを始めて本文を細く送り続け、好きな時に終えられる。その間に他人が入れた自分には見えない物 (authorize_unlink なら『見えない物を含む』で断られる)、sticky で消せない物、親や対象の ACL の取り消しは、commit で見直されない。SC-37 は変換の取り込みの直前に書き込み権を聞くよう直したが、アップロードの取り込みには同じ見直しが無い。
-
-影響: 共有のフォルダに自分のフォルダを持つ利用者が、そこへの上書きのアップロードを先に始めておけば、後で他人がそのフォルダに入れた (自分には見えない) ファイルも、自分の書き込み権が取り消された後でも、本文を送り終えた時点で中身ごと消せる。書き込み権の取り消し後の書き込みも通る。
-
-検証 (候補との違いあり): 単発のアップロード: upload.rs:62 load_writable_parent → upload.rs:72 plan_upload_target (upload.rs:929-950) → authorize_replacing (upload.rs:952-966) が authorize_unlink(with_contents=true) を本文 (upload.rs:103-135) の前に呼ぶ。authorize_unlink (util.rs:318-362) は対象の check_visible と may_take_name_out (sticky) を見て、フォルダなら readdir で全子孫を辿り、見えない子があれば『The folder contains items you cannot see』で断る。commit_upload_target (upload.rs:972-1002) は upload.rs:986-991 で `current != *existing` のときだけ authorize_replacing を呼び直し、同じ inode なら無条件に files.rs:3656-3705 delete_name を呼ぶ。delete_name は readdir の全項目を認可なしに再帰で消す (files.rs:3670-3675)。本文の受け取りに期限は無く (Caddy に timeouts なし)、その間の子孫の追加・ACL の変更・親の書き込み権の取り消しは commit で見直されない。同じ順は公開共有のアップロード (shares.rs:2136-2145 で作成者として plan → shares.rs:2267 commit) にもある。チャンクは upload_finish (upload.rs:578・586 → 644) で plan するので、窓は結合と取り込みの間だけ。細部の違い: finder の『StagedBody の経路も同じ順』は当たらない (plan/commit を呼ぶのは upload.rs:72・187・586・644 と shares.rs:2143・2267 だけ。StagedBody の PUT は中身の差し替えで再帰の削除は無い)。
-
-元の候補: FILES-11
 
 ### SD-11 共同編集のセッションは 1 ファイル 8 MiB までだが本数と合計に上限が無く、upgrade の要求だけで作られて誰も入らなくても 120 秒残るので、多くのファイルに向けて投げ続ければメモリを積める
 
