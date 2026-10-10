@@ -93,7 +93,7 @@ const DRAWS_ITS_OWN_DATA: Readonly<Record<string, string>> = {
 
     // A document rendered inside a sandboxed srcDoc, whose opaque origin
     // cannot resolve a custom property declared out here.
-    [VIEWERS + 'Code/TextEditor.tsx']: 'the error styles inside the TSX preview srcDoc',
+    [VIEWERS + 'Code/tsxPreviewDocument.ts']: 'the error styles inside the TSX preview document',
 
     /* ---- Outside the viewers ------------------------------------------
        Same rule, same reasons. This half of the app was unguarded until
