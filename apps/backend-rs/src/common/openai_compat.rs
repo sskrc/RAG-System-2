@@ -85,6 +85,14 @@ impl Endpoint {
 /// `X-Internal-Token`, and that credential must never reach a third party
 /// (openai-compatible-chat-provider-2026-09-19.md §5). Callers add per-request
 /// timeouts: generation can legitimately take minutes.
+///
+/// Redirects are not followed (security-review-2026-10-10.md SD-72, as SR-67
+/// did for the AI client). The row's server is another node or a provider;
+/// were it taken over, a 3xx would turn the backend's request, chat body
+/// included for a 307/308, at whatever the main node has on its loopback.
+/// The Authorization key is dropped across hosts, but the services there ask
+/// for none. No OpenAI-compatible API redirects its endpoints; a 3xx is now
+/// an HTTP error like any other.
 pub fn client() -> &'static reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT.get_or_init(|| {
@@ -92,6 +100,7 @@ pub fn client() -> &'static reqwest::Client {
             .connect_timeout(Duration::from_secs(10))
             .pool_idle_timeout(Duration::from_secs(60))
             .tcp_keepalive(Duration::from_secs(30))
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .expect("failed to build the OpenAI-compatible HTTP client")
     })
@@ -1415,5 +1424,54 @@ mod tests {
         assert!(acc.is_done());
         let reply = acc.finish();
         assert_eq!((reply.content.as_str(), reply.error.is_none(), reply.raw_chunk_count), ("a", true, 1));
+    }
+
+    /// SD-72: a 3xx from the row's server is the answer, not a way to the
+    /// main node's loopback. The inner server must see no request at all.
+    #[tokio::test]
+    async fn the_client_does_not_follow_a_redirect() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        async fn server(response: String) -> (u16, Arc<AtomicUsize>) {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let hits = Arc::new(AtomicUsize::new(0));
+            let counted = hits.clone();
+            tokio::spawn(async move {
+                while let Ok((mut stream, _)) = listener.accept().await {
+                    counted.fetch_add(1, Ordering::SeqCst);
+                    let response = response.clone();
+                    tokio::spawn(async move {
+                        let mut buffer = [0u8; 4096];
+                        let _ = stream.read(&mut buffer).await;
+                        let _ = stream.write_all(response.as_bytes()).await;
+                        let _ = stream.shutdown().await;
+                    });
+                }
+            });
+            (port, hits)
+        }
+
+        let (inner, inner_hits) = server(
+            "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok".to_string(),
+        )
+        .await;
+        let (outer, _) = server(format!(
+            "HTTP/1.1 307 Temporary Redirect\r\nLocation: http://127.0.0.1:{inner}/api/chat\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        ))
+        .await;
+        let endpoint = Endpoint { base_url: format!("http://127.0.0.1:{outer}/v1"), api_key: None };
+        let error = chat_completion(
+            client(),
+            &endpoint,
+            &json!({"model": "m", "messages": []}),
+            Duration::from_secs(10),
+        )
+        .await
+        .unwrap_err();
+        assert!(error.contains("307"), "{error}");
+        assert_eq!(inner_hits.load(Ordering::SeqCst), 0);
     }
 }

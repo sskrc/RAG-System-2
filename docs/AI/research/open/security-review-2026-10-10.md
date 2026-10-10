@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 29 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 28 件。
 
 ## 件数
 
@@ -23,7 +23,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
 | medium | 7 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
-| low | 22 | — |
+| low | 21 | — |
 
 出どころで分けると、次のとおり。
 
@@ -432,20 +432,6 @@ record_operation_run は (uid, operation_id) を鍵にプロセスの中の 1 �
 検証: followup.rs:31-33 RUN_TTL 1 時間・RUN_CAP 1,000。44-55 record_operation_run は len()>=RUN_CAP なら uid を見ずに min_by_key(at) の鍵を消す。runtime.rs:1602-1651 execute_operation は成否にかかわらず record_operation_run を呼ぶ。鍵は (uid, operation_id) なので、同じカードの再実行 (失敗で restore される) は数を増やさず、増やすには別のカードが要る。カードはチャットのターン (runtime.rs:426) でしか作られず、1 ターン 1 枚 (確認待ちでターンが終わる)。確認待ちの行は safety.rs:18 MAX_PENDING_OPERATIONS_PER_USER=200 で利用者ごと。1 時間に 1,000 ターンは速いモデルなら届く。消えた側の続きのターンは followup.rs:93 で ('error', None) になり『記録が残っていない』と伝わる (操作自体は実行済み)。
 
 元の候補: CHAT-9
-
-### SD-72 OpenAI 互換の行への要求に使う openai_compat::client() はリダイレクトを既定のまま (10 回まで任意のホストとポートへ) 追うので、乗っ取られた別ノードや外部の API が 3xx でバックエンド (root) の要求をメインノードのループバックや内部のネットワークへ曲げられる (SR-67 が ai_client だけを直した)
-
-- 攻撃者: 乗っ取られた AI ノード・AI ワーカー
-- 場所: `apps/backend-rs/src/common/openai_compat.rs:84-98`、`apps/backend-rs/src/common/http.rs:58-70`、`apps/backend-rs/src/ai_chat/openai.rs:186-212`、`apps/backend-rs/src/common/openai_compat.rs:908-933`、`apps/backend-rs/src/workers/rag_index_worker/mod.rs:524`
-- 既知: SR-67 の修正の横 (OpenAI 互換の client)
-
-SR-67 は ai_client_builder に redirect::Policy::none() を入れたが、OpenAI 互換の行 (別ノードの llama-server・外部の API) に送る openai_compat::client() は reqwest の既定 (10 回まで、任意のホストとポートへ) のまま。307/308 なら同じ POST の本文 (会話・読んだファイルの抜粋) を付け直して、302/303 なら GET で、rag-backend (root) の位置からループバックや内部のネットワークへ要求を出す。Authorization は別ホストへの移動で落ちるが、認証の無いループバックのサービスには届く。応答の本文は error_text でエラーとして利用者の画面にも出る。
-
-影響: 別ノードの OpenAI 互換のサーバーや外部の提供元が乗っ取られると、チャットや索引の要求をメインノードのループバックの認証の無いサービス (Ollama・埋め込みサーバーなど、SC-24 の型) へ向けさせ、要求を出させたり応答をエラー文として利用者の画面に出させたりできる。内部トークンは載らないので SR-67 より影響は小さい。
-
-検証: openai_compat.rs:88-97 client() は connect_timeout などだけで redirect の指定が無く、reqwest 0.12.28 の既定 (Policy::default = 10 回) になる。http.rs:62-69 ai_client_builder だけが Policy::none() (SR-67)。この client の使い手: openai.rs:46・79 (analyze_image)・116・189・199 (チャット)、status_payload.rs:24 (/models)・runtime.rs:1368・1377 (死活)、api/service_health.rs:106、workers/rag_index_worker/mod.rs:524 (別プロセスの rag-index)。宛先: 行の URL は管理者の設定 (PATCH /api/v1/internal/config は api/config.rs:438 で is_admin_uid を要求) で、利用者は model_id で行を選ぶだけ。3xx の先を決めるのは応答を返す側 (乗っ取られた別ノードの llama-server・外部の提供元)。送られる物: reqwest の redirect.rs:239-251 remove_sensitive_headers はホストかポートが変わると Authorization (openai_compat.rs:101-113 の bearer_auth の鍵)・Cookie を外すので、行の鍵は別のホストへは付かない。client() は既定のヘッダを持たない (X-Internal-Token は載らない)。tower-http の follow_redirect は 307/308 なら同じ POST と本文 (会話・読んだファイルの抜粋を含むチャットの JSON) を付け直し、301/302/303 は GET にする。届く先: ループバックの Ollama は SC-24 の nftables (async-setup.sh:4502-4512) が uid 0 (バックエンド) を許すので、バックエンドからの 3xx はこの制限の内側に入る。Caddy の admin は unix ソケット (async-setup.sh:4011) で届かない。内部の API は X-Internal-Token が要る。本文は攻撃者が選べず (チャットの JSON)、選べるのはパスとクエリなので、状態を変えられる先は限られる。失敗の応答の本文は openai_compat.rs:762-785 error_text で利用者に出る。SR-67 (内部トークンが付いたまま) が low だったので、それより弱いこれも low。
-
-元の候補: CHAT-11
 
 ### SD-73 読み取り・委任・検索のカードの『常に許可』は行を鍵に含まず、フロントはタブの間ずっと全部の要求に送るので、ある別ノードの行に許した読み取りが、ほかの別ノードの行 (子の行も) にもカード無しで流れる (SR-66 の原則の横)
 
