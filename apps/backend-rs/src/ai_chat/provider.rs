@@ -158,7 +158,14 @@ pub(super) async fn chat_model_supports_images(state: &ApiState, model_id: Optio
 /// (`delegable_rows`): the last resort was every row, a hosted API the user
 /// never chose included, and the picture and the words the model put in the
 /// query went there with no click (security-review-2026-10-07.md SC-54).
-/// When no such row takes images, this fails.
+///
+/// And not a row that asks for each read to be confirmed
+/// (`confirm_reads`), unless it is the selected row itself: another node's
+/// row is one the user wants to say yes to first, a task to it is a card
+/// (`delegation_card`), and a picture with the words the model wrote went to
+/// it with no card at all (security-review-2026-10-10.md SD-68). When no such
+/// row takes images, this fails, and the caller says the image cannot be
+/// described.
 pub(super) async fn resolve_image_model(
     state: &ApiState,
     model_id: Option<&str>,
@@ -179,7 +186,7 @@ pub(super) async fn resolve_image_model(
         .into_iter()
         .chain(delegable_rows(&models, selected.as_ref()))
     {
-        if !candidates.iter().any(|seen| seen.id == row.id) {
+        if !row.confirm_reads && !candidates.iter().any(|seen| seen.id == row.id) {
             candidates.push(row);
         }
     }
@@ -274,5 +281,25 @@ mod image_row_tests {
         assert!(!refused.contains("gpt-4o"), "{refused}");
         let same_api = resolve_image_model(&state, Some("hosted-text")).await.unwrap();
         assert_eq!(same_api.id, "hosted");
+    }
+
+    /// SD-68: a row that asks for each read to be confirmed is not where a
+    /// picture goes when the chat's row cannot take it. The same row without
+    /// the setting is.
+    #[tokio::test]
+    async fn an_image_does_not_go_to_a_row_that_confirms_reads() {
+        let local = json!({"service": "ollama", "url": "http://127.0.0.1:9", "group": "gpu1", "model": "llama3", "id": "local", "chat_default": true});
+        let vision = |confirm: bool| json!({"service": "openai", "url": "http://127.0.0.1:9/v1", "group": "gpu2", "model": "gpt-4o", "id": "vision", "confirm_reads": confirm});
+        let state = state_with_rows(json!([local.clone(), vision(true)]));
+        let refused = resolve_image_model(&state, Some("local")).await.unwrap_err();
+        assert!(refused.contains("no configured model accepts image input"), "{refused}");
+        assert!(!refused.contains("gpt-4o"), "{refused}");
+        let state = state_with_rows(json!([local, vision(false)]));
+        assert_eq!(resolve_image_model(&state, Some("local")).await.unwrap().id, "vision");
+        // The selected row is the user's own pick, whatever it asks.
+        let state = state_with_rows(json!([
+            {"service": "openai", "url": "http://127.0.0.1:9/v1", "group": "gpu2", "model": "gpt-4o", "id": "vision", "chat_default": true, "confirm_reads": true}
+        ]));
+        assert_eq!(resolve_image_model(&state, Some("vision")).await.unwrap().id, "vision");
     }
 }

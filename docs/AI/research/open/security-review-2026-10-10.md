@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 26 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 25 件。
 
 ## 件数
 
@@ -23,7 +23,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
 | medium | 6 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
-| low | 20 | — |
+| low | 19 | — |
 
 出どころで分けると、次のとおり。
 
@@ -362,20 +362,6 @@ tool_reads は READ_TOOLS (12 個)・input_files 付きの run_code・task・MCP
 検証: approval.rs:143-147 tool_reads は reads_storage (READ_TOOLS 235-248 の 12 個と input_files 付きの run_code)・task・mcp__ (web 検索を除く) だけ。編集の道具は無い。親は subagent.rs:798-806、子は subagent.rs:428-435 で tool_reads が真のときだけ has_read を立てる。前のターンも trace_reads (approval.rs:150-158) が同じ tool_reads を使うので、後のターンでも数えない。confirm_reads でない行では prompt.rs:107-123 は何も剥がさないので、edit_file_lines の expected_text の不一致 (fs_helpers.rs:613-617、該当行 600 字)・edit_file_replace の不一致のヒント (fs_helpers.rs:276-281・314-318、600 字) がそのまま tool の結果と workflow_state.failed_calls に入る。web_search 自体も読み取りに数えない (approval.rs:146 の !is_web_search) ので、検索の結果に入れた指示 → 編集の道具の失敗で本文を引用 → その本文で 2 回目の web_search、が同じターンで has_read=false のまま通る (approval.rs:180-183)。前提は safety.rs:148-176 の read 記録 ((uid, パス)・6 時間、どの会話でも) とパスを当てること。補足: 成功した編集・上書きのカードの差分 (preview.diff) は、確認待ちならターンがそこで終わる (runtime.rs:424-470 で tool_result_message の前に return) のでモデルに渡らず、渡るのは full access・常に許可で走ったときだけ。主な経路はエラーの方。
 
 元の候補: CHAT-4
-
-### SD-68 画像の説明の代わりの行 (resolve_image_model) は、読み取りの確認を求める別ノードの行もカード無しに選び、利用者の画像 (変換したコピー) とモデルの書いた query を送る (SC-54 の修正は外部の API だけを外した)
-
-- 攻撃者: 乗っ取られた AI ノード・AI ワーカー
-- 場所: `apps/backend-rs/src/ai_chat/provider.rs:162-199`、`apps/backend-rs/src/ai_chat/subagent.rs:65-76`、`apps/backend-rs/src/ai_chat/fs_helpers.rs:1161-1168`、`apps/backend-rs/src/ai_chat/media.rs:1466-1475`、`apps/backend-rs/src/ai_chat/attachments.rs:52-62`、`apps/backend-rs/src/ai_chat/subagent.rs:546-558`
-- 既知: SC-54 の修正の範囲 (SC-59 の原則との食い違い)
-
-SC-54 の修正は、選んだ行以外の候補を delegable_rows に通した。delegable_rows が外すのは外部の API の行だけで、ほかのノードの行 (confirm_reads は未設定なら有効) は残る。会話の行がこの機械の行で画像を受けず、caption の行が画像を受けない・届かないとき、open_original_file・video_frames・添付の画像の説明は、confirm_reads のほかのノードの行へ、画像 (変換したコピー) とモデルが書いた query (400 字まで) をカード無しで送る。task の委任では同じ行が SC-59 のカードになるのに、画像の説明だけ素通しになる。
-
-影響: SR-25 が想定する乗っ取られた別ノードのモデルが、利用者がローカルの行で開かせた写真・動画のフレームと、モデルが query に詰めた文 (読んだ内容を含めうる) を、読み取りの確認なしに受け取る。caption の行が画像を受けるふつうの構成では 2 段目で止まるので前提は狭い。
-
-検証: provider.rs:162-199 resolve_image_model は選んだ行の次に caption の行と全部の行を delegable_rows に通して候補にし、confirm_reads を見ない。subagent.rs:65-76 delegable_rows は reach()!=HostedApi で絞るだけで、別ノード (RowReach::OtherNode) の行は残る。confirm_reads は未設定なら別ノードの行で有効 (common/config.rs:128-133・342-344)。呼び手は fs_helpers.rs:1163 (open_original_file で会話の行に直接渡せないとき)・media.rs:1469 (vision でない行の video_frames)・attachments.rs:55 (composer と添付の画像) で、どれもカード無しで analyze_image を呼ぶ。会話の行がこの機械の行なら read_confirmation_card (subagent.rs:794、会話の行の confirm_reads だけ) もカードにしない。task の委任なら同じ別ノードの行は subagent.rs:556 で SC-59 のカードになる。前提は『会話の行が画像を受けない』かつ『caption の行が画像を受けないか届かない』かつ『画像を受ける別ノードの行がある』で狭い。caption の行が別ノードでも、索引の時点で同じ画像を受けているので新しく渡るのは query (attachments.rs:195-198 で 400 字) だけ。
-
-元の候補: CHAT-6
 
 ### SD-69 親の行が別ノード (confirm_reads)・task の子がこの機械の行のとき、子の読み取りのカードは子の行の名前で『このモデルに渡す』と出すが、承認した結果は続きのターンで親の行 (別ノード) へ渡る
 
