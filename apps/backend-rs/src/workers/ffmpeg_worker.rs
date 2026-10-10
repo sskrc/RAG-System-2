@@ -4,11 +4,11 @@ use std::path::Path;
 use std::process::Stdio;
 use parking_lot::Mutex;
 use std::sync::Arc;
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::process::Command;
 use tokio_util::sync::CancellationToken;
 
 use crate::common::converter::Converter;
+use crate::common::process::{self, GroupedChild};
 use crate::common::hwaccel::FfmpegHwAccel;
 use crate::common::inode::{Acl, FileKind};
 use crate::common::metadata::MetadataStore;
@@ -62,6 +62,10 @@ pub struct ConversionActivity {
 /// (`$RAG_DATA_DIR/tmp/conversions`): a converted video is as large as its
 /// source, and the RAM-backed /tmp held it until the 24-hour sweep (PA-103).
 const CONVERSION_WORK_KIND: &str = "conversions";
+
+/// The longest line of ffmpeg's `-progress` output that is read (a real one
+/// is a few tens of bytes).
+const PROGRESS_LINE_MAX: usize = 4096;
 
 type ActiveTasks = Arc<Mutex<HashMap<String, (tokio::task::JoinHandle<()>, CancellationToken)>>>;
 
@@ -651,6 +655,10 @@ impl ConversionManager {
         let output_format = crate::common::ffmpeg::output_format_args(format)
             .ok_or_else(|| format!("no output format for .{format}"))?;
         let mut cmd = crate::common::ffmpeg::ffmpeg();
+        // Errors only, and no statistics line: the failure is the end of
+        // stderr (the job reports the last line of it), and what it writes
+        // otherwise grows with the length of the video (SD-18).
+        cmd.args(["-hide_banner", "-loglevel", "error", "-nostats"]);
         cmd.arg("-nostdin");
 
         let hw_mp4_encode = format == "mp4";
@@ -737,57 +745,46 @@ impl ConversionManager {
         let cancelled = || std::io::Error::new(std::io::ErrorKind::Interrupted, "cancelled");
         // The workspace stays until ffmpeg is gone.
         let (cmd, _workspace) = cmd.into_command()?;
-        let mut cmd = Command::from(cmd);
-        // Whatever ends the job's task ends ffmpeg too.
-        cmd.kill_on_drop(true);
-        let mut child = cmd.spawn()?;
-        let stdout = child.stdout.take().unwrap();
-        let stderr = child.stderr.take();
+        // Its own process group, killed when the job ends or is cancelled
+        // (and when this task goes): what ffmpeg started does not outlive it
+        // (SD-18).
+        let mut running = GroupedChild::spawn(Command::from(cmd))?;
+        let stdout = running.take_stdout().expect("the command pipes stdout");
+        // Its end only, where the error is, as every converter's (SC-14): a
+        // converter that a crafted file took over could write without end.
+        let stderr = running.take_stderr();
         let stderr_task = tokio::spawn(async move {
-            let mut text = String::new();
-            if let Some(mut stderr) = stderr {
-                let _ = stderr.read_to_string(&mut text).await;
+            match stderr {
+                Some(stderr) => process::read_tail(stderr).await,
+                None => Vec::new(),
             }
-            text
         });
-        let mut reader = BufReader::new(stdout).lines();
 
-        let progress = async {
-            while let Ok(Some(line)) = reader.next_line().await {
-                let line = line.trim().to_string();
-                if let Some(value) = line.strip_prefix("out_time_us=") {
-                    if let Ok(us) = value.parse::<u64>() {
-                        let current_seconds = us as f64 / 1_000_000.0;
-                        if duration > 0.0 {
-                            let progress = (current_seconds / duration * 100.0).min(99.0) as f32;
-                            let mut jobs_guard = jobs.lock();
-                            if let Some(job) = jobs_guard.get_mut(job_id) {
-                                job.progress = progress;
-                            }
+        // `-progress pipe:1` lines (`key=value`), each cut at the most one
+        // may be: a line with no end is not held in memory.
+        let progress = process::for_each_line(stdout, PROGRESS_LINE_MAX, |line| {
+            let line = line.trim();
+            if let Some(value) = line.strip_prefix("out_time_us=") {
+                if let Ok(us) = value.parse::<u64>() {
+                    let current_seconds = us as f64 / 1_000_000.0;
+                    if duration > 0.0 {
+                        let progress = (current_seconds / duration * 100.0).min(99.0) as f32;
+                        let mut jobs_guard = jobs.lock();
+                        if let Some(job) = jobs_guard.get_mut(job_id) {
+                            job.progress = progress;
                         }
                     }
                 }
-                if line == "progress=end" {
-                    break;
-                }
             }
-        };
-        tokio::select! {
-            _ = progress => {}
-            _ = cancel.cancelled() => {
-                let _ = child.kill().await;
-                return Err(cancelled());
-            }
-        }
-
+        });
         let status = tokio::select! {
-            status = child.wait() => status?,
+            (_, status) = async { tokio::join!(progress, running.wait()) } => status?,
             _ = cancel.cancelled() => {
-                let _ = child.kill().await;
+                running.kill().await;
                 return Err(cancelled());
             }
         };
-        let stderr_text = stderr_task.await.unwrap_or_default();
+        let stderr_text = String::from_utf8_lossy(&stderr_task.await.unwrap_or_default()).into_owned();
         Ok((status, stderr_text))
     }
 
@@ -928,6 +925,8 @@ fn requires_single_frame_image_output(format: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::requires_single_frame_image_output;
+    use std::collections::HashMap;
+    use std::sync::Arc;
 
     /// PA-99: cancelling a running conversion stops ffmpeg and removes what
     /// it had written. (A small source: the suite runs time-limited sandbox
@@ -982,6 +981,95 @@ mod tests {
             .output()
             .unwrap();
         assert!(still_running.stdout.is_empty(), "ffmpeg is still running");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A job's `ConversionJob` for `execute_ffmpeg` to report progress on.
+    fn a_job(id: &str) -> Arc<parking_lot::Mutex<HashMap<String, super::ConversionJob>>> {
+        let job = super::ConversionJob {
+            id: id.to_string(),
+            source: String::new(),
+            target: String::new(),
+            status: super::JobStatus::Running,
+            progress: 0.0,
+            created_at: 0,
+            output_uuid: None,
+            output_filename: None,
+            parent_ino: None,
+            save_to_storage: false,
+            owner_uid: 0,
+        };
+        Arc::new(parking_lot::Mutex::new(HashMap::from([(id.to_string(), job)])))
+    }
+
+    /// A converter running `script` in place of ffmpeg, its stdout and
+    /// stderr piped as the job's are.
+    fn a_script(script: &str) -> crate::common::converter::Converter {
+        let mut command = crate::common::converter::Converter::new("sh");
+        command.args(["-c", script]);
+        command.stdout(std::process::Stdio::piped());
+        command.stderr(std::process::Stdio::piped());
+        command
+    }
+
+    /// SD-18: what ffmpeg writes is read with a cap. stderr keeps its end (the
+    /// error is there); a progress line that never ends is cut, and a good
+    /// line after it is still read; and the job's progress is what the
+    /// `out_time_us` lines say.
+    #[tokio::test]
+    async fn ffmpegs_output_is_read_with_a_cap() {
+        let jobs = a_job("j");
+        let cancel = tokio_util::sync::CancellationToken::new();
+        // 60 MB of stderr and of a line with no end, then the lines that
+        // count.
+        let command = a_script(
+            "head -c 60000000 /dev/zero | tr '\\0' 'e' >&2; printf 'LAST ERROR\\n' >&2; \
+             printf 'out_time_us=2000000\\n'; head -c 60000000 /dev/zero | tr '\\0' 'x'; printf '\\nout_time_us=5000000\\nprogress=end\\n'",
+        );
+        let (status, stderr) = super::ConversionManager::execute_ffmpeg(&jobs, "j", command, 10.0, &cancel).await.unwrap();
+        assert!(status.success());
+        assert!(stderr.len() <= crate::common::process::STDERR_TAIL, "{} bytes", stderr.len());
+        assert!(stderr.trim_end().ends_with("LAST ERROR"));
+        assert!((jobs.lock()["j"].progress - 50.0).abs() < 0.01, "{}", jobs.lock()["j"].progress);
+    }
+
+    /// SD-18: what ffmpeg started goes with it, when it ends and when the
+    /// job is cancelled: a background child holding the pipes does not keep
+    /// the job (nor its slot) waiting, and is gone afterwards.
+    #[tokio::test]
+    async fn what_ffmpeg_started_goes_with_it() {
+        let dir = std::env::temp_dir().join(format!("rag-sd18-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // The converter is another user as root: it writes its pid here.
+        std::fs::set_permissions(&dir, std::os::unix::fs::PermissionsExt::from_mode(0o777)).unwrap();
+        let alive = |pid_file: &std::path::Path| {
+            let pid: i32 = std::fs::read_to_string(pid_file).unwrap().trim().parse().unwrap();
+            // SAFETY: signal 0 only asks whether the process exists.
+            unsafe { libc::kill(pid, 0) == 0 }
+        };
+        // It ends, and leaves a child that holds stdout.
+        let pid_file = dir.join("ended");
+        let jobs = a_job("j");
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let command = a_script(&format!("sleep 60 & echo $! > {}; printf 'progress=end\\n'", pid_file.display()));
+        let started = std::time::Instant::now();
+        let (status, _) = super::ConversionManager::execute_ffmpeg(&jobs, "j", command, 10.0, &cancel).await.unwrap();
+        assert!(status.success() && started.elapsed() < std::time::Duration::from_secs(10), "{:?}", started.elapsed());
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        assert!(!alive(&pid_file), "the child it left is killed when it ends");
+
+        // It is cancelled while it runs, with a child of its own.
+        let pid_file = dir.join("cancelled");
+        let command = a_script(&format!("sleep 60 & echo $! > {}; wait", pid_file.display()));
+        let stop = cancel.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            stop.cancel();
+        });
+        let error = super::ConversionManager::execute_ffmpeg(&jobs, "j", command, 10.0, &cancel).await.unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::Interrupted);
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        assert!(!alive(&pid_file), "the child is killed with the job");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

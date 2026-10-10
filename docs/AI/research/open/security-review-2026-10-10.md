@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 52 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 50 件。
 
 ## 件数
 
@@ -22,8 +22,8 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
-| medium | 14 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
-| low | 38 | — |
+| medium | 13 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
+| low | 37 | — |
 
 出どころで分けると、次のとおり。
 
@@ -160,20 +160,6 @@ SC-16 は whisper-server に鍵が無いので、起動ごとの乱数の --requ
 検証: rag_index_worker/whisper.rs:325-348 で route = 乱数 UUID を --request-path の引数に置き、336 で 127.0.0.1 に待たせる。workers/whisper_service.rs:97・197 も同じ start_server (rag-ai)。/proc/<pid>/cmdline は 0444 で ptrace の検査が無く、forbid_inspection (common/process.rs:45-54 の PR_SET_DUMPABLE 0) は親のワーカーだけで、cmdline には効かない。ProtectProc=invisible (async-setup.sh:4454 ai_unit_sandbox_lines) はユニットの中で作る procfs の見え方を変えるだけで、ホストの /proc から rag-index・rag-ai のプロセスは隠れない。リポジトリに hidepid・subset=pid の指定は 0 件 (grep)。nft はOllama のポートだけを uid で絞る (async-setup.sh:4507-4512)。上流: native-stack/native/whisper.cpp (1.9.1) の examples/server/server.cpp:1163 は request_path + "/load" を持ち、form の model のパスを is_file_exist の後 whisper_init_from_file_with_params で開き、失敗すると exit(1) (1190-1193)。prebuilt の whisper-server (whisper.cpp-rocm/v1.8.4/vulkan・whisper.cpp/v1.9.1/cpu・cuda13.2) にも strings で '/load' と 'model init  failed, no model loaded must exit' がある。prs/security-review-fixes-2026-10-07.md:384 の『経路は同じ uid のプロセスからは見える』は誤りで、全 uid から見える。届く者: ホストの netns と /proc を見るもの (ローカルの利用者、caddy・ollama、setpriv で起こす rag-mcp の MCP サーバー、ネットワークを持つ yt-dlp の変換器 = SD-20)。空の netns のバックエンドの変換器は 127.0.0.1 に届かない。rag-ai の他のサービスは ProtectProc で rag-index の子が見えない。listener_belongs_to (185-196) は答える側の取り違えだけを閉じる。
 
 元の候補: CONVERT-2
-
-### SD-18 変換ジョブの ffmpeg (execute_ffmpeg) は common::process を通らず、stderr を read_to_string で上限なしに、stdout を lines() で 1 行の上限なしに読むので、乗っ取られた ffmpeg が root のバックエンドのメモリを食い潰せる (SC-14 の横の経路)
-
-- 攻撃者: 細工したファイルを置く人
-- 場所: `apps/backend-rs/src/workers/ffmpeg_worker.rs:739`、`apps/backend-rs/src/workers/ffmpeg_worker.rs:749`、`apps/backend-rs/src/workers/ffmpeg_worker.rs:753`、`apps/backend-rs/src/workers/ffmpeg_worker.rs:756`
-- 既知: SC-14
-
-SC-14 は変換器の stdout に上限 (256 MiB)、stderr に末尾 64 KiB を付け、進捗の 1 行を 4 KiB で切る for_each_line を作った。しかし変換ツールの ffmpeg (execute_ffmpeg) は common::process の走らせ方を通らず into_command で自分で spawn し、stderr を read_to_string で全部 String に読み (749)、stdout (-progress pipe:1) を BufReader::lines() で読む (753-756)。lines() は改行の来ない行を伸びるだけ保持する (process.rs:114-117 が直した型そのもの)。期限も無い。
-
-影響: パーサの欠陥で乗っ取った ffmpeg が stderr か改行の無い stdout を流し続けると、root のバックエンドのメモリが尽き、Web・FUSE・WebDAV を含む全体が落ちる (OOM)。乗っ取りが無くても、エラーを大量に出す壊れた動画で stderr が大きく膨らみうる。
-
-検証: workers/ffmpeg_worker.rs:739-743 into_command → tokio Command::from → spawn (process_group も run_capped も無い。common/converter.rs:1201-1212 into_command は Command を返すだけ)。745-751 stderr を read_to_string で全部 String に。753-776 BufReader::lines() の next_line は改行が来るまで伸びる。781-788 child.wait() に期限は無い。prs/security-review-fixes-2026-10-07.md:370 の SC-14 の『どこ』は common/process.rs・converter.rs・thumbnail.rs・ai_chat/util.rs・image_upscale_worker.rs で、ffmpeg_worker.rs は入っていない。加えて、変換の本体の引数には -loglevel が無く (621 の -v error は get_duration の ffprobe だけ、941・1002 は試験用)、-nostats も無いので、乗っ取りが無くても info の水準のログと統計の行が変換の長さに比例して溜まる (使うのは 857-866 の最後の 1 行だけ)。rag-backend のユニットに MemoryMax は無い (async-setup.sh の MemoryMax は rag-convert@ の 4801 だけ)。
-
-元の候補: CONVERT-3
 
 ### SD-19 変換ジョブには期限も利用者ごとの数の上限も無く、媒体の枠で最優先なので、認証済みの 1 人が長い変換を枠の数だけ積むと、全員のサムネイル・プレビュー・索引の抽出が止まる
 
@@ -570,20 +556,6 @@ rag-convert@ は DynamicUser=yes・User=rag-convert-run で、同時の実行は
 検証: async-setup.sh:4766-4806 の rag-convert@ は DynamicUser=yes・User=rag-convert-run (4773-4774) で、同時の実行は 1 つの動的な uid を分け合う (4736-4745 のコメント、plan/done/index-worker-converter-broker-2026-10-09.md:57)。互いを隔てるのは PrivatePIDs=yes (4775) で、ProtectProc=invisible (4782) は同じ uid に効かず、PrivateTmp は /proc/<pid>/root・cwd 越しには隔てない (同じ uid で dumpable なら PTRACE_MODE_READ が通り、Yama は attach しか止めない)。LXD_IMAGE は設定で替えられ (177 の既定 ubuntu:26.04)、expected_ubuntu_version (1057-1061) は既存のコンテナとの一致を見るだけで下限は無い。systemd の版の確認も、bin/rag_convert_run.rs・convert_broker.rs::serve での PID 1 の確認も無い (grep)。既定の 26.04 では起きない。
 
 元の候補: CONVERT-11
-
-### SD-63 索引ワーカー・文字起こしサービスの whisper.cpp の CLI は、期限も・プロセスグループの停止も・出力の上限も無い run_command_with_live_logging で動く (SC-14・SC-15 の範囲の外に残った)
-
-- 攻撃者: 細工したファイルを置く人
-- 場所: `apps/backend-rs/src/workers/rag_index_worker/documents.rs:15`、`apps/backend-rs/src/workers/rag_index_worker/documents.rs:42`、`apps/backend-rs/src/workers/rag_index_worker/whisper.rs:575`、`apps/backend-rs/src/workers/rag_index_worker/whisper.rs:583`
-- 既知: SC-14・SC-15
-
-SC-14・SC-15 は子の stdout に上限、stderr を末尾だけ、process_group(0) と期限でグループごと止める形を common::process に作った。whisper.cpp の CLI (whisper.rs:575-583) は common::process を通らず、run_command_with_live_logging (documents.rs:42-79) で spawn し、stdout・stderr を BufReader::lines() で全部 String に積み (15-39)、1 行ずつ tracing に流す。期限は無く、kill_on_drop は子だけを止める。
-
-影響: 乗っ取られた ffmpeg が書いた WAV で whisper.cpp の欠陥を突く (二重の前提) か、whisper.cpp が止まらなくなると、索引ワーカーのメモリとジャーナルを埋め、文字起こしの列を止める。
-
-検証: rag_index_worker/whisper.rs:574-583 は contained(Command::new(bin)) を documents.rs:42-79 run_command_with_live_logging で走らせる。中は spawn → child.wait() (期限なし、process_group なし、kill_on_drop は子だけ) で、collect_logged_output (15-39) は lines() で stdout・stderr を全部 String に積み、各行を tracing::info! に流す。run_command_with_live_logging の使い手はこの 1 か所だけ (grep)。SC-14 の『どこ』(prs/security-review-fixes-2026-10-07.md:370) は common/process.rs・converter.rs・thumbnail.rs・ai_chat/util.rs・image_upscale_worker.rs、SC-15 (369) は documents.rs の pdftotext・soffice を common::process に移しただけで、この関数は残った。呼び手: workers/whisper_service.rs:234・252 (サーバーの失敗・崩れた出力のときの代わり、外側の期限は呼び手の HTTP の 3600 秒 = common/transcription.rs:178 だけで、切断でハンドラが止まるかは確かめていない)、rag_index_worker/ingestion.rs:1191-1196 (子を通らないときの調整役の中)。severity を medium に上げない理由: whisper.cpp の CLI は降格せず親と同じ rag-index・rag-ai の uid・同じユニットで動くので、whisper.cpp で任意のコードを実行できた者は、出力を溢れさせなくても親にシグナルを送って止められる。上限の無さが境界を越える力を足さず、残るのは期限の無さによる止まり (セッションのロックを握ったまま) と堅牢化。
-
-元の候補: CONVERT-12
 
 ### SD-64 stdio の MCP の起動は setpriv で rag-mcp に降りてから /usr/bin/env が環境を消すので、その env の間 (rag-mcp・dumpable=1) は backend.env の秘密を全部 /proc/<pid>/environ に持ち、残った rag-mcp のプロセスから読める (SC-60・SR-69 の抜け)。CONVERT-8 は同じ根
 

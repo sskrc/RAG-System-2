@@ -151,6 +151,60 @@ async fn leader_ends(pid: i32) {
     }
 }
 
+/// A child that this process waits for and may cancel: a runner that is not
+/// `run`, because it reads the child's output as it comes (a conversion's
+/// progress) and stops it on a signal of its own. It starts as the leader of
+/// a group of its own, and ends the way [`run_capped`] does: the group is
+/// killed (at the end, on [`GroupedChild::kill`], or when this is dropped)
+/// while the leader is still not reaped (security-review-2026-10-10.md SD-18,
+/// SD-60).
+pub struct GroupedChild {
+    // Before `child`: dropped first, while the leader is not yet reaped.
+    group: ProcessGroup,
+    child: tokio::process::Child,
+}
+
+impl GroupedChild {
+    /// `command` with its stdout and stderr piped (as the caller set them),
+    /// as the leader of a group of its own, killed when this goes.
+    pub fn spawn(mut command: tokio::process::Command) -> std::io::Result<Self> {
+        use std::os::unix::process::CommandExt;
+        command.as_std_mut().process_group(0);
+        command.kill_on_drop(true);
+        let child = command.spawn()?;
+        let group = ProcessGroup::of(child.id());
+        Ok(Self { group, child })
+    }
+
+    pub fn take_stdout(&mut self) -> Option<tokio::process::ChildStdout> {
+        self.child.stdout.take()
+    }
+
+    pub fn take_stderr(&mut self) -> Option<tokio::process::ChildStderr> {
+        self.child.stderr.take()
+    }
+
+    /// Wait for the child to end; what it started goes with it, so that the
+    /// pipes it left reach their end.
+    pub async fn wait(&mut self) -> std::io::Result<std::process::ExitStatus> {
+        if let Some(pid) = self.group.leader() {
+            leader_ends(pid).await;
+        }
+        self.group.kill();
+        let status = self.child.wait().await;
+        self.group.reaped();
+        status
+    }
+
+    /// Kill the whole group and wait for the leader: when this returns the
+    /// process is gone.
+    pub async fn kill(&mut self) {
+        self.group.kill();
+        let _ = self.child.wait().await;
+        self.group.reaped();
+    }
+}
+
 /// The most a child may write to stdout before it is killed, unless its
 /// caller sets its own ([`run_capped`], [`run_blocking_capped`],
 /// `Converter::limit_stdout`). Both pipes were read whole into memory: a

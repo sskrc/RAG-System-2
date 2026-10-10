@@ -132,6 +132,30 @@ pub(crate) use crate::common::transcription::{
 };
 
 /// Normalize any input media into the mono 16 kHz wav whisper.cpp expects.
+/// The most whisper.cpp's CLI may write to stdout: the transcript, a few
+/// hundred KiB for a long talk. Past it the run is killed (SD-63).
+const WHISPER_STDOUT_MAX: usize = 64 * 1024 * 1024;
+
+/// How long whisper.cpp may run on `wav` (16 kHz, mono, 16-bit, so 32 KB a
+/// second): an hour, and six times the length of the sound. A CPU build is
+/// slower than the sound it hears; one that runs past that has stopped.
+fn whisper_time_limit(wav: &Path) -> Duration {
+    let bytes = std::fs::metadata(wav).map(|meta| meta.len()).unwrap_or(0);
+    let seconds = bytes / (TRANSCRIPTION_SAMPLE_RATE as u64 * 2);
+    Duration::from_secs(3600 + seconds.saturating_mul(6)).min(Duration::from_secs(24 * 3600))
+}
+
+/// whisper.cpp's CLI as the other converters run: as the leader of a process
+/// group that is killed with it, past a time limit, with stdout capped and
+/// stderr (its banner, the timings, the error) kept by its end
+/// (security-review-2026-10-10.md SD-63). A request or task that goes away
+/// takes it with it (PA-104).
+async fn run_whisper_cli(command: Command, limit: Duration) -> Result<std::process::Output, String> {
+    crate::common::process::run_capped(command, limit, WHISPER_STDOUT_MAX)
+        .await
+        .map_err(|error| format!("whisper.cpp {error}"))
+}
+
 pub(super) async fn resample_to_transcription_wav(source_path: &Path, wav_path: &Path) -> Result<(), String> {
     let _permit = crate::workers::media_jobs::acquire(
         crate::workers::media_jobs::MediaJobClass::Index,
@@ -580,7 +604,7 @@ impl WhisperRuntime {
             if self.no_gpu {
                 command.arg("-ng");
             }
-            let completed = match run_command_with_live_logging(&mut command, "whisper.cpp").await {
+            let completed = match run_whisper_cli(command, whisper_time_limit(&wav_path)).await {
                 Ok(completed) => completed,
                 Err(error) => {
                     tracing::warn!(
@@ -1104,6 +1128,58 @@ pub(super) async fn process_whisper_batch(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// SD-63: the CLI's run has a time limit that follows the length of the
+    /// sound, and no more than a day.
+    #[test]
+    fn the_cli_is_given_time_for_the_sound_it_hears() {
+        let dir = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "rag-sd63").unwrap();
+        let wav = dir.path().join("input.wav");
+        assert_eq!(whisper_time_limit(&wav), Duration::from_secs(3600), "no file: the base");
+        // Ten minutes of 16 kHz mono 16-bit.
+        std::fs::File::create(&wav).unwrap().set_len(600 * 32_000).unwrap();
+        assert_eq!(whisper_time_limit(&wav), Duration::from_secs(3600 + 600 * 6));
+        std::fs::File::create(&wav).unwrap().set_len(100 * 3600 * 32_000).unwrap();
+        assert_eq!(whisper_time_limit(&wav), Duration::from_secs(24 * 3600));
+    }
+
+    /// SD-63: whisper.cpp's CLI is run with a time limit, a cap on stdout,
+    /// stderr kept by its end and its whole process group stopped with it:
+    /// not waited on without end, nor read into memory whole.
+    #[tokio::test]
+    async fn the_cli_is_run_with_a_limit_a_cap_and_its_group() {
+        let sh = |script: &str| {
+            let mut command = Command::new("sh");
+            command.args(["-c", script]);
+            command
+        };
+        // A run that writes past the cap is killed.
+        let started = std::time::Instant::now();
+        let error = run_whisper_cli(sh("head -c 100000000 /dev/zero"), Duration::from_secs(60)).await.unwrap_err();
+        assert!(error.contains("wrote more than"), "{error}");
+        assert!(started.elapsed() < Duration::from_secs(20));
+        // One that does not end is killed at its limit, with what it started.
+        let pid_file = std::env::temp_dir().join(format!("rag-sd63-{}", uuid::Uuid::new_v4()));
+        let script = format!("sleep 60 & echo $! > {}; wait", pid_file.display());
+        let started = std::time::Instant::now();
+        let error = run_whisper_cli(sh(&script), Duration::from_millis(500)).await.unwrap_err();
+        assert!(error.contains("timed out"), "{error}");
+        assert!(started.elapsed() < Duration::from_secs(10));
+        let pid: i32 = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        // SAFETY: signal 0 only asks whether the process exists.
+        assert_ne!(unsafe { libc::kill(pid, 0) }, 0, "the child it started is gone");
+        let _ = std::fs::remove_file(&pid_file);
+        // The stderr of one that runs through is its end only.
+        let output = run_whisper_cli(
+            sh("head -c 1000000 /dev/zero >&2; printf 'the error' >&2; printf 'the text'"),
+            Duration::from_secs(60),
+        )
+        .await
+        .unwrap();
+        assert_eq!(output.stdout, b"the text");
+        assert!(output.stderr.len() <= crate::common::process::STDERR_TAIL && output.stderr.ends_with(b"the error"));
+    }
 
     /// SC-16: a whisper-server answers under a path of its start's own
     /// only, and is taken for ready only by its own answer there. Run where
