@@ -167,7 +167,7 @@ pub async fn convert_media(
         }
     }
 
-    let job_id = state.conversion_manager.start_job(
+    let job_id = match state.conversion_manager.start_job(
         source,
         source_media_type,
         target_format,
@@ -176,7 +176,12 @@ pub async fn convert_media(
         parent_ino,
         uid,
         save_to_storage,
-    );
+    ) {
+        Ok(job_id) => job_id,
+        // As many as this user (or the server) may have: not started
+        // (security-review-2026-10-10.md SD-19).
+        Err(refused) => return (StatusCode::TOO_MANY_REQUESTS, refused.to_string()).into_response(),
+    };
 
     Json(json!({ "job_id": job_id })).into_response()
 }

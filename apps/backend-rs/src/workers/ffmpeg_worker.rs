@@ -67,6 +67,47 @@ const CONVERSION_WORK_KIND: &str = "conversions";
 /// is a few tens of bytes).
 const PROGRESS_LINE_MAX: usize = 4096;
 
+/// How many conversions one user may have running or waiting, and how many of
+/// them may run at once (the rest wait for their own to end, holding no slot
+/// of the media-job gate), and how many there may be in all. A user could
+/// start as many as they liked, each holding a slot for as long as the video
+/// is long, and the thumbnails, previews and index extraction of everyone
+/// else waited (security-review-2026-10-10.md SD-19).
+const MAX_ACTIVE_JOBS_PER_USER: usize = 8;
+const MAX_RUNNING_JOBS_PER_USER: usize = 2;
+const MAX_ACTIVE_JOBS: usize = 64;
+
+/// Why a conversion was not started.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StartRefused {
+    /// The user has as many running or waiting as they may.
+    TooManyForUser,
+    /// All users together do.
+    Busy,
+}
+
+impl std::fmt::Display for StartRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            StartRefused::TooManyForUser => write!(
+                f,
+                "Too many conversions of yours are running or waiting (at most {MAX_ACTIVE_JOBS_PER_USER}); wait for one to finish or cancel one"
+            ),
+            StartRefused::Busy => write!(f, "The server has as many conversions running or waiting as it takes; try again later"),
+        }
+    }
+}
+
+/// How long a conversion of `duration` seconds of sound or video may run:
+/// half an hour, and twenty times the length (a software encoder is slower
+/// than the sound it writes), a day at most. Past it ffmpeg is stopped, and
+/// the slot is free for the next: a conversion that would not end held it
+/// for good, with no limit but its owner's cancel (SD-19).
+fn conversion_time_limit(duration: f64) -> std::time::Duration {
+    let seconds = if duration.is_finite() && duration > 0.0 { duration } else { 0.0 };
+    std::time::Duration::from_secs_f64((1800.0 + 20.0 * seconds).min(24.0 * 3600.0))
+}
+
 type ActiveTasks = Arc<Mutex<HashMap<String, (tokio::task::JoinHandle<()>, CancellationToken)>>>;
 
 /// Whether `uid` may still write the folder an output goes to. Asked again
@@ -81,6 +122,9 @@ pub struct ConversionManager {
     /// than aborting: aborting dropped the task with ffmpeg still running and
     /// its media slot already free (PA-99).
     active_tasks: ActiveTasks,
+    /// Per user, the places for their conversions to run at once
+    /// ([`MAX_RUNNING_JOBS_PER_USER`]); taken before a media-job slot.
+    user_slots: Arc<Mutex<HashMap<u32, Arc<tokio::sync::Semaphore>>>>,
     metadata: Arc<dyn MetadataStore>,
     event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
 }
@@ -105,6 +149,7 @@ impl ConversionManager {
             jobs: Arc::new(Mutex::new(HashMap::new())),
             write_check: Arc::new(parking_lot::RwLock::new(None)),
             active_tasks: Arc::new(Mutex::new(HashMap::new())),
+            user_slots: Arc::new(Mutex::new(HashMap::new())),
             metadata,
             event_tx,
         }
@@ -162,7 +207,22 @@ impl ConversionManager {
         parent_ino: u64,
         owner_uid: u32,
         save_to_storage: bool,
-    ) -> String {
+    ) -> Result<String, StartRefused> {
+        // The count and the insert under one lock, so that requests at the
+        // same moment cannot each see room.
+        let mut jobs = self.jobs.lock();
+        let waiting_or_running = |status: &JobStatus| matches!(status, JobStatus::Pending | JobStatus::Running);
+        let (mut all, mut mine) = (0, 0);
+        for job in jobs.values().filter(|job| waiting_or_running(&job.status)) {
+            all += 1;
+            mine += usize::from(job.owner_uid == owner_uid);
+        }
+        if mine >= MAX_ACTIVE_JOBS_PER_USER {
+            return Err(StartRefused::TooManyForUser);
+        }
+        if all >= MAX_ACTIVE_JOBS {
+            return Err(StartRefused::Busy);
+        }
         let job_id = uuid::Uuid::new_v4().to_string();
         let source = source_read.path().to_string_lossy().into_owned();
 
@@ -189,10 +249,8 @@ impl ConversionManager {
             owner_uid,
         };
 
-        {
-            let mut jobs = self.jobs.lock();
-            jobs.insert(job_id.clone(), job);
-        }
+        jobs.insert(job_id.clone(), job);
+        drop(jobs);
 
         crate::util::log_event(
             self.metadata.as_ref(),
@@ -229,11 +287,28 @@ impl ConversionManager {
         let metadata = self.metadata.clone();
         let event_tx = self.event_tx.clone();
         let write_check = self.write_check.read().clone();
+        let user_slots = self
+            .user_slots
+            .lock()
+            .entry(owner_uid)
+            .or_insert_with(|| Arc::new(tokio::sync::Semaphore::new(MAX_RUNNING_JOBS_PER_USER)))
+            .clone();
 
         let handle = tokio::spawn(async move {
+            // The user's own turn first: their conversions beyond
+            // `MAX_RUNNING_JOBS_PER_USER` wait here, holding no slot of the
+            // gate for the others (SD-19).
+            let _user_turn = tokio::select! {
+                turn = user_slots.acquire_owned() => turn,
+                _ = task_cancel.cancelled() => {
+                    active_tasks_clone.lock().remove(&job_id_clone);
+                    return;
+                }
+            };
             // Queue for a media slot. The job stays `Pending` (and shows as
             // queued in the UI) until one frees up; conversions outrank the
-            // upload pipeline and the indexers, images outrank everything.
+            // upload pipeline and the indexers, images outrank everything,
+            // though they hold only part of the gate between them.
             // A job cancelled while it waits never takes a slot.
             let _permit = tokio::select! {
                 permit = media_jobs::acquire(job_class(source_media_type)) => permit,
@@ -318,7 +393,7 @@ impl ConversionManager {
             tasks.insert(job_id.clone(), (handle, cancel));
         }
 
-        job_id
+        Ok(job_id)
     }
 
     pub fn cancel_job(&self, job_id: &str) {
@@ -740,6 +815,7 @@ impl ConversionManager {
         job_id: &str,
         cmd: Converter,
         duration: f64,
+        limit: std::time::Duration,
         cancel: &CancellationToken,
     ) -> std::io::Result<(std::process::ExitStatus, String)> {
         let cancelled = || std::io::Error::new(std::io::ErrorKind::Interrupted, "cancelled");
@@ -782,6 +858,15 @@ impl ConversionManager {
             _ = cancel.cancelled() => {
                 running.kill().await;
                 return Err(cancelled());
+            }
+            // Out of time: ffmpeg and what it started are stopped, and the
+            // job's slot is free for the next (SD-19).
+            _ = tokio::time::sleep(limit) => {
+                running.kill().await;
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    format!("the conversion ran longer than {} minutes and was stopped", limit.as_secs() / 60),
+                ));
             }
         };
         let stderr_text = String::from_utf8_lossy(&stderr_task.await.unwrap_or_default()).into_owned();
@@ -832,7 +917,9 @@ impl ConversionManager {
                     .map_err(|error| error.to_string())
                     .and_then(|()| Self::build_ffmpeg_command(&source, file, &format, options.as_ref(), hw))
                 {
-                    Ok(cmd) => Self::execute_ffmpeg(&jobs, &job_id, cmd, duration, cancel).await,
+                    Ok(cmd) => {
+                        Self::execute_ffmpeg(&jobs, &job_id, cmd, duration, conversion_time_limit(duration), cancel).await
+                    }
                     Err(error) => Err(std::io::Error::other(error)),
                 },
                 Err(error) => Err(std::io::Error::new(error.kind(), format!("could not create the output: {error}"))),
@@ -841,6 +928,7 @@ impl ConversionManager {
             if cancel.is_cancelled() {
                 return;
             }
+            let attempt_kind = attempt.as_ref().err().map(std::io::Error::kind);
             let (err_msg, exit_code) = match attempt
             {
                 Ok((status, _)) if status.success() => {
@@ -869,7 +957,10 @@ impl ConversionManager {
                 Err(e) => (e.to_string(), 1),
             };
 
-            if let Some(accel) = hw {
+            // Out of time is not the hardware's doing: no second try, with
+            // the whole limit again (SD-19).
+            let timed_out = matches!(&attempt_kind, Some(std::io::ErrorKind::TimedOut));
+            if let (Some(accel), false) = (hw, timed_out) {
                 hw = None;
                 crate::util::log_event(
                     metadata.as_ref(),
@@ -955,7 +1046,8 @@ mod tests {
             1,
             0,
             false,
-        );
+        )
+        .unwrap();
         let target = manager.get_job(&job_id).unwrap().target;
         // Until ffmpeg is really at work.
         for _ in 0..100 {
@@ -1012,6 +1104,104 @@ mod tests {
         command
     }
 
+    /// SD-19: one user may have only so many conversions running or waiting,
+    /// all users together only so many; a conversion refused is not started
+    /// and counts for nothing; and cancelling one makes room.
+    #[tokio::test]
+    async fn conversions_are_counted_for_each_user_and_in_all() {
+        let state = crate::api::test_support::test_state();
+        let manager = super::ConversionManager::new(state.metadata.clone(), state.event_tx.clone());
+        // Every user's turns are taken, so that what they start waits, as
+        // if their conversions ran for long.
+        let hold = |uid: u32| {
+            let slots = manager
+                .user_slots
+                .lock()
+                .entry(uid)
+                .or_insert_with(|| Arc::new(tokio::sync::Semaphore::new(super::MAX_RUNNING_JOBS_PER_USER)))
+                .clone();
+            slots.try_acquire_many_owned(super::MAX_RUNNING_JOBS_PER_USER as u32).unwrap()
+        };
+        let start = |uid: u32| {
+            manager.start_job(
+                crate::storage::local_read::LocalRead::at(std::path::PathBuf::from("/nonexistent/clip.mp4")),
+                "video",
+                "webm".to_string(),
+                None,
+                "out.webm".to_string(),
+                1,
+                uid,
+                false,
+            )
+        };
+        let turns = hold(7);
+        let mut mine = Vec::new();
+        for _ in 0..super::MAX_ACTIVE_JOBS_PER_USER {
+            mine.push(start(7).unwrap());
+        }
+        assert_eq!(start(7).unwrap_err(), super::StartRefused::TooManyForUser);
+        assert_eq!(manager.get_activity().pending, super::MAX_ACTIVE_JOBS_PER_USER, "the refused one is not started");
+        // Another user is not held up by it.
+        let others = hold(8);
+        assert!(start(8).is_ok());
+        // One cancelled makes room.
+        manager.cancel_job(&mine[0]);
+        assert!(start(7).is_ok());
+        assert_eq!(start(7).unwrap_err(), super::StartRefused::TooManyForUser);
+
+        // All users together: the server's total.
+        let mut held = vec![turns, others];
+        for uid in 100..200 {
+            if manager.get_activity().active >= super::MAX_ACTIVE_JOBS {
+                break;
+            }
+            held.push(hold(uid));
+            for _ in 0..super::MAX_ACTIVE_JOBS_PER_USER {
+                if start(uid).is_err() {
+                    break;
+                }
+            }
+        }
+        assert_eq!(manager.get_activity().active, super::MAX_ACTIVE_JOBS);
+        assert_eq!(start(5000).unwrap_err(), super::StartRefused::Busy);
+        for id in manager.get_all_jobs().iter().map(|job| job.id.clone()).collect::<Vec<_>>() {
+            manager.cancel_job(&id);
+        }
+        drop(held);
+    }
+
+    /// SD-19: how long a conversion may run follows the length of what it
+    /// converts, and ffmpeg is stopped at it, with what it started.
+    #[tokio::test]
+    async fn a_conversion_is_stopped_at_its_limit() {
+        use super::conversion_time_limit as limit;
+        let minutes = |duration: f64| limit(duration).as_secs() / 60;
+        assert_eq!(minutes(0.0), 30, "no length known");
+        assert_eq!(minutes(f64::NAN), 30);
+        assert_eq!(minutes(-5.0), 30);
+        assert_eq!(minutes(600.0), 30 + 200, "ten minutes of video");
+        assert_eq!(limit(1e9), std::time::Duration::from_secs(24 * 3600), "a day at most");
+
+        let dir = std::env::temp_dir().join(format!("rag-sd19-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::os::unix::fs::PermissionsExt::from_mode(0o777)).unwrap();
+        let pid_file = dir.join("child");
+        let jobs = a_job("j");
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let command = a_script(&format!("sleep 60 & echo $! > {}; wait", pid_file.display()));
+        let started = std::time::Instant::now();
+        let error = super::ConversionManager::execute_ffmpeg(&jobs, "j", command, 10.0, std::time::Duration::from_millis(500), &cancel)
+            .await
+            .unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::TimedOut, "{error}");
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        let pid: i32 = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
+        // SAFETY: signal 0 only asks whether the process exists.
+        assert_ne!(unsafe { libc::kill(pid, 0) }, 0, "what it started is gone");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// SD-18: what ffmpeg writes is read with a cap. stderr keeps its end (the
     /// error is there); a progress line that never ends is cut, and a good
     /// line after it is still read; and the job's progress is what the
@@ -1026,7 +1216,7 @@ mod tests {
             "head -c 60000000 /dev/zero | tr '\\0' 'e' >&2; printf 'LAST ERROR\\n' >&2; \
              printf 'out_time_us=2000000\\n'; head -c 60000000 /dev/zero | tr '\\0' 'x'; printf '\\nout_time_us=5000000\\nprogress=end\\n'",
         );
-        let (status, stderr) = super::ConversionManager::execute_ffmpeg(&jobs, "j", command, 10.0, &cancel).await.unwrap();
+        let (status, stderr) = super::ConversionManager::execute_ffmpeg(&jobs, "j", command, 10.0, std::time::Duration::from_secs(60), &cancel).await.unwrap();
         assert!(status.success());
         assert!(stderr.len() <= crate::common::process::STDERR_TAIL, "{} bytes", stderr.len());
         assert!(stderr.trim_end().ends_with("LAST ERROR"));
@@ -1053,7 +1243,7 @@ mod tests {
         let cancel = tokio_util::sync::CancellationToken::new();
         let command = a_script(&format!("sleep 60 & echo $! > {}; printf 'progress=end\\n'", pid_file.display()));
         let started = std::time::Instant::now();
-        let (status, _) = super::ConversionManager::execute_ffmpeg(&jobs, "j", command, 10.0, &cancel).await.unwrap();
+        let (status, _) = super::ConversionManager::execute_ffmpeg(&jobs, "j", command, 10.0, std::time::Duration::from_secs(60), &cancel).await.unwrap();
         assert!(status.success() && started.elapsed() < std::time::Duration::from_secs(10), "{:?}", started.elapsed());
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
         assert!(!alive(&pid_file), "the child it left is killed when it ends");
@@ -1066,7 +1256,7 @@ mod tests {
             tokio::time::sleep(std::time::Duration::from_millis(500)).await;
             stop.cancel();
         });
-        let error = super::ConversionManager::execute_ffmpeg(&jobs, "j", command, 10.0, &cancel).await.unwrap_err();
+        let error = super::ConversionManager::execute_ffmpeg(&jobs, "j", command, 10.0, std::time::Duration::from_secs(60), &cancel).await.unwrap_err();
         assert_eq!(error.kind(), std::io::ErrorKind::Interrupted);
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
         assert!(!alive(&pid_file), "the child is killed with the job");
@@ -1115,7 +1305,7 @@ mod tests {
 
         let state = crate::api::test_support::test_state();
         let manager = super::ConversionManager::new(state.metadata.clone(), state.event_tx.clone());
-        let job_id = manager.start_job(source, "audio", "wav".to_string(), None, "out.wav".to_string(), 1, 0, false);
+        let job_id = manager.start_job(source, "audio", "wav".to_string(), None, "out.wav".to_string(), 1, 0, false).unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
         let job = loop {
             let job = manager.get_job(&job_id).unwrap();
@@ -1198,7 +1388,8 @@ mod tests {
             1,
             2000,
             false,
-        );
+        )
+        .unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
         let error_rows = loop {
             let rows: Vec<_> = state

@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 49 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 48 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
-| medium | 12 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
+| medium | 11 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
 | low | 37 | — |
 
 出どころで分けると、次のとおり。
@@ -145,19 +145,6 @@ SC-16 は whisper-server に鍵が無いので、起動ごとの乱数の --requ
 検証: rag_index_worker/whisper.rs:325-348 で route = 乱数 UUID を --request-path の引数に置き、336 で 127.0.0.1 に待たせる。workers/whisper_service.rs:97・197 も同じ start_server (rag-ai)。/proc/<pid>/cmdline は 0444 で ptrace の検査が無く、forbid_inspection (common/process.rs:45-54 の PR_SET_DUMPABLE 0) は親のワーカーだけで、cmdline には効かない。ProtectProc=invisible (async-setup.sh:4454 ai_unit_sandbox_lines) はユニットの中で作る procfs の見え方を変えるだけで、ホストの /proc から rag-index・rag-ai のプロセスは隠れない。リポジトリに hidepid・subset=pid の指定は 0 件 (grep)。nft はOllama のポートだけを uid で絞る (async-setup.sh:4507-4512)。上流: native-stack/native/whisper.cpp (1.9.1) の examples/server/server.cpp:1163 は request_path + "/load" を持ち、form の model のパスを is_file_exist の後 whisper_init_from_file_with_params で開き、失敗すると exit(1) (1190-1193)。prebuilt の whisper-server (whisper.cpp-rocm/v1.8.4/vulkan・whisper.cpp/v1.9.1/cpu・cuda13.2) にも strings で '/load' と 'model init  failed, no model loaded must exit' がある。prs/security-review-fixes-2026-10-07.md:384 の『経路は同じ uid のプロセスからは見える』は誤りで、全 uid から見える。届く者: ホストの netns と /proc を見るもの (ローカルの利用者、caddy・ollama、setpriv で起こす rag-mcp の MCP サーバー、ネットワークを持つ yt-dlp の変換器 = SD-20)。空の netns のバックエンドの変換器は 127.0.0.1 に届かない。rag-ai の他のサービスは ProtectProc で rag-index の子が見えない。listener_belongs_to (185-196) は答える側の取り違えだけを閉じる。
 
 元の候補: CONVERT-2
-
-### SD-19 変換ジョブには期限も利用者ごとの数の上限も無く、媒体の枠で最優先なので、認証済みの 1 人が長い変換を枠の数だけ積むと、全員のサムネイル・プレビュー・索引の抽出が止まる
-
-- 攻撃者: 一般ユーザー
-- 場所: `apps/backend-rs/src/workers/ffmpeg_worker.rs:234`、`apps/backend-rs/src/workers/ffmpeg_worker.rs:87`、`apps/backend-rs/src/workers/media_jobs.rs:7`、`apps/backend-rs/src/workers/media_jobs.rs:197`、`apps/backend-rs/src/api/convert.rs:170`
-
-start_job は利用者ごとの同時数・待ち数を数えずにジョブを積み、各ジョブは媒体の枠 (コア数の半分、2〜8) を ConvertMedia / ConvertImage の級で取る。この 2 級はサムネイル・プレビュー・索引より常に先に枠を得る。execute_ffmpeg には期限が無く (取り消しは持ち主か管理者だけ)、枠は ffmpeg が終わるまで返らない。
-
-影響: 認証済みの 1 人が、長い (または変換に極端に時間のかかる細工した) 動画の変換を枠の数以上に積むと、その間ほかの全利用者のアップロードのサムネイル・プレビュー、写真と RAG の索引の抽出が止まる。 細工した入力で ffmpeg を乗っ取れれば (medium の前提)、子に stdout を持たせたまま眠らせるだけで進捗の読み (ffmpeg_worker.rs:756、EOF まで待つ) が終わらず、枠は再起動まで返らない。
-
-検証: 作れるのはセッションを持つ一般ユーザー: api/mod.rs:860 の /api/v1/internal/convert は管理者の層が無く、auth_middleware (1503-1700) はセッションの uid を付けるだけ。api/convert.rs:43-170 は check_visible (読めること) と、save_to_storage が真のときだけ親の書き込み権を見て start_job を呼ぶ (save_to_storage=false なら書き込み権も要らない)。数の上限・既存のジョブの数の確認は無い。ffmpeg_worker.rs:151-241 start_job は無条件に積み、234-241 で media_jobs::acquire(job_class) を取って run_ffmpeg を待ち、枠 (_permit) は ffmpeg が終わるまで持つ。execute_ffmpeg (729-792) に timeout は無く、取り消しは load_owned_job (convert.rs:194-204、cancel_job 221-233) の通り持ち主か管理者だけ。media_jobs.rs:8-15・157-166 で ConvertImage・ConvertMedia は Thumbnail・Preview・Index より常に先に枠を得て、級ごとの上限は無い。枠は 189-200 でコア数の半分 (2〜8)。同じ門を thumbnail_worker.rs:181、api/photos/preview.rs:1049・1254・1440、common/process.rs の run_media_command (media_probe・transcription・subtitles)、rag_index_worker/whisper.rs:136 (索引ワーカーは api/mod.rs:594 から借りる) が使う。乗っ取った ffmpeg が stdout を開いたまま眠る場合 (756 の読みが EOF まで待つ) も、枠は持ち主か管理者の取り消しまで返らない (取り消しは 777-779 で子だけを kill)。
-
-元の候補: CONVERT-4
 
 ### SD-20 yt-dlp は SC-13 の例外としてバックエンドのネットワークのまま動き、取ってきた媒体に yt-dlp 自身が起こす ffmpeg (結合・音声の取り出し・修正) も同じ uid・同じネットワークで解析する。中継 (--proxy) は協力的な yt-dlp にだけ効く
 

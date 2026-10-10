@@ -47,6 +47,14 @@ pub enum MediaJobClass {
 }
 
 impl MediaJobClass {
+    /// The conversion tool's classes. They go ahead of everything else for a
+    /// slot, and a conversion runs for as long as the video is long, so they
+    /// may hold only part of the gate (see [`MediaJobGate::convert_cap`],
+    /// security-review-2026-10-10.md SD-19).
+    fn is_conversion(self) -> bool {
+        matches!(self, MediaJobClass::ConvertImage | MediaJobClass::ConvertMedia)
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             MediaJobClass::ConvertImage => "convert_image",
@@ -180,8 +188,22 @@ struct GateState {
     queued: [usize; MediaJobClass::ALL.len()],
 }
 
+impl GateState {
+    /// How many slots conversions hold now.
+    fn converting(&self) -> usize {
+        MediaJobClass::ALL.iter().filter(|class| class.is_conversion()).map(|class| self.running[*class as usize]).sum()
+    }
+}
+
 pub struct MediaJobGate {
     slots: usize,
+    /// The most slots conversions may hold at once, however many are free:
+    /// half the gate, one at least. They outrank the upload pipeline and the
+    /// indexers for a slot, and a long video holds one for hours, so with no
+    /// cap a few of them (one user's, or several users') kept every
+    /// thumbnail, preview and index extraction waiting until they ended
+    /// (SD-19). The rest of the gate is for those.
+    convert_cap: usize,
     state: Mutex<GateState>,
 }
 
@@ -212,6 +234,7 @@ impl MediaJobGate {
     fn new(slots: usize) -> Self {
         Self {
             slots,
+            convert_cap: (slots / 2).max(1),
             state: Mutex::new(GateState {
                 available: slots,
                 ..GateState::default()
@@ -223,7 +246,7 @@ impl MediaJobGate {
     pub async fn acquire(&'static self, class: MediaJobClass) -> MediaJobPermit {
         let (rx, seq) = {
             let mut state = self.state.lock();
-            if state.available > 0 {
+            if state.available > 0 && !(class.is_conversion() && state.converting() >= self.convert_cap) {
                 state.available -= 1;
                 state.running[class as usize] += 1;
                 return MediaJobPermit::local(self, class);
@@ -266,11 +289,25 @@ impl MediaJobGate {
     fn release(&'static self, class: MediaJobClass) {
         let mut state = self.state.lock();
         state.running[class as usize] = state.running[class as usize].saturating_sub(1);
+        // The most urgent waiter the conversions' share lets in: while they
+        // hold all of theirs, a conversion waits for one of them to end, and
+        // the slot goes to the next class. Handed back to the queue after.
+        let mut held_back = Vec::new();
         loop {
             let Some(waiter) = state.waiters.pop() else {
+                for waiter in held_back {
+                    state.waiters.push(waiter);
+                }
                 state.available += 1;
                 return;
             };
+            if waiter.class.is_conversion() && state.converting() >= self.convert_cap {
+                held_back.push(waiter);
+                continue;
+            }
+            for waiter in held_back.drain(..) {
+                state.waiters.push(waiter);
+            }
             state.queued[waiter.class as usize] =
                 state.queued[waiter.class as usize].saturating_sub(1);
             state.running[waiter.class as usize] += 1;
@@ -604,6 +641,48 @@ mod tests {
 
     fn test_gate(slots: usize) -> &'static MediaJobGate {
         Box::leak(Box::new(MediaJobGate::new(slots)))
+    }
+
+    /// SD-19: conversions, which outrank every other class, hold no more
+    /// than half the gate (one at least). The slots they may not take are for
+    /// the thumbnails, previews and index extraction, even while conversions
+    /// wait; and a slot that comes free goes to the next class, not to a
+    /// conversion that is over its share.
+    #[tokio::test]
+    async fn conversions_hold_only_part_of_the_gate() {
+        let wait = |future: &mut std::pin::Pin<Box<dyn std::future::Future<Output = MediaJobPermit>>>| {
+            futures::FutureExt::now_or_never(future.as_mut())
+        };
+        let gate = test_gate(4);
+        assert_eq!(gate.convert_cap, 2);
+        let first = gate.acquire(MediaJobClass::ConvertMedia).await;
+        let second = gate.acquire(MediaJobClass::ConvertImage).await;
+        // A third conversion waits, with two slots free.
+        let mut third: std::pin::Pin<Box<dyn std::future::Future<Output = MediaJobPermit>>> = Box::pin(gate.acquire(MediaJobClass::ConvertMedia));
+        assert!(wait(&mut third).is_none(), "over the conversions' share");
+        assert_eq!(gate.snapshot().queued, 1);
+        // The other classes are not kept waiting behind it.
+        let thumbnail = tokio::time::timeout(Duration::from_secs(1), gate.acquire(MediaJobClass::Thumbnail)).await.expect("a slot for a thumbnail");
+        let index = tokio::time::timeout(Duration::from_secs(1), gate.acquire(MediaJobClass::Index)).await.expect("a slot for the index");
+        assert_eq!(gate.snapshot().running, 4);
+        // A slot freed by a thumbnail goes to a preview that waits, not to
+        // the conversion that is over its share.
+        let mut preview: std::pin::Pin<Box<dyn std::future::Future<Output = MediaJobPermit>>> = Box::pin(gate.acquire(MediaJobClass::Preview));
+        assert!(wait(&mut preview).is_none());
+        drop(thumbnail);
+        let preview = tokio::time::timeout(Duration::from_secs(1), preview).await.expect("the preview gets the slot");
+        assert!(wait(&mut third).is_none(), "the conversion still waits");
+        // One of the conversions ends: the one that waits runs.
+        drop(first);
+        let third = tokio::time::timeout(Duration::from_secs(1), third).await.expect("the conversion runs once one ends");
+        assert_eq!(third.class(), MediaJobClass::ConvertMedia);
+        drop((second, index, preview, third));
+        assert_eq!(gate.snapshot().running, 0);
+
+        // A gate of one slot still lets a conversion run.
+        let one = test_gate(1);
+        assert_eq!(one.convert_cap, 1);
+        drop(one.acquire(MediaJobClass::ConvertMedia).await);
     }
 
     /// PA-203: a lent slot is the gate's slot until given back, a renewal

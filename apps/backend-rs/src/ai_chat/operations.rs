@@ -561,16 +561,19 @@ pub(super) async fn execute_ffmpeg_operation(
             Uuid::new_v4().simple(),
             target_format
         );
-        let job_id = state.conversion_manager.start_job(
-            source_read,
-            source_media_type,
-            target_format.to_string(),
-            ffmpeg_options.clone(),
-            output_filename.clone(),
-            inode.parent_id,
-            uid,
-            true,
-        );
+        let job_id = state
+            .conversion_manager
+            .start_job(
+                source_read,
+                source_media_type,
+                target_format.to_string(),
+                ffmpeg_options.clone(),
+                output_filename.clone(),
+                inode.parent_id,
+                uid,
+                true,
+            )
+            .map_err(|refused| refused.to_string())?;
         lines.push(format!("- {source}"));
         jobs.push(json!({
             "job_id": job_id,
