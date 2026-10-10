@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 1 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/done/security-review-fixes-2026-10-10.md)。94 件を直した。SD-46 だけは行わない (理由は plan の冒頭と SD-46 の節)。
 
 ## 件数
 
@@ -134,7 +134,7 @@ SD-28 は、同じ型の SD-23 を検証役が medium に上げたので、取�
 
 ## low
 
-### SD-46 ログアウト・強制ログアウトの後も、それより前に開いた Collabora の編集画面 (coolwsd の WebSocket) は切られない。SC-27 の sid の検査は coolwsd がホストへ WOPI の要求を送ったときにしか効かない
+### SD-46 [行わない] ログアウト・強制ログアウトの後も、それより前に開いた Collabora の編集画面 (coolwsd の WebSocket) は切られない。SC-27 の sid の検査は coolwsd がホストへ WOPI の要求を送ったときにしか効かない
 
 - 攻撃者: 一般ユーザー
 - 場所: `apps/backend-rs/src/api/wopi.rs:215`、`apps/backend-rs/src/api/wopi.rs:236`、`apps/backend-rs/src/api/auth.rs:1128`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/DocumentPreview.tsx:92`、`async-setup.sh:3878`

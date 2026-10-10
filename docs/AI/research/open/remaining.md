@@ -63,7 +63,7 @@ SQLite の書き込み接続は `Database::writer()` の 1 本なので、誰か
 17 までは 2026-10-05 に閉じた (フロントの `pnpm audit --prod --audit-level high` は 0 件で、CI で失敗扱い)。
 2026-10-06 の精査 (security-review-2026-10-06.md) は 2026-10-07 にすべて直した。ここには、その方針で見送ると決めたもの (38) と、範囲の外に置いたもの (39) を置く。
 同じ日の 2 回目の精査 ([security-review-2026-10-07.md](../done/security-review-2026-10-07.md)、SC-1〜SC-80) は、その文書で扱う。
-2026-10-10 の 3 回目の精査 ([security-review-2026-10-10.md](security-review-2026-10-10.md)、SD-1〜SD-95) も、その文書で扱う。
+2026-10-10 の 3 回目の精査 ([security-review-2026-10-10.md](../done/security-review-2026-10-10.md)、SD-1〜SD-95) も、その文書で扱う。
 
 ## 38. Collabora のクライアントがアプリと同じオリジンで動く
 
@@ -79,6 +79,11 @@ Collabora のクライアントに XSS の欠陥があれば、細工した文�
 **残り**: Collabora を別のオリジン (別のホスト名かポート) で配り、アプリの Cookie が届かないようにする。
 Caddy のサイト、coolwsd の `server_name` と WOPI の許可ホスト、cool.html の data-host、フロントの `collaboraUrl` が変わる。
 構成の変更が大きいので、精査の修正では見送った (方針の「着手前に決めたこと」2)。
+
+**関連 (2026-10-10、SD-46)**: ログアウト・強制ログアウトの後も、それより前に開いた Collabora の編集画面 (coolwsd の WebSocket) は切られない。
+WOPI のトークンの寿命を短くする案は、dev の coolwsd 26.04.4.1 で確かめた結果、効かなかった (CheckFileInfo は開くときだけで、coolwsd は期限を強制せず、401 になった参加者の WebSocket も切らない)。
+切るには `/cool` の WebSocket をバックエンド越しにして、セッションの終わりで切る必要がある。
+上の「別のオリジンで配る」と同じく構成の変更が大きいので、精査の修正では行わなかった ([security-review-2026-10-10.md](../done/security-review-2026-10-10.md) の SD-46)。
 
 ## 39. バックエンド (root) のプロセスの中で、アップロードされたファイルを解析するライブラリ
 
