@@ -133,7 +133,9 @@ tokio::task_local! {
     static TURN_STOP: TurnControl;
 }
 
-/// Runs `turn` where [`turn_stopped`] and [`until_turn_stopped`] see `stop`.
+/// Runs `turn` where [`turn_stopped`] and [`until_turn_stopped`] see `stop`
+/// (a turn with no session to look at; the tests' turns).
+#[cfg(test)]
 pub(super) async fn run_turn_stoppable<F: std::future::Future>(
     stop: tokio_util::sync::CancellationToken,
     turn: F,
