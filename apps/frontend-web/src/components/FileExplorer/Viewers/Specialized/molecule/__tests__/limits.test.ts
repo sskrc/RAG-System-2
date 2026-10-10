@@ -181,8 +181,9 @@ describe('CIF unit cells packed in many blocks (SD-35)', () => {
 
     it('counts the packed atoms of every block against the one ceiling', () => {
         // The ceiling is lowered for the test so that it does not need millions of atoms.
-        const saved = LIMITS.maxTotalAtoms;
-        LIMITS.maxTotalAtoms = 300_000;
+        const limits = LIMITS as { maxTotalAtoms: number };
+        const saved = limits.maxTotalAtoms;
+        limits.maxTotalAtoms = 300_000;
         try {
             const text = Array.from({ length: 6 }, (_, i) => block(i)).join('\n');
             const [file, ms] = timed(() => parseMoleculeText(text, 'cif'));
@@ -193,7 +194,7 @@ describe('CIF unit cells packed in many blocks (SD-35)', () => {
             expect(file.entries.filter(e => e.variant === 'cell')).toHaveLength(1);
             expect(ms).toBeLessThan(15_000);
         } finally {
-            LIMITS.maxTotalAtoms = saved;
+            limits.maxTotalAtoms = saved;
         }
     });
 
