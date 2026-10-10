@@ -3,8 +3,7 @@ import { useTranslation } from 'react-i18next';
 import ReactMarkdown, { defaultUrlTransform, type Components, type UrlTransform } from 'react-markdown';
 import rehypeKatex from 'rehype-katex';
 import rehypeRaw from 'rehype-raw';
-import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
-import type { Options as RehypeSanitizeOptions } from 'rehype-sanitize';
+import rehypeSanitize from 'rehype-sanitize';
 import katex from 'katex';
 import type { HLJSApi } from 'highlight.js';
 import { Check, Copy, Info, Lightbulb, Maximize2, MessageSquareWarning, OctagonAlert, TriangleAlert } from 'lucide-react';
@@ -17,7 +16,7 @@ import ZoomableImage from '../common/ZoomableImage';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import type { AlertType } from './growiRemarkPlugins';
 import { isLocalImageSrc, withoutDisallowedSvgResources } from './imagePolicy';
-import { markdownClassNamePattern } from './markdownClasses';
+import { sanitizeSchema } from './markdownSanitizeSchema';
 import { GROWI_REMARK_PLUGINS } from './remarkPipeline';
 import 'katex/dist/katex.min.css';
 import { schemeOfTheme, useTheme, type ColorScheme, type ResolvedTheme } from '../../theme';
@@ -91,58 +90,6 @@ interface PlantUmlDiagramProps {
 
 /** `allowImageSrc` of the document being rendered, for the parts drawn below it. */
 const ImageSrcPolicyContext = React.createContext<((src: string) => boolean) | null>(null);
-
-
-
-const sanitizeSchema: RehypeSanitizeOptions = {
-    ...defaultSchema,
-    tagNames: Array.from(new Set([
-        ...(defaultSchema.tagNames || []),
-        'button',
-        'figcaption',
-        'figure',
-        'mark',
-        'small',
-    ])),
-    attributes: {
-        ...defaultSchema.attributes,
-        '*': [
-            ...(defaultSchema.attributes?.['*'] || []),
-            'data*',
-            'role',
-            // Only classes the document's own stylesheet styles (SC-71).
-            ['className', markdownClassNamePattern],
-        ],
-        a: [
-            ...(defaultSchema.attributes?.a || []),
-            ['target', '_blank', '_self', '_parent', '_top'],
-            ['rel', 'noopener', 'noreferrer', 'nofollow', 'ugc'],
-        ],
-        button: [
-            'ariaDescribedBy',
-            'ariaLabel',
-            'ariaLabelledBy',
-            ['disabled', true],
-            ['type', 'button', 'submit', 'reset'],
-        ],
-        img: [
-            ...(defaultSchema.attributes?.img || []),
-            'loading',
-        ],
-        td: [
-            ...(defaultSchema.attributes?.td || []),
-            ['align', 'left', 'center', 'right'],
-        ],
-        th: [
-            ...(defaultSchema.attributes?.th || []),
-            ['align', 'left', 'center', 'right'],
-        ],
-    },
-    protocols: {
-        ...defaultSchema.protocols,
-        href: Array.from(new Set([...(defaultSchema.protocols?.href || []), 'tel'])),
-    },
-};
 
 // Code regions that math-delimiter rewriting must leave untouched. Unclosed
 // fences (mid-stream chunks) match to the end of the string so their contents

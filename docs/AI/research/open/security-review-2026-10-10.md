@@ -14,14 +14,14 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 95 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 94 件。
 
 ## 件数
 
 | severity | 件数 | 主なもの |
 | --- | --- | --- |
 | critical | 0 | — |
-| high | 5 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
+| high | 4 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
 | medium | 35 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
 | low | 55 | — |
 
@@ -197,22 +197,6 @@ claim: SR-33 の zip_open (common/zip_open.rs:1-11・42-54) は『1 項目およ
 補足 (SHARE-V1 から、同じ根の重複としてまとめた): claim: SR-33 の zip_open (common/zip_open.rs:19-55) は MAX_ENTRIES=200_000 と claimed×MIN_ENTRY_BYTES(76)≦size だけを検査し、コメント (zip_open.rs:19『a few tens of MB of zip's records』) は 1 項目を小さな固定の大きさとみている。だが 1 項目の中央の記録は名前・拡張欄・注釈がそれぞれ最大 65535 バイトで、zip 8.6.0 は ZipArchive::new の中で全項目を読み切って保持する。evidence: zip-8.6.0 src/read.rs:523-535 で file_name_raw・extra_field・file_comment_raw を長さどおりに確保し、file_name と file_comment を UTF-8 に直して別に持つ (UTF-8 の旗が無ければ cp437.rs:17-31 で 0x80 以上の 1 バイトを 2〜3 バイトの文字に、旗があれば不正なバイトを U+FFFD の 3 バイトに)。read/zip_archive.rs:47-51 は file_name_raw をもう 1 度複製して IndexMap の鍵にする。中央ディレクトリの大きさの上限はクレートにも無い (spec.rs の central_directory_size は検査に使われない)。したがって名前を長くした記録で中央ディレクトリを埋めた ZIP は、1 回の open でファイルの大きさの約 5 倍 (名前の生 2 回 + 変換後の最大 3 倍) を確保する。共有へのアップロード 1 本は BODY_LIMIT_FILE=1 GiB (api/mod.rs:215)、量の上限は 10 GiB。入口 (どれもファイルの大きさの上限を見ない): /archive/contents (shares.rs:4106-4117 → files.rs:1693-1726 list_archive → files.rs:737-751 list_zip_entries。同時 2 本の枠は SD-1 のとおり切断で外れる。一覧の 1 万件・8 MiB の上限は open の後にしか効かない)、/archive/extract (shares.rs:4072-4104 → files.rs:3049 extract_archive_entry。重い読みの門 4 枠の中だが、札は 1 本の量を抑えないので 4 本で約 20 倍。SD-6 のとおり読まない相手には持ち続けられる)、/rom/detect (shares.rs:4163-4175 → files.rs:1740-1793、門なし、files.rs:853。ROM の拡張子の名前は standard_rom_candidates にもう 1 度複製)、/metadata/rich の .zip (shares.rs:3939-3951 → metadata_extractor.rs:98・199-205、門なし、名前を Vec<String> にもう 1 度複製)。backend のユニットに MemoryMax は無い (async-setup.sh の MemoryMax は変換器の 4801 だけ)。SD-1 (枠の持ち方)・SD-2 (7z のヘッダの展開量)・SD-6 (札の保持)・SD-8 (ROM と rich-metadata に門が無い) とは根が別で、どれを直しても 1 回の open の量は抑えられない。ほかの形式は確かめた: CAB は cab-0.5.0 string.rs:7-23 が名前を 255 バイトで切る、7z の件数は sevenz-rust2 reader.rs:520 の bounded_count でヘッダの大きさに縛られる (ヘッダの展開量は SD-2)、tar は CappedReader の 256 MiB (SR-28)。直し方の方向: zip_open で EOCD の central_directory_size (または名前・拡張欄・注釈の合計) に上限 (数十 MiB) を置き、超える ZIP は開かない。
 
 元の候補: FILES-V1, SHARE-V1
-
-### SD-5 マークダウンの <picture><source srcset> が画像の方針 (チャットの isChatImageSrc・ファイルのプレビューの createAssetResolver) を通らず、チャットの返答・サブエージェントの報告・ツールの本文や .md/ipynb のプレビューを開いただけで、外部と同一オリジンへ画像の GET を出す
-
-- 攻撃者: プロンプトインジェクション
-- 場所: `apps/frontend-web/src/components/Markdown/GrowiMarkdownPreview.tsx:97`、`apps/frontend-web/src/components/Markdown/GrowiMarkdownPreview.tsx:752`、`apps/frontend-web/src/components/Markdown/GrowiMarkdownPreview.tsx:867`、`apps/frontend-web/src/components/AIChat/AIChat.tsx:2557`、`apps/frontend-web/src/components/AIChat/ToolTraceView.tsx:237`、`apps/frontend-web/src/components/AIChat/ToolTraceView.tsx:838`
-- 既知: SR-6・SC-52・SC-53・SC-67 の修正の横の経路
-
-sanitizeSchema は defaultSchema (hast-util-sanitize 5.0.2) を広げたもので、tagNames に picture と source、attributes に source: ['srcSet'] が残り、protocols に srcSet の制限が無い。rehypeRaw が全呼び手で有効なので、返答の生 HTML の <picture><source srcset=URL><img></picture> がそのまま DOM に入る。画像の方針は img 要素の src だけを見る (MarkdownImage は components の img だけ、urlTransform は html-url-attributes の表で srcSet を含まない)。img に src が無いと MarkdownImage は方針を飛ばして素の <img> を picture の直下に出し、ブラウザは source の srcset を読み込む。
-
-影響: チャット: 文書や検索結果・MCP の返答に仕込まれた指示で、モデルが書いた返答 (サブエージェントの報告・ツールのトレースの本文も) を開くだけで、会話の内容を URL に載せて外部へ送れる (SR-6・SC-52 の修正の抜け)。srcset に /api/... を書けば Cookie 付きの同一オリジンの GET も出る (SC-53 の logout など)。ファイルのプレビュー (.md・ipynb のマークダウンのセル) では、開いた人の IP と時刻が作者に届く (SC-67 の型)。
-
-検証: rehype-sanitize の設定 GrowiMarkdownPreview.tsx:97-140 は defaultSchema を展開して広げるだけで、picture・source を tagNames から外さず attributes.source も上書きしない。hast-util-sanitize@5.0.2 lib/schema.js:62 source: ['srcSet']、tagNames に picture (:182)・source (:191)、protocols は cite/href/longDesc/src だけで、index.js:672-680 safeProtocol は protocols に無い属性を素通しにする。react-markdown@10.1.0 lib/index.js:374-382 の urlTransform は html-url-attributes@3.0.1 の表 (srcSet なし) の属性にだけ掛かるので、ファイルのプレビューの resolveAssetUrl (GrowiMarkdownPreview.tsx:784-790) も srcset を書き換えない。画像の方針は components の img だけ (:752-769): src が空・無しなら allowImageSrc を問わず素の <img> を返し、src が許可されていても picture の中では source の srcset が先に選ばれる (HTML の画像の選び方)。picture・source の components は無い。rehypePlugins [rehypeRaw, rehypeSanitize, rehypeKatex] (:867) は全呼び手で同じ: チャットは AIChat.tsx:2557、ToolTraceView.tsx:237・:838 が allowImageSrc={isChatImageSrc} を渡すだけ。ファイルは TextEditor.tsx:804、IpynbPreview.tsx:103。止める処理を探した: アプリの CSP は async-setup.sh:4027 の script-src・worker-src・object-src・base-uri だけで img-src が無く (:4134-4139 の handle で全ページに付く)、index.html に meta CSP も無い。バックエンドもモデルの返答の HTML を落とさない (ai_chat に該当なし、strip_html_tags は searxng.rs の検索結果だけ)。imagePolicy.ts:65 の srcset の処理は Mermaid の SVG だけ。テスト (imagePolicy.test.tsx・chatImagePolicy.test.tsx) に picture/source の例は無い。ブラウザでは動かしていない。 細部の違い: finder の『srcset に /api/... を書けば SC-53 の logout など』は今は当たらない。/api/auth/logout は POST だけで (api/mod.rs:1003-1006、GET は 405 をテストが見る :2324。auth.rs:1128-1135 は request_is_from_this_site も見る)、api/mod.rs・shares.rs・pages.rs・config.rs・google_oauth.rs・setup.rs の GET のルートに、攻撃者が使える副作用のあるものは無かった (frontchannel-logout は IdP の sid が要る)。severity の根拠は外部送信の方で、SR-6 を high にした理由と同じ。
-
-手で確かめたこと: hast-util-sanitize 5.0.2 の既定の表 (lib/schema.js:62・182・191) は picture・source と source の srcSet を許し、GrowiMarkdownPreview.tsx:97-145 の表はそれを引き継ぐ。react-markdown が urlTransform を呼ぶのは html-url-attributes の属性だけで、srcSet は入っていない。rehype-raw は常に入る (GrowiMarkdownPreview.tsx:867)。
-
-元の候補: FRONT-1
 
 ## medium
 
