@@ -12,11 +12,18 @@ pub(super) fn native_log_root() -> PathBuf {
         .join("native")
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(super) struct DocumentTextResult {
     pub(super) text: String,
     pub(super) method: String,
     pub(super) warnings: Vec<String>,
+    /// Nothing was learned about the document: the extractor did not run (the
+    /// converter broker was out of reach, or dropped the run), which says
+    /// nothing of the document, and a later try may read it. A document that
+    /// an extractor ran on and could not read is not this: it is indexed by
+    /// its name (security-review-2026-10-10.md SD-16).
+    #[serde(default)]
+    pub(super) retry: bool,
 }
 
 /// A scratch directory `<prefix>-<uuid>` that goes when dropped.
@@ -93,6 +100,7 @@ pub(super) fn extract_zip_xml_text(data: &[u8], ext: &str) -> DocumentTextResult
                 text: String::new(),
                 method: "zip_xml".to_string(),
                 warnings: vec![format!("failed to open archive: {error}")],
+                ..Default::default()
             };
         }
     };
@@ -150,6 +158,7 @@ pub(super) fn extract_zip_xml_text(data: &[u8], ext: &str) -> DocumentTextResult
         text: chunks.join("\n"),
         method: "zip_xml".to_string(),
         warnings,
+        ..Default::default()
     }
 }
 
@@ -177,6 +186,7 @@ pub(super) fn extract_rtf_text(data: &[u8], mime: &str) -> DocumentTextResult {
         text: normalize_whitespace(&text),
         method: "rtf".to_string(),
         warnings: Vec::new(),
+        ..Default::default()
     }
 }
 
@@ -191,12 +201,14 @@ fn extraction_result(
         text: String::new(),
         method: method.to_string(),
         warnings: vec![warning],
+        ..Default::default()
     };
     match output {
         Ok(output) if output.status.success() => DocumentTextResult {
             text: text(&String::from_utf8_lossy(&output.stdout)),
             method: method.to_string(),
             warnings: Vec::new(),
+            ..Default::default()
         },
         Ok(output) => {
             let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
@@ -209,7 +221,12 @@ fn extraction_result(
                 format!("{method} exited with {}", output.status)
             })
         }
-        Err(error) => failed(format!("{method} failed: {error}")),
+        // The run did not happen, or the broker dropped it: not the
+        // document's doing, so it is tried again later (SD-16).
+        Err(error) => DocumentTextResult {
+            retry: matches!(error, crate::common::process::RunError::Spawn(_) | crate::common::process::RunError::Wait(_)),
+            ..failed(format!("{method} failed: {error}"))
+        },
     }
 }
 
@@ -225,6 +242,7 @@ pub(super) fn extract_pdf_text(source_path: &Path, timeout_seconds: u64) -> Docu
             text: String::new(),
             method: "pdftotext".to_string(),
             warnings: vec!["pdftotext is not available".to_string()],
+            ..Default::default()
         };
     }
     pdf_text(crate::common::converter::Converter::new("pdftotext"), source_path, timeout_seconds)
@@ -246,6 +264,7 @@ pub(super) fn extract_with_soffice(source_path: &Path, timeout_seconds: u64) -> 
             text: String::new(),
             method: "soffice".to_string(),
             warnings: vec!["soffice is not available".to_string()],
+            ..Default::default()
         };
     };
     soffice_text(crate::common::converter::Converter::new(program), source_path, timeout_seconds)
@@ -309,6 +328,7 @@ pub(super) fn extract_document_text(
                     text: String::new(),
                     method: "none".to_string(),
                     warnings: vec![format!("unsupported document extension: {ext}")],
+                    ..Default::default()
                 }
             }
         }
@@ -329,6 +349,35 @@ pub(super) fn which(program: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// SD-16: a document that an extractor never ran on (the broker out of
+    /// reach, a run it dropped) is tried again, not completed by its name;
+    /// one it ran on and could not read (it timed out, exited with an error,
+    /// said nothing) is indexed by its name as before.
+    #[test]
+    fn an_extractor_that_did_not_run_is_tried_again() {
+        use crate::common::process::RunError;
+        let run = |output: Result<std::process::Output, RunError>| extraction_result("pdftotext", output, |text| text.trim().to_string());
+        let ran = |code: i32, stdout: &str| std::process::Output {
+            status: std::os::unix::process::ExitStatusExt::from_raw(code << 8),
+            stdout: stdout.as_bytes().to_vec(),
+            stderr: Vec::new(),
+        };
+        assert!(run(Err(RunError::Spawn(std::io::Error::other("no broker")))).retry);
+        assert!(run(Err(RunError::Wait(std::io::Error::other("the broker dropped the run")))).retry);
+        assert!(!run(Err(RunError::TimedOut(Duration::from_secs(60)))).retry);
+        assert!(!run(Err(RunError::OutputTooLarge(1))).retry);
+        assert!(!run(Ok(ran(1, ""))).retry, "a document it could not read");
+        let text = run(Ok(ran(0, " the words \n")));
+        assert!(!text.retry && text.text == "the words");
+
+        let cannot_run = DocumentTextResult { method: "pdftotext".to_string(), warnings: vec!["no broker".to_string()], retry: true, ..Default::default() };
+        let error = super::units::document_units_from("a.pdf", Some("/a.pdf"), cannot_run).unwrap_err();
+        assert!(error.contains("pdftotext") && error.contains("no broker"), "{error}");
+        let unreadable = DocumentTextResult { method: "pdftotext".to_string(), warnings: vec!["exited with 1".to_string()], ..Default::default() };
+        let units = super::units::document_units_from("a.pdf", Some("/a.pdf"), unreadable).unwrap();
+        assert_eq!(units.len(), 1, "indexed by its name");
+    }
 
     /// A one-page PDF that says `text`, with its cross-reference table.
     fn pdf_saying(text: &str) -> Vec<u8> {

@@ -886,9 +886,29 @@ pub(super) async fn build_document_modality(ctx: &IngestionContext<'_>) -> Modal
             // serves (SC-15).
             Ok(Some(Fetched::Body(bytes, _content_type))) => {
                 let (name, at, config) = (filename.to_string(), path.to_string(), config.clone());
-                tokio::task::spawn_blocking(move || build_document_units(&name, Some(&at), &bytes, &config))
+                match tokio::task::spawn_blocking(move || build_document_units(&name, Some(&at), &bytes, &config))
                     .await
-                    .unwrap_or_default()
+                    .unwrap_or_else(|error| Err(format!("the extraction did not finish: {error}")))
+                {
+                    Ok(units) => units,
+                    // The extractor did not run: the task is tried again, not
+                    // completed with the text unread (SD-16).
+                    Err(reason) => {
+                        log_index_event(
+                            backend,
+                            "ERROR",
+                            Some(file_uuid),
+                            Some(filename),
+                            Some(path),
+                            Some(task_id),
+                            Some(stage),
+                            1,
+                            Some(&format!("document extraction could not run; trying again later: {reason}")),
+                        )
+                        .await;
+                        return None;
+                    }
+                }
             }
             // Indexed by its name only, as a document nothing could be read
             // from is.

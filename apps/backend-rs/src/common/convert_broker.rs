@@ -58,8 +58,19 @@ const MAX_FRAME: usize = 1 << 20;
 const MAX_ARGS: usize = 4096;
 const MAX_ENV: usize = 128;
 
-/// How long the broker waits for the request once connected.
-const REQUEST_WAIT: Duration = Duration::from_secs(30);
+/// The group that may connect to the socket (the setup makes it: rag-index
+/// and rag-ai are its members), and so the group the socket belongs to
+/// (`SocketGroup=`, mode 0660). It was open to every local user, who could
+/// hold the connections (the broker takes 32 at a time) and stop the
+/// conversions of every other user's documents
+/// (security-review-2026-10-10.md SD-16). A test compares the name.
+pub const CLIENTS_GROUP: &str = "rag-convert-clients";
+
+/// How long, in all, the broker waits for the whole request once connected.
+/// A client that is ours sends it in one go; one that sends a byte now and
+/// then (each read was given 30 seconds, so a run was held for as long as it
+/// liked) is cut at this.
+const REQUEST_WAIT: Duration = Duration::from_secs(5);
 
 /// One run, as the client asks for it.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -155,9 +166,35 @@ fn send_with_fds(socket: &UnixStream, bytes: &[u8], fds: &[RawFd]) -> io::Result
     rest.write_all(&bytes[sent as usize..])
 }
 
+/// Read exactly `buffer` from `socket` by `deadline`: the time left is the
+/// timeout of each read, so a peer that sends a byte at a time is cut at the
+/// deadline, not given a fresh timeout with each byte.
+fn read_exact_by(socket: &UnixStream, buffer: &mut [u8], deadline: Instant) -> io::Result<()> {
+    let mut done = 0;
+    let mut reader = socket;
+    while done < buffer.len() {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "the request did not arrive in time"));
+        }
+        socket.set_read_timeout(Some(left))?;
+        match reader.read(&mut buffer[done..]) {
+            Ok(0) => return Err(io::Error::from(io::ErrorKind::UnexpectedEof)),
+            Ok(read) => done += read,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) if matches!(error.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {
+                return Err(io::Error::new(io::ErrorKind::TimedOut, "the request did not arrive in time"));
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
+}
+
 /// One frame from `socket`, with the descriptors sent along with it (at most
-/// `max_fds`: more is an error, and the ones that came are closed).
-fn recv_with_fds(socket: &UnixStream, max_fds: usize) -> io::Result<(Vec<u8>, Vec<OwnedFd>)> {
+/// `max_fds`: more is an error, and the ones that came are closed), all of it
+/// by `deadline`.
+fn recv_with_fds(socket: &UnixStream, max_fds: usize, deadline: Instant) -> io::Result<(Vec<u8>, Vec<OwnedFd>)> {
     let mut length = [0u8; 4];
     // SAFETY: arithmetic only.
     let space = unsafe { libc::CMSG_SPACE((max_fds * std::mem::size_of::<RawFd>()) as u32) } as usize;
@@ -169,10 +206,20 @@ fn recv_with_fds(socket: &UnixStream, max_fds: usize) -> io::Result<(Vec<u8>, Ve
     message.msg_iovlen = 1;
     message.msg_control = control.as_mut_ptr().cast();
     message.msg_controllen = space as _;
+    let left = deadline.saturating_duration_since(Instant::now());
+    if left.is_zero() {
+        return Err(io::Error::new(io::ErrorKind::TimedOut, "the request did not arrive in time"));
+    }
+    socket.set_read_timeout(Some(left))?;
     // SAFETY: the message points at buffers that live through the call.
     let read = unsafe { libc::recvmsg(socket.as_raw_fd(), &mut message, libc::MSG_CMSG_CLOEXEC) };
     if read < 0 {
-        return Err(io::Error::last_os_error());
+        let error = io::Error::last_os_error();
+        return Err(if error.kind() == io::ErrorKind::WouldBlock {
+            io::Error::new(io::ErrorKind::TimedOut, "the request did not arrive in time")
+        } else {
+            error
+        });
     }
     let mut fds = Vec::new();
     // SAFETY: the headers are walked as the kernel wrote them, within
@@ -196,14 +243,13 @@ fn recv_with_fds(socket: &UnixStream, max_fds: usize) -> io::Result<(Vec<u8>, Ve
     if read == 0 {
         return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
     }
-    let mut rest = socket;
-    rest.read_exact(&mut length[read as usize..])?;
+    read_exact_by(socket, &mut length[read as usize..], deadline)?;
     let length = u32::from_le_bytes(length) as usize;
     if length > MAX_FRAME {
         return Err(io::Error::new(io::ErrorKind::InvalidData, format!("a request of {length} bytes")));
     }
     let mut body = vec![0u8; length];
-    rest.read_exact(&mut body)?;
+    read_exact_by(socket, &mut body, deadline)?;
     Ok((body, fds))
 }
 
@@ -385,15 +431,22 @@ fn refuse(connection: &UnixStream, reason: String) -> io::Result<()> {
 /// directory under `base`. Anything wrong before the start is told to the
 /// client as a [`Reply::Refused`]; an error talking to it ends the run.
 pub fn serve(connection: UnixStream, clients: &[u32], base: &Path) -> io::Result<()> {
-    // The whole request first, even from a peer that is refused: the
-    // refusal then reaches a client that is done sending.
-    connection.set_read_timeout(Some(REQUEST_WAIT))?;
-    let (body, received) = recv_with_fds(&connection, 3 + MAX_COPIES + MAX_FDS)?;
-    connection.set_read_timeout(None)?;
+    serve_within(connection, clients, base, REQUEST_WAIT)
+}
+
+/// [`serve`], with `wait` for the whole request to arrive.
+fn serve_within(connection: UnixStream, clients: &[u32], base: &Path, wait: Duration) -> io::Result<()> {
+    // The peer first, before a byte of the request is read: a connection
+    // from anyone else is answered and let go, not given time to hold this
+    // run (SD-16). Its unread request goes with the connection; the refusal
+    // is already queued for it, and is read before the reset.
     let peer = peer_uid(&connection)?;
     if !clients.contains(&peer) {
         return refuse(&connection, format!("uid {peer} may not use the converter broker"));
     }
+    // The whole request, all of it by one deadline.
+    let (body, received) = recv_with_fds(&connection, 3 + MAX_COPIES + MAX_FDS, Instant::now() + wait)?;
+    connection.set_read_timeout(None)?;
     let request: Request = match serde_json::from_slice(&body) {
         Ok(request) => request,
         Err(error) => return refuse(&connection, format!("not a request: {error}")),
@@ -718,6 +771,67 @@ pub(crate) mod tests {
         assert!(error.to_string().contains("may not use the converter broker"), "{error}");
     }
 
+    /// SD-16: who is on the other end is looked at first, before any of the
+    /// request is read: a peer that is not named is answered at once, though
+    /// it has sent nothing, and does not hold the run for the time a request
+    /// is given.
+    #[test]
+    fn a_peer_not_named_is_answered_before_it_sends_anything() {
+        let (server, client) = UnixStream::pair().unwrap();
+        let directory = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "rag-sd16").unwrap();
+        let base = directory.path().to_path_buf();
+        let stranger = own_uid().wrapping_add(1);
+        let served = std::thread::spawn(move || serve(server, &[stranger], &base));
+        client.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        let started = Instant::now();
+        let mut reader = &client;
+        let mut head = [0u8; 4];
+        reader.read_exact(&mut head).expect("the refusal comes with nothing sent");
+        let mut body = vec![0u8; u32::from_le_bytes(head) as usize];
+        reader.read_exact(&mut body).unwrap();
+        let reply: Reply = serde_json::from_slice(&body).unwrap();
+        assert!(matches!(&reply, Reply::Refused { reason } if reason.contains("may not use the converter broker")), "{reply:?}");
+        assert!(started.elapsed() < Duration::from_secs(2));
+        served.join().unwrap().unwrap();
+    }
+
+    /// SD-16: the request has one deadline for all of it. A client that
+    /// sends nothing, and one that sends a byte every so often (each read
+    /// got 30 seconds before), are cut at it.
+    #[test]
+    fn a_request_is_cut_at_one_deadline() {
+        let directory = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "rag-sd16").unwrap();
+        for dribbling in [false, true] {
+            let (server, client) = UnixStream::pair().unwrap();
+            let base = directory.path().to_path_buf();
+            let uid = own_uid();
+            let served = std::thread::spawn(move || serve_within(server, &[uid], &base, Duration::from_millis(700)));
+            let started = Instant::now();
+            let sender = std::thread::spawn(move || {
+                let mut writer = &client;
+                // A frame that says 1000 bytes follow, then a byte at a time.
+                if dribbling && writer.write_all(&1000u32.to_le_bytes()).is_ok() {
+                    for _ in 0..40 {
+                        std::thread::sleep(Duration::from_millis(150));
+                        if writer.write_all(b"x").is_err() {
+                            break;
+                        }
+                    }
+                }
+                // Still connected when the deadline passes.
+                std::thread::sleep(Duration::from_millis(1500));
+                drop(client);
+            });
+            // The frame length arrives as the first bytes of the request; the
+            // fds a real one carries do not matter to the deadline.
+            let error = served.join().unwrap().unwrap_err();
+            let took = started.elapsed();
+            assert!(took < Duration::from_millis(2500), "dribbling: {dribbling}, cut after {took:?}");
+            assert_eq!(error.kind(), io::ErrorKind::TimedOut, "dribbling: {dribbling}: {error}");
+            sender.join().unwrap();
+        }
+    }
+
     #[test]
     fn only_the_named_programs_start() {
         let (socket, _directory) = broker();
@@ -869,6 +983,10 @@ pub(crate) mod tests {
         let socket = &socket[..socket.find("\nEOF\n").unwrap()];
         assert!(socket.contains(&format!("\nListenStream={SOCKET}\n")), "{socket}");
         assert!(socket.contains("\nAccept=yes\n"), "{socket}");
+        // Not open to every local user: the clients' group, 0660 (SD-16).
+        assert!(socket.contains("\nSocketGroup=${RAG_CONVERT_CLIENTS_GROUP}\n"), "{socket}");
+        assert!(socket.contains("\nSocketMode=0660\n") && !socket.contains("0666"), "{socket}");
+        assert!(setup.contains(&format!("\nRAG_CONVERT_CLIENTS_GROUP={CLIENTS_GROUP}\n")), "the group's name");
         let run = setup.split("rag-convert@.service <<EOF").nth(1).expect("the run unit");
         let run = &run[..run.find("\nEOF\n").unwrap()];
         for line in [

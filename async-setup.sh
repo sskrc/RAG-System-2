@@ -4248,6 +4248,21 @@ ensure_service_user() {  # <user> <home>
 RAG_CONVERT_USER=rag-convert
 RAG_CONVERT_WORKSPACES=/var/lib/rag-convert
 
+# The group that may connect to the converter broker's socket (rag-convert.socket,
+# mode 0660): rag-index and rag-ai, the two that call it. Open to every local
+# user, the socket let any of them hold its 32 connections and stop the
+# conversions of every document (security-review-2026-10-10.md SD-16). The name
+# is fixed in the backend too (common/convert_broker.rs; a test compares it).
+RAG_CONVERT_CLIENTS_GROUP=rag-convert-clients
+
+ensure_convert_clients_group() {
+  getent group "$RAG_CONVERT_CLIENTS_GROUP" >/dev/null 2>&1 || groupadd --system "$RAG_CONVERT_CLIENTS_GROUP"
+  usermod -a -G "$RAG_CONVERT_CLIENTS_GROUP" "$RAG_AI_USER"
+  if [[ "${RAG_NODE_ROLE:-full}" != "ai" ]]; then
+    usermod -a -G "$RAG_CONVERT_CLIENTS_GROUP" "$RAG_INDEX_USER"
+  fi
+}
+
 # The user stdio MCP servers run as (security-review-2026-10-07.md SC-60): the
 # backend is root, and starts them through setpriv as this user, with its own
 # home for what npx and the servers keep. The name and the home are fixed in
@@ -4330,6 +4345,9 @@ d /run/rag-system/native-backends/llama 0775 ${RAG_AI_USER} ${RAG_AI_USER} -
 d /run/rag-system/native-backends/whisper 0775 ${RAG_AI_USER} ${RAG_AI_USER} -
 EOF
   systemd-tmpfiles --create /etc/tmpfiles.d/rag-system.conf
+  # The two users above, in the group of the converter broker's socket. A
+  # service picks the group up when it starts (the restarts below).
+  ensure_convert_clients_group
 }
 
 # tmp/ and logs/ hold the rag-ai / rag-index units' directories, which systemd
@@ -4752,9 +4770,13 @@ EOF
   # per run would pass the 31 characters a user name may have), so each has a
   # PID namespace of its own and cannot see, signal or trace another. The
   # name is not rag-convert: systemd takes a static user of the name over a
-  # dynamic one, and that one is the backend's converters'. The socket is open
-  # to everyone: the run itself checks the peer (--clients), and a run gives
-  # nothing a local user does not already have.
+  # dynamic one, and that one is the backend's converters'. The socket belongs
+  # to the group of the two that call it (rag-convert-clients, mode 0660), and
+  # the run checks the peer again, before it reads a byte (--clients): a
+  # socket open to every local user let any of them hold the 32 connections
+  # and stop every document's conversion (security-review-2026-10-10.md SD-16).
+  # No more than 24 of the 32 for one user, so that neither of the two can take
+  # the other's.
   convert_clients="$RAG_AI_USER"
   [[ "${RAG_NODE_ROLE:-full}" == "ai" ]] || convert_clients="$RAG_INDEX_USER,$RAG_AI_USER"
   cat >/etc/systemd/system/rag-convert.socket <<EOF
@@ -4764,8 +4786,11 @@ Description=RAG System converter broker (index worker, whisper)
 [Socket]
 ListenStream=/run/rag-convert.sock
 Accept=yes
-SocketMode=0666
+SocketUser=root
+SocketGroup=${RAG_CONVERT_CLIENTS_GROUP}
+SocketMode=0660
 MaxConnections=32
+MaxConnectionsPerSource=24
 
 [Install]
 WantedBy=sockets.target

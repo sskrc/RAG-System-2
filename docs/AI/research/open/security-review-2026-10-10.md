@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 50 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 49 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
-| medium | 13 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
+| medium | 12 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
 | low | 37 | — |
 
 出どころで分けると、次のとおり。
@@ -131,21 +131,6 @@ SD-28 は、同じ型の SD-23 を検証役が medium に上げたので、取�
 ## high
 
 ## medium
-
-### SD-16 変換の仲介のソケットは誰でも繋げ、相手の確認が要求を読み切った後で、読みの期限も 1 回の read ごとなので、ローカルの任意の利用者が 32 本の接続を (1 本 4 時間ずつ、繋ぎ直しで続けて) 握り、索引と文字起こしの変換を全部止められる
-
-- 攻撃者: サーバー上のローカルの非特権ユーザー
-- 場所: `async-setup.sh:4755`、`async-setup.sh:4756`、`apps/backend-rs/src/common/convert_broker.rs:399`、`apps/backend-rs/src/common/convert_broker.rs:402`、`apps/backend-rs/src/common/convert_broker.rs:160`、`apps/backend-rs/src/common/convert_broker.rs:405`、`apps/backend-rs/src/workers/rag_index_worker/units.rs:864`
-
-rag-convert.socket は SocketMode=0666・MaxConnections=32 で、接続ごとに rag-convert@ が起動する。serve は SO_PEERCRED の確認 (405) より前に recv_with_fds で要求を全部読む (403)。その期限 REQUEST_WAIT は set_read_timeout (SO_RCVTIMEO) なので read 1 回ごとに 30 秒で、全体の期限ではない。長さの欄は最大 1 MiB を名乗れ、read_exact は数バイトずつ届けば待ち続ける。よって rag-index・rag-ai でない相手も、29 秒ごとに 1 バイト送るだけで接続を 1 本ずつ無期限に握れる。32 本で systemd は新しい接続を受けてすぐ閉じる (Too many incoming connections)。
-
-影響: 索引ワーカーの pdftotext・soffice・ffmpeg・ffprobe と whisper の ffmpeg が全部失敗し、全利用者の文書・動画・音声の索引と文字起こしが止まる。文書の抽出の失敗は名前だけの索引として完了扱いになり (units.rs:864-873 build_path_only_unit)、その間に来た文書は再索引まで本文が検索に載らない。パーサの乗っ取り (medium の前提) を得たバックエンドの変換器や、任意のローカルの利用者から起こせる。
-
-検証 (候補との違いあり): 主張どおり。async-setup.sh:4753-4756 は ListenStream=/run/rag-convert.sock・Accept=yes・SocketMode=0666・MaxConnections=32 で、SocketUser/SocketGroup・MaxConnectionsPerSource は無い (4733-4745 のコメントは『誰でも繋げる。実行が相手を確かめる』と意図して開けているが、枠の占有は考えていない。plan/done/index-worker-converter-broker-2026-10-09.md の段 4 も同じ判断)。convert_broker.rs:402 set_read_timeout(REQUEST_WAIT=30 秒, 62) は SO_RCVTIMEO で read ごと、403 recv_with_fds は 173 recvmsg (4 バイトの iov) の後 200・206 read_exact で長さの残りと本文 (≤1 MiB, 202) を読み、read_exact は 1 バイトずつ届けば待ち続ける。405-407 の peer_uid と clients の照合はその後。bin/rag_convert_run.rs:34-55 も前に何も挟まない。違い: rag-convert@.service に RuntimeMaxSec=4h (async-setup.sh:4802) があるので 1 本は最長 4 時間で終わる。無期限ではなく、空いた枠を繋ぎ直しで取り続ける形になる (正規の索引ワーカーと取り合いになるが、相手は 32 本を常に満たすだけでよい)。クライアントは接続の閉じを 'ended the run without saying how' (convert_broker.rs:616-617・677) で失敗にし、再試行は無い。文書の抽出 (documents.rs:291-300 pdf_text、321-338 soffice_text) の失敗は extraction_result (247-279) で text 空になり、units.rs:857-873 build_document_units が build_path_only_unit を返す。ingestion.rs:887-891 はそれを成功の units として扱い、path_only の再試行の仕組みは grep で 0 件なので、その間の文書は再索引か更新まで名前だけで載る。/run/rag-convert.sock はパスのソケットなので空の netns のバックエンドの変換器 (プールの uid) からも届く。
-
-補足 (DEPLOY-6 から、同じ根の重複としてまとめた): async-setup.sh:4753-4756 (ListenStream=/run/rag-convert.sock・Accept=yes・SocketMode=0666・MaxConnections=32)、convert_broker.rs:402-406 (set_read_timeout(REQUEST_WAIT) → recv_with_fds → peer_uid の順) で CONVERT-1 と同じ事実。DEPLOY-6 にだけある事実: rag-convert@ に RuntimeMaxSec=4h (async-setup.sh:4802) があるので 1 本の握りは 4 時間で切られるが、繋ぎ直せば続くので止められる時間に上限は無い。接続を 1 本受けるたびに一時の rag-convert@ (DynamicUser・名前空間つき) が起動するので systemd の負荷にもなる。ソケットは DEV_MODE でないときだけ有効にする (4857-4860) ので dev には無い。
-
-元の候補: CONVERT-1, DEPLOY-6
 
 ### SD-17 whisper-server の鍵代わりの起動ごとの経路はコマンドライン引数で渡り、ホストの /proc に hidepid が無いので別の uid からも /proc/<pid>/cmdline で読め、ループバックに届く者は <経路>/load で任意のパスのモデルを読ませて落とす・差し替えることができる (SC-16 の守りは同じ uid でなく全 uid に効いていない)
 

@@ -854,14 +854,25 @@ pub(super) async fn build_image_units(
     units
 }
 
+/// The units of a document, or the reason to try it again later: an
+/// extractor that did not run (the converter broker out of reach) says
+/// nothing of the document, and indexing it by its name only would complete
+/// the task with the text never read (security-review-2026-10-10.md SD-16).
 pub(super) fn build_document_units(
     filename: &str,
     path: Option<&str>,
     file_bytes: &[u8],
     config: &RuntimeConfig,
-) -> Vec<IndexUnit> {
-    let extracted = extract_document_text(filename, file_bytes, config);
+) -> Result<Vec<IndexUnit>, String> {
+    document_units_from(filename, path, extract_document_text(filename, file_bytes, config))
+}
+
+/// [`build_document_units`] on what the extractor gave.
+pub(super) fn document_units_from(filename: &str, path: Option<&str>, extracted: DocumentTextResult) -> Result<Vec<IndexUnit>, String> {
     if extracted.text.trim().is_empty() {
+        if extracted.retry {
+            return Err(format!("{}: {}", extracted.method, extracted.warnings.join("; ")));
+        }
         if !extracted.warnings.is_empty() {
             tracing::warn!(
                 filename,
@@ -869,10 +880,10 @@ pub(super) fn build_document_units(
                 "document extraction failed"
             );
         }
-        return vec![build_path_only_unit(filename, path, "file")];
+        return Ok(vec![build_path_only_unit(filename, path, "file")]);
     }
 
-    build_text_units_from_text(
+    Ok(build_text_units_from_text(
         filename,
         path,
         &extracted.text,
@@ -880,7 +891,7 @@ pub(super) fn build_document_units(
         "document",
         &extracted.method,
         &extracted.warnings,
-    )
+    ))
 }
 
 pub(super) fn build_media_transcription_payload(transcription: &TranscriptionResult) -> Value {
