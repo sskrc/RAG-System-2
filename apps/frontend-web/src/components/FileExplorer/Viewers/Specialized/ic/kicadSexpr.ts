@@ -207,21 +207,37 @@ export function effectsOf(n: SNode): TextEffects {
  */
 export function expandVars(text: string, look: (name: string) => string | undefined): string {
     if (!text.includes('${')) return text;
+    // A value is the raw string of the title block, and may hold references of
+    // its own: with k of them each pass multiplies the length by about k, and
+    // four passes made one text tens of megabytes (SD-33). The result may not
+    // grow past this much beyond the text as written; when it would, the text
+    // is shown as written, which is what KiCad does with a reference it cannot
+    // resolve.
+    const limit = text.length + MAX_EXPANSION_GROWTH;
     let out = text;
     // A value may itself hold a variable; bounded so a self-reference cannot spin.
     for (let pass = 0; pass < 4; pass++) {
         let hit = false;
+        let len = out.length;
+        let over = false;
         const next = out.replace(/\$\{([^{}]*)\}/g, (m, name: string) => {
+            if (over) return m;
             const v = look(name.trim().toUpperCase());
             if (v === undefined) return m;
+            len += v.length - m.length;
+            if (len > limit) { over = true; return m; }
             hit = true;
             return v;
         });
+        if (over) return text;
         out = next;
         if (!hit) break;
     }
     return out;
 }
+
+/** How many characters the variables of one text may add to it, over all passes. */
+export const MAX_EXPANSION_GROWTH = 16384;
 
 export interface Arc {
     cx: number;

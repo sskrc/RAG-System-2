@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 80 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 79 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 1 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
-| medium | 30 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
+| medium | 29 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
 | low | 49 | — |
 
 出どころで分けると、次のとおり。
@@ -481,19 +481,6 @@ claim: create_share (api/shares.rs:68-175) は hash_password (Argon2::default、
 検証: 検証役が読み直す途中で見つけた。
 
 元の候補: PHOTO-V1
-
-### SD-33 KiCad の expandVars は置換を 4 回で止めるが長さを見ないので、title_block の値が自分を何度も参照すると、テキスト 1 つが数十 MB に膨らむ
-
-- 攻撃者: 細工したファイルを置く人
-- 場所: `apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/ic/kicadSexpr.ts:208`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/ic/kicadSch.ts:262`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/ic/kicadSch.ts:295`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/ic/kicadSch.ts:349`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/ic/kicadSch.ts:379`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/ic/kicadPcb.ts:220`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/ic/kicadPcb.ts:315`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/ic/kicadPcb.ts:433`
-
-expandVars は置換を最大 4 回で打ち切る (自己参照で回り続けないため) が、置換後の長さを見ない。look() が返す値 (TITLE・COMPANY・COMMENTn など) はファイルの title_block の生の文字列で、それ自体に ${...} を含められる。値に k 個の参照があれば 1 回ごとに長さがおよそ k 倍になり、4 回で k^4 倍になる。
-
-影響: 数 KB のファイルでテキスト 1 個あたり数十〜数百 MB の文字列ができ、テキストの数だけ積み上がってタブのメモリを使い切るか、長さ上限で RangeError になる (後者は読み込みの try/catch が受ける)。上限の手前で止まると巨大な文字列を保持したまま描画で固まる。
-
-検証: kicadSexpr.ts:208-223 の expandVars は、`${...}` の置換を最大 4 回くり返す。出力の長さは判定しない。look が返す TITLE/COMPANY/COMMENTn は、title_block の生の文字列 (kicadSch.ts:291-297、kicadPcb.ts:216-222)。schVar (kicadSch.ts:262-274) と varOf (kicadPcb.ts:315-327) は、それを展開せずに返す。TITLE の値が `${TITLE}` を k 個含み、テキストが j 個含むと、4 回後の長さは約 8·j·k^4 文字になる (1 回目 j·8k → 2 回目 8jk² → …)。k=50 で 1 テキスト 5e7 文字 (50MB)。k≥91 なら V8 の文字列の長さの上限 (約 5.4 億) を超えて RangeError になり、EcadPreview.tsx:260 の catch がエラーの表示にする。上限より少し下の値なら、テキスト 1 つあたり数十〜数百 MB の文字列を D.texts・fields・PCB の texts に持つ。テキストを数十個並べれば GB 級になる。呼び出し元は kicadSch.ts:349 (text)・:379 (シンボルのフィールド)・kicadPcb.ts:433。その文字列を PCB は読み込み中に measureText し (textBB、kicadPcb.ts:442 → kicadText.ts textWidth)、描画では毎フレーム fillText する (kicadText.ts:44)。どちらも長さの切り詰めが無い。止める処理を探した: EcadPreview.tsx:163-166 は全体を読み、大きさの上限は無い。ファイルは数 KB で足りる。
-
-元の候補: FRONTPARSE-6
 
 ### SD-35 小分子 CIF の単位胞の充填はブロックごとに 20 万原子まで許し、ファイル全体の原子数の上限には非対称単位の原子しか足さないので、ブロックを並べると原子が数千万個になる
 

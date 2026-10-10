@@ -18,9 +18,9 @@
 | 8 | AI チャット | 11 | 0 |
 | 9 | 写真 | 9 | 0 |
 | 10 | ストレージ・FUSE | 6 | 0 |
-| 11 | ビューアのパーサ | 14 | 4 |
+| 11 | ビューアのパーサ | 14 | 5 |
 | 12 | 構築と配置 | 3 | 0 |
-| 計 | | 95 | 15 |
+| 計 | | 95 | 16 |
 
 ## 進め方
 
@@ -225,7 +225,7 @@
 | --- | --- | --- | --- |
 | SD-31 | medium | Vensim と GDS の背景グリッドを Common/ticks.ts の tickValues に移す。fit の倍率も minScale・maxScale で挟む | ✅ |
 | SD-32 | medium | ExpansionBudget.enter の循環と深さの上限の分岐でも take() する。AREF はループの前に列×行をまとめて予算に照らす | ✅ |
-| SD-33 | medium | KiCad の expandVars で、各回の後に出力の長さに上限を持たせ、超えたら展開をやめて元の文字列を返す | ⬜ |
+| SD-33 | medium | KiCad の expandVars で、各回の後に出力の長さに上限を持たせ、超えたら展開をやめて元の文字列を返す | ✅ |
 | SD-34 | medium | GDS の平坦化で、出力した頂点の総数にも上限を設ける | ✅ |
 | SD-35 | medium | CIF の単位胞に詰めた原子の数も全体の上限に足し、超えたら詰め込みをやめる | ⬜ |
 | SD-36 | medium | VOX の XYZI の個数を、チャンクの長さと全体の上限で boundedCount する | ⬜ |
