@@ -369,6 +369,11 @@ pub(crate) async fn run_photo_index_scan(state: Arc<crate::api::ApiState>) {
             if photo_asset_is_current(&state, existing, &inode) {
                 seen_file_uuids.insert(existing.file_uuid.clone());
                 unchanged += 1;
+                // The owner column came with 0008, after rows that nothing
+                // else will touch (SD-25): fill it in here.
+                if let Err(e) = state.photo_store.sync_asset_owner(inode.id, inode.owner_uid) {
+                    tracing::warn!(ino = inode.id, error = %e, "photo index scan could not record an owner");
+                }
                 continue;
             }
         }
@@ -624,7 +629,7 @@ pub(crate) async fn build_asset_upsert(
     )
     .await
     .ok()??;
-    Some(PhotoAssetUpsert::from_media_metadata(&metadata))
+    Some(PhotoAssetUpsert::from_media_metadata(&metadata).with_owner(inode.owner_uid))
 }
 
 pub(crate) async fn queue_photo_index(state: &Arc<crate::api::ApiState>, asset: &PhotoAsset) -> bool {

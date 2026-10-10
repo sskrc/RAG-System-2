@@ -124,6 +124,8 @@ pub async fn start_photo_event_worker(
     };
 
     let dispatcher_readers = deleted_readers.clone();
+    let owner_metadata = metadata.clone();
+    let owner_store = photo_store.clone();
     let dispatcher = tokio::spawn(async move {
         while let Some(event) = PHOTO_CATCH_UP.recv(&mut event_rx).await {
             match event {
@@ -177,6 +179,21 @@ pub async fn start_photo_event_worker(
                     if sent.is_err() {
                         break;
                     }
+                }
+                // A chown changes the owner the photo row kept (0008), which
+                // the visibility and the face clusters of a photo on a
+                // second backend are judged by. A light update, not an
+                // Upsert: nothing about the content changed.
+                FsEvent::AclUpdated { ino, .. } => {
+                    let (metadata, store) = (owner_metadata.clone(), owner_store.clone());
+                    let _ = tokio::task::spawn_blocking(move || {
+                        if let Ok(Some(inode)) = metadata.get_inode(ino) {
+                            if let Err(error) = store.sync_asset_owner(ino, inode.owner_uid) {
+                                tracing::warn!(ino, %error, "could not record the new owner of a photo");
+                            }
+                        }
+                    })
+                    .await;
                 }
                 _ => {}
             }
@@ -608,8 +625,9 @@ async fn handle_photo_file_event(
         return Ok(());
     };
 
-    let asset =
-        photo_store.upsert_asset(PhotoAssetUpsert::from_media_metadata(&shared_metadata))?;
+    let asset = photo_store.upsert_asset(
+        PhotoAssetUpsert::from_media_metadata(&shared_metadata).with_owner(inode.owner_uid),
+    )?;
     queue_photo_index(
         config_store.as_ref(),
         photo_store.as_ref(),

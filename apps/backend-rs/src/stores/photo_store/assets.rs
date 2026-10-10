@@ -37,6 +37,34 @@ impl PhotoStore {
         Ok(changed)
     }
 
+    /// Record `owner_uid` as the owner of photo `ino` when the row has a
+    /// different one (0008). Reads first, so the many files that already
+    /// agree take no write. Returns whether the row changed.
+    pub fn sync_asset_owner(
+        &self,
+        ino: u64,
+        owner_uid: u32,
+    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+        let current: Option<Option<i64>> = self
+            .reader()
+            .query_row(
+                "SELECT owner_uid FROM photo_assets WHERE ino = ?1",
+                params![ino as i64],
+                |row| row.get(0),
+            )
+            .optional()?;
+        match current {
+            Some(current) if current != Some(i64::from(owner_uid)) => {
+                self.writer().execute(
+                    "UPDATE photo_assets SET owner_uid = ?2 WHERE ino = ?1",
+                    params![ino as i64, i64::from(owner_uid)],
+                )?;
+                Ok(true)
+            }
+            _ => Ok(false),
+        }
+    }
+
     pub fn list_all_assets(
         &self,
     ) -> Result<Vec<PhotoAsset>, Box<dyn std::error::Error + Send + Sync>> {
@@ -67,9 +95,11 @@ impl PhotoStore {
             r#"
             INSERT INTO photo_assets (
                 ino, blob_id, extension, geocode_cache_key,
-                photo_index_status, last_indexed_at, last_error, created_at, updated_at
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)
+                photo_index_status, last_indexed_at, last_error, created_at, updated_at,
+                owner_uid
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8, ?9)
             ON CONFLICT(ino) DO UPDATE SET
+                owner_uid = COALESCE(excluded.owner_uid, owner_uid),
                 blob_id = excluded.blob_id,
                 extension = excluded.extension,
                 geocode_cache_key = excluded.geocode_cache_key,
@@ -87,6 +117,7 @@ impl PhotoStore {
                 Some(now),
                 asset.last_error,
                 now,
+                asset.owner_uid.map(i64::from),
             ],
         )?;
         if let Some(key) = &geocode_key {

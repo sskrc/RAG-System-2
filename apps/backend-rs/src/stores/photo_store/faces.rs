@@ -749,14 +749,26 @@ pub(super) fn find_or_create_face_cluster(
     // a face joined another user's cluster, and the name and aliases they
     // gave its person on their private photos showed on this one
     // (security-review-2026-10-07.md SC-20).
-    let owner = photo_owner_uid(conn, representative_asset_id)?;
+    // A photo whose owner is not known matches nothing: `owner_uid IS NULL`
+    // would join it to every NULL cluster, which hold other users' photos'
+    // faces (SD-25). It starts a cluster of its own, which no later face
+    // joins either.
+    let Some(owner) = photo_owner_uid(conn, representative_asset_id)? else {
+        return create_face_cluster(
+            conn,
+            embedding_model,
+            embedding_blob,
+            representative_asset_id,
+            now,
+        );
+    };
     let mut best: Option<(i64, f32)> = None;
     let mut stmt = conn.prepare(
         r#"
         SELECT id, embedding
         FROM photo_face_clusters
         WHERE status = 'active'
-          AND owner_uid IS ?2
+          AND owner_uid = ?2
           AND (
             embedding_model = ?1 OR (embedding_model IS NULL AND ?1 IS NULL)
           )
@@ -824,10 +836,23 @@ pub(super) fn create_face_cluster(
 }
 
 /// The owner of photo `asset_id`'s file, whose clusters its faces go to
-/// (SC-20). `None` for a photo whose inode is on another backend.
+/// (SC-20). The inode's uid when this database has the inode; the owner the
+/// photo row recorded when it does not, which is every photo once there are
+/// two backends and the ino is a global number (SD-25). `None` for a photo
+/// whose owner is not known at all.
 fn photo_owner_uid(conn: &Connection, asset_id: i64) -> rusqlite::Result<Option<i64>> {
-    conn.query_row("SELECT uid FROM inodes WHERE ino = ?1", params![asset_id], |row| row.get(0))
-        .optional()
+    let from_inode: Option<i64> = conn
+        .query_row("SELECT uid FROM inodes WHERE ino = ?1", params![asset_id], |row| row.get(0))
+        .optional()?;
+    if from_inode.is_some() {
+        return Ok(from_inode);
+    }
+    Ok(conn
+        .query_row("SELECT owner_uid FROM photo_assets WHERE ino = ?1", params![asset_id], |row| {
+            row.get::<_, Option<i64>>(0)
+        })
+        .optional()?
+        .flatten())
 }
 
 pub(super) fn recalculate_face_cluster(conn: &Connection, cluster_id: i64, now: i64) -> rusqlite::Result<()> {

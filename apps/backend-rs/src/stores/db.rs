@@ -43,6 +43,7 @@ const MIGRATIONS: &[(i32, &str)] = &[
     (5, include_str!("migrations/0005_person_group_creator.sql")),
     (6, include_str!("migrations/0006_face_cluster_owner.sql")),
     (7, include_str!("migrations/0007_ai_chat_session_read.sql")),
+    (8, include_str!("migrations/0008_photo_asset_owner.sql")),
 ];
 
 /// PRAGMAs applied to every connection (writer and readers alike).
@@ -665,7 +666,7 @@ mod tests {
     /// Bumped by every new migration; the tests assert against it rather than
     /// a literal so adding one does not silently leave them checking the old
     /// version.
-    const LATEST_SCHEMA_VERSION: i32 = 7;
+    const LATEST_SCHEMA_VERSION: i32 = 8;
 
     #[test]
     fn fresh_database_is_migrated_to_latest_version() {

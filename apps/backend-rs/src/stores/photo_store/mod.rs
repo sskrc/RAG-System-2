@@ -93,6 +93,9 @@ pub struct PhotoGeocodeMetadata {
 pub struct PhotoAssetUpsert {
     pub file_uuid: String,
     pub ino: u64,
+    /// The uid that owns the file, from its inode (0008). `None` when the
+    /// caller has no inode at hand: the row then keeps the owner it had.
+    pub owner_uid: Option<u32>,
     pub virtual_path: String,
     pub filename: String,
     pub media_type: String,
@@ -123,6 +126,12 @@ pub struct PhotoAssetUpsert {
 }
 
 impl PhotoAssetUpsert {
+    /// With the owner of the file the row is for (0008).
+    pub fn with_owner(mut self, owner_uid: u32) -> Self {
+        self.owner_uid = Some(owner_uid);
+        self
+    }
+
     pub fn from_media_metadata(metadata: &crate::stores::media_metadata::MediaMetadata) -> Self {
         // photo_assets is a Photo Explorer projection, not the metadata source
         // of truth. Keeping these columns locally makes timeline/filter queries
@@ -130,6 +139,7 @@ impl PhotoAssetUpsert {
         Self {
             file_uuid: metadata.file_uuid.clone(),
             ino: metadata.ino,
+            owner_uid: None,
             virtual_path: metadata.virtual_path.clone(),
             filename: metadata.filename.clone(),
             media_type: metadata.media_type.clone(),
@@ -673,6 +683,7 @@ mod tests {
         PhotoAssetUpsert {
             file_uuid: file_uuid.to_string(),
             ino,
+            owner_uid: None,
             virtual_path: format!("/photos/{filename}"),
             filename: filename.to_string(),
             media_type: "image".to_string(),
@@ -2226,6 +2237,126 @@ mod tests {
         conn.execute("UPDATE photo_asset_faces SET manual_cluster_id = NULL WHERE asset_id = 902", []).unwrap();
         conn.execute_batch(backfill).unwrap();
         assert_eq!((owner_of(first), owner_of(theirs)), (Some(1000), Some(2000)));
+    }
+
+    /// SD-25: with two backends a photo's ino is a global number and its
+    /// inode is not in this database, so the owner comes from the row (0008).
+    /// Another user's photo of the same face makes its own cluster, and a
+    /// photo whose owner is not known joins none (a NULL cluster holds other
+    /// users' faces).
+    #[test]
+    fn a_photo_on_a_second_backend_keeps_its_owner_for_its_clusters() {
+        let fx = fixture();
+        let store = &fx.store;
+        let face = PhotoIndexFaceInput {
+            frame_ms: None,
+            detector_face_id: Some("insightface:0:0".to_string()),
+            bbox_x: 0.1,
+            bbox_y: 0.1,
+            bbox_w: 0.2,
+            bbox_h: 0.2,
+            confidence: Some(0.9),
+            embedding_model: Some("arcface".to_string()),
+            embedding: Some(vec![1.0, 0.0, 0.0]),
+        };
+        let indexed = |ino: u64, owner: Option<u32>| {
+            let mut upsert = test_asset_upsert(&format!("global-{ino}"), ino, &format!("{ino}.jpg"));
+            upsert.owner_uid = owner;
+            let asset = store.upsert_asset(upsert).unwrap();
+            store
+                .apply_index_result(
+                    asset.id,
+                    PhotoIndexResult {
+                        task_id: None,
+                        file_uuid: None,
+                        ino: None,
+                        size: None,
+                        modified_at: None,
+                        status: Some("ready".to_string()),
+                        error: None,
+                        image_embedding_model: None,
+                        image_embedding: None,
+                        frame_embeddings: Vec::new(),
+                        perceptual_hash: None,
+                        faces: Some(vec![face.clone()]),
+                        clip_analyzed: Some(false),
+                    },
+                )
+                .unwrap();
+            store.list_asset_faces(asset.id).unwrap()[0].cluster_id.unwrap()
+        };
+        let global = |local: u64| (1u64 << 48) + local;
+        let mine = indexed(global(1), Some(1000));
+        let theirs = indexed(global(2), Some(2000));
+        let mine_again = indexed(global(3), Some(1000));
+        let unknown = indexed(global(4), None);
+        let unknown_again = indexed(global(5), None);
+        assert_ne!(mine, theirs);
+        assert_eq!(mine, mine_again);
+        assert!(![mine, theirs].contains(&unknown), "no owner joins no cluster");
+        assert_ne!(unknown, unknown_again, "and none joins it");
+        let owner_of = |cluster: i64| {
+            store
+                .reader()
+                .query_row("SELECT owner_uid FROM photo_face_clusters WHERE id = ?1", params![cluster], |row| {
+                    row.get::<_, Option<i64>>(0)
+                })
+                .unwrap()
+        };
+        assert_eq!((owner_of(mine), owner_of(theirs), owner_of(unknown)), (Some(1000), Some(2000), None));
+    }
+
+    /// 0008 fills the owner of the rows it finds from their inodes, and
+    /// leaves a photo whose inode is not here (a second backend) empty.
+    #[test]
+    fn the_migration_fills_in_the_owner_from_the_inode() {
+        let fx = fixture();
+        let store = &fx.store;
+        fx.seed(test_asset_upsert("here", 31, "here.jpg")).unwrap();
+        let mut elsewhere = test_asset_upsert("away", (1u64 << 48) + 32, "away.jpg");
+        elsewhere.owner_uid = Some(1000);
+        store.upsert_asset(elsewhere).unwrap();
+        let conn = store.writer();
+        conn.execute("UPDATE photo_assets SET owner_uid = NULL", []).unwrap();
+        let migration = include_str!("../migrations/0008_photo_asset_owner.sql");
+        let backfill = &migration[migration.find("UPDATE").unwrap()..migration.find("CREATE INDEX").unwrap()];
+        conn.execute_batch(backfill).unwrap();
+        let owner_of = |ino: u64| {
+            conn.query_row("SELECT owner_uid FROM photo_assets WHERE ino = ?1", params![ino as i64], |row| {
+                row.get::<_, Option<i64>>(0)
+            })
+            .unwrap()
+        };
+        assert_eq!(owner_of(31), Some(1000), "test_inode's uid");
+        assert_eq!(owner_of((1u64 << 48) + 32), None);
+    }
+
+    /// SD-25: the row's owner follows a chown, and a row that already agrees
+    /// takes no write.
+    #[test]
+    fn the_owner_of_a_photo_row_follows_the_file() {
+        let fx = fixture();
+        let store = &fx.store;
+        let ino = (1u64 << 48) + 9;
+        let mut upsert = test_asset_upsert("owned", ino, "owned.jpg");
+        upsert.owner_uid = Some(1000);
+        store.upsert_asset(upsert).unwrap();
+        let owner = || {
+            store
+                .reader()
+                .query_row("SELECT owner_uid FROM photo_assets WHERE ino = ?1", params![ino as i64], |row| {
+                    row.get::<_, Option<i64>>(0)
+                })
+                .unwrap()
+        };
+        assert_eq!(owner(), Some(1000));
+        assert!(!store.sync_asset_owner(ino, 1000).unwrap());
+        assert!(store.sync_asset_owner(ino, 2000).unwrap());
+        assert_eq!(owner(), Some(2000));
+        assert!(!store.sync_asset_owner(ino + 1, 2000).unwrap(), "no such photo");
+        // Saved again without an owner at hand: the row keeps the one it had.
+        store.upsert_asset(test_asset_upsert("owned", ino, "owned.jpg")).unwrap();
+        assert_eq!(owner(), Some(2000));
     }
 
     /// PA-61: the detector's ids are its output order, which a rotation

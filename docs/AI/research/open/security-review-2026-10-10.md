@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 17 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 16 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
-| medium | 6 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
+| medium | 5 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
 | low | 11 | — |
 
 出どころで分けると、次のとおり。
@@ -145,20 +145,6 @@ list_cluster_faces と list_public_photo_cluster_faces は list_faces_for_cluste
 検証: store の list_faces_for_cluster (stores/photo_store/faces.rs:53-77) の SQL は cluster_id と manual_status だけで絞り、ORDER BY frame_ms, updated_at DESC, id → LIMIT ?2 OFFSET ?3 (limit は 1〜1000 に丸めるだけ)。ログイン済みの list_cluster_faces (api/photos/faces.rs:61-102) は入口で clusters_visible (クラスタに見える顔が 1 つあるか、visibility.rs:74-95) を見るだけで、その後の get_asset → asset_visible_in_photo_index で 1 件ずつ捨てる。公開共有の list_public_photo_cluster_faces (shares.rs:3247-3282) も cluster_visible_for_share (2535-2553、範囲に 1 枚あるか) の後に同じ形。応答には件数も next_offset も無いが、limit=1 で offset を動かすと空の応答の数が見えない顔の数になる。同じ型の list_face_clusters・list_public_photo_face_clusters は fill_page と AssetGate (list_visible_face_clusters、faces.rs:97-121) で SQL の段で絞っており、SR-21・SC-9・SC-22 の修正がこの 2 本だけに入っていないことを確かめた。ルートは shares.rs:1833 と api/mod.rs:670 (Caddy は /api/fs → /api/v1/internal に書き換えて通す)。0006 の後はクラスタの持ち主は 1 人なので、漏れるのはその持ち主の範囲外の写真の顔 (公開共有なら作成者の共有の外の写真、ACL の共有なら共有されていない写真) と、持ち主 NULL の混在クラスタ (と SD-25 の複数バックエンドの構成) の他人の顔。
 
 元の候補: PHOTO-1
-
-### SD-25 バックエンドが 2 つ以上の構成では、写真の ino がすべて大域の番号 ((idx+1)·2^48+local) で保存され、実行用の DB の inodes に行が無いので、顔のクラスタの持ち主が全部 NULL になり SC-20 の分離が効かない
-
-- 攻撃者: 一般ユーザー
-- 場所: `apps/backend-rs/src/stores/photo_store/faces.rs:752`、`apps/backend-rs/src/stores/photo_store/faces.rs:759`、`apps/backend-rs/src/stores/photo_store/faces.rs:806`、`apps/backend-rs/src/stores/photo_store/faces.rs:828`、`apps/backend-rs/src/stores/migrations/0006_face_cluster_owner.sql:13`
-- 既知: SC-20 (修正の抜け)
-
-photo_owner_uid は実行用の DB (backend 0 のファイル) の inodes を photo_assets.ino で引く。バックエンドが 2 つ以上あると ino は (idx+1)*2^48+local の大域番号で、backend 0 の写真も含めて inodes に行が無いので owner は None になる。照合は `owner_uid IS ?2` なので、None の写真は持ち主 NULL のクラスタ全部 (他の利用者の別バックエンドの写真のクラスタと、0006 で NULL のまま残した混在クラスタ) と照合される。
-
-影響: ストレージを足した構成 (object を 2 つ、fs バックエンドの追加など) では、別の利用者の写真の顔が同じクラスタに入り、その人物に付けた名前と別名 (PhotoAssetFace.person_name など) が他人の写真の顔に出る。SC-20 で塞いだはずの漏れがそのまま残る。0006 のコメントの『混在クラスタには新しい顔はもう入らない』も、持ち主 None の写真には成り立たない。
-
-検証: ino の出どころを辿った: 写真の行は photo_event_worker の handle_photo_file_event (workers/photo_event_worker.rs:571-612) が metadata (= RoutingMetadataStore、main.rs:587-589) の get_inode(ino) の Inode から ensure_media_metadata (stores/media_metadata.rs:915-、ino: inode.id) を作り、PhotoAssetUpsert::from_media_metadata (photo_store/mod.rs:125-131、ino: metadata.ino) → upsert_asset (assets.rs:55-90、photo_assets.ino にそのまま) で入れる。RoutingMetadataStore は backends.len()==1 のときだけ local の ino を返し (routing_metadata_store.rs:145-147・176-178)、2 つ以上なら backend 0 を含めて translate_inode で (idx+1)*BACKEND_RANGE+local を返す (173-195)。写真の索引は StorageMode::Object だけ (photo_event_worker.rs:596-598) で、photo_store の DB は db_paths.first() = 最初の object バックエンドの metadata.db (main.rs:411-428・607-621)。その inodes は local の ino しか持たないので、photo_owner_uid (photo_store/faces.rs:826-831、`SELECT uid FROM inodes WHERE ino = ?1`) は全写真で None。ino の大域化を元に戻す処理 (% BACKEND_RANGE など) は routing_metadata_store.rs の外に無い (grep で確かめた)。find_or_create_face_cluster (faces.rs:731-797) は `owner_uid IS ?2` なので None どうしで全利用者の NULL のクラスタと照合し、create_face_cluster (800-823) も NULL で作る。0006 の UPDATE も同じ JOIN なので既存のクラスタも NULL のまま。get_asset (api/photos/assets.rs:62-91) は見える写真の list_asset_faces をそのまま返し、asset_face_select_sql はクラスタに付いた人物の display_name を引くので、SC-20 の漏れ (他人が非公開の写真で付けた名前・別名) がそのまま戻る。構成の普通さ: setup の既定は object 1 つ (async-setup.sh:898-899) なので既定では起きない。ただ複数のバックエンド (fs・gdrive のマウントの追加) は docs/backends.md の文書化された機能で、管理画面 (frontend-web の UnifiedConfigForm) からも足せる。photo_asset_view (0001_init.sql:270-272・345-348) とテスト (photo_store/mod.rs:1936-1952) は『別のバックエンドの写真』だけを想定しており、全写真がそうなる場合を見ていない。
-
-元の候補: PHOTO-2
 
 ### SD-26 人物の名前 (photo_people.normalized_name) が全利用者で 1 つの UNIQUE なので、作成と改名の 400 が他人の非公開の人物の名前の有無を伝え、先に取られた名前は誰も自分の人物に付けられない
 
