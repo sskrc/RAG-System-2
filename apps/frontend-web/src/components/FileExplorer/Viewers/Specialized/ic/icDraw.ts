@@ -1,5 +1,6 @@
 import type { Viewport2D } from '../../Common/useCanvasViewport';
 import { toWorld } from '../../Common/useCanvasViewport';
+import { tickValues } from '../../Common/ticks';
 import type { FlatShape, GdsLayerInfo } from './gdsParser';
 import type { SymbolLibrary, XschemDoc } from './xschemParser';
 import { baseName, symKind, symShapes, xcol } from './xschemParser';
@@ -34,10 +35,11 @@ export function drawLayout(ctx: CanvasRenderingContext2D, v: Viewport2D, st: Lay
     ctx.lineWidth = 1;
     const step = niceStep(120 / v.k);
     ctx.beginPath();
-    if ((wx1 - wx0) / step < 400) {
-        for (let x = Math.ceil(wx0 / step) * step; x < wx1; x += step) { const sx = Math.round(x * v.k + v.ox) + .5; ctx.moveTo(sx, 0); ctx.lineTo(sx, v.h); }
-        for (let y = Math.ceil(wy0 / step) * step; y < wy1; y += step) { const sy = Math.round(v.oy - y * v.k) + .5; ctx.moveTo(0, sy); ctx.lineTo(v.w, sy); }
-    }
+    // Counted by index and capped (SD-31): a view a few ulps wide, far from the
+    // origin, has a step smaller than the spacing of the floats there, and
+    // `x += step` would not advance.
+    for (const x of tickValues(wx0, wx1, step)) { const sx = Math.round(x * v.k + v.ox) + .5; ctx.moveTo(sx, 0); ctx.lineTo(sx, v.h); }
+    for (const y of tickValues(wy0, wy1, step)) { const sy = Math.round(v.oy - y * v.k) + .5; ctx.moveTo(0, sy); ctx.lineTo(v.w, sy); }
     ctx.stroke();
     ctx.restore();
 

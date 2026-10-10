@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 84 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 83 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 1 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
-| medium | 33 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
+| medium | 32 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
 | low | 50 | — |
 
 出どころで分けると、次のとおり。
@@ -481,21 +481,6 @@ claim: create_share (api/shares.rs:68-175) は hash_password (Argon2::default、
 検証: 検証役が読み直す途中で見つけた。
 
 元の候補: PHOTO-V1
-
-### SD-31 Vensim 図と GDS レイアウトの背景グリッドが自前の `x += step` ループのままで Common/ticks.ts の tickValues を通らず、細工した座標の図では回数が膨らむか値が進まなくなってタブが固まる (FRONTPARSE-15 をここにまとめた)
-
-- 攻撃者: 細工したファイルを置く人
-- 場所: `apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/vensim/vensimDraw.ts:318`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/vensim/vensimDraw.ts:321`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/vensim/mdlModel.ts:316`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/vensim/vensimDraw.ts:121`、`apps/frontend-web/src/components/FileExplorer/Viewers/Common/useCanvasViewport.ts:72`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/VensimPreview.tsx:298`
-
-drawDiagram のグリッドは step を 50/100 ワールド単位で固定し、可視範囲 (p0..p1 = toWorld(0,0)..toWorld(v.w,v.h)) 全体を x と y の二重ループで fillRect する。反復数は『可視ワールド幅 ÷ step』で、ワールド幅は v.w / v.k。icDraw.ts:37 と違い `(wx1-wx0)/step < 400` のような足切りが無い。
-
-影響: 図を開いた直後の最初の描画 (fit→drawNow) で同期ループが回り、キャッチできない CPU ハングでタブが固まる。普通の .mdl は座標が小さく k も正常なので影響しない。
-
-検証: Vensim: vensimDraw.ts:318-322 は step を 50/100 に固定し、可視範囲 toWorld(0,0)..toWorld(w,h) を x・y の二重ループで fillRect する。回数の打ち切りも前進の確認も無い。座標はファイルの数をそのまま使う (mdlModel.ts:316-320 `x: +f[3], y: +f[4]`、上限なし)。diagramBBox (vensimDraw.ts:121-130) が外接矩形になり、fit (useCanvasViewport.ts:72-90) は k を minScale で下から切らない。minScale 0.05 は zoomAt (:103) にだけ効き、VensimPreview.tsx:232-237 が渡す maxFitScale 2.2 は上限だけ。止める処理を探した: diagramBBox は x0 しか有限性を見ないが、x1 が Infinity だと fit が :76 で戻るので、効くのは有限の巨大な座標だけ。VensimPreview.tsx:286 は res.arrayBuffer() で全体を読み、大きさの上限は無い (1 行で足りるので上限があっても効かない)。fit と toWorld の式を 1000×700 の画面で計算し直した: 外接矩形の幅 3,000 で 850 回 (普通の図)、1e5 で 8.7e5 回、1e6 で 8.6e7 回、1e7 で 8.6e9 回、2e9 で 3.5e14 回。開いた直後の fit (VensimPreview.tsx:298) と、パン・ズームのたびに回る。候補に無い点: 座標が約 1e18 を超えると、`x += 100` が浮動小数の間隔の半分を下回って x が進まない。外接矩形が小さくても無限ループになる (1e19 で幅 3000 の図は k=0.44 で x0+step===x0)。GDS (FRONTPARSE-15 をここにまとめた): icDraw.ts:35-40 は `(wx1-wx0)/step < 400` で回数を見積もってから `x += step` で回す。可視幅が数 ulp まで縮むと、見積もりは 400 未満で通るのに step が ulp/2 を下回るので、x が進まない。ループの中は moveTo/lineTo なので、パスが伸び続ける。ワールド座標は int32 の XY に MAG (gdsParser.ts:89、real8 で上限なし。refMat :115-118) を掛けるので、1e17〜1e20 に置ける。IcLayoutPreview.tsx:75-87 は minScale/maxScale を渡さないので、既定の 1e-9〜1e9 (useCanvasViewport.ts:103-104) になる。zoomAt と同じ式で計算し直した: x≈1e20 で幅 1e6 の図形は、ホイールで 15 回 (×1.25) 拡大すると k≈0.025・step 5000 < ulp/2 8192 になり、ループが終わらない。1e17 なら 46 回。fit だけで開いた直後には、試した形では起きなかった。普通の GDS (座標 ≤ 2.1e9) は maxScale 1e9 でも step 2e-7 > ulp/2 1.2e-7 で、届かない。前の監査との関係: PA-206・PA-229・PA-235 で目盛りとルーラーを tickValues に移した (17c38a35・7750268a) が、この 2 つのキャンバスのグリッド (7298ae87 からある) は移していない。修正の外で、退行ではない。2 つは同じ根 (グリッドが tickValues の打ち切りと前進の確認を通らない) で、直し方も同じ (軸ごとに tickValues で値を作る) なので 1 件にまとめた。
-
-補足 (FRONTPARSE-15 から、同じ根の重複としてまとめた): 成り立つ (uncertain を詰めた)。icDraw.ts:35-40 は回数を `(wx1-wx0)/step < 400` で見積もるが、可視幅が数 ulp だと見積もりは通り、step < ulp/2 で x が進まない。MAG (gdsParser.ts:89、上限なし) で座標を 1e17〜1e20 に置ける。IcLayoutPreview.tsx:75-87 は maxScale を渡さず、既定は 1e9 (useCanvasViewport.ts:104)。fit と zoomAt の式で計算し直すと、x≈1e20 の図形はホイールで 15 回拡大したところでループが終わらなくなる (k≈0.025・step 5000 < ulp/2 8192)。moveTo/lineTo でパスが伸び続けるので、タブが固まり、いずれメモリで落ちる。普通の GDS (座標 ≤ 2.1e9) では届かない。Vensim のグリッド (FRONTPARSE-1) と同じ根 (キャンバスのグリッドが PA-206 の tickValues の打ち切りと前進の確認を通らない) で、直し方も同じなので、FRONTPARSE-1 にまとめた。severity は FRONTPARSE-1 の medium に含める (finder の low は到達を確かめていなかったため)。
-
-元の候補: FRONTPARSE-1, FRONTPARSE-15
 
 ### SD-32 GDS の AREF は、参照先が祖先 (循環) か深さの上限に当たると展開の予算を 1 つも減らさず、列×行 (最大 32767×32767) を全部回してタブが固まる
 

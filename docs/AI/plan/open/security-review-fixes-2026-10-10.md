@@ -18,9 +18,9 @@
 | 8 | AI チャット | 11 | 0 |
 | 9 | 写真 | 9 | 0 |
 | 10 | ストレージ・FUSE | 6 | 0 |
-| 11 | ビューアのパーサ | 14 | 0 |
+| 11 | ビューアのパーサ | 14 | 1 |
 | 12 | 構築と配置 | 3 | 0 |
-| 計 | | 95 | 11 |
+| 計 | | 95 | 12 |
 
 ## 進め方
 
@@ -223,7 +223,7 @@
 
 | SD | severity | 直し方 | 状態 |
 | --- | --- | --- | --- |
-| SD-31 | medium | Vensim と GDS の背景グリッドを Common/ticks.ts の tickValues に移す。fit の倍率も minScale・maxScale で挟む | ⬜ |
+| SD-31 | medium | Vensim と GDS の背景グリッドを Common/ticks.ts の tickValues に移す。fit の倍率も minScale・maxScale で挟む | ✅ |
 | SD-32 | medium | ExpansionBudget.enter の循環と深さの上限の分岐でも take() する。AREF はループの前に列×行をまとめて予算に照らす | ⬜ |
 | SD-33 | medium | KiCad の expandVars で、各回の後に出力の長さに上限を持たせ、超えたら展開をやめて元の文字列を返す | ⬜ |
 | SD-34 | medium | GDS の平坦化で、出力した頂点の総数にも上限を設ける | ⬜ |

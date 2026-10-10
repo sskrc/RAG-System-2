@@ -2,7 +2,7 @@
 
 import type { Viewport2D } from '../../Common/useCanvasViewport';
 import { toWorld } from '../../Common/useCanvasViewport';
-import { niceTicks as sharedNiceTicks } from '../../Common/ticks';
+import { niceStep, niceTicks as sharedNiceTicks, tickValues } from '../../Common/ticks';
 import type { GraphDef, MdlModel, NodeObj, SketchView, VarObj } from './mdlModel';
 import type { SeriesCache } from './mdlSim';
 
@@ -302,6 +302,30 @@ export interface DiagramDrawState {
     pendingText: string;
 }
 
+/** The dots of the background grid are never closer than this on the screen. */
+const MIN_GRID_PITCH_PX = 8;
+/** Per axis; a wide window at the closest pitch needs a few hundred at most. */
+const MAX_GRID_TICKS = 400;
+
+/**
+ * World x and y of the background grid dots in view. The step is 50 or 100
+ * world units, and is widened to a 1-2-5 step when that would put the dots
+ * closer than a few pixels (a diagram zoomed far out): the number of dots then
+ * follows the window, not the coordinates the file wrote. Each axis is
+ * counted by index in `tickValues`, so a view whose bounds are a few ulps
+ * apart returns at most one value instead of a loop that does not advance
+ * (SD-31).
+ */
+export function gridDots(v: Viewport2D): { xs: number[]; ys: number[] } {
+    let step = v.k > 0.7 ? 50 : 100;
+    if (!(step * v.k >= MIN_GRID_PITCH_PX)) step = niceStep(MIN_GRID_PITCH_PX / v.k);
+    const p0 = toWorld(v, 0, 0), p1 = toWorld(v, v.w, v.h);
+    return {
+        xs: tickValues(Math.min(p0[0], p1[0]), Math.max(p0[0], p1[0]), step, MAX_GRID_TICKS),
+        ys: tickValues(Math.min(p0[1], p1[1]), Math.max(p0[1], p1[1]), step, MAX_GRID_TICKS),
+    };
+}
+
 export function drawDiagram(ctx: CanvasRenderingContext2D, v: Viewport2D, st: DiagramDrawState | null) {
     const dpr = v.dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -316,10 +340,9 @@ export function drawDiagram(ctx: CanvasRenderingContext2D, v: Viewport2D, st: Di
         return;
     }
     ctx.fillStyle = C.grid;
-    const step = v.k > 0.7 ? 50 : 100;
-    const p0 = toWorld(v, 0, 0), p1 = toWorld(v, v.w, v.h);
-    for (let x = Math.floor(p0[0] / step) * step; x < p1[0]; x += step)
-        for (let y = Math.floor(p0[1] / step) * step; y < p1[1]; y += step) ctx.fillRect(x * v.k + v.ox - 1, y * v.k + v.oy - 1, 2, 2);
+    const { xs, ys } = gridDots(v);
+    for (const x of xs)
+        for (const y of ys) ctx.fillRect(x * v.k + v.ox - 1, y * v.k + v.oy - 1, 2, 2);
 
     ctx.setTransform(dpr * v.k, 0, 0, dpr * v.k, dpr * v.ox, dpr * v.oy);
     ctx.lineJoin = 'round'; ctx.lineCap = 'round';

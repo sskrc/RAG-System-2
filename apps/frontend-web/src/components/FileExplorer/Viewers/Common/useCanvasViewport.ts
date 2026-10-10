@@ -81,7 +81,9 @@ export function useCanvasViewport(options: CanvasViewportOptions) {
         let k = ratio * Math.min(v.w / bw, v.h / bh);
         const maxFit = optionsRef.current.maxFitScale;
         if (maxFit !== undefined) k = Math.min(k, maxFit);
-        v.k = k;
+        // The same bounds as zoomAt: a bounding box 1e9 wide must not put the
+        // view at a scale the user could never reach by zooming (SD-31).
+        v.k = Math.max(optionsRef.current.minScale ?? 1e-9, Math.min(optionsRef.current.maxScale ?? 1e9, k));
         const cx = (b[0] + b[2]) / 2;
         const cy = (b[1] + b[3]) / 2;
         v.ox = v.w / 2 - cx * v.k;
