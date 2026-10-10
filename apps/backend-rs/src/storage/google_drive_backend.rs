@@ -114,6 +114,11 @@ const MAX_ANCESTOR_LOOKUPS: usize = 64;
 /// there, so a page of files in one folder costs one walk, not one each.
 const INSIDE_FOLDER_TTL: Duration = Duration::from_secs(60);
 
+/// Most entries remembered as inside the mounted folder at once. Past it the
+/// stale ones go, then all: what is forgotten is asked about again, never
+/// trusted.
+const INSIDE_CAP: usize = 100_000;
+
 /// How long a uuid this backend did not find below the mounted folder is
 /// answered from memory. Every uuid the other backends do not know reaches
 /// Drive, and a shared link's recipient can send them; each cost one
@@ -371,8 +376,12 @@ impl GoogleDriveBackend {
     /// Whether `file` lies below the folder `root_id`, asking Drive for the
     /// parents of each folder on the way that no recent lookup vouched for.
     fn is_below_root(&self, root_id: &str, file: &DriveFile) -> bool {
+        self.parents_reach_root(root_id, file.parents.clone().unwrap_or_default())
+    }
+
+    /// Whether one of `parents` is `root_id` or lies below it.
+    fn parents_reach_root(&self, root_id: &str, parents: Vec<String>) -> bool {
         let now = Instant::now();
-        let parents = file.parents.clone().unwrap_or_default();
         let found = {
             let is_known_inside = |folder: &str| {
                 self.inside_folders
@@ -393,6 +402,63 @@ impl GoogleDriveBackend {
             inside.insert(folder, now);
         }
         true
+    }
+
+    /// The first of `file`'s parents that is the mounted folder or below it.
+    /// A parent outside it is not a way out: the entry was moved there on
+    /// Drive's side after it was seen inside, and naming that folder as its
+    /// parent walks from the entry to the rest of the Drive
+    /// (security-review-2026-10-10.md SD-58).
+    fn inside_parent(&self, root_id: &str, file: &DriveFile) -> Option<String> {
+        file.parents
+            .iter()
+            .flatten()
+            .find(|parent| self.parents_reach_root(root_id, vec![(*parent).clone()]))
+            .cloned()
+    }
+
+    /// Whether `file` is the mounted folder or lies below it; one that does
+    /// is remembered as inside for a while.
+    fn entry_is_inside(&self, root_id: &str, file: &DriveFile) -> bool {
+        if file.id == root_id {
+            return true;
+        }
+        if self.inside_parent(root_id, file).is_none() {
+            return false;
+        }
+        self.mark_inside(&file.id);
+        true
+    }
+
+    /// `id` was seen below the mounted folder just now (a listing of a
+    /// folder that is inside, a lookup that walked up to the mount).
+    fn mark_inside(&self, id: &str) {
+        let now = Instant::now();
+        let mut inside = self.inside_folders.lock();
+        if inside.len() >= INSIDE_CAP {
+            inside.retain(|_, checked| now.duration_since(*checked) < INSIDE_FOLDER_TTL);
+            if inside.len() >= INSIDE_CAP {
+                inside.clear();
+            }
+        }
+        inside.insert(id.to_string(), now);
+    }
+
+    fn recently_inside(&self, id: &str) -> bool {
+        self.inside_folders
+            .lock()
+            .get(id)
+            .is_some_and(|checked| checked.elapsed() < INSIDE_FOLDER_TTL)
+    }
+
+    /// The mapping of `ino` is dropped: the entry is not (or no longer) in
+    /// the mounted folder, and has no inode here.
+    fn forget(&self, ino: u64, drive_id: &str) {
+        if ino == ROOT_INODE {
+            return;
+        }
+        self.ino_to_id.lock().remove(&ino);
+        self.id_to_ino.lock().remove(drive_id);
     }
 
     fn recently_missing(&self, uuid: &str) -> bool {
@@ -431,13 +497,38 @@ impl GoogleDriveBackend {
         (ino == ROOT_INODE).then(|| self.root_id()).flatten()
     }
 
+    /// [`Self::drive_id_for_ino`] for an entry that is the mounted folder or
+    /// below it, which Drive is asked about when no lookup in the last
+    /// minute vouched for it. The mapping outlives a move on Drive's side
+    /// out of the mount, and a folder moved out would still be listed, made
+    /// into, and moved into (security-review-2026-10-10.md SD-58). `Ok(None)`:
+    /// not mapped, or not inside (and then forgotten).
+    fn inside_id_for_ino(&self, ino: u64) -> Result<Option<String>, BoxError> {
+        let Some(id) = self.drive_id_for_ino(ino) else {
+            return Ok(None);
+        };
+        if ino == ROOT_INODE || self.recently_inside(&id) {
+            return Ok(Some(id));
+        }
+        let Some(root_id) = self.root_id() else {
+            return Ok(None);
+        };
+        let file = self.client.get_file(&id)?;
+        if self.entry_is_inside(&root_id, &file) {
+            return Ok(Some(id));
+        }
+        self.forget(ino, &id);
+        Ok(None)
+    }
+
     fn parent_drive_id(&self, parent_ino: u64) -> Result<String, BoxError> {
-        self.drive_id_for_ino(parent_ino).ok_or_else(|| {
-            if let RootState::Offline { reason, .. } = &*self.root.lock() {
-                return format!("Google Drive is offline: {reason}").into();
-            }
-            format!("Parent inode {} is not mapped to Google Drive", parent_ino).into()
-        })
+        if let Some(id) = self.inside_id_for_ino(parent_ino)? {
+            return Ok(id);
+        }
+        if let RootState::Offline { reason, .. } = &*self.root.lock() {
+            return Err(format!("Google Drive is offline: {reason}").into());
+        }
+        Err(format!("Parent inode {} is not mapped to Google Drive", parent_ino).into())
     }
 
     fn drive_file_to_inode(&self, ino: u64, file: DriveFile) -> Inode {
@@ -448,13 +539,14 @@ impl GoogleDriveBackend {
         };
         // The mounted folder's own parent is outside the mount: mapping it
         // gave `..` from the root a way into the rest of the Drive (PA-76).
+        // The parent is one inside the mount: an entry moved out of it on
+        // Drive's side has none, and its old one would lead out (SD-58).
         let parent_id = if ino == ROOT_INODE {
             0
         } else {
-            file.parents
-                .as_ref()
-                .and_then(|parents| parents.first())
-                .map(|parent| self.register_drive_id(parent))
+            self.root_id()
+                .and_then(|root_id| self.inside_parent(&root_id, &file))
+                .map(|parent| self.register_drive_id(&parent))
                 .unwrap_or(0)
         };
 
@@ -464,7 +556,7 @@ impl GoogleDriveBackend {
         Inode {
             id: ino,
             parent_id,
-            name: file.name,
+            name: display_name(&file.name, &file.id),
             kind: kind.clone(),
             owner_uid: self.access.owner_uid,
             owner_gid: self.access.owner_gid,
@@ -495,14 +587,22 @@ impl GoogleDriveBackend {
     }
 
     fn list_entries(&self, parent: u64) -> Result<Vec<crate::common::metadata::DirEntry>, BoxError> {
-        let Some(drive_id) = self.drive_id_for_ino(parent) else {
+        let Some(drive_id) = self.inside_id_for_ino(parent)? else {
             return Ok(Vec::new());
         };
         let mut out = Vec::new();
         for child in self.client.list_children(&drive_id)? {
             let ino = self.register_drive_id(&child.id);
+            // A child of a folder that is inside is inside. A folder is
+            // remembered so that listing it, or what is made in it, does
+            // not walk up again for a minute.
+            if child.mime_type == GOOGLE_FOLDER_MIME {
+                self.mark_inside(&child.id);
+            }
             out.push(crate::common::metadata::DirEntry {
-                name: child.name,
+                // As the inode names it (SD-59): a name with a `/` in it
+                // made FUSE fail the whole directory read.
+                name: display_name(&child.name, &child.id),
                 ino,
             });
         }
@@ -706,6 +806,17 @@ impl MetadataStore for GoogleDriveBackend {
             None => return Ok(None),
         };
         let file = self.client.get_file(&drive_id)?;
+        // The mapping was made when the entry was inside. Moved out on
+        // Drive's side since, it is no entry of this mount any more (SD-58).
+        if ino != ROOT_INODE {
+            let inside = self
+                .root_id()
+                .is_some_and(|root_id| self.entry_is_inside(&root_id, &file));
+            if !inside {
+                self.forget(ino, &drive_id);
+                return Ok(None);
+            }
+        }
         Ok(Some(Arc::new(self.drive_file_to_inode(ino, file))))
     }
 
@@ -736,6 +847,7 @@ impl MetadataStore for GoogleDriveBackend {
             self.remember_missing(uuid);
             return Ok(None);
         }
+        self.mark_inside(&file.id);
         let ino = self.register_drive_id(&file.id);
         Ok(Some(Arc::new(self.drive_file_to_inode(ino, file))))
     }
@@ -765,10 +877,12 @@ impl MetadataStore for GoogleDriveBackend {
         };
 
         if inode.kind == FileKind::File || inode.kind == FileKind::Directory {
+            // A parent only when it is inside the mount: a move into a
+            // folder outside it is no move this backend makes (SD-58).
             let parent_id = if inode.parent_id == 0 {
                 None
             } else {
-                self.drive_id_for_ino(inode.parent_id)
+                self.inside_id_for_ino(inode.parent_id)?
             };
             self.client
                 .update_metadata(&drive_id, &inode.name, parent_id.as_deref())?;
@@ -821,7 +935,7 @@ impl MetadataStore for GoogleDriveBackend {
         let parent_id = if old_parent == new_parent {
             None
         } else {
-            self.drive_id_for_ino(new_parent)
+            Some(self.parent_drive_id(new_parent)?)
         };
         self.client
             .update_metadata(&drive_id, new_name, parent_id.as_deref())?;
@@ -939,7 +1053,7 @@ impl MetadataStore for GoogleDriveBackend {
     }
 
     fn get_local_path(&self, ino: u64) -> Option<PathBuf> {
-        let drive_id = self.drive_id_for_ino(ino)?;
+        let drive_id = self.inside_id_for_ino(ino).ok().flatten()?;
         self.cached_copy(&drive_id, None, 0).ok()
     }
 
@@ -960,6 +1074,13 @@ impl StorageBackend for GoogleDriveBackend {
     fn open(&self, ino: u64, flags: i32) -> Result<Box<dyn crate::storage::backend::BackendFile>, i32> {
         let drive_id = self.drive_id_for_ino(ino).ok_or(libc::ENOENT)?;
         let file = self.client.get_file(&drive_id).map_err(|_| libc::EIO)?;
+        let inside = self
+            .root_id()
+            .is_some_and(|root_id| self.entry_is_inside(&root_id, &file));
+        if !inside {
+            self.forget(ino, &drive_id);
+            return Err(libc::ENOENT);
+        }
         if file.mime_type == GOOGLE_FOLDER_MIME {
             return Err(libc::EISDIR);
         }
@@ -1024,7 +1145,7 @@ impl StorageBackend for GoogleDriveBackend {
     }
 
     fn remove_inode_data(&self, ino: u64) -> Result<(), BoxError> {
-        if let Some(drive_id) = self.drive_id_for_ino(ino) {
+        if let Some(drive_id) = self.inside_id_for_ino(ino)? {
             self.client.delete_file(&drive_id)?;
             self.remove_cached(&drive_id);
             self.ino_to_id.lock().remove(&ino);
@@ -1091,7 +1212,7 @@ impl StorageBackend for GoogleDriveBackend {
 
     fn truncate(&self, ino: u64, size: u64) -> Result<(), BoxError> {
         let drive_id = self
-            .drive_id_for_ino(ino)
+            .inside_id_for_ino(ino)?
             .ok_or_else(|| format!("Inode {} is not mapped to Google Drive", ino))?;
         // From the current content: a file that was not cached used to be
         // created empty here, so Drive got `size` NUL bytes (PA-75).
@@ -1107,7 +1228,7 @@ impl StorageBackend for GoogleDriveBackend {
     }
 
     fn materialize(&self, ino: u64) -> Result<(), BoxError> {
-        if let Some(drive_id) = self.drive_id_for_ino(ino) {
+        if let Some(drive_id) = self.inside_id_for_ino(ino)? {
             self.cached_copy(&drive_id, None, 0)?;
         }
         Ok(())
@@ -1737,6 +1858,44 @@ fn escape_drive_query(value: &str) -> String {
     value.replace('\\', "\\\\").replace('\'', "\\'")
 }
 
+/// The name an entry is listed and looked up under. A Drive name may hold a
+/// `/`, a control character or be `..`, longer than a component may be: one
+/// such name made FUSE's readdir fail with EIO for the whole folder, and
+/// the ones after it in the listing could not be read (SD-59). A name that
+/// is a plain component stays as it is; any other has those characters
+/// replaced by `_`, is cut to fit, and ends in a few characters of the Drive
+/// id so that two of them, or one and an ordinary name, do not come out
+/// the same.
+fn display_name(name: &str, id: &str) -> String {
+    use crate::common::names::{validate_component_name, MAX_COMPONENT_BYTES};
+    if validate_component_name(name).is_ok() {
+        return name.to_string();
+    }
+    let suffix: String = id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+        .take(8)
+        .collect();
+    let suffix = format!(" ({suffix})");
+    let mut shown: String = name
+        .chars()
+        .map(|c| if c == '/' || c == '\\' || c.is_control() { '_' } else { c })
+        .collect();
+    if shown.trim().is_empty() || shown == "." || shown == ".." {
+        shown = "_".to_string();
+    }
+    let room = MAX_COMPONENT_BYTES - suffix.len();
+    if shown.len() > room {
+        let mut end = room;
+        while !shown.is_char_boundary(end) {
+            end -= 1;
+        }
+        shown.truncate(end);
+    }
+    shown.push_str(&suffix);
+    shown
+}
+
 fn sanitize_filename(value: &str) -> String {
     value
         .chars()
@@ -1937,6 +2096,8 @@ mod tests {
 
     #[derive(Clone)]
     struct FakeFile {
+        /// What Drive calls it; the id when not set.
+        name: Option<String>,
         parents: Vec<String>,
         folder: bool,
         content: Vec<u8>,
@@ -1947,9 +2108,11 @@ mod tests {
         fn put(&self, id: &str, parents: &[&str], folder: bool, content: &[u8]) {
             let mut files = self.files.lock();
             let revision = files.get(id).map_or(1, |f| f.revision + 1);
+            let name = files.get(id).and_then(|f| f.name.clone());
             files.insert(
                 id.to_string(),
                 FakeFile {
+                    name,
                     parents: parents.iter().map(|p| p.to_string()).collect(),
                     folder,
                     content: content.to_vec(),
@@ -1962,6 +2125,11 @@ mod tests {
             self.files.lock()[id].content.clone()
         }
 
+        /// Drive's name for `id`.
+        fn name(&self, id: &str, name: &str) {
+            self.files.lock().get_mut(id).unwrap().name = Some(name.to_string());
+        }
+
         fn downloads(&self) -> usize {
             self.downloads.load(Ordering::SeqCst)
         }
@@ -1969,7 +2137,7 @@ mod tests {
         fn metadata(id: &str, file: &FakeFile) -> serde_json::Value {
             json!({
                 "id": id,
-                "name": id,
+                "name": file.name.as_deref().unwrap_or(id),
                 "mimeType": if file.folder { GOOGLE_FOLDER_MIME } else { "application/octet-stream" },
                 "size": file.content.len().to_string(),
                 "modifiedTime": format!("2026-09-30T00:00:{:02}Z", file.revision % 60),
@@ -2006,6 +2174,27 @@ mod tests {
                 axum::Json(FakeDrive::metadata(&id, &file)).into_response()
             }
 
+            /// files.list for `'<id>' in parents and trashed = false`.
+            async fn list(
+                State(drive): State<Arc<FakeDrive>>,
+                Query(query): Query<HashMap<String, String>>,
+            ) -> axum::response::Response {
+                let parent = query
+                    .get("q")
+                    .and_then(|q| q.split('\'').nth(1))
+                    .unwrap_or_default()
+                    .to_string();
+                let mut found: Vec<_> = drive
+                    .files
+                    .lock()
+                    .iter()
+                    .filter(|(_, file)| file.parents.contains(&parent))
+                    .map(|(id, file)| FakeDrive::metadata(id, file))
+                    .collect();
+                found.sort_by_key(|file| file["id"].as_str().unwrap_or_default().to_string());
+                axum::Json(json!({ "files": found })).into_response()
+            }
+
             async fn upload(
                 State(drive): State<Arc<FakeDrive>>,
                 UrlPath(id): UrlPath<String>,
@@ -2026,6 +2215,7 @@ mod tests {
                     "/token",
                     post(|| async { axum::Json(json!({"access_token": "t", "expires_in": 3600})) }),
                 )
+                .route("/api/files", get(list))
                 .route("/api/files/:id", get(get_file))
                 .route("/upload/files/:id", patch(upload))
                 .with_state(self.clone());
@@ -2295,5 +2485,115 @@ mod tests {
         // The copy is Drive's content now: reading it downloads nothing.
         assert_eq!(read_all(&backend, ino), "hello");
         assert_eq!(drive.downloads(), 1);
+    }
+
+    /// SD-59: a Drive name that is no plain component (`/`, a control
+    /// character, `..`, too long) is listed and looked up under a plain one
+    /// that ends in a bit of its id, so the listing is one FUSE can read and
+    /// two such names do not meet. A name that is plain stays as it is.
+    #[test]
+    fn a_name_that_is_no_component_is_listed_under_a_plain_one() {
+        use crate::common::names::{validate_component_name, MAX_COMPONENT_BYTES};
+        let drive = Arc::new(FakeDrive::default());
+        let (backend, _cache) = fake_backend(&drive);
+        let long = "\u{3042}".repeat(200);
+        let names = [
+            ("ok", "report 2026.pdf"),
+            ("slash", "a/b"),
+            ("slash2", "a/b"),
+            ("dots", ".."),
+            ("dot", "."),
+            ("ctl", "tab\there\u{7}"),
+            ("back", "c:\\dir\\file"),
+            ("blank", "   "),
+            ("long", long.as_str()),
+            ("both", "x/y/z"),
+        ];
+        for (id, name) in names {
+            drive.put(id, &["mounted"], false, b"x");
+            drive.name(id, name);
+        }
+        let entries = backend.readdir(ROOT_INODE).unwrap();
+        assert_eq!(entries.len(), names.len());
+        for entry in &entries {
+            assert!(validate_component_name(&entry.name).is_ok(), "{:?}", entry.name);
+            assert!(entry.name.len() <= MAX_COMPONENT_BYTES, "{}", entry.name.len());
+        }
+        let shown: HashSet<&str> = entries.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(shown.len(), names.len(), "no two names meet: {shown:?}");
+        assert!(shown.contains("report 2026.pdf"), "a plain name is left alone");
+
+        // Looked up, and named by the inode, as listed.
+        for entry in &entries {
+            assert_eq!(backend.lookup(ROOT_INODE, &entry.name).unwrap(), Some(entry.ino));
+            let inode = backend.get_inode(entry.ino).unwrap().unwrap();
+            assert_eq!(inode.name, entry.name);
+        }
+        assert_eq!(backend.lookup(ROOT_INODE, "a/b").unwrap(), None);
+        assert!(shown.contains("a_b (slash)") && shown.contains("a_b (slash2)"), "{shown:?}");
+    }
+
+    /// SD-58: an entry seen inside the mount and moved out of it on Drive's
+    /// side is not reachable any more, and neither is what is below a
+    /// folder moved out. Its old inode answers nothing, the folder it was in
+    /// is not listed, and an outside parent is never mapped.
+    #[test]
+    fn an_entry_moved_out_of_the_mount_leads_nowhere() {
+        let drive = Arc::new(FakeDrive::default());
+        let (backend, _cache) = fake_backend(&drive);
+        drive.put("elsewhere", &["mydrive"], true, b"");
+        drive.put("inner", &["mounted"], true, b"");
+        drive.put("doc", &["inner"], false, b"d");
+        drive.put("moved", &["mounted"], false, b"m");
+
+        let top = backend.readdir(ROOT_INODE).unwrap();
+        let inner = top.iter().find(|e| e.name == "inner").unwrap().ino;
+        let moved = top.iter().find(|e| e.name == "moved").unwrap().ino;
+        let doc = backend.readdir(inner).unwrap()[0].ino;
+        assert_eq!(backend.get_inode(doc).unwrap().unwrap().parent_id, inner);
+        assert!(backend.get_inode(moved).unwrap().is_some());
+
+        // Drive's side: `moved` goes to an outside folder, `inner` (with
+        // `doc` in it) too. A minute passes.
+        drive.put("moved", &["elsewhere"], false, b"m");
+        drive.put("inner", &["elsewhere"], true, b"");
+        backend.inside_folders.lock().clear();
+
+        assert!(backend.get_inode(moved).unwrap().is_none());
+        assert!(backend.open(moved, libc::O_RDONLY).is_err());
+        assert!(backend.readdir(inner).unwrap().is_empty(), "a folder moved out is not listed");
+        assert!(backend.get_inode(inner).unwrap().is_none());
+        assert!(backend.get_inode(doc).unwrap().is_none(), "nor what is below it");
+        assert!(backend.parent_drive_id(inner).is_err(), "nor made into");
+        let id_to_ino = backend.id_to_ino.lock();
+        for outside in ["elsewhere", "mydrive"] {
+            assert!(id_to_ino.get(outside).is_none(), "{outside} was mapped");
+        }
+        drop(id_to_ino);
+        assert_eq!(backend.readdir(ROOT_INODE).unwrap().len(), 0);
+    }
+
+    /// SD-58: of an entry's parents, the one inside the mount is its parent;
+    /// one outside is not mapped, whichever Drive lists first.
+    #[test]
+    fn the_parent_of_an_entry_is_one_inside_the_mount() {
+        let drive = Arc::new(FakeDrive::default());
+        let (backend, _cache) = fake_backend(&drive);
+        drive.put("elsewhere", &["mydrive"], true, b"");
+        drive.put("a", &["mounted"], true, b"");
+        drive.put("both", &["elsewhere", "a"], false, b"x");
+        drive.put("only-outside", &["elsewhere"], false, b"x");
+
+        let a = backend.readdir(ROOT_INODE).unwrap()[0].ino;
+        let inode = backend.get_inode_by_uuid("both").unwrap().unwrap();
+        assert_eq!(inode.parent_id, a);
+        assert!(backend.id_to_ino.lock().get("elsewhere").is_none());
+        // One that has no parent inside is no entry of the mount at all.
+        assert!(backend.get_inode_by_uuid("only-outside").unwrap().is_none());
+        // And naming it directly does not give it a parent.
+        let file = backend.client.get_file("only-outside").unwrap();
+        let ino = backend.drive_file_to_inode(99, file);
+        assert_eq!(ino.parent_id, 0);
+        assert!(backend.id_to_ino.lock().get("elsewhere").is_none());
     }
 }

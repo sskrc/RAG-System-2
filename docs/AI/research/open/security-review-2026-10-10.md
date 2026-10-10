@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 6 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 4 件。
 
 ## 件数
 
@@ -23,7 +23,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
 | medium | 0 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
-| low | 6 | — |
+| low | 4 | — |
 
 出どころで分けると、次のとおり。
 
@@ -164,34 +164,6 @@ AI のユニット (rag-ai・rag-index・rag-convert@) が隠すデータディ�
 違い: google_cache_dir は prepare_cache_dir → prepare_private_dir (google_drive_backend.rs:609-612) で root の 0700 に直され、ファイルは 0600・O_NOFOLLOW (617-622)。隠れなくても、root でない AI のユニットや変換器には読めない。storage_pools と db_connection も、バックエンドの UMask=0077 (async-setup.sh:4636) で作られた物は 0700 / 0600。漏れるのは fs バックエンドの path だけで、ファイルはホストでの自身のモードを保つ (local_fs_backend.rs:370・878・937)。そのうち other に読み権のある物に限られる。/mnt の下に置いた物は TemporaryFileSystem で隠れる。変換器の側は converter.rs:473-507 にマウント名前空間が無いためで、SD-15・SD-61 と同じ根。
 
 元の候補: STORAGE-2
-
-### SD-58 Google Drive の drive_file_to_inode は、項目の今の親 (parents の先頭) を、マウントしたフォルダの内側か確かめずに登録する。get_inode と list_entries も、登録済みの ino の内外を見直さない。そのため、内側で登録された後にマウントの外へ移された項目から、外のフォルダへ辿れる
-
-- 攻撃者: 細工したファイルを置く人
-- 場所: `apps/backend-rs/src/storage/google_drive_backend.rs:443`、`apps/backend-rs/src/storage/google_drive_backend.rs:457`、`apps/backend-rs/src/storage/google_drive_backend.rs:373`、`apps/backend-rs/src/storage/google_drive_backend.rs:703`、`apps/backend-rs/src/storage/google_drive_backend.rs:497`
-- 既知: PA-76 の横の経路
-
-Drive の inode は ino_to_id に登録された id だけが引ける (get_inode は登録済みなら外か内かを見ない)。登録の入口のうち list_entries (内側のフォルダの子) と get_inode_by_uuid (is_below_root で確かめる) は内側に限るが、drive_file_to_inode は `file.parents.first()` を無条件に register_drive_id する。is_below_root はどれか 1 つの親が内側に届けば真なので、親が複数ある項目では先頭の親がマウントの外でも登録され、その inode の parent_id から外のフォルダの get_inode・readdir (list_children) に進める。外の項目もバックエンドの設定の ACL を一律に持つ。
-
-影響: マウントしたフォルダの外の Drive (資格情報が見える範囲全体) の一覧と中身が、そのバックエンドを見られる利用者に見え、書き込み権があれば変えられる (PA-76 と同じ影響)。
-
-検証 (候補との違いあり): drive_file_to_inode (google_drive_backend.rs:443-458) は ROOT 以外で parents.first() を無条件に register_drive_id する。get_inode (703-710) は drive_id_for_ino で引ければ get_file して返し、内か外かを見ない。list_entries (497-511) も、登録済みの任意の ino の子を登録する。is_below_root で確かめるのは get_inode_by_uuid (712-741) だけ。ino_to_id はメモリにだけあり (173・236)、消えるのは削除 (1030) と再起動のときだけ。
-違い: finder が挙げた『親が複数ある項目』は、Drive が 2020-09 から 1 項目 1 親にした (API v3 の parents の説明) ので、今は起きにくい。同じ根に届く現実の経路は別にある。マウントの内側で登録された項目 (一覧で見た ino) を、Drive の側でマウントの外 (資格情報のアカウントが見えるフォルダ) へ移したときだ。get_inode(その ino) が新しい親を登録し、parent_id からマウントの外のフォルダの一覧へ、さらにその親へと、My Drive 全体まで上れる (DRIVE_FILE_FIELDS は parents を含む、26)。移動は Drive の側の操作 (多くは持ち主) で、アプリの利用者は自分では起こせない。移される前に ino を見ている必要もある。severity は low のまま。
-
-元の候補: STORAGE-6
-
-### SD-59 Google Drive の項目名を検査せずに一覧に出すので、`/` を含む名前 (か 1024 バイトを超える名前) が 1 つあると、そのフォルダは FUSE と SMB で途中から一覧できなくなる
-
-- 攻撃者: 細工したファイルを置く人
-- 場所: `apps/backend-rs/src/storage/google_drive_backend.rs:497`、`apps/backend-rs/src/storage/google_drive_backend.rs:443`、`apps/backend-rs/src/vfs/dir.rs:40`、`apps/backend-rs/src/vfs/dir.rs:90`
-
-Drive の名前は `/`・制御文字・`..` を含められるが、list_entries と drive_file_to_inode は file.name をそのまま DirEntry / Inode.name にする。fs バックエンドは safe_child_path (validate_component_name) を通すが、Drive には同じ規則が無い。FUSE の readdir はその名前を reply.add に渡し、Linux の FUSE は readdir の応答に `/` を含む名前があると getdents 全体を EIO にする。
-
-影響: マウントした Drive のフォルダに書ける人 (アプリの外の Drive の共同編集者を含む) が、`a/b` のような名前の項目を 1 つ置くだけで、そのフォルダを FUSE と SMB の利用者が一覧できなくなる。WebDAV では `/` が %2F になり、normalize_dav_path が 400 で断るのでその項目だけ触れない。
-
-検証: list_entries (google_drive_backend.rs:497-511) と drive_file_to_inode (443-490) は file.name をそのまま使う。lookup (783-789) と readdir (791-793) も同じ名前。Drive の経路に validate_component_name の呼び手は無い (呼び手は upload・files・webdav・shares・ai_chat・local_fs_backend だけ、grep)。既定の get_children_metadata (common/metadata.rs:662-677) が entry.name を inode.name にし、opendir (vfs/dir.rs:40-50) のスナップショットから readdir (85-97) の reply.add に渡る。fuser は名前を検査しない。Linux の fs/fuse/readdir.c の parse_dirfile は、名前に '/' があるか長さが FUSE_NAME_MAX を超えると -EIO を返す (上流のソースの記憶。dev では試していない)。一覧は名前順 (511) なので、その名前より後ろの項目は readdir に出ず、ls と SMB の一覧は EIO で止まる。名前を知っていれば lookup は通る。Web の ZIP (walk_directory、files.rs:2757-) は Drive のファイルを get_read_path (storage/mod.rs:357-369、プールだけを見る) で引けずに飛ばす。そのため '/' や '..' の名前が ZIP の項目名に出ることは無い。SD-51 とは『木に入る名前が validate_component_name を通らない』型が同じ。ただし入口 (アプリの外の Drive の書き手と、FUSE の create・mkdir・rename) も影響 (FUSE の一覧の EIO と、ZIP の項目名) も別なので、重複ではない。
-
-元の候補: STORAGE-7
 
 ### SD-75 類似グループは全利用者の写真から作られたままで、応答の項目の rank (保存値) の欠番と PATCH の 403 が、自分の写真の近似の複製を他人が非公開で持っていることを伝える
 
