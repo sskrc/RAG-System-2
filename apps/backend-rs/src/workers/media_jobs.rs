@@ -25,7 +25,7 @@
 use parking_lot::Mutex;
 use std::collections::{BinaryHeap, HashMap};
 use std::sync::OnceLock;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tokio::sync::oneshot;
 
 /// Upper bound on the slot count; more parallel transcodes than this only
