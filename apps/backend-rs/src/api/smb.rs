@@ -10,8 +10,11 @@
 // the FUSE mount behave identically to WebDAV.
 //
 // If the user later changes their password in Authentik, the Samba copy goes
-// stale and SMB logins fail until the user authenticates once via WebDAV or
-// re-runs the enable dialog.
+// stale: the old password keeps working over SMB, and the new one fails, until
+// the user authenticates once via WebDAV or re-runs the enable dialog. The old
+// one does not work for ever: a copy is removed when its user is logged out
+// everywhere or leaves the directory, and in any case [`PASSDB_MAX_AGE`] after
+// it was written (security-review-2026-10-10.md SD-41; the passdb section below).
 
 use crate::common::env::env_optional_string;
 use axum::extract::Json;
@@ -285,5 +288,330 @@ pub fn sync_after_webdav_auth(username: &str, password: &str) {
             "WARN",
             format!("SMB credential sync after WebDAV auth failed for '{username}': {message}"),
         );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// What is in Samba's passdb, and for how long
+// ---------------------------------------------------------------------------
+//
+// The NT hash of a password goes into the passdb when the backend sees the
+// password (above) and used to stay there for good: nothing removed it, and
+// nothing in Authentik reaches it. A user whose password was stolen and then
+// changed, and whom an admin logged out everywhere, still got in over SMB with
+// the old password (SD-41). Three things remove an entry now:
+//
+// * logging a user out everywhere, and the sweep of users who left the
+//   directory (`forget_uid`, from `api::auth::end_sessions_of`);
+// * the sweep of entries whose uid the directory no longer has, kept up with
+//   even when the user has no session (`purge_passdb`);
+// * age: an entry older than [`PASSDB_MAX_AGE`] since it was written (the
+//   passdb's own "last changed" time). Whoever still uses SMB writes it again
+//   at the next WebDAV sign-in or in the enable dialog.
+//
+// Only entries of the directory's accounts are touched (`directory_uid_allowed`),
+// not what an operator made by hand for a host account.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+/// How long an entry written to the passdb is kept.
+pub(crate) const PASSDB_MAX_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+
+/// One line of `pdbedit -L -w`, without the hashes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PassdbEntry {
+    pub name: String,
+    pub uid: u32,
+    /// Unix seconds the entry was last written (`LCT-` of the listing).
+    pub changed_at: u64,
+}
+
+/// The passdb tools, with the config they are told to read (none: Samba's own).
+#[derive(Clone, Default)]
+pub(crate) struct Passdb {
+    config: Option<PathBuf>,
+}
+
+/// `name:uid:LM hash:NT hash:[flags]:LCT-<hex seconds>:` per line. The hashes
+/// are skipped over and not kept.
+pub(crate) fn parse_passdb_listing(listing: &str) -> Vec<PassdbEntry> {
+    listing
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.split(':');
+            let name = fields.next()?.trim();
+            let uid: u32 = fields.next()?.trim().parse().ok()?;
+            let changed_at = fields
+                .filter_map(|field| field.trim().strip_prefix("LCT-"))
+                .find_map(|hex| u64::from_str_radix(hex, 16).ok())?;
+            (!name.is_empty()).then(|| PassdbEntry { name: name.to_string(), uid, changed_at })
+        })
+        .collect()
+}
+
+/// Which of `entries` to remove, and why: the directory no longer has the
+/// uid (`departed`), or it was written more than `max_age` before `now`.
+/// Entries of accounts that are not the directory's are left alone.
+pub(crate) fn entries_to_remove(
+    entries: &[PassdbEntry],
+    now: u64,
+    max_age: Duration,
+    departed: &[u32],
+) -> Vec<(PassdbEntry, &'static str)> {
+    entries
+        .iter()
+        .filter(|entry| crate::common::directory_accounts::directory_uid_allowed(entry.uid))
+        .filter_map(|entry| {
+            if departed.contains(&entry.uid) {
+                Some((entry.clone(), "its user left the directory"))
+            } else if now.saturating_sub(entry.changed_at) > max_age.as_secs() {
+                Some((entry.clone(), "it is older than the time a password is kept"))
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+impl Passdb {
+    fn command(&self, program: &str) -> std::process::Command {
+        let mut command = std::process::Command::new(program);
+        if let Some(config) = &self.config {
+            // pdbedit takes -s, smbpasswd takes -c, for the same thing.
+            command.arg(if program == "pdbedit" { "-s" } else { "-c" }).arg(config);
+        }
+        command
+    }
+
+    pub(crate) fn list(&self) -> Result<Vec<PassdbEntry>, String> {
+        let output = self
+            .command("pdbedit")
+            .args(["-L", "-w"])
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped())
+            .output()
+            .map_err(|error| format!("failed to run pdbedit: {error}"))?;
+        if !output.status.success() {
+            return Err(format!(
+                "pdbedit exited with {}: {}",
+                output.status,
+                String::from_utf8_lossy(&output.stderr).trim()
+            ));
+        }
+        Ok(parse_passdb_listing(&String::from_utf8_lossy(&output.stdout)))
+    }
+
+    /// Take `name` out of the passdb, and forget that its password was pushed,
+    /// so the next WebDAV sign-in writes it again instead of finding it cached.
+    pub(crate) fn remove(&self, name: &str) -> Result<(), String> {
+        validate_credentials(name, "x")?;
+        let output = self
+            .command("pdbedit")
+            .args(["-x", "-u", name])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped())
+            .output()
+            .map_err(|error| format!("failed to run pdbedit: {error}"))?;
+        sync_cache().lock().remove(name);
+        if !output.status.success() {
+            return Err(format!(
+                "pdbedit exited with {}: {}",
+                output.status,
+                String::from_utf8_lossy(&output.stderr).trim()
+            ));
+        }
+        Ok(())
+    }
+
+    /// Remove every entry of `uid`. Blocking.
+    pub(crate) fn forget_uid(&self, uid: u32) -> usize {
+        let entries = match self.list() {
+            Ok(entries) => entries,
+            Err(message) => {
+                log_smb("WARN", format!("could not list the SMB passwords: {message}"));
+                return 0;
+            }
+        };
+        let mut removed = 0;
+        for entry in entries.iter().filter(|entry| entry.uid == uid) {
+            match self.remove(&entry.name) {
+                Ok(()) => {
+                    removed += 1;
+                    log_smb("INFO", format!("removed the SMB password of '{}' (uid {uid})", entry.name));
+                }
+                Err(message) => log_smb("WARN", format!("could not remove the SMB password of '{}': {message}", entry.name)),
+            }
+        }
+        removed
+    }
+
+    /// Remove what [`entries_to_remove`] picks. Blocking. Returns how many.
+    pub(crate) fn purge(&self, directory: &crate::common::directory_accounts::Directory, now: u64, max_age: Duration) -> usize {
+        let entries = match self.list() {
+            Ok(entries) => entries,
+            Err(message) => {
+                log_smb("WARN", format!("could not list the SMB passwords: {message}"));
+                return 0;
+            }
+        };
+        let uids: Vec<u32> = entries
+            .iter()
+            .map(|entry| entry.uid)
+            .filter(|uid| crate::common::directory_accounts::directory_uid_allowed(*uid))
+            .collect();
+        let departed = directory.departed(&uids);
+        let mut removed = 0;
+        for (entry, why) in entries_to_remove(&entries, now, max_age, &departed) {
+            match self.remove(&entry.name) {
+                Ok(()) => {
+                    removed += 1;
+                    log_smb("INFO", format!("removed the SMB password of '{}' (uid {}): {why}", entry.name, entry.uid));
+                }
+                Err(message) => log_smb("WARN", format!("could not remove the SMB password of '{}': {message}", entry.name)),
+            }
+        }
+        removed
+    }
+}
+
+/// A user was logged out everywhere or left the directory: their SMB password
+/// is removed too (SD-41). Does nothing unless SMB is on. Runs on a blocking
+/// thread when called inside the runtime (the tools are processes), so the
+/// caller does not wait for it.
+pub(crate) fn forget_user(uid: u32) {
+    if !smb_enabled() {
+        return;
+    }
+    let work = move || {
+        Passdb::default().forget_uid(uid);
+    };
+    match tokio::runtime::Handle::try_current() {
+        Ok(handle) => {
+            handle.spawn_blocking(work);
+        }
+        Err(_) => work(),
+    }
+}
+
+/// The sweep of the passdb: entries of users who left the directory, and the
+/// old ones. Blocking; a no-op unless SMB is on.
+pub(crate) fn purge_stale_passwords(directory: &crate::common::directory_accounts::Directory) -> usize {
+    if !smb_enabled() {
+        return 0;
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_secs())
+        .unwrap_or(0);
+    Passdb::default().purge(directory, now, PASSDB_MAX_AGE)
+}
+
+#[cfg(test)]
+mod passdb_tests {
+    use super::*;
+
+    fn entry(name: &str, uid: u32, changed_at: u64) -> PassdbEntry {
+        PassdbEntry { name: name.to_string(), uid, changed_at }
+    }
+
+    /// The listing's hashes are not kept, and a line that is not an entry is
+    /// skipped.
+    #[test]
+    fn the_listing_gives_a_name_a_uid_and_the_time_without_the_hashes() {
+        let listing = "alice:10004:XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX:0123456789ABCDEF0123456789ABCDEF:[U          ]:LCT-6AC9E0C3:\n\
+                       bob:10005:XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX:FEDCBA9876543210FEDCBA9876543210:[DU         ]:LCT-00000010:\n\
+                       not an entry\n\
+                       :10006:x:y:[U]:LCT-1:\n\
+                       carol:notanumber:x:y:[U]:LCT-1:\n\
+                       dave:10007:x:y:[U]:\n";
+        let entries = parse_passdb_listing(listing);
+        assert_eq!(entries, vec![entry("alice", 10_004, 0x6AC9_E0C3), entry("bob", 10_005, 0x10)]);
+        assert!(!format!("{entries:?}").contains("0123456789ABCDEF"));
+    }
+
+    /// SD-41: an entry goes when its user left the directory or when it is
+    /// older than the time one is kept; one of a host account never does.
+    #[test]
+    fn entries_go_when_their_user_left_or_they_are_old_and_never_a_host_accounts() {
+        let now = 100_000_000u64;
+        let day = 24 * 60 * 60;
+        let entries = vec![
+            entry("fresh", 10_001, now - 3 * day),
+            entry("old", 10_002, now - 31 * day),
+            entry("just-inside", 10_003, now - 30 * day),
+            entry("gone", 10_004, now - day),
+            entry("host", 1_000, now - 400 * day),
+            entry("service", 63_000, now - 400 * day),
+        ];
+        let picked: Vec<(String, &str)> = entries_to_remove(&entries, now, PASSDB_MAX_AGE, &[10_004, 1_000])
+            .into_iter()
+            .map(|(entry, why)| (entry.name, why))
+            .collect();
+        assert_eq!(
+            picked,
+            vec![
+                ("old".to_string(), "it is older than the time a password is kept"),
+                ("gone".to_string(), "its user left the directory"),
+            ]
+        );
+    }
+
+    /// With the real tools and a passdb of its own (skipped where Samba is not
+    /// installed): the entry of a user is listed, removed by uid, and the
+    /// WebDAV sync cache forgets it so the next sign-in writes it again.
+    #[test]
+    fn a_real_passdb_loses_the_entry_of_a_user() {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        if Command::new("pdbedit").arg("--version").output().is_err() {
+            eprintln!("skipped: no Samba tools");
+            return;
+        }
+        // Any user NSS knows by name and uid.
+        let Some(user) = users::get_user_by_uid(users::get_current_uid()) else {
+            return;
+        };
+        let name = user.name().to_string_lossy().into_owned();
+        let dir = std::env::temp_dir().join(format!("rag-passdb-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let config = dir.join("smb.conf");
+        let private = dir.display();
+        std::fs::write(
+            &config,
+            format!(
+                "[global]\n  workgroup = TEST\n  passdb backend = tdbsam:{private}/passdb.tdb\n  private dir = {private}\n  state directory = {private}\n  cache directory = {private}\n  lock directory = {private}\n"
+            ),
+        )
+        .unwrap();
+        let mut child = Command::new("smbpasswd")
+            .arg("-c")
+            .arg(&config)
+            .args(["-s", "-a", &name])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(b"pw12345\npw12345\n").unwrap();
+        if !child.wait().unwrap().success() {
+            eprintln!("skipped: smbpasswd cannot write a passdb here");
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+        let passdb = Passdb { config: Some(config) };
+        let listed = passdb.list().unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].name, name);
+        assert_eq!(listed[0].uid, user.uid());
+        assert!(listed[0].changed_at > 1_700_000_000);
+        // The WebDAV cache thinks it is pushed; removing forgets that.
+        sync_cache().lock().insert(name.clone(), [1u8; 32]);
+        assert_eq!(passdb.forget_uid(user.uid() + 1), 0, "another uid's entry is not this one's");
+        assert_eq!(passdb.forget_uid(user.uid()), 1);
+        assert!(passdb.list().unwrap().is_empty());
+        assert!(sync_cache().lock().get(&name).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

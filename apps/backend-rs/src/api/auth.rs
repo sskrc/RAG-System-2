@@ -405,6 +405,9 @@ pub(crate) fn end_sessions_of(state: &ApiState, uid: u32) -> Result<usize, Strin
     let ended = state.session_store.delete_by_uid(uid).map_err(|error| error.to_string())?;
     state.oidc_admin_uids.revoke(uid);
     announce_sessions_ended();
+    // Their SMB password goes too: Samba keeps its own copy of the NT hash,
+    // which the end of a session does not reach (SD-41).
+    crate::api::smb::forget_user(uid);
     // The chat turns that run as this user (they outlive their request, so
     // the streams above do not reach them) (SD-42).
     let turns = crate::ai_chat::stop_turns_of(uid);
@@ -469,6 +472,9 @@ pub(crate) async fn sweep_departed_once(state: &Arc<ApiState>) -> Vec<u32> {
                 "the directory does not answer (the admin group is not found); no one is logged out as departed until it does"
             );
         }
+        // The SMB passwords of users who left and of those that got old (SD-41),
+        // whether or not they still have a session.
+        crate::api::smb::purge_stale_passwords(&directory);
         directory.departed(&uids)
     })
     .await
