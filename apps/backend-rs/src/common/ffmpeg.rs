@@ -131,7 +131,10 @@ pub fn output_format_args(format: &str) -> Option<&'static [&'static str]> {
         "webm" => &["-f", "webm"],
         "gif" => &["-f", "gif"],
         "webp" => &["-f", "webp"],
+        "mkv" => &["-f", "matroska"],
         "mp3" => &["-f", "mp3"],
+        "m4a" => &["-f", "ipod"],
+        "opus" => &["-f", "opus"],
         "wav" => &["-f", "wav"],
         "flac" => &["-f", "flac"],
         "jpg" | "jpeg" => &["-f", "image2pipe", "-c:v", "mjpeg"],
@@ -153,6 +156,13 @@ pub fn ffmpeg_in(workspace: &std::sync::Arc<crate::common::converter::Workspace>
     Converter::in_workspace("ffmpeg", workspace)
 }
 
+/// ffprobe in `workspace` (no network, the workspace's uid), for the caller
+/// to add the input to with [`Converter::ffmpeg_input_file`]: a file of that
+/// workspace, opened without following links.
+pub fn ffprobe_in(workspace: &std::sync::Arc<crate::common::converter::Workspace>) -> Converter {
+    Converter::in_workspace("ffprobe", workspace)
+}
+
 /// ffprobe reading `path`, through the converter launcher; the caller adds
 /// what to show. ffprobe takes one input, so a second one added later is an
 /// error rather than a way around the list.
@@ -167,6 +177,16 @@ impl Converter {
     /// descriptor, and read through the demuxer list ([`fd_input_args`]).
     pub fn ffmpeg_input(&mut self, path: &Path) -> &mut Self {
         let fd = self.input(path);
+        self.args(fd_input_args(fd))
+    }
+
+    /// `file`, already open, as the next input: handed to ffmpeg as a
+    /// descriptor and read through the demuxer list, as [`ffmpeg_input`] does
+    /// a path (for a file of a workspace, opened without following links).
+    ///
+    /// [`ffmpeg_input`]: Converter::ffmpeg_input
+    pub fn ffmpeg_input_file(&mut self, file: std::fs::File) -> &mut Self {
+        let fd = self.pass(file);
         self.args(fd_input_args(fd))
     }
 

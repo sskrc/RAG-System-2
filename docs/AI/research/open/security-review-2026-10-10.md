@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 48 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 47 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
-| medium | 11 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
+| medium | 10 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
 | low | 37 | — |
 
 出どころで分けると、次のとおり。
@@ -145,20 +145,6 @@ SC-16 は whisper-server に鍵が無いので、起動ごとの乱数の --requ
 検証: rag_index_worker/whisper.rs:325-348 で route = 乱数 UUID を --request-path の引数に置き、336 で 127.0.0.1 に待たせる。workers/whisper_service.rs:97・197 も同じ start_server (rag-ai)。/proc/<pid>/cmdline は 0444 で ptrace の検査が無く、forbid_inspection (common/process.rs:45-54 の PR_SET_DUMPABLE 0) は親のワーカーだけで、cmdline には効かない。ProtectProc=invisible (async-setup.sh:4454 ai_unit_sandbox_lines) はユニットの中で作る procfs の見え方を変えるだけで、ホストの /proc から rag-index・rag-ai のプロセスは隠れない。リポジトリに hidepid・subset=pid の指定は 0 件 (grep)。nft はOllama のポートだけを uid で絞る (async-setup.sh:4507-4512)。上流: native-stack/native/whisper.cpp (1.9.1) の examples/server/server.cpp:1163 は request_path + "/load" を持ち、form の model のパスを is_file_exist の後 whisper_init_from_file_with_params で開き、失敗すると exit(1) (1190-1193)。prebuilt の whisper-server (whisper.cpp-rocm/v1.8.4/vulkan・whisper.cpp/v1.9.1/cpu・cuda13.2) にも strings で '/load' と 'model init  failed, no model loaded must exit' がある。prs/security-review-fixes-2026-10-07.md:384 の『経路は同じ uid のプロセスからは見える』は誤りで、全 uid から見える。届く者: ホストの netns と /proc を見るもの (ローカルの利用者、caddy・ollama、setpriv で起こす rag-mcp の MCP サーバー、ネットワークを持つ yt-dlp の変換器 = SD-20)。空の netns のバックエンドの変換器は 127.0.0.1 に届かない。rag-ai の他のサービスは ProtectProc で rag-index の子が見えない。listener_belongs_to (185-196) は答える側の取り違えだけを閉じる。
 
 元の候補: CONVERT-2
-
-### SD-20 yt-dlp は SC-13 の例外としてバックエンドのネットワークのまま動き、取ってきた媒体に yt-dlp 自身が起こす ffmpeg (結合・音声の取り出し・修正) も同じ uid・同じネットワークで解析する。中継 (--proxy) は協力的な yt-dlp にだけ効く
-
-- 攻撃者: 細工したファイルを置く人
-- 場所: `apps/backend-rs/src/ai_chat/util.rs:418`、`apps/backend-rs/src/common/converter.rs:534`、`apps/backend-rs/src/ai_chat/operations.rs:902`、`apps/backend-rs/src/ai_chat/operations.rs:912`
-- 既知: SC-13 (yt-dlp を例外にした判断)、SC-48
-
-SC-13 は変換器を空の netns に入れ、yt-dlp だけ Converter::with_network でバックエンドのネットワークに残した (converter.rs:534 network=true なら netns なし)。外への出口は --proxy で渡す egress_proxy だけだが、これは yt-dlp が自分で守る指定で、カーネルの側では何も絞られない。ダウンロードは --extract-audio (902-906) や --merge-output-format (912) を付けるので、yt-dlp は取ってきた媒体に ffmpeg を起動する。その ffmpeg も同じ uid・同じネットワーク・同じマウントで、細工した媒体を解析する。
-
-影響: 細工した動画・音声で後処理の ffmpeg の欠陥を突くと (パーサの欠陥が前提)、プロキシを経ずにループバックと LAN へ直接繋げ、SD-15 の FUSE の `*` の読み取りと合わせて読んだ物を外へ送れる。
-
-検証 (候補との違いあり): ai_chat/util.rs:416-421 は Converter::with_network (common/converter.rs:902-920) で、confined_command_in (516-541) は network=true なら空の netns に入らない (533-535)。uid はプールの uid (workspace.identity)。--proxy は引数だけで、カーネルの側の絞りは nft の Ollama の口 (async-setup.sh:4507-4512) だけ。ai_chat/operations.rs:861-918 の引数に後処理を止める指定 (--fixup never・--no-post-overwrites 等) は無い。違い: 後処理は 2 つの指定のときだけではない。音声は --extract-audio (902-906) で必ず ffprobe・ffmpeg を通る。動画は YTDLP_VIDEO_FORMATS (operations.rs:475) の先頭が 'bv*[...]+ba[...]' なので、--merge-output-format (912、mp4・webm・mkv のときだけ) が無くても、映像と音声が別のときは結合の ffmpeg が走る。m3u8_native の取得の後の修正 (yt-dlp の既定の --fixup detect_or_warn) も ffmpeg を使う。yt-dlp の子の ffmpeg が同じ uid・netns・マウントを継ぐのは通常の fork/exec の動き (yt-dlp の中の起動は dev で見ていない)。SC-48 は取得の外部の downloader を止めたが、後処理の ffmpeg は残る (prs/security-review-fixes-2026-10-07.md:372・374)。
-
-元の候補: CONVERT-7
 
 ### SD-22 run_code の図は、サンドボックスの中のコードが書いたバイトのまま base64 でモデルのサーバーへ渡り、変換器のコピーを通らない (SC-25 の『チャットから LLM に渡す画像は変換器で再符号化したコピーにする』の抜け)
 

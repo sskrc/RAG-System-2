@@ -855,6 +855,11 @@ pub(super) async fn execute_yt_dlp_operation(
         return Err("url or query is required".to_string());
     }
     let target_label = targets.first().cloned().unwrap_or_default();
+    // What is done to the download after yt-dlp, by converters of the
+    // workspace with no network (SD-20): the format of the sound, or the
+    // container of a video whose streams were left apart.
+    let mut post_audio_format: Option<String> = None;
+    let mut post_container: Option<String> = None;
     let (dest_dir, output_filename_override, save_path) =
         resolve_ytdlp_destination(state, uid, parent_path, output_path, overwrite).await?;
     for target in targets {
@@ -875,6 +880,14 @@ pub(super) async fn execute_yt_dlp_operation(
             "180".to_string(),
             "--max-filesize".to_string(),
             format!("{}M", ytdlp_max_file_mb()),
+            // It downloads and does nothing more: no ffmpeg of its own (there
+            // is none where it looks), no fix-ups. Merging the streams and
+            // taking the sound out are done after, by converters that have
+            // no network (ytdlp_post.rs, SD-20).
+            "--ffmpeg-location".to_string(),
+            super::ytdlp_post::NO_FFMPEG_FOR_YTDLP.to_string(),
+            "--fixup".to_string(),
+            "never".to_string(),
             "--output".to_string(),
             // Relative: the workspace is yt-dlp's working directory.
             "%(title).180B.%(ext)s".to_string(),
@@ -902,17 +915,12 @@ pub(super) async fn execute_yt_dlp_operation(
             } else {
                 "mp3"
             };
-            ytdlp_args.extend([
-                "-f".to_string(),
-                YTDLP_AUDIO_FORMATS.to_string(),
-                "--extract-audio".to_string(),
-                "--audio-format".to_string(),
-                audio_format.to_string(),
-            ]);
+            ytdlp_args.extend(["-f".to_string(), YTDLP_AUDIO_FORMATS.to_string()]);
+            post_audio_format = Some(audio_format.to_string());
         } else {
             ytdlp_args.extend(["-f".to_string(), YTDLP_VIDEO_FORMATS.to_string()]);
             if matches!(target_format_l.as_str(), "mp4" | "webm" | "mkv") {
-                ytdlp_args.extend(["--merge-output-format".to_string(), target_format_l.clone()]);
+                post_container = Some(target_format_l.clone());
             }
         }
         // End-of-options separator so a `-`-leading target cannot be parsed as
@@ -924,17 +932,20 @@ pub(super) async fn execute_yt_dlp_operation(
             return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
         }
     }
+    super::ytdlp_post::finish_download(
+        &download,
+        match post_audio_format.as_deref() {
+            Some(format) => super::ytdlp_post::Want::Audio(format),
+            None => super::ytdlp_post::Want::Video { container: post_container.as_deref() },
+        },
+    )
+    .await?;
     // What a well-behaved yt-dlp would have stopped at, with room for the
     // container around a merged stream.
     let copy_cap = (ytdlp_max_file_mb() as u64).saturating_mul(2 * 1024 * 1024);
     let mut downloaded_files = Vec::new();
     for filename in download.names().map_err(|e| e.to_string())? {
-        if filename.starts_with('.')
-            || filename.ends_with(".part")
-            || filename.ends_with(".ytdl")
-            || filename.ends_with(".temp")
-            || filename.ends_with(".info.json")
-        {
+        if !super::ytdlp_post::is_download(&filename) {
             continue;
         }
         // A regular file of yt-dlp's own, or nothing: not a link, not a

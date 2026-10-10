@@ -763,6 +763,14 @@ impl Workspace {
         copy_into(self, path, name).map_err(|error| io::Error::new(error.kind(), format!("{}: {error}", path.display())))
     }
 
+    /// `name` removed from the workspace (a file or a link, not what a link
+    /// leads to), by name relative to the directory this holds open.
+    pub fn remove_file(&self, name: &str) -> io::Result<()> {
+        let name = component(name)?;
+        // SAFETY: a valid directory descriptor and NUL-terminated name.
+        check(unsafe { libc::unlinkat(self.directory.as_raw_fd(), name.as_ptr(), 0) })
+    }
+
     /// Remove what is inside and the directory itself. Files right in it
     /// (what the converters make) go by name relative to the directory this
     /// holds open, which a link cannot lead elsewhere. Anything deeper is

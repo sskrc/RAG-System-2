@@ -449,6 +449,7 @@ mod tools;
 mod trace;
 mod uploads;
 mod util;
+mod ytdlp_post;
 
 use approval::*;
 use attachments::*;
