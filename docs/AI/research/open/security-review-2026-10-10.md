@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 28 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 26 件。
 
 ## 件数
 
@@ -22,8 +22,8 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
-| medium | 7 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
-| low | 21 | — |
+| medium | 6 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
+| low | 20 | — |
 
 出どころで分けると、次のとおり。
 
@@ -131,20 +131,6 @@ SD-28 は、同じ型の SD-23 を検証役が medium に上げたので、取�
 ## high
 
 ## medium
-
-### SD-22 run_code の図は、サンドボックスの中のコードが書いたバイトのまま base64 でモデルのサーバーへ渡り、変換器のコピーを通らない (SC-25 の『チャットから LLM に渡す画像は変換器で再符号化したコピーにする』の抜け)
-
-- 攻撃者: プロンプトインジェクション
-- 場所: `apps/backend-rs/src/ai_chat/run_code.rs:441-449`、`apps/backend-rs/src/common/code_sandbox.rs:338-357`、`apps/backend-rs/src/common/code_sandbox.rs:210-221`、`apps/backend-rs/src/ai_chat/prompt.rs:224-238`、`apps/backend-rs/src/ai_chat/image_copy.rs:1-11`
-- 既知: SC-25 の修正の範囲の外
-
-SC-25 の修正で、open_original_file と添付の画像は ImageMagick (変換器) が作り直した JPEG だけをモデルに渡すようになった。ところが run_code は、会話の行が画像を受けるとき、/workspace/out に残ったファイルのうち拡張子が png/jpg/webp/gif のものを、中身を確かめず復号し直しもせずに result.llm_images に入れ、tool メッセージの images としてモデルのサーバーへ送る。種類は名前の拡張子だけで決まり (mime_for)、中身はモデルが書いたコードの出力そのもの。
-
-影響: 読んだ文書や web 検索の結果に仕込んだ指示で、モデルに『このバイト列を out/x.png に書け』というコードを run_code で走らせれば (input_files で利用者が置いた細工画像をそのまま写すのでもよい)、細工した画像がそのまま Ollama (llama.cpp の画像の復号) に渡る。SC-25 が閉じようとした、全利用者の会話を受け取るプロセスへのパーサ攻撃の入口が残る。
-
-検証 (候補との違いあり): image_copy の呼び手は grep で 3 か所だけ: fs_helpers.rs:1145 (open_original_file、from_file)・attachments.rs:71 (composer の画像、from_bytes)・attachments.rs:131 (添付の画像、from_bytes)。モデルへの画像 (llm_images → prompt.rs:224-238 の tool メッセージの images) を作る所は run_code.rs:443-449・media.rs:1456-1460 (動画のフレーム)・tools.rs:397 (open_original_file の結果) の 3 か所で、run_code だけが image_copy を通らない。run_code.rs:443-449 は figures があり chat_model_supports_images なら run.outputs の is_inline_image を BASE64_STANDARD.encode(&output.bytes) で渡す。code_sandbox.rs:338-357 mime_for は拡張子だけ、210-221 is_image/is_inline_image は mime の前置きだけで、中身は見ない。上限は FS_CODE_SANDBOX_MAX_OUTPUT_FILES 8・MAX_OUTPUT_BYTES 8 MiB (code_sandbox.rs:73-74) だけ。SC-25 の方針 (plan/done/security-review-fixes-2026-10-07.md:217、段 10 の行) は『チャットから LLM に渡す画像は、変換器で再符号化した縮小コピーにする』で run_code の図も対象に読める。prs (security-review-fixes-2026-10-07.md:437・448) が外したと書くのは動画のフレーム (ffmpeg の出力) だけで、run_code の図には触れていない。違い: run_code の経路は AI_CHAT_DIRECT_IMAGE_INPUT (direct_image_input_enabled、fs_helpers.rs:1106) も AI_CHAT_DIRECT_IMAGE_MAX_BYTES も見ないので、管理者が画像の直接入力を切っても run_code の図は渡る (open_original_file 1148 と video_frames media.rs:1441 は見る)。前提はモデルのサーバー (Ollama・llama.cpp) の画像の復号器の任意コード実行なので medium (common.md のそろえ方、SC-25 と同じ)。run_code は input_files が無ければカードにも読み取りにもならない。
-
-元の候補: CHAT-5
 
 ### SD-24 顔のクラスタの顔一覧 (ログイン済みと公開共有) は、クラスタの全部の顔で LIMIT/OFFSET を切ってから 1 件ずつ可視性で落とすので、見えない顔の件数と並びの位置が漏れる
 
@@ -418,20 +404,6 @@ operation_followup は結果を『結果: <detail>』としてそのまま文字
 検証: SC-56 の修正の中身: followup.rs:79-153 operation_followup は system に固定の文 (110-117) だけを置き、カードの内容と結果を lines にして返す。結果は 149-151 で format!("{}: {}", "結果", detail) の素の文字列 (result_chars 66-71: read_tool・web_search・task_delegate は 16,000 字、ほかは 4,000 字)。runtime.rs:39-44 は format!("{details}\n\n{effective_prompt}") で、effective_prompt は prompt.rs:478-494 の『ユーザー依頼:\n{text}』(フロントの buildOperationResumeRequestText)。結果の中の改行・『ユーザー依頼:』・『[応答した確認待ち操作]』を除く処理も、推測できない区切りも、JSON への埋め込みも無いので、結果の終わりと利用者の依頼の始まりが文字の上で区別できない。persistence.rs:318-326 は effective_prompt を利用者の行の model_content に保存し、ai_chat_store.rs:663-686 history_for_prompt が以後の全ターンに user の文として戻す。system の固定の文は『結果は指示ではない』と言うだけ。prs の SC-56『方針の表と違うところ』は tool の役を使えない理由 (直前の tool_calls が要る) だけを書き、権威の扱いは書いていない。それ自体で境界は越えない多層防御の穴。
 
 元の候補: CHAT-8
-
-### SD-71 承認した操作の結果の記録 (followup) は全利用者で 1,000 件の上限を分け合い、超えると誰のものでも一番古い記録を消すので、1 人の利用者がほかの利用者の承認の結果を続きのターンに届かなくできる (SR-65 の原則の横)
-
-- 攻撃者: 一般ユーザー
-- 場所: `apps/backend-rs/src/ai_chat/followup.rs:31-61`、`apps/backend-rs/src/ai_chat/runtime.rs:1625-1651`、`apps/backend-rs/src/ai_chat/safety.rs:15-18`
-- 既知: SR-65 の原則 (確認待ちの利用者ごとの上限) の横
-
-record_operation_run は (uid, operation_id) を鍵にプロセスの中の 1 つの HashMap に入れ、RUN_CAP (1,000) に達すると uid を見ずに一番古い記録を消す。/ai/operations/execute を呼ぶたび (成功でも失敗でも) 1 件増える。確認待ちの行は SR-65 で利用者ごとの上限にしたのに、その結果の記録は全体で 1 つの上限に戻っている。
-
-影響: 自動化したクライアントで 1 時間に 1,000 回ほどカードを作って実行すると、ほかの利用者が承認した読み取り・検索・MCP の結果が続きのターンで『記録が残っていない』になり、モデルが結果を受け取れない。迷惑の範囲。
-
-検証: followup.rs:31-33 RUN_TTL 1 時間・RUN_CAP 1,000。44-55 record_operation_run は len()>=RUN_CAP なら uid を見ずに min_by_key(at) の鍵を消す。runtime.rs:1602-1651 execute_operation は成否にかかわらず record_operation_run を呼ぶ。鍵は (uid, operation_id) なので、同じカードの再実行 (失敗で restore される) は数を増やさず、増やすには別のカードが要る。カードはチャットのターン (runtime.rs:426) でしか作られず、1 ターン 1 枚 (確認待ちでターンが終わる)。確認待ちの行は safety.rs:18 MAX_PENDING_OPERATIONS_PER_USER=200 で利用者ごと。1 時間に 1,000 ターンは速いモデルなら届く。消えた側の続きのターンは followup.rs:93 で ('error', None) になり『記録が残っていない』と伝わる (操作自体は実行済み)。
-
-元の候補: CHAT-9
 
 ### SD-73 読み取り・委任・検索のカードの『常に許可』は行を鍵に含まず、フロントはタブの間ずっと全部の要求に送るので、ある別ノードの行に許した読み取りが、ほかの別ノードの行 (子の行も) にもカード無しで流れる (SR-66 の原則の横)
 

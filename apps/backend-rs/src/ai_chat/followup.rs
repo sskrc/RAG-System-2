@@ -28,9 +28,14 @@ pub(super) enum OperationRun {
     Failed { operation: Value, error: String },
 }
 
-/// How long a run is kept for its follow-up, and how many at most.
+/// How long a run is kept for its follow-up, and how many at most for one
+/// user. The count is the user's own, as for the pending cards
+/// (`safety::MAX_PENDING_OPERATIONS_PER_USER`): a limit shared by everyone
+/// let one user's stream of cards push another's answered card out, and the
+/// model got "no record" instead of the result
+/// (security-review-2026-10-10.md SD-71).
 const RUN_TTL: Duration = Duration::from_secs(60 * 60);
-const RUN_CAP: usize = 1_000;
+const RUNS_PER_USER: usize = 200;
 
 /// `(uid, operation_id)` → when it ran, and how.
 type Runs = HashMap<(u32, String), (Instant, OperationRun)>;
@@ -45,12 +50,22 @@ pub(super) fn record_operation_run(uid: u32, operation_id: &str, run: OperationR
         return;
     };
     runs.retain(|_, (at, _)| at.elapsed() < RUN_TTL);
-    if runs.len() >= RUN_CAP {
-        if let Some(oldest) = runs.iter().min_by_key(|(_, (at, _))| *at).map(|(key, _)| key.clone()) {
-            runs.remove(&oldest);
+    let key = (uid, operation_id.to_string());
+    // A run recorded again under its own id does not count twice.
+    if !runs.contains_key(&key) {
+        let mine = runs.iter().filter(|((owner, _), _)| *owner == uid).count();
+        if mine >= RUNS_PER_USER {
+            if let Some(oldest) = runs
+                .iter()
+                .filter(|((owner, _), _)| *owner == uid)
+                .min_by_key(|(_, (at, _))| *at)
+                .map(|(key, _)| key.clone())
+            {
+                runs.remove(&oldest);
+            }
         }
     }
-    runs.insert((uid, operation_id.to_string()), (Instant::now(), run));
+    runs.insert(key, (Instant::now(), run));
 }
 
 fn take_operation_run(uid: u32, operation_id: &str) -> Option<OperationRun> {
@@ -220,5 +235,34 @@ mod tests {
         assert!(system.starts_with("直前の確認待ち操作は拒否"));
         assert!(details.contains("操作種別: delete_file"));
         assert!(take_pending_operation(&state, "op-no", 1000).is_err());
+    }
+
+    /// SD-71: one user's stream of answered cards drops that user's oldest
+    /// records, and no one else's.
+    #[test]
+    fn one_users_cards_do_not_push_out_anothers_results() {
+        let executed = |context: &str| OperationRun::Executed {
+            operation: json!({"kind": "read_tool"}),
+            context: context.to_string(),
+        };
+        record_operation_run(7001, "mine", executed("kept"));
+        for n in 0..RUNS_PER_USER + 50 {
+            record_operation_run(7002, &format!("flood-{n}"), executed("x"));
+        }
+        assert!(
+            matches!(take_operation_run(7001, "mine"), Some(OperationRun::Executed { .. })),
+            "another user's record survives"
+        );
+        // The flooder keeps the newest ones only.
+        assert!(take_operation_run(7002, "flood-0").is_none());
+        assert!(take_operation_run(7002, &format!("flood-{}", RUNS_PER_USER + 49)).is_some());
+        // Recording the same id again is not a second record.
+        record_operation_run(7003, "same", executed("a"));
+        record_operation_run(7003, "same", executed("b"));
+        assert!(matches!(
+            take_operation_run(7003, "same"),
+            Some(OperationRun::Executed { context, .. }) if context == "b"
+        ));
+        assert!(take_operation_run(7003, "same").is_none());
     }
 }
