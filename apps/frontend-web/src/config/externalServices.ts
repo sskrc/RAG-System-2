@@ -15,7 +15,13 @@
  * answer is no.
  */
 
-export type ExternalServiceId = 'drawio' | 'plantuml' | 'mapTiles' | 'soundfont' | 'geocoding';
+/**
+ * `torrent` is the one service with no URL of its own: a .torrent file names
+ * its trackers (WebSocket hosts the browser connects to and sends a WebRTC
+ * offer), so what the administrator decides is whether the viewer may connect
+ * at all, not where to (SD-81, security-review-2026-10-10.md).
+ */
+export type ExternalServiceId = 'drawio' | 'plantuml' | 'mapTiles' | 'soundfont' | 'geocoding' | 'torrent';
 
 export const EXTERNAL_SERVICE_IDS: readonly ExternalServiceId[] = [
     'drawio',
@@ -23,6 +29,7 @@ export const EXTERNAL_SERVICE_IDS: readonly ExternalServiceId[] = [
     'mapTiles',
     'soundfont',
     'geocoding',
+    'torrent',
 ];
 
 export interface ExternalServicesConfig {
@@ -65,7 +72,7 @@ export interface ExternalServicesConfig {
 
 export const DEFAULT_EXTERNAL_SERVICES: ExternalServicesConfig = {
     enabled: true,
-    services: { drawio: true, plantuml: true, mapTiles: true, soundfont: true, geocoding: true },
+    services: { drawio: true, plantuml: true, mapTiles: true, soundfont: true, geocoding: true, torrent: true },
     drawioUrl: 'https://embed.diagrams.net',
     plantumlUrl: 'https://www.plantuml.com/plantuml/svg/',
     mapTileUrl: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
@@ -77,7 +84,7 @@ export const DEFAULT_EXTERNAL_SERVICES: ExternalServicesConfig = {
 
 export type ExternalServiceUrlKey = 'drawioUrl' | 'plantumlUrl' | 'mapTileUrl' | 'soundfontUrl' | 'geocodingUrl';
 
-const URL_KEY_BY_SERVICE: Record<ExternalServiceId, ExternalServiceUrlKey> = {
+const URL_KEY_BY_SERVICE: Record<Exclude<ExternalServiceId, 'torrent'>, ExternalServiceUrlKey> = {
     drawio: 'drawioUrl',
     plantuml: 'plantumlUrl',
     mapTiles: 'mapTileUrl',
@@ -85,9 +92,13 @@ const URL_KEY_BY_SERVICE: Record<ExternalServiceId, ExternalServiceUrlKey> = {
     geocoding: 'geocodingUrl',
 };
 
-/** Which URL field a service reads; the settings UI uses it to show the destination. */
-export const externalServiceUrlKey = (service: ExternalServiceId): ExternalServiceUrlKey =>
-    URL_KEY_BY_SERVICE[service];
+/**
+ * Which URL field a service reads; the settings UI uses it to show the
+ * destination. `null` for a service whose destination is not a setting
+ * (`torrent`: the file names it).
+ */
+export const externalServiceUrlKey = (service: ExternalServiceId): ExternalServiceUrlKey | null =>
+    service === 'torrent' ? null : URL_KEY_BY_SERVICE[service];
 
 /** The host shown to the user when a service is unreachable or turned off. */
 export const externalServiceHost = (url: string): string => {
@@ -204,7 +215,11 @@ export const externalServicesForSave = (raw: string): string =>
     raw.trim() ? JSON.stringify(normalizeExternalServices(raw)) : raw;
 
 export type ExternalServiceState =
-    /** Cleared to call out; `url` is what the viewer should use. */
+    /**
+     * Cleared to call out; `url` is what the viewer should use. A service with
+     * no URL setting (`torrent`) has an empty `url` and `host`: whether to
+     * connect is the only question, and the destination is the file's.
+     */
     | { available: true; url: string; host: string }
     /** The administrator turned external access off — for the whole instance, or for this feature. */
     | { available: false; reason: 'disabled' }
@@ -217,7 +232,10 @@ export const resolveExternalService = (
 ): ExternalServiceState => {
     if (!config.enabled || !config.services[service]) return { available: false, reason: 'disabled' };
 
-    const url = config[URL_KEY_BY_SERVICE[service]];
+    const urlKey = externalServiceUrlKey(service);
+    if (urlKey === null) return { available: true, url: '', host: '' };
+
+    const url = config[urlKey];
     if (!isUsableUrl(url)) {
         return { available: false, reason: 'unconfigured' };
     }

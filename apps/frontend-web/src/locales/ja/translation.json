@@ -66,7 +66,10 @@
         "pause": "一時停止",
         "downloadToPC": "PCに保存",
         "files": "構成ファイル",
-        "error": "Torrent エラー"
+        "error": "Torrent エラー",
+        "trackers": "接続先のトラッカー",
+        "trackersNote": "「ダウンロード開始」を押すと、ここに挙げたホストへ接続します。開いただけでは接続しません。",
+        "noTrackers": "指定なし"
     },
     "explorer": {
         "title": "ファイルエクスプローラー",
@@ -2652,6 +2655,7 @@
                 "destination": "送信先",
                 "defaultDestination": "既定",
                 "noDestination": "なし (URL が空欄)",
+                "fileDestination": "ファイルが指定するトラッカー",
                 "sends": "送るもの",
                 "features": {
                     "plantuml": {
@@ -2673,6 +2677,10 @@
                     "geocoding": {
                         "name": "写真の場所の名前 (逆ジオコーディング)",
                         "sends": "全員の写真の GPS 座標 (小数 5 桁、約 1 m に丸めたもの)。サーバーが起動の 30 秒後と 30 分ごとに、名前の分かっていない座標を 1 秒に 1 件ずつ送ります。"
+                    },
+                    "torrent": {
+                        "name": "BitTorrent のダウンロード (.torrent)",
+                        "sends": "閲覧者の IP アドレスとファイルの info hash を、.torrent が指定するトラッカーとピアへ (WebRTC の接続も張ります)。「ダウンロード開始」を押した後だけで、ファイルを開いただけでは接続しません。"
                     }
                 }
             }
@@ -3054,7 +3062,8 @@
             "plantuml": "PlantUML の描画サーバー",
             "mapTiles": "地図タイルの配信元",
             "soundfont": "音色データの配信元 (WebAudioFont)",
-            "geocoding": "逆ジオコーディングのサーバー"
+            "geocoding": "逆ジオコーディングのサーバー",
+            "torrent": "BitTorrent のトラッカー (.torrent が指定するホスト)"
         },
         "unavailableTitle": "{{service}} に接続できません",
         "disabledBody": "この機能は外部のホストを必要としますが、管理者が外部サービスへのアクセスを無効にしています。",

@@ -108,6 +108,10 @@ const DATA_SENT: Record<ExternalServiceId, { fallbackName: string; fallbackSends
         fallbackName: 'Photo place names (reverse geocoding)',
         fallbackSends: "The GPS coordinates of everyone's photos, rounded to five decimals, sent by the server.",
     },
+    torrent: {
+        fallbackName: 'Downloading a .torrent',
+        fallbackSends: "The reader's IP address and the file's info hash, to the trackers and peers the .torrent names. Only after the reader presses start; opening the file does not connect.",
+    },
 };
 
 const ExternalServicesSection: React.FC<Props> = ({ value, onChange }) => {
@@ -176,9 +180,9 @@ const ExternalServicesSection: React.FC<Props> = ({ value, onChange }) => {
                 </p>
                 {EXTERNAL_SERVICE_IDS.map((id) => {
                     const urlKey = externalServiceUrlKey(id);
-                    const url = parsed[urlKey];
+                    const url = urlKey ? parsed[urlKey] : '';
                     const host = url ? externalServiceHost(url) : null;
-                    const isDefault = url === DEFAULT_EXTERNAL_SERVICES[urlKey];
+                    const isDefault = urlKey !== null && url === DEFAULT_EXTERNAL_SERVICES[urlKey];
                     const name = t(`settings.externalServices.dataSent.features.${id}.name`, DATA_SENT[id].fallbackName);
                     return (
                         <div
@@ -191,6 +195,8 @@ const ExternalServicesSection: React.FC<Props> = ({ value, onChange }) => {
                                     {t('settings.externalServices.dataSent.destination')}:{' '}
                                     {host ? (
                                         <code>{host}</code>
+                                    ) : urlKey === null ? (
+                                        <em>{t('settings.externalServices.dataSent.fileDestination')}</em>
                                     ) : (
                                         <em>{t('settings.externalServices.dataSent.noDestination')}</em>
                                     )}

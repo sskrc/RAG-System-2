@@ -19,6 +19,7 @@ const SERVICE_LABEL_KEY: Record<ExternalServiceId, string> = {
     mapTiles: 'externalServices.services.mapTiles',
     soundfont: 'externalServices.services.soundfont',
     geocoding: 'externalServices.services.geocoding',
+    torrent: 'externalServices.services.torrent',
 };
 
 interface Props {

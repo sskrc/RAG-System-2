@@ -61,6 +61,7 @@
     "mpegts.js": "^1.8.0",
     "occt-import-js": "^0.0.23",
     "opensheetmusicdisplay": "^1.9.7",
+    "parse-torrent": "11.0.19",
     "path-browserify": "^1.0.1",
     "pcb-stackup": "4.2.8",
     "pkijs": "^3.4.0",

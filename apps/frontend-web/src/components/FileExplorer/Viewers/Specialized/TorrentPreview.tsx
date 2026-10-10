@@ -17,26 +17,51 @@ if (typeof window !== 'undefined') {
     };
 }
 
-// @ts-expect-error the prebuilt browser bundle has no declarations
-import WebTorrent from 'webtorrent/dist/webtorrent.min.js';
 import { useFileUrls } from '../Common/ShareContext';
 import { apiFetch } from '../../../../lib/api';
+import { useExternalService } from '../../../../config';
+import ExternalServiceUnavailable from '../../../common/ExternalServiceUnavailable';
+import { summarizeTorrent, type TorrentSummary } from './torrentSummary';
+
+// What the preview uses of the prebuilt browser bundle, which has no declarations.
+interface TorrentHandle {
+    progress: number;
+    downloadSpeed: number;
+    uploadSpeed: number;
+    numPeers: number;
+    downloaded: number;
+    timeRemaining: number;
+    files: { name: string; length: number; getBlob: (callback: (error: unknown, blob?: Blob) => void) => void }[];
+    on: (event: 'download' | 'upload' | 'done', listener: () => void) => void;
+    pause: () => void;
+    resume: () => void;
+}
+interface TorrentClient {
+    add: (torrent: Uint8Array, onReady: (torrent: TorrentHandle) => void) => void;
+    on: (event: 'error', listener: (error: unknown) => void) => void;
+    destroy: () => void;
+}
 
 interface TorrentPreviewProps {
     fileUuid: string;
     shareToken?: string;
 }
 
+/** The host of a tracker URL, for the list the reader sees before pressing start. */
+const trackerHost = (url: string): string => {
+    try {
+        return new URL(url).host || url;
+    } catch {
+        return url;
+    }
+};
+
 const TorrentPreview: React.FC<TorrentPreviewProps> = ({ fileUuid, shareToken }) => {
     const { t } = useTranslation();
     const { contentUrl } = useFileUrls({ shareToken });
-    const [torrent, setTorrent] = useState<WebTorrent.Torrent | null>(null);
-    const [metadata, setMetadata] = useState<{
-        name: string;
-        infoHash: string;
-        length: number;
-        files: { name: string; length: number }[];
-    } | null>(null);
+    const service = useExternalService('torrent');
+    const [torrent, setTorrent] = useState<TorrentHandle | null>(null);
+    const [metadata, setMetadata] = useState<TorrentSummary | null>(null);
     const [status, setStatus] = useState({
         progress: 0,
         downloadSpeed: 0,
@@ -48,80 +73,98 @@ const TorrentPreview: React.FC<TorrentPreviewProps> = ({ fileUuid, shareToken })
     });
     const [isDownloading, setIsDownloading] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    const clientRef = useRef<WebTorrent.Instance | null>(null);
+    const clientRef = useRef<TorrentClient | null>(null);
+    const bytesRef = useRef<Uint8Array | null>(null);
+    const disposedRef = useRef(false);
 
+    // Opening the file only reads it. WebTorrent connects to the trackers the
+    // file names and sends them a WebRTC offer the moment it has the metadata,
+    // `pause()` or not, so it is not created until the reader presses start
+    // (SD-81).
     useEffect(() => {
-        const client = new WebTorrent();
-        clientRef.current = client;
-        let disposed = false;
+        disposedRef.current = false;
+        bytesRef.current = null;
+        setMetadata(null);
+        setTorrent(null);
+        setError(null);
+        setIsDownloading(false);
 
-        const torrentUrl = contentUrl(fileUuid);
-        const onTorrentReady = (t: any) => {
-            if (disposed) return;
-            setTorrent(t);
-            setMetadata({
-                name: t.name,
-                infoHash: t.infoHash,
-                length: t.length,
-                files: t.files.map((f: any) => ({ name: f.name, length: f.length }))
-            });
-
-            t.on('download', () => {
-                if (disposed) return;
-                setStatus({
-                    progress: t.progress,
-                    downloadSpeed: t.downloadSpeed,
-                    uploadSpeed: t.uploadSpeed,
-                    numPeers: t.numPeers,
-                    downloaded: t.downloaded,
-                    timeRemaining: t.timeRemaining,
-                    paused: false
-                });
-            });
-
-            t.on('upload', () => {
-                if (disposed) return;
-                setStatus(prev => ({ ...prev, uploadSpeed: t.uploadSpeed }));
-            });
-
-            t.on('done', () => {
-                if (disposed) return;
-                setIsDownloading(false);
-                setStatus(prev => ({ ...prev, progress: 1 }));
-            });
-
-            // Auto-pause immediately to wait for user interaction
-            t.pause();
-        };
-
-        const loadTorrent = async () => {
+        (async () => {
             try {
-                const res = await apiFetch(torrentUrl);
-                const arr = new Uint8Array(await res.arrayBuffer());
-                if (disposed) return;
-                client.add(arr as any, onTorrentReady);
-            } catch {
-                // Fallback: let WebTorrent fetch URL directly
-                if (disposed) return;
-                client.add(torrentUrl, onTorrentReady);
+                const res = await apiFetch(contentUrl(fileUuid));
+                const bytes = new Uint8Array(await res.arrayBuffer());
+                const summary = await summarizeTorrent(bytes);
+                if (disposedRef.current) return;
+                bytesRef.current = bytes;
+                setMetadata(summary);
+            } catch (e) {
+                if (!disposedRef.current) setError(e instanceof Error ? e.message : String(e));
             }
-        };
-        loadTorrent();
-
-        client.on('error', (err: any) => {
-            console.error('WebTorrent Error:', err);
-            if (!disposed) {
-                setError(err instanceof Error ? err.message : String(err));
-            }
-        });
+        })();
 
         return () => {
-            disposed = true;
-            client.destroy();
+            disposedRef.current = true;
+            clientRef.current?.destroy();
+            clientRef.current = null;
         };
     }, [fileUuid, contentUrl]);
 
+    const onTorrentReady = (ready: TorrentHandle) => {
+        if (disposedRef.current) return;
+        setTorrent(ready);
+
+        ready.on('download', () => {
+            if (disposedRef.current) return;
+            setStatus({
+                progress: ready.progress,
+                downloadSpeed: ready.downloadSpeed,
+                uploadSpeed: ready.uploadSpeed,
+                numPeers: ready.numPeers,
+                downloaded: ready.downloaded,
+                timeRemaining: ready.timeRemaining,
+                paused: false
+            });
+        });
+
+        ready.on('upload', () => {
+            if (disposedRef.current) return;
+            setStatus(prev => ({ ...prev, uploadSpeed: ready.uploadSpeed }));
+        });
+
+        ready.on('done', () => {
+            if (disposedRef.current) return;
+            setIsDownloading(false);
+            setStatus(prev => ({ ...prev, progress: 1 }));
+        });
+    };
+
+    const startClient = async () => {
+        const bytes = bytesRef.current;
+        if (!bytes || clientRef.current || !service.available) return;
+        setIsDownloading(true);
+        try {
+            // @ts-expect-error the prebuilt browser bundle has no declarations
+            const { default: WebTorrent } = await import('webtorrent/dist/webtorrent.min.js');
+            if (disposedRef.current) return;
+            const client: TorrentClient = new WebTorrent();
+            clientRef.current = client;
+            client.on('error', (err) => {
+                console.error('WebTorrent Error:', err);
+                if (!disposedRef.current) {
+                    setError(err instanceof Error ? err.message : String(err));
+                }
+            });
+            client.add(bytes, onTorrentReady);
+        } catch (e) {
+            if (!disposedRef.current) setError(e instanceof Error ? e.message : String(e));
+        }
+    };
+
     const toggleDownload = () => {
+        if (!clientRef.current) {
+            void startClient();
+            return;
+        }
         if (!torrent) return;
         if (isDownloading) {
             torrent.pause();
@@ -134,8 +177,8 @@ const TorrentPreview: React.FC<TorrentPreviewProps> = ({ fileUuid, shareToken })
         }
     };
 
-    const handleSaveFile = (file: any) => {
-        file.getBlob((err: any, blob: any) => {
+    const handleSaveFile = (file: TorrentHandle['files'][number]) => {
+        file.getBlob((err, blob) => {
             if (err || !blob) return;
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
@@ -148,7 +191,7 @@ const TorrentPreview: React.FC<TorrentPreviewProps> = ({ fileUuid, shareToken })
 
     const handleSaveAll = () => {
         if (!torrent) return;
-        torrent.files.forEach((f: any) => handleSaveFile(f));
+        torrent.files.forEach((f) => handleSaveFile(f));
     };
 
     if (error) {
@@ -220,10 +263,26 @@ const TorrentPreview: React.FC<TorrentPreviewProps> = ({ fileUuid, shareToken })
                         />
                     </div>
 
+                    {/* Where pressing start connects to: the file names it. Until then
+                        nothing has left the page (SD-81). */}
+                    {!torrent && (service.available ? (
+                        <div style={{ marginBottom: 'var(--space-6)', fontSize: 'var(--text-2)', color: 'var(--text-muted)', lineHeight: 'var(--leading-normal)' }}>
+                            <div style={{ fontWeight: 'var(--weight-semibold)' }}>{t('torrent.trackers')}</div>
+                            <div style={{ fontFamily: 'monospace', wordBreak: 'break-all' }}>
+                                {metadata.announce.length ? metadata.announce.slice(0, 8).map(trackerHost).join(', ') + (metadata.announce.length > 8 ? ` (+${metadata.announce.length - 8})` : '') : t('torrent.noTrackers')}
+                            </div>
+                            <div>{t('torrent.trackersNote')}</div>
+                        </div>
+                    ) : (
+                        <div style={{ marginBottom: 'var(--space-6)' }}>
+                            <ExternalServiceUnavailable service="torrent" state={service} compact />
+                        </div>
+                    ))}
+
                     <div style={{ display: 'flex', gap: 'var(--space-6)' }}>
                         <button
                             onClick={toggleDownload}
-                            disabled={status.progress === 1}
+                            disabled={status.progress === 1 || (!service.available && !torrent)}
                             className={isDownloading ? "ui-secondary-action" : "ui-primary-action"}
                             style={{ flex: 1, padding: 'var(--space-6)', borderRadius: 'var(--radius-3)', fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)' }}
                         >
@@ -256,7 +315,7 @@ const TorrentPreview: React.FC<TorrentPreviewProps> = ({ fileUuid, shareToken })
                         <Files size={20} /> {t('torrent.files')}
                     </h3>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1)', background: 'var(--border-hairline)', borderRadius: 'var(--radius-3)', overflow: 'hidden' }}>
-                        {torrent?.files.map((f: any, i: number) => (
+                        {metadata.files.map((f, i) => (
                             /* `--viewer-bar`, not `--viewer-canvas`: these rows
                                were LIGHTER than the card behind them, and the
                                hairline gaps only read because of it. Once the
@@ -275,7 +334,7 @@ const TorrentPreview: React.FC<TorrentPreviewProps> = ({ fileUuid, shareToken })
                                     <span style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>{formatSize(f.length)}</span>
                                     {status.progress === 1 && (
                                         <button
-                                            onClick={() => handleSaveFile(f)}
+                                            onClick={() => { const live = torrent?.files[i]; if (live) handleSaveFile(live); }}
                                             className="ui-icon-button"
                                             title={t('common.download')}
                                         >

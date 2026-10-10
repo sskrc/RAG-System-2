@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
     DEFAULT_EXTERNAL_SERVICES,
     EXTERNAL_SERVICE_IDS,
+    externalServiceUrlKey,
     externalServiceHost,
     externalServiceOrigin,
     externalServicesForSave,
@@ -57,12 +58,12 @@ describe('normalizeExternalServices', () => {
         // The backend default and every install configured before 2026-09-13
         // carry no `services` key; that must not switch anything off.
         const config = normalizeExternalServices('{"enabled": true, "plantumlUrl": "https://uml.internal/svg/"}');
-        expect(config.services).toEqual({ drawio: true, plantuml: true, mapTiles: true, soundfont: true, geocoding: true });
+        expect(config.services).toEqual({ drawio: true, plantuml: true, mapTiles: true, soundfont: true, geocoding: true, torrent: true });
     });
 
     it('turns off only the features that are explicitly false', () => {
         const config = normalizeExternalServices({ services: { plantuml: false, mapTiles: 'no', extra: false } });
-        expect(config.services).toEqual({ drawio: true, plantuml: false, mapTiles: true, soundfont: true, geocoding: true });
+        expect(config.services).toEqual({ drawio: true, plantuml: false, mapTiles: true, soundfont: true, geocoding: true, torrent: true });
         expect(normalizeExternalServices({ services: [false] }).services.drawio).toBe(true);
     });
 });
@@ -165,5 +166,29 @@ describe('editing and saving (PA-291)', () => {
 
     it('leaves an empty setting empty', () => {
         expect(externalServicesForSave('')).toBe('');
+    });
+});
+
+// security-review-2026-10-10.md SD-81: a .torrent names its own trackers, so
+// the viewer has a switch and no URL.
+describe('the torrent service', () => {
+    it('is cleared to connect with no URL of its own', () => {
+        expect(resolveExternalService(normalizeExternalServices({}), 'torrent')).toEqual({ available: true, url: '', host: '' });
+    });
+
+    it('follows the master switch and its own switch', () => {
+        expect(resolveExternalService(normalizeExternalServices({ enabled: false }), 'torrent')).toEqual({
+            available: false,
+            reason: 'disabled',
+        });
+        expect(resolveExternalService(normalizeExternalServices({ services: { torrent: false } }), 'torrent')).toEqual({
+            available: false,
+            reason: 'disabled',
+        });
+    });
+
+    it('is on in a setting written before it existed', () => {
+        expect(normalizeExternalServices('{"services":{"plantuml":false}}').services.torrent).toBe(true);
+        expect(externalServiceUrlKey('torrent')).toBeNull();
     });
 });

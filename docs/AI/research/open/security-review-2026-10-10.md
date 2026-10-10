@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 90 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 89 件。
 
 ## 件数
 
@@ -23,7 +23,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 3 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
 | medium | 34 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
-| low | 53 | — |
+| low | 52 | — |
 
 出どころで分けると、次のとおり。
 
@@ -1212,20 +1212,6 @@ resolve_people_from_query と resolve_people_for_share_query は、名前が語�
 検証: store の resolve_people (stores/photo_store/people.rs:443-474) は photo_people 全体から normalized_name の完全一致・LIKE '%語%'・aliases の LIKE を、完全一致を先・display_name COLLATE NOCASE の順で LIMIT 20 で切る (持ち主・可視性の条件なし)。resolve_people_from_query (api/photos/assets.rs:468-492) は、見える人物の名前が語に含まれないときだけこれに落ち、その後に visible_people で絞る。公開共有の resolve_people_for_share_query (api/shares.rs:2985-3000) も同じく resolve_people の 20 件を summaries で絞る。結果は search_unified.rs:375-417 と assets.rs:136-224 の resolved_people として応答に出る。前段 (見える人物の名前が語に含まれるか) は見える人物だけで判定しているので、他人の名前が直接出ることは無く、分かるのは目印の人物が 20 件の中に残るか (語を含む他人の人物の名前の数と並び) だけ。SC-22 と同じ『上位 N 件を絞る前に切る』型で、PA-55 の修正 (見えない人物を返さない) の後に残った件数の漏れ。low のまま。
 
 元の候補: PHOTO-9
-
-### SD-81 .torrent のプレビューは開いただけで WebTorrent がファイルの announce の ws/wss のトラッカーへつなぎ、WebRTC の offer も送る (pause は止めない)。外部の設定の切り替えにも載っていない
-
-- 攻撃者: 細工したファイルを置く人
-- 場所: `apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/TorrentPreview.tsx:54`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/TorrentPreview.tsx:94`、`apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/TorrentPreview.tsx:102`
-- 既知: SC-67 の型 (範囲の外だった経路)
-
-TorrentPreview はファイルのバイト列を new WebTorrent() の client.add に渡し、ready の後で t.pause() する。WebTorrent 2.8.5 は info を持つ .torrent では _onListening → _onMetadata の中で _startDiscovery() を呼んでから ready を出すので、pause の前にファイルの announce に書かれたトラッカーへ接続し、WebRTC の offer も送る。宛先はファイルが決め、FS_EXTERNAL_SERVICES (externalServices.ts) の切り替えの外にある。
-
-影響: ファイルを開いた人の IP (WebRTC の ICE で手元のアドレスも) と時刻が、ファイルの作者のトラッカーに届く (SC-67 の型)。ws:// で内部のアドレスを書けば、閲覧者のブラウザから内部の網へ接続が出る。閉じた網の構成でも外へ出ようとする。
-
-検証 (候補との違いあり): TorrentPreview.tsx:54 new WebTorrent() (既定のまま)、:102 client.add(バイト列, onTorrentReady)、:94 onTorrentReady の最後で t.pause()。webtorrent@2.8.5 lib/torrent.js:297-326 _onParsedTorrent→_onListening、:367-377 info があれば _onMetadata、:924-929 _onStore が _startDiscovery() の後に emit('ready') するので、pause の前にトラッカーへ出る。pause (:2066-2070) は paused の旗を立てるだけで discovery を止めない。宛先は .torrent の announce (:414 Discovery の announce)。bittorrent-tracker@11.2.2 lib/client/websocket-tracker.js:40-64 は announce ごとに _generateOffers (:366) で最大 5 本の WebRTC の offer を作って送る。config/externalServices.ts に torrent は無い。アプリの CSP (async-setup.sh:4027) に connect-src が無く WebSocket は止まらない。違い: (1) ブラウザ版の bittorrent-tracker は package.json の browser で http-tracker.js・udp-tracker.js を false にしており、出るのは ws/wss のトラッカーだけ (http(s) の announce は出ない)。(2) WebRTC の ICE の手元のアドレスは今のブラウザでは mDNS で隠れる (STUN 越しの公開のアドレスは出る)。(3) アプリが https なら ws:// は mixed content で止まり、内部の網へ出られるのは wss:// か平文の構成のとき。
-
-元の候補: FRONT-4
 
 ### SD-82 .tsx/.jsx のプレビュー (プレートモード) はファイルのコードを opaque origin の枠で動かし、文書に CSP の meta が無いので、枠の中から外部や内部の網へ自由に要求を出せる (アプリのオリジン・閲覧者のファイルには届かない)
 

@@ -66,7 +66,10 @@
         "pause": "Pause",
         "downloadToPC": "Save to PC",
         "files": "Files",
-        "error": "Torrent Error"
+        "error": "Torrent Error",
+        "trackers": "Trackers it will connect to",
+        "trackersNote": "Pressing Start Download connects to the hosts listed here. Opening the file does not connect.",
+        "noTrackers": "none listed"
     },
     "explorer": {
         "title": "File Explorer",
@@ -2652,6 +2655,7 @@
                 "destination": "Destination",
                 "defaultDestination": "default",
                 "noDestination": "none (URL blank)",
+                "fileDestination": "the trackers the file names",
                 "sends": "What is sent",
                 "features": {
                     "plantuml": {
@@ -2673,6 +2677,10 @@
                     "geocoding": {
                         "name": "Photo place names (reverse geocoding)",
                         "sends": "The GPS coordinates of everyone's photos, rounded to five decimals (about a metre). The server sends the ones without a name yet, one per second, 30 seconds after it starts and every 30 minutes."
+                    },
+                    "torrent": {
+                        "name": "BitTorrent downloads (.torrent)",
+                        "sends": "The reader's IP address and the file's info hash, to the trackers and peers the .torrent names (WebRTC connections too). Only after the reader presses Start Download; opening the file does not connect."
                     }
                 }
             }
@@ -3054,7 +3062,8 @@
             "plantuml": "a PlantUML rendering server",
             "mapTiles": "the map tile provider",
             "soundfont": "the instrument data host (WebAudioFont)",
-            "geocoding": "the reverse geocoding server"
+            "geocoding": "the reverse geocoding server",
+            "torrent": "the BitTorrent trackers a .torrent names"
         },
         "unavailableTitle": "Cannot reach {{service}}",
         "disabledBody": "This feature needs a host outside this system, and your administrator has turned external service access off.",
