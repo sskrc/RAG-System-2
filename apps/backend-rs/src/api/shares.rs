@@ -2701,24 +2701,35 @@ fn list_share_photo_assets(
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
 }
 
-fn cluster_visible_for_share(
+/// What a share's photo listing may show, as SQL: the creator's index rules
+/// and visibility, the share's scope, and the photos on another backend the
+/// share admits (judged one by one, here, once).
+fn share_asset_gate(
     state: &ApiState,
     root: &SharePhotoScope,
-    cluster_id: i64,
     uid: u32,
-) -> bool {
-    list_share_photo_assets(
-        state,
-        root,
-        uid,
-        PhotoAssetQuery {
-            cluster_ids: vec![cluster_id],
-            limit: 1,
-            ..Default::default()
-        },
-    )
-    .map(|assets| !assets.is_empty())
-    .unwrap_or(false)
+) -> crate::stores::photo_store::AssetGate {
+    crate::api::photos::asset_gate(state, uid, root.as_catalog_scope(), |asset| {
+        photo_asset_visible_for_share(state, root, asset, uid)
+    })
+}
+
+/// Run `work` on a worker thread inside the heavy-read gate, for a photo
+/// listing of a share that scans the share's photos. A share link reaches it
+/// without an account; run on an async worker, a few requests at once held
+/// them all (SD-29, as SC-10 for the people).
+async fn share_heavy_read<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, (StatusCode, String)> + Send + 'static,
+) -> Result<T, (StatusCode, String)> {
+    let Some(slot) = crate::common::heavy_read::enter().await else {
+        return Err((StatusCode::SERVICE_UNAVAILABLE, "Too many large reads at once; try again shortly".to_string()));
+    };
+    tokio::task::spawn_blocking(move || {
+        let _slot = slot;
+        work()
+    })
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
 }
 
 fn face_visible_for_share(
@@ -2873,16 +2884,8 @@ async fn share_person_summaries(
     root: &SharePhotoScope,
     uid: u32,
 ) -> Result<HashMap<i64, SharePersonSummary>, (StatusCode, String)> {
-    let Some(slot) = crate::common::heavy_read::enter().await else {
-        return Err((StatusCode::SERVICE_UNAVAILABLE, "Too many large reads at once; try again shortly".to_string()));
-    };
     let (state, root) = (state.clone(), root.clone());
-    tokio::task::spawn_blocking(move || {
-        let _slot = slot;
-        build_share_person_summaries(&state, &root, uid)
-    })
-    .await
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    share_heavy_read(move || build_share_person_summaries(&state, &root, uid)).await
 }
 
 fn person_for_share_response(mut person: PhotoPerson, summary: &SharePersonSummary) -> PhotoPerson {
@@ -3376,39 +3379,39 @@ pub async fn list_public_photo_face_clusters(
         .limit
         .unwrap_or(200)
         .clamp(1, crate::stores::photo_store::FACE_CLUSTERS_PAGE_MAX);
-    // Cut in SQL from the clusters the share shows (SR-21).
-    let gate = crate::api::photos::asset_gate(&state, share.created_by, root.as_catalog_scope(), |asset| {
-        photo_asset_visible_for_share(&state, &root, asset, share.created_by)
-    });
-    let (clusters, next_offset, has_more) = crate::api::photos::fill_page(
-        query.offset.unwrap_or(0),
-        page_size,
-        |offset, limit| state.photo_store.list_visible_face_clusters(limit, offset, &gate),
-        |clusters: Vec<PhotoFaceCluster>| {
-            let keep = clusters
-                .iter()
-                .map(|cluster| cluster_visible_for_share(&state, &root, cluster.id, share.created_by))
-                .collect::<Vec<_>>();
-            // Counted over the share, not the creator's whole library and
-            // everyone else's (security-review-2026-10-06.md SR-63).
-            let mut shown = crate::api::photos::clusters_as_seen_by(
-                &state,
-                clusters
-                    .into_iter()
-                    .zip(keep.iter())
-                    .filter_map(|(cluster, kept)| kept.then_some(cluster))
-                    .collect(),
-                share.created_by,
-                &root.as_catalog_scope(),
-                |asset| photo_asset_visible_for_share(&state, &root, asset, share.created_by),
-            )
-            .into_iter();
-            keep.into_iter()
-                .map(|kept| if kept { shown.next() } else { None })
+    let offset = query.offset.unwrap_or(0);
+    let creator = share.created_by;
+    let page = share_heavy_read(move || {
+        let (state, root) = (state, root);
+        // Cut in SQL from the clusters the share shows (SR-21). The gate is
+        // the share's whole rule, so a cluster it returns has a photo the
+        // share shows: asking again per cluster built the gate (and judged
+        // every photo of another backend) once for each of up to 500
+        // clusters (SD-29).
+        let gate = share_asset_gate(&state, &root, creator);
+        crate::api::photos::fill_page(
+            offset,
+            page_size,
+            |offset, limit| state.photo_store.list_visible_face_clusters(limit, offset, &gate),
+            |clusters: Vec<PhotoFaceCluster>| {
+                // Counted over the share, not the creator's whole library and
+                // everyone else's (security-review-2026-10-06.md SR-63).
+                crate::api::photos::clusters_as_seen_by(
+                    &state,
+                    clusters,
+                    creator,
+                    &root.as_catalog_scope(),
+                    |asset| photo_asset_visible_for_share(&state, &root, asset, creator),
+                )
+                .into_iter()
+                .map(Some)
                 .collect()
-        },
-    )
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            },
+        )
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+    })
+    .await?;
+    let (clusters, next_offset, has_more) = page;
     Ok(Json(crate::api::photos::FaceClusterPage {
         clusters,
         next_offset,
@@ -3423,33 +3426,51 @@ pub async fn list_public_photo_cluster_faces(
     Query(query): Query<crate::api::photos::ListAssetsQuery>,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     let (share, root) = ensure_photo_share_context(&state, &token, &headers)?;
-    if !cluster_visible_for_share(&state, &root, cluster_id, share.created_by) {
-        return Err((StatusCode::NOT_FOUND, "Face cluster not found".to_string()));
-    }
-    let faces = state
-        .photo_store
-        .list_faces_for_cluster(
-            cluster_id,
-            query.limit.unwrap_or(300),
-            query.offset.unwrap_or(0),
-        )
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let mut visible_faces = Vec::new();
-    for face in faces {
-        let asset = match state.photo_store.get_asset(face.asset_id) {
-            Ok(Some(asset)) => asset,
-            Ok(None) => continue,
-            Err(e) => return Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string())),
+    let creator = share.created_by;
+    let (limit, offset) = (query.limit.unwrap_or(300), query.offset.unwrap_or(0));
+    let (work_state, work_root) = (state.clone(), root.clone());
+    let shown = share_heavy_read(move || {
+        let (state, root) = (work_state, work_root);
+        // The page is cut in SQL from the faces the share shows (SD-24).
+        let gate = share_asset_gate(&state, &root, creator);
+        let store_error = |e: Box<dyn std::error::Error + Send + Sync>| {
+            (StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
         };
-        if photo_asset_visible_for_share(&state, &root, &asset, share.created_by) {
-            visible_faces.push(PublicPhotoClusterFaceResponse {
+        let mut faces = state
+            .photo_store
+            .list_faces_for_cluster(cluster_id, &gate, limit, offset)
+            .map_err(store_error)?;
+        if faces.is_empty() {
+            // Past the last page, or a cluster the share shows no face of.
+            let first = state
+                .photo_store
+                .list_faces_for_cluster(cluster_id, &gate, 1, 0)
+                .map_err(store_error)?;
+            if first.is_empty() {
+                return Err((StatusCode::NOT_FOUND, "Face cluster not found".to_string()));
+            }
+            faces = Vec::new();
+        }
+        let mut shown = Vec::new();
+        for face in faces {
+            let asset = match state.photo_store.get_asset(face.asset_id) {
+                Ok(Some(asset)) => asset,
+                Ok(None) => continue,
+                Err(e) => return Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string())),
+            };
+            shown.push((face, asset));
+        }
+        Ok(shown)
+    })
+    .await?;
+    Ok(Json(PublicPhotoClusterFacesResponse {
+        faces: shown
+            .into_iter()
+            .map(|(face, asset)| PublicPhotoClusterFaceResponse {
                 face,
                 asset: public_photo_asset_response(&token, &root, asset),
-            });
-        }
-    }
-    Ok(Json(PublicPhotoClusterFacesResponse {
-        faces: visible_faces,
+            })
+            .collect(),
     }))
 }
 

@@ -840,9 +840,7 @@ impl PhotoStore {
         if visibility.unrestricted {
             return Ok(Vec::new());
         }
-        let mut sql = asset_select_sql(
-            "WHERE NOT EXISTS (SELECT 1 FROM inodes i WHERE i.ino = photo_asset_view.ino)",
-        );
+        let mut sql = asset_select_sql(&format!("WHERE {}", undecided_by_sql(visibility)));
         let mut params: Vec<Box<dyn ToSql>> = Vec::new();
         if let Some(uid) = index_uid {
             append_user_index_filter(&mut sql, &mut params, uid, "");
@@ -1119,12 +1117,38 @@ pub(super) fn push_gated_asset_ids(sql: &mut String, params: &mut Vec<Box<dyn To
     sql.push(')');
 }
 
+/// The visibility predicate on `photo_asset_view`. A photo whose inode is not
+/// in this database (a second backend: its ino is a global number) is judged
+/// by the owner its row recorded, which is what `check_visible` lets through
+/// for an owner whatever the mode. The photos of others on another backend
+/// are left to the caller ([`undecided_by_sql`]).
 fn push_asset_visibility_predicate(
     sql: &mut String,
     params: &mut Vec<Box<dyn ToSql>>,
     visibility: AssetVisibilityFilter,
 ) {
+    sql.push('(');
     push_file_visibility_predicate(sql, params, visibility, "i.ino = photo_asset_view.ino");
+    sql.push_str(
+        " OR (NOT EXISTS (SELECT 1 FROM inodes i WHERE i.ino = photo_asset_view.ino)
+              AND EXISTS (SELECT 1 FROM photo_assets own
+                          WHERE own.ino = photo_asset_view.ino AND own.owner_uid = ?)))",
+    );
+    params.push(Box::new(visibility.uid as i64));
+}
+
+/// The photos [`push_asset_visibility_predicate`] cannot judge and the
+/// caller has to ask the routing metadata about: those whose inode is not in
+/// this database and that are not the caller's own. A condition with no
+/// placeholder (the uid is a number), so it fits where a caller builds its
+/// parameters in another order (SD-29).
+pub(super) fn undecided_by_sql(visibility: AssetVisibilityFilter) -> String {
+    format!(
+        "(NOT EXISTS (SELECT 1 FROM inodes i WHERE i.ino = photo_asset_view.ino)
+          AND NOT EXISTS (SELECT 1 FROM photo_assets own
+                          WHERE own.ino = photo_asset_view.ino AND own.owner_uid = {}))",
+        visibility.uid
+    )
 }
 
 /// [`append_asset_visibility_filter`] for a table other than

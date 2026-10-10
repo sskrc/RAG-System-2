@@ -73,8 +73,11 @@ pub async fn list_cluster_faces(
         return (StatusCode::NOT_FOUND, "Face cluster not found").into_response();
     }
 
+    // Cut in SQL from the faces on photos the caller sees (SD-24).
+    let gate = owner_asset_gate(&state, uid);
     let faces = match state.photo_store.list_faces_for_cluster(
         cluster_id,
+        &gate,
         query.limit.unwrap_or(300),
         query.offset.unwrap_or(0),
     ) {
@@ -89,6 +92,8 @@ pub async fn list_cluster_faces(
             Ok(None) => continue,
             Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
         };
+        // The gate already holds the page to these; kept as the second
+        // look the other listings have.
         if asset_visible_in_photo_index(&state, &asset, uid) {
             visible_faces.push(PhotoClusterFaceResponse {
                 face,

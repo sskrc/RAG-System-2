@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 16 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 14 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
-| medium | 5 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
+| medium | 3 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
 | low | 11 | — |
 
 出どころで分けると、次のとおり。
@@ -132,20 +132,6 @@ SD-28 は、同じ型の SD-23 を検証役が medium に上げたので、取�
 
 ## medium
 
-### SD-24 顔のクラスタの顔一覧 (ログイン済みと公開共有) は、クラスタの全部の顔で LIMIT/OFFSET を切ってから 1 件ずつ可視性で落とすので、見えない顔の件数と並びの位置が漏れる
-
-- 攻撃者: 共有リンクの受け手
-- 場所: `apps/backend-rs/src/api/photos/faces.rs:76`、`apps/backend-rs/src/api/shares.rs:3262`、`apps/backend-rs/src/stores/photo_store/faces.rs:53`
-- 既知: SR-21・SC-9・SC-22 と同じ型 (くり返し出た型 6)。SR-63 (クラスタの件数を見える写真で数える) の横の経路
-
-list_cluster_faces と list_public_photo_cluster_faces は list_faces_for_cluster(cluster, limit, offset) で全利用者・共有の範囲外の顔を含めて LIMIT/OFFSET を切り、その後に asset_visible_in_photo_index / photo_asset_visible_for_share で落とす。SR-21・SC-9・SC-22 で一覧と検索に入れた『絞ってから切る』がこの 2 本に届いていない。
-
-影響: limit=1 で offset を 1 つずつ動かすと、見える顔がクラスタ全体の何番目かが分かり、その間にある見えない顔 (共有の作成者の範囲外の写真、0006 で持ち主が NULL のまま残った混在クラスタなら他人の非公開の写真) の数と更新時刻の順が分かる。公開共有なら未認証の受け手でも数えられる。
-
-検証: store の list_faces_for_cluster (stores/photo_store/faces.rs:53-77) の SQL は cluster_id と manual_status だけで絞り、ORDER BY frame_ms, updated_at DESC, id → LIMIT ?2 OFFSET ?3 (limit は 1〜1000 に丸めるだけ)。ログイン済みの list_cluster_faces (api/photos/faces.rs:61-102) は入口で clusters_visible (クラスタに見える顔が 1 つあるか、visibility.rs:74-95) を見るだけで、その後の get_asset → asset_visible_in_photo_index で 1 件ずつ捨てる。公開共有の list_public_photo_cluster_faces (shares.rs:3247-3282) も cluster_visible_for_share (2535-2553、範囲に 1 枚あるか) の後に同じ形。応答には件数も next_offset も無いが、limit=1 で offset を動かすと空の応答の数が見えない顔の数になる。同じ型の list_face_clusters・list_public_photo_face_clusters は fill_page と AssetGate (list_visible_face_clusters、faces.rs:97-121) で SQL の段で絞っており、SR-21・SC-9・SC-22 の修正がこの 2 本だけに入っていないことを確かめた。ルートは shares.rs:1833 と api/mod.rs:670 (Caddy は /api/fs → /api/v1/internal に書き換えて通す)。0006 の後はクラスタの持ち主は 1 人なので、漏れるのはその持ち主の範囲外の写真の顔 (公開共有なら作成者の共有の外の写真、ACL の共有なら共有されていない写真) と、持ち主 NULL の混在クラスタ (と SD-25 の複数バックエンドの構成) の他人の顔。
-
-元の候補: PHOTO-1
-
 ### SD-26 人物の名前 (photo_people.normalized_name) が全利用者で 1 つの UNIQUE なので、作成と改名の 400 が他人の非公開の人物の名前の有無を伝え、先に取られた名前は誰も自分の人物に付けられない
 
 - 攻撃者: 一般ユーザー
@@ -188,20 +174,6 @@ photo_index_worker はバックエンドのプロセスの中 (main.rs:808 の t
 severity の見直し (low → medium): 同じ型 (AI ノードの応答を上限なしに読む) の SD-23 を、SC-14・SD-18 にそろえて medium にしたので、これもそろえた (取りまとめで変えた)。
 
 元の候補: PHOTO-10
-
-### SD-29 複数バックエンドの構成では全写真が『別バックエンド』扱いになり、アルバムの写真共有の顔クラスタの一覧が 1 要求で (クラスタの数) × (アルバムの写真の数) 回の get_inode を非同期の作業スレッドで回す (フォルダの共有では範囲が空になり起きない)
-
-- 攻撃者: 共有リンクの受け手
-- 場所: `apps/backend-rs/src/api/photos/visibility.rs:37`、`apps/backend-rs/src/stores/photo_store/assets.rs:802`、`apps/backend-rs/src/api/shares.rs:3212`、`apps/backend-rs/src/api/shares.rs:2535`、`apps/backend-rs/src/api/shares.rs:2516`
-- 既知: SD-25 と同じ根 (複数バックエンドで inodes に行が無い)。SC-10 と同じ型 (未認証の重い読みを作業スレッドで行う)
-
-asset_gate は foreign_catalog_assets (inodes に行の無い写真を範囲の中から全件) を読み、1 件ずつ allows (共有なら photo_asset_visible_for_share = get_inode + check_visible + 索引の規則) を呼ぶ。複数バックエンドでは photo_assets.ino が大域の番号で実行用の DB の inodes に無いので、全写真がこの『foreign』になる (SD-25 と同じ根)。list_public_photo_face_clusters は自分の gate に加えて、ページの各クラスタ (最大 500) で cluster_visible_for_share → list_share_photo_assets → asset_gate を作り直す。どれも spawn_blocking と重い読みの門の外。
-
-影響: ストレージを足した構成では、写真共有のリンクを知っているだけの未認証の人が、顔クラスタの一覧を数本並べて呼ぶだけで、作業スレッドを get_inode の繰り返しで塞ぎ、Web の API 全体を止められる。ログイン済みの一覧・検索・集計 (owner_asset_gate) も、要求ごとにライブラリの全写真の get_inode を回す。
-
-検証 (候補との違いあり): 根は SD-25 と同じ (複数バックエンドで photo_assets.ino が大域の番号になり、実行用の DB の inodes・inode_paths に行が無い)。asset_gate (api/photos/visibility.rs:37-59) は foreign_catalog_assets → undecidable_catalog_assets (stores/photo_store/assets.rs:802-826、NOT EXISTS inodes の行を範囲の中から全件) を読み、1 件ずつ allows を呼ぶ。公開共有の allows は photo_asset_visible_for_share (shares.rs:1393-1411、get_inode + check_visible + asset_index_visible_for_user)。list_public_photo_face_clusters (shares.rs:3196-3245) は自分の gate を 1 回作り、fill_page (api/photos/mod.rs:411-444) の keep でページの各クラスタ (最大 FACE_CLUSTERS_PAGE_MAX=500) に cluster_visible_for_share (2535-2553) → list_share_photo_assets (2507-2533) → asset_gate を作り直す。続く clusters_as_seen_by (visibility.rs:223-255) も foreign の顔ごとに allows を呼ぶ。spawn_blocking も heavy_read の門も無い (heavy_read の使い手は shares.rs:2707 の人物の集計だけ)。主張との違い: 複数バックエンドでは photo_asset_view の virtual_path が '' (0001_init.sql:349 の inode_paths の相関副問い合わせが当たらない) なので、フォルダの共有の CatalogScope::Directory (assets.rs:894-905) と SharePhotoScope::contains (shares.rs:1531-1541) は何にも当たらず、foreign は空になる (その構成のフォルダの写真共有は写真を 1 枚も出さない、機能の問題)。重い経路が成り立つのは範囲が virtual_path に依らないアルバムの共有 (CatalogScope::Album) と、根 '/' の共有だけ。ログイン済みの一覧・検索・集計の owner_asset_gate (visibility.rs:62-64) は、同じ構成で要求ごとにライブラリの全写真に asset_visible (get_inode) を回す。補足: 単一のバックエンドでも、この一覧はクラスタごとに asset_gate と list_assets の SQL を 1 回ずつ作業スレッドで走らせる (未計測)。 規模の目安: remaining.md の W-24 の測定では get_inode は 1 回 15.7 µs (release) なので、アルバム 1,000 枚・ページのクラスタ 500 なら 1 要求で get_inode だけで約 50 万回・約 8 秒 (check_visible と索引の規則の SQL は別) になる。
-
-元の候補: PHOTO-11
 
 ## low
 

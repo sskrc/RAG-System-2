@@ -2572,6 +2572,92 @@ mod tests {
         );
     }
 
+    /// SD-29: a photo on a second backend has no inode row here, so SQL could
+    /// not judge any of them and every one went back to the caller to be
+    /// asked about one by one. The owner its row recorded decides the owner's
+    /// own; only the others' stay for the caller.
+    #[test]
+    fn a_photo_on_a_second_backend_is_judged_by_its_recorded_owner() {
+        let fx = fixture();
+        let global = |local: u64| (1u64 << 48) + local;
+        for (local, owner) in [(1u64, Some(1000u32)), (2, Some(2000)), (3, None)] {
+            let mut upsert = test_asset_upsert(&format!("far-{local}"), global(local), &format!("far{local}.jpg"));
+            upsert.owner_uid = owner;
+            fx.store.upsert_asset(upsert).unwrap();
+        }
+        let mine = AssetVisibilityFilter { unrestricted: false, uid: 1000, physical_storage_bypass: false };
+        let counted = fx
+            .store
+            .count_assets_for_index_catalog(Some(1000), mine, &CatalogScope::Everything)
+            .unwrap();
+        assert_eq!(counted.visible, 1, "its own, decided in SQL");
+        let mut foreign =
+            counted.foreign.iter().map(|asset| asset.file_uuid.as_str()).collect::<Vec<_>>();
+        foreign.sort_unstable();
+        assert_eq!(foreign, vec!["far-2", "far-3"], "the others' are the caller's to judge");
+
+        // A listing under a gate shows its own and what the caller admitted.
+        let listed = |admitted: Vec<i64>| {
+            let gate = AssetGate {
+                index_uid: Some(1000),
+                visibility: mine,
+                visible_foreign: admitted,
+                scope: CatalogScope::Everything,
+            };
+            let mut sql = String::from("SELECT id FROM photo_asset_view WHERE 1 = 1");
+            let mut params: Vec<Box<dyn ToSql>> = Vec::new();
+            append_gate_conditions(&mut sql, &mut params, &gate);
+            let conn = fx.store.reader();
+            let mut stmt = conn.prepare(&sql).unwrap();
+            let mut ids = stmt
+                .query_map(params_from_iter(params.iter().map(|p| &**p)), |row| row.get::<_, i64>(0))
+                .unwrap()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap();
+            ids.sort_unstable();
+            ids
+        };
+        assert_eq!(listed(Vec::new()), vec![global(1) as i64]);
+        assert_eq!(listed(vec![global(2) as i64]), vec![global(1) as i64, global(2) as i64]);
+    }
+
+    /// SD-24: the faces of a cluster are cut in pages over the faces the gate
+    /// lets through. Cut over all of them, a page of one face at each offset
+    /// came back empty for every face the caller could not see, which counted
+    /// them.
+    #[test]
+    fn a_page_of_a_clusters_faces_counts_only_the_faces_the_gate_shows() {
+        let fx = fixture();
+        let store = &fx.store;
+        let mut cluster = 0;
+        for (ino, owner) in [(41u64, 1000u32), (42, 2000), (43, 2000), (44, 1000)] {
+            fx.seed(test_asset_upsert(&format!("pg-{ino}"), ino, &format!("{ino}.jpg"))).unwrap();
+            let mut inode = (*fx.inodes.get_inode(ino).unwrap().unwrap()).clone();
+            inode.owner_uid = owner;
+            inode.mode = 0o600;
+            fx.inodes.save_inode(Arc::new(inode)).unwrap();
+            cluster = store.seed_face_for_tests(ino as i64, "pg-cluster");
+        }
+        let gate = AssetGate {
+            index_uid: Some(1000),
+            visibility: AssetVisibilityFilter { unrestricted: false, uid: 1000, physical_storage_bypass: false },
+            visible_foreign: Vec::new(),
+            scope: CatalogScope::Everything,
+        };
+        let page = |limit: i64, offset: i64| {
+            store
+                .list_faces_for_cluster(cluster, &gate, limit, offset)
+                .unwrap()
+                .into_iter()
+                .map(|face| face.asset_id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(page(1, 0), vec![41]);
+        assert_eq!(page(1, 1), vec![44], "no gap where 2000's two faces are");
+        assert!(page(1, 2).is_empty());
+        assert_eq!(page(10, 0), vec![41, 44]);
+    }
+
     /// The catalog aggregates replaced "load every row, filter in Rust, count
     /// in a BTreeMap" (remaining.md W-3), so they have to agree with that loop
     /// — including which rows the visibility predicate drops.

@@ -50,29 +50,35 @@ impl PhotoStore {
         Ok(faces)
     }
 
+    /// The faces of `cluster_id` on photos `gate` lets through, one page of
+    /// them. The page is cut in SQL from those, so its offsets count no one
+    /// else's: cut over every face and filtered afterwards, an empty page at
+    /// `limit=1` was a count of the faces the caller may not see (SD-24).
     pub fn list_faces_for_cluster(
         &self,
         cluster_id: i64,
+        gate: &AssetGate,
         limit: i64,
         offset: i64,
     ) -> Result<Vec<PhotoAssetFace>, Box<dyn std::error::Error + Send + Sync>> {
         let conn = self.reader();
-        let mut stmt = conn.prepare(
-            asset_face_select_sql(
-                r#"
-                WHERE COALESCE(f.manual_cluster_id, f.cluster_id) = ?1
-                  AND f.manual_status NOT IN ('not_a_face', 'ignored')
-                ORDER BY COALESCE(f.frame_ms, 0), f.updated_at DESC, f.id ASC
-                LIMIT ?2 OFFSET ?3
-                "#,
-            )
-            .as_str(),
-        )?;
+        let mut params: Vec<Box<dyn ToSql>> = vec![Box::new(cluster_id)];
+        let mut tail = r#"
+            WHERE COALESCE(f.manual_cluster_id, f.cluster_id) = ?
+              AND f.manual_status NOT IN ('not_a_face', 'ignored')
+              AND f.asset_id IN "#
+            .to_string();
+        push_gated_asset_ids(&mut tail, &mut params, gate);
+        tail.push_str(
+            "
+            ORDER BY COALESCE(f.frame_ms, 0), f.updated_at DESC, f.id ASC
+            LIMIT ? OFFSET ?",
+        );
+        params.push(Box::new(limit.clamp(1, 1000)));
+        params.push(Box::new(offset.max(0)));
+        let mut stmt = conn.prepare(asset_face_select_sql(&tail).as_str())?;
         let faces = stmt
-            .query_map(
-                params![cluster_id, limit.clamp(1, 1000), offset.max(0)],
-                map_asset_face,
-            )?
+            .query_map(params_from_iter(params.iter().map(|p| &**p)), map_asset_face)?
             .collect::<Result<Vec<_>, _>>()?;
         Ok(faces)
     }
@@ -1020,7 +1026,7 @@ impl PhotoStore {
         }
 
         let (mut sql, mut params) =
-            faces_where("NOT EXISTS (SELECT 1 FROM inodes i WHERE i.ino = photo_asset_view.ino)");
+            faces_where(&undecided_by_sql(visibility));
         append_catalog_scope(&mut sql, &mut params, scope);
         sql.push_str(") ORDER BY (f.id = c.representative_face_id) DESC, f.id LIMIT 1000");
         let mut stmt = conn.prepare(&sql)?;
@@ -1157,10 +1163,7 @@ impl PhotoStore {
                 continue;
             }
             let columns = format!("{id_expr}, f.id, f.asset_id");
-            let (mut sql, mut params) = from_where(
-                &columns,
-                "NOT EXISTS (SELECT 1 FROM inodes i WHERE i.ino = photo_asset_view.ino)",
-            );
+            let (mut sql, mut params) = from_where(&columns, &undecided_by_sql(visibility));
             append_catalog_scope(&mut sql, &mut params, scope);
             sql.push(')');
             let mut stmt = conn.prepare(&sql)?;
@@ -1256,7 +1259,7 @@ impl PhotoStore {
 
             let columns = format!("{}, {id_expr}", asset_select_columns("photo_asset_view."));
             let (mut sql, params) = from_where(&columns);
-            sql.push_str(" AND NOT EXISTS (SELECT 1 FROM inodes i WHERE i.ino = photo_asset_view.ino)");
+            sql.push_str(&format!(" AND {}", undecided_by_sql(filter)));
             let mut stmt = conn.prepare(&sql)?;
             for row in stmt.query_map(params_from_iter(params.iter().map(|p| &**p)), |row| {
                 Ok((row.get::<_, i64>(ASSET_SELECT_COLUMNS.len())?, map_asset(row)?))
@@ -1321,7 +1324,7 @@ impl PhotoStore {
             }
             let columns = format!("{}, {id_expr}", asset_select_columns("photo_asset_view."));
             let (mut sql, mut params) = from_where(&columns);
-            sql.push_str(" AND NOT EXISTS (SELECT 1 FROM inodes i WHERE i.ino = photo_asset_view.ino)");
+            sql.push_str(&format!(" AND {}", undecided_by_sql(visibility)));
             if let Some(uid) = index_uid {
                 append_user_index_filter(&mut sql, &mut params, uid, "photo_asset_view.");
             }
