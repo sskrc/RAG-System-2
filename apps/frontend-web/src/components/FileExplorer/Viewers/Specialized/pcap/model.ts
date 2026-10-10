@@ -90,6 +90,8 @@ export interface Ctx {
     d: Uint8Array;
     tree: TreeBuilder | null;
     s: Summary;
+    /** IP-in-IP headers entered so far in this frame. */
+    tunnels?: number;
 }
 
 export const pushField = (s: Summary, name: string, v: FieldValue) => {

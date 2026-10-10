@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dissect, summarize, type Field, type Layer } from '../dissect';
+import { MAX_IP_TUNNELS, dissect, summarize, type Field, type Layer } from '../dissect';
 import { readName } from '../appProto';
 import { colorRule } from '../palette';
 import {
@@ -281,5 +281,35 @@ describe('robustness', () => {
                 expectInBounds(b, layers);
             }
         }
+    });
+});
+
+describe('IP-in-IP nesting (SD-88)', () => {
+    // Version 4, ihl 5, total length 0 (so the payload runs to the end of the
+    // outer packet), protocol 4: one more header of the same kind inside.
+    const hdr4 = [0x45, 0, 0, 0, 0, 0, 0, 0, 64, 4, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2];
+    const chain = (n: number) => {
+        const out = new Uint8Array(n * 20 + 8);
+        for (let i = 0; i < n; i++) out.set(hdr4, i * 20);
+        return out;
+    };
+
+    it('stops a megabyte of nested headers at the tunnel limit, without recursing that deep', () => {
+        const frame = chain(50_000);
+        const t0 = performance.now();
+        const { summary: s } = dissect(frame, 228, true);
+        expect(performance.now() - t0).toBeLessThan(1000);
+        expect(s.malformed).toBe(true);
+        expect(s.info).toBe('IP tunnel nested too deeply');
+        // frame + one ip per level that was entered
+        expect(s.stack.filter(k => k === 'ip').length).toBeLessThanOrEqual(MAX_IP_TUNNELS + 1);
+    });
+
+    it('still reads a real tunnel two deep', () => {
+        const inner = ipv4({ src: '10.0.0.1', dst: '10.0.0.2', proto: 17, payload: udp(9, 10, new Uint8Array(8)) });
+        const outer = ipv4({ src: '1.1.1.1', dst: '2.2.2.2', proto: 4, payload: inner });
+        const s = summarize(eth(0x0800, outer), 1);
+        expect(s.stack).toEqual(['frame', 'eth', 'ip', 'ip', 'udp']);
+        expect(s.malformed).toBeFalsy();
     });
 });

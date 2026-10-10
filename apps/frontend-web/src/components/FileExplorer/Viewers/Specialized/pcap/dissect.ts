@@ -342,14 +342,27 @@ function ipv4Layer(c: Ctx, p: number, end: number) {
     if (mf && c.s.stack.length > before) c.s.info += ` [IP fragment, ID=${id.toString(16).padStart(4, '0')}]`;
 }
 
+/** IP-in-IP headers dissected in one frame; real tunnels are one or two deep. */
+export const MAX_IP_TUNNELS = 8;
+
 function ipPayload(c: Ctx, pr: number, p: number, end: number) {
     switch (pr) {
         case 6: tcp(c, p, end); return;
         case 17: udp(c, p, end); return;
         case 1: icmp(c, p, end); return;
         case 58: icmp6(c, p, end); return;
-        case 4: ipv4Layer(c, p, end); return;
-        case 41: ipv6Layer(c, p, end); return;
+        case 4: case 41:
+            // An IP header inside an IP header. A header whose total length is
+            // 0 ends where the outer one does, so a packet of zero-length
+            // headers nests once per 20 bytes it holds, and the frame can be
+            // a megabyte (SD-88).
+            if ((c.tunnels ?? 0) >= MAX_IP_TUNNELS) {
+                c.s.malformed = true; c.s.info = 'IP tunnel nested too deeply';
+                return;
+            }
+            c.tunnels = (c.tunnels ?? 0) + 1;
+            if (pr === 4) ipv4Layer(c, p, end); else ipv6Layer(c, p, end);
+            return;
         case 2: proto(c, 'igmp', 'IGMP'); igmpInfo(c, p); return;
         case 47: proto(c, 'gre', 'GRE'); c.s.info = 'Generic Routing Encapsulation'; return;
         case 50: proto(c, 'esp', 'ESP'); c.s.info = `ESP (SPI=${hex(u32(c.d, p), 8)})`; return;
