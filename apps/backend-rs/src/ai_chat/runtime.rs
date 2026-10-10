@@ -123,13 +123,23 @@ pub(super) async fn run_chat_request(
         // window already (SC-51).
         confirm_reads: selected_chat_model(&state, request.model_id.as_deref())
             .is_some_and(|row| row.confirm_reads),
+        // A turn that brings an attachment, or answers a card (its result is
+        // in the prompt), has read; so has a conversation that did before.
         has_read: !request.attachments.is_empty()
             || request.image.is_some()
+            || followup.is_some()
             || turn
                 .as_ref()
-                .is_some_and(|turn| conversation_has_read(&state, &turn.session_id, turn.user_seq)),
+                .is_some_and(|turn| conversation_has_read(&state, &turn.session_id)),
         ..Default::default()
     };
+    // Put on the conversation now, not only when the turn ends: a turn that
+    // is cut off still left the attachment in the history (SD-65).
+    if ctx.has_read {
+        if let Some(turn) = turn.as_ref() {
+            mark_conversation_read(&state, &turn.session_id);
+        }
+    }
     let mut final_reply = String::new();
     let mut final_thinking = String::new();
     let mut loop_messages = messages.clone();

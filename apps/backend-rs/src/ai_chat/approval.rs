@@ -146,22 +146,12 @@ pub(super) fn tool_reads(name: &str, arguments: &Value) -> bool {
         || (name.starts_with("mcp__") && !is_web_search(name))
 }
 
-/// Whether a stored tool trace (a JSON array of tool events) holds such a
-/// call.
-pub(super) fn trace_reads(trace: &str) -> bool {
-    serde_json::from_str::<Vec<Value>>(trace).is_ok_and(|events| {
-        events.iter().any(|event| {
-            field_str(event, "tool")
-                .is_some_and(|name| tool_reads(name, event.get("arguments").unwrap_or(&Value::Null)))
-        })
-    })
-}
-
-/// Whether the turns of `session_id` before `before_seq` read something. A
-/// store that cannot say counts as having read.
-pub(super) fn conversation_has_read(state: &ApiState, session_id: &str, before_seq: i64) -> bool {
-    match state.ai_chat_store.earlier_tool_use(session_id, before_seq) {
-        Ok((carried, traces)) => carried || traces.iter().any(|trace| trace_reads(trace)),
+/// Whether the conversation has read something: the flag the turns set
+/// (`mark_session_read`, from `finish_turn` and from a turn that brings an
+/// attachment). A store that cannot say counts as having read.
+pub(super) fn conversation_has_read(state: &ApiState, session_id: &str) -> bool {
+    match state.ai_chat_store.session_has_read(session_id) {
+        Ok(read) => read,
         Err(error) => {
             tracing::warn!(%error, "AI chat: could not tell whether the conversation read anything");
             true
@@ -677,46 +667,52 @@ mod web_search_card_tests {
         }
     }
 
-    /// The turns before this one count: a read in an earlier trace, an
-    /// earlier answer with sources, or an approved card's follow-up.
+    /// SD-65: the conversation's flag is what tells, so what a turn read
+    /// counts whatever shape it was stored in. An attachment (whose text goes
+    /// into the user's row), a read whose trace was too big to keep, and an
+    /// approved card's answer are not told apart from their stored form;
+    /// the turn sets the flag.
     #[test]
-    fn earlier_turns_that_read_are_remembered() {
+    fn a_conversation_that_read_is_remembered_by_its_flag() {
         let state = crate::api::test_support::test_state();
         let store = &state.ai_chat_store;
         let session = store.create_session(1000, None, None).unwrap();
-        let answer = |trace: Value, sources: Option<Value>| {
-            store
-                .append_message(&session.id, 1000, MessageRole::User, "q", None, MessageStatus::Complete, false)
-                .unwrap();
-            let (id, seq) = store
-                .append_message(&session.id, 1000, MessageRole::Assistant, "", None, MessageStatus::Streaming, false)
-                .unwrap();
-            store
-                .finish_message(
-                    &id,
-                    &MessageCompletion {
-                        content: "a".into(),
-                        thinking: None,
-                        tool_trace: Some(trace),
-                        sources,
-                        presented_files: None,
-                        todos: None,
-                        status: Some(MessageStatus::Complete),
-                    },
-                )
-                .unwrap();
-            seq
-        };
-        let searched = answer(json!([{"type": "tool_start", "tool": "web_search"}]), None);
-        assert!(!conversation_has_read(&state, &session.id, searched + 1));
-        let read = answer(json!([{"type": "tool_start", "tool": "read_file"}]), None);
-        assert!(!conversation_has_read(&state, &session.id, read));
-        assert!(conversation_has_read(&state, &session.id, read + 1));
+        assert!(!conversation_has_read(&state, &session.id), "a new conversation has read nothing");
 
-        let other = store.create_session(1000, None, None).unwrap();
+        // The text of an attachment is in the history, and nothing stored
+        // says so: no sources, no trace, not hidden.
         store
-            .append_message(&other.id, 1000, MessageRole::System, "承認した結果", None, MessageStatus::Complete, true)
+            .append_message(&session.id, 1000, MessageRole::User, "要約して", Some("添付: 本文\n\nユーザー依頼:\n要約して"), MessageStatus::Complete, false)
             .unwrap();
-        assert!(conversation_has_read(&state, &other.id, 99));
+        let (id, _) = store
+            .append_message(&session.id, 1000, MessageRole::Assistant, "", None, MessageStatus::Streaming, false)
+            .unwrap();
+        store
+            .finish_message(
+                &id,
+                &MessageCompletion {
+                    content: "a".into(),
+                    thinking: None,
+                    // Too big to keep: the column is dropped whole.
+                    tool_trace: Some(json!([{"type": "tool_start", "tool": "read_file", "pad": "x".repeat(600 * 1024)}])),
+                    sources: None,
+                    presented_files: None,
+                    todos: None,
+                    status: Some(MessageStatus::Complete),
+                },
+            )
+            .unwrap();
+        assert!(!conversation_has_read(&state, &session.id), "stored forms are not read");
+
+        mark_conversation_read(&state, &session.id);
+        assert!(conversation_has_read(&state, &session.id));
+        // Cutting the history back does not take it away.
+        store.truncate_from(&session.id, 1000, 1).unwrap();
+        assert!(conversation_has_read(&state, &session.id));
+
+        // Another conversation is its own; one that is not there has read.
+        let other = store.create_session(1000, None, None).unwrap();
+        assert!(!conversation_has_read(&state, &other.id));
+        assert!(conversation_has_read(&state, "no-such-session"));
     }
 }

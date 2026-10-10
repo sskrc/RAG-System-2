@@ -689,26 +689,33 @@ impl AiChatStore {
         Ok(entries)
     }
 
-    /// What the messages of `session_id` before `before_seq` brought in
-    /// besides words: whether one carries what a tool read (`sources`, or a
-    /// hidden follow-up of an approved card), and the tool traces to look
-    /// through (security-review-2026-10-07.md SC-51).
-    pub fn earlier_tool_use(&self, session_id: &str, before_seq: i64) -> StoreResult<(bool, Vec<String>)> {
+    /// Whether the conversation has read something: what the user can see,
+    /// search results, MCP results, or an attachment, any of which can hold
+    /// words aimed at the model (security-review-2026-10-07.md SC-51). A flag
+    /// the turns set (`mark_session_read`), not something worked out from
+    /// what they stored (security-review-2026-10-10.md SD-65). A session that
+    /// is not there counts as having read.
+    pub fn session_has_read(&self, session_id: &str) -> StoreResult<bool> {
         let conn = self.reader();
-        let carried: bool = conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM ai_chat_messages \
-             WHERE session_id = ?1 AND seq < ?2 AND (hidden = 1 OR sources IS NOT NULL))",
-            params![session_id, before_seq],
-            |row| row.get(0),
+        let flag: Option<i64> = conn
+            .query_row(
+                "SELECT has_read FROM ai_chat_sessions WHERE id = ?1",
+                params![session_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(flag.is_none_or(|flag| flag != 0))
+    }
+
+    /// Set the flag [`Self::session_has_read`] reads. Never cleared: editing
+    /// a message cuts the history, not what the model already saw.
+    pub fn mark_session_read(&self, session_id: &str) -> StoreResult<()> {
+        let conn = self.writer();
+        conn.execute(
+            "UPDATE ai_chat_sessions SET has_read = 1 WHERE id = ?1 AND has_read = 0",
+            params![session_id],
         )?;
-        let mut stmt = conn.prepare(
-            "SELECT tool_trace FROM ai_chat_messages \
-             WHERE session_id = ?1 AND seq < ?2 AND tool_trace IS NOT NULL",
-        )?;
-        let traces = stmt
-            .query_map(params![session_id, before_seq], |row| row.get::<_, String>(0))?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok((carried, traces))
+        Ok(())
     }
 
     /// Append a message and bump the session's `updated_at`. Returns the new
@@ -1236,6 +1243,43 @@ mod tests {
     fn store() -> AiChatStore {
         let db = Arc::new(Database::open_temp().unwrap());
         AiChatStore::new(db).unwrap()
+    }
+
+    /// SD-65: the flag starts off, `mark_session_read` sets it and nothing
+    /// clears it, and the backfill of 0007 sets it on the conversations whose
+    /// stored form hints at a read (a hidden follow-up, an attachment, a user
+    /// row folded with one) and leaves the plain ones.
+    #[test]
+    fn the_read_flag_is_kept_and_the_migration_fills_it_in() {
+        let store = store();
+        let plain = store.create_session(1000, None, None).unwrap();
+        let hidden = store.create_session(1000, None, None).unwrap();
+        let folded = store.create_session(1000, None, None).unwrap();
+        for (session, role, content, model_content, hidden_row) in [
+            (&plain, MessageRole::User, "q", None, false),
+            (&hidden, MessageRole::System, "結果", None, true),
+            (&folded, MessageRole::User, "q", Some("添付の本文 q"), false),
+        ] {
+            store
+                .append_message(&session.id, 1000, role, content, model_content, MessageStatus::Complete, hidden_row)
+                .unwrap();
+        }
+        assert!(!store.session_has_read(&plain.id).unwrap());
+        store.mark_session_read(&plain.id).unwrap();
+        assert!(store.session_has_read(&plain.id).unwrap());
+        assert!(store.session_has_read("missing").unwrap(), "no row counts as read");
+
+        // The migration's UPDATE, over rows whose flag is off.
+        let migration = include_str!("migrations/0007_ai_chat_session_read.sql");
+        let update = &migration[migration.find("UPDATE ai_chat_sessions").unwrap()..];
+        {
+            let conn = store.writer();
+            conn.execute("UPDATE ai_chat_sessions SET has_read = 0", []).unwrap();
+            conn.execute_batch(update).unwrap();
+        }
+        assert!(!store.session_has_read(&plain.id).unwrap());
+        assert!(store.session_has_read(&hidden.id).unwrap());
+        assert!(store.session_has_read(&folded.id).unwrap());
     }
 
     #[test]

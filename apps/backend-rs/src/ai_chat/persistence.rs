@@ -707,6 +707,10 @@ pub(super) fn finish_turn(
     if let Err(error) = store.finish_message(&record.assistant_message_id, &completion) {
         tracing::warn!(%error, "AI chat: closing the assistant message failed");
     }
+    // What this turn read goes on the conversation for the turns after it.
+    if ctx.has_read {
+        mark_conversation_read(state, &record.session_id);
+    }
     if let Some(usage) = ctx.context_usage {
         if let Err(error) = store.set_context_usage(
             &record.session_id,
@@ -715,6 +719,14 @@ pub(super) fn finish_turn(
         ) {
             tracing::warn!(%error, "AI chat: recording the window usage failed");
         }
+    }
+}
+
+/// Record that the conversation has read something (SD-65). A failed write is
+/// logged and nothing more: the turn's own flag still holds for the turn.
+pub(super) fn mark_conversation_read(state: &ApiState, session_id: &str) {
+    if let Err(error) = state.ai_chat_store.mark_session_read(session_id) {
+        tracing::warn!(%error, "AI chat: recording that the conversation read something failed");
     }
 }
 

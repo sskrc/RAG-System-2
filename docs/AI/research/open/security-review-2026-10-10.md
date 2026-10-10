@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 25 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 24 件。
 
 ## 件数
 
@@ -23,7 +23,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
 | medium | 6 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
-| low | 19 | — |
+| low | 18 | — |
 
 出どころで分けると、次のとおり。
 
@@ -320,20 +320,6 @@ Drive の名前は `/`・制御文字・`..` を含められるが、list_entrie
 検証: list_entries (google_drive_backend.rs:497-511) と drive_file_to_inode (443-490) は file.name をそのまま使う。lookup (783-789) と readdir (791-793) も同じ名前。Drive の経路に validate_component_name の呼び手は無い (呼び手は upload・files・webdav・shares・ai_chat・local_fs_backend だけ、grep)。既定の get_children_metadata (common/metadata.rs:662-677) が entry.name を inode.name にし、opendir (vfs/dir.rs:40-50) のスナップショットから readdir (85-97) の reply.add に渡る。fuser は名前を検査しない。Linux の fs/fuse/readdir.c の parse_dirfile は、名前に '/' があるか長さが FUSE_NAME_MAX を超えると -EIO を返す (上流のソースの記憶。dev では試していない)。一覧は名前順 (511) なので、その名前より後ろの項目は readdir に出ず、ls と SMB の一覧は EIO で止まる。名前を知っていれば lookup は通る。Web の ZIP (walk_directory、files.rs:2757-) は Drive のファイルを get_read_path (storage/mod.rs:357-369、プールだけを見る) で引けずに飛ばす。そのため '/' や '..' の名前が ZIP の項目名に出ることは無い。SD-51 とは『木に入る名前が validate_component_name を通らない』型が同じ。ただし入口 (アプリの外の Drive の書き手と、FUSE の create・mkdir・rename) も影響 (FUSE の一覧の EIO と、ZIP の項目名) も別なので、重複ではない。
 
 元の候補: STORAGE-7
-
-### SD-65 前のターンが読んだかを保存の形から推し量るので、前のターンの添付 (本文・画像の説明・文字起こし) と、512 KiB を超えて捨てられたトレースの読み取りが数えられず、後のターンの web_search が確認なしで外へ出る (SC-51 の抜け)
-
-- 攻撃者: プロンプトインジェクション
-- 場所: `apps/backend-rs/src/ai_chat/runtime.rs:122-131`、`apps/backend-rs/src/ai_chat/approval.rs:160-170`、`apps/backend-rs/src/stores/ai_chat_store.rs:696-712`、`apps/backend-rs/src/ai_chat/persistence.rs:318-328`、`apps/backend-rs/src/stores/ai_chat_store.rs:663-686`、`apps/backend-rs/src/stores/ai_chat_store.rs:279-300`、`apps/backend-rs/src/ai_chat/runtime.rs:657-667`、`apps/backend-rs/src/ai_chat/runtime.rs:706-712`
-- 既知: SC-51 の修正の抜け
-
-has_read は『このターンの添付・画像』か conversation_has_read で決まる。conversation_has_read (earlier_tool_use) が前のターンから見るのは hidden=1 の行・sources のある行・ツールのトレースの道具名だけで、添付は ai_chat_attachments の別の表にあり、利用者の行は hidden=0・sources NULL・trace NULL。ところが添付から取り出した本文 (画像の説明・音声/動画の文字起こしも) は利用者の行の model_content に入り、history_for_prompt が以後の全ターンでそのまま履歴に戻す。だから 2 ターン目以降は、添付の中身 (と中の指示) が窓にあるのに has_read=false で、web_search はカードにならない。 もう 1 つ: 前のターンの読み取りの道具はトレースの道具名で見分けるが、tool_trace の列は 512 KiB (文字数) を超えると json_column が列ごと捨てる。run_code の事象は内容 (stdout・stderr 各 8,000 字、コード 8,000 字) を 900 字に畳まないので、1 ターンで 20 数回の run_code (カードも読み取りの扱いも無い) で超えられる。read_file・list_files・grep・MCP・task は ctx.sources に入らない (should_merge_sources) ので、トレースが消えると carried も偽になり、次のターンは has_read=false になる。
-
-影響: 利用者が受け取った文書を添付して 1 回質問した会話で、次に何か頼んだターン以降、文書に仕込まれた指示に従ったモデルが添付の中身 (や同じ会話の私的な内容) を検索語に入れて、クリック無しで外部の検索エンジンへ送れる。SC-51 と同じく宛先は攻撃者が選べない第三者。
-
-検証: runtime.rs:126-130 has_read = !request.attachments.is_empty() || request.image.is_some() || conversation_has_read(...)。approval.rs:163-171 conversation_has_read は ai_chat_store.rs:696-712 earlier_tool_use の (hidden=1 OR sources IS NOT NULL) と tool_trace の道具名 (trace_reads → tool_reads) だけを見て、ai_chat_attachments の表は見ない。persistence.rs:318-326 は利用者の行を hidden=request.hidden_user_message (ふつうは偽)・model_content=effective_prompt で書き、effective_prompt は prompt.rs:478-494 request_message_content で添付の抽出本文 (attachments.rs:43-180 の画像の説明・文書の本文・media_attachment_block の文字起こし) を含む。ai_chat_store.rs:663-686 history_for_prompt は COALESCE(model_content, content) を以後のターンへ返す。よって 2 ターン目以降は添付の本文が窓にあるのに has_read=false で、approval.rs:180-183 web_search_confirmation_card は None を返す。トレースの方: ai_chat_store.rs:37 MAX_JSON_CHARS=512*1024、279-300 json_column は超えると None (795 で tool_trace に使う)。runtime.rs:657-667 should_merge_sources に read_file・list_files・grep・MCP・task は無いので、トレースが落ちたターンは sources も残らず carried=false になる。ただしトレースが落ちたターンの道具の結果そのものは履歴に戻らない (history_for_prompt は user/assistant/system の本文だけ) ので、後半の経路で窓に残るのはアシスタントの回答に写った分だけで、前半 (添付) の方が本筋。prs の SC-51 は『前のターンは、ツールのトレースの名前・応答の sources・承認した操作の結果の行で見分ける』で、添付は今のターンだけ数えている。止める処理は見つからなかった。
-
-元の候補: CHAT-2
 
 ### SD-66 confirm_reads の行でも、編集の道具の失敗の生のエラー (ファイルの行の引用) が workflow_state.failed_calls・再試行の催促・未完了の催促・同じ引数の拒否の文で渡り、edit_file_lines の expected_text の不一致は前置きが違って外れないので、ファイルの中身が読み取りのカード無しにモデルへ届く (SC-57 の修正が効いていない)
 
