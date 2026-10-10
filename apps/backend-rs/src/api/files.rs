@@ -565,10 +565,17 @@ pub async fn get_link_status(
         .unwrap_or_default()
         .as_secs();
 
-    let mut chain = Vec::new();
+    // The inode and its ancestors, each with whether the caller sees it
+    // for real (not only as a folder on the way to something visible below
+    // it). A link on a folder the caller cannot read is not told of unless
+    // the caller made it (SD-52).
+    let admin = state.is_admin_uid(uid);
+    let mut chain: Vec<(u64, bool)> = Vec::new();
     let mut cur = Some((*inode).clone());
     while let Some(node) = cur {
-        chain.push(node.id);
+        let sees = check_visible(&state, &node, uid)
+            && !super::util::seen_only_through_descendants(&state, &node, uid);
+        chain.push((node.id, sees));
         if node.parent_id == 0 || node.parent_id == node.id {
             break;
         }
@@ -581,14 +588,15 @@ pub async fn get_link_status(
     let mut direct_shared = false;
     let mut inherited_shared = false;
     if allow_sharing {
-        for ancestor in &chain {
+        for (ancestor, sees) in &chain {
             let shares = state
                 .metadata
                 .list_shares_for_inode(*ancestor)
                 .unwrap_or_default();
-            let active = shares
-                .iter()
-                .any(|s| s.expires_at.map(|exp| exp > now).unwrap_or(true));
+            let active = shares.iter().any(|s| {
+                s.expires_at.map(|exp| exp > now).unwrap_or(true)
+                    && (*sees || admin || s.created_by == uid)
+            });
             if active {
                 if *ancestor == ino {
                     direct_shared = true;
@@ -604,7 +612,10 @@ pub async fn get_link_status(
     if allow_publishing {
         let pages = state.metadata.list_pages().unwrap_or_default();
         for page in pages {
-            if !chain.contains(&page.inode_id) {
+            let Some((_, sees)) = chain.iter().find(|(id, _)| *id == page.inode_id) else {
+                continue;
+            };
+            if !(*sees || admin || page.owner_uid == uid) {
                 continue;
             }
             if page.expires_at.map(|exp| exp > now).unwrap_or(true) {
@@ -5805,5 +5816,94 @@ mod zip_stream_tests {
             }
         }
         assert!(found.is_empty(), "send through heavy_read::Outlet (SD-3):\n{}", found.join("\n"));
+    }
+}
+
+#[cfg(test)]
+mod link_status_tests {
+    use super::*;
+    use crate::api::test_support::{make_inode, test_state};
+    use crate::common::inode::Permission;
+    use crate::common::metadata::{PublishedPage, Share, ROOT_INODE};
+
+    fn as_user(uid: u32) -> axum::http::HeaderMap {
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert("x-user-id", uid.to_string().parse().unwrap());
+        headers
+    }
+
+    async fn status(state: &Arc<super::super::ApiState>, uid: u32, ino: u64) -> serde_json::Value {
+        let response = get_link_status(as_user(uid), Path(ino), State(state.clone())).await.into_response();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        serde_json::from_slice(&body).unwrap()
+    }
+
+    /// 1000 owns /team and /team/docs/plan.txt, and has a link and a page on
+    /// /team. 2000 may read only the file (so sees /team and /team/docs as
+    /// folders on the way to it), 3000 may read /team, and 4000 made a link
+    /// of their own on the file.
+    fn seed(state: &Arc<super::super::ApiState>) {
+        let mut team = make_inode(2, ROOT_INODE, "team", FileKind::Directory, 1000);
+        team.acl.entries.insert("3000".into(), vec![Permission::Read]);
+        let docs = make_inode(3, 2, "docs", FileKind::Directory, 1000);
+        let mut plan = make_inode(4, 3, "plan.txt", FileKind::File, 1000);
+        plan.acl.entries.insert("2000".into(), vec![Permission::Read]);
+        plan.acl.entries.insert("3000".into(), vec![Permission::Read]);
+        plan.acl.entries.insert("4000".into(), vec![Permission::Read]);
+        for (inode, parent) in [(team, ROOT_INODE), (docs, 2), (plan, 3)] {
+            let (id, name) = (inode.id, inode.name.clone());
+            state.metadata.save_inode(Arc::new(inode)).unwrap();
+            state.metadata.link_child(parent, &name, id).unwrap();
+            state.metadata.refresh_visibility(id).unwrap();
+        }
+        let share = |token: &str, ino: u64, by: u32| Share {
+            token: token.into(),
+            inode_id: Some(ino),
+            password_hash: None,
+            expires_at: None,
+            created_at: 0,
+            created_by: by,
+            allow_write: false,
+            allow_photo_mode: false,
+            photo_album_id: None,
+        };
+        state.metadata.create_share(share("team-link", 2, 1000)).unwrap();
+        state.metadata.create_share(share("mine-on-file", 4, 4000)).unwrap();
+        state
+            .metadata
+            .upsert_page(PublishedPage {
+                slug: "team-page".into(),
+                inode_id: 2,
+                is_dir: true,
+                owner_uid: 1000,
+                password_hash: None,
+                expires_at: None,
+            })
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_link_on_a_folder_the_caller_cannot_read_is_not_told_of() {
+        let state = test_state();
+        seed(&state);
+        // The owner sees everything of theirs.
+        let owner = status(&state, 1000, 4).await;
+        assert_eq!(owner["inherited_shared"], true);
+        assert_eq!(owner["inherited_published"], true);
+        assert_eq!(owner["direct_shared"], true, "4000's link on the file is a link on the file");
+        // 2000 reads the file, and /team only as a way to it: nothing of
+        // /team's link or page, nor 4000's link on the file.
+        let reader = status(&state, 2000, 4).await;
+        assert_eq!(reader["inherited_shared"], false);
+        assert_eq!(reader["inherited_published"], false);
+        // 3000 reads /team: its link and page are told of.
+        let team_reader = status(&state, 3000, 4).await;
+        assert_eq!(team_reader["inherited_shared"], true);
+        assert_eq!(team_reader["inherited_published"], true);
+        // 4000's own link on the file is theirs to know of, and /team's is not.
+        let maker = status(&state, 4000, 4).await;
+        assert_eq!(maker["direct_shared"], true);
+        assert_eq!(maker["inherited_shared"], false);
     }
 }

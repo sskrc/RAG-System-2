@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 62 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 61 件。
 
 ## 件数
 
@@ -23,7 +23,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
 | medium | 20 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
-| low | 42 | — |
+| low | 41 | — |
 
 出どころで分けると、次のとおり。
 
@@ -575,20 +575,6 @@ names.rs は『木に名前を入れる全ての入口が validate_component_nam
 検証: vfs/file.rs:180-197 create、vfs/dir.rs:116-131 mkdir、vfs/file.rs:877-916 rename は name.to_str() (UTF-8 か) だけを見て EILSEQ を返し、ほかの検査は無い。VFS とストアで validate_component_name を呼ぶのは storage/local_fs_backend.rs:29-32・105 (fs バックエンドの safe_child_path) だけ (grep で確かめた)。既定のプール (object_storage_backend) とメタデータの側は名前を見ないので、カーネルが止めない '\\'・改行・ESC などの制御文字の名前が入る。common/names.rs:1-9 の入口の一覧に FUSE は無い。ZIP: collect_directory (files.rs:2741-2748) と walk_directory (files.rs:2768) は名前から `{prefix}/{relative}` を作り、stream_zip_response (files.rs:2939-2941) の zip.start_file にそのまま渡す。マウントは allow_other (main.rs:930) で、書き込みは FUSE の ACL (req.uid) で決まる。Samba も同じマウントを全利用者に出す (async-setup.sh:2917-2920) が、SMB から '\\' や制御文字の名前を作れるかは確かめていない。STORAGE の候補 (SD-59 は Google Drive の '/' の名前) とは別の入口で、重複ではない。
 
 元の候補: FILES-9
-
-### SD-52 link-status は対象が見えるかだけを確かめ、ルートまでの全祖先の共有・公開ページを作成者も祖先の可視性も問わずに数えて、inherited_shared / inherited_published を返す
-
-- 攻撃者: 一般ユーザー
-- 場所: `apps/backend-rs/src/api/files.rs:532`、`apps/backend-rs/src/api/files.rs:567`、`apps/backend-rs/src/api/files.rs:583`、`apps/backend-rs/src/api/files.rs:603`
-- 既知: SR-54 (link-status を 404 にしたが中身は見ていない)
-
-get_link_status は対象の check_visible だけを見て、ルートまでの全祖先について list_shares_for_inode と list_pages を引き、誰が作った共有・公開ページかを問わずに inherited_shared / inherited_published を返す。祖先が呼び手に見えるかも見ない。
-
-影響: 他人のフォルダの中の 1 ファイルだけを共有された利用者が、そのファイルや見えない上位のフォルダに、持ち主が公開リンク・公開ページを作ったかどうかを知る。中身は漏れない。
-
-検証: files.rs:532-546 は対象の check_visible だけ。files.rs:567-578 で parent_id を辿って chain を作り (祖先の check_visible は無い)、files.rs:582-600 で各祖先の list_shares_for_inode を作成者で絞らずに見て、files.rs:602-617 で list_pages の全件から chain に入るものを数える。応答 (files.rs:619-626) は 4 つの真偽値。SR-54 (prs 10-06:366) は見えない対象を 404 にしただけで、返す中身の範囲は変えていない。
-
-元の候補: FILES-10
 
 ### SD-54 管理画面から後で足した fs バックエンドのホストのディレクトリは AI のユニット (rag-ai・rag-index・rag-whisper・rag-convert@) から隠れない。バックエンドの変換器からは、どの fs バックエンドも隠れない (gdrive のキャッシュは root の 0700 なので影響しない)
 
