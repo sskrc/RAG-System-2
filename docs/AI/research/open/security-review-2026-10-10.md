@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 66 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 65 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
-| medium | 22 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
+| medium | 21 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
 | low | 44 | — |
 
 出どころで分けると、次のとおり。
@@ -203,20 +203,6 @@ SC-40 で書き込み共有のアップロードには share_upload_usage の量
 severity の見直し (low → medium): 書き込み可の共有 (作成者が明示的に開いたもの) が前提。ディスクを埋めるだけなら SC-40 (low) と同じ型だが、空きの下限 (DiskFloor) も件数の上限も外れ、深い木の改名は 1 要求で唯一の書き込みの接続と tokio の作業スレッドを長く握れるので、リンクだけで全体の書き込みを止める DoS として medium に上げた (前提つきの未認証の DoS)
 
 元の候補: SHARE-2
-
-### SD-14 アルバムの共有は要求のたびに (パスワードの確認の前にも) アルバムの全写真を 1 枚ずつ同期の SQLite で引き直し、tokio の作業スレッドの上で走らせるので、大きなアルバムの共有のトークンだけで Web API 全体を詰まらせられる (SC-10 の横の経路)
-
-- 攻撃者: 共有リンクの受け手
-- 場所: `apps/backend-rs/src/api/shares.rs:1075-1115`、`apps/backend-rs/src/api/shares.rs:996-1036`、`apps/backend-rs/src/api/shares.rs:1117-1125`、`apps/backend-rs/src/api/shares.rs:1214-1224`、`apps/backend-rs/src/api/shares.rs:1581-1615`
-- 既知: SC-10 の横の経路 (要求ごとに共有の全写真を引く・ワーカーの上の同期の SQLite)
-
-load_public_share はアルバムの共有なら build_album_share_inode を呼び、合計の大きさのために album_share_entries でアルバムの全写真について get_asset・get_inode・check_visible・asset_index_visible_for_user (利用者の索引の設定を毎回引く) を同期で回す。公開ルートのほぼ全部 (info・/share/<token>・content・thumbnail・preview・download・metadata・WOPI のトークン) が load_public_share を通り、?uuid= の解決 (ensure_under_share_root) と share_lookup はさらに share_children で同じ走査をもう 1 回する。どれも async のハンドラから spawn_blocking なしで呼ばれ、件数の上限・キャッシュ・門・回数の制限が無い。info と /share/<token> は Cookie を見ずに load_public_share(None) を呼ぶので、パスワード付きのアルバムでもトークンだけで走る。
-
-影響: 大きなアルバムの共有のトークンを知る人 (パスワードを知らなくても) が、少数の並列の要求で tokio のワーカーを同期の問い合わせでふさぎ、全利用者の Web API を遅らせ・止められる。普通の閲覧でもサムネイル 1 枚ごとに全写真を 2 回引くので、ギャラリーを開くだけで写真の数の 2 乗の問い合わせになる。
-
-検証: shares.rs:1117-1125 load_public_share はアルバムなら build_album_share_inode (1075-1115) を呼び、1107-1109 で合計の大きさのために album_share_entries (996-1035) を回す。写真ごとに photo_store.get_asset・metadata.get_inode・check_visible (util.rs:191-211)・asset_index_visible_for_user (photo_store/settings.rs:123-130 が get_user_index_settings (settings.rs:8-) を毎回引き、設定の行・ディレクトリの規則 (inode_paths の副問い合わせ付き) などを読む) を同期で呼ぶ。spawn_blocking も門も、件数の上限・キャッシュも無い (アルバムの写真の数の上限も grep で見つからない)。呼び手: get_public_share_info (shares.rs:1581-1596) と serve_public_share_page (1598-1615) は load_public_share(None) で Cookie を見ずに走る (パスワード付きでもトークンだけで届く)。resolve_public_share_target (1491-1516) を通る content・thumbnail (3925-3937)・metadata・archive・sqlite・rom も load_public_share で 1 回、?uuid= の所属 (ensure_under_share_root、1209-1216) と ?path= の share_lookup (1058-1073) で share_children → album_share_entries をもう 1 回。download のアルバムの枝 (3759-3774) も同じ。SD-29 (複数バックエンドで顔のクラスタの一覧が asset_gate を作り直す) と SD-77 (アルバムの共有の作成のロック) とは入口も根も別で重複ではない。SC-10 (medium) の修正は人物の集計だけを 1 本の SQL・spawn_blocking・門に移した。
-
-元の候補: SHARE-7
 
 ### SD-15 変換器の uid (3,000,000〜3,004,095) が上限の無い directory_uid_allowed に入る。バックエンドから fork される変換器はマウント名前空間を分けないので、乗っ取られると /mnt/rag (FUSE) で ACL の `*` を得る (SR-61 の退行)。仲介 (rag-convert@) の経路は既定ではマウントの親が隠れて届かない
 

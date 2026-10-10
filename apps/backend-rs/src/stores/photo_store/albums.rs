@@ -300,6 +300,86 @@ impl PhotoStore {
             .collect::<Result<Vec<_>, _>>()?;
         Ok(asset_ids)
     }
+
+    /// The photos of an album that `gate` lets through, in the album's
+    /// order, in one query: what a public album share lists, sums and
+    /// matches names against. It used to read each photo's row, inode, ACL
+    /// and index rules one after another on every request
+    /// (security-review-2026-10-10.md SD-14). `gate` carries the album as its
+    /// scope (`CatalogScope::Album`), so only its photos come.
+    pub fn album_share_rows(
+        &self,
+        album_id: i64,
+        gate: &AssetGate,
+    ) -> Result<Vec<AlbumShareRow>, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.reader();
+        let mut sql = "SELECT id, ino, filename, size FROM photo_asset_view WHERE 1 = 1".to_string();
+        let mut params: Vec<Box<dyn ToSql>> = Vec::new();
+        append_gate_conditions(&mut sql, &mut params, gate);
+        sql.push_str(
+            " ORDER BY (SELECT i.position FROM photo_album_items i
+                        WHERE i.album_id = ? AND i.asset_id = photo_asset_view.id) ASC,
+                       id ASC",
+        );
+        params.push(Box::new(album_id));
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt
+            .query_map(params_from_iter(params.iter().map(|p| &**p)), |row| {
+                Ok(AlbumShareRow {
+                    asset_id: row.get(0)?,
+                    ino: row.get::<_, i64>(1)? as u64,
+                    filename: row.get(2)?,
+                    size: row.get::<_, i64>(3)?.max(0) as u64,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
+    /// The sum of the sizes of the photos `gate` lets through, in one query
+    /// (photos on another backend count 0 here: their inode is not in this
+    /// database).
+    pub fn album_share_total_size(
+        &self,
+        gate: &AssetGate,
+    ) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.reader();
+        let mut sql = "SELECT COALESCE(SUM(size), 0) FROM photo_asset_view WHERE 1 = 1".to_string();
+        let mut params: Vec<Box<dyn ToSql>> = Vec::new();
+        append_gate_conditions(&mut sql, &mut params, gate);
+        let total: i64 =
+            conn.query_row(&sql, params_from_iter(params.iter().map(|p| &**p)), |row| row.get(0))?;
+        Ok(total.max(0) as u64)
+    }
+
+    /// Whether `asset_id` is in the album of `owner_uid`: one lookup.
+    pub fn album_has_asset(
+        &self,
+        album_id: i64,
+        owner_uid: u32,
+        asset_id: i64,
+    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.reader();
+        let found = conn
+            .query_row(
+                "SELECT 1 FROM photo_album_items i
+                 JOIN photo_albums album ON album.id = i.album_id
+                 WHERE i.album_id = ?1 AND album.owner_uid = ?2 AND i.asset_id = ?3",
+                params![album_id, owner_uid as i64, asset_id],
+                |_| Ok(()),
+            )
+            .optional()?;
+        Ok(found.is_some())
+    }
+}
+
+/// A photo of a public album share: what the share's listing needs.
+#[derive(Debug, Clone)]
+pub struct AlbumShareRow {
+    pub asset_id: i64,
+    pub ino: u64,
+    pub filename: String,
+    pub size: u64,
 }
 
 pub(super) fn map_album(row: &rusqlite::Row<'_>) -> rusqlite::Result<PhotoAlbum> {

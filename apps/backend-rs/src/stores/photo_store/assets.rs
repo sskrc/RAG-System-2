@@ -1060,6 +1060,21 @@ pub(super) fn append_asset_visibility_admitting(
     ));
 }
 
+/// The conditions of a gate on `photo_asset_view`, as ` AND ...` terms:
+/// the user's index rules, the visibility predicate (letting the photos on
+/// another backend that the gate admits through) and the scope.
+pub(super) fn append_gate_conditions(
+    sql: &mut String,
+    params: &mut Vec<Box<dyn ToSql>>,
+    gate: &super::AssetGate,
+) {
+    if let Some(uid) = gate.index_uid {
+        append_user_index_filter(sql, params, uid, "");
+    }
+    append_asset_visibility_admitting(sql, params, gate.visibility, &gate.visible_foreign);
+    append_catalog_scope(sql, params, &gate.scope);
+}
+
 /// `(SELECT id FROM photo_asset_view WHERE ...)`: the ids of the photos
 /// `gate` lets through, for a listing of something made of photos (face
 /// clusters, similarity groups) to ask about its own (SR-21).

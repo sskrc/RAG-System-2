@@ -186,6 +186,10 @@ pub(super) fn append_user_index_filter(
     uid: u32,
     prefix: &str,
 ) {
+    // Always qualified: inside the rule subquery below, a bare `extension`
+    // is the rule's own column (`er.extension = LOWER(er.extension)`), so
+    // the first rule of the user decided for every photo.
+    let prefix = if prefix.is_empty() { "photo_asset_view." } else { prefix };
     let extension_col = format!("{prefix}extension");
     let path_col = format!("{prefix}virtual_path");
     sql.push_str(&format!(

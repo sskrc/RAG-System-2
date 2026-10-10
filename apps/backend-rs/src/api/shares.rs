@@ -1026,50 +1026,64 @@ fn album_share_id(inode: &crate::common::inode::Inode) -> Option<i64> {
     (inode.id >= ALBUM_SHARE_INODE_BASE).then(|| (inode.id - ALBUM_SHARE_INODE_BASE) as i64)
 }
 
-/// `(name, asset inode)` pairs, in listing order.
-type NamedInodes = Vec<(String, Arc<crate::common::inode::Inode>)>;
-
-/// `(name, asset inode)` for every asset of an album share, with names made
-/// unique the same way a directory listing would.
+/// The photos of an album share that its owner may see, as a directory
+/// listing would name them: `(name, inode)`, in the album's order, with the
+/// names made unique. One query (the owner's index rules and visibility are
+/// in its SQL), then names in memory; it used to read each photo's row,
+/// inode, ACL and index rules in turn on every request (SD-14).
 fn album_share_entries(
     state: &Arc<ApiState>,
     owner_uid: u32,
     album_id: i64,
-) -> Result<NamedInodes, (StatusCode, String)> {
-    let asset_ids = state
+) -> Result<Vec<(String, u64)>, (StatusCode, String)> {
+    let gate = album_share_gate(state, owner_uid, album_id);
+    let rows = state
         .photo_store
-        .list_album_asset_ids(album_id, owner_uid)
+        .album_share_rows(album_id, &gate)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let mut names: std::collections::BTreeMap<String, u64> = std::collections::BTreeMap::new();
-    let mut out = Vec::new();
-    for asset_id in asset_ids {
-        let Some(asset) = state
-            .photo_store
-            .get_asset(asset_id)
-            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        else {
-            continue;
-        };
-        let Some(asset_inode) = state
-            .metadata
-            .get_inode(asset.ino)
-            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        else {
-            continue;
-        };
-        if !crate::api::util::check_visible(state, &asset_inode, owner_uid)
-            || !state
-                .photo_store
-                .asset_index_visible_for_user(owner_uid, &asset)
-                .unwrap_or(true)
-        {
-            continue;
-        }
-        let child_name = unique_album_child_name(&names, &asset.filename, asset.id);
-        names.insert(child_name.clone(), asset_inode.id);
-        out.push((child_name, asset_inode));
+    let mut out = Vec::with_capacity(rows.len());
+    for row in rows {
+        let child_name = unique_album_child_name(&names, &row.filename, row.asset_id);
+        names.insert(child_name.clone(), row.ino);
+        out.push((child_name, row.ino));
     }
     Ok(out)
+}
+
+/// What `owner_uid` may see of an album, as SQL (`asset_gate` with the album
+/// as its scope).
+fn album_share_gate(
+    state: &Arc<ApiState>,
+    owner_uid: u32,
+    album_id: i64,
+) -> crate::stores::photo_store::AssetGate {
+    crate::api::photos::asset_gate(
+        state,
+        owner_uid,
+        CatalogScope::Album { album_id, owner_uid },
+        |asset| crate::api::photos::asset_visible(state, asset, owner_uid),
+    )
+}
+
+/// The sum of the sizes of an album share's photos: one aggregate query, plus
+/// the photos on another backend (which SQL cannot size) by their inode.
+fn album_share_total_size(
+    state: &Arc<ApiState>,
+    owner_uid: u32,
+    album_id: i64,
+) -> Result<u64, (StatusCode, String)> {
+    let gate = album_share_gate(state, owner_uid, album_id);
+    let mut total = state
+        .photo_store
+        .album_share_total_size(&gate)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    for foreign in &gate.visible_foreign {
+        if let Ok(Some(inode)) = state.metadata.get_inode(*foreign as u64) {
+            total = total.saturating_add(inode.size);
+        }
+    }
+    Ok(total)
 }
 
 /// Directory entries of a share root or any directory below it. Album shares
@@ -1079,10 +1093,7 @@ fn share_children(
     inode: &crate::common::inode::Inode,
 ) -> Result<Vec<(String, u64)>, (StatusCode, String)> {
     if let Some(album_id) = album_share_id(inode) {
-        return Ok(album_share_entries(state, inode.owner_uid, album_id)?
-            .into_iter()
-            .map(|(name, child)| (name, child.id))
-            .collect());
+        return album_share_entries(state, inode.owner_uid, album_id);
     }
     Ok(state
         .metadata
@@ -1091,6 +1102,35 @@ fn share_children(
         .into_iter()
         .map(|entry| (entry.name, entry.ino))
         .collect())
+}
+
+/// Run a scan of a share's directory (`work`) on a blocking thread rather
+/// than on an async worker. An album's scan (a listing with one inode read
+/// per photo, a ZIP's entries) is also one of the few heavy reads at a time,
+/// the slot held by the thread that scans (`gated`; SD-14).
+async fn scan_share<T: Send + 'static>(
+    gated: bool,
+    work: impl FnOnce() -> Result<T, (StatusCode, String)> + Send + 'static,
+) -> Result<T, (StatusCode, String)> {
+    let slot = if gated {
+        match crate::common::heavy_read::enter().await {
+            Some(slot) => Some(slot),
+            None => {
+                return Err((
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "Too many large reads at once; try again shortly".to_string(),
+                ))
+            }
+        }
+    } else {
+        None
+    };
+    tokio::task::spawn_blocking(move || {
+        let _slot = slot;
+        work()
+    })
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
 }
 
 fn share_lookup(
@@ -1145,9 +1185,7 @@ fn build_album_share_inode(
     inode.ctime = album_time;
     inode.crtime = album_time;
 
-    for (_, asset_inode) in album_share_entries(state, share.created_by, album_id)? {
-        inode.size = inode.size.saturating_add(asset_inode.size);
-    }
+    inode.size = album_share_total_size(state, share.created_by, album_id)?;
 
     Ok(Arc::new(inode))
 }
@@ -1244,11 +1282,25 @@ fn ensure_under_share_root(
     // Only an album is matched against its listing. A folder share read its
     // whole root for every `?uuid=` request first, before the walk up that
     // decides it (security-review-2026-10-06.md SR-58).
-    if album_share_id(root_inode).is_some() {
-        let listed = share_children(state, root_inode)?
-            .iter()
-            .any(|(_, inode_id)| *inode_id == candidate.id);
-        if listed && crate::api::util::check_visible(state, candidate, uid) {
+    if let Some(album_id) = album_share_id(root_inode) {
+        // One lookup in the album's items, then the owner's view of that
+        // one photo: not the whole album's listing on every request
+        // (SD-14).
+        let listed = state
+            .photo_store
+            .album_has_asset(album_id, root_inode.owner_uid, candidate.id as i64)
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        let in_index = state
+            .photo_store
+            .get_asset(candidate.id as i64)
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+            .is_some_and(|asset| {
+                state
+                    .photo_store
+                    .asset_index_visible_for_user(uid, &asset)
+                    .unwrap_or(true)
+            });
+        if listed && in_index && crate::api::util::check_visible(state, candidate, uid) {
             return Ok(());
         }
         return Err(missing());
@@ -3694,50 +3746,60 @@ pub async fn get_public_share_content(
 
     if inode.kind == crate::common::inode::FileKind::Directory {
         // Return children list, limited metadata
-        let mut children = Vec::new();
-        for (name, child_ino) in share_children(&state, &inode)? {
-            if let Ok(Some(child_arc)) = state.metadata.get_inode(child_ino) {
-                if !crate::api::util::check_visible(&state, &child_arc, share.created_by) {
-                    continue;
-                }
-                let child = inode_for_response(&state, &child_arc);
-                let is_dir = child.kind == crate::common::inode::FileKind::Directory;
-                let mime_type = if is_dir {
-                    None
-                } else {
-                    Some(crate::common::media_types::content_type_for_name(
-                        &child.name,
-                    ))
-                };
-
-                children.push(PublicShareInfo {
-                    name: name.clone(),
-                    is_dir,
-                    size: child.size,
-                    mtime: child
-                        .mtime
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .unwrap()
-                        .as_secs(),
-                    file_uuid: child.file_uuid.clone(),
-                    preview_url: if is_dir {
+        let gated = album_share_id(&inode).is_some();
+        let owner_uid = share.created_by;
+        let listing_state = state.clone();
+        let listing_token = token.clone();
+        let children = scan_share(gated, move || {
+            let state = listing_state;
+            let token = listing_token;
+            let mut children = Vec::new();
+            for (name, child_ino) in share_children(&state, &inode)? {
+                if let Ok(Some(child_arc)) = state.metadata.get_inode(child_ino) {
+                    if !crate::api::util::check_visible(&state, &child_arc, owner_uid) {
+                        continue;
+                    }
+                    let child = inode_for_response(&state, &child_arc);
+                    let is_dir = child.kind == crate::common::inode::FileKind::Directory;
+                    let mime_type = if is_dir {
                         None
                     } else {
-                        child
-                            .file_uuid
-                            .as_ref()
-                            .map(|uuid| public_share_preview_url(&token, uuid))
-                    },
-                    has_password: false,
-                    expires_at: None,
-                    mime_type,
-                    password_verified: true,
-                    allow_write: false,
-                    allow_photo_mode: false,
-                    is_photo_album: false,
-                });
+                        Some(crate::common::media_types::content_type_for_name(
+                            &child.name,
+                        ))
+                    };
+
+                    children.push(PublicShareInfo {
+                        name: name.clone(),
+                        is_dir,
+                        size: child.size,
+                        mtime: child
+                            .mtime
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .unwrap()
+                            .as_secs(),
+                        file_uuid: child.file_uuid.clone(),
+                        preview_url: if is_dir {
+                            None
+                        } else {
+                            child
+                                .file_uuid
+                                .as_ref()
+                                .map(|uuid| public_share_preview_url(&token, uuid))
+                        },
+                        has_password: false,
+                        expires_at: None,
+                        mime_type,
+                        password_verified: true,
+                        allow_write: false,
+                        allow_photo_mode: false,
+                        is_photo_album: false,
+                    });
+                }
             }
-        }
+            Ok(children)
+        })
+        .await?;
         Ok(Json(children).into_response())
     } else {
         // Serve the file content
@@ -3852,20 +3914,30 @@ pub async fn get_public_share_download(
         Ok(response)
     } else {
         if share.photo_album_id.is_some() && inode.id == root_inode.id {
-            let mut files_to_zip = Vec::new();
-            for (name, child_ino) in share_children(&state, &inode)? {
-                let Ok(Some(child)) = state.metadata.get_inode(child_ino) else {
-                    continue;
-                };
-                if child.kind != crate::common::inode::FileKind::File
-                    || !crate::api::util::check_visible(&state, &child, share.created_by)
-                {
-                    continue;
+            // The entries are collected on a blocking thread, in a heavy
+            // read slot (it was a scan on this async worker, before any
+            // slot was taken: SD-14).
+            let collect_state = state.clone();
+            let owner_uid = share.created_by;
+            let album_inode = inode.clone();
+            let files_to_zip = scan_share(true, move || {
+                let mut files_to_zip = Vec::new();
+                for (name, child_ino) in share_children(&collect_state, &album_inode)? {
+                    let Ok(Some(child)) = collect_state.metadata.get_inode(child_ino) else {
+                        continue;
+                    };
+                    if child.kind != crate::common::inode::FileKind::File
+                        || !crate::api::util::check_visible(&collect_state, &child, owner_uid)
+                    {
+                        continue;
+                    }
+                    if let Some(file_uuid) = &child.file_uuid {
+                        files_to_zip.push((name.clone(), file_uuid.clone()));
+                    }
                 }
-                if let Some(file_uuid) = &child.file_uuid {
-                    files_to_zip.push((name.clone(), file_uuid.clone()));
-                }
-            }
+                Ok(files_to_zip)
+            })
+            .await?;
             let filename = format!("{}.zip", inode.name);
             return build_zip_download_response(state, files_to_zip, filename).await;
         }
@@ -3908,21 +3980,43 @@ pub async fn post_public_share_download_selection(
         ));
     }
 
-    let mut roots = Vec::new();
-    if !uuids.is_empty() {
-        for uuid in uuids {
-            let inode =
-                resolve_shared_inode_by_uuid(&state, root_inode.clone(), &uuid, share.created_by)?;
-            let relative_path = share_relative_path(&state, &root_inode, &inode)?;
-            roots.push((inode.id, Some(relative_path)));
+    // Every selected item is resolved on a blocking thread (an album's in a
+    // heavy read slot), against the album's listing read once: it was one
+    // listing per selected photo, on an async worker (SD-14).
+    let gated = album_share_id(&root_inode).is_some();
+    let resolve_state = state.clone();
+    let owner_uid = share.created_by;
+    let selection_root = root_inode.clone();
+    let roots = scan_share(gated, move || {
+        let state = resolve_state;
+        let root_inode = selection_root;
+        let names = album_share_id(&root_inode)
+            .map(|album_id| album_share_entries(&state, owner_uid, album_id))
+            .transpose()?;
+        let name_of: std::collections::HashMap<u64, &String> = names
+            .iter()
+            .flatten()
+            .map(|(name, ino)| (*ino, name))
+            .collect();
+        let mut roots = Vec::new();
+        if !uuids.is_empty() {
+            for uuid in uuids {
+                let inode = resolve_shared_inode_by_uuid(&state, root_inode.clone(), &uuid, owner_uid)?;
+                let relative_path = match name_of.get(&inode.id) {
+                    Some(name) if inode.id != root_inode.id => (*name).clone(),
+                    _ => share_relative_path(&state, &root_inode, &inode)?,
+                };
+                roots.push((inode.id, Some(relative_path)));
+            }
+        } else {
+            for path in paths {
+                let inode = resolve_shared_inode(&state, root_inode.clone(), Some(&path), owner_uid)?;
+                roots.push((inode.id, Some(path)));
+            }
         }
-    } else {
-        for path in paths {
-            let inode =
-                resolve_shared_inode(&state, root_inode.clone(), Some(&path), share.created_by)?;
-            roots.push((inode.id, Some(path)));
-        }
-    }
+        Ok(roots)
+    })
+    .await?;
     let files_to_zip = collect_share_zip(&state, roots, share.created_by).await?;
 
     build_zip_download_response(state, files_to_zip, "selected.zip".to_string()).await
@@ -5190,6 +5284,164 @@ mod album_share_write_tests {
             .unwrap()
             .unwrap();
         assert_eq!(again, seen);
+    }
+}
+
+#[cfg(test)]
+mod album_share_listing_tests {
+    use super::*;
+    use crate::api::test_support::{seed_photo_asset, test_state};
+    use crate::common::inode::Permission;
+
+    /// The listing of an album share as it was made before SD-14: each photo's
+    /// row, inode, visibility and index rule read one after another.
+    fn listing_one_photo_at_a_time(
+        state: &Arc<ApiState>,
+        owner_uid: u32,
+        album_id: i64,
+    ) -> (Vec<(String, u64)>, u64) {
+        let mut names: std::collections::BTreeMap<String, u64> = Default::default();
+        let mut out = Vec::new();
+        let mut total = 0;
+        for asset_id in state.photo_store.list_album_asset_ids(album_id, owner_uid).unwrap() {
+            let Some(asset) = state.photo_store.get_asset(asset_id).unwrap() else { continue };
+            let Some(inode) = state.metadata.get_inode(asset.ino).unwrap() else { continue };
+            if !crate::api::util::check_visible(state, &inode, owner_uid)
+                || !state.photo_store.asset_index_visible_for_user(owner_uid, &asset).unwrap_or(true)
+            {
+                continue;
+            }
+            let name = unique_album_child_name(&names, &asset.filename, asset.id);
+            names.insert(name.clone(), inode.id);
+            total += inode.size;
+            out.push((name, inode.id));
+        }
+        (out, total)
+    }
+
+    fn seed(state: &Arc<ApiState>) -> i64 {
+        // 10, 12 and 14: the album owner's. 11: another user's, not shared
+        // with them. 13: theirs, but a type their index leaves out.
+        // 15: another user's that shares it with them.
+        for (ino, name, owner, reader) in [
+            (10u64, "a.jpg", 20_001u32, false),
+            (11, "b.jpg", 20_002, false),
+            (12, "c.png", 20_001, false),
+            (13, "d.gif", 20_001, false),
+            (14, "e.jpg", 20_001, false),
+            (15, "f.jpg", 20_002, true),
+        ] {
+            seed_photo_asset(state, ino, name, "image", None);
+            let mut inode = (*state.metadata.get_inode(ino).unwrap().unwrap()).clone();
+            inode.owner_uid = owner;
+            inode.size = 100 + ino;
+            if reader {
+                inode.acl.entries.insert("20001".to_string(), vec![Permission::Read]);
+            }
+            state.metadata.save_inode(Arc::new(inode)).unwrap();
+        }
+        state
+            .photo_store
+            .save_user_index_settings(20_001, "blacklist".into(), vec![], vec![("gif".into(), false)])
+            .unwrap();
+        let album = state.photo_store.create_album(20_001, "trip".into(), None).unwrap();
+        // Added in an order that is not the ino order.
+        state.photo_store.add_album_items(album.id, 20_001, &[14, 10, 11, 15, 12, 13]).unwrap();
+        album.id
+    }
+
+    #[test]
+    fn the_one_query_listing_is_what_the_photo_by_photo_listing_was() {
+        let state = test_state();
+        let album_id = seed(&state);
+        let (names, total) = listing_one_photo_at_a_time(&state, 20_001, album_id);
+        assert_eq!(
+            names.iter().map(|(_, ino)| *ino).collect::<Vec<_>>(),
+            vec![14, 10, 15, 12],
+            "the fixture: what the owner sees, in the album's order"
+        );
+        assert_eq!(album_share_entries(&state, 20_001, album_id).unwrap(), names);
+        assert_eq!(album_share_total_size(&state, 20_001, album_id).unwrap(), total);
+        // The album's directory carries that size.
+        let share = Share {
+            token: "t".into(),
+            inode_id: None,
+            password_hash: None,
+            expires_at: None,
+            created_at: 0,
+            created_by: 20_001,
+            allow_write: false,
+            allow_photo_mode: true,
+            photo_album_id: Some(album_id),
+        };
+        assert_eq!(build_album_share_inode(&state, &share, album_id).unwrap().size, total);
+    }
+
+    #[test]
+    fn a_name_in_the_album_resolves_to_its_photo_and_a_hidden_one_does_not() {
+        let state = test_state();
+        let album_id = seed(&state);
+        let share = Share {
+            token: "t".into(),
+            inode_id: None,
+            password_hash: None,
+            expires_at: None,
+            created_at: 0,
+            created_by: 20_001,
+            allow_write: false,
+            allow_photo_mode: true,
+            photo_album_id: Some(album_id),
+        };
+        let root = build_album_share_inode(&state, &share, album_id).unwrap();
+        let found = resolve_shared_inode(&state, root.clone(), Some(&"c.png".to_string()), 20_001).unwrap();
+        assert_eq!(found.id, 12);
+        for hidden in ["b.jpg", "d.gif", "nope.jpg"] {
+            let refused = resolve_shared_inode(&state, root.clone(), Some(&hidden.to_string()), 20_001).unwrap_err();
+            assert_eq!(refused.0, StatusCode::NOT_FOUND, "{hidden}");
+        }
+    }
+
+    /// SD-14: what remains of an album's scan runs on a blocking thread, with
+    /// a heavy read slot (given back when the scan ends).
+    #[tokio::test]
+    async fn a_scan_runs_off_the_async_worker_and_gives_back_its_slot() {
+        let here = std::thread::current().id();
+        for gated in [false, true] {
+            let there = scan_share(gated, || Ok(std::thread::current().id())).await.unwrap();
+            assert_ne!(here, there);
+        }
+        let failed: Result<(), _> =
+            scan_share(true, || Err((StatusCode::NOT_FOUND, "gone".to_string()))).await;
+        assert_eq!(failed.unwrap_err().0, StatusCode::NOT_FOUND);
+        // The slot is back: scans go on being admitted.
+        for _ in 0..20 {
+            scan_share(true, || Ok(())).await.unwrap();
+        }
+    }
+
+    /// `?uuid=`: a lookup of the photo in the album, not the album's whole
+    /// listing; the same answers as the listing gave.
+    #[test]
+    fn membership_by_uuid_matches_the_listing() {
+        let state = test_state();
+        let album_id = seed(&state);
+        let share = Share {
+            token: "t".into(),
+            inode_id: None,
+            password_hash: None,
+            expires_at: None,
+            created_at: 0,
+            created_by: 20_001,
+            allow_write: false,
+            allow_photo_mode: true,
+            photo_album_id: Some(album_id),
+        };
+        let root = build_album_share_inode(&state, &share, album_id).unwrap();
+        let listed: Vec<u64> = album_share_entries(&state, 20_001, album_id).unwrap().into_iter().map(|(_, ino)| ino).collect();
+        for ino in [10u64, 11, 12, 13, 14, 15] {
+            let answer = resolve_shared_inode_by_uuid(&state, root.clone(), &format!("uuid-{ino}"), 20_001);
+            assert_eq!(answer.is_ok(), listed.contains(&ino), "photo {ino}");
+        }
     }
 }
 

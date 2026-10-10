@@ -29,6 +29,7 @@ use settings::*;
 use similarity::*;
 use sql::*;
 
+pub use albums::AlbumShareRow;
 pub use assets::{AssetCatalogCount, AssetVisibilityFilter, CatalogAggregate, CatalogScope};
 pub(crate) use assets::append_file_visibility_filter;
 pub use faces::{ScopedFace, SeenFaceCounts, SeenFaces, VisibleIds, FACE_CLUSTERS_PAGE_MAX};
