@@ -351,6 +351,9 @@ const FREE_TEXT_CMD = 0x1312;
 const ruleFor = (cmd: number): Rule | undefined =>
     cmd === FREE_TEXT_CMD ? undefined : BY_KIND.get(cmd >> 8);
 
+/** Deepest group nesting accepted; a real drawing needs about eight. */
+export const MAX_BIN_DEPTH = 48;
+
 class Reader {
     private pos = 0;
     /** Record types stepped over because they are not in the table. */
@@ -364,7 +367,7 @@ class Reader {
     /** Read the drawing tree, then splice in the strings that live in the pool. */
     read(): Rec | undefined {
         const root = newRec('#root');
-        this.block(root, { left: -1 });
+        this.block(root, { left: -1 }, 0);
         this.readPool();
         for (const k of root.kids) this.fixPooled(k);
         return root.kids[0];
@@ -378,7 +381,12 @@ class Reader {
      * level spends from it. A negative budget means "no limit", which is how
      * the outermost call reads the one drawing record.
      */
-    private block(parent: Rec, budget: { left: number }): number {
+    private block(parent: Rec, budget: { left: number }, depth: number): number {
+        // The tree a real file holds is about eight levels deep (drawing,
+        // schematic, libraries, library, packages, package, a wire). Each
+        // record may open a group, so a chain of 24-byte records would nest as
+        // deep as the file is long (SD-84).
+        if (depth > MAX_BIN_DEPTH) throw new Error('EAGLE binary: records nested too deeply');
         if (this.pos + BLOCK > this.buf.length) return 0;
         const v = this.buf.subarray(this.pos, this.pos + BLOCK);
         const cmd = (v[0] << 8) | v[1];
@@ -426,7 +434,7 @@ class Reader {
             // and charge the total to the caller once the group is done.
             const purse = { left: want };
             while (purse.left > 0) {
-                const got = this.block(into, purse);
+                const got = this.block(into, purse, depth + 1);
                 if (!got) break;
                 used += got;
                 budget.left -= got;

@@ -152,3 +152,26 @@ describe('a binary board through the shared converter', () => {
         expect(b).toEqual([10, -10.9]);
     });
 });
+
+describe('nesting depth (SD-84)', () => {
+    // A board record whose "libraries" group holds one more board record,
+    // and so on: the file's length alone made the recursion this deep.
+    const chain = (depth: number): Uint8Array => {
+        const blocks: number[][] = [block(0x1000, [4, 4, depth + 1])];
+        for (let i = 0; i < depth; i++) blocks.push(block(0x1b00, [12, 4, 1]));
+        return new Uint8Array(blocks.flat());
+    };
+
+    it('stops a chain of 200000 nested records with a message, not a stack overflow', () => {
+        const run = () => readEagleBinRecords(chain(200_000));
+        expect(run).toThrow(/nested too deeply/);
+        expect(() => parseEagleBin(chain(200_000))).toThrow(/nested too deeply/);
+    });
+
+    it('reads a chain as deep as a drawing ever is', () => {
+        const { root } = readEagleBinRecords(chain(20));
+        let depth = 0;
+        for (let r = root; r && r.kids.length; r = r.kids[0].kids.length ? r.kids[0] : undefined) depth++;
+        expect(depth).toBeGreaterThan(5);
+    });
+});
