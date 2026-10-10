@@ -46,13 +46,19 @@ pub struct SessionTurnGuard {
 
 impl SessionTurnGuard {
     /// `None` when another turn of the same conversation is still running.
-    /// A request with no session takes no lock: there is nothing to scramble.
+    /// A request with no conversation takes no lock (there is nothing to
+    /// scramble), but is listed under a key of its own, so that whoever the
+    /// turn runs as can still be asked about it ([`stop_turns_of`]).
     pub(super) fn acquire(session_id: Option<&str>, owner_uid: u32) -> Option<Self> {
         let stop = tokio_util::sync::CancellationToken::new();
-        let Some(session_id) = session_id.map(str::trim).filter(|id| !id.is_empty()) else {
-            return Some(Self { session_id: None, stop });
-        };
         let mut active = active_turns().lock().ok()?;
+        let Some(session_id) = session_id.map(str::trim).filter(|id| !id.is_empty()) else {
+            // A key no conversation id can have (ids are uuids).
+            static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let key = format!("\0turn-without-conversation-{}", NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+            active.insert(key.clone(), ActiveTurn { owner_uid, stop: stop.clone() });
+            return Some(Self { session_id: Some(key), stop });
+        };
         if active.contains_key(session_id) {
             return None;
         }
@@ -94,9 +100,37 @@ pub(super) fn stop_turn(session_id: &str, uid: u32) -> bool {
     }
 }
 
+/// Stops every running turn that runs as `uid`: the user was logged out
+/// everywhere, or left the directory. A turn is detached from the request
+/// that started it on purpose, so ending the session ended the stream and
+/// nothing else, and the turn went on as that user for up to a full loop of
+/// steps (security-review-2026-10-10.md SD-42). Returns how many were stopped.
+pub(crate) fn stop_turns_of(uid: u32) -> usize {
+    let Ok(active) = active_turns().lock() else {
+        return 0;
+    };
+    let mut stopped = 0;
+    for turn in active.values().filter(|turn| turn.owner_uid == uid) {
+        turn.stop.cancel();
+        stopped += 1;
+    }
+    stopped
+}
+
+/// Whether the session a turn was started from is still one.
+pub(crate) type SessionAlive = Arc<dyn Fn() -> bool + Send + Sync>;
+
+/// What a running turn is held to: the flag the user stops it with (PA-194),
+/// and, when it was started from a session, a look at whether that session
+/// still holds (SD-42).
+struct TurnControl {
+    stop: tokio_util::sync::CancellationToken,
+    session_alive: Option<SessionAlive>,
+}
+
 tokio::task_local! {
-    /// The stop flag of the turn this task runs (PA-194).
-    static TURN_STOP: tokio_util::sync::CancellationToken;
+    /// The control of the turn this task runs.
+    static TURN_STOP: TurnControl;
 }
 
 /// Runs `turn` where [`turn_stopped`] and [`until_turn_stopped`] see `stop`.
@@ -104,18 +138,41 @@ pub(super) async fn run_turn_stoppable<F: std::future::Future>(
     stop: tokio_util::sync::CancellationToken,
     turn: F,
 ) -> F::Output {
-    TURN_STOP.scope(stop, turn).await
+    run_turn_bound(stop, None, turn).await
 }
 
-/// Whether the user stopped the turn this task runs.
+/// [`run_turn_stoppable`] for a turn started from a session: the turn counts
+/// as stopped as soon as `session_alive` says the session is over, which is
+/// looked at before every step and every tool.
+pub(super) async fn run_turn_bound<F: std::future::Future>(
+    stop: tokio_util::sync::CancellationToken,
+    session_alive: Option<SessionAlive>,
+    turn: F,
+) -> F::Output {
+    TURN_STOP.scope(TurnControl { stop, session_alive }, turn).await
+}
+
+/// Whether the user stopped the turn this task runs, or the session it was
+/// started from ended.
 pub(super) fn turn_stopped() -> bool {
-    TURN_STOP.try_with(|stop| stop.is_cancelled()).unwrap_or(false)
+    TURN_STOP
+        .try_with(|control| {
+            if control.stop.is_cancelled() {
+                return true;
+            }
+            if control.session_alive.as_ref().is_some_and(|alive| !alive()) {
+                control.stop.cancel();
+                return true;
+            }
+            false
+        })
+        .unwrap_or(false)
 }
 
 /// Resolves when the user stops the turn this task runs (never, outside a
 /// turn).
 pub(super) async fn until_turn_stopped() {
-    match TURN_STOP.try_with(|stop| stop.clone()) {
+    match TURN_STOP.try_with(|control| control.stop.clone()) {
         Ok(stop) => stop.cancelled().await,
         Err(_) => std::future::pending().await,
     }
@@ -836,5 +893,48 @@ mod turn_guard_tests {
         assert!(!turn_stopped(), "outside a turn nothing is stopped");
         drop(turn);
         assert!(!stop_turn("session-stop", 1000));
+    }
+
+    /// SD-42: the turns that run as a user are found by the user, those of a
+    /// request with no conversation too, and nobody else's is touched.
+    #[test]
+    fn the_turns_of_a_user_are_stopped_together() {
+        let uid = 987_001;
+        let in_conversation = SessionTurnGuard::acquire(Some("session-of-987001"), uid).unwrap();
+        let without = SessionTurnGuard::acquire(None, uid).unwrap();
+        let someone_else = SessionTurnGuard::acquire(Some("session-of-987002"), uid + 1).unwrap();
+        assert_eq!(stop_turns_of(uid), 2);
+        assert!(in_conversation.stop_token().is_cancelled() && without.stop_token().is_cancelled());
+        assert!(!someone_else.stop_token().is_cancelled());
+        assert_eq!(stop_turns_of(uid + 100), 0);
+        // The key of a turn with no conversation is not one a request can name.
+        assert!(!stop_turn("\0turn-without-conversation-0", uid) || without.stop_token().is_cancelled());
+        drop(without);
+        assert_eq!(stop_turns_of(uid), 1, "a finished turn is no longer listed");
+    }
+
+    /// SD-42: a turn started from a session is stopped the moment the session
+    /// is not one any more, even if nobody called stop.
+    #[tokio::test]
+    async fn a_turn_stops_when_its_session_ends() {
+        let alive = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let session_alive: SessionAlive = {
+            let alive = alive.clone();
+            Arc::new(move || alive.load(std::sync::atomic::Ordering::SeqCst))
+        };
+        let stop = tokio_util::sync::CancellationToken::new();
+        run_turn_bound(stop.clone(), Some(session_alive), async {
+            assert!(!turn_stopped(), "the session holds");
+            alive.store(false, std::sync::atomic::Ordering::SeqCst);
+            assert!(turn_stopped(), "the session ended: the next step is not taken");
+            tokio::time::timeout(std::time::Duration::from_secs(1), until_turn_stopped())
+                .await
+                .expect("a tool that is running is let go of");
+        })
+        .await;
+        assert!(stop.is_cancelled());
+        // No session to look at: only the stop flag counts.
+        let plain = tokio_util::sync::CancellationToken::new();
+        assert!(!run_turn_bound(plain, None, async { turn_stopped() }).await);
     }
 }

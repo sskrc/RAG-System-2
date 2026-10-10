@@ -468,6 +468,7 @@ use ollama::*;
 use openai::*;
 use operations::*;
 use persistence::*;
+pub(crate) use persistence::stop_turns_of;
 use prompt::*;
 use run_code::*;
 use provider::*;

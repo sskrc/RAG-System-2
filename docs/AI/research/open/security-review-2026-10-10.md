@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 33 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 32 件。
 
 ## 件数
 
@@ -23,7 +23,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
 | medium | 8 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
-| low | 25 | — |
+| low | 24 | — |
 
 出どころで分けると、次のとおり。
 
@@ -261,20 +261,6 @@ Samba の NT ハッシュは WebDAV の Basic の成功か『SMB アクセスを
 検証 (候補との違いあり): 写す処理: run_smbpasswd (api/smb.rs:92-121、`smbpasswd -s -a` だけ) を呼ぶのは sync_password_if_changed (smb.rs:126) だけ。呼び手は (1) /dav の Basic の成功 (api/mod.rs:1663-1670 → smb.rs:278 sync_after_webdav_auth) と (2) 設定画面の有効化 POST /api/v1/internal/smb/enable (mod.rs:818 → smb.rs:206、webdav_login で確かめてから)。OIDC のログインはパスワードを見ないので写さない。消す・無効にする処理: backend の Rust と async-setup.sh に `smbpasswd -x/-d`・`pdbedit -x/-d` は無い (grep。async-setup.sh:2928-2930 の pdbedit -P はロックアウトの方針、smb.rs:151 の pdbedit -u は有無の確認だけ)。end_sessions_of (api/auth.rs:404-409) は delete_by_uid・oidc_admin_uids.revoke・announce_sessions_ended だけで、管理者の DELETE /admin/sessions/:uid (auth.rs:414) も sweep_departed_sessions (auth.rs:447-470) もこれを呼ぶだけ。logout_handler (auth.rs:1128-1159) も passdb に触れない。smb.conf は passdb backend = tdbsam・unix password sync = no・obey pam restrictions = no (async-setup.sh:2902-2904) で、SMB の照合は passdb の NT ハッシュだけ。候補との違い: (a) 去った利用者の側は、tdbsam の行は NSS (SSSD) の Unix アカウントに対応づくので、SSSD から消えた後は SMB でも通らない見込み (Samba の中の挙動は静的には確かめていない)。sharing.md:71 は削除した利用者の passdb が残ることと pdbedit -x を既に案内している。成り立つのは主にパスワードの変更 (と、アカウントは残して強制ログアウトした場合) で、smb.rs:12-14 のコメントと sharing.md:70 は『Samba 側が古くなり SMB ログインが失敗する』と書くが、失敗するのは新しいパスワードで、古いパスワードは通り続ける。sharing.md:70 の『Web UI で再認証すれば再同期』も、通常の Web ログイン (OIDC) では同期しない (同期は WebDAV と有効化のダイアログだけ、sharing.md:53 のとおり)。(b) 既定では起きない: FS_SMB_ENABLED の既定は false (async-setup.sh:277、smb.rs:28)、無効なら configure_samba が smbd を止める (async-setup.sh:2879-2882)。remaining.md・prs に passdb の失効の記述は無い (grep)。severity は SC-26・SC-27・SC-33 (盗んだ資格が失効の後も残る型、どれも low) にそろえて low のまま。期限が無い点はこの型の中で一番長い。
 
 元の候補: AUTH-1
-
-### SD-42 ログアウト・管理者の強制ログアウト (SC-33)・去った利用者の掃除は、そのセッションで始めたチャットのターンを止めず、ターンは最大 40 手まで利用者として道具を使い続ける
-
-- 攻撃者: 一般ユーザー
-- 場所: `apps/backend-rs/src/ai_chat/runtime.rs:1505`、`apps/backend-rs/src/ai_chat/persistence.rs:50`、`apps/backend-rs/src/ai_chat/persistence.rs:84`、`apps/backend-rs/src/api/auth.rs:404`、`apps/backend-rs/src/api/auth.rs:1128`、`apps/backend-rs/src/ai_chat/live_turns.rs:1`
-- 既知: SC-26 (長い接続をセッションに結び付けた修正の横の経路)
-
-POST /ai/chat はターンを tokio::spawn で切り離して走らせ (runtime.rs:1505)、ターンは読み手より長く生きる設計 (live_turns.rs の冒頭)。SC-26 の SessionBinding は SSE の本文を切るだけで、ターンそのものは止めない。止める仕組み (active_turns の CancellationToken、persistence.rs:84 stop_turn) はあるが、end_sessions_of (auth.rs:404)・logout_handler (auth.rs:1128)・sweep_departed_sessions のどれも呼ばない。session_id の無い要求のターンは active_turns に載らず (persistence.rs:50-53)、利用者からも止められない。
-
-影響: 盗んだ Cookie でフルアクセスのターン (や task の委任) を始めておけば、被害者のログアウトや管理者の強制ログアウトの後も、そのターンが終わるまで被害者として書き込み・削除・外部への取得を続けられる。時間はターンの手数で限られる。
-
-検証: ターンの実行: chat (ai_chat/runtime.rs:1517-) → with_sse_stream (runtime.rs:1486-1511) が tokio::spawn で run_turn_stoppable(turn_guard.stop_token(), chat_stream_inner(state, uid, ...)) を切り離して走らせる。ターンの中は uid だけで動き、SessionBinding も still_holds も見ない (ai_chat の中に SessionBinding/session_ended の参照は無い、grep)。読み手が居なくなっても止めない設計 (live_turns.rs:1-11、runtime.rs:592-601 は読み手の不在を『Stopped』の印にするだけ)。SC-26 の end_streams_with_session (api/auth.rs:380-398) は応答の SSE の本文を take_until で切るだけで、spawn したターンには届かない。止める部品 stop_turn (ai_chat/persistence.rs:84-96) の呼び手は POST /ai/chat/stop (runtime.rs:1590) とテストだけで、logout_handler (auth.rs:1128-1159)・end_sessions_of (auth.rs:404-409)・sweep_departed_sessions (auth.rs:447-470)・frontchannel_logout_handler は呼ばない。announce_sessions_ended の購読者は session_ended (SSE の包み) と共同編集だけ。session_id の無い要求は active_turns に載らない (persistence.rs:50-53) ので、本人も止められない。書き込みの自動実行: ApprovalPolicy::from_request (approval.rs:25-40) は要求の permission_mode=full (管理者の ai_chat_full_access_enabled の既定は true、ai_chat/config.rs:69-70) か auto_approve_kinds で確認待ちを飛ばすので、盗んだ Cookie の持ち主が要求の時に選べる。上限は AI_AGENT_MAX_STEPS (既定 40、ai_chat/mod.rs:43)。
-
-元の候補: AUTH-2
 
 ### SD-45 AI トークンを既定のヘッダに持つ ai_client を、AI のサービスでない SearXNG と Qdrant への要求にも使うので、AI ゲートウェイの鍵がそれらのコンテナ (と、外の SearXNG を指す構成ではその運営者) に渡る
 

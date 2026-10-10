@@ -405,6 +405,12 @@ pub(crate) fn end_sessions_of(state: &ApiState, uid: u32) -> Result<usize, Strin
     let ended = state.session_store.delete_by_uid(uid).map_err(|error| error.to_string())?;
     state.oidc_admin_uids.revoke(uid);
     announce_sessions_ended();
+    // The chat turns that run as this user (they outlive their request, so
+    // the streams above do not reach them) (SD-42).
+    let turns = crate::ai_chat::stop_turns_of(uid);
+    if turns > 0 {
+        tracing::info!(source = "API", uid, turns, "stopped the chat turns of a user whose sessions ended");
+    }
     Ok(ended)
 }
 

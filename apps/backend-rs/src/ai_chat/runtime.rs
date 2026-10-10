@@ -1483,12 +1483,38 @@ pub(super) async fn chat_stream_inner(
     }
 }
 
+/// What holds a turn to the session it was started from: a task that stops it
+/// as soon as the session ends (a logout announces itself, an expiry is seen
+/// at the next look), and the look the loop takes itself before every step and
+/// tool. Abort the task when the turn is over. Nothing for a request with no
+/// session (the no-auth mode).
+pub(super) fn bind_turn_to_session(
+    state: &Arc<ApiState>,
+    stop: &tokio_util::sync::CancellationToken,
+    session: Option<crate::api::auth::SessionBinding>,
+) -> (Option<tokio::task::JoinHandle<()>>, Option<SessionAlive>) {
+    let Some(binding) = session else {
+        return (None, None);
+    };
+    let watcher = {
+        let (state, stop, binding) = (state.clone(), stop.clone(), binding.clone());
+        tokio::spawn(async move {
+            crate::api::auth::session_ended(state, binding).await;
+            stop.cancel();
+        })
+    };
+    let state = state.clone();
+    let alive: SessionAlive = Arc::new(move || binding.still_holds(&state));
+    (Some(watcher), Some(alive))
+}
+
 pub(super) async fn with_sse_stream(
     state: Arc<ApiState>,
     uid: u32,
     request: ChatRequest,
     accept_language: Option<String>,
     turn_guard: SessionTurnGuard,
+    session: Option<crate::api::auth::SessionBinding>,
 ) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
     let (tx, rx) = mpsc::channel::<Value>(128);
     // A turn written into a conversation is relayed, so a reader who leaves
@@ -1503,11 +1529,22 @@ pub(super) async fn with_sse_stream(
         None => tx,
     };
     tokio::spawn(async move {
-        run_turn_stoppable(
-            turn_guard.stop_token(),
+        // The turn goes on after its reader has gone, but not after the session
+        // it was started from: a logout, a forced logout and a user who left
+        // the directory all end it. Before each step and tool the loop looks at
+        // the session itself (`session_alive`); this wakes it at once, and
+        // stops a tool that is already running (SD-42).
+        let stop = turn_guard.stop_token();
+        let (watcher, session_alive) = bind_turn_to_session(&state, &stop, session);
+        run_turn_bound(
+            stop,
+            session_alive,
             chat_stream_inner(state, uid, request, accept_language, loop_tx),
         )
         .await;
+        if let Some(watcher) = watcher {
+            watcher.abort();
+        }
         drop(turn_guard);
     });
     let stream = ReceiverStream::new(rx).map(|value| Ok::<Event, Infallible>(sse_event(value)));
@@ -1517,6 +1554,7 @@ pub(super) async fn with_sse_stream(
 pub async fn chat(
     headers: HeaderMap,
     State(state): State<Arc<ApiState>>,
+    session: Option<axum::Extension<crate::api::auth::SessionBinding>>,
     Json(request): Json<ChatRequest>,
 ) -> impl IntoResponse {
     let uid = extract_uid(&headers);
@@ -1568,7 +1606,7 @@ pub async fn chat(
         )
             .into_response();
     };
-    with_sse_stream(state, uid, request, accept_language, turn_guard)
+    with_sse_stream(state, uid, request, accept_language, turn_guard, session.map(|session| session.0))
         .await
         .into_response()
 }
@@ -1751,6 +1789,85 @@ mod stop_tests {
 }
 
 #[cfg(test)]
+mod session_end_tests {
+    use super::*;
+
+    /// SD-42: logging a user out everywhere stops the turns that run as them,
+    /// the one of a conversation and one with none.
+    #[test]
+    fn logging_a_user_out_everywhere_stops_their_turns() {
+        let state = crate::api::test_support::test_state();
+        let uid = 987_010;
+        let in_conversation = SessionTurnGuard::acquire(Some("session-of-987010"), uid).unwrap();
+        let without = SessionTurnGuard::acquire(None, uid).unwrap();
+        let other = SessionTurnGuard::acquire(Some("session-of-987011"), uid + 1).unwrap();
+        crate::api::auth::end_sessions_of(&state, uid).unwrap();
+        assert!(in_conversation.stop_token().is_cancelled());
+        assert!(without.stop_token().is_cancelled());
+        assert!(!other.stop_token().is_cancelled());
+    }
+
+    /// SD-42: a turn that runs as a session stops when that session's row is
+    /// deleted (a logout), without anyone pressing stop: it keeps what was
+    /// written, marked stopped, and frees the conversation.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_turn_ends_with_the_session_it_was_started_from() {
+        let state = crate::api::test_support::test_state();
+        let base = super::super::openai::test_server::slow_stream_server().await;
+        let mut config = state.config_store.load().unwrap().unwrap_or_default();
+        config.ai_endpoints = Some(
+            json!([{"service": "openai", "url": base, "group": "cloud", "model": "m", "id": "slow"}])
+                .to_string(),
+        );
+        state.config_store.save(&config).unwrap();
+        let session = state.ai_chat_store.create_session(1000, None, None).unwrap();
+        let request = ChatRequest {
+            text: "hello".to_string(),
+            session_id: Some(session.id.clone()),
+            ..Default::default()
+        };
+        let cookie = crate::api::auth::issue_session(&state, 1000, false, None).unwrap();
+        let (_, binding) = crate::api::auth::resolve_session_binding(&state, &cookie).unwrap();
+        let guard = SessionTurnGuard::acquire(Some(&session.id), 1000).unwrap();
+        let (watcher, alive) = bind_turn_to_session(&state, &guard.stop_token(), Some(binding));
+        let (tx, mut rx) = mpsc::channel::<Value>(256);
+        let turn = tokio::spawn(run_turn_bound(
+            guard.stop_token(),
+            alive,
+            run_chat_request(state.clone(), 1000, request, None, tx),
+        ));
+        let mut drafts = 0;
+        while let Some(event) = tokio::time::timeout(std::time::Duration::from_secs(10), rx.recv())
+            .await
+            .expect("the model streamed")
+        {
+            if event.get("type").and_then(Value::as_str) == Some("draft_token") {
+                drafts += 1;
+                if drafts == 3 {
+                    // The logout: the row goes, and the turn is told.
+                    assert!(crate::api::auth::end_session(&state, &cookie).is_some());
+                    crate::api::auth::announce_sessions_ended();
+                }
+            }
+        }
+        tokio::time::timeout(std::time::Duration::from_secs(5), turn)
+            .await
+            .expect("the turn ended soon after the logout")
+            .unwrap();
+        watcher.unwrap().abort();
+        drop(guard);
+        let messages = state.ai_chat_store.list_messages(&session.id).unwrap();
+        let answer = messages
+            .iter()
+            .rev()
+            .find(|message| message.role == crate::stores::ai_chat_store::MessageRole::Assistant)
+            .expect("the answer row");
+        assert!(!answer.content.contains("t9"), "not the rest of the answer: {:?}", answer.content);
+        assert_eq!(answer.status, MessageStatus::Stopped);
+    }
+}
+
+#[cfg(test)]
 mod session_owner_tests {
     use super::*;
 
@@ -1768,7 +1885,7 @@ mod session_owner_tests {
             session_id: Some(session.id.clone()),
             ..Default::default()
         };
-        let response = chat(headers, State(state.clone()), Json(request))
+        let response = chat(headers, State(state.clone()), None, Json(request))
             .await
             .into_response();
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
@@ -1785,7 +1902,7 @@ mod session_owner_tests {
             session_id: Some("no-such-session".to_string()),
             ..Default::default()
         };
-        let response = chat(headers, State(state), Json(request)).await.into_response();
+        let response = chat(headers, State(state), None, Json(request)).await.into_response();
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
     }
 }
