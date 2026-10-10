@@ -14,7 +14,7 @@ high の 5 件 (SD-1〜SD-5) は、手でもコードを読んだ。
 ID (`SD-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。
 
-> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 58 件。
+> 修正の方針と進捗は [security-review-fixes-2026-10-10.md](../../plan/open/security-review-fixes-2026-10-10.md)。未修正は 56 件。
 
 ## 件数
 
@@ -22,7 +22,7 @@ ID (`SD-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | 共有リンクから届くアーカイブと ZIP の重い経路 (SD-1〜SD-4)、マークダウンの `srcset` が画像の判定を通らない (SD-5) |
-| medium | 18 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
+| medium | 16 | 変換器の uid が FUSE の `*` に入る (SD-15)、仲介のソケットを誰でも塞げる (SD-16)、whisper-server の経路がコマンドラインから読める (SD-17)、ビューアのパーサ (SD-31〜SD-39) |
 | low | 40 | — |
 
 出どころで分けると、次のとおり。
@@ -131,34 +131,6 @@ SD-28 は、同じ型の SD-23 を検証役が medium に上げたので、取�
 ## high
 
 ## medium
-
-### SD-7 共同編集の大きさの検査は 'monaco' の見える文字数だけを数えるので、別の名前の root 型への書き込みや同じ更新の再送でセッションと中継の緩衝 (最大 512 通) にメモリを上限なしに積める
-
-- 攻撃者: 一般ユーザー
-- 場所: `apps/backend-rs/src/api/editor_collab.rs:347`、`apps/backend-rs/src/api/editor_collab.rs:716`、`apps/backend-rs/src/api/editor_collab.rs:725`、`apps/backend-rs/src/api/editor_collab.rs:752`、`apps/backend-rs/src/api/editor_collab.rs:34`、`apps/backend-rs/src/api/editor_collab.rs:359`、`apps/backend-rs/src/api/editor_collab.rs:588`
-- 既知: SC-8 (修正が 'monaco' の文字数だけに掛かった)
-
-SC-8 の修正の check_document_size は `get_or_insert_text("monaco").len()` (Branch::content_len、見える文字の数) と上限を比べる。(1) Yjs の更新は任意の名前の root 型に項目を足せ、yrs は知らない名前の root を受け取ると型を作って統合する。書式の属性は content_len に数えられず、埋め込みは大きさに関係なく 1 と数える。これらに積んだ分は検査を通り、セッションに残り、スナップショットで全員に配られる。(2) 既に当てた更新の再送は yrs では何も変えないので検査を通り、そのまま DocUpdate として broadcast (容量 512) に載る。tokio の broadcast は全受信者が読むまで値を持つので、読まない受信者 (相手が読まずに送信が詰まった接続) が 1 本いれば、最大 512 通 × 16 MiB が残る。保存は current_text だけを書くので、膨らんだ分はファイルに出ず気付かれない。
-
-影響: 自分のテキストファイルの共同編集を開いた一般ユーザーが、別の root 型への書き込みや同じ大きな更新の再送と、読まない接続 1 本の組み合わせで、セッションごとに数 GiB を持たせられる (ファイルを変えればセッションが増える)。Web・WebDAV・FUSE を抱えるバックエンドが OOM で落ちる。同じファイルを開いた他の参加者にも膨らんだスナップショットが送られる。
-
-検証: editor_collab.rs:347-355 check_document_size は get_or_insert_text("monaco").len() (yrs-0.24.0 types/text.rs:160-162 で Branch::content_len、見える文字数) だけを比べる。apply_doc_updates (editor_collab.rs:700-726) は Update::decode_v1 → apply_update の後にこの検査だけを通し、受け取った updates をそのまま event_tx.send する。yrs-0.24.0 block.rs:508-512 は TypePtr::Named の親を store.get_or_create_type で作るので、別の名前の root 型への項目はそのまま doc に残り、検査に数えられない。既に当てた更新の再送は doc を変えずに検査を通り、全文が DocUpdate として broadcast (容量 512、editor_collab.rs:34) に載る。tokio-1.52.3 sync/broadcast.rs:1712-1718 は全受信者が読むまで slot の値を落とさない。handle_editor_socket の select (editor_collab.rs:1243-1344) は send_json_message の await 中は broadcast_rx.recv を呼ばないので、読まない相手の接続 1 本で 512 通が残る。1 通は 16 MiB まで (editor_collab.rs:1369・1442-1443)、受け取りは接続ごとに 10 秒 400 通・約 32 MiB (editor_collab.rs:357-386) で、接続の本数の上限は無い。保存は monaco の文字列だけを書くので膨らんだ分はファイルに出ない。
-
-元の候補: FILES-5
-
-### SD-11 共同編集のセッションは 1 ファイル 8 MiB までだが本数と合計に上限が無く、upgrade の要求だけで作られて誰も入らなくても 120 秒残るので、多くのファイルに向けて投げ続ければメモリを積める
-
-- 攻撃者: 一般ユーザー
-- 場所: `apps/backend-rs/src/api/editor_collab.rs:439`、`apps/backend-rs/src/api/editor_collab.rs:406`、`apps/backend-rs/src/api/editor_collab.rs:465`、`apps/backend-rs/src/api/editor_collab.rs:33`、`apps/backend-rs/src/api/editor_collab.rs:1404`
-- 既知: SC-8 (大きさは 1 セッションごとにしか見ていない)
-
-websocket_events は upgrade の前に open_session を呼び、ファイルを丸ごと読み (load_text_content、上限 8 MiB)、Y.Doc と saved_text を作ってマネージャに入れ、誰も入らなくても SESSION_GRACE (120 秒) 残す。大きさの上限は 1 セッションごとで、利用者ごと・全体のセッションの数や合計の大きさの上限は無い。接続をすぐ切っても、セッションは残る。
-
-影響: 一般ユーザーが、8 MiB 近いテキストを数百〜数千に複製し、それぞれに WebSocket の upgrade を送って切るだけで、1 本あたり数十 MiB (文字列・Y.Doc・保存済みの写し) を 120 秒ずつバックエンドに持たせ続け、OOM に追い込める。
-
-検証: websocket_events (editor_collab.rs:1371-1407) は collab_denial の後、upgrade の前に open_session (editor_collab.rs:439-462) を呼ぶ。open_session は load_text_content (editor_collab.rs:405-432、8 MiB まで tokio::fs::read で全部) → CollabSession::new (editor_collab.rs:562-578、Y.Doc に全文を挿入し saved_text にも同じ String) → sessions に insert → schedule_idle_cleanup(…, 0)。schedule_idle_cleanup (editor_collab.rs:466-482) は grace (SESSION_GRACE 120 秒、editor_collab.rs:33) の後に、誰も入っていなければ消すだけ。セッションの数・利用者ごとの数・合計の大きさを見る所は無い (grep で sessions への insert は open_session の 1 か所)。鍵は file_uuid なので、ハードリンクでは増えず、別のファイルが要る (batch_copy で自分のファイルを複製できる)。ルートは auth_middleware と require_same_origin の内側 (api/mod.rs:445-451) で、届くのは書けて読めるファイルを持つ認証済みの利用者。
-
-元の候補: FILES-12
 
 ### SD-15 変換器の uid (3,000,000〜3,004,095) が上限の無い directory_uid_allowed に入る。バックエンドから fork される変換器はマウント名前空間を分けないので、乗っ取られると /mnt/rag (FUSE) で ACL の `*` を得る (SR-61 の退行)。仲介 (rag-convert@) の経路は既定ではマウントの親が隠れて届かない
 
