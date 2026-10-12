@@ -630,8 +630,9 @@ pub trait MetadataStore: Send + Sync {
 
     /// Record `uid` as the last to write `ino`'s content. Called by every
     /// entrance that writes content: the Web's PUT, uploads, WebDAV, WOPI,
-    /// the collaborative editor, the AI chat, copies, and FUSE's opens for
-    /// writing. Writes only when the recorded uid changes.
+    /// the collaborative editor, the AI chat, copies, and FUSE's writes (and
+    /// a truncating open, not an open that writes nothing: SE-18). Writes only
+    /// when the recorded uid changes.
     fn note_content_writer(
         &self,
         _ino: u64,

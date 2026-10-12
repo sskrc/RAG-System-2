@@ -341,23 +341,27 @@ impl VirtualFS {
     }
 
     pub fn open(&self, req: &Caller, ino: u64, flags: i32, reply: ReplyOpen) {
+        match self.open_inner(req, ino, flags) {
+            Ok(fh) => reply.opened(fh, crate::vfs::def::OPEN_REPLY_FLAGS),
+            Err(errno) => reply.error(errno),
+        }
+    }
+
+    /// `open`'s work, answering with the handle or the errno instead of a
+    /// reply (the tests call this).
+    pub(super) fn open_inner(&self, req: &Caller, ino: u64, flags: i32) -> Result<u64, i32> {
         // Unlinked, its blob about to go (`queue_removal`).
         if self.is_being_removed(ino) {
-            reply.error(libc::ENOENT);
-            return;
+            return Err(libc::ENOENT);
         }
         let inode_arc = match self.metadata.get_inode(ino) {
             Ok(Some(i)) => i,
-            _ => {
-                reply.error(libc::ENOENT);
-                return;
-            }
+            _ => return Err(libc::ENOENT),
         };
         let inode = (*inode_arc).clone();
 
         if inode.kind == FileKind::Directory {
-            reply.error(EISDIR);
-            return;
+            return Err(EISDIR);
         }
 
         // ACL Check
@@ -370,49 +374,36 @@ impl VirtualFS {
         if (access_mask & READ_MASK) != 0
             && !self.check_acl(&inode, req.uid(), crate::common::inode::Permission::Read)
         {
-            reply.error(libc::EACCES);
-            return;
+            return Err(libc::EACCES);
         }
         if (access_mask & WRITE_MASK) != 0
             && !self.check_acl(&inode, req.uid(), crate::common::inode::Permission::Write)
         {
-            reply.error(libc::EACCES);
-            return;
+            return Err(libc::EACCES);
         }
 
         // Delegate to RoutingMetadataStore
-        match self.metadata.open(ino, flags) {
-            Ok(backend_file) => {
-                if (access_mask & WRITE_MASK) != 0 {
-                    // Recorded at the open, before anything is written: a
-                    // handle that writes nothing leaves its user as the
-                    // author, which only narrows what a reference in the
-                    // file resolves to (SR-12).
-                    self.note_content_writer(ino, req.uid());
-                }
-                if (flags & libc::O_TRUNC) != 0 && (access_mask & WRITE_MASK) != 0 {
-                    if let Err(err) = self.update_content_metadata(ino, Some(0)) {
-                        reply.error(err);
-                        return;
-                    }
-                }
-
-                let writable = (access_mask & WRITE_MASK) != 0;
-                let inline_pattern = self.resolve_open_inline_pattern(ino, &inode);
-                match self.register_handle(crate::vfs::def::OpenedFile::new(
-                    ino,
-                    backend_file,
-                    writable,
-                    inline_pattern,
-                )) {
-                    Ok(fh) => reply.opened(fh, crate::vfs::def::OPEN_REPLY_FLAGS),
-                    Err(errno) => reply.error(errno),
-                }
-            }
-            Err(e) => {
-                reply.error(e);
-            }
+        let backend_file = self.metadata.open(ino, flags)?;
+        // Opening for writing writes nothing: the author is recorded where
+        // the content changes (`write`, `fallocate`, a size change in
+        // `setattr`), and here only for the truncation, which empties the
+        // file. A record made at the open let a user who opened a file
+        // without writing take over a reference another user had written
+        // into it, and made the reference resolve to what only the opener
+        // can read (SE-18).
+        if (flags & libc::O_TRUNC) != 0 && (access_mask & WRITE_MASK) != 0 {
+            self.update_content_metadata(ino, Some(0))?;
+            self.note_content_writer(ino, req.uid());
         }
+
+        let writable = (access_mask & WRITE_MASK) != 0;
+        let inline_pattern = self.resolve_open_inline_pattern(ino, &inode);
+        self.register_handle(crate::vfs::def::OpenedFile::new(
+            ino,
+            backend_file,
+            writable,
+            inline_pattern,
+        ))
     }
 
     /// The `inline_pattern` a freshly opened handle should carry.
@@ -545,6 +536,22 @@ impl VirtualFS {
         _lock_owner: Option<u64>,
         reply: fuser::ReplyWrite,
     ) {
+        match self.write_inner(req, ino, fh, offset, data) {
+            Ok(n) => reply.written(n),
+            Err(errno) => reply.error(errno),
+        }
+    }
+
+    /// `write`'s work, answering with the byte count or the errno instead of
+    /// a reply (the tests call this).
+    pub(super) fn write_inner(
+        &self,
+        req: &Caller,
+        ino: u64,
+        fh: u64,
+        offset: i64,
+        data: &[u8],
+    ) -> Result<u32, i32> {
         // Same as `read`: the handle already knows (remaining.md W-1). A
         // writable handle is never inline, because the backend materializes on
         // a write open — this fires for the `mknod` + read-only-open shape.
@@ -555,13 +562,10 @@ impl VirtualFS {
                     if !data.is_empty() {
                         let far_end = (offset as u64) + (data.len() as u64);
                         let new_size = inode.size.max(far_end);
-                        if let Err(err) = self.update_content_metadata(ino, Some(new_size)) {
-                            reply.error(err);
-                            return;
-                        }
+                        self.update_content_metadata(ino, Some(new_size))?;
+                        self.note_content_writer(ino, req.uid());
                     }
-                    reply.written(data.len() as u32);
-                    return;
+                    return Ok(data.len() as u32);
                 }
                 // Materialization should be handled by backend or VirtualFS
                 // For now, if it doesn't match, we fall through to backend write
@@ -571,8 +575,7 @@ impl VirtualFS {
         let (file, pending) = {
             let mut open_files = self.open_files.lock();
             let Some(opened) = open_files.get_mut(&fh) else {
-                reply.error(libc::EBADF);
-                return;
+                return Err(libc::EBADF);
             };
             if !opened.audited {
                 opened.audited = true;
@@ -588,14 +591,13 @@ impl VirtualFS {
                 Err(e) => Err(e),
             }
         };
-        let n = match written {
-            Ok(n) => n,
-            Err(e) => {
-                reply.error(e.raw_os_error().unwrap_or(libc::EIO));
-                return;
-            }
-        };
+        let n = written.map_err(|e| e.raw_os_error().unwrap_or(libc::EIO))?;
         if n > 0 {
+            // The content changed, so this caller is its last writer (SE-18).
+            // Every write asks: the record reads on a reader and writes only
+            // when it differs, and another user's open or write on the same
+            // file in between changes it.
+            self.note_content_writer(ino, req.uid());
             // Track the size on the handle and persist it at most once per
             // WRITE_METADATA_FLUSH_INTERVAL (release / flush / fsync /
             // getattr force the final value), so a large copy is not one
@@ -605,34 +607,24 @@ impl VirtualFS {
                 Some(size) => size,
                 None => match self.metadata.get_inode(ino) {
                     Ok(Some(inode_arc)) => inode_arc.size,
-                    Ok(None) => {
-                        reply.error(libc::ENOENT);
-                        return;
-                    }
-                    Err(_) => {
-                        reply.error(libc::EIO);
-                        return;
-                    }
+                    Ok(None) => return Err(libc::ENOENT),
+                    Err(_) => return Err(libc::EIO),
                 },
             };
             let due = {
                 let mut open_files = self.open_files.lock();
                 let Some(opened) = open_files.get_mut(&fh) else {
-                    reply.error(libc::EBADF);
-                    return;
+                    return Err(libc::EBADF);
                 };
                 let size = opened.pending_size.unwrap_or(base).max(far_end);
                 opened.pending_size = Some(size);
                 opened.last_meta_flush.elapsed() >= WRITE_METADATA_FLUSH_INTERVAL
             };
             if due {
-                if let Err(err) = self.flush_handle_size(fh, true) {
-                    reply.error(err);
-                    return;
-                }
+                self.flush_handle_size(fh, true)?;
             }
         }
-        reply.written(n as u32);
+        Ok(n as u32)
     }
 
     pub fn release(
@@ -760,7 +752,7 @@ impl VirtualFS {
 
     pub fn fallocate(
         &self,
-        _req: &Caller,
+        req: &Caller,
         ino: u64,
         fh: u64,
         offset: i64,
@@ -768,47 +760,50 @@ impl VirtualFS {
         mode: i32,
         reply: ReplyEmpty,
     ) {
-        let result = match self.handle_file(fh) {
-            Some(file) => file.lock().fallocate(mode, offset, length),
-            None => {
-                reply.error(libc::EBADF);
-                return;
+        match self.fallocate_inner(req, ino, fh, offset, length, mode) {
+            Ok(()) => reply.ok(),
+            Err(errno) => reply.error(errno),
+        }
+    }
+
+    /// `fallocate`'s work, answering with the errno instead of a reply (the
+    /// tests call this).
+    pub(super) fn fallocate_inner(
+        &self,
+        req: &Caller,
+        ino: u64,
+        fh: u64,
+        offset: i64,
+        length: i64,
+        mode: i32,
+    ) -> Result<(), i32> {
+        let file = self.handle_file(fh).ok_or(libc::EBADF)?;
+        let result = file.lock().fallocate(mode, offset, length);
+        result.map_err(|e| e.raw_os_error().unwrap_or(libc::EIO))?;
+        // An allocation changes the content (zeros, or a punched hole): its
+        // caller is the last writer (SE-18).
+        self.note_content_writer(ino, req.uid());
+        // Bring the row up to date with buffered writes first, then apply
+        // the allocation on top of it.
+        self.flush_handle_size(fh, true)?;
+        let keep_size = (mode & libc::FALLOC_FL_KEEP_SIZE) != 0;
+        let new_size = if keep_size {
+            None
+        } else {
+            let new_len = (offset + length) as u64;
+            match self.metadata.get_inode(ino) {
+                Ok(Some(inode_arc)) if new_len > inode_arc.size => Some(new_len),
+                _ => None,
             }
         };
-        match result {
-            Ok(_) => {
-                // Bring the row up to date with buffered writes first, then
-                // apply the allocation on top of it.
-                if let Err(err) = self.flush_handle_size(fh, true) {
-                    reply.error(err);
-                    return;
-                }
-                let keep_size = (mode & libc::FALLOC_FL_KEEP_SIZE) != 0;
-                let new_size = if keep_size {
-                    None
-                } else {
-                    let new_len = (offset + length) as u64;
-                    match self.metadata.get_inode(ino) {
-                        Ok(Some(inode_arc)) if new_len > inode_arc.size => Some(new_len),
-                        _ => None,
-                    }
-                };
-                if let Err(err) = self.update_content_metadata(ino, new_size) {
-                    reply.error(err);
-                    return;
-                }
-                if let Ok(Some(inode_arc)) = self.metadata.get_inode(ino) {
-                    self.send_event(FsEvent::FileModified {
-                        ino,
-                        parent_ino: inode_arc.parent_id,
-                    });
-                }
-                reply.ok();
-            }
-            Err(e) => {
-                reply.error(e.raw_os_error().unwrap_or(libc::EIO));
-            }
+        self.update_content_metadata(ino, new_size)?;
+        if let Ok(Some(inode_arc)) = self.metadata.get_inode(ino) {
+            self.send_event(FsEvent::FileModified {
+                ino,
+                parent_ino: inode_arc.parent_id,
+            });
         }
+        Ok(())
     }
 
     pub fn unlink(&self, req: &Caller, parent: u64, name: &OsStr, reply: ReplyEmpty) {

@@ -2087,6 +2087,92 @@ mod tests {
         assert!(vfs.metadata.get_inode(22).unwrap().is_none());
         assert!(vfs.metadata.list_nameless_inodes().unwrap().is_empty());
     }
+
+    // Who last wrote the content (SE-18) ---------------------------------------
+
+    /// `/shared/page.html` (ino 21), owned by 1001 and writable by 1002.
+    fn writable_page(vfs: &VirtualFS) {
+        shared_folder(vfs);
+        put(&vfs.metadata, 21, "page.html", 20, FileKind::File, OWNER, 0o644);
+        let mut page = (*vfs.metadata.get_inode(21).unwrap().unwrap()).clone();
+        page.acl.entries.insert(STRANGER.to_string(), vec![Permission::Read, Permission::Write]);
+        // Empty and inline, like a file `create` made: the first open for
+        // writing materializes it.
+        page.inline_pattern = Some(0);
+        vfs.metadata.save_inode(Arc::new(page)).unwrap();
+    }
+
+    fn content_writer(vfs: &VirtualFS) -> Option<u32> {
+        vfs.metadata.get_content_writer(21).unwrap()
+    }
+
+    /// The reference a stranger wrote resolves to what the stranger can read
+    /// too only while the stranger is the last writer; an owner who opens the
+    /// file for writing and writes nothing must not take that over.
+    #[test]
+    fn opening_for_write_without_writing_leaves_the_last_writer() {
+        let (vfs, _root) = create_test_vfs();
+        writable_page(&vfs);
+        let stranger = Caller::new(STRANGER, STRANGER);
+        let owner = Caller::new(OWNER, OWNER);
+        let fh = vfs.open_inner(&stranger, 21, libc::O_WRONLY).unwrap();
+        vfs.write_inner(&stranger, 21, fh, 0, b"<img src=../private/a.txt>").unwrap();
+        assert_eq!(content_writer(&vfs), Some(STRANGER));
+
+        for flags in [libc::O_WRONLY, libc::O_RDWR] {
+            vfs.open_inner(&owner, 21, flags).unwrap();
+            assert_eq!(content_writer(&vfs), Some(STRANGER), "an open that writes nothing, flags {flags}");
+        }
+    }
+
+    #[test]
+    fn a_write_makes_its_caller_the_last_writer() {
+        let (vfs, _root) = create_test_vfs();
+        writable_page(&vfs);
+        let stranger = Caller::new(STRANGER, STRANGER);
+        let owner = Caller::new(OWNER, OWNER);
+        let fh = vfs.open_inner(&owner, 21, libc::O_RDWR).unwrap();
+        assert_eq!(content_writer(&vfs), None, "nothing written yet");
+        vfs.write_inner(&owner, 21, fh, 0, b"a").unwrap();
+        assert_eq!(content_writer(&vfs), Some(OWNER));
+
+        let other = vfs.open_inner(&stranger, 21, libc::O_RDWR).unwrap();
+        assert_eq!(content_writer(&vfs), Some(OWNER));
+        vfs.write_inner(&stranger, 21, other, 1, b"b").unwrap();
+        assert_eq!(content_writer(&vfs), Some(STRANGER));
+    }
+
+    /// A handle that stays open across another user's open and write still
+    /// leaves its user the last writer when it writes after them.
+    #[test]
+    fn a_handle_kept_open_records_its_user_when_it_writes_last() {
+        let (vfs, _root) = create_test_vfs();
+        writable_page(&vfs);
+        let stranger = Caller::new(STRANGER, STRANGER);
+        let owner = Caller::new(OWNER, OWNER);
+        let kept = vfs.open_inner(&stranger, 21, libc::O_RDWR).unwrap();
+        let theirs = vfs.open_inner(&owner, 21, libc::O_RDWR).unwrap();
+        vfs.write_inner(&owner, 21, theirs, 0, b"owner").unwrap();
+        assert_eq!(content_writer(&vfs), Some(OWNER));
+
+        vfs.write_inner(&stranger, 21, kept, 0, b"<img src=../private/a.txt>").unwrap();
+        assert_eq!(content_writer(&vfs), Some(STRANGER));
+    }
+
+    #[test]
+    fn a_truncating_open_and_a_fallocate_are_writes() {
+        let (vfs, _root) = create_test_vfs();
+        writable_page(&vfs);
+        let stranger = Caller::new(STRANGER, STRANGER);
+        let owner = Caller::new(OWNER, OWNER);
+        vfs.open_inner(&stranger, 21, libc::O_WRONLY | libc::O_TRUNC).unwrap();
+        assert_eq!(content_writer(&vfs), Some(STRANGER), "emptying the file is a change of its content");
+
+        let fh = vfs.open_inner(&owner, 21, libc::O_RDWR).unwrap();
+        assert_eq!(content_writer(&vfs), Some(STRANGER));
+        vfs.fallocate_inner(&owner, 21, fh, 0, 16, 0).unwrap();
+        assert_eq!(content_writer(&vfs), Some(OWNER));
+    }
 }
 
 #[cfg(test)]
