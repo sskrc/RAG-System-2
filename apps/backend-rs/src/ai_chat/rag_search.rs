@@ -1148,7 +1148,7 @@ fn score_dense_hits(
         let file_uuid = field_str(&projected_payload, "uuid")
             .unwrap_or("")
             .to_string();
-        if file_uuid.is_empty() {
+        if file_uuid.is_empty() || !point_id_matches_payload(&point, &file_uuid) {
             continue;
         }
         let Some((current_filename, current_path)) =
@@ -1259,6 +1259,27 @@ fn score_dense_hits(
             .unwrap_or(std::cmp::Ordering::Equal)
     });
     candidates
+}
+
+/// A point is the text of the file its payload names only if its id is the one
+/// the index worker derives from that uuid, the unit's position and its type.
+/// A payload that was made to name another file (a unit's own metadata
+/// overriding `uuid`, or a point written by anything else) fails this, and is
+/// dropped before it is resolved against the live tree: the visibility and
+/// freshness checks would otherwise be made for the named file, not for the
+/// file the text came from (security-review-2026-10-12.md SE-16).
+fn point_id_matches_payload(point: &Value, file_uuid: &str) -> bool {
+    let Some(payload) = point.get("payload") else {
+        return false;
+    };
+    let (Some(id), Some(index), Some(unit_type)) = (
+        point.get("id").and_then(Value::as_str),
+        payload.get("unit_index").and_then(Value::as_i64),
+        payload.get("unit_type").and_then(Value::as_str),
+    ) else {
+        return false;
+    };
+    id == crate::common::qdrant::rag_point_id(file_uuid, index, unit_type)
 }
 
 fn resolve_current_projection(
@@ -2283,6 +2304,7 @@ mod index_freshness_tests {
             inode.mtime.duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos() as i64
         };
         let hit = json!({
+            "id": crate::common::qdrant::rag_point_id("u-plan", 0, "text_chunk"),
             "score": 0.9,
             "payload": {
                 "uuid": "u-plan",
@@ -2323,5 +2345,69 @@ mod index_freshness_tests {
             .record_rag_index_state("u-plan", "failed", 7, mtime_ns(&inode))
             .unwrap();
         assert!(search().is_empty(), "the new bytes' run failed");
+    }
+
+    /// SE-16: a point whose payload names another file than the one its id
+    /// was made for (a unit's metadata that overwrote `uuid`) is dropped, so
+    /// the text of a file its writer may not write is not shown as the
+    /// reader's file. The same payload under its own id is found.
+    #[test]
+    fn a_hit_whose_payload_uuid_is_not_the_one_its_id_was_made_for_is_dropped() {
+        let state = crate::api::test_support::test_state();
+        let mut target = crate::api::test_support::make_inode(
+            10,
+            crate::common::metadata::ROOT_INODE,
+            "plan.txt",
+            crate::common::inode::FileKind::File,
+            1000,
+        );
+        target.file_uuid = Some("u-target".to_string());
+        target.size = 5;
+        state.metadata.save_inode(Arc::new(target.clone())).unwrap();
+        state
+            .metadata
+            .link_child(crate::common::metadata::ROOT_INODE, "plan.txt", 10)
+            .unwrap();
+        state.metadata.refresh_visibility(10).unwrap();
+        let mtime_ns = target
+            .mtime
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos() as i64;
+        state
+            .metadata
+            .record_rag_index_state("u-target", "ok", 5, mtime_ns)
+            .unwrap();
+        let hit = |id: String| {
+            json!({
+                "id": id,
+                "score": 0.9,
+                "payload": {
+                    "uuid": "u-target",
+                    "unit_index": 0,
+                    "unit_type": "video_frame_caption",
+                    "source_text": "dummy injected text",
+                },
+            })
+        };
+        let search = |hit: Value| {
+            score_dense_hits(
+                &state,
+                1000,
+                vec![hit],
+                &["dummy".to_string()],
+                1.0,
+                1.0,
+                "general",
+                &new_projection_cache(),
+            )
+        };
+        let carrier = crate::common::qdrant::rag_point_id("u-carrier", 0, "video_frame_caption");
+        assert!(search(hit(carrier)).is_empty(), "made for the carrier");
+        let own = crate::common::qdrant::rag_point_id("u-target", 0, "video_frame_caption");
+        assert_eq!(search(hit(own)).len(), 1);
+        let mut no_id = hit(String::new());
+        no_id.as_object_mut().unwrap().remove("id");
+        assert!(search(no_id).is_empty(), "a hit without an id proves nothing");
     }
 }

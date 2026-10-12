@@ -75,11 +75,7 @@ fn stale_points_filter(file_uuid: &str, keep: Vec<Value>) -> Value {
 }
 
 pub(super) fn make_point_id(file_uuid: &str, unit_index: usize, unit_type: &str) -> String {
-    Uuid::new_v5(
-        &Uuid::NAMESPACE_URL,
-        format!("rag-v3:{file_uuid}:{unit_index}:{unit_type}").as_bytes(),
-    )
-    .to_string()
+    crate::common::qdrant::rag_point_id(file_uuid, unit_index as i64, unit_type)
 }
 
 impl EmbeddingRuntime {

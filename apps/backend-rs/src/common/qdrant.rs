@@ -44,6 +44,20 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// Writes wait for the index, so they get the slack a read does not need.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(120);
 
+/// The id of one unit's point in the RAG collection: a function of the file
+/// uuid, the unit's position and its type, so re-indexing the same file
+/// overwrites its own points. The index worker writes it; the search
+/// recomputes it from the payload and drops a hit whose id disagrees, because
+/// a point whose payload names another file than the one it was made for is
+/// not that file's text (security-review-2026-10-12.md SE-16).
+pub fn rag_point_id(file_uuid: &str, unit_index: i64, unit_type: &str) -> String {
+    uuid::Uuid::new_v5(
+        &uuid::Uuid::NAMESPACE_URL,
+        format!("rag-v3:{file_uuid}:{unit_index}:{unit_type}").as_bytes(),
+    )
+    .to_string()
+}
+
 /// Narrow a search to points the caller could plausibly see.
 ///
 /// Deliberately permissive and **not** the authority: every caller re-checks

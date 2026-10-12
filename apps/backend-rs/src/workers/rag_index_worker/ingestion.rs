@@ -187,6 +187,81 @@ pub(super) async fn process_ingestion(
     finalize_units(&ctx, qdrant, units, stage).await
 }
 
+/// One point's payload: the unit's own `metadata` keys first, then the keys
+/// that say whose point it is and what the search may show.
+///
+/// The order is the defence. A unit's `metadata` is not always ours: reused
+/// frame captions are read back from `media_frame_captions`, which any writer
+/// of the carrier file can fill with whatever JSON they like
+/// (security-review-2026-10-12.md SE-16). `metadata` written last let such a
+/// unit carry another file's `uuid` and `acl_principals: ["*"]`, so the point
+/// was shown as that file's text. Nothing here is read back out of `metadata`
+/// for identity, so every key set below wins over it.
+fn unit_point_payload(
+    file_uuid: &str,
+    filename: &str,
+    index: usize,
+    unit: &IndexUnit,
+    now: f64,
+    owner_uid: u64,
+    acl_principals: &[String],
+) -> Map<String, Value> {
+    let mut payload = unit.metadata.clone();
+    // Keys the search fills in or dedupes on are never the unit's to choose:
+    // `source_key` would let a unit stand in for another point's candidate.
+    for key in ["source_key", "path", "indexed_path", "current_filename", "current_path"] {
+        payload.remove(key);
+    }
+    // Qdrant payload stays filename-centric; the current path is resolved
+    // from backend metadata at search/report time so renames do not leave
+    // stale paths behind in the vector index.
+    payload.insert("schema_version".to_string(), Value::from(5));
+    payload.insert("uuid".to_string(), Value::String(file_uuid.to_string()));
+    payload.insert("filename".to_string(), Value::String(filename.to_string()));
+    payload.insert("unit_index".to_string(), Value::from(index as i64));
+    payload.insert(
+        "unit_type".to_string(),
+        Value::String(unit.unit_type.clone()),
+    );
+    payload.insert("modality".to_string(), Value::String(unit.modality.clone()));
+    payload.insert(
+        "source_text".to_string(),
+        Value::String(trim_for_payload(&unit.source_text, TEXT_PAYLOAD_TRIM_LIMIT)),
+    );
+    payload.insert(
+        "display_text".to_string(),
+        Value::String(trim_for_payload(
+            &unit.display_text,
+            TEXT_PAYLOAD_TRIM_LIMIT,
+        )),
+    );
+    payload.insert(
+        "summary".to_string(),
+        Value::String(trim_for_payload(&unit.summary, 1000)),
+    );
+    payload.insert(
+        "search_text".to_string(),
+        Value::String(trim_for_payload(&unit.search_text, TEXT_PAYLOAD_TRIM_LIMIT)),
+    );
+    payload.insert(
+        "search_role".to_string(),
+        Value::String(unit.search_role.clone()),
+    );
+    payload.insert("timestamp".to_string(), Value::from(now));
+    // Visibility hints for the search-time pre-filter (remaining.md 7).
+    payload.insert("owner_uid".to_string(), Value::from(owner_uid));
+    payload.insert(
+        "acl_principals".to_string(),
+        Value::Array(
+            acl_principals
+                .iter()
+                .map(|principal| Value::String(principal.clone()))
+                .collect(),
+        ),
+    );
+    payload
+}
+
 /// Everything after the modality branches: embed, check the vector dimension,
 /// build points, replace the file's vectors in Qdrant, and push the summary.
 ///
@@ -347,57 +422,15 @@ pub(super) async fn finalize_units(
     let now = chrono::Utc::now().timestamp_millis() as f64 / 1000.0;
     let mut points = Vec::new();
     for (index, (unit, vector)) in units.iter().zip(embeddings.iter()).enumerate() {
-        let mut payload = Map::new();
-        // Qdrant payload stays filename-centric; the current path is resolved
-        // from backend metadata at search/report time so renames do not leave
-        // stale paths behind in the vector index.
-        payload.insert("schema_version".to_string(), Value::from(5));
-        payload.insert("uuid".to_string(), Value::String(file_uuid.to_string()));
-        payload.insert("filename".to_string(), Value::String(filename.to_string()));
-        payload.insert("unit_index".to_string(), Value::from(index as i64));
-        payload.insert(
-            "unit_type".to_string(),
-            Value::String(unit.unit_type.clone()),
+        let payload = unit_point_payload(
+            file_uuid,
+            filename,
+            index,
+            unit,
+            now,
+            owner_uid,
+            acl_principals,
         );
-        payload.insert("modality".to_string(), Value::String(unit.modality.clone()));
-        payload.insert(
-            "source_text".to_string(),
-            Value::String(trim_for_payload(&unit.source_text, TEXT_PAYLOAD_TRIM_LIMIT)),
-        );
-        payload.insert(
-            "display_text".to_string(),
-            Value::String(trim_for_payload(
-                &unit.display_text,
-                TEXT_PAYLOAD_TRIM_LIMIT,
-            )),
-        );
-        payload.insert(
-            "summary".to_string(),
-            Value::String(trim_for_payload(&unit.summary, 1000)),
-        );
-        payload.insert(
-            "search_text".to_string(),
-            Value::String(trim_for_payload(&unit.search_text, TEXT_PAYLOAD_TRIM_LIMIT)),
-        );
-        payload.insert(
-            "search_role".to_string(),
-            Value::String(unit.search_role.clone()),
-        );
-        payload.insert("timestamp".to_string(), Value::from(now));
-        // Visibility hints for the search-time pre-filter (remaining.md 7).
-        payload.insert("owner_uid".to_string(), Value::from(owner_uid));
-        payload.insert(
-            "acl_principals".to_string(),
-            Value::Array(
-                acl_principals
-                    .iter()
-                    .map(|principal| Value::String(principal.clone()))
-                    .collect(),
-            ),
-        );
-        for (key, value) in &unit.metadata {
-            payload.insert(key.clone(), value.clone());
-        }
         points.push(json!({
             "id": make_point_id(file_uuid, index, &unit.unit_type),
             "vector": vector,
@@ -1412,4 +1445,71 @@ pub(super) fn empty_file_completed_event(stage: &str) -> Value {
         "message": "No indexable content (empty file)",
         "summary": "",
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn unit_with(metadata: Value) -> IndexUnit {
+        IndexUnit {
+            unit_type: "video_frame_caption".to_string(),
+            modality: "video".to_string(),
+            source_text: "T".to_string(),
+            display_text: "T".to_string(),
+            summary: "T".to_string(),
+            search_text: "T".to_string(),
+            search_role: "caption".to_string(),
+            metadata: metadata.as_object().cloned().unwrap_or_default(),
+        }
+    }
+
+    /// SE-16: frame captions come back from a store any writer of the
+    /// carrier file can fill. Whatever their metadata says, the point is the
+    /// carrier's: its uuid, owner and ACL, and the id the search recomputes.
+    #[test]
+    fn a_units_metadata_cannot_override_the_points_identity() {
+        let stored = json!([{
+            "unit_type": "video_frame_caption", "modality": "video",
+            "source_text": "T", "display_text": "T", "summary": "T",
+            "search_text": "T", "search_role": "caption",
+            "metadata": {
+                "uuid": "u-target", "acl_principals": ["*"], "owner_uid": 0,
+                "filename": "target.txt", "unit_index": 99, "unit_type": "text_chunk",
+                "modality": "text", "source_text": "forged", "source_key": "u-other:0:text",
+                "path": "/target.txt", "caption_text": "kept",
+            },
+        }]);
+        let units: Vec<IndexUnit> = serde_json::from_value(stored).unwrap();
+        let acl = vec!["2000".to_string()];
+        let payload =
+            unit_point_payload("u-carrier", "carrier.mp4", 3, &units[0], 1.0, 2000, &acl);
+        assert_eq!(payload["uuid"], "u-carrier");
+        assert_eq!(payload["acl_principals"], json!(["2000"]));
+        assert_eq!(payload["owner_uid"], 2000);
+        assert_eq!(payload["filename"], "carrier.mp4");
+        assert_eq!(payload["unit_index"], 3);
+        assert_eq!(payload["unit_type"], "video_frame_caption");
+        assert_eq!(payload["modality"], "video");
+        assert_eq!(payload["source_text"], "T");
+        assert!(payload.get("source_key").is_none());
+        assert!(payload.get("path").is_none());
+        // What a real unit keeps in its metadata still reaches the payload.
+        assert_eq!(payload["caption_text"], "kept");
+        // The id the point is stored under and the one the search derives
+        // from the payload are the same, so the point is found.
+        assert_eq!(
+            make_point_id("u-carrier", 3, &units[0].unit_type),
+            crate::common::qdrant::rag_point_id(
+                payload["uuid"].as_str().unwrap(),
+                payload["unit_index"].as_i64().unwrap(),
+                payload["unit_type"].as_str().unwrap(),
+            )
+        );
+        let plain = unit_with(json!({"caption_text": "c"}));
+        assert_eq!(
+            unit_point_payload("u1", "a.mp4", 0, &plain, 1.0, 1, &[])["caption_text"],
+            "c"
+        );
+    }
 }
