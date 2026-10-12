@@ -253,7 +253,8 @@ pub(super) async fn execute_web_search_operation(state: &Arc<ApiState>, operatio
 const READ_RESULT_CHARS: usize = DEFAULT_MAX_READ_CHARS;
 
 /// Tools whose result carries what is in the user's storage. `run_code` is
-/// one when it is given `input_files`.
+/// one when it is given input files, under any of the keys the handler takes
+/// them from (`RUN_CODE_INPUT_KEYS`).
 const READ_TOOLS: &[&str] = &[
     "search_rag",
     "search_files",
@@ -271,7 +272,7 @@ const READ_TOOLS: &[&str] = &[
 
 fn reads_storage(name: &str, arguments: &Value) -> bool {
     READ_TOOLS.contains(&name)
-        || (name == "run_code" && !parse_source_values(arguments.get("input_files")).is_empty())
+        || (name == "run_code" && run_code_reads_inputs(arguments))
 }
 
 /// For a row whose reads wait for a click (`LlmModel::confirm_reads`,
@@ -641,6 +642,30 @@ mod read_confirmation_tests {
         let always = ApprovalPolicy { full_access: false, auto_kinds: ["read_tool:row:read_file".to_string()].into() };
         assert!(read_confirmation_card(&row, true, &call("read_file", json!({"target": "/a"})), 1, "/", &always).is_none());
         assert!(read_confirmation_card(&row, true, &call("grep_files", json!({"pattern": "a"})), 1, "/", &always).is_some());
+    }
+
+    /// SE-34: the handler takes its input files from `input_files`, `inputs`
+    /// and `files`, so the card and the conversation's read flag have to
+    /// answer for every one of them, not only the key the schema declares.
+    #[test]
+    fn run_code_inputs_under_any_alias_key_are_a_read() {
+        let row = llm_models(&resolve_ai_endpoints(Some(
+            &json!([{"service": "ollama", "url": "http://100.119.12.1:11434", "group": "remote1", "model": "m", "id": "row"}]).to_string(),
+        )))
+        .remove(0);
+        let ask = ApprovalPolicy::default();
+        for key in RUN_CODE_INPUT_KEYS {
+            for value in [json!(["/a.csv"]), json!("/a.csv"), json!([{"path": "/a.csv"}])] {
+                let arguments = json!({"code": "print(open('a.csv').read())", key: value});
+                let card = read_confirmation_card(&row, true, &call("run_code", arguments.clone()), 1, "/", &ask);
+                assert!(card.is_some(), "{key}: {arguments}");
+                assert!(tool_reads("run_code", &arguments), "{key}: {arguments}");
+            }
+            // An empty list is no input, whatever the key.
+            let none = json!({"code": "print(1)", key: []});
+            assert!(read_confirmation_card(&row, true, &call("run_code", none.clone()), 1, "/", &ask).is_none(), "{key}");
+            assert!(!tool_reads("run_code", &none), "{key}");
+        }
     }
 
     /// SD-69, SD-73: a child's read card is the parent turn's, so it names the

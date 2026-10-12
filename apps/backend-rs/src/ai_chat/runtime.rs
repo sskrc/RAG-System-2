@@ -774,10 +774,7 @@ fn run_code_call_detail(arguments: &Value) -> String {
             parts.push(trim_text(line, 120));
         }
     }
-    let inputs = ["input_files", "inputs", "files"]
-        .iter()
-        .flat_map(|key| parse_string_list(arguments.get(*key)))
-        .collect::<Vec<_>>();
+    let inputs = run_code_input_paths(arguments);
     if !inputs.is_empty() {
         parts.push(format!("input: {}", trim_text(&inputs.join(", "), 160)));
     }

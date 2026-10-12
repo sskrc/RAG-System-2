@@ -20,9 +20,9 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 | high | 0 | — |
 | medium | 1 | 確定。人物の名前の可視性、チャットの Mermaid の外部画像 |
 | low | 4 | 確定。共有とパスの漏れ、資材の参照、ビューアの解析 3 件 (EAGLE・KiCad・VCD) |
-| 要確認 | 25 | needs_validation。深刻度は付けていない |
+| 要確認 | 24 | needs_validation。深刻度は付けていない |
 
-未修正は 30 件。ほかに、反証したもの 2 件がある (末尾の節)。
+未修正は 29 件。ほかに、反証したもの 2 件がある (末尾の節)。
 
 確定は、サンドボックスで判定の式・SQL・ビューアの解析関数を動かして、起きることを観測したものだけ。
 手掛かり (needs_validation) は深刻度を付けていない。ソースでは欠陥と読めるが、決め手が手元の外 (Rust の実行・配備の設定・ブラウザ・上流の挙動) にあるもの。
@@ -120,15 +120,6 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 - 決め手 (手元で確かめられなかったこと):
   - この実行では cargo test が承認されておらず、サンドボックスの rustc でも crate を組めない。
   - ソースは「共有・公開ページは作成者の権限で動く」と明記する (shares.rs:126・1449、pages.rs:445、docs/sharing.md:32) が、作成者が管理者のときに管理者の素通しまで匿名の訪問者に渡すかは書いていない。
-
-### SE-34 run_code の入力ファイルを別名キー (inputs / files) で渡すと、読み取りの確認カード (SR-25) が出ず、会話の has_read も立たない (SC-51 の検索カードも出ない)
-
-- 領域: AI チャット
-- 経路: `apps/backend-rs/src/ai_chat/ollama.rs:452` → `apps/backend-rs/src/ai_chat/runtime.rs:492`
-- 根: モデルの引数をスキーマで正規化・検証せずにハンドラへ渡しており、ハンドラが受け付ける入力ファイルの別名キーの集合 (run_code.rs:414 と runtime.rs:777 の ["input_files", "inputs", "files"]) と、セキュリティ上の分類 reads_storage が見るキー (approval.rs:274 の input_files だけ) を別々に手で書いていて、食い違っている
-- 決め手 (手元で確かめられなかったこと):
-  - この実行環境では rustc が使えず cargo のビルドも承認されていない (オフラインでロックを解決できない) ため、reads_storage・tool_reads・dispatch_parent_tool を実際に動かして、別名キーの run_code でカードが作られず has_read も立たないことを観測できない。
-  - 端から端までの結果 (ファイル本文が confirm_reads の行のモデルに届く、または後続の web_search がカード無しで送られる) は、run_code の Docker サンドボックスと confirm_reads の行を持つ実機構成が要り、ローカルでは観測できない
 
 ### SE-44 電子書籍の XHTML 章でルート要素より前の xml-stylesheet (XSLT) 処理命令が bookSanitize を素通りし、掃除済みの章が DOMPurify を通らない XSLT の結果に差し替わり得る
 

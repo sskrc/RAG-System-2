@@ -13,6 +13,31 @@ use crate::common::code_sandbox::{
     SandboxInput, SandboxLimits, SandboxRun,
 };
 
+/// The argument keys the handler takes input files from. The schema declares
+/// only the first, and the model's arguments are not checked against it, so
+/// the other two arrive too. Whatever decides if a call reads the user's
+/// storage (the read card, the conversation's read flag) has to look at the
+/// same keys (security-review-2026-10-12.md SE-34).
+pub(super) const RUN_CODE_INPUT_KEYS: [&str; 3] = ["input_files", "inputs", "files"];
+
+/// The paths a `run_code` call asks to have copied into the sandbox.
+pub(super) fn run_code_input_paths(arguments: &Value) -> Vec<String> {
+    RUN_CODE_INPUT_KEYS
+        .iter()
+        .flat_map(|key| parse_string_list(arguments.get(*key)))
+        .collect()
+}
+
+/// Whether a `run_code` call names an input file under any of the keys. It
+/// reads the values as widely as any read tool's target (a nested list, an
+/// object with a `path`), so a shape the handler might one day accept is
+/// already a read here.
+pub(super) fn run_code_reads_inputs(arguments: &Value) -> bool {
+    RUN_CODE_INPUT_KEYS
+        .iter()
+        .any(|key| !parse_source_values(arguments.get(*key)).is_empty())
+}
+
 /// Reading a file for the sandbox is a read like any other: it goes through
 /// the same resolution and the same ACL check as `read_file`, and the
 /// container gets a copy rather than a path.
@@ -411,10 +436,7 @@ pub(super) async fn run_code_impl(
     // the queue hold no copies of files (security-review-2026-10-06.md SR-27).
     let slot = sandbox_gate().acquire(uid, queue_wait(&limits)).await?;
 
-    let targets = ["input_files", "inputs", "files"]
-        .iter()
-        .flat_map(|key| parse_string_list(call.arguments.get(*key)))
-        .collect::<Vec<_>>();
+    let targets = run_code_input_paths(&call.arguments);
     let (inputs, input_notes) = collect_inputs(state, uid, &targets, &limits).await?;
 
     // Asking to save where saving is switched off is not a reason to refuse
