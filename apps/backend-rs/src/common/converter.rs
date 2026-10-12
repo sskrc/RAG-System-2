@@ -2115,6 +2115,11 @@ mod tests {
             skipped("no /dev/mqueue or /run/lock here");
             return;
         }
+        // The `/run/lock` part is about a world-writable one: that is the host's.
+        if std::fs::metadata("/run/lock").map(|metadata| std::os::unix::fs::MetadataExt::mode(&metadata) & 0o002 == 0).unwrap_or(true) {
+            skipped("/run/lock is not world-writable here");
+            return;
+        }
         // `make` leaves one of each under `tag` (`make-and-see` then looks, in
         // the same process); `see` says which of them
         // this process can find (the SysV ones by key in /proc/sysvipc, so

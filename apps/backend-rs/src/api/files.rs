@@ -349,11 +349,23 @@ fn configured_thumbnail_ffmpeg_hwaccel() -> Option<String> {
 /// wedged one is killed rather than holding it (PA-159).
 const THUMBNAIL_TOOL_LIMIT: std::time::Duration = std::time::Duration::from_secs(120);
 
+/// The ffmpeg for one thumbnail run: with the GPU's nodes when a hardware
+/// accelerator is asked for (FS_THUMBNAIL_FFMPEG_HWACCEL), which would
+/// otherwise find none in a converter's private `/dev` and fall back to
+/// software without saying so (security-review-2026-10-12.md SE-40).
+fn thumbnail_ffmpeg(hwaccel: Option<&str>) -> crate::common::converter::Converter {
+    let mut command = crate::common::ffmpeg::ffmpeg();
+    if hwaccel.is_some() {
+        command.with_gpu();
+    }
+    command
+}
+
 /// ffmpeg on `input`, with `before` as its input options (`-ss`) and
 /// `after` as the output's.
 fn run_thumbnail_ffmpeg(before: &[&str], input: &std::path::Path, after: &[&str]) -> Option<std::process::Output> {
     let run = |hwaccel: Option<&str>| -> Option<std::process::Output> {
-        let mut command = crate::common::ffmpeg::ffmpeg();
+        let mut command = thumbnail_ffmpeg(hwaccel);
         command.args(["-hide_banner", "-loglevel", "error", "-threads", "0"]);
         if let Some(hwaccel) = hwaccel {
             command.args(["-hwaccel", hwaccel]);
@@ -457,7 +469,15 @@ fn video_poster_frame(path: &std::path::Path) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod video_poster_tests {
-    use super::{frame_is_blank, video_poster_seek_points};
+    use super::{frame_is_blank, thumbnail_ffmpeg, video_poster_seek_points};
+
+    /// SE-40: a thumbnail run with a hardware accelerator named has the
+    /// GPU's nodes, and the software run does not.
+    #[test]
+    fn a_named_hardware_accelerator_gets_the_gpu() {
+        assert!(thumbnail_ffmpeg(Some("cuda")).uses_gpu());
+        assert!(!thumbnail_ffmpeg(None).uses_gpu());
+    }
 
     #[test]
     fn a_long_video_is_tried_later_in_when_the_first_frame_is_black() {

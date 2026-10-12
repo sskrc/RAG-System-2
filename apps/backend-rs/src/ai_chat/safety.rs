@@ -237,13 +237,27 @@ fn edit_backup_max_total_bytes() -> u64 {
 /// directory (which the backend makes its own, [`prepare_backup_root`]). One
 /// named by the operator, or a pool's, is made as before.
 pub(super) fn edit_backup_root(state: &ApiState) -> (std::path::PathBuf, bool) {
-    if let Some(dir) = env_optional_string("AI_EDIT_BACKUP_DIR") {
+    backup_root_choice(
+        env_optional_string("AI_EDIT_BACKUP_DIR"),
+        state.storage.get_pools().first().map(|pool| std::path::PathBuf::from(&pool.path)),
+        crate::common::env::env_path("RAG_DATA_DIR"),
+    )
+}
+
+/// [`edit_backup_root`] over what it reads: the operator's directory, the
+/// first pool's path, the data directory.
+fn backup_root_choice(
+    configured: Option<String>,
+    pool: Option<std::path::PathBuf>,
+    data: Option<std::path::PathBuf>,
+) -> (std::path::PathBuf, bool) {
+    if let Some(dir) = configured {
         return (std::path::PathBuf::from(dir), false);
     }
-    if let Some(pool) = state.storage.get_pools().first() {
-        return (std::path::PathBuf::from(&pool.path).join("ai_backups"), false);
+    if let Some(pool) = pool {
+        return (pool.join("ai_backups"), false);
     }
-    (fallback_backup_root(crate::common::env::env_path("RAG_DATA_DIR")), true)
+    (fallback_backup_root(data), true)
 }
 
 /// `<data directory>/ai_backups`, or a directory in the temp dir without one
@@ -621,6 +635,17 @@ mod tests {
         symlink(&target, dir.join("0.bak")).unwrap();
         prune_backups(&dir, 2);
         assert!(target.exists());
+        // The link is not counted (so not removed in the place of an older
+        // file either), and the two newest regular ones are what is left.
+        assert!(std::fs::symlink_metadata(dir.join("0.bak")).is_ok());
+        let left: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|entry| entry.ok())
+            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+            .map(|entry| entry.file_name().to_string_lossy().to_string())
+            .collect();
+        assert_eq!(left.len(), 2, "{left:?}");
+        assert!(left.contains(&"2.bak".to_string()) && left.contains(&"3.bak".to_string()), "{left:?}");
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -633,6 +658,23 @@ mod tests {
             fallback_backup_root(Some(data)),
             std::path::PathBuf::from("/srv/rag-data/ai_backups")
         );
-        assert!(!fallback_backup_root(None).starts_with("/tmp/rag_ai_edit_backups"));
+        // Without a data directory it is in the temp dir, under a name of its own.
+        let temp = fallback_backup_root(None);
+        assert!(temp.starts_with(std::env::temp_dir()) && temp != std::path::Path::new("/tmp/rag_ai_edit_backups"), "{temp:?}");
+    }
+
+    /// SE-42: only the fallback below the data directory is made the
+    /// backend's own; the operator's directory and a pool's are made as
+    /// before, so a swap of these flags would take the fallback back to
+    /// being written to without a check.
+    #[test]
+    fn only_the_fallback_backup_root_is_made_private() {
+        use std::path::PathBuf;
+        let data = Some(PathBuf::from("/srv/rag-data"));
+        let pool = Some(PathBuf::from("/srv/pool"));
+        assert_eq!(backup_root_choice(Some("/srv/chosen".into()), pool.clone(), data.clone()), (PathBuf::from("/srv/chosen"), false));
+        assert_eq!(backup_root_choice(None, pool, data.clone()), (PathBuf::from("/srv/pool/ai_backups"), false));
+        assert_eq!(backup_root_choice(None, None, data), (PathBuf::from("/srv/rag-data/ai_backups"), true));
+        assert!(backup_root_choice(None, None, None).1);
     }
 }

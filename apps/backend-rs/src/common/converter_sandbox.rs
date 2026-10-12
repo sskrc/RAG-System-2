@@ -137,20 +137,35 @@ fn may_cover(path: &Path, workspace: Option<&Path>) -> bool {
 /// deep, links not followed, at most a few thousand entries), since which
 /// there are is the host's.
 fn world_writable_dirs(workspace: &Path, places: &[PathBuf]) -> Vec<PathBuf> {
+    let roots: Vec<PathBuf> = WORLD_WRITABLE_ROOTS.iter().map(PathBuf::from).collect();
+    world_writable_dirs_in(&roots, workspace, places, WORLD_WRITABLE_ENTRIES)
+}
+
+/// How many entries `world_writable_dirs` looks at before it stops.
+const WORLD_WRITABLE_ENTRIES: usize = 4096;
+
+/// `world_writable_dirs` over `roots`, looking at `entries` entries at most.
+/// The shallow ones come first (breadth first), so that what the limit cuts
+/// off is the deepest, and it says so when it does: a 1777 directory it did
+/// not reach is one the converter's workspace is not bound over.
+fn world_writable_dirs_in(roots: &[PathBuf], workspace: &Path, places: &[PathBuf], entries: usize) -> Vec<PathBuf> {
     use std::os::unix::fs::MetadataExt;
     const DEPTH: usize = 3;
-    const ENTRIES: usize = 4096;
     let mqueue = Path::new(std::ffi::OsStr::from_bytes(MQUEUE.to_bytes()));
     let overlaps = |path: &Path, other: &Path| path.starts_with(other) || other.starts_with(path);
     let mut found: Vec<PathBuf> = Vec::new();
     let mut looked = 0;
-    let mut pending: Vec<(PathBuf, usize)> = WORLD_WRITABLE_ROOTS.iter().map(|root| (PathBuf::from(root), 0)).collect();
-    while let Some((dir, depth)) = pending.pop() {
-        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
-        for entry in entries.flatten() {
+    let mut pending: std::collections::VecDeque<(PathBuf, usize)> = roots.iter().map(|root| (root.clone(), 0)).collect();
+    'search: while let Some((dir, depth)) = pending.pop_front() {
+        let Ok(read) = std::fs::read_dir(&dir) else { continue };
+        for entry in read.flatten() {
             looked += 1;
-            if looked > ENTRIES {
-                return found;
+            if looked > entries {
+                tracing::warn!(
+                    entries,
+                    "looking for the directories anyone may write under /run and /dev stopped at its limit; one that was not reached is not covered in the converters' view"
+                );
+                break 'search;
             }
             let path = entry.path();
             let Ok(metadata) = std::fs::symlink_metadata(&path) else { continue };
@@ -164,7 +179,7 @@ fn world_writable_dirs(workspace: &Path, places: &[PathBuf]) -> Vec<PathBuf> {
                 // Covering it covers what is under it.
                 found.push(path);
             } else if depth + 1 < DEPTH {
-                pending.push((path, depth + 1));
+                pending.push_back((path, depth + 1));
             }
         }
     }
@@ -759,9 +774,52 @@ mod tests {
         assert_eq!(covered, vec!["/srv/other".to_string()]);
     }
 
-    /// SE-39: the directories anyone may write that the workspace is bound
-    /// over, besides the scratch places, are found under `/run` and `/dev`,
-    /// and are not the places, the mqueue mount, nor the workspace's.
+    /// SE-39: what is found is the directories anyone may write, at any depth
+    /// the search goes to, and not the ones that are not, nor the workspace's,
+    /// nor the places'; and a search that hits its limit still returns what it
+    /// found, the shallow ones first, rather than nothing.
+    #[test]
+    fn a_world_writable_directory_is_found_wherever_the_search_reaches() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("rag-sandbox-ww-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let make = |relative: &str, mode: u32| {
+            let dir = root.join(relative);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode)).unwrap();
+            dir
+        };
+        make("", 0o755);
+        make("quiet", 0o755);
+        let lock = make("lock", 0o1777);
+        let deep = make("a/b/shared", 0o1777);
+        make("a/b/private", 0o755);
+        let too_deep = make("a/b/c/shared", 0o1777);
+        let inside_workspace = make("work/ipc", 0o1777);
+        let place = make("place/ipc", 0o1777);
+        let roots = vec![root.clone()];
+        let workspace = root.join("work");
+        let places = vec![root.join("place")];
+
+        let found = world_writable_dirs_in(&roots, &workspace, &places, 4096);
+        assert_eq!(found, vec![deep.clone(), lock.clone()], "{found:?}");
+        for left in [&too_deep, &inside_workspace, &place] {
+            assert!(!found.contains(left), "{} in {found:?}", left.display());
+        }
+        // A world-writable directory is not looked into: what is under it goes with it.
+        make("lock/inner", 0o1777);
+        assert_eq!(world_writable_dirs_in(&roots, &workspace, &places, 4096), found);
+
+        // The limit: breadth first, so the shallow one is found before the entries run out.
+        let limited = world_writable_dirs_in(&roots, &workspace, &places, 6);
+        assert!(limited.contains(&lock), "{limited:?}");
+        assert!(!limited.contains(&deep), "{limited:?}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// SE-39: on this host, anything found under `/run` or `/dev` is
+    /// world-writable and is not one with its own treatment, and `/run/lock`,
+    /// when it is, is among them.
     #[test]
     fn the_world_writable_directories_are_found_but_not_the_ones_with_their_own_treatment() {
         use std::os::unix::fs::MetadataExt;
@@ -772,6 +830,11 @@ mod tests {
             assert!(!places.iter().any(|place| dir.starts_with(place)) && dir != Path::new("/dev/mqueue"), "{}", dir.display());
             if let Ok(metadata) = std::fs::symlink_metadata(dir) {
                 assert!(metadata.mode() & 0o002 != 0, "{} is not world-writable", dir.display());
+            }
+        }
+        if let Ok(metadata) = std::fs::symlink_metadata("/run/lock") {
+            if metadata.is_dir() && metadata.mode() & 0o002 != 0 && !places.iter().any(|place| Path::new("/run/lock").starts_with(place)) {
+                assert!(found.contains(&PathBuf::from("/run/lock")), "{found:?}");
             }
         }
         // What the workspace is, holds or lies in is left alone.

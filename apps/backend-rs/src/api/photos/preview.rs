@@ -659,6 +659,26 @@ pub(crate) enum VideoPreviewEncoder {
     LibvpxVp9,
 }
 
+impl VideoPreviewEncoder {
+    /// Whether this encoder opens the GPU's nodes (NVENC does; libvpx is
+    /// software), which a converter has only when it asks for them.
+    pub(crate) fn uses_gpu(self) -> bool {
+        matches!(self, VideoPreviewEncoder::Av1Nvenc)
+    }
+}
+
+/// The ffmpeg that makes a video preview with `encoder`: with the GPU's
+/// nodes only for the one that needs them, since a converter's `/dev` is
+/// otherwise a private one and av1_nvenc would fail in it and leave every
+/// preview to the software encoder (security-review-2026-10-12.md SE-40).
+fn video_preview_ffmpeg(encoder: VideoPreviewEncoder) -> crate::common::converter::Converter {
+    let mut command = crate::common::ffmpeg::ffmpeg();
+    if encoder.uses_gpu() {
+        command.with_gpu();
+    }
+    command
+}
+
 /// The setting is a CRF on libvpx-vp9's 0..=63 scale. av1_nvenc's constant
 /// QP runs 0..=255 over the same range of quality, so it gets four times the
 /// number: the one knob then means the same on either encoder, where it used
@@ -1295,7 +1315,7 @@ pub(crate) async fn generate_photo_preview_file(
                     last_error = Some(e.to_string());
                     break;
                 }
-                let mut command = crate::common::ffmpeg::ffmpeg();
+                let mut command = video_preview_ffmpeg(encoder);
                 command
                     .args(["-hide_banner", "-loglevel", "error", "-nostdin"])
                     .ffmpeg_input(&read_path)
@@ -1566,6 +1586,19 @@ pub(crate) async fn generate_face_thumbnail_data(
     })
     .await
     .unwrap_or(None)
+}
+
+#[cfg(test)]
+mod video_preview_gpu_tests {
+    use super::*;
+
+    /// SE-40: the NVENC attempt gets the GPU's nodes and the libvpx one does
+    /// not.
+    #[test]
+    fn only_the_nvenc_attempt_has_the_gpu() {
+        assert!(video_preview_ffmpeg(VideoPreviewEncoder::Av1Nvenc).uses_gpu());
+        assert!(!video_preview_ffmpeg(VideoPreviewEncoder::LibvpxVp9).uses_gpu());
+    }
 }
 
 #[cfg(test)]

@@ -159,9 +159,14 @@ impl QdrantClient {
         collection_name: String,
         vector_size: usize,
     ) -> Result<Self, String> {
+        // Redirects are not followed (security-review-2026-10-12.md SE-43, as
+        // for BackendClient): reqwest keeps the `api-key` header across hosts
+        // and, for 307/308, sends the chunks and vectors again. Qdrant does
+        // not redirect; a 3xx is an error the caller sees.
         let client = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(5))
             .pool_idle_timeout(Duration::from_secs(60))
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|error| error.to_string())?;
         Ok(Self {
@@ -446,6 +451,40 @@ mod tests {
             embedded.contains("quarterly-report.txt"),
             "the metadata unit is the one that carries the name: {embedded}"
         );
+    }
+
+    /// SE-43: a 3xx from Qdrant is an error, not followed with the `api-key`
+    /// (and the body) to wherever its Location points.
+    #[tokio::test]
+    async fn a_redirect_is_not_followed_with_the_api_key() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+        let hits = Arc::new(AtomicUsize::new(0));
+        let counted = hits.clone();
+        let target = axum::Router::new().fallback(move || {
+            let counted = counted.clone();
+            async move {
+                counted.fetch_add(1, Ordering::SeqCst);
+                "{}"
+            }
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let target_addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, target).await.unwrap() });
+        let location = format!("http://{target_addr}/collections");
+        let app = axum::Router::new().fallback(move || {
+            let location = location.clone();
+            async move { (axum::http::StatusCode::TEMPORARY_REDIRECT, [(axum::http::header::LOCATION, location)]) }
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let qdrant = QdrantClient::new(format!("http://{addr}"), Some("qdrant-key".to_string()), "c".to_string(), 3).unwrap();
+
+        let response = qdrant.request(reqwest::Method::PUT, "collections/c/points").json(&json!({"points": []})).send().await.unwrap();
+        assert_eq!(response.status(), reqwest::StatusCode::TEMPORARY_REDIRECT);
+        assert!(qdrant.upsert_points(&[json!({"id": "a", "vector": [0.0, 0.0, 0.0], "payload": {}})]).await.is_err());
+        assert_eq!(hits.load(Ordering::SeqCst), 0, "the redirect target was sent a request");
     }
 
     /// PA-37: a file's points go up in batches, and only then are the
