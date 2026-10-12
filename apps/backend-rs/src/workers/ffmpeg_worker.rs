@@ -730,6 +730,11 @@ impl ConversionManager {
         let output_format = crate::common::ffmpeg::output_format_args(format)
             .ok_or_else(|| format!("no output format for .{format}"))?;
         let mut cmd = crate::common::ffmpeg::ffmpeg();
+        if hw.is_some() {
+            // The hardware decoder opens the GPU's nodes; a software
+            // conversion has no use for them (security-review-2026-10-12.md SE-40).
+            cmd.with_gpu();
+        }
         // Errors only, and no statistics line: the failure is the end of
         // stderr (the job reports the last line of it), and what it writes
         // otherwise grows with the length of the video (SD-18).
@@ -1018,6 +1023,21 @@ mod tests {
     use super::requires_single_frame_image_output;
     use std::collections::HashMap;
     use std::sync::Arc;
+
+    /// SE-40: a conversion asks for the GPU only when it is a hardware one;
+    /// a software conversion has no use for the GPU's nodes.
+    #[test]
+    fn only_a_hardware_conversion_asks_for_the_gpu() {
+        use crate::common::hwaccel::FfmpegHwAccel;
+        let dir = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "rag-se40-ffmpeg").unwrap();
+        let source = dir.path().join("source.mp4");
+        std::fs::write(&source, b"not a video").unwrap();
+        let target = std::fs::File::create(dir.path().join("target.mp4")).unwrap();
+        let build = |hw| super::ConversionManager::build_ffmpeg_command(source.to_str().unwrap(), &target, "mp4", None, hw).unwrap();
+        assert!(!build(None).uses_gpu());
+        assert!(build(Some(FfmpegHwAccel::Cuda)).uses_gpu());
+        assert!(build(Some(FfmpegHwAccel::Vaapi)).uses_gpu());
+    }
 
     /// PA-99: cancelling a running conversion stops ffmpeg and removes what
     /// it had written. (A small source: the suite runs time-limited sandbox

@@ -18,14 +18,14 @@
 | 3 | 公開共有 | 6 | 6 |
 | 4 | 写真 | 8 | 8 |
 | 5 | 応答のキャッシュ指示 | 3 | 3 |
-| 6 | 変換器・子プロセス・AI サービスの分離 | 8 | 1 |
+| 6 | 変換器・子プロセス・AI サービスの分離 | 8 | 2 |
 | 7 | Collabora と Caddy | 3 | 0 |
 | 8 | AI チャットと RAG | 8 | 0 |
 | 9 | AI サービスの応答の読み | 3 | 0 |
 | 10 | 容量・共同編集・アーカイブ | 6 | 0 |
 | 11 | クライアント (SPA・モバイル) | 9 | 0 |
 | 12 | ビューアの負荷 | 7 | 0 |
-| 計 | | 79 | 36 |
+| 計 | | 79 | 37 |
 
 ## 進め方
 
@@ -176,7 +176,7 @@
 | SE | 区分 | 直し方 | 状態 |
 | --- | --- | --- | --- |
 | SE-39 | 要確認 | 共通部品 6。変換器の MountPlan で CLONE_NEWIPC と /dev/mqueue の張り直しを足し、/run・/dev の下の 1777 のディレクトリも覆う | ✅ |
-| SE-40 | 要確認 | 共通部品 6。Converter に GPU を明示する指定 (with_gpu) を足し、指定の無い変換器は私有の最小の /dev で動かして video・render も外す。GPU を明示するのは ffmpeg のハードウェア変換・hwaccel の探査・realesrgan だけ | ⬜ |
+| SE-40 | 要確認 | 共通部品 6。Converter に GPU を明示する指定 (with_gpu) を足し、指定の無い変換器は私有の最小の /dev で動かして video・render も外す。GPU を明示するのは ffmpeg のハードウェア変換・hwaccel の探査・realesrgan だけ | ✅ |
 | SE-41 | 要確認 | 共通部品 6。stdio の MCP サーバーを私有の /dev で起動する (PrivateDevices=yes の一時ユニットか、setpriv の前の私有のマウント名前空間) | ⬜ |
 | SE-42 | 要確認 | AI の編集・削除のバックアップの置き場を、object のプールが無い構成でもデータディレクトリの下にする。prepare_private_dir と O_NOFOLLOW・O_EXCL で確かめてから書く | ⬜ |
 | SE-43 | 要確認 | rag_index_worker の BackendClient::new に `redirect(Policy::none())` を足す | ⬜ |

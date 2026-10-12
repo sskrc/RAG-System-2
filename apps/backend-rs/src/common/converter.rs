@@ -10,7 +10,11 @@
 //! each one starts here, and runs
 //!
 //! - as the converter user ([`CONVERTER_USER`], made by the setup), with that
-//!   user's groups (video / render for the GPU) and `no_new_privs`;
+//!   user's groups (video / render for the GPU) and `no_new_privs`; the
+//!   groups and the container's `/dev` (the GPU's nodes, which the setup
+//!   leaves open to every uid) only for a converter that asks for the GPU
+//!   ([`Converter::with_gpu`], security-review-2026-10-12.md SE-40): the
+//!   others have a `/dev` of their own and none of those groups;
 //! - with an emptied environment: a fixed `PATH`, the locale, the GPU
 //!   runtimes' variables, and `HOME` / `TMPDIR` in its workspace;
 //! - with none of this process's descriptors but the ones handed to it;
@@ -165,7 +169,8 @@ fn is_pool_uid(uid: u32) -> bool {
 
 /// `base` (the converter user, with its groups) as `uid`: its own group
 /// `uid` in place of the converter user's, the rest of the groups (video /
-/// render for the GPU) kept.
+/// render for the GPU) kept for a converter that uses the GPU
+/// ([`Converter::with_gpu`]); the others drop them in [`enter`].
 fn as_run_uid(base: &Identity, uid: u32) -> Identity {
     match base {
         Identity::Become { gid, groups, .. } => {
@@ -474,13 +479,16 @@ fn split_cgroup(base: &Path) -> io::Result<File> {
 /// gets a mount namespace and an IPC namespace of its own when `mounts` is
 /// given (the FUSE mount and the data directory out of sight, its workspace
 /// for `/tmp`, SD-15 and SD-21; no IPC shared with the backend, SE-39), the identity is dropped for good, no exec can gain privileges, and
-/// the system calls in `seccomp` are refused from here on (SD-61).
+/// the system calls in `seccomp` are refused from here on (SD-61). Unless
+/// `gpu` is set (when the child starts: [`Converter::with_gpu`]) it has a
+/// `/dev` of its own, and the groups it keeps are its own alone (SE-40).
 fn enter(
     become_: Option<&(u32, u32, Vec<u32>)>,
     network: Option<RawFd>,
     cgroup: Option<RawFd>,
     mounts: Option<&crate::common::converter_sandbox::MountPlan>,
     seccomp: Option<&[libc::sock_filter]>,
+    gpu: &std::sync::atomic::AtomicBool,
 ) -> io::Result<()> {
     if let Some(cgroup) = cgroup {
         // "0": the writer itself. Before anything it could start.
@@ -505,9 +513,12 @@ fn enter(
     if let Some(mounts) = mounts {
         // While still root: a mount needs the privilege the converter is
         // about to drop.
-        mounts.enter()?;
+        mounts.enter(gpu.load(std::sync::atomic::Ordering::Relaxed))?;
     }
     if let Some((uid, gid, groups)) = become_ {
+        // The groups that open the GPU (video, render) are only for a
+        // converter that uses it.
+        let groups: &[u32] = if gpu.load(std::sync::atomic::Ordering::Relaxed) { groups } else { std::slice::from_ref(gid) };
         // SAFETY: plain system calls; `groups` was allocated before the fork.
         unsafe {
             check(libc::setgroups(groups.len(), groups.as_ptr()))?;
@@ -535,17 +546,20 @@ fn enter(
 /// runs itself (`rm`, `kill`) in the host's mounts: they run on no file of
 /// a user's, and `/` is not a workspace to bind.
 fn confined_command(program: &OsStr, identity: &Identity, directory: &Path) -> std::process::Command {
-    confined_command_in(program, identity, directory, false, false)
+    confined_command_in(program, identity, directory, false, false, &Arc::default())
 }
 
 /// [`confined_command`] for a converter, `contained`: in a mount namespace
-/// of its own too, when this process is root.
+/// of its own too, when this process is root. `gpu` is read when it starts:
+/// set, it keeps the container's `/dev` and the converter user's groups; not,
+/// it has a `/dev` of its own and no group but its own (SE-40).
 fn confined_command_in(
     program: &OsStr,
     identity: &Identity,
     directory: &Path,
     network: bool,
     contained: bool,
+    gpu: &Arc<std::sync::atomic::AtomicBool>,
 ) -> std::process::Command {
     let mut command = std::process::Command::new(program);
     command.env_clear();
@@ -576,8 +590,9 @@ fn confined_command_in(
     // helpers (`rm`, `kill`) that this module runs itself.
     let seccomp = contained.then(crate::common::converter_sandbox::seccomp::filter);
     // SAFETY: `enter` makes system calls only, and allocates nothing.
+    let gpu = gpu.clone();
     unsafe {
-        command.pre_exec(move || enter(become_.as_ref(), netns, cgroup, mounts.as_ref(), seccomp));
+        command.pre_exec(move || enter(become_.as_ref(), netns, cgroup, mounts.as_ref(), seccomp, &gpu));
     }
     command
 }
@@ -917,6 +932,8 @@ pub struct Converter {
     failed: Option<io::Error>,
     /// The most it may write to stdout (SC-14).
     stdout_max: usize,
+    /// Whether it uses the GPU ([`Converter::with_gpu`]); read by the child.
+    gpu: Arc<std::sync::atomic::AtomicBool>,
     /// Set when it runs through the broker: the rest but `failed` and
     /// `stdout_max` is not used then.
     brokered: Option<Box<Brokered>>,
@@ -960,11 +977,13 @@ impl Converter {
                 Err(error) => return Self::failed(program, error),
             },
         };
+        let gpu = Arc::default();
         Self {
-            command: confined_command_in(program.as_ref(), &workspace.identity, workspace.path(), true, true),
+            command: confined_command_in(program.as_ref(), &workspace.identity, workspace.path(), true, true, &gpu),
             workspace: Some(workspace),
             failed: None,
             stdout_max: crate::common::process::DEFAULT_STDOUT_MAX,
+            gpu,
             brokered: None,
         }
     }
@@ -975,11 +994,13 @@ impl Converter {
         if broker().is_some() {
             return Self::failed(program, io::Error::other("a shared workspace does not cross the converter broker"));
         }
+        let gpu = Arc::default();
         Self {
-            command: confined_command_in(program.as_ref(), &workspace.identity, workspace.path(), false, true),
+            command: confined_command_in(program.as_ref(), &workspace.identity, workspace.path(), false, true, &gpu),
             workspace: Some(workspace.clone()),
             failed: None,
             stdout_max: crate::common::process::DEFAULT_STDOUT_MAX,
+            gpu,
             brokered: None,
         }
     }
@@ -1000,6 +1021,7 @@ impl Converter {
             workspace: None,
             failed: None,
             stdout_max: crate::common::process::DEFAULT_STDOUT_MAX,
+            gpu: Arc::default(),
             brokered: Some(Box::new(Brokered {
                 socket: socket.to_path_buf(),
                 job: Job { request: Request { program: name.clone(), env, ..Request::default() }, ..Job::default() },
@@ -1021,6 +1043,7 @@ impl Converter {
             workspace: None,
             failed: Some(error),
             stdout_max: crate::common::process::DEFAULT_STDOUT_MAX,
+            gpu: Arc::default(),
             brokered: None,
         }
     }
@@ -1065,6 +1088,29 @@ impl Converter {
     /// What [`Self::limit_stdout`] set.
     pub fn stdout_max(&self) -> usize {
         self.stdout_max
+    }
+
+    /// This converter uses the GPU: it keeps the container's `/dev` (the
+    /// GPU's nodes) and the converter user's groups (video / render), which
+    /// every other converter is without (it has a `/dev` of its own, and no
+    /// group but its own). The setup leaves the GPU's nodes open to every
+    /// uid, and the GPU is the AI services' too, so only what needs it asks:
+    /// ffmpeg's hardware conversion and the probe that decides for it, and
+    /// the upscaler (security-review-2026-10-12.md SE-40). Not through the
+    /// broker, whose units have no devices.
+    pub fn with_gpu(&mut self) -> &mut Self {
+        if self.brokered.is_some() {
+            self.fail(io::Error::other("a converter that uses the GPU does not run through the converter broker"));
+        } else {
+            self.gpu.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        self
+    }
+
+    /// Whether [`Converter::with_gpu`] was called.
+    #[cfg(test)]
+    pub(crate) fn uses_gpu(&self) -> bool {
+        self.gpu.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// The most address space the converter may map (`RLIMIT_AS`), for a
@@ -2157,6 +2203,95 @@ if mode == "remove":
             assert!(left_on_the_host.contains(&format!("{what} False")), "{what} outlived the converter on the host: {left_on_the_host}");
             assert!(sees_the_hosts.contains(&format!("{what} False")), "the converter saw the host's {what}: {sees_the_hosts}");
         }
+    }
+
+    /// What a converter prints of its `/dev` (the names in it, one per line),
+    /// of its groups (`id -G`), and of what it can do with the devices it
+    /// is meant to have, run in `workspace` as the test's own view says.
+    fn dev_and_groups(workspace: &Arc<Workspace>, gpu: bool) -> (Vec<String>, Vec<u32>) {
+        let mut command = Converter::in_workspace("sh", workspace);
+        if gpu {
+            command.with_gpu();
+        }
+        command.args([
+            "-c",
+            "ls -A1 /dev; echo ---; id -G; echo ---; \
+             test \"$(head -c 8 /dev/urandom | wc -c)\" = 8 && echo urandom-ok; \
+             test \"$(head -c 8 /dev/zero | wc -c)\" = 8 && echo zero-ok; \
+             printf x > /dev/null && echo null-ok; \
+             test \"$(readlink /dev/stdout)\" = /proc/self/fd/1 && echo links-ok; \
+             printf kept > /dev/shm/in-dev-shm && echo shm-ok; \
+             ls /dev/fd > /dev/null && echo fd-ok",
+        ]);
+        let output = command.run_blocking(LIMIT).unwrap();
+        assert!(output.status.success(), "{}", text(&output));
+        let printed = String::from_utf8_lossy(&output.stdout).to_string();
+        let parts: Vec<&str> = printed.split("---\n").collect();
+        assert_eq!(parts.len(), 3, "{printed}{}", text(&output));
+        let names = parts[0].lines().map(str::to_string).collect();
+        let mut groups: Vec<u32> = parts[1].split_whitespace().map(|group| group.parse().unwrap()).collect();
+        groups.sort_unstable();
+        for worked in ["urandom-ok", "zero-ok", "null-ok", "links-ok", "shm-ok", "fd-ok"] {
+            assert!(parts[2].lines().any(|line| line == worked), "{worked} in {printed}");
+        }
+        assert_eq!(workspace.read("in-dev-shm", 16).unwrap(), b"kept", "/dev/shm is the workspace");
+        (names, groups)
+    }
+
+    /// SE-40: a converter that says nothing of a GPU runs with a `/dev` of
+    /// its own, which holds only what every tool needs (null, zero, full,
+    /// random, urandom, tty, the links for the descriptors, and `/dev/shm`,
+    /// which is its workspace), not the GPU's nodes (`/dev/dri`, `/dev/nvidia*`,
+    /// `/dev/kfd`) that the setup makes world-writable, nor the rest of the
+    /// container's; and it is in none of the converter user's groups but its
+    /// own (video and render are the ones that open the GPU). One that asks
+    /// for the GPU ([`Converter::with_gpu`]: ffmpeg's hardware conversion, its
+    /// probe, the upscaler) has the container's `/dev` and the groups as
+    /// before.
+    #[test]
+    fn a_converter_without_a_gpu_has_a_dev_of_its_own() {
+        use crate::common::converter_sandbox::{scratch_places, with_test_view, Hidden};
+        if !root() {
+            return;
+        }
+        // A group the tests' user is not in, standing for video and render.
+        const GPU_GROUP: u32 = 4242;
+        let Identity::Become { uid, gid, mut groups } = identity().unwrap() else { unreachable!("root") };
+        groups.push(GPU_GROUP);
+        groups.sort_unstable();
+        let host: Vec<String> = std::fs::read_dir("/dev").unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().to_string()).collect();
+        // What a GPU, the FUSE device and the console are, if this container has them.
+        let not_for_everyone: Vec<&str> =
+            ["dri", "kfd", "nvidia0", "nvidiactl", "nvidia-uvm", "nvidia-modeset", "fuse", "console", "ptmx", "pts", "mapper", "zfs"]
+                .into_iter()
+                .filter(|name| host.iter().any(|have| have == name))
+                .collect();
+        assert!(!not_for_everyone.is_empty(), "this container has none of the devices to look for: {host:?}");
+        let (plain, with_gpu) = with_test_view(Hidden::default(), scratch_places(), || {
+            let workspace = Workspace::create(Identity::Become { uid, gid, groups: groups.clone() }).unwrap();
+            let own = workspace.identity.owner();
+            let plain = dev_and_groups(&workspace, false);
+            assert_eq!(plain.1, vec![own], "the groups of a converter with no GPU");
+            let with_gpu = dev_and_groups(&workspace, true);
+            let mut expected = groups.iter().copied().filter(|group| *group != gid).collect::<Vec<_>>();
+            expected.push(own);
+            expected.sort_unstable();
+            assert_eq!(with_gpu.1, expected, "a converter with a GPU keeps the converter user's groups");
+            (plain.0, with_gpu.0)
+        });
+        let allowed = ["null", "zero", "full", "random", "urandom", "tty", "fd", "stdin", "stdout", "stderr", "shm", "mqueue"];
+        for name in &plain {
+            assert!(allowed.contains(&name.as_str()), "{name} is in a converter's /dev: {plain:?}");
+        }
+        for name in ["null", "zero", "urandom", "shm"] {
+            assert!(plain.iter().any(|have| have == name), "{name} is missing from {plain:?}");
+        }
+        for name in &not_for_everyone {
+            assert!(!plain.iter().any(|have| have == name), "{name} is in a converter's /dev: {plain:?}");
+            assert!(with_gpu.iter().any(|have| have == name), "{name} is gone from a converter's /dev that asks for the GPU: {with_gpu:?}");
+        }
+        // The host's own /dev is as it was.
+        assert!(not_for_everyone.iter().all(|name| Path::new("/dev").join(name).exists()));
     }
 
     /// The mounts a converter is given are enough for the tools to work in:

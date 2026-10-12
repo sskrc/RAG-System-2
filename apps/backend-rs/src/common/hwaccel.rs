@@ -39,6 +39,8 @@ const DEVICE_PROBE_LIMIT: std::time::Duration = std::time::Duration::from_secs(3
 /// what the conversion needs (security-review-2026-10-06.md SR-44).
 fn device_works(init_args: &[&str]) -> bool {
     let mut command = crate::common::ffmpeg::ffmpeg();
+    // The one thing here that has to reach the GPU (security-review-2026-10-12.md SE-40).
+    command.with_gpu();
     command
         .args(["-hide_banner", "-v", "error"])
         .args(init_args)
@@ -75,4 +77,46 @@ pub fn ffmpeg_hwaccel() -> Option<FfmpegHwAccel> {
         }
         detected
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// SE-40: the probe is a converter that asks for the GPU: in a mount
+    /// namespace of its own, where a converter without it has a `/dev` with no
+    /// GPU in it, it finds what ffmpeg finds as root (and a converter that
+    /// does not ask is shown not to).
+    #[test]
+    fn the_probe_reaches_the_gpu_a_converter_without_one_does_not() {
+        use crate::common::converter_sandbox::{scratch_places, with_test_view, Hidden};
+        // SAFETY: no arguments.
+        if unsafe { libc::geteuid() } != 0 || !crate::common::converter::installed("ffmpeg") {
+            crate::common::converter::skipped("not root, or no ffmpeg");
+            return;
+        }
+        let args = ["-init_hw_device", "cuda=probe"];
+        let direct = std::process::Command::new("ffmpeg")
+            .args(["-hide_banner", "-v", "error"])
+            .args(args)
+            .args(crate::common::ffmpeg::generated_input_args("color=black:s=64x64:d=0.05"))
+            .args(["-frames:v", "1", "-f", "null", "-"])
+            .output()
+            .is_ok_and(|output| output.status.success());
+        if !direct {
+            crate::common::converter::skipped("ffmpeg has no CUDA here, even as root");
+            return;
+        }
+        let (probe, without) = with_test_view(Hidden::default(), scratch_places(), || {
+            let mut plain = crate::common::ffmpeg::ffmpeg();
+            plain
+                .args(["-hide_banner", "-v", "error"])
+                .args(args)
+                .args(crate::common::ffmpeg::generated_input_args("color=black:s=64x64:d=0.05"))
+                .args(["-frames:v", "1", "-f", "null", "-"]);
+            (device_works(&args), plain.run_blocking(DEVICE_PROBE_LIMIT).is_ok_and(|output| output.status.success()))
+        });
+        assert!(probe, "the probe does not reach the GPU");
+        assert!(!without, "a converter that does not ask for the GPU reached it");
+    }
 }

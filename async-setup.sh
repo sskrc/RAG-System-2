@@ -5211,14 +5211,18 @@ EOF
   # the way to it, here and in the backend) is 0755 for Samba and the host's
   # users. No mount namespace for the backend itself: the FUSE mount it makes
   # has to be seen by everyone (security-review-2026-10-06.md SR-16). The
-  # converters it starts on uploaded files run with rag-convert's groups,
-  # handed the files as descriptors, with a workspace of their own each
-  # (ensure_converter_user, SR-44), as a uid of that workspace's own above
-  # 3000000 (no account: root may become it; security-review-2026-10-07.md
-  # SC-12), and each in a mount namespace of its own: the FUSE mount's parent,
-  # the data directory and the storage are covered, and the workspace is its
-  # /tmp, /var/tmp and /dev/shm (common/converter_sandbox.rs,
-  # security-review-2026-10-10.md SD-15, SD-21).
+  # converters it starts on uploaded files are handed the files as
+  # descriptors, with a workspace of their own each (ensure_converter_user,
+  # SR-44), as a uid of that workspace's own above 3000000 (no account: root
+  # may become it; security-review-2026-10-07.md SC-12), and each in a mount
+  # namespace of its own: the FUSE mount's parent, the data directory and the
+  # storage are covered, and the workspace is its /tmp, /var/tmp and /dev/shm
+  # (common/converter_sandbox.rs, security-review-2026-10-10.md SD-15, SD-21).
+  # Only a converter that uses the GPU (ffmpeg's hardware conversion and its
+  # probe, the upscaler) keeps rag-convert's groups (video, render) and the
+  # container's /dev, where the GPU's nodes are open to every uid; the others
+  # have a /dev of their own and no group but their own
+  # (security-review-2026-10-12.md SE-40).
   cat >/etc/systemd/system/rag-backend.service <<EOF
 [Unit]
 Description=RAG System Backend

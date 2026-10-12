@@ -20,9 +20,9 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 | high | 0 | — |
 | medium | 1 | 確定。人物の名前の可視性、チャットの Mermaid の外部画像 |
 | low | 4 | 確定。共有とパスの漏れ、資材の参照、ビューアの解析 3 件 (EAGLE・KiCad・VCD) |
-| 要確認 | 39 | needs_validation。深刻度は付けていない |
+| 要確認 | 38 | needs_validation。深刻度は付けていない |
 
-未修正は 44 件。ほかに、反証したもの 2 件がある (末尾の節)。
+未修正は 43 件。ほかに、反証したもの 2 件がある (末尾の節)。
 
 確定は、サンドボックスで判定の式・SQL・ビューアの解析関数を動かして、起きることを観測したものだけ。
 手掛かり (needs_validation) は深刻度を付けていない。ソースでは欠陥と読めるが、決め手が手元の外 (Rust の実行・配備の設定・ブラウザ・上流の挙動) にあるもの。
@@ -198,17 +198,6 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
   - rag-ai のユニットのどれか (PIL・OpenCV・onnxruntime・torch・yomitoku・whisper.cpp) が細工ファイルで任意コード実行に至ることが前提で、これはソースからは示せない (セットアップ自身の脅威モデル async-setup.sh:4816-4817 と SD-61 は想定している)。
   - systemd 257 以上が描いたユニット (ユニットごとのマウント名前空間と ProtectProc=invisible の /proc、SystemCallFilter=@system-service、RestrictNamespaces=yes) のもとで、rag-face.service の中のプロセスが rag-llama-embedding.service の主プロセスにシグナルを送り、RestartSec=5 より先に 127.0.0.1:6900 を取れることは観測していない。
   - 本物の llama-server (b10087) が落ちたあとの再起動の失敗の仕方 (EADDRINUSE で終わり、Restart=always で 5 秒ごとに起動し直し続けるか) と、そのときにバックエンドと索引ワーカーが成り代わった相手の応答を採り続けることは、実機のバイナリでしか確かめられない。
-
-### SE-40 バックエンドが自分で起動する変換器は、GPU を使わないもの (ffprobe・exiftool・ImageMagick・yt-dlp など) でも、コンテナの /dev と mode=0666 で付けた GPU ノードをそのまま開ける (同じ変換器を動かす仲介側の rag-convert@ は PrivateDevices=yes)
-
-- 領域: 同じ機械の上の分離
-- 経路: `apps/backend-rs/src/api/upload.rs:166` → `async-setup.sh:568`
-- 根: converter_sandbox.rs の NEEDED (57-74 行) に "/dev" がある (69 行)。
-- 決め手 (手元で確かめられなかったこと):
-  - ドライバの挙動。
-  - ドライバの欠陥。
-  - 配備先の GPU。
-  - 実行時の確認。
 
 ### SE-41 stdio MCP サーバーは setpriv で rag-mcp に降りるだけで /dev を私有にせず、セットアップが 0666 で付けた GPU ノードを開ける権限が残る
 

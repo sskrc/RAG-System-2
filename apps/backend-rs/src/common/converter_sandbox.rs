@@ -28,8 +28,18 @@
 //! (`CLONE_NEWIPC`, and `/dev/mqueue` mounted again from it), which goes when
 //! the converter does; and the other world-writable directories in `/run` and
 //! `/dev` (`/run/lock`) are covered by the workspace like `/tmp`. This is
-//! `PrivateIPC=` and `PrivateTmp=` of the unit; the converters' private
-//! `/dev` (SE-40) is the next of them.
+//! `PrivateIPC=` and `PrivateTmp=` of the unit.
+//!
+//! And the devices (SE-40). The setup attaches the GPU to the container with
+//! its nodes open to every uid (`/dev/dri`, `/dev/nvidia*`, `/dev/kfd`), and
+//! the GPU is the AI services' too, so a converter that does not use it (the
+//! probes, ImageMagick, exiftool, yt-dlp, ffmpeg without the hardware
+//! conversion) has a `/dev` of its own: a tmpfs with the nodes every tool
+//! opens (`null`, `zero`, `full`, `random`, `urandom`, `tty`), the links for
+//! the descriptors, and `/dev/shm` as the workspace. This is
+//! `PrivateDevices=yes`; only a converter that says it uses the GPU
+//! ([`crate::common::converter::Converter::with_gpu`]) keeps the container's
+//! `/dev`.
 //!
 //! The converters also lose the system calls that make a new user namespace,
 //! and the ones the kernel's recent holes came through ([`seccomp`], SD-61).
@@ -60,6 +70,19 @@ static HIDDEN: RwLock<Hidden> = RwLock::new(Hidden { dirs: Vec::new(), files: Ve
 /// The places a converter writes in as if they were the host's: its
 /// workspace is bound over each.
 const SCRATCH_PLACES: [&CStr; 3] = [c"/tmp", c"/var/tmp", c"/dev/shm"];
+
+/// What a converter that does not use the GPU keeps of `/dev` (SE-40): the
+/// device nodes (bound from the container's), the links for the descriptors,
+/// and the directories its `/dev/shm` (the workspace) and `/dev/mqueue` (its
+/// own queues) are mounted on. Nothing else of the container's is in it.
+const DEV: &CStr = c"/dev";
+const DEV_NODES: [&str; 6] = ["null", "zero", "full", "random", "urandom", "tty"];
+const DEV_LINKS: [(&CStr, &str); 4] =
+    [(c"/proc/self/fd", "fd"), (c"/proc/self/fd/0", "stdin"), (c"/proc/self/fd/1", "stdout"), (c"/proc/self/fd/2", "stderr")];
+const DEV_DIRS: [&str; 2] = ["shm", "mqueue"];
+/// Where the private `/dev` is put together, in the workspace, before it is
+/// moved over `/dev`; the (empty) directory is removed after.
+const DEV_HOLDER: &str = ".rag-dev";
 
 /// Where the converters' POSIX message queues are listed: mounted again, in
 /// the converter's own mount namespace, from its own IPC namespace.
@@ -280,7 +303,7 @@ fn mount_namespaces_work() -> bool {
         .join()
         .unwrap_or_else(|_| Err(io::Error::other("the thread trying it panicked")));
         if let Err(error) = &tried {
-            tracing::error!(%error, "a mount namespace and an IPC namespace for the converters cannot be made; they run in the backend's mounts, where /mnt/rag, the data directory and /tmp show, and share its IPC");
+            tracing::error!(%error, "a mount namespace and an IPC namespace for the converters cannot be made; they run in the backend's mounts, where /mnt/rag, the data directory, /tmp and the GPU's nodes in /dev show, and share its IPC");
         }
         tried.is_ok()
     })
@@ -304,6 +327,78 @@ pub(crate) fn scratch_places() -> Vec<PathBuf> {
     SCRATCH_PLACES.iter().map(|place| PathBuf::from(std::ffi::OsStr::from_bytes(place.to_bytes()))).collect()
 }
 
+/// A `/dev` of its own for a converter that does not use the GPU, worked out
+/// before the fork (SE-40).
+struct PrivateDev {
+    holder: CString,
+    /// Each node's path in the container, and where it goes in the holder.
+    nodes: Vec<(CString, CString)>,
+    links: Vec<(&'static CStr, CString)>,
+    dirs: Vec<CString>,
+}
+
+impl PrivateDev {
+    fn for_workspace(workspace: &Path) -> Option<PrivateDev> {
+        let cstring = |path: &Path| CString::new(path.as_os_str().as_bytes()).ok();
+        let holder = workspace.join(DEV_HOLDER);
+        let dev = Path::new(std::ffi::OsStr::from_bytes(DEV.to_bytes()));
+        Some(PrivateDev {
+            holder: cstring(&holder)?,
+            nodes: DEV_NODES.iter().map(|name| Some((cstring(&dev.join(name))?, cstring(&holder.join(name))?))).collect::<Option<_>>()?,
+            links: DEV_LINKS.iter().map(|(target, name)| Some((*target, cstring(&holder.join(name))?))).collect::<Option<_>>()?,
+            dirs: DEV_DIRS.iter().map(|name| cstring(&holder.join(name))).collect::<Option<_>>()?,
+        })
+    }
+
+    /// Put the tmpfs together in the holder, then move it over `/dev`. The
+    /// nodes are bound while the container's `/dev` is still in view. System
+    /// calls only.
+    ///
+    /// # Safety
+    /// Only in the child, in its own mount namespace.
+    unsafe fn enter(&self) -> io::Result<()> {
+        let check = |result: libc::c_int| if result == -1 { Err(io::Error::last_os_error()) } else { Ok(()) };
+        // SAFETY (the whole body): the calls read the NUL-terminated strings
+        // given, which live as long as the plan.
+        unsafe {
+            match check(libc::mkdir(self.holder.as_ptr(), 0o700)) {
+                Err(error) if error.raw_os_error() == Some(libc::EEXIST) => {}
+                other => other?,
+            }
+            check(libc::mount(
+                c"tmpfs".as_ptr(),
+                self.holder.as_ptr(),
+                c"tmpfs".as_ptr(),
+                libc::MS_NOSUID | libc::MS_NOEXEC,
+                c"mode=0755,size=64k,nr_inodes=64".as_ptr().cast(),
+            ))?;
+            for dir in &self.dirs {
+                check(libc::mkdir(dir.as_ptr(), 0o755))?;
+            }
+            for (node, at) in &self.nodes {
+                let made = libc::open(at.as_ptr(), libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC, 0o600 as libc::c_uint);
+                check(made)?;
+                libc::close(made);
+                if let Err(error) = check(libc::mount(node.as_ptr(), at.as_ptr(), std::ptr::null(), libc::MS_BIND, std::ptr::null())) {
+                    // A node the container does not have is not one here: no
+                    // empty file in its place.
+                    libc::unlink(at.as_ptr());
+                    if error.raw_os_error() != Some(libc::ENOENT) {
+                        return Err(error);
+                    }
+                }
+            }
+            for (target, at) in &self.links {
+                check(libc::symlink(target.as_ptr(), at.as_ptr()))?;
+            }
+            check(libc::mount(self.holder.as_ptr(), DEV.as_ptr(), std::ptr::null(), libc::MS_MOVE, std::ptr::null()))?;
+            // What is left of the holder is an empty directory in the workspace.
+            libc::rmdir(self.holder.as_ptr());
+        }
+        Ok(())
+    }
+}
+
 /// What the child does about mounts, worked out before the fork (the child
 /// may make system calls only).
 pub(crate) struct MountPlan {
@@ -313,6 +408,8 @@ pub(crate) struct MountPlan {
     /// Where the workspace is bound: the scratch places, then the other
     /// directories anyone may write (SE-39).
     places: Vec<CString>,
+    /// The `/dev` of a converter that does not use the GPU (SE-40).
+    private_dev: Option<PrivateDev>,
 }
 
 impl MountPlan {
@@ -335,15 +432,17 @@ impl MountPlan {
             cover_files: hidden.files.iter().filter_map(|file| cstring(file)).collect(),
             workspace: cstring(workspace)?,
             places: places.iter().chain(&writable).filter_map(|place| cstring(place)).collect(),
+            private_dev: Some(PrivateDev::for_workspace(workspace)?),
         })
     }
 
     /// In the child, still root, before the identity is dropped: a mount
     /// namespace of its own with nothing shared back, and an IPC namespace of
-    /// its own (SE-39), what is hidden covered, the workspace over the scratch
-    /// places and the other directories anyone may write, and the message
-    /// queues listed from its own IPC namespace. System calls only.
-    pub(crate) fn enter(&self) -> io::Result<()> {
+    /// its own (SE-39), a `/dev` of its own unless it uses the GPU `gpu`
+    /// (SE-40), what is hidden covered, the workspace over the scratch places
+    /// and the other directories anyone may write, and the message queues
+    /// listed from its own IPC namespace. System calls only.
+    pub(crate) fn enter(&self, gpu: bool) -> io::Result<()> {
         let check = |result: libc::c_int| if result == -1 { Err(io::Error::last_os_error()) } else { Ok(()) };
         // A path that is not there (or not what it was when the plan was
         // made) is not an error: there is nothing to cover.
@@ -353,6 +452,11 @@ impl MountPlan {
         unsafe {
             check(libc::unshare(libc::CLONE_NEWNS | libc::CLONE_NEWIPC))?;
             check(libc::mount(std::ptr::null(), c"/".as_ptr(), std::ptr::null(), libc::MS_REC | libc::MS_PRIVATE, std::ptr::null()))?;
+            // Before the places are bound: the workspace's path is still in
+            // view, and `/dev/shm` is made here to be bound over.
+            if let (false, Some(dev)) = (gpu, &self.private_dev) {
+                dev.enter()?;
+            }
             for dir in &self.cover_dirs {
                 let covered = check(libc::mount(
                     c"tmpfs".as_ptr(),

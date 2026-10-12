@@ -423,6 +423,17 @@ fn binary_device_mode(policy: &str) -> DeviceMode {
     }
 }
 
+/// The upscaler as a converter in `workspace`. It is one of the few that use
+/// the GPU (the container's `/dev`, the video and render groups), unless it
+/// is asked to run on the CPU (security-review-2026-10-12.md SE-40).
+fn upscaler(binary: &str, workspace: &Arc<Workspace>, device_mode: DeviceMode) -> Converter {
+    let mut command = Converter::in_workspace(binary, workspace);
+    if device_mode == DeviceMode::Auto {
+        command.with_gpu();
+    }
+    command
+}
+
 fn binary_device_arg(mode: DeviceMode) -> Option<&'static str> {
     match mode {
         DeviceMode::Auto => None,
@@ -1234,7 +1245,7 @@ impl ImageUpscaleManager {
             job.tile_cols = None;
         });
 
-        let mut command = Converter::in_workspace(&config.binary, workspace);
+        let mut command = upscaler(&config.binary, workspace, device_mode);
         command
             .arg("-v")
             .arg("-i")
@@ -1620,6 +1631,67 @@ mod tests {
         )
         .await
         .unwrap();
+        let upscaled = image::open(&output).unwrap();
+        assert_eq!((upscaled.width(), upscaled.height()), (16, 12));
+    }
+
+    /// SE-40: the upscaler is a converter that asks for the GPU (the
+    /// container's `/dev`, the video and render groups), unless it is told to
+    /// run on the CPU.
+    #[test]
+    fn the_upscaler_asks_for_the_gpu_unless_it_runs_on_the_cpu() {
+        let workspace = Workspace::new().unwrap();
+        assert!(upscaler("realesrgan", &workspace, DeviceMode::Auto).uses_gpu());
+        assert!(!upscaler("realesrgan", &workspace, DeviceMode::Cpu).uses_gpu());
+    }
+
+    /// SE-40: in a mount namespace of its own (a test's own view), where a
+    /// converter that does not ask for the GPU has a `/dev` without it, the
+    /// model still runs: it asks for the GPU, and gets the container's `/dev`
+    /// and the groups it had before. (Not the CPU mode: this binary answers
+    /// `-g -1` with "invalid gpu device" whatever the `/dev` is.)
+    #[test]
+    fn the_model_runs_in_the_mounts_it_is_given() {
+        use crate::common::converter_sandbox::{scratch_places, with_test_view, Hidden};
+        use std::os::unix::fs::PermissionsExt;
+        // SAFETY: no arguments.
+        if unsafe { libc::geteuid() } != 0 {
+            crate::common::converter::skipped("not root, so there is no mount namespace");
+            return;
+        }
+        let config = build_runtime_config();
+        if !Path::new(&config.binary).is_file() {
+            crate::common::converter::skipped(&format!("{} is not installed", config.binary));
+            return;
+        }
+        let dir = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "rag-upscale-dev").unwrap();
+        let source = dir.path().join("source.png");
+        image::RgbImage::from_fn(8, 6, |x, y| image::Rgb([(x * 30) as u8, (y * 40) as u8, 90])).save(&source).unwrap();
+        let input = dir.path().join("input.png");
+        assert!(prepare_upscale_input(&source, "source.png", &input).is_ok());
+        for path in [&source, &input] {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        let output = dir.path().join("output.png");
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        with_test_view(Hidden::default(), scratch_places(), || {
+            let workspace = model_workspace(&input).unwrap();
+            let jobs = Arc::new(Mutex::new(HashMap::new()));
+            runtime
+                .block_on(ImageUpscaleManager::run_realesrgan_attempt(
+                    &jobs,
+                    "test",
+                    &workspace,
+                    output.clone(),
+                    "realesr-animevideov3",
+                    2,
+                    0,
+                    DeviceMode::Auto,
+                    &config,
+                ))
+                .unwrap();
+        });
         let upscaled = image::open(&output).unwrap();
         assert_eq!((upscaled.width(), upscaled.height()), (16, 12));
     }
