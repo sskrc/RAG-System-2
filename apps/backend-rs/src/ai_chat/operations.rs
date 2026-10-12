@@ -516,11 +516,20 @@ pub(super) fn check_conversion_count(count: usize) -> Result<(), String> {
     Ok(())
 }
 
+/// What the admin switch `media_conversion_enabled` answers, at the card and
+/// at the click (security-review-2026-10-12.md SE-78).
+pub(super) const MEDIA_CONVERSION_DISABLED: &str = "Media conversion is disabled";
+
 pub(super) async fn execute_ffmpeg_operation(
     state: &Arc<ApiState>,
     uid: u32,
     operation: &Value,
 ) -> Result<Value, String> {
+    // A card made before the admin stopped conversion does not run after
+    // (the same rule as SR-4 for yt-dlp and image_upscale).
+    if !media_conversion_enabled(state) {
+        return Err(MEDIA_CONVERSION_DISABLED.to_string());
+    }
     let args = operation.get("arguments").unwrap_or(&Value::Null);
     let target_format = field_str(args, "target_format")
         .or_else(|| field_str(args, "format"))
@@ -1433,6 +1442,38 @@ mod conversion_card_tests {
             json!((0..=MAX_CONVERSIONS_PER_CARD).map(|index| format!("/mine/v{index:02}.mov")).collect::<Vec<_>>());
         let error = execute_ffmpeg_operation(&state, 1000, &too_many).await.unwrap_err();
         assert!(error.contains("20 件まで"), "{error}");
+    }
+
+    /// SE-78: `media_conversion_enabled` is read at the click too. A card made
+    /// before the admin stopped conversion does not start a job after.
+    #[tokio::test]
+    async fn a_conversion_card_made_before_the_switch_does_not_run_after() {
+        let state = test_state();
+        let folder = make_inode(2, ROOT_INODE, "mine", FileKind::Directory, 1000);
+        state.metadata.save_inode(Arc::new(folder)).unwrap();
+        state.metadata.link_child(ROOT_INODE, "mine", 2).unwrap();
+        state.metadata.save_inode(Arc::new(make_inode(10, 2, "v.mov", FileKind::File, 1000))).unwrap();
+        state.metadata.link_child(2, "v.mov", 10).unwrap();
+        let call = ParsedToolCall {
+            id: "c1".into(),
+            name: "ffmpeg_convert".into(),
+            arguments: json!({"sources": ["/mine/v.mov"], "target_format": "mp4"}),
+        };
+        let card = dispatch_tool(&state, 1000, &call, 1, "/", None, None)
+            .await
+            .unwrap()
+            .pending_operation
+            .unwrap();
+
+        let mut config = state.config_store.load().unwrap().unwrap_or_default();
+        config.media_conversion_enabled = Some(false);
+        state.config_store.save(&config).unwrap();
+        let error = dispatch_tool(&state, 1000, &call, 1, "/", None, None).await.unwrap_err();
+        assert_eq!(error, MEDIA_CONVERSION_DISABLED);
+        let error = execute_pending_operation(&state, 1000, &card).await.unwrap_err();
+        assert_eq!(error, MEDIA_CONVERSION_DISABLED);
+        let error = execute_ffmpeg_operation(&state, 1000, &card).await.unwrap_err();
+        assert_eq!(error, MEDIA_CONVERSION_DISABLED);
     }
 }
 

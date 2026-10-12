@@ -766,7 +766,7 @@ pub(super) async fn dispatch_tool(
         }
         "ffmpeg_convert" => {
             if !media_conversion_enabled(state) {
-                return Err("Media conversion is disabled".to_string());
+                return Err(MEDIA_CONVERSION_DISABLED.to_string());
             }
             let sources = {
                 let mut out = parse_source_values(call.arguments.get("source"));
