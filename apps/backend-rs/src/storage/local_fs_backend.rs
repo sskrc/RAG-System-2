@@ -1009,6 +1009,11 @@ impl StorageBackend for LocalFSBackend {
             .get_path(parent)
             .ok_or_else(|| format!("Parent inode {} is not mapped", parent))?;
         let dest_path = self.safe_child_path(&parent_path, name)?;
+        // The copy is held to the free-space floor of the disk under the
+        // folder, before the name is made (security-review-2026-10-12.md
+        // SE-59).
+        crate::common::disk_floor::admit_server_write(parent_path.clone(), fs::metadata(source_path)?.len())
+            .map_err(|full| -> Box<dyn std::error::Error + Send + Sync> { Box::new(full) })?;
         // Created new in the directory opened beneath the root: O_EXCL with
         // O_NOFOLLOW fails on any name already there, a dangling symlink
         // included. `exists()` said no to one, and the copy then wrote
@@ -1132,6 +1137,20 @@ mod tests {
         std::fs::write(root.join("b"), b"b").unwrap();
         let backend = LocalFSBackend::new(root.clone(), BackendAccess::admin_only());
         (root, backend)
+    }
+
+    /// SE-59: a copy into the backend's folder is held to the free-space
+    /// floor of the disk under it, and makes no name when it is refused.
+    #[test]
+    fn an_import_keeps_the_free_space_floor() {
+        let (root, backend) = root_for_renames();
+        let source = root.join("a");
+        let _floor = crate::common::disk_floor::FloorUnderForTest::set(&root, 1 << 60);
+        let refused = StorageBackend::import_file(&backend, ROOT_INODE, "copy", &source, 0, 0, 0o644, Acl::default(), None)
+            .unwrap_err();
+        assert!(crate::common::disk_floor::is_storage_full(&*refused), "{refused}");
+        assert!(!root.join("copy").exists(), "no name was made");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// SE-19: an editor saves by renaming a temporary file over the file. The

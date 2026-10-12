@@ -84,6 +84,9 @@ pub enum StartRefused {
     TooManyForUser,
     /// All users together do.
     Busy,
+    /// The disk the output is written to has no room above the free-space
+    /// floor (security-review-2026-10-12.md SE-59).
+    DiskFull,
 }
 
 impl std::fmt::Display for StartRefused {
@@ -94,6 +97,7 @@ impl std::fmt::Display for StartRefused {
                 "Too many conversions of yours are running or waiting (at most {MAX_ACTIVE_JOBS_PER_USER}); wait for one to finish or cancel one"
             ),
             StartRefused::Busy => write!(f, "The server has as many conversions running or waiting as it takes; try again later"),
+            StartRefused::DiskFull => write!(f, "Not enough free disk space to convert"),
         }
     }
 }
@@ -208,6 +212,16 @@ impl ConversionManager {
         owner_uid: u32,
         save_to_storage: bool,
     ) -> Result<String, StartRefused> {
+        // Where the output is written, and about as large as the source (a
+        // converted video is; a sound written as PCM can be larger). The
+        // floor is held before the job is made, as an upload's is, so a job
+        // that cannot be written is not started at all (SE-59).
+        let expected = std::fs::metadata(source_read.path()).map(|meta| meta.len()).unwrap_or(0);
+        crate::common::disk_floor::admit_server_write(
+            crate::common::scratch::work_dir(CONVERSION_WORK_KIND),
+            expected,
+        )
+        .map_err(|_| StartRefused::DiskFull)?;
         // The count and the insert under one lock, so that requests at the
         // same moment cannot each see room.
         let mut jobs = self.jobs.lock();
@@ -1188,6 +1202,35 @@ mod tests {
             manager.cancel_job(&id);
         }
         drop(held);
+    }
+
+    /// SE-59: a conversion writes to the data disk, so it is not started
+    /// when that disk is at its free-space floor, and a refused one leaves
+    /// no job.
+    #[tokio::test]
+    async fn a_conversion_is_not_started_on_a_disk_at_its_floor() {
+        let state = crate::api::test_support::test_state();
+        let manager = super::ConversionManager::new(state.metadata.clone(), state.event_tx.clone());
+        let start = || {
+            manager.start_job(
+                crate::storage::local_read::LocalRead::at(std::path::PathBuf::from("/nonexistent/clip.mp4")),
+                "video",
+                "webm".to_string(),
+                None,
+                "out.webm".to_string(),
+                1,
+                7,
+                false,
+            )
+        };
+        {
+            let _floor = crate::common::disk_floor::FloorForTest::set(1 << 60);
+            assert_eq!(start().unwrap_err(), super::StartRefused::DiskFull);
+            assert!(manager.get_all_jobs().is_empty(), "nothing was made for it");
+        }
+        let _floor = crate::common::disk_floor::FloorForTest::set(0);
+        let id = start().unwrap();
+        manager.cancel_job(&id);
     }
 
     /// SD-19: how long a conversion may run follows the length of what it

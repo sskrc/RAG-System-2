@@ -152,6 +152,30 @@ pub struct ImageUpscaleStartJobParams {
     pub output_filename: String,
 }
 
+/// Why an upscale was not started.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StartError {
+    /// The disk the output is written to has no room above the free-space
+    /// floor (security-review-2026-10-12.md SE-59).
+    DiskFull,
+    Failed(String),
+}
+
+impl std::fmt::Display for StartError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            StartError::DiskFull => write!(f, "Not enough free disk space"),
+            StartError::Failed(message) => write!(f, "{message}"),
+        }
+    }
+}
+
+impl From<String> for StartError {
+    fn from(message: String) -> Self {
+        StartError::Failed(message)
+    }
+}
+
 pub struct ImageUpscaleManager {
     jobs: Arc<Mutex<HashMap<String, JobEntry>>>,
     active_tasks: Arc<Mutex<HashMap<String, tokio::task::JoinHandle<()>>>>,
@@ -580,9 +604,18 @@ impl ImageUpscaleManager {
     pub fn start_job(
         &self,
         params: ImageUpscaleStartJobParams,
-    ) -> Result<ImageUpscaleStartResponse, String> {
+    ) -> Result<ImageUpscaleStartResponse, StartError> {
         let model_spec = image_upscale_model_spec(&params.model_id)
             .ok_or_else(|| "Unsupported image upscale model".to_string())?;
+        // The output is written under the work directory, which is on the
+        // data disk: the floor is held before the job is made, as an
+        // upload's is (SE-59). The source's size is what is known of it.
+        let expected = std::fs::metadata(params.source_read.path()).map(|meta| meta.len()).unwrap_or(0);
+        crate::common::disk_floor::admit_server_write(
+            crate::common::scratch::work_dir(UPSCALE_WORK_KIND),
+            expected,
+        )
+        .map_err(|_| StartError::DiskFull)?;
         let job_id = Uuid::new_v4().simple().to_string();
         let job_dir = crate::common::scratch::work_dir(UPSCALE_WORK_KIND).join(&job_id);
         std::fs::create_dir_all(&job_dir)
@@ -1564,6 +1597,35 @@ pub async fn benchmark_image_upscale(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// SE-59: an upscale writes to the data disk, so it is not started when
+    /// that disk is at its free-space floor, and a refused one leaves no job.
+    #[tokio::test]
+    async fn an_upscale_is_not_started_on_a_disk_at_its_floor() {
+        let state = crate::api::test_support::test_state();
+        let manager = ImageUpscaleManager::new(state.metadata.clone(), state.event_tx.clone());
+        let params = || ImageUpscaleStartJobParams {
+            source: "uuid:x".to_string(),
+            source_uuid: "x".to_string(),
+            source_label: "a.png".to_string(),
+            source_name: "a.png".to_string(),
+            source_ino: 1,
+            source_read: Arc::new(crate::storage::local_read::LocalRead::at(PathBuf::from("/nonexistent/a.png"))),
+            target_path: PathBuf::new(),
+            parent_ino: 1,
+            uid: 7,
+            uid_is_admin: false,
+            user_default_gid: 7,
+            model_id: crate::common::image_upscale::default_image_upscale_model_id().to_string(),
+            save_to_storage: false,
+            output_filename: "a_x2.png".to_string(),
+        };
+        {
+            let _floor = crate::common::disk_floor::FloorForTest::set(1 << 60);
+            assert_eq!(manager.start_job(params()).unwrap_err(), StartError::DiskFull);
+        }
+        assert_eq!(manager.get_activity().total, 0, "no job was made");
+    }
 
     /// The binary and its models are where the setup installs them, outside
     /// the data directory, and the setup's defaults say the same

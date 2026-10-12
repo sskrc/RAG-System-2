@@ -180,6 +180,10 @@ pub async fn convert_media(
         Ok(job_id) => job_id,
         // As many as this user (or the server) may have: not started
         // (security-review-2026-10-10.md SD-19).
+        // The disk is at its floor: 507, as an upload is (SE-59).
+        Err(refused @ crate::workers::ffmpeg_worker::StartRefused::DiskFull) => {
+            return (StatusCode::INSUFFICIENT_STORAGE, refused.to_string()).into_response()
+        }
         Err(refused) => return (StatusCode::TOO_MANY_REQUESTS, refused.to_string()).into_response(),
     };
 

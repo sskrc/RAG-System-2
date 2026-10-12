@@ -871,6 +871,11 @@ pub(super) async fn execute_yt_dlp_operation(
     )
     .map_err(|e| e.to_string())?;
     let output_root = output_scratch.path().to_path_buf();
+    // Not started on a disk at its free-space floor, as an upload is not
+    // taken (security-review-2026-10-12.md SE-59); what is copied out of the
+    // download below is held to it again, file by file.
+    crate::common::disk_floor::admit_server_write(output_root.clone(), 0)
+        .map_err(|_| "ディスクの空きが足りないため、yt-dlp のダウンロードを始められませんでした".to_string())?;
     // yt-dlp runs as the converter user and downloads into its workspace;
     // what it leaves there is copied out, without following links, before
     // it is taken in (security-review-2026-10-06.md SR-44).
@@ -991,10 +996,16 @@ pub(super) async fn execute_yt_dlp_operation(
         let Ok(file) = download.open(&filename) else {
             continue;
         };
-        if file.metadata().map(|meta| meta.len()).unwrap_or(0) == 0 {
+        let downloaded_len = file.metadata().map(|meta| meta.len()).unwrap_or(0);
+        if downloaded_len == 0 {
             continue;
         }
         drop(file);
+        // The copy out is the bytes written to the data disk: held to the
+        // floor before it is made (SE-59).
+        crate::common::disk_floor::admit_server_write(output_root.clone(), downloaded_len.min(copy_cap)).map_err(|_| {
+            format!("ディスクの空きが足りないため、ダウンロードしたファイルを取り込めませんでした ({filename})")
+        })?;
         let path = output_root.join(&filename);
         let mut copy = crate::common::converter::create_output(&path).map_err(|e| e.to_string())?;
         download

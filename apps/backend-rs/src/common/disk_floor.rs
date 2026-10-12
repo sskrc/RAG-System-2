@@ -33,9 +33,46 @@ fn upload_min_free_bytes() -> u64 {
     crate::common::env::env_u64("FS_UPLOAD_MIN_FREE_BYTES", 1024 * 1024 * 1024)
 }
 
+/// The floor for a write under `dir`: in a test, the one set for a directory
+/// above it ([`FloorUnderForTest`]), else the one for all uploads.
+fn min_free_bytes_for(dir: &std::path::Path) -> u64 {
+    #[cfg(test)]
+    if let Some((_, floor)) = TEST_FLOOR_UNDER.lock().unwrap().iter().find(|(under, _)| dir.starts_with(under)) {
+        return *floor;
+    }
+    #[cfg(not(test))]
+    let _ = dir;
+    upload_min_free_bytes()
+}
+
 #[cfg(test)]
 thread_local! {
     static TEST_FLOOR: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+static TEST_FLOOR_UNDER: std::sync::Mutex<Vec<(PathBuf, u64)>> = std::sync::Mutex::new(Vec::new());
+
+/// Sets the floor for the writes under one directory, whichever thread makes
+/// them: a handler copies on a blocking thread, where the calling thread's
+/// floor ([`FloorForTest`]) is not seen, and a test's pool is its own
+/// directory, so other tests are not touched.
+#[cfg(test)]
+pub(crate) struct FloorUnderForTest(PathBuf);
+
+#[cfg(test)]
+impl FloorUnderForTest {
+    pub(crate) fn set(dir: &std::path::Path, floor: u64) -> Self {
+        TEST_FLOOR_UNDER.lock().unwrap().push((dir.to_path_buf(), floor));
+        Self(dir.to_path_buf())
+    }
+}
+
+#[cfg(test)]
+impl Drop for FloorUnderForTest {
+    fn drop(&mut self) {
+        TEST_FLOOR_UNDER.lock().unwrap().retain(|(under, _)| under != &self.0);
+    }
 }
 
 /// Sets the floor for the calling thread only (a `#[tokio::test]` runs on
@@ -59,8 +96,39 @@ impl Drop for FloorForTest {
     }
 }
 
+/// A server-side write refused for the floor: what a copy, a job's output or
+/// a download's take-in answers when the disk under it would be left below
+/// it (security-review-2026-10-12.md SE-59). A distinct type so that a
+/// caller that gets a `Box<dyn Error>` back can answer 507 and not 500, and a
+/// batch can stop instead of trying the next file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct StorageFull;
+
+impl std::fmt::Display for StorageFull {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Not enough free disk space")
+    }
+}
+
+impl std::error::Error for StorageFull {}
+
+/// Whether `error` (or what it wraps) is a [`StorageFull`].
+pub(crate) fn is_storage_full(error: &(dyn std::error::Error + 'static)) -> bool {
+    error.downcast_ref::<StorageFull>().is_some()
+}
+
+/// The floor for `bytes` the server itself is about to write under `dir`: a
+/// copy of a file's content, a conversion's or an upscale's output, a
+/// download's take-in. The bytes are counted with every upload's, so that
+/// copies in parallel are not each measured against the same free space
+/// (SD-50).
+pub(crate) fn admit_server_write(dir: PathBuf, bytes: u64) -> Result<(), StorageFull> {
+    let mut floor = DiskFloor::enter_at(dir, bytes).map_err(|_| StorageFull)?;
+    floor.wrote(bytes).map_err(|_| StorageFull)
+}
+
 /// How much all the uploads together write between two looks at the free
-/// space.
+/// space."""
 const DISK_FLOOR_RECHECK_BYTES: u64 = 64 * 1024 * 1024;
 
 /// What every upload has written since the free space was last measured and
@@ -92,7 +160,8 @@ impl DiskFloor {
     /// exist yet (a pool's derivative directories are not on the staging
     /// disk when the pools are on their own).
     pub(crate) fn enter_at(dir: PathBuf, incoming: u64) -> Result<Self, (StatusCode, String)> {
-        Self::at(dir, upload_min_free_bytes(), incoming, &UNCHECKED_UPLOAD_BYTES)
+        let floor = min_free_bytes_for(&dir);
+        Self::at(dir, floor, incoming, &UNCHECKED_UPLOAD_BYTES)
     }
 
     fn at(
@@ -204,8 +273,10 @@ mod disk_floor_tests {
         assert!(uploads[1].wrote(DISK_FLOOR_RECHECK_BYTES - 1).is_ok());
     }
 
-    /// SE-58: the writers of a user's bytes keep the floor. A writer added
-    /// later is added to this list (SE-59 adds the server-side ones).
+    /// SE-58, SE-59: the writers of a user's bytes keep the floor, the ones
+    /// that receive them and the ones that make them on the server (a copy,
+    /// a job's output, a download's take-in). A writer added later is added
+    /// to this list.
     #[test]
     fn the_writers_of_a_users_bytes_enter_the_floor() {
         for file in [
@@ -213,11 +284,16 @@ mod disk_floor_tests {
             "src/api/shares.rs",
             "src/ai_chat/uploads.rs",
             "src/ai_chat/persistence.rs",
+            "src/storage/object_storage_backend.rs",
+            "src/storage/local_fs_backend.rs",
+            "src/workers/ffmpeg_worker.rs",
+            "src/workers/image_upscale_worker.rs",
+            "src/ai_chat/operations.rs",
         ] {
             let text = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(file)).unwrap();
             let enters = crate::common::source_scan::production_lines(&text)
                 .into_iter()
-                .any(|(_, line)| line.contains("DiskFloor::enter"));
+                .any(|(_, line)| line.contains("DiskFloor::enter") || line.contains("admit_server_write"));
             assert!(enters, "{file} writes a user's bytes and does not enter the DiskFloor");
         }
     }

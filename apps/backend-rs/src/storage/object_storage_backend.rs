@@ -710,6 +710,22 @@ impl ObjectStorageBackend {
             return Err("Failed to allocate object storage paths".into());
         }
 
+        // The bytes this import adds: a copy writes the whole file, a move
+        // none (when the source is on the pool's disk), and every mirror
+        // after the first is a copy. Held to the free-space floor like an
+        // upload is, before anything is written: a batch copy, a WebDAV COPY,
+        // a conversion's or an upscale's output and a download's take-in
+        // all come through here (security-review-2026-10-12.md SE-59).
+        let incoming = fs::metadata(source_path)?.len();
+        for (index, path) in paths.iter().enumerate() {
+            let Some(dir) = path.parent() else { continue };
+            let adds = index > 0 || !consume || !on_same_disk(source_path, dir);
+            if adds {
+                crate::common::disk_floor::admit_server_write(dir.to_path_buf(), incoming)
+                    .map_err(|full| -> Box<dyn std::error::Error + Send + Sync> { Box::new(full) })?;
+            }
+        }
+
         let write_result: Result<(), Box<dyn std::error::Error + Send + Sync>> = (|| {
             for path in &paths {
                 if let Some(dir) = path.parent() {
@@ -888,6 +904,20 @@ impl Drop for MirroredWrite {
     }
 }
 
+/// Whether `file` and the directory `dir` (or the nearest one of its
+/// ancestors that exists) are on one disk, so that a rename moves the file
+/// into it without writing a byte.
+fn on_same_disk(file: &Path, dir: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Some(existing) = dir.ancestors().find(|ancestor| ancestor.exists()) else {
+        return false;
+    };
+    match (fs::metadata(file), fs::metadata(existing)) {
+        (Ok(file), Ok(dir)) => file.dev() == dir.dev(),
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -910,6 +940,40 @@ mod tests {
         let db = Arc::new(crate::stores::db::Database::open_temp().unwrap());
         let metadata = Arc::new(crate::stores::metadata_store_sqlite::SqliteMetadataStore::new(db).unwrap());
         (ObjectStorageBackend::new(metadata, Storage::new_with_pools(pools)), root)
+    }
+
+    /// SE-59: a copy into the pools (a batch copy, a WebDAV COPY, a job's
+    /// output) is held to the free-space floor before a byte is written: it
+    /// makes no inode and no blob, on either mirror. A move of a file already
+    /// on the pool's disk writes nothing and is not held to it.
+    #[test]
+    fn a_copy_keeps_the_free_space_floor_and_a_move_does_not() {
+        let (backend, root) = mirrored_backend();
+        let source = root.join("upload");
+        fs::write(&source, b"bytes").unwrap();
+        let blobs = |name: &str| fs::read_dir(root.join(name)).unwrap().count();
+        {
+            let _floor = crate::common::disk_floor::FloorUnderForTest::set(&root, 1 << 60);
+            let refused = StorageBackend::import_file(&backend, ROOT_INODE, "a.txt", &source, 1000, 1000, 0o644, Acl::default(), None)
+                .unwrap_err();
+            assert!(crate::common::disk_floor::is_storage_full(&*refused), "{refused}");
+            assert!(MetadataStore::lookup(&backend, ROOT_INODE, "a.txt").unwrap().is_none());
+            assert_eq!((blobs("a"), blobs("b")), (0, 0), "nothing was written");
+            assert!(source.exists());
+        }
+        // One pool: the move is a rename on the pool's disk.
+        let single = root.join("single");
+        fs::create_dir_all(&single).unwrap();
+        let db = Arc::new(crate::stores::db::Database::open_temp().unwrap());
+        let metadata = Arc::new(crate::stores::metadata_store_sqlite::SqliteMetadataStore::new(db).unwrap());
+        let pools = vec![crate::common::config::StoragePool { path: single.to_string_lossy().into_owned(), group: "g".to_string() }];
+        let backend = ObjectStorageBackend::new(metadata, Storage::new_with_pools(pools));
+        let _floor = crate::common::disk_floor::FloorUnderForTest::set(&root, 1 << 60);
+        let moved = StorageBackend::import_temp_file(&backend, ROOT_INODE, "m.txt", &source, 1000, 1000, 0o644, Acl::default(), None)
+            .expect("a move is not a write");
+        assert_eq!(fs::read(single.join(moved.file_uuid.as_deref().unwrap())).unwrap(), b"bytes");
+        assert!(!source.exists(), "moved");
+        let _ = fs::remove_dir_all(&root);
     }
 
     /// PA-69 / PA-78: at startup, an inode no directory entry names (a file

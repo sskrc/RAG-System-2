@@ -4530,6 +4530,15 @@ fn source_file(state: &Arc<super::ApiState>, inode: &Inode) -> Option<crate::sto
     )
 }
 
+/// What [`copy_inode_recursive`] answers when a copy would leave the disk
+/// under the free-space floor: a batch stops there, and answers 507 if it
+/// copied nothing (security-review-2026-10-12.md SE-59).
+const STORAGE_FULL: &str = "Not enough free disk space";
+
+/// How many entries one batch copy takes. Every entry is a whole copy of a
+/// file's bytes, or of a folder's tree, from one small request.
+pub const MAX_BATCH_COPY_INOS: usize = 1000;
+
 /// What copying one entry made.
 enum CopyStep {
     File(Box<Inode>),
@@ -4657,7 +4666,13 @@ fn copy_one(
                     acl,
                     state.metadata.get_rich_metadata(source.id).ok().flatten(),
                 )
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| {
+                    if crate::common::disk_floor::is_storage_full(&*e) {
+                        STORAGE_FULL.to_string()
+                    } else {
+                        e.to_string()
+                    }
+                })?;
             // The copy's text is the source's: its author stays the one a
             // reference in it has to be readable by, whoever the copy now
             // belongs to (SR-12).
@@ -4924,17 +4939,40 @@ pub async fn batch_copy_files(
         Some(_) => return (StatusCode::BAD_REQUEST, "Invalid destination").into_response(),
     }
 
+    // One copy of each: the same ino named again was copied again under
+    // another name, so a request of a few bytes made as many copies as it
+    // had room for, and the number of entries is held (SE-59).
+    if payload.inos.len() > MAX_BATCH_COPY_INOS {
+        return (
+            StatusCode::PAYLOAD_TOO_LARGE,
+            format!("At most {MAX_BATCH_COPY_INOS} items can be copied at once"),
+        )
+            .into_response();
+    }
+    let inos: Vec<u64> = {
+        let mut seen = std::collections::HashSet::new();
+        payload.inos.iter().copied().filter(|ino| seen.insert(*ino)).collect()
+    };
+
     // Every file's bytes are copied (and again per mirror): on the async
     // threads that held a tokio worker for as long as the copy took (PA-43).
     let copy_state = state.clone();
-    let inos = payload.inos.clone();
     let copied_or_not = tokio::task::spawn_blocking(move || {
         let mut copied = Vec::new();
         let mut skipped = Vec::new();
-        for ino in inos {
+        let mut full = false;
+        let mut inos = inos.into_iter();
+        while let Some(ino) = inos.next() {
             match copy_inode_recursive(&copy_state, ino, dest_parent_ino, uid) {
                 Ok(Some(inode)) => copied.push(inode),
                 Ok(None) => skipped.push(ino),
+                // The disk is at its floor: the next file would be refused
+                // too, and measuring again for each is no use.
+                Err(e) if e == STORAGE_FULL => {
+                    full = true;
+                    skipped.push(ino);
+                    skipped.extend(inos.by_ref());
+                }
                 Err(e) => {
                     crate::api::util::log_api_error(
                         ino,
@@ -4946,15 +4984,21 @@ pub async fn batch_copy_files(
                 }
             }
         }
-        (copied, skipped)
+        (copied, skipped, full)
     })
     .await;
-    let (copied, skipped) = match copied_or_not {
+    let (copied, skipped, full) = match copied_or_not {
         Ok(result) => result,
         Err(e) => {
             return (StatusCode::INTERNAL_SERVER_ERROR, format!("Batch copy failed: {e}")).into_response()
         }
     };
+    // Nothing was copied because the disk is at its floor: say so, instead
+    // of a 200 that skipped every entry. A batch that copied some answers
+    // with what it copied, and the rest is in `skipped`.
+    if full && copied.is_empty() {
+        return (StatusCode::INSUFFICIENT_STORAGE, "Not enough free disk space to copy").into_response();
+    }
 
     if !copied.is_empty() {
         let _ = state.metadata.log_audit(crate::common::audit::AuditEntry {
@@ -5805,6 +5849,82 @@ mod batch_copy_tests {
         assert_ne!(copy.file_uuid, file.file_uuid);
         let path = state.storage.get_read_path(copy.file_uuid.as_deref().unwrap()).unwrap();
         assert_eq!(std::fs::read(path).unwrap(), b"copy me");
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    /// A pool with `a.txt` (4 KiB) in the root and an empty `dest`.
+    fn a_file_and_a_destination() -> (Arc<crate::api::ApiState>, std::path::PathBuf, Inode, Inode) {
+        let (state, pool) = crate::api::test_support::test_state_with_pool();
+        let source = pool.join("upload");
+        std::fs::write(&source, vec![b'x'; 4096]).unwrap();
+        let file = state
+            .metadata
+            .import_file(ROOT_INODE, "a.txt", &source, 0, 0, 0o644, Acl::default(), None)
+            .unwrap();
+        let dest = state
+            .metadata
+            .create_directory(ROOT_INODE, "dest", 0, 0, 0o755, Acl::default())
+            .unwrap();
+        (state, pool, (*file).clone(), (*dest).clone())
+    }
+
+    async fn batch_copy(
+        state: &Arc<crate::api::ApiState>,
+        inos: Vec<u64>,
+        destination_parent_ino: u64,
+    ) -> axum::response::Response {
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert("X-User-ID", "0".parse().unwrap());
+        batch_copy_files(
+            headers,
+            State(state.clone()),
+            Json(BatchCopyRequest { inos, destination_parent_ino }),
+        )
+        .await
+        .into_response()
+    }
+
+    fn blob_count(pool: &std::path::Path) -> usize {
+        std::fs::read_dir(pool)
+            .unwrap()
+            .flatten()
+            .filter(|entry| uuid::Uuid::parse_str(&entry.file_name().to_string_lossy()).is_ok())
+            .count()
+    }
+
+    /// SE-59: a batch copy is held to the free-space floor: 507, and no
+    /// inode and no blob, however many times the same ino is named.
+    #[tokio::test]
+    async fn a_batch_copy_keeps_the_free_space_floor() {
+        let (state, pool, file, dest) = a_file_and_a_destination();
+        let blobs = blob_count(&pool);
+        let _floor = crate::common::disk_floor::FloorUnderForTest::set(&pool, 1 << 60);
+
+        let response = batch_copy(&state, vec![file.id; 3], dest.id).await;
+
+        assert_eq!(response.status(), StatusCode::INSUFFICIENT_STORAGE);
+        assert!(state.metadata.readdir(dest.id).unwrap().is_empty(), "no inode was made");
+        assert_eq!(blob_count(&pool), blobs, "no blob was written");
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    /// SE-59: the same ino named again is copied once, and a request names
+    /// only so many.
+    #[tokio::test]
+    async fn a_batch_copy_takes_each_ino_once_and_only_so_many() {
+        let (state, pool, file, dest) = a_file_and_a_destination();
+        let _floor = crate::common::disk_floor::FloorUnderForTest::set(&pool, 0);
+
+        let response = batch_copy(&state, vec![file.id; 3], dest.id).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(state.metadata.readdir(dest.id).unwrap().len(), 1, "one copy, not three");
+
+        let response = batch_copy(&state, vec![file.id; MAX_BATCH_COPY_INOS + 1], dest.id).await;
+        assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(state.metadata.readdir(dest.id).unwrap().len(), 1, "a request over the limit copies nothing");
+        // The limit is on what is sent, not on what is distinct.
+        let response = batch_copy(&state, vec![file.id; MAX_BATCH_COPY_INOS], dest.id).await;
+        assert_eq!(response.status(), StatusCode::OK);
         let _ = std::fs::remove_dir_all(&pool);
     }
 }

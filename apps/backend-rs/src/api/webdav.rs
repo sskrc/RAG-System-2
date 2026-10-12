@@ -2394,7 +2394,15 @@ fn copy_entry_to_destination(
                     acl,
                     state.metadata.get_rich_metadata(source.id).ok().flatten(),
                 )
-                .map_err(|e| DavError::internal(e.to_string()))?;
+                .map_err(|e| {
+                    // A copy that would leave the disk under its floor is
+                    // 507, as a PUT of that size is (security-review-2026-10-12.md SE-59).
+                    if crate::common::disk_floor::is_storage_full(&*e) {
+                        DavError::new(StatusCode::INSUFFICIENT_STORAGE, "Not enough free disk space to copy")
+                    } else {
+                        DavError::internal(e.to_string())
+                    }
+                })?;
             created.store(copied.id, std::sync::atomic::Ordering::SeqCst);
             let mut copied = (*copied).clone();
             copied.xattrs = webdav_xattrs;
@@ -3441,6 +3449,30 @@ mod deep_tree_tests {
             cursor = next;
         }
         assert_eq!(depth, 1999);
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    /// SE-59: a COPY that would leave the disk under its free-space floor is
+    /// 507, and makes no file.
+    #[test]
+    fn a_copy_keeps_the_free_space_floor() {
+        let (state, pool) = test_state_with_pool();
+        let source = pool.join("upload");
+        std::fs::write(&source, b"copy me").unwrap();
+        let file = state
+            .metadata
+            .import_file(ROOT_INODE, "a.txt", &source, 0, 0, 0o644, Acl::default(), None)
+            .unwrap();
+        let created = AtomicU64::new(0);
+        let _floor = crate::common::disk_floor::FloorUnderForTest::set(&pool, 1 << 60);
+
+        let Err(error) = copy_inode_to_destination(&state, file.id, ROOT_INODE, "b.txt", 0, true, &created) else {
+            panic!("a copy past the floor is refused");
+        };
+
+        assert_eq!(error.status, StatusCode::INSUFFICIENT_STORAGE, "{}", error.message);
+        assert_eq!(created.load(Ordering::SeqCst), 0);
+        assert!(state.metadata.lookup(ROOT_INODE, "b.txt").unwrap().is_none());
         let _ = std::fs::remove_dir_all(&pool);
     }
 

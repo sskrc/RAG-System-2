@@ -288,6 +288,9 @@ pub async fn proxy_image_upscale_start(
 
     match state.image_upscale_manager.start_job(params) {
         Ok(response) => Json(response).into_response(),
+        Err(error @ crate::workers::image_upscale_worker::StartError::DiskFull) => {
+            (StatusCode::INSUFFICIENT_STORAGE, error.to_string()).into_response()
+        }
         Err(error) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             format!("Failed to start image upscale job: {}", error),
