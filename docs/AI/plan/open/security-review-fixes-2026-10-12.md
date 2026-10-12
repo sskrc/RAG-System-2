@@ -18,14 +18,14 @@
 | 3 | 公開共有 | 6 | 6 |
 | 4 | 写真 | 8 | 8 |
 | 5 | 応答のキャッシュ指示 | 3 | 3 |
-| 6 | 変換器・子プロセス・AI サービスの分離 | 8 | 5 |
+| 6 | 変換器・子プロセス・AI サービスの分離 | 8 | 6 |
 | 7 | Collabora と Caddy | 3 | 0 |
 | 8 | AI チャットと RAG | 8 | 0 |
 | 9 | AI サービスの応答の読み | 3 | 0 |
 | 10 | 容量・共同編集・アーカイブ | 6 | 0 |
 | 11 | クライアント (SPA・モバイル) | 9 | 0 |
 | 12 | ビューアの負荷 | 7 | 0 |
-| 計 | | 79 | 40 |
+| 計 | | 79 | 41 |
 
 ## 進め方
 
@@ -180,7 +180,7 @@
 | SE-41 | 要確認 | 共通部品 6。stdio の MCP サーバーを私有の /dev で起動する (PrivateDevices=yes の一時ユニットか、setpriv の前の私有のマウント名前空間) | ✅ |
 | SE-42 | 要確認 | AI の編集・削除のバックアップの置き場を、object のプールが無い構成でもデータディレクトリの下にする。prepare_private_dir と O_NOFOLLOW・O_EXCL で確かめてから書く | ✅ |
 | SE-43 | 要確認 | rag_index_worker の BackendClient::new に `redirect(Policy::none())` を足す | ✅ |
-| SE-15 | 要確認 | 決めること 2。fetch_remote_config で採るキーを AiWorkerConfigResponse の 5 キーに限り、型を確かめる。モデルの場所・trust_remote_code・アイドルの時間・顔の検出の大きさ・デバイスの方針は env だけから読む | ⬜ |
+| SE-15 | 要確認 | 決めること 2。fetch_remote_config で採るキーを AiWorkerConfigResponse の 5 キーに限り、型を確かめる。モデルの場所・trust_remote_code・アイドルの時間・顔の検出の大きさ・デバイスの方針は env だけから読む | ✅ |
 | SE-38 | 要確認 | 埋め込みサーバーを専用の利用者 (例 rag-embed) で動かすか、rag-ai の全ユニットに PrivatePIDs=yes を付ける。ユニットの文字列のテスト (convert_broker.rs のものと同じ形) で確かめる | ⬜ |
 | SE-29 | 要確認 | 決めること 4。smb.conf に `dos filetimes = no`・`store dos attributes = no`・`map archive = no` を書き、smbd が root で時刻と DOS 属性を書き直す経路を止める | ⬜ |
 
