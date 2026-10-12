@@ -22,7 +22,7 @@ use uuid::Uuid;
 use crate::api::files::inode_for_response;
 use crate::api::ApiState;
 use crate::stores::photo_store::{
-    CatalogScope, PhotoAsset, PhotoAssetQuery, PhotoFaceCluster, PhotoPerson,
+    CatalogScope, PathMatch, PhotoAsset, PhotoAssetQuery, PhotoFaceCluster, PhotoPerson,
     PhotoSimilarityGroup,
 };
 
@@ -1828,6 +1828,48 @@ impl SharePhotoScope {
         }
     }
 
+    /// The path a visitor's words are matched against: the one the response
+    /// shows (`share_relative_photo_path`), never the folders above the
+    /// share (security-review-2026-10-12.md SE-5).
+    fn path_match(&self) -> PathMatch {
+        match self {
+            Self::Directory { virtual_path } => PathMatch::BelowRoot(virtual_path.clone()),
+            Self::Album { .. } => PathMatch::Hidden,
+        }
+    }
+
+    /// The folder filters a visitor typed, as the stored paths they name.
+    /// The visitor sees paths inside the share (`/sub`), so a filter is a
+    /// path inside it and the share's folder is put in front; typed as an
+    /// absolute path it is read the same way, and cannot name a folder
+    /// above the share. `/` is the whole share. A filter that steps out
+    /// with `..` names nothing, and an album's has no folders to name, so
+    /// it is dropped (SE-5).
+    fn dir_prefixes_for_visitor(&self, prefixes: Vec<String>) -> Vec<String> {
+        let Self::Directory { virtual_path } = self else {
+            return Vec::new();
+        };
+        let root = virtual_path.trim_end_matches('/');
+        prefixes
+            .iter()
+            .map(|prefix| {
+                let mut below: Vec<&str> = Vec::new();
+                for part in prefix.split('/').map(str::trim) {
+                    match part {
+                        "" | "." => {}
+                        ".." => return NO_SUCH_FOLDER.to_string(),
+                        part => below.push(part),
+                    }
+                }
+                if below.is_empty() {
+                    "/".to_string()
+                } else {
+                    format!("{root}/{}", below.join("/"))
+                }
+            })
+            .collect()
+    }
+
     /// The same confinement as [`Self::contains`], for the catalog queries to
     /// apply in SQL instead of filtering rows in Rust (remaining.md W-3).
     ///
@@ -1849,6 +1891,9 @@ impl SharePhotoScope {
         }
     }
 }
+
+/// A folder filter that no stored path is at or below.
+const NO_SUCH_FOLDER: &str = "/\0";
 
 fn share_photo_scope_for_inode(
     state: &Arc<ApiState>,
@@ -3172,10 +3217,9 @@ pub async fn list_public_photo_assets(
             gps_bounds: None,
             date_from: query.date_from,
             date_to: query.date_to,
-            dir_prefixes: query
-                .dir_prefix
-                .map(|value| vec![value])
-                .unwrap_or_default(),
+            dir_prefixes: root.dir_prefixes_for_visitor(
+                query.dir_prefix.map(|value| vec![value]).unwrap_or_default(),
+            ),
             person_ids: query
                 .person_id
                 .unwrap_or_default()
@@ -3198,6 +3242,7 @@ pub async fn list_public_photo_assets(
                 .filter(|part| !part.is_empty())
                 .collect(),
             scope: CatalogScope::Everything,
+            path_match: root.path_match(),
             index_uid: Some(share.created_by),
             visibility: None,
             visible_foreign: Vec::new(),
@@ -3391,6 +3436,7 @@ pub async fn search_public_photo_assets(
     let resolved_people = resolve_people_for_share_query(&state, &summaries, &query_text);
 
     let mut payload = payload;
+    payload.dir_prefixes = root.dir_prefixes_for_visitor(std::mem::take(&mut payload.dir_prefixes));
     for person in &resolved_people {
         payload.person_ids.push(person.id);
         payload.cluster_keys.extend(person.cluster_keys.clone());
@@ -3441,6 +3487,7 @@ pub async fn search_public_photo_assets(
         gate: Some(gate),
         within,
         visible: crate::api::photos::search_unified::Visibility::Custom(&visible),
+        path_match: root.path_match(),
     };
     let page = crate::api::photos::search_unified::run_page(&state, &scope, payload).await?;
     Ok(Json(PublicPhotoSearchResponse {
@@ -6329,6 +6376,287 @@ mod share_search_scope_tests {
         assert_eq!(page["next_offset"], 1, "{page}");
         let page = search(serde_json::json!({"dir_prefixes": ["/private-41.jpg"], "limit": 5})).await;
         assert_eq!((page["assets"].as_array().map(Vec::len), page["next_offset"].as_i64()), (Some(0), Some(0)), "{page}");
+    }
+}
+
+#[cfg(test)]
+mod share_photo_path_oracle_tests {
+    use super::*;
+    use crate::api::test_support::{make_inode, seed_photo_asset, test_state};
+    use crate::common::inode::FileKind;
+    use crate::common::metadata::ROOT_INODE;
+
+    /// A tree the visitor sees only the part of:
+    /// /alice/secret-project/trip/beach.jpg and .../trip/sub/deep.jpg, shared
+    /// from `trip`. They see `/beach.jpg` and `/sub/deep.jpg`.
+    fn seeded() -> Arc<ApiState> {
+        let state = test_state();
+        let dirs = [(10u64, ROOT_INODE, "alice"), (11, 10, "secret-project"), (12, 11, "trip"), (13, 12, "sub")];
+        for (ino, parent, name) in dirs {
+            state.metadata.save_inode(Arc::new(make_inode(ino, parent, name, FileKind::Directory, 1000))).unwrap();
+            state.metadata.link_child(parent, name, ino).unwrap();
+        }
+        for (ino, name, parent) in [(21u64, "beach.jpg", 12u64), (22, "deep.jpg", 13)] {
+            seed_photo_asset(&state, ino, name, "image", None);
+            state.metadata.unlink_child(ROOT_INODE, name).unwrap();
+            state.metadata.link_child(parent, name, ino).unwrap();
+            // A move re-indexes the photo, as the event worker does.
+            let text = state.photo_store.search_text_for_asset(ino as i64).unwrap().unwrap();
+            state.photo_store.update_search_text(ino as i64, &text).unwrap();
+        }
+        let album = state.photo_store.create_album(1000, "mine".into(), None).unwrap();
+        state.photo_store.add_album_items(album.id, 1000, &[21, 22]).unwrap();
+        for (token, inode_id, photo_album_id) in [("tok", Some(12), None), ("album", None, Some(album.id))] {
+            state
+                .metadata
+                .create_share(Share {
+                    token: token.into(),
+                    inode_id,
+                    password_hash: None,
+                    expires_at: None,
+                    created_at: 0,
+                    created_by: 1000,
+                    allow_write: false,
+                    allow_photo_mode: true,
+                    photo_album_id,
+                })
+                .unwrap();
+        }
+        state
+    }
+
+    async fn body_json(response: axum::response::Response) -> serde_json::Value {
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        serde_json::from_slice(&body).unwrap()
+    }
+
+    /// The ids a visitor's GET with these filters returns.
+    async fn listed(state: &Arc<ApiState>, token: &str, filter: &[(&str, &str)]) -> Vec<i64> {
+        let mut query = serde_json::Map::new();
+        for (key, value) in filter {
+            query.insert(key.to_string(), serde_json::json!(value));
+        }
+        let query: crate::api::photos::ListAssetsQuery = serde_json::from_value(query.into()).unwrap();
+        let response = list_public_photo_assets(
+            State(state.clone()),
+            Path(token.to_string()),
+            axum::http::HeaderMap::new(),
+            Query(query),
+        )
+        .await
+        .unwrap()
+        .into_response();
+        let mut ids: Vec<i64> = body_json(response).await["assets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|asset| asset["id"].as_i64().unwrap())
+            .collect();
+        ids.sort_unstable();
+        ids
+    }
+
+    /// The ids a visitor's search with this body returns.
+    async fn searched(state: &Arc<ApiState>, token: &str, body: serde_json::Value) -> Vec<i64> {
+        let response = search_public_photo_assets(
+            State(state.clone()),
+            Path(token.to_string()),
+            axum::http::HeaderMap::new(),
+            Json(serde_json::from_value(body).unwrap()),
+        )
+        .await
+        .unwrap()
+        .into_response();
+        let mut ids: Vec<i64> = body_json(response).await["assets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|asset| asset["id"].as_i64().unwrap())
+            .collect();
+        ids.sort_unstable();
+        ids
+    }
+
+    /// SE-5: `q`, `place` and `dir_prefix` are matched against the path the
+    /// response shows, so a word naming a folder above the share finds
+    /// nothing, whatever its case.
+    #[tokio::test]
+    async fn a_shared_folders_filters_do_not_see_the_folders_above_it() {
+        let state = seeded();
+        // Above the share, and the share's own folder name: not visible.
+        for hidden in ["secret-project", "SECRET-PROJECT", "alice", "alice/", "trip", "/alice/secret-project"] {
+            assert!(listed(&state, "tok", &[("q", hidden)]).await.is_empty(), "q={hidden}");
+            assert!(listed(&state, "tok", &[("place", hidden)]).await.is_empty(), "place={hidden}");
+        }
+        // What the visitor sees: the file name and the path inside the share.
+        assert_eq!(listed(&state, "tok", &[("q", "beach")]).await, vec![21]);
+        assert_eq!(listed(&state, "tok", &[("q", "sub/deep")]).await, vec![22]);
+        assert_eq!(listed(&state, "tok", &[("q", "sub")]).await, vec![22]);
+        assert_eq!(listed(&state, "tok", &[("place", "sub")]).await, vec![22]);
+        assert_eq!(listed(&state, "tok", &[("q", ".jpg")]).await, vec![21, 22]);
+
+        // A folder filter is a path inside the share.
+        assert_eq!(listed(&state, "tok", &[("dir_prefix", "/")]).await, vec![21, 22]);
+        assert_eq!(listed(&state, "tok", &[("dir_prefix", "/sub")]).await, vec![22]);
+        assert_eq!(listed(&state, "tok", &[("dir_prefix", "sub/")]).await, vec![22]);
+        for hidden in [
+            "/alice",
+            "/alice/secret-project",
+            "/alice/secret-project/trip",
+            "/alice/secret-project/trip/sub",
+            "/../trip/sub",
+            "/sub/../../trip",
+            "/other",
+        ] {
+            assert!(
+                listed(&state, "tok", &[("dir_prefix", hidden)]).await.is_empty(),
+                "dir_prefix={hidden}"
+            );
+        }
+    }
+
+    /// An album's photos show their file name alone, so no folder name
+    /// matches, and a folder filter has nothing to name.
+    #[tokio::test]
+    async fn an_album_shares_filters_do_not_see_any_folder() {
+        let state = seeded();
+        for hidden in ["secret-project", "alice", "trip", "sub/deep"] {
+            assert!(listed(&state, "album", &[("q", hidden)]).await.is_empty(), "q={hidden}");
+            assert!(listed(&state, "album", &[("place", hidden)]).await.is_empty(), "place={hidden}");
+        }
+        assert_eq!(listed(&state, "album", &[("q", "deep")]).await, vec![22]);
+        assert_eq!(listed(&state, "album", &[("place", "deep")]).await, vec![22]);
+        assert_eq!(listed(&state, "album", &[("dir_prefix", "/alice")]).await, vec![21, 22]);
+    }
+
+    /// The same for the search the gallery's box sends.
+    #[tokio::test]
+    async fn a_shared_searchs_filters_do_not_see_the_folders_above_the_share() {
+        let state = seeded();
+        for hidden in ["secret-project", "alice"] {
+            assert!(searched(&state, "tok", serde_json::json!({"places": [hidden]})).await.is_empty());
+            assert!(searched(&state, "album", serde_json::json!({"places": [hidden]})).await.is_empty());
+        }
+        for hidden in ["/alice", "/alice/secret-project/trip/sub", "/../trip"] {
+            assert!(searched(&state, "tok", serde_json::json!({"dir_prefixes": [hidden]})).await.is_empty());
+        }
+        // Words reach the lexical index, which holds the folders above each
+        // photo (the vector retrievers have no index here to answer).
+        for hidden in ["secret-project", "SECRET-PROJECT"] {
+            assert!(searched(&state, "tok", serde_json::json!({"query": hidden})).await.is_empty(), "{hidden}");
+        }
+        assert_eq!(searched(&state, "tok", serde_json::json!({"query": "beach"})).await, vec![21]);
+        assert_eq!(searched(&state, "tok", serde_json::json!({"places": ["sub"]})).await, vec![22]);
+        assert_eq!(searched(&state, "tok", serde_json::json!({"dir_prefixes": ["/sub"]})).await, vec![22]);
+        assert_eq!(searched(&state, "album", serde_json::json!({"dir_prefixes": ["/alice"]})).await, vec![21, 22]);
+    }
+
+    /// The lexical index holds the two folders above each photo, so a word
+    /// naming one found the share's photos. Judged on what the visitor sees.
+    #[tokio::test]
+    async fn the_lexical_index_is_judged_on_what_the_visitor_sees() {
+        let state = seeded();
+        let store = &state.photo_store;
+        let below = PathMatch::BelowRoot("/alice/secret-project/trip".to_string());
+        // The owner's search still finds a photo by the folders above it
+        // (the two above the file).
+        assert_eq!(store.search_fts_seen_as("secret-project", 300, None, &PathMatch::Absolute).unwrap(), vec![21]);
+        for hidden in ["secret-project", "secret project", "SECRET-PROJECT", "trip"] {
+            assert!(store.search_fts_seen_as(hidden, 300, None, &below).unwrap().is_empty(), "{hidden}");
+            assert!(store.search_fts_seen_as(hidden, 300, None, &PathMatch::Hidden).unwrap().is_empty(), "{hidden}");
+        }
+        assert_eq!(store.search_fts_seen_as("beach", 300, None, &below).unwrap(), vec![21]);
+        assert_eq!(store.search_fts_seen_as("sub", 300, None, &below).unwrap(), vec![22]);
+        assert!(store.search_fts_seen_as("sub", 300, None, &PathMatch::Hidden).unwrap().is_empty());
+        assert_eq!(store.search_fts_seen_as("deep", 300, None, &PathMatch::Hidden).unwrap(), vec![22]);
+        // Words ANDed: one visible and one hidden does not match.
+        assert!(store.search_fts_seen_as("beach alice", 300, None, &below).unwrap().is_empty());
+    }
+
+    /// A word that is only a hidden folder name must not use up the cut: of
+    /// more photos than the cut, the ones that match what is visible are
+    /// still found.
+    #[tokio::test]
+    async fn hidden_matches_do_not_crowd_out_visible_ones() {
+        let state = seeded();
+        let store = &state.photo_store;
+        let into_trip = |ino: u64| {
+            let name = format!("p{ino}.jpg");
+            seed_photo_asset(&state, ino, &name, "image", None);
+            state.metadata.unlink_child(ROOT_INODE, &name).unwrap();
+            state.metadata.link_child(12, &name, ino).unwrap();
+            store.search_text_for_asset(ino as i64).unwrap().unwrap()
+        };
+        // `trip` is the share's own folder: it matches these only through
+        // the path, and their short documents rank first.
+        for ino in 30..42u64 {
+            let text = into_trip(ino);
+            store.update_search_text(ino as i64, &text).unwrap();
+        }
+        // These have it in a caption, among other words.
+        let filler = (0..40).map(|n| format!("filler{n}")).collect::<Vec<_>>().join(" ");
+        for ino in 50..53u64 {
+            into_trip(ino);
+            let caption = crate::stores::media_metadata::ImageCaptionRecord {
+                caption_text: format!("{filler} trip"),
+                caption_model: "m".into(),
+                caption_provider: "p".into(),
+                keywords: Vec::new(),
+            };
+            state
+                .media_metadata_store
+                .upsert_image_caption(
+                    &format!("uuid-{ino}"),
+                    &caption,
+                    crate::stores::media_metadata::ContentFingerprint { size: 100, mtime: 1 },
+                )
+                .unwrap();
+            let text = store.search_text_for_asset(ino as i64).unwrap().unwrap();
+            store.update_search_text(ino as i64, &text).unwrap();
+        }
+        let page = store.search_fts("trip", 3, None).unwrap();
+        assert!(page.iter().all(|ino| !(50..53).contains(ino)), "the cut is full of hidden matches: {page:?}");
+
+        let below = PathMatch::BelowRoot("/alice/secret-project/trip".to_string());
+        let mut found = store.search_fts_seen_as("trip", 3, None, &below).unwrap();
+        found.sort_unstable();
+        assert_eq!(found, vec![50, 51, 52]);
+    }
+
+    #[test]
+    fn the_visible_path_is_the_same_in_rust_and_in_sql() {
+        let below = PathMatch::BelowRoot("/アリス/旅".to_string());
+        assert_eq!(below.visible_path("/アリス/旅/海/a.jpg", "a.jpg"), "海/a.jpg");
+        assert_eq!(below.visible_path("/アリス/旅/a.jpg", "a.jpg"), "a.jpg");
+        // Named elsewhere (a hard link): the file name alone.
+        assert_eq!(below.visible_path("/other/旅/a.jpg", "a.jpg"), "a.jpg");
+        assert_eq!(below.visible_path("/アリス/旅", "旅"), "旅");
+        assert_eq!(PathMatch::BelowRoot("/".to_string()).visible_path("/x/a.jpg", "a.jpg"), "x/a.jpg");
+        assert_eq!(PathMatch::Hidden.visible_path("/x/a.jpg", "a.jpg"), "a.jpg");
+
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        for (path_match, virtual_path, filename) in [
+            (below.clone(), "/アリス/旅/海/a.jpg", "a.jpg"),
+            (below.clone(), "/アリス/旅/a.jpg", "a.jpg"),
+            (below.clone(), "/other/旅/a.jpg", "a.jpg"),
+            (below.clone(), "/アリス/旅", "旅"),
+            (below.clone(), "/アリス/旅行/b.jpg", "b.jpg"),
+            (PathMatch::BelowRoot("/".to_string()), "/x/a.jpg", "a.jpg"),
+            (PathMatch::BelowRoot("/it's".to_string()), "/it's/a.jpg", "a.jpg"),
+            (PathMatch::Hidden, "/x/a.jpg", "a.jpg"),
+            (PathMatch::Absolute, "/x/a.jpg", "a.jpg"),
+        ] {
+            let (expression, bound) = path_match.sql_expression();
+            // The expression's placeholders come first in the text.
+            let sql = format!("SELECT {expression} FROM (SELECT ? AS virtual_path, ? AS filename)");
+            let mut values: Vec<Box<dyn rusqlite::ToSql>> = bound;
+            values.push(Box::new(virtual_path.to_string()));
+            values.push(Box::new(filename.to_string()));
+            let from_sql: String = conn
+                .query_row(&sql, rusqlite::params_from_iter(values.iter().map(|v| &**v)), |row| row.get(0))
+                .unwrap();
+            assert_eq!(from_sql, path_match.visible_path(virtual_path, filename), "{path_match:?} {virtual_path}");
+        }
     }
 }
 

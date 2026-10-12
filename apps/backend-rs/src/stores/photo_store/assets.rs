@@ -556,12 +556,17 @@ impl PhotoStore {
             places.push(place);
         }
         places = dedupe_strings(places);
-        append_text_match_group(
+        append_text_match_group_over(
             &mut sql,
             &mut params,
             &places,
             query.place_match_all,
-            &["place_label", "full_address", "postal_code", "virtual_path"],
+            &[
+                MatchColumn::Plain("place_label"),
+                MatchColumn::Plain("full_address"),
+                MatchColumn::Plain("postal_code"),
+                MatchColumn::Path(&query.path_match),
+            ],
         );
 
         if let Some(bounds) = query.gps_bounds {
@@ -606,24 +611,16 @@ impl PhotoStore {
         let mut cluster_keys = query.cluster_keys;
         if let Some(q) = clean_optional(query.q) {
             let columns = [
-                "filename",
-                "virtual_path",
-                "place_label",
-                "full_address",
-                "postal_code",
-                "camera_make",
-                "camera_model",
-                "lens_model",
+                MatchColumn::Plain("filename"),
+                MatchColumn::Path(&query.path_match),
+                MatchColumn::Plain("place_label"),
+                MatchColumn::Plain("full_address"),
+                MatchColumn::Plain("postal_code"),
+                MatchColumn::Plain("camera_make"),
+                MatchColumn::Plain("camera_model"),
+                MatchColumn::Plain("lens_model"),
             ];
-            let matches: Vec<String> = columns
-                .iter()
-                .map(|column| format!("{column} LIKE ?{LIKE_ESCAPE}"))
-                .collect();
-            sql.push_str(&format!(" AND ({})", matches.join(" OR ")));
-            let pattern = like_pattern(&q);
-            for _ in columns {
-                params.push(Box::new(pattern.clone()));
-            }
+            append_text_match_group_over(&mut sql, &mut params, std::slice::from_ref(&q), false, &columns);
             cluster_keys.extend(extract_face_keys(&q));
         }
 

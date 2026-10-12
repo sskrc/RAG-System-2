@@ -170,6 +170,7 @@ pub async fn search_assets(
         cluster_ids: payload.cluster_ids,
         cluster_keys: cluster_keys.clone(),
         scope: gate.scope,
+        path_match: crate::stores::photo_store::PathMatch::Absolute,
         index_uid: Some(uid),
         visibility: Some(gate.visibility),
         visible_foreign: gate.visible_foreign,

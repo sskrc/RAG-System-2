@@ -316,6 +316,78 @@ pub struct PhotoIndexApplySummary {
     pub similarity_group_id: Option<i64>,
 }
 
+/// The path a viewer can see for a photo, and so the one a word typed by
+/// that viewer may be matched against.
+///
+/// A public share answers with the path inside the share only
+/// (`api::shares::share_relative_photo_path`). Matching the typed word
+/// against the absolute path made the folders above the share an oracle: a
+/// word that names one finds the photos, and a word that does not finds none
+/// (security-review-2026-10-12.md SE-5).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum PathMatch {
+    /// The whole path: the signed-in user's own gallery.
+    #[default]
+    Absolute,
+    /// The path below a shared folder. A photo whose path is not below it
+    /// (a hard link named elsewhere) shows its file name alone.
+    BelowRoot(String),
+    /// No folders at all, as for an album: the file name alone.
+    Hidden,
+}
+
+impl PathMatch {
+    /// The path text a word is matched against, as [`Self::sql_expression`]
+    /// selects it in SQL.
+    pub fn visible_path<'a>(&self, virtual_path: &'a str, filename: &'a str) -> &'a str {
+        match self {
+            Self::Absolute => virtual_path,
+            Self::Hidden => filename,
+            Self::BelowRoot(root) => {
+                let root = root.trim_end_matches('/');
+                if root.is_empty() {
+                    return virtual_path.trim_start_matches('/');
+                }
+                match virtual_path
+                    .strip_prefix(root)
+                    .and_then(|rest| rest.strip_prefix('/'))
+                {
+                    Some(rest) if !rest.is_empty() => rest,
+                    _ => filename,
+                }
+            }
+        }
+    }
+
+    /// The SQL for [`Self::visible_path`] over the view's `virtual_path` and
+    /// `filename`, with the values it binds, in order. Lengths are in
+    /// characters, as SQLite's `substr` counts them.
+    pub fn sql_expression(&self) -> (String, Vec<Box<dyn ToSql>>) {
+        match self {
+            Self::Absolute => ("virtual_path".to_string(), Vec::new()),
+            Self::Hidden => ("filename".to_string(), Vec::new()),
+            Self::BelowRoot(root) => {
+                let root = root.trim_end_matches('/');
+                if root.is_empty() {
+                    return ("substr(virtual_path, 2)".to_string(), Vec::new());
+                }
+                let below = root.chars().count() as i64 + 1;
+                (
+                    "CASE WHEN substr(virtual_path, 1, ?) = ? AND length(virtual_path) > ? \
+                     THEN substr(virtual_path, ?) ELSE filename END"
+                        .to_string(),
+                    vec![
+                        Box::new(below),
+                        Box::new(format!("{root}/")),
+                        Box::new(below),
+                        Box::new(below + 1),
+                    ],
+                )
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct PhotoAssetQuery {
     pub media_type: Option<String>,
@@ -344,6 +416,10 @@ pub struct PhotoAssetQuery {
     /// A share's subtree or album (`CatalogScope::Album` was `album_id` and
     /// `album_owner_uid`).
     pub scope: CatalogScope,
+    /// Which path a `q` or `place` word is matched against. Set by the
+    /// server, never by the caller: a public share's visitor sees only the
+    /// path inside the share (security-review-2026-10-12.md SE-5).
+    pub path_match: PathMatch,
     pub index_uid: Option<u32>,
     /// Who may see a row, decided in SQL with the photos on another backend
     /// in `visible_foreign`. A page cut from the rows a viewer cannot see

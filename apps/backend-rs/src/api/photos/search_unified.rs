@@ -15,7 +15,7 @@
 
 use super::*;
 use crate::common::{photo_embedding, qdrant, rank_fusion};
-use crate::stores::photo_store::{PhotoAsset, PhotoAssetQuery};
+use crate::stores::photo_store::{PathMatch, PhotoAsset, PhotoAssetQuery};
 
 /// Candidates pulled from each retriever before fusion.
 ///
@@ -190,6 +190,10 @@ pub(crate) struct SearchScope<'a> {
     pub within: Option<ScopeRefs>,
     /// The authority on whether a row may be returned.
     pub visible: Visibility<'a>,
+    /// The path a word typed into the box, the place filter and the lexical
+    /// index may match: a public share's visitor sees only the path inside
+    /// the share (security-review-2026-10-12.md SE-5).
+    pub path_match: PathMatch,
 }
 
 /// The photos of a scope, by what each vector index knows them as.
@@ -234,6 +238,7 @@ impl SearchScope<'_> {
             gate: Some(visibility::owner_asset_gate(state, uid)),
             within: None,
             visible: Visibility::Owner { state, uid },
+            path_match: PathMatch::Absolute,
         }
     }
 
@@ -489,7 +494,7 @@ async fn ranked_assets_with_debug(
     let (clip, text, lexical) = tokio::join!(
         clip_candidates(state, scope, &query_text, depth, media_type),
         text_candidates(state, scope, &query_text, depth, media_type),
-        lexical_candidates(state, scope.gate.clone(), &query_text, depth),
+        lexical_candidates(state, scope.gate.clone(), scope.path_match.clone(), &query_text, depth),
     );
 
     let mut meta = SearchMeta::default();
@@ -741,6 +746,7 @@ fn base_query(scope: &SearchScope<'_>, payload: &SearchPhotosRequest) -> PhotoAs
         cluster_ids: payload.cluster_ids.clone(),
         cluster_keys: payload.cluster_keys.clone(),
         scope: scope.gate.as_ref().map(|gate| gate.scope.clone()).unwrap_or_default(),
+        path_match: scope.path_match.clone(),
         index_uid: Some(scope.index_uid),
         visibility: scope.gate.as_ref().map(|gate| gate.visibility),
         visible_foreign: scope
@@ -957,6 +963,7 @@ async fn text_candidates(
 async fn lexical_candidates(
     state: &Arc<crate::api::ApiState>,
     gate: Option<AssetGate>,
+    path_match: PathMatch,
     query: &str,
     depth: usize,
 ) -> Result<Retrieved, String> {
@@ -964,7 +971,7 @@ async fn lexical_candidates(
     let query = query.to_string();
     // Within what the caller may see (SC-22), as the other two retrievers
     // pre-filter by the caller's ACL.
-    let inos = tokio::task::spawn_blocking(move || store.search_fts(&query, depth as i64, gate.as_ref()))
+    let inos = tokio::task::spawn_blocking(move || store.search_fts_seen_as(&query, depth as i64, gate.as_ref(), &path_match))
         .await
         .map_err(|error| error.to_string())?
         .map_err(|error| error.to_string())?;
@@ -1074,11 +1081,11 @@ mod tests {
             assert_eq!(state.photo_store.search_fts("東京", 3, None).unwrap().len(), 3);
             assert!(!state.photo_store.search_fts("東京", 3, None).unwrap().contains(&60));
 
-            let mine = lexical_candidates(&state, Some(visibility::owner_asset_gate(&state, 1000)), "東京", 3)
+            let mine = lexical_candidates(&state, Some(visibility::owner_asset_gate(&state, 1000)), PathMatch::Absolute, "東京", 3)
                 .await
                 .unwrap();
             assert_eq!(mine.kept, vec![60]);
-            let theirs = lexical_candidates(&state, Some(visibility::owner_asset_gate(&state, 2000)), "東京", 3)
+            let theirs = lexical_candidates(&state, Some(visibility::owner_asset_gate(&state, 2000)), PathMatch::Absolute, "東京", 3)
                 .await
                 .unwrap();
             assert_eq!(theirs.kept.len(), 3);
@@ -1099,6 +1106,7 @@ mod tests {
                 gate: None,
                 within: None,
                 visible: Visibility::Custom(&visible),
+                path_match: PathMatch::Absolute,
             };
             let payload = SearchPhotosRequest {
                 query: Some("東京".to_string()),
@@ -1132,6 +1140,7 @@ mod tests {
                 gate: None,
                 within: None,
                 visible: Visibility::Custom(&visible),
+                path_match: PathMatch::Absolute,
             };
             let payload = SearchPhotosRequest {
                 query: Some("東京タワー".to_string()),
@@ -1166,6 +1175,7 @@ mod tests {
                 gate: None,
                 within: None,
                 visible: Visibility::Custom(&visible),
+                path_match: PathMatch::Absolute,
             };
             let mut payload = SearchPhotosRequest {
                 query: Some("東京".to_string()),

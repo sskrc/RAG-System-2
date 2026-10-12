@@ -15,6 +15,11 @@ pub const SEARCH_MERGE_EVERY: usize = 50;
 /// Pages of work one bounded merge step does at most.
 pub const SEARCH_MERGE_PAGES: i64 = 64;
 
+/// The most hits a public share's search looks through for words that still
+/// match what the visitor sees; a share holds at most this many photos named
+/// to the vector indexes (`SCOPE_REFS_MAX`), so the bound is a whole share.
+const SEARCH_SEEN_SCAN_MAX: i64 = 3_000;
+
 /// One asset's image vector and the payload fields the vector collection
 /// needs, read straight out of `photo_assets`.
 #[derive(Debug, Clone)]
@@ -265,6 +270,16 @@ impl PhotoStore {
         &self,
         ino: i64,
     ) -> Result<Option<String>, Box<dyn std::error::Error + Send + Sync>> {
+        self.search_text_for_asset_seen_as(ino, &PathMatch::Absolute)
+    }
+
+    /// [`Self::search_text_for_asset`] with only the path `path_match` lets a
+    /// viewer see: what a public share's visitor may be matched on.
+    pub fn search_text_for_asset_seen_as(
+        &self,
+        ino: i64,
+        path_match: &PathMatch,
+    ) -> Result<Option<String>, Box<dyn std::error::Error + Send + Sync>> {
         let conn = self.reader();
         let base: Option<SearchTextRow> = conn
             .query_row(
@@ -295,11 +310,12 @@ impl PhotoStore {
             return Ok(None);
         };
 
-        let mut parts: Vec<String> = vec![filename];
+        let mut parts: Vec<String> = vec![filename.clone()];
         // Only the tail of the path: the mount prefix is on every asset and
         // would match every query that happens to contain it.
         parts.extend(
-            virtual_path
+            path_match
+                .visible_path(&virtual_path, &filename)
                 .rsplit('/')
                 .filter(|segment| !segment.is_empty())
                 .take(3)
@@ -503,6 +519,92 @@ impl PhotoStore {
         limit: i64,
         gate: Option<&super::AssetGate>,
     ) -> Result<Vec<i64>, Box<dyn std::error::Error + Send + Sync>> {
+        self.search_fts_page(query, limit, 0, gate)
+    }
+
+    /// [`Self::search_fts`] for a viewer who sees only the path `path_match`
+    /// allows. The stored documents carry the two folders above each photo,
+    /// so a word naming a folder above a public share found the share's
+    /// photos while the response named none of them (security-review-
+    /// 2026-10-12.md SE-5). A hit is kept only if the query still matches
+    /// the document made from what the viewer sees, judged by an FTS5 table
+    /// of the same tokenizer, so the two cannot disagree on what a word is.
+    ///
+    /// The hits are taken a page at a time until `limit` of them have held,
+    /// because a word that is only a hidden folder name would fill a fixed
+    /// cut with photos to drop.
+    pub fn search_fts_seen_as(
+        &self,
+        query: &str,
+        limit: i64,
+        gate: Option<&super::AssetGate>,
+        path_match: &PathMatch,
+    ) -> Result<Vec<i64>, Box<dyn std::error::Error + Send + Sync>> {
+        if *path_match == PathMatch::Absolute {
+            return self.search_fts(query, limit, gate);
+        }
+        let Some(expression) = text_tokens::fts_match_query_with_kanji(query, "grams", "kanji")
+        else {
+            return Ok(Vec::new());
+        };
+        let limit = limit.max(1);
+        let mut kept: Vec<i64> = Vec::new();
+        let mut offset = 0;
+        loop {
+            let page = self.search_fts_page(query, limit, offset, gate)?;
+            let taken = page.len() as i64;
+            kept.extend(self.hits_matching_as_seen(&expression, &page, path_match)?);
+            offset += taken;
+            if kept.len() as i64 >= limit || taken < limit || offset >= SEARCH_SEEN_SCAN_MAX {
+                break;
+            }
+        }
+        kept.truncate(limit as usize);
+        Ok(kept)
+    }
+
+    /// The inos of `inos` whose document as `path_match` shows it matches
+    /// `expression`, in the order given.
+    fn hits_matching_as_seen(
+        &self,
+        expression: &str,
+        inos: &[i64],
+        path_match: &PathMatch,
+    ) -> Result<Vec<i64>, Box<dyn std::error::Error + Send + Sync>> {
+        if inos.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut conn = Connection::open_in_memory()?;
+        conn.execute_batch(
+            "CREATE VIRTUAL TABLE seen USING fts5(grams, kanji, tokenize = 'unicode61');",
+        )?;
+        let tx = conn.transaction()?;
+        for ino in inos {
+            let Some(text) = self.search_text_for_asset_seen_as(*ino, path_match)? else {
+                continue;
+            };
+            tx.execute(
+                "INSERT INTO seen (rowid, grams, kanji) VALUES (?1, ?2, ?3)",
+                params![ino, text_tokens::fts_document(&text), text_tokens::fts_kanji(&text)],
+            )?;
+        }
+        let matching: HashSet<i64> = {
+            let mut stmt = tx.prepare("SELECT rowid FROM seen WHERE seen MATCH ?1")?;
+            let rows = stmt
+                .query_map(params![expression], |row| row.get::<_, i64>(0))?
+                .collect::<Result<HashSet<_>, _>>()?;
+            rows
+        };
+        Ok(inos.iter().copied().filter(|ino| matching.contains(ino)).collect())
+    }
+
+    fn search_fts_page(
+        &self,
+        query: &str,
+        limit: i64,
+        offset: i64,
+        gate: Option<&super::AssetGate>,
+    ) -> Result<Vec<i64>, Box<dyn std::error::Error + Send + Sync>> {
         // A one-kanji word is looked up in `kanji`, every other word in
         // `grams` (PA-137); the expression names the columns, so the MATCH
         // is against the table.
@@ -516,8 +618,9 @@ impl PhotoStore {
             sql.push_str(" AND rowid IN ");
             super::assets::push_gated_asset_ids(&mut sql, &mut values, gate);
         }
-        sql.push_str(" ORDER BY bm25(photo_search_fts) LIMIT ?");
+        sql.push_str(" ORDER BY bm25(photo_search_fts), rowid LIMIT ? OFFSET ?");
         values.push(Box::new(limit.max(1)));
+        values.push(Box::new(offset.max(0)));
         let conn = self.reader();
         let mut stmt = conn.prepare(&sql)?;
         let inos = match stmt.query_map(params_from_iter(values.iter().map(|value| &**value)), |row| row.get(0)) {
