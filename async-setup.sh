@@ -2430,8 +2430,17 @@ write_support_compose() {
   # only; SearXNG's entrypoint chowns its config directory to its own user
   # (PA-179).
   searxng_config_dir="/etc/rag-system/searxng"
-  local wopi_origin
+  local wopi_origin wopi_extra_host="" wopi_target wopi_host wopi_address
   wopi_origin="$(url_scheme "$FS_WOPI_CALLBACK_URL")://$(url_hostport "$FS_WOPI_CALLBACK_URL")"
+  # A WOPI host that is another machine, named: its name is given to Collabora
+  # as the address the guard lets through (wopi_host_address), as Docker's
+  # resolver cannot ask from a network that is filtered (SE-53).
+  wopi_target="$(wopi_callback_target)" || die "FS_WOPI_CALLBACK_URL が読めません: $FS_WOPI_CALLBACK_URL"
+  read -r wopi_host _ <<<"$wopi_target"
+  wopi_address="$(wopi_host_address "$wopi_host")"
+  if [[ "$wopi_host" =~ ^[A-Za-z0-9.-]+$ && ! "$wopi_host" =~ ^[0-9.]+$ && "$wopi_address" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    wopi_extra_host="      - \"${wopi_host}:${wopi_address}\""$'\n'
+  fi
   searxng_settings_path="$searxng_config_dir/settings.yml"
   mkdir -p "$searxng_config_dir"
   # Both files hold secrets (secret_key; the Authentik and PostgreSQL passwords),
@@ -2537,7 +2546,7 @@ services:
     extra_hosts:
       # Lets Collabora reach the app entry point (Caddy) for WOPI callbacks.
       - "host.docker.internal:host-gateway"
-    environment:
+${wopi_extra_host}    environment:
       # The only WOPI host is our own backend, reached at FS_WOPI_CALLBACK_URL
       # (the backend rewrites every WOPISrc to it). Collabora is published
       # through Caddy, so anyone can open /cool/<WOPISrc>/ws: without this list
@@ -5080,28 +5089,57 @@ ${list}    iifname "${bridge}" ct state new reject
 EOF
 }
 
+# The host and the port of FS_WOPI_CALLBACK_URL, "<host> <port>": the port of
+# the scheme when the URL has none. Brackets and user info are not the host.
+wopi_callback_target() {
+  python3 - "$FS_WOPI_CALLBACK_URL" <<'PY'
+from urllib.parse import urlparse
+import sys
+parsed = urlparse(sys.argv[1])
+print(parsed.hostname or "", parsed.port or (443 if parsed.scheme == "https" else 80))
+PY
+}
+
+# The one IPv4 address of a WOPI host that is another machine, or nothing (the
+# host is host.docker.internal, or does not resolve; loopback does not count).
+# Collabora's network reaches a name only through /etc/hosts (extra_hosts), not
+# through Docker's resolver: that asks the outside from the container's side of
+# the bridge, where the guard's forward rules turn it away (security-review-2026-10-12.md
+# SE-53). The compose and the guard both take it from here, so the name is the
+# address the guard lets through.
+wopi_host_address() {
+  local host="$1"
+  [[ -n "$host" && "$host" != "host.docker.internal" ]] || return 0
+  { getent ahostsv4 "$host" 2>/dev/null || true; } | awk '$1 !~ /^127\./ { print $1 }' | sort -u | sed -n 1p
+}
+
 # guard_office_table for this setup's Collabora network, or nothing where there
 # is no such network (an AI node has no Docker). The WOPI host's port is the
-# app's; its addresses are forwarded only when it is not host.docker.internal.
+# app's; its address is forwarded only when it is not host.docker.internal.
+# With "require" (the callers after write_support_compose made the network) a
+# network that cannot be found stops the setup: an empty table would be written
+# to static.nft, and the guard loaded without it (a reload leaves the table that
+# is there, and the next start has none), leaving Collabora's way out open.
+# install_ollama, in the parallel phase, may come before the network is made and
+# does not ask for it.
 guard_office_table_for_setup() {
-  local bridge hostport host port addresses=""
+  local require="${1:-}" bridge target host port address=""
   [[ "${RAG_NODE_ROLE:-full}" == "ai" ]] && return 0
   bridge="$(office_network_bridge)"
-  [[ -n "$bridge" ]] || return 0
-  hostport="$(url_hostport "$FS_WOPI_CALLBACK_URL")"
-  host="${hostport%:*}"
-  port="${hostport##*:}"
-  if [[ "$hostport" != *:* ]]; then
-    host="$hostport"
-    [[ "$(url_scheme "$FS_WOPI_CALLBACK_URL")" == "https" ]] && port=443 || port=80
+  if [[ -z "$bridge" ]]; then
+    [[ "$require" == "require" ]] &&
+      die "Collabora の docker ネットワーク ragstack_office のブリッジが分かりません (docker が止まっているか、ネットワークがありません)。Collabora の出口の規則 (rag_office_guard) を落としたまま進めないよう止めます"
+    return 0
   fi
+  target="$(wopi_callback_target)" || die "FS_WOPI_CALLBACK_URL が読めません: $FS_WOPI_CALLBACK_URL"
+  read -r host port <<<"$target"
   [[ "$port" =~ ^[0-9]+$ ]] || die "FS_WOPI_CALLBACK_URL のポートが分かりません: $FS_WOPI_CALLBACK_URL"
   if [[ "$host" != "host.docker.internal" ]]; then
-    addresses="$(getent ahostsv4 "$host" 2>/dev/null | awk '{ print $1 }' | sort -u | paste -sd, -)"
-    [[ -n "$addresses" ]] ||
+    address="$(wopi_host_address "$host")"
+    [[ -n "$address" ]] ||
       log "WARNING: FS_WOPI_CALLBACK_URL のホスト ${host} の IPv4 アドレスが引けません。Collabora のネットワークからは、このコンテナ自身のアドレスのポート ${port} にしか出られません" >&2
   fi
-  guard_office_table "$bridge" "$port" "$addresses"
+  guard_office_table "$bridge" "$port" "$address"
 }
 
 # The ports of Caddy that the LXD proxy devices connect to (see
@@ -5154,6 +5192,7 @@ guard_app_output_rules() {
   printf '    tcp dport %s fib daddr type local meta skuid != 0 reject with tcp reset\n' "$APP_SERVICE_PORT"
 }
 
+# With "require", Collabora's network has to be there (guard_office_table_for_setup).
 write_loopback_guard() {
   local dir="$LOOPBACK_GUARD_DIR" static rules="" uids port subnet ai_uid office_table
   # What this was before it covered more than Ollama. Ollama's drop-in went
@@ -5202,7 +5241,7 @@ write_loopback_guard() {
   app_rules="$(guard_app_output_rules)"
   [[ -z "$app_rules" ]] || rules+="${app_rules}"$'\n'
   # In a variable, not in the file's heredoc: a failure in it stops the setup.
-  office_table="$(guard_office_table_for_setup)" || die "Collabora のネットワークの規則を作れません"
+  office_table="$(guard_office_table_for_setup "${1:-}")" || die "Collabora のネットワークの規則を作れません"
   cat >"$dir/static.nft" <<EOF
 add table inet rag_loopback_guard
 delete table inet rag_loopback_guard
@@ -5259,7 +5298,7 @@ EOF
 # makes them again, and writes the guard again for the ones it adds).
 write_loopback_guard_early() {
   ensure_ai_service_user
-  write_loopback_guard
+  write_loopback_guard require
   start_loopback_guard
 }
 
@@ -5681,7 +5720,7 @@ EOF
   [[ "${RAG_NODE_ROLE:-full}" == "ai" ]] || install_storage_hide_tool
   apply_storage_hide
 
-  write_loopback_guard
+  write_loopback_guard require
   start_loopback_guard
   if [[ "${DEV_MODE:-false}" != "true" ]]; then
     systemctl enable rag-convert.socket

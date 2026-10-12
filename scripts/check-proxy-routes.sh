@@ -223,8 +223,12 @@ grep -Eq '^guard_office_table[(][)] [{]' "$setup_sh" &&
   grep -Eq 'iifname "[$][{]bridge[}]" ct state new tcp dport [$][{]port[}] fib daddr type local accept' "$setup_sh" &&
   grep -Eq 'iifname "[$][{]bridge[}]" ct state new reject' "$setup_sh" ||
   { external_ok=0; printf 'NG guard_office_table が無いか、アプリのポートだけを通す規則でない\n'; }
-grep -Eq 'office_table="[$][(]guard_office_table_for_setup[)]"' "$setup_sh" ||
+grep -Eq 'office_table="[$][(]guard_office_table_for_setup "[$][{]1:-[}]"[)]"' "$setup_sh" ||
   { external_ok=0; printf 'NG write_loopback_guard が Collabora のネットワークの表を入れていない\n'; }
+# ネットワークが引けないとき表を黙って空にしない: compose のあとの 2 か所 (early と systemd) は require で呼ぶ。
+[[ "$(grep -Ec '^  write_loopback_guard require$' "$setup_sh")" == 2 ]] &&
+  grep -Eq 'die "Collabora の docker ネットワーク ragstack_office のブリッジが分かりません' "$setup_sh" ||
+  { external_ok=0; printf 'NG compose のあとの write_loopback_guard が require で呼ばれていないか、ブリッジが引けなくても止まらない\n'; }
 grep -Eq '^  office:$' "$setup_sh" && grep -Eq '^    name: ragstack_office$' "$setup_sh" ||
   { external_ok=0; printf 'NG compose の office が、セットアップの作る ragstack_office でない\n'; }
 if ((external_ok == 1)); then

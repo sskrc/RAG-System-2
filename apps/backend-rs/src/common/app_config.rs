@@ -414,7 +414,7 @@ mod tests {
         assert!(guard.contains("tcp dport ${port} fib daddr type local meta skuid != { ${uids} } reject with tcp reset"));
         assert!(guard.contains("uids=\"$(guard_uid_list \"$RAG_INDEX_USER\" caddy ollama)\""));
         let services = script.split("\nwrite_systemd_services() {\n").nth(1).unwrap();
-        assert!(services.contains("\n  write_loopback_guard\n  start_loopback_guard\n"));
+        assert!(services.contains("\n  write_loopback_guard require\n  start_loopback_guard\n"));
     }
 
     /// The guard's tables are read by nft on the host's kernel, which may be
@@ -875,22 +875,41 @@ mod tests {
         assert!(!compose.contains("--o:ssl.enable=false"), "the flags live in one place");
     }
 
+    /// The text of one function of async-setup.sh.
+    fn setup_function_text(name: &str) -> String {
+        let script = repo_file("../../async-setup.sh");
+        let from = script.find(&format!("\n{name}() {{\n")).unwrap_or_else(|| panic!("{name} is not in async-setup.sh"));
+        // The first `}` in column 0 that is not the end of a heredoc's text
+        // (`}` and then `EOF`, as in an nft table).
+        let mut at = from + 1;
+        let to = loop {
+            at += script[at..].find("\n}\n").expect("its end") + 3;
+            if !script[at..].starts_with("EOF\n") {
+                break at;
+            }
+        };
+        script[from..to].to_string()
+    }
+
+    /// Runs functions of async-setup.sh in bash after `prelude` (stubs, variables)
+    /// and gives (succeeded, stdout, stderr) of `call`.
+    fn run_setup_functions(names: &[&str], prelude: &str, call: &str) -> (bool, String, String) {
+        let functions: String = names.iter().map(|name| setup_function_text(name)).collect();
+        let output = std::process::Command::new("bash")
+            .arg("-c")
+            .arg(format!("set -u\n{prelude}\n{functions}\n{call}\n"))
+            .output()
+            .unwrap();
+        (
+            output.status.success(),
+            String::from_utf8(output.stdout).unwrap(),
+            String::from_utf8(output.stderr).unwrap(),
+        )
+    }
+
     /// Runs one function of async-setup.sh in bash and gives its output.
     fn run_setup_function(name: &str, args: &[&str]) -> String {
-        let script = repo_file("../../async-setup.sh");
-        let function = {
-            let from = script.find(&format!("\n{name}() {{\n")).unwrap_or_else(|| panic!("{name} is not in async-setup.sh"));
-            // The first `}` in column 0 that is not the end of a heredoc's text
-            // (`}` and then `EOF`, as in an nft table).
-            let mut at = from + 1;
-            let to = loop {
-                at += script[at..].find("\n}\n").expect("its end") + 3;
-                if !script[at..].starts_with("EOF\n") {
-                    break at;
-                }
-            };
-            script[from..to].to_string()
-        };
+        let function = setup_function_text(name);
         let output = std::process::Command::new("bash")
             .arg("-c")
             .arg(format!("set -u\n{function}\n{name} \"$@\"\n"))
@@ -974,9 +993,72 @@ mod tests {
         let guard = script.split("\nwrite_loopback_guard() {\n").nth(1).expect("write_loopback_guard");
         // Up to the next function (the nft tables in it have `}` in column 0).
         let guard = &guard[..guard.find("\nwrite_loopback_guard_early() {").unwrap()];
-        assert!(guard.contains("office_table=\"$(guard_office_table_for_setup)\""), "{guard}");
+        assert!(guard.contains("office_table=\"$(guard_office_table_for_setup \"${1:-}\")\""), "{guard}");
         assert!(guard.contains("\n${office_table}\n"), "{guard}");
         assert!(guard.contains("ExecStop=-/usr/sbin/nft delete table inet rag_office_guard"), "{guard}");
+    }
+
+    /// What the setup takes from FS_WOPI_CALLBACK_URL for the office network:
+    /// the port of the table, and the address of a WOPI host that is another
+    /// machine. Run with the bridge, the resolver and `die` stood in for.
+    #[test]
+    fn the_office_table_follows_the_wopi_url() {
+        let names = ["wopi_callback_target", "wopi_host_address", "guard_office_table", "guard_office_table_for_setup"];
+        let prelude = r#"
+            die() { echo "DIE: $*" >&2; exit 1; }
+            log() { echo "$*" >&2; }
+            office_network_bridge() { printf '%s' "${TEST_BRIDGE-rag-office}"; }
+            getent() { [[ "$2" == "wopi.example" ]] && printf '10.0.0.7 STREAM wopi.example\n10.0.0.7 DGRAM\n127.0.1.1 STREAM\n'; return 0; }
+        "#;
+        let run = |url: &str, bridge: &str, call: &str| {
+            run_setup_functions(&names, &format!("{prelude}\nFS_WOPI_CALLBACK_URL='{url}'\nTEST_BRIDGE='{bridge}'"), call)
+        };
+        // The default: the port of the app, nothing forwarded.
+        let (ok, table, _) = run("http://host.docker.internal:28080", "rag-office", "guard_office_table_for_setup");
+        assert!(ok && table.contains("tcp dport 28080 fib daddr type local accept") && !table.contains("ip daddr"), "{table}");
+        // No port: the scheme's.
+        let (ok, table, _) = run("https://host.docker.internal", "rag-office", "guard_office_table_for_setup");
+        assert!(ok && table.contains("tcp dport 443 "), "{table}");
+        let (ok, table, _) = run("http://host.docker.internal", "rag-office", "guard_office_table_for_setup");
+        assert!(ok && table.contains("tcp dport 80 "), "{table}");
+        // Another machine, by name: its one address (loopback is not one) is forwarded.
+        let (ok, table, _) = run("https://user@wopi.example:8443/x", "rag-office", "guard_office_table_for_setup");
+        assert!(ok && table.contains("ip daddr { 10.0.0.7 } tcp dport 8443 accept"), "{table}");
+        assert!(!table.contains("127.0.1.1"), "{table}");
+        let (ok, address, _) = run("http://wopi.example", "rag-office", "wopi_host_address wopi.example");
+        assert_eq!((ok, address.as_str()), (true, "10.0.0.7\n"));
+        // A name that does not resolve: a warning, and nothing forwarded.
+        let (ok, table, warning) = run("http://nowhere.example:80", "rag-office", "guard_office_table_for_setup");
+        assert!(ok && !table.contains("ip daddr") && warning.contains("WARNING"), "{table}{warning}");
+        // No network: no table where it is not asked for (the parallel phase).
+        let (ok, table, _) = run("http://host.docker.internal:28080", "", "guard_office_table_for_setup");
+        assert!(ok && table.is_empty(), "{table}");
+        // And a stop where it is (a Docker that could not be asked must not
+        // write a static.nft without the table).
+        let (ok, table, message) = run("http://host.docker.internal:28080", "", "guard_office_table_for_setup require");
+        assert!(!ok && table.is_empty() && message.contains("rag_office_guard"), "{table}{message}");
+        // An AI node has no Docker, and is not asked for one.
+        let (ok, table, _) = run("http://host.docker.internal:28080", "", "RAG_NODE_ROLE=ai guard_office_table_for_setup require");
+        assert!(ok && table.is_empty(), "{table}");
+    }
+
+    /// The callers after the compose was written ask for the network; the
+    /// compose names the WOPI host's address, so that Collabora does not need
+    /// Docker's resolver, which the guard's forward rules would stop.
+    #[test]
+    fn the_office_network_is_required_where_it_has_been_made() {
+        let script = repo_file("../../async-setup.sh");
+        let early = setup_function_text("write_loopback_guard_early");
+        assert!(early.contains("write_loopback_guard require\n"), "{early}");
+        let services = setup_function_text("write_systemd_services");
+        assert!(services.contains("write_loopback_guard require\n"), "{services}");
+        // install_ollama runs beside the job that makes the network.
+        let ollama = setup_function_text("install_ollama");
+        assert!(ollama.contains("  write_loopback_guard\n"), "{ollama}");
+        let compose = script.split("docker-compose.yml <<EOF\n").nth(1).expect("the compose file");
+        assert!(compose.contains("      - \"host.docker.internal:host-gateway\"\n${wopi_extra_host}    environment:"), "{compose}");
+        let setup = setup_function_text("write_support_compose");
+        assert!(setup.contains("wopi_address=\"$(wopi_host_address \"$wopi_host\")\""), "{setup}");
     }
 
     /// Samba locks an account after wrong passwords: through the LXD proxy
