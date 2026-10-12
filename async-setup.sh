@@ -4030,18 +4030,45 @@ CADDY_PROXY_ROUTES=(
   "/cool collabora -"
 )
 
-# Collabora の入口のうち、公開サイトから届いてはいけないもの (PA-156)。どれも WOPI を
-# 通らずにアップロードされたファイルを変換・解析する REST か、管理画面。coolwsd は
-# これを送信元のアドレスでしか絞らず、Caddy と docker のネットワークを通ると
-# 誰でも private に見えるので、ここで 403 にする。
-CADDY_BLOCKED_PATHS=(
-  /cool/convert-to
-  /cool/extract
-  /cool/transform-document-structure
-  /cool/render-search-result
-  /cool/adminws
-  /cool/getMetrics
-  /browser/dist/admin
+# Collabora (coolwsd) の入口のうち、公開サイトから届いてよいもの (許可リスト。
+# security-review-2026-10-12.md SE-51・SE-52)。1 行 1 入口で "<メソッド (, 区切り)> <正規表現>"。
+# 表に無い /browser・/hosting・/cool の要求は、coolwsd が何を持っていても 403 にする。
+# 前は「危険な名前だけを 403 にする」拒否リストで、get-thumbnail が抜けていた。coolwsd は
+# WOPI を通らずに文書を受ける REST (convert-to・get-thumbnail・extract-*・
+# transform-document-structure・render-search-result) を送信元のアドレスでしか絞らず、
+# Caddy と docker を通ると誰でも private に見える。拒否リストでは、版が上がって増えた入口も
+# 自動で公開されるので、アプリが使うものだけを通す。
+# 照合するのは、パーセント復号した後の、整理していない要求パス ({http.request.uri.path})。
+# Caddy の path マッチャは整理した後のパスを見る一方、coolwsd には生のパスが渡る
+# (/cool/convert-to/../ws は /cool/ws に整理されて拒否リストを抜ける。SE-52) ので使わない。
+# 正規表現に { } を書かない (Caddy が置換の印と読む)。
+# 入口は、dev の coolwsd (COLLABORA_IMAGE と同じ像) で表計算を読み取りで開き、書き出しと
+# 画像の挿入まで試したときにクライアントが送ったものと、bundle.js・global.js の URL の組み立て:
+#   WebSocket   GET       /cool/ws?WOPISrc=...
+#   貼り付け     GET/POST  /cool/clipboard
+#   画像の挿入   POST      /cool/<WOPISrc>/insertfile
+#   書き出し     GET       /cool/<WOPISrc>/download/<id>
+#   静的資材     GET       /browser/<版のハッシュ>/...  (cool.html だけは上の表でバックエンド)
+#   死活         GET       /hosting/discovery  (バックエンドの /system/office-status)
+# <WOPISrc> は encodeURIComponent した URL (復号すると http://host/api/wopi/files/<id>)。
+# /hosting/capabilities・/cool/relateddocument・/cool/signature・/cool/status は、
+# アプリが使わないので通さない。
+CADDY_COLLABORA_ALLOWED=(
+  'GET,HEAD ^/hosting/discovery$'
+  'GET ^/cool/ws$'
+  'GET,POST ^/cool/clipboard$'
+  'POST ^/cool/https?://[A-Za-z0-9._:-]+/api/wopi/files/[A-Za-z0-9_-]+/insertfile$'
+  'GET,HEAD ^/cool/https?://[A-Za-z0-9._:-]+/api/wopi/files/[A-Za-z0-9_-]+/download/[A-Za-z0-9_.~-]+$'
+  'GET,HEAD ^/browser/[0-9a-f]+(/[A-Za-z0-9_@-][A-Za-z0-9_@.-]*)+$'
+)
+
+# 許可の中から取り除くもの (許可を先に評価せず、これを先に 403 にする)。
+#   (^|/)[.]                      . と .. の段と、隠しファイル。coolwsd は整理しない
+#   ^/browser/[0-9a-f]+/[Aa][Dd]..  管理画面 (admin/・admin-bundle.js・adminIntegratorSettings.html)。
+#                                   大文字小文字を問わない (RE2 の (?i) は grep -E で検査できない)
+CADDY_COLLABORA_DENIED=(
+  '(^|/)[.]'
+  '^/browser/[0-9a-f]+/[Aa][Dd][Mm][Ii][Nn]'
 )
 
 # CADDY_PROXY_ROUTES の 1 行を handle ブロックにする。呼び手が app_scheme /
@@ -4082,15 +4109,40 @@ caddy_proxy_handle() {
     # stripped: Collabora never uses them (WOPI auth travels in access_token)
     # and oversized cookies (e.g. Authentik sessions, shared per-host across
     # ports) exceed coolwsd's header size limit, which makes it hang.
-    upstream_block="        reverse_proxy http://127.0.0.1:9980 {"
+    # 通すのは CADDY_COLLABORA_ALLOWED の入口だけ。route は書いた順に評価され、
+    # 許可を外した denied が先、最後の respond 403 が「表に無いもの」(SE-51・SE-52)。
+    local family="${path#/}" proxy_headers="" rule methods regex denied="" n=0
     if [[ "$path" == "/cool" ]]; then
       # coolwsd (ssl.termination=true) validates the websocket Origin against
       # https://<Host>; normalize it so any public scheme/host works.
-      upstream_block+="
-            header_up Origin \"https://{http.request.hostport}\""
+      proxy_headers="
+                header_up Origin \"https://{http.request.hostport}\""
     fi
+    proxy_headers+="
+                header_up -Cookie"
+    for regex in "${CADDY_COLLABORA_DENIED[@]}"; do
+      denied+="${denied:+|}${regex}"
+    done
+    upstream_block="        route {
+            @${family}_denied vars_regexp {http.request.uri.path} ${denied}
+            respond @${family}_denied 403
+"
+    for rule in "${CADDY_COLLABORA_ALLOWED[@]}"; do
+      methods="${rule%% *}"
+      regex="${rule#* }"
+      [[ "$regex" == "^${path}/"* || "$regex" == "^${path}\$" ]] || continue
+      n=$((n + 1))
+      upstream_block+="
+            @${family}_${n} {
+                method ${methods//,/ }
+                vars_regexp {http.request.uri.path} ${regex}
+            }
+            reverse_proxy @${family}_${n} http://127.0.0.1:9980 {${proxy_headers}
+            }
+"
+    done
     upstream_block+="
-            header_up -Cookie
+            respond 403
         }"
   elif [[ "$path" == "/browser/dist/cool.html" ]]; then
     # cool.html goes through the backend so WOPISrc and data-host get
@@ -4282,10 +4334,6 @@ write_caddyfile() {
   for route in "${CADDY_PROXY_ROUTES[@]}"; do
     # shellcheck disable=SC2086 # the row is "<path> <target> <limit>"
     proxy_handles+="$(caddy_proxy_handle $route)"$'\n\n'
-  done
-  for route in "${CADDY_BLOCKED_PATHS[@]}"; do
-    # Longer paths win over /cool* and /browser* (Caddy orders path handles by length).
-    proxy_handles+="    handle ${route}* {"$'\n'"        respond 403"$'\n'"    }"$'\n\n'
   done
   if [[ "${DEV_MODE:-false}" == "true" ]]; then
     frontend_handle="$(cat <<EOF

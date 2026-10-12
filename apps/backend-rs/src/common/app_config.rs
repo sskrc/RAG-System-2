@@ -602,6 +602,230 @@ mod tests {
         assert!(script.contains("grep -Eqs '^    servers :[0-9]+ \\{' /etc/caddy/Caddyfile"));
     }
 
+    /// The handles the setup writes for the three paths that go to Collabora
+    /// (`/browser`, `/hosting`, `/cool`), made by the script's own function from
+    /// its own tables.
+    fn collabora_handles() -> String {
+        let script = repo_file("../../async-setup.sh");
+        let block = |start: &str| -> String {
+            let from = script.find(start).unwrap_or_else(|| panic!("{start}"));
+            let to = from + script[from..].find("\n)\n").expect("the end of the table") + 3;
+            script[from..to].to_string()
+        };
+        let function = {
+            let from = script.find("\ncaddy_proxy_handle() {\n").expect("caddy_proxy_handle");
+            let to = from + script[from + 1..].find("\n}\n").expect("its end") + 4;
+            script[from..to].to_string()
+        };
+        let program = format!(
+            "set -u\n{}\n{}\n{}\n{function}\nFS_API_PORT=1; app_scheme=http; app_hostport=app.test\nstrip_client_auth_headers='            header_up -X-Internal-Token'\n\
+             for route in \"${{CADDY_PROXY_ROUTES[@]}}\"; do\n  case \"$route\" in /browser*|/hosting*|/cool*) caddy_proxy_handle $route; echo ;; esac\ndone\n",
+            block("\nCADDY_PROXY_ROUTES=(\n"),
+            block("\nCADDY_COLLABORA_ALLOWED=(\n"),
+            block("\nCADDY_COLLABORA_DENIED=(\n"),
+        );
+        let output = std::process::Command::new("bash").arg("-c").arg(program).output().unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        String::from_utf8(output.stdout).unwrap()
+    }
+
+    /// Collabora is reached through an allow list, not a deny list
+    /// (security-review-2026-10-12.md SE-51, SE-52): the public site proxies
+    /// to coolwsd only what the app uses, and every other `/browser`,
+    /// `/hosting` and `/cool` request is a 403. coolwsd takes the REST that
+    /// converts, thumbnails and extracts an uploaded file from any private
+    /// address, which is where the Docker gateway Caddy comes from. The
+    /// matching is on the decoded, uncleaned path: Caddy's own `path` matcher
+    /// cleans it, and coolwsd gets the raw one.
+    #[test]
+    fn collabora_is_proxied_to_the_allow_list_only() {
+        let script = repo_file("../../async-setup.sh");
+        assert!(!script.contains("CADDY_BLOCKED_PATHS"), "the deny list is gone");
+        let handles = collabora_handles();
+        for family in ["browser", "hosting", "cool"] {
+            let handle = handles.split(&format!("    handle /{family}* {{\n")).nth(1).unwrap_or_else(|| panic!("handle /{family}*"));
+            let handle = &handle[..handle.find("\n    }\n").unwrap()];
+            // What is taken out of the allowed first, and 403 for the rest.
+            assert!(handle.contains(&format!("@{family}_denied vars_regexp {{http.request.uri.path}} ")), "{handle}");
+            assert!(handle.contains(&format!("respond @{family}_denied 403\n")), "{handle}");
+            assert!(handle.trim_end().ends_with("respond 403\n        }"), "{handle}");
+            // Every proxy line has a matcher; none is a bare reverse_proxy.
+            for line in handle.lines().filter(|line| line.contains("reverse_proxy")) {
+                assert!(line.trim_start().starts_with(&format!("reverse_proxy @{family}_")), "{line}");
+            }
+            // The path is the raw one, never the cleaned `path` matcher.
+            assert!(!handle.contains("path /") && !handle.contains(" path "), "{handle}");
+        }
+        // The allow table has one row per entrance and each is anchored.
+        let table = script.split("\nCADDY_COLLABORA_ALLOWED=(\n").nth(1).unwrap();
+        let table = &table[..table.find("\n)\n").unwrap()];
+        for row in table.lines().filter(|row| row.trim_start().starts_with('\'')) {
+            let row = row.trim().trim_matches('\'');
+            let (methods, regex) = row.split_once(' ').unwrap();
+            assert!(regex.starts_with('^') && regex.ends_with('$'), "unanchored: {row}");
+            assert!(!regex.contains('{') && !regex.contains('}'), "Caddy reads braces as placeholders: {row}");
+            assert!(methods.split(',').all(|m| matches!(m, "GET" | "HEAD" | "POST")), "{row}");
+        }
+    }
+
+    /// The same, through a real Caddy (2.6 or later) in front of a stub that
+    /// answers with an X-Stub header: what the app's Collabora client asks for reaches the
+    /// stub, and the entrances coolwsd has for uploaded files and for
+    /// administration do not, with every spelling of the path that Caddy's
+    /// cleaning and decoding make a difference in (SE-51, SE-52). The requests
+    /// for the allowed ones are what the client sent in a real session with
+    /// the dev coolwsd (a spreadsheet opened read-only, then an export and an
+    /// image insert). Skipped where there is no caddy.
+    #[test]
+    fn a_real_caddy_passes_what_the_collabora_client_asks_for_and_nothing_else() {
+        use std::io::{Read, Write};
+        use std::net::{TcpListener, TcpStream};
+        if std::process::Command::new("caddy").arg("version").output().map(|o| !o.status.success()).unwrap_or(true) {
+            eprintln!("no caddy on the PATH: skipped");
+            return;
+        }
+        let free_port = || TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let (stub_port, site_port) = (free_port(), free_port());
+        let stub = TcpListener::bind(("127.0.0.1", stub_port)).unwrap();
+        std::thread::spawn(move || {
+            for stream in stub.incoming().flatten() {
+                std::thread::spawn(move || {
+                    let mut stream = stream;
+                    let mut seen = Vec::new();
+                    let mut chunk = [0u8; 1024];
+                    while !seen.windows(4).any(|w| w == b"\r\n\r\n") {
+                        match stream.read(&mut chunk) {
+                            Ok(0) | Err(_) => return,
+                            Ok(n) => seen.extend_from_slice(&chunk[..n]),
+                        }
+                    }
+                    let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nX-Stub: upstream\r\nContent-Length: 8\r\nConnection: close\r\n\r\nUPSTREAM");
+                });
+            }
+        });
+        let handles = collabora_handles().replace("127.0.0.1:9980", &format!("127.0.0.1:{stub_port}"));
+        let caddyfile = format!(
+            "{{\n    admin off\n    auto_https off\n}}\nhttp://127.0.0.1:{site_port} {{\n{handles}    handle {{\n        respond \"APP\" 200\n    }}\n}}\n"
+        );
+        let dir = std::env::temp_dir().join(format!("rag-caddy-se51-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("Caddyfile"), caddyfile).unwrap();
+        struct Caddy(std::process::Child, std::path::PathBuf);
+        impl Drop for Caddy {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+                let _ = std::fs::remove_dir_all(&self.1);
+            }
+        }
+        let child = std::process::Command::new("caddy")
+            .args(["run", "--config", "Caddyfile", "--adapter", "caddyfile"])
+            .current_dir(&dir)
+            .env("HOME", &dir)
+            .env("XDG_DATA_HOME", &dir)
+            .env("XDG_CONFIG_HOME", &dir)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let _caddy = Caddy(child, dir);
+        let ready = (0..100).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            TcpStream::connect(("127.0.0.1", site_port)).is_ok()
+        });
+        assert!(ready, "caddy did not start");
+        // (status, whether the stub answered)
+        let ask = |method: &str, path: &str| -> (u16, bool) {
+            let mut stream = TcpStream::connect(("127.0.0.1", site_port)).unwrap();
+            stream.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+            write!(stream, "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 0\r\n\r\n").unwrap();
+            let mut answer = String::new();
+            let _ = stream.read_to_string(&mut answer);
+            let status = answer.split_whitespace().nth(1).and_then(|code| code.parse().ok()).unwrap_or(0);
+            (status, answer.to_ascii_lowercase().contains("x-stub: upstream"))
+        };
+        let wopi = "http%3A%2F%2Fhost.docker.internal%3A28080%2Fapi%2Fwopi%2Ffiles%2F9b4ec08b-f764-46e4-b69c-16f8d6a3046f";
+        // What the client asked for.
+        let allowed: Vec<(&str, String)> = vec![
+            ("GET", format!("/cool/ws?WOPISrc={wopi}&access_token=t&access_token_ttl=0&no_auth_header=&compat=")),
+            ("GET", format!("/cool/clipboard?WOPISrc={wopi}&ServerId=A19F55B9&ViewId=0&Tag=1")),
+            ("POST", format!("/cool/clipboard?WOPISrc={wopi}")),
+            ("POST", format!("/cool/{wopi}/insertfile?WOPISrc={wopi}&compat=/ws")),
+            ("GET", format!("/cool/{wopi}/download/T65Q5lmKyF3sgxDS1H4fMnbxOb4ASO3FQWGGHvUhLE8eBWzjKc23Ar61d4RoppoL?WOPISrc={wopi}&compat=/ws")),
+            ("GET", "/hosting/discovery".into()),
+            ("HEAD", "/hosting/discovery".into()),
+            ("GET", "/browser/825c9caa93/bundle.js".into()),
+            ("GET", "/browser/825c9caa93/images/dark/lc_shareas.svg".into()),
+            ("GET", "/browser/825c9caa93/l10n/uno/ja.json".into()),
+            ("GET", "/browser/825c9caa93/src/app/TaskWorker.js".into()),
+        ];
+        for (method, path) in &allowed {
+            let (status, reached) = ask(method, path);
+            assert!(reached && status == 200, "{method} {path} did not reach coolwsd: {status}");
+        }
+        // What coolwsd has and the app does not use, and the spellings that
+        // are another entrance to coolwsd than the one Caddy sees.
+        let wopi_path = format!("/cool/{wopi}");
+        let denied: Vec<(&str, String)> = vec![
+            ("POST", "/cool/get-thumbnail".into()),
+            ("POST", "/cool/get-thumbnail/png".into()),
+            ("POST", "/cool/convert-to/pdf".into()),
+            ("POST", "/cool/extract-link-targets".into()),
+            ("POST", "/cool/extract-document-structure".into()),
+            ("POST", "/cool/transform-document-structure".into()),
+            ("POST", "/cool/render-search-result".into()),
+            ("GET", "/cool/adminws".into()),
+            ("GET", "/cool/getMetrics".into()),
+            ("GET", "/cool/status".into()),
+            ("GET", "/cool/relateddocument".into()),
+            ("GET", "/cool/signature".into()),
+            ("GET", "/hosting/capabilities".into()),
+            ("GET", "/hosting".into()),
+            ("POST", "/hosting/discovery".into()),
+            ("POST", "/cool/ws".into()),
+            ("GET", "/cool".into()),
+            ("GET", "/cool/".into()),
+            ("GET", format!("{wopi_path}/ws")),
+            ("GET", format!("{wopi_path}/insertfile")),
+            ("POST", "/browser/825c9caa93/bundle.js".into()),
+            ("GET", "/browser/dist/bundle.js".into()),
+            ("GET", "/browser/dist/admin/admin.html".into()),
+            ("GET", "/browser/825c9caa93/admin/admin.html".into()),
+            ("GET", "/browser/825c9caa93/admin-bundle.js".into()),
+            ("GET", "/browser/825c9caa93/ADMIN/admin.html".into()),
+            ("GET", "/browser/825c9caa93/adminIntegratorSettings.html".into()),
+            ("GET", "/browser/825c9caa93/".into()),
+            // Dot segments, encoded or not: Caddy cleans them away, coolwsd does not.
+            ("POST", "/cool/convert-to/../ws".into()),
+            ("POST", "/cool/convert-to/%2e%2e/clipboard".into()),
+            ("POST", "/cool/convert-to%2f..%2fclipboard".into()),
+            ("POST", "/cool/convert-to/./../clipboard".into()),
+            ("GET", "/cool/ws/../convert-to".into()),
+            ("GET", "/browser/825c9caa93/../../cool/getMetrics".into()),
+            ("GET", "/browser/825c9caa93/%2e%2e/%2e%2e/cool/getMetrics".into()),
+            ("GET", "/browser/825c9caa93/..%2f..%2fcool/getMetrics".into()),
+            ("GET", "/browser/825c9caa93/%252e%252e/x".into()),
+            ("GET", "/browser/825c9caa93/./bundle.js".into()),
+            ("GET", "/browser/825c9caa93//bundle.js".into()),
+            ("POST", format!("{wopi_path}/../../convert-to")),
+            ("POST", "/cool/http%3A%2F%2Fhost%2Fapi%2Fwopi%2Ffiles%2Fa%2F..%2F..%2F..%2Fconvert-to/insertfile".into()),
+            // Doubled slashes, a trailing one, other cases and path parameters.
+            ("POST", "/cool//convert-to".into()),
+            ("POST", "/cool/clipboard/".into()),
+            ("GET", "/cool/ws/".into()),
+            ("GET", "/cool/ws;x=y".into()),
+            ("GET", "/cool/WS".into()),
+            ("GET", "/Cool/Ws".into()),
+            ("GET", "/cool/ws%2f".into()),
+        ];
+        for (method, path) in &denied {
+            let (status, reached) = ask(method, path);
+            assert!(!reached && status == 403, "{method} {path} was not turned away: {status} (reached coolwsd: {reached})");
+        }
+        // Not Collabora's: the rest of the site is untouched.
+        assert_eq!(ask("GET", "/"), (200, false));
+    }
+
     /// Samba locks an account after wrong passwords: through the LXD proxy
     /// every try comes from 127.0.0.1, so the count per account is the one
     /// limit there is (security-review-2026-10-07.md SC-75).

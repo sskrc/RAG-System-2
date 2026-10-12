@@ -8,6 +8,11 @@
 # だけ壊れる (PA-163: /api/google-drive が Caddy の静的配信に落ちて 405 になった)。
 # 片方にしか無いのが正しい経路は、下の only_caddy / only_vite に理由付きで書く。
 #
+# あわせて、Collabora (coolwsd) へ通す入口の許可表 (CADDY_COLLABORA_ALLOWED) と、
+# そこから外す表 (CADDY_COLLABORA_DENIED) も検査する (SE-51・SE-52)。表の正規表現は
+# Caddy では RE2、ここでは grep -E で当てる (書ける範囲を { } の無い共通部分に絞ってある)。
+# 実際の Caddy でどう振り分けるかは cargo の a_real_caddy_passes_what_the_collabora_client_asks_for_and_nothing_else が見る。
+#
 # 依存は bash / awk / grep / sed だけ (CI の registry ジョブで回す)。
 set -uo pipefail
 
@@ -76,5 +81,96 @@ done
 if ((rc == 0)); then
   printf 'OK Caddy と Vite の中継の経路は一致する (Caddy だけ: %s)\n' \
     "$(printf '%s\n' "${only_caddy[@]}" | cut -d' ' -f1 | tr '\n' ' ' | sed 's/ $//')"
+fi
+# ---- Collabora の許可表
+# 表の行 "<メソッド> <正規表現>" と、外す正規表現を読む。
+allowed_rows="$(sed -n '/^CADDY_COLLABORA_ALLOWED=(/,/^)/p' "$setup_sh" | sed -n "s/^[[:space:]]*'\(.*\)'[[:space:]]*\$/\1/p")"
+denied_rows="$(sed -n '/^CADDY_COLLABORA_DENIED=(/,/^)/p' "$setup_sh" | sed -n "s/^[[:space:]]*'\(.*\)'[[:space:]]*\$/\1/p")"
+collabora_paths="$(sed -n '/^CADDY_PROXY_ROUTES=(/,/^)/p' "$setup_sh" | sed -n 's/^[[:space:]]*"\(\/[^ "]*\) collabora .*/\1/p')"
+
+printf '== Collabora の許可表 (CADDY_COLLABORA_ALLOWED / CADDY_COLLABORA_DENIED)\n'
+if [[ -z "$allowed_rows" || -z "$denied_rows" || -z "$collabora_paths" ]]; then
+  printf 'NG 許可表・外す表・Collabora の経路のどれかを async-setup.sh から読めませんでした\n' >&2
+  exit 2
+fi
+printf '   許可 %s 行 / 外す %s 行 / Collabora の経路 %s\n' \
+  "$(wc -l <<<"$allowed_rows")" "$(wc -l <<<"$denied_rows")" "$(tr '\n' ' ' <<<"$collabora_paths" | sed 's/ $//')"
+
+# 1 行ずつ: メソッドが GET/HEAD/POST、正規表現が ^ と $ で閉じている、{ } が無い、
+# どれかの Collabora の経路の下 (write_caddyfile が出すのはその経路の handle の中だけ)。
+while IFS= read -r row; do
+  methods="${row%% *}"
+  regex="${row#* }"
+  if [[ ! "$methods" =~ ^(GET|HEAD|POST)(,(GET|HEAD|POST))*$ ]]; then
+    rc=1
+    printf 'NG 許可表のメソッドが読めない: %s\n' "$row"
+  fi
+  if [[ "$regex" != ^* || "$regex" != *'$' ]]; then
+    rc=1
+    printf 'NG 許可表の正規表現が ^ と $ で閉じていない: %s\n' "$row"
+  fi
+  if [[ "$regex" == *'{'* || "$regex" == *'}'* ]]; then
+    rc=1
+    printf 'NG 許可表の正規表現に { } がある (Caddy が置換の印と読む): %s\n' "$row"
+  fi
+  under=0
+  while IFS= read -r base; do
+    [[ "$regex" == "^$base/"* || "$regex" == "^$base\$" ]] && under=1
+  done <<<"$collabora_paths"
+  if ((under == 0)); then
+    rc=1
+    printf 'NG 許可表の行がどの Collabora の経路の下にも無い (handle に出ない): %s\n' "$row"
+  fi
+done <<<"$allowed_rows"
+
+# 通るか: 許可のどれかに当たり、外す表のどれにも当たらない。
+passes() {
+  local path="$1" row
+  while IFS= read -r row; do
+    grep -Eq -- "${row#* }" <<<"$path" || continue
+    local d_hit=0 deny
+    while IFS= read -r deny; do
+      grep -Eq -- "$deny" <<<"$path" && d_hit=1
+    done <<<"$denied_rows"
+    ((d_hit == 0)) && return 0
+  done <<<"$allowed_rows"
+  return 1
+}
+
+# アプリが使う入口 (dev の coolwsd でクライアントが送ったもの。復号した後のパス)。
+must_pass=(
+  /cool/ws
+  /cool/clipboard
+  /cool/http://host.docker.internal:28080/api/wopi/files/9b4ec08b-f764-46e4-b69c-16f8d6a3046f/insertfile
+  /cool/http://host.docker.internal:28080/api/wopi/files/9b4ec08b-f764-46e4-b69c-16f8d6a3046f/download/T65Q5lmKyF3sgxDS1H4fMnbxOb4ASO3FQWGGHvUhLE8eBWzjKc23Ar61d4RoppoL
+  /hosting/discovery
+  /browser/825c9caa93/bundle.js
+  /browser/825c9caa93/images/dark/lc_shareas.svg
+  /browser/825c9caa93/l10n/uno/ja.json
+)
+# 通してはいけないもの: coolwsd が持つ REST・管理の入口 (版が変わっても増える側にあるので、
+# ここに無い名前は表が通さないことで守る) と、Caddy の整理と coolwsd の読みがずれる綴り。
+must_not_pass=(
+  /cool/convert-to /cool/convert-to/pdf /cool/get-thumbnail /cool/get-thumbnail/png
+  /cool/extract-link-targets /cool/extract-document-structure /cool/transform-document-structure
+  /cool/render-search-result /cool/adminws /cool/getMetrics /cool/status /cool/relateddocument /cool/signature
+  /hosting /hosting/ /hosting/capabilities /cool /cool/ /browser /browser/
+  /browser/dist/admin/admin.html /browser/dist/bundle.js
+  /browser/825c9caa93/admin/admin.html /browser/825c9caa93/admin-bundle.js
+  /browser/825c9caa93/ADMIN/admin.html /browser/825c9caa93/adminIntegratorSettings.html
+  /cool/convert-to/../ws /cool/ws/../convert-to /cool/convert-to/./../clipboard
+  /browser/825c9caa93/../../cool/getMetrics /browser/825c9caa93/./bundle.js /browser/825c9caa93//bundle.js
+  /cool//convert-to /cool/clipboard/ /cool/ws/ /cool/WS /cool/ws\;x=y
+  /cool/http://host/api/wopi/files/a/../../../convert-to/insertfile
+  /cool/http://host.docker.internal:28080/api/wopi/files/9b4ec08b/../../convert-to
+)
+for path in "${must_pass[@]}"; do
+  passes "$path" || { rc=1; printf 'NG アプリが使う入口を許可表が通さない: %s\n' "$path"; }
+done
+for path in "${must_not_pass[@]}"; do
+  passes "$path" && { rc=1; printf 'NG 通してはいけない入口を許可表が通す: %s\n' "$path"; }
+done
+if ((rc == 0)); then
+  printf 'OK 許可表は、アプリが使う %s 件を通し、REST・管理・整理がずれる綴り %s 件を通さない\n' "${#must_pass[@]}" "${#must_not_pass[@]}"
 fi
 exit "$rc"
