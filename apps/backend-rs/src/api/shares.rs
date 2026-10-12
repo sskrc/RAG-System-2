@@ -1178,7 +1178,7 @@ fn build_album_share_inode(
             StatusCode::NOT_FOUND,
             "Share storage anchor not found".to_string(),
         ))?;
-    let mut inode = crate::api::files::inode_for_response(state.as_ref(), &anchor);
+    let mut inode = anchor.as_ref().clone();
     inode.id = ALBUM_SHARE_INODE_BASE + album_id as u64;
     inode.parent_id = 0;
     inode.name = album.title;
@@ -1224,6 +1224,7 @@ pub(crate) fn load_public_share(
     let root_inode = Arc::new(crate::api::files::inode_for_response(
         state.as_ref(),
         &root_inode,
+        share.created_by,
     ));
 
     if !crate::api::util::check_visible(state, &root_inode, share.created_by) {
@@ -1684,7 +1685,7 @@ pub async fn get_public_share_info(
     // Loaded without the cookie check so the lock screen can render, then
     // redacted unless the cookie proves the password.
     let (share, inode) = load_public_share(&state, &token, None)?;
-    let inode = inode_for_response(&state, &inode);
+    let inode = inode_for_response(&state, &inode, share.created_by);
     Ok(Json(public_share_info_for_request(
         &token,
         &share,
@@ -1710,7 +1711,7 @@ pub async fn serve_public_share_page(
         Ok(value) => value,
         Err((status, message)) => return (status, message).into_response(),
     };
-    let inode = inode_for_response(&state, &inode);
+    let inode = inode_for_response(&state, &inode, share.created_by);
     let info = public_share_info_for_request(token, &share, &inode, Some(&headers));
 
     let app_config = crate::api::config::resolve_app_config(&state);
@@ -4010,7 +4011,7 @@ pub async fn get_public_share_content(
                     if !crate::api::util::check_visible(&state, &child_arc, owner_uid) {
                         continue;
                     }
-                    let child = inode_for_response(&state, &child_arc);
+                    let child = inode_for_response(&state, &child_arc, owner_uid);
                     let is_dir = child.kind == crate::common::inode::FileKind::Directory;
                     let mime_type = if is_dir {
                         None

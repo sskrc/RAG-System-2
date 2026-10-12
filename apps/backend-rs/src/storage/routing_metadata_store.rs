@@ -1206,6 +1206,41 @@ impl MetadataStore for RoutingMetadataStore {
         Ok(out)
     }
 
+    fn get_recursive_sizes_visible_to(
+        &self,
+        inos: &[u64],
+        uid: u32,
+        physical_storage_bypass: bool,
+    ) -> Result<std::collections::HashMap<u64, u64>, Box<dyn std::error::Error + Send + Sync>> {
+        let mut by_backend: std::collections::HashMap<usize, Vec<(u64, u64)>> =
+            std::collections::HashMap::new();
+        for ino in inos {
+            if let Some(idx) = self.get_backend_index(*ino) {
+                if idx < self.backends.len() {
+                    by_backend
+                        .entry(idx)
+                        .or_default()
+                        .push((*ino, self.to_local_ino(*ino)));
+                }
+            }
+        }
+        let mut out = std::collections::HashMap::with_capacity(inos.len());
+        for (idx, pairs) in by_backend {
+            let locals: Vec<u64> = pairs.iter().map(|(_, local)| *local).collect();
+            let sizes = self.backends[idx].get_recursive_sizes_visible_to(
+                &locals,
+                uid,
+                physical_storage_bypass,
+            )?;
+            for (global, local) in pairs {
+                if let Some(size) = sizes.get(&local) {
+                    out.insert(global, *size);
+                }
+            }
+        }
+        Ok(out)
+    }
+
     fn get_storage_mode_ino(&self, ino: u64) -> crate::common::inode::StorageMode {
         if let Some(idx) = self.get_backend_index(ino) {
             if idx < self.backends.len() {

@@ -80,10 +80,17 @@ pub struct InodeMetadataResponse {
 /// and migration 4 backfilled the ones created before that. The synthetic
 /// mount-point directories of a multi-backend routing store still have none,
 /// exactly as before — they are not persisted anywhere to mint one into.
-pub(crate) fn inode_for_response(state: &super::ApiState, inode_arc: &Arc<Inode>) -> Inode {
+///
+/// `uid` is who the response is for: a folder's size counts the files that
+/// uid can see, not the whole subtree (security-review-2026-10-12.md SE-4).
+pub(crate) fn inode_for_response(
+    state: &super::ApiState,
+    inode_arc: &Arc<Inode>,
+    uid: u32,
+) -> Inode {
     let mut inode = inode_arc.as_ref().clone();
     if needs_recursive_size(state, &inode) {
-        inode.size = recursive_sizes(state, &[inode.id])
+        inode.size = recursive_sizes(state, &[inode.id], uid)
             .get(&inode.id)
             .copied()
             .unwrap_or(0);
@@ -98,7 +105,7 @@ pub(crate) fn inode_for_response(state: &super::ApiState, inode_arc: &Arc<Inode>
 /// what the caller cannot read (security-review-2026-10-06.md SR-53).
 pub(crate) fn inode_for_viewer(state: &super::ApiState, inode_arc: &Arc<Inode>, uid: u32) -> Inode {
     if !super::util::seen_only_through_descendants(state, inode_arc, uid) {
-        return inode_for_response(state, inode_arc);
+        return inode_for_response(state, inode_arc, uid);
     }
     let mut inode = inode_arc.as_ref().clone();
     inode.acl = Acl::default();
@@ -127,18 +134,25 @@ fn needs_recursive_size(state: &super::ApiState, inode: &Inode) -> bool {
 /// contends on the single writer mutex (item 4). A displayed folder size being
 /// a few seconds stale is the cheaper trade; the size a write is flushed with
 /// is itself only refreshed once a second.
+///
+/// The size is the caller's: an admin's counts every file, anyone else's only
+/// the files `check_visible` lets that uid see (SE-4). The cache is keyed by
+/// that viewer as well as the directory, so one user's total is never served
+/// to another.
 fn recursive_sizes(
     state: &super::ApiState,
     inos: &[u64],
+    uid: u32,
 ) -> std::collections::HashMap<u64, u64> {
     use std::collections::HashMap;
+    let viewer = (!state.is_admin_uid(uid)).then_some(uid);
     let cache = dir_size_cache();
     let mut out = HashMap::with_capacity(inos.len());
     let mut missing = Vec::new();
     {
         let entries = cache.lock();
         for ino in inos {
-            match entries.get(ino) {
+            match entries.get(&(viewer, *ino)) {
                 Some((computed_at, size)) if computed_at.elapsed() < DIR_SIZE_TTL => {
                     out.insert(*ino, *size);
                 }
@@ -149,10 +163,15 @@ fn recursive_sizes(
     if missing.is_empty() {
         return out;
     }
-    let fresh = state
-        .metadata
-        .get_recursive_sizes(&missing)
-        .unwrap_or_default();
+    let fresh = match viewer {
+        None => state.metadata.get_recursive_sizes(&missing),
+        Some(uid) => state.metadata.get_recursive_sizes_visible_to(
+            &missing,
+            uid,
+            super::util::physical_storage_acl_bypass_enabled(),
+        ),
+    }
+    .unwrap_or_default();
     let now = std::time::Instant::now();
     let mut entries = cache.lock();
     if entries.len() > DIR_SIZE_CACHE_MAX {
@@ -162,7 +181,7 @@ fn recursive_sizes(
         // Absent from the query means no descendants, which is a size of 0 and
         // worth caching too — an empty directory is the cheap case to repeat.
         let size = fresh.get(&ino).copied().unwrap_or(0);
-        entries.insert(ino, (now, size));
+        entries.insert((viewer, ino), (now, size));
         out.insert(ino, size);
     }
     out
@@ -176,10 +195,12 @@ const DIR_SIZE_CACHE_MAX: usize = 50_000;
 
 #[allow(clippy::type_complexity)]
 fn dir_size_cache() -> &'static parking_lot::Mutex<
-    std::collections::HashMap<u64, (std::time::Instant, u64)>,
+    std::collections::HashMap<(Option<u32>, u64), (std::time::Instant, u64)>,
 > {
     static CACHE: std::sync::OnceLock<
-        parking_lot::Mutex<std::collections::HashMap<u64, (std::time::Instant, u64)>>,
+        parking_lot::Mutex<
+            std::collections::HashMap<(Option<u32>, u64), (std::time::Instant, u64)>,
+        >,
     > = std::sync::OnceLock::new();
     CACHE.get_or_init(|| parking_lot::Mutex::new(std::collections::HashMap::new()))
 }
@@ -1476,6 +1497,71 @@ mod acl_update_tests {
     }
 }
 
+/// SE-4: a folder's size is the caller's, not the whole subtree's.
+#[cfg(test)]
+mod folder_size_viewer_tests {
+    use super::*;
+    use crate::api::test_support::{make_inode, test_state};
+    use crate::common::inode::{FileKind, Permission};
+    use crate::common::metadata::ROOT_INODE;
+
+    fn put(state: &Arc<super::super::ApiState>, inode: Inode) -> Arc<Inode> {
+        let inode = Arc::new(inode);
+        state.metadata.save_inode(inode.clone()).unwrap();
+        state
+            .metadata
+            .link_child(inode.parent_id, &inode.name, inode.id)
+            .unwrap();
+        inode
+    }
+
+    fn file(id: u64, parent: u64, owner: u32, size: u64) -> Inode {
+        let mut inode = make_inode(id, parent, &format!("f{id}"), FileKind::File, owner);
+        inode.size = size;
+        inode
+    }
+
+    /// /F (owner 1001) is shared with 1002 by an ACL Read. A file below it
+    /// that 1002 cannot see stays out of the size 1002 is shown, however the
+    /// size was reached first: the cache is not shared between callers.
+    #[test]
+    fn a_shared_folder_does_not_report_the_size_of_files_the_reader_cannot_see() {
+        // Inos high enough not to meet another test's rows in the process-wide
+        // size cache.
+        let state = test_state();
+        let mut dir = make_inode(910_001, ROOT_INODE, "F", FileKind::Directory, 1001);
+        dir.acl.entries.insert("1002".to_string(), vec![Permission::Read]);
+        let dir = put(&state, dir);
+        let sub = put(
+            &state,
+            make_inode(910_002, dir.id, "sub", FileKind::Directory, 1001),
+        );
+        put(&state, file(910_003, dir.id, 1001, 1000));
+        put(&state, file(910_004, sub.id, 1001, 7000));
+        let mut shared = file(910_005, sub.id, 1001, 20);
+        shared.acl.entries.insert("1002".to_string(), vec![Permission::Read]);
+        put(&state, shared);
+        put(&state, file(910_006, dir.id, 1002, 3));
+
+        // The owner asks first, so a cache keyed by the folder alone would
+        // hand the owner's total to the reader.
+        assert_eq!(inode_for_viewer(&state, &dir, 1001).size, 1000 + 7000 + 20);
+        assert_eq!(inode_for_viewer(&state, &dir, 1002).size, 20 + 3);
+        // A folder seen only through what is below it keeps its own size.
+        assert_eq!(inode_for_viewer(&state, &sub, 1002).size, 0);
+        // An admin still sees everything, and asking again changes nothing.
+        assert_eq!(inode_for_viewer(&state, &dir, 0).size, 1000 + 7000 + 20 + 3);
+        assert_eq!(inode_for_viewer(&state, &dir, 1002).size, 20 + 3);
+        // A stranger with no Read on the folder sees none of it.
+        assert_eq!(recursive_sizes(&state, &[dir.id], 1003).get(&dir.id), Some(&0));
+        // The listing's prefetch warms the same viewer's entry.
+        let dirs = [dir.id, sub.id];
+        let warmed = recursive_sizes(&state, &dirs, 1002);
+        assert_eq!(warmed[&dir.id], 20 + 3);
+        assert_eq!(warmed[&sub.id], 20);
+    }
+}
+
 #[cfg(test)]
 mod thumbnail_decode_tests {
     use super::looks_like_heif_family_container;
@@ -2013,7 +2099,7 @@ pub async fn get_children(
         .filter(|child| needs_recursive_size(&state, child))
         .map(|child| child.id)
         .collect();
-    recursive_sizes(&state, &dirs);
+    recursive_sizes(&state, &dirs, uid);
     let children: Vec<_> = page
         .iter()
         .map(|child| inode_for_viewer(&state, child, uid))
@@ -2048,7 +2134,7 @@ pub async fn get_children_stream(
         .filter(|child| needs_recursive_size(&state, child))
         .map(|child| child.id)
         .collect();
-    recursive_sizes(&state, &dirs);
+    recursive_sizes(&state, &dirs, uid);
     // Unpaged on purpose: the point of the stream is that the client starts
     // rendering before the last entry is shaped.
     let stream = stream::iter(visible)
@@ -3653,7 +3739,7 @@ pub async fn create_directory(
             name: payload.name.clone(),
         });
 
-    let response_inode = inode_for_response(&state, &new_inode_arc);
+    let response_inode = inode_for_response(&state, &new_inode_arc, uid);
 
     // Log Audit
     let _ = state.metadata.log_audit(crate::common::audit::AuditEntry {
@@ -4441,7 +4527,7 @@ fn copy_inode_recursive(
         .get_inode(top.id)
         .map_err(|e| e.to_string())?
         .unwrap_or(top);
-    Ok(Some(inode_for_response(state, &refreshed)))
+    Ok(Some(inode_for_response(state, &refreshed, uid)))
 }
 
 /// One entry of [`copy_inode_recursive`]: a file is copied whole, a folder is
@@ -4542,7 +4628,7 @@ fn copy_one(
                     name: copied_name,
                 });
 
-            Ok(Some(CopyStep::File(Box::new(inode_for_response(state, &copied_arc)))))
+            Ok(Some(CopyStep::File(Box::new(inode_for_response(state, &copied_arc, uid)))))
         }
         FileKind::Directory => {
             let copied_dir_arc = state

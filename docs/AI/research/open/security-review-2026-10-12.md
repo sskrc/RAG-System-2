@@ -19,10 +19,10 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 3 | 確定。人物の名前の可視性、書き込みの共有とハードリンク、チャットの Mermaid の外部画像 |
-| low | 7 | 確定。共有とパスの漏れ、資材の参照、ビューアの解析 3 件 (EAGLE・KiCad・VCD) |
+| low | 6 | 確定。共有とパスの漏れ、資材の参照、ビューアの解析 3 件 (EAGLE・KiCad・VCD) |
 | 要確認 | 58 | needs_validation。深刻度は付けていない |
 
-未修正は 68 件。ほかに、反証したもの 2 件がある (末尾の節)。
+未修正は 67 件。ほかに、反証したもの 2 件がある (末尾の節)。
 
 確定は、サンドボックスで判定の式・SQL・ビューアの解析関数を動かして、起きることを観測したものだけ。
 手掛かり (needs_validation) は深刻度を付けていない。ソースでは欠陥と読めるが、決め手が手元の外 (Rust の実行・配備の設定・ブラウザ・上流の挙動) にあるもの。
@@ -89,14 +89,6 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 ## low
 
 確定した所見。手元のサンドボックスで、判定の式や SQL・解析関数を動かして観測した。深刻度は配備の事実を仮定しない範囲で付けた。
-
-### SE-4 直接見えるフォルダの大きさが、呼び手に見えない子孫ファイルの合計を含んで返る
-
-- 場所: `apps/backend-rs/src/api/files.rs:1988` → `apps/backend-rs/src/stores/metadata_store_sqlite.rs:1586`
-- 届く主体: フォルダ /F を ACL の Read で共有された一般利用者 (ダミー uid 1002)。/F の一覧には見える子しか出ないが、/F (と既定のルート) の size から、見えないファイルの総量とその増減を差し引きで知る。所有者はダミー uid 1001、無関係な利用者はダミー uid 1003。
-- 根本原因: inode_for_viewer (files.rs:98-106) は seen_only_through_descendants (util.rs:219-227) が偽、つまり呼び手が管理者・所有者・ACL (uid か '*') の Read で直接見えるときに inode_for_response をそのまま返す。inode_for_response (files.rs:82-91) は needs_recursive_size (オブジェクトストレージのディレクトリ、files.rs:109-113) なら size を recursive_sizes の値で置き換え、recursive_sizes (files.rs:129-168) は uid を受け取らず ino だけを鍵にした全利用者共通のキャッシュを経て metadata.get_recursive_sizes を呼ぶ。get_recursive_sizes の SQL (metadata_store_sqlite.rs:1586-1597) は dir_entries の再帰 CTE で全子孫を集め kind != 1 の inodes.size を合計するだけで、所有者・acls・'*' の可視の条件を持たない。ルーティングストア (routing_metadata_store.rs:1097-) もそのまま下のストアへ委ねる。
-- 観測した結果: R2: /F の部分木合計 1005、ルートの合計 8005。
-- 影響: 漏れるのは見えないファイルの合計の大きさとその増減の時刻 (集計値) で、名前・件数・中身は漏れない。
 
 ### SE-5 公開共有の写真の絞り込み (q・place・dir_prefix・語の検索) が共有より上のフォルダ名に当たり、応答で隠している絶対パスを当否で知られる
 
