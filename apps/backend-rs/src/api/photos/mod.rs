@@ -742,6 +742,20 @@ mod tests {
         let taro = changed(vec![fx.taro], vec![fx.mine]);
         assert!(heard(1000, &taro));
         assert!(!photo_event_relevant(&state, 1000, &in_a_share, &taro), "a share's listener");
+        // A share its maker is an admin of is heard by the same listener,
+        // and the admin's pass-through is for the admin's own stream, not
+        // the share's (SE-37). Every ids-and-clusters event, however the
+        // listener asks.
+        for event in [&hanako, &taro, &changed(Vec::new(), Vec::new())] {
+            assert!(!photo_event_relevant(&state, 0, &in_a_share, event), "an admin creator's share listener: {event:?}");
+        }
+        let mut people_tab_in_a_share = in_a_share.clone();
+        people_tab_in_a_share.tab = Some("people".to_string());
+        assert!(!photo_event_relevant(&state, 0, &people_tab_in_a_share, &hanako));
+        // And the second hand never lets one through, were the first to
+        // miss it.
+        assert!(super::events::photo_event_as_seen_by(&state, 0, &in_a_share, hanako.clone()).is_none());
+        assert!(super::events::photo_event_as_seen_by(&state, 0, &everywhere, hanako.clone()).is_some());
         // A person with no cluster yet is its creator's and the admins' alone
         // (SE-1).
         let shell = state.photo_store.create_person_as(Some(2000), "名前だけ".into(), Vec::new(), Vec::new()).unwrap().id;

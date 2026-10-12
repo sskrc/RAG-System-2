@@ -320,15 +320,17 @@ pub(crate) fn photo_event_relevant(
         // every id in it (security-review-2026-10-06.md SR-94). Only to an
         // admin, and to who sees one of the people or clusters it names. A
         // public share's listener sees only what is inside the share, which
-        // these ids say nothing about, so not to it.
+        // these ids say nothing about, so not to it: whoever made the share,
+        // an admin too. The share is heard as its maker, so this comes
+        // before the admin's pass (SE-37).
+        PhotoEvent::PeopleChanged { asset_id: None, .. } if query.scope_root.is_some() => false,
         PhotoEvent::PeopleChanged {
             asset_id: None,
             person_ids,
             cluster_ids,
             ..
         } if !state.is_admin_uid(uid)
-            && (query.scope_root.is_some()
-                || seen_people_and_clusters(state, uid, person_ids, cluster_ids) == (Vec::new(), Vec::new())) =>
+            && seen_people_and_clusters(state, uid, person_ids, cluster_ids) == (Vec::new(), Vec::new()) =>
         {
             false
         }
@@ -422,6 +424,9 @@ pub(crate) fn photo_event_as_seen_by(
             new_path,
             count: 0,
         }),
+        // Never a share's listener, whoever made the share
+        // ([`photo_event_relevant`] drops it first; SE-37).
+        PhotoEvent::PeopleChanged { asset_id: None, .. } if query.scope_root.is_some() => None,
         other => Some(people_event_as_seen_by(state, uid, other)),
     }
 }

@@ -20,9 +20,9 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 | high | 0 | — |
 | medium | 1 | 確定。人物の名前の可視性、チャットの Mermaid の外部画像 |
 | low | 4 | 確定。共有とパスの漏れ、資材の参照、ビューアの解析 3 件 (EAGLE・KiCad・VCD) |
-| 要確認 | 48 | needs_validation。深刻度は付けていない |
+| 要確認 | 47 | needs_validation。深刻度は付けていない |
 
-未修正は 53 件。ほかに、反証したもの 2 件がある (末尾の節)。
+未修正は 52 件。ほかに、反証したもの 2 件がある (末尾の節)。
 
 確定は、サンドボックスで判定の式・SQL・ビューアの解析関数を動かして、起きることを観測したものだけ。
 手掛かり (needs_validation) は深刻度を付けていない。ソースでは欠陥と読めるが、決め手が手元の外 (Rust の実行・配備の設定・ブラウザ・上流の挙動) にあるもの。
@@ -215,14 +215,6 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 - 決め手 (手元で確かめられなかったこと):
   - この実行環境では rustc が使えず cargo のビルドも承認されていない (オフラインでロックを解決できない) ため、reads_storage・tool_reads・dispatch_parent_tool を実際に動かして、別名キーの run_code でカードが作られず has_read も立たないことを観測できない。
   - 端から端までの結果 (ファイル本文が confirm_reads の行のモデルに届く、または後続の web_search がカード無しで送られる) は、run_code の Docker サンドボックスと confirm_reads の行を持つ実機構成が要り、ローカルでは観測できない
-
-### SE-37 作成者が管理者のフォルダの写真共有の SSE に、写真に紐づかない人物の変更 (SR-94) が全ライブラリの id 付きで匿名の購読者へ流れる
-
-- 領域: 公開共有・キャッシュ
-- 経路: `apps/backend-rs/src/api/shares.rs:3867` → `apps/backend-rs/src/api/photos/events.rs:97`
-- 根: photo_event_relevant の、asset_id が None の PeopleChanged を共有の購読者から外す腕 (events.rs:324-334) が、scope_root の条件を `!state.is_admin_uid(uid) &&` の内側に置いている。
-- 決め手 (手元で確かめられなかったこと):
-  - この実行では cargo のビルドとテストが承認されておらず、サンドボックスの rustc も使えないので、photo_event_relevant(uid=管理者, scope_root あり, PeopleChanged{asset_id: None}) が true を返し、photo_event_as_seen_by と redact_photo_event_for_client を経て id が残ることを実行して観測していない (match の腕とガードの順序からのソースの追跡だけ。
 
 ### SE-38 埋め込みサーバー (rag-llama-embedding) が、利用者のファイルを解析する AI サービスと同じ rag-ai で PID の分離なしに動き、乗っ取られた解析器が止めて 127.0.0.1:6900 に成り代われる
 
