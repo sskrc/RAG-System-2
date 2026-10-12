@@ -20,9 +20,9 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 | high | 0 | — |
 | medium | 1 | 確定。人物の名前の可視性、チャットの Mermaid の外部画像 |
 | low | 4 | 確定。共有とパスの漏れ、資材の参照、ビューアの解析 3 件 (EAGLE・KiCad・VCD) |
-| 要確認 | 40 | needs_validation。深刻度は付けていない |
+| 要確認 | 39 | needs_validation。深刻度は付けていない |
 
-未修正は 45 件。ほかに、反証したもの 2 件がある (末尾の節)。
+未修正は 44 件。ほかに、反証したもの 2 件がある (末尾の節)。
 
 確定は、サンドボックスで判定の式・SQL・ビューアの解析関数を動かして、起きることを観測したものだけ。
 手掛かり (needs_validation) は深刻度を付けていない。ソースでは欠陥と読めるが、決め手が手元の外 (Rust の実行・配備の設定・ブラウザ・上流の挙動) にあるもの。
@@ -198,17 +198,6 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
   - rag-ai のユニットのどれか (PIL・OpenCV・onnxruntime・torch・yomitoku・whisper.cpp) が細工ファイルで任意コード実行に至ることが前提で、これはソースからは示せない (セットアップ自身の脅威モデル async-setup.sh:4816-4817 と SD-61 は想定している)。
   - systemd 257 以上が描いたユニット (ユニットごとのマウント名前空間と ProtectProc=invisible の /proc、SystemCallFilter=@system-service、RestrictNamespaces=yes) のもとで、rag-face.service の中のプロセスが rag-llama-embedding.service の主プロセスにシグナルを送り、RestartSec=5 より先に 127.0.0.1:6900 を取れることは観測していない。
   - 本物の llama-server (b10087) が落ちたあとの再起動の失敗の仕方 (EADDRINUSE で終わり、Restart=always で 5 秒ごとに起動し直し続けるか) と、そのときにバックエンドと索引ワーカーが成り代わった相手の応答を採り続けることは、実機のバイナリでしか確かめられない。
-
-### SE-39 バックエンドが起動する変換器は IPC 名前空間をバックエンド (コンテナ) と共有し、SysV/POSIX IPC と /run/lock・/dev/mqueue に置いた物がワークスペースの破棄と uid の返却を越えて残る (SD-21 の兄弟)
-
-- 領域: 同じ機械の上の分離
-- 経路: `apps/backend-rs/src/api/upload.rs:14` → `apps/backend-rs/src/common/converter.rs:846`
-- 根: MountPlan::enter (converter_sandbox.rs:281-326) は unshare(CLONE_NEWNS) だけを行い (289 行)、CLONE_NEWIPC を足していない。
-- 決め手 (手元で確かめられなかったこと):
-  - cargo build/test はこの実行で承認されておらず、rustc も使えない。
-  - 配備コンテナの kernel.shm_rmid_forced・kernel.shmmni/shmall・fs.mqueue.queues_max の値、/run/lock・/dev/mqueue のマウントと権限 (1777 か)、他の 1777 ディレクトリの有無は、ソースから見えない配備の事実
-  - 共有メモリの残りが以降の変換器を cgroup の上限で失敗させるかは、rag-backend の Delegate=yes が効いて converters cgroup があるか、swap と memory.swap.max (shmem を swap に追い出せるか)、カーネルの memcg 課金と offline memcg の扱いで決まる。
-  - 前提として、変換器 (ffmpeg・ImageMagick・libheif など) を細工したファイルで乗っ取り、コードを実行する必要がある (SD-21・SC-12 と同じ脅威の前提)。
 
 ### SE-40 バックエンドが自分で起動する変換器は、GPU を使わないもの (ffprobe・exiftool・ImageMagick・yt-dlp など) でも、コンテナの /dev と mode=0666 で付けた GPU ノードをそのまま開ける (同じ変換器を動かす仲介側の rag-convert@ は PrivateDevices=yes)
 

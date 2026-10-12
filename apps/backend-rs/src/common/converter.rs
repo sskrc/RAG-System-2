@@ -471,9 +471,9 @@ fn split_cgroup(base: &Path) -> io::Result<File> {
 /// is one, none of this process's descriptors survive the exec (the ones
 /// handed over are reopened for it after this), it enters `network` when
 /// given (an empty network namespace), it takes the converters' rlimits, it
-/// gets a mount namespace of its own when `mounts` is given (the FUSE mount
-/// and the data directory out of sight, its workspace for `/tmp`, SD-15 and
-/// SD-21), the identity is dropped for good, no exec can gain privileges, and
+/// gets a mount namespace and an IPC namespace of its own when `mounts` is
+/// given (the FUSE mount and the data directory out of sight, its workspace
+/// for `/tmp`, SD-15 and SD-21; no IPC shared with the backend, SE-39), the identity is dropped for good, no exec can gain privileges, and
 /// the system calls in `seccomp` are refused from here on (SD-61).
 fn enter(
     become_: Option<&(u32, u32, Vec<u32>)>,
@@ -2048,6 +2048,115 @@ mod tests {
             assert!(!place.join(name).exists(), "{} reached the host's {}", name, place.display());
         }
         assert!(!path.exists(), "the workspace goes with the converter");
+    }
+
+    /// SE-39: the IPC a converter makes (SysV shared memory, message queues
+    /// and semaphores, a POSIX message queue under `/dev/mqueue`) and a file
+    /// it leaves in `/run/lock` (world-writable, like `/tmp`) are in a
+    /// namespace and a workspace of its own: the host keeps none of them
+    /// when it is done, and the converter sees none of the host's.
+    #[test]
+    fn what_a_converter_leaves_in_ipc_goes_with_it() {
+        use crate::common::converter_sandbox::{scratch_places, with_test_view, Hidden};
+        if !root() {
+            return;
+        }
+        if !installed("python3") {
+            skipped("no python3");
+            return;
+        }
+        if !Path::new("/dev/mqueue").is_dir() || !Path::new("/run/lock").is_dir() {
+            skipped("no /dev/mqueue or /run/lock here");
+            return;
+        }
+        // `make` leaves one of each under `tag` (`make-and-see` then looks, in
+        // the same process); `see` says which of them
+        // this process can find (the SysV ones by key in /proc/sysvipc, so
+        // the answer is about the namespace and not about an id that two
+        // namespaces may both have handed out); `remove` is the cleanup.
+        let script = r#"
+import ctypes, os, sys
+libc = ctypes.CDLL(None, use_errno=True)
+libc.mq_open.argtypes = [ctypes.c_char_p, ctypes.c_int, ctypes.c_uint, ctypes.c_void_p]
+libc.mq_unlink.argtypes = [ctypes.c_char_p]
+mode, tag = sys.argv[1], int(sys.argv[2])
+name = "rag-se39-%d" % tag
+IPC_CREAT, IPC_RMID = 0o1000, 0
+def keys(table):
+    try:
+        with open("/proc/sysvipc/" + table) as rows:
+            return {int(row.split()[0]) for row in list(rows)[1:] if row.strip()}
+    except OSError:
+        return set()
+if mode in ("make", "make-and-see"):
+    assert libc.shmget(tag, 4096, IPC_CREAT | 0o600) != -1, "shmget"
+    assert libc.msgget(tag, IPC_CREAT | 0o600) != -1, "msgget"
+    assert libc.semget(tag, 1, IPC_CREAT | 0o600) != -1, "semget"
+    assert libc.mq_open(("/" + name).encode(), os.O_CREAT | os.O_RDWR, 0o600, None) != -1, "mq_open"
+    with open("/run/lock/" + name, "w") as lock:
+        lock.write("left")
+if mode in ("see", "make-and-see"):
+    print("shm", tag in keys("shm"))
+    print("msg", tag in keys("msg"))
+    print("sem", tag in keys("sem"))
+    # By opening it: /dev/mqueue is whatever namespace it was mounted from.
+    queue = libc.mq_open(("/" + name).encode(), os.O_RDWR, 0, None)
+    print("mqueue", queue != -1)
+    print("mqueue-mount", os.path.exists("/dev/mqueue/" + name))
+    print("lock", os.path.exists("/run/lock/" + name))
+if mode == "remove":
+    if tag in keys("shm"):
+        libc.shmctl(libc.shmget(tag, 0, 0), IPC_RMID, None)
+    if tag in keys("msg"):
+        libc.msgctl(libc.msgget(tag, 0), IPC_RMID, None)
+    if tag in keys("sem"):
+        libc.semctl(libc.semget(tag, 0, 0), 0, IPC_RMID)
+    libc.mq_unlink(("/" + name).encode())
+    try:
+        os.unlink("/run/lock/" + name)
+    except OSError:
+        pass
+"#;
+        let python = |mode: &str, tag: u32| -> String {
+            let output = std::process::Command::new("python3").args(["-c", script, mode, &tag.to_string()]).output().unwrap();
+            assert!(output.status.success(), "{mode}: {}", text(&output));
+            String::from_utf8_lossy(&output.stdout).to_string()
+        };
+        // Cleans up whatever the test made, also when it fails half way.
+        struct Remove<'a>(&'a dyn Fn(&str, u32) -> String, [u32; 2]);
+        impl Drop for Remove<'_> {
+            fn drop(&mut self) {
+                for tag in self.1 {
+                    (self.0)("remove", tag);
+                }
+            }
+        }
+        // Keys only this run uses.
+        let seed = uuid::Uuid::new_v4().as_u128() as u32 & 0xfff0;
+        let (host_tag, converter_tag) = (0x5e39_0000 | seed, 0x5e39_0001 | seed);
+        let _cleanup = Remove(&python, [host_tag, converter_tag]);
+        python("make", host_tag);
+        let (sees_the_hosts, sees_its_own) = with_test_view(Hidden::default(), scratch_places(), || {
+            let workspace = Workspace::new().unwrap();
+            let run = |mode: &str, tag: u32| {
+                let mut command = Converter::in_workspace("python3", &workspace);
+                command.args(["-c", script, mode, &tag.to_string()]);
+                let output = command.run_blocking(LIMIT).unwrap();
+                assert!(output.status.success(), "{mode}: {}", text(&output));
+                String::from_utf8_lossy(&output.stdout).to_string()
+            };
+            // Each converter has an IPC namespace of its own: what one makes
+            // another does not see, so it is seen by the one that made it.
+            (run("see", host_tag), run("make-and-see", converter_tag))
+        });
+        let left_on_the_host = python("see", converter_tag);
+        // And /dev/mqueue shows the converter's own queues, not the host's.
+        assert!(sees_its_own.contains("mqueue-mount True"), "/dev/mqueue is not the converter's own: {sees_its_own}");
+        for what in ["shm", "msg", "sem", "mqueue", "lock"] {
+            assert!(sees_its_own.contains(&format!("{what} True")), "the converter lost its own {what}: {sees_its_own}");
+            assert!(left_on_the_host.contains(&format!("{what} False")), "{what} outlived the converter on the host: {left_on_the_host}");
+            assert!(sees_the_hosts.contains(&format!("{what} False")), "the converter saw the host's {what}: {sees_the_hosts}");
+        }
     }
 
     /// The mounts a converter is given are enough for the tools to work in:

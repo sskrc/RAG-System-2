@@ -1,5 +1,6 @@
 //! What a converter that the backend starts sees of the host
-//! (security-review-2026-10-10.md SD-15, SD-21, SD-61).
+//! (security-review-2026-10-10.md SD-15, SD-21, SD-61;
+//! security-review-2026-10-12.md SE-39).
 //!
 //! The backend runs as root with no mount namespace of its own: the FUSE
 //! mount it makes has to be seen by everyone. Its converters (ffmpeg,
@@ -20,6 +21,15 @@
 //! its workspace, which is removed when it is done. `rag-convert@.service`
 //! does the same with `TemporaryFileSystem=` and `PrivateTmp=`; this is the
 //! backend's half of it.
+//!
+//! The same goes for what else anyone may write and that outlives the uid
+//! (SE-39): the SysV and POSIX IPC objects (shared memory, queues,
+//! semaphores) belong to an IPC namespace, so a converter has one of its own
+//! (`CLONE_NEWIPC`, and `/dev/mqueue` mounted again from it), which goes when
+//! the converter does; and the other world-writable directories in `/run` and
+//! `/dev` (`/run/lock`) are covered by the workspace like `/tmp`. This is
+//! `PrivateIPC=` and `PrivateTmp=` of the unit; the converters' private
+//! `/dev` (SE-40) is the next of them.
 //!
 //! The converters also lose the system calls that make a new user namespace,
 //! and the ones the kernel's recent holes came through ([`seccomp`], SD-61).
@@ -50,6 +60,14 @@ static HIDDEN: RwLock<Hidden> = RwLock::new(Hidden { dirs: Vec::new(), files: Ve
 /// The places a converter writes in as if they were the host's: its
 /// workspace is bound over each.
 const SCRATCH_PLACES: [&CStr; 3] = [c"/tmp", c"/var/tmp", c"/dev/shm"];
+
+/// Where the converters' POSIX message queues are listed: mounted again, in
+/// the converter's own mount namespace, from its own IPC namespace.
+const MQUEUE: &CStr = c"/dev/mqueue";
+
+/// Where to look for directories that anyone may write (`/run/lock`, which
+/// is 1777 on most hosts): a converter's workspace is bound over them too.
+const WORLD_WRITABLE_ROOTS: [&str; 2] = ["/run", "/dev"];
 
 /// What a converter needs, and so what may not be covered, nor any directory
 /// that holds one: the programs and their libraries, the workspaces, the
@@ -88,6 +106,47 @@ fn may_cover(path: &Path, workspace: Option<&Path>) -> bool {
     // (a part of what the converter runs from).
     let overlaps = |needed: &Path| needed.starts_with(path) || path.starts_with(needed);
     !NEEDED.iter().any(|needed| overlaps(Path::new(needed))) && !workspace.is_some_and(overlaps)
+}
+
+/// The directories under `/run` and `/dev` that anyone may write, other than
+/// `places` and the mqueue mount, which have their own treatment, and
+/// whatever is, holds or lies in `workspace`: found by looking (a few levels
+/// deep, links not followed, at most a few thousand entries), since which
+/// there are is the host's.
+fn world_writable_dirs(workspace: &Path, places: &[PathBuf]) -> Vec<PathBuf> {
+    use std::os::unix::fs::MetadataExt;
+    const DEPTH: usize = 3;
+    const ENTRIES: usize = 4096;
+    let mqueue = Path::new(std::ffi::OsStr::from_bytes(MQUEUE.to_bytes()));
+    let overlaps = |path: &Path, other: &Path| path.starts_with(other) || other.starts_with(path);
+    let mut found: Vec<PathBuf> = Vec::new();
+    let mut looked = 0;
+    let mut pending: Vec<(PathBuf, usize)> = WORLD_WRITABLE_ROOTS.iter().map(|root| (PathBuf::from(root), 0)).collect();
+    while let Some((dir, depth)) = pending.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        for entry in entries.flatten() {
+            looked += 1;
+            if looked > ENTRIES {
+                return found;
+            }
+            let path = entry.path();
+            let Ok(metadata) = std::fs::symlink_metadata(&path) else { continue };
+            if !metadata.is_dir() {
+                continue;
+            }
+            if path == mqueue || places.iter().any(|place| path.starts_with(place)) || overlaps(&path, workspace) {
+                continue;
+            }
+            if metadata.mode() & 0o002 != 0 {
+                // Covering it covers what is under it.
+                found.push(path);
+            } else if depth + 1 < DEPTH {
+                pending.push((path, depth + 1));
+            }
+        }
+    }
+    found.sort();
+    found
 }
 
 /// The paths to cover, for this configuration: the data directory, the FUSE
@@ -202,8 +261,9 @@ pub(crate) fn with_test_view<T>(hidden: Hidden, places: Vec<PathBuf>, body: impl
     result
 }
 
-/// Whether this process may make a mount namespace (root with CAP_SYS_ADMIN):
-/// tried once, on a thread of its own, which `unshare` moves alone. When not,
+/// Whether this process may make a mount namespace and an IPC namespace
+/// (root with CAP_SYS_ADMIN): tried once, on a thread of its own, which
+/// `unshare` moves alone. When not,
 /// the converters run in the backend's mounts, and the first failure is
 /// logged: the same as the empty network (SC-13).
 fn mount_namespaces_work() -> bool {
@@ -211,7 +271,7 @@ fn mount_namespaces_work() -> bool {
     *WORK.get_or_init(|| {
         let tried = std::thread::spawn(|| {
             // SAFETY: unshare takes a flag and touches no memory.
-            if unsafe { libc::unshare(libc::CLONE_NEWNS) } == -1 {
+            if unsafe { libc::unshare(libc::CLONE_NEWNS | libc::CLONE_NEWIPC) } == -1 {
                 Err(io::Error::last_os_error())
             } else {
                 Ok(())
@@ -220,7 +280,7 @@ fn mount_namespaces_work() -> bool {
         .join()
         .unwrap_or_else(|_| Err(io::Error::other("the thread trying it panicked")));
         if let Err(error) = &tried {
-            tracing::error!(%error, "a mount namespace for the converters cannot be made; they run in the backend's mounts, where /mnt/rag, the data directory and /tmp show");
+            tracing::error!(%error, "a mount namespace and an IPC namespace for the converters cannot be made; they run in the backend's mounts, where /mnt/rag, the data directory and /tmp show, and share its IPC");
         }
         tried.is_ok()
     })
@@ -250,6 +310,8 @@ pub(crate) struct MountPlan {
     cover_dirs: Vec<CString>,
     cover_files: Vec<CString>,
     workspace: CString,
+    /// Where the workspace is bound: the scratch places, then the other
+    /// directories anyone may write (SE-39).
     places: Vec<CString>,
 }
 
@@ -262,6 +324,7 @@ impl MountPlan {
             return None;
         }
         let cstring = |path: &Path| CString::new(path.as_os_str().as_bytes()).ok();
+        let writable = world_writable_dirs(workspace, &places);
         Some(MountPlan {
             cover_dirs: hidden
                 .dirs
@@ -271,13 +334,15 @@ impl MountPlan {
                 .collect(),
             cover_files: hidden.files.iter().filter_map(|file| cstring(file)).collect(),
             workspace: cstring(workspace)?,
-            places: places.iter().filter_map(|place| cstring(place)).collect(),
+            places: places.iter().chain(&writable).filter_map(|place| cstring(place)).collect(),
         })
     }
 
     /// In the child, still root, before the identity is dropped: a mount
-    /// namespace of its own with nothing shared back, what is hidden covered,
-    /// the workspace over the scratch places. System calls only.
+    /// namespace of its own with nothing shared back, and an IPC namespace of
+    /// its own (SE-39), what is hidden covered, the workspace over the scratch
+    /// places and the other directories anyone may write, and the message
+    /// queues listed from its own IPC namespace. System calls only.
     pub(crate) fn enter(&self) -> io::Result<()> {
         let check = |result: libc::c_int| if result == -1 { Err(io::Error::last_os_error()) } else { Ok(()) };
         // A path that is not there (or not what it was when the plan was
@@ -286,7 +351,7 @@ impl MountPlan {
         // SAFETY: unshare takes a flag; mount reads the NUL-terminated
         // strings given, which live as long as the plan.
         unsafe {
-            check(libc::unshare(libc::CLONE_NEWNS))?;
+            check(libc::unshare(libc::CLONE_NEWNS | libc::CLONE_NEWIPC))?;
             check(libc::mount(std::ptr::null(), c"/".as_ptr(), std::ptr::null(), libc::MS_REC | libc::MS_PRIVATE, std::ptr::null()))?;
             for dir in &self.cover_dirs {
                 let covered = check(libc::mount(
@@ -319,6 +384,28 @@ impl MountPlan {
                     Ok(()) => source = place.as_ptr(),
                     Err(error) if absent(&error) => {}
                     Err(error) => return Err(error),
+                }
+            }
+            // /dev/mqueue is the mount of the IPC namespace it was made in:
+            // the backend's. Mounted again here it lists this converter's.
+            // Should that not go, an empty directory is better than the
+            // backend's queues.
+            let mounted = check(libc::mount(
+                c"mqueue".as_ptr(),
+                MQUEUE.as_ptr(),
+                c"mqueue".as_ptr(),
+                libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC,
+                std::ptr::null(),
+            ));
+            if let Err(error) = mounted {
+                if !absent(&error) {
+                    check(libc::mount(
+                        c"tmpfs".as_ptr(),
+                        MQUEUE.as_ptr(),
+                        c"tmpfs".as_ptr(),
+                        libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC | libc::MS_RDONLY,
+                        c"mode=0555,size=4k,nr_inodes=2".as_ptr().cast(),
+                    ))?;
                 }
             }
         }
@@ -566,6 +653,26 @@ mod tests {
         let plan = with_test_view(hidden, vec![], || MountPlan::for_workspace(workspace)).expect("a mount namespace here");
         let covered: Vec<String> = plan.cover_dirs.iter().map(|dir| dir.to_string_lossy().to_string()).collect();
         assert_eq!(covered, vec!["/srv/other".to_string()]);
+    }
+
+    /// SE-39: the directories anyone may write that the workspace is bound
+    /// over, besides the scratch places, are found under `/run` and `/dev`,
+    /// and are not the places, the mqueue mount, nor the workspace's.
+    #[test]
+    fn the_world_writable_directories_are_found_but_not_the_ones_with_their_own_treatment() {
+        use std::os::unix::fs::MetadataExt;
+        let places = scratch_places();
+        let found = world_writable_dirs(Path::new("/var/lib/rag-convert/w"), &places);
+        for dir in &found {
+            assert!(dir.starts_with("/run") || dir.starts_with("/dev"), "{}", dir.display());
+            assert!(!places.iter().any(|place| dir.starts_with(place)) && dir != Path::new("/dev/mqueue"), "{}", dir.display());
+            if let Ok(metadata) = std::fs::symlink_metadata(dir) {
+                assert!(metadata.mode() & 0o002 != 0, "{} is not world-writable", dir.display());
+            }
+        }
+        // What the workspace is, holds or lies in is left alone.
+        let elsewhere = world_writable_dirs(Path::new("/run"), &places);
+        assert!(elsewhere.iter().all(|dir| !dir.starts_with("/run")), "{elsewhere:?}");
     }
 
     /// The workspace's own directory is never covered, whatever is asked.
