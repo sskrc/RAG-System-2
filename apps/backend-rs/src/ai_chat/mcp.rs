@@ -897,24 +897,29 @@ fn mcp_approval_key(mapping: &McpToolMapping) -> String {
 /// What the click runs is what the card named (security-review-2026-10-12.md
 /// SE-32). The card carries the public name, but the name table is built
 /// again (restart, config change, a server that did not answer), and a name
-/// can come to mean another server's tool. The card's server, tool and
-/// "always allow" key are compared with what the name means now; anything
-/// that differs, or that the card does not say, runs nothing.
+/// can come to mean another server's tool. The card's server, tool, call kind
+/// and "always allow" key are compared with what the name means now;
+/// anything that differs, or that the card does not say, runs nothing.
 fn card_matches_mapping(card: &Value, mapping: &McpToolMapping) -> Result<(), String> {
     let target = card.get("target");
     let named = |key: &str| target.and_then(|target| target.get(key)).and_then(Value::as_str);
+    // The kind decides which call `execute_named_tool` makes: a server's real
+    // `read_resource` tool and its resource-read meta-tool share (server, tool).
     let same = named("server") == Some(mapping.server.as_str())
         && named("tool") == Some(mapping.tool.as_str())
+        && named("kind") == Some(mapping.kind.as_str())
         && card.get("approval_key").and_then(Value::as_str) == Some(mcp_approval_key(mapping).as_str());
     if same {
         return Ok(());
     }
     Err(format!(
-        "承認したカードの MCP の呼び出し先 ({}/{}) と、今この公開名が指す先 ({}/{}) が違うので、実行しません。もう一度呼び出しからやり直してください。",
+        "承認したカードの MCP の呼び出し先 ({}/{} [{}]) と、今この公開名が指す先 ({}/{} [{}]) が違うので、実行しません。もう一度呼び出しからやり直してください。",
         named("server").unwrap_or("?"),
         named("tool").unwrap_or("?"),
+        named("kind").unwrap_or("?"),
         mapping.server,
         mapping.tool,
+        mapping.kind,
     ))
 }
 
@@ -1892,6 +1897,15 @@ mod card_tests {
         let host = host_with(vec![("mcp__server__send", mapping("メール", "delete"))]).await;
         let error = host.execute_operation(card.clone()).await.unwrap_err();
         assert!(error.contains("カード"), "{error}");
+        // Same server and tool, another kind of call: a real `read_resource`
+        // tool and the resource-read meta-tool of the same name take
+        // different arguments and make different calls.
+        let mut other_kind = mapping("メール", "send");
+        other_kind.kind = "resource_read".to_string();
+        let host = host_with(vec![("mcp__server__send", other_kind)]).await;
+        let error = host.execute_operation(card.clone()).await.unwrap_err();
+        assert!(error.contains("カード"), "{error}");
+        assert!(!error.contains("is disabled or invalid"), "it made the other call: {error}");
         // The name is gone: nothing runs either.
         let host = host_with(vec![]).await;
         assert!(host.execute_operation(card.clone()).await.is_err());
@@ -1901,7 +1915,7 @@ mod card_tests {
         let error = host.execute_operation(card.clone()).await.unwrap_err();
         assert!(error.contains("is disabled or invalid"), "{error}");
         // A card that does not say what it was made for runs nothing.
-        for key in ["server", "tool"] {
+        for key in ["server", "tool", "kind"] {
             let mut bare = card.clone();
             bare["target"].as_object_mut().unwrap().remove(key);
             let error = host.execute_operation(bare).await.unwrap_err();
