@@ -464,24 +464,25 @@ mod tests {
         assert!(seen_rx.recv().await.unwrap().contains("api-key: qdrant-key"));
     }
 
+    // The files that talk to AI services (the AI worker, Ollama and the
+    // gateway, whisper, the LLM endpoints) with the AI client.
+    const AI_SERVICE_FILES: &[&str] = &[
+        "ai_chat/attachments.rs",
+        "ai_chat/media.rs",
+        "ai_chat/ollama.rs",
+        "ai_chat/provider.rs",
+        "ai_chat/runtime.rs",
+        "ai_chat/startup_benchmarks.rs",
+        "ai_chat/status_payload.rs",
+        "api/mod.rs",
+        "api/service_health.rs",
+        "api/test_support.rs",
+        "common/http.rs",
+        "common/photo_embedding.rs",
+    ];
+
     #[test]
     fn the_ai_client_is_used_for_ai_services_only() {
-        // The files that talk to AI services (the AI worker, Ollama and the
-        // gateway, whisper, the LLM endpoints) with the AI client.
-        const AI_SERVICE_FILES: &[&str] = &[
-            "ai_chat/attachments.rs",
-            "ai_chat/media.rs",
-            "ai_chat/ollama.rs",
-            "ai_chat/provider.rs",
-            "ai_chat/runtime.rs",
-            "ai_chat/startup_benchmarks.rs",
-            "ai_chat/status_payload.rs",
-            "api/mod.rs",
-            "api/service_health.rs",
-            "api/test_support.rs",
-            "common/http.rs",
-            "common/photo_embedding.rs",
-        ];
         // What is not an AI service: asked through `support_client`.
         const NOT_AI: &[&str] = &["qdrant", "searxng", "/healthz", "/hosting/discovery", "collabora"];
         fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
@@ -535,60 +536,186 @@ mod tests {
         }
     }
 
+    /// Relative to src/. The files that read a reply from Ollama, the AI
+    /// worker, whisper, the embedding server or an OpenAI-compatible endpoint
+    /// (SE-60). The index worker's files that call an AI service are here too
+    /// (SE-62); its Qdrant client (qdrant.rs), which talks to the vector store
+    /// on the same node, is not an AI service.
+    const BOUNDED_READ_FILES: &[&str] = &[
+        "ai_chat/attachments.rs",
+        "ai_chat/media.rs",
+        "ai_chat/model_pull.rs",
+        "ai_chat/ollama.rs",
+        "ai_chat/openai.rs",
+        "ai_chat/provider.rs",
+        "ai_chat/runtime.rs",
+        "ai_chat/startup_benchmarks.rs",
+        "ai_chat/status_payload.rs",
+        "api/service_health.rs",
+        "common/embedding_native.rs",
+        "common/gpu_group.rs",
+        "common/openai_compat.rs",
+        "common/photo_embedding.rs",
+        "common/transcription.rs",
+        "workers/photo_index_worker.rs",
+        "workers/rag_index_worker/backend.rs",
+        "workers/rag_index_worker/ocr.rs",
+        "workers/rag_index_worker/ollama.rs",
+        "workers/rag_index_worker/scheduler.rs",
+        "workers/rag_index_worker/whisper.rs",
+    ];
+
+    /// The files in AI_SERVICE_FILES that read no reply: they build the
+    /// clients (this file and the state's) or hold the test doubles.
+    const NO_REPLY_READ: &[&str] = &["api/mod.rs", "api/test_support.rs", "common/http.rs"];
+
+    /// reqwest's `.json()`, `.text()` and `.bytes()` awaited, with or without a
+    /// turbofish. The turbofish may hold parentheses and nested angle brackets
+    /// (`.json::<(A, B)>()`, `.json::<Vec<(A, B)>>()`).
+    fn direct_read_pattern() -> regex::Regex {
+        regex::Regex::new(r"\.(json|text|bytes)(::<[^;{}]*?>)?\(\)\s*\.await").unwrap()
+    }
+
+    /// `text` without the items under `#[cfg(test)]` (a `mod`, a `fn`, a `use`,
+    /// a `const`), each up to its own end, and without comment lines. The code
+    /// that follows a test module is still code (SE-60: startup_benchmarks.rs
+    /// has 500 lines of it after its first one). Braces in strings, raw strings,
+    /// character literals and comments do not count towards the end of an item.
+    fn without_test_code(text: &str) -> String {
+        /// Where the item that starts at `from` ends: past the `}` or the `;`
+        /// that closes it at depth 0.
+        fn item_end(text: &str, from: usize) -> usize {
+            let bytes = text.as_bytes();
+            let mut depth = 0usize;
+            let mut i = from;
+            let is_ident = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
+            while i < bytes.len() {
+                let byte = bytes[i];
+                match byte {
+                    b'/' if bytes.get(i + 1) == Some(&b'/') => {
+                        i += text[i..].find('\n').unwrap_or(text.len() - i);
+                        continue;
+                    }
+                    b'/' if bytes.get(i + 1) == Some(&b'*') => {
+                        let mut nesting = 0usize;
+                        while i < bytes.len() {
+                            if bytes[i..].starts_with(b"/*") {
+                                nesting += 1;
+                                i += 2;
+                            } else if bytes[i..].starts_with(b"*/") {
+                                nesting -= 1;
+                                i += 2;
+                                if nesting == 0 {
+                                    break;
+                                }
+                            } else {
+                                i += 1;
+                            }
+                        }
+                        continue;
+                    }
+                    // r"..", r#".."#, br#".."#
+                    b'r' if (i == 0 || !is_ident(bytes[i - 1]) || (bytes[i - 1] == b'b' && (i < 2 || !is_ident(bytes[i - 2]))))
+                        && {
+                            let hashes = bytes[i + 1..].iter().take_while(|&&b| b == b'#').count();
+                            bytes.get(i + 1 + hashes) == Some(&b'"')
+                        } =>
+                    {
+                        let hashes = bytes[i + 1..].iter().take_while(|&&b| b == b'#').count();
+                        let close = format!("\"{}", "#".repeat(hashes));
+                        let body = i + 2 + hashes;
+                        i = match text[body..].find(&close) {
+                            Some(at) => body + at + close.len(),
+                            None => text.len(),
+                        };
+                        continue;
+                    }
+                    b'"' => {
+                        i += 1;
+                        while i < bytes.len() && bytes[i] != b'"' {
+                            i += if bytes[i] == b'\\' { 2 } else { 1 };
+                        }
+                        i += 1;
+                        continue;
+                    }
+                    b'\'' => {
+                        // A character literal ('x', '\n', '{'), or a lifetime ('a).
+                        let rest = &text[i + 1..];
+                        if rest.starts_with('\\') {
+                            // Past the backslash and what it escapes (`'\''`).
+                            i += 1 + rest.get(2..).and_then(|tail| tail.find('\'')).map_or(rest.len(), |at| at + 3);
+                            continue;
+                        }
+                        if let Some(c) = rest.chars().next() {
+                            if rest[c.len_utf8()..].starts_with('\'') {
+                                i += 1 + c.len_utf8() + 1;
+                                continue;
+                            }
+                        }
+                    }
+                    b'(' | b'[' | b'{' => depth += 1,
+                    b')' | b']' => depth = depth.saturating_sub(1),
+                    b'}' => {
+                        depth = depth.saturating_sub(1);
+                        if depth == 0 {
+                            return i + 1;
+                        }
+                    }
+                    b';' if depth == 0 => return i + 1,
+                    _ => {}
+                }
+                i += 1;
+            }
+            panic!("an item under #[cfg(test)] has no end");
+        }
+
+        let mut out = String::new();
+        let mut rest = text;
+        while let Some(at) = rest.find("#[cfg(test)]") {
+            out.push_str(&rest[..at]);
+            let after = at + "#[cfg(test)]".len();
+            rest = &rest[item_end(rest, after)..];
+        }
+        out.push_str(rest);
+        out.lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
     /// SE-60: what an AI service answers is read through the bounded readers
     /// of this file and nowhere else. reqwest's `.json()`, `.text()` and
     /// `.bytes()` collect a body of any size, and the one thing that stops a
     /// service that does not end it is the request's own timeout (ten minutes to
-    /// an hour for an inference). The files that read a reply from Ollama, the AI
-    /// worker, whisper, the embedding server or an OpenAI-compatible endpoint
-    /// are listed: a new one has to be added on purpose, and none of them calls
-    /// the three. A stream is read through `ByteLineBuffer` (common/byte_lines.rs),
-    /// and the test says so of every listed file that calls `bytes_stream()`.
+    /// an hour for an inference). The files that read a reply are listed
+    /// (BOUNDED_READ_FILES), and every file that uses the AI client has to be
+    /// among them (the list of the test above, AI_SERVICE_FILES): a new one has
+    /// to be added on purpose, and none of them calls the three. A stream is
+    /// read through `ByteLineBuffer` (common/byte_lines.rs), and the test says
+    /// so of every listed file that calls `bytes_stream()`.
     #[test]
     fn replies_of_ai_services_are_read_through_the_bounded_readers() {
-        // Relative to src/. The index worker's files that call an AI service
-        // are here too (SE-62); its Qdrant client (qdrant.rs), which talks to
-        // the vector store on the same node, is not an AI service.
-        const BOUNDED_READ_FILES: &[&str] = &[
-            "ai_chat/attachments.rs",
-            "ai_chat/media.rs",
-            "ai_chat/model_pull.rs",
-            "ai_chat/ollama.rs",
-            "ai_chat/openai.rs",
-            "ai_chat/provider.rs",
-            "ai_chat/runtime.rs",
-            "ai_chat/startup_benchmarks.rs",
-            "ai_chat/status_payload.rs",
-            "api/service_health.rs",
-            "common/embedding_native.rs",
-            "common/gpu_group.rs",
-            "common/openai_compat.rs",
-            "common/photo_embedding.rs",
-            "common/transcription.rs",
-            "workers/photo_index_worker.rs",
-            "workers/rag_index_worker/backend.rs",
-            "workers/rag_index_worker/ocr.rs",
-            "workers/rag_index_worker/ollama.rs",
-            "workers/rag_index_worker/scheduler.rs",
-            "workers/rag_index_worker/whisper.rs",
-        ];
+        // A file that uses the AI client and is not scanned would be a hole
+        // that nothing reports.
+        for file in AI_SERVICE_FILES.iter().filter(|file| !NO_REPLY_READ.contains(file)) {
+            assert!(
+                BOUNDED_READ_FILES.contains(file),
+                "{file} uses the AI client but is not in BOUNDED_READ_FILES: its replies are not checked for reqwest's .json()/.text()/.bytes()"
+            );
+        }
         // The one stream that is not an AI service's reply: the download of a
         // file from our own backend to a scratch file, which is not cut into
-        // lines and ends at the file's own size (checked against the free
-        // space before it starts, and bounded by an idle timeout).
+        // lines and ends at the file's own size when the backend gives it (the
+        // size is checked against the free space before it starts); a body
+        // without a length stops only at the idle timeout.
         const FILE_DOWNLOADS: &[&str] = &["workers/rag_index_worker/backend.rs"];
-        let direct_read = regex::Regex::new(r"\.(json|text|bytes)(::<[^()]*>)?\(\)\s*\.await").unwrap();
+        let direct_read = direct_read_pattern();
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         for relative in BOUNDED_READ_FILES {
             let text = std::fs::read_to_string(root.join(relative))
                 .unwrap_or_else(|error| panic!("{relative} is listed but cannot be read: {error}"));
             // The code, without its tests and comment lines.
-            let code = text.split("#[cfg(test)]").next().unwrap();
-            let code: String = code
-                .lines()
-                .filter(|line| !line.trim_start().starts_with("//"))
-                .collect::<Vec<_>>()
-                .join("\n");
+            let code = without_test_code(&text);
             if let Some(found) = direct_read.find(&code) {
                 let line = code[..found.start()].matches('\n').count() + 1;
                 panic!(
@@ -610,6 +737,84 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// SE-60: the scan reads the code after a test module too, and sees a read
+    /// with a parenthesised turbofish. The first version cut each file at its
+    /// first `#[cfg(test)]` (startup_benchmarks.rs has 500 lines of code after
+    /// it) and its pattern stopped at a `)` in the type arguments.
+    #[test]
+    fn the_scan_for_direct_reads_covers_code_after_a_test_module() {
+        let pattern = direct_read_pattern();
+        let source = r##"
+fn before() { let a = 1; }
+
+#[cfg(test)]
+mod tests {
+    // a brace in a comment {
+    fn t() {
+        let s = "}{";
+        let raw = r#"}}} "#;
+        let c = '}';
+        let lifetime: &'static str = "x";
+        response.json().await;
+    }
+}
+
+#[cfg(test)]
+use std::collections::{HashMap, HashSet};
+
+#[cfg(test)]
+const SMALL: [u8; 2] = [1, 2];
+
+fn after() {
+    let pair = response.json::<(A, B)>().await;
+}
+
+#[cfg(test)]
+mod more_tests {
+    fn t() { response.text().await; }
+}
+
+fn last() {
+    response.bytes().await;
+    response.json::<Vec<(A, B)>>()
+        .await;
+}
+"##;
+        let code = without_test_code(source);
+        assert!(!code.contains("mod tests") && !code.contains("more_tests") && !code.contains("HashMap"), "{code}");
+        assert!(code.contains("fn before") && code.contains("fn after") && code.contains("fn last"), "{code}");
+        let found: Vec<&str> = pattern.find_iter(&code).map(|found| found.as_str()).collect();
+        assert_eq!(found.len(), 3, "{found:?}");
+        assert!(found[0].starts_with(".json::<(A, B)>()"), "{found:?}");
+        assert!(found[1].starts_with(".bytes()"), "{found:?}");
+        assert!(found[2].starts_with(".json::<Vec<(A, B)>>()"), "{found:?}");
+        // The tests' own reads (the `.json().await` in `t`) are not code.
+        assert!(!code.contains("response.text()"));
+    }
+
+    /// SE-60: on the real files, the scan drops the tests and keeps what is
+    /// after them (it neither ends early nor eats the rest of the file).
+    #[test]
+    fn the_scan_keeps_the_code_after_the_tests_of_the_real_files() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        for relative in BOUNDED_READ_FILES {
+            let code = without_test_code(&std::fs::read_to_string(root.join(relative)).unwrap());
+            for test_marker in ["#[test]", "#[tokio::test]", "#[cfg(test)]", "mod tests"] {
+                assert!(!code.contains(test_marker), "{relative} still has {test_marker} in its code");
+            }
+        }
+        let benchmarks = std::fs::read_to_string(root.join("ai_chat/startup_benchmarks.rs")).unwrap();
+        assert!(
+            benchmarks.find("#[cfg(test)]").unwrap() < benchmarks.find("fn spawn_startup_benchmarks").unwrap(),
+            "the code this test looks for is after the first test module"
+        );
+        let code = without_test_code(&benchmarks);
+        assert!(
+            code.contains("fn spawn_startup_benchmarks") && code.contains("fn build_resolved_benchmarks"),
+            "the code after the first test module of startup_benchmarks.rs was dropped"
+        );
     }
 
     /// security-review-2026-10-06.md SR-67: a 307 from an AI service is

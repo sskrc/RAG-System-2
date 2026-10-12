@@ -87,20 +87,20 @@ pub(super) enum Fetched {
 }
 
 /// Up to `max_bytes` of `response`'s body, its Content-Type, and whether the
-/// body went on past them. A failed status is an error carrying what was read.
+/// body went on past them. A failed status is an error carrying the start of
+/// its body (up to `ERROR_BODY_MAX_BYTES`, as the other readers here), not
+/// `max_bytes` of it: the limit of a document is 256 MiB (SE-62).
 async fn read_capped(
     path: &str,
     response: reqwest::Response,
     max_bytes: usize,
 ) -> Result<(Vec<u8>, String, bool), String> {
     let status = response.status();
-    let body = crate::common::http::read_capped(response, max_bytes).await?;
     if !status.is_success() {
-        return Err(format!(
-            "GET {path} failed: HTTP {status}: {}",
-            String::from_utf8_lossy(&body.bytes)
-        ));
+        let body = crate::common::http::read_error_body(response).await;
+        return Err(format!("GET {path} failed: HTTP {status}: {body}"));
     }
+    let body = crate::common::http::read_capped(response, max_bytes).await?;
     Ok((body.bytes, body.content_type, body.truncated))
 }
 
@@ -275,7 +275,12 @@ impl BackendClient {
     /// `idle` bounds how long the transfer may go without data, not its
     /// total length: a fixed 300-second budget cut every large video short
     /// on a slower link, and each cut left the partial file behind (PA-96).
-    /// A download larger than the free space is refused before it starts.
+    /// A download whose Content-Length is larger than the free space is
+    /// refused before it starts. One without a length (chunked) is not
+    /// checked: it stops at its own end or at the idle timeout, and a body
+    /// that never ends writes to the scratch directory until it is full.
+    /// The source is our own backend, at a listener checked for its owner
+    /// (SE-80), which sends the file's size.
     pub(super) async fn download_to_temp(
         &self,
         path: &str,
@@ -1151,6 +1156,26 @@ mod tests {
             .await
             .unwrap_err();
         assert!(error.starts_with("GET config failed: HTTP 500"), "{error}");
+        server.assert_read_at_most(ERROR_BODY_MAX_BYTES);
+
+        // A document or an image is fetched up to 256 MiB; the text of its
+        // failure is not.
+        let limit = 40 * 1024 * 1024;
+        let server = failing().await;
+        let client = BackendClient::new(server.url.clone(), None).unwrap();
+        let Err(error) = endless_server::within(client.get_bytes("files/x", wait, limit)).await else {
+            panic!("a failed status is an error");
+        };
+        assert!(error.starts_with("GET files/x failed: HTTP 500"), "{error}");
+        assert!(error.len() <= ERROR_BODY_MAX_BYTES + 200, "{}", error.len());
+        server.assert_read_at_most(ERROR_BODY_MAX_BYTES);
+
+        let server = failing().await;
+        let client = BackendClient::new(server.url.clone(), None).unwrap();
+        let error = endless_server::within(client.get_bytes_prefix("files/x", wait, limit))
+            .await
+            .expect_err("a failed status is an error");
+        assert!(error.starts_with("GET files/x failed: HTTP 500"), "{error}");
         server.assert_read_at_most(ERROR_BODY_MAX_BYTES);
 
         let server = failing().await;
