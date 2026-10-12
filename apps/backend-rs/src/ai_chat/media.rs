@@ -723,10 +723,8 @@ async fn whisper_busy(state: &ApiState, whisper: &AiEndpoint) -> bool {
     else {
         return false;
     };
-    response
-        .json::<Value>()
+    crate::common::http::read_status_json(response)
         .await
-        .ok()
         .and_then(|status| status.get("busy").and_then(Value::as_bool))
         .unwrap_or(false)
 }
@@ -1885,3 +1883,23 @@ mod media_overview_tests {
         assert!(overview.contains("音声"), "{overview}");
     }
 }
+
+#[cfg(test)]
+mod se60_tests {
+    use super::*;
+    use crate::common::http::{endless_server, AI_STATUS_MAX_BYTES};
+
+    /// SE-60: whisper's `/api/ai/status` is read up to the status limit.
+    #[tokio::test]
+    async fn an_endless_whisper_status_is_cut_at_the_limit() {
+        let state = crate::api::test_support::test_state();
+        let server = endless_server::serve().await;
+        let whisper: AiEndpoint = serde_json::from_value(
+            json!({"service": "whisper", "url": server.url, "group": "gpu1"}),
+        )
+        .unwrap();
+        assert!(!endless_server::within(whisper_busy(&state, &whisper)).await);
+        server.assert_read_at_most(AI_STATUS_MAX_BYTES);
+    }
+}
+

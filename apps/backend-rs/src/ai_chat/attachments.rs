@@ -222,7 +222,12 @@ pub(super) async fn analyze_image_with_ollama(
             response.status()
         ));
     }
-    let payload: Value = response.json().await.map_err(|e| e.to_string())?;
+    // Read up to a limit, as the OpenAI-compatible side is (SE-60).
+    let payload: Value = crate::common::http::read_json_as_capped(
+        response,
+        crate::common::http::AI_RESPONSE_MAX_BYTES,
+    )
+    .await?;
     let text = payload
         .get("message")
         .and_then(Value::as_object)
@@ -251,4 +256,25 @@ pub(super) async fn analyze_image_with_ollama(
     }
     let _ = mime;
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::common::http::{endless_server, AI_RESPONSE_MAX_BYTES};
+
+    /// SE-60: the reply to a vision request is read up to a limit, as the
+    /// OpenAI-compatible side is; an Ollama that never ends the body does not
+    /// fill the root backend's memory.
+    #[tokio::test]
+    async fn an_endless_ollama_vision_reply_is_cut_at_the_limit() {
+        let state = crate::api::test_support::test_state();
+        let server = endless_server::serve().await;
+        let result = endless_server::within(analyze_image_with_ollama(
+            &state, &server.url, "m", b"x", "image/png", "q",
+        ))
+        .await;
+        assert!(result.unwrap_err().contains("larger than"));
+        server.assert_read_at_most(AI_RESPONSE_MAX_BYTES);
+    }
 }

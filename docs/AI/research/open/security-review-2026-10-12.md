@@ -20,9 +20,9 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 | high | 0 | — |
 | medium | 1 | 確定。人物の名前の可視性、チャットの Mermaid の外部画像 |
 | low | 4 | 確定。共有とパスの漏れ、資材の参照、ビューアの解析 3 件 (EAGLE・KiCad・VCD) |
-| 要確認 | 21 | needs_validation。深刻度は付けていない |
+| 要確認 | 20 | needs_validation。深刻度は付けていない |
 
-未修正は 26 件。ほかに、反証したもの 2 件がある (末尾の節)。
+未修正は 25 件。ほかに、反証したもの 2 件がある (末尾の節)。
 
 確定は、サンドボックスで判定の式・SQL・ビューアの解析関数を動かして、起きることを観測したものだけ。
 手掛かり (needs_validation) は深刻度を付けていない。ソースでは欠陥と読めるが、決め手が手元の外 (Rust の実行・配備の設定・ブラウザ・上流の挙動) にあるもの。
@@ -207,16 +207,6 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
   - 一括コピーと WebDAV COPY が実際にディスクを使うかは、データディスクのファイルシステムで決まる。
   - 下限が守る metadata.db と、プール・$RAG_DATA_DIR/tmp が同じファイルシステムにあるかは、配置で決まる。
   - FS_SMB_ENABLED=true の配置では、認証済みの利用者は、決めた範囲 (PR の 101 行) どおり SMB で下限を越えて書ける。
-
-### SE-60 root のバックエンドが Ollama・AI ワーカー・Whisper・埋め込みサーバーの非ストリームの応答を reqwest の json()/text()/bytes() で丸ごと読み、common/http.rs の read_capped を通らない (SD-23・SD-28 の直し漏れ)
-
-- 領域: 可用性
-- 経路: `apps/backend-rs/src/ai_chat/attachments.rs:216` → `apps/backend-rs/src/ai_chat/attachments.rs:225`
-- 根: AI サービスの応答本文の読みが呼び出し元ごとに書かれている。
-- 決め手 (手元で確かめられなかったこと):
-  - この実行では cargo build/test が承認されておらず、rustc も crate 無しでしか使えない。
-  - 攻撃者の位置が配置に依る: AI サービス (Ollama・AI ワーカー・Whisper・埋め込みサーバー) が別ノード (RAG_NODE_ROLE=ai) にあってノード間が平文 HTTP か、同じコンテナの中のローカルのサービスか。
-  - 期限までに溜まる量 (帯域 × 期限)、serde_json::Value への膨らみの倍率、バックエンドの実効のメモリ上限 (LXD の limits.memory、ホストの空き) は、リポジトリの外で実測が要る
 
 ### SE-61 Ollama の pull の進捗ストリーム (model_pull.rs) は 1 行にも全体にも上限が無く、root のバックエンドが改行の来ない行を際限なく溜める (SD-23 の直し漏れ)
 

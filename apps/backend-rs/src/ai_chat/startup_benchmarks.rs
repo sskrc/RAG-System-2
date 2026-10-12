@@ -790,6 +790,26 @@ fn result_with_metric(
     }
 }
 
+/// What a benchmark request was answered: the status, and the body as JSON
+/// (`{"raw": text}` when it is not). The body of an answer is read up to a
+/// limit, and a failed answer's only for its message (SE-60): these requests
+/// wait two minutes, and a service that never ends its body is stopped by
+/// the limit and not by the wait.
+async fn read_answer(response: reqwest::Response) -> Result<(reqwest::StatusCode, Value), String> {
+    let status = response.status();
+    let text = if status.is_success() {
+        crate::common::http::read_text_capped(response, crate::common::http::AI_RESPONSE_MAX_BYTES).await?
+    } else {
+        crate::common::http::read_error_body(response).await
+    };
+    let body = serde_json::from_str::<Value>(&text).unwrap_or_else(|_| {
+        json!({
+            "raw": text,
+        })
+    });
+    Ok((status, body))
+}
+
 fn error_text_from_response(status: reqwest::StatusCode, body: &Value) -> String {
     let detail = body
         .get("error")
@@ -932,13 +952,7 @@ async fn wait_for_ai_worker_ready(
 
         match request.send().await {
             Ok(response) => {
-                let status = response.status();
-                let body_text = response.text().await.map_err(|error| error.to_string())?;
-                let payload = serde_json::from_str::<Value>(&body_text).unwrap_or_else(|_| {
-                    json!({
-                        "raw": body_text,
-                    })
-                });
+                let (status, payload) = read_answer(response).await?;
 
                 if status.is_success() && ai_worker_payload_is_ready(&payload, part) {
                     tracing::info!(purpose, "AI worker is ready");
@@ -1009,13 +1023,7 @@ async fn run_ollama_benchmark(
         .await
         .map_err(|error| error.to_string())?;
     let duration_ms = started.elapsed().as_millis() as u64;
-    let status = response.status();
-    let body_text = response.text().await.map_err(|error| error.to_string())?;
-    let body = serde_json::from_str::<Value>(&body_text).unwrap_or_else(|_| {
-        json!({
-            "raw": body_text,
-        })
-    });
+    let (status, body) = read_answer(response).await?;
     if !status.is_success() {
         return Err(error_text_from_response(status, &body));
     }
@@ -1150,16 +1158,7 @@ async fn run_ocr_benchmark(
         .send()
         .await
         .map_err(|error| error.to_string())?;
-    let warmup_status = warmup_response.status();
-    let warmup_body_text = warmup_response
-        .text()
-        .await
-        .map_err(|error| error.to_string())?;
-    let warmup_body = serde_json::from_str::<Value>(&warmup_body_text).unwrap_or_else(|_| {
-        json!({
-            "raw": warmup_body_text,
-        })
-    });
+    let (warmup_status, warmup_body) = read_answer(warmup_response).await?;
     if !warmup_status.is_success() {
         return Err(error_text_from_response(warmup_status, &warmup_body));
     }
@@ -1175,13 +1174,7 @@ async fn run_ocr_benchmark(
         .await
         .map_err(|error| error.to_string())?;
     let duration_ms = started.elapsed().as_millis() as u64;
-    let status = response.status();
-    let body_text = response.text().await.map_err(|error| error.to_string())?;
-    let body = serde_json::from_str::<Value>(&body_text).unwrap_or_else(|_| {
-        json!({
-            "raw": body_text,
-        })
-    });
+    let (status, body) = read_answer(response).await?;
     if !status.is_success() {
         return Err(error_text_from_response(status, &body));
     }
@@ -1217,7 +1210,7 @@ async fn fetch_ai_worker_face_device(
     if !response.status().is_success() {
         return None;
     }
-    let payload = response.json::<Value>().await.ok()?;
+    let payload = crate::common::http::read_status_json(response).await?;
     payload
         .get("face")
         .and_then(|face| face.get("device"))
@@ -1272,16 +1265,7 @@ async fn run_face_benchmark(
         .send()
         .await
         .map_err(|error| error.to_string())?;
-    let warmup_status = warmup_response.status();
-    let warmup_body_text = warmup_response
-        .text()
-        .await
-        .map_err(|error| error.to_string())?;
-    let warmup_body = serde_json::from_str::<Value>(&warmup_body_text).unwrap_or_else(|_| {
-        json!({
-            "raw": warmup_body_text,
-        })
-    });
+    let (warmup_status, warmup_body) = read_answer(warmup_response).await?;
     if !warmup_status.is_success() {
         return Err(error_text_from_response(warmup_status, &warmup_body));
     }
@@ -1297,13 +1281,7 @@ async fn run_face_benchmark(
         .await
         .map_err(|error| error.to_string())?;
     let duration_ms = started.elapsed().as_millis() as u64;
-    let status = response.status();
-    let body_text = response.text().await.map_err(|error| error.to_string())?;
-    let body = serde_json::from_str::<Value>(&body_text).unwrap_or_else(|_| {
-        json!({
-            "raw": body_text,
-        })
-    });
+    let (status, body) = read_answer(response).await?;
     if !status.is_success() {
         return Err(error_text_from_response(status, &body));
     }
@@ -1357,19 +1335,17 @@ async fn run_photo_embedding_benchmark(
     let warmup = post().send().await.map_err(|error| error.to_string())?;
     let warmup_status = warmup.status();
     if !warmup_status.is_success() {
-        let body = warmup.json::<Value>().await.unwrap_or(Value::Null);
+        let (_, body) = read_answer(warmup).await.unwrap_or((warmup_status, Value::Null));
         return Err(error_text_from_response(warmup_status, &body));
     }
-    let _ = warmup.bytes().await;
+    // Only the second request is measured; the first one's body is not read.
+    drop(warmup);
 
     let started = Instant::now();
     let response = post().send().await.map_err(|error| error.to_string())?;
     let duration_ms = started.elapsed().as_millis() as u64;
     let status = response.status();
-    let body = response
-        .json::<Value>()
-        .await
-        .map_err(|error| error.to_string())?;
+    let body = crate::common::http::read_json_capped(response, crate::common::http::AI_RESPONSE_MAX_BYTES).await?;
     if !status.is_success() {
         return Err(error_text_from_response(status, &body));
     }
@@ -1462,8 +1438,7 @@ async fn fetch_ai_worker_image_embedding(
     if !response.status().is_success() {
         return WorkerImageEmbedding::default();
     }
-    response
-        .json::<Value>()
+    crate::common::http::read_status_json(response)
         .await
         .map(|status| parse_worker_image_embedding(&status))
         .unwrap_or_default()
@@ -2291,3 +2266,110 @@ mod readiness_tests {
         assert!(!has_failed_item(&snapshot(vec![item("success", true), item("error", false)])));
     }
 }
+
+#[cfg(test)]
+mod se60_tests {
+    use super::*;
+    use crate::common::http::{endless_server, AI_RESPONSE_MAX_BYTES, AI_STATUS_MAX_BYTES};
+
+    fn state_with_token() -> Arc<ApiState> {
+        let mut state = crate::api::test_support::test_state();
+        Arc::get_mut(&mut state).unwrap().ai_internal_token = Some("token".to_string());
+        state
+    }
+
+    fn sample_file(name: &str) -> PathBuf {
+        let path = std::env::temp_dir().join(format!("se60-{}-{name}", std::process::id()));
+        std::fs::write(&path, b"x").unwrap();
+        path
+    }
+
+    /// SE-60: the wait for the AI worker reads its status up to a limit and
+    /// fails the item; it does not read an endless body for the 15 minutes
+    /// the wait is allowed.
+    #[tokio::test]
+    async fn an_endless_worker_status_ends_the_wait() {
+        let server = endless_server::serve().await;
+        let result = endless_server::within(wait_for_ai_worker_ready(
+            &reqwest::Client::new(),
+            &server.url,
+            "token",
+            "test",
+            WorkerPart::Worker,
+            Duration::from_secs(5),
+            Duration::from_millis(50),
+        ))
+        .await;
+        assert!(matches!(&result, Err(error) if error.contains("larger than")));
+        server.assert_read_at_most(AI_RESPONSE_MAX_BYTES);
+    }
+
+    /// SE-60: the answers of the OCR and face workers, and of the photo
+    /// encoder, to their benchmark requests are read up to a limit.
+    #[tokio::test]
+    async fn an_endless_benchmark_reply_is_cut_at_the_limit() {
+        let state = state_with_token();
+
+        let server = endless_server::serve_worker(
+            r#"{"status":"ok","ocr":{"status":"ready","loaded":true}}"#,
+        )
+        .await;
+        let config = OcrBenchmarkConfig {
+            enabled: true,
+            base_url: server.url.clone(),
+            detail: String::new(),
+            sample_path: sample_file("ocr.jpg"),
+        };
+        let result = endless_server::within(run_ocr_benchmark(&state, &config)).await;
+        assert!(matches!(&result, Err(error) if error.contains("larger than")));
+        server.assert_read_at_most(AI_RESPONSE_MAX_BYTES);
+
+        let server = endless_server::serve_worker(
+            r#"{"status":"ok","face":{"provider":"cpu","loaded":true}}"#,
+        )
+        .await;
+        let config = FaceBenchmarkConfig {
+            enabled: true,
+            base_url: server.url.clone(),
+            detail: String::new(),
+            sample_path: sample_file("face.jpg"),
+        };
+        let result = endless_server::within(run_face_benchmark(&state, &config)).await;
+        assert!(matches!(&result, Err(error) if error.contains("larger than")));
+        server.assert_read_at_most(AI_RESPONSE_MAX_BYTES);
+    }
+
+    /// SE-60: the photo encoder's first answer (read only to be dropped) and
+    /// its second are not read past the limit.
+    #[tokio::test]
+    async fn an_endless_encoder_reply_is_cut_at_the_limit() {
+        let state = state_with_token();
+        let server = endless_server::serve_worker(r#"{"status":"ok"}"#).await;
+        let config = PhotoEmbeddingBenchmarkConfig {
+            enabled: true,
+            base_url: server.url.clone(),
+            detail: String::new(),
+        };
+        let result = endless_server::within(run_photo_embedding_benchmark(&state, &config)).await;
+        assert!(matches!(&result, Err(error) if error.contains("larger than")));
+        server.assert_read_at_most(AI_RESPONSE_MAX_BYTES);
+    }
+
+    /// SE-60: the face device and the image-embedding block come from the
+    /// worker's status, read up to the status limit.
+    #[tokio::test]
+    async fn an_endless_worker_status_is_cut_at_the_status_limit() {
+        let state = state_with_token();
+        let server = endless_server::serve().await;
+        let device = endless_server::within(fetch_ai_worker_face_device(&state, &server.url, "token")).await;
+        assert_eq!(device, None);
+        server.assert_read_at_most(AI_STATUS_MAX_BYTES);
+
+        let server = endless_server::serve().await;
+        let embedding =
+            endless_server::within(fetch_ai_worker_image_embedding(&state, &server.url, "token")).await;
+        assert_eq!(embedding, WorkerImageEmbedding::default());
+        server.assert_read_at_most(AI_STATUS_MAX_BYTES);
+    }
+}
+

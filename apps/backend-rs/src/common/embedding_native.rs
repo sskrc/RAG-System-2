@@ -307,14 +307,21 @@ async fn run_llama_embedding_server(
         .map_err(|error| format!("failed to call llama-server embeddings endpoint: {error}"))?;
 
     let status = response.status();
-    let body = response.text().await.unwrap_or_default();
     if !status.is_success() {
+        let body = crate::common::http::read_error_body(response).await;
         return Err(format!(
             "llama-server embeddings request failed with {}: {}",
             status,
             body.trim()
         ));
     }
+    // A batch of vectors is large, but not past a limit (SE-60).
+    let body = crate::common::http::read_text_capped(
+        response,
+        crate::common::http::AI_RESPONSE_MAX_BYTES,
+    )
+    .await
+    .map_err(|error| format!("failed to read llama-server embeddings: {error}"))?;
 
     let payload = serde_json::from_str::<Value>(&body)
         .map_err(|error| format!("llama-server returned invalid embeddings JSON: {error}"))?;
@@ -557,5 +564,27 @@ mod tests {
         let answered = run_llama_embedding_server(&url, &texts).await;
         crate::common::env::set_for_test(EMBEDDING_SERVER_API_KEY_ENV, None);
         assert_eq!(answered.unwrap(), vec![vec![0.5, 0.25]]);
+    }
+}
+
+#[cfg(test)]
+mod se60_tests {
+    use super::*;
+    use crate::common::http::{endless_server, AI_RESPONSE_MAX_BYTES, ERROR_BODY_MAX_BYTES};
+
+    /// SE-60: the embedding server's reply is read up to a limit.
+    #[tokio::test]
+    async fn an_endless_embedding_reply_is_cut_at_the_limit() {
+        let texts = vec!["hello".to_string()];
+
+        let server = endless_server::serve().await;
+        let result = endless_server::within(run_llama_embedding_server(&server.url, &texts)).await;
+        assert!(result.unwrap_err().contains("larger than"));
+        server.assert_read_at_most(AI_RESPONSE_MAX_BYTES);
+
+        let server = endless_server::serve_with_status("500 Internal Server Error").await;
+        let result = endless_server::within(run_llama_embedding_server(&server.url, &texts)).await;
+        assert!(result.unwrap_err().contains("500"));
+        server.assert_read_at_most(ERROR_BODY_MAX_BYTES);
     }
 }

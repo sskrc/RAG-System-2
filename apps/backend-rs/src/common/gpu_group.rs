@@ -20,10 +20,8 @@ pub async fn loaded_ollama_models(client: &reqwest::Client, base_url: &str) -> V
         .send()
         .await
     {
-        Ok(response) => response
-            .json::<Value>()
+        Ok(response) => crate::common::http::read_status_json(response)
             .await
-            .ok()
             .and_then(|payload| {
                 payload
                     .get("models")
@@ -118,5 +116,21 @@ pub async fn unload_group_endpoints(
         } else {
             unload_service(http, token, &endpoint.url).await;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::common::http::{endless_server, AI_STATUS_MAX_BYTES};
+
+    /// SE-60: `/api/ps` is read up to the status limit.
+    #[tokio::test]
+    async fn an_endless_ollama_ps_reply_is_cut_at_the_limit() {
+        let server = endless_server::serve().await;
+        let client = reqwest::Client::new();
+        let models = endless_server::within(loaded_ollama_models(&client, &server.url)).await;
+        assert!(models.is_empty());
+        server.assert_read_at_most(AI_STATUS_MAX_BYTES);
     }
 }

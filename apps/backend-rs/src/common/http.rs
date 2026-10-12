@@ -99,6 +99,11 @@ pub fn support_client_builder() -> reqwest::ClientBuilder {
 /// models, a caption. Replies are text; this is far above any of them.
 pub const AI_RESPONSE_MAX_BYTES: usize = 16 * 1024 * 1024;
 
+/// A status answer: `/api/ps`, `/api/version`, the AI worker's `/api/ai/status`.
+/// A few hundred bytes in practice; these are asked every half second or from a
+/// page of the admin screen, so the limit is low.
+pub const AI_STATUS_MAX_BYTES: usize = 1024 * 1024;
+
 /// A streamed LLM reply in all (SSE or NDJSON), counted in bytes on the wire.
 pub const AI_STREAM_MAX_BYTES: usize = 32 * 1024 * 1024;
 
@@ -177,6 +182,22 @@ pub async fn read_json_capped(
     serde_json::from_str(&text).map_err(|error| error.to_string())
 }
 
+/// A whole JSON body as `T`, with the same limit as [`read_text_capped`].
+pub async fn read_json_as_capped<T: serde::de::DeserializeOwned>(
+    response: reqwest::Response,
+    max_bytes: usize,
+) -> Result<T, String> {
+    let text = read_text_capped(response, max_bytes).await?;
+    serde_json::from_str(&text).map_err(|error| error.to_string())
+}
+
+/// A status answer's JSON, `None` when it is not JSON, cannot be read or is
+/// past [`AI_STATUS_MAX_BYTES`]. For the probes that only ask whether the
+/// service answers and what it says about itself.
+pub async fn read_status_json(response: reqwest::Response) -> Option<serde_json::Value> {
+    read_json_capped(response, AI_STATUS_MAX_BYTES).await.ok()
+}
+
 pub fn body_too_large(max_bytes: usize) -> String {
     format!("the response is larger than {max_bytes} bytes")
 }
@@ -232,6 +253,120 @@ pub fn parse_byte_range(header: Option<&str>, size: u64) -> ByteRange {
         return ByteRange::NotSatisfiable;
     }
     ByteRange::Partial { start, end: end.min(size - 1) }
+}
+
+/// A local server that answers with `head` and then an endless body, for the
+/// tests of every reader of an AI service's reply (SE-60). It stops sending
+/// at [`EndlessServer::SENT_MAX`] and then holds the connection open, so a
+/// reader with no limit sits there until its own timeout, having read all of
+/// it, and one with a limit has left long before.
+#[cfg(test)]
+pub(crate) mod endless_server {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    /// What the server sends at most. Above any limit under test plus what the
+    /// socket buffers hold in flight.
+    const SENT_MAX: usize = 64 * 1024 * 1024;
+    /// What can be on the way between the server's `write` and the reader's
+    /// `read` when the reader stops: the socket buffers of both ends.
+    const IN_FLIGHT_SLACK: usize = 24 * 1024 * 1024;
+
+    pub(crate) struct EndlessServer {
+        pub url: String,
+        written: Arc<AtomicUsize>,
+    }
+
+    impl EndlessServer {
+        /// Bytes of the body written so far.
+        pub fn written(&self) -> usize {
+            self.written.load(Ordering::SeqCst)
+        }
+
+        /// The reader of this server took no more than `limit` bytes (and what
+        /// was on the way).
+        pub fn assert_read_at_most(&self, limit: usize) {
+            let written = self.written();
+            assert!(
+                written <= limit + IN_FLIGHT_SLACK,
+                "the reader took {written} bytes, past its limit of {limit}"
+            );
+        }
+    }
+
+    /// Answers `200 OK` with JSON and an endless body (no Content-Length).
+    pub(crate) async fn serve() -> EndlessServer {
+        serve_with_status("200 OK").await
+    }
+
+    /// The same, with the status line of a failed answer.
+    pub(crate) async fn serve_with_status(status: &'static str) -> EndlessServer {
+        spawn(status, None).await
+    }
+
+    /// An AI worker: `GET /api/ai/status` answers `ready` (a JSON body of
+    /// its own), every other request gets the endless body.
+    pub(crate) async fn serve_worker(ready: &'static str) -> EndlessServer {
+        spawn("200 OK", Some(ready)).await
+    }
+
+    async fn spawn(status: &'static str, ready: Option<&'static str>) -> EndlessServer {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let written = Arc::new(AtomicUsize::new(0));
+        let counted = written.clone();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut stream, _)) = listener.accept().await else { return };
+                let counted = counted.clone();
+                tokio::spawn(async move {
+                    // The request: a header, and for a POST a body this server
+                    // does not need. Whatever arrives first is enough.
+                    let mut request = [0u8; 8192];
+                    let read = stream.read(&mut request).await.unwrap_or(0);
+                    if let Some(ready) = ready {
+                        if request[..read].starts_with(b"GET /api/ai/status") {
+                            let answer = format!(
+                                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{ready}",
+                                ready.len()
+                            );
+                            let _ = stream.write_all(answer.as_bytes()).await;
+                            let _ = stream.shutdown().await;
+                            return;
+                        }
+                    }
+                    let head = format!(
+                        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n"
+                    );
+                    if stream.write_all(head.as_bytes()).await.is_err() {
+                        return;
+                    }
+                    // `"aaaa...`: an open string, so a body that is parsed
+                    // as it is read does not end either.
+                    let chunk = [b'a'; 8192];
+                    while counted.load(Ordering::SeqCst) < SENT_MAX {
+                        if stream.write_all(&chunk).await.is_err() {
+                            return;
+                        }
+                        counted.fetch_add(chunk.len(), Ordering::SeqCst);
+                    }
+                    // Hold the connection open until the reader leaves.
+                    let mut rest = [0u8; 64];
+                    while matches!(stream.read(&mut rest).await, Ok(n) if n > 0) {}
+                });
+            }
+        });
+        EndlessServer { url, written }
+    }
+
+    /// `future` under a wall-clock limit: a reader without a limit does not
+    /// return, and the test says so instead of waiting for it.
+    pub(crate) async fn within<T>(future: impl std::future::Future<Output = T>) -> T {
+        tokio::time::timeout(std::time::Duration::from_secs(8), future)
+            .await
+            .expect("the reader did not stop at its limit: it was still reading the endless body")
+    }
 }
 
 #[cfg(test)]
@@ -373,6 +508,58 @@ mod tests {
                 for word in NOT_AI {
                     assert!(!window.contains(word), "{relative}:{} sends the AI client to {word}: {line}", index + 1);
                 }
+            }
+        }
+    }
+
+    /// SE-60: what an AI service answers is read through the bounded readers
+    /// of this file and nowhere else. reqwest's `.json()`, `.text()` and
+    /// `.bytes()` collect a body of any size, and the one thing that stops a
+    /// service that does not end it is the request's own timeout (ten minutes to
+    /// an hour for an inference). The files that read a reply from Ollama, the AI
+    /// worker, whisper, the embedding server or an OpenAI-compatible endpoint
+    /// are listed: a new one has to be added on purpose, and none of them calls
+    /// the three. A stream is read through `ByteLineBuffer` (common/byte_lines.rs).
+    #[test]
+    fn replies_of_ai_services_are_read_through_the_bounded_readers() {
+        // Relative to src/. The index worker's files (workers/rag_index_worker/)
+        // are added as they are brought over (SE-62).
+        const BOUNDED_READ_FILES: &[&str] = &[
+            "ai_chat/attachments.rs",
+            "ai_chat/media.rs",
+            "ai_chat/model_pull.rs",
+            "ai_chat/ollama.rs",
+            "ai_chat/openai.rs",
+            "ai_chat/provider.rs",
+            "ai_chat/runtime.rs",
+            "ai_chat/startup_benchmarks.rs",
+            "ai_chat/status_payload.rs",
+            "api/service_health.rs",
+            "common/embedding_native.rs",
+            "common/gpu_group.rs",
+            "common/openai_compat.rs",
+            "common/photo_embedding.rs",
+            "common/transcription.rs",
+            "workers/photo_index_worker.rs",
+        ];
+        let direct_read = regex::Regex::new(r"\.(json|text|bytes)(::<[^()]*>)?\(\)\s*\.await").unwrap();
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        for relative in BOUNDED_READ_FILES {
+            let text = std::fs::read_to_string(root.join(relative))
+                .unwrap_or_else(|error| panic!("{relative} is listed but cannot be read: {error}"));
+            // The code, without its tests and comment lines.
+            let code = text.split("#[cfg(test)]").next().unwrap();
+            let code: String = code
+                .lines()
+                .filter(|line| !line.trim_start().starts_with("//"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            if let Some(found) = direct_read.find(&code) {
+                let line = code[..found.start()].matches('\n').count() + 1;
+                panic!(
+                    "{relative} (line {line} of its code) reads a reply with reqwest's {}: the reply of an AI service goes through read_capped, read_text_capped, read_json_capped, read_json_as_capped, read_status_json or read_error_body in common/http.rs",
+                    found.as_str().trim_end_matches(".await").trim()
+                );
             }
         }
     }

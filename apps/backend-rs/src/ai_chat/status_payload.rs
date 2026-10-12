@@ -104,14 +104,14 @@ async fn probe_ollama(state: &ApiState, base_url: &str) -> Value {
         Ok(resp) => {
             let latency_ms = started.elapsed().as_millis() as u64;
             if resp.status().is_success() {
-                let version = match resp.json::<Value>().await {
-                    Ok(payload) => payload
+                let version = match crate::common::http::read_status_json(resp).await {
+                    Some(payload) => payload
                         .get("version")
                         .and_then(Value::as_str)
                         .map(|value| value.trim())
                         .filter(|value| !value.is_empty())
                         .map(|value| value.to_string()),
-                    Err(_) => None,
+                    None => None,
                 };
                 json!({
                     "status": "operational",
@@ -203,7 +203,12 @@ async fn probe_ai_worker(state: &ApiState, base_url: &str) -> Value {
         Ok(resp) => {
             let latency_ms = started.elapsed().as_millis() as u64;
             if resp.status().is_success() {
-                let payload = match resp.json::<Value>().await {
+                let payload = match crate::common::http::read_json_capped(
+                    resp,
+                    crate::common::http::AI_STATUS_MAX_BYTES,
+                )
+                .await
+                {
                     Ok(value) => value,
                     Err(err) => json!({
                         "status": "error",
@@ -657,5 +662,30 @@ mod tests {
         assert_eq!(rows[0]["label"], "Llama");
         assert_eq!(rows[0]["model"], "llama3");
         assert_eq!(payload["models"]["chat"]["model"], "llama3");
+    }
+}
+
+#[cfg(test)]
+mod se60_tests {
+    use super::*;
+    use crate::common::http::{endless_server, AI_STATUS_MAX_BYTES};
+
+    /// SE-60: the status probes read what the services answer up to the status
+    /// limit, and say the service answered.
+    #[tokio::test]
+    async fn an_endless_status_reply_is_cut_at_the_limit() {
+        let mut state = crate::api::test_support::test_state();
+        Arc::get_mut(&mut state).unwrap().ai_internal_token = Some("token".to_string());
+
+        let server = endless_server::serve().await;
+        let payload = endless_server::within(probe_ollama(&state, &server.url)).await;
+        assert_eq!(payload["available"], true, "{payload}");
+        assert!(payload["version"].is_null(), "{payload}");
+        server.assert_read_at_most(AI_STATUS_MAX_BYTES);
+
+        let server = endless_server::serve().await;
+        let payload = endless_server::within(probe_ai_worker(&state, &server.url)).await;
+        assert_eq!(payload["worker_status"], "error", "{payload}");
+        server.assert_read_at_most(AI_STATUS_MAX_BYTES);
     }
 }

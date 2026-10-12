@@ -145,7 +145,7 @@ async fn run_probe(state: &ApiState, target: ProbeTarget) -> ServiceHealth {
             // plain HTTP checks answer with HTML/XML.
             let payload = match target.probe {
                 Probe::HttpOk(_) => None,
-                _ => resp.json::<serde_json::Value>().await.ok(),
+                _ => crate::common::http::read_status_json(resp).await,
             };
             let version = match target.probe {
                 Probe::OllamaVersion => payload
@@ -362,4 +362,31 @@ async fn probe_all(state: &ApiState) -> Vec<ServiceHealth> {
     }];
     services.extend(futures::future::join_all(probes).await);
     services
+}
+
+#[cfg(test)]
+mod se60_tests {
+    use super::*;
+    use crate::common::http::{endless_server, AI_STATUS_MAX_BYTES};
+
+    /// SE-60: a probe reads the answer up to the status limit.
+    #[tokio::test]
+    async fn an_endless_probe_reply_is_cut_at_the_limit() {
+        let state = crate::api::test_support::test_state();
+        let server = endless_server::serve().await;
+        let target = ProbeTarget {
+            id: "ollama".to_string(),
+            service: "ollama".to_string(),
+            kind: "llm",
+            group: None,
+            url: server.url.clone(),
+            probe: Probe::OllamaVersion,
+            api_key: None,
+            models: Vec::new(),
+        };
+        let health = endless_server::within(run_probe(&state, target)).await;
+        assert!(health.available);
+        assert_eq!(health.version, None);
+        server.assert_read_at_most(AI_STATUS_MAX_BYTES);
+    }
 }

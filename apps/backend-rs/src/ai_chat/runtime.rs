@@ -1391,10 +1391,8 @@ async fn ollama_model_status(state: &ApiState, cfg: &OllamaConfig, tx: &mpsc::Se
             .send()
             .await
         {
-            Ok(response) => response
-                .json::<Value>()
+            Ok(response) => crate::common::http::read_status_json(response)
                 .await
-                .ok()
                 .and_then(|payload| {
                     payload
                         .get("models")
