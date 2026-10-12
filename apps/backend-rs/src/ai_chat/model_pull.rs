@@ -25,6 +25,12 @@ const PULL_IDLE_TIMEOUT_SECONDS: u64 = 300;
 /// Ollama answers `200` and starts streaming before it has resolved the
 /// manifest, so the headers arrive quickly or the server is unreachable.
 const PULL_CONNECT_TIMEOUT_SECONDS: u64 = 30;
+/// The longest progress line taken before the pull is given up. A line is a
+/// status, a digest and two counters, a few hundred bytes; an `error` line
+/// carries one message. A line that never ends would otherwise grow in the
+/// root backend until it ran out of memory (security-review-2026-10-12.md
+/// SE-61). The pull as a whole needs no cap: each line is parsed and dropped.
+const PULL_LINE_MAX_BYTES: usize = 64 * 1024;
 
 /// The latest progress line of a pull. `total` / `completed` are the bytes
 /// of the blob (layer) being fetched, as `ollama pull` itself shows them,
@@ -135,7 +141,7 @@ pub(super) async fn pull_model_streaming(
     }
 
     let mut body = response.bytes_stream();
-    let mut buffer: Vec<u8> = Vec::new();
+    let mut buffer = crate::common::byte_lines::ByteLineBuffer::with_max_line(PULL_LINE_MAX_BYTES);
     let idle = Duration::from_secs(PULL_IDLE_TIMEOUT_SECONDS);
     loop {
         let chunk = match tokio::time::timeout(idle, body.next()).await {
@@ -148,16 +154,19 @@ pub(super) async fn pull_model_streaming(
             Ok(Some(Err(error))) => return Err(format!("ollama pull failed for {model}: {error}")),
             Ok(Some(Ok(bytes))) => bytes,
         };
-        buffer.extend_from_slice(&chunk);
-        while let Some(newline) = buffer.iter().position(|byte| *byte == b'\n') {
-            let line: Vec<u8> = buffer.drain(..=newline).collect();
-            if apply_pull_line(&line, &registration, model)? {
+        let lines = buffer
+            .push(&chunk)
+            .map_err(|error| format!("ollama pull failed for {model}: {error}"))?;
+        for line in lines {
+            if apply_pull_line(line.as_bytes(), &registration, model)? {
                 return Ok(());
             }
         }
     }
-    if !buffer.is_empty() && apply_pull_line(&buffer, &registration, model)? {
-        return Ok(());
+    if let Some(line) = buffer.finish() {
+        if apply_pull_line(line.as_bytes(), &registration, model)? {
+            return Ok(());
+        }
     }
     Err(format!(
         "ollama pull failed for {model}: Ollama closed the stream before reporting success"
@@ -300,5 +309,85 @@ mod tests {
             Err("ollama pull failed for x: no space left".to_string())
         );
         assert_eq!(apply_pull_line(b"   \n", &registration, "x"), Ok(false));
+    }
+
+    /// A stand-in Ollama whose `/api/pull` answers 200 with `body` (finite).
+    async fn pull_server(body: Vec<u8>) -> String {
+        use axum::routing::post;
+        let app = axum::Router::new().route(
+            "/api/pull",
+            post(move || {
+                let body = body.clone();
+                async move {
+                    axum::response::Response::builder()
+                        .header("content-type", "application/x-ndjson")
+                        .body(axum::body::Body::from(body))
+                        .unwrap()
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        format!("http://{address}")
+    }
+
+    /// SE-61: a pull whose progress line never ends is cut off at the line
+    /// limit, instead of piling the line up until the backend runs out of
+    /// memory. The server sends 64 MiB with no newline and then holds the
+    /// connection open.
+    #[tokio::test]
+    async fn an_endless_progress_line_is_cut_off_with_an_error() {
+        use crate::common::http::endless_server;
+        let server = endless_server::serve().await;
+        let error = endless_server::within(pull_model_streaming(
+            &reqwest::Client::new(),
+            &server.url,
+            "endless:test",
+        ))
+        .await
+        .unwrap_err();
+        assert!(error.contains("longer than"), "{error}");
+        server.assert_read_at_most(PULL_LINE_MAX_BYTES);
+        assert_eq!(active_pull(&server.url, "endless:test"), None);
+    }
+
+    /// A finite line past the limit is refused too, even when a `success`
+    /// line follows it; the lines before it were applied.
+    #[tokio::test]
+    async fn a_progress_line_past_the_limit_fails_the_pull() {
+        let mut body = br#"{"status":"pulling manifest"}"#.to_vec();
+        body.push(b'\n');
+        body.extend(std::iter::repeat_n(b'x', PULL_LINE_MAX_BYTES + 1));
+        body.extend_from_slice(b"\n{\"status\":\"success\"}\n");
+        let url = pull_server(body).await;
+        let error = pull_model_streaming(&reqwest::Client::new(), &url, "long:test")
+            .await
+            .unwrap_err();
+        assert!(error.contains("longer than"), "{error}");
+    }
+
+    /// What Ollama really sends still works: lines of a few hundred bytes,
+    /// `\r\n`, an unterminated last line, and a line of exactly the limit.
+    #[tokio::test]
+    async fn honest_progress_lines_still_finish_the_pull() {
+        let mut body = Vec::new();
+        for completed in 0..50u64 {
+            body.extend_from_slice(
+                format!(
+                    "{{\"status\":\"pulling abc\",\"digest\":\"sha256:abc\",\"total\":50,\"completed\":{completed}}}\r\n"
+                )
+                .as_bytes(),
+            );
+        }
+        // A line of exactly the limit (a long unknown field).
+        let padding = PULL_LINE_MAX_BYTES - br#"{"pad":""}"#.len();
+        body.extend_from_slice(format!("{{\"pad\":\"{}\"}}\n", "p".repeat(padding)).as_bytes());
+        body.extend_from_slice(br#"{"status":"success"}"#);
+        let url = pull_server(body).await;
+        assert_eq!(
+            pull_model_streaming(&reqwest::Client::new(), &url, "ok:test").await,
+            Ok(())
+        );
     }
 }

@@ -20,9 +20,9 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 | high | 0 | — |
 | medium | 1 | 確定。人物の名前の可視性、チャットの Mermaid の外部画像 |
 | low | 4 | 確定。共有とパスの漏れ、資材の参照、ビューアの解析 3 件 (EAGLE・KiCad・VCD) |
-| 要確認 | 20 | needs_validation。深刻度は付けていない |
+| 要確認 | 19 | needs_validation。深刻度は付けていない |
 
-未修正は 25 件。ほかに、反証したもの 2 件がある (末尾の節)。
+未修正は 24 件。ほかに、反証したもの 2 件がある (末尾の節)。
 
 確定は、サンドボックスで判定の式・SQL・ビューアの解析関数を動かして、起きることを観測したものだけ。
 手掛かり (needs_validation) は深刻度を付けていない。ソースでは欠陥と読めるが、決め手が手元の外 (Rust の実行・配備の設定・ブラウザ・上流の挙動) にあるもの。
@@ -207,15 +207,6 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
   - 一括コピーと WebDAV COPY が実際にディスクを使うかは、データディスクのファイルシステムで決まる。
   - 下限が守る metadata.db と、プール・$RAG_DATA_DIR/tmp が同じファイルシステムにあるかは、配置で決まる。
   - FS_SMB_ENABLED=true の配置では、認証済みの利用者は、決めた範囲 (PR の 101 行) どおり SMB で下限を越えて書ける。
-
-### SE-61 Ollama の pull の進捗ストリーム (model_pull.rs) は 1 行にも全体にも上限が無く、root のバックエンドが改行の来ない行を際限なく溜める (SD-23 の直し漏れ)
-
-- 領域: 可用性
-- 経路: `apps/backend-rs/src/ai_chat/ollama.rs:166` → `apps/backend-rs/src/ai_chat/model_pull.rs:151`
-- 根: pull_model_streaming が bytes_stream を自前の Vec<u8> で行に切り、SD-23 の共通部品 (common/byte_lines.rs の ByteLineBuffer の 1 行の上限、common/http.rs の AI_STREAM_LINE_MAX_BYTES) を使っていない。
-- 決め手 (手元で確かめられなかったこと):
-  - この実行では cargo build/test が承認されておらず rustc も使えない。
-  - 共有の影響を決める配置の事実がリポジトリの外にある。
 
 ### SE-62 rag-index ワーカーが AI サービス (OCR の AI ワーカー・Ollama の show/pull/キャプション・Whisper・埋め込み) の応答を上限なしで全部メモリに読む。OCR の BackendClient::post_multipart_value / post_json_value は response.bytes() のまま
 

@@ -519,7 +519,8 @@ mod tests {
     /// an hour for an inference). The files that read a reply from Ollama, the AI
     /// worker, whisper, the embedding server or an OpenAI-compatible endpoint
     /// are listed: a new one has to be added on purpose, and none of them calls
-    /// the three. A stream is read through `ByteLineBuffer` (common/byte_lines.rs).
+    /// the three. A stream is read through `ByteLineBuffer` (common/byte_lines.rs),
+    /// and the test says so of every listed file that calls `bytes_stream()`.
     #[test]
     fn replies_of_ai_services_are_read_through_the_bounded_readers() {
         // Relative to src/. The index worker's files (workers/rag_index_worker/)
@@ -559,6 +560,18 @@ mod tests {
                 panic!(
                     "{relative} (line {line} of its code) reads a reply with reqwest's {}: the reply of an AI service goes through read_capped, read_text_capped, read_json_capped, read_json_as_capped, read_status_json or read_error_body in common/http.rs",
                     found.as_str().trim_end_matches(".await").trim()
+                );
+            }
+            // A body read as a stream is cut into lines through ByteLineBuffer
+            // (one line without an end is an error), not with a Vec of its own
+            // (SE-61: the pull of a model grew its line without a limit). The
+            // OpenAI-compatible stream's StreamAccumulator owns one.
+            if code.contains(".bytes_stream()")
+                && !code.contains("ByteLineBuffer")
+                && !code.contains("StreamAccumulator")
+            {
+                panic!(
+                    "{relative} reads a body with bytes_stream() but not through ByteLineBuffer (common/byte_lines.rs) or StreamAccumulator: a line that never ends would grow without a limit"
                 );
             }
         }
