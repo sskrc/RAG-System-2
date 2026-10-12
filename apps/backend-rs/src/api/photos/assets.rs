@@ -503,6 +503,12 @@ pub(crate) fn is_match_all(value: Option<&str>) -> bool {
     )
 }
 
+/// The media files at and below `ino` that `uid` sees, in tree order.
+///
+/// A work list, not a call per folder: a tree can be as deep as the paths
+/// that were allowed, the boot scan walks everyone's tree as uid 0, and a
+/// call per level takes the stack of the thread (and the whole process) with
+/// it (SE-54).
 pub(crate) fn collect_media_inodes(
     state: &crate::api::ApiState,
     ino: u64,
@@ -511,37 +517,40 @@ pub(crate) fn collect_media_inodes(
     depth: usize,
     out: &mut Vec<Arc<Inode>>,
 ) {
-    let inode = match state.metadata.get_inode(ino) {
-        Ok(Some(inode)) => inode,
-        _ => return,
-    };
-    // Keep normal ACL visibility as a security boundary, but do not apply
-    // Photo Explorer directory/extension filters here. Those filters only hide
-    // items from lists; hidden media still needs background photo analysis.
-    if !check_visible(state, &inode, uid) {
-        return;
-    }
-    // 写真インデックスの対象はオブジェクトストレージのみ。
-    // FS パススルー / Google Drive のマウント配下はここで枝刈りする。
-    if state.metadata.get_storage_mode_ino(ino) != crate::common::inode::StorageMode::Object {
-        return;
-    }
+    let mut work = vec![(ino, depth)];
+    while let Some((ino, depth)) = work.pop() {
+        let inode = match state.metadata.get_inode(ino) {
+            Ok(Some(inode)) => inode,
+            _ => continue,
+        };
+        // Keep normal ACL visibility as a security boundary, but do not apply
+        // Photo Explorer directory/extension filters here. Those filters only hide
+        // items from lists; hidden media still needs background photo analysis.
+        if !check_visible(state, &inode, uid) {
+            continue;
+        }
+        // 写真インデックスの対象はオブジェクトストレージのみ。
+        // FS パススルー / Google Drive のマウント配下はここで枝刈りする。
+        if state.metadata.get_storage_mode_ino(ino) != crate::common::inode::StorageMode::Object {
+            continue;
+        }
 
-    match inode.kind {
-        FileKind::File => {
-            if media_kind_for_name(&inode.name).is_some() {
-                out.push(inode);
+        match inode.kind {
+            FileKind::File => {
+                if media_kind_for_name(&inode.name).is_some() {
+                    out.push(inode);
+                }
             }
+            FileKind::Directory => {
+                if depth > 0 && !recursive {
+                    continue;
+                }
+                // Reversed, so that the first entry is the next one taken.
+                let entries = state.metadata.readdir(inode.id).unwrap_or_default();
+                work.extend(entries.into_iter().rev().map(|entry| (entry.ino, depth + 1)));
+            }
+            _ => {}
         }
-        FileKind::Directory => {
-            if depth > 0 && !recursive {
-                return;
-            }
-            for entry in state.metadata.readdir(inode.id).unwrap_or_default() {
-                collect_media_inodes(state, entry.ino, uid, recursive, depth + 1, out);
-            }
-        }
-        _ => {}
     }
 }
 
@@ -703,5 +712,61 @@ pub(crate) fn queue_photo_similarity_refresh(state: &Arc<crate::api::ApiState>, 
         .try_send(PhotoSimilarityJob { asset_id })
     {
         tracing::error!(asset_id, error = %e, "failed to enqueue a photo similarity refresh");
+    }
+}
+
+/// SE-54: the boot scan walks everyone's tree as root, and a tree is as deep
+/// as the paths that were allowed.
+#[cfg(test)]
+mod collect_media_tests {
+    use super::*;
+    use crate::api::test_support::{folder_chain, make_inode, test_state_routed};
+    use crate::common::metadata::ROOT_INODE;
+
+    fn put_file(state: &Arc<crate::api::ApiState>, id: u64, parent: u64, name: &str) {
+        state
+            .metadata
+            .save_inode(Arc::new(make_inode(id, parent, name, FileKind::File, 0)))
+            .unwrap();
+        state.metadata.link_child(parent, name, id).unwrap();
+    }
+
+    #[test]
+    fn a_very_deep_tree_is_scanned() {
+        let state = test_state_routed();
+        let chain = folder_chain(&state, ROOT_INODE, "a", 6000);
+        put_file(&state, 9_000_000, *chain.last().unwrap(), "deep.jpg");
+        let mut found = Vec::new();
+
+        collect_media_inodes(&state, ROOT_INODE, 0, true, 0, &mut found);
+
+        assert_eq!(found.iter().map(|inode| inode.id).collect::<Vec<_>>(), [9_000_000]);
+    }
+
+    /// Entries in the order of the listing, a folder's media where the folder
+    /// is listed; and a non-recursive scan stays in the first folder.
+    #[test]
+    fn the_scan_keeps_the_order_of_the_entries() {
+        let state = test_state_routed();
+        let z = folder_chain(&state, ROOT_INODE, "z", 1)[0];
+        let two = folder_chain(&state, z, "2", 1)[0];
+        put_file(&state, 9_000_001, z, "1.jpg");
+        put_file(&state, 9_000_002, two, "x.jpg");
+        put_file(&state, 9_000_003, z, "3.jpg");
+        put_file(&state, 9_000_004, z, "notes.txt");
+
+        let mut found = Vec::new();
+        collect_media_inodes(&state, z, 0, true, 0, &mut found);
+        assert_eq!(
+            found.iter().map(|inode| inode.name.as_str()).collect::<Vec<_>>(),
+            ["1.jpg", "x.jpg", "3.jpg"]
+        );
+
+        let mut shallow = Vec::new();
+        collect_media_inodes(&state, z, 0, false, 0, &mut shallow);
+        assert_eq!(
+            shallow.iter().map(|inode| inode.name.as_str()).collect::<Vec<_>>(),
+            ["1.jpg", "3.jpg"]
+        );
     }
 }

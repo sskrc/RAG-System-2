@@ -388,6 +388,9 @@ pub(super) async fn execute_move_file(
         crate::common::metadata::RenameOutcome::NameChanged => {
             return Err("移動の対象の名前が、確認した後に別のものを指すようになったため、移動しませんでした".to_string());
         }
+        crate::common::metadata::RenameOutcome::PathTooLong => {
+            return Err("移動先のパスが長すぎる (フォルダのパスは 4096 バイトまで) ため、移動しませんでした".to_string());
+        }
         _ => {
             return Err("移動先の名前が、確認した後に使われたため、移動しませんでした".to_string());
         }

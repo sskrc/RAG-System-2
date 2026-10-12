@@ -31,6 +31,33 @@ pub fn ensure_path_fits(parent_path: &str, name: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether a folder called `name` fits under the folder at `parent_path` with
+/// folders `below` bytes deeper than itself: what a move, a rename or a copy
+/// of a folder tree has to ask, since it puts the whole tree at a new path
+/// without going through the folder creations that measure it one by one
+/// (security-review-2026-10-12.md SE-54). `below` is the longest chain of
+/// folder names under the tree's root, each with its `/`.
+pub fn ensure_tree_fits(parent_path: &str, name: &str, below: usize) -> Result<(), String> {
+    let length = parent_path.trim_end_matches('/').len() + 1 + name.len() + below;
+    if length > MAX_PATH_BYTES {
+        return Err(format!("Path too long: more than {MAX_PATH_BYTES} bytes"));
+    }
+    Ok(())
+}
+
+/// What a store's move says when the folders it would make are longer than
+/// [`MAX_PATH_BYTES`] (see [`ensure_tree_fits`]). Nothing was changed.
+#[derive(Debug)]
+pub struct PathTooLong;
+
+impl std::fmt::Display for PathTooLong {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Path too long: more than {MAX_PATH_BYTES} bytes")
+    }
+}
+
+impl std::error::Error for PathTooLong {}
+
 /// Reject names that are not a single, plain path component.
 ///
 /// Rejected: empty / whitespace-only names, `.`, `..`, anything containing
@@ -95,6 +122,16 @@ mod tests {
         assert!(validate_component_name(&long).is_err());
         let ok = "x".repeat(MAX_COMPONENT_BYTES);
         assert!(validate_component_name(&ok).is_ok());
+    }
+
+    #[test]
+    fn a_folder_tree_is_held_to_the_path_limit_with_its_depth() {
+        assert!(ensure_tree_fits("/", "a", 0).is_ok());
+        // "/" + "a" is 2 bytes; the deepest folder below may take the rest.
+        assert!(ensure_tree_fits("/", "a", MAX_PATH_BYTES - 2).is_ok());
+        assert!(ensure_tree_fits("/", "a", MAX_PATH_BYTES - 1).is_err());
+        assert!(ensure_tree_fits("/team/docs/", "a", MAX_PATH_BYTES - 12).is_ok());
+        assert!(ensure_tree_fits("/team/docs/", "a", MAX_PATH_BYTES - 11).is_err());
     }
 
     #[test]

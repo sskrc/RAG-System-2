@@ -88,6 +88,9 @@ pub enum RenameOutcome {
     TargetTaken,
     /// The directory the caller meant to replace has entries. Nothing changed.
     TargetNotEmpty,
+    /// A folder moved there would put a folder of its tree at a path longer
+    /// than [`crate::common::names::MAX_PATH_BYTES`] (SE-54). Nothing changed.
+    PathTooLong,
 }
 
 /// A file somewhere below a directory, as `list_descendant_files` reports it.
@@ -511,6 +514,44 @@ pub trait MetadataStore: Send + Sync {
         } else {
             format!("/{}", parts.join("/"))
         }))
+    }
+
+    /// How many bytes the longest chain of folder names below the folder
+    /// `ino` takes, each with its `/` (0 for a folder with no folder in it):
+    /// what a copy of the tree adds to the path it is put at
+    /// ([`crate::common::names::ensure_tree_fits`], SE-54). Only the folders
+    /// `visible` accepts are walked into, the ones a copy makes. A work list,
+    /// not a recursion, and the walk stops as soon as the chain is longer
+    /// than `limit` (the answer is then only "more than `limit`"), so a
+    /// loop in a damaged tree ends too.
+    fn folder_chain_below(
+        &self,
+        ino: u64,
+        limit: usize,
+        visible: &dyn Fn(&Inode) -> bool,
+    ) -> Result<usize, Box<dyn std::error::Error + Send + Sync>> {
+        let mut longest = 0usize;
+        let mut work = vec![(ino, 0usize)];
+        while let Some((folder, chain)) = work.pop() {
+            for entry in self.readdir(folder)? {
+                if entry.name == "." || entry.name == ".." || entry.ino == folder {
+                    continue;
+                }
+                let Some(child) = self.get_inode(entry.ino)? else {
+                    continue;
+                };
+                if child.kind != crate::common::inode::FileKind::Directory || !visible(&child) {
+                    continue;
+                }
+                let chain = chain + 1 + entry.name.len();
+                longest = longest.max(chain);
+                if longest > limit {
+                    return Ok(longest);
+                }
+                work.push((entry.ino, chain));
+            }
+        }
+        Ok(longest)
     }
 
     // --- Descendant visibility ------------------------------------------

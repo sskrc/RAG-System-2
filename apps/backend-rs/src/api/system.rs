@@ -739,7 +739,7 @@ pub async fn get_disk_usage(
     // async workers.
     let walk_state = state.clone();
     let root_node = match tokio::task::spawn_blocking(move || {
-        calculate_usage_recursive(&walk_state, crate::common::metadata::ROOT_INODE, uid, 0)
+        calculate_usage(&walk_state, crate::common::metadata::ROOT_INODE, uid, 0)
     })
     .await
     {
@@ -792,48 +792,108 @@ impl UsageNode {
     }
 }
 
-fn calculate_usage_recursive(state: &ApiState, ino: u64, uid: u32, depth: usize) -> UsageNode {
+/// A folder `calculate_usage` is adding up: what it has so far, and the
+/// entries left to look at.
+struct UsageFrame {
+    inode: std::sync::Arc<crate::common::inode::Inode>,
+    depth: usize,
+    total_size: u64,
+    children: Vec<UsageNode>,
+    entries: std::vec::IntoIter<crate::common::metadata::DirEntry>,
+}
+
+/// One entry's usage: a leaf for what is not a folder, or the folder's frame
+/// to fill.
+fn open_usage(state: &ApiState, ino: u64, uid: u32, depth: usize) -> Result<UsageNode, UsageFrame> {
     let Ok(Some(inode)) = state.metadata.get_inode(ino) else {
-        return UsageNode::leaf("unknown".to_string(), "error", 0);
+        return Ok(UsageNode::leaf("unknown".to_string(), "error", 0));
     };
     if !crate::api::util::check_visible(state, &inode, uid) {
         // Nameless: the caller drops these, and an entry the user cannot see
         // must not reach them by name through the usage tree either.
-        return UsageNode::leaf(String::new(), "denied", 0);
+        return Ok(UsageNode::leaf(String::new(), "denied", 0));
     }
     if inode.kind != crate::common::inode::FileKind::Directory {
-        return UsageNode::leaf(inode.name.clone(), "file", inode.size);
+        return Ok(UsageNode::leaf(inode.name.clone(), "file", inode.size));
     }
+    Err(UsageFrame {
+        entries: state.metadata.readdir(ino).unwrap_or_default().into_iter(),
+        inode,
+        depth,
+        total_size: 0,
+        children: Vec::new(),
+    })
+}
 
-    // At the cap the directory is still walked (its size has to be exact) but
-    // its children are dropped instead of collected.
-    let list_children = depth < DISK_USAGE_MAX_DEPTH;
-    let mut total_size = 0u64;
-    let mut children = Vec::new();
-    for entry in state.metadata.readdir(ino).unwrap_or_default() {
-        let (name, child_ino) = (entry.name, entry.ino);
-        if name == "." || name == ".." || child_ino == ino {
-            continue;
+/// The usage of the folder tree at `ino`, below which `uid` sees what it
+/// sees. A work list of the folders being added up, not a call per level: a
+/// tree can be as deep as the paths that were allowed, and a call per level
+/// takes the stack of the thread with it (SE-54).
+fn calculate_usage(state: &ApiState, ino: u64, uid: u32, depth: usize) -> UsageNode {
+    let mut stack = Vec::new();
+    let mut finished = match open_usage(state, ino, uid, depth) {
+        Ok(leaf) => return leaf,
+        Err(frame) => {
+            stack.push(frame);
+            None
         }
-        let child_node = calculate_usage_recursive(state, child_ino, uid, depth + 1);
-        if child_node.kind == "denied" {
-            continue;
+    };
+    loop {
+        let Some(frame) = stack.last_mut() else {
+            // The top folder went out with its node.
+            return finished.unwrap_or_else(|| UsageNode::leaf("unknown".to_string(), "error", 0));
+        };
+        // A folder that was finished just now is one more entry of this one.
+        if let Some(child_node) = finished.take() {
+            if child_node.kind != "denied" {
+                frame.total_size += child_node.size;
+                // At the cap the directory is still walked (its size has to
+                // be exact) but its children are dropped instead of
+                // collected.
+                if frame.depth < DISK_USAGE_MAX_DEPTH {
+                    frame.children.push(child_node);
+                }
+            }
         }
-        total_size += child_node.size;
-        if list_children {
-            children.push(child_node);
+        let next = loop {
+            let Some(entry) = frame.entries.next() else {
+                break None;
+            };
+            let (name, child_ino) = (entry.name, entry.ino);
+            if name == "." || name == ".." || child_ino == frame.inode.id {
+                continue;
+            }
+            match open_usage(state, child_ino, uid, frame.depth + 1) {
+                Ok(leaf) => {
+                    if leaf.kind != "denied" {
+                        frame.total_size += leaf.size;
+                        if frame.depth < DISK_USAGE_MAX_DEPTH {
+                            frame.children.push(leaf);
+                        }
+                    }
+                }
+                Err(child_frame) => break Some(child_frame),
+            }
+        };
+        match next {
+            Some(child_frame) => stack.push(child_frame),
+            None => {
+                let Some(mut frame) = stack.pop() else {
+                    continue;
+                };
+                collapse_extra_children(&mut frame.children);
+                finished = Some(UsageNode {
+                    name: if frame.inode.id == crate::common::metadata::ROOT_INODE {
+                        "/".to_string()
+                    } else {
+                        frame.inode.name.clone()
+                    },
+                    kind: "directory",
+                    size: frame.total_size,
+                    children: frame.children,
+                });
+            }
         }
-    }
-    collapse_extra_children(&mut children);
-    UsageNode {
-        name: if inode.id == crate::common::metadata::ROOT_INODE {
-            "/".to_string()
-        } else {
-            inode.name.clone()
-        },
-        kind: "directory",
-        size: total_size,
-        children,
     }
 }
 
@@ -1202,9 +1262,72 @@ mod visibility_leak_tests {
     fn the_usage_tree_leaves_out_what_the_user_cannot_see() {
         let state = test_state();
         seed(&state);
-        let tree = serde_json::to_string(&calculate_usage_recursive(&state, 2, 1000, 0)).unwrap();
+        let tree = serde_json::to_string(&calculate_usage(&state, 2, 1000, 0)).unwrap();
         assert!(tree.contains("readme.txt"));
         assert!(!tree.contains("bob-private-plans"), "{tree}");
         assert!(!tree.contains("denied"), "{tree}");
+    }
+}
+
+/// SE-54: a tree is as deep as the paths that were allowed, and adding it up
+/// must not take a call per level.
+#[cfg(test)]
+mod deep_usage_tests {
+    use super::*;
+    use crate::api::test_support::{folder_chain, make_inode, test_state_routed};
+    use crate::common::inode::FileKind;
+    use crate::common::metadata::ROOT_INODE;
+
+    #[test]
+    fn a_very_deep_tree_is_added_up_whole() {
+        let state = test_state_routed();
+        let chain = folder_chain(&state, ROOT_INODE, "a", 6000);
+        let mut file = make_inode(9_000_000, *chain.last().unwrap(), "f.bin", FileKind::File, 0);
+        file.size = 7;
+        state.metadata.save_inode(Arc::new(file)).unwrap();
+        state.metadata.link_child(*chain.last().unwrap(), "f.bin", 9_000_000).unwrap();
+
+        let tree = calculate_usage(&state, ROOT_INODE, 0, 0);
+
+        assert_eq!(tree.size, 7, "the size is exact below the cap");
+        // Only DISK_USAGE_MAX_DEPTH levels are returned.
+        let mut levels = 0;
+        let mut node = &tree;
+        while let Some(child) = node.children.first() {
+            levels += 1;
+            node = child;
+        }
+        assert_eq!(levels, DISK_USAGE_MAX_DEPTH);
+        assert!(node.children.is_empty());
+    }
+
+    /// The tree an entry is added to: directories nest, sizes add, what the
+    /// caller cannot see is left out, and the biggest children are kept.
+    #[test]
+    fn sizes_add_up_and_what_is_not_visible_is_left_out() {
+        let state = test_state_routed();
+        let put = |id: u64, parent: u64, name: &str, kind: FileKind, owner: u32, size: u64| {
+            let is_directory = kind == FileKind::Directory;
+            let mut inode = make_inode(id, parent, name, kind, owner);
+            inode.size = size;
+            inode.mode = if is_directory { 0o700 } else { 0o600 };
+            state.metadata.save_inode(Arc::new(inode)).unwrap();
+            state.metadata.link_child(parent, name, id).unwrap();
+        };
+        put(10, ROOT_INODE, "mine", FileKind::Directory, 1000, 0);
+        put(11, 10, "a.bin", FileKind::File, 1000, 5);
+        put(12, 10, "sub", FileKind::Directory, 1000, 0);
+        put(13, 12, "b.bin", FileKind::File, 1000, 7);
+        put(14, ROOT_INODE, "theirs", FileKind::Directory, 2000, 0);
+        put(15, 14, "c.bin", FileKind::File, 2000, 100);
+
+        let tree = calculate_usage(&state, ROOT_INODE, 1000, 0);
+
+        assert_eq!(tree.size, 12);
+        let mine = tree.children.iter().find(|node| node.name == "mine").unwrap();
+        assert_eq!((mine.size, mine.kind), (12, "directory"));
+        let sub = mine.children.iter().find(|node| node.name == "sub").unwrap();
+        assert_eq!(sub.size, 7);
+        assert!(tree.children.iter().all(|node| node.name != "theirs"));
     }
 }

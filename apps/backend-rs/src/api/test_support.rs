@@ -145,6 +145,24 @@ fn state_over_with_storage(
     })
 }
 
+/// `depth` folders called `name`, each in the one before and the first in
+/// `parent`: made straight in the store, the way a move leaves a tree that
+/// the path limit of the folder creations never saw (SE-54). Owned by root.
+/// The inos, from the first folder to the deepest.
+pub(crate) fn folder_chain(state: &ApiState, parent: u64, name: &str, depth: usize) -> Vec<u64> {
+    let mut inos = Vec::with_capacity(depth);
+    let mut cursor = parent;
+    for _ in 0..depth {
+        let folder = state
+            .metadata
+            .create_directory(cursor, name, 0, 0, 0o755, crate::common::inode::Acl::default())
+            .unwrap();
+        inos.push(folder.id);
+        cursor = folder.id;
+    }
+    inos
+}
+
 pub(crate) fn make_inode(
     id: u64,
     parent_id: u64,

@@ -1962,6 +1962,10 @@ async fn handle_copy_move(
                     )
                         .into_response();
                 }
+                Ok(crate::common::metadata::RenameOutcome::PathTooLong) => {
+                    return (StatusCode::BAD_REQUEST, crate::common::names::PathTooLong.to_string())
+                        .into_response();
+                }
                 Ok(_) => {
                     return (
                         StatusCode::CONFLICT,
@@ -2186,6 +2190,12 @@ fn move_inode_to_destination(
                 "The source changed while it was being moved",
             ));
         }
+        crate::common::metadata::RenameOutcome::PathTooLong => {
+            return Err(DavError::new(
+                StatusCode::BAD_REQUEST,
+                crate::common::names::PathTooLong.to_string(),
+            ));
+        }
         _ => {
             return Err(DavError::new(
                 StatusCode::CONFLICT,
@@ -2221,6 +2231,10 @@ fn move_inode_to_destination(
 
 /// `created` is told the inode this makes at `dest_parent_ino/dest_name`,
 /// before it goes on to fill it: what a failed copy removes again.
+///
+/// A folder's tree is copied with a work list of the folders still to fill,
+/// not a call per level: a tree can be as deep as the paths that were allowed
+/// (SE-54).
 fn copy_inode_to_destination(
     state: &Arc<super::ApiState>,
     source_ino: u64,
@@ -2228,6 +2242,59 @@ fn copy_inode_to_destination(
     dest_name: &str,
     uid: u32,
     copy_children: bool,
+    created: &std::sync::atomic::AtomicU64,
+) -> Result<Arc<Inode>, DavError> {
+    let top = copy_entry_to_destination(state, source_ino, dest_parent_ino, dest_name, uid, copy_children, created)?;
+    if !copy_children || top.kind != FileKind::Directory {
+        return Ok(top);
+    }
+
+    // (the folder in the source, its copy)
+    let mut work = vec![(source_ino, top.id)];
+    while let Some((source_folder, copy_folder)) = work.pop() {
+        let entries = state
+            .metadata
+            .readdir(source_folder)
+            .map_err(|e| DavError::internal(e.to_string()))?;
+        for entry in entries {
+            // What the caller cannot see is not copied, instead of
+            // failing the copy half way on it (PA-111).
+            let visible = matches!(
+                state.metadata.get_inode(entry.ino),
+                Ok(Some(child)) if check_visible(state, &child, uid)
+            );
+            if !visible {
+                continue;
+            }
+            // Below the top entry, which removing takes along.
+            let copied = copy_entry_to_destination(
+                state,
+                entry.ino,
+                copy_folder,
+                &entry.name,
+                uid,
+                false,
+                &std::sync::atomic::AtomicU64::new(0),
+            )?;
+            if copied.kind == FileKind::Directory {
+                work.push((entry.ino, copied.id));
+            }
+        }
+    }
+    Ok(top)
+}
+
+/// One entry of [`copy_inode_to_destination`]: a file is copied whole, a
+/// folder is made and not filled. The top entry of a copy with its children
+/// has its whole tree measured against the path limit before anything is
+/// made; every other folder is measured as it is made (SD-12, SE-54).
+fn copy_entry_to_destination(
+    state: &Arc<super::ApiState>,
+    source_ino: u64,
+    dest_parent_ino: u64,
+    dest_name: &str,
+    uid: u32,
+    whole_tree: bool,
     created: &std::sync::atomic::AtomicU64,
 ) -> Result<Arc<Inode>, DavError> {
     let source = state
@@ -2264,6 +2331,14 @@ fn copy_inode_to_destination(
             .map(|(key, value)| (key.clone(), value.clone()))
             .collect::<HashMap<_, _>>()
     };
+    if source.kind == FileKind::Directory {
+        let fits = if whole_tree {
+            super::util::ensure_copy_fits(state, uid, dest_parent_ino, dest_name, &source)
+        } else {
+            super::util::ensure_new_folder_fits(state, dest_parent_ino, dest_name)
+        };
+        fits.map_err(|message| DavError::new(StatusCode::BAD_REQUEST, message))?;
+    }
     match source.kind {
         FileKind::File => {
             let source_file = source_file(state, &source)
@@ -2331,33 +2406,6 @@ fn copy_inode_to_destination(
                     name: dest_name.to_string(),
                 });
 
-            if copy_children {
-                let entries = state
-                    .metadata
-                    .readdir(source.id)
-                    .map_err(|e| DavError::internal(e.to_string()))?;
-                for entry in entries {
-                    // What the caller cannot see is not copied, instead of
-                    // failing the copy half way on it (PA-111).
-                    let visible = matches!(
-                        state.metadata.get_inode(entry.ino),
-                        Ok(Some(child)) if check_visible(state, &child, uid)
-                    );
-                    if !visible {
-                        continue;
-                    }
-                    // Below the top entry, which removing takes along.
-                    let _ = copy_inode_to_destination(
-                        state,
-                        entry.ino,
-                        copied_dir.id,
-                        &entry.name,
-                        uid,
-                        true,
-                        &std::sync::atomic::AtomicU64::new(0),
-                    )?;
-                }
-            }
             Ok(copied_dir)
         }
         _ => Err(DavError::new(
@@ -3171,5 +3219,74 @@ mod tests {
             .insert(dead_prop_xattr_key(&name), b"<unclosed><x:y/>".to_vec());
         let props = dead_properties_for_inode(&inode);
         assert_eq!(props, vec![(name, PropertyValue::Text("<unclosed><x:y/>".to_string()))]);
+    }
+}
+
+/// SE-54: COPY and MOVE put a whole tree at a new path, and a tree is as deep
+/// as the paths that were allowed.
+#[cfg(test)]
+mod deep_tree_tests {
+    use super::*;
+    use crate::api::test_support::{folder_chain, test_state_with_pool};
+    use crate::common::metadata::ROOT_INODE;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    #[test]
+    fn a_deep_folder_is_copied_whole_without_a_call_per_level() {
+        let (state, pool) = test_state_with_pool();
+        // "/c" and 1,999 more "/a" is 4,000 bytes: inside the limit.
+        let chain = folder_chain(&state, ROOT_INODE, "a", 2000);
+        let created = AtomicU64::new(0);
+
+        let copy = copy_inode_to_destination(&state, chain[0], ROOT_INODE, "c", 0, true, &created)
+            .unwrap_or_else(|e| panic!("{}", e.message));
+
+        assert_eq!(created.load(Ordering::SeqCst), copy.id);
+        let mut depth = 0;
+        let mut cursor = copy.id;
+        while let Some(next) = state.metadata.lookup(cursor, "a").unwrap() {
+            depth += 1;
+            cursor = next;
+        }
+        assert_eq!(depth, 1999);
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    #[test]
+    fn a_copy_that_would_pass_the_path_limit_makes_nothing() {
+        let (state, pool) = test_state_with_pool();
+        let chain = folder_chain(&state, ROOT_INODE, "a", 2000);
+        let bottom = *folder_chain(&state, ROOT_INODE, "b", 1000).last().unwrap();
+        let created = AtomicU64::new(0);
+
+        let Err(error) = copy_inode_to_destination(&state, chain[0], bottom, "a", 0, true, &created) else {
+            panic!("a copy past the limit is refused");
+        };
+
+        assert_eq!(error.status, StatusCode::BAD_REQUEST, "{}", error.message);
+        assert_eq!(created.load(Ordering::SeqCst), 0);
+        assert!(state.metadata.readdir(bottom).unwrap().is_empty());
+        // The folder alone, without its children, is a short path.
+        let shallow = AtomicU64::new(0);
+        assert!(copy_inode_to_destination(&state, chain[0], bottom, "a", 0, false, &shallow).is_ok());
+        assert_ne!(shallow.load(Ordering::SeqCst), 0);
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    #[test]
+    fn a_move_that_would_pass_the_path_limit_is_refused() {
+        let (state, pool) = test_state_with_pool();
+        let chain = folder_chain(&state, ROOT_INODE, "a", 2000);
+        let bottom = *folder_chain(&state, ROOT_INODE, "b", 1000).last().unwrap();
+        let source = state.metadata.get_inode(chain[0]).unwrap().unwrap();
+
+        let Err(error) = move_inode_to_destination(&state, &source, (ROOT_INODE, "a"), bottom, "a", 0) else {
+            panic!("a move past the limit is refused");
+        };
+
+        assert_eq!(error.status, StatusCode::BAD_REQUEST, "{}", error.message);
+        assert_eq!(state.metadata.lookup(ROOT_INODE, "a").unwrap(), Some(chain[0]));
+        assert!(state.metadata.readdir(bottom).unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&pool);
     }
 }

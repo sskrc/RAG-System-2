@@ -612,6 +612,30 @@ impl SqliteMetadataStore {
             }
         }
 
+        // Folders are measured where they are made (SD-12); a move puts a
+        // whole tree at a new path without that, so its deepest folder is
+        // asked here, before anything is written (SE-54).
+        if Self::kind_of(tx, child)? == Some(FileKind::Directory) {
+            let mut below = 0usize;
+            for old in &old_paths {
+                let deepest: Option<i64> = tx.query_row(
+                    "SELECT MAX(length(CAST(p.path AS BLOB)))
+                     FROM inode_paths p JOIN inodes i ON i.ino = p.ino
+                     WHERE i.kind = 1 AND p.path >= ?1 || '/' AND p.path < ?1 || '0'",
+                    params![old],
+                    |row| row.get(0),
+                )?;
+                if let Some(deepest) = deepest {
+                    below = below.max((deepest as usize).saturating_sub(old.len()));
+                }
+            }
+            for new in &new_paths {
+                if new.len() + below > crate::common::names::MAX_PATH_BYTES {
+                    return Err(Box::new(crate::common::names::PathTooLong));
+                }
+            }
+        }
+
         tx.execute(
             "UPDATE dir_entries SET parent_ino = ?3, name = ?4
              WHERE parent_ino = ?1 AND name = ?2",
@@ -1226,7 +1250,15 @@ impl MetadataStore for SqliteMetadataStore {
             };
             replaced = Some(ReplacedName { ino: target, last_name });
         }
-        Self::rename_in(&tx, expected, (old_parent, old_name), (new_parent, new_name))?;
+        match Self::rename_in(&tx, expected, (old_parent, old_name), (new_parent, new_name)) {
+            Ok(()) => {}
+            // The transaction goes with it: a name already put out of the
+            // way comes back.
+            Err(error) if error.is::<crate::common::names::PathTooLong>() => {
+                return Ok(RenameOutcome::PathTooLong);
+            }
+            Err(error) => return Err(error),
+        }
         tx.commit()?;
         Ok(RenameOutcome::Renamed { replaced })
     }
@@ -2405,6 +2437,96 @@ mod tests {
         assert_eq!(store.lookup(ROOT_INODE, "x").unwrap(), Some(x));
         assert_eq!(store.lookup(x, "f.txt").unwrap(), Some(f));
         assert!(store.list_nameless_inodes().unwrap().is_empty());
+    }
+
+    /// `depth` folders called `name`, each in the one before, numbered from
+    /// `first_id`: the first and the deepest.
+    fn folder_chain(store: &SqliteMetadataStore, first_id: u64, parent: u64, name: &str, depth: usize) -> (u64, u64) {
+        let mut cursor = parent;
+        let mut first = 0;
+        for n in 0..depth {
+            cursor = add(store, create_test_dir(first_id + n as u64), cursor, name);
+            if n == 0 {
+                first = cursor;
+            }
+        }
+        (first, cursor)
+    }
+
+    fn all_paths(store: &SqliteMetadataStore) -> Vec<(String, i64)> {
+        let conn = store.writer();
+        let mut stmt = conn.prepare("SELECT path, ino FROM inode_paths ORDER BY path").unwrap();
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        let paths: Vec<(String, i64)> = rows.map(|row| row.unwrap()).collect();
+        paths
+    }
+
+    /// SE-54: a folder tree moved or renamed is held to the path limit the
+    /// folder creations keep (SD-12), by its deepest folder; a file has no
+    /// folders to measure, and a tree that stays within the limit moves.
+    #[test]
+    fn a_move_that_would_pass_the_path_limit_changes_nothing() {
+        let store = store();
+        // "/a" ... 2,000 deep: 4,000 bytes. "/b" ... 1,000 deep: 2,000 bytes.
+        let (tall, _) = folder_chain(&store, 10, ROOT_INODE, "a", 2000);
+        let (_, bottom) = folder_chain(&store, 10_000, ROOT_INODE, "b", 1000);
+        let before = all_paths(&store);
+
+        assert_eq!(
+            store.rename_entry_if(ROOT_INODE, "a", tall, bottom, "a", None).unwrap(),
+            RenameOutcome::PathTooLong
+        );
+        assert!(store.rename_entry(ROOT_INODE, "a", bottom, "a").is_err());
+        assert_eq!(store.lookup(ROOT_INODE, "a").unwrap(), Some(tall));
+        assert!(store.readdir(bottom).unwrap().is_empty());
+        assert_eq!(all_paths(&store), before, "no path row changed");
+
+        // The same tree renamed to a name longer than the limit leaves room
+        // for; a short one is fine (4,001 bytes).
+        let long = "x".repeat(200);
+        assert_eq!(
+            store.rename_entry_if(ROOT_INODE, "a", tall, ROOT_INODE, &long, None).unwrap(),
+            RenameOutcome::PathTooLong
+        );
+        assert_eq!(all_paths(&store), before);
+        assert!(matches!(
+            store.rename_entry_if(ROOT_INODE, "a", tall, ROOT_INODE, "bb", None).unwrap(),
+            RenameOutcome::Renamed { .. }
+        ));
+
+        // A file is not a folder: it goes anywhere a name is free; so does a
+        // folder that fits.
+        let file = add(&store, create_test_inode(20_000), ROOT_INODE, "f.txt");
+        assert!(matches!(
+            store.rename_entry_if(ROOT_INODE, "f.txt", file, bottom, "f.txt", None).unwrap(),
+            RenameOutcome::Renamed { .. }
+        ));
+        let small = add(&store, create_test_dir(20_001), ROOT_INODE, "s");
+        assert!(matches!(
+            store.rename_entry_if(ROOT_INODE, "s", small, bottom, "s", None).unwrap(),
+            RenameOutcome::Renamed { .. }
+        ));
+    }
+
+    /// A rename over a name that goes out of the way is one transaction: a
+    /// refusal for the path puts the replaced name back.
+    #[test]
+    fn a_refused_move_leaves_the_name_it_would_have_replaced() {
+        let store = store();
+        let (tall, _) = folder_chain(&store, 10, ROOT_INODE, "a", 2000);
+        let name = "t".repeat(200);
+        let target = add(&store, create_test_dir(20_000), ROOT_INODE, &name);
+        let before = all_paths(&store);
+
+        let outcome = store
+            .rename_entry_if(ROOT_INODE, "a", tall, ROOT_INODE, &name, Some(target))
+            .unwrap();
+
+        assert_eq!(outcome, RenameOutcome::PathTooLong);
+        assert_eq!(store.lookup(ROOT_INODE, &name).unwrap(), Some(target));
+        assert!(store.get_inode(target).unwrap().is_some());
+        assert_eq!(store.lookup(ROOT_INODE, "a").unwrap(), Some(tall));
+        assert_eq!(all_paths(&store), before);
     }
 
     #[test]

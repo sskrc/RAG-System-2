@@ -1068,6 +1068,9 @@ impl VirtualFS {
             RenameOutcome::NameChanged => return Err(ENOENT),
             RenameOutcome::TargetTaken => return Err(EEXIST),
             RenameOutcome::TargetNotEmpty => return Err(libc::ENOTEMPTY),
+            // A folder tree whose paths would pass the limit folders are
+            // made under (SD-12).
+            RenameOutcome::PathTooLong => return Err(libc::ENAMETOOLONG),
         };
 
         // Announce the replaced name exactly like unlink / rmdir would:

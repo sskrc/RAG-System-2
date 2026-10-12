@@ -2944,7 +2944,8 @@ fn collect_directory(
 }
 
 /// The walk for backends without the descendant query (and the folders
-/// that only hold mount points), under the same bounds.
+/// that only hold mount points), under the same bounds. A work list, not a
+/// call per folder, in the order the calls would have taken (SE-54).
 fn walk_directory(
     state: &super::ApiState,
     ino: u64,
@@ -2952,16 +2953,27 @@ fn walk_directory(
     uid: u32,
     collection: &mut ZipCollection,
 ) -> Result<(), (StatusCode, String)> {
-    for entry in state.metadata.readdir(ino).unwrap_or_default() {
-        let Ok(Some(child)) = state.metadata.get_inode(entry.ino) else {
+    // Entries to visit, the next one last.
+    let mut work: Vec<(u64, String)> = Vec::new();
+    let push_entries = |work: &mut Vec<(u64, String)>, folder: u64, prefix: &str| {
+        let entries = state.metadata.readdir(folder).unwrap_or_default();
+        work.extend(
+            entries
+                .into_iter()
+                .rev()
+                .map(|entry| (entry.ino, format!("{prefix}/{}", entry.name))),
+        );
+    };
+    push_entries(&mut work, ino, prefix);
+    while let Some((entry_ino, path)) = work.pop() {
+        let Ok(Some(child)) = state.metadata.get_inode(entry_ino) else {
             continue;
         };
         if !check_visible(state, &child, uid) {
             continue;
         }
-        let path = format!("{prefix}/{}", entry.name);
         match child.kind {
-            FileKind::Directory => walk_directory(state, child.id, &path, uid, collection)?,
+            FileKind::Directory => push_entries(&mut work, child.id, &path),
             FileKind::File => collection.add(path, &child)?,
             _ => {}
         }
@@ -4098,101 +4110,187 @@ pub const DELETE_REFUSED: &str = "Not allowed to delete everything in the folder
 /// cannot see, or may not take out of its folder, stops the delete with
 /// [`DELETE_REFUSED`]: it stays, and so does every folder above it. What was
 /// taken out before it is gone.
-pub fn delete_name<'a>(
-    state: &'a Arc<super::ApiState>,
+///
+/// The folders are walked with a work list of their own, not by a call per
+/// level: a folder tree can be as deep as the paths that were allowed, and a
+/// call per level takes the stack of the thread with it (SE-54).
+pub async fn delete_name(
+    state: &Arc<super::ApiState>,
     parent: u64,
     name: String,
     expected: u64,
     uid: u32,
-) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send + 'a>> {
-    Box::pin(async move {
-        match state.metadata.lookup(parent, &name).map_err(|e| e.to_string())? {
-            None => return Ok(()),
-            Some(ino) if ino != expected => return Err(NAME_CHANGED.to_string()),
-            Some(_) => {}
+) -> Result<(), String> {
+    // The folders being emptied, the outermost first.
+    let mut stack: Vec<DeleteFrame> = Vec::new();
+    // The entry to open next: `(its parent, its name, the inode it must be)`.
+    let mut next = Some((parent, name, expected));
+    loop {
+        if let Some((entry_parent, entry_name, entry_ino)) = next.take() {
+            let is_top = stack.is_empty();
+            match open_for_delete(state, entry_parent, &entry_name, entry_ino) {
+                Ok(Opened::Gone) => {}
+                Ok(Opened::Folder(inode, entries)) => {
+                    stack.push(DeleteFrame {
+                        parent: entry_parent,
+                        name: entry_name,
+                        inode,
+                        entries,
+                    });
+                    continue;
+                }
+                Ok(Opened::Leaf(inode)) => {
+                    settle_delete(remove_entry(state, entry_parent, entry_name, &inode), is_top)?;
+                }
+                Err(error) => settle_delete(Err(error), is_top)?,
+            }
+            if is_top {
+                return Ok(());
+            }
         }
-        let ino = expected;
-        let inode = state
-            .metadata
-            .get_inode(ino)
-            .map_err(|e| e.to_string())?
-            .ok_or("Inode not found")?;
-
-        let is_directory = inode.kind == crate::common::inode::FileKind::Directory;
-        if is_directory {
-            let children = state.metadata.readdir(ino).map_err(|e| e.to_string())?;
-            for entry in children {
+        let Some(frame) = stack.last_mut() else {
+            return Ok(());
+        };
+        match frame.entries.next() {
+            Some(entry) => {
                 // What is under the folder now, not what the authorization
                 // saw. An entry that is gone since the listing is not ours
                 // to refuse.
                 if let Some(child) = state.metadata.get_inode(entry.ino).map_err(|e| e.to_string())? {
                     if let Err((_, message)) =
-                        crate::api::util::authorize_entry_below(state, &inode, &child, uid)
+                        crate::api::util::authorize_entry_below(state, &frame.inode, &child, uid)
                     {
                         return Err(format!("{DELETE_REFUSED}: {message}"));
                     }
                 }
-                // An entry that was moved since the listing is not the one
-                // to delete; if it is still here the folder is not empty
-                // below, and says so.
-                match delete_name(state, ino, entry.name, entry.ino, uid).await {
-                    Err(error) if error == NAME_CHANGED => {}
-                    other => other?,
+                next = Some((frame.inode.id, entry.name, entry.ino));
+            }
+            None => {
+                let Some(frame) = stack.pop() else {
+                    return Ok(());
+                };
+                let is_top = stack.is_empty();
+                settle_delete(remove_entry(state, frame.parent, frame.name, &frame.inode), is_top)?;
+                if is_top {
+                    return Ok(());
                 }
             }
         }
+    }
+}
 
-        let last_name = if is_directory {
-            match state
-                .metadata
-                .remove_empty_directory(parent, &name, ino)
-                .map_err(|e| e.to_string())?
-            {
-                RemoveDirOutcome::Removed => true,
-                RemoveDirOutcome::NameChanged => return Err(NAME_CHANGED.to_string()),
-                RemoveDirOutcome::NotADirectory => return Err("Not a directory".to_string()),
-                RemoveDirOutcome::NotEmpty => {
-                    return Err("The folder gained entries while it was being deleted".to_string())
-                }
-            }
-        } else {
-            match state
-                .metadata
-                .unlink_child_if(parent, &name, ino)
-                .map_err(|e| e.to_string())?
-            {
-                UnlinkOutcome::Removed { last_name } => last_name,
-                UnlinkOutcome::NameChanged => return Err(NAME_CHANGED.to_string()),
-                UnlinkOutcome::NotEmpty => {
-                    return Err("The folder gained entries while it was being deleted".to_string())
-                }
-            }
-        };
-        if last_name {
-            let _ = state.metadata.delete_pages_for_inode(ino);
-            state
-                .metadata
-                .remove_inode_data(ino)
-                .map_err(|e| e.to_string())?;
-        }
+/// A folder `delete_name` is emptying: the name it has, and the entries left
+/// to look at.
+struct DeleteFrame {
+    parent: u64,
+    name: String,
+    inode: Arc<Inode>,
+    entries: std::vec::IntoIter<crate::common::metadata::DirEntry>,
+}
 
-        // Per-file FileDeleted is the single source of truth for deletions:
-        // with the uuid the RAG event worker queues rag_delete. While another
-        // name keeps the inode, the content still exists, so no uuid (as
-        // FUSE's unlink announces it).
-        if inode.kind == crate::common::inode::FileKind::File {
-            let _ = state
-                .event_tx
-                .send(crate::common::event::FsEvent::FileDeleted {
-                    ino,
-                    parent_ino: parent,
-                    name,
-                    file_uuid: if last_name { inode.file_uuid.clone() } else { None },
-                    readers: inode.readers_for_event(),
-                });
+enum Opened {
+    /// The name is gone already: nothing to do.
+    Gone,
+    Leaf(Arc<Inode>),
+    Folder(Arc<Inode>, std::vec::IntoIter<crate::common::metadata::DirEntry>),
+}
+
+/// The name `parent/name` as far as `expected` is concerned: still there and
+/// pointing at it ([`NAME_CHANGED`] if not), and for a folder its entries.
+fn open_for_delete(
+    state: &Arc<super::ApiState>,
+    parent: u64,
+    name: &str,
+    expected: u64,
+) -> Result<Opened, String> {
+    match state.metadata.lookup(parent, name).map_err(|e| e.to_string())? {
+        None => return Ok(Opened::Gone),
+        Some(ino) if ino != expected => return Err(NAME_CHANGED.to_string()),
+        Some(_) => {}
+    }
+    let inode = state
+        .metadata
+        .get_inode(expected)
+        .map_err(|e| e.to_string())?
+        .ok_or("Inode not found")?;
+    if inode.kind == crate::common::inode::FileKind::Directory {
+        let entries = state.metadata.readdir(expected).map_err(|e| e.to_string())?;
+        Ok(Opened::Folder(inode, entries.into_iter()))
+    } else {
+        Ok(Opened::Leaf(inode))
+    }
+}
+
+/// How an entry below the top one ends: one that was moved since the listing
+/// is not the one to delete (if it is still here the folder is not empty
+/// below, and says so). The top entry's own answer goes to the caller.
+fn settle_delete(result: Result<(), String>, is_top: bool) -> Result<(), String> {
+    match result {
+        Err(error) if !is_top && error == NAME_CHANGED => Ok(()),
+        other => other,
+    }
+}
+
+/// Take `parent/name` (the entry `inode`, its folder already empty) out of
+/// the tree, and its data with it when this was the last name.
+fn remove_entry(
+    state: &Arc<super::ApiState>,
+    parent: u64,
+    name: String,
+    inode: &Inode,
+) -> Result<(), String> {
+    let ino = inode.id;
+    let is_directory = inode.kind == crate::common::inode::FileKind::Directory;
+    let last_name = if is_directory {
+        match state
+            .metadata
+            .remove_empty_directory(parent, &name, ino)
+            .map_err(|e| e.to_string())?
+        {
+            RemoveDirOutcome::Removed => true,
+            RemoveDirOutcome::NameChanged => return Err(NAME_CHANGED.to_string()),
+            RemoveDirOutcome::NotADirectory => return Err("Not a directory".to_string()),
+            RemoveDirOutcome::NotEmpty => {
+                return Err("The folder gained entries while it was being deleted".to_string())
+            }
         }
-        Ok(())
-    })
+    } else {
+        match state
+            .metadata
+            .unlink_child_if(parent, &name, ino)
+            .map_err(|e| e.to_string())?
+        {
+            UnlinkOutcome::Removed { last_name } => last_name,
+            UnlinkOutcome::NameChanged => return Err(NAME_CHANGED.to_string()),
+            UnlinkOutcome::NotEmpty => {
+                return Err("The folder gained entries while it was being deleted".to_string())
+            }
+        }
+    };
+    if last_name {
+        let _ = state.metadata.delete_pages_for_inode(ino);
+        state
+            .metadata
+            .remove_inode_data(ino)
+            .map_err(|e| e.to_string())?;
+    }
+
+    // Per-file FileDeleted is the single source of truth for deletions:
+    // with the uuid the RAG event worker queues rag_delete. While another
+    // name keeps the inode, the content still exists, so no uuid (as
+    // FUSE's unlink announces it).
+    if inode.kind == crate::common::inode::FileKind::File {
+        let _ = state
+            .event_tx
+            .send(crate::common::event::FsEvent::FileDeleted {
+                ino,
+                parent_ino: parent,
+                name,
+                file_uuid: if last_name { inode.file_uuid.clone() } else { None },
+                readers: inode.readers_for_event(),
+            });
+    }
+    Ok(())
 }
 
 fn copy_name_candidate(name: &str, copy_index: usize) -> String {
@@ -4297,12 +4395,67 @@ fn source_file(state: &Arc<super::ApiState>, inode: &Inode) -> Option<crate::sto
     )
 }
 
+/// What copying one entry made.
+enum CopyStep {
+    File(Box<Inode>),
+    /// A folder that is made and still empty; its entries are for the caller
+    /// to copy into it.
+    Folder(Arc<Inode>),
+}
+
+/// Copy `source_ino` into `dest_parent_ino`, and a folder's whole tree with
+/// it: a work list of the folders still to fill, not a call per level, as
+/// deep as a tree may be (SE-54). `Ok(None)` is an entry that is not copied
+/// (not visible, the root, a folder into itself); an error stops the copy.
 fn copy_inode_recursive(
     state: &Arc<super::ApiState>,
     source_ino: u64,
     dest_parent_ino: u64,
     uid: u32,
 ) -> Result<Option<Inode>, String> {
+    let top = match copy_one(state, source_ino, dest_parent_ino, uid, true)? {
+        None => return Ok(None),
+        Some(CopyStep::File(copied)) => return Ok(Some(*copied)),
+        Some(CopyStep::Folder(top)) => top,
+    };
+
+    // (the folder in the source, its copy)
+    let mut work = vec![(source_ino, top.id)];
+    while let Some((source_folder, copy_folder)) = work.pop() {
+        let children: Vec<u64> = state
+            .metadata
+            .readdir(source_folder)
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .map(|entry| entry.ino)
+            .collect();
+        for child_ino in children {
+            if let Some(CopyStep::Folder(copied)) = copy_one(state, child_ino, copy_folder, uid, false)? {
+                work.push((child_ino, copied.id));
+            }
+        }
+    }
+
+    let refreshed = state
+        .metadata
+        .get_inode(top.id)
+        .map_err(|e| e.to_string())?
+        .unwrap_or(top);
+    Ok(Some(inode_for_response(state, &refreshed)))
+}
+
+/// One entry of [`copy_inode_recursive`]: a file is copied whole, a folder is
+/// made (not filled). `top` is the entry the caller asked for, whose whole
+/// tree is measured against the path limit before anything is made; the
+/// folders below it are each measured as they are made, as every folder is
+/// (SD-12, SE-54).
+fn copy_one(
+    state: &Arc<super::ApiState>,
+    source_ino: u64,
+    dest_parent_ino: u64,
+    uid: u32,
+    top: bool,
+) -> Result<Option<CopyStep>, String> {
     if source_ino == crate::common::metadata::ROOT_INODE {
         return Ok(None);
     }
@@ -4340,6 +4493,13 @@ fn copy_inode_recursive(
     }
 
     let copied_name = unique_child_name(state, dest_parent_ino, &source.name);
+    if source.kind == FileKind::Directory {
+        if top {
+            super::util::ensure_copy_fits(state, uid, dest_parent_ino, &copied_name, &source)?;
+        } else {
+            super::util::ensure_new_folder_fits(state, dest_parent_ino, &copied_name)?;
+        }
+    }
     let (owner_uid, owner_gid, mode, acl) = inherited_child_metadata(&dest_parent, &source, uid);
 
     match source.kind {
@@ -4382,7 +4542,7 @@ fn copy_inode_recursive(
                     name: copied_name,
                 });
 
-            Ok(Some(inode_for_response(state, &copied_arc)))
+            Ok(Some(CopyStep::File(Box::new(inode_for_response(state, &copied_arc)))))
         }
         FileKind::Directory => {
             let copied_dir_arc = state
@@ -4405,23 +4565,7 @@ fn copy_inode_recursive(
                     name: copied_name,
                 });
 
-            let children: Vec<u64> = state
-                .metadata
-                .readdir(source.id)
-                .map_err(|e| e.to_string())?
-                .into_iter()
-                .map(|entry| entry.ino)
-                .collect();
-            for child_ino in children {
-                let _ = copy_inode_recursive(state, child_ino, copied_dir_arc.id, uid)?;
-            }
-
-            let refreshed = state
-                .metadata
-                .get_inode(copied_dir_arc.id)
-                .map_err(|e| e.to_string())?
-                .unwrap_or(copied_dir_arc);
-            Ok(Some(inode_for_response(state, &refreshed)))
+            Ok(Some(CopyStep::Folder(copied_dir_arc)))
         }
         _ => Ok(None),
     }
@@ -4472,6 +4616,9 @@ pub async fn rename_file(
         Ok(RenameOutcome::Renamed { .. }) => {}
         Ok(RenameOutcome::NameChanged) => {
             return (StatusCode::CONFLICT, NAME_CHANGED).into_response();
+        }
+        Ok(RenameOutcome::PathTooLong) => {
+            return (StatusCode::BAD_REQUEST, crate::common::names::PathTooLong.to_string()).into_response();
         }
         Ok(_) => return (StatusCode::CONFLICT, "Target name already exists").into_response(),
         Err(e) => {
@@ -6347,5 +6494,217 @@ mod link_status_tests {
         let maker = status(&state, 4000, 4).await;
         assert_eq!(maker["direct_shared"], true);
         assert_eq!(maker["inherited_shared"], false);
+    }
+}
+
+/// SE-54: the folder trees a move leaves are as deep as the paths that were
+/// allowed, and what walks them must not take a call per level.
+#[cfg(test)]
+mod deep_tree_tests {
+    use super::*;
+    use crate::api::test_support::{folder_chain, make_inode, test_state_with_pool};
+    use crate::common::metadata::ROOT_INODE;
+
+    /// Deep enough that a call per level does not fit the 2 MiB of a test
+    /// thread (or of a tokio worker).
+    const DEEP: usize = 6000;
+
+    fn as_root() -> axum::http::HeaderMap {
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert("X-User-ID", "0".parse().unwrap());
+        headers
+    }
+
+    fn put_file(state: &Arc<super::super::ApiState>, id: u64, parent: u64, name: &str, size: u64) {
+        let mut file = make_inode(id, parent, name, FileKind::File, 0);
+        file.size = size;
+        state.metadata.save_inode(Arc::new(file)).unwrap();
+        state.metadata.link_child(parent, name, id).unwrap();
+    }
+
+    /// How many folders deep the chain of `name` under `parent` goes.
+    fn depth_of(state: &Arc<super::super::ApiState>, parent: u64, name: &str) -> usize {
+        let mut depth = 0;
+        let mut cursor = parent;
+        while let Some(next) = state.metadata.lookup(cursor, name).unwrap() {
+            depth += 1;
+            cursor = next;
+        }
+        depth
+    }
+
+    #[tokio::test]
+    async fn a_very_deep_folder_is_deleted_whole() {
+        let (state, pool) = test_state_with_pool();
+        let chain = folder_chain(&state, ROOT_INODE, "a", DEEP);
+        let deepest = *chain.last().unwrap();
+        put_file(&state, 9_000_000, deepest, "f.txt", 3);
+
+        delete_name(&state, ROOT_INODE, "a".to_string(), chain[0], 0).await.unwrap();
+
+        assert_eq!(state.metadata.lookup(ROOT_INODE, "a").unwrap(), None);
+        assert!(state.metadata.get_inode(deepest).unwrap().is_none());
+        assert!(state.metadata.get_inode(9_000_000).unwrap().is_none());
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    /// The folders are taken out deepest first, as the call per level did,
+    /// and a file's name goes before its folder's.
+    #[tokio::test]
+    async fn a_folder_is_deleted_deepest_first() {
+        let (state, pool) = test_state_with_pool();
+        let top = folder_chain(&state, ROOT_INODE, "t", 1)[0];
+        let inner = folder_chain(&state, top, "i", 1)[0];
+        put_file(&state, 9_000_001, inner, "x.txt", 1);
+        put_file(&state, 9_000_002, top, "y.txt", 1);
+        let mut events = state.event_tx.subscribe();
+
+        delete_name(&state, ROOT_INODE, "t".to_string(), top, 0).await.unwrap();
+
+        let mut order = Vec::new();
+        while let Ok(event) = events.try_recv() {
+            if let crate::common::event::FsEvent::FileDeleted { name, .. } = event {
+                order.push(name);
+            }
+        }
+        assert_eq!(order, vec!["x.txt".to_string(), "y.txt".to_string()]);
+        assert!(state.metadata.get_inode(top).unwrap().is_none());
+        assert!(state.metadata.get_inode(inner).unwrap().is_none());
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    #[tokio::test]
+    async fn a_batch_copy_copies_a_deep_folder_whole() {
+        let (state, pool) = test_state_with_pool();
+        // "/a copy" and 1,199 more "/a" is 2,405 bytes: inside the limit. (Each
+        // folder's copy asks whether it lands in its own source, one step per
+        // level above it: a deeper tree makes this test slow.)
+        let chain = folder_chain(&state, ROOT_INODE, "a", 1200);
+        put_file(&state, 9_000_003, *chain.last().unwrap(), "f.txt", 3);
+
+        let response = batch_copy_files(
+            as_root(),
+            State(state.clone()),
+            Json(BatchCopyRequest { inos: vec![chain[0]], destination_parent_ino: ROOT_INODE }),
+        )
+        .await
+        .into_response();
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let copy = state.metadata.lookup(ROOT_INODE, "a copy").unwrap().expect("the copy");
+        assert_ne!(copy, chain[0]);
+        assert_eq!(depth_of(&state, copy, "a") + 1, 1200);
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    /// The copy of a tree is measured before anything is made: a copy that
+    /// would put a folder past the limit makes nothing at all.
+    #[tokio::test]
+    async fn a_batch_copy_that_would_pass_the_path_limit_makes_nothing() {
+        let (state, pool) = test_state_with_pool();
+        let source = folder_chain(&state, ROOT_INODE, "a", 2000);
+        let bottom = *folder_chain(&state, ROOT_INODE, "b", 1000).last().unwrap();
+
+        let response = batch_copy_files(
+            as_root(),
+            State(state.clone()),
+            Json(BatchCopyRequest { inos: vec![source[0]], destination_parent_ino: bottom }),
+        )
+        .await
+        .into_response();
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["copied_count"], 0);
+        assert_eq!(body["skipped"], serde_json::json!([source[0]]));
+        assert!(state.metadata.readdir(bottom).unwrap().is_empty(), "not even the top folder");
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    #[tokio::test]
+    async fn a_batch_move_that_would_pass_the_path_limit_moves_nothing() {
+        let (state, pool) = test_state_with_pool();
+        let tall = folder_chain(&state, ROOT_INODE, "a", 2000);
+        let bottom = *folder_chain(&state, ROOT_INODE, "b", 1000).last().unwrap();
+        let small = folder_chain(&state, ROOT_INODE, "s", 1)[0];
+
+        let moved = |inos: Vec<u64>| {
+            let state = state.clone();
+            async move {
+                let response = batch_move_files(
+                    as_root(),
+                    State(state),
+                    Json(BatchMoveRequest { inos, destination_parent_ino: bottom }),
+                )
+                .await
+                .into_response();
+                let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+                serde_json::from_slice::<serde_json::Value>(&body).unwrap()["moved_count"].as_u64()
+            }
+        };
+        assert_eq!(moved(vec![tall[0]]).await, Some(0));
+        assert_eq!(state.metadata.lookup(ROOT_INODE, "a").unwrap(), Some(tall[0]));
+        assert!(state.metadata.readdir(bottom).unwrap().is_empty());
+        // A folder that fits still moves.
+        assert_eq!(moved(vec![small]).await, Some(1));
+        assert_eq!(state.metadata.lookup(bottom, "s").unwrap(), Some(small));
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    #[tokio::test]
+    async fn a_rename_that_would_pass_the_path_limit_is_refused() {
+        let (state, pool) = test_state_with_pool();
+        // "/a" and 1,999 more "/a": 4,000 bytes.
+        let first = folder_chain(&state, ROOT_INODE, "a", 2000)[0];
+
+        let rename = |new_name: &str| {
+            let state = state.clone();
+            let new_name = new_name.to_string();
+            async move {
+                rename_file(as_root(), Path(first), State(state), Json(RenameFileRequest { new_name }))
+                    .await
+                    .into_response()
+                    .status()
+            }
+        };
+        assert_eq!(rename(&"x".repeat(200)).await, StatusCode::BAD_REQUEST);
+        assert_eq!(state.metadata.lookup(ROOT_INODE, "a").unwrap(), Some(first));
+        assert_eq!(rename("bb").await, StatusCode::OK, "4,001 bytes");
+        assert_eq!(state.metadata.lookup(ROOT_INODE, "bb").unwrap(), Some(first));
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    #[test]
+    fn a_very_deep_folder_is_walked_for_a_zip() {
+        let (state, pool) = test_state_with_pool();
+        let chain = folder_chain(&state, ROOT_INODE, "a", DEEP);
+        put_file(&state, 9_000_004, *chain.last().unwrap(), "f.txt", 3);
+        let mut walked = ZipCollection { entries: Vec::new(), bytes: 0, max_files: 10, max_bytes: 100 };
+
+        walk_directory(&state, ROOT_INODE, "top", 0, &mut walked).unwrap();
+
+        assert_eq!(walked.entries.len(), 1);
+        assert!(walked.entries[0].0.ends_with("/a/f.txt"), "{}", walked.entries[0].0);
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    /// The walk's order is the order of the entries, a folder's whole tree
+    /// where the folder is listed.
+    #[test]
+    fn a_zip_walk_keeps_the_order_of_the_entries() {
+        let (state, pool) = test_state_with_pool();
+        let z = folder_chain(&state, ROOT_INODE, "z", 1)[0];
+        let two = folder_chain(&state, z, "2", 1)[0];
+        put_file(&state, 9_000_005, z, "1.jpg", 1);
+        put_file(&state, 9_000_006, two, "x.jpg", 1);
+        put_file(&state, 9_000_007, z, "3.jpg", 1);
+        let mut walked = ZipCollection { entries: Vec::new(), bytes: 0, max_files: 10, max_bytes: 100 };
+
+        walk_directory(&state, z, "z", 0, &mut walked).unwrap();
+
+        let paths: Vec<&str> = walked.entries.iter().map(|(path, _)| path.as_str()).collect();
+        assert_eq!(paths, ["z/1.jpg", "z/2/x.jpg", "z/3.jpg"]);
+        let _ = std::fs::remove_dir_all(&pool);
     }
 }
