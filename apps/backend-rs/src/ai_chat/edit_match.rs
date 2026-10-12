@@ -287,20 +287,14 @@ fn located_from_window(file: &[FileLine<'_>], first: usize, last: usize) -> Loca
 }
 
 /// Where `search` stands in `text`, by the first strategy that finds it.
-/// `Err` when finding out would take more than `MATCH_WORK_LIMIT`.
+/// `Err` when finding out takes more than what is left of `budget`, which
+/// the caller makes once per edit and hands to every block of it: a patch
+/// of many blocks is bounded as a whole, not each block on its own.
 pub(super) fn locate(
     text: &str,
     search: &str,
     replace: &str,
-) -> Result<Option<Hits>, MatchWorkExceeded> {
-    locate_within(text, search, replace, MATCH_WORK_LIMIT)
-}
-
-pub(super) fn locate_within(
-    text: &str,
-    search: &str,
-    replace: &str,
-    work_limit: u64,
+    budget: &WorkBudget,
 ) -> Result<Option<Hits>, MatchWorkExceeded> {
     if search.is_empty() {
         return Ok(None);
@@ -312,7 +306,6 @@ pub(super) fn locate_within(
             matches: exact,
         }));
     }
-    let budget = WorkBudget::new(work_limit);
     // A scan that ran out of budget saw only part of the file: whatever it
     // found, or did not find, is not an answer, so each strategy below checks
     // `budget.exhausted()` before it uses its hits.
@@ -344,22 +337,34 @@ pub(super) fn locate_within(
 
     // 2. indentation: same lines at a different depth.
     let needle_indent = common_indent(needle.iter().copied());
+    // The SEARCH's side of every comparison is cut once here: trimming it
+    // inside the scan would read a line with a long run of blanks again for
+    // every window (SE-67).
     let needle_bare: Vec<&str> = needle
         .iter()
-        .map(|line| strip_indent(line, &needle_indent))
+        .map(|line| strip_indent(line, &needle_indent).trim_end())
+        .collect();
+    // What reading the first n lines of the file costs, so that the lines of
+    // a window are paid for by their length, not by their number: a window
+    // with a megabyte of blanks in it is read whole by `common_indent`.
+    let reading: Vec<u64> = std::iter::once(0)
+        .chain(file.iter().scan(0u64, |total, line| {
+            *total += line_cost(line.text.len());
+            Some(*total)
+        }))
         .collect();
     let mut indentation_hits = Vec::new();
-    let indent_windows = windows(file.len(), needle.len(), &budget, |first| {
+    let indent_windows = windows(file.len(), needle.len(), budget, |first| {
         let last = first + needle.len() - 1;
         // The indent of the whole window is read before any line is compared.
-        if !budget.spend(needle.len() as u64) {
+        if !budget.spend(reading[last + 1] - reading[first]) {
             return false;
         }
         let window_indent = common_indent(file[first..=last].iter().map(|line| line.text));
         window_lines_all(needle.len(), first, |file_index, needle_index| {
             budget.spend(line_cost(file[file_index].text.len()))
                 && strip_indent(file[file_index].text, &window_indent).trim_end()
-                    == needle_bare[needle_index].trim_end()
+                    == needle_bare[needle_index]
         })
     });
     if budget.exhausted() {
@@ -381,10 +386,11 @@ pub(super) fn locate_within(
     }
 
     // 3. line_trimmed
-    let trimmed = windows(file.len(), needle.len(), &budget, |first| {
+    let needle_trimmed: Vec<&str> = needle.iter().map(|line| line.trim()).collect();
+    let trimmed = windows(file.len(), needle.len(), budget, |first| {
         window_lines_all(needle.len(), first, |file_index, needle_index| {
             budget.spend(line_cost(file[file_index].text.len()))
-                && file[file_index].text.trim() == needle[needle_index].trim()
+                && file[file_index].text.trim() == needle_trimmed[needle_index]
         })
     });
     if budget.exhausted() {
@@ -402,7 +408,7 @@ pub(super) fn locate_within(
 
     // 4. whitespace
     let needle_collapsed: Vec<String> = needle.iter().map(|line| collapse_whitespace(line)).collect();
-    let collapsed = windows(file.len(), needle.len(), &budget, |first| {
+    let collapsed = windows(file.len(), needle.len(), budget, |first| {
         window_lines_all(needle.len(), first, |file_index, needle_index| {
             // Collapsing allocates a Vec and a String per line: dearer.
             budget.spend(4 * line_cost(file[file_index].text.len()))
@@ -424,11 +430,11 @@ pub(super) fn locate_within(
 
     // 5. anchor: first and last line pin the block, the middle may drift.
     if needle.len() >= 3 {
-        let first_needle = needle[0].trim();
-        let last_needle = needle[needle.len() - 1].trim();
+        let first_needle = needle_trimmed[0];
+        let last_needle = needle_trimmed[needle.len() - 1];
         if !first_needle.is_empty() && !last_needle.is_empty() {
             let middle_count = (needle.len() - 2) as f64;
-            let anchored = windows(file.len(), needle.len(), &budget, |first| {
+            let anchored = windows(file.len(), needle.len(), budget, |first| {
                 let last = first + needle.len() - 1;
                 if !budget.spend(line_cost(file[first].text.len()) + line_cost(file[last].text.len()))
                     || file[first].text.trim() != first_needle
@@ -440,8 +446,8 @@ pub(super) fn locate_within(
                 for offset in 1..needle.len() - 1 {
                     match similarity_budgeted(
                         file[first + offset].text.trim(),
-                        needle[offset].trim(),
-                        &budget,
+                        needle_trimmed[offset],
+                        budget,
                     ) {
                         Some(score) => total += score,
                         None => return false,
@@ -485,7 +491,16 @@ mod tests {
 
     /// The tests below are about where a SEARCH lands; the limit has its own.
     fn locate(text: &str, search: &str, replace: &str) -> Option<Hits> {
-        super::locate(text, search, replace).unwrap()
+        locate_within(text, search, replace, MATCH_WORK_LIMIT).unwrap()
+    }
+
+    fn locate_within(
+        text: &str,
+        search: &str,
+        replace: &str,
+        work_limit: u64,
+    ) -> Result<Option<Hits>, MatchWorkExceeded> {
+        super::locate(text, search, replace, &WorkBudget::new(work_limit))
     }
 
     const FILE: &str = "fn main() {\n    let value = 1;\n    println!(\"{value}\");\n}\n";
@@ -621,6 +636,64 @@ mod tests {
             locate_within(&file, &search, "r", 1_000_000),
             Err(MatchWorkExceeded)
         );
+    }
+
+    /// SE-67: the SEARCH's own lines are read for every window too. A line
+    /// that ends in 100,000 blanks was trimmed again at each of the file's
+    /// start positions by strategies 2 and 3, and none of it was counted:
+    /// 10^10 bytes of work with the budget untouched.
+    #[test]
+    fn a_search_line_with_a_long_run_of_blanks_is_not_trimmed_per_window() {
+        let file = "a\n".repeat(50_000);
+        let search = format!("z{}\nq", " ".repeat(100_000));
+        let started = std::time::Instant::now();
+        assert_eq!(locate_within(&file, &search, "x", MATCH_WORK_LIMIT), Ok(None));
+        // The same, with the blanks in front (strategy 5 trims both ends too).
+        let search = format!("{}z\nq\nz", " ".repeat(100_000));
+        assert_eq!(locate_within(&file, &search, "x", MATCH_WORK_LIMIT), Ok(None));
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(5),
+            "took {:?}",
+            started.elapsed()
+        );
+    }
+
+    /// SE-67: strategy 2 reads the whole window's lines to find its common
+    /// indent, so a window is paid for by its length, not by its line count.
+    /// One 100 KB line of blanks sits in two of the windows below; the hit
+    /// that ends the scan is after it.
+    #[test]
+    fn a_long_line_in_a_window_is_paid_for_by_its_length() {
+        let file = format!(
+            "{}{}\n{}  b\n  c\n",
+            "a\n".repeat(300),
+            " ".repeat(100_000),
+            "a\n".repeat(300)
+        );
+        assert_eq!(locate_within(&file, "b\nc", "x", 8_000), Err(MatchWorkExceeded));
+        let hits = locate_within(&file, "b\nc", "x", 10_000_000).unwrap().unwrap();
+        assert_eq!(hits.strategy, "indentation");
+    }
+
+    /// SE-67: the budget is the caller's, so blocks that share one share
+    /// what is left of it.
+    #[test]
+    fn a_budget_passed_in_is_used_up_across_calls() {
+        let file = "a\n".repeat(2_000);
+        let search = "z\n".repeat(20);
+        let budget = WorkBudget::new(100_000);
+        let mut calls = 0;
+        let outcome = loop {
+            calls += 1;
+            match super::locate(&file, &search, "x", &budget) {
+                Ok(None) if calls < 100 => continue,
+                other => break other,
+            }
+        };
+        assert_eq!(outcome, Err(MatchWorkExceeded));
+        assert!(calls > 1, "one call is not the whole budget");
+        // Used up: even an easy miss is an error now, not a free pass.
+        assert_eq!(super::locate(&file, "zz", "x", &budget), Err(MatchWorkExceeded));
     }
 
     #[test]

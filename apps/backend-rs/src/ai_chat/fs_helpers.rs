@@ -292,6 +292,10 @@ impl std::fmt::Display for EditError {
 }
 
 pub(super) fn search_mismatch_hint(text: &str, search: &str) -> Option<String> {
+    search_mismatch_hint_within(text, search, MATCH_WORK_LIMIT)
+}
+
+fn search_mismatch_hint_within(text: &str, search: &str, work_limit: u64) -> Option<String> {
     let file_lines = text.lines().collect::<Vec<_>>();
     if file_lines.is_empty() {
         return None;
@@ -299,7 +303,7 @@ pub(super) fn search_mismatch_hint(text: &str, search: &str) -> Option<String> {
     let search_lines = search.lines().collect::<Vec<_>>();
     // The hint scans the file as `locate` does and is not worth more than it:
     // out of budget it says nothing (SE-67).
-    let budget = WorkBudget::new(MATCH_WORK_LIMIT);
+    let budget = WorkBudget::new(work_limit);
 
     // 1) 空白を無視した行シーケンス一致(インデント違いの典型ケース)
     let search_trimmed = search_lines
@@ -389,11 +393,14 @@ pub(super) fn apply_edit_replace_blocks(
     let mut updated = text.to_string();
     let mut replacements = 0usize;
     let mut strategies = Vec::new();
+    // One budget for the whole edit: a patch of many blocks is bounded as a
+    // whole, not each block with a full budget of its own (SE-67).
+    let budget = WorkBudget::new(MATCH_WORK_LIMIT);
     for (search, replace) in blocks {
         if search.is_empty() {
             return Err("SEARCH ブロックが空です".to_string().into());
         }
-        let located = locate(&updated, search, replace).map_err(|MatchWorkExceeded| {
+        let located = locate(&updated, search, replace, &budget).map_err(|MatchWorkExceeded| {
             EditError::of_file(format!(
                 "SEARCH の照合の作業量が上限を超えました (ファイル {} 行・SEARCH {} 行)。search を短くして一意に絞るか、edit_file_lines で行番号を指定してください。",
                 updated.lines().count(),
@@ -424,11 +431,18 @@ pub(super) fn apply_edit_replace_blocks(
         if hits.strategy != "exact" {
             strategies.push(hits.strategy);
         }
-        // Back to front, so earlier byte offsets stay valid while replacing.
-        for located in hits.matches.iter().rev() {
-            let replacement = located.replacement.as_deref().unwrap_or(replace);
-            updated.replace_range(located.start..located.end, replacement);
+        // Built in one pass over the hits (ascending, never overlapping):
+        // replacing each in place moved the rest of the text once per hit,
+        // file size x hits for a one-character SEARCH under replace_all.
+        let mut rebuilt = String::with_capacity(updated.len());
+        let mut copied = 0usize;
+        for located in &hits.matches {
+            rebuilt.push_str(&updated[copied..located.start]);
+            rebuilt.push_str(located.replacement.as_deref().unwrap_or(replace));
+            copied = located.end;
         }
+        rebuilt.push_str(&updated[copied..]);
+        updated = rebuilt;
         replacements += hits.matches.len();
     }
     Ok(EditReplaceOutcome {
@@ -1715,17 +1729,63 @@ beta = 20
         assert_eq!(error.without_file(), EDIT_NOT_APPLIED);
     }
 
+    /// The hint after a miss is held to a budget too: a file whose likely
+    /// place is far down gets its hint with room enough, and nothing (not a
+    /// partial scan's guess) when the budget runs out first.
     #[test]
-    fn the_hint_after_a_miss_stops_at_the_same_limit() {
-        // A near miss in every window (the last line differs) is the worst
-        // case for the hint's first scan; out of budget it says nothing.
-        let text = "a\n".repeat(400_000);
-        let search = format!("{}b\n", "a\n".repeat(99));
-        assert_eq!(search_mismatch_hint(&text, &search), None);
+    fn the_hint_after_a_miss_stops_at_its_limit() {
+        let text = format!("{}  b\n  c\n", "x\n".repeat(5_000));
+        let hint = search_mismatch_hint(&text, "b\nc").expect("room enough");
+        assert!(hint.contains("5001"), "{hint}");
+        assert_eq!(search_mismatch_hint_within(&text, "b\nc", 2_000), None);
+        // The second scan (the nearest line) is held to it as well.
+        let text = format!("{}const MAX_RETRY_COUNT: usize = 3;\n", "x\n".repeat(5_000));
+        let search = "const MAX_RETRY_COUNT: usize = 5;";
+        assert!(search_mismatch_hint_within(&text, search, 1_000_000).is_some());
+        assert_eq!(search_mismatch_hint_within(&text, search, 15_000), None);
+    }
+
+    /// SE-67: the blocks of one edit share a budget. Each block below finds
+    /// its place only after a whole-file scan (the indentation differs), as
+    /// the one before did, and a patch of hundreds of them used to get a
+    /// full budget for every block.
+    #[test]
+    fn the_blocks_of_one_edit_share_one_budget() {
+        let text = format!("{}  b0\n  c0\n", "x\n".repeat(30_000));
+        let block = |n: usize| (format!("b{n}\nc{n}"), format!("b{}\nc{}", n + 1, n + 1));
+        let few = (0..3).map(block).collect::<Vec<_>>();
+        let done = apply_edit_replace_blocks(&text, &few, false).unwrap();
+        assert!(done.text.ends_with("  b3\n  c3\n"), "{}", &done.text[done.text.len() - 20..]);
+        let many = (0..400).map(block).collect::<Vec<_>>();
+        let error = apply_edit_replace_blocks(&text, &many, false).unwrap_err();
+        assert!(error.message.contains("作業量"), "{}", error.message);
+        assert_eq!(error.without_file(), EDIT_NOT_APPLIED);
+    }
+
+    /// SE-67: with replace_all, every hit is put in by one pass over the
+    /// text. Each one was spliced into the string in place, moving the rest
+    /// of it every time: hits x file size for a one-character SEARCH.
+    #[test]
+    fn replacing_every_hit_does_not_move_the_text_once_per_hit() {
+        let text = "a\n".repeat(1_000_000);
+        let blocks = [("a".to_string(), "bb".to_string())];
+        let started = std::time::Instant::now();
+        let done = apply_edit_replace_blocks(&text, &blocks, true).unwrap();
+        assert!(started.elapsed() < std::time::Duration::from_secs(3), "took {:?}", started.elapsed());
+        assert_eq!(done.replacements, 1_000_000);
+        assert_eq!(done.text, "bb\n".repeat(1_000_000));
+        // Loose hits keep their own replacement, and the text between them.
+        let text = "  x\n  y\nkeep\n  x\n  y\nkeep\n";
+        let done = apply_edit_replace_blocks(text, &[("x\ny".to_string(), "p\nq".to_string())], true).unwrap();
+        assert_eq!(done.strategies, ["indentation"]);
+        assert_eq!(done.text, "  p\n  q\nkeep\n  p\n  q\nkeep\n");
     }
 
     /// The match runs on the blocking pool: with one worker and a match
     /// that takes a while, another task on the runtime still gets its turn.
+    /// The call is made from a task of the runtime, as a turn makes it: a
+    /// test body runs on the test's own thread, where a match that holds
+    /// its thread holds nothing the ticker needs.
     #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
     async fn the_match_does_not_hold_a_runtime_worker() {
         let text = Arc::new("a\n".repeat(100_000));
@@ -1738,10 +1798,18 @@ beta = 20
                 counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             }
         });
-        let outcome = prepare_edit_replace_text_blocking(text, args).await;
+        // The ticker is running on the worker before the match starts.
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        let started = std::time::Instant::now();
+        let before = ticks.load(std::sync::atomic::Ordering::SeqCst);
+        let outcome = tokio::spawn(prepare_edit_replace_text_blocking(text, args)).await.unwrap();
+        let during = ticks.load(std::sync::atomic::Ordering::SeqCst) - before;
+        let took = started.elapsed();
         ticker.abort();
         assert!(outcome.is_err());
-        assert!(ticks.load(std::sync::atomic::Ordering::SeqCst) >= 3);
+        // About one tick per 5 ms of the match; a held worker gives one.
+        assert!(took > std::time::Duration::from_millis(40), "the match was too short to tell: {took:?}");
+        assert!(during >= 3, "{during} ticks in {took:?}");
     }
 
     #[test]
