@@ -20,9 +20,9 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 | high | 0 | — |
 | medium | 3 | 確定。人物の名前の可視性、書き込みの共有とハードリンク、チャットの Mermaid の外部画像 |
 | low | 7 | 確定。共有とパスの漏れ、資材の参照、ビューアの解析 3 件 (EAGLE・KiCad・VCD) |
-| 要確認 | 62 | needs_validation。深刻度は付けていない |
+| 要確認 | 61 | needs_validation。深刻度は付けていない |
 
-未修正は 72 件。ほかに、反証したもの 2 件がある (末尾の節)。
+未修正は 71 件。ほかに、反証したもの 2 件がある (末尾の節)。
 
 確定は、サンドボックスで判定の式・SQL・ビューアの解析関数を動かして、起きることを観測したものだけ。
 手掛かり (needs_validation) は深刻度を付けていない。ソースでは欠陥と読めるが、決め手が手元の外 (Rust の実行・配備の設定・ブラウザ・上流の挙動) にあるもの。
@@ -198,16 +198,6 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 - 根: 削除の認可 (api/util.rs:318-361 の配下の一回きりの走査) と削除の実行 (api/files.rs:4065-4110 の再帰。
 - 決め手 (手元で確かめられなかったこと):
   - cargo でのビルド・テストがこの実行では承認されておらず (オフラインのロックも解決できない)、authorize_unlink(with_contents=true) の後に rename_entry を挟んで files::delete_name を呼ぶ決定的な Rust テストを実行できていない。
-
-### SE-21 FUSE/SMB の rmdir は空の確認と inodes 行の削除を別々のトランザクションで行う。その間に Web/WebDAV/AI チャットから入ったエントリは ON DELETE CASCADE で名前を失い、次の起動でブロブごと消える
-
-- 領域: ファイルの権限
-- 経路: `apps/backend-rs/src/vfs/fuse.rs:205` → `apps/backend-rs/src/main.rs:612`
-- 根: rmdir (と delete_name のディレクトリ段) は「D は空である」という前提を、reader 接続の読み取りで確かめるだけで済ませている。
-- 決め手 (手元で確かめられなかったこと):
-  - 対象の Rust コード (SqliteMetadataStore / RoutingMetadataStore の readdir、rename_entry・create_linked_inode、unlink_child、remove_inode_data) をこの順序で実行する cargo test は走らせていない (この実行では cargo 不可)。
-  - 実稼働での窓の幅 (dir.rs:294 の readdir から remove_inode のコミットまで) と、FUSE/SMB の rmdir と Web/WebDAV/AI の書き込みが実際に重なる頻度は観測していない (稼働中のサービスには触れない)
-  - fs バックエンドで、確認後にディスク上の D に入った中身が local_fs_backend.rs:269 の remove_dir_all でその場で消えることは、ソースの読みだけで実行していない
 
 ### SE-22 fs バックエンドの合成 uuid がバックエンドを区別しないため、uuid の文字列だけをキーにする共同編集セッションの本文が、別の fs バックエンドのファイルしか読めない利用者に渡りうる
 

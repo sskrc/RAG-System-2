@@ -2374,6 +2374,39 @@ mod tests {
         assert_eq!(path_rows(&store), 2, "the root and f");
     }
 
+    /// SE-21: the sequence that used to lose names. A folder and a file move
+    /// into `d` after an emptiness check; the removal then refuses and
+    /// nothing is nameless. Once `d` has gone, nothing can be moved into it
+    /// (its row is the foreign key), so no entry is ever cascaded away.
+    #[test]
+    fn entries_that_arrive_before_a_folder_removal_keep_their_names() {
+        let store = store();
+        let p = add(&store, create_test_dir(2), ROOT_INODE, "p");
+        let d = add(&store, create_test_dir(3), p, "d");
+        let x = add(&store, create_test_dir(4), ROOT_INODE, "x");
+        let f = add(&store, create_test_inode(5), x, "f.txt");
+        assert!(store.readdir(d).unwrap().is_empty(), "the check that passed");
+
+        store.rename_entry(ROOT_INODE, "x", d, "x").unwrap();
+        let new = add(&store, create_test_inode(7), d, "new.txt");
+
+        assert_eq!(store.remove_empty_directory(p, "d", d).unwrap(), RemoveDirOutcome::NotEmpty);
+        assert_eq!(store.lookup(d, "x").unwrap(), Some(x));
+        assert_eq!(store.lookup(x, "f.txt").unwrap(), Some(f));
+        assert_eq!(store.lookup(d, "new.txt").unwrap(), Some(new));
+        assert!(store.list_nameless_inodes().unwrap().is_empty());
+
+        // Emptied, it goes; a move to it afterwards is refused whole.
+        store.unlink_child(d, "new.txt").unwrap();
+        store.remove_inode(new).unwrap();
+        store.rename_entry(d, "x", ROOT_INODE, "x").unwrap();
+        assert_eq!(store.remove_empty_directory(p, "d", d).unwrap(), RemoveDirOutcome::Removed);
+        assert!(store.rename_entry(ROOT_INODE, "x", d, "x").is_err());
+        assert_eq!(store.lookup(ROOT_INODE, "x").unwrap(), Some(x));
+        assert_eq!(store.lookup(x, "f.txt").unwrap(), Some(f));
+        assert!(store.list_nameless_inodes().unwrap().is_empty());
+    }
+
     #[test]
     fn rename_entry_if_moves_only_the_authorized_inode() {
         let store = store();
