@@ -173,4 +173,32 @@ done
 if ((rc == 0)); then
   printf 'OK 許可表は、アプリが使う %s 件を通し、REST・管理・整理がずれる綴り %s 件を通さない\n' "${#must_pass[@]}" "${#must_not_pass[@]}"
 fi
+# coolwsd 側の 2 枚目 (SE-52): REST の送信元 net.post_allow を、compose の extra_params
+# (collabora_extra_params) でループバックだけにする。既定 (192.168/16・172.16/12・10/8) だと
+# docker のゲートウェイから来る Caddy 経由の要求が通る。添字ごとの上書きなので、既定の件数
+# (26.04 で 5 件) より多く書いてあること、全部がループバックであることを見る。
+params="$(sed -n '/^collabora_extra_params() {/,/^}/p' "$setup_sh")"
+post_allow_ok=1
+if [[ -z "$params" ]]; then
+  post_allow_ok=0
+  printf 'NG collabora_extra_params が async-setup.sh に無い (net.post_allow を閉じていない)\n'
+else
+  # for の添字の並びから件数を数える (printf の中は値の組み立てなので、ここでは書き方を見る)。
+  grep -Eq 'for i in 0 1 2 3 4 5 6 7; do' <<<"$params" || { post_allow_ok=0; printf 'NG net.post_allow の添字が 0〜7 の 8 件でない\n'; }
+  grep -Eq -- '--o:net[.]post_allow[.]host\[\$\{i\}\]=(::1/128|127[.]0[.]0[.]1/32)"' <<<"$params" || { post_allow_ok=0; printf 'NG net.post_allow の値がループバックでない\n'; }
+  # ループバック以外の値が 1 つでも書かれていたら落とす。
+  if grep -E -- 'post_allow[.]host\[[^]]*\]=' <<<"$params" | grep -Evq -- '=(::1/128|127[.]0[.]0[.]1/32)"'; then
+    post_allow_ok=0
+    printf 'NG net.post_allow にループバック以外の値がある\n'
+  fi
+  grep -Eq 'ssl[.]enable=false' <<<"$params" && grep -Eq 'ssl[.]termination=true' <<<"$params" ||
+    { post_allow_ok=0; printf 'NG extra_params の ssl の 2 項目が無い\n'; }
+fi
+grep -Eq 'extra_params: "\$\(collabora_extra_params\)"' "$setup_sh" ||
+  { post_allow_ok=0; printf 'NG collabora の extra_params が collabora_extra_params を通っていない\n'; }
+if ((post_allow_ok == 1)); then
+  printf 'OK coolwsd の net.post_allow は、添字 0〜7 の全部がループバックだけ\n'
+else
+  rc=1
+fi
 exit "$rc"

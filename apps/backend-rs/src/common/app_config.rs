@@ -826,6 +826,55 @@ mod tests {
         assert_eq!(ask("GET", "/"), (200, false));
     }
 
+    /// coolwsd is also closed on its own side (security-review-2026-10-12.md
+    /// SE-52): its REST that converts, thumbnails and extracts an uploaded file
+    /// (`convert-to`, `get-thumbnail`) is filtered only by the client address,
+    /// and what Caddy and Docker deliver comes from the bridge gateway, a
+    /// private address the image's default `net.post_allow` (192.168/16,
+    /// 172.16/12, 10/8 and loopback) lets in. The app never calls that REST,
+    /// so the compose narrows every entry the image has to loopback. The
+    /// override is by index (`host[N]`), so it names more than the 5 entries
+    /// of the pinned image: an entry a newer image adds stays closed too.
+    /// With the default list, `POST /cool/convert-to/pdf` from the gateway
+    /// answered 200 with the PDF; with this one, 403, while the WebSocket, the
+    /// export and the image insert of a spreadsheet opened through the same
+    /// gateway are untouched (checked against the dev coolwsd).
+    #[test]
+    fn collabora_post_allow_is_loopback_only() {
+        let script = repo_file("../../async-setup.sh");
+        let function = {
+            let from = script.find("\ncollabora_extra_params() {\n").expect("collabora_extra_params");
+            let to = from + script[from + 1..].find("\n}\n").expect("its end") + 4;
+            script[from..to].to_string()
+        };
+        let output = std::process::Command::new("bash")
+            .arg("-c")
+            .arg(format!("set -u\n{function}\ncollabora_extra_params\n"))
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let params = String::from_utf8(output.stdout).unwrap();
+        // The two it always had.
+        assert!(params.contains("--o:ssl.enable=false"), "{params}");
+        assert!(params.contains("--o:ssl.termination=true"), "{params}");
+        let mut indexes = Vec::new();
+        for word in params.split_whitespace().filter(|w| w.starts_with("--o:net.post_allow.host[")) {
+            let (key, value) = word.split_once('=').expect(word);
+            let index: usize = key.trim_start_matches("--o:net.post_allow.host[").trim_end_matches(']').parse().expect(word);
+            // Loopback and nothing else: no private range, no wildcard.
+            assert!(value == "127.0.0.1/32" || value == "::1/128", "{word}");
+            indexes.push(index);
+        }
+        indexes.sort_unstable();
+        assert_eq!(indexes, (0..indexes.len()).collect::<Vec<_>>(), "no index skipped: {params}");
+        assert!(indexes.len() >= 8, "the pinned image has 5 entries; room for more: {params}");
+        // And it is what the collabora service is given.
+        let compose = script.split("\n  collabora:\n").nth(1).expect("the collabora service");
+        let compose = &compose[..compose.find("\n  authentik-postgresql:").unwrap()];
+        assert!(compose.contains("extra_params: \"$(collabora_extra_params)\""), "{compose}");
+        assert!(!compose.contains("--o:ssl.enable=false"), "the flags live in one place");
+    }
+
     /// Samba locks an account after wrong passwords: through the LXD proxy
     /// every try comes from 127.0.0.1, so the count per account is the one
     /// limit there is (security-review-2026-10-07.md SC-75).

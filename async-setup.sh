@@ -2373,6 +2373,28 @@ write_setup_secrets_copy() {
   mv -f "$tmp" "$dir/setup-secrets.env"
 }
 
+# coolwsd に渡す --o: の引数 (compose の extra_params)。
+# net.post_allow は、WOPI を通らずに文書を受ける REST (convert-to・get-thumbnail・extract-*)
+# を、送信元のアドレスで絞る唯一の設定である。イメージの既定は 192.168/16・172.16/12・
+# 10/8 とループバックで、Caddy と docker を通った要求は docker のゲートウェイ (172.x)
+# から来るので、外の誰でも通ってしまう。アプリはこの REST を呼ばない (WebSocket と
+# insertfile・download・clipboard は post_allow の対象でない) ので、ループバックだけにする。
+# Caddy の許可表 (CADDY_COLLABORA_ALLOWED) は 1 枚目で、これは coolwsd の側の 2 枚目 (SE-52)。
+# 上書きは添字ごとなので、既定の件数 (26.04 では 5 件) を超えて 8 件まで書く。版が上がって
+# 既定が増えても、8 件までは閉じたままになる。COLLABORA_IMAGE を上げたら coolwsd.xml の
+# net.post_allow の host の数を確かめる。
+collabora_extra_params() {
+  local params="--o:ssl.enable=false --o:ssl.termination=true" i
+  for i in 0 1 2 3 4 5 6 7; do
+    if ((i == 1)); then
+      params+=" --o:net.post_allow.host[${i}]=::1/128"
+    else
+      params+=" --o:net.post_allow.host[${i}]=127.0.0.1/32"
+    fi
+  done
+  printf '%s\n' "$params"
+}
+
 write_support_compose() {
   log "Writing support-services Docker Compose"
   mkdir -p /opt/rag-system/deploy/support-services
@@ -2502,7 +2524,8 @@ services:
       # (SSRF into the compose network). The old domain '.*' is ignored by
       # current coolwsd, which then trusted the first host to connect (PA-156).
       aliasgroup1: "${wopi_origin}"
-      extra_params: "--o:ssl.enable=false --o:ssl.termination=true"
+      # ssl の 2 項目と、REST の送信元をループバックに閉じる net.post_allow (SE-52)。
+      extra_params: "$(collabora_extra_params)"
       dictionaries: "en_US ja"
 
   authentik-postgresql:

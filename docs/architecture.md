@@ -132,6 +132,7 @@ Collabora は Docker で `127.0.0.1:9980` にプレーン HTTP で起動し、�
 - ブラウザからの全トラフィックは単一エントリポイントを経由します
 - `cool.html` のみ backend がプロキシし、WOPI URL の内部向け書き換え・CSP 調整を行います
 - WOPI コールバックは backend の `/api/wopi/files/:uuid` が受け、HS256 の JWT (`FS_WOPI_TOKEN_SECRET` で署名。未設定ならプロセスごとの乱数の鍵) で検証します
+- 公開サイトの Caddy が coolwsd へ通すのはアプリが使う入口だけです (許可表 `CADDY_COLLABORA_ALLOWED`)。coolwsd の側でも、文書を直に受ける REST (`convert-to`・`get-thumbnail` など) の送信元 `net.post_allow` をループバックだけにしています (`collabora_extra_params`)。Caddy と docker を通った要求は docker のゲートウェイから来て、既定の許可 (192.168/16・172.16/12・10/8) に入ってしまうためです。アプリはこの REST を呼びません。`COLLABORA_IMAGE` を上げたら、`coolwsd.xml` の `net.post_allow` の件数を確かめます
 
 ## 起動時ベンチマーク
 
