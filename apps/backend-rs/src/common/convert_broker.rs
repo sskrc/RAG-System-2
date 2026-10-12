@@ -1046,6 +1046,51 @@ pub(crate) mod tests {
         assert!(setup.contains("Wants=rag-convert.socket network-online.target"), "the Whisper service");
     }
 
+    /// SE-38: the embedding server and the parsers of uploaded files share
+    /// the user rag-ai, and ProtectProc=invisible hides nothing between
+    /// processes of one uid: a taken-over parser could signal llama-server,
+    /// and take 127.0.0.1:6900 before systemd started it again. Every unit
+    /// of the user has a PID namespace of its own, so none sees another;
+    /// Ollama (a user of its own, installed before the setup checks the
+    /// systemd version) is the one that keeps the host's.
+    #[test]
+    fn the_units_of_rag_ai_do_not_see_each_other_in_proc() {
+        let setup = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../async-setup.sh")).unwrap();
+        let sandbox = setup.split("\nai_unit_sandbox_lines() {").nth(1).expect("ai_unit_sandbox_lines");
+        let sandbox = &sandbox[..sandbox.find("\n}\n").unwrap()];
+        let function = format!("ai_unit_sandbox_lines() {{{sandbox}\n}}\n");
+        let render = |arguments: &str| -> String {
+            let script = format!("RAG_CONTAINER_DATA_DIR=/data\n{function}ai_unit_sandbox_lines {arguments}");
+            let output = std::process::Command::new("bash").arg("-c").arg(script).output().unwrap();
+            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            String::from_utf8(output.stdout).unwrap()
+        };
+        // Private by default; only a caller that names keep-pids shares them.
+        let private = render("/var/lib/rag-ai '' ''");
+        assert!(private.lines().any(|line| line == "PrivatePIDs=yes"), "{private}");
+        let kept = render("/usr/share/ollama /models '' keep-pids");
+        assert!(!kept.contains("PrivatePIDs"), "{kept}");
+        // Each unit written with ${ai_user_lines} (User=rag-ai) calls it so.
+        let services = setup.split("\nwrite_systemd_services() {").nth(1).expect("write_systemd_services");
+        let services = &services[..services.find("\n}\n").unwrap()];
+        let units: Vec<&str> = services.split("<<EOF\n").skip(1).map(|unit| &unit[..unit.find("\nEOF\n").unwrap()]).collect();
+        let of_rag_ai: Vec<&&str> = units.iter().filter(|unit| unit.contains("\n${ai_user_lines}\n")).collect();
+        // The embedding server, the three AI services (one template) and Whisper.
+        assert_eq!(of_rag_ai.len(), 3, "the units of rag-ai: {of_rag_ai:?}");
+        assert!(of_rag_ai.iter().any(|unit| unit.contains("llama-native-launcher") || unit.contains("${llama_embedding_exec}")), "the embedding server");
+        for unit in of_rag_ai {
+            assert!(unit.contains("\n$(ai_unit_sandbox_lines \"$RAG_AI_HOME\" "), "{unit}");
+            assert!(!unit.contains("keep-pids"), "a unit of rag-ai shares the host's PID namespace: {unit}");
+        }
+        // Nothing else keeps the host's, but Ollama's drop-in.
+        let keepers: Vec<&str> = setup.lines().filter(|line| line.starts_with("$(ai_unit_sandbox_lines") && line.contains("keep-pids")).collect();
+        assert_eq!(keepers.len(), 1, "who passes keep-pids: {keepers:?}");
+        let ollama = setup.split("sandbox.conf <<EOF").nth(1).expect("Ollama's drop-in");
+        assert!(ollama[..ollama.find("\nEOF\n").unwrap()].contains("keep-pids"), "Ollama");
+        // The setup stops on a systemd without the setting.
+        assert!(services.contains("require_private_pids"));
+    }
+
     /// SD-62: a run that is not the first process of its own PID namespace
     /// is refused, and the client is told why; the unit asks for the
     /// namespace and `rag_convert_run` checks it.

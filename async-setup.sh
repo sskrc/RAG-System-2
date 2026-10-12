@@ -3570,7 +3570,7 @@ EOF
   # directory (security-review-2026-10-07.md SC-25).
   cat >/etc/systemd/system/ollama.service.d/sandbox.conf <<EOF
 [Service]
-$(ai_unit_sandbox_lines /usr/share/ollama "$OLLAMA_MODELS" "")
+$(ai_unit_sandbox_lines /usr/share/ollama "$OLLAMA_MODELS" "" keep-pids)
 EOF
   # What lies outside the data directory, hidden the same way (a drop-in the
   # backend writes again when storage is added).
@@ -4650,10 +4650,19 @@ PY
 # adds storage, and the backend writes that file again then
 # (apply_storage_hide).
 # ProtectProc=invisible hides other users' processes; between processes of one
-# uid it does nothing (SR-37 gives the index worker a user of its own).
-ai_unit_sandbox_lines() {  # <home> <BindPaths= value, or ""> <more ReadWritePaths=, or "">
-  local home="$1" binds="$2" writable="$3"
+# uid it does nothing (SR-37 gives the index worker a user of its own). The
+# units of rag-ai (the parsers of uploaded files, Whisper and the embedding
+# server) share one uid, so each has a PID namespace of its own (PrivatePIDs=yes,
+# systemd 257: require_private_pids): a taken-over parser sees no other unit's
+# process, cannot signal llama-server and take 127.0.0.1:6900 before systemd
+# starts it again (security-review-2026-10-12.md SE-38). Only the caller that
+# passes keep-pids as the fourth argument keeps the host's: Ollama's drop-in,
+# which a user of its own needs no namespace for and which is written before
+# the version is checked.
+ai_unit_sandbox_lines() {  # <home> <BindPaths= value, or ""> <more ReadWritePaths=, or ""> [keep-pids]
+  local home="$1" binds="$2" writable="$3" pids="${4:-}"
   printf '%s\n' NoNewPrivileges=yes PrivateTmp=yes ProtectSystem=strict ProtectProc=invisible
+  [[ "$pids" == "keep-pids" ]] || printf '%s\n' PrivatePIDs=yes
   # What these units run parses files that anyone could have made (OCR, face,
   # CLIP, whisper.cpp, the embedding server). A taken-over parser had the whole
   # of the kernel's system calls and could make itself a user namespace: now
@@ -5196,7 +5205,9 @@ Restart=always
 RestartSec=5
 # Hardening: no key in its environment but its own (LLAMA_API_KEY), nothing
 # of the data directory, and it writes only the launcher's record
-# (security-review-2026-10-06.md SR-16 / SR-37 / SR-74).
+# (security-review-2026-10-06.md SR-16 / SR-37 / SR-74). A PID namespace of
+# its own, so the parsers that share its user cannot signal it (SE-38; the port
+# is still open to whoever binds it while the unit is down, SR-74).
 $(ai_unit_sandbox_lines "$RAG_AI_HOME" "" "-/run/rag-system/native-backends/llama")
 
 [Install]

@@ -384,7 +384,7 @@ mod tests {
     fn ollama_runs_in_the_ai_units_sandbox() {
         let script = repo_file("../../async-setup.sh");
         assert!(script.contains(
-            "cat >/etc/systemd/system/ollama.service.d/sandbox.conf <<EOF\n[Service]\n$(ai_unit_sandbox_lines /usr/share/ollama \"$OLLAMA_MODELS\" \"\")\nEOF\n"
+            "cat >/etc/systemd/system/ollama.service.d/sandbox.conf <<EOF\n[Service]\n$(ai_unit_sandbox_lines /usr/share/ollama \"$OLLAMA_MODELS\" \"\" keep-pids)\nEOF\n"
         ));
         let install = script.split("\ninstall_ollama() {\n").nth(1).expect("install_ollama");
         let install = &install[..install.find("\n}\n").unwrap()];
