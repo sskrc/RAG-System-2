@@ -1078,11 +1078,39 @@ pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
                 .with_state(state.clone()),
         )
         .layer(DefaultBodyLimit::max(BODY_LIMIT_DEFAULT))
+        // An answer that names no cache rule of its own is private (SE-26).
+        .layer(axum::middleware::from_fn(default_cache_control))
         .layer(build_cors_layer())
         .layer(axum::middleware::from_fn(webdav_options_middleware))
         // Outermost: every route sees the client address it decided (SC-31).
         .layer(axum::middleware::from_fn(util::resolve_client_address))
         .with_state(state)
+}
+
+/// Cache-Control for an answer that sets none (SE-26). What a login decides
+/// (a file body, a WOPI token, any JSON of /api/v1/internal) used to leave
+/// with no directive, and `files/:uuid/:filename` ignores its last segment, so
+/// a cache in front that keeps by URL (a `.css` ending, say) could hand one
+/// user's answer to a visitor with no cookie. `private` keeps it out of any
+/// shared cache; `no-cache` lets the browser keep a copy only after asking
+/// again. A handler that sets its own (the thumbnails, the chat attachments,
+/// `no-store` on a password page) is left as it is. The shares and the pages
+/// set `private, no-store` themselves where the answer depends on a password
+/// or an expiry (SE-25, SE-27).
+pub(crate) const CACHE_PRIVATE_REVALIDATE: &str = "private, no-cache";
+
+async fn default_cache_control(
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let mut response = next.run(req).await;
+    if !response.headers().contains_key(axum::http::header::CACHE_CONTROL) {
+        response.headers_mut().insert(
+            axum::http::header::CACHE_CONTROL,
+            axum::http::HeaderValue::from_static(CACHE_PRIVATE_REVALIDATE),
+        );
+    }
+    response
 }
 
 async fn webdav_options_middleware(
@@ -2083,6 +2111,84 @@ mod auth_middleware_tests {
     fn proxy_key_configured() {
         static ONCE: std::sync::Once = std::sync::Once::new();
         ONCE.call_once(|| crate::common::env::set_for_test("FS_PROXY_SECRET", Some(PROXY_KEY)));
+    }
+
+    /// SE-26: what a login decides (the file body, a WOPI token, any JSON
+    /// under /api/v1/internal) went out with no Cache-Control, and the file
+    /// route ignores its last segment, so a cache in front that keys on the
+    /// URL (a `.css` ending, say) could keep one user's answer for everyone.
+    /// The router now marks every answer that has no directive of its own
+    /// `private, no-cache`; one that has its own keeps it.
+    #[tokio::test]
+    async fn answers_without_a_cache_directive_are_private() {
+        use crate::common::inode::{Acl, Permission};
+        let (state, pool) = test_support::test_state_with_pool();
+        state
+            .config_store
+            .save(&crate::common::config::Config {
+                auth_enabled: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        let source = pool.join("upload");
+        std::fs::write(&source, b"secret notes\n").unwrap();
+        let mut acl = Acl::default();
+        acl.entries.insert("20000".to_string(), vec![Permission::Read]);
+        let file = state
+            .metadata
+            .import_file(crate::common::metadata::ROOT_INODE, "notes.txt", &source, 1001, 1001, 0o644, acl, None)
+            .unwrap();
+        let uuid = file.file_uuid.clone().unwrap();
+        let cookie = session_cookie_for(&state, 20_000, false);
+        let get = |uri: String, range: Option<&'static str>, cookie: Option<String>| {
+            let mut request = Request::get(uri);
+            if let Some(range) = range {
+                request = request.header(header::RANGE, range);
+            }
+            if let Some(cookie) = cookie {
+                request = request.header(header::COOKIE, cookie);
+            }
+            let router = build_router(state.clone());
+            async move { router.oneshot(request.body(Body::empty()).unwrap()).await.unwrap() }
+        };
+        let directive = |response: &axum::response::Response| {
+            response
+                .headers()
+                .get_all(header::CACHE_CONTROL)
+                .iter()
+                .map(|value| value.to_str().unwrap().to_string())
+                .collect::<Vec<_>>()
+        };
+        let private = vec!["private, no-cache".to_string()];
+
+        // The body, whole and in part, under the bare id and with any ending.
+        for tail in ["", "/notes.txt", "/x.css", "/x.jpg", "/x.pdf"] {
+            let uri = format!("/api/v1/internal/files/{uuid}{tail}");
+            let whole = get(uri.clone(), None, Some(cookie.clone())).await;
+            assert_eq!(whole.status(), StatusCode::OK, "{uri}");
+            assert_eq!(directive(&whole), private, "{uri}");
+            let part = get(uri.clone(), Some("bytes=0-3"), Some(cookie.clone())).await;
+            assert_eq!(part.status(), StatusCode::PARTIAL_CONTENT, "{uri}");
+            assert_eq!(directive(&part), private, "{uri} (206)");
+        }
+
+        // The WOPI token, JSON, and a refusal.
+        let token = get(format!("/api/v1/internal/wopi/token/{uuid}"), None, Some(cookie.clone())).await;
+        assert_eq!(token.status(), StatusCode::OK);
+        assert_eq!(directive(&token), private);
+        let info = get("/api/v1/internal/user/info".to_string(), None, Some(cookie.clone())).await;
+        assert_eq!(info.status(), StatusCode::OK);
+        assert_eq!(directive(&info), private);
+        let refused = get(format!("/api/v1/internal/files/{uuid}/x.css"), None, None).await;
+        assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(directive(&refused), private);
+
+        // An answer with its own directive keeps it, and gets no second one.
+        let thumbnail = get(format!("/api/v1/internal/files/{uuid}/thumbnail"), None, Some(cookie.clone())).await;
+        assert!(directive(&thumbnail).len() <= 1, "{:?}", directive(&thumbnail));
+        let page = get("/pages/nope/".to_string(), None, None).await;
+        assert!(directive(&page).len() == 1, "{:?}", directive(&page));
+        let _ = std::fs::remove_dir_all(&pool);
     }
 
     /// PA-13: body limits by route, on the real router. Unauthenticated
