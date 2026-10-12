@@ -2191,11 +2191,34 @@ mod auth_middleware_tests {
         assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
         assert_eq!(directive(&refused), private);
 
-        // An answer with its own directive keeps it, and gets no second one.
-        let thumbnail = get(format!("/api/v1/internal/files/{uuid}/thumbnail"), None, Some(cookie.clone())).await;
-        assert!(directive(&thumbnail).len() <= 1, "{:?}", directive(&thumbnail));
-        let page = get("/pages/nope/".to_string(), None, None).await;
-        assert!(directive(&page).len() == 1, "{:?}", directive(&page));
+        // An answer with its own directive keeps it, as it is and once. The
+        // thumbnail of an image that has none made yet says `no-store`
+        // itself; the layer must neither replace it nor add a second.
+        let image = state
+            .metadata
+            .import_file(
+                crate::common::metadata::ROOT_INODE,
+                "a.jpg",
+                &source,
+                1001,
+                1001,
+                0o644,
+                {
+                    let mut acl = Acl::default();
+                    acl.entries.insert("20000".to_string(), vec![Permission::Read]);
+                    acl
+                },
+                None,
+            )
+            .unwrap();
+        let image_uuid = image.file_uuid.clone().unwrap();
+        let not_ready = get(format!("/api/v1/internal/files/{image_uuid}/thumbnail"), None, Some(cookie.clone())).await;
+        assert_eq!(not_ready.status(), StatusCode::NOT_FOUND);
+        assert_eq!(directive(&not_ready), vec!["no-store".to_string()]);
+        // A kind that has no thumbnail (415) names no rule, so it is private.
+        let unsupported = get(format!("/api/v1/internal/files/{uuid}/thumbnail"), None, Some(cookie.clone())).await;
+        assert_eq!(unsupported.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+        assert_eq!(directive(&unsupported), private);
         let _ = std::fs::remove_dir_all(&pool);
     }
 
