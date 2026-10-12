@@ -87,6 +87,28 @@ impl TaskQueueStore {
         Self::new(Arc::new(Database::open_temp()?))
     }
 
+    /// Tests only: make every pending row claimable now (a test cannot wait
+    /// out the release and backoff delays).
+    #[cfg(test)]
+    pub fn make_pending_claimable_for_tests(&self) {
+        self.writer()
+            .execute("UPDATE task_queue SET available_at = 0 WHERE status = 'pending'", [])
+            .unwrap();
+    }
+
+    /// Tests only: (status, attempts) of one row.
+    #[cfg(test)]
+    pub fn status_and_attempts_for_tests(&self, task_id: &str) -> Option<(String, i64)> {
+        self.reader()
+            .query_row(
+                "SELECT status, attempts FROM task_queue WHERE id = ?1",
+                params![task_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .unwrap()
+    }
+
     pub fn enqueue(&self, queue: &str, task: &Task) -> Result<(), rusqlite::Error> {
         self.enqueue_with_outcome(queue, task).map(|_| ())
     }

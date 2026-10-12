@@ -20,9 +20,9 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 | high | 0 | — |
 | medium | 1 | 確定。人物の名前の可視性、チャットの Mermaid の外部画像 |
 | low | 4 | 確定。共有とパスの漏れ、資材の参照、ビューアの解析 3 件 (EAGLE・KiCad・VCD) |
-| 要確認 | 44 | needs_validation。深刻度は付けていない |
+| 要確認 | 43 | needs_validation。深刻度は付けていない |
 
-未修正は 49 件。ほかに、反証したもの 2 件がある (末尾の節)。
+未修正は 48 件。ほかに、反証したもの 2 件がある (末尾の節)。
 
 確定は、サンドボックスで判定の式・SQL・ビューアの解析関数を動かして、起きることを観測したものだけ。
 手掛かり (needs_validation) は深刻度を付けていない。ソースでは欠陥と読めるが、決め手が手元の外 (Rust の実行・配備の設定・ブラウザ・上流の挙動) にあるもの。
@@ -373,16 +373,6 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
   - coolwsd 26.04.4.1.1 (ダイジェスト固定) の net 節の外部データ許可リストの既定値と、REST の送信元許可や WOPI ホスト (alias_groups) が暗黙に許可へ加わるかは、イメージがスナップショットに無く確かめられない。
   - この版のエンジンが、編集中に書き足した外部データ参照、あるいは読み込み時の外部データ参照を、確認なしで取得して応答を利用者に見える形で文書に取り込むかは実行時の挙動である。
   - 配備先で office ブリッジから届く待ち受け (LXD コンテナのループバック以外のアドレス、LXD ホスト、同じ LXD ブリッジのほかのコンテナ、LAN の機器) と、Docker の FORWARD/NAT の実際の規則は所有者の観察が要る。
-
-### SE-56 写真インデックスの face/CLIP 子タスクは、解析が失敗した直後に AI サービスが接続を拒むと、失敗したタスク自身の attempt も返す。そのため、サービスのプロセスを終わらせる入力が DEFAULT_MAX_ATTEMPTS で退避されない (SR-35 の上限が別経路で効かない)
-
-- 領域: 可用性
-- 経路: `apps/backend-rs/src/workers/photo_event_worker.rs:132` → `apps/backend-rs/src/stores/task_queue_store.rs:672`
-- 根: photo_index_worker.rs:2250-2263 の到達不能の分岐が release_photo_tasks(&batch[prepared_task.batch_index..]) を呼び、その範囲は解析が失敗したタスク自身から始まる。
-- 決め手 (手元で確かめられなかったこと):
-  - rag-face / rag-clip のプロセスを終わらせる入力 (Pillow・pillow-heif・insightface・onnxruntime・torch・transformers でのネイティブのクラッシュや abort、カーネルの OOM kill、GIL を握ったままの停止) が実在するかは、サードパーティの実行時の挙動で決まり、ソースからは確かめられない。
-  - この実行では cargo のビルドとテストが承認されていない。
-  - face / clip の接続先を AI ノードのゲートウェイ (Caddy) 越しにした配備では、止まった上流に対しても HTTP 応答 (502 など) が返る。
 
 ### SE-58 チャットの音声・動画アップロード (POST /api/fs/ai/chat/uploads) が、空き容量の下限 DiskFloor (SC-40/SD-50) を通らずにデータディスクへ書く
 

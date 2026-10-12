@@ -380,6 +380,12 @@ impl PhotoIndexAiClient {
         Ok(body.results)
     }
 
+    /// Whether the service process answers at all (see
+    /// [`photo_service_reachable`]).
+    async fn reachable(&self) -> bool {
+        photo_service_reachable(&self.client, &self.internal_token, &self.base_url).await
+    }
+
     /// Warm this service's model ahead of a batch.
     async fn load(&self) {
         let url = format!("{}/api/ai/load", self.base_url.trim_end_matches('/'));
@@ -1480,17 +1486,44 @@ fn clip_child_result(
     }))
 }
 
+/// 1 枚ずつ送った結果と、サービスが途中で落ちたときの境目。
+struct IndividualAnalysis {
+    /// 送った入力の結果 (入力と同じ順)。
+    results: Vec<PhotoAnalyzeResponse>,
+    /// この位置から後ろの入力は、サービスが落ちていて送らなかった。
+    unsent_from: Option<usize>,
+    /// この位置の入力のリクエストの直後に、サービスが応答しなくなった
+    /// (= その入力が落とした疑いがある)。
+    lost_at: Option<usize>,
+}
+
 /// バッチが通らないときの 1 枚ずつ送信。失敗した要素だけが `error` を持つので
 /// 隣の画像を巻き添えにしない。
+///
+/// 送る前に毎回サービスの到達を確かめる。落ちているなら残りは送らず、
+/// 「送らなかった」位置を返す。送ったリクエストがエラーになり、その直後に
+/// サービスが応答しないなら、落としたのはその 1 枚なので、その位置を返す
+/// (SE-56)。
 async fn analyze_inputs_individually(
     ai_client: &PhotoIndexAiClient,
     inputs: &[&PhotoAnalyzeInput],
     include_embedding: bool,
     include_faces: bool,
     include_perceptual_hash: bool,
-) -> Vec<PhotoAnalyzeResponse> {
-    let mut results = Vec::with_capacity(inputs.len());
-    for input in inputs {
+) -> IndividualAnalysis {
+    let mut analysis = IndividualAnalysis {
+        results: Vec::with_capacity(inputs.len()),
+        unsent_from: None,
+        lost_at: None,
+    };
+    // 直前のエラーの後の確認で、到達できると分かっている。
+    let mut verified = false;
+    for (index, input) in inputs.iter().enumerate() {
+        if !verified && !ai_client.reachable().await {
+            analysis.unsent_from = Some(index);
+            break;
+        }
+        verified = false;
         let result = ai_client
             .analyze_image(
                 &input.bytes,
@@ -1500,15 +1533,25 @@ async fn analyze_inputs_individually(
                 include_perceptual_hash,
             )
             .await;
-        results.push(match result {
-            Ok(result) => result,
-            Err(error) => PhotoAnalyzeResponse {
-                error: Some(error),
-                ..Default::default()
-            },
-        });
+        match result {
+            Ok(result) => analysis.results.push(result),
+            Err(error) => {
+                analysis.results.push(PhotoAnalyzeResponse {
+                    error: Some(error),
+                    ..Default::default()
+                });
+                if !ai_client.reachable().await {
+                    analysis.lost_at = Some(index);
+                    if index + 1 < inputs.len() {
+                        analysis.unsent_from = Some(index + 1);
+                    }
+                    break;
+                }
+                verified = true;
+            }
+        }
     }
-    results
+    analysis
 }
 
 /// A child's result with the file it analysed (as its task described it), so
@@ -1869,6 +1912,9 @@ async fn photo_service_reachable(
 
 /// タスクを attempt 消費なしでキューへ返す。サービスが到達不能な間は
 /// 失敗扱いにせず、仕事をそのまま保存して復帰を待つ。
+/// 渡してよいのは、一度も送っていないタスクだけ。送ったリクエストの直後に
+/// サービスが落ちたタスクを渡すと、その入力が落とし続けても数えられない
+/// (SE-56)。
 fn release_photo_tasks(task_queue: &TaskQueue, tasks: &[Task], reason: &str) {
     for task in tasks {
         if let Err(error) = task_queue.release(&task.id, UNREACHABLE_RELEASE_DELAY_SECONDS) {
@@ -1880,6 +1926,191 @@ fn release_photo_tasks(task_queue: &TaskQueue, tasks: &[Task], reason: &str) {
         reason,
         "photo index worker released tasks back to the queue"
     );
+}
+
+/// 1 バッチ分の解析の結果。
+struct PhotoAnalysisRound {
+    /// 送った入力の結果 (入力と同じ順)。
+    results: Vec<PhotoAnalyzeResponse>,
+    /// この位置から後ろの入力は送らなかった (サービスが落ちていた)。
+    unsent_from: Option<usize>,
+    /// この位置の入力のリクエストの直後に、サービスが応答しなくなった。
+    lost_at: Option<usize>,
+}
+
+/// バッチが失敗した後、1 枚ずつ送り直す前にサービスの復帰を待つ上限。
+/// ユニットの RestartSec=5 とモデルの読み込みを見込む。
+const PHOTO_SERVICE_RECOVERY_WAIT: Duration = Duration::from_secs(30);
+const PHOTO_SERVICE_RECOVERY_POLL: Duration = Duration::from_millis(500);
+
+/// サービスが応答するようになるまで、上限付きで待つ。
+async fn wait_for_photo_service(ai_client: &PhotoIndexAiClient, limit: Duration) -> bool {
+    let deadline = tokio::time::Instant::now() + limit;
+    loop {
+        if ai_client.reachable().await {
+            return true;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return false;
+        }
+        sleep(PHOTO_SERVICE_RECOVERY_POLL).await;
+    }
+}
+
+/// 用意した入力を AI サービスへ送って結果を集める。バッチで送り、通らなければ
+/// 1 枚ずつ送り直す。
+///
+/// バッチが落ちた原因の 1 枚は、バッチの応答からは分からない。サービスが
+/// 落ちていたら、復帰を待ってから 1 枚ずつ送り直し、その中で落とした 1 枚を
+/// 特定する (SE-56)。
+async fn analyze_prepared_photo_tasks(
+    ai_client: &PhotoIndexAiClient,
+    model_queue: &str,
+    prepared: &[PreparedPhotoTask],
+    batch_input_supported: &mut bool,
+) -> PhotoAnalysisRound {
+    let (include_embedding, include_faces, include_perceptual_hash) = match model_queue {
+        "face" => (false, true, false),
+        _ => (true, false, true),
+    };
+    let inputs: Vec<&PhotoAnalyzeInput> = prepared
+        .iter()
+        .flat_map(|prepared_task| prepared_task.inputs.iter())
+        .collect();
+    // 1 枚しかないならバッチ形式を使う理由がない。
+    if *batch_input_supported && inputs.len() > 1 {
+        match ai_client
+            .analyze_images(&inputs, include_embedding, include_faces, include_perceptual_hash)
+            .await
+        {
+            Ok(results) => {
+                return PhotoAnalysisRound {
+                    results,
+                    unsent_from: None,
+                    lost_at: None,
+                };
+            }
+            Err(PhotoBatchError::Unsupported(detail)) => {
+                *batch_input_supported = false;
+                tracing::info!(
+                    queue = model_queue,
+                    detail,
+                    "photo endpoint does not accept batched images; \
+                     falling back to one image per request"
+                );
+            }
+            Err(PhotoBatchError::Failed(detail)) => {
+                tracing::warn!(
+                    queue = model_queue,
+                    images = inputs.len(),
+                    detail,
+                    "photo batch failed; retrying the images individually"
+                );
+                wait_for_photo_service(ai_client, PHOTO_SERVICE_RECOVERY_WAIT).await;
+            }
+        }
+    }
+    let analysis = analyze_inputs_individually(
+        ai_client,
+        &inputs,
+        include_embedding,
+        include_faces,
+        include_perceptual_hash,
+    )
+    .await;
+    PhotoAnalysisRound {
+        results: analysis.results,
+        unsent_from: analysis.unsent_from,
+        lost_at: analysis.lost_at,
+    }
+}
+
+/// 結果を子タスクへ振り分ける。サービスの接続断でバッチの残りをキューへ返した
+/// ときは true。
+///
+/// attempt を戻して返すのは、一度も送らなかったタスクだけである。自分の
+/// リクエストの直後にサービスが応答しなくなったタスクは、attempt を数えて
+/// 返す。戻すと、サービスのプロセスを終わらせる入力が attempt 0 のまま
+/// 約 60 秒ごとに配られ続け、退避されない (SE-56、SR-35 の上限と同じ形)。
+async fn settle_photo_results(
+    task_queue: &TaskQueue,
+    ai_client: &PhotoIndexAiClient,
+    model_queue: &str,
+    batch: &[Task],
+    prepared: Vec<PreparedPhotoTask>,
+    round: PhotoAnalysisRound,
+) -> bool {
+    let mut results = round.results.into_iter();
+    // この入力の、バッチ全体の中での通し番号。
+    let mut offset = 0usize;
+    for prepared_task in prepared {
+        let count = prepared_task.inputs.len();
+        let range = offset..offset + count;
+        offset += count;
+        let task_results: Vec<PhotoAnalyzeResponse> = results.by_ref().take(count).collect();
+        let lost = round.lost_at.is_some_and(|at| range.contains(&at));
+        if !lost && round.unsent_from.is_some_and(|from| from < range.end) {
+            // 送らなかった入力を持つタスクと、その後ろは、まだ何も
+            // 起こしていない。
+            release_photo_tasks(
+                task_queue,
+                &batch[prepared_task.batch_index..],
+                &format!("{model_queue} service was unreachable before the task was sent"),
+            );
+            return true;
+        }
+        let outcome = if lost {
+            Err(task_results
+                .iter()
+                .rev()
+                .find_map(|result| result.error.clone())
+                .unwrap_or_else(|| format!("{model_queue} service stopped answering")))
+        } else {
+            match model_queue {
+                "face" => face_child_result(&prepared_task.context.filename, task_results),
+                _ => clip_child_result(&prepared_task.inputs, task_results),
+            }
+        };
+        match outcome {
+            Ok(result) => {
+                let result = stamp_analyzed_file(result, &prepared_task.context);
+                if let Err(error) =
+                    task_queue.complete_child(&prepared_task.task_id, &result.to_string())
+                {
+                    tracing::error!(
+                        queue = model_queue,
+                        task_id = prepared_task.task_id,
+                        %error,
+                        "photo index worker failed to report a result"
+                    );
+                }
+            }
+            Err(error) => {
+                tracing::error!(
+                    queue = model_queue,
+                    filename = prepared_task.context.filename,
+                    %error,
+                    "photo analysis failed"
+                );
+                // Retries with backoff; the terminal failure becomes an
+                // error result so the parent still finalizes. The attempt
+                // stays counted even when the service is gone now: this
+                // task's own request is what it stopped answering after.
+                let _ = task_queue.fail(&prepared_task.task_id, &error, true);
+                // 接続断は、後ろのタスクのリトライを消費せずキューへ返して
+                // 復帰を待つ。
+                if lost || !ai_client.reachable().await {
+                    release_photo_tasks(
+                        task_queue,
+                        &batch[prepared_task.batch_index + 1..],
+                        &format!("{model_queue} service became unreachable"),
+                    );
+                    return true;
+                }
+            }
+        }
+    }
+    false
 }
 
 pub async fn start_photo_index_worker(
@@ -2093,10 +2324,6 @@ pub async fn start_photo_index_worker(
 
             // 画像をまとめて送る。チャット優先の譲渡とリース延長はバッチ境界
             // で行う (1 バッチは最大 PHOTO_ANALYZE_BATCH_SIZE 枚)。
-            let (include_embedding, include_faces, include_perceptual_hash) = match model_queue {
-                "face" => (false, true, false),
-                _ => (true, false, true),
-            };
             // このエンドポイントが images[] を解すか。古い ai-worker なら
             // 最初のバッチで判明し、以降はこの実行中ずっと 1 枚ずつ送る。
             let mut batch_input_supported = true;
@@ -2167,113 +2394,22 @@ pub async fn start_photo_index_worker(
                     continue;
                 }
 
-                let results = {
-                    let inputs: Vec<&PhotoAnalyzeInput> = prepared
-                        .iter()
-                        .flat_map(|prepared_task| prepared_task.inputs.iter())
-                        .collect();
-                    // 1 枚しかないならバッチ形式を使う理由がない。
-                    let batched = if batch_input_supported && inputs.len() > 1 {
-                        match task_ai_client
-                            .analyze_images(
-                                &inputs,
-                                include_embedding,
-                                include_faces,
-                                include_perceptual_hash,
-                            )
-                            .await
-                        {
-                            Ok(results) => Some(results),
-                            Err(PhotoBatchError::Unsupported(detail)) => {
-                                batch_input_supported = false;
-                                tracing::info!(
-                                    queue = model_queue,
-                                    detail,
-                                    "photo endpoint does not accept batched images; \
-                                     falling back to one image per request"
-                                );
-                                None
-                            }
-                            Err(PhotoBatchError::Failed(detail)) => {
-                                tracing::warn!(
-                                    queue = model_queue,
-                                    images = inputs.len(),
-                                    detail,
-                                    "photo batch failed; retrying the images individually"
-                                );
-                                None
-                            }
-                        }
-                    } else {
-                        None
-                    };
-                    match batched {
-                        Some(results) => results,
-                        None => {
-                            analyze_inputs_individually(
-                                &task_ai_client,
-                                &inputs,
-                                include_embedding,
-                                include_faces,
-                                include_perceptual_hash,
-                            )
-                            .await
-                        }
-                    }
-                };
-
-                let mut results = results.into_iter();
-                let mut released = false;
-                for prepared_task in prepared {
-                    let task_results: Vec<PhotoAnalyzeResponse> =
-                        results.by_ref().take(prepared_task.inputs.len()).collect();
-                    let outcome = match model_queue {
-                        "face" => face_child_result(&prepared_task.context.filename, task_results),
-                        _ => clip_child_result(&prepared_task.inputs, task_results),
-                    };
-                    match outcome {
-                        Ok(result) => {
-                            let result = stamp_analyzed_file(result, &prepared_task.context);
-                            if let Err(error) =
-                                task_queue.complete_child(&prepared_task.task_id, &result.to_string())
-                            {
-                                tracing::error!(
-                                    queue = model_queue,
-                                    task_id = prepared_task.task_id,
-                                    %error,
-                                    "photo index worker failed to report a result"
-                                );
-                            }
-                        }
-                        Err(error) => {
-                            // 接続断はリトライを消費せずキューへ返して復帰を待つ。
-                            if !photo_service_reachable(
-                                &task_ai_client.client,
-                                &task_ai_client.internal_token,
-                                &chosen.url,
-                            )
-                            .await
-                            {
-                                release_photo_tasks(
-                                    &task_queue,
-                                    &batch[prepared_task.batch_index..],
-                                    &format!("{model_queue} service became unreachable"),
-                                );
-                                released = true;
-                                break;
-                            }
-                            tracing::error!(
-                                queue = model_queue,
-                                filename = prepared_task.context.filename,
-                                %error,
-                                "photo analysis failed"
-                            );
-                            // Retries with backoff; the terminal failure becomes
-                            // an error result so the parent still finalizes.
-                            let _ = task_queue.fail(&prepared_task.task_id, &error, true);
-                        }
-                    }
-                }
+                let round = analyze_prepared_photo_tasks(
+                    &task_ai_client,
+                    model_queue,
+                    &prepared,
+                    &mut batch_input_supported,
+                )
+                .await;
+                let released = settle_photo_results(
+                    &task_queue,
+                    &task_ai_client,
+                    model_queue,
+                    &batch,
+                    prepared,
+                    round,
+                )
+                .await;
                 if released {
                     break 'batches;
                 }
@@ -2765,5 +2901,243 @@ mod downscale_tests {
         assert_eq!(downscale_for_analysis(small.clone()).await.unwrap(), small);
         let junk = b"not an image at all".to_vec();
         assert_eq!(downscale_for_analysis(junk.clone()).await.unwrap(), junk);
+    }
+}
+
+/// SE-56: an input that kills the AI service must reach its parent as an
+/// error result within `DEFAULT_MAX_ATTEMPTS` deliveries, and the other
+/// inputs of the same claim must not pay for it.
+#[cfg(test)]
+mod photo_service_loss_tests {
+    use super::*;
+    use crate::stores::task_queue_store::{TaskQueueStore, DEFAULT_MAX_ATTEMPTS};
+    use std::sync::Mutex;
+    use std::time::Instant;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    const POISON: &[u8] = b"POISON-INPUT";
+
+    /// A stand-in for rag-face. A request carrying POISON kills it: the
+    /// connection is dropped without a reply and everything is refused for
+    /// `down_for` (the unit's RestartSec).
+    struct FakeService {
+        url: String,
+        down_until: Arc<Mutex<Instant>>,
+        /// How many requests carried each kind of input, to see what was sent.
+        sent: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl FakeService {
+        async fn start(down_for: Duration) -> Self {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let down_until = Arc::new(Mutex::new(Instant::now()));
+            let sent = Arc::new(Mutex::new(Vec::new()));
+            let (state, log) = (down_until.clone(), sent.clone());
+            tokio::spawn(async move {
+                while let Ok((mut stream, _)) = listener.accept().await {
+                    let (state, log) = (state.clone(), log.clone());
+                    tokio::spawn(async move {
+                        if Instant::now() < *state.lock().unwrap() {
+                            return; // refused: the connection is dropped
+                        }
+                        let mut buffer = Vec::new();
+                        let mut chunk = [0u8; 8192];
+                        let (head_end, content_length) = loop {
+                            let n = stream.read(&mut chunk).await.unwrap_or(0);
+                            if n == 0 {
+                                return;
+                            }
+                            buffer.extend_from_slice(&chunk[..n]);
+                            if let Some(at) = buffer.windows(4).position(|w| w == b"\r\n\r\n") {
+                                let head = String::from_utf8_lossy(&buffer[..at]).to_lowercase();
+                                let length = head
+                                    .lines()
+                                    .find_map(|line| line.strip_prefix("content-length:"))
+                                    .and_then(|value| value.trim().parse::<usize>().ok());
+                                break (at + 4, length);
+                            }
+                        };
+                        let head = String::from_utf8_lossy(&buffer[..head_end]).to_string();
+                        loop {
+                            let body = &buffer[head_end..];
+                            let done = match content_length {
+                                Some(length) => body.len() >= length,
+                                None => head.starts_with("GET") || body.ends_with(b"0\r\n\r\n"),
+                            };
+                            if done {
+                                break;
+                            }
+                            let n = stream.read(&mut chunk).await.unwrap_or(0);
+                            if n == 0 {
+                                break;
+                            }
+                            buffer.extend_from_slice(&chunk[..n]);
+                        }
+                        let body = &buffer[head_end..];
+                        let reply = |text: &str| {
+                            format!(
+                                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                                text.len(),
+                                text
+                            )
+                        };
+                        if head.starts_with("GET") {
+                            let _ = stream.write_all(reply("{}").as_bytes()).await;
+                            return;
+                        }
+                        if body.windows(POISON.len()).any(|w| w == POISON) {
+                            log.lock().unwrap().push("poison".to_string());
+                            *state.lock().unwrap() = Instant::now() + down_for;
+                            return; // the process dies mid-request
+                        }
+                        let batched = String::from_utf8_lossy(body).contains("\"batch\":true");
+                        let text = if batched {
+                            let count = String::from_utf8_lossy(body).matches("name=\"images\"").count();
+                            let results = vec!["{\"faces\":[]}"; count].join(",");
+                            format!("{{\"results\":[{results}]}}")
+                        } else {
+                            "{\"faces\":[]}".to_string()
+                        };
+                        log.lock().unwrap().push(if batched { "batch" } else { "single" }.to_string());
+                        let _ = stream.write_all(reply(&text).as_bytes()).await;
+                    });
+                }
+            });
+            Self { url: format!("http://127.0.0.1:{port}"), down_until, sent }
+        }
+
+        fn is_up(&self) -> bool {
+            Instant::now() >= *self.down_until.lock().unwrap()
+        }
+    }
+
+    fn child(id: &str, bytes: &[u8]) -> Task {
+        Task {
+            id: format!("{id}:face"),
+            task_type: "face".to_string(),
+            payload: serde_json::json!({ "bytes": String::from_utf8_lossy(bytes) }),
+        }
+    }
+
+    /// One pass of the model-queue loop for the `face` queue, after the
+    /// claim and up to the settling of the results.
+    async fn one_pass(queue: &TaskQueue, client: &PhotoIndexAiClient) -> usize {
+        let batch = queue.claim_many("tasks:face", "w", 60, 128).unwrap();
+        let prepared: Vec<PreparedPhotoTask> = batch
+            .iter()
+            .enumerate()
+            .map(|(index, task)| PreparedPhotoTask {
+                batch_index: index,
+                task_id: task.id.clone(),
+                context: PhotoIndexTaskContext {
+                    task_id: task.id.clone(),
+                    asset_id: index as i64,
+                    file_uuid: task.id.clone(),
+                    filename: format!("{}.jpg", task.id),
+                    media_type: "image".to_string(),
+                    extension: "jpg".to_string(),
+                    ino: None,
+                    size: None,
+                    modified_at: None,
+                },
+                inputs: vec![PhotoAnalyzeInput {
+                    frame_ms: None,
+                    bytes: task.payload["bytes"].as_str().unwrap().as_bytes().to_vec(),
+                }],
+            })
+            .collect();
+        let mut batch_input_supported = true;
+        let round =
+            analyze_prepared_photo_tasks(client, "face", &prepared, &mut batch_input_supported).await;
+        settle_photo_results(queue, client, "face", &batch, prepared, round).await;
+        batch.len()
+    }
+
+    #[tokio::test]
+    async fn an_input_that_kills_the_service_is_counted_and_the_rest_are_not() {
+        let service = FakeService::start(Duration::from_millis(700)).await;
+        let client = PhotoIndexAiClient::new(service.url.clone(), None).unwrap();
+        let store = Arc::new(TaskQueueStore::new_in_memory().unwrap());
+        let queue = TaskQueue::new(store.clone());
+
+        let names = ["p1", "p2", "p3", "p4"];
+        for name in names {
+            let parent = Task {
+                id: name.to_string(),
+                task_type: "photo_index".to_string(),
+                payload: serde_json::json!({}),
+            };
+            store.enqueue("tasks:photo_index", &parent).unwrap();
+        }
+        let parents = store.claim_many("tasks:photo_index", "parent", 60, 10).unwrap();
+        assert_eq!(parents.len(), 4);
+        for name in names {
+            let bytes: &[u8] = if name == "p2" { POISON } else { b"fine-image" };
+            store
+                .spawn_children(name, &[("tasks:face".to_string(), child(name, bytes))])
+                .unwrap();
+        }
+
+        let mut passes = 0;
+        while store.status_and_attempts_for_tests("p2:face").is_some() && passes < 12 {
+            passes += 1;
+            while !service.is_up() {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            store.make_pending_claimable_for_tests();
+            one_pass(&queue, &client).await;
+        }
+
+        assert!(
+            passes <= DEFAULT_MAX_ATTEMPTS as usize,
+            "the killing input was handed out {passes} times; it must reach its parent within {DEFAULT_MAX_ATTEMPTS}"
+        );
+        assert!(
+            store.status_and_attempts_for_tests("p2:face").is_none(),
+            "the killing input is still queued"
+        );
+        let poisoned = store.child_results("p2").unwrap();
+        assert_eq!(poisoned.len(), 1, "{poisoned:?}");
+        assert!(poisoned[0].1.contains("error"), "{poisoned:?}");
+        // Behind the killing input, the others wait only until it is spent:
+        // one more pass takes them.
+        store.make_pending_claimable_for_tests();
+        one_pass(&queue, &client).await;
+        for name in ["p1", "p3", "p4"] {
+            let results = store.child_results(name).unwrap();
+            assert_eq!(results.len(), 1, "{name} did not finish: {results:?}");
+            assert!(!results[0].1.contains("error"), "{name}: {results:?}");
+        }
+    }
+
+    /// The fix's other half: a task that was never sent (the service was
+    /// down when its turn came) gets its attempt back, however long the
+    /// service stays down.
+    #[tokio::test]
+    async fn tasks_that_were_never_sent_keep_their_attempts() {
+        // A service that never comes back within the test.
+        let service = FakeService::start(Duration::from_secs(3600)).await;
+        *service.down_until.lock().unwrap() = Instant::now() + Duration::from_secs(3600);
+        let client = PhotoIndexAiClient::new(service.url.clone(), None).unwrap();
+        let store = Arc::new(TaskQueueStore::new_in_memory().unwrap());
+        let queue = TaskQueue::new(store.clone());
+        store
+            .enqueue(
+                "tasks:photo_index",
+                &Task { id: "p".to_string(), task_type: "photo_index".to_string(), payload: serde_json::json!({}) },
+            )
+            .unwrap();
+        store.claim_many("tasks:photo_index", "parent", 60, 1).unwrap();
+        store
+            .spawn_children("p", &[("tasks:face".to_string(), child("p", b"fine-image"))])
+            .unwrap();
+        for _ in 0..(DEFAULT_MAX_ATTEMPTS as usize + 2) {
+            store.make_pending_claimable_for_tests();
+            assert_eq!(one_pass(&queue, &client).await, 1);
+            let (status, attempts) = store.status_and_attempts_for_tests("p:face").unwrap();
+            assert_eq!((status.as_str(), attempts), ("pending", 0));
+        }
+        assert!(service.sent.lock().unwrap().is_empty());
     }
 }
