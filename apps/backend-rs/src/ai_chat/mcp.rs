@@ -265,8 +265,12 @@ impl McpServerSpec {
     }
 
     fn to_value(&self) -> Value {
-        let allow_tools = self.allow_tools.iter().cloned().collect::<Vec<_>>();
-        let deny_tools = self.deny_tools.iter().cloned().collect::<Vec<_>>();
+        // Sorted: this value goes into `config_signature`, and a set walks in
+        // a different order each time it is built (SE-32).
+        let mut allow_tools = self.allow_tools.iter().cloned().collect::<Vec<_>>();
+        allow_tools.sort();
+        let mut deny_tools = self.deny_tools.iter().cloned().collect::<Vec<_>>();
+        deny_tools.sort();
         let mut auto_approve = self.auto_approve.iter().cloned().collect::<Vec<_>>();
         auto_approve.sort();
         json!({
@@ -890,6 +894,30 @@ fn mcp_approval_key(mapping: &McpToolMapping) -> String {
     format!("mcp_call:{}/{}", mapping.server, mapping.tool)
 }
 
+/// What the click runs is what the card named (security-review-2026-10-12.md
+/// SE-32). The card carries the public name, but the name table is built
+/// again (restart, config change, a server that did not answer), and a name
+/// can come to mean another server's tool. The card's server, tool and
+/// "always allow" key are compared with what the name means now; anything
+/// that differs, or that the card does not say, runs nothing.
+fn card_matches_mapping(card: &Value, mapping: &McpToolMapping) -> Result<(), String> {
+    let target = card.get("target");
+    let named = |key: &str| target.and_then(|target| target.get(key)).and_then(Value::as_str);
+    let same = named("server") == Some(mapping.server.as_str())
+        && named("tool") == Some(mapping.tool.as_str())
+        && card.get("approval_key").and_then(Value::as_str) == Some(mcp_approval_key(mapping).as_str());
+    if same {
+        return Ok(());
+    }
+    Err(format!(
+        "承認したカードの MCP の呼び出し先 ({}/{}) と、今この公開名が指す先 ({}/{}) が違うので、実行しません。もう一度呼び出しからやり直してください。",
+        named("server").unwrap_or("?"),
+        named("tool").unwrap_or("?"),
+        mapping.server,
+        mapping.tool,
+    ))
+}
+
 /// How much of an MCP call's arguments the card shows.
 const MCP_CARD_ARGUMENT_CHARS: usize = 20_000;
 
@@ -1094,58 +1122,19 @@ impl McpHost {
         let mut prompts = HashMap::new();
         let mut capabilities = HashMap::new();
         let mut errors = Vec::new();
-        for (server_name, spec) in &config {
+        let owners = plain_name_owners(&config);
+        // By name, not in the order the map happens to walk this time.
+        let mut ordered = config.iter().collect::<Vec<_>>();
+        ordered.sort_by(|a, b| a.0.cmp(b.0));
+        for (server_name, spec) in ordered {
             match self.discover_server(server_name, spec.clone()).await {
                 Ok(discovered) => {
                     resources.insert(server_name.clone(), discovered.resources);
                     resource_templates.insert(server_name.clone(), discovered.resource_templates);
                     prompts.insert(server_name.clone(), discovered.prompts);
                     capabilities.insert(server_name.clone(), discovered.capabilities);
-                    for mut tool in discovered.tools {
-                        let Some(mut name) = tool
-                            .get("name")
-                            .and_then(Value::as_str)
-                            .map(|s| s.to_string())
-                        else {
-                            continue;
-                        };
-                        let metadata = tool
-                            .get("mcp")
-                            .and_then(Value::as_object)
-                            .cloned()
-                            .unwrap_or_default();
-                        let mcp_tool = metadata
-                            .get("tool")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_string();
-                        if tool_map.contains_key(&name) {
-                            let suffix = duplicate_tool_suffix(server_name, &mcp_tool);
-                            name = format!("{name}__{suffix}");
-                            if let Some(obj) = tool.as_object_mut() {
-                                obj.insert("name".to_string(), Value::String(name.clone()));
-                            }
-                        }
-                        let mapping = McpToolMapping {
-                            server: metadata
-                                .get("server")
-                                .and_then(Value::as_str)
-                                .unwrap_or(server_name)
-                                .to_string(),
-                            tool: mcp_tool,
-                            kind: metadata
-                                .get("kind")
-                                .and_then(Value::as_str)
-                                .unwrap_or("tool")
-                                .to_string(),
-                            // Unsaid is asked (SC-19).
-                            require_approval: metadata
-                                .get("requires_approval")
-                                .and_then(Value::as_bool)
-                                .unwrap_or(true),
-                        };
-                        tool_map.insert(name, mapping);
-                        tools.push(tool);
+                    for tool in discovered.tools {
+                        register_discovered_tool(&mut tool_map, &mut tools, server_name, tool, &owners);
                     }
                 }
                 Err(error) => {
@@ -1325,6 +1314,7 @@ impl McpHost {
                     exposed_name,
                     tool_arguments,
                     operation.get("preview").cloned(),
+                    &operation,
                 )
                 .await;
         }
@@ -1528,8 +1518,10 @@ impl McpHost {
         exposed_name: &str,
         arguments: Value,
         preview: Option<Value>,
+        card: &Value,
     ) -> Result<Value, String> {
         let mapping = self.mapping_for_exposed_name(exposed_name).await?;
+        card_matches_mapping(card, &mapping)?;
         let result = self.execute_named_tool(&mapping, arguments).await?;
         let content = result.content.clone();
         let sources = result.sources.clone();
@@ -1557,6 +1549,63 @@ impl McpHost {
             }
         }))
     }
+}
+
+/// Which server's tools keep a plain public name (SE-32). Public names are
+/// `mcp__<safe server>__<safe tool>`, and two configured servers can have the
+/// same `<safe server>` ("メール" and "カレンダー" are both "server"). Of
+/// those the one with the smallest configured name owns the plain names; the
+/// others always get a suffix, whether or not the owner answered this time.
+fn plain_name_owners(config: &HashMap<String, Value>) -> HashMap<String, String> {
+    let mut owners: HashMap<String, String> = HashMap::new();
+    for server_name in config.keys() {
+        let safe = safe_name_with_fallback(server_name, "server");
+        match owners.get(&safe) {
+            Some(owner) if owner <= server_name => {}
+            _ => {
+                owners.insert(safe, server_name.clone());
+            }
+        }
+    }
+    owners
+}
+
+/// One discovered tool into the name table. A tool whose public name is
+/// taken, or whose server does not own its plain names, gets the suffix.
+fn register_discovered_tool(
+    tool_map: &mut HashMap<String, McpToolMapping>,
+    tools: &mut Vec<Value>,
+    server_name: &str,
+    mut tool: Value,
+    owners: &HashMap<String, String>,
+) {
+    let Some(mut name) = tool.get("name").and_then(Value::as_str).map(|s| s.to_string()) else {
+        return;
+    };
+    let metadata = tool.get("mcp").and_then(Value::as_object).cloned().unwrap_or_default();
+    let mcp_tool = metadata.get("tool").and_then(Value::as_str).unwrap_or("").to_string();
+    let owns_plain = owners
+        .get(&safe_name_with_fallback(server_name, "server"))
+        .is_none_or(|owner| owner == server_name);
+    if !owns_plain || tool_map.contains_key(&name) {
+        let suffix = duplicate_tool_suffix(server_name, &mcp_tool);
+        name = format!("{name}__{suffix}");
+        if let Some(obj) = tool.as_object_mut() {
+            obj.insert("name".to_string(), Value::String(name.clone()));
+        }
+    }
+    let mapping = McpToolMapping {
+        server: metadata.get("server").and_then(Value::as_str).unwrap_or(server_name).to_string(),
+        tool: mcp_tool,
+        kind: metadata.get("kind").and_then(Value::as_str).unwrap_or("tool").to_string(),
+        // Unsaid is asked (SC-19).
+        require_approval: metadata
+            .get("requires_approval")
+            .and_then(Value::as_bool)
+            .unwrap_or(true),
+    };
+    tool_map.insert(name, mapping);
+    tools.push(tool);
 }
 
 #[derive(Debug, Clone)]
@@ -1803,6 +1852,116 @@ mod card_tests {
         let shown = mcp_arguments_for_card(&json!({"body": "y".repeat(MCP_CARD_ARGUMENT_CHARS * 2)}));
         assert!(shown.chars().count() < MCP_CARD_ARGUMENT_CHARS + 100);
         assert!(shown.contains("文字は表示していません"), "{}", &shown[shown.len() - 80..]);
+    }
+
+    /// A refresh that had settled, the way `execute_operation` finds it: the
+    /// cache is fresh, so no server is started.
+    async fn host_with(tool_map: Vec<(&str, McpToolMapping)>) -> McpHost {
+        crate::common::env::set_for_test("AI_MCP_ENABLED", None);
+        crate::common::env::set_for_test("AI_MCP_CONFIG_PATH", None);
+        crate::common::env::set_for_test("AI_MCP_SERVERS_JSON", None);
+        crate::common::env::set_for_test("AI_MCP_ROOTS_JSON", None);
+        crate::common::env::set_for_test("AI_MCP_CONFIG_JSON", Some("{}"));
+        let host = McpHost::new();
+        {
+            let mut state = host.state.lock().await;
+            state.cache_signature = McpHost::config_signature(&host.load_config());
+            state.cache_expires_at = Some(Instant::now() + Duration::from_secs(3600));
+            state.tool_map = tool_map
+                .into_iter()
+                .map(|(name, mapping)| (name.to_string(), mapping))
+                .collect();
+        }
+        host
+    }
+
+    /// security-review-2026-10-12.md SE-32: the card names a server and a
+    /// tool, and that is what the click runs. A public name that the name
+    /// table has since given to another server's tool (the table is built
+    /// again on a restart, a config change, a server that did not answer)
+    /// runs nothing: the arguments the user read were for the card's server.
+    #[tokio::test]
+    async fn a_card_runs_the_server_it_names_not_what_its_public_name_became() {
+        let card = mcp_pending_operation("op", "mcp__server__send", &mapping("メール", "send"), json!({"q": "x"}));
+        // The name now belongs to the other server.
+        let host = host_with(vec![("mcp__server__send", mapping("カレンダー", "send"))]).await;
+        let error = host.execute_operation(card.clone()).await.unwrap_err();
+        assert!(error.contains("カード"), "{error}");
+        assert!(!error.contains("is disabled or invalid"), "it reached the other server: {error}");
+        // Same server, another tool under that name.
+        let host = host_with(vec![("mcp__server__send", mapping("メール", "delete"))]).await;
+        let error = host.execute_operation(card.clone()).await.unwrap_err();
+        assert!(error.contains("カード"), "{error}");
+        // The name is gone: nothing runs either.
+        let host = host_with(vec![]).await;
+        assert!(host.execute_operation(card.clone()).await.is_err());
+        // Where the name still means the card's server and tool, the call is
+        // made (here it stops at the missing definition, before any process).
+        let host = host_with(vec![("mcp__server__send", mapping("メール", "send"))]).await;
+        let error = host.execute_operation(card.clone()).await.unwrap_err();
+        assert!(error.contains("is disabled or invalid"), "{error}");
+        // A card that does not say what it was made for runs nothing.
+        for key in ["server", "tool"] {
+            let mut bare = card.clone();
+            bare["target"].as_object_mut().unwrap().remove(key);
+            let error = host.execute_operation(bare).await.unwrap_err();
+            assert!(error.contains("カード"), "{key}: {error}");
+        }
+        let mut other_key = card.clone();
+        other_key["approval_key"] = json!("mcp_call:カレンダー/send");
+        assert!(host.execute_operation(other_key).await.unwrap_err().contains("カード"));
+    }
+
+    /// SE-32: the public names do not depend on the order the servers are
+    /// walked or the tools are listed in. Servers whose names become the same
+    /// identifier are told apart by their configured names, so one that did
+    /// not answer this time does not hand its plain name to the other.
+    #[test]
+    fn public_names_do_not_depend_on_order() {
+        assert_eq!(safe_name_with_fallback("メール", "server"), "server");
+        assert_eq!(safe_name_with_fallback("カレンダー", "server"), "server");
+        let config = extract_servers(&json!({"mcpServers": {
+            "メール": {"command": "x"}, "カレンダー": {"command": "x"}, "my-mail": {"command": "x"}, "my.mail": {"command": "x"}, "fs": {"command": "x"}
+        }}));
+        let owners = plain_name_owners(&config);
+        let names = ["メール", "カレンダー"];
+        let (first, second) = if names[0] < names[1] { (names[0], names[1]) } else { (names[1], names[0]) };
+        assert_eq!(owners["server"], first);
+        assert_eq!(owners["my_mail"], "my-mail");
+        assert_eq!(owners["fs"], "fs");
+        let tool = |server: &str| json!({
+            "name": "mcp__server__echo",
+            "mcp": {"server": server, "tool": "echo", "kind": "tool", "requires_approval": true},
+        });
+        for walked in [["メール", "カレンダー"], ["カレンダー", "メール"]] {
+            let (mut tools, mut map) = (Vec::new(), HashMap::new());
+            for server in walked {
+                register_discovered_tool(&mut map, &mut tools, server, tool(server), &owners);
+            }
+            assert_eq!(map["mcp__server__echo"].server, first);
+            assert_eq!(map.len(), 2, "{map:?}");
+        }
+        // The owner not answering leaves its name unclaimed: the other one
+        // does not take it.
+        let (mut tools, mut map) = (Vec::new(), HashMap::new());
+        register_discovered_tool(&mut map, &mut tools, second, tool(second), &owners);
+        assert!(!map.contains_key("mcp__server__echo"), "{map:?}");
+        assert_eq!(map.len(), 1);
+    }
+
+    /// SE-32: the signature of a configuration is the same from one read to
+    /// the next, so the cache is not rebuilt (and the names not handed out
+    /// again) for nothing.
+    #[test]
+    fn the_signature_does_not_move_with_the_set_order() {
+        let raw = json!({"mcpServers": {
+            "a": {"command": "x", "allowTools": ["t1", "t2", "t3", "t4"], "denyTools": ["u1", "u2", "u3"]},
+            "b": {"command": "x"}
+        }});
+        let signatures = (0..64)
+            .map(|_| McpHost::config_signature(&extract_servers(&raw)))
+            .collect::<HashSet<_>>();
+        assert_eq!(signatures.len(), 1);
     }
 
     /// security-review-2026-10-06.md SR-66: "always allow" on one MCP tool

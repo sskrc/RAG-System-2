@@ -20,9 +20,9 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 | high | 0 | — |
 | medium | 1 | 確定。人物の名前の可視性、チャットの Mermaid の外部画像 |
 | low | 4 | 確定。共有とパスの漏れ、資材の参照、ビューアの解析 3 件 (EAGLE・KiCad・VCD) |
-| 要確認 | 27 | needs_validation。深刻度は付けていない |
+| 要確認 | 26 | needs_validation。深刻度は付けていない |
 
-未修正は 32 件。ほかに、反証したもの 2 件がある (末尾の節)。
+未修正は 31 件。ほかに、反証したもの 2 件がある (末尾の節)。
 
 確定は、サンドボックスで判定の式・SQL・ビューアの解析関数を動かして、起きることを観測したものだけ。
 手掛かり (needs_validation) は深刻度を付けていない。ソースでは欠陥と読めるが、決め手が手元の外 (Rust の実行・配備の設定・ブラウザ・上流の挙動) にあるもの。
@@ -120,16 +120,6 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 - 決め手 (手元で確かめられなかったこと):
   - この実行では cargo test が承認されておらず、サンドボックスの rustc でも crate を組めない。
   - ソースは「共有・公開ページは作成者の権限で動く」と明記する (shares.rs:126・1449、pages.rs:445、docs/sharing.md:32) が、作成者が管理者のときに管理者の素通しまで匿名の訪問者に渡すかは書いていない。
-
-### SE-32 MCP 呼び出しのカードは承認した (サーバー, ツール) に結び付かず、実行時に公開名 exposed_name を引き直すため、別のサーバーの同名ツールがカードの引数のまま動き得る
-
-- 領域: AI チャット
-- 経路: `apps/backend-rs/src/ai_chat/tools.rs:1042` → `apps/backend-rs/src/ai_chat/mcp.rs:1493`
-- 根: 承認時の実行器 (McpHost::execute_operation → execute_mcp_call) が、カードに固定した target.server/target.tool と approval_key ではなく、可変な名前表 (exposed_name → McpToolMapping) を引き直して実行し、両者を照合しない。
-- 決め手 (手元で確かめられなかったこと):
-  - Rust ツールチェインが使えない: sbx-run 内の rustc は rustup のシムだけで「rustup could not choose a version of rustc to run」で止まり (agents/f01/artifacts/rustc-probe-f01.txt)、cargo のビルドは承認されていない。
-  - std の HashMap/HashSet が load_config のたびに RandomState の鍵を替え、2 サーバーの反復順 (と allow_tools の並び、つまり config_signature) が同じプロセス内で変わることは Rust の実行時の事実で、ここでは観測していない。
-  - 実害には、safe_name_with_fallback の後で同じ識別子になるサーバー名が 2 つ以上あり、同名のツールを持つか、両方が resources/prompts を出す設定が要る。
 
 ### SE-33 確認待ちの読み取り・委任のカードを承認した結果が、カードが名指しした行ではなく、続きのターンの request.model_id の行のモデルに渡る
 
