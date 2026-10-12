@@ -58,11 +58,20 @@ impl std::fmt::Display for PathTooLong {
 
 impl std::error::Error for PathTooLong {}
 
+/// Whether a name may not hold `c`: a path separator, a control character, or
+/// U+FFFE and U+FFFF. Those two are not XML 1.0 characters, so a name with one
+/// made every WebDAV listing of its folder unreadable to a conforming parser
+/// (security-review-2026-10-12.md SE-75). The one test, for the names that
+/// are refused and for those a remote listing has to rewrite.
+pub fn is_forbidden_name_char(c: char) -> bool {
+    c == '/' || c == '\\' || c.is_control() || matches!(c, '\u{FFFE}' | '\u{FFFF}')
+}
+
 /// Reject names that are not a single, plain path component.
 ///
 /// Rejected: empty / whitespace-only names, `.`, `..`, anything containing
-/// `/`, `\`, NUL or other control characters, and names longer than
-/// [`MAX_COMPONENT_BYTES`]. The error message is safe to return to clients.
+/// `/`, `\`, NUL or other control characters, U+FFFE and U+FFFF, and names
+/// longer than [`MAX_COMPONENT_BYTES`]. The error message is safe to return to clients.
 pub fn validate_component_name(name: &str) -> Result<(), String> {
     if name.trim().is_empty() {
         return Err("Invalid name: empty".to_string());
@@ -75,12 +84,9 @@ pub fn validate_component_name(name: &str) -> Result<(), String> {
             "Invalid name: longer than {MAX_COMPONENT_BYTES} bytes"
         ));
     }
-    if name
-        .chars()
-        .any(|c| c == '/' || c == '\\' || c.is_control())
-    {
+    if name.chars().any(is_forbidden_name_char) {
         return Err(format!(
-            "Invalid name '{}': contains a path separator or control character",
+            "Invalid name '{}': contains a path separator, a control character or a non-character",
             name.escape_debug()
         ));
     }
@@ -111,6 +117,7 @@ mod tests {
     fn rejects_traversal_and_separators() {
         for name in [
             "", "   ", ".", "..", "a/b", "/abs", "a\\b", "..\\x", "nul\0byte", "line\nbreak",
+            "xml\u{FFFE}", "xml\u{FFFF}", "\u{FFFE}",
         ] {
             assert!(validate_component_name(name).is_err(), "{name:?}");
         }

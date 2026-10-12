@@ -1879,7 +1879,7 @@ fn display_name(name: &str, id: &str) -> String {
     let suffix = format!(" ({suffix})");
     let mut shown: String = name
         .chars()
-        .map(|c| if c == '/' || c == '\\' || c.is_control() { '_' } else { c })
+        .map(|c| if crate::common::names::is_forbidden_name_char(c) { '_' } else { c })
         .collect();
     if shown.trim().is_empty() || shown == "." || shown == ".." {
         shown = "_".to_string();

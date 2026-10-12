@@ -125,13 +125,42 @@ fn dav_status_line(status: StatusCode) -> &'static str {
     }
 }
 
+/// A character XML 1.0 allows in a document (Char, production 2). The rest of
+/// the control characters, U+FFFE and U+FFFF make a conforming parser refuse
+/// the whole document (security-review-2026-10-12.md SE-75).
+fn is_xml_char(c: char) -> bool {
+    matches!(c, '\t' | '\n' | '\r' | '\u{20}'..='\u{D7FF}' | '\u{E000}'..='\u{FFFD}' | '\u{10000}'..='\u{10FFFF}')
+}
+
+/// Text and attribute values for the multistatus. A character outside XML's
+/// Char is written as U+FFFD: it cannot be written any way, and a name or a
+/// stored value with one must not make the listing of its folder unreadable.
 fn xml_escape(value: &str) -> String {
-    value
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&apos;")
+    let mut out = String::with_capacity(value.len());
+    for c in value.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            c if is_xml_char(c) => out.push(c),
+            _ => out.push('\u{FFFD}'),
+        }
+    }
+    out
+}
+
+/// Whether a parsed fragment holds a processing instruction whose target is
+/// `xml` in any case: the one name XML reserves, and one a conforming parser
+/// refuses anywhere but the first bytes of a document. roxmltree takes all
+/// but `<?xml ` (SE-75), so a value with one was written into the multistatus
+/// as markup.
+fn has_reserved_pi(doc: &Document<'_>) -> bool {
+    doc.descendants().any(|node| {
+        node.pi()
+            .is_some_and(|pi| pi.target.eq_ignore_ascii_case("xml"))
+    })
 }
 
 fn xml_namespace_prefix(namespace: &str) -> String {
@@ -496,6 +525,12 @@ fn parse_proppatch_request(
     };
 
     let doc = parse_body_xml(&xml)?;
+    if has_reserved_pi(&doc) {
+        return Err(DavError::new(
+            StatusCode::BAD_REQUEST,
+            "A property value cannot hold an xml processing instruction",
+        ));
+    }
 
     let root = doc.root_element();
     if root.tag_name().name() != "propertyupdate" || root.tag_name().namespace() != Some(DAV_NS) {
@@ -614,7 +649,9 @@ fn parse_dead_prop_xattr_key(key: &str) -> Option<DavQName> {
     let (namespace, local_name) = raw.split_once('|')?;
     let namespace = percent_decode(namespace).ok()?;
     let local_name = percent_decode(local_name).ok()?;
-    if !is_ncname(&local_name) {
+    // The namespace is written into an `xmlns` attribute; one with a
+    // character XML cannot hold is not listed (SE-75).
+    if !is_ncname(&local_name) || !namespace.chars().all(is_xml_char) {
         return None;
     }
     let namespace = if namespace.is_empty() {
@@ -1389,7 +1426,8 @@ fn dead_properties_for_inode(inode: &Inode) -> Vec<(DavQName, PropertyValue)> {
 fn is_well_formed_fragment(xml: &str) -> bool {
     use crate::common::xml_depth::{nesting_within, MAX_XML_NESTING};
     let wrapped = format!("<fragment>{xml}</fragment>");
-    nesting_within(&wrapped, MAX_XML_NESTING) && Document::parse(&wrapped).is_ok()
+    nesting_within(&wrapped, MAX_XML_NESTING)
+        && Document::parse(&wrapped).is_ok_and(|doc| !has_reserved_pi(&doc))
 }
 
 /// Dead properties are xattrs, held to the limits FUSE's setxattr applies
@@ -2843,6 +2881,130 @@ mod tests {
             .insert(format!("{DEAD_PROP_XATTR_PREFIX}urn%3Ax|deep"), stored_deep.clone().into_bytes());
         let props = dead_properties_for_inode(&inode);
         assert!(matches!(&props[0].1, PropertyValue::Text(text) if *text == stored_deep));
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    /// SE-75: a PROPFIND answer has to stay well-formed XML whatever the
+    /// names and values in it are. A name with U+FFFE (one made before it was
+    /// refused), a stored value with a control character and a processing
+    /// instruction called `xml` each made the whole listing unreadable to a
+    /// conforming parser.
+    #[tokio::test]
+    async fn a_propfind_answer_is_well_formed_whatever_the_names_and_values() {
+        use crate::common::metadata::ROOT_INODE;
+        let (state, pool) = crate::api::test_support::test_state_with_pool();
+        let source = pool.join("upload");
+        std::fs::write(&source, b"note").unwrap();
+        let import = |name: &str| {
+            state
+                .metadata
+                .import_file(ROOT_INODE, name, &source, 0, 0, 0o644, Acl::default(), None)
+                .unwrap()
+        };
+        let bad_name = import("b\u{FFFE}.txt");
+        let _ = import("note.txt");
+        let send = |method: &'static [u8], path: &'static str, depth: &'static str, body: String| {
+            let mut headers = HeaderMap::new();
+            headers.insert("X-User-ID", "0".parse().unwrap());
+            headers.insert("depth", depth.parse().unwrap());
+            let state = state.clone();
+            async move {
+                let response = handle(
+                    Method::from_bytes(method).unwrap(),
+                    path.parse().unwrap(),
+                    headers,
+                    State(state),
+                    Body::from(body),
+                )
+                .await;
+                let status = response.status();
+                let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+                (status, String::from_utf8_lossy(&bytes).into_owned())
+            }
+        };
+        let well_formed = |body: &str| {
+            Document::parse(body).unwrap_or_else(|e| panic!("{e}\n{body}"));
+        };
+
+        // (1) A name outside XML's Char is listed with a replacement.
+        let (status, body) = send(b"PROPFIND", "/dav/", "1", String::new()).await;
+        assert_eq!(status.as_u16(), 207);
+        well_formed(&body);
+        assert!(body.contains("b\u{FFFD}.txt"), "{body}");
+        let _ = bad_name;
+
+        // (2) A processing instruction called xml, in any case, is refused
+        // by PROPPATCH and listed as text when it is stored some other way.
+        for pi in ["<?xml?>", "<?XML x?>", "<?Xml version=\"1.0\"?>"] {
+            let patch = format!(
+                r#"<D:propertyupdate xmlns:D="DAV:"><D:set><D:prop><Z:p xmlns:Z="urn:z">{pi}</Z:p></D:prop></D:set></D:propertyupdate>"#
+            );
+            let (status, _) = send(b"PROPPATCH", "/dav/note.txt", "0", patch).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{pi}");
+            assert!(!is_well_formed_fragment(pi), "{pi}");
+        }
+        let mut inode = sample_inode();
+        let name = DavQName::new(Some("urn:z"), "p");
+        inode.xattrs.insert(dead_prop_xattr_key(&name), b"<?XML x?>".to_vec());
+        assert_eq!(
+            dead_properties_for_inode(&inode),
+            vec![(name, PropertyValue::Text("<?XML x?>".to_string()))]
+        );
+        // Other instructions are still markup; a character XML cannot hold
+        // is refused wherever it sits in a fragment.
+        assert!(is_well_formed_fragment("<?target data?>"));
+        for bad in ["<!--a\u{1}b-->", "<?t a\u{1}b?>", "<a b=\"\u{1}\"/>", "<a>\u{FFFE}</a>", "\u{0}"] {
+            assert!(!is_well_formed_fragment(bad), "{bad:?}");
+        }
+
+        // (3) A stored value with a control character is text with the
+        // character replaced; a namespace with one is not listed at all.
+        let ns = state.metadata.lookup(ROOT_INODE, "note.txt").unwrap().unwrap();
+        let mut note = (*state.metadata.get_inode(ns).unwrap().unwrap()).clone();
+        note.xattrs.insert(format!("{DEAD_PROP_XATTR_PREFIX}urn%3Aa|y"), b"a\x01b\xef\xbf\xbe".to_vec());
+        note.xattrs.insert(format!("{DEAD_PROP_XATTR_PREFIX}%01|x"), b"v".to_vec());
+        assert!(!xattr_name_allowed(&format!("{DEAD_PROP_XATTR_PREFIX}%01|x")));
+        assert!(!xattr_name_allowed(&format!("{DEAD_PROP_XATTR_PREFIX}a%EF%BF%BF|x")));
+        assert!(xattr_name_allowed(&format!("{DEAD_PROP_XATTR_PREFIX}urn%3Aa|y")));
+        let mut out = String::new();
+        append_propfind_response(
+            &mut out,
+            &Arc::new(note),
+            &["note.txt".to_string()],
+            &PropfindMode::AllProp { include: vec![] },
+            false,
+        );
+        well_formed(&format!(r#"<D:multistatus xmlns:D="DAV:">{out}</D:multistatus>"#));
+        assert!(!out.contains('\u{1}') && !out.contains('\u{FFFE}'), "{out}");
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    /// SE-75: the escape for text and attribute values puts U+FFFD where a
+    /// character is not one XML 1.0 allows, and keeps the rest.
+    #[test]
+    fn the_xml_escape_replaces_what_xml_does_not_allow() {
+        assert_eq!(xml_escape("a\u{0}b\u{1}c\u{8}\u{B}\u{C}\u{E}\u{1F}\u{FFFE}\u{FFFF}"), "a\u{FFFD}b\u{FFFD}c\u{FFFD}\u{FFFD}\u{FFFD}\u{FFFD}\u{FFFD}\u{FFFD}\u{FFFD}");
+        assert_eq!(xml_escape("t\tn\nr\r \u{D7FF}\u{E000}\u{FFFD}\u{10000}\u{10FFFF}\u{FDD0}"), "t\tn\nr\r \u{D7FF}\u{E000}\u{FFFD}\u{10000}\u{10FFFF}\u{FDD0}");
+        assert_eq!(xml_escape("<&>\"'"), "&lt;&amp;&gt;&quot;&apos;");
+    }
+
+    /// SE-75: and a name with U+FFFE or U+FFFF cannot be made through WebDAV.
+    #[tokio::test]
+    async fn a_name_xml_cannot_hold_is_not_created_over_webdav() {
+        let (state, pool) = crate::api::test_support::test_state_with_pool();
+        for path in ["/dav/b%EF%BF%BE.txt", "/dav/b%EF%BF%BF.txt"] {
+            let mut headers = HeaderMap::new();
+            headers.insert("X-User-ID", "0".parse().unwrap());
+            let response = handle(
+                Method::PUT,
+                path.parse().unwrap(),
+                headers,
+                State(state.clone()),
+                Body::from("x"),
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{path}");
+        }
         let _ = std::fs::remove_dir_all(&pool);
     }
 
