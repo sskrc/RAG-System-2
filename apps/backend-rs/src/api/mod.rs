@@ -1783,7 +1783,12 @@ pub async fn auth_middleware(
         if let Some(refused) = refuse_cross_site_change(&req) {
             return Err(refused);
         }
-        return Ok(next.run(req).await);
+        // What outlives the request (a stream, the editor's socket) is held
+        // to authentication staying off (SE-30).
+        let binding = crate::common::no_auth::NoAuthBinding::now();
+        req.extensions_mut().insert(binding);
+        let response = next.run(req).await;
+        return Ok(auth::end_streams_with_no_auth(response, binding));
     }
 
     // Auth is enabled. Check if the path is auth-related to bypass the check.
@@ -2418,7 +2423,7 @@ mod auth_middleware_tests {
         );
         // SC-6: the no-auth branch asks for the host first.
         let no_auth = &middleware[middleware.find("if !auth_enabled {").unwrap()..];
-        let no_auth = &no_auth[..no_auth.find("return Ok(next.run(req).await);").unwrap()];
+        let no_auth = &no_auth[..no_auth.find("end_streams_with_no_auth").unwrap()];
         assert!(no_auth.find("util::host_is_this_site(req.headers())").unwrap() < no_auth.find("X-User-ID").unwrap());
     }
 
@@ -2518,6 +2523,80 @@ mod auth_middleware_tests {
         let info = open("/api/v1/internal/user/info", session_cookie_for(&state, 20_002, false)).await;
         assert_eq!(info.status(), StatusCode::OK);
         assert!(axum::body::to_bytes(info.into_body(), usize::MAX).await.is_ok());
+    }
+
+    /// SE-30: a stream opened with no sign-in ends when authentication is
+    /// turned on, the logs and the task queue among them: they went on
+    /// sending every user's rows to a tab that was the operator once. (The
+    /// flag is each test thread's own in the tests, common::no_auth.)
+    #[tokio::test]
+    async fn no_auth_stream_ends_when_authentication_is_turned_on() {
+        use futures::StreamExt;
+        let state = test_support::test_state();
+        let config = |enabled: bool| crate::common::config::Config {
+            auth_enabled: Some(enabled),
+            ..Default::default()
+        };
+        state.config_store.save(&config(false)).unwrap();
+        let open = |uri: &'static str| {
+            let request = Request::get(uri).body(Body::empty()).unwrap();
+            let router = build_router(state.clone());
+            async move { router.oneshot(request).await.unwrap() }
+        };
+        let ends_within = |body: Body, wait: std::time::Duration| async move {
+            let mut frames = body.into_data_stream();
+            tokio::time::timeout(wait, async { while frames.next().await.is_some() {} }).await.is_ok()
+        };
+
+        let mut readers = Vec::new();
+        for uri in ["/api/v1/internal/logs/events", "/api/v1/internal/tasks/events"] {
+            let response = open(uri).await;
+            assert_eq!(response.status(), StatusCode::OK, "{uri}");
+            let (_, body) = response.into_parts();
+            readers.push((uri, tokio::spawn(ends_within(body, std::time::Duration::from_secs(10)))));
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        for (uri, reader) in &readers {
+            assert!(!reader.is_finished(), "while authentication is off the stream stays: {uri}");
+        }
+
+        // What the settings do: save, publish the verdict, tell the streams.
+        // That update_config does the last two is looked at below.
+        let settings = include_str!("config.rs");
+        let verdict = settings.find("no_auth::set_auth_disabled(!cfg.auth_enabled").unwrap();
+        assert!(settings[verdict..].contains("announce_sessions_ended()"));
+        state.config_store.save(&config(true)).unwrap();
+        crate::common::no_auth::set_auth_disabled(false);
+        auth::announce_sessions_ended();
+        let plain = open("/api/v1/internal/user/info").await;
+        assert_eq!(plain.status(), StatusCode::UNAUTHORIZED, "authentication is on");
+        for (uri, reader) in readers {
+            assert!(reader.await.unwrap(), "the stream ended when authentication went on: {uri}");
+        }
+    }
+
+    /// SE-30: authentication that went on and off again since a stream opened
+    /// still ends it: the flag alone is off again by the next look.
+    #[tokio::test]
+    async fn no_auth_stream_does_not_come_back_with_the_switch() {
+        use futures::StreamExt;
+        let state = test_support::test_state();
+        state
+            .config_store
+            .save(&crate::common::config::Config { auth_enabled: Some(false), ..Default::default() })
+            .unwrap();
+        let request = Request::get("/api/v1/internal/logs/events").body(Body::empty()).unwrap();
+        let response = build_router(state.clone()).oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let (_, body) = response.into_parts();
+        crate::common::no_auth::set_auth_disabled(false);
+        crate::common::no_auth::set_auth_disabled(true);
+        let mut frames = body.into_data_stream();
+        let ended = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            while frames.next().await.is_some() {}
+        })
+        .await;
+        assert!(ended.is_ok(), "the stream was opened under an earlier no-auth period");
     }
 
     /// SC-33: only an admin logs a user out everywhere.

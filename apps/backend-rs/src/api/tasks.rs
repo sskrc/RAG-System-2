@@ -721,9 +721,14 @@ pub async fn task_events(
     if !is_admin {
         return (StatusCode::FORBIDDEN, "Admin only").into_response();
     }
+    let state_for_check = Arc::clone(&state);
 
+    // Asked again at every tick: a stream that outlives the caller's rights
+    // as an admin ends instead of going on sending every user's tasks
+    // (security-review-2026-10-12.md SE-30).
     let stream =
         tokio_stream::wrappers::IntervalStream::new(tokio::time::interval(Duration::from_secs(2)))
+            .take_while(move |_| state_for_check.is_admin_uid(uid))
             .map(move |_| {
                 let state = Arc::clone(&state);
                 async move {
@@ -747,6 +752,30 @@ pub async fn task_events(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// SE-30: the queue's stream asks again at every tick whether the caller
+    /// is an admin, and ends when it is not: it carries every user's tasks.
+    #[tokio::test]
+    async fn the_queue_stream_ends_when_its_caller_stops_being_an_admin() {
+        let state = crate::api::test_support::test_state();
+        let admin = 20_103;
+        state.oidc_admin_uids.grant(admin, u64::MAX);
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert("X-User-ID", admin.to_string().parse().unwrap());
+        let response = task_events(headers, State(state.clone())).await.into_response();
+        assert_eq!(response.status(), StatusCode::OK);
+        let mut frames = response.into_body().into_data_stream();
+        let first = tokio::time::timeout(Duration::from_secs(5), frames.next()).await.unwrap();
+        assert!(first.is_some(), "an admin's stream sends the queue");
+        state.oidc_admin_uids.revoke(admin);
+        let ended = tokio::time::timeout(Duration::from_secs(10), async {
+            while let Some(frame) = frames.next().await {
+                frame.unwrap();
+            }
+        })
+        .await;
+        assert!(ended.is_ok(), "the stream ended with the admin's rights");
+    }
 
     /// PA-36 / PA-95: a skipped ack leaves no record behind; a partial one
     /// is recorded as partial, anything else as ok.

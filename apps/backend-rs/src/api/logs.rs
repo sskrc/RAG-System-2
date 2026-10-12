@@ -90,14 +90,19 @@ pub async fn stream_logs(
     State(state): State<Arc<ApiState>>,
     Query(query): Query<LogQuery>,
 ) -> Sse<impl tokio_stream::Stream<Item = Result<Event, Infallible>>> {
-    let uid_filter = audit_uid_filter(&state, &headers);
     let last_id = Arc::new(Mutex::new(query.since_id));
     let stream =
         tokio_stream::wrappers::IntervalStream::new(tokio::time::interval(Duration::from_secs(1)))
             .then(move |_| {
                 let state = Arc::clone(&state);
                 let last_id = Arc::clone(&last_id);
+                let headers = headers.clone();
                 async move {
+                    // Asked at every tick, not once on connect: an admin's
+                    // stream that outlives the admin's rights does not go on
+                    // sending every user's rows (security-review-2026-10-12.md
+                    // SE-30).
+                    let uid_filter = audit_uid_filter(&state, &headers);
                     let since_id = *last_id.lock().await;
                     // Filtered in the query, so the rows a client may not see
                     // are never read and the cursor moves over its own.
@@ -191,6 +196,50 @@ mod tests {
             path: path.to_string(),
             status: 0,
             detail: None,
+        }
+    }
+
+    /// SE-30: the stream asks again at every tick whether the caller is an
+    /// admin. One that was when it opened, and is not any more, goes on
+    /// with its own rows only: a row of someone else's written after the
+    /// change does not reach it.
+    #[tokio::test]
+    async fn a_log_stream_asks_again_whether_its_caller_is_an_admin() {
+        use axum::response::IntoResponse;
+        let state = test_state();
+        let admin = 20_101;
+        state.oidc_admin_uids.grant(admin, u64::MAX);
+        let mut headers = HeaderMap::new();
+        headers.insert("X-User-ID", admin.to_string().parse().unwrap());
+        let response = stream_logs(headers, State(state.clone()), Query(LogQuery { limit: 50, since_id: None }))
+            .await
+            .into_response();
+        let mut frames = response.into_body().into_data_stream();
+        async fn next_frame(frames: &mut axum::body::BodyDataStream) -> String {
+            let step = tokio::time::timeout(Duration::from_secs(5), frames.next()).await;
+            String::from_utf8_lossy(&step.unwrap().unwrap().unwrap()).to_string()
+        }
+
+        state.metadata.log_audit(entry(20_102, "before-the-change")).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let mut seen = String::new();
+        while !seen.contains("before-the-change") {
+            assert!(std::time::Instant::now() < deadline, "an admin's stream sends another user's row");
+            seen = next_frame(&mut frames).await;
+        }
+
+        state.oidc_admin_uids.revoke(admin);
+        // A frame in flight may still carry the row written before; the one
+        // after the change must not carry this one.
+        state.metadata.log_audit(entry(20_102, "after-the-change")).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while state.metadata.get_audit_logs(10, None, None).unwrap().len() < 2 {
+            assert!(std::time::Instant::now() < deadline, "audit rows were not written");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        for _ in 0..4 {
+            let frame = next_frame(&mut frames).await;
+            assert!(!frame.contains("after-the-change"), "a stream of a user who is no admin: {frame}");
         }
     }
 

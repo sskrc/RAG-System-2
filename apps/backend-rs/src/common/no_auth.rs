@@ -26,9 +26,53 @@
 //! treated as *enabled*, which clears the flag — the same fail-closed direction
 //! the middleware itself takes.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+/// The flag and the count of the times it came back on. The process's, but in
+/// the tests each test's own thread's: the middleware writes the flag on
+/// every request, so tests that run side by side in one process would turn
+/// each other's no-auth mode off.
+#[cfg(not(test))]
+mod flag {
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-static AUTH_DISABLED: AtomicBool = AtomicBool::new(false);
+    static AUTH_DISABLED: AtomicBool = AtomicBool::new(false);
+    static ENABLED_AGAIN: AtomicU64 = AtomicU64::new(0);
+
+    pub fn swap_disabled(disabled: bool) -> bool {
+        AUTH_DISABLED.swap(disabled, Ordering::SeqCst)
+    }
+    pub fn disabled() -> bool {
+        AUTH_DISABLED.load(Ordering::SeqCst)
+    }
+    pub fn count_enabled_again() {
+        ENABLED_AGAIN.fetch_add(1, Ordering::SeqCst);
+    }
+    pub fn enabled_again() -> u64 {
+        ENABLED_AGAIN.load(Ordering::SeqCst)
+    }
+}
+
+#[cfg(test)]
+mod flag {
+    use std::cell::Cell;
+
+    thread_local! {
+        static AUTH_DISABLED: Cell<bool> = const { Cell::new(false) };
+        static ENABLED_AGAIN: Cell<u64> = const { Cell::new(0) };
+    }
+
+    pub fn swap_disabled(disabled: bool) -> bool {
+        AUTH_DISABLED.with(|flag| flag.replace(disabled))
+    }
+    pub fn disabled() -> bool {
+        AUTH_DISABLED.with(Cell::get)
+    }
+    pub fn count_enabled_again() {
+        ENABLED_AGAIN.with(|count| count.set(count.get() + 1));
+    }
+    pub fn enabled_again() -> u64 {
+        ENABLED_AGAIN.with(Cell::get)
+    }
+}
 
 /// The uid every request is attributed to while authentication is disabled.
 ///
@@ -45,12 +89,45 @@ pub fn uid() -> u32 {
 
 /// Record whether authentication is currently disabled.
 pub fn set_auth_disabled(disabled: bool) {
-    AUTH_DISABLED.store(disabled, Ordering::Relaxed);
+    // How many times authentication has come back on after being off. A long
+    // connection opened in no-auth mode keeps the number it was opened under
+    // (security-review-2026-10-12.md SE-30): the flag alone would not tell a
+    // stream that authentication went on and off again since it opened.
+    let was_disabled = flag::swap_disabled(disabled);
+    if was_disabled && !disabled {
+        flag::count_enabled_again();
+    }
+}
+
+/// What a connection opened without a sign-in is held to: it holds for as long
+/// as authentication stays off, and ends the moment it has been on
+/// (security-review-2026-10-12.md SE-30). Nothing else ends it: there is no
+/// session behind it, and a stream's caller was the operator by being nobody.
+#[derive(Clone, Copy, Debug)]
+pub struct NoAuthBinding {
+    enabled_again: u64,
+}
+
+impl NoAuthBinding {
+    /// The binding of a request that is being let through as the operator
+    /// now.
+    pub fn now() -> Self {
+        Self {
+            // Read before the flag is: a flip in between only ends the
+            // connection that much earlier.
+            enabled_again: flag::enabled_again(),
+        }
+    }
+
+    /// Whether authentication has stayed off since this was made.
+    pub fn still_holds(&self) -> bool {
+        auth_disabled() && flag::enabled_again() == self.enabled_again
+    }
 }
 
 /// Whether authentication is currently disabled.
 pub fn auth_disabled() -> bool {
-    AUTH_DISABLED.load(Ordering::Relaxed)
+    flag::disabled()
 }
 
 /// Whether the setup let this deployment run without a sign-in: the address
@@ -125,6 +202,25 @@ mod tests {
         assert!(!is_operator(1000));
 
         set_for_test("FS_NO_AUTH_UID", None);
+    }
+
+    /// SE-30: a binding holds while authentication stays off, and ends the
+    /// moment it has been on, even if it is off again by the time anyone
+    /// looks.
+    #[test]
+    fn a_binding_ends_when_authentication_has_been_on() {
+        let _lock = GUARD.lock().unwrap_or_else(|error| error.into_inner());
+        set_auth_disabled(true);
+        let binding = NoAuthBinding::now();
+        assert!(binding.still_holds());
+        set_auth_disabled(true);
+        assert!(binding.still_holds(), "off again changes nothing");
+        set_auth_disabled(false);
+        assert!(!binding.still_holds());
+        set_auth_disabled(true);
+        assert!(!binding.still_holds(), "off again is another period");
+        assert!(NoAuthBinding::now().still_holds());
+        set_auth_disabled(false);
     }
 
     /// `FS_NO_AUTH_UID=0` must not be honoured: it falls back to the default

@@ -1439,12 +1439,15 @@ async fn handle_editor_socket(
     snapshot: CollabSnapshot,
     mut broadcast_rx: broadcast::Receiver<CollabBroadcastEvent>,
     binding: Option<crate::api::auth::SessionBinding>,
+    no_auth: Option<crate::common::no_auth::NoAuthBinding>,
 ) {
     let (mut sender, mut receiver) = socket.split();
-    // No session (the no-auth mode, an internal caller): nothing to end it.
-    let mut session_ended: std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> = match binding {
-        Some(binding) => Box::pin(crate::api::auth::session_ended(state.clone(), binding)),
-        None => Box::pin(futures::future::pending()),
+    // No session and no no-auth mode (an internal caller): nothing to end it.
+    // Opened with no sign-in, it ends when authentication is turned on (SE-30).
+    let mut session_ended: std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> = match (binding, no_auth) {
+        (Some(binding), _) => Box::pin(crate::api::auth::session_ended(state.clone(), binding)),
+        (None, Some(no_auth)) => Box::pin(crate::api::auth::no_auth_ended(no_auth)),
+        (None, None) => Box::pin(futures::future::pending()),
     };
     let mut recheck = tokio::time::interval_at(
         tokio::time::Instant::now() + ACCESS_RECHECK_INTERVAL,
@@ -1597,6 +1600,7 @@ pub async fn websocket_events(
     Query(query): Query<CollabStreamQuery>,
     State(state): State<Arc<ApiState>>,
     binding: Option<axum::Extension<crate::api::auth::SessionBinding>>,
+    no_auth: Option<axum::Extension<crate::common::no_auth::NoAuthBinding>>,
 ) -> impl IntoResponse {
     let uid = extract_uid(&headers);
     let client_id = query.client_id.trim();
@@ -1677,8 +1681,9 @@ pub async fn websocket_events(
                 return;
             };
             let binding = binding.map(|axum::Extension(binding)| binding);
+            let no_auth = no_auth.map(|axum::Extension(binding)| binding);
             handle_editor_socket(
-                socket, state, session, file_uuid, client_id, identity, snapshot, receiver, binding,
+                socket, state, session, file_uuid, client_id, identity, snapshot, receiver, binding, no_auth,
             )
             .await
         })

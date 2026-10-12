@@ -373,14 +373,29 @@ pub(crate) async fn session_ended(state: Arc<ApiState>, binding: SessionBinding)
     }
 }
 
-/// `response`, with an SSE body cut off when the session it was opened with
-/// ends. auth_middleware runs every session request's response through this,
-/// so every stream (the file and photo events, the logs, the task queue, a
-/// summary, a job) is held to the session without each having to ask.
-pub(crate) fn end_streams_with_session(
+/// Resolves once authentication has been on since `binding` was made: at the
+/// next look after the settings turned it on (at once, the settings tell the
+/// connections) or at the periodic one.
+pub(crate) async fn no_auth_ended(binding: crate::common::no_auth::NoAuthBinding) {
+    let mut ended = sessions_ended_channel().subscribe();
+    let mut recheck = tokio::time::interval_at(tokio::time::Instant::now() + SESSION_RECHECK, SESSION_RECHECK);
+    recheck.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        if !binding.still_holds() {
+            return;
+        }
+        tokio::select! {
+            _ = recheck.tick() => {}
+            _ = ended.recv() => {}
+        }
+    }
+}
+
+/// `response`, with an SSE body cut off when `ended` resolves; a plain answer
+/// is returned as it is.
+fn end_stream_when(
     response: axum::response::Response,
-    state: Arc<ApiState>,
-    binding: SessionBinding,
+    ended: impl std::future::Future<Output = ()> + Send + 'static,
 ) -> axum::response::Response {
     let is_stream = response
         .headers()
@@ -392,10 +407,30 @@ pub(crate) fn end_streams_with_session(
     }
     use futures::StreamExt;
     let (parts, body) = response.into_parts();
-    let body = body
-        .into_data_stream()
-        .take_until(Box::pin(session_ended(state, binding)));
+    let body = body.into_data_stream().take_until(Box::pin(ended));
     axum::response::Response::from_parts(parts, axum::body::Body::from_stream(body))
+}
+
+/// `response`, with an SSE body cut off when the session it was opened with
+/// ends. auth_middleware runs every session request's response through this,
+/// so every stream (the file and photo events, the logs, the task queue, a
+/// summary, a job) is held to the session without each having to ask.
+pub(crate) fn end_streams_with_session(
+    response: axum::response::Response,
+    state: Arc<ApiState>,
+    binding: SessionBinding,
+) -> axum::response::Response {
+    end_stream_when(response, session_ended(state, binding))
+}
+
+/// The same for a request let through with no sign-in: its stream ends when
+/// authentication is turned on, so a tab opened as the operator does not go
+/// on as one under the new rules (security-review-2026-10-12.md SE-30).
+pub(crate) fn end_streams_with_no_auth(
+    response: axum::response::Response,
+    binding: crate::common::no_auth::NoAuthBinding,
+) -> axum::response::Response {
+    end_stream_when(response, no_auth_ended(binding))
 }
 
 /// End every session of `uid`: its rows, its admin grant, and its streams and

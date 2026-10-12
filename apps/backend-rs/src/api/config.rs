@@ -705,6 +705,10 @@ pub async fn update_config(
     // instead of waiting for the next request through `auth_middleware`
     // (common::no_auth).
     crate::common::no_auth::set_auth_disabled(!cfg.auth_enabled.unwrap_or(false));
+    // The streams and sockets opened without a sign-in look at once, so
+    // turning authentication on does not wait for their periodic look
+    // (security-review-2026-10-12.md SE-30).
+    crate::api::auth::announce_sessions_ended();
 
     // The FUSE layer reads the shared handle, so the new level applies
     // immediately without a remount.
