@@ -128,6 +128,10 @@ fn run_smbpasswd(username: &str, password: &str) -> Result<(), String> {
 /// actually ran. Blocking: call from a blocking context.
 pub fn sync_password_if_changed(username: &str, password: &str) -> Result<bool, String> {
     validate_credentials(username, password)?;
+    // The name smbpasswd resolves through NSS again: nothing sssd would split.
+    if !crate::common::directory_accounts::login_name_is_plain(username) {
+        return Err("invalid username".to_string());
+    }
     let fingerprint = credential_fingerprint(username, password);
     {
         let cache = sync_cache().lock();
@@ -160,12 +164,12 @@ fn user_provisioned(username: &str) -> bool {
         .unwrap_or(false)
 }
 
+fn session_uid(headers: &HeaderMap) -> Option<u32> {
+    headers.get("X-User-ID").and_then(|v| v.to_str().ok())?.parse().ok()
+}
+
 fn username_from_headers(headers: &HeaderMap) -> Option<String> {
-    let uid: u32 = headers
-        .get("X-User-ID")
-        .and_then(|v| v.to_str().ok())?
-        .parse()
-        .ok()?;
+    let uid = session_uid(headers)?;
     users::get_user_by_uid(uid).map(|u| u.name().to_string_lossy().into_owned())
 }
 
@@ -227,9 +231,13 @@ pub async fn enable(headers: HeaderMap, Json(req): Json<EnableSmbRequest>) -> im
     let client = super::util::client_ip(&headers);
     let result = {
         let username = username.clone();
+        let session_uid = session_uid(&headers);
         tokio::task::spawn_blocking(move || {
             match super::webdav_login(&username, &req.password, &client) {
-                Ok(_) => {}
+                // The password has to be that of the signed-in user's own
+                // account, not of another that the name reached (SE-13).
+                Ok(uid) if Some(uid) == session_uid => {}
+                Ok(_) => return Err(SmbEnableFailure::InvalidCredentials),
                 Err(super::WebdavLoginFailure::Throttled { retry_after_secs }) => {
                     return Err(SmbEnableFailure::Throttled(retry_after_secs));
                 }
@@ -279,16 +287,47 @@ pub async fn enable(headers: HeaderMap, Json(req): Json<EnableSmbRequest>) -> im
 
 /// Best-effort sync hook for the WebDAV Basic-auth path. Never fails the
 /// request; logs and moves on. Blocking: call from a blocking context.
-pub fn sync_after_webdav_auth(username: &str, password: &str) {
+///
+/// The account written is the one the login's uid has on the host, named by
+/// the host, not the string the client typed: smbpasswd resolves a name
+/// through NSS again, and an alias there is another account's passdb entry
+/// (security-review-2026-10-12.md SE-13).
+pub fn sync_after_webdav_auth(uid: u32, password: &str) {
     if !smb_enabled() {
         return;
     }
-    if let Err(message) = sync_password_if_changed(username, password) {
+    let Some(username) = account_name_of_uid(uid) else {
+        log_smb(
+            "WARN",
+            format!("SMB credential sync after WebDAV auth skipped: uid {uid} has no plain account name on the host"),
+        );
+        return;
+    };
+    if let Err(message) = sync_password_if_changed(&username, password) {
         log_smb(
             "WARN",
             format!("SMB credential sync after WebDAV auth failed for '{username}': {message}"),
         );
     }
+}
+
+/// The name of the host account with `uid`, when asking NSS for that name
+/// gives back the same account (`directory_uid_for_name`).
+fn account_name_of_uid(uid: u32) -> Option<String> {
+    account_name_of_uid_from(
+        uid,
+        |uid| users::get_user_by_uid(uid).map(|u| u.name().to_string_lossy().into_owned()),
+        crate::common::directory_accounts::directory_uid_for_name,
+    )
+}
+
+fn account_name_of_uid_from(
+    uid: u32,
+    name_of: impl FnOnce(u32) -> Option<String>,
+    uid_of: impl FnOnce(&str) -> Result<u32, crate::common::directory_accounts::NameRefusal>,
+) -> Option<String> {
+    let name = name_of(uid)?;
+    (uid_of(&name) == Ok(uid)).then_some(name)
 }
 
 // ---------------------------------------------------------------------------
@@ -511,6 +550,22 @@ pub(crate) fn purge_stale_passwords(directory: &crate::common::directory_account
 #[cfg(test)]
 mod passdb_tests {
     use super::*;
+
+    /// SE-13: the account smbpasswd is run for is the login's uid's own name,
+    /// and only when asking NSS for that name gives the same uid back.
+    #[test]
+    fn the_password_is_synced_to_the_account_of_the_uid() {
+        use crate::common::directory_accounts::NameRefusal;
+        let name_of = |uid: u32| (uid == 20_000).then(|| "victim".to_string());
+        assert_eq!(account_name_of_uid_from(20_000, name_of, |_| Ok(20_000)), Some("victim".to_string()));
+        assert_eq!(account_name_of_uid_from(20_000, name_of, |_| Ok(20_001)), None);
+        assert_eq!(account_name_of_uid_from(20_000, name_of, |_| Err(NameRefusal::OtherAccount)), None);
+        assert_eq!(account_name_of_uid_from(20_001, name_of, |_| Ok(20_001)), None, "no such uid");
+        // A name sssd would split is not handed to smbpasswd.
+        for split in ["victim@authentik", "authentik\\victim", "-victim", ""] {
+            assert!(sync_password_if_changed(split, "pw").is_err(), "{split:?}");
+        }
+    }
 
     fn entry(name: &str, uid: u32, changed_at: u64) -> PassdbEntry {
         PassdbEntry { name: name.to_string(), uid, changed_at }

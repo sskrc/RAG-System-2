@@ -1492,6 +1492,7 @@ mod tests {
     /// accounts that a chosen user name would otherwise land on.
     #[test]
     fn only_directory_uids_can_be_logged_in_as() {
+        let _start = crate::common::directory_accounts::UID_START_ENV.lock();
         for refused in [0, 1, 33, 999, 1000, 9_999, 65_534, 65_535, 4_294_967_294, u32::MAX] {
             assert!(!directory_uid_allowed_from(refused, 10_000), "{refused}");
         }

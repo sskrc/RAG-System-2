@@ -20,9 +20,9 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 | high | 0 | — |
 | medium | 3 | 確定。人物の名前の可視性、書き込みの共有とハードリンク、チャットの Mermaid の外部画像 |
 | low | 8 | 確定。共有とパスの漏れ、Samba の passdb、資材の参照、ビューアの解析 3 件 (EAGLE・KiCad・VCD) |
-| 要確認 | 67 | needs_validation。深刻度は付けていない |
+| 要確認 | 66 | needs_validation。深刻度は付けていない |
 
-未修正は 78 件。ほかに、反証したもの 2 件と、検証できなかった候補 1 件がある (末尾の節)。
+未修正は 77 件。ほかに、反証したもの 2 件と、検証できなかった候補 1 件がある (末尾の節)。
 
 確定は、サンドボックスで判定の式・SQL・ビューアの解析関数を動かして、起きることを観測したものだけ。
 手掛かり (needs_validation) は深刻度を付けていない。ソースでは欠陥と読めるが、決め手が手元の外 (Rust の実行・配備の設定・ブラウザ・上流の挙動) にあるもの。
@@ -158,17 +158,6 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 
 深刻度は付けていない。ソースの上では欠陥と読めるが、決め手が手元の外 (Rust の実行・配備の設定・ブラウザ・上流の挙動) にあるもの。優先度の高い順に並べた。
 確かめ方の全文は実行の出力の `NEEDS-VALIDATION.md` (同じ順の N 番号) にある。
-
-### SE-13 WebDAV Basic ログインと SMB パスワード同期が、LDAP bind で証明した利用者と、NSS (SSSD) と smbpasswd が名前から解決するアカウントを突き合わせていない
-
-- 領域: 認証・身元
-- 経路: `apps/backend-rs/src/api/mod.rs:1678` → `apps/backend-rs/src/api/smb.rs:97`
-- 根: ログインの結果を、bind で証明した directory の項目 (その uidNumber、または bind した接続での自分自身の検索の結果) に結び付けていない。
-- 決め手 (手元で確かめられなかったこと):
-  - Authentik 2026.5.2 の配備で、下位の directory 利用者が、bind の cn として通る値を `<別の利用者の名前>@<SSSD_DOMAIN>` の形にできるかはリポジトリから分からない。
-  - LDAP アウトポストの direct bind が cn の値を default-authentication-flow の識別ステージに渡したとき、どの利用者を特定するか (user_fields に email を含むか、case_insensitive_matching、同じ値に複数が一致したときの選び方) は Authentik の版と設定に依存し、ソースからは見えない
-  - 配備されるコンテナの sssd が、use_fully_qualified_names = False で re_expression 未設定のとき、getpwnam("<x>@<SSSD_DOMAIN>") や大文字小文字・前後の空白の違う名前に対してどの項目を返すかは、実際の sssd で確かめる必要がある (手元のホストの sssd 2.9.4 の sssd.conf(5) は既定の re_expression を `^((?P<name>.+)@(?P<domain>[^@]*)|(?P<name>[^@]+))$` と書くが、配備側の版と挙動は観測していない)
-  - smbpasswd -a <名前> が、NSS で別の pw_name に解決される名前を受けたとき、tdbsam のどの名前の項目を作る・書き換えるか (既存の項目があるときに失敗するか) は Samba の版に依存し、ソースからは決まらない
 
 ### SE-14 無認証になれる構成で、ループバックのガードもバックエンドの無認証の分岐も、同じコンテナのサービスの uid (rag-ai・ollama・rag-mcp など) からの 127.0.0.1:3000 と Caddy のアプリの口への接続を区別せず、管理者として通す
 

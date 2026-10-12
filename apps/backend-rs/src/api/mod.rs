@@ -1392,11 +1392,46 @@ fn authenticate_with_ldap(
     password: &str,
     timeout: std::time::Duration,
 ) -> Result<u32, WebdavLoginFailure> {
+    authenticate_with_ldap_via(
+        ldap_uri,
+        base_dn,
+        username,
+        password,
+        timeout,
+        crate::common::directory_accounts::directory_uid_for_name,
+    )
+}
+
+/// The login of `authenticate_with_ldap`, with the name-to-uid lookup of the
+/// host (`directory_uid_for_name`) given by the caller so a test can stand in
+/// for NSS.
+///
+/// The bind proves the password of the directory entry `cn=<name>`; the uid
+/// the request then runs as has to be that entry's, not whatever NSS happens
+/// to answer for the same string (security-review-2026-10-12.md SE-13). So the
+/// name is read by NSS only as an account of exactly that name, and when NSS
+/// has one, the bound entry's own uidNumber has to be the same uid. A name
+/// NSS does not know takes the entry's uidNumber.
+fn authenticate_with_ldap_via(
+    ldap_uri: &str,
+    base_dn: &str,
+    username: &str,
+    password: &str,
+    timeout: std::time::Duration,
+    resolve: impl FnOnce(&str) -> Result<u32, crate::common::directory_accounts::NameRefusal>,
+) -> Result<u32, WebdavLoginFailure> {
+    use crate::common::directory_accounts::{login_name_is_plain, NameRefusal};
     let unavailable = |step: &str, error: ldap3::LdapError| {
         tracing::warn!(source = "API", step, %error, "WebDAV login: the directory did not answer");
         WebdavLoginFailure::Unavailable
     };
     let name = username.trim();
+    // `@`, a backslash or a control character is what sssd splits a name on
+    // (and a DN reads differently): never put such a name to the directory.
+    if !login_name_is_plain(name) {
+        tracing::warn!(source = "API", username = name, "refused a WebDAV login whose name is not a plain account name");
+        return Err(WebdavLoginFailure::Rejected);
+    }
     let user_dn = format!("cn={},ou=users,{}", ldap_escape_dn_value(name), base_dn);
 
     let settings = ldap3::LdapConnSettings::new().set_conn_timeout(timeout);
@@ -1410,34 +1445,61 @@ fn authenticate_with_ldap(
         return Err(WebdavLoginFailure::Rejected);
     }
 
-    let uid = match users::get_user_by_name(name) {
-        Some(user) => user.uid(),
-        None => {
-            let ldap3::SearchResult(entries, result) = ldap
-                .with_timeout(timeout)
-                .search(&user_dn, ldap3::Scope::Base, "(objectClass=*)", vec!["uidNumber"])
-                .map_err(|error| unavailable("search", error))?;
-            if result.rc != 0 {
+    // The uidNumber of the entry that was bound, read over the bound connection.
+    let mut bound_uid = || -> Result<Option<u32>, WebdavLoginFailure> {
+        let ldap3::SearchResult(entries, result) = ldap
+            .with_timeout(timeout)
+            .search(&user_dn, ldap3::Scope::Base, "(objectClass=*)", vec!["uidNumber"])
+            .map_err(|error| unavailable("search", error))?;
+        if result.rc != 0 {
+            return Err(WebdavLoginFailure::Rejected);
+        }
+        Ok(entries
+            .into_iter()
+            .map(ldap3::SearchEntry::construct)
+            .find_map(|entry| uid_from_ldap_entry(&entry.attrs)))
+    };
+    let uid = match resolve(name) {
+        Ok(host_uid) => {
+            // NSS answered with the account of this very name; it has to be
+            // the entry that was bound.
+            if bound_uid()? != Some(host_uid) {
+                tracing::warn!(
+                    source = "API",
+                    username = name,
+                    uid = host_uid,
+                    "refused a WebDAV login whose bound directory entry is not the account NSS has under that name"
+                );
                 return Err(WebdavLoginFailure::Rejected);
             }
-            entries
-                .into_iter()
-                .map(ldap3::SearchEntry::construct)
-                .find_map(|entry| uid_from_ldap_entry(&entry.attrs))
-                .ok_or(WebdavLoginFailure::Rejected)?
+            host_uid
+        }
+        Err(NameRefusal::NotFound) => {
+            let uid = bound_uid()?.ok_or(WebdavLoginFailure::Rejected)?;
+            // The range check (SR-8) the name lookup would have made.
+            if !auth::directory_uid_allowed(uid) {
+                tracing::warn!(
+                    source = "API",
+                    username = name,
+                    uid,
+                    "refused a WebDAV login whose directory entry has a local or system uid"
+                );
+                return Err(WebdavLoginFailure::Rejected);
+            }
+            uid
+        }
+        Err(refusal) => {
+            // A local or system account (SR-8), an account of another name
+            // reached through an alias, or a name that is not plain.
+            tracing::warn!(
+                source = "API",
+                username = name,
+                ?refusal,
+                "refused a WebDAV login whose name the host does not resolve to a directory account of that name"
+            );
+            return Err(WebdavLoginFailure::Rejected);
         }
     };
-    // The bind proved the password of the directory's `cn=<name>`, but NSS
-    // may answer that name from /etc/passwd first (SR-8).
-    if !auth::directory_uid_allowed(uid) {
-        tracing::warn!(
-            source = "API",
-            username = name,
-            uid,
-            "refused a WebDAV login whose name is a local or system account, not a directory one"
-        );
-        return Err(WebdavLoginFailure::Rejected);
-    }
     Ok(uid)
 }
 
@@ -1679,10 +1741,12 @@ pub async fn auth_middleware(
             let client = webdav_client(&req);
             let auth_result = tokio::task::spawn_blocking(move || {
                 let login = webdav_login(&username, &password, &client);
-                if login.is_ok() {
+                if let Ok(uid) = login {
                     // Authentik just verified this plaintext; mirror it into
                     // Samba so the same credentials keep working over SMB.
-                    smb::sync_after_webdav_auth(&username, &password);
+                    // The account is the login's uid's own name, not the
+                    // string typed (SE-13).
+                    smb::sync_after_webdav_auth(uid, &password);
                 }
                 login
             })
@@ -2652,6 +2716,66 @@ mod webdav_login_tests {
             authenticate_with_ldap(&refuses.uri, BASE, "sr8-ldap-only", "pw", QUICK),
             Err(WebdavLoginFailure::Rejected)
         );
+    }
+
+    /// SE-13: the uid a Basic login runs as is the bound entry's. A name NSS
+    /// answers with another uid than the bound entry's uidNumber, an account
+    /// of another name reached through an alias, and a name sssd would split
+    /// are all refused; the same account on both sides is let through.
+    #[test]
+    fn a_bind_logs_in_only_as_the_entry_that_was_bound() {
+        use crate::common::directory_accounts::NameRefusal;
+        // Through the real NSS: `ubuntu` (uid 1000) is a host account that
+        // counts as a directory one with the start at its lowest.
+        {
+            let _start = crate::common::directory_accounts::UID_START_ENV.lock();
+            crate::common::env::set_for_test("AUTHENTIK_LDAP_UID_START", Some("1000"));
+            if users::get_user_by_name("ubuntu").is_some_and(|user| user.uid() == 1000) {
+                let other = fake_ldap(0, Some("20000"), false);
+                assert_eq!(
+                    authenticate_with_ldap(&other.uri, BASE, "ubuntu", "pw", QUICK),
+                    Err(WebdavLoginFailure::Rejected),
+                    "the bound entry is uid 20000, NSS's `ubuntu` is 1000"
+                );
+                let no_uid = fake_ldap(0, None, false);
+                assert_eq!(
+                    authenticate_with_ldap(&no_uid.uri, BASE, "ubuntu", "pw", QUICK),
+                    Err(WebdavLoginFailure::Rejected)
+                );
+                let same = fake_ldap(0, Some("1000"), false);
+                assert_eq!(authenticate_with_ldap(&same.uri, BASE, "ubuntu", "pw", QUICK), Ok(1000));
+            }
+            crate::common::env::set_for_test("AUTHENTIK_LDAP_UID_START", None);
+        }
+
+        // With NSS stood in for.
+        let via = |ldap: &FakeLdap, name: &str, nss: Result<u32, NameRefusal>| {
+            authenticate_with_ldap_via(&ldap.uri, BASE, name, "pw", QUICK, |_| nss)
+        };
+        let bound = fake_ldap(0, Some("20000"), false);
+        assert_eq!(via(&bound, "victim", Ok(20_000)), Ok(20_000));
+        assert_eq!(via(&bound, "victim", Ok(20_001)), Err(WebdavLoginFailure::Rejected));
+        assert_eq!(via(&bound, "victim", Err(NameRefusal::OtherAccount)), Err(WebdavLoginFailure::Rejected));
+        assert_eq!(via(&bound, "victim", Err(NameRefusal::NotDirectory(0))), Err(WebdavLoginFailure::Rejected));
+        assert_eq!(via(&bound, "victim", Err(NameRefusal::NotFound)), Ok(20_000));
+        // The trimmed name is the one asked of NSS.
+        let asked = std::cell::RefCell::new(String::new());
+        let _ = authenticate_with_ldap_via(&bound.uri, BASE, "  victim ", "pw", QUICK, |name| {
+            *asked.borrow_mut() = name.to_string();
+            Ok(20_000)
+        });
+        assert_eq!(asked.into_inner(), "victim");
+
+        // A name sssd would split never reaches the directory or NSS.
+        let untouched = fake_ldap(0, Some("20000"), false);
+        for split in ["victim@authentik", "authentik\\victim", "vic\ttim", "a\0b", "  "] {
+            assert_eq!(
+                authenticate_with_ldap_via(&untouched.uri, BASE, split, "pw", QUICK, |_| panic!("NSS asked {split:?}")),
+                Err(WebdavLoginFailure::Rejected),
+                "{split:?}"
+            );
+        }
+        assert_eq!(untouched.connections.load(Ordering::SeqCst), 0);
     }
 
     /// SR-9: a directory that never answers gives up within the timeout
