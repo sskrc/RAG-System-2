@@ -81,8 +81,6 @@ pub async fn create_share(
     let uid = crate::api::util::try_extract_uid(&headers)
         .ok_or((StatusCode::UNAUTHORIZED, "Missing X-User-ID".to_string()))?;
 
-    let is_admin = state.is_admin_uid(uid);
-
     let inode = state.metadata.get_inode(ino).map_err(|e| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -95,10 +93,16 @@ pub async fn create_share(
         None => return Err((StatusCode::NOT_FOUND, "File not found".to_string())),
     };
 
-    // Check write permission
-    if !is_admin && !inode.can_write(uid, 1000) {
-        // Assuming GID 1000 for simplification, should match standard
-        return Err((StatusCode::FORBIDDEN, "Permission denied".to_string()));
+    // Write permission, and 404 rather than 403 for what the caller cannot see:
+    // inode numbers are sequential, so the 403 / 404 told which exist
+    // (security-review-2026-10-12.md SE-77, the rule of SR-54).
+    if let Some(status) = crate::api::util::write_denial(&state, &inode, uid) {
+        let message = if status == StatusCode::NOT_FOUND {
+            "File not found"
+        } else {
+            "Permission denied"
+        };
+        return Err((status, message.to_string()));
     }
 
     let is_dir = inode.kind == crate::common::inode::FileKind::Directory;
@@ -205,7 +209,11 @@ pub async fn list_shares(
 
     let inode = inode.unwrap();
 
-    // Check read permission to list shares
+    // What the caller cannot see is as good as absent (404, as above); what
+    // it sees but cannot read is 403 (SE-77).
+    if !crate::api::util::check_visible(&state, &inode, uid) {
+        return Err((StatusCode::NOT_FOUND, "File not found".to_string()));
+    }
     if !is_admin && !inode.can_read(uid, 1000) {
         return Err((StatusCode::FORBIDDEN, "Permission denied".to_string()));
     }
@@ -5192,6 +5200,64 @@ mod share_token_disclosure_tests {
         // alice still there: served.
         Arc::get_mut(&mut state).unwrap().directory = ScriptedDirectory::of(&[1000], Some(true)).directory();
         assert!(served(&state));
+    }
+
+    /// SE-77: inode numbers are sequential, so answering 403 for what the
+    /// caller cannot see and 404 for what is not there told which numbers
+    /// exist. A file nobody named bob on answers as a number that is not
+    /// there; only what he can see answers 403 (create) or 200 (list).
+    #[tokio::test]
+    async fn an_inode_the_caller_cannot_see_answers_as_one_that_is_not_there() {
+        let state = test_state();
+        seed(&state);
+        // 5: alice's private file (no ACL). 6: the same, with bob on Read.
+        let private = make_inode(5, ROOT_INODE, "private.txt", FileKind::File, 1000);
+        state.metadata.save_inode(Arc::new(private)).unwrap();
+        state.metadata.link_child(ROOT_INODE, "private.txt", 5).unwrap();
+        let mut shared = make_inode(6, ROOT_INODE, "shared.txt", FileKind::File, 1000);
+        shared.acl.entries.insert("2000".into(), vec![Permission::Read]);
+        state.metadata.save_inode(Arc::new(shared)).unwrap();
+        state.metadata.link_child(ROOT_INODE, "shared.txt", 6).unwrap();
+
+        let request = || CreateShareRequest {
+            password: None,
+            expires_in_seconds: None,
+            allow_write: None,
+            allow_photo_mode: None,
+        };
+        let created = |ino: u64, uid: u32| {
+            let state = state.clone();
+            async move {
+                create_share(State(state), Path(ino), as_user(uid), Json(request()))
+                    .await
+                    .err()
+                    .map(|(status, _)| status)
+            }
+        };
+        let listing = |ino: u64, uid: u32| {
+            let state = state.clone();
+            async move {
+                list_shares(State(state), Path(ino), as_user(uid))
+                    .await
+                    .err()
+                    .map(|(status, _)| status)
+            }
+        };
+
+        assert_eq!(listing(5, 2000).await, Some(StatusCode::NOT_FOUND));
+        assert_eq!(listing(99, 2000).await, Some(StatusCode::NOT_FOUND));
+        assert_eq!(created(5, 2000).await, Some(StatusCode::NOT_FOUND));
+        assert_eq!(created(99, 2000).await, Some(StatusCode::NOT_FOUND));
+        // No share was made by the refused asks.
+        assert!(state.metadata.list_shares_for_inode(5).unwrap().is_empty());
+
+        // What bob can see but not write is still a 403 to make, a list to read.
+        assert_eq!(created(6, 2000).await, Some(StatusCode::FORBIDDEN));
+        assert_eq!(listing(6, 2000).await, None);
+        // The owner and an administrator are not turned away.
+        assert_eq!(created(5, 1000).await, None);
+        assert_eq!(listing(5, 1000).await, None);
+        assert_eq!(listing(5, 0).await, None);
     }
 }
 

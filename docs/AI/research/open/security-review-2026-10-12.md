@@ -20,9 +20,9 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 | high | 0 | — |
 | medium | 3 | 確定。人物の名前の可視性、書き込みの共有とハードリンク、チャットの Mermaid の外部画像 |
 | low | 6 | 確定。共有とパスの漏れ、資材の参照、ビューアの解析 3 件 (EAGLE・KiCad・VCD) |
-| 要確認 | 54 | needs_validation。深刻度は付けていない |
+| 要確認 | 53 | needs_validation。深刻度は付けていない |
 
-未修正は 63 件。ほかに、反証したもの 2 件がある (末尾の節)。
+未修正は 62 件。ほかに、反証したもの 2 件がある (末尾の節)。
 
 確定は、サンドボックスで判定の式・SQL・ビューアの解析関数を動かして、起きることを観測したものだけ。
 手掛かり (needs_validation) は深刻度を付けていない。ソースでは欠陥と読めるが、決め手が手元の外 (Rust の実行・配備の設定・ブラウザ・上流の挙動) にあるもの。
@@ -637,14 +637,6 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 - 決め手 (手元で確かめられなかったこと):
   - サンドボックスの rustc は rustup のシムで、既定のツールチェーンが無い (agents/v19/artifacts/rustc-probe.txt: "rustup could not choose a version of rustc to run")。
   - 漏れの重さは配備の SEARXNG_URL の値で決まる。
-
-### SE-77 共有の作成・一覧 (/files/:ino/shares) が、見えない inode に 403、無い inode に 404 を返し、連番の inode 番号のどれが存在するかを教える (SR-54 の取り残し)
-
-- 領域: ファイルの権限
-- 経路: `apps/backend-rs/src/api/shares.rs:1762` → `apps/backend-rs/src/api/shares.rs:101`
-- 根: apps/backend-rs/src/api/shares.rs の create_share (86-102 行) と list_shares (195-211 行) は、inode が無いことと権限が足りないことを別の状態コードで返し、その前に check_visible (apps/backend-rs/src/api/util.rs:191) を問わない。
-- 決め手 (手元で確かめられなかったこと):
-  - この実行では rustc を使えず、cargo のビルドとテストも承認されていない (オフラインで crate を解決できない)。
 
 ### SE-78 チャットの ffmpeg_convert のカードは承認時に media_conversion_enabled を見直さない。管理者が変換を止めた後でも、止める前のカードを承認すれば変換が走る (SR-4 の方針が ffmpeg に入っていない)
 
