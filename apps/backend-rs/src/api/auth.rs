@@ -407,7 +407,7 @@ pub(crate) fn end_sessions_of(state: &ApiState, uid: u32) -> Result<usize, Strin
     announce_sessions_ended();
     // Their SMB password goes too: Samba keeps its own copy of the NT hash,
     // which the end of a session does not reach (SD-41).
-    crate::api::smb::forget_user(uid);
+    crate::api::smb::forget_user(uid, state.directory.clone());
     // And the WebDAV logins the cache still answers for, or the next /dav
     // request with the old password would not reach the directory (SE-28).
     crate::api::forget_webdav_logins_of(uid);

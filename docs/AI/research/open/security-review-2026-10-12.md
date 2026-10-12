@@ -19,10 +19,10 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 3 | 確定。人物の名前の可視性、書き込みの共有とハードリンク、チャットの Mermaid の外部画像 |
-| low | 8 | 確定。共有とパスの漏れ、Samba の passdb、資材の参照、ビューアの解析 3 件 (EAGLE・KiCad・VCD) |
+| low | 7 | 確定。共有とパスの漏れ、Samba の passdb、資材の参照、ビューアの解析 3 件 (EAGLE・KiCad・VCD) |
 | 要確認 | 65 | needs_validation。深刻度は付けていない |
 
-未修正は 76 件。ほかに、反証したもの 2 件と、検証できなかった候補 1 件がある (末尾の節)。
+未修正は 75 件。ほかに、反証したもの 2 件と、検証できなかった候補 1 件がある (末尾の節)。
 
 確定は、サンドボックスで判定の式・SQL・ビューアの解析関数を動かして、起きることを観測したものだけ。
 手掛かり (needs_validation) は深刻度を付けていない。ソースでは欠陥と読めるが、決め手が手元の外 (Rust の実行・配備の設定・ブラウザ・上流の挙動) にあるもの。
@@ -113,14 +113,6 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 - 根本原因: share_relative_path は、訪問者がたどった名前でもなく、共有ルートの下にある名前でもなく、get_full_path (inode_paths の `ORDER BY path LIMIT 1`) で inode のパスを 1 本だけ引く。それが共有ルートの接頭辞に合わないとき、エラーにせず絶対パスを返す (shares.rs:4323)。共有の包含判定は別の基準で行う。path 指定なら lookup、uuid 指定なら load_inodes の `ORDER BY d.parent_ino, d.name LIMIT 1` で選んだ親である。そのためハードリンクでは、共有内と判定した名前と表示に使うパスが別の名前を指す。
 - 観測した結果: control: share_relative_path -> 'report.pdf', report path '/report.pdf' / owner link (/alice/a-archive, ino 4 > 3): inode_paths ['/alice/a-archive/report.pdf', '/alice/shared/report.pdf'], parent_id 3, get_path /alice/a-archive/report.pdf, ?path=report.pdf -> ino 5, ensure_under_share_root True, share_relative_path -> 'alice/a-archive/report.pdf', report path '/alice/a-archive/report.pdf', inode.…
 - 影響: 漏れるのは共有外のフォルダ名とファイル名 (他のユーザーがリンクを作った場合はその人のフォルダ名) だけで、中身は漏れない。SR-72 で隠すと決めた情報の範囲にとどまる
-
-### SE-7 Samba の passdb の掃除 (SD-41) は pdbedit が名前から引き直した uid 列で行を選ぶため、IdP から去った利用者の行 (uid 列が 4294967295) はどの経路でも消えず、古い NT ハッシュが残り続ける
-
-- 場所: `apps/backend-rs/src/api/mod.rs:1685` → `apps/backend-rs/src/api/smb.rs:438`
-- 届く主体: 去る前のパスワード (盗まれたものを含む) を知っている者。管理者は IdP でアカウントを無効化 (または削除) し、掃除と強制ログアウトで passdb の行も消えたと考え、後で戻すか同じ名前で作り直す。
-- 根本原因: passdb の行を `pdbedit -L -w` の uid 列で選んでいるが、uid 列は保存された値ではなく pdbedit が名前から NSS で引き直した値で、去った利用者 (NSS が名前を引けない) では常に 4294967295 になる。purge は directory_uid_allowed で uid を絞ってから departed を求め (smb.rs:459-464)、entries_to_remove も同じ判定で先に絞る (smb.rs:364)。directory_uid_allowed_from は u32::MAX を外す (directory_accounts.rs:62)。forget_uid は uid の一致を求める (smb.rs:438)。結果として、『去った』を判定できるのは名前が引けて uid が引けない行だけで、そういう行は通常は存在しない。単体テスト (smb.rs:537) は作り物の uid (10_004) の行で『去った』を確かめ、実物の passdb のテスト (smb.rs:565) は NSS に居る利用者だけを使うので、実際の出力の形 (4294967295) を確かめていない。
-- 観測した結果: 状態 A (名前が引ける): 'sbx:1000:...:[U ]:LCT-6ACB713E:'、forget_uid(1000) は ['sbx'] を選び、purge は LCT+31 日で『30 日』の枝で選ぶ。
-- 影響: 去る前のパスワード (盗まれたものを含む) で、戻った (または同じ名前で作り直した別の) アカウントとして SMB に入れる。期間は LCT から 30 日までで既知の残り (SD-41 の 30 日) と同じ上限だが、SD-41 が約束した『去った・強制ログアウトで消す』は効かない。去っている間の SMB は smbd が名前を引けないので通らない。
 
 ### SE-8 base の無い createAssetResolver が正規化前の参照をそのまま返し、gzip 内 Markdown のプレビューで生 HTML の <img> が別オリジンの画像を取得する
 

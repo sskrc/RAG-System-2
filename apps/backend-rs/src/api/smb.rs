@@ -350,12 +350,24 @@ fn account_name_of_uid_from(
 //
 // Only entries of the directory's accounts are touched (`directory_uid_allowed`),
 // not what an operator made by hand for a host account.
+//
+// The uid column of `pdbedit -L -w` is not stored in the entry: pdbedit asks
+// NSS for the name each time it lists, and says `(uid_t)-1` when NSS has no
+// such name. A user who left the directory is exactly that, so the entry of
+// someone who is gone shows [`UNRESOLVED_UID`], never their old uid, and the
+// checks above that look at a uid cannot pick it. Such an entry is removed
+// by its name not resolving, and only while the directory answers (sssd being
+// down makes every name unresolved) (security-review-2026-10-12.md SE-7).
 
 use std::path::PathBuf;
 use std::time::Duration;
 
 /// How long an entry written to the passdb is kept.
 pub(crate) const PASSDB_MAX_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+
+/// What the uid column of `pdbedit -L -w` says for a name NSS cannot resolve:
+/// `(uid_t)-1`.
+pub(crate) const UNRESOLVED_UID: u32 = u32::MAX;
 
 /// One line of `pdbedit -L -w`, without the hashes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -389,20 +401,35 @@ pub(crate) fn parse_passdb_listing(listing: &str) -> Vec<PassdbEntry> {
         .collect()
 }
 
+/// Whether the entries whose name NSS cannot resolve are the entries of users
+/// who left: only while the directory answers. With sssd or the outpost down
+/// every name is unresolved, and every entry would go.
+fn unresolved_entries_are_gone(directory: &crate::common::directory_accounts::Directory) -> bool {
+    directory.is_answering() == Some(true)
+}
+
 /// Which of `entries` to remove, and why: the directory no longer has the
-/// uid (`departed`), or it was written more than `max_age` before `now`.
-/// Entries of accounts that are not the directory's are left alone.
+/// uid (`departed`), the name does not resolve any more and the directory
+/// answers (`unresolved_are_gone`), or it was written more than `max_age`
+/// before `now`. Entries of accounts that are not the directory's are left
+/// alone.
 pub(crate) fn entries_to_remove(
     entries: &[PassdbEntry],
     now: u64,
     max_age: Duration,
     departed: &[u32],
+    unresolved_are_gone: bool,
 ) -> Vec<(PassdbEntry, &'static str)> {
     entries
         .iter()
-        .filter(|entry| crate::common::directory_accounts::directory_uid_allowed(entry.uid))
+        .filter(|entry| {
+            (unresolved_are_gone && entry.uid == UNRESOLVED_UID)
+                || crate::common::directory_accounts::directory_uid_allowed(entry.uid)
+        })
         .filter_map(|entry| {
-            if departed.contains(&entry.uid) {
+            if entry.uid == UNRESOLVED_UID {
+                Some((entry.clone(), "its name is not in the directory any more"))
+            } else if departed.contains(&entry.uid) {
                 Some((entry.clone(), "its user left the directory"))
             } else if now.saturating_sub(entry.changed_at) > max_age.as_secs() {
                 Some((entry.clone(), "it is older than the time a password is kept"))
@@ -464,8 +491,10 @@ impl Passdb {
         Ok(())
     }
 
-    /// Remove every entry of `uid`. Blocking.
-    pub(crate) fn forget_uid(&self, uid: u32) -> usize {
+    /// Remove every entry of `uid`, and the entries of users who left the
+    /// directory (their uid column is [`UNRESOLVED_UID`], so `uid` cannot
+    /// find them; SE-7). Blocking.
+    pub(crate) fn forget_uid(&self, uid: u32, directory: &crate::common::directory_accounts::Directory) -> usize {
         let entries = match self.list() {
             Ok(entries) => entries,
             Err(message) => {
@@ -473,12 +502,15 @@ impl Passdb {
                 return 0;
             }
         };
+        let unresolved_are_gone = unresolved_entries_are_gone(directory);
         let mut removed = 0;
-        for entry in entries.iter().filter(|entry| entry.uid == uid) {
+        for entry in entries.iter().filter(|entry| {
+            entry.uid == uid || (entry.uid == UNRESOLVED_UID && unresolved_are_gone && name_is_unresolved(&entry.name))
+        }) {
             match self.remove(&entry.name) {
                 Ok(()) => {
                     removed += 1;
-                    log_smb("INFO", format!("removed the SMB password of '{}' (uid {uid})", entry.name));
+                    log_smb("INFO", format!("removed the SMB password of '{}' (uid {})", entry.name, entry.uid));
                 }
                 Err(message) => log_smb("WARN", format!("could not remove the SMB password of '{}': {message}", entry.name)),
             }
@@ -501,8 +533,13 @@ impl Passdb {
             .filter(|uid| crate::common::directory_accounts::directory_uid_allowed(*uid))
             .collect();
         let departed = directory.departed(&uids);
+        let unresolved_are_gone = unresolved_entries_are_gone(directory);
         let mut removed = 0;
-        for (entry, why) in entries_to_remove(&entries, now, max_age, &departed) {
+        for (entry, why) in entries_to_remove(&entries, now, max_age, &departed, unresolved_are_gone) {
+            if entry.uid == UNRESOLVED_UID && !name_is_unresolved(&entry.name) {
+                // It resolved again between the listing and now.
+                continue;
+            }
             match self.remove(&entry.name) {
                 Ok(()) => {
                     removed += 1;
@@ -515,16 +552,22 @@ impl Passdb {
     }
 }
 
+/// Whether NSS has no account of this name now (asked again just before an
+/// entry is removed for that).
+fn name_is_unresolved(name: &str) -> bool {
+    users::get_user_by_name(name).is_none()
+}
+
 /// A user was logged out everywhere or left the directory: their SMB password
 /// is removed too (SD-41). Does nothing unless SMB is on. Runs on a blocking
 /// thread when called inside the runtime (the tools are processes), so the
 /// caller does not wait for it.
-pub(crate) fn forget_user(uid: u32) {
+pub(crate) fn forget_user(uid: u32, directory: std::sync::Arc<crate::common::directory_accounts::Directory>) {
     if !smb_enabled() {
         return;
     }
     let work = move || {
-        Passdb::default().forget_uid(uid);
+        Passdb::default().forget_uid(uid, &directory);
     };
     match tokio::runtime::Handle::try_current() {
         Ok(handle) => {
@@ -600,7 +643,7 @@ mod passdb_tests {
             entry("host", 1_000, now - 400 * day),
             entry("service", 63_000, now - 400 * day),
         ];
-        let picked: Vec<(String, &str)> = entries_to_remove(&entries, now, PASSDB_MAX_AGE, &[10_004, 1_000])
+        let picked: Vec<(String, &str)> = entries_to_remove(&entries, now, PASSDB_MAX_AGE, &[10_004, 1_000], false)
             .into_iter()
             .map(|(entry, why)| (entry.name, why))
             .collect();
@@ -611,6 +654,152 @@ mod passdb_tests {
                 ("gone".to_string(), "its user left the directory"),
             ]
         );
+    }
+
+    /// SE-7: a user who left shows `(uid_t)-1` in the uid column, not the old
+    /// uid. Such an entry is picked while the directory answers, and left
+    /// alone when it does not (every name is unresolved then); a host
+    /// account's entry is never picked.
+    #[test]
+    fn the_entry_of_a_user_who_left_is_picked_only_while_the_directory_answers() {
+        let now = 100_000_000u64;
+        let entries = vec![entry("gone", UNRESOLVED_UID, now - 3600), entry("fresh", 10_001, now - 3600), entry("host", 1_000, now - 3600)];
+        let picked = |unresolved_are_gone: bool| -> Vec<(String, &str)> {
+            entries_to_remove(&entries, now, PASSDB_MAX_AGE, &[], unresolved_are_gone)
+                .into_iter()
+                .map(|(entry, why)| (entry.name, why))
+                .collect()
+        };
+        assert!(picked(false).is_empty(), "the directory is silent: nothing is picked");
+        assert_eq!(picked(true), vec![("gone".to_string(), "its name is not in the directory any more")]);
+    }
+
+    /// A passdb of its own, run with the real tools, that holds one entry for
+    /// a name NSS does not have: a current user's entry with the name changed
+    /// to another of the same length (what is left when the account goes away
+    /// at the IdP). `None` where Samba is not installed or cannot write one.
+    fn passdb_of_a_user_who_left() -> Option<(Passdb, PathBuf, String)> {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        // (tdbdump takes a file name for any argument, so it is looked for on
+        // PATH and not run.)
+        let on_path = |program: &str| {
+            std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(program).is_file()))
+        };
+        if !["pdbedit", "smbpasswd", "tdbdump", "tdbrestore"].into_iter().all(on_path) {
+            return None;
+        }
+        let user = users::get_user_by_uid(users::get_current_uid())?;
+        let name = user.name().to_string_lossy().into_owned();
+        // Long enough not to match a part of the tdb's own keys.
+        if name.len() < 4 {
+            return None;
+        }
+        let gone: String = "zq".repeat(name.len()).chars().take(name.len()).collect();
+        if users::get_user_by_name(&gone).is_some() {
+            return None;
+        }
+        let dir = std::env::temp_dir().join(format!("rag-passdb-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let config = dir.join("smb.conf");
+        let private = dir.display();
+        std::fs::write(
+            &config,
+            format!(
+                "[global]\n  workgroup = TEST\n  passdb backend = tdbsam:{private}/passdb.tdb\n  private dir = {private}\n  state directory = {private}\n  cache directory = {private}\n  lock directory = {private}\n"
+            ),
+        )
+        .unwrap();
+        let cleanup = |dir: &PathBuf| {
+            let _ = std::fs::remove_dir_all(dir);
+        };
+        let mut child = Command::new("smbpasswd")
+            .arg("-c")
+            .arg(&config)
+            .args(["-s", "-a", &name])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(b"pw12345\npw12345\n").unwrap();
+        if !child.wait().unwrap().success() {
+            cleanup(&dir);
+            return None;
+        }
+        // The name is the same length, so the dump's lengths stay right.
+        let tdb = dir.join("passdb.tdb");
+        let dump = Command::new("tdbdump").arg(&tdb).output().unwrap().stdout;
+        let (from, to) = (name.as_bytes(), gone.as_bytes());
+        let mut renamed = Vec::with_capacity(dump.len());
+        let mut at = 0;
+        while at < dump.len() {
+            if dump[at..].starts_with(from) {
+                renamed.extend_from_slice(to);
+                at += from.len();
+            } else {
+                renamed.push(dump[at]);
+                at += 1;
+            }
+        }
+        let restored = dir.join("restored.tdb");
+        let mut restore = Command::new("tdbrestore").arg(&restored).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+        restore.stdin.take().unwrap().write_all(&renamed).unwrap();
+        if !restore.wait().unwrap().success() || std::fs::rename(&restored, &tdb).is_err() {
+            cleanup(&dir);
+            return None;
+        }
+        let passdb = Passdb { config: Some(config) };
+        match passdb.list() {
+            Ok(listed) if listed.len() == 1 && listed[0].name == gone => Some((passdb, dir, gone)),
+            _ => {
+                cleanup(&dir);
+                None
+            }
+        }
+    }
+
+    /// SE-7, with the real tools: the entry of a user who left lists with the
+    /// uid column `(uid_t)-1`, and the 5-minute sweep removes it while the
+    /// directory answers, not while it is silent.
+    #[test]
+    fn the_sweep_removes_the_entry_of_a_user_who_left_from_a_real_passdb() {
+        use crate::common::directory_accounts::ScriptedDirectory;
+        let Some((passdb, dir, gone)) = passdb_of_a_user_who_left() else {
+            return;
+        };
+        let listed = passdb.list().unwrap();
+        assert_eq!(listed[0].uid, UNRESOLVED_UID, "pdbedit cannot name a uid for a name NSS does not have");
+        let now = listed[0].changed_at + 60;
+        for (what, answers) in [("silent", Some(false)), ("nothing to ask", None)] {
+            let directory = ScriptedDirectory::of(&[], answers).directory();
+            assert_eq!(passdb.purge(&directory, now, PASSDB_MAX_AGE), 0, "{what}");
+            assert_eq!(passdb.list().unwrap().len(), 1, "{what}");
+        }
+        let directory = ScriptedDirectory::of(&[], Some(true)).directory();
+        assert_eq!(passdb.purge(&directory, now, PASSDB_MAX_AGE), 1);
+        assert!(passdb.list().unwrap().is_empty(), "{gone} is still in the passdb");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// SE-7, with the real tools: logging a user out removes the entries of
+    /// users who left (their uid is not the one logged out), only while the
+    /// directory answers.
+    #[test]
+    fn logging_out_removes_the_entry_of_a_user_who_left_while_the_directory_answers() {
+        use crate::common::directory_accounts::ScriptedDirectory;
+        let Some((passdb, dir, gone)) = passdb_of_a_user_who_left() else {
+            return;
+        };
+        sync_cache().lock().insert(gone.clone(), [2u8; 32]);
+        let silent = ScriptedDirectory::of(&[], Some(false)).directory();
+        assert_eq!(passdb.forget_uid(20_000, &silent), 0);
+        assert_eq!(passdb.list().unwrap().len(), 1);
+        let directory = ScriptedDirectory::of(&[], Some(true)).directory();
+        assert_eq!(passdb.forget_uid(20_000, &directory), 1);
+        assert!(passdb.list().unwrap().is_empty(), "{gone} is still in the passdb");
+        assert!(sync_cache().lock().get(&gone).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// With the real tools and a passdb of its own (skipped where Samba is not
@@ -663,8 +852,9 @@ mod passdb_tests {
         assert!(listed[0].changed_at > 1_700_000_000);
         // The WebDAV cache thinks it is pushed; removing forgets that.
         sync_cache().lock().insert(name.clone(), [1u8; 32]);
-        assert_eq!(passdb.forget_uid(user.uid() + 1), 0, "another uid's entry is not this one's");
-        assert_eq!(passdb.forget_uid(user.uid()), 1);
+        let directory = crate::common::directory_accounts::ScriptedDirectory::everyone().directory();
+        assert_eq!(passdb.forget_uid(user.uid() + 1, &directory), 0, "another uid's entry is not this one's");
+        assert_eq!(passdb.forget_uid(user.uid(), &directory), 1);
         assert!(passdb.list().unwrap().is_empty());
         assert!(sync_cache().lock().get(&name).is_none());
         let _ = std::fs::remove_dir_all(&dir);
