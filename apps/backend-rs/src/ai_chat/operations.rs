@@ -1140,12 +1140,13 @@ pub(super) async fn execute_edit_operation(
             if inode.kind == FileKind::Directory {
                 return Err("target is a directory".to_string());
             }
-            let content = read_edit_text_for_inode(state, inode.as_ref())?;
+            let content = Arc::new(read_edit_text_for_inode(state, inode.as_ref())?);
             assert_expected_hash(&content, expected_sha256)?;
             // What the model is told of the run is this text (`OperationRun`),
             // and the file is the same as when the card was made, so a
             // failure here is rare; it gets the sentence without the file.
-            let outcome = prepare_edit_replace_text(&content, args)
+            let outcome = prepare_edit_replace_text_blocking(Arc::clone(&content), args.clone())
+                .await
                 .map_err(|error| error.without_file().to_string())?;
             let (added, removed) = change_counts(&content, &outcome.text);
             apply_text_edit(state, uid, target, outcome.text).await?;

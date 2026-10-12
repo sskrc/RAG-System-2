@@ -20,9 +20,9 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 | high | 0 | — |
 | medium | 1 | 確定。人物の名前の可視性、チャットの Mermaid の外部画像 |
 | low | 4 | 確定。共有とパスの漏れ、資材の参照、ビューアの解析 3 件 (EAGLE・KiCad・VCD) |
-| 要確認 | 22 | needs_validation。深刻度は付けていない |
+| 要確認 | 21 | needs_validation。深刻度は付けていない |
 
-未修正は 27 件。ほかに、反証したもの 2 件がある (末尾の節)。
+未修正は 26 件。ほかに、反証したもの 2 件がある (末尾の節)。
 
 確定は、サンドボックスで判定の式・SQL・ビューアの解析関数を動かして、起きることを観測したものだけ。
 手掛かり (needs_validation) は深刻度を付けていない。ソースでは欠陥と読めるが、決め手が手元の外 (Rust の実行・配備の設定・ブラウザ・上流の挙動) にあるもの。
@@ -273,16 +273,6 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 - 決め手 (手元で確かめられなかったこと):
   - この実行では rustc/cargo が使えない (crate を含むビルドはオフラインのロックが解決できず、承認もされていない) ため、事前検査を通り、かつ crate が鎖に乗った LZMA coder に事前検査より大きい unpack size を渡して辞書の確保まで進む folder が実際にあるかを、crate を通して観測できていない。
   - 確保が成功したときに実メモリをどれだけ消費するか (resize の 0 埋めで committed になる量)、try_reserve_exact が失敗してエラーで終わるか、OOM killer に至るかは、配備先のメモリ量・MemoryMax・vm.overcommit_memory と heavy_read のスロット数に依存し、ここでは観測できない。
-
-### SE-67 edit_file_replace の SEARCH 照合 (edit_match::locate) は file_lines × search_lines に比例する同期 CPU 処理で、spawn_blocking も時間予算も積の上限もなく、共有 tokio ランタイムのワーカーを占有しうる
-
-- 領域: 可用性
-- 経路: `apps/backend-rs/src/ai_chat/tools.rs:451` → `apps/backend-rs/src/ai_chat/edit_match.rs:196`
-- 根: edit_match::locate の strategy 2〜5 は、windows() でファイルの全開始位置を走査する。
-- 決め手 (手元で確かめられなかったこと):
-  - このランでは cargo と rustc が使えないため、最適化した Rust の locate が上記の作業量 (strategy 2 だけで約 1.05e9 行、近傍ミスではさらに約 2e9 行の比較と約 1e9 回の確保、anchor では約 1.43e10 セル) に何秒かかるかを測れない。
-  - SEARCH はモデルが出すツール引数なので、届く N は配備されたチャットモデルの最大出力長で決まり、ソースからは決まらない。
-  - 共有への影響の大きさは配備の事実に依存する。
 
 ### SE-70 SD-37 の上限は図形の個数を数え、1 つの多角形・polyline が持つ点の数を数えない (EAGLE 基板のパッケージ予算と、回路図の 1 フレームの上限)
 

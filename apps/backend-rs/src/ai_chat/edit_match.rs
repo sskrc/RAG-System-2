@@ -22,6 +22,56 @@
 //! lines, from the first character of the first line to the last character
 //! of the last line, so the replacement stands in for those lines.
 
+/// How much work one `locate` (and the hint after a miss) may do before it
+/// gives up, in units of about one short line looked at (`line_cost`).
+/// Strategies 2 to 5 try every start position, so the work grows with file
+/// lines x SEARCH lines (anchor: x line length squared), and the SEARCH is
+/// whatever the model wrote, with nothing else bounding it but the file's
+/// size limit (security-review-2026-10-12.md SE-67). Ordinary edits are a
+/// few thousand units (a 20,000-line file and a 200-line SEARCH is 4 million); this is a few tenths of a second of CPU.
+pub(super) const MATCH_WORK_LIMIT: u64 = 16_000_000;
+
+/// The work `locate` would have had to do is over the limit. Not "no match":
+/// the caller says so, so the model does not retry the same SEARCH.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct MatchWorkExceeded;
+
+/// A running count of the work done, shared by the closures of one scan.
+/// Once exhausted it stays so; the scans stop at their next step.
+pub(super) struct WorkBudget {
+    left: std::cell::Cell<u64>,
+}
+
+impl WorkBudget {
+    pub(super) fn new(limit: u64) -> Self {
+        Self { left: std::cell::Cell::new(limit) }
+    }
+
+    /// Takes `cost` from the budget; false once there is not that much left.
+    pub(super) fn spend(&self, cost: u64) -> bool {
+        match self.left.get().checked_sub(cost) {
+            Some(rest) => {
+                self.left.set(rest);
+                true
+            }
+            None => {
+                self.left.set(0);
+                false
+            }
+        }
+    }
+
+    pub(super) fn exhausted(&self) -> bool {
+        self.left.get() == 0
+    }
+}
+
+/// What looking at a line of `len` bytes costs: one unit, and one more for
+/// every 32 bytes (trimming, collapsing and comparing read the whole line).
+pub(super) fn line_cost(len: usize) -> u64 {
+    1 + len as u64 / 32
+}
+
 /// One place in the file a SEARCH block stands for.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Located {
@@ -136,6 +186,13 @@ fn collapse_whitespace(line: &str) -> String {
     line.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// Levenshtein similarity in `0.0..=1.0` over chars (1.0 = equal), after
+/// paying for the cells it fills; `None` when the budget cannot.
+fn similarity_budgeted(a: &str, b: &str, budget: &WorkBudget) -> Option<f64> {
+    let cells = (a.len().min(400) as u64 + 1) * (b.len().min(400) as u64 + 1);
+    budget.spend(cells + line_cost(a.len()) + line_cost(b.len())).then(|| similarity(a, b))
+}
+
 /// Levenshtein similarity in `0.0..=1.0` over chars (1.0 = equal).
 pub(super) fn similarity(a: &str, b: &str) -> f64 {
     if a == b {
@@ -184,7 +241,12 @@ fn exact_hits(text: &str, search: &str) -> Vec<Located> {
 /// Windows of `needle_len` file lines, as `(first, last)`, for which
 /// `accept(first)` holds. Every start position is tried; a hit skips past
 /// itself so hits never overlap.
-fn windows<F>(file_len: usize, needle_len: usize, mut accept: F) -> Vec<(usize, usize)>
+fn windows<F>(
+    file_len: usize,
+    needle_len: usize,
+    budget: &WorkBudget,
+    mut accept: F,
+) -> Vec<(usize, usize)>
 where
     F: FnMut(usize) -> bool,
 {
@@ -193,7 +255,10 @@ where
         return out;
     }
     let mut start = 0usize;
-    while start + needle_len <= file_len {
+    // `accept` spends the budget for what it reads; the step itself costs one
+    // unit, so a one-line SEARCH over a huge file is bounded too. An
+    // exhausted scan returns what it has, which the caller must not use.
+    while start + needle_len <= file_len && budget.spend(1) {
         if accept(start) {
             out.push((start, start + needle_len - 1));
             start += needle_len;
@@ -222,23 +287,42 @@ fn located_from_window(file: &[FileLine<'_>], first: usize, last: usize) -> Loca
 }
 
 /// Where `search` stands in `text`, by the first strategy that finds it.
-pub(super) fn locate(text: &str, search: &str, replace: &str) -> Option<Hits> {
+/// `Err` when finding out would take more than `MATCH_WORK_LIMIT`.
+pub(super) fn locate(
+    text: &str,
+    search: &str,
+    replace: &str,
+) -> Result<Option<Hits>, MatchWorkExceeded> {
+    locate_within(text, search, replace, MATCH_WORK_LIMIT)
+}
+
+pub(super) fn locate_within(
+    text: &str,
+    search: &str,
+    replace: &str,
+    work_limit: u64,
+) -> Result<Option<Hits>, MatchWorkExceeded> {
     if search.is_empty() {
-        return None;
+        return Ok(None);
     }
     let exact = exact_hits(text, search);
     if !exact.is_empty() {
-        return Some(Hits {
+        return Ok(Some(Hits {
             strategy: "exact",
             matches: exact,
-        });
+        }));
     }
+    let budget = WorkBudget::new(work_limit);
+    // A scan that ran out of budget saw only part of the file: whatever it
+    // found, or did not find, is not an answer, so each strategy below checks
+    // `budget.exhausted()` before it uses its hits.
 
     let file = file_lines(text);
     let needle = search_lines(search);
     if needle.is_empty() || needle.iter().all(|line| line.trim().is_empty()) {
-        return None;
+        return Ok(None);
     }
+
     // A loose hit ends where its last line's text does, before the line
     // ending, which the file keeps. A REPLACE ending in a newline, as its
     // SEARCH did, would add a second one: a blank line after every such
@@ -265,14 +349,22 @@ pub(super) fn locate(text: &str, search: &str, replace: &str) -> Option<Hits> {
         .map(|line| strip_indent(line, &needle_indent))
         .collect();
     let mut indentation_hits = Vec::new();
-    let indent_windows = windows(file.len(), needle.len(), |first| {
+    let indent_windows = windows(file.len(), needle.len(), &budget, |first| {
         let last = first + needle.len() - 1;
+        // The indent of the whole window is read before any line is compared.
+        if !budget.spend(needle.len() as u64) {
+            return false;
+        }
         let window_indent = common_indent(file[first..=last].iter().map(|line| line.text));
         window_lines_all(needle.len(), first, |file_index, needle_index| {
-            strip_indent(file[file_index].text, &window_indent).trim_end()
-                == needle_bare[needle_index].trim_end()
+            budget.spend(line_cost(file[file_index].text.len()))
+                && strip_indent(file[file_index].text, &window_indent).trim_end()
+                    == needle_bare[needle_index].trim_end()
         })
     });
+    if budget.exhausted() {
+        return Err(MatchWorkExceeded);
+    }
     for (first, last) in indent_windows {
         let window_indent = common_indent(file[first..=last].iter().map(|line| line.text));
         let mut hit = located_from_window(&file, first, last);
@@ -282,43 +374,52 @@ pub(super) fn locate(text: &str, search: &str, replace: &str) -> Option<Hits> {
         indentation_hits.push(loose(hit));
     }
     if !indentation_hits.is_empty() {
-        return Some(Hits {
+        return Ok(Some(Hits {
             strategy: "indentation",
             matches: indentation_hits,
-        });
+        }));
     }
 
     // 3. line_trimmed
-    let trimmed = windows(file.len(), needle.len(), |first| {
+    let trimmed = windows(file.len(), needle.len(), &budget, |first| {
         window_lines_all(needle.len(), first, |file_index, needle_index| {
-            file[file_index].text.trim() == needle[needle_index].trim()
+            budget.spend(line_cost(file[file_index].text.len()))
+                && file[file_index].text.trim() == needle[needle_index].trim()
         })
     });
+    if budget.exhausted() {
+        return Err(MatchWorkExceeded);
+    }
     if !trimmed.is_empty() {
-        return Some(Hits {
+        return Ok(Some(Hits {
             strategy: "line_trimmed",
             matches: trimmed
                 .into_iter()
                 .map(|(first, last)| loose(located_from_window(&file, first, last)))
                 .collect(),
-        });
+        }));
     }
 
     // 4. whitespace
     let needle_collapsed: Vec<String> = needle.iter().map(|line| collapse_whitespace(line)).collect();
-    let collapsed = windows(file.len(), needle.len(), |first| {
+    let collapsed = windows(file.len(), needle.len(), &budget, |first| {
         window_lines_all(needle.len(), first, |file_index, needle_index| {
-            collapse_whitespace(file[file_index].text) == needle_collapsed[needle_index]
+            // Collapsing allocates a Vec and a String per line: dearer.
+            budget.spend(4 * line_cost(file[file_index].text.len()))
+                && collapse_whitespace(file[file_index].text) == needle_collapsed[needle_index]
         })
     });
+    if budget.exhausted() {
+        return Err(MatchWorkExceeded);
+    }
     if !collapsed.is_empty() {
-        return Some(Hits {
+        return Ok(Some(Hits {
             strategy: "whitespace",
             matches: collapsed
                 .into_iter()
                 .map(|(first, last)| loose(located_from_window(&file, first, last)))
                 .collect(),
-        });
+        }));
     }
 
     // 5. anchor: first and last line pin the block, the middle may drift.
@@ -327,31 +428,43 @@ pub(super) fn locate(text: &str, search: &str, replace: &str) -> Option<Hits> {
         let last_needle = needle[needle.len() - 1].trim();
         if !first_needle.is_empty() && !last_needle.is_empty() {
             let middle_count = (needle.len() - 2) as f64;
-            let anchored = windows(file.len(), needle.len(), |first| {
+            let anchored = windows(file.len(), needle.len(), &budget, |first| {
                 let last = first + needle.len() - 1;
-                if file[first].text.trim() != first_needle || file[last].text.trim() != last_needle {
+                if !budget.spend(line_cost(file[first].text.len()) + line_cost(file[last].text.len()))
+                    || file[first].text.trim() != first_needle
+                    || file[last].text.trim() != last_needle
+                {
                     return false;
                 }
-                let total: f64 = (1..needle.len() - 1)
-                    .map(|offset| {
-                        similarity(file[first + offset].text.trim(), needle[offset].trim())
-                    })
-                    .sum();
+                let mut total = 0.0;
+                for offset in 1..needle.len() - 1 {
+                    match similarity_budgeted(
+                        file[first + offset].text.trim(),
+                        needle[offset].trim(),
+                        &budget,
+                    ) {
+                        Some(score) => total += score,
+                        None => return false,
+                    }
+                }
                 total / middle_count >= 0.65
             });
+            if budget.exhausted() {
+                return Err(MatchWorkExceeded);
+            }
             if !anchored.is_empty() {
-                return Some(Hits {
+                return Ok(Some(Hits {
                     strategy: "anchor",
                     matches: anchored
                         .into_iter()
                         .map(|(first, last)| loose(located_from_window(&file, first, last)))
                         .collect(),
-                });
+                }));
             }
         }
     }
 
-    None
+    Ok(None)
 }
 
 /// Human-readable name of a strategy for the operation summary. `exact`
@@ -369,6 +482,11 @@ pub(super) fn strategy_note(strategy: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The tests below are about where a SEARCH lands; the limit has its own.
+    fn locate(text: &str, search: &str, replace: &str) -> Option<Hits> {
+        super::locate(text, search, replace).unwrap()
+    }
 
     const FILE: &str = "fn main() {\n    let value = 1;\n    println!(\"{value}\");\n}\n";
 
@@ -455,6 +573,54 @@ mod tests {
         let hits = locate(file, "b\nc", "B\nC").unwrap();
         assert_eq!(hits.strategy, "line_trimmed");
         assert_eq!(&file[hits.matches[0].start..hits.matches[0].end], "    b\r\nc");
+    }
+
+    // The work limit (security-review-2026-10-12.md SE-67): a scan that runs
+    // out is an error, never a partial answer, whichever strategy it is in.
+
+    #[test]
+    fn work_over_the_limit_is_an_error_not_a_miss() {
+        let file = "a\n".repeat(5_000);
+        // Nothing like the file: strategy 2 alone reads every window.
+        let search = "z\n".repeat(50);
+        assert_eq!(
+            locate_within(&file, &search, "x", 10_000),
+            Err(MatchWorkExceeded)
+        );
+        // Room enough: the same call is an ordinary miss.
+        assert_eq!(locate_within(&file, &search, "x", 10_000_000), Ok(None));
+    }
+
+    #[test]
+    fn a_one_line_search_over_a_huge_file_is_bounded_too() {
+        let file = "a\n".repeat(50_000);
+        assert_eq!(locate_within(&file, "z", "x", 1_000), Err(MatchWorkExceeded));
+    }
+
+    #[test]
+    fn a_hit_found_before_the_budget_ran_out_is_not_used() {
+        // A hit at the end of a file whose start used up the budget would be
+        // the only hit seen, and the ambiguity check would not see the rest.
+        let file = format!("{}  b\n  c\n", "x\n".repeat(5_000));
+        assert_eq!(
+            locate_within(&file, "b\nc", "B", 2_000),
+            Err(MatchWorkExceeded)
+        );
+        let hits = locate_within(&file, "b\nc", "B", 10_000_000).unwrap().unwrap();
+        assert_eq!(hits.matches.len(), 1);
+    }
+
+    #[test]
+    fn anchor_cells_are_counted() {
+        // First and last lines match everywhere, and the middle lines are
+        // 400 characters apart: each window fills 400 x 400 cells per line.
+        let line = "x".repeat(400);
+        let file = format!("top\n{line}\nend\n").repeat(200);
+        let search = format!("top\n{}\nend", "y".repeat(400));
+        assert_eq!(
+            locate_within(&file, &search, "r", 1_000_000),
+            Err(MatchWorkExceeded)
+        );
     }
 
     #[test]

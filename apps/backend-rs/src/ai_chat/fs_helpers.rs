@@ -297,6 +297,9 @@ pub(super) fn search_mismatch_hint(text: &str, search: &str) -> Option<String> {
         return None;
     }
     let search_lines = search.lines().collect::<Vec<_>>();
+    // The hint scans the file as `locate` does and is not worth more than it:
+    // out of budget it says nothing (SE-67).
+    let budget = WorkBudget::new(MATCH_WORK_LIMIT);
 
     // 1) 空白を無視した行シーケンス一致(インデント違いの典型ケース)
     let search_trimmed = search_lines
@@ -305,12 +308,13 @@ pub(super) fn search_mismatch_hint(text: &str, search: &str) -> Option<String> {
         .collect::<Vec<_>>();
     if !search_trimmed.is_empty() && search_trimmed.iter().any(|line| !line.is_empty()) {
         for start in 0..file_lines.len().saturating_sub(search_trimmed.len() - 1) {
+            if !budget.spend(1) {
+                return None;
+            }
             let window = &file_lines[start..start + search_trimmed.len()];
-            if window
-                .iter()
-                .zip(search_trimmed.iter())
-                .all(|(actual, expected)| actual.trim() == *expected)
-            {
+            if window.iter().zip(search_trimmed.iter()).all(|(actual, expected)| {
+                budget.spend(line_cost(actual.len())) && actual.trim() == *expected
+            }) {
                 let snippet = window.join("\n");
                 return Some(format!(
                     "空白/インデントだけが異なる箇所が {}〜{} 行目にあります。実際のテキスト:\n{}",
@@ -330,6 +334,10 @@ pub(super) fn search_mismatch_hint(text: &str, search: &str) -> Option<String> {
         .max_by_key(|line| line.chars().count())?;
     let mut best: Option<(usize, usize)> = None;
     for (index, line) in file_lines.iter().enumerate() {
+        // `contains` reads the longer of the two.
+        if !budget.spend(line_cost(line.len().max(anchor.len()))) {
+            return None;
+        }
         let trimmed = line.trim();
         if trimmed.is_empty() {
             continue;
@@ -385,7 +393,14 @@ pub(super) fn apply_edit_replace_blocks(
         if search.is_empty() {
             return Err("SEARCH ブロックが空です".to_string().into());
         }
-        let Some(hits) = locate(&updated, search, replace) else {
+        let located = locate(&updated, search, replace).map_err(|MatchWorkExceeded| {
+            EditError::of_file(format!(
+                "SEARCH の照合の作業量が上限を超えました (ファイル {} 行・SEARCH {} 行)。search を短くして一意に絞るか、edit_file_lines で行番号を指定してください。",
+                updated.lines().count(),
+                search.lines().count()
+            ))
+        })?;
+        let Some(hits) = located else {
             let base = SEARCH_NOT_FOUND.to_string();
             return Err(EditError::of_file(match search_mismatch_hint(&updated, search) {
                 Some(hint) => format!(
@@ -436,6 +451,20 @@ pub(super) fn prepare_edit_replace_text(
         return Err(EditError::of_file("置換後の内容が元ファイルと同じです"));
     }
     Ok(outcome)
+}
+
+/// `prepare_edit_replace_text` on the blocking pool. The match is CPU work
+/// that an `.await` cannot interrupt, and the turn runs on the shared
+/// runtime that also serves the API, WebDAV and the workers: the work is
+/// bounded (`MATCH_WORK_LIMIT`), and it does not hold a worker while it runs
+/// (SE-67). The caller keeps its own `Arc` of the text.
+pub(super) async fn prepare_edit_replace_text_blocking(
+    text: Arc<String>,
+    args: Value,
+) -> Result<EditReplaceOutcome, EditError> {
+    tokio::task::spawn_blocking(move || prepare_edit_replace_text(&text, &args))
+        .await
+        .map_err(|error| EditError::from(format!("編集の照合が異常終了しました: {error}")))?
 }
 
 /// The change as unified-diff hunks for the approval card, plus line counts
@@ -1669,6 +1698,50 @@ beta = 20
         .unwrap_err();
         assert!(error.message.contains("見つかりません"));
         assert!(error.message.contains("let total = 10;"));
+    }
+
+    /// SE-67: a SEARCH that does not match a big file used to be matched at
+    /// every start position with no bound on the work (strategy 2 alone is
+    /// file lines x search lines), on whichever tokio worker ran the turn.
+    #[test]
+    fn edit_replace_gives_up_when_the_match_work_is_over_the_limit() {
+        let text = "a\n".repeat(200_000);
+        let search = "z\n".repeat(200);
+        let error = prepare_edit_replace_text(&text, &json!({"search": search, "replace": "x"}))
+            .unwrap_err();
+        assert!(error.message.contains("作業量"), "{}", error.message);
+        // The sentence a row whose reads wait for a click gets holds nothing
+        // of the file (SD-66), the work limit's included.
+        assert_eq!(error.without_file(), EDIT_NOT_APPLIED);
+    }
+
+    #[test]
+    fn the_hint_after_a_miss_stops_at_the_same_limit() {
+        // A near miss in every window (the last line differs) is the worst
+        // case for the hint's first scan; out of budget it says nothing.
+        let text = "a\n".repeat(400_000);
+        let search = format!("{}b\n", "a\n".repeat(99));
+        assert_eq!(search_mismatch_hint(&text, &search), None);
+    }
+
+    /// The match runs on the blocking pool: with one worker and a match
+    /// that takes a while, another task on the runtime still gets its turn.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn the_match_does_not_hold_a_runtime_worker() {
+        let text = Arc::new("a\n".repeat(100_000));
+        let args = json!({"search": "z\n".repeat(120), "replace": "x"});
+        let ticks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = Arc::clone(&ticks);
+        let ticker = tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }
+        });
+        let outcome = prepare_edit_replace_text_blocking(text, args).await;
+        ticker.abort();
+        assert!(outcome.is_err());
+        assert!(ticks.load(std::sync::atomic::Ordering::SeqCst) >= 3);
     }
 
     #[test]

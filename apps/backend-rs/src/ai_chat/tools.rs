@@ -452,10 +452,15 @@ pub(super) async fn dispatch_tool(
             let target = field_str_any(&call.arguments, &["target", "path", "file"])
                 .ok_or_else(|| "target is required".to_string())?;
             let inode = resolve_inode_by_path(state, target, uid).await?;
-            let current = read_edit_text_for_inode(state, inode.as_ref())?;
+            let current = Arc::new(read_edit_text_for_inode(state, inode.as_ref())?);
             let expected_sha256 = sha256_text(&current);
             verify_read_before_edit(uid, target, &expected_sha256)?;
-            let outcome = match prepare_edit_replace_text(&current, &call.arguments) {
+            let outcome = match prepare_edit_replace_text_blocking(
+                Arc::clone(&current),
+                call.arguments.clone(),
+            )
+            .await
+            {
                 Ok(outcome) => outcome,
                 Err(error) => return edit_error_outcome(call, step, error),
             };
