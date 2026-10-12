@@ -569,6 +569,14 @@ const CLIENT_ADDRESS_HEADER: &str = "x-rag-client-address";
 /// replaces whatever a client sent under the name.
 const PROXY_SECRET_HEADER: &str = "x-rag-proxy";
 
+/// Left on a request's extensions by [`resolve_client_address`] when the
+/// request carried Caddy's key: it came through the proxy. With no
+/// credential at all, in no-auth mode, this is what lets a request be the
+/// operator's (SE-14): the backend's port is open to every uid of this
+/// machine, Caddy's key is not. Only that layer makes one; a header cannot.
+#[derive(Clone, Copy, Debug)]
+pub struct ThroughProxy;
+
 /// The client address, outermost on the router. Caddy appends the peer
 /// address to `X-Forwarded-For` (the last element is the one the client did
 /// not write, remaining.md 15), but those headers were believed from anyone:
@@ -586,7 +594,15 @@ pub async fn resolve_client_address(
         .extensions()
         .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
         .map(|info| info.0.ip().to_string());
-    let address = client_address_for(request.headers(), peer.as_deref(), proxy_secret().as_deref());
+    let secret = proxy_secret();
+    let address = client_address_for(request.headers(), peer.as_deref(), secret.as_deref());
+    // Not the "no secret, believe it" of the address: without a key to compare
+    // with, nothing came through the proxy.
+    let through_proxy = carries_proxy_secret(request.headers(), secret.as_deref());
+    request.extensions_mut().remove::<ThroughProxy>();
+    if through_proxy {
+        request.extensions_mut().insert(ThroughProxy);
+    }
     let headers = request.headers_mut();
     headers.remove(PROXY_SECRET_HEADER);
     headers.remove(CLIENT_ADDRESS_HEADER);
@@ -605,6 +621,17 @@ fn proxy_secret() -> Option<String> {
     crate::common::env::env_optional_string("FS_PROXY_SECRET").filter(|secret| !secret.is_empty())
 }
 
+/// Whether the request carries `secret` under Caddy's header. False when
+/// there is no secret: a request cannot prove it came through the proxy
+/// with a key nobody holds.
+fn carries_proxy_secret(headers: &axum::http::HeaderMap, secret: Option<&str>) -> bool {
+    secret.is_some_and(|secret| {
+        headers
+            .get(PROXY_SECRET_HEADER)
+            .is_some_and(|value| crate::common::util::constant_time_eq(value.as_bytes(), secret.as_bytes()))
+    })
+}
+
 fn client_address_for(headers: &axum::http::HeaderMap, peer: Option<&str>, secret: Option<&str>) -> String {
     let forwarded = || {
         client_ip_from(
@@ -612,12 +639,7 @@ fn client_address_for(headers: &axum::http::HeaderMap, peer: Option<&str>, secre
             headers.get("x-real-ip").and_then(|v| v.to_str().ok()),
         )
     };
-    let from_proxy = match secret {
-        Some(secret) => headers
-            .get(PROXY_SECRET_HEADER)
-            .is_some_and(|value| crate::common::util::constant_time_eq(value.as_bytes(), secret.as_bytes())),
-        None => true,
-    };
+    let from_proxy = secret.is_none() || carries_proxy_secret(headers, secret);
     if from_proxy {
         let address = forwarded();
         if address != "unknown" {
@@ -1252,6 +1274,27 @@ mod tests {
         // No secret configured (a setup from before): as it was.
         assert_eq!(client_address_for(&forged, Some("127.0.0.1"), None), "198.51.100.7");
         assert_eq!(client_address_for(&headers(&[]), None, Some("s3cret")), "unknown");
+    }
+
+    /// SE-14: "came through the proxy" is the key and nothing else, and with
+    /// no key configured nothing did (the address above believes the
+    /// forwarded headers then; the no-auth operator does not).
+    #[test]
+    fn only_the_configured_key_is_through_the_proxy() {
+        let with = |value: &str| {
+            let mut map = axum::http::HeaderMap::new();
+            map.insert("x-rag-proxy", value.parse().unwrap());
+            map
+        };
+        assert!(carries_proxy_secret(&with("s3cret"), Some("s3cret")));
+        assert!(!carries_proxy_secret(&with("s3cre"), Some("s3cret")));
+        assert!(!carries_proxy_secret(&with("S3CRET"), Some("s3cret")));
+        assert!(!carries_proxy_secret(&axum::http::HeaderMap::new(), Some("s3cret")));
+        assert!(!carries_proxy_secret(&with("s3cret"), None));
+        assert!(!carries_proxy_secret(&with(""), None));
+        let mut forwarded = axum::http::HeaderMap::new();
+        forwarded.insert("x-forwarded-for", "203.0.113.9".parse().unwrap());
+        assert!(!carries_proxy_secret(&forwarded, Some("s3cret")));
     }
 }
 

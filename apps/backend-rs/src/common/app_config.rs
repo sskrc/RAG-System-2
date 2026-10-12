@@ -521,6 +521,32 @@ mod tests {
         assert!(script.lines().filter(|line| line.contains("http://:${")).all(|line| !line.contains("127.0.0.1")));
     }
 
+    /// With no sign-in the administrator is whoever reaches the backend, and
+    /// the backend lets in only Caddy's key (api/util.rs ThroughProxy). The
+    /// connection is turned away as well for the uids that have no business
+    /// there (security-review-2026-10-12.md SE-14): the backend's port for all
+    /// but root, Caddy and the two workers, Caddy's app port for all but root.
+    /// Only where no-auth can be, and not on an AI node (no app, no backend).
+    #[test]
+    fn the_backends_and_the_apps_ports_turn_away_other_uids_where_no_auth_can_be() {
+        let script = repo_file("../../async-setup.sh");
+        let rules = script.split("\nguard_app_output_rules() {\n").nth(1).expect("the output rules");
+        let rules = &rules[..rules.find("\n}\n").unwrap()];
+        assert!(rules.contains("[[ \"${RAG_NO_AUTH_ALLOWED:-false}\" == \"true\" && \"${RAG_NODE_ROLE:-full}\" != \"ai\" ]] || return 0"));
+        assert!(rules.contains("tcp dport %s fib daddr type local meta skuid != { %s } reject with tcp reset"));
+        assert!(rules.contains("\"$FS_API_PORT\" \"$(guard_uid_list caddy \"$RAG_INDEX_USER\" \"$RAG_AI_USER\")\""));
+        assert!(rules.contains("tcp dport %s fib daddr type local meta skuid != 0 reject with tcp reset\\n' \"$APP_SERVICE_PORT\""));
+        // Nothing of the services that a crafted file may have taken over:
+        for user in ["ollama", "RAG_MCP_USER", "RAG_FRONTEND_DEV_USER", "RAG_DEV_BUILD_USER"] {
+            assert!(!rules.contains(user), "{user} may connect");
+        }
+        // In the static table the unit loads.
+        let guard = script.split("\nwrite_loopback_guard() {\n").nth(1).unwrap();
+        let guard = &guard[..guard.find("\nstart_loopback_guard() {\n").unwrap()];
+        assert!(guard.contains("app_rules=\"$(guard_app_output_rules)\""));
+        assert!(guard.find("app_rules=\"$(guard_app_output_rules)\"").unwrap() < guard.find("cat >\"$dir/static.nft\"").unwrap());
+    }
+
     /// The setup's authentication switch is the operator's even when they wrote
     /// nothing (never listed in FS_ENV_DEFAULTED), and the settings screen may
     /// turn authentication off only where the setup says no-auth can be

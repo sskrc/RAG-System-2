@@ -4946,6 +4946,26 @@ guard_app_input_chain() {
 EOF
 }
 
+# Who may connect to the backend's port and to Caddy's app port, where there
+# can be no authentication (security-review-2026-10-12.md SE-14). There the
+# administrator is whoever reaches the backend, and the backend asks no key of
+# a connection on the loopback but Caddy's (X-Rag-Proxy, SE-14 in
+# api/util.rs, which only Caddy and root hold). So the services whose parsers
+# a crafted file may have taken over - Ollama and its runners, the MCP
+# servers, the dev build and the dev frontend - are turned away at the
+# connection too, before they can try the port. The backend's port is open to
+# its callers: root, Caddy, and the two workers (rag-index with the full
+# token, rag-ai with the AI token for its one route). Caddy's app port is
+# reached by root only, the LXD proxy devices and the backend's own call to
+# Office; Collabora's way back comes from a Docker bridge, which this chain
+# does not see. Where there can be no no-auth mode, the sign-in is the key.
+guard_app_output_rules() {
+  [[ "${RAG_NO_AUTH_ALLOWED:-false}" == "true" && "${RAG_NODE_ROLE:-full}" != "ai" ]] || return 0
+  printf '    tcp dport %s fib daddr type local meta skuid != { %s } reject with tcp reset\n' \
+    "$FS_API_PORT" "$(guard_uid_list caddy "$RAG_INDEX_USER" "$RAG_AI_USER")"
+  printf '    tcp dport %s fib daddr type local meta skuid != 0 reject with tcp reset\n' "$APP_SERVICE_PORT"
+}
+
 write_loopback_guard() {
   local dir="$LOOPBACK_GUARD_DIR" static rules="" uids port subnet ai_uid
   # What this was before it covered more than Ollama. Ollama's drop-in went
@@ -4990,6 +5010,9 @@ write_loopback_guard() {
 
   rules+="    tcp dport { $(guard_caddy_proxy_ports) } meta skuid != 0 reject with tcp reset
 "
+  local app_rules
+  app_rules="$(guard_app_output_rules)"
+  [[ -z "$app_rules" ]] || rules+="${app_rules}"$'\n'
   cat >"$dir/static.nft" <<EOF
 add table inet rag_loopback_guard
 delete table inet rag_loopback_guard

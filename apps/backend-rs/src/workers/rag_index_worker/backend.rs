@@ -23,6 +23,11 @@ pub(super) struct BackendClient {
     /// Latched once a worker answers 415 to a multipart upload, so the rest
     /// of the process goes straight to the base64 JSON shape.
     multipart_unsupported: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// The uid the listener at `base_url` must belong to, on the loopback,
+    /// before a request leaves with the credential (SE-80). Only the client
+    /// of our own backend asks: the AI services are other uids' and carry
+    /// the AI token.
+    listener_owner: Option<u32>,
 }
 
 pub(super) fn build_index_log_detail(
@@ -112,7 +117,16 @@ impl BackendClient {
             internal_token,
             ai_token: crate::common::http::ai_internal_api_token_from_env(),
             multipart_unsupported: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            listener_owner: None,
         })
+    }
+
+    /// Sends nothing, token or body, to a loopback listener that is not
+    /// `uid`'s: the backend's port is free while it restarts, and any uid
+    /// can take it (security-review-2026-10-12.md SE-80).
+    pub(super) fn requiring_listener_owner(mut self, uid: u32) -> Self {
+        self.listener_owner = Some(uid);
+        self
     }
 
     pub(super) fn url(&self, path: &str) -> String {
@@ -123,13 +137,17 @@ impl BackendClient {
         )
     }
 
-    pub(super) fn request(&self, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
+    pub(super) fn request(&self, method: reqwest::Method, path: &str) -> Result<reqwest::RequestBuilder, String> {
+        if let Some(owner) = self.listener_owner {
+            crate::common::loopback_owner::require_listener_owner(&self.base_url, owner)
+                .map_err(|reason| format!("not sending to {}: {reason}", self.base_url))?;
+        }
         let mut request = self.client.request(method, self.url(path));
         request = request.header("X-User-ID", "0");
         if let Some(token) = &self.internal_token {
             request = request.header("X-Internal-Token", token);
         }
-        request
+        Ok(request)
     }
 
     pub(super) async fn get_json(&self, path: &str) -> Result<Option<Value>, String> {
@@ -142,7 +160,7 @@ impl BackendClient {
         timeout: Duration,
     ) -> Result<Option<Value>, String> {
         let response = self
-            .request(reqwest::Method::GET, path)
+            .request(reqwest::Method::GET, path)?
             .timeout(timeout)
             .send()
             .await
@@ -205,7 +223,7 @@ impl BackendClient {
     /// The response to GET `path`; `None` for a 404.
     async fn get_response(&self, path: &str, timeout: Duration) -> Result<Option<reqwest::Response>, String> {
         let response = self
-            .request(reqwest::Method::GET, path)
+            .request(reqwest::Method::GET, path)?
             .timeout(timeout)
             .send()
             .await
@@ -229,7 +247,7 @@ impl BackendClient {
         suffix: &str,
         idle: Duration,
     ) -> Result<Option<crate::common::scratch::ScratchPath>, String> {
-        let response = tokio::time::timeout(idle, self.request(reqwest::Method::GET, path).send())
+        let response = tokio::time::timeout(idle, self.request(reqwest::Method::GET, path)?.send())
             .await
             .map_err(|_| format!("GET {path}: no response within {}s", idle.as_secs()))?
             .map_err(|error| error.to_string())?;
@@ -273,7 +291,7 @@ impl BackendClient {
         timeout: Duration,
     ) -> Result<bool, String> {
         let response = self
-            .request(reqwest::Method::POST, path)
+            .request(reqwest::Method::POST, path)?
             .timeout(timeout)
             .json(payload)
             .send()
@@ -294,7 +312,7 @@ impl BackendClient {
         timeout: Duration,
     ) -> Result<Option<Value>, String> {
         let response = self
-            .request(reqwest::Method::POST, path)
+            .request(reqwest::Method::POST, path)?
             .timeout(timeout)
             .json(payload)
             .send()
@@ -337,7 +355,7 @@ impl BackendClient {
             return self.post_json_value(path, &json_fallback(), timeout).await;
         }
         let response = self
-            .request(reqwest::Method::POST, path)
+            .request(reqwest::Method::POST, path)?
             .timeout(timeout)
             .multipart(form())
             .send()
@@ -842,6 +860,45 @@ mod tests {
         assert!(super::refuse_if_too_large(Some(10), Some(5)).is_err());
         assert!(super::refuse_if_too_large(Some(5), Some(10)).is_ok());
         assert!(super::refuse_if_too_large(None, Some(0)).is_ok());
+    }
+
+    /// SE-80: the full token and the body go to the backend's port only when
+    /// the listener there is the backend's uid (root's). A listener of
+    /// another uid (the port is free while the backend restarts, and above
+    /// 1024) is sent nothing. The uid is the test's own here, as the kernel's
+    /// table names it.
+    #[tokio::test]
+    async fn the_full_token_goes_only_to_a_listener_of_the_backends_uid() {
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let record = seen.clone();
+        let app = axum::Router::new().fallback(move |headers: axum::http::HeaderMap| {
+            let record = record.clone();
+            async move {
+                let token = headers.get("x-internal-token").map(|token| token.to_str().unwrap().to_string());
+                record.lock().unwrap().push(token.unwrap_or_default());
+                "{}"
+            }
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let me = users::get_effective_uid();
+        let client = || BackendClient::new(format!("http://{addr}"), Some("the-full-token".to_string())).unwrap();
+
+        let squatted = client().requiring_listener_owner(me + 1);
+        let error = squatted.get_json("files/x").await.unwrap_err();
+        assert!(error.contains("not sending") && error.contains(&format!("uid {me}")), "{error}");
+        assert!(squatted.post_json("files/x", &serde_json::json!({"a": 1}), Duration::from_secs(5)).await.is_err());
+        assert!(squatted.download_to_temp("files/x", ".se80", Duration::from_secs(5)).await.is_err());
+        assert!(seen.lock().unwrap().is_empty(), "the listener of another uid was sent a request");
+
+        let backend = client().requiring_listener_owner(me);
+        backend.get_json("files/x").await.unwrap();
+        assert_eq!(seen.lock().unwrap().as_slice(), ["the-full-token"]);
+        // The AI client of the same struct (no owner asked) is as it was.
+        let ai = BackendClient::new(format!("http://{addr}"), Some("ai-token".to_string())).unwrap();
+        ai.get_json("api/ai/status").await.unwrap();
+        assert_eq!(seen.lock().unwrap().last().unwrap(), "ai-token");
     }
 
     /// PA-91: the text index reads at most `max_bytes` of the body, and says

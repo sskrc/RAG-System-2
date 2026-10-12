@@ -843,8 +843,16 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // ffmpeg and ImageMagick wait in the backend's queue, behind the jobs a
     // user is waiting for; a gate of this process's own knew nothing of
     // them (PA-203).
-    crate::workers::media_jobs::use_backend_gate(config.internal_api_url.clone(), backend_token.clone());
-    let backend = BackendClient::new(config.internal_api_url.clone(), backend_token)?;
+    // Both send nothing to a loopback listener that is not root's: the port
+    // is free while the backend restarts, and the token is a key to every
+    // user (SE-80).
+    crate::workers::media_jobs::use_backend_gate(
+        config.internal_api_url.clone(),
+        backend_token.clone(),
+        Some(crate::common::loopback_owner::BACKEND_UID),
+    );
+    let backend = BackendClient::new(config.internal_api_url.clone(), backend_token)?
+        .requiring_listener_owner(crate::common::loopback_owner::BACKEND_UID);
     let qdrant = QdrantClient::new(
         config.qdrant_url.clone(),
         config.qdrant_api_key.clone(),
@@ -1280,6 +1288,23 @@ mod tests {
             hits.is_empty(),
             "AI calls must use backend.ai_token, not the full internal token: {hits:?}"
         );
+    }
+
+    /// SE-80: what carries the full token to our own backend asks whose the
+    /// listener is first: the API client and the media-job gate, both with
+    /// the backend's uid. Dropping either sends the key to whichever uid took
+    /// the port while the backend restarted.
+    #[test]
+    fn the_full_token_is_sent_only_after_the_listener_is_checked() {
+        let source = include_str!("mod.rs");
+        let run = &source[source.find("pub async fn run()").unwrap()..];
+        let run = &run[..run.find("\n}\n").unwrap()];
+        let start = run.find("use_backend_gate(").unwrap();
+        let gate = &run[start..run[start..].find(");").unwrap() + start];
+        assert!(gate.contains("Some(crate::common::loopback_owner::BACKEND_UID)"), "{gate}");
+        let client = &run[run.find("BackendClient::new(config.internal_api_url").unwrap()..];
+        let client = &client[..client.find(";").unwrap()];
+        assert!(client.contains(".requiring_listener_owner(crate::common::loopback_owner::BACKEND_UID)"), "{client}");
     }
 
     use super::{build_media_transcript_units_from_text, chunk_text, video_frame_timestamps};

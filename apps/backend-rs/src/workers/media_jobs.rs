@@ -374,9 +374,15 @@ pub async fn acquire(class: MediaJobClass) -> MediaJobPermit {
 /// `internal_api_url` (`.../api/v1/internal`) instead of keeping a gate of
 /// its own (PA-203). Called once at startup by processes other than the
 /// backend.
-pub fn use_backend_gate(internal_api_url: String, token: Option<String>) {
+///
+/// With `listener_owner`, no request leaves for a loopback listener of
+/// another uid: the token goes to the backend, which is root's, and not to
+/// whoever took its port while it restarted (security-review-2026-10-12.md
+/// SE-80).
+pub fn use_backend_gate(internal_api_url: String, token: Option<String>, listener_owner: Option<u32>) {
     match RemoteGate::new(internal_api_url, token) {
         Ok(remote) => {
+            let remote = RemoteGate { listener_owner, ..remote };
             if BACKEND_GATE.set(remote).is_ok() {
                 tracing::info!("media job slots are borrowed from the backend's gate");
             }
@@ -489,6 +495,9 @@ pub struct RemoteGate {
     /// backend, a token it does not take): from then on this process uses a
     /// gate of its own rather than failing every job.
     unsupported: std::sync::atomic::AtomicBool,
+    /// The uid a loopback listener at `base` must belong to before a request
+    /// leaves with the token (SE-80); `None` where nothing is checked.
+    listener_owner: Option<u32>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -527,23 +536,28 @@ impl RemoteGate {
             base: internal_api_url.trim_end_matches('/').to_string(),
             token,
             unsupported: std::sync::atomic::AtomicBool::new(false),
+            listener_owner: None,
         })
     }
 
-    fn post(&self, path: &str) -> reqwest::RequestBuilder {
+    fn post(&self, path: &str) -> Result<reqwest::RequestBuilder, String> {
+        if let Some(owner) = self.listener_owner {
+            crate::common::loopback_owner::require_listener_owner(&self.base, owner)
+                .map_err(|reason| format!("not sending to {}: {reason}", self.base))?;
+        }
         let request = self.client.post(format!("{}/media-jobs/{path}", self.base));
-        match &self.token {
+        Ok(match &self.token {
             Some(token) => request.header("X-Internal-Token", token),
             None => request,
-        }
+        })
     }
 
     async fn borrow(&self, class: MediaJobClass) -> BorrowOutcome {
-        let response = self
-            .post("acquire")
-            .json(&LeaseRequest { class: class.as_str().to_string() })
-            .send()
-            .await;
+        let request = match self.post("acquire") {
+            Ok(request) => request,
+            Err(error) => return BorrowOutcome::Unreachable(error),
+        };
+        let response = request.json(&LeaseRequest { class: class.as_str().to_string() }).send().await;
         let response = match response {
             Ok(response) => response,
             Err(error) => return BorrowOutcome::Unreachable(error.to_string()),
@@ -608,8 +622,11 @@ impl BorrowedSlot {
         let heartbeat = tokio::spawn(async move {
             loop {
                 tokio::time::sleep(LEASE_TTL / 3).await;
-                let response = gate.post("heartbeat").json(&LeaseRef { lease_id: renewed.clone() }).send().await;
-                if let Ok(response) = response {
+                let response = match gate.post("heartbeat") {
+                    Ok(request) => request.json(&LeaseRef { lease_id: renewed.clone() }).send().await.ok(),
+                    Err(_) => None,
+                };
+                if let Some(response) = response {
                     if response.status() == reqwest::StatusCode::NOT_FOUND {
                         // The backend restarted or took the slot back: the job
                         // finishes anyway, now outside the backend's count.
@@ -629,7 +646,9 @@ impl BorrowedSlot {
             let gate = self.gate;
             let lease_id = self.lease_id;
             runtime.spawn(async move {
-                let _ = gate.post("release").json(&LeaseRef { lease_id }).send().await;
+                if let Ok(request) = gate.post("release") {
+                    let _ = request.json(&LeaseRef { lease_id }).send().await;
+                }
             });
         }
     }
@@ -797,6 +816,24 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         assert_eq!((gate.snapshot().running, table.lent()), (0, 0));
+    }
+
+    /// SE-80: no slot is asked of a loopback listener that is not the
+    /// backend's uid (the token goes with the request), and one that is, is.
+    #[tokio::test]
+    async fn a_slot_is_not_asked_of_a_listener_that_is_not_the_backend() {
+        let table: &'static LeaseTable = Box::leak(Box::new(LeaseTable::new(test_gate(1))));
+        let base = fake_backend(table, Duration::from_millis(10), true);
+        let me = users::get_effective_uid();
+        let squatted = RemoteGate { listener_owner: Some(me + 1), ..RemoteGate::new(base.clone(), Some("full".into())).unwrap() };
+        match squatted.borrow(MediaJobClass::Index).await {
+            BorrowOutcome::Unreachable(reason) => assert!(reason.contains("not sending"), "{reason}"),
+            _ => panic!("a request went to a listener that is not the backend's"),
+        }
+        assert_eq!(table.lent(), 0);
+        assert!(squatted.post("release").is_err());
+        let backend = RemoteGate { listener_owner: Some(me), ..RemoteGate::new(base, Some("full".into())).unwrap() };
+        assert!(matches!(backend.borrow(MediaJobClass::Index).await, BorrowOutcome::Granted(_)));
     }
 
     /// A backend that lends nothing (older, or refusing the token): the

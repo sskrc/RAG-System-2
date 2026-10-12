@@ -1742,6 +1742,20 @@ pub async fn auth_middleware(
     }
 
     if !auth_enabled {
+        // Only what came through Caddy: with no credential, the operator is
+        // whoever reaches the port, and the backend's own port is reached by
+        // every uid of this machine (an Ollama runner, an MCP server, the AI
+        // services). Caddy's key is held by root and the proxy alone. No key
+        // configured is no request through the proxy (SE-14).
+        if req.extensions().get::<util::ThroughProxy>().is_none() {
+            tracing::warn!(
+                source = "API",
+                method = %req.method(),
+                path = req.uri().path(),
+                "refused a request that did not come through the proxy (no-auth mode)"
+            );
+            return Err((axum::http::StatusCode::FORBIDDEN, "Not through the proxy").into_response());
+        }
         // Only under this site's own name: with no credential, a page whose
         // name was pointed at this server would be the admin (SC-6). Reads
         // too, not only changes.
@@ -1915,6 +1929,16 @@ mod auth_middleware_tests {
             .route("/dav/*path", axum::routing::any(|| async { "reached" }))
             .route("/api/v1/internal/ping", axum::routing::get(|| async { "reached" }))
             .layer(axum::middleware::from_fn_with_state(state, auth_middleware))
+    }
+
+    /// The key Caddy puts on what it passes on (`FS_PROXY_SECRET`). Set once
+    /// for the whole test process: the variable is global, and only the tests
+    /// of no-auth mode read it (SE-14).
+    const PROXY_KEY: &str = "se14-proxy-key";
+
+    fn proxy_key_configured() {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| crate::common::env::set_for_test("FS_PROXY_SECRET", Some(PROXY_KEY)));
     }
 
     /// PA-13: body limits by route, on the real router. Unauthenticated
@@ -2537,9 +2561,10 @@ mod auth_middleware_tests {
             auth_enabled: Some(enabled),
             ..Default::default()
         };
+        proxy_key_configured();
         state.config_store.save(&config(false)).unwrap();
         let open = |uri: &'static str| {
-            let request = Request::get(uri).body(Body::empty()).unwrap();
+            let request = Request::get(uri).header("x-rag-proxy", PROXY_KEY).body(Body::empty()).unwrap();
             let router = build_router(state.clone());
             async move { router.oneshot(request).await.unwrap() }
         };
@@ -2581,11 +2606,12 @@ mod auth_middleware_tests {
     async fn no_auth_stream_does_not_come_back_with_the_switch() {
         use futures::StreamExt;
         let state = test_support::test_state();
+        proxy_key_configured();
         state
             .config_store
             .save(&crate::common::config::Config { auth_enabled: Some(false), ..Default::default() })
             .unwrap();
-        let request = Request::get("/api/v1/internal/logs/events").body(Body::empty()).unwrap();
+        let request = Request::get("/api/v1/internal/logs/events").header("x-rag-proxy", PROXY_KEY).body(Body::empty()).unwrap();
         let response = build_router(state.clone()).oneshot(request).await.unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         let (_, body) = response.into_parts();
@@ -2597,6 +2623,52 @@ mod auth_middleware_tests {
         })
         .await;
         assert!(ended.is_ok(), "the stream was opened under an earlier no-auth period");
+    }
+
+    /// SE-14: with authentication off, the administrator is whoever reached
+    /// the port, so only what came through Caddy (its key on the request)
+    /// is let in. Another uid of this machine that connects to the backend's
+    /// port itself is not: it was the administrator, with no credential.
+    #[tokio::test]
+    async fn no_auth_grants_the_administrator_only_through_the_proxy() {
+        proxy_key_configured();
+        let state = test_support::test_state();
+        state
+            .config_store
+            .save(&crate::common::config::Config { auth_enabled: Some(false), ..Default::default() })
+            .unwrap();
+        let ask = |key: Option<&'static str>, host: &'static str| {
+            let mut request = Request::get("/api/v1/internal/user/info").header(header::HOST, host);
+            if let Some(key) = key {
+                request = request.header("x-rag-proxy", key);
+            }
+            let router = build_router(state.clone());
+            async move { router.oneshot(request.body(Body::empty()).unwrap()).await.unwrap() }
+        };
+        let through_caddy = ask(Some(PROXY_KEY), "127.0.0.1:3000").await;
+        assert_eq!(through_caddy.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(through_caddy.into_body(), usize::MAX).await.unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["is_admin"], true, "what Caddy passes on is the operator's");
+        for (key, host) in [
+            (None, "127.0.0.1:3000"),
+            (None, "127.0.0.1:28080"),
+            (None, "localhost"),
+            (Some("a-guess"), "127.0.0.1:3000"),
+            (Some(""), "127.0.0.1:3000"),
+        ] {
+            let response = ask(key, host).await;
+            assert_eq!(response.status(), StatusCode::FORBIDDEN, "{key:?} {host}");
+        }
+        // The other direct paths in: a forwarded address is not the key, and
+        // a state change does not pass for want of an Origin either.
+        let forged = Request::post("/api/v1/internal/fs/directories")
+            .header(header::HOST, "127.0.0.1:3000")
+            .header("x-forwarded-for", "203.0.113.9")
+            .body(Body::empty())
+            .unwrap();
+        let response = build_router(state.clone()).oneshot(forged).await.unwrap();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
     }
 
     /// SC-33: only an admin logs a user out everywhere.

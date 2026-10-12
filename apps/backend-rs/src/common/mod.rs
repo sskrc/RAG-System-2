@@ -25,6 +25,7 @@ pub mod imagemagick;
 pub mod image_upscale;
 pub mod inode;
 pub mod logging;
+pub mod loopback_owner;
 pub mod media_probe;
 pub mod media_types;
 pub mod mem;
