@@ -4162,13 +4162,18 @@ pub async fn stream_public_photo_events(
         query.dir_prefixes = None;
         query.scope_root = Some(directory_path.clone());
         query.dir_prefix = Some(directory_path);
-        let response = crate::api::photos::stream_photo_events(
-            scope.owner_headers(),
-            State(state.clone()),
-            Query(query),
-        )
-        .await
-        .into_response();
+        // Not stream_photo_events: that takes a slot of the creator's own
+        // gallery (16 a user), and a visitor's stream is counted by the
+        // share and the address (`slot`) alone (SE-57).
+        let stream = crate::api::photos::photo_event_stream(
+            state.clone(),
+            scope.owner_uid(),
+            query,
+            state.event_tx.subscribe(),
+        );
+        let response = Sse::new(stream)
+            .keep_alive(axum::response::sse::KeepAlive::default())
+            .into_response();
         return Ok(end_stream_with_share(response, state, token, headers, slot));
     }
 
@@ -7402,6 +7407,49 @@ mod public_stream_tests {
         assert!(open_from("198.51.100.78").await.is_ok());
         drop(open_streams.pop());
         assert!(open_from("198.51.100.77").await.is_ok());
+    }
+
+    /// SE-57: a visitor's stream is counted against the share and the
+    /// address only. It does not take the creator's own gallery slots
+    /// (PhotoStreamSlot, 16 a user), so a crowd on one share leaves the
+    /// creator's gallery and their other shares their live updates -- and
+    /// the answer inside the `Ok` is looked at, a 429 from the stream the
+    /// handler wraps is an `Ok` too.
+    #[tokio::test]
+    async fn a_visitors_stream_does_not_use_the_creators_gallery_slots() {
+        let state = test_state();
+        let token = "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab18";
+        seed_folder_share(&state, token, None);
+        let mut open_streams = Vec::new();
+        // More than the creator's 16, from addresses that each stay under
+        // the per-address limit, and under the per-share one (64).
+        for i in 0..20 {
+            let response = stream_public_photo_events(
+                State(state.clone()),
+                Path(token.to_string()),
+                from(&format!("198.51.100.{}", 100 + i)),
+                Query(serde_json::from_value(serde_json::json!({})).unwrap()),
+            )
+            .await
+            .unwrap();
+            assert_eq!(response.status(), StatusCode::OK, "stream {i} was refused");
+            open_streams.push(response);
+        }
+        // The creator's own gallery stream, and a stream of another share
+        // of theirs, still open.
+        let mut owner = axum::http::HeaderMap::new();
+        owner.insert("x-user-id", "20001".parse().unwrap());
+        let gallery = crate::api::photos::stream_photo_events(
+            owner,
+            State(state.clone()),
+            Query(serde_json::from_value(serde_json::json!({})).unwrap()),
+        )
+        .await
+        .into_response();
+        assert_eq!(gallery.status(), StatusCode::OK);
+        let other = "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab19";
+        state.metadata.create_share(share(other, Some(2), None, None)).unwrap();
+        assert_eq!(open(&state, other, None).await.status(), StatusCode::OK);
     }
 }
 
