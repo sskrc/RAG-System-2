@@ -6107,6 +6107,82 @@ mod relative_author_tests {
         assert_eq!(state.metadata.get_content_writer(uploaded.id).unwrap(), Some(1002));
         let _ = std::fs::remove_dir_all(&pool);
     }
+
+    /// SE-17: a page a visitor without an account uploaded is written by
+    /// `NOBODY_UID`, and no reference in it resolves (shares.rs). The `*` of
+    /// an ACL speaks for the app's users, not for nobody: a folder that is
+    /// visible through `*` (its own Read, or one below it) must not let the
+    /// page's `../..` reach a file outside the share that `*` can read.
+    #[tokio::test]
+    async fn a_page_written_by_nobody_resolves_nothing_through_a_wildcard() {
+        use crate::api::util::NOBODY_UID;
+        let (state, pool) = test_state_with_pool();
+        let everyone = [Permission::Read, Permission::Execute];
+        let dir = |parent: u64, name: &str, owner: u32, acl: Acl| {
+            state
+                .metadata
+                .create_directory(parent, name, owner, owner, 0o750, acl)
+                .unwrap()
+                .id
+        };
+        let alice = dir(ROOT_INODE, "alice", 1001, Acl::default());
+        let drop_dir = dir(alice, "drop", 1001, acl(&[("*", &everyone)]));
+        let private = dir(alice, "private", 1001, Acl::default());
+        let team = dir(ROOT_INODE, "team", 2000, Acl::default());
+        let file = |parent: u64, name: &str, owner: u32, acl: Acl| {
+            let source = pool.join(format!("src-{name}"));
+            std::fs::write(&source, b"body").unwrap();
+            state
+                .metadata
+                .import_file(parent, name, &source, owner, owner, 0o644, acl, None)
+                .unwrap()
+        };
+        file(private, "secret.txt", 1001, Acl::default());
+        file(drop_dir, "logo.png", 1001, acl(&[("*", &[Permission::Read])]));
+        file(team, "roster.csv", 2000, acl(&[("*", &[Permission::Read])]));
+        for ino in [alice, drop_dir, private, team] {
+            state.metadata.refresh_visibility(ino).unwrap();
+        }
+        let source = pool.join("upload");
+        std::fs::write(&source, b"<img src=../../team/roster.csv>").unwrap();
+        let page = crate::api::upload::import_uploaded_file(
+            &state, drop_dir, "page.html", &source, 1001, 1001, 0o644, Acl::default(), None, NOBODY_UID,
+        )
+        .await
+        .unwrap();
+        assert_eq!(state.metadata.get_content_writer(page.id).unwrap(), Some(NOBODY_UID));
+        let uuid = page.file_uuid.clone().unwrap();
+
+        let fetch = |reader: u32, path: &str| {
+            get_file_relative_content(
+                as_user(reader),
+                Path(uuid.clone()),
+                Query(RelativeAssetQuery { path: path.to_string() }),
+                State(state.clone()),
+            )
+        };
+        for path in ["../../team/roster.csv", "../private/secret.txt", "logo.png", "../.."] {
+            assert_eq!(
+                fetch(1001, path).await.into_response().status(),
+                StatusCode::NOT_FOUND,
+                "{path} must not resolve for a page nobody wrote"
+            );
+        }
+        // The same page written by an account does resolve what both can read.
+        state.metadata.note_content_writer(page.id, 1001).unwrap();
+        assert_eq!(fetch(1001, "logo.png").await.into_response().status(), StatusCode::OK);
+        assert_eq!(fetch(1001, "../../team/roster.csv").await.into_response().status(), StatusCode::OK);
+
+        // `nobody` is not a reader of `*` anywhere, ghost traversal included.
+        let team_dir = state.metadata.get_inode(team).unwrap().unwrap();
+        let roster = state.metadata.lookup(team, "roster.csv").unwrap().unwrap();
+        let roster = state.metadata.get_inode(roster).unwrap().unwrap();
+        for inode in [&team_dir, &roster, &state.metadata.get_inode(ROOT_INODE).unwrap().unwrap()] {
+            assert!(!check_visible(&state, inode, NOBODY_UID), "ino {}", inode.id);
+            assert!(check_visible(&state, inode, 1002) || inode.id == team, "ino {}", inode.id);
+        }
+        let _ = std::fs::remove_dir_all(&pool);
+    }
 }
 
 #[cfg(test)]

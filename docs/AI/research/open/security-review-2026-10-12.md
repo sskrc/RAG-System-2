@@ -20,9 +20,9 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 | high | 0 | — |
 | medium | 3 | 確定。人物の名前の可視性、書き込みの共有とハードリンク、チャットの Mermaid の外部画像 |
 | low | 6 | 確定。共有とパスの漏れ、資材の参照、ビューアの解析 3 件 (EAGLE・KiCad・VCD) |
-| 要確認 | 58 | needs_validation。深刻度は付けていない |
+| 要確認 | 57 | needs_validation。深刻度は付けていない |
 
-未修正は 67 件。ほかに、反証したもの 2 件がある (末尾の節)。
+未修正は 66 件。ほかに、反証したもの 2 件がある (末尾の節)。
 
 確定は、サンドボックスで判定の式・SQL・ビューアの解析関数を動かして、起きることを観測したものだけ。
 手掛かり (needs_validation) は深刻度を付けていない。ソースでは欠陥と読めるが、決め手が手元の外 (Rust の実行・配備の設定・ブラウザ・上流の挙動) にあるもの。
@@ -162,16 +162,6 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 - 決め手 (手元で確かめられなかったこと):
   - 決定的な 3 つの挙動はソースから一意に読めるが、どれも Rust の対象コードの実行が要る: 予約キーを含む metadata の Vec<IndexUnit> への serde デシリアライズ、finalize_units の Map::insert による身元キーの上書き、score_dense_hits が点 id と食い違うペイロードの uuid を受け入れること。
   - 持続性 (運び役の削除後も点が残ること) は、Qdrant の payload フィルタと has_id の挙動に依存する。
-
-### SE-17 共有への匿名アップロード (書き手 NOBODY_UID) の相対参照が、共有の外にある '*' (全員) の読めるファイルへ解ける
-
-- 領域: ファイルの権限
-- 経路: `apps/backend-rs/src/api/shares.rs:2247` → `apps/frontend-web/src/components/FileExplorer/Viewers/Code/TextEditor.tsx:273`
-- 根: NOBODY_UID を「誰でもない」主体として相対参照の 2 人目の viewer に入れているが、API の check_visible (util.rs:191-209) は Inode::is_visible_by_owner_or_acl (= is_visible_by_owner_or_acl_as(uid, true)、inode.rs:273-286) と is_visible_via_descendants (principal IN (?2, '*')、metadata_store_sqlite.rs:1102-1107) を使い、'*' を uid を問わず効かせる。
-- 決め手 (手元で確かめられなかったこと):
-  - この実行では cargo build/test が承認されていないので、Rust のハンドラ get_file_relative_content を実際の MetadataStore で走らせていない。
-  - 持ち出しの最後の段 (読み手がプレビューのスクリプトの実行を許したあと、埋め込まれた data: URL の中身をポップアップや遷移でフレームの外へ出すこと、PA-315) はブラウザの挙動で、ここでは動かしていない。
-  - 運用で '*' (全員) の Read を使っているか、allow_write の共有リンクの対象フォルダ (や訪問者が作るサブフォルダ) が '*' から見えるか (自身か子孫に '*' の Read) は、デプロイのデータで決まりソースからは分からない。
 
 ### SE-18 FUSE / SMB の書き込みモードの open が、書かなくても「内容の最後の書き手」を置き換え、SR-12 の相対参照の作者制限が外れる
 

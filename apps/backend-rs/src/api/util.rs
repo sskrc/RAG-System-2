@@ -27,6 +27,8 @@ pub fn is_expired(expires_at: Option<u64>) -> bool {
 /// first ordinary user — made that bug fail *open*. `u32::MAX` matches no
 /// owner, no ACL principal and no admin set, so it fails closed while still
 /// letting the handler answer 403/404 instead of panicking (remaining.md 13).
+/// An ACL's `*` does not speak for it either: [`check_visible`] leaves `*`
+/// out for this uid (SE-17).
 /// New handlers should take [`AuthUid`], which turns the same condition into
 /// a 401 before the handler body runs.
 pub const NOBODY_UID: u32 = u32::MAX;
@@ -196,15 +198,22 @@ pub fn check_visible(state: &ApiState, inode: &crate::common::inode::Inode, uid:
     if physical_storage_acl_bypass_enabled() && is_physical_storage(inode) {
         return true;
     }
-    if inode.is_visible_by_owner_or_acl(uid) {
+    // `*` speaks for the app's users, not for nobody: a caller with no
+    // identity (or a page nobody wrote, files.rs get_file_relative_content)
+    // reads what its owner or an ACL names, never what `*` grants (SE-17;
+    // FUSE's wildcard_applies is the same rule).
+    let wildcard = uid != NOBODY_UID;
+    if inode.is_visible_by_owner_or_acl_as(uid, wildcard) {
         return true;
     }
     // Ghost traversal: a directory is visible when something below it is.
     if inode.kind == crate::common::inode::FileKind::Directory
-        && state
-            .metadata
-            .is_visible_via_descendants(inode.id, uid)
-            .unwrap_or(false)
+        && if wildcard {
+            state.metadata.is_visible_via_descendants(inode.id, uid)
+        } else {
+            state.metadata.is_visible_via_descendants_named(inode.id, uid)
+        }
+        .unwrap_or(false)
     {
         return true;
     }
