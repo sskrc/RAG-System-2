@@ -1050,7 +1050,10 @@ pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
         // share's password cookie, which Collabora itself can never present).
         .route(
             "/api/v1/public/shares/:token/wopi-token",
-            get(wopi::issue_share_wopi_token),
+            get(wopi::issue_share_wopi_token).route_layer(axum::middleware::from_fn_with_state(
+                state.clone(),
+                shares::keep_password_share_out_of_caches,
+            )),
         )
         // Shares (Public) - These bypass auth_middleware completely
         .merge(crate::bootstrap::google_oauth::callback_router())
@@ -1069,6 +1072,11 @@ pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
         )
         .merge(
             shares::public_router()
+                // A password share's answers are never kept by a cache (SE-25).
+                .route_layer(axum::middleware::from_fn_with_state(
+                    state.clone(),
+                    shares::keep_password_share_out_of_caches,
+                ))
                 .layer(DefaultBodyLimit::max(BODY_LIMIT_PUBLIC))
                 .with_state(state.clone()),
         )

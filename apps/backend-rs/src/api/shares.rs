@@ -2284,6 +2284,43 @@ pub fn public_router() -> Router<Arc<ApiState>> {
         .route_layer(axum::middleware::from_fn(crate::common::heavy_read::share_requester_scope))
 }
 
+/// What a share with a password answers depends on the unlock cookie: the real
+/// info or a redacted one, the body or a 401, a WOPI token or a 401 (SE-25).
+/// The URL names no cookie, so a cache in front that keys on it could keep the
+/// unlocked answer for a visitor who holds the link only. Every answer for such
+/// a share says `private, no-store` and `Vary: Cookie`; one for a share
+/// without a password keeps what the handler set, or the router's default
+/// (SE-26). The share is found by the path as the handler decodes it, so a
+/// token spelled with `%` signs is the same share here.
+pub(crate) async fn keep_password_share_out_of_caches(
+    State(state): State<Arc<ApiState>>,
+    params: Option<Path<std::collections::HashMap<String, String>>>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let token = params.and_then(|Path(params)| match params.get("token") {
+        Some(token) => Some(token.clone()),
+        // `/share/*path`: the token is the first segment, as serve_public_share_page reads it.
+        None => params
+            .get("path")
+            .and_then(|path| path.split('/').find(|segment| !segment.is_empty()))
+            .map(str::to_string),
+    });
+    let mut response = next.run(request).await;
+    let locked = token
+        .and_then(|token| state.metadata.get_share(&token).ok().flatten())
+        .is_some_and(|share| share.password_hash.is_some());
+    if locked {
+        let headers = response.headers_mut();
+        headers.insert(
+            axum::http::header::CACHE_CONTROL,
+            axum::http::HeaderValue::from_static("private, no-store"),
+        );
+        headers.append(axum::http::header::VARY, axum::http::HeaderValue::from_static("Cookie"));
+    }
+    response
+}
+
 /// A change to a share comes from this site's own pages. The cookie is
 /// SameSite=Lax, so a page on another origin of the same site (another port,
 /// a sibling host) had the browser attach it, and a multipart upload needs no
@@ -8247,5 +8284,114 @@ mod share_similarity_groups_gate_tests {
             }
         }
         assert!(checked >= 2, "found only {checked} listings that call fill_page");
+    }
+}
+
+#[cfg(test)]
+mod password_share_cache_tests {
+    use super::*;
+    use crate::api::test_support::{make_inode, test_state};
+    use crate::common::inode::FileKind;
+    use crate::common::metadata::ROOT_INODE;
+    use axum::body::Body;
+    use tower::ServiceExt;
+
+    fn share(token: &str, password_hash: Option<String>) -> Share {
+        Share {
+            token: token.to_string(),
+            inode_id: Some(2),
+            password_hash,
+            expires_at: None,
+            created_at: 0,
+            created_by: 1000,
+            allow_write: false,
+            allow_photo_mode: false,
+            photo_album_id: None,
+        }
+    }
+
+    async fn get(state: &Arc<ApiState>, uri: &str, cookie: Option<&str>) -> axum::response::Response {
+        let mut request = axum::http::Request::get(uri);
+        if let Some(cookie) = cookie {
+            request = request.header(axum::http::header::COOKIE, cookie);
+        }
+        crate::api::build_router(state.clone())
+            .oneshot(request.body(Body::empty()).unwrap())
+            .await
+            .unwrap()
+    }
+
+    fn values(response: &axum::response::Response, name: axum::http::HeaderName) -> Vec<String> {
+        response
+            .headers()
+            .get_all(name)
+            .iter()
+            .flat_map(|value| value.to_str().unwrap().split(',').map(|part| part.trim().to_ascii_lowercase()))
+            .collect()
+    }
+
+    /// SE-25: what a password share answers depends on the unlock cookie (the
+    /// real info or a redacted one, the body or a 401, a WOPI token or a 401),
+    /// yet nothing said so: a cache in front that keys on the URL could keep
+    /// the unlocked answer and give it to a visitor holding the link only.
+    /// Every answer of a share with a password now says `private, no-store`
+    /// and `Vary: Cookie`, whatever the spelling of the token in the path;
+    /// a share without a password keeps the router's default.
+    #[tokio::test]
+    async fn answers_of_a_password_share_are_kept_out_of_caches() {
+        let state = test_state();
+        state
+            .metadata
+            .save_inode(Arc::new(make_inode(2, ROOT_INODE, "notes.txt", FileKind::File, 1000)))
+            .unwrap();
+        state.metadata.link_child(ROOT_INODE, "notes.txt", 2).unwrap();
+        let hash = crate::common::util::hash_password("pw");
+        let locked = "0123456789abcdef0123456789abcd10";
+        let open = "0123456789abcdef0123456789abcd11";
+        state.metadata.create_share(share(locked, Some(hash.clone()))).unwrap();
+        state.metadata.create_share(share(open, None)).unwrap();
+        let cookie = format!("share_{locked}={}", crate::common::util::sign_access_token(locked, &hash));
+
+        let cache = axum::http::header::CACHE_CONTROL;
+        let vary = axum::http::header::VARY;
+        let uris = vec![
+            format!("/api/v1/public/shares/{locked}/info"),
+            format!("/api/v1/public/shares/{locked}/wopi-token"),
+            format!("/api/v1/public/shares/{locked}/content"),
+            format!("/api/v1/public/shares/{locked}/download"),
+            format!("/api/v1/public/shares/{locked}/metadata"),
+            format!("/api/v1/public/shares/{locked}/thumbnail"),
+            format!("/share/{locked}"),
+            format!("/share/{locked}/x.css"),
+            // The token spelled with a percent sign still finds the share.
+            "/api/v1/public/shares/0123456789abcdef0123456789abcd1%30/info".to_string(),
+        ];
+        for uri in &uris {
+            for with_cookie in [None, Some(cookie.as_str())] {
+                let response = get(&state, uri, with_cookie).await;
+                assert_eq!(
+                    values(&response, cache.clone()),
+                    vec!["private".to_string(), "no-store".to_string()],
+                    "{uri} (cookie: {})",
+                    with_cookie.is_some()
+                );
+                assert!(values(&response, vary.clone()).contains(&"cookie".to_string()), "{uri}");
+            }
+        }
+        // Both ends of the lock are answered, and the URL alone does not tell
+        // them apart.
+        let locked_info = get(&state, &uris[0], None).await;
+        assert_eq!(locked_info.status(), StatusCode::OK);
+        let unlocked_info = get(&state, &uris[0], Some(&cookie)).await;
+        assert_eq!(unlocked_info.status(), StatusCode::OK);
+        let unlocked_token = get(&state, &uris[1], Some(&cookie)).await;
+        assert_eq!(unlocked_token.status(), StatusCode::OK);
+        assert_eq!(get(&state, &uris[1], None).await.status(), StatusCode::UNAUTHORIZED);
+
+        // No password: no `no-store`, and the router's default stands.
+        let plain = get(&state, &format!("/api/v1/public/shares/{open}/info"), None).await;
+        assert_eq!(plain.status(), StatusCode::OK);
+        assert_eq!(values(&plain, cache.clone()), vec!["private".to_string(), "no-cache".to_string()]);
+        assert!(!values(&plain, vary).contains(&"cookie".to_string()));
     }
 }
