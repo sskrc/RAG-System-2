@@ -20,9 +20,9 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 | high | 0 | — |
 | medium | 3 | 確定。人物の名前の可視性、書き込みの共有とハードリンク、チャットの Mermaid の外部画像 |
 | low | 8 | 確定。共有とパスの漏れ、Samba の passdb、資材の参照、ビューアの解析 3 件 (EAGLE・KiCad・VCD) |
-| 要確認 | 66 | needs_validation。深刻度は付けていない |
+| 要確認 | 65 | needs_validation。深刻度は付けていない |
 
-未修正は 77 件。ほかに、反証したもの 2 件と、検証できなかった候補 1 件がある (末尾の節)。
+未修正は 76 件。ほかに、反証したもの 2 件と、検証できなかった候補 1 件がある (末尾の節)。
 
 確定は、サンドボックスで判定の式・SQL・ビューアの解析関数を動かして、起きることを観測したものだけ。
 手掛かり (needs_validation) は深刻度を付けていない。ソースでは欠陥と読めるが、決め手が手元の外 (Rust の実行・配備の設定・ブラウザ・上流の挙動) にあるもの。
@@ -292,16 +292,6 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 - 根: 認可の判断は、要求の Cookie (page_<slug>)・現在時刻 (expires_at)・公開と所有者の状態・fetch metadata に依存する。
 - 決め手 (手元で確かめられなかったこと):
   - 前段の TLS 終端の性質は配備の事実で、ソースからは決まらない。
-
-### SE-28 強制ログアウトで消した SMB のパスワード (SD-41) を、WebDAV の認証キャッシュ (既定 60 秒) が古いパスワードで書き戻す
-
-- 領域: 認証・身元
-- 経路: `apps/backend-rs/src/api/mod.rs:1678` → `apps/backend-rs/src/api/smb.rs:138`
-- 根: SD-41 で行を消す側 (forget_user → Passdb::remove) と、書き戻す側 (WebDAV の成功 → sync_password_if_changed) の前提がずれている。
-- 決め手 (手元で確かめられなかったこと):
-  - Rust のハンドラと 2 つのプロセス内キャッシュ (webdav_auth_cache・sync_cache) の組み合わせは、この実行では cargo のビルドが承認されておらず (オフラインの lock も解決できない) 走らせられない。
-  - 本番は root で smbpasswd -s -a を走らせるが、サンドボックスは uid 1000 で smbpasswd -a が断られた。
-  - 影響は構成と時間の条件に依存し、ローカルでは観測できない: FS_SMB_ENABLED=true (既定は false)・FS_WEBDAV_AUTH_CACHE_SECONDS>0 (既定 60)・認証が有効 (無認証の dev では /dav の分岐に来ない)・AUTHENTIK_LDAP_BIND_MODE が既定の direct (cached では Authentik の側で古い bind が残りうるので、別の問題になる)・IdP でのパスワードの変更の後の強制ログアウトが、攻撃者のクライアントの最後の LDAP 照合から TTL 以内・forget_user の pdbedit…
 
 ### SE-29 SMB で読めるだけ・見えるだけの利用者が、smbd の root での再試行 (dos filetimes / store dos attributes) を通して、他人のファイルとフォルダーの時刻と DOS 属性 (user.DOSATTRIB) を FUSE の持ち主判定の外で書き換えられるおそれ
 

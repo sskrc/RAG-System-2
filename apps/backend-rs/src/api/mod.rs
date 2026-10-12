@@ -1305,7 +1305,24 @@ pub(crate) fn webdav_login(
     password: &str,
     client: &str,
 ) -> Result<u32, WebdavLoginFailure> {
-    webdav_login_with(username, password, client, authenticate_webdav_with_authentik)
+    webdav_login_verified(username, password, client).map(|(uid, _)| uid)
+}
+
+/// `webdav_login`, and whether the directory itself checked this password
+/// just now. A success the cache answered is `false`: the password may be one
+/// that was changed since, so it must not be copied anywhere (SE-28).
+pub(crate) fn webdav_login_verified(
+    username: &str,
+    password: &str,
+    client: &str,
+) -> Result<(u32, bool), WebdavLoginFailure> {
+    let verified = std::cell::Cell::new(false);
+    let uid = webdav_login_with(username, password, client, |name, secret| {
+        let (uid, by_directory) = authenticate_webdav_with_authentik(name, secret)?;
+        verified.set(by_directory);
+        Ok(uid)
+    })?;
+    Ok((uid, verified.get()))
 }
 
 fn webdav_login_with(
@@ -1352,32 +1369,67 @@ fn webdav_login_with(
     result
 }
 
-fn authenticate_webdav_with_authentik(username: &str, password: &str) -> Result<u32, WebdavLoginFailure> {
-    let ttl = webdav_auth_cache_ttl();
+/// The uid of a verified WebDAV login, and whether the directory answered it
+/// (`false` when it came from the cache).
+fn authenticate_webdav_with_authentik(username: &str, password: &str) -> Result<(u32, bool), WebdavLoginFailure> {
+    cached_authentication(
+        username,
+        password,
+        webdav_auth_cache_ttl(),
+        authenticate_webdav_uncached,
+    )
+}
+
+/// Bumped by every `forget_webdav_logins_of`, so a login that was already
+/// asking the directory when a user's sessions ended does not put its answer
+/// into the cache afterwards.
+static WEBDAV_AUTH_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn cached_authentication(
+    username: &str,
+    password: &str,
+    ttl: std::time::Duration,
+    uncached: impl FnOnce(&str, &str) -> Result<u32, WebdavLoginFailure>,
+) -> Result<(u32, bool), WebdavLoginFailure> {
     if ttl.is_zero() {
-        return authenticate_webdav_uncached(username, password);
+        return uncached(username, password).map(|uid| (uid, true));
     }
     let fingerprint = smb::credential_fingerprint(username, password);
     let now = std::time::Instant::now();
     if let Ok(cache) = webdav_auth_cache().lock() {
         if let Some(entry) = cache.get(&fingerprint) {
             if entry.expires_at > now {
-                return Ok(entry.uid);
+                return Ok((entry.uid, false));
             }
         }
     }
-    let uid = authenticate_webdav_uncached(username, password)?;
+    let generation = WEBDAV_AUTH_GENERATION.load(std::sync::atomic::Ordering::SeqCst);
+    let uid = uncached(username, password)?;
     if let Ok(mut cache) = webdav_auth_cache().lock() {
-        cache.retain(|_, entry| entry.expires_at > now);
-        cache.insert(
-            fingerprint,
-            WebdavAuthCacheEntry {
-                uid,
-                expires_at: now + ttl,
-            },
-        );
+        // Read under the lock, as `forget_webdav_logins_of` bumps it under it.
+        if WEBDAV_AUTH_GENERATION.load(std::sync::atomic::Ordering::SeqCst) == generation {
+            cache.retain(|_, entry| entry.expires_at > now);
+            cache.insert(
+                fingerprint,
+                WebdavAuthCacheEntry {
+                    uid,
+                    expires_at: now + ttl,
+                },
+            );
+        }
     }
-    Ok(uid)
+    Ok((uid, true))
+}
+
+/// Drop the cached WebDAV logins of `uid`. Called when its sessions are ended
+/// by force: the cache outlives a password change by up to its TTL, and what
+/// it answers for the old password is what the end of the sessions has to
+/// take back (security-review-2026-10-12.md SE-28).
+pub(crate) fn forget_webdav_logins_of(uid: u32) {
+    if let Ok(mut cache) = webdav_auth_cache().lock() {
+        WEBDAV_AUTH_GENERATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        cache.retain(|_, entry| entry.uid != uid);
+    }
 }
 
 fn authenticate_webdav_uncached(username: &str, password: &str) -> Result<u32, WebdavLoginFailure> {
@@ -1740,15 +1792,18 @@ pub async fn auth_middleware(
         if let Some((username, password)) = parse_basic_auth(req.headers()) {
             let client = webdav_client(&req);
             let auth_result = tokio::task::spawn_blocking(move || {
-                let login = webdav_login(&username, &password, &client);
-                if let Ok(uid) = login {
+                let login = webdav_login_verified(&username, &password, &client);
+                if let Ok((uid, true)) = login {
                     // Authentik just verified this plaintext; mirror it into
                     // Samba so the same credentials keep working over SMB.
                     // The account is the login's uid's own name, not the
-                    // string typed (SE-13).
+                    // string typed (SE-13). Not for a success the cache
+                    // answered: that password may be the one that was
+                    // changed, and a forced logout took its SMB copy away
+                    // (SE-28).
                     smb::sync_after_webdav_auth(uid, &password);
                 }
-                login
+                login.map(|(uid, _)| uid)
             })
             .await
             .unwrap_or(Err(WebdavLoginFailure::Unavailable));
@@ -2797,6 +2852,76 @@ mod webdav_login_tests {
         assert_eq!(
             authenticate_with_ldap(&uri, BASE, "someone", "pw", Duration::from_millis(300)),
             Err(WebdavLoginFailure::Unavailable)
+        );
+    }
+
+    /// SE-28: a success the cache answers is not the directory's. Only a
+    /// login the directory checked itself is mirrored into Samba, since a
+    /// forced logout had just taken that copy away and the cache still holds
+    /// the old password for up to its TTL.
+    #[test]
+    fn a_cached_login_is_not_one_the_directory_verified() {
+        let ttl = Duration::from_secs(60);
+        let asked = AtomicUsize::new(0);
+        let directory = |_: &str, _: &str| {
+            asked.fetch_add(1, Ordering::SeqCst);
+            Ok(987_020)
+        };
+        assert_eq!(cached_authentication("se28-cached", "old", ttl, directory), Ok((987_020, true)));
+        assert_eq!(cached_authentication("se28-cached", "old", ttl, directory), Ok((987_020, false)));
+        assert_eq!(asked.load(Ordering::SeqCst), 1);
+        // With the cache off, every success is the directory's.
+        assert_eq!(
+            cached_authentication("se28-uncached", "old", Duration::ZERO, directory),
+            Ok((987_020, true))
+        );
+        assert_eq!(
+            cached_authentication("se28-uncached", "old", Duration::ZERO, directory),
+            Ok((987_020, true))
+        );
+        // And the middleware mirrors the password only for such a login.
+        let source = include_str!("mod.rs");
+        let middleware = &source[source.find("pub async fn auth_middleware").unwrap()..];
+        assert!(middleware.contains("webdav_login_verified("));
+        assert!(middleware.contains("if let Ok((uid, true)) = login {"));
+    }
+
+    /// SE-28: ending a user's sessions by force takes back what the cache
+    /// would still answer for their old password, so the next /dav request
+    /// with it asks the directory. Another user's entries stay.
+    #[test]
+    fn a_forced_logout_drops_the_cached_webdav_logins_of_the_user() {
+        let state = crate::api::test_support::test_state();
+        let ttl = Duration::from_secs(60);
+        let (uid, other) = (987_021, 987_022);
+        let ok = |uid: u32| move |_: &str, _: &str| Ok(uid);
+        assert_eq!(cached_authentication("se28-user", "old", ttl, ok(uid)), Ok((uid, true)));
+        assert_eq!(cached_authentication("se28-other", "pw", ttl, ok(other)), Ok((other, true)));
+        crate::api::auth::end_sessions_of(&state, uid).unwrap();
+        let rejected = |_: &str, _: &str| Err(WebdavLoginFailure::Rejected);
+        assert_eq!(
+            cached_authentication("se28-user", "old", ttl, rejected),
+            Err(WebdavLoginFailure::Rejected),
+            "the old password was answered from the cache after the forced logout"
+        );
+        assert_eq!(cached_authentication("se28-other", "pw", ttl, rejected), Ok((other, false)));
+    }
+
+    /// SE-28: a login that was already asking the directory when the sessions
+    /// ended does not put its answer into the cache afterwards.
+    #[test]
+    fn a_login_in_flight_during_a_forced_logout_is_not_cached() {
+        let ttl = Duration::from_secs(60);
+        let uid = 987_023;
+        let racing = |_: &str, _: &str| {
+            forget_webdav_logins_of(uid);
+            Ok(uid)
+        };
+        assert_eq!(cached_authentication("se28-racing", "old", ttl, racing), Ok((uid, true)));
+        let rejected = |_: &str, _: &str| Err(WebdavLoginFailure::Rejected);
+        assert_eq!(
+            cached_authentication("se28-racing", "old", ttl, rejected),
+            Err(WebdavLoginFailure::Rejected)
         );
     }
 

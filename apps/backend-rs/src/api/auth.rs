@@ -408,6 +408,9 @@ pub(crate) fn end_sessions_of(state: &ApiState, uid: u32) -> Result<usize, Strin
     // Their SMB password goes too: Samba keeps its own copy of the NT hash,
     // which the end of a session does not reach (SD-41).
     crate::api::smb::forget_user(uid);
+    // And the WebDAV logins the cache still answers for, or the next /dav
+    // request with the old password would not reach the directory (SE-28).
+    crate::api::forget_webdav_logins_of(uid);
     // The chat turns that run as this user (they outlive their request, so
     // the streams above do not reach them) (SD-42).
     let turns = crate::ai_chat::stop_turns_of(uid);
