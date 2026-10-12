@@ -3786,28 +3786,32 @@ pub async fn list_public_photo_similarity_groups(
         .limit
         .unwrap_or(50)
         .clamp(1, crate::stores::photo_store::SIMILARITY_GROUPS_PAGE_MAX);
-    // Cut in SQL from the groups the share shows two photos of (SR-21).
-    let gate = crate::api::photos::asset_gate(&state, share.created_by, root.as_catalog_scope(), |asset| {
-        photo_asset_visible_for_share(&state, &root, asset, share.created_by)
-    });
-    let (groups, next_offset, has_more) = crate::api::photos::fill_page(
-        query.offset.unwrap_or(0),
-        page_size,
-        |offset, limit| {
-            state
-                .photo_store
-                .list_visible_similarity_groups(query.status.clone(), limit, offset, &gate)
-        },
-        |groups| {
-            groups
-                .into_iter()
-                .map(|group| {
-                    public_similarity_group_response(&token, &root, group, &state, share.created_by)
-                })
-                .collect()
-        },
-    )
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let creator = share.created_by;
+    let offset = query.offset.unwrap_or(0);
+    let status = query.status;
+    // Scans the share's photos like the face-cluster list, so it runs on a
+    // worker thread inside the heavy-read gate (SE-69, as SD-29).
+    let (groups, next_offset, has_more) = share_heavy_read(move || {
+        // Cut in SQL from the groups the share shows two photos of (SR-21).
+        let gate = share_asset_gate(&state, &root, creator);
+        crate::api::photos::fill_page(
+            offset,
+            page_size,
+            |offset, limit| {
+                state
+                    .photo_store
+                    .list_visible_similarity_groups(status.clone(), limit, offset, &gate)
+            },
+            |groups| {
+                groups
+                    .into_iter()
+                    .map(|group| public_similarity_group_response(&token, &root, group, &state, creator))
+                    .collect()
+            },
+        )
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+    })
+    .await?;
     Ok(Json(crate::api::photos::SimilarityGroupPage {
         groups,
         next_offset,
@@ -8082,5 +8086,106 @@ mod share_gate_key_tests {
         let state = seed();
         let kept = requester_after_lookup(&state, "nothing%30here", "nothing0here").await;
         assert_eq!(kept, Requester::from_address("192.0.2.1").in_share("nothing%30here"));
+    }
+}
+
+/// security-review-2026-10-12.md SE-69: the share's similarity-group list
+/// scans the share's photos like its sibling listings, so it goes through the
+/// heavy-read gate and a worker thread as they do (SD-29).
+#[cfg(test)]
+mod share_similarity_groups_gate_tests {
+    use super::*;
+    use crate::api::test_support::test_state;
+    use crate::common::heavy_read::{enter, with_requester, Requester};
+
+    const TOKEN: &str = "0123456789abcdef0123456789abcd0b";
+
+    fn seed() -> Arc<ApiState> {
+        let state = test_state();
+        state
+            .metadata
+            .create_share(Share {
+                token: TOKEN.to_string(),
+                inode_id: Some(crate::common::metadata::ROOT_INODE),
+                password_hash: None,
+                expires_at: None,
+                created_at: 0,
+                created_by: 1000,
+                allow_write: false,
+                allow_photo_mode: true,
+                photo_album_id: None,
+            })
+            .unwrap();
+        state
+    }
+
+    async fn list(state: &Arc<ApiState>) -> StatusCode {
+        match list_public_photo_similarity_groups(
+            State(state.clone()),
+            Path(TOKEN.to_string()),
+            axum::http::HeaderMap::new(),
+            Query(crate::api::photos::SimilarityQuery { status: None, limit: Some(200), offset: None }),
+        )
+        .await
+        {
+            Ok(response) => response.into_response().status(),
+            Err((status, _)) => status,
+        }
+    }
+
+    fn visitor() -> Requester {
+        Requester::from_address("192.0.2.69").in_share(TOKEN)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_list_answers_while_the_visitor_holds_no_slot() {
+        let state = seed();
+        let status = with_requester(visitor(), list(&state)).await;
+        assert_eq!(status, StatusCode::OK);
+    }
+
+    /// A visitor who already holds all the slots the gate gives one requester
+    /// is turned away, as for the face clusters; before, the list ran outside
+    /// the gate and answered anyway.
+    #[tokio::test(start_paused = true)]
+    async fn the_list_waits_in_the_gate_with_the_other_scans_of_a_share() {
+        let state = seed();
+        let status = with_requester(visitor(), async {
+            let mut held = Vec::new();
+            while let Some(slot) = enter().await {
+                held.push(slot);
+                assert!(held.len() <= 8, "the gate gave one requester every slot");
+            }
+            assert!(!held.is_empty());
+            list(&state).await
+        })
+        .await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    /// The listings of a share that page through its photos with `fill_page`
+    /// run inside `share_heavy_read` (the next one added is checked too).
+    #[test]
+    fn every_share_listing_that_pages_the_photos_runs_in_the_gate() {
+        let source = include_str!("shares.rs");
+        let source = &source[..source.find("#[cfg(test)]").unwrap_or(source.len())];
+        let mut starts: Vec<usize> = source
+            .match_indices("\npub async fn ")
+            .chain(source.match_indices("\nasync fn "))
+            .chain(source.match_indices("\nfn "))
+            .map(|(at, _)| at)
+            .collect();
+        starts.sort_unstable();
+        let mut checked = 0;
+        for (index, &start) in starts.iter().enumerate() {
+            let end = starts.get(index + 1).copied().unwrap_or(source.len());
+            let body = &source[start..end];
+            if body.contains("photos::fill_page(") {
+                checked += 1;
+                let name = body.trim_start().lines().next().unwrap_or_default();
+                assert!(body.contains("share_heavy_read("), "{name} pages a share's photos outside the gate");
+            }
+        }
+        assert!(checked >= 2, "found only {checked} listings that call fill_page");
     }
 }
