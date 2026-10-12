@@ -20,9 +20,9 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 | high | 0 | — |
 | medium | 1 | 確定。人物の名前の可視性、チャットの Mermaid の外部画像 |
 | low | 4 | 確定。共有とパスの漏れ、資材の参照、ビューアの解析 3 件 (EAGLE・KiCad・VCD) |
-| 要確認 | 36 | needs_validation。深刻度は付けていない |
+| 要確認 | 35 | needs_validation。深刻度は付けていない |
 
-未修正は 41 件。ほかに、反証したもの 2 件がある (末尾の節)。
+未修正は 40 件。ほかに、反証したもの 2 件がある (末尾の節)。
 
 確定は、サンドボックスで判定の式・SQL・ビューアの解析関数を動かして、起きることを観測したものだけ。
 手掛かり (needs_validation) は深刻度を付けていない。ソースでは欠陥と読めるが、決め手が手元の外 (Rust の実行・配備の設定・ブラウザ・上流の挙動) にあるもの。
@@ -198,15 +198,6 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
   - rag-ai のユニットのどれか (PIL・OpenCV・onnxruntime・torch・yomitoku・whisper.cpp) が細工ファイルで任意コード実行に至ることが前提で、これはソースからは示せない (セットアップ自身の脅威モデル async-setup.sh:4816-4817 と SD-61 は想定している)。
   - systemd 257 以上が描いたユニット (ユニットごとのマウント名前空間と ProtectProc=invisible の /proc、SystemCallFilter=@system-service、RestrictNamespaces=yes) のもとで、rag-face.service の中のプロセスが rag-llama-embedding.service の主プロセスにシグナルを送り、RestartSec=5 より先に 127.0.0.1:6900 を取れることは観測していない。
   - 本物の llama-server (b10087) が落ちたあとの再起動の失敗の仕方 (EADDRINUSE で終わり、Restart=always で 5 秒ごとに起動し直し続けるか) と、そのときにバックエンドと索引ワーカーが成り代わった相手の応答を採り続けることは、実機のバイナリでしか確かめられない。
-
-### SE-43 RAG 索引ワーカーの OCR 用クライアント (BackendClient) がリダイレクトを辿り、AI トークンと X-User-ID: 0 を付けた要求を、AI サービスの応答が指す宛先へ送る (SR-67 の修正の抜け)
-
-- 領域: 同じ機械の上の分離
-- 経路: `apps/backend-rs/src/workers/rag_index_worker/scheduler.rs:591` → `apps/backend-rs/src/workers/rag_index_worker/backend.rs:300`
-- 根: apps/backend-rs/src/workers/rag_index_worker/backend.rs:104-108 の reqwest::Client::builder() が redirect(Policy::none()) を持たず、reqwest 0.12.28 の既定 (Policy::limited(10)、別ホストでも独自ヘッダを保持) のままになっている。
-- 決め手 (手元で確かめられなかったこと):
-  - この実行では Rust をビルドも実行もできない (sandbox の rustc は使えず、cargo のビルドは承認されていない)。
-  - 影響の範囲は配備の事実で決まる。
 
 ### SE-44 電子書籍の XHTML 章でルート要素より前の xml-stylesheet (XSLT) 処理命令が bookSanitize を素通りし、掃除済みの章が DOMPurify を通らない XSLT の結果に差し替わり得る
 

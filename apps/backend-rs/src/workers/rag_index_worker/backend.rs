@@ -106,9 +106,19 @@ async fn read_capped(
 
 impl BackendClient {
     pub(super) fn new(base_url: String, internal_token: Option<String>) -> Result<Self, String> {
+        // Redirects are not followed (security-review-2026-10-12.md SE-43,
+        // after SR-67 in common::http::ai_client_builder). reqwest follows
+        // them to any host and port, keeps `X-Internal-Token` and
+        // `X-User-ID` (only Authorization and Cookie are dropped across
+        // hosts) and, for 307/308, sends the body again. The AI service this
+        // client points at (yomitoku, on another node if so set) could so
+        // turn the worker's requests, with the AI token, at the services on
+        // the main node's loopback. Neither our backend nor an AI service
+        // redirects; a 3xx is an error the caller sees.
         let client = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(5))
             .pool_idle_timeout(Duration::from_secs(60))
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|error| error.to_string())?;
         Ok(Self {
@@ -899,6 +909,51 @@ mod tests {
         let ai = BackendClient::new(format!("http://{addr}"), Some("ai-token".to_string())).unwrap();
         ai.get_json("api/ai/status").await.unwrap();
         assert_eq!(seen.lock().unwrap().last().unwrap(), "ai-token");
+    }
+
+    /// SE-43: a 3xx from the service this client points at is handed back as
+    /// an error, not followed with the token and `X-User-ID: 0` (and, for 307
+    /// and 308, the body) to wherever its Location points. The target here
+    /// stands for a service on the main node's loopback.
+    #[tokio::test]
+    async fn a_redirect_is_not_followed_with_the_token() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let hits = std::sync::Arc::new(AtomicUsize::new(0));
+        let counted = hits.clone();
+        let target = axum::Router::new().fallback(move |headers: axum::http::HeaderMap| {
+            let counted = counted.clone();
+            async move {
+                assert!(headers.contains_key("x-internal-token"), "the target was reached");
+                counted.fetch_add(1, Ordering::SeqCst);
+                "{}"
+            }
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let target_addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, target).await.unwrap() });
+        let location = format!("http://{target_addr}/api/ai/unload");
+        let app = axum::Router::new().fallback(move || {
+            let location = location.clone();
+            async move {
+                let status = axum::http::StatusCode::TEMPORARY_REDIRECT;
+                (status, [(axum::http::header::LOCATION, location)])
+            }
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let client = BackendClient::new(format!("http://{addr}"), Some("ai-token".to_string())).unwrap();
+
+        let error = client
+            .post_json_value("api/ai/load", &serde_json::json!({}), Duration::from_secs(5))
+            .await
+            .unwrap_err();
+        assert!(error.contains("307"), "{error}");
+        assert!(client.post_json("api/ai/load", &serde_json::json!({}), Duration::from_secs(5)).await.is_err());
+        assert!(client.get_json("api/ai/status").await.is_err());
+        assert!(client.get_bytes("api/ai/status", Duration::from_secs(5), 4096).await.is_err());
+        assert!(client.download_to_temp("api/ai/status", ".se43", Duration::from_secs(5)).await.is_err());
+        assert_eq!(hits.load(Ordering::SeqCst), 0, "the redirect target was sent a request");
     }
 
     /// PA-91: the text index reads at most `max_bytes` of the body, and says
