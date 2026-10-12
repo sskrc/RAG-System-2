@@ -66,7 +66,7 @@ pub(super) async fn searxng_web_search(
     let time_range = normalize_time_range(field_str(args, "time_range").unwrap_or(""));
     let safesearch = as_i64(args.get("safesearch"), -1).clamp(-1, 2);
 
-    let (payload, search_url) = searxng_search_payload(
+    let payload = searxng_search_payload(
         state,
         query,
         &categories,
@@ -124,7 +124,7 @@ pub(super) async fn searxng_web_search(
         .collect::<HashSet<_>>();
 
     if image_results.len() < 12 && !category_set.contains("images") {
-        if let Ok((image_payload, _)) = searxng_search_payload(
+        if let Ok(image_payload) = searxng_search_payload(
             state,
             query,
             "images",
@@ -180,7 +180,6 @@ pub(super) async fn searxng_web_search(
 
     let summary = searxng_summary(
         query,
-        &search_url,
         &categories,
         &language,
         &time_range,
@@ -199,7 +198,6 @@ pub(super) async fn searxng_web_search(
     let structured = json!({
         "summary": summary,
         "query": query,
-        "search_url": search_url,
         "categories": categories,
         "language": language,
         "page": page,
@@ -246,7 +244,7 @@ async fn searxng_search_payload(
     page: i64,
     time_range: &str,
     safesearch: i64,
-) -> Result<(Value, String), String> {
+) -> Result<Value, String> {
     let base_url = searxng_base_url();
     let search_url = format!("{}/search", base_url.trim_end_matches('/'));
     let mut params = vec![
@@ -301,7 +299,7 @@ async fn searxng_search_payload(
     if !payload.is_object() {
         return Err("SearXNG returned an unexpected response shape".to_string());
     }
-    Ok((payload, search_url))
+    Ok(payload)
 }
 
 fn searxng_base_url() -> String {
@@ -510,7 +508,6 @@ fn field_clean_any(obj: &Map<String, Value>, keys: &[&str], limit: usize) -> Str
 #[allow(clippy::too_many_arguments)]
 fn searxng_summary(
     query: &str,
-    search_url: &str,
     categories: &str,
     language: &str,
     time_range: &str,
@@ -525,10 +522,10 @@ fn searxng_summary(
     image_result_total: usize,
     unresponsive_engines: &[Value],
 ) -> String {
-    let mut lines = vec![
-        format!("Query: {query}"),
-        format!("Search URL: {search_url}"),
-    ];
+    // No "Search URL" line: SEARXNG_URL is an internal address (it can carry
+    // credentials or a secret path), and this summary is what the model and
+    // an approved card's response get (security-review-2026-10-12.md SE-76).
+    let mut lines = vec![format!("Query: {query}")];
 
     if !categories.is_empty() {
         lines.push(format!("Categories: {categories}"));
@@ -684,4 +681,70 @@ fn searxng_summary(
     }
 
     lines.join("\n").trim().to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A SearXNG that answers every search with one result, on an ephemeral
+    /// port. It serves under `/hidden/search`, the path the test puts in
+    /// SEARXNG_URL.
+    async fn searxng_stub() -> String {
+        let app = axum::Router::new().route(
+            "/hidden/search",
+            axum::routing::get(|| async {
+                axum::Json(json!({"results": [{
+                    "title": "公開ページ",
+                    "url": "https://example.com/page",
+                    "content": "本文"
+                }]}))
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        address.to_string()
+    }
+
+    /// SE-76: a successful search wrote "Search URL: <SEARXNG_URL>/search"
+    /// into its summary, and the same value into structuredContent. The
+    /// summary is the tool message the model gets (and its provider), and,
+    /// for an approved card, the context in the response a non-admin user
+    /// receives. An admin who put credentials, a secret path or an internal
+    /// host name in SEARXNG_URL had it handed to every user and the model,
+    /// where SR-24 and SC-50 keep it from them.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_successful_search_does_not_hand_out_the_searxng_address() {
+        let address = searxng_stub().await;
+        crate::common::env::set_for_test(
+            "SEARXNG_URL",
+            Some(&format!("http://u:p@{address}/hidden")),
+        );
+        let state = crate::api::test_support::test_state();
+        let args = json!({"query": "q"});
+        let result = searxng_web_search(&state, &args, "call-1", 0).await;
+        let card = crate::ai_chat::approval::execute_web_search_operation(
+            &state,
+            &json!({"kind": "web_search", "arguments": {"tool": "web_search", "arguments": args}}),
+        )
+        .await;
+        crate::common::env::set_for_test("SEARXNG_URL", None);
+
+        let result = result.unwrap();
+        assert!(result.content.contains("https://example.com/page"), "{}", result.content);
+        let message = crate::ai_chat::prompt::tool_result_message(&result, &ChatSessionState::default());
+        let card = card.unwrap();
+        for (what, text) in [
+            ("content", result.content.clone()),
+            ("tool message", message.to_string()),
+            ("raw", result.raw.clone().unwrap().to_string()),
+            ("operation_result", result.operation_result.clone().unwrap().to_string()),
+            ("card response", card.to_string()),
+        ] {
+            for secret in ["u:p@", "/hidden", "127.0.0.1", "Search URL", "search_url"] {
+                assert!(!text.contains(secret), "{what} has {secret}: {text}");
+            }
+        }
+    }
 }

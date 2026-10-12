@@ -20,9 +20,9 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 | high | 0 | — |
 | medium | 1 | 確定。人物の名前の可視性、チャットの Mermaid の外部画像 |
 | low | 4 | 確定。共有とパスの漏れ、資材の参照、ビューアの解析 3 件 (EAGLE・KiCad・VCD) |
-| 要確認 | 24 | needs_validation。深刻度は付けていない |
+| 要確認 | 23 | needs_validation。深刻度は付けていない |
 
-未修正は 29 件。ほかに、反証したもの 2 件がある (末尾の節)。
+未修正は 28 件。ほかに、反証したもの 2 件がある (末尾の節)。
 
 確定は、サンドボックスで判定の式・SQL・ビューアの解析関数を動かして、起きることを観測したものだけ。
 手掛かり (needs_validation) は深刻度を付けていない。ソースでは欠陥と読めるが、決め手が手元の外 (Rust の実行・配備の設定・ブラウザ・上流の挙動) にあるもの。
@@ -315,15 +315,6 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 - 根: readExpr (location.ts:123) は入れ子の深さを受け取らず数えない。
 - 決め手 (手元で確かめられなかったこと):
   - ブラウザの主スレッドでの所要時間と、ブラウザの JS スタック上限は観測していない (この環境にブラウザが無い)。
-
-### SE-76 web_search の成功結果が SEARXNG_URL をモデルと、承認したカードの応答で一般ユーザーに返す (SR-24・SC-50 で管理者だけにした内部アドレス)
-
-- 領域: AI チャット
-- 経路: `apps/backend-rs/src/api/mod.rs:965` → `apps/backend-rs/src/ai_chat/runtime.rs:1694`
-- 根: searxng_summary が search_url (SEARXNG_URL に "/search" を足しただけの値、searxng.rs:251・308。
-- 決め手 (手元で確かめられなかったこと):
-  - サンドボックスの rustc は rustup のシムで、既定のツールチェーンが無い (agents/v19/artifacts/rustc-probe.txt: "rustup could not choose a version of rustc to run")。
-  - 漏れの重さは配備の SEARXNG_URL の値で決まる。
 
 ### SE-78 チャットの ffmpeg_convert のカードは承認時に media_conversion_enabled を見直さない。管理者が変換を止めた後でも、止める前のカードを承認すれば変換が走る (SR-4 の方針が ffmpeg に入っていない)
 
