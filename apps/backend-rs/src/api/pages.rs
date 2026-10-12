@@ -27,12 +27,28 @@ const PUBLISHED_PAGE_CSP: &str =
 ///
 /// The answer depends on the fetch metadata ([`fetched_as_app_script`]), so
 /// a browser's cache must not hand a copy fetched as a page to a script tag.
-fn published_file_builder(content_type: &str) -> axum::http::response::Builder {
+///
+/// It depends on the page too: a password page answers by the unlock cookie,
+/// a page with an expiry by the clock, and any page by whether it is still
+/// published and its owner still there. The URL names none of that, so a cache
+/// in front that keys on it could keep an answer for a visitor who has no
+/// cookie, or past the expiry (SE-27). A page with a password or an expiry
+/// says `private, no-store` and `Vary: Cookie`; any other is
+/// [`CACHE_PRIVATE_REVALIDATE`], so a cache asks again.
+fn published_file_builder(content_type: &str, page: &PublishedPage) -> axum::http::response::Builder {
+    let locked = page.password_hash.is_some() || page.expires_at.is_some();
     crate::api::files::guard_user_content_with(
         axum::response::Response::builder()
             .status(StatusCode::OK)
             .header(axum::http::header::CONTENT_TYPE, content_type)
-            .header(axum::http::header::VARY, "Sec-Fetch-Site, Sec-Fetch-Dest"),
+            .header(
+                axum::http::header::VARY,
+                if locked { "Sec-Fetch-Site, Sec-Fetch-Dest, Cookie" } else { "Sec-Fetch-Site, Sec-Fetch-Dest" },
+            )
+            .header(
+                axum::http::header::CACHE_CONTROL,
+                if locked { "private, no-store" } else { crate::api::CACHE_PRIVATE_REVALIDATE },
+            ),
         content_type,
         PUBLISHED_PAGE_CSP,
     )
@@ -46,6 +62,7 @@ async fn published_file_response(
     path: &std::path::Path,
     content_type: &str,
     headers: &HeaderMap,
+    page: &PublishedPage,
 ) -> axum::response::Response {
     use crate::common::http::{parse_byte_range, ByteRange};
     use tokio::io::{AsyncReadExt, AsyncSeekExt};
@@ -64,7 +81,7 @@ async fn published_file_response(
             .header(axum::http::header::CONTENT_RANGE, format!("bytes */{size}"))
             .body(axum::body::Body::empty())
             .unwrap(),
-        ByteRange::Full => published_file_builder(content_type)
+        ByteRange::Full => published_file_builder(content_type, page)
             .header(axum::http::header::CONTENT_LENGTH, size)
             .header(axum::http::header::ACCEPT_RANGES, "bytes")
             .body(axum::body::Body::from_stream(tokio_util::io::ReaderStream::new(file)))
@@ -74,7 +91,7 @@ async fn published_file_response(
                 return StatusCode::INTERNAL_SERVER_ERROR.into_response();
             }
             let length = end - start + 1;
-            published_file_builder(content_type)
+            published_file_builder(content_type, page)
                 .status(StatusCode::PARTIAL_CONTENT)
                 .header(axum::http::header::CONTENT_RANGE, format!("bytes {start}-{end}/{size}"))
                 .header(axum::http::header::CONTENT_LENGTH, length)
@@ -495,7 +512,7 @@ pub async fn serve_page(
                             // `/pages/<slug>/` lands here (the redirect above
                             // sends every directory page to it), so the index
                             // needs the same sandbox as the single-file path.
-                            return published_file_response(&path, &mime, &headers).await;
+                            return published_file_response(&path, &mime, &headers, &page).await;
                         }
                     }
                 }
@@ -558,7 +575,7 @@ pub async fn serve_page(
         }
         html.push_str("</tbody></table></body></html>");
 
-        return published_file_builder("text/html; charset=utf-8")
+        return published_file_builder("text/html; charset=utf-8", &page)
             .body(axum::body::Body::from(html))
             .unwrap();
     }
@@ -567,7 +584,7 @@ pub async fn serve_page(
         if let Some(path) = state.storage.get_read_path(uuid) {
             let mime =
                 crate::common::media_types::content_type_for_name(&current_inode.name);
-            return published_file_response(&path, &mime, &headers).await;
+            return published_file_response(&path, &mime, &headers, &page).await;
         }
     }
 
@@ -1095,15 +1112,133 @@ mod tests {
         let _ = std::fs::remove_dir_all(pool);
     }
 
+    /// SE-27: what a page answers depends on its unlock cookie and its expiry,
+    /// and the URL names neither. A page with a password or an expiry says
+    /// `private, no-store` and `Vary: Cookie` on every answer that carries its
+    /// bytes (the whole file, a range, the index, the listing); any other page
+    /// still says `private, no-cache`, so a cache in front asks again and a
+    /// page unpublished or its owner gone stops being served.
+    #[tokio::test]
+    async fn a_page_with_a_password_or_an_expiry_is_kept_out_of_caches() {
+        let (state, pool) = test_state_with_pool();
+        seed(&state);
+        for (id, name, bytes) in [(22u64, "a.pdf", b"%PDF-1.4 secret".as_slice()), (21, "index.html", b"<p>hi</p>".as_slice())] {
+            let inode = make_inode(id, 3, name, FileKind::File, 1000);
+            state.metadata.save_inode(Arc::new(inode)).unwrap();
+            state.metadata.link_child(3, name, id).unwrap();
+            std::fs::write(pool.join(format!("uuid-{id}")), bytes).unwrap();
+        }
+        // A folder with no index: the generated listing.
+        state.metadata.save_inode(Arc::new(make_inode(10, 2, "plain", FileKind::Directory, 1000))).unwrap();
+        state.metadata.link_child(2, "plain", 10).unwrap();
+        state.metadata.refresh_visibility(10).unwrap();
+        let publish_as = |slug: &'static str, inode_id: u64, password: Option<&'static str>, expires: Option<u64>| {
+            let state = state.clone();
+            async move {
+                let published = publish_page(
+                    as_user(1000),
+                    State(state),
+                    Json(PublishRequest {
+                        slug: slug.to_string(),
+                        inode_id,
+                        is_dir: None,
+                        password: password.map(str::to_string),
+                        expires_in_seconds: expires,
+                    }),
+                )
+                .await
+                .into_response();
+                assert_eq!(published.status(), StatusCode::OK);
+            }
+        };
+        publish_as("locked-pdf", 22, Some("pw"), None).await;
+        publish_as("timed-pdf", 22, None, Some(3600)).await;
+        publish_as("open-pdf", 22, None, None).await;
+        publish_as("locked-site", 3, Some("pw"), None).await;
+        publish_as("locked-list", 10, Some("pw"), None).await;
+        publish_as("open-site", 3, None, None).await;
+
+        let unlocked = |slug: &str| {
+            let hash = state.metadata.get_page(slug).unwrap().unwrap().password_hash.unwrap();
+            format!("page_{slug}={}", crate::common::util::sign_access_token(slug, &hash))
+        };
+        let with = |cookie: Option<String>, range: bool| {
+            let mut headers = HeaderMap::new();
+            if let Some(cookie) = cookie {
+                headers.insert("Cookie", cookie.parse().unwrap());
+            }
+            if range {
+                headers.insert("Range", "bytes=0-1".parse().unwrap());
+            }
+            headers
+        };
+        let directive = |response: &axum::response::Response| {
+            response.headers().get("Cache-Control").map(|v| v.to_str().unwrap().to_string())
+        };
+        let varies_on_cookie = |response: &axum::response::Response| {
+            response
+                .headers()
+                .get_all("Vary")
+                .iter()
+                .flat_map(|v| v.to_str().unwrap().split(','))
+                .any(|name| name.trim().eq_ignore_ascii_case("cookie"))
+        };
+
+        // The password page: the whole file and a range, both unlocked.
+        for range in [false, true] {
+            let response = serve_with(&state, "locked-pdf", with(Some(unlocked("locked-pdf")), range)).await;
+            assert_eq!(response.status(), if range { StatusCode::PARTIAL_CONTENT } else { StatusCode::OK });
+            assert_eq!(directive(&response).as_deref(), Some("private, no-store"), "range={range}");
+            assert!(varies_on_cookie(&response), "range={range}");
+            // The fetch metadata the answer already depends on is still named.
+            let vary = response.headers().get_all("Vary").iter().map(|v| v.to_str().unwrap().to_ascii_lowercase()).collect::<Vec<_>>().join(",");
+            assert!(vary.contains("sec-fetch-site") && vary.contains("sec-fetch-dest"), "{vary}");
+        }
+        // Its directory's index and listing too.
+        let index = serve_with(&state, "locked-site/", with(Some(unlocked("locked-site")), false)).await;
+        assert_eq!(index.status(), StatusCode::OK);
+        assert_eq!(directive(&index).as_deref(), Some("private, no-store"));
+        assert!(varies_on_cookie(&index));
+        let listing = serve_with(&state, "locked-list/", with(Some(unlocked("locked-list")), false)).await;
+        assert_eq!(listing.status(), StatusCode::OK);
+        assert_eq!(directive(&listing).as_deref(), Some("private, no-store"));
+        assert!(varies_on_cookie(&listing));
+
+        // The page with an expiry.
+        for range in [false, true] {
+            let response = serve_with(&state, "timed-pdf", with(None, range)).await;
+            assert_eq!(response.status(), if range { StatusCode::PARTIAL_CONTENT } else { StatusCode::OK });
+            assert_eq!(directive(&response).as_deref(), Some("private, no-store"), "range={range}");
+        }
+
+        // A page with neither is private, and asked again.
+        for range in [false, true] {
+            let response = serve_with(&state, "open-pdf", with(None, range)).await;
+            assert_eq!(directive(&response).as_deref(), Some("private, no-cache"), "range={range}");
+            assert!(!varies_on_cookie(&response));
+        }
+        let index = serve(&state, "open-site/").await;
+        assert_eq!(directive(&index).as_deref(), Some("private, no-cache"));
+        let _ = std::fs::remove_dir_all(pool);
+    }
+
     #[test]
     fn published_html_and_listings_get_the_page_sandbox() {
+        let page = PublishedPage {
+            slug: "p".to_string(),
+            inode_id: 1,
+            is_dir: false,
+            owner_uid: 1000,
+            password_hash: None,
+            expires_at: None,
+        };
         for ct in ["text/html", "text/html; charset=utf-8", "application/xhtml+xml"] {
-            let response = published_file_builder(ct).body(()).unwrap();
+            let response = published_file_builder(ct, &page).body(()).unwrap();
             assert_eq!(response.headers()["Content-Security-Policy"], PUBLISHED_PAGE_CSP);
             assert_eq!(response.headers()["X-Content-Type-Options"], "nosniff");
         }
         assert!(!PUBLISHED_PAGE_CSP.contains("allow-same-origin"));
-        let css = published_file_builder("text/css").body(()).unwrap();
+        let css = published_file_builder("text/css", &page).body(()).unwrap();
         assert!(css.headers().get("Content-Security-Policy").is_none());
     }
 }
