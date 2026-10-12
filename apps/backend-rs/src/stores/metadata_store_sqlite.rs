@@ -1153,6 +1153,19 @@ impl MetadataStore for SqliteMetadataStore {
         Ok(())
     }
 
+    fn link_existing_child(&self, parent: u64, name: &str, child: u64) -> Result<bool, BoxError> {
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
+        if Self::entry_child(&tx, parent, name)?.is_some() {
+            return Err(format!("'{name}' already exists in directory {parent}").into());
+        }
+        if Self::names_of(&tx, child)? == 0 {
+            return Ok(false);
+        }
+        Self::link_child_in(&tx, parent, name, child)?;
+        tx.commit()?;
+        Ok(true)
+    }
 
     fn remove_inode(&self, ino: u64) -> Result<(), BoxError> {
         // dir_entries (both sides), inode_paths, acls, xattrs and the
@@ -1440,7 +1453,7 @@ impl MetadataStore for SqliteMetadataStore {
         Ok(writer.flatten().and_then(|uid| u32::try_from(uid).ok()))
     }
 
-    /// Read on a reader first: FUSE asks on every open for writing, and the
+    /// Read on a reader first: FUSE asks on every write (SE-18), and the
     /// same user writing again needs no write transaction.
     fn note_content_writer(&self, ino: u64, uid: u32) -> Result<(), BoxError> {
         if self.get_content_writer(ino)? == Some(uid) {
@@ -2427,6 +2440,29 @@ mod tests {
             store.unlink_child_if(dir, "also", f).unwrap(),
             UnlinkOutcome::Removed { last_name: true }
         );
+    }
+
+    /// A second name is added only to an inode that still has one: after the
+    /// last name went (the inode waits for its removal) the new name would be
+    /// cascaded away with the row.
+    #[test]
+    fn link_existing_child_adds_a_name_only_to_an_inode_that_has_one() {
+        let store = store();
+        let dir = add(&store, create_test_dir(2), ROOT_INODE, "dir");
+        let f = add(&store, create_test_inode(3), ROOT_INODE, "f");
+
+        assert!(store.link_existing_child(dir, "also", f).unwrap());
+        assert_eq!(store.lookup(dir, "also").unwrap(), Some(f));
+        assert!(store.link_existing_child(dir, "also", f).is_err(), "a taken name is refused as link_child does");
+
+        assert_eq!(store.unlink_child_if(ROOT_INODE, "f", f).unwrap(), UnlinkOutcome::Removed { last_name: false });
+        assert_eq!(store.unlink_child_if(dir, "also", f).unwrap(), UnlinkOutcome::Removed { last_name: true });
+        // The caller's lookup was before the last name went; the removal is
+        // still to come.
+        assert!(!store.link_existing_child(dir, "late", f).unwrap());
+        assert_eq!(store.lookup(dir, "late").unwrap(), None, "no name was added");
+        store.remove_inode(f).unwrap();
+        assert!(store.get_inode(f).unwrap().is_none());
     }
 
     #[test]

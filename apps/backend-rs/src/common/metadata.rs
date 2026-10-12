@@ -72,7 +72,10 @@ pub enum RemoveDirOutcome {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReplacedName {
     pub ino: u64,
-    /// As in [`UnlinkOutcome::Removed`]; always true for a directory.
+    /// As in [`UnlinkOutcome::Removed`]; always true for a directory. False
+    /// for a backend that replaced the name in the move itself (a local file
+    /// system): what it kept of the entry is gone already, and the caller
+    /// removes nothing.
     pub last_name: bool,
 }
 
@@ -298,6 +301,27 @@ pub trait MetadataStore: Send + Sync {
         child: u64,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
 
+    /// `link_child` for an inode that has a name already: FUSE's `link`, which
+    /// adds a second name to what the caller found by an earlier lookup.
+    /// Returns false, and adds nothing, when the inode has no name by now:
+    /// the last one went out (SE-19) and the inode is being removed, and the
+    /// removal would cascade the new name away with the row and take the
+    /// bytes with it. The check and the new name are one step, as the count
+    /// `unlink_child_if` makes of the last name is, so one of them comes
+    /// first: the name is counted (and the inode kept), or this finds none.
+    ///
+    /// The default adds the name without the check: for stores whose inode
+    /// is the entry itself (a local file system).
+    fn link_existing_child(
+        &self,
+        parent: u64,
+        name: &str,
+        child: u64,
+    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+        self.link_child(parent, name, child)?;
+        Ok(true)
+    }
+
     /// Whether `rename_entry` can move an entry from `old_parent` into
     /// `new_parent` (the routing store says no across backends). Asked before
     /// anything is deleted: a rename that replaced its target first and only
@@ -429,6 +453,14 @@ pub trait MetadataStore: Send + Sync {
         self.unlink_child(parent, name)?;
         self.remove_inode(expected)?;
         Ok(RemoveDirOutcome::Removed)
+    }
+
+    /// Whether `remove_empty_directory` took the directory itself away with
+    /// its name, so that the caller has no `remove_inode_data` to call for it
+    /// (SE-21). False where the data goes in that call (Drive) or there is
+    /// none (SQLite: the row goes with the name).
+    fn removes_directory_with_its_name(&self, _ino: u64) -> bool {
+        false
     }
 
     /// `rename_entry` for a caller that authorized `expected` under

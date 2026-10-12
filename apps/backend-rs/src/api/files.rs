@@ -4355,10 +4355,15 @@ fn remove_entry(
     };
     if last_name {
         let _ = state.metadata.delete_pages_for_inode(ino);
-        state
-            .metadata
-            .remove_inode_data(ino)
-            .map_err(|e| e.to_string())?;
+        // A directory a file system backend took away with its name has no
+        // data to remove, and the call would remove a folder made at that
+        // path since (SE-21).
+        if !(is_directory && state.metadata.removes_directory_with_its_name(ino)) {
+            state
+                .metadata
+                .remove_inode_data(ino)
+                .map_err(|e| e.to_string())?;
+        }
     }
 
     // Per-file FileDeleted is the single source of truth for deletions:

@@ -286,6 +286,61 @@ impl LocalFSBackend {
             .or_else(|| self.get_path(inode.id))
     }
 
+    /// The `errno` of an error that came from a system call.
+    fn errno_of(error: &(dyn std::error::Error + Send + Sync + 'static)) -> Option<i32> {
+        error.downcast_ref::<io::Error>().and_then(io::Error::raw_os_error)
+    }
+
+    /// The file system's own rename, in directories opened beneath the root:
+    /// with `RENAME_NOREPLACE` a name that is taken is an error, with 0 the
+    /// kernel replaces a file or an empty directory in the same step and
+    /// refuses a directory that has entries (`ENOTEMPTY`). A failure of the
+    /// call itself is an `io::Error`.
+    fn rename_with(
+        &self,
+        old_parent: u64,
+        old_name: &str,
+        new_parent: u64,
+        new_name: &str,
+        flags: u32,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let old_parent_path = self
+            .get_path(old_parent)
+            .ok_or_else(|| format!("Parent inode {} is not mapped", old_parent))?;
+        let new_parent_path = self
+            .get_path(new_parent)
+            .ok_or_else(|| format!("Parent inode {} is not mapped", new_parent))?;
+        let from = self.safe_child_path(&old_parent_path, old_name)?;
+        let to = self.safe_child_path(&new_parent_path, new_name)?;
+        // Names in directories opened beneath the root (SR-18). Over an
+        // existing name (a dangling symlink included) only when the caller
+        // passes 0 for `flags`: the symlink itself is replaced, not followed.
+        let from_dir = self.open_beneath(&old_parent_path, libc::O_PATH | libc::O_DIRECTORY)?;
+        let to_dir = self.open_beneath(&new_parent_path, libc::O_PATH | libc::O_DIRECTORY)?;
+        let (old_c, new_c) = (std::ffi::CString::new(old_name)?, std::ffi::CString::new(new_name)?);
+        // SAFETY: valid directory descriptors and NUL-terminated names.
+        let renamed = unsafe {
+            libc::renameat2(
+                from_dir.as_raw_fd(),
+                old_c.as_ptr(),
+                to_dir.as_raw_fd(),
+                new_c.as_ptr(),
+                flags,
+            )
+        };
+        if renamed != 0 {
+            return Err(io::Error::last_os_error().into());
+        }
+        let mut cache = self.ino_to_path.lock();
+        // What was at the new name is gone: its ino (the hash of this path)
+        // must not lead to the file moved here, or the removal that follows
+        // a replacement would delete it.
+        cache.remove(&Self::path_to_ino(&to));
+        let ino = Self::path_to_ino(&from);
+        cache.insert(ino, to);
+        Ok(())
+    }
+
     fn register_path(&self, path: PathBuf) -> u64 {
         let ino = if path == self.root_path {
             ROOT_INODE
@@ -532,40 +587,74 @@ impl MetadataStore for LocalFSBackend {
         new_parent: u64,
         new_name: &str,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let old_parent_path = self
-            .get_path(old_parent)
-            .ok_or_else(|| format!("Parent inode {} is not mapped", old_parent))?;
-        let new_parent_path = self
-            .get_path(new_parent)
-            .ok_or_else(|| format!("Parent inode {} is not mapped", new_parent))?;
-        let from = self.safe_child_path(&old_parent_path, old_name)?;
-        let to = self.safe_child_path(&new_parent_path, new_name)?;
-        // Names in directories opened beneath the root (SR-18), and never
-        // over an existing name, a dangling symlink included.
-        let from_dir = self.open_beneath(&old_parent_path, libc::O_PATH | libc::O_DIRECTORY)?;
-        let to_dir = self.open_beneath(&new_parent_path, libc::O_PATH | libc::O_DIRECTORY)?;
-        let (old_c, new_c) = (std::ffi::CString::new(old_name)?, std::ffi::CString::new(new_name)?);
-        // SAFETY: valid directory descriptors and NUL-terminated names.
-        let renamed = unsafe {
-            libc::renameat2(
-                from_dir.as_raw_fd(),
-                old_c.as_ptr(),
-                to_dir.as_raw_fd(),
-                new_c.as_ptr(),
-                libc::RENAME_NOREPLACE,
-            )
-        };
-        if renamed != 0 {
-            let error = io::Error::last_os_error();
-            if error.raw_os_error() == Some(libc::EEXIST) {
-                return Err(format!("'{}' already exists", new_name).into());
+        match self.rename_with(old_parent, old_name, new_parent, new_name, libc::RENAME_NOREPLACE) {
+            Err(error) if Self::errno_of(&*error) == Some(libc::EEXIST) => {
+                Err(format!("'{}' already exists", new_name).into())
             }
-            return Err(error.into());
+            other => other,
         }
-        let mut cache = self.ino_to_path.lock();
-        let ino = Self::path_to_ino(&from);
-        cache.insert(ino, to);
-        Ok(())
+    }
+
+    /// The kernel replaces the name in the same step as the move
+    /// (`rename_with`), so the data of what it replaced is already gone:
+    /// `last_name` is false, and the caller does not call `remove_inode_data`
+    /// for it. That call would resolve the replaced ino (the hash of the new
+    /// path) to the file moved there by any lookup in between, and delete it.
+    /// The default would take the name out and then fail on the move
+    /// (`unlink_child` removes nothing here, and the move never replaces).
+    fn rename_entry_if(
+        &self,
+        old_parent: u64,
+        old_name: &str,
+        expected: u64,
+        new_parent: u64,
+        new_name: &str,
+        replaces: Option<u64>,
+    ) -> Result<crate::common::metadata::RenameOutcome, Box<dyn std::error::Error + Send + Sync>> {
+        use crate::common::metadata::{RenameOutcome, ReplacedName};
+        if self.lookup(old_parent, old_name)? != Some(expected) {
+            return Ok(RenameOutcome::NameChanged);
+        }
+        if old_parent == new_parent && old_name == new_name {
+            return Ok(RenameOutcome::Renamed { replaced: None });
+        }
+        let target = self.lookup(new_parent, new_name)?;
+        if let Some(target) = target {
+            if replaces != Some(target) {
+                return Ok(RenameOutcome::TargetTaken);
+            }
+            if target == expected {
+                return Ok(RenameOutcome::Renamed { replaced: None });
+            }
+        }
+        let flags = if target.is_some() { 0 } else { libc::RENAME_NOREPLACE };
+        match self.rename_with(old_parent, old_name, new_parent, new_name, flags) {
+            Ok(()) => Ok(RenameOutcome::Renamed {
+                replaced: target.map(|ino| ReplacedName { ino, last_name: false }),
+            }),
+            Err(error) => {
+                match Self::errno_of(&*error) {
+                    // A directory with entries, which the caller did not say
+                    // it replaces (or no longer empty).
+                    Some(libc::ENOTEMPTY) => Ok(RenameOutcome::TargetNotEmpty),
+                    // A file over a directory or the reverse.
+                    Some(libc::EISDIR) | Some(libc::ENOTDIR) => Ok(RenameOutcome::TargetTaken),
+                    Some(libc::ENOENT) => Ok(RenameOutcome::NameChanged),
+                    // The name was taken since the lookup.
+                    Some(libc::EEXIST) => Ok(RenameOutcome::TargetTaken),
+                    _ => Err(error),
+                }
+            }
+        }
+    }
+
+    /// The directory is removed with its name by `remove_empty_directory`:
+    /// what `remove_inode_data` does afterwards is to be left out. It would
+    /// resolve the removed ino (the hash of the path) to a folder made at that
+    /// path in between, by a lookup that registered it again, and delete that
+    /// with everything in it (SE-21).
+    fn removes_directory_with_its_name(&self, _ino: u64) -> bool {
+        true
     }
 
     fn get_inode_by_uuid(
@@ -1031,6 +1120,99 @@ impl StorageBackend for LocalFSBackend {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A root with `a` and `b` (files, contents "a" and "b") and the folders
+    /// `full` (with a file in it) and `empty`.
+    fn root_for_renames() -> (PathBuf, LocalFSBackend) {
+        let root = std::env::temp_dir().join(format!("rag-localfs-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(root.join("full")).unwrap();
+        std::fs::create_dir_all(root.join("empty")).unwrap();
+        std::fs::write(root.join("full").join("kept"), b"kept").unwrap();
+        std::fs::write(root.join("a"), b"a").unwrap();
+        std::fs::write(root.join("b"), b"b").unwrap();
+        let backend = LocalFSBackend::new(root.clone(), BackendAccess::admin_only());
+        (root, backend)
+    }
+
+    /// SE-19: an editor saves by renaming a temporary file over the file. The
+    /// default `rename_entry_if` took the name out first (which removes
+    /// nothing here) and then moved without replacing, so it failed every
+    /// time; the file system replaces in the move itself.
+    #[test]
+    fn rename_entry_if_replaces_a_file_in_the_same_step() {
+        use crate::common::metadata::{RenameOutcome, ReplacedName};
+        let (root, backend) = root_for_renames();
+        let a = backend.lookup(ROOT_INODE, "a").unwrap().unwrap();
+        let b = backend.lookup(ROOT_INODE, "b").unwrap().unwrap();
+
+        let outcome = backend.rename_entry_if(ROOT_INODE, "a", a, ROOT_INODE, "b", Some(b)).unwrap();
+
+        assert_eq!(outcome, RenameOutcome::Renamed { replaced: Some(ReplacedName { ino: b, last_name: false }) });
+        assert_eq!(std::fs::read(root.join("b")).unwrap(), b"a");
+        assert!(!root.join("a").exists());
+        // The replaced ino leads nowhere: a removal of it (the caller's, were
+        // it to make one) does not touch the file that is at the name now.
+        StorageBackend::remove_inode_data(&backend, b).unwrap();
+        assert_eq!(std::fs::read(root.join("b")).unwrap(), b"a");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn rename_entry_if_replaces_only_what_the_caller_authorized() {
+        use crate::common::metadata::RenameOutcome;
+        let (root, backend) = root_for_renames();
+        let a = backend.lookup(ROOT_INODE, "a").unwrap().unwrap();
+        let b = backend.lookup(ROOT_INODE, "b").unwrap().unwrap();
+        let empty = backend.lookup(ROOT_INODE, "empty").unwrap().unwrap();
+        let full = backend.lookup(ROOT_INODE, "full").unwrap().unwrap();
+        let unchanged = || {
+            assert_eq!(std::fs::read(root.join("a")).unwrap(), b"a");
+            assert_eq!(std::fs::read(root.join("b")).unwrap(), b"b");
+        };
+
+        // A taken name the caller did not say it replaces, or named another.
+        assert_eq!(backend.rename_entry_if(ROOT_INODE, "a", a, ROOT_INODE, "b", None).unwrap(), RenameOutcome::TargetTaken);
+        assert_eq!(backend.rename_entry_if(ROOT_INODE, "a", a, ROOT_INODE, "b", Some(a)).unwrap(), RenameOutcome::TargetTaken);
+        // The old name is not the inode that was authorized.
+        assert_eq!(backend.rename_entry_if(ROOT_INODE, "a", b, ROOT_INODE, "empty", Some(empty)).unwrap(), RenameOutcome::NameChanged);
+        assert_eq!(backend.rename_entry_if(ROOT_INODE, "ghost", a, ROOT_INODE, "b", Some(b)).unwrap(), RenameOutcome::NameChanged);
+        unchanged();
+        // A file over a folder, a folder over a file, and over a folder that
+        // has entries: the kernel refuses each.
+        assert_eq!(backend.rename_entry_if(ROOT_INODE, "a", a, ROOT_INODE, "empty", Some(empty)).unwrap(), RenameOutcome::TargetTaken);
+        assert_eq!(backend.rename_entry_if(ROOT_INODE, "empty", empty, ROOT_INODE, "b", Some(b)).unwrap(), RenameOutcome::TargetTaken);
+        assert_eq!(backend.rename_entry_if(ROOT_INODE, "empty", empty, ROOT_INODE, "full", Some(full)).unwrap(), RenameOutcome::TargetNotEmpty);
+        unchanged();
+        assert!(root.join("empty").is_dir());
+        assert_eq!(std::fs::read(root.join("full").join("kept")).unwrap(), b"kept");
+
+        // Over an empty folder, and onto a free name.
+        let moved_over_empty = backend.rename_entry_if(ROOT_INODE, "full", full, ROOT_INODE, "empty", Some(empty)).unwrap();
+        assert!(matches!(moved_over_empty, RenameOutcome::Renamed { replaced: Some(_) }));
+        assert_eq!(std::fs::read(root.join("empty").join("kept")).unwrap(), b"kept");
+        assert!(!root.join("full").exists());
+        assert_eq!(
+            backend.rename_entry_if(ROOT_INODE, "a", a, ROOT_INODE, "free", None).unwrap(),
+            RenameOutcome::Renamed { replaced: None }
+        );
+        assert_eq!(std::fs::read(root.join("free")).unwrap(), b"a");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// SE-21: the folder goes with its name, so the callers leave
+    /// `remove_inode_data` out for it.
+    #[test]
+    fn a_folder_removed_with_its_name_has_no_data_to_remove() {
+        let (root, backend) = root_for_renames();
+        let empty = backend.lookup(ROOT_INODE, "empty").unwrap().unwrap();
+        assert!(backend.removes_directory_with_its_name(empty));
+        assert_eq!(
+            backend.remove_empty_directory(ROOT_INODE, "empty", empty).unwrap(),
+            crate::common::metadata::RemoveDirOutcome::Removed
+        );
+        assert!(!root.join("empty").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     /// SC-11: a FIFO (or a socket, a device) is no file: not listed, not
     /// looked up, and not opened - an open used to wait for a writer forever.

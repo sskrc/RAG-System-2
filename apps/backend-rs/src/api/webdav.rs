@@ -2541,6 +2541,36 @@ mod tests {
         names
     }
 
+    /// SE-19: the move was authorized for the inode `source`. A name that
+    /// leads to another inode by the time of the move (a swap in between) is
+    /// a 409, and the other inode stays where it is.
+    #[tokio::test]
+    async fn a_move_leaves_a_name_that_was_swapped_after_the_check() {
+        use crate::common::metadata::ROOT_INODE;
+        let (state, pool) = crate::api::test_support::test_state_with_pool();
+        let upload = pool.join("upload");
+        std::fs::write(&upload, b"x").unwrap();
+        let put = |name: &str| {
+            state
+                .metadata
+                .import_file(ROOT_INODE, name, &upload, 0, 0, 0o644, Acl::default(), None)
+                .unwrap()
+        };
+        let source = put("x");
+        // The move the request raced with: `x` steps aside, a stranger's file takes its name.
+        state.metadata.rename_entry(ROOT_INODE, "x", ROOT_INODE, "y").unwrap();
+        let stranger = put("x");
+
+        let error = move_inode_to_destination(&state, &source, (ROOT_INODE, "x"), ROOT_INODE, "z", 0)
+            .expect_err("the name is not what was authorized");
+
+        assert_eq!(error.status, StatusCode::CONFLICT);
+        assert_eq!(state.metadata.lookup(ROOT_INODE, "x").unwrap(), Some(stranger.id), "the stranger's file was not moved");
+        assert_eq!(state.metadata.lookup(ROOT_INODE, "z").unwrap(), None);
+        assert_eq!(state.metadata.lookup(ROOT_INODE, "y").unwrap(), Some(source.id));
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
     /// PA-10: moving a/Photos/Photos onto a/Photos (it holds the source) is
     /// refused and leaves both trees; a copy that fails part way leaves the
     /// destination it would have replaced, and no staging entry.

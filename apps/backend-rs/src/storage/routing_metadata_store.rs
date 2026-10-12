@@ -451,6 +451,22 @@ impl MetadataStore for RoutingMetadataStore {
         self.backends[idx].link_child(self.to_local_ino(parent), name, self.to_local_ino(child))
     }
 
+    fn link_existing_child(
+        &self,
+        parent: u64,
+        name: &str,
+        child: u64,
+    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+        if self.is_pure_virtual(parent) {
+            return Err("Cannot create entries in a virtual routing directory".into());
+        }
+        let idx = self.backend_for(parent)?;
+        if self.get_backend_index(child) != Some(idx) {
+            return Err("Cannot link an inode into a different backend".into());
+        }
+        self.backends[idx].link_existing_child(self.to_local_ino(parent), name, self.to_local_ino(child))
+    }
+
     fn unlink_child(
         &self,
         parent: u64,
@@ -503,6 +519,15 @@ impl MetadataStore for RoutingMetadataStore {
             name,
             self.to_local_ino(expected),
         )
+    }
+
+    fn removes_directory_with_its_name(&self, ino: u64) -> bool {
+        match self.get_backend_index(ino) {
+            Some(idx) if idx < self.backends.len() => {
+                self.backends[idx].removes_directory_with_its_name(self.to_local_ino(ino))
+            }
+            _ => false,
+        }
     }
 
     fn rename_entry_if(
@@ -1653,5 +1678,37 @@ mod tests {
             assert!(store.get_inode_by_uuid(&bad).unwrap().is_none(), "{bad}");
         }
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// SE-19: through the routing store (what FUSE's rename reaches), a file
+    /// of an fs backend is replaced by a rename over it, and the directory
+    /// that goes with its name is known to need no `remove_inode_data`.
+    #[test]
+    fn a_rename_over_a_file_of_an_fs_backend_replaces_it() {
+        use crate::common::metadata::{RenameOutcome, ReplacedName};
+        use crate::storage::backend_access::BackendAccess;
+        use crate::storage::local_fs_backend::LocalFSBackend;
+        let root = std::env::temp_dir().join(format!("rag-routing-fs-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        std::fs::write(root.join("doc"), b"old").unwrap();
+        std::fs::write(root.join("doc.tmp"), b"saved").unwrap();
+        let fs_backend = Arc::new(LocalFSBackend::new(root.clone(), BackendAccess::admin_only()));
+        let store = RoutingMetadataStore::new(vec![
+            ("a".to_string(), backend()),
+            ("p".to_string(), fs_backend as Arc<dyn StorageBackend>),
+        ]);
+        let mount = MOUNT_START_INO + 1;
+        let doc = store.lookup(mount, "doc").unwrap().unwrap();
+        let temp = store.lookup(mount, "doc.tmp").unwrap().unwrap();
+        let sub = store.lookup(mount, "sub").unwrap().unwrap();
+
+        let outcome = store.rename_entry_if(mount, "doc.tmp", temp, mount, "doc", Some(doc)).unwrap();
+
+        assert_eq!(outcome, RenameOutcome::Renamed { replaced: Some(ReplacedName { ino: doc, last_name: false }) });
+        assert_eq!(std::fs::read(root.join("doc")).unwrap(), b"saved");
+        assert!(!root.join("doc.tmp").exists());
+        assert!(store.removes_directory_with_its_name(sub));
+        assert!(!store.removes_directory_with_its_name(MOUNT_START_INO), "the other backend keeps the data to a call");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

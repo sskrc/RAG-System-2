@@ -1633,6 +1633,37 @@ mod overwrite_tests {
         let _ = std::fs::remove_dir_all(&pool);
     }
 
+    /// SE-19: the staged import goes to the name only while it is still the
+    /// one under its staging name. A move that put another file there is a
+    /// 409; the other file is not renamed, and the name stays free.
+    #[tokio::test]
+    async fn a_staged_name_swapped_before_the_commit_is_not_renamed() {
+        let (state, pool) = test_state_with_pool();
+        let source = pool.join("upload-source");
+        std::fs::write(&source, b"body").unwrap();
+        let old = import(&state, "doc.txt", &source).unwrap();
+        let parent = root(&state);
+        let target = plan_upload_target(&state, &parent, "doc.txt", true, 0).await.unwrap();
+        assert!(matches!(target, UploadTarget::Replace { .. }));
+        let staging = target.import_name("doc.txt").to_string();
+        let staged = import(&state, &staging, &source).unwrap();
+        // The staged import steps aside; another file takes the staging name.
+        state.metadata.rename_entry(ROOT_INODE, &staging, ROOT_INODE, "aside").unwrap();
+        let stranger = import(&state, &staging, &source).unwrap();
+
+        let refused = commit_upload_target(&state, &target, &parent, "doc.txt", 0, staged.clone())
+            .await
+            .expect_err("the staging name is not the staged import any more");
+
+        assert_eq!(refused.0, StatusCode::CONFLICT);
+        assert_eq!(state.metadata.lookup(ROOT_INODE, &staging).unwrap(), Some(stranger.id), "the other file was not renamed");
+        assert_ne!(state.metadata.lookup(ROOT_INODE, "doc.txt").unwrap(), Some(staged.id), "nothing took the name");
+        assert_ne!(state.metadata.lookup(ROOT_INODE, "doc.txt").unwrap(), Some(stranger.id));
+        assert!(old.id != staged.id);
+        assert_eq!(state.metadata.lookup(ROOT_INODE, "aside").unwrap(), Some(staged.id));
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
     /// SD-10: what was decided before the body was read is decided again when
     /// the upload is put in place, even when the name still holds the planned
     /// inode: a folder that got something its caller cannot see meanwhile is

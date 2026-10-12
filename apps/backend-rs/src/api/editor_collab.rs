@@ -331,7 +331,11 @@ pub struct CollabSession {
     /// The inode (global) the text was read from. Its uuid is resolved
     /// again at every join, re-check, save and sync from disk, and each
     /// must still reach this inode: a session is never joined, saved or
-    /// merged into another file's (SE-22).
+    /// merged into another backend's file (SE-22). The uuid names one entry
+    /// of one backend, so this cannot tell two paths of one fs backend
+    /// apart when their 48-bit hashes collide; they share the backend's
+    /// owner and ACL (`BackendAccess::stamp`), so such a collision crosses
+    /// no permission.
     ino: u64,
     /// What it takes, as [`CollabSessionInner::state_bytes`], readable
     /// without its lock.
@@ -2670,8 +2674,10 @@ mod tests {
     /// SE-22: a session is made from one file and stays with it. A uuid names
     /// one entry of one fs backend, so a second backend's entry of the same
     /// local ino cannot take its place; and a session that is not of the
-    /// file its uuid names (as a collision inside one backend would leave
-    /// it) is neither re-checked as writable nor given that file's text.
+    /// file its uuid names (a hand-made state: nothing makes one) is neither
+    /// re-checked as writable nor given that file's text. A hash collision
+    /// inside one backend is not told apart here, and need not be: all of a
+    /// backend's entries have the backend's owner and ACL.
     #[tokio::test]
     async fn a_session_stays_with_the_file_it_was_made_from() {
         let two = crate::api::test_support::test_state_two_fs();

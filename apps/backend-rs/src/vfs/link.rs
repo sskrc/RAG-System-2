@@ -217,10 +217,19 @@ impl VirtualFS {
         };
         let _ = self.metadata.update_inode(ino, &touched);
 
-        if let Err(e) = self.metadata.link_child(newparent, &name_str, ino) {
-            self.log_error(newparent, None, None, &format!("link: link_child failed: {}", e));
-            reply.error(libc::EIO);
-            return;
+        // Not onto an inode whose last name went since the lookup (SE-19):
+        // its removal is on its way and would take the new name with it.
+        match self.metadata.link_existing_child(newparent, &name_str, ino) {
+            Ok(true) => {}
+            Ok(false) => {
+                reply.error(ENOENT);
+                return;
+            }
+            Err(e) => {
+                self.log_error(newparent, None, None, &format!("link: link_child failed: {}", e));
+                reply.error(libc::EIO);
+                return;
+            }
         }
 
         self.refresh_visibility_from(newparent);

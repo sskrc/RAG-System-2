@@ -312,9 +312,12 @@ impl VirtualFS {
             }
         }
 
-        // Whatever the backend keeps of it besides the row (the directory
-        // itself, on a file system backend, is already gone with the name).
-        let _ = self.metadata.remove_inode_data(child_ino);
+        // Whatever the backend keeps of it besides the row. On a file system
+        // backend the directory is already gone with the name, and the call
+        // would remove one made at that path since (SE-21).
+        if !self.metadata.removes_directory_with_its_name(child_ino) {
+            let _ = self.metadata.remove_inode_data(child_ino);
+        }
 
         let affected = VirtualFS::propagate_visibility(&*self.metadata, parent);
         for (a_ino, a_parent_ino) in affected {

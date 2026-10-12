@@ -228,6 +228,14 @@ impl MetadataStore for ObjectStorageBackend {
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         self.metadata.link_child(parent, name, child)
     }
+    fn link_existing_child(
+        &self,
+        parent: u64,
+        name: &str,
+        child: u64,
+    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.link_existing_child(parent, name, child)
+    }
     fn unlink_child(
         &self,
         parent: u64,
