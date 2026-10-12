@@ -1623,6 +1623,35 @@ pub struct RelativeAssetQuery {
     pub path: String,
 }
 
+/// The steps of a reference, checked for the shape alone: empty, root-absolute
+/// and too-long references are refused here, before any walk, so the answer
+/// does not depend on what the walk would have found. `.` and empty segments
+/// are dropped; `..` stays for the caller to apply.
+pub(crate) fn relative_steps(relative: &str) -> Result<Vec<&str>, (StatusCode, String)> {
+    if relative.trim().is_empty() {
+        return Err((StatusCode::BAD_REQUEST, "Empty path".to_string()));
+    }
+    // A root-absolute reference has no meaning here: only the caller knows what
+    // its root is, so it sends a path relative to the base file.
+    if relative.starts_with('/') {
+        return Err((StatusCode::BAD_REQUEST, "Path must be relative".to_string()));
+    }
+
+    // Counted before walking, so "this reference is malformed" does not depend
+    // on where in the tree it would have run out of directories.
+    let steps: Vec<&str> = relative
+        .split('/')
+        .filter(|part| !part.is_empty() && *part != ".")
+        .collect();
+    if steps.is_empty() {
+        return Err((StatusCode::BAD_REQUEST, "Empty path".to_string()));
+    }
+    if steps.len() > RELATIVE_PATH_MAX_STEPS {
+        return Err((StatusCode::BAD_REQUEST, "Path too deep".to_string()));
+    }
+    Ok(steps)
+}
+
 /// Walk `relative` from the directory `start_ino`, checking visibility at every
 /// step. `lookup` resolves one name inside one directory, so a share can pass
 /// its own (album shares are synthetic directories whose entries come from the
@@ -1655,27 +1684,7 @@ where
             .ok_or_else(missing)
     };
 
-    if relative.trim().is_empty() {
-        return Err((StatusCode::BAD_REQUEST, "Empty path".to_string()));
-    }
-    // A root-absolute reference has no meaning here: only the caller knows what
-    // its root is, so it sends a path relative to the base file.
-    if relative.starts_with('/') {
-        return Err((StatusCode::BAD_REQUEST, "Path must be relative".to_string()));
-    }
-
-    // Counted before walking, so "this reference is malformed" does not depend
-    // on where in the tree it would have run out of directories.
-    let steps: Vec<&str> = relative
-        .split('/')
-        .filter(|part| !part.is_empty() && *part != ".")
-        .collect();
-    if steps.is_empty() {
-        return Err((StatusCode::BAD_REQUEST, "Empty path".to_string()));
-    }
-    if steps.len() > RELATIVE_PATH_MAX_STEPS {
-        return Err((StatusCode::BAD_REQUEST, "Path too deep".to_string()));
-    }
+    let steps = relative_steps(relative)?;
 
     let mut current = load(start_ino)?;
     if !visible(&current) {

@@ -1416,8 +1416,16 @@ pub(crate) fn resolve_shared_inode_by_uuid(
 /// serve a model in a subfolder. A file share is refused: it says "this one
 /// file", and resolving from its parent would hand out the neighbours.
 ///
-/// `resolve_relative_inode` allows `..` (OBJ/MTL and PMX write it), so
-/// containment is not assumed from the walk - it is proven on the result.
+/// `..` is allowed (OBJ/MTL and PMX write it), but the walk keeps the folders
+/// it is in as a stack that starts at the share root, and a `..` at the root
+/// has nowhere to go. The walk never reads a folder the share does not cover,
+/// and every way it can fail - a name that is not there, a name the owner
+/// cannot see, a file entered as if it were a folder, a step above the root -
+/// is the same 404. Held only to a check on the result, the status code of a
+/// walk that went out and came back told a visitor which names exist in the
+/// owner's folders, and whether each is a file (SE-36). An album share is one
+/// synthetic folder whose entries are its photos, so its walk starts there
+/// and not in the photo's real folder.
 fn resolve_shared_relative(
     state: &Arc<ApiState>,
     root_inode: Arc<crate::common::inode::Inode>,
@@ -1425,31 +1433,83 @@ fn resolve_shared_relative(
     relative: &str,
     uid: u32,
 ) -> Result<Arc<crate::common::inode::Inode>, (StatusCode, String)> {
+    let missing = || (StatusCode::NOT_FOUND, "File not found".to_string());
+    let internal = |e: Box<dyn std::error::Error + Send + Sync>| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string());
     if root_inode.kind != crate::common::inode::FileKind::Directory {
         return Err((
             StatusCode::BAD_REQUEST,
             "Share is a single file".to_string(),
         ));
     }
+    // The shape of the reference says nothing about the tree, so its refusals
+    // may stay 400.
+    let steps = crate::api::files::relative_steps(relative)?;
 
     let base = resolve_shared_inode_by_uuid(state, root_inode.clone(), query_uuid, uid)?;
-    let start = if base.kind == crate::common::inode::FileKind::Directory {
-        base.id
-    } else {
-        base.parent_id
-    };
-    if start == 0 {
-        return Err((StatusCode::NOT_FOUND, "File not found".to_string()));
+
+    // The folders from the share root down to the one the base is in.
+    let mut folders: Vec<Arc<crate::common::inode::Inode>> = Vec::new();
+    if album_share_id(&root_inode).is_none() {
+        let mut folder = if base.kind == crate::common::inode::FileKind::Directory {
+            base.clone()
+        } else {
+            state
+                .metadata
+                .get_inode(base.parent_id)
+                .map_err(internal)?
+                .ok_or_else(missing)?
+        };
+        while folder.id != root_inode.id {
+            let parent_id = folder.parent_id;
+            folders.push(folder);
+            if parent_id == 0 || folders.len() > crate::common::names::MAX_PATH_BYTES {
+                return Err(missing());
+            }
+            folder = state
+                .metadata
+                .get_inode(parent_id)
+                .map_err(internal)?
+                .ok_or_else(missing)?;
+        }
+        folders.reverse();
+    }
+    folders.insert(0, root_inode.clone());
+
+    let visible = |inode: &crate::common::inode::Inode| crate::api::util::check_visible(state, inode, uid);
+    let mut current = folders.last().cloned().ok_or_else(missing)?;
+    let last = steps.len() - 1;
+    for (n, part) in steps.into_iter().enumerate() {
+        if part == ".." {
+            // The share root is the floor.
+            if folders.len() <= 1 {
+                return Err(missing());
+            }
+            folders.pop();
+            current = folders.last().cloned().ok_or_else(missing)?;
+            continue;
+        }
+        let child_ino = share_lookup(state, &current, part)?.ok_or_else(missing)?;
+        let child = state
+            .metadata
+            .get_inode(child_ino)
+            .map_err(internal)?
+            .ok_or_else(missing)?;
+        if !visible(&child) {
+            return Err(missing());
+        }
+        if child.kind == crate::common::inode::FileKind::Directory {
+            folders.push(child.clone());
+        } else if n != last {
+            return Err(missing());
+        }
+        current = child;
     }
 
-    let target =
-        // `uid` is the share's creator, and the result is held to the share
-        // root, which the visitor can read in full anyway.
-        crate::api::files::resolve_relative_inode(state, start, relative, &[uid], |parent, name| {
-            share_lookup(state, parent, name)
-        })?;
-    ensure_under_share_root(state, &root_inode, &target, uid)?;
-    Ok(target)
+    // The walk is by names below the root; this is the first name of the
+    // result, which a request that changes a name (resolve_named_entry) acts
+    // on, so it has to be inside the share as well.
+    ensure_under_share_root(state, &root_inode, &current, uid)?;
+    Ok(current)
 }
 
 /// Everything that can act as a share's owner.
@@ -5070,6 +5130,104 @@ mod public_share_access_tests {
         assert_eq!(err.0, StatusCode::NOT_FOUND);
     }
 
+    /// A walk that went out of the share and came back, or that stopped on a
+    /// name outside it, used to answer with a status code that told a visitor
+    /// whether the name exists and whether it is a file (SE-36). Every way out
+    /// is the same 404, with the same text.
+    #[test]
+    fn relative_reference_gives_the_same_answer_for_every_name_outside() {
+        let state = test_state();
+        seed_tree(&state);
+        let root = shared_root(&state);
+
+        let outcome = |reference: &str| {
+            resolve_shared_relative(&state, root.clone(), "uuid-5", reference, 1000)
+                .err()
+                .unwrap_or_else(|| panic!("{reference} must not resolve"))
+        };
+        // A file outside, a folder outside, a name that is not there, entered
+        // as if it were a folder or not, and back into the share.
+        let outside = [
+            "../outside.txt",
+            "../outside.txt/x",
+            "../no-such.txt",
+            "../no-such.txt/x",
+            "../elsewhere",
+            "../elsewhere/other.png",
+            "../elsewhere/no-such.png",
+            "../outside.txt/../shared/inside.txt",
+            "../no-such/../shared/inside.txt",
+            "../elsewhere/../shared/inside.txt",
+            "../elsewhere/../shared/tex/body.png",
+            "../../outside.txt",
+            "tex/../../outside.txt",
+            "..",
+        ];
+        for reference in outside {
+            assert_eq!(
+                outcome(reference),
+                (StatusCode::NOT_FOUND, "File not found".to_string()),
+                "{reference}"
+            );
+        }
+
+        // Inside the share a file is not a folder either: the same 404 as a
+        // name that is not there, not a 400 about files.
+        for reference in ["inside.txt/x", "tex/body.png/x", "tex/body.png/../x", "tex/no-such/x"] {
+            assert_eq!(
+                outcome(reference),
+                (StatusCode::NOT_FOUND, "File not found".to_string()),
+                "{reference}"
+            );
+        }
+    }
+
+    /// The root is the floor of the walk, not a place it may not stand: a
+    /// `..` that lands on it is a reference to the share root, and anything
+    /// that stays inside still resolves.
+    #[test]
+    fn relative_reference_may_stand_on_the_share_root() {
+        let state = test_state();
+        seed_tree(&state);
+        let root = shared_root(&state);
+        let from_body = |reference: &str| {
+            resolve_shared_relative(&state, root.clone(), "uuid-7", reference, 1000).map(|inode| inode.id)
+        };
+        assert_eq!(from_body(".."), Ok(2));
+        assert_eq!(from_body("../inside.txt"), Ok(3));
+        assert_eq!(from_body("../tex/body.png"), Ok(7));
+        assert_eq!(from_body("../tex/../inside.txt"), Ok(3));
+        assert_eq!(from_body("../../shared/inside.txt").map_err(|e| e.0), Err(StatusCode::NOT_FOUND));
+        assert_eq!(from_body("../../outside.txt").map_err(|e| e.0), Err(StatusCode::NOT_FOUND));
+    }
+
+    /// The same, through the entry the public routes use.
+    #[test]
+    fn relative_reference_by_uuid_and_path_is_closed_too() {
+        let state = test_state();
+        seed_tree(&state);
+        let root = shared_root(&state);
+        for reference in [
+            "../outside.txt/x",
+            "../no-such.txt/x",
+            "../outside.txt/../shared/inside.txt",
+            "../no-such/../shared/inside.txt",
+            "../elsewhere/../shared/inside.txt",
+        ] {
+            let err = share_scope::resolve_inode(
+                &state,
+                &axum::http::HeaderMap::new(),
+                root.clone(),
+                1000,
+                Some(&"uuid-5".to_string()),
+                Some(&reference.to_string()),
+            )
+            .err()
+            .unwrap_or_else(|| panic!("{reference} must not resolve"));
+            assert_eq!(err.0, StatusCode::NOT_FOUND, "{reference}");
+        }
+    }
+
     /// A single-file share says "this one file". Resolving from its parent
     /// would hand out the neighbours it deliberately did not share.
     #[test]
@@ -7047,6 +7205,36 @@ mod share_shown_path_tests {
         let entries = crate::api::files::collect_zip_entries(&state, &[(LINKED, Some(rel))], 1000).unwrap();
         assert_eq!(entries, vec![("report.pdf".to_string(), "uuid-60".to_string())]);
         assert!(entries.iter().all(|(name, _)| !name.contains("a-archive")));
+    }
+
+    /// A hard-linked file is a base by the folder of its first name, which
+    /// the uuid check holds to the share; the walk starts there, and the
+    /// archive that holds its other names is out of reach.
+    #[test]
+    fn a_reference_from_a_hard_linked_file_stays_in_the_share() {
+        let state = seed(SHARED);
+        let root = inode(&state, SHARED);
+        let from_deep = |reference: &str| {
+            resolve_shared_relative(&state, root.clone(), "uuid-61", reference, 1000)
+                .map(|inode| inode.id)
+                .map_err(|e| e.0)
+        };
+        assert_eq!(from_deep("../report.pdf"), Ok(LINKED));
+        assert_eq!(from_deep("../mine.txt"), Ok(INSIDE_ONLY));
+        for reference in [
+            "../../a-archive/deep-copy.txt",
+            "../../a-archive/other.txt/x",
+            "../../alice/shared/mine.txt",
+            "../../../a-archive/other.txt",
+        ] {
+            assert_eq!(from_deep(reference), Err(StatusCode::NOT_FOUND), "{reference}");
+        }
+        // A share below it: the file's folder is the root, and `..` has nowhere to go.
+        let sub = inode(&state, SUB);
+        let got = resolve_shared_relative(&state, sub.clone(), "uuid-61", "../mine.txt", 1000);
+        assert_eq!(got.err().map(|e| e.0), Some(StatusCode::NOT_FOUND));
+        let got = resolve_shared_relative(&state, sub, "uuid-61", "deep.txt", 1000).unwrap();
+        assert_eq!(got.id, DEEP);
     }
 
     #[test]
