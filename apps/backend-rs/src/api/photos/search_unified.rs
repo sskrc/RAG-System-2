@@ -1007,9 +1007,26 @@ async fn lexical_candidates(
 ) -> Result<Retrieved, String> {
     let store = state.photo_store.clone();
     let query = query.to_string();
+    // A public share's search looks through the hits one photo at a time
+    // (the folders above the share must not decide a match), and a share
+    // link reaches it with no account: it counts against the heavy-read gate
+    // as the share's other scans do, and without a slot the retriever is
+    // left out (the other two still answer) (security-review-2026-10-12.md
+    // SE-5, SD-29).
+    let slot = if path_match == PathMatch::Absolute {
+        None
+    } else {
+        match crate::common::heavy_read::enter().await {
+            Some(slot) => Some(slot),
+            None => return Err("too many large reads at once".to_string()),
+        }
+    };
     // Within what the caller may see (SC-22), as the other two retrievers
     // pre-filter by the caller's ACL.
-    let inos = tokio::task::spawn_blocking(move || store.search_fts_seen_as(&query, depth as i64, gate.as_ref(), &path_match))
+    let inos = tokio::task::spawn_blocking(move || {
+        let _slot = slot;
+        store.search_fts_seen_as(&query, depth as i64, gate.as_ref(), &path_match)
+    })
         .await
         .map_err(|error| error.to_string())?
         .map_err(|error| error.to_string())?;
@@ -1132,6 +1149,37 @@ mod tests {
                 .unwrap();
             assert_eq!(theirs.kept.len(), 3);
             assert!(!theirs.kept.contains(&60));
+        }
+
+        /// SE-5: a public share's word search reads the hits one photo at a
+        /// time, so it takes a heavy-read slot as the share's other scans
+        /// do. A visitor who holds every slot the gate gives one requester
+        /// gets the retriever left out (an error here, `degraded` in the
+        /// answer); the owner's own search, which has no such scan, is not
+        /// counted.
+        #[tokio::test(start_paused = true)]
+        async fn a_shares_word_search_waits_in_the_heavy_read_gate() {
+            use crate::common::heavy_read::{enter, with_requester, Requester};
+            let state = test_state();
+            seed(&state, 10, "beach.jpg", "image", "東京駅");
+            let visitor = Requester::from_address("192.0.2.5").in_share("0123456789abcdef0123456789abcd05");
+            let (hidden, owner, free) = with_requester(visitor.clone(), async {
+                let mut held = Vec::new();
+                while let Some(slot) = enter().await {
+                    held.push(slot);
+                    assert!(held.len() <= 8, "the gate gave one requester every slot");
+                }
+                assert!(!held.is_empty());
+                let hidden = lexical_candidates(&state, None, PathMatch::Hidden, "beach", 300).await;
+                let owner = lexical_candidates(&state, None, PathMatch::Absolute, "beach", 300).await;
+                drop(held);
+                let free = lexical_candidates(&state, None, PathMatch::Hidden, "beach", 300).await;
+                (hidden, owner, free)
+            })
+            .await;
+            assert!(hidden.is_err(), "the scan ran without a slot");
+            assert_eq!(owner.unwrap().kept, vec![10]);
+            assert_eq!(free.unwrap().kept, vec![10]);
         }
 
         #[test]

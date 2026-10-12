@@ -16,9 +16,15 @@ pub const SEARCH_MERGE_EVERY: usize = 50;
 pub const SEARCH_MERGE_PAGES: i64 = 64;
 
 /// The most hits a public share's search looks through for words that still
-/// match what the visitor sees; a share holds at most this many photos named
-/// to the vector indexes (`SCOPE_REFS_MAX`), so the bound is a whole share.
-const SEARCH_SEEN_SCAN_MAX: i64 = 3_000;
+/// match what the visitor sees: four of the usual 300-hit pages. Each hit
+/// costs a read of everything the index holds about the photo, and a
+/// visitor reaches this scan with no account, so it is a small fixed bound
+/// and not the share (security-review-2026-10-12.md SE-5). Where hidden
+/// folder names alone match more hits than this ahead of a visible one
+/// (a word that is the share's own folder name, in a share of thousands of
+/// photos), the visible one is not found: the search degrades, it does not
+/// run on.
+const SEARCH_SEEN_SCAN_MAX: i64 = 1_200;
 
 /// One asset's image vector and the payload fields the vector collection
 /// needs, read straight out of `photo_assets`.
@@ -532,13 +538,28 @@ impl PhotoStore {
     ///
     /// The hits are taken a page at a time until `limit` of them have held,
     /// because a word that is only a hidden folder name would fill a fixed
-    /// cut with photos to drop.
+    /// cut with photos to drop. It stops at `SEARCH_SEEN_SCAN_MAX` hits,
+    /// and a caller reached without an account runs it inside the heavy-read
+    /// gate (`lexical_candidates`).
     pub fn search_fts_seen_as(
         &self,
         query: &str,
         limit: i64,
         gate: Option<&super::AssetGate>,
         path_match: &PathMatch,
+    ) -> Result<Vec<i64>, Box<dyn std::error::Error + Send + Sync>> {
+        self.search_fts_seen_as_within(query, limit, gate, path_match, SEARCH_SEEN_SCAN_MAX)
+    }
+
+    /// [`Self::search_fts_seen_as`] looking through at most `scan_max` hits
+    /// (the bound is a parameter so a test need not seed a thousand photos).
+    pub fn search_fts_seen_as_within(
+        &self,
+        query: &str,
+        limit: i64,
+        gate: Option<&super::AssetGate>,
+        path_match: &PathMatch,
+        scan_max: i64,
     ) -> Result<Vec<i64>, Box<dyn std::error::Error + Send + Sync>> {
         if *path_match == PathMatch::Absolute {
             return self.search_fts(query, limit, gate);
@@ -548,14 +569,25 @@ impl PhotoStore {
             return Ok(Vec::new());
         };
         let limit = limit.max(1);
+        // One table for every page, so the scan builds it once.
+        let mut seen = Connection::open_in_memory()?;
+        seen.execute_batch(
+            "CREATE VIRTUAL TABLE seen USING fts5(grams, kanji, tokenize = 'unicode61');",
+        )?;
         let mut kept: Vec<i64> = Vec::new();
         let mut offset = 0;
         loop {
-            let page = self.search_fts_page(query, limit, offset, gate)?;
+            // The last page is cut at the bound, so no more than `scan_max`
+            // hits are ever read.
+            let page_size = limit.min(scan_max - offset);
+            if page_size <= 0 {
+                break;
+            }
+            let page = self.search_fts_page(query, page_size, offset, gate)?;
             let taken = page.len() as i64;
-            kept.extend(self.hits_matching_as_seen(&expression, &page, path_match)?);
+            kept.extend(self.hits_matching_as_seen(&mut seen, &expression, &page, path_match)?);
             offset += taken;
-            if kept.len() as i64 >= limit || taken < limit || offset >= SEARCH_SEEN_SCAN_MAX {
+            if kept.len() as i64 >= limit || taken < page_size {
                 break;
             }
         }
@@ -564,9 +596,11 @@ impl PhotoStore {
     }
 
     /// The inos of `inos` whose document as `path_match` shows it matches
-    /// `expression`, in the order given.
+    /// `expression`, in the order given. `seen` is the in-memory table the
+    /// documents are added to.
     fn hits_matching_as_seen(
         &self,
+        seen: &mut Connection,
         expression: &str,
         inos: &[i64],
         path_match: &PathMatch,
@@ -574,17 +608,13 @@ impl PhotoStore {
         if inos.is_empty() {
             return Ok(Vec::new());
         }
-        let mut conn = Connection::open_in_memory()?;
-        conn.execute_batch(
-            "CREATE VIRTUAL TABLE seen USING fts5(grams, kanji, tokenize = 'unicode61');",
-        )?;
-        let tx = conn.transaction()?;
+        let tx = seen.transaction()?;
         for ino in inos {
             let Some(text) = self.search_text_for_asset_seen_as(*ino, path_match)? else {
                 continue;
             };
             tx.execute(
-                "INSERT INTO seen (rowid, grams, kanji) VALUES (?1, ?2, ?3)",
+                "INSERT OR REPLACE INTO seen (rowid, grams, kanji) VALUES (?1, ?2, ?3)",
                 params![ino, text_tokens::fts_document(&text), text_tokens::fts_kanji(&text)],
             )?;
         }

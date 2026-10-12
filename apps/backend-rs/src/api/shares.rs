@@ -6495,6 +6495,13 @@ mod nameless_share_root_tests {
         assert_eq!(status_of_detail(&state, "f", 31).await, StatusCode::NOT_FOUND);
         let scope = ensure_photo_share_asset_context(&state, "f", &axum::http::HeaderMap::new());
         assert!(scope.is_err(), "no scope is made for a root with no path");
+        // The scope's own check, without load_public_share ahead of it: the
+        // two refuse a nameless root separately, and either one alone must.
+        let inode = state.metadata.get_inode(31).unwrap().unwrap();
+        assert_eq!(
+            share_photo_scope_for_inode(&state, &inode).err().map(|(status, _)| status),
+            Some(StatusCode::NOT_FOUND)
+        );
         assert_eq!(
             load_public_share(&state, "f", None).err().map(|(status, _)| status),
             Some(StatusCode::NOT_FOUND)
@@ -6730,9 +6737,24 @@ mod share_photo_path_oracle_tests {
     async fn hidden_matches_do_not_crowd_out_visible_ones() {
         let state = seeded();
         let store = &state.photo_store;
+        seed_trip_crowd(&state);
+        let page = store.search_fts("trip", 3, None).unwrap();
+        assert!(page.iter().all(|ino| !(50..53).contains(ino)), "the cut is full of hidden matches: {page:?}");
+
+        let below = PathMatch::BelowRoot("/alice/secret-project/trip".to_string());
+        let mut found = store.search_fts_seen_as("trip", 3, None, &below).unwrap();
+        found.sort_unstable();
+        assert_eq!(found, vec![50, 51, 52]);
+    }
+
+    /// 12 photos that hold the share's own folder name only in their path,
+    /// ranked first, and 3 that hold it in a caption (security-review-
+    /// 2026-10-12.md SE-5): a word the visitor sees only on the latter.
+    fn seed_trip_crowd(state: &Arc<ApiState>) {
+        let store = &state.photo_store;
         let into_trip = |ino: u64| {
             let name = format!("p{ino}.jpg");
-            seed_photo_asset(&state, ino, &name, "image", None);
+            seed_photo_asset(state, ino, &name, "image", None);
             state.metadata.unlink_child(ROOT_INODE, &name).unwrap();
             state.metadata.link_child(12, &name, ino).unwrap();
             store.search_text_for_asset(ino as i64).unwrap().unwrap()
@@ -6764,13 +6786,27 @@ mod share_photo_path_oracle_tests {
             let text = store.search_text_for_asset(ino as i64).unwrap().unwrap();
             store.update_search_text(ino as i64, &text).unwrap();
         }
-        let page = store.search_fts("trip", 3, None).unwrap();
-        assert!(page.iter().all(|ino| !(50..53).contains(ino)), "the cut is full of hidden matches: {page:?}");
+    }
 
+    /// The scan stops at its bound: a visitor's word that only the hidden
+    /// folder name matches, ahead of a visible match, cannot make it read
+    /// the whole share. Within the bound the visible photos are found; a
+    /// bound that cuts the scan short loses them (the search degrades).
+    #[tokio::test]
+    async fn the_visible_scan_stops_at_its_bound() {
+        let state = seeded();
+        let store = &state.photo_store;
+        seed_trip_crowd(&state);
         let below = PathMatch::BelowRoot("/alice/secret-project/trip".to_string());
-        let mut found = store.search_fts_seen_as("trip", 3, None, &below).unwrap();
-        found.sort_unstable();
-        assert_eq!(found, vec![50, 51, 52]);
+        // 12 hidden-only hits come first (and 2 from the seeded photos'
+        // folder, which `trip` also names): 14 ahead of the visible three.
+        let mut within = store.search_fts_seen_as_within("trip", 3, None, &below, 100).unwrap();
+        within.sort_unstable();
+        assert_eq!(within, vec![50, 51, 52]);
+        assert!(store.search_fts_seen_as_within("trip", 3, None, &below, 6).unwrap().is_empty());
+        // Never past the bound, whatever the page size.
+        assert!(store.search_fts_seen_as_within("trip", 3, None, &below, 14).unwrap().is_empty());
+        assert!(store.search_fts_seen_as_within("trip", 300, None, &below, 4).unwrap().is_empty());
     }
 
     #[test]
@@ -8185,11 +8221,14 @@ mod share_similarity_groups_gate_tests {
     }
 
     /// The listings of a share that page through its photos with `fill_page`
-    /// run inside `share_heavy_read` (the next one added is checked too).
+    /// run inside `share_heavy_read` (the next one added to this file is checked too).
     #[test]
     fn every_share_listing_that_pages_the_photos_runs_in_the_gate() {
         let source = include_str!("shares.rs");
-        let source = &source[..source.find("#[cfg(test)]").unwrap_or(source.len())];
+        // Up to the first test module, not the first `#[cfg(test)]`: a
+        // `cfg(test)` item sits in the middle of the file (security-review-
+        // 2026-10-12.md SE-69). Only this file is checked.
+        let source = &source[..source.find("#[cfg(test)]\nmod ").unwrap_or(source.len())];
         let mut starts: Vec<usize> = source
             .match_indices("\npub async fn ")
             .chain(source.match_indices("\nasync fn "))
