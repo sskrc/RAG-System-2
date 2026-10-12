@@ -364,6 +364,12 @@ async fn run_subagent(run: &SubagentRun<'_>, spec: SubagentSpec, row: LlmModel) 
     let max_steps = subagent_max_steps();
     let mut step = 1usize;
     'turns: while step <= max_steps {
+        // The turn that runs this child was stopped, or the session it runs
+        // for ended: no more asking the row, no more tools (SE-31).
+        if turn_stopped() {
+            outcome.error = Some("stopped".to_string());
+            break;
+        }
         outcome.steps = step;
         let reply = match chat_once(
             run.state,
@@ -393,6 +399,10 @@ async fn run_subagent(run: &SubagentRun<'_>, spec: SubagentSpec, row: LlmModel) 
             break;
         }
         for call in reply.tool_calls {
+            if turn_stopped() {
+                outcome.error = Some("stopped".to_string());
+                break 'turns;
+            }
             outcome.tool_calls += 1;
             let signature = call_signature(&call.name, &call.arguments);
             let call_started = Instant::now();
@@ -666,6 +676,11 @@ pub(super) async fn execute_task_delegate_operation(
     drop(tx);
     let _ = drain.await;
     let result = result?;
+    // Ended with the session that approved it: what the children had got to
+    // is not handed back as a report (SE-31).
+    if turn_stopped() {
+        return Err("the session that approved this ended, so the delegation was stopped".to_string());
+    }
     if let Some(error) = result.error.clone() {
         return Err(error);
     }

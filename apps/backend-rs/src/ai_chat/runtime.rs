@@ -1660,9 +1660,30 @@ pub async fn status(headers: HeaderMap, State(state): State<Arc<ApiState>>) -> i
 pub async fn execute_operation(
     headers: HeaderMap,
     State(state): State<Arc<ApiState>>,
+    session: Option<axum::Extension<crate::api::auth::SessionBinding>>,
+    no_auth: Option<axum::Extension<crate::common::no_auth::NoAuthBinding>>,
     Json(payload): Json<ExecuteOperationRequest>,
 ) -> impl IntoResponse {
     let uid = extract_uid(&headers);
+    // An approved delegation runs the children's loops from this request, so
+    // it is held to the session as a chat turn is: listed under the user
+    // (a forced logout and a user who left reach it) and ended by the
+    // session's end. It was a turn outside both, and went on as the user
+    // after the logout (security-review-2026-10-12.md SE-31).
+    let Some(turn_guard) = SessionTurnGuard::acquire(None, uid) else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({
+                "detail": "turn registry is unavailable",
+                "status": "error",
+            })),
+        );
+    };
+    let binding = match (session, no_auth) {
+        (Some(session), _) => Some(TurnBinding::Session(session.0)),
+        (None, Some(no_auth)) => Some(TurnBinding::NoAuth(no_auth.0)),
+        (None, None) => None,
+    };
     // クライアントが送ってきた operation は operation_id の参照としてのみ使い、
     // 実行内容はサーバー側に登録済みのものを使う(改変防止)。
     let operation_id = field_str(&payload.operation, "operation_id")
@@ -1685,7 +1706,13 @@ pub async fn execute_operation(
     // way and never put back — it had already been taken out (PA-252).
     let task_state = state.clone();
     let outcome = tokio::spawn(async move {
-        let result = execute_pending_operation(&task_state, uid, &stored).await;
+        let stop = turn_guard.stop_token();
+        let (watcher, session_alive) = bind_turn_to_session(&task_state, &stop, binding);
+        let result = run_turn_bound(stop, session_alive, execute_pending_operation(&task_state, uid, &stored)).await;
+        if let Some(watcher) = watcher {
+            watcher.abort();
+        }
+        drop(turn_guard);
         // Kept for the follow-up turn, which tells the model from this, not
         // from what the client sends (SC-56).
         let run = match &result {
@@ -1917,6 +1944,115 @@ mod session_end_tests {
         .await;
         assert!(!answer.content.contains("t9"), "not the rest of the answer: {:?}", answer.content);
         assert_eq!(answer.status, MessageStatus::Stopped);
+    }
+}
+
+#[cfg(test)]
+mod approved_operation_session_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// Not 1000: a forced logout stops every turn of its uid, and the other
+    /// tests' turns run in this process at the same time.
+    const UID: u32 = 987_031;
+
+    /// A chat completions endpoint that answers every request, after 200 ms,
+    /// with one `search_files` call (a different query each time), and
+    /// counts the requests.
+    async fn tool_calling_server(count: Arc<AtomicUsize>) -> String {
+        use axum::routing::post;
+        let app = axum::Router::new().route(
+            "/v1/chat/completions",
+            post(move || {
+                let count = count.clone();
+                async move {
+                    let n = count.fetch_add(1, Ordering::SeqCst);
+                    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                    let call = json!({"choices": [{"delta": {"tool_calls": [{
+                        "index": 0,
+                        "id": format!("call-{n}"),
+                        "function": {"name": "search_files", "arguments": json!({"query": format!("q{n}")}).to_string()},
+                    }]}}]});
+                    let body = format!("data: {call}\n\ndata: [DONE]\n\n");
+                    axum::response::Response::builder()
+                        .header("Content-Type", "text/event-stream")
+                        .body(axum::body::Body::from(body))
+                        .unwrap()
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        format!("http://{address}/v1")
+    }
+
+    /// SE-31: an approved delegation runs the children's loops from the
+    /// click, so it ends with the session that clicked, as a chat turn does
+    /// (SD-42). A forced logout used to leave the child asking its row and
+    /// running tools as the user, and the report came back in the answer.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_approved_delegation_ends_with_the_session_that_approved_it() {
+        crate::common::env::set_for_test("AI_SUBAGENT_MAX_STEPS", Some("6"));
+        let state = crate::api::test_support::test_state();
+        let requests = Arc::new(AtomicUsize::new(0));
+        let base = tool_calling_server(requests.clone()).await;
+        let mut config = state.config_store.load().unwrap().unwrap_or_default();
+        config.ai_endpoints = Some(
+            json!([
+                {"service": "openai", "url": base, "group": "g0", "model": "m", "id": "a", "confirm_reads": false, "chat_default": true},
+                {"service": "openai", "url": base, "group": "g1", "model": "m", "id": "b", "confirm_reads": false},
+            ])
+            .to_string(),
+        );
+        state.config_store.save(&config).unwrap();
+        let pending = super::fs_helpers::pending_operation(
+            super::subagent::TASK_DELEGATE_KIND,
+            json!({
+                "arguments": {"tasks": [{"description": "look", "prompt": "x", "agent": "explore", "model_id": "b"}]},
+                "selected_parent_path": "/",
+                "parent_model_id": "a",
+                "language": "ja",
+                "parent_has_read": false,
+            }),
+            "/".to_string(),
+            String::new(),
+            "delegate".to_string(),
+            "",
+        );
+        let operation_id = field_str(&pending, "operation_id").unwrap().to_string();
+        register_pending_operation(&state, &pending, UID, None);
+        let cookie = crate::api::auth::issue_session(&state, UID, false, None).unwrap();
+        let (_, binding) = crate::api::auth::resolve_session_binding(&state, &cookie).unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert("X-User-ID", UID.to_string().parse().unwrap());
+        let call = tokio::spawn(execute_operation(
+            headers,
+            State(state.clone()),
+            Some(axum::Extension(binding)),
+            None,
+            Json(ExecuteOperationRequest {
+                operation: json!({"operation_id": operation_id}),
+                user_id: None,
+            }),
+        ));
+        let started = std::time::Instant::now();
+        while requests.load(Ordering::SeqCst) < 2 {
+            assert!(started.elapsed() < std::time::Duration::from_secs(10), "the child ran");
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        crate::api::auth::end_sessions_of(&state, UID).unwrap();
+        let at_end = requests.load(Ordering::SeqCst);
+        let response = tokio::time::timeout(std::time::Duration::from_secs(5), call)
+            .await
+            .expect("the approval's answer came soon after the logout")
+            .unwrap()
+            .into_response();
+        tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+        let after = requests.load(Ordering::SeqCst);
+        crate::common::env::set_for_test("AI_SUBAGENT_MAX_STEPS", None);
+        assert!(after <= at_end + 1, "the child went on asking its row: {at_end} -> {after}");
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "a stopped run is not a report");
     }
 }
 

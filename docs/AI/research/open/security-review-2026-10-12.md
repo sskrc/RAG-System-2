@@ -20,9 +20,9 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 | high | 0 | — |
 | medium | 1 | 確定。人物の名前の可視性、チャットの Mermaid の外部画像 |
 | low | 4 | 確定。共有とパスの漏れ、資材の参照、ビューアの解析 3 件 (EAGLE・KiCad・VCD) |
-| 要確認 | 28 | needs_validation。深刻度は付けていない |
+| 要確認 | 27 | needs_validation。深刻度は付けていない |
 
-未修正は 33 件。ほかに、反証したもの 2 件がある (末尾の節)。
+未修正は 32 件。ほかに、反証したもの 2 件がある (末尾の節)。
 
 確定は、サンドボックスで判定の式・SQL・ビューアの解析関数を動かして、起きることを観測したものだけ。
 手掛かり (needs_validation) は深刻度を付けていない。ソースでは欠陥と読めるが、決め手が手元の外 (Rust の実行・配備の設定・ブラウザ・上流の挙動) にあるもの。
@@ -120,15 +120,6 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 - 決め手 (手元で確かめられなかったこと):
   - この実行では cargo test が承認されておらず、サンドボックスの rustc でも crate を組めない。
   - ソースは「共有・公開ページは作成者の権限で動く」と明記する (shares.rs:126・1449、pages.rs:445、docs/sharing.md:32) が、作成者が管理者のときに管理者の素通しまで匿名の訪問者に渡すかは書いていない。
-
-### SE-31 承認した task の委任の実行 (POST /api/fs/ai/operations/execute) はセッションにも停止の旗にも結ばれず、ログアウト・強制ログアウト・去った利用者の掃除の後も子のエージェントの LLM と道具のループが利用者の uid で続き、報告をその要求の JSON の応答に返す (SD-42 の別の入口)
-
-- 領域: AI チャット
-- 経路: `apps/backend-rs/src/api/mod.rs:964` → `apps/backend-rs/src/ai_chat/subagent.rs:445`
-- 根: SD-42 の止め方 (bind_turn_to_session・run_turn_bound・SessionTurnGuard による active_turns への登録) はチャットの要求の入口 (with_sse_stream) にだけ掛けられ、同じ子のエージェントのループを回す別の入口である承認した task_delegate の実行 (execute_operation → execute_pending_operation → execute_task_delegate_operation) が、セッションの結び付けも停止の旗も通らない。
-- 決め手 (手元で確かめられなかったこと):
-  - cargo のビルドとテストはこの実行で承認されておらず、オフラインの lock も解決できない。
-  - 配備でセッションの終了後に読み取りまで続くかは LLM の行の設定に依る: 委任できる行が 2 本以上あり、カードの task の少なくとも 1 本が confirm_reads の行、別の task が confirm_reads でない行で、会話の行が confirm_reads でないこと。
 
 ### SE-32 MCP 呼び出しのカードは承認した (サーバー, ツール) に結び付かず、実行時に公開名 exposed_name を引き直すため、別のサーバーの同名ツールがカードの引数のまま動き得る
 
