@@ -2437,7 +2437,7 @@ pub async fn create_public_share_directory(
     // made), and the disk's floor holds it too (SC-40; SD-12 - the folders
     // had neither).
     let limits = crate::stores::share_uploads::ShareUploadLimits::from_env();
-    crate::api::upload::DiskFloor::enter(0)?;
+    crate::common::disk_floor::DiskFloor::enter(0)?;
     match state.share_uploads.reserve(&share.token, 0, limits) {
         Ok(true) => {}
         Ok(false) => return Err(share_upload_quota_spent()),
@@ -2611,7 +2611,7 @@ pub async fn upload_public_share_file(
             Ok(None) => return Err(share_upload_quota_spent()),
             Err(e) => return Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string())),
         };
-        let mut floor = crate::api::upload::DiskFloor::enter(0)?;
+        let mut floor = crate::common::disk_floor::DiskFloor::enter(0)?;
 
         let upload_id = Uuid::new_v4().to_string();
         let temp_dir = crate::api::upload::upload_temp_dir(&upload_id);

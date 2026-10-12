@@ -11,6 +11,7 @@ pub mod convert_broker;
 pub mod converter;
 pub mod converter_sandbox;
 pub mod directory_accounts;
+pub mod disk_floor;
 pub mod egress_proxy;
 pub mod embedding_native;
 pub mod env;

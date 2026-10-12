@@ -252,6 +252,9 @@ pub(crate) async fn receive_upload(
         // Removed however the upload ends — a dropped connection drops this
         // future, and the `.part` used to stay (PA-199).
         let partial = crate::common::scratch::ScratchPath::new(dir.join(format!("{id}.part")));
+        // The disk is the pool's, not the upload staging area's: measured
+        // where the bytes land, before the first one (SE-58).
+        let mut floor = crate::common::disk_floor::DiskFloor::enter_at(dir.clone(), 0)?;
         let mut file = fs::File::create(partial.path())
             .await
             .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
@@ -272,6 +275,7 @@ pub(crate) async fn receive_upload(
                     format!("添付できる音声・動画は {} バイトまでです", limit),
                 ));
             }
+            floor.wrote(chunk.len() as u64)?;
             if let Err(error) = file.write_all(&chunk).await {
                 return Err((StatusCode::INTERNAL_SERVER_ERROR, error.to_string()));
             }
@@ -460,5 +464,45 @@ mod tests {
         assert!(!valid_upload_id(""));
         assert!(!valid_upload_id("../1000/abc"));
         assert!(!valid_upload_id("abc.json"));
+    }
+
+    async fn media_upload(
+        state: &Arc<ApiState>,
+        uid: u32,
+        size: usize,
+    ) -> Result<Value, (StatusCode, String)> {
+        use axum::extract::FromRequest;
+        let mut body = b"--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.mp3\"\r\nContent-Type: audio/mpeg\r\n\r\n".to_vec();
+        body.extend(std::iter::repeat_n(0u8, size));
+        body.extend_from_slice(b"\r\n--b--\r\n");
+        let request = axum::http::Request::post("/")
+            .header("content-type", "multipart/form-data; boundary=b")
+            .body(axum::body::Body::from(body))
+            .unwrap();
+        let multipart = Multipart::from_request(request, &()).await.unwrap();
+        receive_upload(state.clone(), uid, multipart).await
+    }
+
+    /// SE-58: the chat's media upload keeps the free-space floor the other
+    /// uploads keep (SC-40): refused with 507 before a byte is written, and
+    /// nothing is left in the pool, not even the `.part`.
+    #[tokio::test]
+    async fn a_media_upload_keeps_the_disks_floor() {
+        let (state, pool) = crate::api::test_support::test_state_with_pool();
+        {
+            let _floor = crate::common::disk_floor::FloorForTest::set(1 << 60);
+            let refused = media_upload(&state, 1000, 1024).await.unwrap_err();
+            assert_eq!(refused.0, StatusCode::INSUFFICIENT_STORAGE);
+            let left: Vec<_> = std::fs::read_dir(pool.join("ai-chat-uploads/1000"))
+                .map(|entries| entries.flatten().map(|entry| entry.file_name()).collect())
+                .unwrap_or_default();
+            assert!(left.is_empty(), "nothing is kept: {left:?}");
+        }
+        // Above the floor it is taken as before.
+        let _floor = crate::common::disk_floor::FloorForTest::set(1);
+        let taken = media_upload(&state, 1000, 1024).await.unwrap();
+        let id = taken["upload_id"].as_str().unwrap();
+        assert_eq!(std::fs::metadata(pool.join("ai-chat-uploads/1000").join(id)).unwrap().len(), 1024);
+        let _ = std::fs::remove_dir_all(&pool);
     }
 }

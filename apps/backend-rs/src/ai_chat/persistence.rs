@@ -11,6 +11,7 @@
 //! failure is logged and the turn carries on with what it has.
 
 use super::*;
+use crate::common::disk_floor::DiskFloor;
 use crate::stores::ai_chat_store::{
     ChatMessage, MessageCompletion, MessageRole, PromptEntry, MAX_ATTACHMENT_PREVIEW_CHARS,
 };
@@ -254,7 +255,17 @@ pub(super) async fn write_attachment_bytes(
         .ai_chat_attachment_paths(session_id, attachment_id)
     {
         if let Some(parent) = path.parent() {
-            if fs::create_dir_all(parent).await.is_err() {
+            // Under the free-space floor like every write of a user's bytes
+            // (SE-58): a pool's disk is measured where this lands, and an
+            // attachment the disk has no room for is not written.
+            let mut floor = match DiskFloor::enter_at(parent.to_path_buf(), bytes.len() as u64) {
+                Ok(floor) => floor,
+                Err((_, reason)) => {
+                    tracing::warn!(?path, %reason, "AI chat: an attachment was not written");
+                    continue;
+                }
+            };
+            if floor.wrote(bytes.len() as u64).is_err() || fs::create_dir_all(parent).await.is_err() {
                 continue;
             }
         }
@@ -950,5 +961,27 @@ mod turn_guard_tests {
         // No session to look at: only the stop flag counts.
         let plain = tokio_util::sync::CancellationToken::new();
         assert!(!run_turn_bound(plain, None, async { turn_stopped() }).await);
+    }
+}
+
+#[cfg(test)]
+mod attachment_floor_tests {
+    use super::*;
+
+    /// SE-58: an attachment that came in a request's data URL is written
+    /// under the free-space floor too (SC-40), in every pool.
+    #[tokio::test]
+    async fn an_attachment_keeps_the_disks_floor() {
+        let (state, pool) = crate::api::test_support::test_state_with_pool();
+        let path = pool.join("ai-chat-attachments/s/a");
+        {
+            let _floor = crate::common::disk_floor::FloorForTest::set(1 << 60);
+            assert!(!write_attachment_bytes(&state, "s", "a", b"x").await);
+            assert!(!path.exists());
+        }
+        let _floor = crate::common::disk_floor::FloorForTest::set(1);
+        assert!(write_attachment_bytes(&state, "s", "a", b"x").await);
+        assert_eq!(std::fs::read(&path).unwrap(), b"x");
+        let _ = std::fs::remove_dir_all(&pool);
     }
 }
