@@ -73,11 +73,15 @@ impl LocalFSBackend {
         }
     }
 
-    fn ino_to_url_uuid(ino: u64) -> String {
+    /// The backend's own form of an entry's uuid. It names nothing outside
+    /// this backend: the routing store qualifies it with the backend's
+    /// number before it leaves (`fs<n>-<ino>`, SE-22), and takes only that
+    /// form back.
+    pub(crate) fn ino_to_url_uuid(ino: u64) -> String {
         format!("00000000-0000-0000-0000-{:012x}", ino & ((1 << 48) - 1))
     }
 
-    fn url_uuid_to_ino(uuid: &str) -> Option<u64> {
+    pub(crate) fn url_uuid_to_ino(uuid: &str) -> Option<u64> {
         uuid.strip_prefix("00000000-0000-0000-0000-")
             .and_then(|value| {
                 if value.len() == 12 && value.chars().all(|c| c.is_ascii_hexdigit()) {
@@ -291,6 +295,13 @@ impl LocalFSBackend {
         let mut cache = self.ino_to_path.lock();
         cache.insert(ino, path);
         ino
+    }
+
+    /// A test's stand-in for two paths that hash to one ino (48 bits of a
+    /// hash): `path` is cached under `ino`.
+    #[cfg(test)]
+    pub(crate) fn register_path_at(&self, ino: u64, path: PathBuf) {
+        self.ino_to_path.lock().insert(ino, path);
     }
 
     fn load_xattrs(path: &Path) -> HashMap<String, Vec<u8>> {
@@ -561,7 +572,9 @@ impl MetadataStore for LocalFSBackend {
         &self,
         uuid: &str,
     ) -> Result<Option<Arc<Inode>>, Box<dyn std::error::Error + Send + Sync>> {
-        if let Some(ino) = Self::url_uuid_to_ino(uuid).or_else(|| uuid.parse::<u64>().ok()) {
+        // Only the backend's own form: a decimal ino named any backend's
+        // entry of that number (SE-22).
+        if let Some(ino) = Self::url_uuid_to_ino(uuid) {
             self.get_inode(ino)
         } else {
             Ok(None)

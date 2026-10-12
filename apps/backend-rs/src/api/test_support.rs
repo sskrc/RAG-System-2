@@ -53,6 +53,48 @@ pub(crate) fn test_state_routed() -> Arc<ApiState> {
     state_over(db, metadata)
 }
 
+/// Two fs backends, `p` (mounted at `/p`, owner 20001, uid 20002 reads and
+/// writes) and `q` (`/q`, owner 20003, nobody else), under one routing store.
+pub(crate) struct TwoFsBackends {
+    pub state: Arc<ApiState>,
+    pub p: Arc<crate::storage::local_fs_backend::LocalFSBackend>,
+    pub p_root: std::path::PathBuf,
+    pub q_root: std::path::PathBuf,
+}
+
+pub(crate) fn test_state_two_fs() -> TwoFsBackends {
+    use crate::common::inode::Permission;
+    use crate::storage::backend_access::BackendAccess;
+    use crate::storage::local_fs_backend::LocalFSBackend;
+    let base = std::env::temp_dir().join(format!("rag-test-twofs-{}", uuid::Uuid::new_v4()));
+    let (p_root, q_root) = (base.join("p"), base.join("q"));
+    std::fs::create_dir_all(&p_root).unwrap();
+    std::fs::create_dir_all(&q_root).unwrap();
+    let p = Arc::new(LocalFSBackend::new(
+        p_root.clone(),
+        BackendAccess {
+            owner_uid: 20_001,
+            owner_gid: 20_001,
+            acl: Acl {
+                entries: [("20002".to_string(), vec![Permission::Read, Permission::Write])].into(),
+                ..Acl::default()
+            },
+        },
+    ));
+    let q = Arc::new(LocalFSBackend::new(
+        q_root.clone(),
+        BackendAccess { owner_uid: 20_003, owner_gid: 20_003, acl: Acl::default() },
+    ));
+    let db = Arc::new(crate::stores::db::Database::open_temp().unwrap());
+    let metadata: Arc<dyn MetadataStore> = Arc::new(
+        crate::storage::routing_metadata_store::RoutingMetadataStore::new(vec![
+            ("p".to_string(), p.clone() as Arc<dyn crate::storage::backend::StorageBackend>),
+            ("q".to_string(), q.clone() as Arc<dyn crate::storage::backend::StorageBackend>),
+        ]),
+    );
+    TwoFsBackends { state: state_over(db, metadata), p, p_root, q_root }
+}
+
 /// `test_state_routed` whose object backend writes blobs to a real pool in
 /// a temp directory, for tests that import or replace file contents.
 /// Returns the pool directory (a blob is `<pool>/<file_uuid>`).

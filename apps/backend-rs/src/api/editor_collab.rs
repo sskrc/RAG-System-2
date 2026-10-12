@@ -328,6 +328,11 @@ pub struct CollabSession {
     /// Who opened it, whose share of the sessions it counts against
     /// ([`CollabManager::make_room`]).
     opener: u32,
+    /// The inode (global) the text was read from. Its uuid is resolved
+    /// again at every join, re-check, save and sync from disk, and each
+    /// must still reach this inode: a session is never joined, saved or
+    /// merged into another file's (SE-22).
+    ino: u64,
     /// What it takes, as [`CollabSessionInner::state_bytes`], readable
     /// without its lock.
     footprint: std::sync::atomic::AtomicU64,
@@ -512,7 +517,8 @@ impl CollabManager {
         Self::default()
     }
 
-    async fn load_text_content(state: &Arc<ApiState>, file_uuid: &str) -> Result<EditorText, String> {
+    /// The text of the file `file_uuid` names now, and its inode.
+    async fn load_text_content(state: &Arc<ApiState>, file_uuid: &str) -> Result<(EditorText, u64), String> {
         let inode = match state.metadata.get_inode_by_uuid(file_uuid) {
             Ok(Some(inode)) => inode,
             Ok(None) => return Err("File not found".to_string()),
@@ -539,7 +545,7 @@ impl CollabManager {
             .await
             .map_err(|err| format!("Failed to read file contents: {}", err))?;
 
-        editor_text_from_bytes(&bytes)
+        editor_text_from_bytes(&bytes).map(|text| (text, inode.id))
     }
 
     /// The file's session, made from the file when there is none. Nobody is
@@ -555,8 +561,8 @@ impl CollabManager {
             return Ok(existing);
         }
 
-        let base_content = Self::load_text_content(state, file_uuid).await?;
-        let session = Arc::new(CollabSession::new(base_content).opened_by(uid));
+        let (base_content, ino) = Self::load_text_content(state, file_uuid).await?;
+        let session = Arc::new(CollabSession::new(base_content).opened_by(uid).of_inode(ino));
 
         let mut sessions = self.sessions.write().await;
         if let Some(existing) = sessions.get(file_uuid).cloned() {
@@ -691,7 +697,12 @@ impl CollabManager {
         let Some(session) = self.existing_session(file_uuid).await else {
             return Ok(());
         };
-        let disk_content = Self::load_text_content(state, file_uuid).await?;
+        let (disk_content, ino) = Self::load_text_content(state, file_uuid).await?;
+        // What the uuid names now is not the file this session was made
+        // from: its text is not the session's to take (SE-22).
+        if ino != session.ino {
+            return Ok(());
+        }
         // Whoever wrote the file outside the session: its text joins the
         // document, so its author joins the contributors (SR-12).
         let writer = state.metadata.get_inode_by_uuid(file_uuid).ok().flatten().map(|inode| {
@@ -742,6 +753,7 @@ impl CollabSession {
         Self {
             id: uuid::Uuid::new_v4().to_string(),
             opener: 0,
+            ino: 0,
             footprint: std::sync::atomic::AtomicU64::new(text_bytes),
             event_tx,
             inner: Mutex::new(CollabSessionInner {
@@ -763,6 +775,12 @@ impl CollabSession {
     /// The session as opened by `uid`.
     fn opened_by(mut self, uid: u32) -> Self {
         self.opener = uid;
+        self
+    }
+
+    /// The session as made from the text of inode `ino`.
+    fn of_inode(mut self, ino: u64) -> Self {
+        self.ino = ino;
         self
     }
 
@@ -1358,9 +1376,11 @@ const COLLAB_REVOKED_CLOSE_CODE: u16 = 4403;
 
 /// Whether `uid` may still write the file. A failed read keeps the
 /// connection; the next event or tick asks again.
-fn still_writable(state: &ApiState, file_uuid: &str, uid: u32) -> bool {
+/// Not when the uuid no longer names the inode the session was made from
+/// (`ino`, SE-22).
+fn still_writable(state: &ApiState, file_uuid: &str, ino: u64, uid: u32) -> bool {
     match state.metadata.get_inode_by_uuid(file_uuid) {
-        Ok(Some(inode)) => collab_denial(state, &inode, uid).is_none(),
+        Ok(Some(inode)) => inode.id == ino && collab_denial(state, &inode, uid).is_none(),
         Ok(None) => false,
         Err(_) => true,
     }
@@ -1466,7 +1486,7 @@ async fn handle_editor_socket(
                     break;
                 }
                 _ = recheck.tick() => {
-                    if !still_writable(&state, &file_uuid, identity.uid) {
+                    if !still_writable(&state, &file_uuid, session.ino, identity.uid) {
                         close_revoked(&mut sender).await;
                         break;
                     }
@@ -1541,7 +1561,7 @@ async fn handle_editor_socket(
                 broadcast_message = broadcast_rx.recv() => {
                     match broadcast_message {
                         Ok(CollabBroadcastEvent::AccessChanged) => {
-                            if !still_writable(&state, &file_uuid, identity.uid) {
+                            if !still_writable(&state, &file_uuid, session.ino, identity.uid) {
                                 close_revoked(&mut sender).await;
                                 break;
                             }
@@ -1556,7 +1576,7 @@ async fn handle_editor_socket(
                         }
                         Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
                             // A missed event may have been an access change.
-                            if !still_writable(&state, &file_uuid, identity.uid) {
+                            if !still_writable(&state, &file_uuid, session.ino, identity.uid) {
                                 close_revoked(&mut sender).await;
                                 break;
                             }
@@ -1656,6 +1676,12 @@ pub async fn websocket_events(
         }
     };
 
+    // A session made from another file than the one the uuid names now
+    // hands out that file's text (SE-22).
+    if session.ino != inode.id {
+        return (StatusCode::CONFLICT, "The file behind this session changed").into_response();
+    }
+
     // An id another user is connected under is refused, not shared (SR-89).
     if session.client_id_held_by_another(client_id, uid).await {
         return (StatusCode::CONFLICT, CLIENT_ID_IN_USE).into_response();
@@ -1749,6 +1775,14 @@ pub async fn save_document(
     drop(body);
     if payload.client_id.trim().is_empty() {
         return (StatusCode::BAD_REQUEST, "client_id is required").into_response();
+    }
+
+    // Neither the live document nor the saver's edits cross to the file the
+    // uuid names now, if that is not the one the session was made from (SE-22).
+    if let Some(session) = state.editor_collab.existing_session(&file_uuid).await {
+        if session.ino != inode.id {
+            return (StatusCode::CONFLICT, "The file behind this session changed").into_response();
+        }
     }
 
     // The saver's own edits first: its socket may be down, or its last
@@ -2631,5 +2665,54 @@ mod tests {
         assert_eq!(save(1001, uuid(&private), None, body).await, (StatusCode::OK, true));
         assert_eq!(std::fs::read(pool.join(uuid(&private))).unwrap(), b"saved");
         let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    /// SE-22: a session is made from one file and stays with it. A uuid names
+    /// one entry of one fs backend, so a second backend's entry of the same
+    /// local ino cannot take its place; and a session that is not of the
+    /// file its uuid names (as a collision inside one backend would leave
+    /// it) is neither re-checked as writable nor given that file's text.
+    #[tokio::test]
+    async fn a_session_stays_with_the_file_it_was_made_from() {
+        let two = crate::api::test_support::test_state_two_fs();
+        std::fs::write(two.p_root.join("g.txt"), b"p-text").unwrap();
+        std::fs::write(two.q_root.join("f.txt"), b"q-secret").unwrap();
+        let (mount_p, mount_q) = (
+            crate::storage::routing_metadata_store::MOUNT_START_INO,
+            crate::storage::routing_metadata_store::MOUNT_START_INO + 1,
+        );
+        let metadata = &two.state.metadata;
+        let in_q = metadata.lookup(mount_q, "f.txt").unwrap().unwrap();
+        let in_p = metadata.lookup(mount_p, "g.txt").unwrap().unwrap();
+        let uuid_q = metadata.get_inode(in_q).unwrap().unwrap().file_uuid.clone().unwrap();
+
+        // q's owner opens the session; p's entry then meets q's local ino.
+        let manager = Arc::new(CollabManager::new());
+        let session = manager.open_session(&two.state, &uuid_q, 20_003).await.unwrap();
+        assert_eq!(session.ino, in_q);
+        assert_eq!(session.inner.lock().await.current_text(), "q-secret");
+        two.p.register_path_at(in_q % crate::storage::routing_metadata_store::BACKEND_RANGE, two.p_root.join("g.txt"));
+
+        // uid 20002 reads and writes p only: q's session is not theirs.
+        let found = metadata.get_inode_by_uuid(&uuid_q).unwrap().unwrap();
+        assert_eq!(found.id, in_q);
+        assert_eq!(collab_denial(&two.state, &found, 20_002), Some(StatusCode::NOT_FOUND));
+        assert!(!still_writable(&two.state, &uuid_q, in_q, 20_002));
+        assert!(still_writable(&two.state, &uuid_q, in_q, 20_003));
+
+        // What the uuid names is not what a session was made from: a stale
+        // one is not written for, and its text is not replaced by the
+        // other's.
+        assert!(!still_writable(&two.state, &uuid_q, in_p, 20_003));
+        std::fs::write(two.q_root.join("f.txt"), b"q-changed").unwrap();
+        let foreign = Arc::new(CollabSession::new(EditorText::from_file("kept")).of_inode(in_p));
+        manager.sessions.write().await.insert(uuid_q.clone(), foreign.clone());
+        manager.sync_from_disk(&two.state, &uuid_q, "test").await.unwrap();
+        assert_eq!(foreign.inner.lock().await.current_text(), "kept");
+        // Its own session does take the file's new text.
+        manager.sessions.write().await.insert(uuid_q.clone(), session.clone());
+        manager.sync_from_disk(&two.state, &uuid_q, "test").await.unwrap();
+        assert_eq!(session.inner.lock().await.current_text(), "q-changed");
+        let _ = std::fs::remove_dir_all(two.p_root.parent().unwrap());
     }
 }

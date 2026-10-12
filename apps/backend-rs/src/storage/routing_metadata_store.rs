@@ -1,4 +1,5 @@
 use crate::storage::backend::StorageBackend;
+use crate::storage::local_fs_backend::LocalFSBackend;
 use crate::common::inode::{Acl, FileKind, Inode, Permission};
 use crate::common::metadata::{DirEntry, MetadataStore, ROOT_INODE};
 use std::collections::{BTreeMap, HashMap};
@@ -16,6 +17,24 @@ struct VirtualDirNode {
     parent_id: u64,
     name: String,
     children: BTreeMap<String, u64>,
+}
+
+/// The uuid of the entry with `local` as its ino in the fs backend number
+/// `idx` (SE-22): `fs<idx>-<ino as 12 hex digits>`.
+fn fs_uuid(idx: usize, local: u64) -> String {
+    format!("fs{idx}-{local:012x}")
+}
+
+/// `(idx, local ino)` of an uuid in exactly the form [`fs_uuid`] writes
+/// (one spelling per entry: the collaborative sessions are keyed by the
+/// string).
+fn parse_fs_uuid(uuid: &str) -> Option<(usize, u64)> {
+    let (idx, hex) = uuid.strip_prefix("fs")?.split_once('-')?;
+    if idx.is_empty() || idx.len() > 6 || !idx.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let (idx, local) = (idx.parse::<usize>().ok()?, u64::from_str_radix(hex, 16).ok()?);
+    (fs_uuid(idx, local) == uuid).then_some((idx, local))
 }
 
 pub struct RoutingMetadataStore {
@@ -189,7 +208,21 @@ impl RoutingMetadataStore {
         inode.parent_id = self.to_global_ino(backend_idx, inode.parent_id);
 
         // Set storage mode based on backend
-        inode.storage_mode = Some(self.backends[backend_idx].get_storage_mode());
+        let mode = self.backends[backend_idx].get_storage_mode();
+        inode.storage_mode = Some(mode);
+
+        // An fs backend's uuid is its entry's ino in the backend, the same
+        // for every backend: qualified with the backend's number, it names
+        // one entry of one backend (SE-22).
+        if mode == crate::common::inode::StorageMode::FileSystem {
+            if let Some(local) = inode
+                .file_uuid
+                .as_deref()
+                .and_then(LocalFSBackend::url_uuid_to_ino)
+            {
+                inode.file_uuid = Some(fs_uuid(backend_idx, local));
+            }
+        }
 
         inode
     }
@@ -749,10 +782,26 @@ impl MetadataStore for RoutingMetadataStore {
         &self,
         _uuid: &str,
     ) -> Result<Option<Arc<Inode>>, Box<dyn std::error::Error + Send + Sync>> {
-        // This is tricky because UUIDs are backend-specific.
-        // For now, we search all backends or skip for routing store.
-        // Actually, the API uses this. We might need to encode backend index into UUID or search.
+        // An fs backend's uuid carries the backend's number: it is asked of
+        // that one backend, never of the others, whose entry of the same ino
+        // may be another file with other owners and ACLs (SE-22).
+        if let Some((idx, local)) = parse_fs_uuid(_uuid) {
+            let Some(backend) = self.backends.get(idx) else {
+                return Ok(None);
+            };
+            if backend.get_storage_mode() != crate::common::inode::StorageMode::FileSystem {
+                return Ok(None);
+            }
+            return Ok(backend
+                .get_inode_by_uuid(&LocalFSBackend::ino_to_url_uuid(local))?
+                .map(|inode| Arc::new(self.translate_inode(idx, (*inode).clone()))));
+        }
+        // The rest are the other backends' own uuids (a Drive id, a v4). An
+        // fs backend answers only to its qualified form.
         for (i, backend) in self.backends.iter().enumerate() {
+            if backend.get_storage_mode() == crate::common::inode::StorageMode::FileSystem {
+                continue;
+            }
             if let Some(inode_arc) = backend.get_inode_by_uuid(_uuid)? {
                 let translated = self.translate_inode(i, (*inode_arc).clone());
                 return Ok(Some(Arc::new(translated)));
@@ -1547,5 +1596,62 @@ mod tests {
         assert!(store.can_rename_between(a, a));
         assert!(!store.can_rename_between(a, b));
         assert!(!store.can_rename_between(ROOT_INODE, a), "the virtual root holds no entries");
+    }
+
+    /// SE-22: an fs backend's uuid names one entry of one backend. Two
+    /// entries of two backends with one local ino (48 bits of a hash can
+    /// meet) have two uuids, and each resolves to its own file; a uuid in the
+    /// backend's own form, or a decimal ino, resolves to nothing.
+    #[test]
+    fn an_fs_uuid_names_one_backend() {
+        use crate::storage::backend_access::BackendAccess;
+        use crate::storage::local_fs_backend::LocalFSBackend;
+        let base = std::env::temp_dir().join(format!("rag-routing-fs-{}", uuid::Uuid::new_v4()));
+        let (r0, r1) = (base.join("r0"), base.join("r1"));
+        std::fs::create_dir_all(&r0).unwrap();
+        std::fs::create_dir_all(&r1).unwrap();
+        std::fs::write(r0.join("g.txt"), b"p-text").unwrap();
+        std::fs::write(r1.join("f.txt"), b"q-secret").unwrap();
+        let p = Arc::new(LocalFSBackend::new(r0.clone(), BackendAccess::admin_only()));
+        let q = Arc::new(LocalFSBackend::new(r1.clone(), BackendAccess::admin_only()));
+        let store = RoutingMetadataStore::new(vec![
+            ("p".to_string(), p.clone() as Arc<dyn StorageBackend>),
+            ("q".to_string(), q.clone() as Arc<dyn StorageBackend>),
+        ]);
+        let mount_q = MOUNT_START_INO + 1;
+        let in_q = store.lookup(mount_q, "f.txt").unwrap().unwrap();
+        let uuid_q = store.get_inode(in_q).unwrap().unwrap().file_uuid.clone().unwrap();
+        let local = in_q % BACKEND_RANGE;
+        assert_eq!(store.get_inode_by_uuid(&uuid_q).unwrap().unwrap().name, "f.txt");
+
+        // The other backend meets the same local ino.
+        p.register_path_at(local, r0.join("g.txt"));
+        let found = store.get_inode_by_uuid(&uuid_q).unwrap().unwrap();
+        assert_eq!((found.name.as_str(), found.id), ("f.txt", in_q), "still q's file");
+        assert_eq!(uuid_q, format!("fs1-{local:012x}"), "the backend's number is in it");
+        let uuid_p = store.get_inode(BACKEND_RANGE + local).unwrap().unwrap().file_uuid.clone().unwrap();
+        assert_eq!(uuid_p, format!("fs0-{local:012x}"));
+        assert_ne!(uuid_p, uuid_q);
+        assert_eq!(store.get_inode_by_uuid(&uuid_p).unwrap().unwrap().name, "g.txt");
+
+        // No other spelling names an entry: not the backend's own form, not
+        // a decimal ino, not another case or a padded number, not a backend
+        // that is not there.
+        for bad in [
+            format!("00000000-0000-0000-0000-{local:012x}"),
+            local.to_string(),
+            format!("FS1-{local:012x}"),
+            format!("fs01-{local:012x}"),
+            format!("fs+1-{local:012x}"),
+            format!("fs1-{local:012X}"),
+            format!("fs1-{local:013x}"),
+            format!("fs1-+{local:011x}"),
+            format!("fs7-{local:012x}"),
+            "fs1".to_string(),
+            "fs-".to_string(),
+        ] {
+            assert!(store.get_inode_by_uuid(&bad).unwrap().is_none(), "{bad}");
+        }
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
