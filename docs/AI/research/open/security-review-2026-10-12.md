@@ -18,11 +18,11 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 3 | 確定。人物の名前の可視性、書き込みの共有とハードリンク、チャットの Mermaid の外部画像 |
+| medium | 2 | 確定。人物の名前の可視性、チャットの Mermaid の外部画像 |
 | low | 6 | 確定。共有とパスの漏れ、資材の参照、ビューアの解析 3 件 (EAGLE・KiCad・VCD) |
 | 要確認 | 53 | needs_validation。深刻度は付けていない |
 
-未修正は 62 件。ほかに、反証したもの 2 件がある (末尾の節)。
+未修正は 61 件。ほかに、反証したもの 2 件がある (末尾の節)。
 
 確定は、サンドボックスで判定の式・SQL・ビューアの解析関数を動かして、起きることを観測したものだけ。
 手掛かり (needs_validation) は深刻度を付けていない。ソースでは欠陥と読めるが、決め手が手元の外 (Rust の実行・配備の設定・ブラウザ・上流の挙動) にあるもの。
@@ -69,14 +69,6 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 - 根本原因: 人物の読み取りの規則が『cluster_ids が空 = 全員に見える』で、その前提 (作られたばかりの空の人物だけが空になる) をストアが守らない。クラスタのリンクを外す 3 つのストア操作 (merge_clusters の INSERT OR IGNORE + DELETE、assign_cluster_to_person と replace_person_clusters の DELETE ... person_id != ?) は、リンクを失った前の人物を削除も非公開化もしない。人物の公開範囲が、作成者 (photo_people.created_by) ではなく『いま付いているクラスタの本数』だけで決まるので、0 本に落ちた瞬間に全員へ開く。書き込み側 (person_writable, visibility.rs:481-489) はクラスタの無い人物を作成者と管理者に限っており、読み取り側だけがこの区別を持たない。
 - 観測した結果: 前: uid 1000 の人物一覧は [(4, 'Shell Dummy', '[]')] だけ (はじめから空の人物)、グループは無し。
 - 影響: 他人の非公開の写真に付けた人物の表示名・別名 (実名・続柄になりやすい) と、その人物を含むグループの名前・説明が、写真の権限の無い全利用者に出る。写真・顔画像・件数は出ない (people_as_seen_by が数え直す)。同じ種類の漏れ (PA-55) と同じ程度。人物を消す API が無いので、所有者が気付いても削除では閉じられない。
-
-### SE-2 書き込みの共有からの削除・改名が、ハードリンクの共有の外の名前に働く
-
-- 場所: `apps/backend-rs/src/api/shares.rs:2170` → `apps/backend-rs/src/api/files.rs:4032`
-- 届く主体: 書き込み可の公開共有のリンクを持つ訪問者。共有の中で見える名前を path で指すだけで、共有の外の名前を知る必要は無い。
-- 根本原因: share_scope::resolve_inode の (None, path) 分岐 (shares.rs:1482 → resolve_shared_inode) が確かめるのは、inode が共有の中の名前で届くことだけである。返す Inode の parent_id / name は SqliteMetadataStore::load_inodes が dir_entries から ORDER BY parent_ino, name LIMIT 1 で選んだ最初の名前で、walk が通った (親, 名前) ではない (metadata_store_sqlite.rs:360-363。webdav.rs:837 のコメントも「parent_id / name hold only the first」と書いている)。delete_public_share_path / rename_public_share_path はその inode の id だけを files::delete_file / files::rename_file に渡す。両者は get_inode を引き直し、inode.parent_id / inode.name に対して authorize_unlink と delete_name (unlink_child) / rename_entry を行う。そのため、共有の範囲を確かめた名前と実際に変える名前が別のものになる。
-- 観測した結果: agents/v03/artifacts/share-hardlink-first-name-1.txt に記録した。
-- 影響: 共有の受け手 (アカウント無し) が、共有の範囲を越えて作成者の共有していないフォルダの名前を消し、訪問者の決めた名前に変えられる。2 回目の削除では中身ごと消せる (例: 元の git リポジトリの objects が壊れる)。対象は共有の中にも名前を持つファイルに限られ、読み取りの範囲は広がらない。
 
 ### SE-3 AI チャットの Mermaid 図は、画像の方針 (isChatImageSrc) より先に mermaid 自身が外部の画像を読み込ませる
 

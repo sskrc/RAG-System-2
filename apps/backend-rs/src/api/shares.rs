@@ -1248,6 +1248,26 @@ fn resolve_shared_inode(
     query_path: Option<&String>,
     uid: u32,
 ) -> Result<Arc<crate::common::inode::Inode>, (StatusCode, String)> {
+    walk_shared_path(state, root_inode, query_path, uid).map(|(_, target)| target)
+}
+
+/// The folder a walk found an entry in, and the name it used there.
+type WalkedName = (Arc<crate::common::inode::Inode>, String);
+
+/// The inode a `path` below the share root names, and the folder and name the
+/// walk found it by (`None` for the root itself).
+///
+/// The target is returned as the store read it, which for a file with more
+/// than one name is its first name, not the one the walk used (`load_inodes`
+/// orders by parent and name). What an endpoint that changes a name needs is
+/// [`named_by_the_walk`] of this pair.
+fn walk_shared_path(
+    state: &Arc<ApiState>,
+    root_inode: Arc<crate::common::inode::Inode>,
+    query_path: Option<&String>,
+    uid: u32,
+) -> Result<(Option<WalkedName>, Arc<crate::common::inode::Inode>), (StatusCode, String)> {
+    let mut parent: Option<WalkedName> = None;
     let mut current_inode = root_inode;
     if let Some(req_path) = query_path {
         for part in req_path.split('/') {
@@ -1275,11 +1295,35 @@ fn resolve_shared_inode(
             if !crate::api::util::check_visible(state, &child, uid) {
                 return Err((StatusCode::NOT_FOUND, "File not found".to_string()));
             }
+            parent = Some((current_inode, part.to_string()));
             current_inode = child;
         }
     }
 
-    Ok(current_inode)
+    Ok((parent, current_inode))
+}
+
+/// `target` under the name the walk reached it by: a copy whose `parent_id`
+/// and `name` are `parent`'s id and `name` (SE-2).
+///
+/// An inode with hard links has a name in each of several folders, and the
+/// store keeps only the first (`parent_id` / `name`, ordered by folder number
+/// and name). The walk proved the name it used lies in the share; the first
+/// name may be in the owner's tree outside it. A delete or a rename that went
+/// by the first name took out, or renamed, a name the share does not cover,
+/// and the next delete of the name inside then took the file and its content.
+/// An album's synthetic folder is no real parent, so it leaves the inode as
+/// it was.
+fn named_by_the_walk(
+    (parent, name): &WalkedName,
+    target: &crate::common::inode::Inode,
+) -> crate::common::inode::Inode {
+    let mut named = target.clone();
+    if album_share_id(parent).is_none() {
+        named.parent_id = parent.id;
+        named.name = name.clone();
+    }
+    named
 }
 
 /// Whether `candidate` is the share root or lives under it, with every step of
@@ -1491,6 +1535,72 @@ mod share_scope {
             (None, path) => super::resolve_shared_inode(state, root_inode, path, owner_uid)?,
         };
         Ok((inode, ScopedShare::mint(visitor_headers, owner_uid)))
+    }
+
+    /// An entry of the share and the name it was reached by: what a request
+    /// that changes a name (delete, rename) acts on (SE-2).
+    pub(super) struct NamedEntry {
+        /// The folder holding the name, inside the share or the share root
+        /// itself. `None` for the share root, which has no name in the share.
+        pub(super) parent: Option<Inode>,
+        /// The entry, with `parent_id` and `name` set to `parent` and the name
+        /// the request used, not the first name of an inode that has several.
+        pub(super) target: Inode,
+    }
+
+    /// [`resolve_inode`] for an endpoint that changes the name it resolved.
+    ///
+    /// `path` is walked from the share root as `parent / name`, and the entry
+    /// is returned under that pair (see `named_by_the_walk`). A `uuid` names
+    /// the file and not a name, so it must have its first name inside the
+    /// share (`ensure_under_share_root`, which `resolve_inode` already holds
+    /// it to), and that is the name returned.
+    ///
+    /// Used by the delete and the rename; the share's path display and the
+    /// resolution of references inside a file (SE-6, SE-36) ask for the same
+    /// thing, a name below the share root.
+    pub(super) fn resolve_named_entry(
+        state: &Arc<ApiState>,
+        visitor_headers: &HeaderMap,
+        root_inode: Inode,
+        owner_uid: u32,
+        query_uuid: Option<&String>,
+        query_path: Option<&String>,
+    ) -> Result<(NamedEntry, ScopedShare), Failure> {
+        let by_uuid = query_uuid.filter(|uuid| !uuid.trim().is_empty()).is_some();
+        let entry = if by_uuid {
+            let (target, _) = resolve_inode(
+                state,
+                visitor_headers,
+                root_inode.clone(),
+                owner_uid,
+                query_uuid,
+                query_path,
+            )?;
+            let parent = if target.id == root_inode.id {
+                None
+            } else {
+                Some(
+                    state
+                        .metadata
+                        .get_inode(target.parent_id)
+                        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+                        .ok_or((StatusCode::NOT_FOUND, "File not found".to_string()))?,
+                )
+            };
+            NamedEntry { parent, target }
+        } else {
+            let query_path = query_path.filter(|path| !path.trim().is_empty());
+            let (walked, target) = super::walk_shared_path(state, root_inode, query_path, owner_uid)?;
+            match walked {
+                Some(walked) => NamedEntry {
+                    target: Arc::new(super::named_by_the_walk(&walked, &target)),
+                    parent: Some(walked.0),
+                },
+                None => NamedEntry { parent: None, target },
+            }
+        };
+        Ok((entry, ScopedShare::mint(visitor_headers, owner_uid)))
     }
 
     /// Whether the share's scope covers `asset` and its owner can see it.
@@ -2186,7 +2296,9 @@ pub async fn delete_public_share_path(
     if !share.allow_write {
         return Err((StatusCode::FORBIDDEN, "Share is read-only".to_string()));
     }
-    let (inode, scope) = share_scope::resolve_inode(
+    // The name the walk went through is the one taken out, not the first name
+    // the store keeps for the file (SE-2).
+    let (entry, scope) = share_scope::resolve_named_entry(
         &state,
         &headers,
         root_inode,
@@ -2194,17 +2306,18 @@ pub async fn delete_public_share_path(
         query.get("uuid"),
         query.get("path"),
     )?;
-    if Some(inode.id) == share.inode_id {
+    if Some(entry.target.id) == share.inode_id || entry.parent.is_none() {
         return Err((
             StatusCode::BAD_REQUEST,
             "Cannot delete shared root".to_string(),
         ));
     }
-    Ok(
-        crate::api::files::delete_file(scope.owner_headers(), Path(inode.id), State(state))
-            .await
-            .into_response(),
+    Ok(crate::api::files::delete_named_inode(
+        &state,
+        scope.owner_uid(),
+        (*entry.target).clone(),
     )
+    .await)
 }
 
 pub async fn rename_public_share_path(
@@ -2218,7 +2331,7 @@ pub async fn rename_public_share_path(
     if !share.allow_write {
         return Err((StatusCode::FORBIDDEN, "Share is read-only".to_string()));
     }
-    let (inode, scope) = share_scope::resolve_inode(
+    let (entry, scope) = share_scope::resolve_named_entry(
         &state,
         &headers,
         root_inode,
@@ -2226,22 +2339,19 @@ pub async fn rename_public_share_path(
         payload.uuid.as_ref(),
         payload.path.as_ref(),
     )?;
-    if Some(inode.id) == share.inode_id {
+    if Some(entry.target.id) == share.inode_id || entry.parent.is_none() {
         return Err((
             StatusCode::BAD_REQUEST,
             "Cannot rename shared root".to_string(),
         ));
     }
-    Ok(crate::api::files::rename_file(
-        scope.owner_headers(),
-        Path(inode.id),
-        State(state),
-        Json(crate::api::files::RenameFileRequest {
-            new_name: payload.new_name,
-        }),
+    Ok(crate::api::files::rename_named_inode(
+        &state,
+        scope.owner_uid(),
+        entry.target,
+        payload.new_name,
     )
-    .await
-    .into_response())
+    .await)
 }
 
 /// A writable share that has taken all it may (SC-40): 507, the status for a
@@ -5030,7 +5140,7 @@ mod public_share_access_tests {
             .collect();
         assert_eq!(
             minting.len(),
-            4,
+            5,
             "a new ScopedShare source appeared; confirm it performs a scope check first: {minting:?}"
         );
     }
@@ -6619,5 +6729,197 @@ mod public_stream_tests {
         assert!(open_from("198.51.100.78").await.is_ok());
         drop(open_streams.pop());
         assert!(open_from("198.51.100.77").await.is_ok());
+    }
+}
+
+/// SE-2: a delete or a rename through a writable share acts on the name the
+/// path went through, not on the first name the store keeps for a file that
+/// has more than one.
+#[cfg(test)]
+mod share_hardlink_name_tests {
+    use super::*;
+    use crate::api::test_support::{make_inode, test_state};
+    use crate::common::inode::FileKind;
+    use crate::common::metadata::ROOT_INODE;
+    use axum::body::Body;
+    use tower::ServiceExt;
+
+    const TOKEN: &str = "0123456789abcdef0123456789abcd31";
+    const CLONE: u64 = 50;
+    const SUB: u64 = 55;
+    const A: u64 = 60;
+    const C: u64 = 61;
+    const ONLY: u64 = 62;
+
+    /// ```text
+    /// root(1) -> repo(OUTSIDE, dir)  -> b.txt  \
+    ///         -> clone(50, dir, shared) -> a.txt  > ino 60 (two names)
+    ///                                  -> sub(55, dir) -> c.txt > ino 61 (two names)
+    ///                                  -> only.txt(62)
+    /// repo -> d.txt (ino 61's other name)
+    /// ```
+    ///
+    /// `outside` is the number of the folder holding the names outside the
+    /// share. The store keeps the name in the lower-numbered folder, so a
+    /// number below 2 puts the first name outside the share.
+    fn seed(outside: u64) -> Arc<ApiState> {
+        let state = test_state();
+        let uid = 1000;
+        for (id, parent, name, kind) in [
+            (outside, ROOT_INODE, "repo", FileKind::Directory),
+            (CLONE, ROOT_INODE, "clone", FileKind::Directory),
+            (SUB, CLONE, "sub", FileKind::Directory),
+            (A, CLONE, "a.txt", FileKind::File),
+            (C, SUB, "c.txt", FileKind::File),
+            (ONLY, CLONE, "only.txt", FileKind::File),
+        ] {
+            state
+                .metadata
+                .save_inode(Arc::new(make_inode(id, parent, name, kind, uid)))
+                .unwrap();
+            state.metadata.link_child(parent, name, id).unwrap();
+        }
+        state.metadata.link_child(outside, "b.txt", A).unwrap();
+        state.metadata.link_child(outside, "d.txt", C).unwrap();
+        state
+            .metadata
+            .create_share(Share {
+                token: TOKEN.to_string(),
+                inode_id: Some(CLONE),
+                password_hash: None,
+                expires_at: None,
+                created_at: 0,
+                created_by: uid,
+                allow_write: true,
+                allow_photo_mode: false,
+                photo_album_id: None,
+            })
+            .unwrap();
+        state
+    }
+
+    async fn delete(state: &Arc<ApiState>, query: &str) -> StatusCode {
+        let request = axum::http::Request::delete(format!("/api/v1/public/shares/{TOKEN}/files?{query}"))
+            .body(Body::empty())
+            .unwrap();
+        crate::api::build_router(state.clone()).oneshot(request).await.unwrap().status()
+    }
+
+    async fn rename(state: &Arc<ApiState>, body: serde_json::Value) -> StatusCode {
+        let request = axum::http::Request::post(format!("/api/v1/public/shares/{TOKEN}/files/rename"))
+            .header(axum::http::header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        crate::api::build_router(state.clone()).oneshot(request).await.unwrap().status()
+    }
+
+    fn lookup(state: &Arc<ApiState>, parent: u64, name: &str) -> Option<u64> {
+        state.metadata.lookup(parent, name).unwrap()
+    }
+
+    /// Whatever the order of the folder numbers, the delete takes out the name
+    /// inside the share and leaves the other one, with the file.
+    #[tokio::test]
+    async fn a_delete_takes_out_the_name_inside_the_share() {
+        for outside in [10u64, 100] {
+            // The first name of ino 60 is in `repo` when `outside` is 1.
+            let state = seed(outside);
+            let first = state.metadata.get_inode(A).unwrap().unwrap();
+            assert_eq!(first.parent_id, outside.min(CLONE), "the layout is the one meant");
+
+            assert_eq!(delete(&state, "path=a.txt").await, StatusCode::OK, "{outside}");
+            assert_eq!(lookup(&state, CLONE, "a.txt"), None, "{outside}");
+            assert_eq!(lookup(&state, outside, "b.txt"), Some(A), "{outside}");
+            assert!(state.metadata.get_inode(A).unwrap().is_some(), "{outside}");
+
+            // A name below a folder of the share, in the same way.
+            assert_eq!(delete(&state, "path=sub/c.txt").await, StatusCode::OK, "{outside}");
+            assert_eq!(lookup(&state, SUB, "c.txt"), None, "{outside}");
+            assert_eq!(lookup(&state, outside, "d.txt"), Some(C), "{outside}");
+            assert!(state.metadata.get_inode(C).unwrap().is_some(), "{outside}");
+
+            // A file with one name loses it: that was its last.
+            assert_eq!(delete(&state, "path=only.txt").await, StatusCode::OK, "{outside}");
+            assert_eq!(lookup(&state, CLONE, "only.txt"), None, "{outside}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_rename_changes_the_name_inside_the_share() {
+        for outside in [10u64, 100] {
+            let state = seed(outside);
+            let status = rename(&state, serde_json::json!({ "path": "a.txt", "new_name": "x.txt" })).await;
+            assert_eq!(status, StatusCode::OK, "{outside}");
+            assert_eq!(lookup(&state, CLONE, "x.txt"), Some(A), "{outside}");
+            assert_eq!(lookup(&state, CLONE, "a.txt"), None, "{outside}");
+            assert_eq!(lookup(&state, outside, "b.txt"), Some(A), "{outside}");
+            assert_eq!(lookup(&state, outside, "x.txt"), None, "{outside}");
+
+            let status = rename(&state, serde_json::json!({ "path": "sub/c.txt", "new_name": "y.txt" })).await;
+            assert_eq!(status, StatusCode::OK, "{outside}");
+            assert_eq!(lookup(&state, SUB, "y.txt"), Some(C), "{outside}");
+            assert_eq!(lookup(&state, outside, "d.txt"), Some(C), "{outside}");
+            assert_eq!(lookup(&state, outside, "y.txt"), None, "{outside}");
+        }
+    }
+
+    /// A `uuid` names the file and not a name: with its first name outside
+    /// the share it is refused, with it inside it is that name that goes.
+    #[tokio::test]
+    async fn a_uuid_acts_only_on_a_first_name_inside_the_share() {
+        let state = seed(10);
+        assert_eq!(delete(&state, "uuid=uuid-60").await, StatusCode::NOT_FOUND);
+        let status = rename(&state, serde_json::json!({ "uuid": "uuid-60", "new_name": "x.txt" })).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(lookup(&state, 10, "b.txt"), Some(A));
+        assert_eq!(lookup(&state, CLONE, "a.txt"), Some(A));
+
+        let state = seed(100);
+        assert_eq!(delete(&state, "uuid=uuid-60").await, StatusCode::OK);
+        assert_eq!(lookup(&state, CLONE, "a.txt"), None);
+        assert_eq!(lookup(&state, 100, "b.txt"), Some(A));
+    }
+
+    /// The share root has no name in the share: it is neither deleted nor
+    /// renamed, by an empty path or by its own uuid.
+    #[tokio::test]
+    async fn the_share_root_is_neither_deleted_nor_renamed() {
+        let state = seed(100);
+        for query in ["path=", "uuid=uuid-50", "path=/"] {
+            assert_eq!(delete(&state, query).await, StatusCode::BAD_REQUEST, "{query}");
+        }
+        let status = rename(&state, serde_json::json!({ "path": "", "new_name": "x" })).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(lookup(&state, ROOT_INODE, "clone"), Some(CLONE));
+    }
+
+    /// `named_by_the_walk` and the walk behind it: the pair the walk used.
+    #[test]
+    fn the_walk_names_the_entry_by_the_pair_it_went_through() {
+        let state = seed(10);
+        let root = Arc::new((*state.metadata.get_inode(CLONE).unwrap().unwrap()).clone());
+        let (entry, _scope) = share_scope::resolve_named_entry(
+            &state,
+            &axum::http::HeaderMap::new(),
+            root.clone(),
+            1000,
+            None,
+            Some(&"a.txt".to_string()),
+        )
+        .unwrap();
+        assert_eq!(entry.parent.as_ref().map(|parent| parent.id), Some(CLONE));
+        assert_eq!((entry.target.parent_id, entry.target.name.as_str()), (CLONE, "a.txt"));
+
+        let (entry, _scope) = share_scope::resolve_named_entry(
+            &state,
+            &axum::http::HeaderMap::new(),
+            root,
+            1000,
+            None,
+            Some(&"sub/c.txt".to_string()),
+        )
+        .unwrap();
+        assert_eq!(entry.parent.as_ref().map(|parent| parent.id), Some(SUB));
+        assert_eq!((entry.target.parent_id, entry.target.name.as_str()), (SUB, "c.txt"));
     }
 }

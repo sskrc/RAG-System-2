@@ -4057,7 +4057,6 @@ pub async fn delete_file(
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
     let uid = extract_uid(&headers);
-    let gid = 1000;
 
     // 1. Get Inode to check permissions
     let inode_arc = match state.metadata.get_inode(ino) {
@@ -4065,7 +4064,20 @@ pub async fn delete_file(
         Ok(None) => return (StatusCode::NOT_FOUND, "Inode not found").into_response(),
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     };
-    let inode = (*inode_arc).clone();
+    delete_named_inode(&state, uid, (*inode_arc).clone()).await
+}
+
+/// [`delete_file`] for `inode` under its `parent_id` and `name`: the name that
+/// is taken out. An inode read from the store carries its first name, so a
+/// caller that reached the entry by another name (a public share's walk, SE-2)
+/// passes a copy with that name set.
+pub(crate) async fn delete_named_inode(
+    state: &Arc<super::ApiState>,
+    uid: u32,
+    inode: Inode,
+) -> axum::response::Response {
+    let ino = inode.id;
+    let gid = 1000;
 
     // Check permissions: the parent's Write and sticky bit, and everything
     // below a directory, before anything is removed (PA-8).
@@ -4073,7 +4085,7 @@ pub async fn delete_file(
         match state.metadata.get_inode(inode.parent_id) {
             Ok(Some(parent)) => {
                 if let Err((status, message)) =
-                    crate::api::util::authorize_unlink(&state, &parent, &inode, uid, true)
+                    crate::api::util::authorize_unlink(state, &parent, &inode, uid, true)
                 {
                     return (status, message).into_response();
                 }
@@ -4081,7 +4093,7 @@ pub async fn delete_file(
             _ => {
                 // Parent not found? Proceed if admin/owner
                 if !state.is_admin_uid(uid) && inode.owner_uid != uid {
-                    if !check_visible(&state, &inode, uid) {
+                    if !check_visible(state, &inode, uid) {
                         return (StatusCode::NOT_FOUND, "Inode not found").into_response();
                     }
                     return (StatusCode::FORBIDDEN, "Access denied").into_response();
@@ -4098,7 +4110,7 @@ pub async fn delete_file(
         // another user's open file by counting. Only an admin may
         // (security-review-2026-10-06.md SR-50).
         if !state.is_admin_uid(uid) {
-            if !check_visible(&state, &inode, uid) {
+            if !check_visible(state, &inode, uid) {
                 return (StatusCode::NOT_FOUND, "Inode not found").into_response();
             }
             return (StatusCode::FORBIDDEN, "Only an administrator can remove an unnamed file")
@@ -4106,7 +4118,7 @@ pub async fn delete_file(
         }
     }
 
-    if let Err(e) = delete_and_announce(&state, &inode, uid, gid, "Delete").await {
+    if let Err(e) = delete_and_announce(state, &inode, uid, gid, "Delete").await {
         return (delete_failure_status(&e), format!("Failed to delete: {}", e)).into_response();
     }
 
@@ -4674,6 +4686,20 @@ pub async fn rename_file(
         Ok(Some(i)) => i,
         _ => return (StatusCode::NOT_FOUND, "File not found").into_response(),
     };
+    rename_named_inode(&state, uid, inode_arc, payload.new_name).await
+}
+
+/// [`rename_file`] for `inode_arc` under its `parent_id` and `name`: the name
+/// that is renamed. A caller that reached the entry by a name other than the
+/// first one the store keeps (a public share's walk, SE-2) passes a copy with
+/// that name set.
+pub(crate) async fn rename_named_inode(
+    state: &Arc<super::ApiState>,
+    uid: u32,
+    inode_arc: Arc<Inode>,
+    new_name: String,
+) -> axum::response::Response {
+    let ino = inode_arc.id;
 
     // A rename takes the old name out of the parent: the parent's Write and
     // sticky bit, as FUSE's rename, not the item's own Write (PA-42).
@@ -4682,12 +4708,11 @@ pub async fn rename_file(
         Ok(None) => return (StatusCode::BAD_REQUEST, "Cannot rename the root").into_response(),
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     };
-    if let Err((status, message)) = crate::api::util::authorize_unlink(&state, &parent, &inode_arc, uid, false) {
+    if let Err((status, message)) = crate::api::util::authorize_unlink(state, &parent, &inode_arc, uid, false) {
         return (status, message).into_response();
     }
 
     let parent_ino = inode_arc.parent_id;
-    let new_name = payload.new_name;
     if let Err(message) = crate::common::names::validate_component_name(&new_name) {
         return (StatusCode::BAD_REQUEST, message).into_response();
     }
