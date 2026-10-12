@@ -201,4 +201,35 @@ if ((post_allow_ok == 1)); then
 else
   rc=1
 fi
+# 文書の中身が出させる取得 (SE-53): net.lok_allow を、添字なしと 0〜7 の全部、何にも一致しない
+# 値 (a^) にし、post_allow の host が取得先に加わる属性 (allow) を外す。post_allow の添字なしの鍵
+# (host[0] と別で、既定の 192.168.0.0/16 が入っている) もループバックにする。
+external_ok=1
+if [[ -z "$params" ]]; then
+  external_ok=0
+else
+  grep -Eq -- '--o:net[.]lok_allow[.]host=a\^"' <<<"$params" || { external_ok=0; printf 'NG net.lok_allow の添字なしの鍵が a^ でない\n'; }
+  grep -Eq -- '--o:net[.]lok_allow[.]host\[\$\{i\}\]=a\^"' <<<"$params" || { external_ok=0; printf 'NG net.lok_allow の添字つきの鍵が a^ でない\n'; }
+  if grep -E -- 'lok_allow[.]host[^=]*=' <<<"$params" | grep -Evq -- '=a\^"'; then
+    external_ok=0
+    printf 'NG net.lok_allow に a^ 以外の値がある\n'
+  fi
+  grep -Eq -- '--o:net[.]post_allow\[@allow\]=false"' <<<"$params" || { external_ok=0; printf 'NG net.post_allow[@allow]=false が無い (REST の host が取得先に加わる)\n'; }
+  grep -Eq -- '--o:net[.]post_allow[.]host=127[.]0[.]0[.]1/32"' <<<"$params" || { external_ok=0; printf 'NG net.post_allow の添字なしの鍵がループバックでない\n'; }
+fi
+# Collabora のネットワークの出口 (SE-53): 新しい接続はアプリのポートだけを通す表を、ガードの
+# ファイルに入れる。compose はセットアップが作る ragstack_office を使う。
+grep -Eq '^guard_office_table[(][)] [{]' "$setup_sh" &&
+  grep -Eq 'iifname "[$][{]bridge[}]" ct state new tcp dport [$][{]port[}] fib daddr type local accept' "$setup_sh" &&
+  grep -Eq 'iifname "[$][{]bridge[}]" ct state new reject' "$setup_sh" ||
+  { external_ok=0; printf 'NG guard_office_table が無いか、アプリのポートだけを通す規則でない\n'; }
+grep -Eq 'office_table="[$][(]guard_office_table_for_setup[)]"' "$setup_sh" ||
+  { external_ok=0; printf 'NG write_loopback_guard が Collabora のネットワークの表を入れていない\n'; }
+grep -Eq '^  office:$' "$setup_sh" && grep -Eq '^    name: ragstack_office$' "$setup_sh" ||
+  { external_ok=0; printf 'NG compose の office が、セットアップの作る ragstack_office でない\n'; }
+if ((external_ok == 1)); then
+  printf 'OK coolwsd の net.lok_allow は何にも一致せず、Collabora のネットワークの出口はアプリのポートだけ\n'
+else
+  rc=1
+fi
 exit "$rc"

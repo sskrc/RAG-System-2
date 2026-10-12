@@ -133,6 +133,7 @@ Collabora は Docker で `127.0.0.1:9980` にプレーン HTTP で起動し、�
 - `cool.html` のみ backend がプロキシし、WOPI URL の内部向け書き換え・CSP 調整を行います
 - WOPI コールバックは backend の `/api/wopi/files/:uuid` が受け、HS256 の JWT (`FS_WOPI_TOKEN_SECRET` で署名。未設定ならプロセスごとの乱数の鍵) で検証します
 - 公開サイトの Caddy が coolwsd へ通すのはアプリが使う入口だけです (許可表 `CADDY_COLLABORA_ALLOWED`)。coolwsd の側でも、文書を直に受ける REST (`convert-to`・`get-thumbnail` など) の送信元 `net.post_allow` をループバックだけにしています (`collabora_extra_params`)。Caddy と docker を通った要求は docker のゲートウェイから来て、既定の許可 (192.168/16・172.16/12・10/8) に入ってしまうためです。アプリはこの REST を呼びません。`COLLABORA_IMAGE` を上げたら、`coolwsd.xml` の `net.post_allow` の件数を確かめます
+- coolwsd の `net.lok_allow` (文書の中身がエンジンに出させる取得の宛先。リンク画像・外部セル参照・`WEBSERVICE`) は、イメージの既定だとプライベート範囲とループバックが入っていて、Collabora のコンテナから見た docker のゲートウェイ・LXD コンテナのほかのアドレス・LAN に届きます。`collabora_extra_params` が全部を何にも一致しない値 (`a^`) にして、取得先を WOPI ホストだけにします。`net.post_allow` の host も取得先に加わる属性 (`allow="true"`) なので `false` にします。実効値は coolwsd の起動ログの `Adding trusted LOK_ALLOW host` で読めます。あわせて Collabora の docker ネットワーク (`ragstack_office`。セットアップが作ります) の出口は、ループバックのガード (`static.nft` の `rag_office_guard` 表) が、新しい接続をアプリのポート (`FS_WOPI_CALLBACK_URL` のポート) だけ通します。docker の NAT の先 (LXD ブリッジ・LAN・外) へは出られません
 
 ## 起動時ベンチマーク
 

@@ -2383,14 +2383,30 @@ write_setup_secrets_copy() {
 # 上書きは添字ごとなので、既定の件数 (26.04 では 5 件) を超えて 8 件まで書く。版が上がって
 # 既定が増えても、8 件までは閉じたままになる。COLLABORA_IMAGE を上げたら coolwsd.xml の
 # net.post_allow の host の数を確かめる。
+# 添字なしの host (XML の先頭の 1 件) は host[0] と別の鍵で、既定の 192.168.0.0/16 がこれに
+# 入っている。添字つきだけを書くと先頭の 1 件が残り、docker のブリッジが 192.168.x になる配備
+# (172.x を使い切った後の既定) では REST が通った。添字なしの鍵も書く (SE-53)。
+#
+# net.lok_allow は、文書の中身 (リンク画像・外部セル参照・WEBSERVICE) がエンジンに出させる
+# 取得の宛先で、既定はプライベート範囲 3 つとループバックと localhost である。コンテナから見ると
+# docker のゲートウェイ・LXD コンテナのほかのアドレス・LAN で、署名済み利用者の文書がそこへ GET を
+# 出させられた (SE-53)。取得先は WOPI ホスト (storage.wopi。暗黙に許可へ加わる) だけでよいので、
+# 全部を何にも一致しない正規表現にする (a の前に行頭は無い)。post_allow の host も暗黙に加わる
+# (allow="true") ので、net.post_allow[@allow]=false で外す。REST の送信元の絞りはこの属性と別なので
+# 変わらない。上書きの仕方は net.post_allow と同じ (添字なし + 0〜7)。実効値は、起動ログの
+# "Adding trusted LOK_ALLOW host" の行で読める。
 collabora_extra_params() {
   local params="--o:ssl.enable=false --o:ssl.termination=true" i
+  params+=" --o:net.post_allow[@allow]=false"
+  params+=" --o:net.post_allow.host=127.0.0.1/32"
+  params+=" --o:net.lok_allow.host=a^"
   for i in 0 1 2 3 4 5 6 7; do
     if ((i == 1)); then
       params+=" --o:net.post_allow.host[${i}]=::1/128"
     else
       params+=" --o:net.post_allow.host[${i}]=127.0.0.1/32"
     fi
+    params+=" --o:net.lok_allow.host[${i}]=a^"
   done
   printf '%s\n' "$params"
 }
@@ -2460,6 +2476,11 @@ EOF
   identity_gateway="$(docker network inspect ragstack_identity --format '{{(index .IPAM.Config 0).Gateway}}')"
   [[ "$identity_gateway" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] \
     || die "ragstack_identity のゲートウェイが分かりません: ${identity_gateway:-なし}"
+  # Collabora's network is made here too, for its bridge: the rules that let
+  # it out to the app's port only (guard_office_table, SE-53) name it. A
+  # network that compose made before keeps the bridge it has (office_network_bridge).
+  docker network inspect ragstack_office >/dev/null 2>&1 \
+    || docker network create --label rag-system.network=office -o com.docker.network.bridge.name=rag-office ragstack_office >/dev/null
   install -m 0600 /dev/null /opt/rag-system/deploy/support-services/docker-compose.yml
   cat >/opt/rag-system/deploy/support-services/docker-compose.yml <<EOF
 # Each service is on the networks of what it talks to and no others: one that
@@ -2604,7 +2625,9 @@ services:
 networks:
   qdrant: {}
   search: {}
-  office: {}
+  office:
+    external: true
+    name: ragstack_office
   identity:
     external: true
     name: ragstack_identity
@@ -5008,6 +5031,79 @@ identity_network_subnet() {
   return 0
 }
 
+# The bridge of Collabora's Docker network, or nothing: the name set when the
+# setup made the network, else the br-<id> Docker gave one that compose made.
+office_network_bridge() {
+  local name id
+  command -v docker >/dev/null 2>&1 || return 0
+  name="$(docker network inspect ragstack_office --format '{{index .Options "com.docker.network.bridge.name"}}' 2>/dev/null || true)"
+  if [[ -z "$name" ]]; then
+    id="$(docker network inspect ragstack_office --format '{{.Id}}' 2>/dev/null || true)"
+    [[ "$id" =~ ^[0-9a-f]{12,} ]] && name="br-${id:0:12}"
+  fi
+  [[ "$name" =~ ^[A-Za-z0-9_.-]{1,15}$ ]] && printf '%s' "$name"
+  return 0
+}
+
+# What a new connection from Collabora's network may reach (security-review-2026-10-12.md
+# SE-53): the app's port (WOPI calls back to it) and nothing else. Collabora
+# parses documents, and a crafted one that takes it over (or one whose content
+# makes it fetch, which net.lok_allow now stops at the engine) would otherwise
+# go through Docker's NAT to the other listeners of this container, the LXD
+# bridge and the LAN; the compose network is neither internal nor filtered.
+# The app is reached at host.docker.internal, which is this container's own
+# address (host-gateway), so that one is an input rule: only that port, only to
+# an address of this container. A WOPI host that is another machine (named in
+# FS_WOPI_CALLBACK_URL) is forwarded, to its addresses and that port only.
+# Established replies are not touched: a connection Caddy opens to Collabora's
+# published port is not one that comes in from the bridge.
+# Arguments: <bridge> <app port> [<forwarded address>,<forwarded address>...]
+guard_office_table() {
+  local bridge="$1" port="$2" forwarded="${3:-}" list=""
+  if [[ -n "$forwarded" ]]; then
+    list="    iifname \"${bridge}\" ct state new ip daddr { ${forwarded//,/, } } tcp dport ${port} accept"$'\n'
+  fi
+  cat <<EOF
+add table inet rag_office_guard
+delete table inet rag_office_guard
+table inet rag_office_guard {
+  chain input {
+    type filter hook input priority filter; policy accept;
+    iifname "${bridge}" ct state new tcp dport ${port} fib daddr type local accept
+    iifname "${bridge}" ct state new reject
+  }
+  chain forward {
+    type filter hook forward priority filter; policy accept;
+${list}    iifname "${bridge}" ct state new reject
+  }
+}
+EOF
+}
+
+# guard_office_table for this setup's Collabora network, or nothing where there
+# is no such network (an AI node has no Docker). The WOPI host's port is the
+# app's; its addresses are forwarded only when it is not host.docker.internal.
+guard_office_table_for_setup() {
+  local bridge hostport host port addresses=""
+  [[ "${RAG_NODE_ROLE:-full}" == "ai" ]] && return 0
+  bridge="$(office_network_bridge)"
+  [[ -n "$bridge" ]] || return 0
+  hostport="$(url_hostport "$FS_WOPI_CALLBACK_URL")"
+  host="${hostport%:*}"
+  port="${hostport##*:}"
+  if [[ "$hostport" != *:* ]]; then
+    host="$hostport"
+    [[ "$(url_scheme "$FS_WOPI_CALLBACK_URL")" == "https" ]] && port=443 || port=80
+  fi
+  [[ "$port" =~ ^[0-9]+$ ]] || die "FS_WOPI_CALLBACK_URL のポートが分かりません: $FS_WOPI_CALLBACK_URL"
+  if [[ "$host" != "host.docker.internal" ]]; then
+    addresses="$(getent ahostsv4 "$host" 2>/dev/null | awk '{ print $1 }' | sort -u | paste -sd, -)"
+    [[ -n "$addresses" ]] ||
+      log "WARNING: FS_WOPI_CALLBACK_URL のホスト ${host} の IPv4 アドレスが引けません。Collabora のネットワークからは、このコンテナ自身のアドレスのポート ${port} にしか出られません" >&2
+  fi
+  guard_office_table "$bridge" "$port" "$addresses"
+}
+
 # The ports of Caddy that the LXD proxy devices connect to (see
 # caddy_proxy_ports), as an nft set body.
 guard_caddy_proxy_ports() {
@@ -5059,7 +5155,7 @@ guard_app_output_rules() {
 }
 
 write_loopback_guard() {
-  local dir="$LOOPBACK_GUARD_DIR" static rules="" uids port subnet ai_uid
+  local dir="$LOOPBACK_GUARD_DIR" static rules="" uids port subnet ai_uid office_table
   # What this was before it covered more than Ollama. Ollama's drop-in went
   # first: it required that unit, and stopping the unit stopped Ollama.
   if [[ -f /etc/systemd/system/rag-ollama-guard.service ]]; then
@@ -5105,6 +5201,8 @@ write_loopback_guard() {
   local app_rules
   app_rules="$(guard_app_output_rules)"
   [[ -z "$app_rules" ]] || rules+="${app_rules}"$'\n'
+  # In a variable, not in the file's heredoc: a failure in it stops the setup.
+  office_table="$(guard_office_table_for_setup)" || die "Collabora のネットワークの規則を作れません"
   cat >"$dir/static.nft" <<EOF
 add table inet rag_loopback_guard
 delete table inet rag_loopback_guard
@@ -5114,6 +5212,7 @@ table inet rag_loopback_guard {
 ${rules}  }
 $(guard_app_input_chain)
 }
+${office_table}
 EOF
   cat >/etc/systemd/system/rag-loopback-guard.service <<EOF
 [Unit]
@@ -5126,6 +5225,7 @@ RemainAfterExit=yes
 ExecStart=/usr/sbin/nft -f ${dir}/static.nft
 ExecReload=/usr/sbin/nft -f ${dir}/static.nft
 ExecStop=-/usr/sbin/nft delete table inet rag_loopback_guard
+ExecStop=-/usr/sbin/nft delete table inet rag_office_guard
 
 [Install]
 WantedBy=multi-user.target
@@ -5183,6 +5283,11 @@ start_loopback_guard() {
     die "rag-loopback-guard が読み込めません (journalctl -u rag-loopback-guard)。このホストの核か nftables が表を作れないので、サービスを誰からでも使える状態のままにしないよう止めます"
   guard_table_has rag_loopback_guard 'reject with tcp reset' ||
     die "nft list table inet rag_loopback_guard に規則がありません。サービスを誰からでも使える状態のままにしないよう止めます"
+  # Collabora's network, where there is one: its rules are in the same file.
+  if grep -q 'table inet rag_office_guard' "$dir/static.nft" 2>/dev/null; then
+    guard_table_has rag_office_guard 'reject' ||
+      die "nft list table inet rag_office_guard に規則がありません。Collabora を、コンテナの外へ出られる状態のままにしないよう止めます"
+  fi
   # The tables of the services that run now (the others load theirs when they
   # start). Their cgroup is there to be named only while they run.
   for entry in "ollama:ollama.service:rag_guard_ollama" "whisper:rag-whisper.service:rag_guard_whisper"; do

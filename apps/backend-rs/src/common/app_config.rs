@@ -510,7 +510,7 @@ mod tests {
         // The chain is in the static table, which the guard unit loads.
         let guard = script.split("\nwrite_loopback_guard() {\n").nth(1).unwrap();
         let guard = &guard[..guard.find("\nstart_loopback_guard() {\n").unwrap()];
-        assert!(guard.contains("${rules}  }\n$(guard_app_input_chain)\n}\nEOF\n"));
+        assert!(guard.contains("${rules}  }\n$(guard_app_input_chain)\n}\n${office_table}\nEOF\n"));
         // What decides it: a loopback bind or the operator's ALLOW_NO_AUTH_REMOTE,
         // passed into the container.
         assert!(script.contains("\"${ALLOW_NO_AUTH_REMOTE,,}\" == \"true\" ]]; then\n    RAG_NO_AUTH_ALLOWED=true"));
@@ -873,6 +873,110 @@ mod tests {
         let compose = &compose[..compose.find("\n  authentik-postgresql:").unwrap()];
         assert!(compose.contains("extra_params: \"$(collabora_extra_params)\""), "{compose}");
         assert!(!compose.contains("--o:ssl.enable=false"), "the flags live in one place");
+    }
+
+    /// Runs one function of async-setup.sh in bash and gives its output.
+    fn run_setup_function(name: &str, args: &[&str]) -> String {
+        let script = repo_file("../../async-setup.sh");
+        let function = {
+            let from = script.find(&format!("\n{name}() {{\n")).unwrap_or_else(|| panic!("{name} is not in async-setup.sh"));
+            // The first `}` in column 0 that is not the end of a heredoc's text
+            // (`}` and then `EOF`, as in an nft table).
+            let mut at = from + 1;
+            let to = loop {
+                at += script[at..].find("\n}\n").expect("its end") + 3;
+                if !script[at..].starts_with("EOF\n") {
+                    break at;
+                }
+            };
+            script[from..to].to_string()
+        };
+        let output = std::process::Command::new("bash")
+            .arg("-c")
+            .arg(format!("set -u\n{function}\n{name} \"$@\"\n"))
+            .arg("bash")
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        String::from_utf8(output.stdout).unwrap()
+    }
+
+    /// What a document can make the Office engine fetch is closed too
+    /// (security-review-2026-10-12.md SE-53). coolwsd's `net.lok_allow` is the
+    /// list of hosts a file's own content (a linked image, an external cell
+    /// reference, WEBSERVICE) may be fetched from, and the image's default is
+    /// the three private ranges, loopback and localhost: from the container,
+    /// that is the Docker bridge's gateway, the LXD container's other
+    /// addresses and the LAN. `post_allow` hosts (`allow="true"`) and the WOPI
+    /// host are added to it by coolwsd, so all of the lists are written: the
+    /// WOPI host stays (it is the app's own address), nothing else does.
+    /// The key without an index is another key than `host[0]`: it is the
+    /// first entry, which the default `post_allow` has as 192.168.0.0/16, so
+    /// it is written too (with the indexed ones only, a Docker bridge in
+    /// 192.168.x let the REST through).
+    #[test]
+    fn collabora_external_data_is_closed() {
+        let params = run_setup_function("collabora_extra_params", &[]);
+        let mut lok = Vec::new();
+        let mut post_allow = Vec::new();
+        for word in params.split_whitespace() {
+            let (key, value) = word.split_once('=').expect(word);
+            if let Some(index) = key.strip_prefix("--o:net.lok_allow.host") {
+                // Matches nothing: not a range, not a name.
+                assert_eq!(value, "a^", "{word}");
+                lok.push(index.to_string());
+            } else if let Some(index) = key.strip_prefix("--o:net.post_allow.host") {
+                assert!(value == "127.0.0.1/32" || value == "::1/128", "{word}");
+                post_allow.push(index.to_string());
+            }
+        }
+        let mut expected: Vec<String> = vec![String::new()];
+        expected.extend((0..8).map(|i| format!("[{i}]")));
+        lok.sort();
+        post_allow.sort();
+        expected.sort();
+        assert_eq!(lok, expected, "lok_allow: the key without an index and 0..8: {params}");
+        assert_eq!(post_allow, expected, "post_allow: the key without an index and 0..8: {params}");
+        // REST keeps its source filter; the hosts stop counting as data sources.
+        assert!(params.split_whitespace().any(|w| w == "--o:net.post_allow[@allow]=false"), "{params}");
+    }
+
+    /// The network Collabora is on lets a new connection out to the app's port
+    /// only (security-review-2026-10-12.md SE-53): the engine that parses
+    /// documents could otherwise reach, through Docker's NAT, the LXD
+    /// container's other listeners, the LXD bridge and the LAN. The compose
+    /// uses a network the setup makes (as for Authentik's), so that its bridge
+    /// is known; the rules are in the loopback guard's file, for the bridge.
+    #[test]
+    fn the_office_network_only_reaches_the_app_port() {
+        let script = repo_file("../../async-setup.sh");
+        let compose = script.split("docker-compose.yml <<EOF\n").nth(1).expect("the compose file");
+        let compose = &compose[..compose.find("\nEOF\n").unwrap()];
+        assert!(compose.contains("  office:\n    external: true\n    name: ragstack_office\n"), "{compose}");
+        assert!(script.contains("docker network create --label rag-system.network=office"));
+        // The table: what comes in from the bridge, and what is forwarded.
+        let table = run_setup_function("guard_office_table", &["rag-office", "28080", "10.172.186.5,10.172.186.6"]);
+        for line in [
+            "add table inet rag_office_guard\n",
+            "delete table inet rag_office_guard\n",
+            "    iifname \"rag-office\" ct state new tcp dport 28080 fib daddr type local accept\n    iifname \"rag-office\" ct state new reject\n",
+            "    iifname \"rag-office\" ct state new ip daddr { 10.172.186.5, 10.172.186.6 } tcp dport 28080 accept\n    iifname \"rag-office\" ct state new reject\n",
+        ] {
+            assert!(table.contains(line), "{line}\n{table}");
+        }
+        assert!(table.contains("hook input") && table.contains("hook forward"), "{table}");
+        // No address for the app (it is this container's, reached by the gateway): nothing is forwarded.
+        let local = run_setup_function("guard_office_table", &["rag-office", "28080"]);
+        assert!(!local.contains("ip daddr"), "{local}");
+        assert_eq!(local.matches("reject").count(), 2, "{local}");
+        // The guard's file carries it, and stopping the guard removes it.
+        let guard = script.split("\nwrite_loopback_guard() {\n").nth(1).expect("write_loopback_guard");
+        // Up to the next function (the nft tables in it have `}` in column 0).
+        let guard = &guard[..guard.find("\nwrite_loopback_guard_early() {").unwrap()];
+        assert!(guard.contains("office_table=\"$(guard_office_table_for_setup)\""), "{guard}");
+        assert!(guard.contains("\n${office_table}\n"), "{guard}");
+        assert!(guard.contains("ExecStop=-/usr/sbin/nft delete table inet rag_office_guard"), "{guard}");
     }
 
     /// Samba locks an account after wrong passwords: through the LXD proxy
