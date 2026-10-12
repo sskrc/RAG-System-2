@@ -20,9 +20,9 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 | high | 0 | — |
 | medium | 2 | 確定。人物の名前の可視性、チャットの Mermaid の外部画像 |
 | low | 5 | 確定。共有とパスの漏れ、資材の参照、ビューアの解析 3 件 (EAGLE・KiCad・VCD) |
-| 要確認 | 50 | needs_validation。深刻度は付けていない |
+| 要確認 | 49 | needs_validation。深刻度は付けていない |
 
-未修正は 57 件。ほかに、反証したもの 2 件がある (末尾の節)。
+未修正は 56 件。ほかに、反証したもの 2 件がある (末尾の節)。
 
 確定は、サンドボックスで判定の式・SQL・ビューアの解析関数を動かして、起きることを観測したものだけ。
 手掛かり (needs_validation) は深刻度を付けていない。ソースでは欠陥と読めるが、決め手が手元の外 (Rust の実行・配備の設定・ブラウザ・上流の挙動) にあるもの。
@@ -575,16 +575,6 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 - 根: readExpr (location.ts:123) は入れ子の深さを受け取らず数えない。
 - 決め手 (手元で確かめられなかったこと):
   - ブラウザの主スレッドでの所要時間と、ブラウザの JS スタック上限は観測していない (この環境にブラウザが無い)。
-
-### SE-74 パスワード試行の予算 (共有・公開ページの SD-13、WebDAV の SR-9) は記録済みの失敗だけで判定し、照合中の試行を数えないため、同時に届いた試行は予算を超えて全部照合される
-
-- 領域: 認証・身元
-- 経路: `apps/backend-rs/src/api/shares.rs:3916` → `apps/backend-rs/src/common/util.rs:309`
-- 根: common/util.rs の予算ヘルパーが「判定 (password_rate_limited_with と pace_password_attempt が記録済みの count を読むだけ)」と「記録 (note_failed_password が count を増やす)」を別々の呼び出しに分けており、呼び出し側 (api/util.rs の check_link_password、api/mod.rs の webdav_login_with) がその間に await (Argon2 の枠待ちと spawn_blocking) や外部照合 (LDAP bind) を挟む。
-- 決め手 (手元で確かめられなかったこと):
-  - この実行では cargo のビルドと試験が許可されておらず、rustc も sbx-run の中で使えないため、tokio の上で check_link_password と webdav_login_with に同時の試行を流したときに、判定を通って照合される件数が予算を超えることを観測していない。
-  - 1 窓あたり予算を超える照合の件数は、送信元の 10 件目・リンクの 20 件目の失敗が記録されるまでにハンドラへ届く要求の数で決まり、ホストの CPU 数 (Argon2 の枠 2〜8)、その機械での Argon2 1 回の時間、前段の TLS プロキシと Caddy の接続処理というデプロイ上の事実に依存する。
-  - WebDAV の変種の実害は、Authentik の LDAP outpost の bind 応答時間と、IdP 側に評判・回数制限のポリシーがあるかどうか (デプロイ上の事実) に依存する。
 
 ### SE-76 web_search の成功結果が SEARXNG_URL をモデルと、承認したカードの応答で一般ユーザーに返す (SR-24・SC-50 で管理者だけにした内部アドレス)
 

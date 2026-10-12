@@ -1332,8 +1332,7 @@ fn webdav_login_with(
     authenticate: impl FnOnce(&str, &str) -> Result<u32, WebdavLoginFailure>,
 ) -> Result<u32, WebdavLoginFailure> {
     use crate::common::util::{
-        clear_password_attempts, failed_password_count, forgive_failed_passwords, note_failed_password,
-        password_rate_limited_with,
+        clear_password_attempts, failed_password_count, forgive_failed_passwords, reserve_password_attempt,
     };
     if username.trim().is_empty() || password.is_empty() {
         return Err(WebdavLoginFailure::Rejected);
@@ -1341,11 +1340,16 @@ fn webdav_login_with(
     // Before the cache too: a cached password answered while the budget was
     // spent would tell a guesser which guess was right.
     let (client_key, user_key, pair_key) = webdav_attempt_keys(username, client);
-    if let Some(retry_after_secs) = password_rate_limited_with(&client_key, WEBDAV_MAX_FAILURES_PER_CLIENT)
-        .or_else(|| password_rate_limited_with(&user_key, WEBDAV_MAX_FAILURES_PER_USER))
-    {
-        return Err(WebdavLoginFailure::Throttled { retry_after_secs });
-    }
+    // The attempt is counted against the three keys before the directory is
+    // asked (SE-74), so logins that arrive together cannot all pass a count
+    // that none of them has added to yet.
+    let mut attempt = reserve_password_attempt(&[
+        (&client_key, Some(WEBDAV_MAX_FAILURES_PER_CLIENT)),
+        (&user_key, Some(WEBDAV_MAX_FAILURES_PER_USER)),
+        (&pair_key, None),
+    ])
+    .map_err(|retry_after_secs| WebdavLoginFailure::Throttled { retry_after_secs })?;
+    attempt.start_check();
     let result = authenticate(username, password);
     match result {
         // A success takes back the failures this client made for this name
@@ -1354,17 +1358,17 @@ fn webdav_login_with(
         // clear the client's whole count, so a guesser with an account of
         // their own reset it with their own password every few tries and
         // sprayed everyone's at the per-name rate (security-review-2026-10-07.md
-        // SC-28). Other names' failures stay until the window ends.
+        // SC-28). Other names' failures stay until the window ends. The
+        // name's own count takes back this attempt alone; the pair's count
+        // (which holds it too) is what the client gets back.
         Ok(_) => {
+            attempt.give_back(&[&user_key]);
             forgive_failed_passwords(&client_key, failed_password_count(&pair_key));
             clear_password_attempts(&pair_key);
         }
-        Err(WebdavLoginFailure::Rejected) => {
-            note_failed_password(&client_key);
-            note_failed_password(&user_key);
-            note_failed_password(&pair_key);
-        }
-        Err(_) => {}
+        Err(WebdavLoginFailure::Rejected) => attempt.keep(),
+        // An outage counts against nobody.
+        Err(_) => attempt.give_back_all(),
     }
     result
 }
@@ -3290,6 +3294,35 @@ mod webdav_login_tests {
         // Empty credentials never reach the directory.
         assert_eq!(webdav_login_with("", "pw", "192.0.2.5", ok), Err(WebdavLoginFailure::Rejected));
         assert_eq!(webdav_login_with("sr9-f", "", "192.0.2.5", ok), Err(WebdavLoginFailure::Rejected));
+    }
+
+    /// SE-74: logins that arrive while others are still with the directory
+    /// are counted before they are asked. The budget used to be read from
+    /// the failures recorded so far, so every login that was already in
+    /// flight when the 10th failure was recorded reached LDAP as well.
+    #[test]
+    fn simultaneous_logins_stay_within_the_budget() {
+        let threads = 24;
+        let asked = Arc::new(AtomicUsize::new(0));
+        let start = Arc::new(std::sync::Barrier::new(threads));
+        let handles: Vec<_> = (0..threads)
+            .map(|_| {
+                let (asked, start) = (asked.clone(), start.clone());
+                std::thread::spawn(move || {
+                    start.wait();
+                    webdav_login_with("se74-race-user", "x", "198.51.100.9", move |_, _| {
+                        asked.fetch_add(1, Ordering::SeqCst);
+                        std::thread::sleep(Duration::from_millis(300));
+                        Err(WebdavLoginFailure::Rejected)
+                    })
+                })
+            })
+            .collect();
+        let results: Vec<_> = handles.into_iter().map(|handle| handle.join().unwrap()).collect();
+        let asked = asked.load(Ordering::SeqCst);
+        assert!(asked <= WEBDAV_MAX_FAILURES_PER_CLIENT as usize, "{asked} logins reached the directory");
+        let throttled = results.iter().filter(|r| matches!(r, Err(WebdavLoginFailure::Throttled { .. }))).count();
+        assert_eq!(asked + throttled, threads);
     }
 
     /// SR-9 through the middleware and a directory on the wire: once the

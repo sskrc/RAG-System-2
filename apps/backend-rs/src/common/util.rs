@@ -35,41 +35,112 @@ const PASSWORD_TRUST_SECS: u64 = 3600;
 const PASSWORD_TRUST_MAX_ENTRIES: usize = 4096;
 const PASSWORD_WINDOW_SECS: u64 = 300;
 
-/// Returns `Some(retry_after_secs)` if `key` has already exhausted its attempt
-/// budget for the current window, otherwise `None`. Call before verifying.
-pub fn password_rate_limited(key: &str) -> Option<u64> {
-    password_rate_limited_with(key, PASSWORD_MAX_ATTEMPTS)
+/// One password attempt, counted before it is checked (security-review-2026-10-12.md
+/// SE-74). The budgets used to be read from the failures recorded so far, and
+/// a failure was recorded only after the check (Argon2 behind a queue, or a
+/// bind with the directory), so every attempt that arrived while others were
+/// still being checked saw the same count and was checked too. Now
+/// [`reserve_password_attempt`] tests the budgets and adds one to every key in
+/// one step under the lock, so an attempt in flight is already a failure for
+/// the next one to arrive. The result then settles it: a wrong password
+/// keeps the count ([`PasswordReservation::keep`]), a right one or an attempt
+/// that was never checked takes it back ([`PasswordReservation::give_back`]).
+///
+/// An attempt that is dropped without a result (the caller went away, or
+/// panicked) while its check was running keeps the count: the check goes on
+/// without it. One dropped before [`PasswordReservation::start_check`] (while
+/// it waited for its turn) gives it back.
+#[must_use = "a reservation that is not settled is settled by its drop"]
+pub struct PasswordReservation {
+    keys: Vec<String>,
+    /// What each key held before this attempt was added.
+    before: Vec<u32>,
+    checking: bool,
+    settled: bool,
 }
 
-/// Same as [`password_rate_limited`] with an explicit attempt budget.
-pub fn password_rate_limited_with(key: &str, max_attempts: u32) -> Option<u64> {
-    let mut store = password_attempt_store().lock().ok()?;
-    store.retain(|_, r| r.window_start.elapsed().as_secs() < PASSWORD_WINDOW_SECS);
-    let entry = store.get(key)?;
-    if entry.count >= max_attempts
-        && entry.window_start.elapsed().as_secs() < PASSWORD_WINDOW_SECS
-    {
-        Some(PASSWORD_WINDOW_SECS.saturating_sub(entry.window_start.elapsed().as_secs()))
-    } else {
-        None
-    }
-}
-
-/// Record a failed password attempt for `key`.
-pub fn note_failed_password(key: &str) {
+/// Count one attempt against every key in `keys` unless one of the keys with
+/// a budget (`Some(max)`) has already used it up in the current window; then
+/// nothing is counted and the answer is the seconds until that window ends.
+/// The test and the counting are one step. Call before checking.
+pub fn reserve_password_attempt(keys: &[(&str, Option<u32>)]) -> Result<PasswordReservation, u64> {
+    // A poisoned table cannot be trusted to count, so it refuses.
     let Ok(mut store) = password_attempt_store().lock() else {
-        return;
+        return Err(PASSWORD_WINDOW_SECS);
     };
-    let now = std::time::Instant::now();
-    let entry = store.entry(key.to_string()).or_insert(PasswordAttempts {
-        count: 0,
-        window_start: now,
-    });
-    if entry.window_start.elapsed().as_secs() >= PASSWORD_WINDOW_SECS {
-        entry.count = 0;
-        entry.window_start = now;
+    store.retain(|_, r| r.window_start.elapsed().as_secs() < PASSWORD_WINDOW_SECS);
+    for (key, max) in keys {
+        let Some(max) = max else { continue };
+        if let Some(entry) = store.get(*key) {
+            if entry.count >= *max {
+                return Err(PASSWORD_WINDOW_SECS.saturating_sub(entry.window_start.elapsed().as_secs()));
+            }
+        }
     }
-    entry.count = entry.count.saturating_add(1);
+    let now = std::time::Instant::now();
+    let mut before = Vec::with_capacity(keys.len());
+    for (key, _) in keys {
+        let entry = store.entry((*key).to_string()).or_insert(PasswordAttempts {
+            count: 0,
+            window_start: now,
+        });
+        before.push(entry.count);
+        entry.count = entry.count.saturating_add(1);
+    }
+    Ok(PasswordReservation {
+        keys: keys.iter().map(|(key, _)| (*key).to_string()).collect(),
+        before,
+        checking: false,
+        settled: false,
+    })
+}
+
+impl PasswordReservation {
+    /// What `key` held before this attempt was added to it (0 for a key that
+    /// is not in the reservation).
+    pub fn count_before(&self, key: &str) -> u32 {
+        self.keys.iter().position(|k| k == key).map_or(0, |i| self.before[i])
+    }
+
+    /// The check begins: from here the attempt counts even if it is dropped.
+    pub fn start_check(&mut self) {
+        self.checking = true;
+    }
+
+    /// The guess was wrong: every key keeps its count.
+    pub fn keep(mut self) {
+        self.settled = true;
+    }
+
+    /// Take the attempt back from `keys` only; the other keys keep it.
+    pub fn give_back(mut self, keys: &[&str]) {
+        self.settled = true;
+        for key in keys {
+            if self.keys.iter().any(|k| k == key) {
+                forgive_failed_passwords(key, 1);
+            }
+        }
+    }
+
+    /// The attempt was not made after all: take it back from every key.
+    pub fn give_back_all(mut self) {
+        self.settled = true;
+        self.take_back_all();
+    }
+
+    fn take_back_all(&self) {
+        for key in &self.keys {
+            forgive_failed_passwords(key, 1);
+        }
+    }
+}
+
+impl Drop for PasswordReservation {
+    fn drop(&mut self) {
+        if !self.settled && !self.checking {
+            self.take_back_all();
+        }
+    }
 }
 
 /// How many failures `key` holds in its current window.
@@ -139,14 +210,11 @@ fn password_trust_store(
 /// given the right password from this source ([`trust_password_source`])
 /// is not held back, and the wait is capped; only a queue longer than the
 /// cap turns an attempt away. Call before checking, with the link's key and
-/// the source's key from [`crate::api::util::password_attempt_keys`].
-pub fn pace_password_attempt(link_key: &str, source_key: &str) -> PasswordGate {
-    pace_password_attempt_at(
-        link_key,
-        source_key,
-        failed_password_count(link_key),
-        std::time::Instant::now(),
-    )
+/// the source's key from [`crate::api::util::password_attempt_keys`], and the
+/// failures the link held before this attempt was reserved
+/// ([`PasswordReservation::count_before`]: the checks still running count).
+pub fn pace_password_attempt(link_key: &str, source_key: &str, link_failures: u32) -> PasswordGate {
+    pace_password_attempt_at(link_key, source_key, link_failures, std::time::Instant::now())
 }
 
 fn pace_password_attempt_at(
@@ -504,6 +572,69 @@ mod tests {
         // The trust ends with the hour.
         let after = at + std::time::Duration::from_secs(PASSWORD_TRUST_SECS + 1);
         assert!(!source_is_trusted("pace-trusted-source", after));
+    }
+
+    /// SE-74: an attempt that has not been checked yet is already counted.
+    #[test]
+    fn a_reserved_attempt_counts_before_it_is_checked() {
+        let key = "se74-reserved";
+        let held: Vec<_> = (0..3)
+            .map(|_| reserve_password_attempt(&[(key, Some(3))]).ok().unwrap())
+            .collect();
+        assert_eq!(failed_password_count(key), 3);
+        // Nobody settled the three, and the fourth is turned away.
+        assert!(matches!(reserve_password_attempt(&[(key, Some(3))]), Err(retry) if retry > 0));
+        assert_eq!(failed_password_count(key), 3);
+        // A wrong guess keeps its place; a right one (or an attempt that
+        // was not made) opens a place again.
+        let mut held = held.into_iter();
+        held.next().unwrap().keep();
+        held.next().unwrap().give_back(&[key]);
+        assert_eq!(failed_password_count(key), 2);
+        assert!(reserve_password_attempt(&[(key, Some(3))]).is_ok());
+        drop(held);
+    }
+
+    #[test]
+    fn a_refused_reservation_counts_nothing_on_any_key() {
+        let (full, other) = ("se74-refused-full", "se74-refused-other");
+        let _held = reserve_password_attempt(&[(full, Some(1))]).ok().unwrap();
+        assert!(reserve_password_attempt(&[(other, None), (full, Some(1))]).is_err());
+        assert_eq!(failed_password_count(other), 0);
+    }
+
+    #[test]
+    fn a_reservation_dropped_unsettled_keeps_its_count_only_once_the_check_began() {
+        let (waiting, checking) = ("se74-drop-waiting", "se74-drop-checking");
+        drop(reserve_password_attempt(&[(waiting, Some(5))]).ok().unwrap());
+        assert_eq!(failed_password_count(waiting), 0);
+        let mut attempt = reserve_password_attempt(&[(checking, Some(5))]).ok().unwrap();
+        attempt.start_check();
+        drop(attempt);
+        assert_eq!(failed_password_count(checking), 1);
+    }
+
+    /// The link-wide pacing sees the attempts that are still being checked:
+    /// the 21st to arrive is paced whether or not the first 20 are done.
+    #[test]
+    fn a_burst_on_one_link_is_paced_before_any_of_it_is_checked() {
+        let link = "se74-burst-link";
+        let at = now();
+        let mut open = 0;
+        let mut held = Vec::new();
+        for i in 0..30 {
+            let source = format!("se74-burst-source-{i}");
+            let attempt = reserve_password_attempt(&[(&source, Some(PASSWORD_MAX_ATTEMPTS)), (link, None)])
+                .ok()
+                .unwrap();
+            match pace_password_attempt_at(link, &source, attempt.count_before(link), at) {
+                PasswordGate::Open => open += 1,
+                PasswordGate::Wait(_) | PasswordGate::Refused { .. } => {}
+            }
+            held.push(attempt);
+        }
+        // 20 free ones and the first of the paced turns go straight through.
+        assert_eq!(open, PASSWORD_FREE_FAILURES_PER_LINK + 1);
     }
 
     #[test]
