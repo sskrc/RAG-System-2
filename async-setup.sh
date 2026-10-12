@@ -3046,6 +3046,18 @@ configure_samba() {
     oplocks = no
     level2 oplocks = no
     smb2 leases = no
+    # The FUSE decides who may change a time or an extended attribute (the
+    # owner, or a user with Write for user.*), and smbd cannot tell it who is
+    # asking when it goes back to root. Both of these make it do that: after
+    # a refusal it becomes root and retries the utimensat (dos filetimes) and
+    # the write of user.DOSATTRIB (store dos attributes), judging by an NT ACL
+    # built from the 0777 the FUSE reports for every inode. The retry reaches
+    # the FUSE as uid 0, which it lets through. With store dos attributes off,
+    # map archive would move the owner's x bit instead (security-review-2026-10-12.md SE-29).
+    dos filetimes = no
+    store dos attributes = no
+    map archive = no
+    dos filemode = no
 
 [${FS_SMB_SHARE_NAME}]
     path = ${FS_MOUNT_POINT}

@@ -887,4 +887,58 @@ mod passdb_tests {
         assert!(sync_cache().lock().get(&name).is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    /// SE-29: the smb.conf the setup writes (`configure_samba`, extracted from
+    /// async-setup.sh and run as written) turns off the retries by which smbd
+    /// goes back to root after the FUSE refused a user: the time change
+    /// (`dos filetimes`) and the write of user.DOSATTRIB (`store dos
+    /// attributes`). The FUSE sees the retry as uid 0 and lets it through
+    /// without the owner and Write check. Where testparm is there, it is asked
+    /// what smbd would run with.
+    #[test]
+    fn the_smb_conf_does_not_let_smbd_retry_as_root() {
+        use std::process::Command;
+        let script = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../async-setup.sh")).unwrap();
+        let from = script.find("\nconfigure_samba() {").expect("configure_samba") + 1;
+        let rest = &script[from..];
+        let function = rest[..rest.find("\n}\n").unwrap() + 3].replace("/etc/samba/smb.conf", "\"$SMB_CONF_FOR_TEST\"");
+        let dir = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "rag-smb-conf-test").unwrap();
+        let conf = dir.path().join("smb.conf");
+        let program = format!(
+            "set -eu\nlog() {{ :; }}\nsystemctl() {{ :; }}\npdbedit() {{ :; }}\n{function}\nconfigure_samba\n"
+        );
+        let output = Command::new("bash")
+            .arg("-c")
+            .arg(&program)
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .env("FS_SMB_ENABLED", "true")
+            .env("FS_SMB_SHARE_NAME", "rag")
+            .env("FS_INSTANCE_NAME", "test")
+            .env("FS_MOUNT_POINT", dir.path().join("mnt"))
+            .env("SMB_CONF_FOR_TEST", &conf)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let text = std::fs::read_to_string(&conf).unwrap();
+        let global = text.split("\n[rag]").next().unwrap();
+        for line in ["dos filetimes = no", "store dos attributes = no", "map archive = no", "dos filemode = no"] {
+            assert!(global.lines().any(|l| l.trim() == line), "[global] lacks `{line}`:\n{text}");
+        }
+        let Ok(testparm) = Command::new("testparm").arg("-s").arg("-v").arg("--suppress-prompt").arg(&conf).output() else {
+            return;
+        };
+        let effective = String::from_utf8_lossy(&testparm.stdout).to_string();
+        if !effective.contains("dos filetimes") {
+            return;
+        }
+        for key in ["dos filetimes", "store dos attributes", "map archive", "dos filemode"] {
+            let value = effective
+                .lines()
+                .filter_map(|l| l.trim().strip_prefix(key).and_then(|r| r.trim().strip_prefix('=')))
+                .next()
+                .unwrap_or_else(|| panic!("{key} in {effective}"));
+            assert_eq!(value.trim(), "No", "{key} is on for the share:\n{effective}");
+        }
+    }
 }
