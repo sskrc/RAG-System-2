@@ -448,6 +448,35 @@ fn mcp_identity() -> Result<Option<(u32, u32)>, String> {
     Ok(Some((uid, gid)))
 }
 
+/// What runs in the server's own mount and IPC namespaces, as root, before
+/// [`MCP_USER`] is taken on (SE-41): a `/dev` that holds only the nodes every
+/// tool opens (null, zero, full, random, urandom, tty), the links for the
+/// descriptors, and a `/dev/shm` of its own, put together in a tmpfs and moved
+/// over the container's. The setup attaches the GPU with its nodes open to
+/// every uid (`/dev/dri`, `/dev/nvidia*`, `/dev/kfd`), which the lack of groups
+/// (`--clear-groups`) does not close, and the GPU is the AI services' too. This
+/// is `PrivateDevices=yes` of rag-convert@ and the converters' own `/dev`
+/// (converter_sandbox.rs, SE-40); `exec "$@"` is the `setpriv` that follows.
+/// A failure of any step ends the shell (`set -e`): the server does not start
+/// in the container's `/dev`.
+const STDIO_PRIVATE_DEV: &str = r#"set -eu
+holder=$(mktemp -d /run/rag-mcp-dev.XXXXXX)
+mount -t tmpfs -o mode=0755,nosuid,noexec,size=64k,nr_inodes=64 tmpfs "$holder"
+for node in null zero full random urandom tty; do
+    [ -e "/dev/$node" ] || continue
+    : > "$holder/$node"
+    mount --bind "/dev/$node" "$holder/$node"
+done
+ln -s /proc/self/fd "$holder/fd"
+ln -s /proc/self/fd/0 "$holder/stdin"
+ln -s /proc/self/fd/1 "$holder/stdout"
+ln -s /proc/self/fd/2 "$holder/stderr"
+mkdir -m 1777 "$holder/shm"
+mount -t tmpfs -o mode=1777,nosuid,nodev,noexec,size=128m tmpfs "$holder/shm"
+mount --move "$holder" /dev
+rmdir "$holder"
+exec "$@""#;
+
 /// The command line that starts a stdio MCP server with only
 /// `STDIO_KEPT_ENV` and the definition's own `env`
 /// (security-review-2026-10-06.md SR-69). rust-mcp-transport adds the `env`
@@ -465,7 +494,9 @@ fn mcp_identity() -> Result<Option<(u32, u32)>, String> {
 /// still in its `/proc/<pid>/environ`, which any process of that user could
 /// read in the moment before the server was started (security-review-2026-10-10.md
 /// SD-64). `setpriv` drops to [`MCP_USER`]: no other groups, no new
-/// privileges, its own home (SC-60).
+/// privileges, its own home (SC-60). Between them, `unshare` gives the server
+/// a mount namespace and an IPC namespace of its own, and a `/dev` without the
+/// GPU's nodes ([`STDIO_PRIVATE_DEV`], SE-41).
 fn stdio_launch(spec: &McpServerSpec) -> Result<(String, Vec<String>), String> {
     stdio_launch_taking_out(spec, crate::common::env::environment_names())
 }
@@ -490,6 +521,15 @@ fn stdio_launch_taking_out(spec: &McpServerSpec, mut names: Vec<String>) -> Resu
         args.push("--".to_string());
         args.push(format!("HOME={MCP_HOME}"));
         args.extend([
+            found("/usr/bin/unshare", "unshare").to_string(),
+            "--mount".to_string(),
+            "--ipc".to_string(),
+            "--propagation=private".to_string(),
+            "--".to_string(),
+            found("/bin/sh", "sh").to_string(),
+            "-c".to_string(),
+            STDIO_PRIVATE_DEV.to_string(),
+            "rag-mcp-dev".to_string(),
             found("/usr/bin/setpriv", "setpriv").to_string(),
             format!("--reuid={uid}"),
             format!("--regid={gid}"),
@@ -1842,6 +1882,87 @@ mod stdio_env_tests {
         // the backend opens is close-on-exec (Rust's default), and the
         // transport has no way to close the rest.
         assert_eq!(lines[5].trim(), "0 1 2", "descriptors: {printed}");
+    }
+
+    /// SE-41: as root, a stdio server has a `/dev` of its own, which holds
+    /// only what every tool needs (null, zero, full, random, urandom, tty,
+    /// the links for the descriptors, and a `/dev/shm` that is its alone), not
+    /// the GPU's nodes (`/dev/dri`, `/dev/nvidia*`, `/dev/kfd`) that the setup
+    /// makes world-writable and that the user's lack of groups does not
+    /// close, nor the rest of the container's; and it is in mount and IPC
+    /// namespaces of its own, which go with it. (As `PrivateDevices=yes` of
+    /// rag-convert@.)
+    #[test]
+    fn a_stdio_server_has_a_dev_of_its_own() {
+        // SAFETY: no arguments.
+        if unsafe { libc::geteuid() } != 0 {
+            return;
+        }
+        let host: Vec<String> = std::fs::read_dir("/dev").unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().to_string()).collect();
+        // What a GPU, the FUSE device and the console are, if this container has them.
+        let not_for_everyone: Vec<&str> =
+            ["dri", "kfd", "nvidia0", "nvidiactl", "nvidia-uvm", "nvidia-modeset", "fuse", "console", "ptmx", "pts", "mapper", "zfs"]
+                .into_iter()
+                .filter(|name| host.iter().any(|have| have == name))
+                .collect();
+        assert!(!not_for_everyone.is_empty(), "this container has none of the devices to look for: {host:?}");
+        let marker = format!("rag-se41-{}", uuid::Uuid::new_v4());
+        let spec = McpServerSpec::from_value(
+            "probe",
+            &json!({"command": "/bin/sh", "args": ["-c", format!(
+                "ls -A1 /dev; echo ---; readlink /proc/self/ns/mnt /proc/self/ns/ipc; echo ---; \
+                 test \"$(head -c 8 /dev/urandom | wc -c)\" = 8 && echo urandom-ok; \
+                 test \"$(head -c 8 /dev/zero | wc -c)\" = 8 && echo zero-ok; \
+                 printf x > /dev/null && echo null-ok; \
+                 test \"$(readlink /dev/stdout)\" = /proc/self/fd/1 && echo links-ok; \
+                 printf kept > /dev/shm/{marker} && echo shm-ok; \
+                 ls /dev/fd > /dev/null && echo fd-ok; \
+                 test ! -e /dev/nvidia0 && test ! -e /dev/dri && test ! -e /dev/fuse && echo no-gpu-ok"
+            )]}),
+        )
+        .unwrap();
+        let (command, args) = stdio_launch(&spec).unwrap();
+        let output = std::process::Command::new(&command).args(&args).output().unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let printed = String::from_utf8_lossy(&output.stdout).to_string();
+        let parts: Vec<&str> = printed.split("---\n").collect();
+        assert_eq!(parts.len(), 3, "{printed}");
+        let names: Vec<&str> = parts[0].lines().collect();
+        let allowed = ["null", "zero", "full", "random", "urandom", "tty", "fd", "stdin", "stdout", "stderr", "shm"];
+        for name in &names {
+            assert!(allowed.contains(name), "{name} is in a server's /dev: {names:?}");
+        }
+        for name in ["null", "zero", "urandom", "shm"] {
+            assert!(names.contains(&name), "{name} is missing from {names:?}");
+        }
+        for name in &not_for_everyone {
+            assert!(!names.contains(name), "{name} is in a server's /dev: {names:?}");
+        }
+        for worked in ["urandom-ok", "zero-ok", "null-ok", "links-ok", "shm-ok", "fd-ok", "no-gpu-ok"] {
+            assert!(parts[2].lines().any(|line| line == worked), "{worked} in {printed}");
+        }
+        // Its own mounts and IPC, not the backend's.
+        let (mine_mnt, mine_ipc) =
+            (std::fs::read_link("/proc/self/ns/mnt").unwrap().to_string_lossy().to_string(), std::fs::read_link("/proc/self/ns/ipc").unwrap().to_string_lossy().to_string());
+        let spaces: Vec<&str> = parts[1].lines().collect();
+        assert_eq!(spaces.len(), 2, "{printed}");
+        assert_ne!(spaces[0], mine_mnt, "the mount namespace is the backend's");
+        assert_ne!(spaces[1], mine_ipc, "the IPC namespace is the backend's");
+        // What it keeps in /dev/shm is its own: the host's does not have it.
+        assert!(!std::path::Path::new("/dev/shm").join(&marker).exists(), "/dev/shm is the container's");
+        // The host's own /dev is as it was, and nothing is left of the place
+        // the server's was put together in.
+        assert!(not_for_everyone.iter().all(|name| std::path::Path::new("/dev").join(name).exists()));
+        // (Another test's server may be putting its own together as this one
+        // looks: wait for those to be done.)
+        let left = || -> Vec<_> { std::fs::read_dir("/run").unwrap().flatten().filter(|entry| entry.file_name().to_string_lossy().starts_with("rag-mcp-dev.")).collect() };
+        for _ in 0..50 {
+            if left().is_empty() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        assert!(left().is_empty(), "left in /run: {:?}", left());
     }
 
     /// SD-64: as root, the environment is emptied before the user changes:

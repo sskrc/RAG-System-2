@@ -20,9 +20,9 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 | high | 0 | — |
 | medium | 1 | 確定。人物の名前の可視性、チャットの Mermaid の外部画像 |
 | low | 4 | 確定。共有とパスの漏れ、資材の参照、ビューアの解析 3 件 (EAGLE・KiCad・VCD) |
-| 要確認 | 38 | needs_validation。深刻度は付けていない |
+| 要確認 | 37 | needs_validation。深刻度は付けていない |
 
-未修正は 43 件。ほかに、反証したもの 2 件がある (末尾の節)。
+未修正は 42 件。ほかに、反証したもの 2 件がある (末尾の節)。
 
 確定は、サンドボックスで判定の式・SQL・ビューアの解析関数を動かして、起きることを観測したものだけ。
 手掛かり (needs_validation) は深刻度を付けていない。ソースでは欠陥と読めるが、決め手が手元の外 (Rust の実行・配備の設定・ブラウザ・上流の挙動) にあるもの。
@@ -198,16 +198,6 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
   - rag-ai のユニットのどれか (PIL・OpenCV・onnxruntime・torch・yomitoku・whisper.cpp) が細工ファイルで任意コード実行に至ることが前提で、これはソースからは示せない (セットアップ自身の脅威モデル async-setup.sh:4816-4817 と SD-61 は想定している)。
   - systemd 257 以上が描いたユニット (ユニットごとのマウント名前空間と ProtectProc=invisible の /proc、SystemCallFilter=@system-service、RestrictNamespaces=yes) のもとで、rag-face.service の中のプロセスが rag-llama-embedding.service の主プロセスにシグナルを送り、RestartSec=5 より先に 127.0.0.1:6900 を取れることは観測していない。
   - 本物の llama-server (b10087) が落ちたあとの再起動の失敗の仕方 (EADDRINUSE で終わり、Restart=always で 5 秒ごとに起動し直し続けるか) と、そのときにバックエンドと索引ワーカーが成り代わった相手の応答を採り続けることは、実機のバイナリでしか確かめられない。
-
-### SE-41 stdio MCP サーバーは setpriv で rag-mcp に降りるだけで /dev を私有にせず、セットアップが 0666 で付けた GPU ノードを開ける権限が残る
-
-- 領域: 同じ機械の上の分離
-- 経路: `apps/backend-rs/src/ai_chat/tools.rs:1043` → `async-setup.sh:568`
-- 根: mcp.rs の stdio_launch_taking_out (474-506 行、setpriv の引数は 488-499 行) は uid・gid・補助グループと NO_NEW_PRIVS を替えるだけで、/dev を私有にしない (マウント名前空間・PrivateDevices・デバイスの許可表のどれも無い)。
-- 決め手 (手元で確かめられなかったこと):
-  - 配備したコンテナで rag-mcp (補助グループなし) から GPU ノード (/dev/dri/*・CDI の /dev/nvidia*) の権限が実際にあるかは、LXD の版と CDI の扱い次第で、ソースからは確定しない。
-  - GPU に届いたときに他の利用者のデータやホストの権限に届くか (別のコンテキストの VRAM の残りの消去、配備したドライバの版に非特権から届く欠陥) は、ソースの外の事実
-  - 配備先で stdio の MCP サーバーが設定されているか (AI_MCP_CONFIG_JSON / AI_MCP_CONFIG_PATH。
 
 ### SE-42 AI 編集・削除のバックアップの置き場が、object プールの無い構成では /tmp の決まった名前になり、root が持ち主も symlink も確かめずにそこへ書き込み・追記・削除する (SR-46・SC-21 と同じ根本原因の、直っていない箇所)
 
