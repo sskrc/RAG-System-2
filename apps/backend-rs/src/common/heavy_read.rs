@@ -66,9 +66,46 @@ pub struct Requester {
     /// The client address (an IPv6 one cut to its /64: a visitor owns the
     /// whole range, so a fresh address in it is not a fresh requester).
     source: String,
-    /// The token of the public share the request came in through.
-    share: Option<String>,
+    /// The public share the request came in through.
+    share: Option<ShareKey>,
 }
+
+/// The key a share is counted under. The layer sets it from the path as it
+/// was written, before any handler has looked the share up; the lookup then
+/// sets it to the token the share is stored under ([`settle_share`]). A path
+/// can spell one token in many ways (`%30` for `0`), and the stored token is
+/// the one thing they have in common. The cell is shared by every clone of
+/// the requester, so the rest of the request counts under the stored token.
+#[derive(Clone, Default)]
+struct ShareKey(Arc<Mutex<String>>);
+
+impl ShareKey {
+    fn new(token: &str) -> Self {
+        Self(Arc::new(Mutex::new(token.to_string())))
+    }
+
+    fn get(&self) -> String {
+        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+    }
+
+    fn set(&self, token: &str) {
+        *self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = token.to_string();
+    }
+}
+
+impl std::fmt::Debug for ShareKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.get().fmt(f)
+    }
+}
+
+impl PartialEq for ShareKey {
+    fn eq(&self, other: &Self) -> bool {
+        self.get() == other.get()
+    }
+}
+
+impl Eq for ShareKey {}
 
 impl Requester {
     pub fn from_address(address: &str) -> Self {
@@ -76,9 +113,20 @@ impl Requester {
     }
 
     pub fn in_share(mut self, token: &str) -> Self {
-        self.share = Some(token.to_string());
+        self.share = Some(ShareKey::new(token));
         self
     }
+}
+
+/// Count the request being served under `token`, the token a share is stored
+/// under, in place of the spelling its path used. Called by what looks a
+/// public share up; outside a share route it does nothing.
+pub fn settle_share(token: &str) {
+    let _ = REQUESTER.try_with(|requester| {
+        if let Some(key) = &requester.share {
+            key.set(token);
+        }
+    });
 }
 
 pub(crate) fn source_key(address: &str) -> String {
@@ -142,16 +190,24 @@ impl Gate {
         if held.sources.get(&requester.source).copied().unwrap_or(0) >= self.per_source {
             return None;
         }
-        if let Some(share) = &requester.share {
+        // The key as it stands now, kept with the claim: the share is given
+        // back under the key it was counted under.
+        let share = requester.share.as_ref().map(ShareKey::get);
+        if let Some(share) = &share {
             if held.shares.get(share).copied().unwrap_or(0) >= self.per_share {
                 return None;
             }
         }
         *held.sources.entry(requester.source.clone()).or_default() += 1;
-        if let Some(share) = &requester.share {
+        if let Some(share) = &share {
             *held.shares.entry(share.clone()).or_default() += 1;
         }
-        Some(Claim { held: self.held.clone(), released: self.released.clone(), requester: requester.clone() })
+        Some(Claim {
+            held: self.held.clone(),
+            released: self.released.clone(),
+            source: requester.source.clone(),
+            share,
+        })
     }
 }
 
@@ -159,7 +215,8 @@ impl Gate {
 struct Claim {
     held: Arc<Mutex<Held>>,
     released: Arc<tokio::sync::Notify>,
-    requester: Requester,
+    source: String,
+    share: Option<String>,
 }
 
 impl Drop for Claim {
@@ -173,8 +230,8 @@ impl Drop for Claim {
                 }
             }
         }
-        release(&mut held.sources, &self.requester.source);
-        if let Some(share) = &self.requester.share {
+        release(&mut held.sources, &self.source);
+        if let Some(share) = &self.share {
             release(&mut held.shares, share);
         }
         drop(held);
@@ -569,6 +626,77 @@ mod tests {
         };
         assert_eq!(ask("/api/v1/public/shares/abc/x").await, format!("{:?}", requester("10.2.2.2").in_share("abc")));
         assert_eq!(ask("/api/v1/other").await, format!("{:?}", requester("10.2.2.2")));
+    }
+
+    /// SE-68: the layer keys the share by the path as written; the lookup of
+    /// the share settles the key to the stored token, so the spellings of one
+    /// token are one share to the gate.
+    #[tokio::test]
+    async fn a_share_spelled_with_percent_signs_is_counted_as_the_stored_token() {
+        use tower::ServiceExt;
+        let router = axum::Router::new()
+            .route(
+                "/api/v1/public/shares/:token/x",
+                axum::routing::get(|axum::extract::Path(token): axum::extract::Path<String>| async move {
+                    // What a handler does once it has the share the path names.
+                    settle_share(&token);
+                    format!("{:?}", current_requester())
+                }),
+            )
+            .layer(axum::middleware::from_fn(share_requester_scope));
+        let ask = |path: &'static str| {
+            let router = router.clone();
+            with_requester(requester("10.2.2.2"), async move {
+                let request = axum::http::Request::get(path).body(axum::body::Body::empty()).unwrap();
+                let response = router.oneshot(request).await.unwrap();
+                let body = axum::body::to_bytes(response.into_body(), 1024).await.unwrap();
+                String::from_utf8(body.to_vec()).unwrap()
+            })
+        };
+        let plain = format!("{:?}", requester("10.2.2.2").in_share("abc0"));
+        assert_eq!(ask("/api/v1/public/shares/abc0/x").await, plain);
+        assert_eq!(ask("/api/v1/public/shares/abc%30/x").await, plain);
+    }
+
+    /// Two addresses writing one share two ways still hold one share's limit.
+    #[tokio::test]
+    async fn spellings_of_one_share_hold_one_limit() {
+        let gate = read_gate(4, 2);
+        let wait = Duration::from_millis(50);
+        let settled = |address: &str, spelled: &str| {
+            let requester = requester(address).in_share(spelled);
+            // The share found for either spelling is stored as "tok0".
+            let key = requester.share.clone().unwrap();
+            key.set("tok0");
+            requester
+        };
+        let mut held = Vec::new();
+        for (address, spelled) in [("192.0.2.1", "tok0"), ("192.0.2.2", "tok%30"), ("192.0.2.3", "tok0")] {
+            held.push(enter_within(&gate, &settled(address, spelled), wait).await);
+        }
+        assert!(held.iter().all(Option::is_some));
+        assert!(
+            enter_within(&gate, &settled("192.0.2.4", "tok%30"), wait).await.is_none(),
+            "the share holds its limit whatever the spelling"
+        );
+        // Given back under the key it was counted under, whatever the key
+        // became since.
+        drop(held);
+        assert!(gate.held.lock().unwrap().shares.is_empty());
+        assert!(gate.held.lock().unwrap().sources.is_empty());
+    }
+
+    /// A claim taken under one key is given back under that one even when the
+    /// request is settled to another afterwards.
+    #[tokio::test]
+    async fn a_claim_is_given_back_under_the_key_it_was_counted_under() {
+        let gate = read_gate(4, 2);
+        let who = requester("192.0.2.9").in_share("tok%30");
+        let claim = gate.claim(&who).unwrap();
+        who.share.as_ref().unwrap().set("tok0");
+        drop(claim);
+        assert!(gate.held.lock().unwrap().shares.is_empty());
+        assert!(gate.held.lock().unwrap().sources.is_empty());
     }
 
     #[test]

@@ -986,6 +986,9 @@ pub(crate) fn load_public_share_record(
         .get_share(token)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .ok_or((StatusCode::NOT_FOUND, "Share not found".to_string()))?;
+    // The heavy-read gate counts the share by this token, the one it is
+    // stored under, not by how the path spelled it (SE-68).
+    crate::common::heavy_read::settle_share(&share.token);
     // A link acts as the account that made it. One whose creator the identity
     // provider no longer has is not served, whatever it was set to allow
     // (security-review-2026-10-10.md SD-43).
@@ -7467,5 +7470,68 @@ mod public_upload_revalidation_tests {
         assert_eq!(status, StatusCode::NOT_FOUND);
         assert_eq!(lookup(&state, sub, "doc.txt"), None);
         let _ = std::fs::remove_dir_all(&pool);
+    }
+}
+
+/// security-review-2026-10-12.md SE-68: the heavy-read gate counts a share
+/// by the token the share is stored under, not by the way the request spelled
+/// it in the path.
+#[cfg(test)]
+mod share_gate_key_tests {
+    use super::*;
+    use crate::api::test_support::test_state;
+    use crate::common::heavy_read::{current_requester, with_requester, Requester};
+
+    const TOKEN: &str = "0123456789abcdef0123456789abcd0a";
+
+    fn seed() -> Arc<ApiState> {
+        let state = test_state();
+        state
+            .metadata
+            .create_share(Share {
+                token: TOKEN.to_string(),
+                inode_id: Some(crate::common::metadata::ROOT_INODE),
+                password_hash: None,
+                expires_at: None,
+                created_at: 0,
+                created_by: 1000,
+                allow_write: false,
+                allow_photo_mode: false,
+                photo_album_id: None,
+            })
+            .unwrap();
+        state
+    }
+
+    /// The requester a handler holds after it resolved the share the path
+    /// named, the layer having keyed it by `spelled`.
+    async fn requester_after_lookup(state: &Arc<ApiState>, spelled: &str, token: &str) -> Requester {
+        with_requester(Requester::from_address("192.0.2.1").in_share(spelled), async {
+            let _ = load_public_share_record(state, token, None);
+            current_requester()
+        })
+        .await
+    }
+
+    #[tokio::test]
+    async fn two_spellings_of_one_share_are_one_key_in_the_gate() {
+        let state = seed();
+        // "%30" is "0": axum hands the handler the second, and the layer saw
+        // the first.
+        let spelled = TOKEN.replace("0a", "%30a");
+        assert_ne!(spelled, TOKEN);
+        let plain = requester_after_lookup(&state, TOKEN, TOKEN).await;
+        let escaped = requester_after_lookup(&state, &spelled, TOKEN).await;
+        assert_eq!(escaped, plain);
+        assert_eq!(escaped, Requester::from_address("192.0.2.1").in_share(TOKEN));
+    }
+
+    /// A path that names no share keeps what the layer saw: nothing counts
+    /// against a share that is not there, since nothing is served.
+    #[tokio::test]
+    async fn a_token_that_names_no_share_does_not_change_the_key() {
+        let state = seed();
+        let kept = requester_after_lookup(&state, "nothing%30here", "nothing0here").await;
+        assert_eq!(kept, Requester::from_address("192.0.2.1").in_share("nothing%30here"));
     }
 }
