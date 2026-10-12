@@ -545,27 +545,33 @@ pub(crate) use crate::common::directory_accounts::directory_uid_allowed;
 #[cfg(test)]
 use crate::common::directory_accounts::directory_uid_allowed_from;
 
-/// The host uid an OIDC login with `username` (preferred_username) becomes.
+/// The host uid an OIDC login with `username` (preferred_username) becomes:
+/// the directory account of exactly that name (SE-12), through
+/// `directory_uid_for_name`.
 fn host_uid_for_login(username: &str) -> Result<u32, (StatusCode, String)> {
-    let Some(user) = users::get_user_by_name(username) else {
-        return Err((
+    use crate::common::directory_accounts::{directory_uid_for_name, NameRefusal};
+    directory_uid_for_name(username).map_err(|refusal| match refusal {
+        NameRefusal::Malformed => {
+            tracing::warn!(username = ?username, "refused a login whose name has @, a backslash or a control character");
+            (StatusCode::FORBIDDEN, "The user name is not a plain account name.".to_string())
+        }
+        NameRefusal::NotFound => (
             StatusCode::FORBIDDEN,
             format!("User '{}' is not registered on the host system.", username),
-        ));
-    };
-    let uid = user.uid();
-    if !directory_uid_allowed(uid) {
-        tracing::warn!(
-            username,
-            uid,
-            "refused a login whose name is a local or system account, not a directory one"
-        );
-        return Err((
-            StatusCode::FORBIDDEN,
-            format!("User '{}' is not a directory account.", username),
-        ));
-    }
-    Ok(uid)
+        ),
+        NameRefusal::OtherAccount => {
+            tracing::warn!(username, "refused a login whose name the host resolves to an account of another name");
+            (StatusCode::FORBIDDEN, format!("User '{}' is not the host's account of that name.", username))
+        }
+        NameRefusal::NotDirectory(uid) => {
+            tracing::warn!(
+                username,
+                uid,
+                "refused a login whose name is a local or system account, not a directory one"
+            );
+            (StatusCode::FORBIDDEN, format!("User '{}' is not a directory account.", username))
+        }
+    })
 }
 
 fn sanitize_return_to(value: Option<&str>) -> String {
@@ -1511,6 +1517,12 @@ mod tests {
         }
         let (status, _) = host_uid_for_login("no-such-user-sr8").unwrap_err();
         assert_eq!(status, StatusCode::FORBIDDEN);
+        // SE-12: a name sssd would split (`name@domain`) never reaches NSS.
+        for split in ["root@authentik", "authentik\\root", "root\n"] {
+            let (status, message) = host_uid_for_login(split).unwrap_err();
+            assert_eq!(status, StatusCode::FORBIDDEN, "{split:?}");
+            assert!(message.contains("not a plain account name"), "{split:?}: {message}");
+        }
     }
 
     /// SR-10: an https APP_PUBLIC_URL makes the cookies Secure whatever

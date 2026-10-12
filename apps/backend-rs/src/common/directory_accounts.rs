@@ -62,6 +62,70 @@ pub(crate) fn directory_uid_allowed_from(uid: u32, start: u32) -> bool {
         && !matches!(uid, 65_534 | 65_535 | 4_294_967_294 | u32::MAX)
 }
 
+/// Why a name did not become a directory account's uid.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NameRefusal {
+    /// Empty, or it holds `@`, `\\` or a control character: a form that
+    /// sssd's `re_expression` or a bind's DN would read as another name.
+    Malformed,
+    /// NSS has no account by this name.
+    NotFound,
+    /// NSS answered, but with an account of another name: the lookup went
+    /// through an alias (`name@domain` read as `name`).
+    OtherAccount,
+    /// The account is not one of the directory's (SR-8), whose uid is kept.
+    NotDirectory(u32),
+}
+
+/// What an NSS lookup by name returns: the account's own name, and its uid.
+pub(crate) struct NssName {
+    pub name: Vec<u8>,
+    pub uid: u32,
+}
+
+/// Whether a name may be put to NSS at all (security-review-2026-10-12.md
+/// SE-12). `@` and `\\` are what sssd splits a `name@domain` or
+/// `DOMAIN\\name` on; a control character (NUL included) has no place in a
+/// login name.
+pub fn login_name_is_plain(name: &str) -> bool {
+    !name.is_empty() && !name.chars().any(|c| c == '@' || c == '\\' || c.is_control())
+}
+
+/// The uid of the directory account called `name`, the one place a name the
+/// identity provider or the directory vouched for becomes a uid (OIDC login,
+/// the WebDAV Basic login, the SMB password sync).
+///
+/// NSS is asked the name, and what it answers is taken only when it is the
+/// same account: its own name equals `name` byte for byte. sssd reads
+/// `victim@authentik` as `victim` (its default `re_expression`), so a user
+/// the IdP calls `victim@authentik` would otherwise be logged in as
+/// `victim`, an administrator included (SE-12). The range check (SR-8) comes
+/// last.
+pub fn directory_uid_for_name(name: &str) -> Result<u32, NameRefusal> {
+    directory_uid_for_name_from(name, directory_uid_start(), |asked| {
+        use std::os::unix::ffi::OsStrExt;
+        users::get_user_by_name(asked).map(|user| NssName { name: user.name().as_bytes().to_vec(), uid: user.uid() })
+    })
+}
+
+pub(crate) fn directory_uid_for_name_from(
+    name: &str,
+    start: u32,
+    lookup: impl FnOnce(&str) -> Option<NssName>,
+) -> Result<u32, NameRefusal> {
+    if !login_name_is_plain(name) {
+        return Err(NameRefusal::Malformed);
+    }
+    let account = lookup(name).ok_or(NameRefusal::NotFound)?;
+    if account.name != name.as_bytes() {
+        return Err(NameRefusal::OtherAccount);
+    }
+    if !directory_uid_allowed_from(account.uid, start) {
+        return Err(NameRefusal::NotDirectory(account.uid));
+    }
+    Ok(account.uid)
+}
+
 /// How long what the directory said, about an account or about itself, is kept.
 /// An account taken away at the identity provider stops being served this
 /// long after sssd stops knowing it.
@@ -279,6 +343,60 @@ mod tests {
         assert!(directory.departed(&[20_002, 20_004]).is_empty(), "with nothing to ask, none found means silent");
         assert_eq!(directory.departed(&[20_001, 20_002]), vec![20_002]);
         assert!(directory.departed(&[]).is_empty());
+    }
+
+    /// SE-12: a name becomes a uid only when NSS answers with the account of
+    /// that very name; an alias (`name@domain` read as `name`), a name with
+    /// `@`, `\\` or a control character, and a name that lands outside the
+    /// directory's range are refused.
+    #[test]
+    fn a_name_becomes_a_uid_only_for_the_account_of_that_name() {
+        // An sssd with its default re_expression: `victim@authentik` and
+        // `victim` are both answered with the account `victim`.
+        let sssd = |asked: &str| {
+            let short = asked.split('@').next().unwrap_or(asked);
+            match short {
+                "victim" => Some(NssName { name: b"victim".to_vec(), uid: 10_005 }),
+                "root" => Some(NssName { name: b"root".to_vec(), uid: 0 }),
+                _ => None,
+            }
+        };
+        let from = |name: &str| directory_uid_for_name_from(name, 10_000, sssd);
+        assert_eq!(from("victim"), Ok(10_005));
+        assert_eq!(from("victim@authentik"), Err(NameRefusal::Malformed));
+        assert_eq!(from("authentik\\victim"), Err(NameRefusal::Malformed));
+        assert_eq!(from("vic\ttim"), Err(NameRefusal::Malformed));
+        assert_eq!(from("victim\0"), Err(NameRefusal::Malformed));
+        assert_eq!(from(""), Err(NameRefusal::Malformed));
+        assert_eq!(from("nobody-here"), Err(NameRefusal::NotFound));
+        assert_eq!(from("root"), Err(NameRefusal::NotDirectory(0)));
+
+        // The same alias with the `@` gone: a lookup that answers with an
+        // account of another name (case, trailing space) is refused too.
+        let alias = |_: &str| Some(NssName { name: b"victim".to_vec(), uid: 10_005 });
+        for asked in ["Victim", "victim ", "VICTIM", "vict"] {
+            assert_eq!(directory_uid_for_name_from(asked, 10_000, alias), Err(NameRefusal::OtherAccount), "{asked:?}");
+        }
+        assert_eq!(directory_uid_for_name_from("victim", 10_000, alias), Ok(10_005));
+        // A name that is not valid UTF-8 on the host's side never equals the
+        // one asked.
+        let odd = |_: &str| Some(NssName { name: vec![0xff, 0xfe], uid: 10_005 });
+        assert_eq!(directory_uid_for_name_from("victim", 10_000, odd), Err(NameRefusal::OtherAccount));
+        // Through the real NSS.
+        assert_eq!(directory_uid_for_name("root"), Err(NameRefusal::NotDirectory(0)));
+        assert_eq!(directory_uid_for_name("root@authentik"), Err(NameRefusal::Malformed));
+        assert_eq!(directory_uid_for_name("no-such-user-se12"), Err(NameRefusal::NotFound));
+    }
+
+    /// SE-12: the setup reads a name whole (no `name@domain` split) in the
+    /// sssd domain, the layer under the name check of the code.
+    #[test]
+    fn the_setup_keeps_sssd_from_splitting_names() {
+        let setup = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../async-setup.sh")).unwrap();
+        assert!(
+            setup.contains("\nre_expression = ^(?P<name>.+)$\n"),
+            "the sssd domain section of async-setup.sh does not set re_expression"
+        );
     }
 
     /// The setup refuses a start that would let the directory reach the

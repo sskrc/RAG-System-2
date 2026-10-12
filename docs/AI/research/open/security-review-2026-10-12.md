@@ -20,9 +20,9 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 | high | 0 | — |
 | medium | 3 | 確定。人物の名前の可視性、書き込みの共有とハードリンク、チャットの Mermaid の外部画像 |
 | low | 8 | 確定。共有とパスの漏れ、Samba の passdb、資材の参照、ビューアの解析 3 件 (EAGLE・KiCad・VCD) |
-| 要確認 | 68 | needs_validation。深刻度は付けていない |
+| 要確認 | 67 | needs_validation。深刻度は付けていない |
 
-未修正は 79 件。ほかに、反証したもの 2 件と、検証できなかった候補 1 件がある (末尾の節)。
+未修正は 78 件。ほかに、反証したもの 2 件と、検証できなかった候補 1 件がある (末尾の節)。
 
 確定は、サンドボックスで判定の式・SQL・ビューアの解析関数を動かして、起きることを観測したものだけ。
 手掛かり (needs_validation) は深刻度を付けていない。ソースでは欠陥と読めるが、決め手が手元の外 (Rust の実行・配備の設定・ブラウザ・上流の挙動) にあるもの。
@@ -158,16 +158,6 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 
 深刻度は付けていない。ソースの上では欠陥と読めるが、決め手が手元の外 (Rust の実行・配備の設定・ブラウザ・上流の挙動) にあるもの。優先度の高い順に並べた。
 確かめ方の全文は実行の出力の `NEEDS-VALIDATION.md` (同じ順の N 番号) にある。
-
-### SE-12 OIDC ログインの名前→uid の対応が sssd の「名前@ドメイン」の分解を通り、別の利用者 (管理者を含む) の uid でセッションが発行されうる
-
-- 領域: 認証・身元
-- 経路: `apps/backend-rs/src/api/auth.rs:963` → `apps/backend-rs/src/api/mod.rs:125`
-- 根: host_uid_for_login (apps/backend-rs/src/api/auth.rs:549-569) が、NSS の名前解決の結果を利用者の一意の識別子として扱い、返ってきた pw_name と要求した名前の完全一致を確かめない。
-- 決め手 (手元で確かめられなかったこと):
-  - Authentik で管理者でない者が '<相手の名前>@<SSSD_DOMAIN>' という username を持てるか (System の設定の利用者によるユーザー名の変更、ブランドの登録フロー、外部ソースからの username の写し、RBAC で委任された利用者の作成・変更) は、リポジトリから見えない。
-  - コンテナ (LXD_IMAGE=ubuntu:26.04) の sssd が、use_fully_qualified_names = False・re_expression 未設定の ldap ドメインで getpwnam('<name>@authentik') に <name> の passwd を返すことは、ホストの sssd 2.9.4 の man page の既定からの推論であり、稼働中の NSS では確かめていない。
-  - Rust の実行 (cargo build/test) はこの実行で承認されておらず、host_uid_for_login と authenticate_with_ldap を実際の NSS に対して呼べない
 
 ### SE-13 WebDAV Basic ログインと SMB パスワード同期が、LDAP bind で証明した利用者と、NSS (SSSD) と smbpasswd が名前から解決するアカウントを突き合わせていない
 

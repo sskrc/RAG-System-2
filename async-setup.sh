@@ -2981,6 +2981,10 @@ ldap_group_member = member
 ldap_group_gid_number = gidNumber
 ldap_id_mapping = False
 use_fully_qualified_names = False
+# 名前を丸ごと名前として読む。既定の式 (名前@ドメイン を分ける) のままだと、
+# `victim@authentik` を引いた getpwnam が victim の項目を返し、IdP 上の別の
+# 利用者が victim として入れる (security-review-2026-10-12.md SE-12)。
+re_expression = ^(?P<name>.+)$
 enumerate = False
 cache_credentials = false
 entry_cache_timeout = 0
