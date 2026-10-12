@@ -19,6 +19,7 @@ use tokio::fs::File;
 
 use super::util::{check_visible, check_writable, extract_uid};
 use crate::common::inode::{Acl, FileKind, Inode};
+use crate::common::metadata::{RemoveDirOutcome, RenameOutcome, UnlinkOutcome};
 use serde::{Deserialize, Serialize};
 use tokio_util::io::ReaderStream;
 use zip::write::SimpleFileOptions;
@@ -3574,8 +3575,10 @@ pub async fn create_directory(
                 Ok(None) => {}
                 Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
             }
-            if let Err(e) = delete_name(&state, payload.parent_id, payload.name.clone()).await {
-                return (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to overwrite: {e}"))
+            if let Err(e) =
+                delete_name(&state, payload.parent_id, payload.name.clone(), existing_ino).await
+            {
+                return (delete_failure_status(&e), format!("Failed to overwrite: {e}"))
                     .into_response();
             }
         } else {
@@ -4006,14 +4009,19 @@ pub async fn delete_file(
     }
 
     if let Err(e) = delete_and_announce(&state, &inode, uid, gid, "Delete").await {
-        return (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("Failed to delete: {}", e),
-        )
-            .into_response();
+        return (delete_failure_status(&e), format!("Failed to delete: {}", e)).into_response();
     }
 
     (StatusCode::OK, "Deleted").into_response()
+}
+
+/// The status a failed `delete_and_announce` / `delete_name` answers with.
+pub(crate) fn delete_failure_status(error: &str) -> StatusCode {
+    if error == NAME_CHANGED {
+        StatusCode::CONFLICT
+    } else {
+        StatusCode::INTERNAL_SERVER_ERROR
+    }
 }
 
 /// A delete and everything that follows it, for the Web, WebDAV and the AI
@@ -4029,7 +4037,7 @@ pub(crate) async fn delete_and_announce(
     action: &str,
 ) -> Result<(), String> {
     if inode.parent_id != 0 {
-        delete_name(state, inode.parent_id, inode.name.clone()).await?;
+        delete_name(state, inode.parent_id, inode.name.clone(), inode.id).await?;
         crate::vfs::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, inode.parent_id);
     } else {
         state.metadata.remove_inode_data(inode.id).map_err(|e| e.to_string())?;
@@ -4056,40 +4064,84 @@ pub(crate) async fn delete_and_announce(
     Ok(())
 }
 
+/// What `delete_name` answers when the name no longer points at the inode the
+/// caller authorized, because a move put another one under it (SE-19). The
+/// handlers answer 409 for it; nothing was removed.
+pub const NAME_CHANGED: &str = "The name now refers to something else; nothing was removed";
+
 /// Take the name `parent/name` out of the tree, and a directory's entries
 /// first (depth first): the Web's delete, and what an overwrite does to the
 /// name it replaces. The inode and its data go only when this was its last
 /// name. This used to remove each inode outright, so a hard link somewhere
 /// else (`ln`, or a local `git clone` over FUSE, which links its objects)
 /// lost its file too (PA-7). The rule is FUSE's `unlink`.
+///
+/// `expected` is the inode the caller authorized the delete for. The name is
+/// taken out only while it still points at it, and whether that was the last
+/// name is counted in the same step as the removal (SE-19): the name used to
+/// be read again here, so a move between the authorization and this made the
+/// delete empty whatever had been put under the name, and a name added to an
+/// inode meanwhile was lost with it. A name that points elsewhere is
+/// [`NAME_CHANGED`]; one that is gone already is done.
 pub fn delete_name<'a>(
     state: &'a Arc<super::ApiState>,
     parent: u64,
     name: String,
+    expected: u64,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send + 'a>> {
     Box::pin(async move {
-        let Some(ino) = state.metadata.lookup(parent, &name).map_err(|e| e.to_string())? else {
-            return Ok(());
-        };
+        match state.metadata.lookup(parent, &name).map_err(|e| e.to_string())? {
+            None => return Ok(()),
+            Some(ino) if ino != expected => return Err(NAME_CHANGED.to_string()),
+            Some(_) => {}
+        }
+        let ino = expected;
         let inode = state
             .metadata
             .get_inode(ino)
             .map_err(|e| e.to_string())?
             .ok_or("Inode not found")?;
 
-        if inode.kind == crate::common::inode::FileKind::Directory {
+        let is_directory = inode.kind == crate::common::inode::FileKind::Directory;
+        if is_directory {
             let children = state.metadata.readdir(ino).map_err(|e| e.to_string())?;
             for entry in children {
-                delete_name(state, ino, entry.name).await?;
+                // An entry that was moved since the listing is not the one
+                // to delete; if it is still here the folder is not empty
+                // below, and says so.
+                match delete_name(state, ino, entry.name, entry.ino).await {
+                    Err(error) if error == NAME_CHANGED => {}
+                    other => other?,
+                }
             }
         }
 
-        // Read before the name goes: directories have one name only.
-        let last_name = inode.kind == crate::common::inode::FileKind::Directory || inode.nlink <= 1;
-        state
-            .metadata
-            .unlink_child(parent, &name)
-            .map_err(|e| e.to_string())?;
+        let last_name = if is_directory {
+            match state
+                .metadata
+                .remove_empty_directory(parent, &name, ino)
+                .map_err(|e| e.to_string())?
+            {
+                RemoveDirOutcome::Removed => true,
+                RemoveDirOutcome::NameChanged => return Err(NAME_CHANGED.to_string()),
+                RemoveDirOutcome::NotADirectory => return Err("Not a directory".to_string()),
+                RemoveDirOutcome::NotEmpty => {
+                    return Err("The folder gained entries while it was being deleted".to_string())
+                }
+            }
+        } else {
+            match state
+                .metadata
+                .unlink_child_if(parent, &name, ino)
+                .map_err(|e| e.to_string())?
+            {
+                UnlinkOutcome::Removed { last_name } => last_name,
+                UnlinkOutcome::NameChanged => return Err(NAME_CHANGED.to_string()),
+                UnlinkOutcome::NotEmpty => {
+                    return Err("The folder gained entries while it was being deleted".to_string())
+                }
+            }
+        };
         if last_name {
             let _ = state.metadata.delete_pages_for_inode(ino);
             state
@@ -4385,15 +4437,24 @@ pub async fn rename_file(
     }
 
     let old_name = inode_arc.name.clone();
-    if let Err(e) = state
+    // Only if the name still points at the inode that was authorized above
+    // (SE-19): a move in between put another one under it.
+    match state
         .metadata
-        .rename_entry(parent_ino, &old_name, parent_ino, &new_name)
+        .rename_entry_if(parent_ino, &old_name, ino, parent_ino, &new_name, None)
     {
-        return (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("Failed to rename: {}", e),
-        )
-            .into_response();
+        Ok(RenameOutcome::Renamed { .. }) => {}
+        Ok(RenameOutcome::NameChanged) => {
+            return (StatusCode::CONFLICT, NAME_CHANGED).into_response();
+        }
+        Ok(_) => return (StatusCode::CONFLICT, "Target name already exists").into_response(),
+        Err(e) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Failed to rename: {}", e),
+            )
+                .into_response();
+        }
     }
 
     // Broadcast Event
@@ -4474,11 +4535,14 @@ pub async fn batch_move_files(
                 continue;
             }
 
-            if state
-                .metadata
-                .rename_entry(old_parent_ino, &name, dest_parent_ino, &name)
-                .is_err()
-            {
+            // Only if the name still points at the inode authorized above
+            // (SE-19).
+            if !matches!(
+                state
+                    .metadata
+                    .rename_entry_if(old_parent_ino, &name, ino, dest_parent_ino, &name, None),
+                Ok(RenameOutcome::Renamed { .. })
+            ) {
                 continue;
             }
             crate::vfs::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, old_parent_ino);
@@ -5234,14 +5298,50 @@ mod delete_name_tests {
         state.metadata.link_child(clone, "object", object.id).unwrap();
         let blob = pool.join(object.file_uuid.as_deref().unwrap());
 
-        delete_name(&state, ROOT_INODE, "repo".to_string()).await.unwrap();
+        delete_name(&state, ROOT_INODE, "repo".to_string(), repo).await.unwrap();
         assert_eq!(state.metadata.lookup(ROOT_INODE, "repo").unwrap(), None);
         assert_eq!(state.metadata.lookup(clone, "object").unwrap(), Some(object.id));
         assert_eq!(std::fs::read(&blob).unwrap(), b"git object");
 
-        delete_name(&state, clone, "object".to_string()).await.unwrap();
+        delete_name(&state, clone, "object".to_string(), object.id).await.unwrap();
         assert!(state.metadata.get_inode(object.id).unwrap().is_none());
         assert!(!blob.exists(), "the last name took the bytes");
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    /// SE-19: the delete was authorized for the folder `x` named, `a`. A
+    /// move that puts another user's folder under that name in between must
+    /// not make the delete empty it.
+    #[tokio::test]
+    async fn a_name_swapped_after_the_check_is_not_deleted() {
+        let (state, pool) = test_state_with_pool();
+        let dir = |parent: u64, name: &str, owner: u32| {
+            state
+                .metadata
+                .create_directory(parent, name, owner, owner, 0o755, Acl::default())
+                .unwrap()
+                .id
+        };
+        let source = pool.join("secret");
+        std::fs::write(&source, b"not yours").unwrap();
+        let shared = dir(ROOT_INODE, "shared", 1001);
+        let a = dir(shared, "x", 1001);
+        let theirs = dir(shared, "d", 1002);
+        let secret = state
+            .metadata
+            .import_file(theirs, "secret", &source, 1002, 1002, 0o600, Acl::default(), None)
+            .unwrap();
+        // The move the delete races with: `a` steps aside, `theirs` takes its name.
+        state.metadata.rename_entry(shared, "x", shared, "y").unwrap();
+        state.metadata.rename_entry(shared, "d", shared, "x").unwrap();
+
+        let result = delete_name(&state, shared, "x".to_string(), a).await;
+
+        assert_eq!(result, Err(NAME_CHANGED.to_string()), "the name is not the folder that was authorized");
+        assert_eq!(state.metadata.lookup(shared, "x").unwrap(), Some(theirs));
+        assert_eq!(state.metadata.lookup(theirs, "secret").unwrap(), Some(secret.id));
+        assert!(state.metadata.get_inode(secret.id).unwrap().is_some());
+        assert_eq!(state.metadata.lookup(shared, "y").unwrap(), Some(a));
         let _ = std::fs::remove_dir_all(&pool);
     }
 }

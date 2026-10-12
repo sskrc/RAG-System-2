@@ -478,6 +478,42 @@ impl MetadataStore for LocalFSBackend {
         self.lookup(parent, name)
     }
 
+    /// The kernel's own check does it: `unlinkat(AT_REMOVEDIR)` refuses a
+    /// directory that has an entry, however late the entry came. The default
+    /// would read the entries first and leave the directory to
+    /// `remove_inode_data`, which removes what is in it (SE-21).
+    fn remove_empty_directory(
+        &self,
+        parent: u64,
+        name: &str,
+        expected: u64,
+    ) -> Result<crate::common::metadata::RemoveDirOutcome, Box<dyn std::error::Error + Send + Sync>> {
+        use crate::common::metadata::RemoveDirOutcome;
+        if self.lookup(parent, name)? != Some(expected) {
+            return Ok(RemoveDirOutcome::NameChanged);
+        }
+        let Some(parent_path) = self.get_path(parent) else {
+            return Ok(RemoveDirOutcome::NameChanged);
+        };
+        let path = self.safe_child_path(&parent_path, name)?;
+        let (dir, entry) = self.parent_beneath(&path)?;
+        let entry = std::ffi::CString::new(entry.as_bytes())?;
+        // SAFETY: a valid directory descriptor and a NUL-terminated name.
+        let removed =
+            unsafe { libc::unlinkat(dir.as_raw_fd(), entry.as_ptr(), libc::AT_REMOVEDIR) };
+        if removed != 0 {
+            let error = io::Error::last_os_error();
+            return match error.raw_os_error() {
+                Some(libc::ENOTEMPTY) | Some(libc::EEXIST) => Ok(RemoveDirOutcome::NotEmpty),
+                Some(libc::ENOTDIR) => Ok(RemoveDirOutcome::NotADirectory),
+                Some(libc::ENOENT) => Ok(RemoveDirOutcome::NameChanged),
+                _ => Err(error.into()),
+            };
+        }
+        self.ino_to_path.lock().remove(&expected);
+        Ok(RemoveDirOutcome::Removed)
+    }
+
     fn rename_entry(
         &self,
         old_parent: u64,
@@ -1015,6 +1051,33 @@ mod tests {
             .expect("opening the FIFO returned instead of waiting for a writer");
         assert!(local_none);
         assert_eq!(read, Some(libc::ENXIO));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// SE-19 / SE-21: a directory that has an entry is not removed, however
+    /// late the entry came; and only the inode the name was authorized for.
+    #[test]
+    fn remove_empty_directory_leaves_a_folder_that_has_an_entry() {
+        use crate::common::metadata::RemoveDirOutcome;
+        let root = std::env::temp_dir().join(format!("rag-localfs-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(root.join("d")).unwrap();
+        std::fs::create_dir_all(root.join("e")).unwrap();
+        std::fs::write(root.join("file"), b"x").unwrap();
+        let backend = LocalFSBackend::new(root.clone(), BackendAccess::admin_only());
+        let d = backend.lookup(ROOT_INODE, "d").unwrap().unwrap();
+        let e = backend.lookup(ROOT_INODE, "e").unwrap().unwrap();
+        let file = backend.lookup(ROOT_INODE, "file").unwrap().unwrap();
+
+        assert_eq!(backend.remove_empty_directory(ROOT_INODE, "d", e).unwrap(), RemoveDirOutcome::NameChanged);
+        assert_eq!(backend.remove_empty_directory(ROOT_INODE, "file", file).unwrap(), RemoveDirOutcome::NotADirectory);
+        std::fs::write(root.join("d").join("late"), b"kept").unwrap();
+        assert_eq!(backend.remove_empty_directory(ROOT_INODE, "d", d).unwrap(), RemoveDirOutcome::NotEmpty);
+        assert_eq!(std::fs::read(root.join("d").join("late")).unwrap(), b"kept");
+
+        std::fs::remove_file(root.join("d").join("late")).unwrap();
+        assert_eq!(backend.remove_empty_directory(ROOT_INODE, "d", d).unwrap(), RemoveDirOutcome::Removed);
+        assert!(!root.join("d").exists());
+        assert!(root.join("e").exists(), "the other folder was not touched");
         let _ = std::fs::remove_dir_all(&root);
     }
 

@@ -432,6 +432,89 @@ impl MetadataStore for RoutingMetadataStore {
             .map(|local| self.to_global_ino(idx, local)))
     }
 
+    fn unlink_child_if(
+        &self,
+        parent: u64,
+        name: &str,
+        expected: u64,
+    ) -> Result<crate::common::metadata::UnlinkOutcome, Box<dyn std::error::Error + Send + Sync>> {
+        if self.is_pure_virtual(parent) {
+            return Err("Cannot remove entries from a virtual routing directory".into());
+        }
+        let idx = self.backend_for(parent)?;
+        if self.get_backend_index(expected) != Some(idx) {
+            return Ok(crate::common::metadata::UnlinkOutcome::NameChanged);
+        }
+        self.backends[idx].unlink_child_if(
+            self.to_local_ino(parent),
+            name,
+            self.to_local_ino(expected),
+        )
+    }
+
+    fn remove_empty_directory(
+        &self,
+        parent: u64,
+        name: &str,
+        expected: u64,
+    ) -> Result<crate::common::metadata::RemoveDirOutcome, Box<dyn std::error::Error + Send + Sync>> {
+        if self.is_pure_virtual(parent) {
+            return Err("Cannot remove entries from a virtual routing directory".into());
+        }
+        let idx = self.backend_for(parent)?;
+        if self.get_backend_index(expected) != Some(idx) {
+            return Ok(crate::common::metadata::RemoveDirOutcome::NameChanged);
+        }
+        self.backends[idx].remove_empty_directory(
+            self.to_local_ino(parent),
+            name,
+            self.to_local_ino(expected),
+        )
+    }
+
+    fn rename_entry_if(
+        &self,
+        old_parent: u64,
+        old_name: &str,
+        expected: u64,
+        new_parent: u64,
+        new_name: &str,
+        replaces: Option<u64>,
+    ) -> Result<crate::common::metadata::RenameOutcome, Box<dyn std::error::Error + Send + Sync>> {
+        use crate::common::metadata::{RenameOutcome, ReplacedName};
+        if self.is_pure_virtual(old_parent) || self.is_pure_virtual(new_parent) {
+            return Err("Cannot rename entries of a virtual routing directory".into());
+        }
+        let idx = self.backend_for(old_parent)?;
+        if self.backend_for(new_parent)? != idx {
+            return Err("Moving between storage backends is not supported".into());
+        }
+        // An inode of another backend cannot be what either name points at.
+        if self.get_backend_index(expected) != Some(idx) {
+            return Ok(RenameOutcome::NameChanged);
+        }
+        if replaces.is_some_and(|target| self.get_backend_index(target) != Some(idx)) {
+            return Ok(RenameOutcome::TargetTaken);
+        }
+        let outcome = self.backends[idx].rename_entry_if(
+            self.to_local_ino(old_parent),
+            old_name,
+            self.to_local_ino(expected),
+            self.to_local_ino(new_parent),
+            new_name,
+            replaces.map(|target| self.to_local_ino(target)),
+        )?;
+        Ok(match outcome {
+            RenameOutcome::Renamed { replaced } => RenameOutcome::Renamed {
+                replaced: replaced.map(|r| ReplacedName {
+                    ino: self.to_global_ino(idx, r.ino),
+                    last_name: r.last_name,
+                }),
+            },
+            other => other,
+        })
+    }
+
     fn can_rename_between(&self, old_parent: u64, new_parent: u64) -> bool {
         !self.is_pure_virtual(old_parent)
             && !self.is_pure_virtual(new_parent)

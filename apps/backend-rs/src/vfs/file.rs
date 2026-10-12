@@ -1,5 +1,5 @@
 use crate::common::event::FsEvent;
-use crate::common::metadata::MetadataStore;
+use crate::common::metadata::{MetadataStore, RenameOutcome, UnlinkOutcome};
 use crate::vfs::def::{refuse_new_name, VirtualFS, WRITE_METADATA_FLUSH_INTERVAL};
 use crate::common::inode::{FileKind, Inode};
 use crate::util::ttl_for;
@@ -812,52 +812,56 @@ impl VirtualFS {
     }
 
     pub fn unlink(&self, req: &Caller, parent: u64, name: &OsStr, reply: ReplyEmpty) {
+        match self.unlink_inner(req, parent, name) {
+            Ok(()) => reply.ok(),
+            Err(errno) => reply.error(errno),
+        }
+    }
+
+    /// `unlink`'s work, answering with the errno instead of a reply (the
+    /// tests call this).
+    pub(super) fn unlink_inner(&self, req: &Caller, parent: u64, name: &OsStr) -> Result<(), i32> {
         let name_str = match name.to_str() {
             Some(s) => s.to_string(),
-            None => {
-                reply.error(libc::EILSEQ);
-                return;
-            }
+            None => return Err(libc::EILSEQ),
         };
 
         let parent_inode_arc = match self.metadata.get_inode(parent) {
             Ok(Some(p)) => p,
-            _ => {
-                reply.error(ENOENT);
-                return;
-            }
+            _ => return Err(ENOENT),
         };
         let parent_inode = (*parent_inode_arc).clone();
 
         let ino = match self.metadata.lookup(parent, &name_str) {
             Ok(Some(i)) => i,
-            _ => {
-                reply.error(ENOENT);
-                return;
-            }
+            _ => return Err(ENOENT),
         };
         let inode_arc = match self.metadata.get_inode(ino) {
             Ok(Some(i)) => i,
-            _ => {
-                reply.error(ENOENT);
-                return;
-            }
+            _ => return Err(ENOENT),
         };
-        if let Err(errno) = self.authorize_unlink(req.uid(), req.gid(), &parent_inode, &inode_arc) {
-            reply.error(errno);
-            return;
-        }
+        self.authorize_unlink(req.uid(), req.gid(), &parent_inode, &inode_arc)?;
+        self.after_authorized("source");
         let inode = (*inode_arc).clone(); // Clone for ownership to use in refcount logic
 
+        // The name goes only if it still points at the inode that was
+        // authorized, and whether that was the last name is counted in the
+        // same step (SE-19): both were read before, from other transactions,
+        // and a name swapped by a Web, WebDAV or AI-chat move in between made
+        // this remove somebody else's file, or an inode that had gained a
+        // name, with the names it kept.
+        let last_name = match self.metadata.unlink_child_if(parent, &name_str, ino) {
+            Ok(UnlinkOutcome::Removed { last_name }) => last_name,
+            // As if this had run before the name was moved.
+            Ok(UnlinkOutcome::NameChanged) => return Err(ENOENT),
+            Ok(UnlinkOutcome::NotEmpty) => return Err(EISDIR),
+            Err(e) => {
+                self.log_error(parent, None, None, &format!("unlink: unlink_child failed: {}", e));
+                return Err(libc::EIO);
+            }
+        };
         // A hard-linked file survives as long as another name points at it.
-        let other_links_remain = inode.nlink > 1;
-
-        if let Err(e) = self.metadata.unlink_child(parent, &name_str) {
-            self.log_error(parent, None, None, &format!("unlink: unlink_child failed: {}", e));
-            reply.error(libc::EIO);
-            return;
-        }
-        if !other_links_remain {
+        if last_name {
             self.remove_unnamed_inode(ino);
         }
 
@@ -866,10 +870,10 @@ impl VirtualFS {
         // The uuid tells the RAG event worker to queue rag_delete. While other
         // hard links keep the inode alive the content still exists, so the
         // uuid must not be announced as deleted.
-        let file_uuid = if other_links_remain {
-            None
-        } else {
+        let file_uuid = if last_name {
             inode.file_uuid.clone()
+        } else {
+            None
         };
         self.send_event(FsEvent::FileDeleted {
             ino,
@@ -879,7 +883,7 @@ impl VirtualFS {
             readers: inode.readers_for_event(),
         });
 
-        reply.ok();
+        Ok(())
     }
 
     pub fn rename(
@@ -892,6 +896,23 @@ impl VirtualFS {
         flags: u32,
         reply: ReplyEmpty,
     ) {
+        match self.rename_inner(req, parent, name, newparent, newname, flags) {
+            Ok(()) => reply.ok(),
+            Err(errno) => reply.error(errno),
+        }
+    }
+
+    /// `rename`'s work, answering with the errno instead of a reply (the
+    /// tests call this).
+    pub(super) fn rename_inner(
+        &self,
+        req: &Caller,
+        parent: u64,
+        name: &OsStr,
+        newparent: u64,
+        newname: &OsStr,
+        flags: u32,
+    ) -> Result<(), i32> {
         // renameat2(2) flags. RENAME_EXCHANGE (swap) and RENAME_WHITEOUT are
         // not implemented; silently treating them as a plain rename would
         // destroy one side of the exchange.
@@ -899,66 +920,54 @@ impl VirtualFS {
         const RENAME_EXCHANGE: u32 = 2;
         const RENAME_WHITEOUT: u32 = 4;
         if flags & (RENAME_EXCHANGE | RENAME_WHITEOUT) != 0 {
-            reply.error(libc::EINVAL);
-            return;
+            return Err(libc::EINVAL);
         }
         if flags & !(RENAME_NOREPLACE | RENAME_EXCHANGE | RENAME_WHITEOUT) != 0 {
-            reply.error(libc::EINVAL);
-            return;
+            return Err(libc::EINVAL);
         }
         let noreplace = flags & RENAME_NOREPLACE != 0;
 
         let name_str = match name.to_str() {
             Some(s) => s.to_string(),
             None => {
-                reply.error(libc::EILSEQ);
-                return;
+                return Err(libc::EILSEQ);
             }
         };
         let newname_str = match newname.to_str() {
             Some(s) => s.to_string(),
             None => {
-                reply.error(libc::EILSEQ);
-                return;
+                return Err(libc::EILSEQ);
             }
         };
         if let Some(errno) = refuse_new_name(&newname_str) {
-            reply.error(errno);
-            return;
+            return Err(errno);
         }
 
         let old_parent_arc = match self.metadata.get_inode(parent) {
             Ok(Some(p)) => p,
             _ => {
-                reply.error(ENOENT);
-                return;
+                return Err(ENOENT);
             }
         };
         let old_parent = (*old_parent_arc).clone();
 
         if old_parent.kind != FileKind::Directory {
-            reply.error(ENOTDIR);
-            return;
+            return Err(ENOTDIR);
         }
 
         let ino = match self.metadata.lookup(parent, &name_str) {
             Ok(Some(i)) => i,
             _ => {
-                reply.error(ENOENT);
-                return;
+                return Err(ENOENT);
             }
         };
         let source = match self.metadata.get_inode(ino) {
             Ok(Some(i)) => i,
             _ => {
-                reply.error(ENOENT);
-                return;
+                return Err(ENOENT);
             }
         };
-        if let Err(errno) = self.authorize_unlink(req.uid(), req.gid(), &old_parent, &source) {
-            reply.error(errno);
-            return;
-        }
+        self.authorize_unlink(req.uid(), req.gid(), &old_parent, &source)?;
 
         let new_parent = if parent == newparent {
             old_parent.clone()
@@ -966,8 +975,7 @@ impl VirtualFS {
             match self.metadata.get_inode(newparent) {
                 Ok(Some(i)) => (*i).clone(),
                 _ => {
-                    reply.error(ENOENT);
-                    return;
+                    return Err(ENOENT);
                 }
             }
         };
@@ -977,34 +985,35 @@ impl VirtualFS {
             req.uid(),
             crate::common::inode::Permission::Write,
         ) {
-            reply.error(libc::EACCES);
-            return;
+            return Err(libc::EACCES);
         }
         if !self.check_acl(
             &new_parent,
             req.uid(),
             crate::common::inode::Permission::Execute,
         ) {
-            reply.error(libc::EACCES);
-            return;
+            return Err(libc::EACCES);
         }
 
         // Across storage backends there is no rename: say so (EXDEV, so `mv`
         // falls back to copy + unlink) before anything is replaced (PA-66).
         if !self.metadata.can_rename_between(parent, newparent) {
-            reply.error(libc::EXDEV);
-            return;
+            return Err(libc::EXDEV);
         }
 
+        self.after_authorized("source");
+        // What the new name holds now, if anything: the replacement is
+        // authorized against that inode and carried out only if the name still
+        // points at it (SE-19).
+        let mut replaces = None;
+        let mut replaced_inode = None;
         if let Ok(Some(existing_ino)) = self.metadata.lookup(newparent, &newname_str) {
             if existing_ino == ino {
                 // Renaming a hard link onto itself is a successful no-op.
-                reply.ok();
-                return;
+                return Ok(());
             }
             if noreplace {
-                reply.error(EEXIST);
-                return;
+                return Err(EEXIST);
             }
             // Target exists. Check if it is a directory and not empty.
             if let Ok(Some(existing_inode_arc)) = self.metadata.get_inode(existing_ino) {
@@ -1016,8 +1025,7 @@ impl VirtualFS {
                         .map(|entries| entries.is_empty())
                         .unwrap_or(false);
                     if !empty {
-                        reply.error(libc::ENOTEMPTY);
-                        return;
+                        return Err(libc::ENOTEMPTY);
                     }
                 }
 
@@ -1027,47 +1035,67 @@ impl VirtualFS {
                 if let Err(errno) =
                     self.authorize_unlink(req.uid(), req.gid(), &new_parent, &existing_inode)
                 {
-                    reply.error(if errno == ENOENT { libc::EACCES } else { errno });
-                    return;
+                    return Err(if errno == ENOENT { libc::EACCES } else { errno });
                 }
-
-                // Replace the existing target. Announce it exactly like
-                // unlink / rmdir would: without the event the replaced file's
-                // vectors, thumbnails and photo asset live on forever.
-                let _ = self.metadata.unlink_child(newparent, &newname_str);
-                let last_link = existing_inode.nlink <= 1;
-                if last_link {
-                    self.remove_unnamed_inode(existing_ino);
-                }
-                if existing_inode.kind == FileKind::Directory {
-                    self.send_event(FsEvent::DirectoryDeleted {
-                        ino: existing_ino,
-                        parent_ino: newparent,
-                        name: newname_str.clone(),
-                    });
-                } else {
-                    self.send_event(FsEvent::FileDeleted {
-                        ino: existing_ino,
-                        parent_ino: newparent,
-                        name: newname_str.clone(),
-                        file_uuid: if last_link {
-                            existing_inode.file_uuid.clone()
-                        } else {
-                            None
-                        },
-                        readers: existing_inode.readers_for_event(),
-                    });
-                }
+                replaces = Some(existing_ino);
+                replaced_inode = Some(existing_inode);
             }
         }
 
-        if let Err(e) = self
-            .metadata
-            .rename_entry(parent, &name_str, newparent, &newname_str)
-        {
-            self.log_error(ino, None, None, &format!("rename: rename_entry failed: {}", e));
-            reply.error(libc::EIO);
-            return;
+        self.after_authorized("target");
+
+        // One step: the old name must still point at the inode that was
+        // authorized, the replaced name at the one authorized to go, and the
+        // replaced name goes with the move. Replacing first and moving after
+        // lost the target when the move then failed.
+        let outcome = match self.metadata.rename_entry_if(
+            parent,
+            &name_str,
+            ino,
+            newparent,
+            &newname_str,
+            replaces,
+        ) {
+            Ok(outcome) => outcome,
+            Err(e) => {
+                self.log_error(ino, None, None, &format!("rename: rename_entry failed: {}", e));
+                return Err(libc::EIO);
+            }
+        };
+        let replaced = match outcome {
+            RenameOutcome::Renamed { replaced } => replaced,
+            // As if this had run before the name was moved.
+            RenameOutcome::NameChanged => return Err(ENOENT),
+            RenameOutcome::TargetTaken => return Err(EEXIST),
+            RenameOutcome::TargetNotEmpty => return Err(libc::ENOTEMPTY),
+        };
+
+        // Announce the replaced name exactly like unlink / rmdir would:
+        // without the event the replaced file's vectors, thumbnails and photo
+        // asset live on forever.
+        if let (Some(replaced), Some(existing_inode)) = (replaced, replaced_inode) {
+            if replaced.last_name {
+                self.remove_unnamed_inode(replaced.ino);
+            }
+            if existing_inode.kind == FileKind::Directory {
+                self.send_event(FsEvent::DirectoryDeleted {
+                    ino: replaced.ino,
+                    parent_ino: newparent,
+                    name: newname_str.clone(),
+                });
+            } else {
+                self.send_event(FsEvent::FileDeleted {
+                    ino: replaced.ino,
+                    parent_ino: newparent,
+                    name: newname_str.clone(),
+                    file_uuid: if replaced.last_name {
+                        existing_inode.file_uuid.clone()
+                    } else {
+                        None
+                    },
+                    readers: existing_inode.readers_for_event(),
+                });
+            }
         }
 
         self.save_metadata();
@@ -1086,6 +1114,6 @@ impl VirtualFS {
             new_name: newname_str,
         });
 
-        reply.ok();
+        Ok(())
     }
 }

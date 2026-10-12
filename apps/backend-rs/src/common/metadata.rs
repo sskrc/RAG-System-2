@@ -40,6 +40,56 @@ pub struct DirEntry {
     pub ino: u64,
 }
 
+/// What `unlink_child_if` did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnlinkOutcome {
+    /// The name is gone. `last_name` is whether no other name points at the
+    /// inode any more, counted in the step that removed the name: the caller
+    /// removes the inode (and its data) only then.
+    Removed { last_name: bool },
+    /// `name` is missing, or points at another inode than the caller
+    /// authorized. Nothing changed.
+    NameChanged,
+    /// The inode is a directory that has entries. Nothing changed.
+    NotEmpty,
+}
+
+/// What `remove_empty_directory` did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RemoveDirOutcome {
+    /// The name and the directory are gone.
+    Removed,
+    /// `name` is missing, or points at another inode than the caller
+    /// authorized. Nothing changed.
+    NameChanged,
+    /// The inode is not a directory. Nothing changed.
+    NotADirectory,
+    /// The directory has entries. Nothing changed.
+    NotEmpty,
+}
+
+/// The name a `rename_entry_if` put out of the way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReplacedName {
+    pub ino: u64,
+    /// As in [`UnlinkOutcome::Removed`]; always true for a directory.
+    pub last_name: bool,
+}
+
+/// What `rename_entry_if` did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RenameOutcome {
+    Renamed { replaced: Option<ReplacedName> },
+    /// The old name is missing, or points at another inode than the caller
+    /// authorized. Nothing changed.
+    NameChanged,
+    /// The new name is held by something the caller did not say it replaces.
+    /// Nothing changed.
+    TargetTaken,
+    /// The directory the caller meant to replace has entries. Nothing changed.
+    TargetNotEmpty,
+}
+
 /// A file somewhere below a directory, as `list_descendant_files` reports it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DescendantFile {
@@ -311,6 +361,129 @@ pub trait MetadataStore: Send + Sync {
         new_parent: u64,
         new_name: &str,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
+
+    /// `unlink_child` for a caller that authorized `expected`, not whatever
+    /// the name points at by now (SE-19): the authorization read the name in
+    /// one step and the removal acts in another, and a move in between
+    /// (the Web, WebDAV, the AI chat, another FUSE thread) can put a
+    /// different inode under it. Removes the name only if it still points at
+    /// `expected`, and reports whether that was the inode's last name, both
+    /// in one step. A name that does not match changes nothing.
+    ///
+    /// A directory is removed with `remove_empty_directory`; this refuses one
+    /// that has entries.
+    ///
+    /// The default checks and removes in turn: for stores that have no
+    /// transaction to put them in (a local file system, Drive). SQLite does
+    /// both in one.
+    fn unlink_child_if(
+        &self,
+        parent: u64,
+        name: &str,
+        expected: u64,
+    ) -> Result<UnlinkOutcome, Box<dyn std::error::Error + Send + Sync>> {
+        if self.lookup(parent, name)? != Some(expected) {
+            return Ok(UnlinkOutcome::NameChanged);
+        }
+        let Some(inode) = self.get_inode(expected)? else {
+            return Ok(UnlinkOutcome::NameChanged);
+        };
+        if inode.kind == crate::common::inode::FileKind::Directory
+            && !self.readdir(expected)?.is_empty()
+        {
+            return Ok(UnlinkOutcome::NotEmpty);
+        }
+        self.unlink_child(parent, name)?;
+        Ok(UnlinkOutcome::Removed {
+            last_name: inode.kind == crate::common::inode::FileKind::Directory || inode.nlink <= 1,
+        })
+    }
+
+    /// Remove the directory `expected`, named `parent/name`, if the name still
+    /// points at it and it is still empty: the three checks and the removal
+    /// of the name and the directory's row in one step (SE-19, SE-21). An
+    /// entry that arrives after a separate emptiness check is cascaded away
+    /// with the row, and its inode is left nameless.
+    ///
+    /// The default checks and removes in turn.
+    fn remove_empty_directory(
+        &self,
+        parent: u64,
+        name: &str,
+        expected: u64,
+    ) -> Result<RemoveDirOutcome, Box<dyn std::error::Error + Send + Sync>> {
+        if self.lookup(parent, name)? != Some(expected) {
+            return Ok(RemoveDirOutcome::NameChanged);
+        }
+        match self.get_inode(expected)? {
+            Some(inode) if inode.kind == crate::common::inode::FileKind::Directory => {}
+            Some(_) => return Ok(RemoveDirOutcome::NotADirectory),
+            None => return Ok(RemoveDirOutcome::NameChanged),
+        }
+        if !self.readdir(expected)?.is_empty() {
+            return Ok(RemoveDirOutcome::NotEmpty);
+        }
+        self.unlink_child(parent, name)?;
+        self.remove_inode(expected)?;
+        Ok(RemoveDirOutcome::Removed)
+    }
+
+    /// `rename_entry` for a caller that authorized `expected` under
+    /// `old_parent/old_name` (SE-19; see `unlink_child_if`). The old name
+    /// must still point at `expected`.
+    ///
+    /// `replaces` is the inode the caller authorized to be put out of
+    /// `new_parent/new_name` (what a rename over an existing name does); the
+    /// name is replaced only if it still points at it, in the same step as the
+    /// move. A directory is replaced only while it is empty. With `None` the
+    /// new name must be free. Anything else changes nothing.
+    ///
+    /// The default checks, replaces and moves in turn.
+    fn rename_entry_if(
+        &self,
+        old_parent: u64,
+        old_name: &str,
+        expected: u64,
+        new_parent: u64,
+        new_name: &str,
+        replaces: Option<u64>,
+    ) -> Result<RenameOutcome, Box<dyn std::error::Error + Send + Sync>> {
+        if self.lookup(old_parent, old_name)? != Some(expected) {
+            return Ok(RenameOutcome::NameChanged);
+        }
+        if old_parent == new_parent && old_name == new_name {
+            return Ok(RenameOutcome::Renamed { replaced: None });
+        }
+        let mut replaced = None;
+        if let Some(target) = self.lookup(new_parent, new_name)? {
+            if replaces != Some(target) {
+                return Ok(RenameOutcome::TargetTaken);
+            }
+            if target == expected {
+                // Two names of one inode: nothing to do.
+                return Ok(RenameOutcome::Renamed { replaced: None });
+            }
+            let is_directory = matches!(
+                self.get_inode(target)?,
+                Some(inode) if inode.kind == crate::common::inode::FileKind::Directory
+            );
+            replaced = if is_directory {
+                match self.remove_empty_directory(new_parent, new_name, target)? {
+                    RemoveDirOutcome::Removed => Some(ReplacedName { ino: target, last_name: true }),
+                    RemoveDirOutcome::NotEmpty => return Ok(RenameOutcome::TargetNotEmpty),
+                    _ => return Ok(RenameOutcome::TargetTaken),
+                }
+            } else {
+                match self.unlink_child_if(new_parent, new_name, target)? {
+                    UnlinkOutcome::Removed { last_name } => Some(ReplacedName { ino: target, last_name }),
+                    UnlinkOutcome::NotEmpty => return Ok(RenameOutcome::TargetNotEmpty),
+                    UnlinkOutcome::NameChanged => return Ok(RenameOutcome::TargetTaken),
+                }
+            };
+        }
+        self.rename_entry(old_parent, old_name, new_parent, new_name)?;
+        Ok(RenameOutcome::Renamed { replaced })
+    }
 
     /// Absolute virtual path of `ino` ("/" for the root). A hard-linked file
     /// reports its first path.
@@ -819,5 +992,39 @@ mod save_inode_sites {
             }
         }
         assert!(hits.is_empty(), "change existing inodes with update_inode, not save_inode: {hits:?}");
+    }
+    /// SE-19: a name is taken out, or moved, by an inode the caller
+    /// authorized (`unlink_child_if`, `remove_empty_directory`,
+    /// `rename_entry_if`), not by the name alone: the name can point at
+    /// something else by the time it is acted on. The by-name forms stay for
+    /// the stores that implement the others on top of them.
+    #[test]
+    fn names_are_taken_out_and_moved_only_as_an_authorized_inode() {
+        const ALLOWED: &[&str] = &[
+            "src/common/metadata.rs",
+            "src/storage/routing_metadata_store.rs",
+            "src/storage/object_storage_backend.rs",
+            "src/stores/metadata_store_sqlite.rs",
+            "src/storage/local_fs_backend.rs",
+            "src/storage/google_drive_backend.rs",
+        ];
+        // Built at runtime so this test's own source does not match.
+        let needles = [format!(".{}(", "unlink_child"), format!(".{}(", "rename_entry")];
+        let mut hits = Vec::new();
+        for (rel, path) in rust_sources() {
+            if ALLOWED.contains(&rel.as_str()) {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            for (n, line) in production_lines(&text) {
+                if needles.iter().any(|needle| line.contains(needle.as_str())) {
+                    hits.push(format!("{rel}:{}", n + 1));
+                }
+            }
+        }
+        assert!(
+            hits.is_empty(),
+            "use unlink_child_if / remove_empty_directory / rename_entry_if with the authorized inode: {hits:?}"
+        );
     }
 }

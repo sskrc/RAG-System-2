@@ -1,4 +1,4 @@
-use crate::common::metadata::MetadataStore;
+use crate::common::metadata::{MetadataStore, RemoveDirOutcome};
 use crate::vfs::def::DirEntrySnapshot;
 use crate::vfs::def::{refuse_new_name, VirtualFS};
 use crate::common::inode::FileKind;
@@ -248,46 +248,40 @@ impl VirtualFS {
     }
 
     pub fn rmdir(&self, req: &Caller, parent: u64, name: &OsStr, reply: fuser::ReplyEmpty) {
+        match self.rmdir_inner(req, parent, name) {
+            Ok(()) => reply.ok(),
+            Err(errno) => reply.error(errno),
+        }
+    }
+
+    /// `rmdir`'s work, answering with the errno instead of a reply (the
+    /// tests call this).
+    pub(super) fn rmdir_inner(&self, req: &Caller, parent: u64, name: &OsStr) -> Result<(), i32> {
         let name_str = match name.to_str() {
             Some(s) => s.to_string(),
-            None => {
-                reply.error(libc::EILSEQ);
-                return;
-            }
+            None => return Err(libc::EILSEQ),
         };
 
         let child_ino = if let Ok(Some(parent_inode)) = self.metadata.get_inode(parent) {
             if parent_inode.kind != FileKind::Directory {
-                reply.error(ENOTDIR);
-                return;
+                return Err(ENOTDIR);
             }
             let ino = match self.metadata.lookup(parent, &name_str) {
                 Ok(Some(ino)) => ino,
-                _ => {
-                    reply.error(ENOENT);
-                    return;
-                }
+                _ => return Err(ENOENT),
             };
             let Ok(Some(child_inode)) = self.metadata.get_inode(ino) else {
-                reply.error(ENOENT);
-                return;
+                return Err(ENOENT);
             };
-            if let Err(errno) =
-                self.authorize_unlink(req.uid(), req.gid(), &parent_inode, &child_inode)
-            {
-                reply.error(errno);
-                return;
-            }
+            self.authorize_unlink(req.uid(), req.gid(), &parent_inode, &child_inode)?;
             ino
         } else {
-            reply.error(ENOENT);
-            return;
+            return Err(ENOENT);
         };
 
         if let Ok(Some(child_inode)) = self.metadata.get_inode(child_ino) {
             if child_inode.kind != FileKind::Directory {
-                reply.error(ENOTDIR);
-                return;
+                return Err(ENOTDIR);
             }
             if !self
                 .metadata
@@ -295,23 +289,32 @@ impl VirtualFS {
                 .map(|entries| entries.is_empty())
                 .unwrap_or(false)
             {
-                reply.error(ENOTEMPTY);
-                return;
+                return Err(ENOTEMPTY);
             }
         } else {
-            reply.error(ENOENT);
-            return;
+            return Err(ENOENT);
+        }
+        self.after_authorized("source");
+
+        // The name, the emptiness and the directory's row in one step
+        // (SE-19, SE-21): checked before, an entry that arrived in between
+        // went with the row's cascade, nameless, and a name swapped by a
+        // move took the wrong folder's row.
+        match self.metadata.remove_empty_directory(parent, &name_str, child_ino) {
+            Ok(RemoveDirOutcome::Removed) => {}
+            // As if this had run before the name was moved.
+            Ok(RemoveDirOutcome::NameChanged) => return Err(ENOENT),
+            Ok(RemoveDirOutcome::NotADirectory) => return Err(ENOTDIR),
+            Ok(RemoveDirOutcome::NotEmpty) => return Err(ENOTEMPTY),
+            Err(e) => {
+                self.log_error(parent, None, None, &format!("rmdir: remove_empty_directory failed: {}", e));
+                return Err(libc::EIO);
+            }
         }
 
-        if let Err(e) = self.metadata.unlink_child(parent, &name_str) {
-            self.log_error(parent, None, None, &format!("rmdir: unlink_child failed: {}", e));
-            reply.error(libc::EIO);
-            return;
-        }
-
-        // Remove child inode from files
+        // Whatever the backend keeps of it besides the row (the directory
+        // itself, on a file system backend, is already gone with the name).
         let _ = self.metadata.remove_inode_data(child_ino);
-        let _ = self.metadata.remove_inode(child_ino);
 
         let affected = VirtualFS::propagate_visibility(&*self.metadata, parent);
         for (a_ino, a_parent_ino) in affected {
@@ -334,6 +337,6 @@ impl VirtualFS {
                 name: name_str,
             });
 
-        reply.ok();
+        Ok(())
     }
 }

@@ -1787,7 +1787,7 @@ async fn handle_delete(
     };
     if let Err(e) = super::files::delete_and_announce(&state, &named, uid, gid, "WebDAV DELETE").await {
         return (
-            StatusCode::INTERNAL_SERVER_ERROR,
+            super::files::delete_failure_status(&e),
             format!("Failed to delete: {}", e),
         )
             .into_response();
@@ -1940,20 +1940,44 @@ async fn handle_copy_move(
     // The old destination steps aside under a hidden name and goes only once
     // the move or copy has worked; on failure it comes back. It used to be
     // deleted first, so a failed move or copy lost both (PA-10).
+    // The inode that was authorized to be replaced, not whatever holds the
+    // name by the time it is set aside (SE-19): `set_aside` carries it to the
+    // delete (or the put-back) that follows.
     let set_aside = match existing_dest {
-        Some(_) => {
+        Some(existing_ino) => {
             let staging = format!(".dav-replaced-{}", uuid::Uuid::new_v4());
-            if let Err(e) = state
-                .metadata
-                .rename_entry(dest_parent.id, &dest_name, dest_parent.id, &staging)
-            {
-                return (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    format!("Failed to overwrite destination: {}", e),
-                )
-                    .into_response();
+            match state.metadata.rename_entry_if(
+                dest_parent.id,
+                &dest_name,
+                existing_ino,
+                dest_parent.id,
+                &staging,
+                None,
+            ) {
+                Ok(crate::common::metadata::RenameOutcome::Renamed { .. }) => {}
+                Ok(crate::common::metadata::RenameOutcome::NameChanged) => {
+                    return (
+                        StatusCode::CONFLICT,
+                        "The destination changed while it was being replaced",
+                    )
+                        .into_response();
+                }
+                Ok(_) => {
+                    return (
+                        StatusCode::CONFLICT,
+                        "The destination name was taken while it was being replaced",
+                    )
+                        .into_response();
+                }
+                Err(e) => {
+                    return (
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        format!("Failed to overwrite destination: {}", e),
+                    )
+                        .into_response();
+                }
             }
-            Some(staging)
+            Some((staging, existing_ino))
         }
         None => None,
     };
@@ -1973,27 +1997,33 @@ async fn handle_copy_move(
             Some(DavDepth::One) => false,
         };
         // Every file's bytes are copied: off the async threads (PA-201).
+        // The copy's own top entry, noted as soon as it exists, so that a
+        // copy that fails part way removes that and not whatever else holds
+        // the name by then (SE-19).
+        let created = Arc::new(std::sync::atomic::AtomicU64::new(0));
         let copied = {
             let state = state.clone();
+            let created = created.clone();
             let (source_ino, dest_parent_ino, dest_name) = (source.id, dest_parent.id, dest_name.clone());
             tokio::task::spawn_blocking(move || {
-                copy_inode_to_destination(&state, source_ino, dest_parent_ino, &dest_name, uid, copy_children)
+                copy_inode_to_destination(&state, source_ino, dest_parent_ino, &dest_name, uid, copy_children, &created)
             })
             .await
             .unwrap_or_else(|e| Err(DavError::internal(e.to_string())))
         };
         // A copy that failed part way is removed rather than left half done
         // (PA-111).
-        if copied.is_err() {
-            let _ = super::files::delete_name(&state, dest_parent.id, dest_name.clone()).await;
+        let created = created.load(std::sync::atomic::Ordering::SeqCst);
+        if copied.is_err() && created != 0 {
+            let _ = super::files::delete_name(&state, dest_parent.id, dest_name.clone(), created).await;
         }
         copied.map(|_| ())
     };
 
     match (result, set_aside) {
         (Ok(()), None) => empty_response(created_status),
-        (Ok(()), Some(staging)) => {
-            if let Err(e) = super::files::delete_name(&state, dest_parent.id, staging.clone()).await {
+        (Ok(()), Some((staging, replaced))) => {
+            if let Err(e) = super::files::delete_name(&state, dest_parent.id, staging.clone(), replaced).await {
                 tracing::warn!(error = %e, staging, "WebDAV: the replaced destination could not be removed");
             }
             crate::vfs::def::propagate_visibility_and_notify(
@@ -2004,12 +2034,19 @@ async fn handle_copy_move(
             empty_response(created_status)
         }
         (Err(err), None) => err.response(),
-        (Err(err), Some(staging)) => {
-            if let Err(e) = state
-                .metadata
-                .rename_entry(dest_parent.id, &staging, dest_parent.id, &dest_name)
-            {
-                tracing::error!(error = %e, staging, "WebDAV: the old destination could not be put back");
+        (Err(err), Some((staging, replaced))) => {
+            if !matches!(
+                state.metadata.rename_entry_if(
+                    dest_parent.id,
+                    &staging,
+                    replaced,
+                    dest_parent.id,
+                    &dest_name,
+                    None,
+                ),
+                Ok(crate::common::metadata::RenameOutcome::Renamed { .. })
+            ) {
+                tracing::error!(staging, "WebDAV: the old destination could not be put back");
             }
             err.response()
         }
@@ -2135,11 +2172,27 @@ fn move_inode_to_destination(
 ) -> Result<(), DavError> {
     let old_name = old_name.to_string();
 
-    // The backend moves the entry (and, for local filesystems, the file).
-    state
+    // The backend moves the entry (and, for local filesystems, the file), if
+    // the name still points at the inode that was authorized (SE-19).
+    match state
         .metadata
-        .rename_entry(old_parent_ino, &old_name, dest_parent_ino, dest_name)
-        .map_err(|e| DavError::internal(e.to_string()))?;
+        .rename_entry_if(old_parent_ino, &old_name, source.id, dest_parent_ino, dest_name, None)
+        .map_err(|e| DavError::internal(e.to_string()))?
+    {
+        crate::common::metadata::RenameOutcome::Renamed { .. } => {}
+        crate::common::metadata::RenameOutcome::NameChanged => {
+            return Err(DavError::new(
+                StatusCode::CONFLICT,
+                "The source changed while it was being moved",
+            ));
+        }
+        _ => {
+            return Err(DavError::new(
+                StatusCode::CONFLICT,
+                "The destination name was taken while the source was being moved",
+            ));
+        }
+    }
     if old_parent_ino != dest_parent_ino {
         crate::vfs::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, old_parent_ino);
         crate::vfs::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, dest_parent_ino);
@@ -2166,6 +2219,8 @@ fn move_inode_to_destination(
     Ok(())
 }
 
+/// `created` is told the inode this makes at `dest_parent_ino/dest_name`,
+/// before it goes on to fill it: what a failed copy removes again.
 fn copy_inode_to_destination(
     state: &Arc<super::ApiState>,
     source_ino: u64,
@@ -2173,6 +2228,7 @@ fn copy_inode_to_destination(
     dest_name: &str,
     uid: u32,
     copy_children: bool,
+    created: &std::sync::atomic::AtomicU64,
 ) -> Result<Arc<Inode>, DavError> {
     let source = state
         .metadata
@@ -2226,6 +2282,7 @@ fn copy_inode_to_destination(
                     state.metadata.get_rich_metadata(source.id).ok().flatten(),
                 )
                 .map_err(|e| DavError::internal(e.to_string()))?;
+            created.store(copied.id, std::sync::atomic::Ordering::SeqCst);
             let mut copied = (*copied).clone();
             copied.xattrs = webdav_xattrs;
             copied.ctime = SystemTime::now();
@@ -2256,6 +2313,7 @@ fn copy_inode_to_destination(
                 .metadata
                 .create_directory(dest_parent_ino, dest_name, owner_uid, owner_gid, mode, acl)
                 .map_err(|e| DavError::internal(e.to_string()))?;
+            created.store(copied_dir.id, std::sync::atomic::Ordering::SeqCst);
             let mut copied_dir = (*copied_dir).clone();
             copied_dir.xattrs = webdav_xattrs;
             copied_dir.ctime = SystemTime::now();
@@ -2288,6 +2346,7 @@ fn copy_inode_to_destination(
                     if !visible {
                         continue;
                     }
+                    // Below the top entry, which removing takes along.
                     let _ = copy_inode_to_destination(
                         state,
                         entry.ino,
@@ -2295,6 +2354,7 @@ fn copy_inode_to_destination(
                         &entry.name,
                         uid,
                         true,
+                        &std::sync::atomic::AtomicU64::new(0),
                     )?;
                 }
             }

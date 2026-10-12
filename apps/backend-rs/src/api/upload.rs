@@ -1063,9 +1063,10 @@ pub(crate) async fn commit_upload_target(
     };
     let internal = |e: String| (StatusCode::INTERNAL_SERVER_ERROR, e);
     let refuse = |refusal: (StatusCode, String)| {
-        let (state, staging_name, parent_id) = (state.clone(), staging_name.clone(), parent.id);
+        let (state, staging_name, parent_id, staged) =
+            (state.clone(), staging_name.clone(), parent.id, imported.id);
         async move {
-            let _ = super::files::delete_name(&state, parent_id, staging_name).await;
+            let _ = super::files::delete_name(&state, parent_id, staging_name, staged).await;
             refusal
         }
     };
@@ -1077,16 +1078,26 @@ pub(crate) async fn commit_upload_target(
         if let Err(refusal) = authorize_replacing(state, &parent_now, current, uid) {
             return Err(refuse(refusal).await);
         }
-        super::files::delete_name(state, parent.id, filename.to_string())
+        // What was authorized above, not whatever holds the name by now
+        // (SE-19).
+        super::files::delete_name(state, parent.id, filename.to_string(), current)
             .await
-            .map_err(internal)?;
+            .map_err(|e| (super::files::delete_failure_status(&e), e))?;
     }
-    state
+    // The staged import goes to the name only while it is still the staged
+    // import under its staging name, and the name is still free.
+    let kept = |message: &str| format!("The upload is kept as '{staging_name}' next to it: {message}");
+    match state
         .metadata
-        .rename_entry(parent.id, staging_name, parent.id, filename)
-        .map_err(|e| {
-            internal(format!("The upload is kept as '{staging_name}' next to it: {e}"))
-        })?;
+        .rename_entry_if(parent.id, staging_name, imported.id, parent.id, filename, None)
+    {
+        Ok(crate::common::metadata::RenameOutcome::Renamed { .. }) => {}
+        Ok(crate::common::metadata::RenameOutcome::NameChanged) => {
+            return Err((StatusCode::CONFLICT, kept("it was moved meanwhile")));
+        }
+        Ok(_) => return Err((StatusCode::CONFLICT, kept("the name was taken meanwhile"))),
+        Err(e) => return Err(internal(kept(&e.to_string()))),
+    }
     Ok(state
         .metadata
         .get_inode(imported.id)

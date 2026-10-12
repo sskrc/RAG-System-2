@@ -236,6 +236,34 @@ impl MetadataStore for ObjectStorageBackend {
         self.metadata
             .rename_entry(old_parent, old_name, new_parent, new_name)
     }
+    fn unlink_child_if(
+        &self,
+        parent: u64,
+        name: &str,
+        expected: u64,
+    ) -> Result<crate::common::metadata::UnlinkOutcome, Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.unlink_child_if(parent, name, expected)
+    }
+    fn remove_empty_directory(
+        &self,
+        parent: u64,
+        name: &str,
+        expected: u64,
+    ) -> Result<crate::common::metadata::RemoveDirOutcome, Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.remove_empty_directory(parent, name, expected)
+    }
+    fn rename_entry_if(
+        &self,
+        old_parent: u64,
+        old_name: &str,
+        expected: u64,
+        new_parent: u64,
+        new_name: &str,
+        replaces: Option<u64>,
+    ) -> Result<crate::common::metadata::RenameOutcome, Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata
+            .rename_entry_if(old_parent, old_name, expected, new_parent, new_name, replaces)
+    }
     fn get_path(&self, ino: u64) -> Result<Option<String>, Box<dyn std::error::Error + Send + Sync>> {
         self.metadata.get_path(ino)
     }

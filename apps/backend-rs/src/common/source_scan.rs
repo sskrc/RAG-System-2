@@ -31,19 +31,25 @@ pub fn production_lines(text: &str) -> Vec<(usize, &str)> {
     let mut out = Vec::new();
     let mut skipping = false;
     let mut depth = 0i64;
+    let mut parens = 0i64;
     let mut opened = false;
     for (n, line) in text.lines().enumerate() {
         if !skipping && line.trim_start().starts_with("#[cfg(test)]") {
             skipping = true;
             depth = 0;
+            parens = 0;
             opened = false;
             continue;
         }
         if skipping {
             depth += line.matches('{').count() as i64 - line.matches('}').count() as i64;
+            parens += line.matches('(').count() as i64 - line.matches(')').count() as i64;
             opened |= line.contains('{');
-            // An item without a body (`use`, a unit struct) ends at `;`.
-            if (opened && depth <= 0) || (!opened && line.trim_end().ends_with(';')) {
+            // An item without a body (`use`, a unit struct) ends at `;`, and
+            // a struct field or a field in a literal at `,`, outside any
+            // parentheses (a signature's parameters end in `,` too).
+            let ended = line.trim_end().ends_with(';') || line.trim_end().ends_with(',');
+            if (opened && depth <= 0) || (!opened && parens <= 0 && ended) {
                 skipping = false;
             }
             continue;
@@ -58,4 +64,14 @@ fn production_lines_skip_only_the_test_items() {
     let text = "a\n#[cfg(test)]\nmod tests {\n    fn x() { y() }\n}\nb\n#[cfg(test)]\nuse z;\nc";
     let kept: Vec<&str> = production_lines(text).into_iter().map(|(_, line)| line).collect();
     assert_eq!(kept, vec!["a", "b", "c"]);
+}
+
+#[test]
+fn production_lines_skip_a_test_only_field() {
+    let text = "struct S {\n    a: u8,\n    #[cfg(test)]\n    hook: Option<Arc<dyn Fn() + Send>>,\n    b: u8,\n}\nimpl S {\n    fn f() {}\n}\n#[cfg(test)]\nfn g(\n    x: u8,\n) {\n    y()\n}\nz";
+    let kept: Vec<&str> = production_lines(text).into_iter().map(|(_, line)| line).collect();
+    assert!(kept.contains(&"    b: u8,"));
+    assert!(kept.contains(&"    fn f() {}"));
+    assert!(!kept.iter().any(|line| line.contains("hook") || line.contains("y()") || line.contains("x: u8")));
+    assert_eq!(kept.last(), Some(&"z"));
 }

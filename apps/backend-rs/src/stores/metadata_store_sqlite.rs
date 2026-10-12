@@ -11,7 +11,9 @@
 //! behind the writer's mutex.
 
 use crate::common::inode::{Acl, FileKind, Inode, Permission};
-use crate::common::metadata::{DirEntry, MetadataStore, ROOT_INODE};
+use crate::common::metadata::{
+    DirEntry, MetadataStore, RemoveDirOutcome, RenameOutcome, ReplacedName, UnlinkOutcome, ROOT_INODE,
+};
 use crate::stores::db::Database;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Transaction};
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
@@ -535,6 +537,116 @@ impl SqliteMetadataStore {
         Ok(())
     }
 
+    /// `unlink_child`'s writes, inside the caller's transaction: the entry,
+    /// the paths below it and the parent's times.
+    fn unlink_entry_in(tx: &Transaction<'_>, parent: u64, name: &str) -> rusqlite::Result<()> {
+        tx.execute(
+            "DELETE FROM dir_entries WHERE parent_ino = ?1 AND name = ?2",
+            params![parent as i64, name],
+        )?;
+        for parent_path in Self::paths_of(tx, parent)? {
+            Self::delete_subtree_paths(tx, &join_path(&parent_path, name))?;
+        }
+        Self::touch(tx, parent, Self::time_to_int(SystemTime::now()))?;
+        Ok(())
+    }
+
+    /// How many names point at `ino`.
+    fn names_of(conn: &Connection, ino: u64) -> rusqlite::Result<i64> {
+        conn.query_row(
+            "SELECT COUNT(*) FROM dir_entries WHERE child_ino = ?1",
+            params![ino as i64],
+            |row| row.get(0),
+        )
+    }
+
+    /// How many entries the directory `ino` holds.
+    fn entries_of(conn: &Connection, ino: u64) -> rusqlite::Result<i64> {
+        conn.query_row(
+            "SELECT COUNT(*) FROM dir_entries WHERE parent_ino = ?1",
+            params![ino as i64],
+            |row| row.get(0),
+        )
+    }
+
+    fn kind_of(conn: &Connection, ino: u64) -> rusqlite::Result<Option<FileKind>> {
+        Ok(conn
+            .query_row(
+                "SELECT kind FROM inodes WHERE ino = ?1",
+                params![ino as i64],
+                |row| row.get::<_, i32>(0),
+            )
+            .optional()?
+            .map(Self::int_to_kind))
+    }
+
+    /// The rows of the directory `ino` itself (not its entries, which are
+    /// empty by now): what `remove_inode` removes, without the blob step a
+    /// directory has no use for.
+    fn delete_inode_row(tx: &Transaction<'_>, ino: u64) -> rusqlite::Result<()> {
+        tx.execute("DELETE FROM inodes WHERE ino = ?1", params![ino as i64])?;
+        Ok(())
+    }
+
+    /// `rename_entry`'s writes, inside the caller's transaction: `child` is
+    /// what `old_parent/old_name` points at, and `new_parent/new_name` is free.
+    fn rename_in(
+        tx: &Transaction<'_>,
+        child: u64,
+        (old_parent, old_name): (u64, &str),
+        (new_parent, new_name): (u64, &str),
+    ) -> Result<(), BoxError> {
+        let old_paths: Vec<String> = Self::paths_of(tx, old_parent)?
+            .iter()
+            .map(|p| join_path(p, old_name))
+            .collect();
+        let new_paths: Vec<String> = Self::paths_of(tx, new_parent)?
+            .iter()
+            .map(|p| join_path(p, new_name))
+            .collect();
+        for old in &old_paths {
+            for new in &new_paths {
+                if new == old || new.starts_with(&format!("{old}/")) {
+                    return Err("cannot move a directory into itself".into());
+                }
+            }
+        }
+
+        tx.execute(
+            "UPDATE dir_entries SET parent_ino = ?3, name = ?4
+             WHERE parent_ino = ?1 AND name = ?2",
+            params![old_parent as i64, old_name, new_parent as i64, new_name],
+        )?;
+
+        if old_paths.len() == 1 && new_paths.len() == 1 {
+            // The common case: one prefix rewrite covers the whole subtree.
+            tx.execute(
+                "UPDATE inode_paths
+                 SET path = ?2 || substr(path, length(?1) + 1)
+                 WHERE path = ?1 OR (path >= ?1 || '/' AND path < ?1 || '0')",
+                params![&old_paths[0], &new_paths[0]],
+            )?;
+        } else {
+            for old in &old_paths {
+                Self::delete_subtree_paths(tx, old)?;
+            }
+            for new in &new_paths {
+                Self::insert_subtree_paths(tx, child, new)?;
+            }
+        }
+
+        let now = Self::time_to_int(SystemTime::now());
+        Self::touch(tx, old_parent, now)?;
+        if new_parent != old_parent {
+            Self::touch(tx, new_parent, now)?;
+        }
+        tx.execute(
+            "UPDATE inodes SET ctime_ns = ?2 WHERE ino = ?1",
+            params![child as i64, now],
+        )?;
+        Ok(())
+    }
+
     // --- Visibility helpers -------------------------------------------------
 
     /// Principals that can see something directly below `ino`: owners and
@@ -1000,16 +1112,56 @@ impl MetadataStore for SqliteMetadataStore {
         let Some(child) = Self::entry_child(&tx, parent, name)? else {
             return Ok(None);
         };
-        tx.execute(
-            "DELETE FROM dir_entries WHERE parent_ino = ?1 AND name = ?2",
-            params![parent as i64, name],
-        )?;
-        for parent_path in Self::paths_of(&tx, parent)? {
-            Self::delete_subtree_paths(&tx, &join_path(&parent_path, name))?;
-        }
-        Self::touch(&tx, parent, Self::time_to_int(SystemTime::now()))?;
+        Self::unlink_entry_in(&tx, parent, name)?;
         tx.commit()?;
         Ok(Some(child))
+    }
+
+    fn unlink_child_if(
+        &self,
+        parent: u64,
+        name: &str,
+        expected: u64,
+    ) -> Result<UnlinkOutcome, BoxError> {
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
+        if Self::entry_child(&tx, parent, name)? != Some(expected) {
+            return Ok(UnlinkOutcome::NameChanged);
+        }
+        if Self::kind_of(&tx, expected)? == Some(FileKind::Directory)
+            && Self::entries_of(&tx, expected)? > 0
+        {
+            return Ok(UnlinkOutcome::NotEmpty);
+        }
+        Self::unlink_entry_in(&tx, parent, name)?;
+        // Counted after the name went, in the same transaction: a name added
+        // or removed by anything else is in the number or cannot be.
+        let last_name = Self::names_of(&tx, expected)? == 0;
+        tx.commit()?;
+        Ok(UnlinkOutcome::Removed { last_name })
+    }
+
+    fn remove_empty_directory(
+        &self,
+        parent: u64,
+        name: &str,
+        expected: u64,
+    ) -> Result<RemoveDirOutcome, BoxError> {
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
+        if Self::entry_child(&tx, parent, name)? != Some(expected) {
+            return Ok(RemoveDirOutcome::NameChanged);
+        }
+        if Self::kind_of(&tx, expected)? != Some(FileKind::Directory) {
+            return Ok(RemoveDirOutcome::NotADirectory);
+        }
+        if Self::entries_of(&tx, expected)? > 0 {
+            return Ok(RemoveDirOutcome::NotEmpty);
+        }
+        Self::unlink_entry_in(&tx, parent, name)?;
+        Self::delete_inode_row(&tx, expected)?;
+        tx.commit()?;
+        Ok(RemoveDirOutcome::Removed)
     }
 
     fn rename_entry(
@@ -1030,57 +1182,53 @@ impl MetadataStore for SqliteMetadataStore {
         if Self::entry_child(&tx, new_parent, new_name)?.is_some() {
             return Err(format!("'{new_name}' already exists in directory {new_parent}").into());
         }
-
-        let old_paths: Vec<String> = Self::paths_of(&tx, old_parent)?
-            .iter()
-            .map(|p| join_path(p, old_name))
-            .collect();
-        let new_paths: Vec<String> = Self::paths_of(&tx, new_parent)?
-            .iter()
-            .map(|p| join_path(p, new_name))
-            .collect();
-        for old in &old_paths {
-            for new in &new_paths {
-                if new == old || new.starts_with(&format!("{old}/")) {
-                    return Err("cannot move a directory into itself".into());
-                }
-            }
-        }
-
-        tx.execute(
-            "UPDATE dir_entries SET parent_ino = ?3, name = ?4
-             WHERE parent_ino = ?1 AND name = ?2",
-            params![old_parent as i64, old_name, new_parent as i64, new_name],
-        )?;
-
-        if old_paths.len() == 1 && new_paths.len() == 1 {
-            // The common case: one prefix rewrite covers the whole subtree.
-            tx.execute(
-                "UPDATE inode_paths
-                 SET path = ?2 || substr(path, length(?1) + 1)
-                 WHERE path = ?1 OR (path >= ?1 || '/' AND path < ?1 || '0')",
-                params![&old_paths[0], &new_paths[0]],
-            )?;
-        } else {
-            for old in &old_paths {
-                Self::delete_subtree_paths(&tx, old)?;
-            }
-            for new in &new_paths {
-                Self::insert_subtree_paths(&tx, child, new)?;
-            }
-        }
-
-        let now = Self::time_to_int(SystemTime::now());
-        Self::touch(&tx, old_parent, now)?;
-        if new_parent != old_parent {
-            Self::touch(&tx, new_parent, now)?;
-        }
-        tx.execute(
-            "UPDATE inodes SET ctime_ns = ?2 WHERE ino = ?1",
-            params![child as i64, now],
-        )?;
+        Self::rename_in(&tx, child, (old_parent, old_name), (new_parent, new_name))?;
         tx.commit()?;
         Ok(())
+    }
+
+    fn rename_entry_if(
+        &self,
+        old_parent: u64,
+        old_name: &str,
+        expected: u64,
+        new_parent: u64,
+        new_name: &str,
+        replaces: Option<u64>,
+    ) -> Result<RenameOutcome, BoxError> {
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
+        if Self::entry_child(&tx, old_parent, old_name)? != Some(expected) {
+            return Ok(RenameOutcome::NameChanged);
+        }
+        if old_parent == new_parent && old_name == new_name {
+            return Ok(RenameOutcome::Renamed { replaced: None });
+        }
+        let mut replaced = None;
+        if let Some(target) = Self::entry_child(&tx, new_parent, new_name)? {
+            if replaces != Some(target) {
+                return Ok(RenameOutcome::TargetTaken);
+            }
+            if target == expected {
+                // Two names of one inode: nothing to do.
+                return Ok(RenameOutcome::Renamed { replaced: None });
+            }
+            let is_directory = Self::kind_of(&tx, target)? == Some(FileKind::Directory);
+            if is_directory && Self::entries_of(&tx, target)? > 0 {
+                return Ok(RenameOutcome::TargetNotEmpty);
+            }
+            Self::unlink_entry_in(&tx, new_parent, new_name)?;
+            let last_name = if is_directory {
+                Self::delete_inode_row(&tx, target)?;
+                true
+            } else {
+                Self::names_of(&tx, target)? == 0
+            };
+            replaced = Some(ReplacedName { ino: target, last_name });
+        }
+        Self::rename_in(&tx, expected, (old_parent, old_name), (new_parent, new_name))?;
+        tx.commit()?;
+        Ok(RenameOutcome::Renamed { replaced })
     }
 
     fn get_path(&self, ino: u64) -> Result<Option<String>, BoxError> {
@@ -2136,6 +2284,180 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM inode_paths", [], |r| r.get(0))
             .unwrap();
         assert_eq!(rows, 1, "only the root path remains");
+    }
+
+    // --- SE-19: a name is taken out, or moved, only as the inode that was
+    // authorized for it ----------------------------------------------------
+
+    fn path_rows(store: &SqliteMetadataStore) -> i64 {
+        store
+            .writer()
+            .query_row("SELECT COUNT(*) FROM inode_paths", [], |r| r.get(0))
+            .unwrap()
+    }
+
+    #[test]
+    fn unlink_child_if_takes_out_only_the_authorized_inode() {
+        let store = store();
+        let a = add(&store, create_test_inode(2), ROOT_INODE, "x");
+        // A move puts another inode under the name after `a` was looked up.
+        store.rename_entry(ROOT_INODE, "x", ROOT_INODE, "y").unwrap();
+        let b = add(&store, create_test_inode(3), ROOT_INODE, "x");
+
+        assert_eq!(store.unlink_child_if(ROOT_INODE, "x", a).unwrap(), UnlinkOutcome::NameChanged);
+        assert_eq!(store.lookup(ROOT_INODE, "x").unwrap(), Some(b), "nothing changed");
+        assert_eq!(store.lookup(ROOT_INODE, "y").unwrap(), Some(a));
+        assert_eq!(store.unlink_child_if(ROOT_INODE, "ghost", a).unwrap(), UnlinkOutcome::NameChanged);
+
+        assert_eq!(
+            store.unlink_child_if(ROOT_INODE, "x", b).unwrap(),
+            UnlinkOutcome::Removed { last_name: true }
+        );
+        assert_eq!(store.lookup(ROOT_INODE, "x").unwrap(), None);
+    }
+
+    /// The last name is counted when the name goes, not read before it.
+    #[test]
+    fn unlink_child_if_counts_the_other_names_in_the_same_step() {
+        let store = store();
+        let dir = add(&store, create_test_dir(2), ROOT_INODE, "dir");
+        let f = add(&store, create_test_inode(3), ROOT_INODE, "f");
+
+        // Read as one name, then a second one is added.
+        assert_eq!(store.get_inode(f).unwrap().unwrap().nlink, 1);
+        store.link_child(dir, "also", f).unwrap();
+        assert_eq!(
+            store.unlink_child_if(ROOT_INODE, "f", f).unwrap(),
+            UnlinkOutcome::Removed { last_name: false },
+            "another name keeps the inode"
+        );
+        assert!(store.get_inode(f).unwrap().is_some());
+        assert_eq!(
+            store.unlink_child_if(dir, "also", f).unwrap(),
+            UnlinkOutcome::Removed { last_name: true }
+        );
+    }
+
+    #[test]
+    fn unlink_child_if_refuses_a_folder_with_entries() {
+        let store = store();
+        let dir = add(&store, create_test_dir(2), ROOT_INODE, "dir");
+        let f = add(&store, create_test_inode(3), dir, "f");
+        assert_eq!(store.unlink_child_if(ROOT_INODE, "dir", dir).unwrap(), UnlinkOutcome::NotEmpty);
+        assert_eq!(store.lookup(ROOT_INODE, "dir").unwrap(), Some(dir));
+        assert_eq!(store.lookup(dir, "f").unwrap(), Some(f));
+    }
+
+    #[test]
+    fn remove_empty_directory_checks_the_name_and_the_entries_in_one_step() {
+        let store = store();
+        let d = add(&store, create_test_dir(2), ROOT_INODE, "d");
+        let f = add(&store, create_test_inode(3), ROOT_INODE, "f");
+
+        // Not a directory, and not the inode the name points at.
+        assert_eq!(store.remove_empty_directory(ROOT_INODE, "f", f).unwrap(), RemoveDirOutcome::NotADirectory);
+        assert_eq!(store.remove_empty_directory(ROOT_INODE, "d", f).unwrap(), RemoveDirOutcome::NameChanged);
+        assert_eq!(store.remove_empty_directory(ROOT_INODE, "ghost", d).unwrap(), RemoveDirOutcome::NameChanged);
+
+        // An entry that arrived after an emptiness check: it is still there
+        // afterwards, named, and so is the directory.
+        let late = add(&store, create_test_inode(4), d, "late");
+        assert_eq!(store.remove_empty_directory(ROOT_INODE, "d", d).unwrap(), RemoveDirOutcome::NotEmpty);
+        assert_eq!(store.lookup(d, "late").unwrap(), Some(late));
+        assert!(store.get_inode(d).unwrap().is_some());
+
+        store.unlink_child(d, "late").unwrap();
+        store.remove_inode(late).unwrap();
+        assert_eq!(store.remove_empty_directory(ROOT_INODE, "d", d).unwrap(), RemoveDirOutcome::Removed);
+        assert_eq!(store.lookup(ROOT_INODE, "d").unwrap(), None);
+        assert!(store.get_inode(d).unwrap().is_none(), "the directory's row goes with its name");
+        assert_eq!(path_rows(&store), 2, "the root and f");
+    }
+
+    #[test]
+    fn rename_entry_if_moves_only_the_authorized_inode() {
+        let store = store();
+        let a = add(&store, create_test_inode(2), ROOT_INODE, "x");
+        store.rename_entry(ROOT_INODE, "x", ROOT_INODE, "y").unwrap();
+        let b = add(&store, create_test_inode(3), ROOT_INODE, "x");
+
+        assert_eq!(
+            store.rename_entry_if(ROOT_INODE, "x", a, ROOT_INODE, "z", None).unwrap(),
+            RenameOutcome::NameChanged
+        );
+        assert_eq!(store.lookup(ROOT_INODE, "x").unwrap(), Some(b), "the other inode was not moved");
+        assert_eq!(store.lookup(ROOT_INODE, "z").unwrap(), None);
+
+        assert_eq!(
+            store.rename_entry_if(ROOT_INODE, "y", a, ROOT_INODE, "z", None).unwrap(),
+            RenameOutcome::Renamed { replaced: None }
+        );
+        assert_eq!(store.lookup(ROOT_INODE, "z").unwrap(), Some(a));
+        assert_eq!(store.get_path(a).unwrap().as_deref(), Some("/z"));
+
+        // A taken name is not replaced unless the caller said it replaces that inode.
+        assert_eq!(
+            store.rename_entry_if(ROOT_INODE, "z", a, ROOT_INODE, "x", None).unwrap(),
+            RenameOutcome::TargetTaken
+        );
+        assert_eq!(
+            store.rename_entry_if(ROOT_INODE, "z", a, ROOT_INODE, "x", Some(a)).unwrap(),
+            RenameOutcome::TargetTaken,
+            "the name holds another inode than the one named"
+        );
+        assert_eq!(store.lookup(ROOT_INODE, "z").unwrap(), Some(a));
+        assert_eq!(store.lookup(ROOT_INODE, "x").unwrap(), Some(b));
+    }
+
+    #[test]
+    fn rename_entry_if_replaces_the_authorized_target_in_the_same_step() {
+        let store = store();
+        let dir = add(&store, create_test_dir(2), ROOT_INODE, "dir");
+        let src = add(&store, create_test_inode(3), ROOT_INODE, "src");
+        let dst = add(&store, create_test_inode(4), ROOT_INODE, "dst");
+        store.link_child(dir, "dst-too", dst).unwrap();
+
+        assert_eq!(
+            store.rename_entry_if(ROOT_INODE, "src", src, ROOT_INODE, "dst", Some(dst)).unwrap(),
+            RenameOutcome::Renamed { replaced: Some(ReplacedName { ino: dst, last_name: false }) },
+            "dst keeps its name in dir"
+        );
+        assert_eq!(store.lookup(ROOT_INODE, "dst").unwrap(), Some(src));
+        assert_eq!(store.lookup(dir, "dst-too").unwrap(), Some(dst));
+        assert!(store.get_inode(dst).unwrap().is_some());
+
+        // A folder is replaced only while it is empty, and goes with its row.
+        let d1 = add(&store, create_test_dir(5), ROOT_INODE, "d1");
+        let d2 = add(&store, create_test_dir(6), ROOT_INODE, "d2");
+        let inside = add(&store, create_test_inode(7), d2, "inside");
+        assert_eq!(
+            store.rename_entry_if(ROOT_INODE, "d1", d1, ROOT_INODE, "d2", Some(d2)).unwrap(),
+            RenameOutcome::TargetNotEmpty
+        );
+        assert_eq!(store.lookup(d2, "inside").unwrap(), Some(inside), "nothing changed");
+        store.unlink_child(d2, "inside").unwrap();
+        store.remove_inode(inside).unwrap();
+        assert_eq!(
+            store.rename_entry_if(ROOT_INODE, "d1", d1, ROOT_INODE, "d2", Some(d2)).unwrap(),
+            RenameOutcome::Renamed { replaced: Some(ReplacedName { ino: d2, last_name: true }) }
+        );
+        assert_eq!(store.lookup(ROOT_INODE, "d2").unwrap(), Some(d1));
+        assert!(store.get_inode(d2).unwrap().is_none());
+        assert_eq!(store.get_path(d1).unwrap().as_deref(), Some("/d2"));
+    }
+
+    /// A move that cannot happen puts back what it would have replaced.
+    #[test]
+    fn a_failed_rename_entry_if_leaves_the_target_alone() {
+        let store = store();
+        let a = add(&store, create_test_dir(2), ROOT_INODE, "a");
+        let b = add(&store, create_test_dir(3), a, "b");
+        let before = path_rows(&store);
+        // Moving `a` into its own subtree, over the name `b` holds.
+        assert!(store.rename_entry_if(ROOT_INODE, "a", a, a, "b", Some(b)).is_err());
+        assert_eq!(store.lookup(a, "b").unwrap(), Some(b));
+        assert_eq!(store.lookup(ROOT_INODE, "a").unwrap(), Some(a));
+        assert_eq!(path_rows(&store), before);
     }
 
     #[test]

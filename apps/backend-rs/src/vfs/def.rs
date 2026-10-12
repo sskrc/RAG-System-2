@@ -146,6 +146,11 @@ pub struct OpenedDir {
     pub entries: Vec<DirEntrySnapshot>,
 }
 
+/// What a test runs between an authorization and the change (see
+/// `VirtualFS::after_authorized_hook`).
+#[cfg(test)]
+pub(super) type AuthorizedHook = Arc<dyn Fn(&str) + Send + Sync>;
+
 pub struct VirtualFS {
     pub metadata: Arc<crate::storage::routing_metadata_store::RoutingMetadataStore>,
     pub metadata_path: PathBuf,
@@ -175,6 +180,11 @@ pub struct VirtualFS {
     pub event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
     /// Shared with the config API so a change applies without a remount.
     audit_level: Arc<AuditLevelHandle>,
+    /// Tests only: run between a request's authorization of a name and the
+    /// change it makes, which is where another request can move a name. Told
+    /// which authorization it follows (`after_authorized`).
+    #[cfg(test)]
+    pub(super) after_authorized_hook: Mutex<Option<AuthorizedHook>>,
 }
 
 impl VirtualFS {
@@ -231,6 +241,21 @@ impl VirtualFS {
             admin_uids,
             event_tx,
             audit_level,
+            #[cfg(test)]
+            after_authorized_hook: Mutex::new(None),
+        }
+    }
+
+    /// The point between a request's authorization (of the `what` it names:
+    /// "source" or "target") and its change, for the tests to put another
+    /// request into (see `after_authorized_hook`).
+    pub(super) fn after_authorized(&self, _what: &str) {
+        #[cfg(test)]
+        {
+            let hook = self.after_authorized_hook.lock().clone();
+            if let Some(hook) = hook {
+                hook(_what);
+            }
         }
     }
 
@@ -1847,6 +1872,220 @@ mod tests {
         let mut solid = inline.clone();
         solid.inline_pattern = None;
         assert_eq!(vfs.resolve_open_inline_pattern(9999, &solid), None);
+    }
+
+    // --- SE-19: a request acts on what it authorized, not on what the name
+    // points at by then ----------------------------------------------------
+
+    fn put(
+        metadata: &crate::storage::routing_metadata_store::RoutingMetadataStore,
+        ino: u64,
+        name: &str,
+        parent: u64,
+        kind: FileKind,
+        owner: u32,
+        mode: u32,
+    ) {
+        let inode = VirtualFS::new_inode(
+            ino,
+            name.to_string(),
+            None,
+            kind,
+            parent,
+            0,
+            0,
+            owner,
+            owner,
+            mode,
+            0,
+            None,
+            crate::common::inode::StorageMode::Object,
+        );
+        metadata.create_linked_inode(Arc::new(inode), parent, name).unwrap();
+    }
+
+    /// `/shared` (ino 20), owned by 1001 and writable by it.
+    fn shared_folder(vfs: &VirtualFS) {
+        put(&vfs.metadata, 20, "shared", ROOT_INODE, FileKind::Directory, 1001, 0o755);
+    }
+
+    /// Run `swap` once the next request has authorized its `what` ("source"
+    /// or "target"), before it changes anything.
+    fn between_authorization_and_change(
+        vfs: &VirtualFS,
+        what: &'static str,
+        swap: impl Fn() + Send + Sync + 'static,
+    ) {
+        *vfs.after_authorized_hook.lock() = Some(Arc::new(move |at: &str| {
+            if at == what {
+                swap();
+            }
+        }));
+    }
+
+    const OWNER: u32 = 1001;
+    const STRANGER: u32 = 1002;
+
+    #[test]
+    fn unlink_leaves_a_name_that_was_swapped_after_the_check() {
+        let (vfs, _root) = create_test_vfs();
+        shared_folder(&vfs);
+        put(&vfs.metadata, 21, "x", 20, FileKind::File, OWNER, 0o644);
+        let metadata = vfs.metadata.clone();
+        between_authorization_and_change(&vfs, "source", move || {
+            metadata.rename_entry(20, "x", 20, "y").unwrap();
+            put(&metadata, 22, "x", 20, FileKind::File, STRANGER, 0o600);
+        });
+
+        let result = vfs.unlink_inner(&Caller::new(OWNER, OWNER), 20, std::ffi::OsStr::new("x"));
+        vfs.flush_removals();
+
+        assert_eq!(result, Err(libc::ENOENT), "the name is not what was authorized any more");
+        assert_eq!(vfs.metadata.lookup(20, "x").unwrap(), Some(22), "the stranger's file keeps its name");
+        assert!(vfs.metadata.get_inode(22).unwrap().is_some());
+        assert_eq!(vfs.metadata.lookup(20, "y").unwrap(), Some(21), "the checked file was only moved");
+        assert!(vfs.metadata.get_inode(21).unwrap().is_some());
+    }
+
+    /// The last name is counted when the name goes, not read before: a
+    /// second name added meanwhile keeps the inode.
+    #[test]
+    fn unlink_keeps_an_inode_that_gained_a_name_after_the_check() {
+        let (vfs, _root) = create_test_vfs();
+        shared_folder(&vfs);
+        put(&vfs.metadata, 21, "x", 20, FileKind::File, OWNER, 0o644);
+        let metadata = vfs.metadata.clone();
+        between_authorization_and_change(&vfs, "source", move || {
+            metadata.link_child(20, "also", 21).unwrap();
+        });
+
+        vfs.unlink_inner(&Caller::new(OWNER, OWNER), 20, std::ffi::OsStr::new("x")).unwrap();
+        vfs.flush_removals();
+
+        assert_eq!(vfs.metadata.lookup(20, "x").unwrap(), None);
+        assert_eq!(vfs.metadata.lookup(20, "also").unwrap(), Some(21));
+        assert!(vfs.metadata.get_inode(21).unwrap().is_some(), "still named, so not removed");
+    }
+
+    #[test]
+    fn rmdir_refuses_a_folder_that_got_an_entry_after_the_check() {
+        let (vfs, _root) = create_test_vfs();
+        shared_folder(&vfs);
+        put(&vfs.metadata, 21, "d", 20, FileKind::Directory, OWNER, 0o755);
+        let metadata = vfs.metadata.clone();
+        between_authorization_and_change(&vfs, "source", move || {
+            put(&metadata, 22, "late.txt", 21, FileKind::File, STRANGER, 0o600);
+        });
+
+        let result = vfs.rmdir_inner(&Caller::new(OWNER, OWNER), 20, std::ffi::OsStr::new("d"));
+        vfs.flush_removals();
+
+        assert_eq!(result, Err(libc::ENOTEMPTY));
+        assert_eq!(vfs.metadata.lookup(20, "d").unwrap(), Some(21));
+        assert_eq!(vfs.metadata.lookup(21, "late.txt").unwrap(), Some(22), "its name was not cascaded away");
+        assert!(vfs.metadata.get_inode(22).unwrap().is_some());
+    }
+
+    #[test]
+    fn rmdir_leaves_a_name_that_was_swapped_after_the_check() {
+        let (vfs, _root) = create_test_vfs();
+        shared_folder(&vfs);
+        put(&vfs.metadata, 21, "d", 20, FileKind::Directory, OWNER, 0o755);
+        let metadata = vfs.metadata.clone();
+        between_authorization_and_change(&vfs, "source", move || {
+            metadata.rename_entry(20, "d", 20, "e").unwrap();
+            put(&metadata, 22, "d", 20, FileKind::Directory, STRANGER, 0o700);
+        });
+
+        let result = vfs.rmdir_inner(&Caller::new(OWNER, OWNER), 20, std::ffi::OsStr::new("d"));
+        vfs.flush_removals();
+
+        assert_eq!(result, Err(libc::ENOENT));
+        assert_eq!(vfs.metadata.lookup(20, "d").unwrap(), Some(22), "the stranger's folder keeps its name");
+        assert_eq!(vfs.metadata.lookup(20, "e").unwrap(), Some(21));
+        assert!(vfs.metadata.get_inode(21).unwrap().is_some(), "the checked folder was only moved");
+    }
+
+    #[test]
+    fn rename_moves_only_the_name_that_was_authorized() {
+        let (vfs, _root) = create_test_vfs();
+        shared_folder(&vfs);
+        put(&vfs.metadata, 21, "x", 20, FileKind::File, OWNER, 0o644);
+        let metadata = vfs.metadata.clone();
+        between_authorization_and_change(&vfs, "source", move || {
+            metadata.rename_entry(20, "x", 20, "y").unwrap();
+            put(&metadata, 22, "x", 20, FileKind::File, STRANGER, 0o600);
+        });
+
+        let result = vfs.rename_inner(
+            &Caller::new(OWNER, OWNER),
+            20,
+            std::ffi::OsStr::new("x"),
+            20,
+            std::ffi::OsStr::new("z"),
+            0,
+        );
+
+        assert_eq!(result, Err(libc::ENOENT));
+        assert_eq!(vfs.metadata.lookup(20, "x").unwrap(), Some(22), "the stranger's file was not moved");
+        assert_eq!(vfs.metadata.lookup(20, "z").unwrap(), None);
+        assert_eq!(vfs.metadata.lookup(20, "y").unwrap(), Some(21));
+    }
+
+    #[test]
+    fn rename_replaces_only_the_target_that_was_authorized() {
+        let (vfs, _root) = create_test_vfs();
+        shared_folder(&vfs);
+        put(&vfs.metadata, 21, "src", 20, FileKind::File, OWNER, 0o644);
+        put(&vfs.metadata, 22, "dst", 20, FileKind::File, OWNER, 0o644);
+        let metadata = vfs.metadata.clone();
+        between_authorization_and_change(&vfs, "target", move || {
+            metadata.rename_entry(20, "dst", 20, "kept").unwrap();
+            put(&metadata, 23, "dst", 20, FileKind::File, STRANGER, 0o600);
+        });
+
+        let result = vfs.rename_inner(
+            &Caller::new(OWNER, OWNER),
+            20,
+            std::ffi::OsStr::new("src"),
+            20,
+            std::ffi::OsStr::new("dst"),
+            0,
+        );
+        vfs.flush_removals();
+
+        assert_eq!(result, Err(libc::EEXIST));
+        assert_eq!(vfs.metadata.lookup(20, "dst").unwrap(), Some(23), "the stranger's file was not replaced");
+        assert!(vfs.metadata.get_inode(23).unwrap().is_some());
+        assert_eq!(vfs.metadata.lookup(20, "kept").unwrap(), Some(22));
+        assert!(vfs.metadata.get_inode(22).unwrap().is_some(), "the checked target was not removed either");
+        assert_eq!(vfs.metadata.lookup(20, "src").unwrap(), Some(21), "nothing moved");
+    }
+
+    /// A rename over a folder takes its row too: it used to stay, nameless,
+    /// until the next start.
+    #[test]
+    fn rename_over_an_empty_folder_removes_the_folder() {
+        let (vfs, _root) = create_test_vfs();
+        shared_folder(&vfs);
+        put(&vfs.metadata, 21, "src", 20, FileKind::Directory, OWNER, 0o755);
+        put(&vfs.metadata, 22, "dst", 20, FileKind::Directory, OWNER, 0o755);
+
+        vfs.rename_inner(
+            &Caller::new(OWNER, OWNER),
+            20,
+            std::ffi::OsStr::new("src"),
+            20,
+            std::ffi::OsStr::new("dst"),
+            0,
+        )
+        .unwrap();
+        vfs.flush_removals();
+
+        assert_eq!(vfs.metadata.lookup(20, "dst").unwrap(), Some(21));
+        assert_eq!(vfs.metadata.lookup(20, "src").unwrap(), None);
+        assert!(vfs.metadata.get_inode(22).unwrap().is_none());
+        assert!(vfs.metadata.list_nameless_inodes().unwrap().is_empty());
     }
 }
 

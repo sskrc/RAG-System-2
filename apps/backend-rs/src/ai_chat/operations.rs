@@ -377,10 +377,21 @@ pub(super) async fn execute_move_file(
     let destination = resolve_move_destination(state, uid, &inode, args).await?;
     let dest_parent_ino = destination.parent.id;
     let final_name = destination.name;
-    state
+    // Only if the name still points at the inode that was authorized above;
+    // `resolve_move_destination` awaited in between (SE-19).
+    match state
         .metadata
-        .rename_entry(inode.parent_id, &inode.name, dest_parent_ino, &final_name)
-        .map_err(|e| e.to_string())?;
+        .rename_entry_if(inode.parent_id, &inode.name, inode.id, dest_parent_ino, &final_name, None)
+        .map_err(|e| e.to_string())?
+    {
+        crate::common::metadata::RenameOutcome::Renamed { .. } => {}
+        crate::common::metadata::RenameOutcome::NameChanged => {
+            return Err("移動の対象の名前が、確認した後に別のものを指すようになったため、移動しませんでした".to_string());
+        }
+        _ => {
+            return Err("移動先の名前が、確認した後に使われたため、移動しませんでした".to_string());
+        }
+    }
     let moved = state
         .metadata
         .get_inode(inode.id)
