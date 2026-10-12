@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Remove fixed items (### SR-n / SC-n / SD-n / PA-n sections) from an audit document.
+"""Remove fixed items (### SR-n / SC-n / SD-n / SE-n / PA-n sections) from an audit document.
 
     scripts/drop-review-item.py <document.md> SR-12 [SR-13 ...]
 
@@ -8,11 +8,13 @@ A section runs from its `### <ID> ` heading to the line before the next
 eats the following `## <severity>` heading. Afterwards the count column of the
 `## 件数` table and the "未修正は N 件" line are recomputed from the headings
 that are left, and the severity sections are cross-checked against the table.
+security-review-2026-10-12.md also counts its 要確認 (needs_validation) section
+the same way as the severities.
 """
 import re
 import sys
 
-SEVERITIES = ("critical", "high", "medium", "low")
+SEVERITIES = ("critical", "high", "medium", "low", "要確認")
 
 
 def drop(lines, item):
@@ -48,7 +50,7 @@ def main():
     total = sum(counts.values())
     out = []
     for line in lines:
-        row = re.match(r"^\| (critical|high|medium|low) \| \d+ \|(.*)$", line)
+        row = re.match(rf"^\| ({'|'.join(SEVERITIES)}) \| \d+ \|(.*)$", line)
         if row:
             line = f"| {row.group(1)} | {counts[row.group(1)]} |{row.group(2)}"
         line = re.sub(r"未修正は \d+ 件", f"未修正は {total} 件", line)

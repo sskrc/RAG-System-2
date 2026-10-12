@@ -10,17 +10,19 @@ main の 15fb0d8b を、セキュリティの観点でもう一度読んだ。4 
 ID (`SE-n`) は振り直さない。直したら本文から消し、要約はコミットメッセージに残す (SD・SC・SR・PA と同じ規約)。
 この文書は調査で、直し方は書いていない。各記録の直し方の案と、確かめ方の全文は、実行の出力 (`~/security-audit-skill/RAG-System-2/run-1/` の REPORT.md・FINDINGS-DETAIL.md・NEEDS-VALIDATION.md・findings.json) にある。リポジトリの外なので、方針を立てるときはそこから引く。
 
+> 修正の方針と進捗は [security-review-fixes-2026-10-12.md](../../plan/open/security-review-fixes-2026-10-12.md)。**SE-23 は行わない** (管理者の共有は管理者の権限で動くのが仕様。2026-10-12 の所有者の判断)。
+
 ## 件数
 
-| 区分 | 件数 | SE |
+| 区分 | 件数 | 内容 |
 | --- | --- | --- |
-| 確定 critical | 0 | — |
-| 確定 high | 0 | — |
-| 確定 medium | 3 | 1・2・3 |
-| 確定 low | 8 | 4・5・6・7・8・9・10・11 |
-| 確かめが要る手掛かり (needs_validation) | 68 | 12〜79 |
-| 反証したもの | 2 | — |
-| 検証できなかった候補 | 1 | — |
+| critical | 0 | — |
+| high | 0 | — |
+| medium | 3 | 確定。人物の名前の可視性、書き込みの共有とハードリンク、チャットの Mermaid の外部画像 |
+| low | 8 | 確定。共有とパスの漏れ、Samba の passdb、資材の参照、ビューアの解析 3 件 (EAGLE・KiCad・VCD) |
+| 要確認 | 68 | needs_validation。深刻度は付けていない |
+
+未修正は 79 件。ほかに、反証したもの 2 件と、検証できなかった候補 1 件がある (末尾の節)。
 
 確定は、サンドボックスで判定の式・SQL・ビューアの解析関数を動かして、起きることを観測したものだけ。
 手掛かり (needs_validation) は深刻度を付けていない。ソースでは欠陥と読めるが、決め手が手元の外 (Rust の実行・配備の設定・ブラウザ・上流の挙動) にあるもの。
@@ -48,11 +50,19 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 - 過去の精査の記録 (PA・SR・SC・SD・AR と remaining.md) は既知の項目として渡した。変わらず見つけ直したものは記録にしていない。
 - 記録の確認役が中身を実質的に変える置き換えを出したときは、さらに別の確認役が再現し直してから採った。
 
-## 確定した所見
+## critical
 
-手元のサンドボックスで、判定の式や SQL を写したものを動かして観測した。深刻度は配備の事実を仮定しない範囲で付けた。
+無し。
 
-### SE-1 [medium] 顔クラスタの統合・付け替えで最後のクラスタを失った人物の名前と別名が、写真の権限の無い全利用者に見える
+## high
+
+無し。
+
+## medium
+
+確定した所見。手元のサンドボックスで、判定の式や SQL・解析関数を動かして観測した。深刻度は配備の事実を仮定しない範囲で付けた。
+
+### SE-1 顔クラスタの統合・付け替えで最後のクラスタを失った人物の名前と別名が、写真の権限の無い全利用者に見える
 
 - 場所: `apps/backend-rs/src/api/photos/people.rs:7` → `apps/backend-rs/src/api/photos/people.rs:16`
 - 届く主体: 利用者 1000 (2000 の写真への権限なし・管理者でない) が、2000 の顔の整理の後に人物の一覧を開くだけで、2000 の非公開の写真に付けられた人物の表示名と別名、その人物を含むグループの名前を読める。1000 は何も書かない。
@@ -60,7 +70,7 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 - 観測した結果: 前: uid 1000 の人物一覧は [(4, 'Shell Dummy', '[]')] だけ (はじめから空の人物)、グループは無し。
 - 影響: 他人の非公開の写真に付けた人物の表示名・別名 (実名・続柄になりやすい) と、その人物を含むグループの名前・説明が、写真の権限の無い全利用者に出る。写真・顔画像・件数は出ない (people_as_seen_by が数え直す)。同じ種類の漏れ (PA-55) と同じ程度。人物を消す API が無いので、所有者が気付いても削除では閉じられない。
 
-### SE-2 [medium] 書き込みの共有からの削除・改名が、ハードリンクの共有の外の名前に働く
+### SE-2 書き込みの共有からの削除・改名が、ハードリンクの共有の外の名前に働く
 
 - 場所: `apps/backend-rs/src/api/shares.rs:2170` → `apps/backend-rs/src/api/files.rs:4032`
 - 届く主体: 書き込み可の公開共有のリンクを持つ訪問者。共有の中で見える名前を path で指すだけで、共有の外の名前を知る必要は無い。
@@ -68,7 +78,7 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 - 観測した結果: agents/v03/artifacts/share-hardlink-first-name-1.txt に記録した。
 - 影響: 共有の受け手 (アカウント無し) が、共有の範囲を越えて作成者の共有していないフォルダの名前を消し、訪問者の決めた名前に変えられる。2 回目の削除では中身ごと消せる (例: 元の git リポジトリの objects が壊れる)。対象は共有の中にも名前を持つファイルに限られ、読み取りの範囲は広がらない。
 
-### SE-3 [medium] AI チャットの Mermaid 図は、画像の方針 (isChatImageSrc) より先に mermaid 自身が外部の画像を読み込ませる
+### SE-3 AI チャットの Mermaid 図は、画像の方針 (isChatImageSrc) より先に mermaid 自身が外部の画像を読み込ませる
 
 - 場所: `apps/frontend-web/src/components/AIChat/AIChat.tsx:2564` → `apps/frontend-web/src/components/Markdown/GrowiMarkdownPreview.tsx:416`
 - 届く主体: 被害者のファイルにもセッションにも触れられない第三者。被害者のチャットが読む検索結果・MCP の応答・文書に、図を書かせる指示を置ける。得たいのは、被害者の会話と、モデルが被害者の権限で読んだファイルの中身。
@@ -76,7 +86,11 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 - 観測した結果: isChatImageSrc("https://dummy.invalid/p.png?q=marker-v26") = false。
 - 影響: 被害者のクリックも確認待ちも通らずに、会話やモデルが被害者の権限で読んだファイルの中身が、URL に載る分だけ第三者のサーバーへ出る。開き直すたびに繰り返される。書き込みや権限の取得は伴わない。SR-6 で塞いだのと同じ流出で、その修正を Mermaid の経路で迂回する。
 
-### SE-4 [low] 直接見えるフォルダの大きさが、呼び手に見えない子孫ファイルの合計を含んで返る
+## low
+
+確定した所見。手元のサンドボックスで、判定の式や SQL・解析関数を動かして観測した。深刻度は配備の事実を仮定しない範囲で付けた。
+
+### SE-4 直接見えるフォルダの大きさが、呼び手に見えない子孫ファイルの合計を含んで返る
 
 - 場所: `apps/backend-rs/src/api/files.rs:1988` → `apps/backend-rs/src/stores/metadata_store_sqlite.rs:1586`
 - 届く主体: フォルダ /F を ACL の Read で共有された一般利用者 (ダミー uid 1002)。/F の一覧には見える子しか出ないが、/F (と既定のルート) の size から、見えないファイルの総量とその増減を差し引きで知る。所有者はダミー uid 1001、無関係な利用者はダミー uid 1003。
@@ -84,7 +98,7 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 - 観測した結果: R2: /F の部分木合計 1005、ルートの合計 8005。
 - 影響: 漏れるのは見えないファイルの合計の大きさとその増減の時刻 (集計値) で、名前・件数・中身は漏れない。
 
-### SE-5 [low] 公開共有の写真の絞り込み (q・place・dir_prefix・語の検索) が共有より上のフォルダ名に当たり、応答で隠している絶対パスを当否で知られる
+### SE-5 公開共有の写真の絞り込み (q・place・dir_prefix・語の検索) が共有より上のフォルダ名に当たり、応答で隠している絶対パスを当否で知られる
 
 - 場所: `apps/backend-rs/src/api/shares.rs:2945` → `apps/backend-rs/src/api/shares.rs:3003`
 - 届く主体: 共有のリンクだけを持つ匿名の訪問者。訪問者に見えるのは共有の名前 (trip) と共有内の相対パス (/beach.jpg) だけで、作成者の上のフォルダ (/alice/secret-project) は見えない前提。
@@ -92,7 +106,7 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 - 観測した結果: 訪問者に返る virtual_path は '/beach.jpg'。
 - 影響: 漏れるのは共有より上 (アルバムでは各写真) のフォルダのパス名 (アカウント名・案件名など) だけで、ファイルの中身や範囲外の写真そのものは返らない
 
-### SE-6 [low] ハードリンクされたファイルを公開共有で開くと、AI レポートの path と選択 ZIP の項目名に共有外のフォルダの絶対パスが出る
+### SE-6 ハードリンクされたファイルを公開共有で開くと、AI レポートの path と選択 ZIP の項目名に共有外のフォルダの絶対パスが出る
 
 - 場所: `apps/backend-rs/src/api/shares.rs:4487` → `apps/backend-rs/src/api/ai.rs:1313`
 - 届く主体: 公開共有のリンクを渡された匿名の訪問者。共有の外のフォルダ構成を知る立場にない
@@ -100,7 +114,7 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 - 観測した結果: control: share_relative_path -> 'report.pdf', report path '/report.pdf' / owner link (/alice/a-archive, ino 4 > 3): inode_paths ['/alice/a-archive/report.pdf', '/alice/shared/report.pdf'], parent_id 3, get_path /alice/a-archive/report.pdf, ?path=report.pdf -> ino 5, ensure_under_share_root True, share_relative_path -> 'alice/a-archive/report.pdf', report path '/alice/a-archive/report.pdf', inode.…
 - 影響: 漏れるのは共有外のフォルダ名とファイル名 (他のユーザーがリンクを作った場合はその人のフォルダ名) だけで、中身は漏れない。SR-72 で隠すと決めた情報の範囲にとどまる
 
-### SE-7 [low] Samba の passdb の掃除 (SD-41) は pdbedit が名前から引き直した uid 列で行を選ぶため、IdP から去った利用者の行 (uid 列が 4294967295) はどの経路でも消えず、古い NT ハッシュが残り続ける
+### SE-7 Samba の passdb の掃除 (SD-41) は pdbedit が名前から引き直した uid 列で行を選ぶため、IdP から去った利用者の行 (uid 列が 4294967295) はどの経路でも消えず、古い NT ハッシュが残り続ける
 
 - 場所: `apps/backend-rs/src/api/mod.rs:1685` → `apps/backend-rs/src/api/smb.rs:438`
 - 届く主体: 去る前のパスワード (盗まれたものを含む) を知っている者。管理者は IdP でアカウントを無効化 (または削除) し、掃除と強制ログアウトで passdb の行も消えたと考え、後で戻すか同じ名前で作り直す。
@@ -108,7 +122,7 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 - 観測した結果: 状態 A (名前が引ける): 'sbx:1000:...:[U ]:LCT-6ACB713E:'、forget_uid(1000) は ['sbx'] を選び、purge は LCT+31 日で『30 日』の枝で選ぶ。
 - 影響: 去る前のパスワード (盗まれたものを含む) で、戻った (または同じ名前で作り直した別の) アカウントとして SMB に入れる。期間は LCT から 30 日までで既知の残り (SD-41 の 30 日) と同じ上限だが、SD-41 が約束した『去った・強制ログアウトで消す』は効かない。去っている間の SMB は smbd が名前を引けないので通らない。
 
-### SE-8 [low] base の無い createAssetResolver が正規化前の参照をそのまま返し、gzip 内 Markdown のプレビューで生 HTML の <img> が別オリジンの画像を取得する
+### SE-8 base の無い createAssetResolver が正規化前の参照をそのまま返し、gzip 内 Markdown のプレビューで生 HTML の <img> が別オリジンの画像を取得する
 
 - 場所: `apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/GzipPreview.tsx:77` → `apps/frontend-web/src/components/FileExplorer/Viewers/Common/siblings.ts:183`
 - 届く主体: 閲覧者が開く .md.gz の作成者として、プレビューの参照解決が別オリジンを返すかを、resolver 関数と実際の Markdown パイプライン (rehypeRaw + sanitizeSchema + urlTransform) の描画だけで確かめた。ネットワークへの取得は行っていない
@@ -116,7 +130,7 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 - 観測した結果: base 無し: '/\other.test/a.png' と '\\other.test\a.png' が入力のまま返り、host は other.test。
 - 影響: 起きるのは作成者が決めた URL への画像の GET だけで、閲覧者のデータや共有トークンは乗らない (Referer はオリジンだけ)。閲覧の事実・IP・UA が漏れ、閉じたネットワークの外向きを塞ぐ方針 (siblings.ts:162-165) を破る
 
-### SE-9 [low] EAGLE 回路図の読み込みで、symbolResolver が (deviceset・device・gate) の鍵ごとに同じ symbol の図形を作り直して保持し、記憶に無い鍵ごとに devicesets・gates・device の connects を頭から走査する。どれにも上限が無く、主スレッドの時間と保持するメモリがファイルの大きさの 2 乗で伸びる
+### SE-9 EAGLE 回路図の読み込みで、symbolResolver が (deviceset・device・gate) の鍵ごとに同じ symbol の図形を作り直して保持し、記憶に無い鍵ごとに devicesets・gates・device の connects を頭から走査する。どれにも上限が無く、主スレッドの時間と保持するメモリがファイルの大きさの 2 乗で伸びる
 
 - 場所: `apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/EdaSchematicPreview.tsx:48` → `apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/ic/eagleXml.ts:734`
 - 届く主体: 共有フォルダに書ける利用者、または公開共有リンクを渡せる利用者が置いた回路図を、別の利用者が SPA のプレビューで開く場面。検証はブラウザを使わず、同じ解析関数を node で動かして測った。
@@ -124,7 +138,7 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 - 観測した結果: 元のコード (agents/f77/artifacts/eagle-resolver-f77-1.txt と、独立に作り直した agents/f77b/artifacts/eagle-orig-f77b-1.txt): 形 A は 33 KB → 鍵 300・点 90,000・保持 2.5 MB・33 ms、66 KB → 360,000 点・6.9〜7.1 MB・57〜100 ms、132 KB → 1,440,000 点・30.1〜30.2 MB・205〜229 ms、266〜270 KB → 5,760,000 点・133.4〜133.5 MB・819〜855 ms。
 - 影響: 影響は開いた閲覧者のタブ 1 つの主スレッドとメモリに限られる (2.1 MB で約 20 秒占有、266 KB で 133 MB を保持し、ファイルが 2 倍になると約 4 倍)。サーバーや他の利用者のデータには及ばない。タブを閉じれば戻る。
 
-### SE-10 [low] KiCad 基板の銅箔層の一覧に上限が無く、`*.Cu` の展開で図形ごとに (層数)^2 の重複除去と層数倍の格納が主スレッドで走る
+### SE-10 KiCad 基板の銅箔層の一覧に上限が無く、`*.Cu` の展開で図形ごとに (層数)^2 の重複除去と層数倍の格納が主スレッドで走る
 
 - 場所: `apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/EcadPreview.tsx:164` → `apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/ic/kicadPcb.ts:199`
 - 届く主体: 共有フォルダか公開共有に置かれた .kicad_pcb を、他の利用者がプレビューで開く。解析は主スレッドで同期的に走るので、その間タブは応答しない。
@@ -132,7 +146,7 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 - 観測した結果: parsePCB の時間は、98.6 KB のダミー (銅箔層 4000、`*.Cu` の線 80 本) で 1129.7 ms、格納 320,000。
 - 影響: 影響は開いた閲覧者のタブの主スレッドが一時的に止まることに限られる。サーバーや他のタブへの影響、データの読み書きは無い。タブを閉じれば戻る。ただし、ファイルが残る限り開くたびに再び起きる。98.6 KB で約 1.1 秒、時間は図形数に線形、層数に 2 乗以上で伸びる (node での測定)。
 
-### SE-11 [low] VCD の `$var` のビット幅に上限が無い。値のラベルを書式化するたびに、幅に比例した文字列とループが主スレッドで走る
+### SE-11 VCD の `$var` のビット幅に上限が無い。値のラベルを書式化するたびに、幅に比例した文字列とループが主スレッドで走る
 
 - 場所: `apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/VcdPreview.tsx:93` → `apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/vcd/vcdFormat.ts:66`
 - 届く主体: 共有フォルダや公開共有に .vcd を置ける利用者。閲覧者のタブの主スレッドを、表示のたびに長く止める
@@ -140,7 +154,7 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 - 観測した結果: parseVcd の width は宣言どおり (10 万、100 万、400 万)。
 - 影響: 影響は開いた人のタブの主スレッドに限られる。1 KB のファイルで 1 フレームの JS が約 1.1 秒かかり、幅と表示区間の数に比例して増える。タブを閉じれば戻り、サーバーや他人のデータには及ばない。同じ族の SD-85 も low とされている
 
-## 確かめが要る手掛かり
+## 要確認
 
 深刻度は付けていない。ソースの上では欠陥と読めるが、決め手が手元の外 (Rust の実行・配備の設定・ブラウザ・上流の挙動) にあるもの。優先度の高い順に並べた。
 確かめ方の全文は実行の出力の `NEEDS-VALIDATION.md` (同じ順の N 番号) にある。
@@ -254,8 +268,9 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
   - 配備の設定 (FS_BACKENDS) は、ソースからは分からない。
   - 異なる 2 つの絶対パスが同じ 48 ビット値になることは、データの状態についての前提である。
 
-### SE-23 管理者が作った共有リンク・公開ページは作成者の管理者の素通しで評価され、範囲の中にある他の利用者の非公開の子孫を匿名の訪問者に読ませ、書き込み可なら消させる
+### SE-23 [行わない] 管理者が作った共有リンク・公開ページは作成者の管理者の素通しで評価され、範囲の中にある他の利用者の非公開の子孫を匿名の訪問者に読ませ、書き込み可なら消させる
 
+- **行わない** (2026-10-12、所有者の判断): 管理者の共有は管理者の権限で動くのが仕様である。範囲の中で、他の利用者が非公開にした子孫が匿名の訪問者に届くことも含めて受け入れる。
 - 領域: 公開共有・キャッシュ
 - 経路: `apps/backend-rs/src/api/shares.rs:3982` → `apps/backend-rs/src/api/files.rs:1718`
 - 根: 共有・公開ページの範囲の判定 (shares.rs の load_public_share・resolve_shared_inode・ensure_under_share_root・ensure_share_writable_dir、pages.rs の serve_page) と、ScopedShare が X-User-ID=作成者で呼ぶ内部ハンドラ (files.rs の get_file_content_impl・delete_file・rename_file、upload.rs の authorize_replacing) が、対話用の汎用の評価関数 check_visible / check_writable / may_take_name_out に作成者の uid を渡している。
