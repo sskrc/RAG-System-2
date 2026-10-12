@@ -1380,10 +1380,25 @@ fn authenticate_webdav_with_authentik(username: &str, password: &str) -> Result<
     )
 }
 
-/// Bumped by every `forget_webdav_logins_of`, so a login that was already
-/// asking the directory when a user's sessions ended does not put its answer
-/// into the cache afterwards.
-static WEBDAV_AUTH_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// Counts the `forget_webdav_logins_of` calls, and `WEBDAV_FORGOTTEN_AT` holds
+/// which count was the last one for each uid. A login that was already asking
+/// the directory when its user's sessions ended is the one whose count is
+/// below that: its answer is neither cached nor mirrored into Samba, since the
+/// password it checked may be the one that was changed (SE-28). Per uid, so
+/// another user's logout does not take a login's answer away.
+static WEBDAV_AUTH_SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn webdav_forgotten_at() -> &'static std::sync::Mutex<std::collections::HashMap<u32, u64>> {
+    static FORGOTTEN: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<u32, u64>>> =
+        std::sync::OnceLock::new();
+    FORGOTTEN.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+/// Whether the sessions of `uid` were ended by force after `since`, a value of
+/// `WEBDAV_AUTH_SEQUENCE` read before the directory was asked.
+fn webdav_logins_forgotten_since(uid: u32, since: u64) -> bool {
+    webdav_forgotten_at().lock().map_or(true, |forgotten| forgotten.get(&uid).is_some_and(|at| *at > since))
+}
 
 fn cached_authentication(
     username: &str,
@@ -1392,7 +1407,9 @@ fn cached_authentication(
     uncached: impl FnOnce(&str, &str) -> Result<u32, WebdavLoginFailure>,
 ) -> Result<(u32, bool), WebdavLoginFailure> {
     if ttl.is_zero() {
-        return uncached(username, password).map(|uid| (uid, true));
+        let since = WEBDAV_AUTH_SEQUENCE.load(std::sync::atomic::Ordering::SeqCst);
+        let uid = uncached(username, password)?;
+        return Ok((uid, !webdav_logins_forgotten_since(uid, since)));
     }
     let fingerprint = smb::credential_fingerprint(username, password);
     let now = std::time::Instant::now();
@@ -1403,20 +1420,22 @@ fn cached_authentication(
             }
         }
     }
-    let generation = WEBDAV_AUTH_GENERATION.load(std::sync::atomic::Ordering::SeqCst);
+    let since = WEBDAV_AUTH_SEQUENCE.load(std::sync::atomic::Ordering::SeqCst);
     let uid = uncached(username, password)?;
     if let Ok(mut cache) = webdav_auth_cache().lock() {
-        // Read under the lock, as `forget_webdav_logins_of` bumps it under it.
-        if WEBDAV_AUTH_GENERATION.load(std::sync::atomic::Ordering::SeqCst) == generation {
-            cache.retain(|_, entry| entry.expires_at > now);
-            cache.insert(
-                fingerprint,
-                WebdavAuthCacheEntry {
-                    uid,
-                    expires_at: now + ttl,
-                },
-            );
+        // Read under the lock, as `forget_webdav_logins_of` takes it after
+        // noting the logout.
+        if webdav_logins_forgotten_since(uid, since) {
+            return Ok((uid, false));
         }
+        cache.retain(|_, entry| entry.expires_at > now);
+        cache.insert(
+            fingerprint,
+            WebdavAuthCacheEntry {
+                uid,
+                expires_at: now + ttl,
+            },
+        );
     }
     Ok((uid, true))
 }
@@ -1426,10 +1445,31 @@ fn cached_authentication(
 /// it answers for the old password is what the end of the sessions has to
 /// take back (security-review-2026-10-12.md SE-28).
 pub(crate) fn forget_webdav_logins_of(uid: u32) {
+    let at = WEBDAV_AUTH_SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+    if let Ok(mut forgotten) = webdav_forgotten_at().lock() {
+        forgotten.insert(uid, at);
+    }
     if let Ok(mut cache) = webdav_auth_cache().lock() {
-        WEBDAV_AUTH_GENERATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         cache.retain(|_, entry| entry.uid != uid);
     }
+}
+
+/// A WebDAV login, with its password mirrored into Samba by `mirror` when the
+/// directory itself checked it just now: not for a success the cache
+/// answered, nor one a forced logout overtook (`cached_authentication`). That
+/// password may be the one that was changed, and the logout took its SMB copy
+/// away (SE-28). What is left is a login that passed the directory's check
+/// just before a logout and whose `mirror` starts after the passdb's row was
+/// removed; it is as wide as the SMB tools take to start.
+fn mirror_verified_login(
+    login: Result<(u32, bool), WebdavLoginFailure>,
+    password: &str,
+    mirror: impl FnOnce(u32, &str),
+) -> Result<u32, WebdavLoginFailure> {
+    if let Ok((uid, true)) = login {
+        mirror(uid, password);
+    }
+    login.map(|(uid, _)| uid)
 }
 
 fn authenticate_webdav_uncached(username: &str, password: &str) -> Result<u32, WebdavLoginFailure> {
@@ -1811,18 +1851,16 @@ pub async fn auth_middleware(
         if let Some((username, password)) = parse_basic_auth(req.headers()) {
             let client = webdav_client(&req);
             let auth_result = tokio::task::spawn_blocking(move || {
-                let login = webdav_login_verified(&username, &password, &client);
-                if let Ok((uid, true)) = login {
-                    // Authentik just verified this plaintext; mirror it into
-                    // Samba so the same credentials keep working over SMB.
-                    // The account is the login's uid's own name, not the
-                    // string typed (SE-13). Not for a success the cache
-                    // answered: that password may be the one that was
-                    // changed, and a forced logout took its SMB copy away
-                    // (SE-28).
-                    smb::sync_after_webdav_auth(uid, &password);
-                }
-                login.map(|(uid, _)| uid)
+                // Authentik just verified this plaintext; mirror it into
+                // Samba so the same credentials keep working over SMB.
+                // The account is the login's uid's own name, not the
+                // string typed (SE-13). Only when the directory checked it
+                // (SE-28).
+                mirror_verified_login(
+                    webdav_login_verified(&username, &password, &client),
+                    &password,
+                    smb::sync_after_webdav_auth,
+                )
             })
             .await
             .unwrap_or(Err(WebdavLoginFailure::Unavailable));
@@ -2125,13 +2163,24 @@ mod auth_middleware_tests {
         client_id: &str,
         cookie: &str,
     ) -> (String, tokio::net::TcpStream, Vec<u8>) {
+        collab_handshake_with(addr, file_uuid, client_id, &format!("Cookie: {cookie}\r\n")).await
+    }
+
+    /// `collab_handshake` with the request's own header lines (each ended by
+    /// CRLF) in place of the cookie.
+    async fn collab_handshake_with(
+        addr: std::net::SocketAddr,
+        file_uuid: &str,
+        client_id: &str,
+        headers: &str,
+    ) -> (String, tokio::net::TcpStream, Vec<u8>) {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
         let request = format!(
             "GET /api/v1/internal/files/{file_uuid}/editor/ws?client_id={client_id} HTTP/1.1\r\n\
              Host: {addr}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\
              Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\
-             Cookie: {cookie}\r\n\r\n"
+             {headers}\r\n"
         );
         stream.write_all(request.as_bytes()).await.unwrap();
         let mut received = Vec::new();
@@ -2171,6 +2220,64 @@ mod auth_middleware_tests {
             }
             pending.extend_from_slice(&buffer[..read]);
         }
+    }
+
+    /// SE-30: a collab socket opened with no sign-in is closed when
+    /// authentication is turned on. It was left editing as the operator.
+    /// (The no-auth flag is the test thread's own, so the server and the
+    /// client share this thread.)
+    #[tokio::test]
+    async fn a_collab_socket_opened_without_a_sign_in_closes_when_authentication_is_turned_on() {
+        proxy_key_configured();
+        let (state, pool) = test_support::test_state_with_pool();
+        state
+            .config_store
+            .save(&crate::common::config::Config { auth_enabled: Some(false), ..Default::default() })
+            .unwrap();
+        let source = pool.join("upload");
+        std::fs::write(&source, b"notes\n").unwrap();
+        let operator = crate::common::no_auth::uid();
+        let file = state
+            .metadata
+            .import_file(
+                crate::common::metadata::ROOT_INODE,
+                "notes.txt",
+                &source,
+                operator,
+                operator,
+                0o644,
+                crate::common::inode::Acl::default(),
+                None,
+            )
+            .unwrap();
+        let file_uuid = file.file_uuid.clone().unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = build_router(state.clone());
+        tokio::spawn(async move {
+            axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>()).await
+        });
+
+        let (head, mut stream, mut pending) =
+            collab_handshake_with(addr, &file_uuid, "c1", &format!("x-rag-proxy: {PROXY_KEY}\r\n")).await;
+        assert!(head.starts_with("HTTP/1.1 101"), "{head}");
+        assert!(crate::common::no_auth::auth_disabled(), "the middleware let it in as the operator");
+        let wait = std::time::Duration::from_millis(500);
+        while let Some((opcode, payload)) = next_ws_frame(&mut stream, &mut pending, wait).await {
+            assert_ne!(opcode, 8, "closed while authentication is off: {:?}", String::from_utf8_lossy(&payload));
+        }
+
+        // What the settings do: publish the verdict, tell the connections.
+        crate::common::no_auth::set_auth_disabled(false);
+        auth::announce_sessions_ended();
+        let mut closed = false;
+        while let Some((opcode, _)) = next_ws_frame(&mut stream, &mut pending, std::time::Duration::from_secs(10)).await {
+            if opcode == 8 {
+                closed = true;
+                break;
+            }
+        }
+        assert!(closed, "the socket was not closed when authentication was turned on");
     }
 
     /// SR-52: when a file's ACL changes, each collab connection asks again
@@ -2563,6 +2670,11 @@ mod auth_middleware_tests {
         };
         proxy_key_configured();
         state.config_store.save(&config(false)).unwrap();
+        // The operator's uid stays an administrator (an OIDC grant) after
+        // authentication is turned on: the task queue's own look at the
+        // caller's rights would end its stream by itself, hiding whether the
+        // stream is held to authentication staying off.
+        state.oidc_admin_uids.grant(crate::common::no_auth::uid(), u64::MAX / 2);
         let open = |uri: &'static str| {
             let request = Request::get(uri).header("x-rag-proxy", PROXY_KEY).body(Body::empty()).unwrap();
             let router = build_router(state.clone());
@@ -2931,28 +3043,16 @@ mod webdav_login_tests {
     #[test]
     fn a_bind_logs_in_only_as_the_entry_that_was_bound() {
         use crate::common::directory_accounts::NameRefusal;
-        // Through the real NSS: `ubuntu` (uid 1000) is a host account that
-        // counts as a directory one with the start at its lowest.
-        {
-            let _start = crate::common::directory_accounts::UID_START_ENV.lock();
-            crate::common::env::set_for_test("AUTHENTIK_LDAP_UID_START", Some("1000"));
-            if users::get_user_by_name("ubuntu").is_some_and(|user| user.uid() == 1000) {
-                let other = fake_ldap(0, Some("20000"), false);
-                assert_eq!(
-                    authenticate_with_ldap(&other.uri, BASE, "ubuntu", "pw", QUICK),
-                    Err(WebdavLoginFailure::Rejected),
-                    "the bound entry is uid 20000, NSS's `ubuntu` is 1000"
-                );
-                let no_uid = fake_ldap(0, None, false);
-                assert_eq!(
-                    authenticate_with_ldap(&no_uid.uri, BASE, "ubuntu", "pw", QUICK),
-                    Err(WebdavLoginFailure::Rejected)
-                );
-                let same = fake_ldap(0, Some("1000"), false);
-                assert_eq!(authenticate_with_ldap(&same.uri, BASE, "ubuntu", "pw", QUICK), Ok(1000));
-            }
-            crate::common::env::set_for_test("AUTHENTIK_LDAP_UID_START", None);
-        }
+        // Through the real NSS, which `authenticate_with_ldap` hands to the
+        // login: root is a host account of uid 0 wherever this runs. A lookup
+        // that took NSS's answer as it is (`get_user_by_name`) would let a
+        // bound entry whose uidNumber is 0 in as uid 0.
+        let root = fake_ldap(0, Some("0"), false);
+        assert_eq!(
+            authenticate_with_ldap(&root.uri, BASE, "root", "pw", QUICK),
+            Err(WebdavLoginFailure::Rejected),
+            "a bound entry of uid 0 is not root's account to log in as"
+        );
 
         // With NSS stood in for.
         let via = |ldap: &FakeLdap, name: &str, nss: Result<u32, NameRefusal>| {
@@ -3030,11 +3130,37 @@ mod webdav_login_tests {
             cached_authentication("se28-uncached", "old", Duration::ZERO, directory),
             Ok((987_020, true))
         );
-        // And the middleware mirrors the password only for such a login.
+    }
+
+    /// SE-28: the password is mirrored into Samba only for a login the
+    /// directory checked, which is what the middleware's /dav branch goes
+    /// through.
+    #[test]
+    fn only_a_login_the_directory_verified_is_mirrored_into_samba() {
+        let mirrored = std::cell::RefCell::new(Vec::new());
+        let mirror = |uid: u32, password: &str| mirrored.borrow_mut().push((uid, password.to_string()));
+        assert_eq!(mirror_verified_login(Ok((987_030, false)), "old", mirror), Ok(987_030));
+        assert!(mirrored.borrow().is_empty(), "a cached success was mirrored");
+        assert_eq!(mirror_verified_login(Err(WebdavLoginFailure::Rejected), "pw", mirror), Err(WebdavLoginFailure::Rejected));
+        assert_eq!(
+            mirror_verified_login(Err(WebdavLoginFailure::Unavailable), "pw", mirror),
+            Err(WebdavLoginFailure::Unavailable)
+        );
+        assert!(mirrored.borrow().is_empty());
+        assert_eq!(mirror_verified_login(Ok((987_031, true)), "pw", mirror), Ok(987_031));
+        assert_eq!(*mirrored.borrow(), vec![(987_031, "pw".to_string())]);
+
+        // The middleware goes through it, with the verdict of the login. The
+        // text up to the first test module is the middleware's own: this
+        // file's tests spell out the same strings.
         let source = include_str!("mod.rs");
-        let middleware = &source[source.find("pub async fn auth_middleware").unwrap()..];
-        assert!(middleware.contains("webdav_login_verified("));
-        assert!(middleware.contains("if let Ok((uid, true)) = login {"));
+        let from = source.find("pub async fn auth_middleware").unwrap();
+        let middleware = &source[from..from + source[from..].find("#[cfg(test)]").unwrap()];
+        assert!(middleware.contains(
+            "mirror_verified_login(\n                    webdav_login_verified(&username, &password, &client),"
+        ));
+        assert!(middleware.contains("smb::sync_after_webdav_auth,"));
+        assert_eq!(middleware.matches("sync_after_webdav_auth").count(), 1, "another path into Samba");
     }
 
     /// SE-28: ending a user's sessions by force takes back what the cache
@@ -3068,12 +3194,33 @@ mod webdav_login_tests {
             forget_webdav_logins_of(uid);
             Ok(uid)
         };
-        assert_eq!(cached_authentication("se28-racing", "old", ttl, racing), Ok((uid, true)));
+        // Not verified either: it is not mirrored into the passdb row the
+        // logout removed.
+        assert_eq!(cached_authentication("se28-racing", "old", ttl, racing), Ok((uid, false)));
         let rejected = |_: &str, _: &str| Err(WebdavLoginFailure::Rejected);
         assert_eq!(
             cached_authentication("se28-racing", "old", ttl, rejected),
             Err(WebdavLoginFailure::Rejected)
         );
+        // With the cache off too.
+        let racing_uncached = |_: &str, _: &str| {
+            forget_webdav_logins_of(uid + 1);
+            Ok(uid + 1)
+        };
+        assert_eq!(
+            cached_authentication("se28-racing-uncached", "old", Duration::ZERO, racing_uncached),
+            Ok((uid + 1, false))
+        );
+        // A logout that came before the login asked is not the login's to
+        // lose, and another user's logout is not either.
+        forget_webdav_logins_of(uid + 2);
+        let after = |_: &str, _: &str| Ok(uid + 2);
+        assert_eq!(cached_authentication("se28-after", "pw", ttl, after), Ok((uid + 2, true)));
+        let other = |_: &str, _: &str| {
+            forget_webdav_logins_of(uid + 4);
+            Ok(uid + 3)
+        };
+        assert_eq!(cached_authentication("se28-bystander", "pw", ttl, other), Ok((uid + 3, true)));
     }
 
     /// SR-9: failures are counted per client and per name; past either

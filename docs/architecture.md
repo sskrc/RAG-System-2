@@ -123,7 +123,7 @@ rag-ai と rag-index のユニットには、データディレクトリが空�
 - WebDAV: Basic 認証を Authentik の LDAP アウトポストへの bind で検証します
 - SMB (`FS_SMB_ENABLED=true` 時): NTLMv2 は Samba の側にパスワードのハッシュが無いと検証できないため、backend が WebDAV 認証の成功時と設定ページの有効化ダイアログで `smbpasswd` を使って Samba (tdbsam) へ同期します。ユーザー名・パスワードは Web と同じです ([sharing.md](sharing.md#smb-ネットワーク共有))
 - POSIX への対応付け: SSSD が Authentik LDAP を参照し、FUSE / API が使う Linux UID/GID を Authentik ユーザーに対応付けます ([setup.md](setup.md#認証の自動設定))
-- 認証を無効にしたとき (`auth_enabled=false`): 全リクエストが固定 UID (`FS_NO_AUTH_UID`、デフォルト 1000。0 は拒否) の管理者として扱われます
+- 認証を無効にしたとき (`auth_enabled=false`): Caddy を通った要求 (`FS_PROXY_SECRET` の鍵 `X-Rag-Proxy` を持つもの) だけが、固定 UID (`FS_NO_AUTH_UID`、デフォルト 1000。0 は拒否) の管理者として扱われます。バックエンドの口へ直に来た要求は 403 です
 
 ## Office (Collabora) 連携
 

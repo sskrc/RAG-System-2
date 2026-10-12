@@ -227,6 +227,16 @@ impl Directory {
         answer
     }
 
+    /// `is_answering`, asked of the source now. For the sweep and the logout
+    /// that delete on the strength of the answer: a cached "yes" would let
+    /// them delete while sssd has just gone down (security-review-2026-10-12.md
+    /// SE-7).
+    pub fn answers_now(&self) -> Option<bool> {
+        let answer = self.source.answers();
+        *self.answering.lock() = Some((answer, Instant::now()));
+        answer
+    }
+
     /// Which of `uids` the directory no longer has, asked directly of the
     /// source (no cache: the sweep runs every few minutes). Empty when the
     /// directory is not answering. With no admin group to ask, it falls back

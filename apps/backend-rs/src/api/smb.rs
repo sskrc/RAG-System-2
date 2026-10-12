@@ -70,6 +70,10 @@ pub(crate) fn credential_fingerprint(username: &str, password: &str) -> [u8; 32]
     hasher.finalize().into()
 }
 
+/// What `sync_password_if_changed` says of a name sssd would split, in words
+/// of its own so a test tells it from `validate_credentials`' refusal.
+const NOT_A_PLAIN_NAME: &str = "not a plain account name";
+
 fn validate_credentials(username: &str, password: &str) -> Result<(), String> {
     if username.is_empty() || username.starts_with('-') {
         return Err("invalid username".to_string());
@@ -130,7 +134,7 @@ pub fn sync_password_if_changed(username: &str, password: &str) -> Result<bool, 
     validate_credentials(username, password)?;
     // The name smbpasswd resolves through NSS again: nothing sssd would split.
     if !crate::common::directory_accounts::login_name_is_plain(username) {
-        return Err("invalid username".to_string());
+        return Err(NOT_A_PLAIN_NAME.to_string());
     }
     let fingerprint = credential_fingerprint(username, password);
     {
@@ -349,7 +353,9 @@ fn account_name_of_uid_from(
 //   at the next WebDAV sign-in or in the enable dialog.
 //
 // Only entries of the directory's accounts are touched (`directory_uid_allowed`),
-// not what an operator made by hand for a host account.
+// and the entries whose name NSS cannot resolve at all, whatever made them
+// (below). What an operator made by hand for a host account that exists is
+// left alone.
 //
 // The uid column of `pdbedit -L -w` is not stored in the entry: pdbedit asks
 // NSS for the name each time it lists, and says `(uid_t)-1` when NSS has no
@@ -403,9 +409,11 @@ pub(crate) fn parse_passdb_listing(listing: &str) -> Vec<PassdbEntry> {
 
 /// Whether the entries whose name NSS cannot resolve are the entries of users
 /// who left: only while the directory answers. With sssd or the outpost down
-/// every name is unresolved, and every entry would go.
+/// every name is unresolved, and every entry would go. Asked of the source
+/// now, as `Directory::departed` does: the cached answer of the public routes
+/// can be up to 30 seconds old.
 fn unresolved_entries_are_gone(directory: &crate::common::directory_accounts::Directory) -> bool {
-    directory.is_answering() == Some(true)
+    directory.answers_now() == Some(true)
 }
 
 /// Which of `entries` to remove, and why: the directory no longer has the
@@ -604,10 +612,30 @@ mod passdb_tests {
         assert_eq!(account_name_of_uid_from(20_000, name_of, |_| Ok(20_001)), None);
         assert_eq!(account_name_of_uid_from(20_000, name_of, |_| Err(NameRefusal::OtherAccount)), None);
         assert_eq!(account_name_of_uid_from(20_001, name_of, |_| Ok(20_001)), None, "no such uid");
-        // A name sssd would split is not handed to smbpasswd.
-        for split in ["victim@authentik", "authentik\\victim", "-victim", ""] {
-            assert!(sync_password_if_changed(split, "pw").is_err(), "{split:?}");
+        // A name sssd would split is not handed to smbpasswd: `@` passes
+        // `validate_credentials`, so only the plain-name check stops it before
+        // `run_smbpasswd`.
+        assert_eq!(sync_password_if_changed("victim@authentik", "pw"), Err(NOT_A_PLAIN_NAME.to_string()));
+        for refused in ["authentik\\victim", "-victim", ""] {
+            assert_eq!(sync_password_if_changed(refused, "pw"), Err("invalid username".to_string()), "{refused:?}");
         }
+    }
+
+    /// SE-7: the rule that removes the entries whose name does not resolve asks
+    /// the directory now. A "yes" the public routes cached a moment ago, from
+    /// before sssd went down, does not let it delete every entry.
+    #[test]
+    fn unresolved_entries_are_removed_only_on_a_fresh_answer_from_the_directory() {
+        use crate::common::directory_accounts::ScriptedDirectory;
+        let script = ScriptedDirectory::of(&[], Some(true));
+        let directory = script.directory();
+        assert_eq!(directory.is_answering(), Some(true), "cached by a public route");
+        assert!(unresolved_entries_are_gone(&directory));
+        *script.answers.lock() = Some(false);
+        assert_eq!(directory.is_answering(), Some(true), "the cache is what is stale");
+        assert!(!unresolved_entries_are_gone(&directory));
+        *script.answers.lock() = None;
+        assert!(!unresolved_entries_are_gone(&directory));
     }
 
     fn entry(name: &str, uid: u32, changed_at: u64) -> PassdbEntry {

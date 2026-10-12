@@ -843,7 +843,7 @@
 ## WOPI トークン署名鍵 (自動生成)
 #FS_WOPI_TOKEN_SECRET = "(自動生成)"
 
-## Caddy がバックエンドへ中継する要求に付ける鍵 (X-Rag-Proxy、自動生成)。これを持つ要求だけ X-Forwarded-For を送信元として信じる
+## Caddy がバックエンドへ中継する要求に付ける鍵 (X-Rag-Proxy、自動生成)。これを持つ要求だけ X-Forwarded-For を送信元として信じ、無認証の構成 (FS_AUTH_ENABLED=false) では、これを持つ要求だけを管理者として通す
 #FS_PROXY_SECRET = "(自動生成)"
 
 ## 無認証の構成 (FS_AUTH_ENABLED=false) で受ける Host 名 (カンマ区切り)。APP_PUBLIC_URL のホスト・localhost・IP アドレスの直書きは指定しなくても受ける

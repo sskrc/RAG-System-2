@@ -440,12 +440,14 @@ pub(crate) fn end_sessions_of(state: &ApiState, uid: u32) -> Result<usize, Strin
     let ended = state.session_store.delete_by_uid(uid).map_err(|error| error.to_string())?;
     state.oidc_admin_uids.revoke(uid);
     announce_sessions_ended();
+    // The WebDAV logins the cache still answers for go first, or the next
+    // /dav request with the old password would not reach the directory; and
+    // a login already asking the directory is no longer mirrored into Samba
+    // behind the row removed next (SE-28).
+    crate::api::forget_webdav_logins_of(uid);
     // Their SMB password goes too: Samba keeps its own copy of the NT hash,
     // which the end of a session does not reach (SD-41).
     crate::api::smb::forget_user(uid, state.directory.clone());
-    // And the WebDAV logins the cache still answers for, or the next /dav
-    // request with the old password would not reach the directory (SE-28).
-    crate::api::forget_webdav_logins_of(uid);
     // The chat turns that run as this user (they outlive their request, so
     // the streams above do not reach them) (SD-42).
     let turns = crate::ai_chat::stop_turns_of(uid);
