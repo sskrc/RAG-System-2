@@ -618,6 +618,26 @@ impl MetadataStore for RoutingMetadataStore {
         Ok(Some(self.global_path(idx, local)))
     }
 
+    fn get_path_below(
+        &self,
+        ino: u64,
+        dir_ino: u64,
+    ) -> Result<Option<String>, Box<dyn std::error::Error + Send + Sync>> {
+        // Both in one backend: it knows every name of the inode, and the
+        // path it gives is below the folder, so no mount prefix is in it.
+        if !self.is_pure_virtual(ino) && !self.is_pure_virtual(dir_ino) {
+            if let (Some(idx), Some(dir_idx)) = (self.get_backend_index(ino), self.get_backend_index(dir_ino)) {
+                if idx == dir_idx && idx < self.backends.len() {
+                    return self.backends[idx].get_path_below(self.to_local_ino(ino), self.to_local_ino(dir_ino));
+                }
+            }
+        }
+        match (self.get_path(ino)?, self.get_path(dir_ino)?) {
+            (Some(path), Some(dir_path)) => Ok(crate::common::metadata::strip_dir_prefix(&path, &dir_path)),
+            _ => Ok(None),
+        }
+    }
+
     fn is_visible_via_descendants(
         &self,
         ino: u64,
@@ -1610,6 +1630,24 @@ mod tests {
         assert_eq!(below_b[0].path, "/b/two.txt");
         assert_eq!(store.get_path(in_b).unwrap().as_deref(), Some("/b/two.txt"));
         assert!(store.list_descendant_files(ROOT_INODE, 10).unwrap().is_none(), "the virtual root is walked");
+    }
+
+    /// SE-6: the path below a folder is asked of the backend that holds both
+    /// (it knows every name of a hard-linked file), and is the same when the
+    /// folder is a mount point or the root of a store with one backend.
+    #[test]
+    fn a_path_below_a_folder_comes_from_one_backend() {
+        let store = RoutingMetadataStore::new(vec![("a".to_string(), backend()), ("b".to_string(), backend())]);
+        let (a, b) = (MOUNT_START_INO, MOUNT_START_INO + 1);
+        let in_a = create_file(&store, a, "one.txt");
+        let in_b = create_file(&store, b, "two.txt");
+        assert_eq!(store.get_path_below(in_a, a).unwrap().as_deref(), Some("one.txt"));
+        assert_eq!(store.get_path_below(in_b, b).unwrap().as_deref(), Some("two.txt"));
+        // Not below a mount point of the other backend.
+        assert_eq!(store.get_path_below(in_a, b).unwrap(), None);
+        // Below the virtual root: the global path.
+        assert_eq!(store.get_path_below(in_b, ROOT_INODE).unwrap().as_deref(), Some("b/two.txt"));
+        assert_eq!(store.get_path_below(in_a, in_a).unwrap(), None);
     }
 
     /// PA-66: across two backends there is no rename, and that is known

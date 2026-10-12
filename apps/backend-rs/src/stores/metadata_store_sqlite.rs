@@ -1362,6 +1362,35 @@ impl MetadataStore for SqliteMetadataStore {
             .optional()?)
     }
 
+    fn get_path_below(&self, ino: u64, dir_ino: u64) -> Result<Option<String>, BoxError> {
+        let Some(dir_path) = self.get_path(dir_ino)? else {
+            return Ok(None);
+        };
+        let conn = self.reader();
+        // Every name of the inode is a row of `inode_paths`; the ones below
+        // the folder are a range on its key (`'0'` is the character after
+        // `'/'`), so the folder's name is not read as a pattern.
+        let dir_path = dir_path.trim_end_matches('/');
+        let path: Option<String> = if dir_path.is_empty() {
+            conn.query_row(
+                "SELECT path FROM inode_paths WHERE ino = ?1 AND path > '/' ORDER BY path LIMIT 1",
+                params![ino as i64],
+                |row| row.get(0),
+            )
+            .optional()?
+        } else {
+            conn.query_row(
+                "SELECT path FROM inode_paths
+                 WHERE ino = ?1 AND path >= ?2 || '/' AND path < ?2 || '0'
+                 ORDER BY path LIMIT 1",
+                params![ino as i64, dir_path],
+                |row| row.get(0),
+            )
+            .optional()?
+        };
+        Ok(path.and_then(|path| crate::common::metadata::strip_dir_prefix(&path, dir_path)))
+    }
+
     // --- Descendant visibility --------------------------------------------
 
     fn is_visible_via_descendants(&self, ino: u64, uid: u32) -> Result<bool, BoxError> {

@@ -4409,6 +4409,9 @@ async fn collect_share_zip(
         .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
 }
 
+/// The path of `inode` inside the share, for what a visitor is shown (the AI
+/// report's path, a selection ZIP's entry names). `inode` is already known to
+/// be in the share; 404 when none of its names is below the share root.
 fn share_relative_path(
     state: &Arc<ApiState>,
     root_inode: &Arc<crate::common::inode::Inode>,
@@ -4424,22 +4427,15 @@ fn share_relative_path(
             .ok_or((StatusCode::NOT_FOUND, "File not found".to_string()));
     }
 
-    let root_path = crate::util::get_full_path(state.metadata.as_ref(), root_inode.id)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let inode_path = crate::util::get_full_path(state.metadata.as_ref(), inode.id)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-
-    let root_path = root_path.trim_end_matches('/');
-    if root_path.is_empty() || root_path == "/" {
-        return Ok(inode_path.trim_start_matches('/').to_string());
-    }
-
-    let prefix = format!("{root_path}/");
-    if let Some(stripped) = inode_path.strip_prefix(&prefix) {
-        return Ok(stripped.trim_start_matches('/').to_string());
-    }
-
-    Ok(inode_path.trim_start_matches('/').to_string())
+    // A hard-linked file has a name for each folder it is in. The one shown
+    // is one of the names below the share root: the first name the store
+    // keeps may be in a folder outside the share, and showing that is
+    // showing the creator's folders (SE-6).
+    state
+        .metadata
+        .get_path_below(inode.id, root_inode.id)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or((StatusCode::NOT_FOUND, "File not found".to_string()))
 }
 
 async fn build_zip_download_response(
@@ -6921,5 +6917,149 @@ mod share_hardlink_name_tests {
         .unwrap();
         assert_eq!(entry.parent.as_ref().map(|parent| parent.id), Some(SUB));
         assert_eq!((entry.target.parent_id, entry.target.name.as_str()), (SUB, "c.txt"));
+    }
+}
+
+/// SE-6: the path a public share shows for a file (the AI report's path, a
+/// selection ZIP's entry names) is one of the file's names below the share
+/// root, never the first name the store sorts to when that is outside it.
+#[cfg(test)]
+mod share_shown_path_tests {
+    use super::*;
+    use crate::api::test_support::{make_inode, test_state};
+    use crate::common::inode::FileKind;
+    use crate::common::metadata::ROOT_INODE;
+
+    const TOKEN: &str = "0123456789abcdef0123456789abcd36";
+    const ALICE: u64 = 20;
+    const SHARED: u64 = 50;
+    const SUB: u64 = 51;
+    const OUTSIDE: u64 = 100;
+    const LINKED: u64 = 60;
+    const DEEP: u64 = 61;
+    const OUTSIDE_ONLY: u64 = 62;
+    const INSIDE_ONLY: u64 = 63;
+
+    /// ```text
+    /// root -> alice(20) -> shared(50) -> report.pdf (60, two names)
+    ///                              \-> sub(51) -> deep.txt (61, two names)
+    ///                              \-> mine.txt (63)
+    ///      -> a-archive(100) -> report.pdf (60) , deep-copy.txt (61), other.txt (62)
+    /// ```
+    ///
+    /// `/a-archive/...` sorts before `/alice/shared/...`, and the archive is
+    /// numbered after the share, so the first name the store keeps by folder
+    /// number is inside the share while the first path by sort order is not.
+    fn seed(share_root: u64) -> Arc<ApiState> {
+        let state = test_state();
+        let uid = 1000;
+        for (id, parent, name, kind) in [
+            (ALICE, ROOT_INODE, "alice", FileKind::Directory),
+            (SHARED, ALICE, "shared", FileKind::Directory),
+            (SUB, SHARED, "sub", FileKind::Directory),
+            (OUTSIDE, ROOT_INODE, "a-archive", FileKind::Directory),
+            (LINKED, SHARED, "report.pdf", FileKind::File),
+            (DEEP, SUB, "deep.txt", FileKind::File),
+            (INSIDE_ONLY, SHARED, "mine.txt", FileKind::File),
+            (OUTSIDE_ONLY, OUTSIDE, "other.txt", FileKind::File),
+        ] {
+            state.metadata.save_inode(Arc::new(make_inode(id, parent, name, kind, uid))).unwrap();
+            state.metadata.link_child(parent, name, id).unwrap();
+        }
+        state.metadata.link_child(OUTSIDE, "report.pdf", LINKED).unwrap();
+        state.metadata.link_child(OUTSIDE, "deep-copy.txt", DEEP).unwrap();
+        state
+            .metadata
+            .create_share(Share {
+                token: TOKEN.to_string(),
+                inode_id: Some(share_root),
+                password_hash: None,
+                expires_at: None,
+                created_at: 0,
+                created_by: uid,
+                allow_write: false,
+                allow_photo_mode: false,
+                photo_album_id: None,
+            })
+            .unwrap();
+        state
+    }
+
+    fn inode(state: &Arc<ApiState>, ino: u64) -> Arc<crate::common::inode::Inode> {
+        Arc::new((*state.metadata.get_inode(ino).unwrap().unwrap()).clone())
+    }
+
+    fn shown(state: &Arc<ApiState>, root: u64, ino: u64) -> Result<String, StatusCode> {
+        share_relative_path(state, &inode(state, root), &inode(state, ino)).map_err(|e| e.0)
+    }
+
+    #[test]
+    fn the_shown_path_is_a_name_below_the_share_root() {
+        let state = seed(SHARED);
+        // The store's own first path is in the archive: the leak.
+        assert_eq!(state.metadata.get_path(LINKED).unwrap().unwrap(), "/a-archive/report.pdf");
+        assert_eq!(shown(&state, SHARED, LINKED), Ok("report.pdf".to_string()));
+        assert_eq!(shown(&state, SHARED, DEEP), Ok("sub/deep.txt".to_string()));
+        assert_eq!(shown(&state, SHARED, INSIDE_ONLY), Ok("mine.txt".to_string()));
+        // A share of a folder below: the path is below that root.
+        assert_eq!(shown(&state, SUB, DEEP), Ok("deep.txt".to_string()));
+    }
+
+    #[test]
+    fn no_name_below_the_share_root_is_a_404_not_the_absolute_path() {
+        let state = seed(SHARED);
+        assert_eq!(shown(&state, SHARED, OUTSIDE_ONLY), Err(StatusCode::NOT_FOUND));
+        // The archive's file is not below `sub` either, nor is `sub` below itself.
+        assert_eq!(shown(&state, SUB, LINKED), Err(StatusCode::NOT_FOUND));
+        // A folder whose name only begins like the share root's is not below it.
+        let state = seed(SHARED);
+        state.metadata.save_inode(Arc::new(make_inode(70, ALICE, "shared-2", FileKind::Directory, 1000))).unwrap();
+        state.metadata.link_child(ALICE, "shared-2", 70).unwrap();
+        state.metadata.save_inode(Arc::new(make_inode(71, 70, "x.txt", FileKind::File, 1000))).unwrap();
+        state.metadata.link_child(70, "x.txt", 71).unwrap();
+        assert_eq!(shown(&state, SHARED, 71), Err(StatusCode::NOT_FOUND));
+    }
+
+    #[test]
+    fn a_share_of_the_whole_tree_shows_the_path_from_the_top() {
+        let state = seed(ROOT_INODE);
+        assert_eq!(shown(&state, ROOT_INODE, LINKED), Ok("a-archive/report.pdf".to_string()));
+        assert_eq!(shown(&state, ROOT_INODE, DEEP), Ok("a-archive/deep-copy.txt".to_string()));
+    }
+
+    /// The AI report names the shown path, for a request by path and by uuid.
+    #[test]
+    fn the_report_names_the_path_inside_the_share() {
+        let state = seed(SHARED);
+        for (key, value) in [("path", "report.pdf"), ("uuid", "uuid-60")] {
+            let query = std::collections::HashMap::from([(key.to_string(), value.to_string())]);
+            let (uuid, path) =
+                resolve_public_share_report_target(&state, TOKEN, &axum::http::HeaderMap::new(), &query).unwrap();
+            assert_eq!((uuid.as_str(), path.as_str()), ("uuid-60", "/report.pdf"), "{key}");
+        }
+    }
+
+    /// The selection ZIP's entries are named by the path inside the share.
+    #[test]
+    fn the_selection_zip_names_entries_inside_the_share() {
+        let state = seed(SHARED);
+        let rel = shown(&state, SHARED, LINKED).unwrap();
+        let entries = crate::api::files::collect_zip_entries(&state, &[(LINKED, Some(rel))], 1000).unwrap();
+        assert_eq!(entries, vec![("report.pdf".to_string(), "uuid-60".to_string())]);
+        assert!(entries.iter().all(|(name, _)| !name.contains("a-archive")));
+    }
+
+    #[test]
+    fn get_path_below_across_names() {
+        let state = seed(SHARED);
+        let below = |ino, dir| state.metadata.get_path_below(ino, dir).unwrap();
+        assert_eq!(below(LINKED, SHARED).as_deref(), Some("report.pdf"));
+        assert_eq!(below(LINKED, OUTSIDE).as_deref(), Some("report.pdf"));
+        assert_eq!(below(LINKED, ALICE).as_deref(), Some("shared/report.pdf"));
+        assert_eq!(below(LINKED, ROOT_INODE).as_deref(), Some("a-archive/report.pdf"));
+        assert_eq!(below(LINKED, SUB), None);
+        assert_eq!(below(SHARED, SHARED), None);
+        assert_eq!(below(OUTSIDE_ONLY, SHARED), None);
+        assert_eq!(below(9999, SHARED), None);
     }
 }

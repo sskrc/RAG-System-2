@@ -284,6 +284,13 @@ impl MetadataStore for ObjectStorageBackend {
     fn get_path(&self, ino: u64) -> Result<Option<String>, Box<dyn std::error::Error + Send + Sync>> {
         self.metadata.get_path(ino)
     }
+    fn get_path_below(
+        &self,
+        ino: u64,
+        dir_ino: u64,
+    ) -> Result<Option<String>, Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.get_path_below(ino, dir_ino)
+    }
     fn is_visible_via_descendants(
         &self,
         ino: u64,

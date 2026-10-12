@@ -19,10 +19,10 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 2 | 確定。人物の名前の可視性、チャットの Mermaid の外部画像 |
-| low | 6 | 確定。共有とパスの漏れ、資材の参照、ビューアの解析 3 件 (EAGLE・KiCad・VCD) |
+| low | 5 | 確定。共有とパスの漏れ、資材の参照、ビューアの解析 3 件 (EAGLE・KiCad・VCD) |
 | 要確認 | 53 | needs_validation。深刻度は付けていない |
 
-未修正は 61 件。ほかに、反証したもの 2 件がある (末尾の節)。
+未修正は 60 件。ほかに、反証したもの 2 件がある (末尾の節)。
 
 確定は、サンドボックスで判定の式・SQL・ビューアの解析関数を動かして、起きることを観測したものだけ。
 手掛かり (needs_validation) は深刻度を付けていない。ソースでは欠陥と読めるが、決め手が手元の外 (Rust の実行・配備の設定・ブラウザ・上流の挙動) にあるもの。
@@ -89,14 +89,6 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 - 根本原因: 公開共有の写真のルートは、絶対パスを隠す処理を応答の書き換え (public_photo_asset_response / share_relative_photo_path) だけで行い、訪問者の入力を受ける q・place・dir_prefix(es)・語の照合は所有者用の list_assets / search_fts をそのまま使う。照合の対象が絶対の photo_asset_view.virtual_path (inode_paths の MIN(path)) と、親フォルダ 2 段の名前を含む FTS 文書なので、出力から消した情報が入力側の当否として残る。
 - 観測した結果: 訪問者に返る virtual_path は '/beach.jpg'。
 - 影響: 漏れるのは共有より上 (アルバムでは各写真) のフォルダのパス名 (アカウント名・案件名など) だけで、ファイルの中身や範囲外の写真そのものは返らない
-
-### SE-6 ハードリンクされたファイルを公開共有で開くと、AI レポートの path と選択 ZIP の項目名に共有外のフォルダの絶対パスが出る
-
-- 場所: `apps/backend-rs/src/api/shares.rs:4487` → `apps/backend-rs/src/api/ai.rs:1313`
-- 届く主体: 公開共有のリンクを渡された匿名の訪問者。共有の外のフォルダ構成を知る立場にない
-- 根本原因: share_relative_path は、訪問者がたどった名前でもなく、共有ルートの下にある名前でもなく、get_full_path (inode_paths の `ORDER BY path LIMIT 1`) で inode のパスを 1 本だけ引く。それが共有ルートの接頭辞に合わないとき、エラーにせず絶対パスを返す (shares.rs:4323)。共有の包含判定は別の基準で行う。path 指定なら lookup、uuid 指定なら load_inodes の `ORDER BY d.parent_ino, d.name LIMIT 1` で選んだ親である。そのためハードリンクでは、共有内と判定した名前と表示に使うパスが別の名前を指す。
-- 観測した結果: control: share_relative_path -> 'report.pdf', report path '/report.pdf' / owner link (/alice/a-archive, ino 4 > 3): inode_paths ['/alice/a-archive/report.pdf', '/alice/shared/report.pdf'], parent_id 3, get_path /alice/a-archive/report.pdf, ?path=report.pdf -> ino 5, ensure_under_share_root True, share_relative_path -> 'alice/a-archive/report.pdf', report path '/alice/a-archive/report.pdf', inode.…
-- 影響: 漏れるのは共有外のフォルダ名とファイル名 (他のユーザーがリンクを作った場合はその人のフォルダ名) だけで、中身は漏れない。SR-72 で隠すと決めた情報の範囲にとどまる
 
 ### SE-8 base の無い createAssetResolver が正規化前の参照をそのまま返し、gzip 内 Markdown のプレビューで生 HTML の <img> が別オリジンの画像を取得する
 

@@ -116,6 +116,19 @@ pub struct RagIndexState {
     pub indexed_mtime_ns: i64,
 }
 
+/// `path` below the folder path `dir_path`, with no leading `/`: `None` when
+/// it is not below it (the folder itself, a sibling whose name only begins the
+/// same way, or a path elsewhere).
+pub fn strip_dir_prefix(path: &str, dir_path: &str) -> Option<String> {
+    let dir_path = dir_path.trim_end_matches('/');
+    let below = if dir_path.is_empty() {
+        path.strip_prefix('/')?
+    } else {
+        path.strip_prefix(dir_path)?.strip_prefix('/')?
+    };
+    (!below.is_empty()).then(|| below.to_string())
+}
+
 /// Whether the index's points for `inode`'s blob were made from the bytes it
 /// has now: the last run that wrote them (`ok` or `partial`) read this size
 /// and mtime. Anything else (written since, a run that failed, nothing
@@ -546,6 +559,25 @@ pub trait MetadataStore: Send + Sync {
         } else {
             format!("/{}", parts.join("/"))
         }))
+    }
+
+    /// The path of `ino` below the folder `dir_ino`, with no leading `/`, from
+    /// the first of its names that is below that folder. `Ok(None)` when none
+    /// is: a hard-linked file with names in other folders is not "in" the
+    /// folder by those (SE-6). A name is the file's own name or one of a
+    /// folder above it; `ino == dir_ino` is not below itself.
+    ///
+    /// The default asks [`Self::get_path`], which has one path per inode: a
+    /// backend that keeps several names for an inode overrides it.
+    fn get_path_below(
+        &self,
+        ino: u64,
+        dir_ino: u64,
+    ) -> Result<Option<String>, Box<dyn std::error::Error + Send + Sync>> {
+        let (Some(path), Some(dir_path)) = (self.get_path(ino)?, self.get_path(dir_ino)?) else {
+            return Ok(None);
+        };
+        Ok(strip_dir_prefix(&path, &dir_path))
     }
 
     /// How many bytes the longest chain of folder names below the folder
