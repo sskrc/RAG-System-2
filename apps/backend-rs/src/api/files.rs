@@ -1653,13 +1653,16 @@ pub(crate) fn relative_steps(relative: &str) -> Result<Vec<&str>, (StatusCode, S
 }
 
 /// Walk `relative` from the directory `start_ino`, checking visibility at every
-/// step. `lookup` resolves one name inside one directory, so a share can pass
-/// its own (album shares are synthetic directories whose entries come from the
-/// photo store).
+/// step. `lookup` resolves one name inside one directory.
+///
+/// A public share does not use this walk: `..` here goes by the folder's
+/// `parent_id` with no floor, which is right for a reader of their own tree and
+/// wrong for a share. It walks with the share root as the floor
+/// (`resolve_shared_relative` in shares.rs, SE-36).
 ///
 /// `..` is allowed on purpose: OBJ/MTL and PMX really do write `..\tex\body.png`.
 /// What keeps the walk inside the caller's world is the `check_visible` on every
-/// step - and, for a share, the containment check the caller runs on the result.
+/// step.
 /// Every uid in `viewers` has to see every step: the reader, and for a file the
 /// reader did not write, whoever did (see `get_file_relative_content`).
 /// Segments are split on `/` only; a backslash is a legal filename byte here, so

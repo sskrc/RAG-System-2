@@ -1325,7 +1325,109 @@ pub(crate) fn webdav_login_verified(
     Ok((uid, verified.get()))
 }
 
+/// A login that is with the directory, for the same credentials from the same
+/// client to wait for (SE-74).
+struct WebdavFlight {
+    done: std::sync::Mutex<Option<Result<u32, WebdavLoginFailure>>>,
+    ready: std::sync::Condvar,
+}
+
+type WebdavFlightKey = (String, [u8; 32]);
+
+fn webdav_flights() -> &'static std::sync::Mutex<std::collections::HashMap<WebdavFlightKey, Arc<WebdavFlight>>> {
+    static FLIGHTS: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<WebdavFlightKey, Arc<WebdavFlight>>>,
+    > = std::sync::OnceLock::new();
+    FLIGHTS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+/// The login that goes to the directory for its credentials. It hands its
+/// answer to the logins that waited, also when it is dropped without one (a
+/// panic): they then answer `Unavailable`, which counts against nobody.
+struct WebdavFlightLeader {
+    key: WebdavFlightKey,
+    flight: Arc<WebdavFlight>,
+    finished: bool,
+}
+
+impl WebdavFlightLeader {
+    fn finish(mut self, result: Result<u32, WebdavLoginFailure>) -> Result<u32, WebdavLoginFailure> {
+        self.publish(result);
+        result
+    }
+
+    fn publish(&mut self, result: Result<u32, WebdavLoginFailure>) {
+        self.finished = true;
+        if let Ok(mut flights) = webdav_flights().lock() {
+            flights.remove(&self.key);
+        }
+        if let Ok(mut done) = self.flight.done.lock() {
+            *done = Some(result);
+        }
+        self.flight.ready.notify_all();
+    }
+}
+
+impl Drop for WebdavFlightLeader {
+    fn drop(&mut self) {
+        if !self.finished {
+            self.publish(Err(WebdavLoginFailure::Unavailable));
+        }
+    }
+}
+
+/// The longest a login waits for the one with the directory for the same
+/// credentials: past a few steps of `WEBDAV_LDAP_TIMEOUT` it has failed to
+/// answer, and the waiting login says so.
+const WEBDAV_FLIGHT_MAX_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// A WebDAV login for credentials that another login from the same client is
+/// already checking waits for that one's answer instead of being counted and
+/// checked again (SE-74). It is the same guess: it adds nothing for a
+/// guesser, and a client that opens many connections with one right password
+/// before the cache is warm (a sync tool's transfers, a NAT in front of
+/// several users) would otherwise be throttled by its own attempts in flight.
 fn webdav_login_with(
+    username: &str,
+    password: &str,
+    client: &str,
+    authenticate: impl FnOnce(&str, &str) -> Result<u32, WebdavLoginFailure>,
+) -> Result<u32, WebdavLoginFailure> {
+    if username.trim().is_empty() || password.is_empty() {
+        return Err(WebdavLoginFailure::Rejected);
+    }
+    let key = (client.to_string(), smb::credential_fingerprint(username, password));
+    let flight = Arc::new(WebdavFlight {
+        done: std::sync::Mutex::new(None),
+        ready: std::sync::Condvar::new(),
+    });
+    let waiting_for = match webdav_flights().lock() {
+        Ok(mut flights) => match flights.get(&key) {
+            Some(ahead) => Some(ahead.clone()),
+            None => {
+                flights.insert(key.clone(), flight.clone());
+                None
+            }
+        },
+        // A table that cannot be trusted does not wait: every login counts.
+        Err(_) => None,
+    };
+    if let Some(ahead) = waiting_for {
+        let waited = ahead.done.lock().ok().and_then(|done| {
+            ahead
+                .ready
+                .wait_timeout_while(done, WEBDAV_FLIGHT_MAX_WAIT, |done| done.is_none())
+                .ok()
+                .and_then(|(done, _)| *done)
+        });
+        return waited.unwrap_or(Err(WebdavLoginFailure::Unavailable));
+    }
+    let leader = WebdavFlightLeader { key, flight, finished: false };
+    let result = webdav_login_counted(username, password, client, authenticate);
+    leader.finish(result)
+}
+
+fn webdav_login_counted(
     username: &str,
     password: &str,
     client: &str,
@@ -3306,11 +3408,12 @@ mod webdav_login_tests {
         let asked = Arc::new(AtomicUsize::new(0));
         let start = Arc::new(std::sync::Barrier::new(threads));
         let handles: Vec<_> = (0..threads)
-            .map(|_| {
+            .map(|i| {
                 let (asked, start) = (asked.clone(), start.clone());
                 std::thread::spawn(move || {
                     start.wait();
-                    webdav_login_with("se74-race-user", "x", "198.51.100.9", move |_, _| {
+                    // Each a guess of its own: the same guess would be one.
+                    webdav_login_with("se74-race-user", &format!("guess-{i}"), "100.64.74.9", move |_, _| {
                         asked.fetch_add(1, Ordering::SeqCst);
                         std::thread::sleep(Duration::from_millis(300));
                         Err(WebdavLoginFailure::Rejected)
@@ -3323,6 +3426,88 @@ mod webdav_login_tests {
         assert!(asked <= WEBDAV_MAX_FAILURES_PER_CLIENT as usize, "{asked} logins reached the directory");
         let throttled = results.iter().filter(|r| matches!(r, Err(WebdavLoginFailure::Throttled { .. }))).count();
         assert_eq!(asked + throttled, threads);
+    }
+
+    /// SE-74: the logins of one client for the same credentials, that arrive
+    /// together while the cache is cold, are one check with the directory.
+    /// More of them than the client's budget all pass when the password is
+    /// right, and none of them is counted against it afterwards.
+    #[test]
+    fn simultaneous_logins_with_the_right_password_all_pass() {
+        let threads = 3 * WEBDAV_MAX_FAILURES_PER_CLIENT as usize / 2;
+        let asked = Arc::new(AtomicUsize::new(0));
+        let start = Arc::new(std::sync::Barrier::new(threads));
+        let handles: Vec<_> = (0..threads)
+            .map(|_| {
+                let (asked, start) = (asked.clone(), start.clone());
+                std::thread::spawn(move || {
+                    start.wait();
+                    webdav_login_with("se74-right-user", "right", "100.64.74.10", move |_, _| {
+                        asked.fetch_add(1, Ordering::SeqCst);
+                        std::thread::sleep(Duration::from_millis(500));
+                        Ok(20_074)
+                    })
+                })
+            })
+            .collect();
+        for handle in handles {
+            assert_eq!(handle.join().unwrap(), Ok(20_074));
+        }
+        let asked = asked.load(Ordering::SeqCst);
+        assert!(asked < threads, "{asked} logins reached the directory");
+        assert_eq!(crate::common::util::failed_password_count("webdav-client:100.64.74.10"), 0);
+    }
+
+    /// SE-74: the ones that waited answer as the one that asked did, and a
+    /// guess that is wrong is one failure, however many logins sent it. A
+    /// next one, when the first is over, is a guess of its own again.
+    #[test]
+    fn logins_that_waited_answer_as_the_one_that_asked() {
+        let threads = 12;
+        let asked = Arc::new(AtomicUsize::new(0));
+        let start = Arc::new(std::sync::Barrier::new(threads));
+        let handles: Vec<_> = (0..threads)
+            .map(|_| {
+                let (asked, start) = (asked.clone(), start.clone());
+                std::thread::spawn(move || {
+                    start.wait();
+                    webdav_login_with("se74-wrong-user", "wrong", "100.64.74.11", move |_, _| {
+                        asked.fetch_add(1, Ordering::SeqCst);
+                        std::thread::sleep(Duration::from_millis(500));
+                        Err(WebdavLoginFailure::Rejected)
+                    })
+                })
+            })
+            .collect();
+        for handle in handles {
+            assert_eq!(handle.join().unwrap(), Err(WebdavLoginFailure::Rejected));
+        }
+        let failures = crate::common::util::failed_password_count("webdav-client:100.64.74.11");
+        assert_eq!(failures as usize, asked.load(Ordering::SeqCst));
+        assert!(asked.load(Ordering::SeqCst) < threads);
+        // Another client with the same credentials is not waited for.
+        let ok = |_: &str, _: &str| Ok(20_075);
+        assert_eq!(webdav_login_with("se74-wrong-user", "wrong", "100.64.74.12", ok), Ok(20_075));
+    }
+
+    /// SE-74: a login that dies while it asks hands the ones that waited an
+    /// answer that counts against nobody, and the next login asks anew.
+    #[test]
+    fn a_login_that_panics_does_not_leave_the_others_waiting() {
+        let (entered, asking) = std::sync::mpsc::channel();
+        let leader = std::thread::spawn(move || {
+            webdav_login_with("se74-panic-user", "pw", "100.64.74.13", move |_, _| {
+                entered.send(()).unwrap();
+                std::thread::sleep(Duration::from_millis(300));
+                panic!("the directory's client broke");
+            })
+        });
+        asking.recv().unwrap();
+        let waited = webdav_login_with("se74-panic-user", "pw", "100.64.74.13", |_, _| Ok(1));
+        assert!(leader.join().is_err());
+        assert_eq!(waited, Err(WebdavLoginFailure::Unavailable));
+        assert_eq!(crate::common::util::failed_password_count("webdav-client:100.64.74.13"), 1);
+        assert_eq!(webdav_login_with("se74-panic-user", "pw", "100.64.74.13", |_, _| Ok(20_076)), Ok(20_076));
     }
 
     /// SR-9 through the middleware and a directory on the wire: once the

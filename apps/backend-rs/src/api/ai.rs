@@ -727,7 +727,13 @@ fn report_projection(
     let (filename, path) = resolve_current_projection(state, file_uuid);
     match audience {
         ReportAudience::Owner => (filename, path),
-        ReportAudience::Share { path: shown } => (filename, Some(shown.to_string())),
+        // The name is the last step of the path shown: the first name the
+        // store keeps for a hard-linked file may be one in a folder outside
+        // the share, and that name is not the visitor's to see (SE-6).
+        ReportAudience::Share { path: shown } => (
+            shown.rsplit('/').find(|step| !step.is_empty()).map(str::to_string).or(filename),
+            Some(shown.to_string()),
+        ),
     }
 }
 
@@ -1336,6 +1342,38 @@ pub(crate) async fn transcript_response(
 #[cfg(test)]
 mod report_audience_tests {
     use super::*;
+
+    /// SE-6: a share's report names the file by the name inside the share,
+    /// not by the first name the store keeps, which for a hard link may be
+    /// one in a folder outside the share.
+    #[test]
+    fn a_share_report_names_the_file_by_the_shown_path() {
+        use crate::common::inode::FileKind;
+        use crate::common::metadata::ROOT_INODE;
+        let state = crate::api::test_support::test_state();
+        // `outside` is numbered below `shared`, so its name is the first one.
+        for (id, parent, name, kind) in [
+            (10, ROOT_INODE, "outside", FileKind::Directory),
+            (50, ROOT_INODE, "shared", FileKind::Directory),
+        ] {
+            state
+                .metadata
+                .save_inode(Arc::new(crate::api::test_support::make_inode(id, parent, name, kind, 1000)))
+                .unwrap();
+            state.metadata.link_child(parent, name, id).unwrap();
+        }
+        let mut file = crate::api::test_support::make_inode(60, 50, "report.pdf", FileKind::File, 1000);
+        file.file_uuid = Some("u-6".to_string());
+        state.metadata.save_inode(Arc::new(file)).unwrap();
+        state.metadata.link_child(50, "report.pdf", 60).unwrap();
+        state.metadata.link_child(10, "draft-name.pdf", 60).unwrap();
+
+        let (owner_name, _) = report_projection(&state, "u-6", ReportAudience::Owner);
+        assert_eq!(owner_name.as_deref(), Some("draft-name.pdf"), "the layout is the one meant");
+        let shown = report_projection(&state, "u-6", ReportAudience::Share { path: "/sub/report.pdf" });
+        assert_eq!(shown, (Some("report.pdf".to_string()), Some("/sub/report.pdf".to_string())));
+        assert!(!format!("{shown:?}").contains("draft-name"));
+    }
 
     /// SR-76: the summary shows what the index holds only while the index is
     /// of the file's current bytes. Not before a run is recorded, not after

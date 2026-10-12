@@ -1619,9 +1619,10 @@ mod share_scope {
     /// share (`ensure_under_share_root`, which `resolve_inode` already holds
     /// it to), and that is the name returned.
     ///
-    /// Used by the delete and the rename; the share's path display and the
-    /// resolution of references inside a file (SE-6, SE-36) ask for the same
-    /// thing, a name below the share root.
+    /// Used by the delete and the rename. The share's path display (SE-6) asks
+    /// for the same thing, a name below the share root; the resolution of
+    /// references inside a file (SE-36) walks on its own and shares only the
+    /// check on the first name of its result (`ensure_under_share_root`).
     pub(super) fn resolve_named_entry(
         state: &Arc<ApiState>,
         visitor_headers: &HeaderMap,
@@ -5876,6 +5877,51 @@ mod album_share_write_tests {
         assert_eq!(refused.0, StatusCode::NOT_FOUND);
     }
 
+    /// SE-36: a reference inside an album share's photo is walked from the
+    /// album, one synthetic folder with the photos it lists, and not from the
+    /// photo's real folder: the album's own other photos are reachable, the
+    /// real folder's other names and everything above the album are the same
+    /// 404.
+    #[test]
+    fn a_reference_in_an_album_share_walks_from_the_album() {
+        let state = test_state();
+        seed_photo_asset(&state, 10, "in-album.jpg", "image", None);
+        seed_photo_asset(&state, 11, "also-in-album.jpg", "image", None);
+        seed_photo_asset(&state, 12, "not-in-album.jpg", "image", None);
+        let album = state.photo_store.create_album(1000, "trip".into(), None).unwrap();
+        state.photo_store.add_album_items(album.id, 1000, &[10, 11]).unwrap();
+        let share = Share {
+            token: "tok".into(),
+            inode_id: None,
+            password_hash: None,
+            expires_at: None,
+            created_at: 0,
+            created_by: 1000,
+            allow_write: false,
+            allow_photo_mode: true,
+            photo_album_id: Some(album.id),
+        };
+        let root = build_album_share_inode(&state, &share, album.id).unwrap();
+        let walk = |reference: &str| {
+            resolve_shared_relative(&state, root.clone(), "uuid-10", reference, 1000)
+                .map(|inode| inode.id)
+                .map_err(|e| e.0)
+        };
+        assert_eq!(walk("also-in-album.jpg"), Ok(11));
+        assert_eq!(walk("./in-album.jpg"), Ok(10));
+        // The real folder holds `not-in-album.jpg` beside both photos, but
+        // the album does not list it.
+        assert_eq!(walk("not-in-album.jpg"), Err(StatusCode::NOT_FOUND));
+        // The album is the floor: nothing above it, and a way out and back
+        // in is no different.
+        for reference in ["..", "../x", "../also-in-album.jpg", "../../x", "a/../../also-in-album.jpg"] {
+            assert_eq!(walk(reference), Err(StatusCode::NOT_FOUND), "{reference}");
+        }
+        // A photo that is not in the album is no base.
+        let refused = resolve_shared_relative(&state, root, "uuid-12", "in-album.jpg", 1000);
+        assert_eq!(refused.err().map(|e| e.0), Some(StatusCode::NOT_FOUND));
+    }
+
     /// SD-77: the lock is the album's own, so one album being shared (or
     /// added to) does not hold up another's.
     #[tokio::test]
@@ -6939,8 +6985,9 @@ mod share_hardlink_name_tests {
     /// ```
     ///
     /// `outside` is the number of the folder holding the names outside the
-    /// share. The store keeps the name in the lower-numbered folder, so a
-    /// number below 2 puts the first name outside the share.
+    /// share. The store keeps the first name in the lower-numbered folder, so
+    /// an `outside` below `CLONE` (50) puts the first name outside the share
+    /// and one above it puts the first name inside.
     fn seed(outside: u64) -> Arc<ApiState> {
         let state = test_state();
         let uid = 1000;
@@ -7001,7 +7048,8 @@ mod share_hardlink_name_tests {
     #[tokio::test]
     async fn a_delete_takes_out_the_name_inside_the_share() {
         for outside in [10u64, 100] {
-            // The first name of ino 60 is in `repo` when `outside` is 1.
+            // The first name of ino 60 is in `repo` when `outside` is below
+            // `CLONE` (10), and in `clone` when it is above (100).
             let state = seed(outside);
             let first = state.metadata.get_inode(A).unwrap().unwrap();
             assert_eq!(first.parent_id, outside.min(CLONE), "the layout is the one meant");
@@ -7251,6 +7299,11 @@ mod share_shown_path_tests {
             "../../a-archive/other.txt/x",
             "../../alice/shared/mine.txt",
             "../../../a-archive/other.txt",
+            // These two are what the walk by the result's check alone got
+            // wrong: a file entered as a folder was a 400, and a way out
+            // that came back into the share was a 200.
+            "../../../a-archive/other.txt/x",
+            "../../../alice/shared/mine.txt",
         ] {
             assert_eq!(from_deep(reference), Err(StatusCode::NOT_FOUND), "{reference}");
         }
