@@ -312,6 +312,42 @@ pub struct UnifiedSearchResponse {
     pub search_meta: SearchMeta,
 }
 
+/// The longest a search query may be, in characters. The CLIP text encoder
+/// takes 512 (`MAX_ENCODE_TEXT_CHARS` in the ai-worker) and refuses more, so
+/// a longer query could only ever be searched with the other two retrievers
+/// and the transcript scan.
+pub(crate) const QUERY_CHARS_MAX: usize = 512;
+
+/// The most distinct tokens (bi-grams, words) a query may hold. Tokens are
+/// bounded by characters already; this one is for the cost of a query that is
+/// all different tokens: every one of them is a phrase of the lexical MATCH
+/// and a substring scan of each transcript segment (SE-55).
+pub(crate) const QUERY_TOKENS_MAX: usize = 256;
+
+/// Refuse a query too long to search, before anything is tokenised, embedded
+/// or matched. Every way into the search calls this first: the owner's two
+/// searches, a share's, and the chat tool's.
+pub(crate) fn check_query(query: Option<&str>) -> Result<(), (StatusCode, String)> {
+    let Some(query) = query else {
+        return Ok(());
+    };
+    let query = query.trim();
+    // `take` so that a body-sized query is not counted to its end.
+    if query.chars().take(QUERY_CHARS_MAX + 1).count() > QUERY_CHARS_MAX {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            format!("検索語は {QUERY_CHARS_MAX} 文字までです"),
+        ));
+    }
+    if crate::common::text_tokens::unique_tokens(query).len() > QUERY_TOKENS_MAX {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            format!("検索語に含められる語は {QUERY_TOKENS_MAX} 個までです"),
+        ));
+    }
+    Ok(())
+}
+
 /// `POST /api/v1/internal/photos/search`
 pub async fn search_photos(
     headers: axum::http::HeaderMap,
@@ -393,6 +429,7 @@ async fn run_page_with_debug(
     payload: SearchPhotosRequest,
     debug: bool,
 ) -> Result<SearchPage, (StatusCode, String)> {
+    check_query(payload.query.as_deref())?;
     let query_text = payload.query.clone().unwrap_or_default().trim().to_string();
     let page_size = payload.limit.unwrap_or(60).clamp(1, 200);
     let offset = payload.offset.unwrap_or(0).max(0);
@@ -488,6 +525,7 @@ async fn ranked_assets_with_debug(
     payload: &SearchPhotosRequest,
     debug: bool,
 ) -> Result<(Vec<RankedAsset>, SearchMeta), (StatusCode, String)> {
+    check_query(payload.query.as_deref())?;
     let query_text = payload.query.clone().unwrap_or_default().trim().to_string();
     let media_type = normalized_media_type(payload.media_type.as_deref());
     let depth = CANDIDATES_PER_RETRIEVER;
@@ -1026,7 +1064,11 @@ pub struct CaptionFramesResponse {
 
 #[cfg(test)]
 mod tests {
-    use super::{clip_filter, keep_above, normalized_media_type, scored_moments, take_page};
+    use super::{
+        check_query, clip_filter, keep_above, normalized_media_type, scored_moments, take_page, QUERY_CHARS_MAX,
+        QUERY_TOKENS_MAX,
+    };
+    use axum::http::StatusCode;
     use serde_json::json;
 
     /// The text retriever's order is by relevance, not by the cosine it is
@@ -1192,6 +1234,27 @@ mod tests {
             let (rows, _, _) = filtered_newest_first(&state, &scope, &payload, 60, 0).unwrap();
             assert_eq!(rows.iter().map(|asset| asset.id).collect::<Vec<_>>(), vec![42]);
         }
+    }
+
+    /// SE-55: the limits are on the trimmed query, in characters and in
+    /// distinct tokens; no query and a short one pass.
+    #[test]
+    fn check_query_refuses_what_is_too_long_to_search() {
+        let refused = |query: &str| check_query(Some(query)).map_err(|(status, _)| status);
+        assert!(check_query(None).is_ok());
+        assert!(refused("東京タワー").is_ok());
+        assert!(refused(&format!("  {}  ", "a".repeat(QUERY_CHARS_MAX))).is_ok(), "the spaces around it do not count");
+        assert_eq!(refused(&"a".repeat(QUERY_CHARS_MAX + 1)), Err(StatusCode::BAD_REQUEST));
+        assert_eq!(refused(&"あ".repeat(QUERY_CHARS_MAX + 1)), Err(StatusCode::BAD_REQUEST));
+        // The same token over and over is one token: the length decides.
+        assert!(refused(&"ab ".repeat(100)).is_ok());
+        // Short enough, but every token different.
+        // n kanji in a row are n - 1 bi-grams.
+        let kanji: String = (0..=QUERY_TOKENS_MAX as u32 + 1).filter_map(|n| char::from_u32(0x4E00 + n)).collect();
+        assert!(kanji.chars().count() <= QUERY_CHARS_MAX);
+        assert_eq!(refused(&kanji), Err(StatusCode::BAD_REQUEST));
+        let at_limit: String = (0..=QUERY_TOKENS_MAX as u32).filter_map(|n| char::from_u32(0x4E00 + n)).collect();
+        assert!(refused(&at_limit).is_ok(), "{} tokens", QUERY_TOKENS_MAX);
     }
 
     #[test]

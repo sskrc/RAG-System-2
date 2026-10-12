@@ -106,6 +106,12 @@ pub fn transcription_from_stored(payload: &Value) -> Option<TranscriptionResult>
     Some(result)
 }
 
+/// The most query tokens a moment is looked for with. The scan is (tokens x
+/// segments) for each of up to 60 videos, on a shared worker thread; the
+/// search door refuses queries past `QUERY_TOKENS_MAX` (search_unified.rs), and
+/// this keeps the cost of any other caller to the same order (SE-55).
+pub const MOMENT_TOKENS_MAX: usize = 64;
+
 /// When the words of `query` are spoken: the start, in milliseconds, of the
 /// segment that holds the most of them.
 ///
@@ -126,7 +132,8 @@ pub fn transcription_from_stored(payload: &Value) -> Option<TranscriptionResult>
 /// has to reach half of the query's tokens: one shared particle is not a
 /// moment, and no badge is better than a wrong one.
 pub fn moment_for_query_ms(transcription: &TranscriptionResult, query: &str) -> Option<i64> {
-    let wanted = crate::common::text_tokens::unique_tokens(query);
+    let mut wanted = crate::common::text_tokens::unique_tokens(query);
+    wanted.truncate(MOMENT_TOKENS_MAX);
     if wanted.is_empty() {
         return None;
     }
@@ -309,6 +316,20 @@ mod tests {
         // One shared bi-gram out of five is a coincidence, not the moment.
         assert_eq!(moment_for_query_ms(&transcript, "今日の東京タワー"), None);
         assert_eq!(moment_for_query_ms(&transcript, "の"), None);
+    }
+
+    /// SE-55: the scan is (tokens x segments) per video, so a query that
+    /// is all tokens may not make it grow past `MOMENT_TOKENS_MAX`. Only the
+    /// first ones are looked for: a segment that holds all of them holds
+    /// "half of the query" as well, instead of the moment being lost because
+    /// the tail of a long query is not spoken.
+    #[test]
+    fn a_long_query_is_scanned_by_its_first_tokens_only() {
+        let words: Vec<String> = (0..MOMENT_TOKENS_MAX * 3).map(|n| format!("word{n}x")).collect();
+        let query = words.join(" ");
+        let spoken_part = words[..MOMENT_TOKENS_MAX].join(" ");
+        let transcript = spoken(&[("nothing here", 0.0), (spoken_part.as_str(), 7.0)]);
+        assert_eq!(moment_for_query_ms(&transcript, &query), Some(7_000));
     }
 
     #[test]

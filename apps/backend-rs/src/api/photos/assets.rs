@@ -131,6 +131,9 @@ pub async fn search_assets(
     if let Err(response) = ensure_enabled(&state) {
         return response;
     }
+    if let Err(response) = super::search_unified::check_query(payload.query.as_deref()) {
+        return response.into_response();
+    }
     let uid = extract_uid(&headers);
     let query_text = payload.query.clone().unwrap_or_default();
     let resolved_people = resolve_people_from_query(&state, &query_text, uid);

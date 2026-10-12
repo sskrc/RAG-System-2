@@ -3461,6 +3461,9 @@ pub async fn search_public_photo_assets(
     Json(payload): Json<crate::api::photos::SearchPhotosRequest>,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     let (share, root) = ensure_photo_share_context(&state, &token, &headers)?;
+    // Before the person summaries and the heavy-read gate: a query too long
+    // to search is not worth a slot (SE-55).
+    crate::api::photos::search_unified::check_query(payload.query.as_deref())?;
     let summaries = share_person_summaries(&state, &root, share.created_by).await?;
     let query_text = payload.query.clone().unwrap_or_default();
     let resolved_people = resolve_people_for_share_query(&state, &summaries, &query_text);
@@ -6604,6 +6607,24 @@ mod share_photo_path_oracle_tests {
             .collect();
         ids.sort_unstable();
         ids
+    }
+
+    /// SE-55: a visitor's search with a query too long to search is a 400,
+    /// before the share's gate is built; a short one still answers.
+    #[tokio::test]
+    async fn a_visitors_search_refuses_a_query_past_the_limits() {
+        let state = seeded();
+        for query in ["a".repeat(513), "x".repeat(200_000)] {
+            let refused = search_public_photo_assets(
+                State(state.clone()),
+                Path("tok".to_string()),
+                axum::http::HeaderMap::new(),
+                Json(serde_json::from_value(serde_json::json!({ "query": query })).unwrap()),
+            )
+            .await;
+            assert_eq!(refused.err().map(|(status, _)| status), Some(StatusCode::BAD_REQUEST));
+        }
+        assert_eq!(searched(&state, "tok", serde_json::json!({})).await, vec![21, 22]);
     }
 
     /// SE-5: `q`, `place` and `dir_prefix` are matched against the path the

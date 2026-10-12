@@ -1562,6 +1562,55 @@ mod tests {
         assert_eq!(seen, expected);
     }
 
+    /// SE-55: a query that is longer than the CLIP encoder takes (512
+    /// characters), or holds more distinct tokens than anyone types, is
+    /// refused at the door instead of being tokenised, matched against every
+    /// retriever and scanned through the transcripts of 60 videos. Both
+    /// searches, the gallery's and the unified one.
+    #[tokio::test]
+    async fn a_query_past_the_limits_is_refused_at_the_door() {
+        use crate::api::test_support::{seed_photo_asset, test_state};
+        use axum::extract::{Query, State};
+        let state = test_state();
+        seed_photo_asset(&state, 10, "a.jpg", "image", Some("病院"));
+        let status_of = |response: axum::response::Response| response.status();
+        let unified = |query: String| {
+            let state = state.clone();
+            async move {
+                status_of(axum::response::IntoResponse::into_response(
+                    super::search_unified::search_photos(
+                        as_uid(1000),
+                        State(state),
+                        Query(Default::default()),
+                        json_body(serde_json::json!({ "query": query })),
+                    )
+                    .await,
+                ))
+            }
+        };
+        let gallery = |query: String| {
+            let state = state.clone();
+            async move {
+                status_of(axum::response::IntoResponse::into_response(
+                    super::search_assets(as_uid(1000), State(state), json_body(serde_json::json!({ "query": query })))
+                        .await,
+                ))
+            }
+        };
+        let long_chars = "あ".repeat(513);
+        // 301 different kanji in a row are 300 different bi-grams.
+        let many_tokens: String = (0..301u32).filter_map(|n| char::from_u32(0x4E00 + n)).collect();
+        assert!(many_tokens.chars().count() <= 512);
+        for query in [long_chars, many_tokens, "x".repeat(200_000)] {
+            assert_eq!(unified(query.clone()).await, axum::http::StatusCode::BAD_REQUEST);
+            assert_eq!(gallery(query).await, axum::http::StatusCode::BAD_REQUEST);
+        }
+        // A query at the limit still searches.
+        let at_limit = "a".repeat(512);
+        assert_ne!(unified(at_limit.clone()).await, axum::http::StatusCode::BAD_REQUEST);
+        assert_ne!(gallery(at_limit).await, axum::http::StatusCode::BAD_REQUEST);
+    }
+
     /// security-review-2026-10-06.md SR-21: a page and its next_offset
     /// count only the photos the caller sees. 2000 keeps 30 private photos
     /// named "secret"; 1000 asking for that name, by the gallery's search
