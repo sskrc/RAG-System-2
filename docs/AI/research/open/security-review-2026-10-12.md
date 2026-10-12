@@ -20,9 +20,9 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 | high | 0 | — |
 | medium | 1 | 確定。人物の名前の可視性、チャットの Mermaid の外部画像 |
 | low | 4 | 確定。共有とパスの漏れ、資材の参照、ビューアの解析 3 件 (EAGLE・KiCad・VCD) |
-| 要確認 | 19 | needs_validation。深刻度は付けていない |
+| 要確認 | 18 | needs_validation。深刻度は付けていない |
 
-未修正は 24 件。ほかに、反証したもの 2 件がある (末尾の節)。
+未修正は 23 件。ほかに、反証したもの 2 件がある (末尾の節)。
 
 確定は、サンドボックスで判定の式・SQL・ビューアの解析関数を動かして、起きることを観測したものだけ。
 手掛かり (needs_validation) は深刻度を付けていない。ソースでは欠陥と読めるが、決め手が手元の外 (Rust の実行・配備の設定・ブラウザ・上流の挙動) にあるもの。
@@ -207,15 +207,6 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
   - 一括コピーと WebDAV COPY が実際にディスクを使うかは、データディスクのファイルシステムで決まる。
   - 下限が守る metadata.db と、プール・$RAG_DATA_DIR/tmp が同じファイルシステムにあるかは、配置で決まる。
   - FS_SMB_ENABLED=true の配置では、認証済みの利用者は、決めた範囲 (PR の 101 行) どおり SMB で下限を越えて書ける。
-
-### SE-62 rag-index ワーカーが AI サービス (OCR の AI ワーカー・Ollama の show/pull/キャプション・Whisper・埋め込み) の応答を上限なしで全部メモリに読む。OCR の BackendClient::post_multipart_value / post_json_value は response.bytes() のまま
-
-- 領域: 可用性
-- 経路: `apps/backend-rs/src/workers/rag_index_worker/ocr.rs:80` → `apps/backend-rs/src/workers/rag_index_worker/backend.rs:357`
-- 根: rag-index ワーカーが AI サービスの応答を読む所は、BackendClient の汎用の POST (post_json_value・post_multipart_value)、ワーカー専用の Ollama の関数、共有の transcription・gpu_group・embedding_native に分かれている。
-- 決め手 (手元で確かめられなかったこと):
-  - この実行では cargo build/test が承認されておらず、rustc も使えない。
-  - 新しく境界をまたぐのは、別ノードの AI ノードか、ノード間の平文 HTTP の途中から。
 
 ### SE-63 共同編集の Yjs 更新の復号で、削除集合の範囲の件数を残りの長さで抑えずに確保するため、確保が断られるホストでは root バックエンドのプロセスごと abort しうる
 

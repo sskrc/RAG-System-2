@@ -81,14 +81,15 @@ pub(super) async fn ollama_show_model(
         .map_err(|error| error.to_string())?;
     let status = response.status();
     if status.is_success() {
-        let payload = response
-            .json::<Value>()
+        // Every read of what Ollama answers is up to a limit (SE-62): the
+        // wait is twenty seconds here, half an hour for the pull.
+        let payload = crate::common::http::read_json_capped(response, crate::common::http::AI_RESPONSE_MAX_BYTES)
             .await
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| format!("ollama show failed for {model}: {error}"))?;
         return Ok(Some(payload));
     }
 
-    let body = response.text().await.unwrap_or_default();
+    let body = crate::common::http::read_error_body(response).await;
     if status == reqwest::StatusCode::NOT_FOUND {
         return Ok(None);
     }
@@ -115,13 +116,17 @@ pub(super) async fn ollama_pull_model(
         .map_err(|error| error.to_string())?;
     let status = response.status();
     if !status.is_success() {
-        let body = response.text().await.unwrap_or_default();
+        let body = crate::common::http::read_error_body(response).await;
         return Err(format!(
             "ollama pull failed for {model}: HTTP {status}: {body}"
         ));
     }
 
-    let body = response.text().await.unwrap_or_default();
+    // `stream: false` answers with one status object (`{"status":"success"}`,
+    // or an error): a few bytes, so the limit is the status one.
+    let body = crate::common::http::read_text_capped(response, crate::common::http::AI_STATUS_MAX_BYTES)
+        .await
+        .map_err(|error| format!("ollama pull failed for {model}: {error}"))?;
     if let Ok(payload) = serde_json::from_str::<Value>(&body) {
         if let Some(error) = payload.get("error").and_then(Value::as_str) {
             return Err(format!("ollama pull failed for {model}: {error}"));
@@ -415,12 +420,14 @@ pub(super) async fn analyze_image_with_ollama(
         .map_err(|error| error.to_string())?;
     let status = response.status();
     if !status.is_success() {
-        let body = response.text().await.unwrap_or_default();
+        let body = crate::common::http::read_error_body(response).await;
         return Err(format!(
             "ollama vision request failed: HTTP {status}: {body}"
         ));
     }
-    let payload: Value = response.json().await.map_err(|error| error.to_string())?;
+    let payload = crate::common::http::read_json_capped(response, crate::common::http::AI_RESPONSE_MAX_BYTES)
+        .await
+        .map_err(|error| format!("ollama vision request failed: {error}"))?;
     let text = payload
         .get("message")
         .and_then(Value::as_object)
@@ -830,5 +837,90 @@ pub(super) async fn process_ollama_batch(
 
     if caption_selection.model.is_some() && captions_on_ollama {
         unload_all_ollama_models(ollama_client, &caption_base_url).await;
+    }
+}
+
+#[cfg(test)]
+mod se62_tests {
+    use super::*;
+    use crate::common::http::{endless_server, AI_RESPONSE_MAX_BYTES, AI_STATUS_MAX_BYTES, ERROR_BODY_MAX_BYTES};
+
+    fn client() -> reqwest::Client {
+        crate::common::http::ai_client_builder(None).build().unwrap()
+    }
+
+    /// SE-62: `/api/show` (twenty seconds), the pull (half an hour) and the
+    /// caption (three minutes) read what Ollama answers up to a limit, and
+    /// what it answers to a failed request for its message only.
+    #[tokio::test]
+    async fn an_endless_ollama_reply_is_cut_at_the_limit() {
+        let client = client();
+
+        let server = endless_server::serve().await;
+        let error = endless_server::within(ollama_show_model(&client, &server.url, "m")).await.unwrap_err();
+        assert!(error.contains("larger than"), "{error}");
+        server.assert_read_at_most(AI_RESPONSE_MAX_BYTES);
+
+        let server = endless_server::serve().await;
+        let error = endless_server::within(ollama_pull_model(&client, &server.url, "m")).await.unwrap_err();
+        assert!(error.contains("larger than"), "{error}");
+        server.assert_read_at_most(AI_STATUS_MAX_BYTES);
+
+        // The model is there (a short answer to `/api/show`); the caption's
+        // reply is the one that does not end.
+        let server = endless_server::serve_answering("POST /api/show", "{\"capabilities\":[\"vision\"]}").await;
+        let error = endless_server::within(analyze_image_with_ollama(&client, &server.url, "se62", b"png", "ctx", "ja"))
+            .await
+            .unwrap_err();
+        assert!(error.contains("larger than"), "{error}");
+        server.assert_read_at_most(AI_RESPONSE_MAX_BYTES);
+
+        for status in ["500 Internal Server Error", "502 Bad Gateway"] {
+            let server = endless_server::serve_with_status(status).await;
+            let error = endless_server::within(ollama_show_model(&client, &server.url, "m")).await.unwrap_err();
+            assert!(error.starts_with("ollama show failed for m: HTTP 5"), "{error}");
+            server.assert_read_at_most(ERROR_BODY_MAX_BYTES);
+
+            let server = endless_server::serve_with_status(status).await;
+            let error = endless_server::within(ollama_pull_model(&client, &server.url, "m")).await.unwrap_err();
+            assert!(error.starts_with("ollama pull failed for m: HTTP 5"), "{error}");
+            server.assert_read_at_most(ERROR_BODY_MAX_BYTES);
+        }
+        // A caption that fails with a body that does not end.
+        let server = endless_server::serve_answering_with_status(
+            "500 Internal Server Error",
+            "POST /api/show",
+            "{\"capabilities\":[\"vision\"]}",
+        )
+        .await;
+        let error = endless_server::within(analyze_image_with_ollama(&client, &server.url, "se62", b"png", "ctx", "ja"))
+            .await
+            .unwrap_err();
+        assert!(error.starts_with("ollama vision request failed: HTTP 500"), "{error}");
+        server.assert_read_at_most(ERROR_BODY_MAX_BYTES);
+    }
+
+    /// SE-62: a reply within the limit is read as before.
+    #[tokio::test]
+    async fn an_ollama_reply_within_the_limit_is_read_as_before() {
+        let app = axum::Router::new().fallback(|uri: axum::http::Uri| async move {
+            match uri.path() {
+                "/api/show" => (axum::http::StatusCode::OK, "{\"capabilities\":[\"vision\"]}"),
+                "/api/pull" => (axum::http::StatusCode::OK, "{\"error\":\"no such model\"}"),
+                _ => (axum::http::StatusCode::OK, "{\"message\":{\"content\":\" a cat \"}}"),
+            }
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let url = format!("http://{addr}");
+        let client = client();
+
+        let shown = ollama_show_model(&client, &url, "m").await.unwrap().unwrap();
+        assert_eq!(shown["capabilities"][0], "vision");
+        let error = ollama_pull_model(&client, &url, "m").await.unwrap_err();
+        assert_eq!(error, "ollama pull failed for m: no such model");
+        let caption = analyze_image_with_ollama(&client, &url, "se62-within", b"png", "ctx", "ja").await.unwrap();
+        assert_eq!(caption, "a cat");
     }
 }

@@ -251,6 +251,25 @@ impl WhisperServerSession {
     }
 }
 
+/// The answer of whisper-server's `/inference`: its JSON, or what it failed
+/// with.
+async fn read_inference_reply(response: reqwest::Response) -> Result<Value, String> {
+    let status = response.status();
+    if !status.is_success() {
+        let body = crate::common::http::read_error_body(response).await;
+        return Err(format!("whisper-server failed: HTTP {status}: {body}"));
+    }
+    // Half an hour is the wait; the limit is what stops a server that never
+    // ends its answer (SE-62).
+    let payload = crate::common::http::read_json_capped(response, crate::common::http::AI_RESPONSE_MAX_BYTES)
+        .await
+        .map_err(|error| format!("whisper-server returned invalid JSON: {error}"))?;
+    if let Some(error) = payload.get("error").and_then(Value::as_str) {
+        return Err(format!("whisper-server failed: {error}"));
+    }
+    Ok(payload)
+}
+
 impl WhisperRuntime {
     pub(crate) fn is_enabled(&self) -> bool {
         self.enabled
@@ -494,17 +513,7 @@ impl WhisperRuntime {
             .send()
             .await
             .map_err(|error| format!("whisper-server request failed: {error}"))?;
-        let status = response.status();
-        let payload: Value = response
-            .json()
-            .await
-            .map_err(|error| format!("whisper-server returned invalid JSON: {error}"))?;
-        if !status.is_success() {
-            return Err(format!("whisper-server failed: HTTP {status}: {payload}"));
-        }
-        if let Some(error) = payload.get("error").and_then(Value::as_str) {
-            return Err(format!("whisper-server failed: {error}"));
-        }
+        let payload = read_inference_reply(response).await?;
 
         let chunks = extract_transcription_chunks(&payload);
         let language = payload
@@ -1211,6 +1220,26 @@ mod tests {
         let refused = reqwest::Client::new().get(&bare).send().await.unwrap();
         assert_eq!(refused.status(), reqwest::StatusCode::NOT_FOUND, "no route without the path");
         session.shutdown().await;
+    }
+
+    /// SE-62: whisper-server's answer (the wait for it is half an hour) is
+    /// read up to a limit, success or failure.
+    #[tokio::test]
+    async fn an_endless_whisper_server_reply_is_cut_at_the_limit() {
+        use crate::common::http::{endless_server, AI_RESPONSE_MAX_BYTES, ERROR_BODY_MAX_BYTES};
+        let client = reqwest::Client::new();
+
+        let server = endless_server::serve().await;
+        let response = client.post(&server.url).send().await.unwrap();
+        let error = endless_server::within(read_inference_reply(response)).await.unwrap_err();
+        assert!(error.contains("larger than"), "{error}");
+        server.assert_read_at_most(AI_RESPONSE_MAX_BYTES);
+
+        let server = endless_server::serve_with_status("500 Internal Server Error").await;
+        let response = client.post(&server.url).send().await.unwrap();
+        let error = endless_server::within(read_inference_reply(response)).await.unwrap_err();
+        assert!(error.starts_with("whisper-server failed: HTTP 500"), "{error}");
+        server.assert_read_at_most(ERROR_BODY_MAX_BYTES);
     }
 
     /// SC-16: the listener on a port is this process's own socket or

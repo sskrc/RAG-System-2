@@ -307,10 +307,33 @@ pub(crate) mod endless_server {
     /// An AI worker: `GET /api/ai/status` answers `ready` (a JSON body of
     /// its own), every other request gets the endless body.
     pub(crate) async fn serve_worker(ready: &'static str) -> EndlessServer {
-        spawn("200 OK", Some(ready)).await
+        spawn("200 OK", Some(("GET /api/ai/status", ready))).await
     }
 
-    async fn spawn(status: &'static str, ready: Option<&'static str>) -> EndlessServer {
+    /// A server whose answer to a request starting with `request_line` is
+    /// `answer` (a JSON body of its own, with its length); every other request
+    /// gets the endless body. For a call that asks twice, once for something
+    /// small (Ollama's `/api/show`) and then for the reply under test.
+    pub(crate) async fn serve_answering(
+        request_line: &'static str,
+        answer: &'static str,
+    ) -> EndlessServer {
+        spawn("200 OK", Some((request_line, answer))).await
+    }
+
+    /// [`serve_answering`], with the status line of the endless body.
+    pub(crate) async fn serve_answering_with_status(
+        status: &'static str,
+        request_line: &'static str,
+        answer: &'static str,
+    ) -> EndlessServer {
+        spawn(status, Some((request_line, answer))).await
+    }
+
+    async fn spawn(
+        status: &'static str,
+        ready: Option<(&'static str, &'static str)>,
+    ) -> EndlessServer {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
@@ -325,8 +348,8 @@ pub(crate) mod endless_server {
                     // does not need. Whatever arrives first is enough.
                     let mut request = [0u8; 8192];
                     let read = stream.read(&mut request).await.unwrap_or(0);
-                    if let Some(ready) = ready {
-                        if request[..read].starts_with(b"GET /api/ai/status") {
+                    if let Some((request_line, ready)) = ready {
+                        if request[..read].starts_with(request_line.as_bytes()) {
                             let answer = format!(
                                 "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{ready}",
                                 ready.len()
@@ -523,8 +546,9 @@ mod tests {
     /// and the test says so of every listed file that calls `bytes_stream()`.
     #[test]
     fn replies_of_ai_services_are_read_through_the_bounded_readers() {
-        // Relative to src/. The index worker's files (workers/rag_index_worker/)
-        // are added as they are brought over (SE-62).
+        // Relative to src/. The index worker's files that call an AI service
+        // are here too (SE-62); its Qdrant client (qdrant.rs), which talks to
+        // the vector store on the same node, is not an AI service.
         const BOUNDED_READ_FILES: &[&str] = &[
             "ai_chat/attachments.rs",
             "ai_chat/media.rs",
@@ -542,7 +566,17 @@ mod tests {
             "common/photo_embedding.rs",
             "common/transcription.rs",
             "workers/photo_index_worker.rs",
+            "workers/rag_index_worker/backend.rs",
+            "workers/rag_index_worker/ocr.rs",
+            "workers/rag_index_worker/ollama.rs",
+            "workers/rag_index_worker/scheduler.rs",
+            "workers/rag_index_worker/whisper.rs",
         ];
+        // The one stream that is not an AI service's reply: the download of a
+        // file from our own backend to a scratch file, which is not cut into
+        // lines and ends at the file's own size (checked against the free
+        // space before it starts, and bounded by an idle timeout).
+        const FILE_DOWNLOADS: &[&str] = &["workers/rag_index_worker/backend.rs"];
         let direct_read = regex::Regex::new(r"\.(json|text|bytes)(::<[^()]*>)?\(\)\s*\.await").unwrap();
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         for relative in BOUNDED_READ_FILES {
@@ -567,6 +601,7 @@ mod tests {
             // (SE-61: the pull of a model grew its line without a limit). The
             // OpenAI-compatible stream's StreamAccumulator owns one.
             if code.contains(".bytes_stream()")
+                && !FILE_DOWNLOADS.contains(relative)
                 && !code.contains("ByteLineBuffer")
                 && !code.contains("StreamAccumulator")
             {

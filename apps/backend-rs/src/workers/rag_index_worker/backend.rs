@@ -104,6 +104,26 @@ async fn read_capped(
     Ok((body.bytes, body.content_type, body.truncated))
 }
 
+/// What a POST was answered with, read up to `AI_RESPONSE_MAX_BYTES`: its
+/// JSON, `None` for an empty body, or an error carrying the text of a failed
+/// status (up to `ERROR_BODY_MAX_BYTES`). The wait for the answer is
+/// minutes, and the AI service on the other end may be on another node: the
+/// limit is what stops one that never ends it (SE-62).
+async fn read_post_reply(path: &str, response: reqwest::Response) -> Result<Option<Value>, String> {
+    let status = response.status();
+    if !status.is_success() {
+        let body = crate::common::http::read_error_body(response).await;
+        return Err(format!("POST {path} failed: HTTP {status}: {body}"));
+    }
+    let text = crate::common::http::read_text_capped(response, crate::common::http::AI_RESPONSE_MAX_BYTES)
+        .await
+        .map_err(|error| format!("POST {path}: {error}"))?;
+    if text.is_empty() {
+        return Ok(None);
+    }
+    serde_json::from_str(&text).map(Some).map_err(|error| error.to_string())
+}
+
 impl BackendClient {
     pub(super) fn new(base_url: String, internal_token: Option<String>) -> Result<Self, String> {
         // Redirects are not followed (security-review-2026-10-12.md SE-43,
@@ -184,10 +204,15 @@ impl BackendClient {
             return Ok(None);
         }
         let status = response.status();
-        let body: Value = response.json().await.map_err(|error| error.to_string())?;
         if !status.is_success() {
+            let body = crate::common::http::read_error_body(response).await;
             return Err(format!("GET {path} failed: HTTP {status}: {body}"));
         }
+        // The main node's answers, and the configuration a worker fetches
+        // from an AI node's gateway: read up to a limit (SE-62).
+        let body = crate::common::http::read_json_capped(response, crate::common::http::AI_RESPONSE_MAX_BYTES)
+            .await
+            .map_err(|error| format!("GET {path}: {error}"))?;
         Ok(Some(body))
     }
 
@@ -266,7 +291,7 @@ impl BackendClient {
         }
         let status = response.status();
         if !status.is_success() {
-            let body = response.text().await.unwrap_or_default();
+            let body = crate::common::http::read_error_body(response).await;
             return Err(format!("GET {path} failed: HTTP {status}: {body}"));
         }
 
@@ -309,7 +334,7 @@ impl BackendClient {
             .map_err(|error| error.to_string())?;
         if !response.status().is_success() {
             let status = response.status();
-            let body = response.text().await.unwrap_or_default();
+            let body = crate::common::http::read_error_body(response).await;
             return Err(format!("POST {path} failed: HTTP {status}: {body}"));
         }
         Ok(true)
@@ -328,19 +353,7 @@ impl BackendClient {
             .send()
             .await
             .map_err(|error| error.to_string())?;
-        let status = response.status();
-        let bytes = response.bytes().await.map_err(|error| error.to_string())?;
-        if !status.is_success() {
-            return Err(format!(
-                "POST {path} failed: HTTP {status}: {}",
-                String::from_utf8_lossy(&bytes)
-            ));
-        }
-        if bytes.is_empty() {
-            return Ok(None);
-        }
-        let value: Value = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
-        Ok(Some(value))
+        read_post_reply(path, response).await
     }
 
     /// POST a `multipart/form-data` body, falling back to `json_fallback`
@@ -382,19 +395,7 @@ impl BackendClient {
                 .store(true, std::sync::atomic::Ordering::Relaxed);
             return self.post_json_value(path, &json_fallback(), timeout).await;
         }
-        let bytes = response.bytes().await.map_err(|error| error.to_string())?;
-        if !status.is_success() {
-            return Err(format!(
-                "POST {path} failed: HTTP {status}: {}",
-                String::from_utf8_lossy(&bytes)
-            ));
-        }
-        if bytes.is_empty() {
-            return Ok(None);
-        }
-        serde_json::from_slice(&bytes)
-            .map(Some)
-            .map_err(|error| error.to_string())
+        read_post_reply(path, response).await
     }
 
     pub(super) async fn claim_task(
@@ -1070,5 +1071,131 @@ mod tests {
         let inode = json!({ "owner_uid": 7, "mode": 0o644 });
         assert_eq!(read_principals(&inode), vec!["7".to_string()]);
         assert!(read_principals(&Value::Null).is_empty());
+    }
+
+    /// SE-62: what the AI worker (or our own backend) answers to this
+    /// client's requests is read up to a limit. The OCR wait is five minutes
+    /// and the model load ten; a worker on another node that never ends its
+    /// answer was read for all of that, into this process's memory.
+    #[tokio::test]
+    async fn an_endless_reply_is_cut_at_the_limit() {
+        use crate::common::http::{endless_server, AI_RESPONSE_MAX_BYTES};
+        let wait = Duration::from_secs(60);
+
+        let server = endless_server::serve().await;
+        let client = BackendClient::new(server.url.clone(), None).unwrap();
+        let result = endless_server::within(client.post_multipart_value(
+            "api/ai/ocr",
+            || reqwest::multipart::Form::new().text("x", "y"),
+            || json!({}),
+            wait,
+        ))
+        .await;
+        assert!(result.unwrap_err().contains("larger than"));
+        server.assert_read_at_most(AI_RESPONSE_MAX_BYTES);
+
+        let server = endless_server::serve().await;
+        let client = BackendClient::new(server.url.clone(), None).unwrap();
+        let result =
+            endless_server::within(client.post_json_value("api/ai/load", &json!({}), wait)).await;
+        assert!(result.unwrap_err().contains("larger than"));
+        server.assert_read_at_most(AI_RESPONSE_MAX_BYTES);
+
+        // The configuration the worker fetches from the main node.
+        let server = endless_server::serve().await;
+        let client = BackendClient::new(server.url.clone(), None).unwrap();
+        let result = endless_server::within(client.get_json_with_timeout("config", wait)).await;
+        assert!(result.unwrap_err().contains("larger than"));
+        server.assert_read_at_most(AI_RESPONSE_MAX_BYTES);
+    }
+
+    /// SE-62: the body of a failed answer is read for its message only.
+    #[tokio::test]
+    async fn an_endless_error_body_is_cut_at_the_error_limit() {
+        use crate::common::http::{endless_server, ERROR_BODY_MAX_BYTES};
+        let wait = Duration::from_secs(60);
+        let failing = || endless_server::serve_with_status("500 Internal Server Error");
+
+        let server = failing().await;
+        let client = BackendClient::new(server.url.clone(), None).unwrap();
+        let error = endless_server::within(client.post_multipart_value(
+            "api/ai/ocr",
+            || reqwest::multipart::Form::new().text("x", "y"),
+            || json!({}),
+            wait,
+        ))
+        .await
+        .unwrap_err();
+        assert!(error.starts_with("POST api/ai/ocr failed: HTTP 500"), "{error}");
+        server.assert_read_at_most(ERROR_BODY_MAX_BYTES);
+
+        let server = failing().await;
+        let client = BackendClient::new(server.url.clone(), None).unwrap();
+        let error = endless_server::within(client.post_json_value("api/ai/load", &json!({}), wait))
+            .await
+            .unwrap_err();
+        assert!(error.starts_with("POST api/ai/load failed: HTTP 500"), "{error}");
+        server.assert_read_at_most(ERROR_BODY_MAX_BYTES);
+
+        let server = failing().await;
+        let client = BackendClient::new(server.url.clone(), None).unwrap();
+        let error = endless_server::within(client.post_json("tasks/complete", &json!({}), wait))
+            .await
+            .unwrap_err();
+        assert!(error.starts_with("POST tasks/complete failed: HTTP 500"), "{error}");
+        server.assert_read_at_most(ERROR_BODY_MAX_BYTES);
+
+        let server = failing().await;
+        let client = BackendClient::new(server.url.clone(), None).unwrap();
+        let error = endless_server::within(client.get_json_with_timeout("config", wait))
+            .await
+            .unwrap_err();
+        assert!(error.starts_with("GET config failed: HTTP 500"), "{error}");
+        server.assert_read_at_most(ERROR_BODY_MAX_BYTES);
+
+        let server = failing().await;
+        let client = BackendClient::new(server.url.clone(), None).unwrap();
+        let error = endless_server::within(client.download_to_temp(
+            "files/x/content",
+            ".se62",
+            Duration::from_secs(30),
+        ))
+        .await
+        .unwrap_err();
+        assert!(error.starts_with("GET files/x/content failed: HTTP 500"), "{error}");
+        server.assert_read_at_most(ERROR_BODY_MAX_BYTES);
+    }
+
+    /// SE-62: a reply within the limit is read as before: JSON, an empty
+    /// body (nothing) and a failure with its text.
+    #[tokio::test]
+    async fn a_reply_within_the_limit_is_read_as_before() {
+        let app = axum::Router::new().fallback(|uri: axum::http::Uri| async move {
+            match uri.path() {
+                "/empty" => (axum::http::StatusCode::OK, String::new()),
+                "/fail" => (axum::http::StatusCode::BAD_GATEWAY, "upstream down".to_string()),
+                _ => (axum::http::StatusCode::OK, "{\"ok\":true}".to_string()),
+            }
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let client = BackendClient::new(format!("http://{addr}"), None).unwrap();
+        let wait = Duration::from_secs(5);
+
+        let value = client.post_json_value("any", &json!({}), wait).await.unwrap().unwrap();
+        assert_eq!(value["ok"], true);
+        let value = client
+            .post_multipart_value("any", || reqwest::multipart::Form::new().text("x", "y"), || json!({}), wait)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(value["ok"], true);
+        assert_eq!(client.get_json("any").await.unwrap().unwrap()["ok"], true);
+        assert!(client.post_json_value("empty", &json!({}), wait).await.unwrap().is_none());
+        let error = client.post_json_value("fail", &json!({}), wait).await.unwrap_err();
+        assert_eq!(error, "POST fail failed: HTTP 502 Bad Gateway: upstream down");
+        let error = client.get_json("fail").await.unwrap_err();
+        assert_eq!(error, "GET fail failed: HTTP 502 Bad Gateway: upstream down");
     }
 }
