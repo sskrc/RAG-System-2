@@ -1940,7 +1940,12 @@ struct PhotoAnalysisRound {
 
 /// バッチが失敗した後、1 枚ずつ送り直す前にサービスの復帰を待つ上限。
 /// ユニットの RestartSec=5 とモデルの読み込みを見込む。
-const PHOTO_SERVICE_RECOVERY_WAIT: Duration = Duration::from_secs(30);
+///
+/// 前提: バッチを落とした入力は、サービスがこの間に戻れば 1 枚ずつの送り直しで
+/// 特定されて数えられる。戻らなければ誰も数えられず、claim 全体が attempt を
+/// 戻して返る (SE-56)。復帰がこれより長い配備では、落とす入力が数えられない
+/// まま配り直され続けうる。
+const PHOTO_SERVICE_RECOVERY_WAIT: Duration = Duration::from_secs(120);
 const PHOTO_SERVICE_RECOVERY_POLL: Duration = Duration::from_millis(500);
 
 /// サービスが応答するようになるまで、上限付きで待つ。
@@ -1968,6 +1973,7 @@ async fn analyze_prepared_photo_tasks(
     model_queue: &str,
     prepared: &[PreparedPhotoTask],
     batch_input_supported: &mut bool,
+    recovery_wait: Duration,
 ) -> PhotoAnalysisRound {
     let (include_embedding, include_faces, include_perceptual_hash) = match model_queue {
         "face" => (false, true, false),
@@ -2006,7 +2012,7 @@ async fn analyze_prepared_photo_tasks(
                     detail,
                     "photo batch failed; retrying the images individually"
                 );
-                wait_for_photo_service(ai_client, PHOTO_SERVICE_RECOVERY_WAIT).await;
+                wait_for_photo_service(ai_client, recovery_wait).await;
             }
         }
     }
@@ -2034,7 +2040,6 @@ async fn analyze_prepared_photo_tasks(
 /// 約 60 秒ごとに配られ続け、退避されない (SE-56、SR-35 の上限と同じ形)。
 async fn settle_photo_results(
     task_queue: &TaskQueue,
-    ai_client: &PhotoIndexAiClient,
     model_queue: &str,
     batch: &[Task],
     prepared: Vec<PreparedPhotoTask>,
@@ -2097,9 +2102,12 @@ async fn settle_photo_results(
                 // stays counted even when the service is gone now: this
                 // task's own request is what it stopped answering after.
                 let _ = task_queue.fail(&prepared_task.task_id, &error, true);
-                // 接続断は、後ろのタスクのリトライを消費せずキューへ返して
-                // 復帰を待つ。
-                if lost || !ai_client.reachable().await {
+                // 落とした 1 枚の後ろは、まだ何も送っていない。リトライを
+                // 消費せずキューへ返して復帰を待つ。境目は round が持つ
+                // lost_at と unsent_from だけで決める。ここで改めて到達を
+                // 確かめると、前にある別の失敗タスクの後ろで、落とした 1 枚
+                // 自身が数えられずに返される (SE-56)。
+                if lost {
                     release_photo_tasks(
                         task_queue,
                         &batch[prepared_task.batch_index + 1..],
@@ -2399,11 +2407,11 @@ pub async fn start_photo_index_worker(
                     model_queue,
                     &prepared,
                     &mut batch_input_supported,
+                    PHOTO_SERVICE_RECOVERY_WAIT,
                 )
                 .await;
                 let released = settle_photo_results(
                     &task_queue,
-                    &task_ai_client,
                     model_queue,
                     &batch,
                     prepared,
@@ -2916,6 +2924,9 @@ mod photo_service_loss_tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     const POISON: &[u8] = b"POISON-INPUT";
+    /// An input the service answers with an error status, as for a broken
+    /// image: it does not kill the process.
+    const BROKEN: &[u8] = b"BROKEN-INPUT";
 
     /// A stand-in for rag-face. A request carrying POISON kills it: the
     /// connection is dropped without a reply and everything is refused for
@@ -2925,6 +2936,9 @@ mod photo_service_loss_tests {
         down_until: Arc<Mutex<Instant>>,
         /// How many requests carried each kind of input, to see what was sent.
         sent: Arc<Mutex<Vec<String>>>,
+        /// The method of every request that reached the service, answered
+        /// or refused, to see what was sent while it was down.
+        attempts: Arc<Mutex<Vec<String>>>,
     }
 
     impl FakeService {
@@ -2933,14 +2947,12 @@ mod photo_service_loss_tests {
             let port = listener.local_addr().unwrap().port();
             let down_until = Arc::new(Mutex::new(Instant::now()));
             let sent = Arc::new(Mutex::new(Vec::new()));
-            let (state, log) = (down_until.clone(), sent.clone());
+            let attempts = Arc::new(Mutex::new(Vec::new()));
+            let (state, log, attempted) = (down_until.clone(), sent.clone(), attempts.clone());
             tokio::spawn(async move {
                 while let Ok((mut stream, _)) = listener.accept().await {
-                    let (state, log) = (state.clone(), log.clone());
+                    let (state, log, attempted) = (state.clone(), log.clone(), attempted.clone());
                     tokio::spawn(async move {
-                        if Instant::now() < *state.lock().unwrap() {
-                            return; // refused: the connection is dropped
-                        }
                         let mut buffer = Vec::new();
                         let mut chunk = [0u8; 8192];
                         let (head_end, content_length) = loop {
@@ -2959,6 +2971,10 @@ mod photo_service_loss_tests {
                             }
                         };
                         let head = String::from_utf8_lossy(&buffer[..head_end]).to_string();
+                        attempted.lock().unwrap().push(head.split(' ').next().unwrap_or_default().to_string());
+                        if Instant::now() < *state.lock().unwrap() {
+                            return; // refused: the connection is dropped
+                        }
                         loop {
                             let body = &buffer[head_end..];
                             let done = match content_length {
@@ -2986,6 +3002,16 @@ mod photo_service_loss_tests {
                             let _ = stream.write_all(reply("{}").as_bytes()).await;
                             return;
                         }
+                        if body.windows(BROKEN.len()).any(|w| w == BROKEN) {
+                            let text = "bad image";
+                            let reply = format!(
+                                "HTTP/1.1 500 Internal Server Error\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                                text.len(),
+                                text
+                            );
+                            let _ = stream.write_all(reply.as_bytes()).await;
+                            return;
+                        }
                         if body.windows(POISON.len()).any(|w| w == POISON) {
                             log.lock().unwrap().push("poison".to_string());
                             *state.lock().unwrap() = Instant::now() + down_for;
@@ -3004,13 +3030,17 @@ mod photo_service_loss_tests {
                     });
                 }
             });
-            Self { url: format!("http://127.0.0.1:{port}"), down_until, sent }
+            Self { url: format!("http://127.0.0.1:{port}"), down_until, sent, attempts }
         }
 
         fn is_up(&self) -> bool {
             Instant::now() >= *self.down_until.lock().unwrap()
         }
     }
+
+    /// Long enough for the fake's 700 ms outage, short enough for the test
+    /// that waits it out in vain.
+    const RECOVERY_WAIT: Duration = Duration::from_secs(3);
 
     fn child(id: &str, bytes: &[u8]) -> Task {
         Task {
@@ -3048,9 +3078,15 @@ mod photo_service_loss_tests {
             })
             .collect();
         let mut batch_input_supported = true;
-        let round =
-            analyze_prepared_photo_tasks(client, "face", &prepared, &mut batch_input_supported).await;
-        settle_photo_results(queue, client, "face", &batch, prepared, round).await;
+        let round = analyze_prepared_photo_tasks(
+            client,
+            "face",
+            &prepared,
+            &mut batch_input_supported,
+            RECOVERY_WAIT,
+        )
+        .await;
+        settle_photo_results(queue, "face", &batch, prepared, round).await;
         batch.len()
     }
 
@@ -3113,7 +3149,8 @@ mod photo_service_loss_tests {
 
     /// The fix's other half: a task that was never sent (the service was
     /// down when its turn came) gets its attempt back, however long the
-    /// service stays down.
+    /// service stays down. Two tasks: the batch is tried once, and after the
+    /// wait nothing more is posted.
     #[tokio::test]
     async fn tasks_that_were_never_sent_keep_their_attempts() {
         // A service that never comes back within the test.
@@ -3122,22 +3159,73 @@ mod photo_service_loss_tests {
         let client = PhotoIndexAiClient::new(service.url.clone(), None).unwrap();
         let store = Arc::new(TaskQueueStore::new_in_memory().unwrap());
         let queue = TaskQueue::new(store.clone());
-        store
-            .enqueue(
-                "tasks:photo_index",
-                &Task { id: "p".to_string(), task_type: "photo_index".to_string(), payload: serde_json::json!({}) },
-            )
-            .unwrap();
-        store.claim_many("tasks:photo_index", "parent", 60, 1).unwrap();
-        store
-            .spawn_children("p", &[("tasks:face".to_string(), child("p", b"fine-image"))])
-            .unwrap();
-        for _ in 0..(DEFAULT_MAX_ATTEMPTS as usize + 2) {
+        for name in ["p1", "p2"] {
+            store
+                .enqueue(
+                    "tasks:photo_index",
+                    &Task { id: name.to_string(), task_type: "photo_index".to_string(), payload: serde_json::json!({}) },
+                )
+                .unwrap();
+        }
+        store.claim_many("tasks:photo_index", "parent", 60, 2).unwrap();
+        for name in ["p1", "p2"] {
+            store
+                .spawn_children(name, &[("tasks:face".to_string(), child(name, b"fine-image"))])
+                .unwrap();
+        }
+        for pass in 0..(DEFAULT_MAX_ATTEMPTS as usize + 2) {
             store.make_pending_claimable_for_tests();
-            assert_eq!(one_pass(&queue, &client).await, 1);
-            let (status, attempts) = store.status_and_attempts_for_tests("p:face").unwrap();
-            assert_eq!((status.as_str(), attempts), ("pending", 0));
+            assert_eq!(one_pass(&queue, &client).await, 2);
+            for name in ["p1:face", "p2:face"] {
+                let (status, attempts) = store.status_and_attempts_for_tests(name).unwrap();
+                assert_eq!((status.as_str(), attempts), ("pending", 0), "{name} after pass {pass}");
+            }
         }
         assert!(service.sent.lock().unwrap().is_empty());
+        // The batch is the only POST of each pass: the service was found
+        // down before any one-by-one request went out.
+        let posts = service.attempts.lock().unwrap().iter().filter(|method| *method == "POST").count();
+        assert_eq!(posts, DEFAULT_MAX_ATTEMPTS as usize + 2, "{:?}", service.attempts.lock().unwrap());
+    }
+
+    /// A broken image ahead of the killing input in one claim answers with an
+    /// error as a plain failure, and the one behind it is still counted: the
+    /// boundary comes from where the service stopped answering, not from a
+    /// probe made after the earlier task failed (the service is restarting
+    /// by then).
+    #[tokio::test]
+    async fn a_failed_task_ahead_does_not_hide_the_one_that_killed_the_service() {
+        let service = FakeService::start(Duration::from_millis(700)).await;
+        let client = PhotoIndexAiClient::new(service.url.clone(), None).unwrap();
+        let store = Arc::new(TaskQueueStore::new_in_memory().unwrap());
+        let queue = TaskQueue::new(store.clone());
+        for (name, bytes) in [("p1", BROKEN), ("p2", POISON)] {
+            store
+                .enqueue(
+                    "tasks:photo_index",
+                    &Task { id: name.to_string(), task_type: "photo_index".to_string(), payload: serde_json::json!({}) },
+                )
+                .unwrap();
+            store.claim_many("tasks:photo_index", "parent", 60, 1).unwrap();
+            store
+                .spawn_children(name, &[("tasks:face".to_string(), child(name, bytes))])
+                .unwrap();
+        }
+        let mut passes = 0;
+        while store.status_and_attempts_for_tests("p2:face").is_some() && passes < 12 {
+            passes += 1;
+            while !service.is_up() {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            store.make_pending_claimable_for_tests();
+            one_pass(&queue, &client).await;
+        }
+        assert!(
+            passes <= DEFAULT_MAX_ATTEMPTS as usize,
+            "the killing input behind a failed one was handed out {passes} times; it must reach its parent within {DEFAULT_MAX_ATTEMPTS}"
+        );
+        let poisoned = store.child_results("p2").unwrap();
+        assert_eq!(poisoned.len(), 1, "{poisoned:?}");
+        assert!(poisoned[0].1.contains("error"), "{poisoned:?}");
     }
 }
