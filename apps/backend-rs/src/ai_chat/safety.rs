@@ -212,7 +212,7 @@ pub(super) fn verify_read_before_destructive(
 // 編集・削除前バックアップ
 //
 // 上書き・削除の直前に物理ファイルをバックアップディレクトリへコピーする。
-// バックアップ先: AI_EDIT_BACKUP_DIR > 最初のストレージプール/ai_backups > tempdir。
+// バックアップ先: AI_EDIT_BACKUP_DIR > 最初のストレージプール/ai_backups > $RAG_DATA_DIR/ai_backups。
 // uuid ごとに直近 N 世代 (AI_EDIT_BACKUP_KEEP, 既定 5) を保持し、
 // index.jsonl に「いつ・どのパスを・どこへ」を追記して復元可能にする。
 // ---------------------------------------------------------------------------
@@ -233,14 +233,35 @@ fn edit_backup_max_total_bytes() -> u64 {
     env_positive_u64("AI_EDIT_BACKUP_MAX_TOTAL_BYTES", 500 * 1024 * 1024)
 }
 
-pub(super) fn edit_backup_root(state: &ApiState) -> std::path::PathBuf {
+/// The directory backups go to, and whether it is the fallback below the data
+/// directory (which the backend makes its own, [`prepare_backup_root`]). One
+/// named by the operator, or a pool's, is made as before.
+pub(super) fn edit_backup_root(state: &ApiState) -> (std::path::PathBuf, bool) {
     if let Some(dir) = env_optional_string("AI_EDIT_BACKUP_DIR") {
-        return std::path::PathBuf::from(dir);
+        return (std::path::PathBuf::from(dir), false);
     }
     if let Some(pool) = state.storage.get_pools().first() {
-        return std::path::PathBuf::from(&pool.path).join("ai_backups");
+        return (std::path::PathBuf::from(&pool.path).join("ai_backups"), false);
     }
-    std::env::temp_dir().join("rag_ai_edit_backups")
+    (fallback_backup_root(crate::common::env::env_path("RAG_DATA_DIR")), true)
+}
+
+/// `<data directory>/ai_backups`, or a directory in the temp dir without one
+/// (tests, a run by hand). It was `/tmp/rag_ai_edit_backups` whenever there
+/// was no object pool, a name anyone on the machine could make first in a
+/// /tmp the backend shares with them (security-review-2026-10-12.md SE-42;
+/// SR-46 and SC-21 moved the Drive cache and the photo previews).
+fn fallback_backup_root(data: Option<std::path::PathBuf>) -> std::path::PathBuf {
+    data.map(|data| data.join("ai_backups"))
+        .unwrap_or_else(|| std::env::temp_dir().join("rag-ai-backups"))
+}
+
+/// Makes the fallback directory the backend's own: a directory it owns, 0700,
+/// below directories nobody else may swap it out of. One someone else made
+/// first is refused, and the operation stops instead of writing, appending
+/// and removing in it as root.
+fn prepare_backup_root(root: &FsPath) -> std::io::Result<()> {
+    crate::common::scratch::prepare_private_dir(root)
 }
 
 fn unix_millis() -> u128 {
@@ -251,27 +272,41 @@ fn unix_millis() -> u128 {
 }
 
 fn append_backup_index(root: &FsPath, entry: &Value) {
+    use std::io::Write;
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
     let index_path = root.join("index.jsonl");
-    if let Ok(line) = serde_json::to_string(entry) {
-        use std::io::Write;
-        if let Ok(mut file) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&index_path)
-        {
-            let _ = writeln!(file, "{line}");
-        }
+    let Ok(line) = serde_json::to_string(entry) else {
+        return;
+    };
+    // Not through a link, and only a file of this process's own: the index
+    // names the paths of other people's files.
+    let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(&index_path)
+    else {
+        return;
+    };
+    // SAFETY: geteuid takes nothing and cannot fail.
+    let own_uid = unsafe { libc::geteuid() };
+    if !file.metadata().is_ok_and(|meta| meta.is_file() && meta.uid() == own_uid) {
+        return;
     }
+    let _ = writeln!(file, "{line}");
 }
 
 fn prune_backups(dir: &FsPath, keep: usize) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
+    // By what the entry is, not what a link in its place points at.
     let mut files = entries
         .filter_map(|entry| entry.ok())
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
         .map(|entry| entry.path())
-        .filter(|path| path.is_file())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "bak"))
         .collect::<Vec<_>>();
     if files.len() <= keep {
         return;
@@ -281,6 +316,63 @@ fn prune_backups(dir: &FsPath, keep: usize) {
     for path in files.into_iter().take(excess) {
         let _ = std::fs::remove_file(path);
     }
+}
+
+/// `source` を `root/<uuid>/<ミリ秒>.bak` へコピーし、古い世代を `keep` 件に刈る。
+///
+/// `<uuid>` は、リンクでも他人のものでもない、自分の 0700 のディレクトリに限る。
+/// `.bak` は新しく作り (O_EXCL・O_NOFOLLOW・0600)、既にある名前には書かない
+/// (SE-42)。
+fn write_backup_file(root: &FsPath, uuid: &str, source: &FsPath, keep: usize) -> Result<std::path::PathBuf, String> {
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+    if uuid.is_empty() || uuid == "." || uuid == ".." || uuid.contains('/') || uuid.contains('\0') {
+        return Err("バックアップの名前が不正です".to_string());
+    }
+    std::fs::create_dir_all(root).map_err(|e| format!("バックアップディレクトリを作成できません: {e}"))?;
+    let uuid_dir = root.join(uuid);
+    match std::fs::DirBuilder::new().mode(0o700).create(&uuid_dir) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(error) => return Err(format!("バックアップディレクトリを作成できません: {error}")),
+    }
+    // SAFETY: geteuid takes nothing and cannot fail.
+    let own_uid = unsafe { libc::geteuid() };
+    let meta = std::fs::symlink_metadata(&uuid_dir)
+        .map_err(|e| format!("バックアップディレクトリを確かめられません: {e}"))?;
+    if !meta.is_dir() || meta.uid() != own_uid {
+        return Err(format!(
+            "バックアップディレクトリ {} がこのプロセス自身のものではないため、操作を中断しました",
+            uuid_dir.display()
+        ));
+    }
+    let mut input = std::fs::File::open(source)
+        .map_err(|e| format!("編集前バックアップに失敗したため操作を中断しました: {e}"))?;
+    let mut millis = unix_millis();
+    for _ in 0..100 {
+        let backup_path = uuid_dir.join(format!("{millis}.bak"));
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(&backup_path)
+        {
+            Ok(mut output) => {
+                if let Err(error) = std::io::copy(&mut input, &mut output) {
+                    drop(output);
+                    let _ = std::fs::remove_file(&backup_path);
+                    return Err(format!("編集前バックアップに失敗したため操作を中断しました: {error}"));
+                }
+                prune_backups(&uuid_dir, keep);
+                return Ok(backup_path);
+            }
+            // The name is taken (a backup a millisecond ago, or something put
+            // there): leave it as it is and use the next.
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => millis += 1,
+            Err(error) => return Err(format!("編集前バックアップに失敗したため操作を中断しました: {error}")),
+        }
+    }
+    Err("編集前バックアップの名前を決められなかったため操作を中断しました".to_string())
 }
 
 /// 単一ファイルの物理実体をバックアップする。
@@ -309,14 +401,11 @@ pub(super) fn backup_inode_file(
     if size > edit_backup_max_file_bytes() {
         return Ok(None);
     }
-    let root = edit_backup_root(state);
-    let uuid_dir = root.join(uuid);
-    std::fs::create_dir_all(&uuid_dir)
-        .map_err(|e| format!("バックアップディレクトリを作成できません: {e}"))?;
-    let backup_path = uuid_dir.join(format!("{}.bak", unix_millis()));
-    std::fs::copy(source, &backup_path)
-        .map_err(|e| format!("編集前バックアップに失敗したため操作を中断しました: {e}"))?;
-    prune_backups(&uuid_dir, edit_backup_keep());
+    let (root, own_fallback) = edit_backup_root(state);
+    if own_fallback {
+        prepare_backup_root(&root).map_err(|e| format!("バックアップディレクトリを作成できません: {e}"))?;
+    }
+    let backup_path = write_backup_file(&root, uuid, source, edit_backup_keep())?;
     append_backup_index(
         &root,
         &json!({
@@ -470,5 +559,80 @@ mod tests {
         record_file_read(uid, "/docs//note.md/", &sha);
         assert!(verify_read_before_edit(uid, "/docs/note.md", &sha).is_ok());
         forget_file_read(uid, "/docs/note.md");
+    }
+
+    /// SE-42: the backup directory is the backend's own, and nothing in it is
+    /// written, appended to or removed through a link someone else planted.
+    #[test]
+    fn backups_are_not_written_through_a_link_or_into_someone_elses_directory() {
+        use std::os::unix::fs::{symlink, MetadataExt, PermissionsExt};
+        let base = std::env::temp_dir().join(format!("rag-se42-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&base).unwrap();
+        let source = base.join("source.txt");
+        std::fs::write(&source, b"their file").unwrap();
+        let root = base.join("backups");
+        let victim = base.join("victim");
+        std::fs::create_dir(&victim).unwrap();
+        std::fs::write(victim.join("1.bak"), b"keep me").unwrap();
+        std::fs::write(victim.join("index.jsonl"), b"theirs\n").unwrap();
+
+        // <root>/<uuid> is a link to a directory of someone else's.
+        std::fs::create_dir(&root).unwrap();
+        symlink(&victim, root.join("u1")).unwrap();
+        assert!(write_backup_file(&root, "u1", &source, 0).is_err());
+        assert_eq!(std::fs::read(victim.join("1.bak")).unwrap(), b"keep me");
+        assert_eq!(std::fs::read_dir(&victim).unwrap().count(), 2);
+
+        // <root>/index.jsonl is a link to a file of someone else's.
+        let target = base.join("target.txt");
+        std::fs::write(&target, b"theirs\n").unwrap();
+        symlink(&target, root.join("index.jsonl")).unwrap();
+        append_backup_index(&root, &json!({"path": "/a"}));
+        assert_eq!(std::fs::read(&target).unwrap(), b"theirs\n");
+
+        // A directory of someone else's, made first, is not used.
+        if unsafe { libc::geteuid() } == 0 {
+            let theirs = base.join("theirs");
+            std::fs::create_dir(&theirs).unwrap();
+            std::fs::set_permissions(&theirs, std::fs::Permissions::from_mode(0o777)).unwrap();
+            std::os::unix::fs::chown(&theirs, Some(65534), Some(65534)).unwrap();
+            assert!(prepare_backup_root(&theirs).is_err());
+            std::fs::create_dir(theirs.join("u2")).unwrap();
+            std::os::unix::fs::chown(theirs.join("u2"), Some(65534), Some(65534)).unwrap();
+            assert!(write_backup_file(&theirs, "u2", &source, 5).is_err());
+            assert_eq!(std::fs::read_dir(theirs.join("u2")).unwrap().count(), 0);
+        }
+
+        // Its own: 0700, with the backup and the index at 0600.
+        let own = base.join("own");
+        prepare_backup_root(&own).unwrap();
+        assert_eq!(std::fs::metadata(&own).unwrap().mode() & 0o777, 0o700);
+        let backup = write_backup_file(&own, "u3", &source, 5).unwrap();
+        assert_eq!(std::fs::read(&backup).unwrap(), b"their file");
+        assert_eq!(std::fs::metadata(&backup).unwrap().mode() & 0o777, 0o600);
+        append_backup_index(&own, &json!({"path": "/a"}));
+        assert_eq!(std::fs::metadata(own.join("index.jsonl")).unwrap().mode() & 0o777, 0o600);
+
+        // Pruning goes by the name of what it finds: a link is left alone.
+        let dir = own.join("u3");
+        for n in 1..=3 {
+            std::fs::write(dir.join(format!("{n}.bak")), b"x").unwrap();
+        }
+        symlink(&target, dir.join("0.bak")).unwrap();
+        prune_backups(&dir, 2);
+        assert!(target.exists());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// SE-42: with no pool the backups are below the data directory, not a
+    /// fixed name in /tmp.
+    #[test]
+    fn the_fallback_backup_root_is_below_the_data_directory() {
+        let data = std::path::PathBuf::from("/srv/rag-data");
+        assert_eq!(
+            fallback_backup_root(Some(data)),
+            std::path::PathBuf::from("/srv/rag-data/ai_backups")
+        );
+        assert!(!fallback_backup_root(None).starts_with("/tmp/rag_ai_edit_backups"));
     }
 }
