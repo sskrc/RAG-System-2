@@ -278,6 +278,19 @@ pub(super) async fn plan_create_directory(
             "{base_path} にフォルダを作成する書き込み権限がありません"
         ));
     }
+    // The longest path this makes is the last level's: measure each level
+    // as the Web mkdir does (SD-12), from the existing parent down, so a
+    // card is never made for a path the approval would have to refuse
+    // (SE-79).
+    let mut parent_path = base_path.clone();
+    for (index, name) in missing.iter().enumerate() {
+        if index == 0 {
+            crate::api::util::ensure_new_folder_fits(state, base.id, name)?;
+        } else {
+            crate::common::names::ensure_path_fits(&parent_path, name)?;
+        }
+        parent_path = format!("{}/{name}", parent_path.trim_end_matches('/'));
+    }
     Ok(DirectoryPlan {
         path: normalized,
         base,
@@ -304,6 +317,8 @@ pub(super) async fn execute_create_directory(
         if !check_writable(state, &parent, uid) {
             return Err(format!("{path} を作成する書き込み権限がありません"));
         }
+        // The parent may have moved since the plan was made.
+        crate::api::util::ensure_new_folder_fits(state, parent.id, name)?;
         let (owner_uid, owner_gid) =
             crate::api::upload::resolve_owner(&parent, uid, user_default_gid);
         let mode = if (parent.mode & 0o2000) != 0 {
@@ -1595,6 +1610,61 @@ mod create_directory_tests {
         .unwrap();
         assert!(existing.pending_operation.is_none());
         assert!(existing.content.contains("既に"), "{}", existing.content);
+    }
+
+    /// SE-79: the path-length limit of the Web mkdir (SD-12) holds for the
+    /// AI chat too. A `mkdir -p` of 20 names of 255 bytes is 5,124 bytes: it is
+    /// refused when the card would be made, and again at approval.
+    #[tokio::test]
+    async fn a_path_longer_than_the_limit_is_refused_before_the_card() {
+        let state = state_with_bob();
+        let name = "n".repeat(crate::common::names::MAX_COMPONENT_BYTES);
+        let deep = |levels: usize| format!("/bob/{}", vec![name.as_str(); levels].join("/"));
+
+        // "/bob" and 255-byte names under it: 4096 bytes hold 15 of them.
+        let fits = deep(15);
+        assert!(fits.len() <= crate::common::names::MAX_PATH_BYTES);
+        assert!(plan_create_directory(&state, 2000, &fits).await.is_ok());
+        let over = deep(16);
+        assert!(over.len() > crate::common::names::MAX_PATH_BYTES);
+        let err = plan_create_directory(&state, 2000, &over).await.err().unwrap();
+        assert!(err.contains("Path too long"), "{err}");
+
+        let too_deep = deep(20);
+        let proposed = dispatch_tool(
+            &state,
+            2000,
+            &call("create_directory", json!({"target": too_deep})),
+            1,
+            "/",
+            None,
+            None,
+        )
+        .await;
+        match proposed {
+            Err(err) => assert!(err.contains("Path too long"), "{err}"),
+            Ok(result) => assert!(
+                result.pending_operation.is_none(),
+                "a card was made for a path over the limit"
+            ),
+        }
+
+        // The approval measures again: nothing is made, not even the levels
+        // that would have fit.
+        let err = execute_create_directory(&state, 2000, &json!({"target": too_deep}))
+            .await
+            .err()
+            .unwrap();
+        assert!(err.contains("Path too long"), "{err}");
+        assert!(resolve_inode_by_path(&state, &deep(1), 2000).await.is_err());
+        assert!(resolve_inode_by_path(&state, &too_deep, 2000).await.is_err());
+
+        // What fits is still made, down to the last level.
+        let made = execute_create_directory(&state, 2000, &json!({"target": fits}))
+            .await
+            .unwrap();
+        assert_eq!(made["created"].as_array().unwrap().len(), 15);
+        assert!(resolve_inode_by_path(&state, &fits, 2000).await.is_ok());
     }
 
     #[tokio::test]

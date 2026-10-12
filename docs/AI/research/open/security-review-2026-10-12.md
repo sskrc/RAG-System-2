@@ -20,9 +20,9 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 | high | 0 | — |
 | medium | 3 | 確定。人物の名前の可視性、書き込みの共有とハードリンク、チャットの Mermaid の外部画像 |
 | low | 7 | 確定。共有とパスの漏れ、資材の参照、ビューアの解析 3 件 (EAGLE・KiCad・VCD) |
-| 要確認 | 59 | needs_validation。深刻度は付けていない |
+| 要確認 | 58 | needs_validation。深刻度は付けていない |
 
-未修正は 69 件。ほかに、反証したもの 2 件がある (末尾の節)。
+未修正は 68 件。ほかに、反証したもの 2 件がある (末尾の節)。
 
 確定は、サンドボックスで判定の式・SQL・ビューアの解析関数を動かして、起きることを観測したものだけ。
 手掛かり (needs_validation) は深刻度を付けていない。ソースでは欠陥と読めるが、決め手が手元の外 (Rust の実行・配備の設定・ブラウザ・上流の挙動) にあるもの。
@@ -701,16 +701,6 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 - 根: 機能の停止スイッチ media_conversion_enabled の確認が、カード作成時の dispatch_tool (tools.rs:768) にしか無い。
 - 決め手 (手元で確かめられなかったこと):
   - この run では cargo でのビルドもテストも実行できない (オフラインのロックが解決できず、rustc もクレート無しでしか使えない)。
-
-### SE-79 AI チャットの create_directory が SD-12 のパス長の上限 (4096 バイト) を通らない
-
-- 領域: AI チャット
-- 経路: `apps/backend-rs/src/ai_chat/tools.rs:650` → `apps/backend-rs/src/ai_chat/operations.rs:316`
-- 根: パス長の上限が、各 API ハンドラが個別に呼ぶ ensure_new_folder_fits として実装されていて、MetadataStore::create_directory (RoutingMetadataStore → ObjectStorageBackend → SqliteMetadataStore の link_child_in) にも、AI チャットの plan_create_directory / execute_create_directory にも入っていない。
-- 決め手 (手元で確かめられなかったこと):
-  - この監査では rustc が使えず cargo のビルドも承認されていないので、execute_create_directory が 4096 バイトを超えるパスのフォルダを作ることを手元で観測できていない (ソースの上では検査が無いことは確かめた)
-  - 実際にこの経路を通すには、モデルが 4096 バイトを超える絶対パスを 1 つの tool 引数として出す必要がある。
-  - 深さの 2 乗で増えることの実害 (行の大きさ・改名の書き直しの時間) は SD-12 の評価を前提にしていて、手元では測っていない
 
 ## 反証したもの
 
