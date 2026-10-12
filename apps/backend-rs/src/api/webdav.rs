@@ -2015,7 +2015,7 @@ async fn handle_copy_move(
         // (PA-111).
         let created = created.load(std::sync::atomic::Ordering::SeqCst);
         if copied.is_err() && created != 0 {
-            let _ = super::files::delete_name(&state, dest_parent.id, dest_name.clone(), created).await;
+            let _ = super::files::delete_name(&state, dest_parent.id, dest_name.clone(), created, uid).await;
         }
         copied.map(|_| ())
     };
@@ -2023,7 +2023,7 @@ async fn handle_copy_move(
     match (result, set_aside) {
         (Ok(()), None) => empty_response(created_status),
         (Ok(()), Some((staging, replaced))) => {
-            if let Err(e) = super::files::delete_name(&state, dest_parent.id, staging.clone(), replaced).await {
+            if let Err(e) = super::files::delete_name(&state, dest_parent.id, staging.clone(), replaced, uid).await {
                 tracing::warn!(error = %e, staging, "WebDAV: the replaced destination could not be removed");
             }
             crate::vfs::def::propagate_visibility_and_notify(

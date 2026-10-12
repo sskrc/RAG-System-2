@@ -345,20 +345,36 @@ pub fn authorize_unlink(
             else {
                 continue;
             };
-            if !check_visible(state, &child, uid) {
-                return Err((
-                    StatusCode::FORBIDDEN,
-                    "The folder contains items you cannot see".to_string(),
-                ));
-            }
-            may_take_name_out(state, &directory, &child, uid)
-                .map_err(|m| (StatusCode::FORBIDDEN, format!("{m}: {}", directory.name)))?;
+            authorize_entry_below(state, &directory, &child, uid)?;
             if child.kind == crate::common::inode::FileKind::Directory {
                 directories.push((*child).clone());
             }
         }
     }
     Ok(())
+}
+
+/// Whether `uid` may take `child` out of `directory` as part of deleting the
+/// folder above it: `child` is visible to `uid` (FUSE's `rm -rf` cannot remove
+/// what it cannot list), and `uid` may take its name out of `directory`. Asked
+/// by [`authorize_unlink`] before anything is removed, and again by the delete
+/// itself for each entry it reaches (`files::delete_name`, SE-20): what moved
+/// into the folder in between was not in the first look.
+pub fn authorize_entry_below(
+    state: &ApiState,
+    directory: &crate::common::inode::Inode,
+    child: &crate::common::inode::Inode,
+    uid: u32,
+) -> Result<(), (axum::http::StatusCode, String)> {
+    use axum::http::StatusCode;
+    if !check_visible(state, child, uid) {
+        return Err((
+            StatusCode::FORBIDDEN,
+            "The folder contains items you cannot see".to_string(),
+        ));
+    }
+    may_take_name_out(state, directory, child, uid)
+        .map_err(|m| (StatusCode::FORBIDDEN, format!("{m}: {}", directory.name)))
 }
 
 /// Whether the request carries the configured `X-Internal-Token`. Comparison is

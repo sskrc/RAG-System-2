@@ -1066,7 +1066,7 @@ pub(crate) async fn commit_upload_target(
         let (state, staging_name, parent_id, staged) =
             (state.clone(), staging_name.clone(), parent.id, imported.id);
         async move {
-            let _ = super::files::delete_name(&state, parent_id, staging_name, staged).await;
+            let _ = super::files::delete_name(&state, parent_id, staging_name, staged, uid).await;
             refusal
         }
     };
@@ -1080,7 +1080,7 @@ pub(crate) async fn commit_upload_target(
         }
         // What was authorized above, not whatever holds the name by now
         // (SE-19).
-        super::files::delete_name(state, parent.id, filename.to_string(), current)
+        super::files::delete_name(state, parent.id, filename.to_string(), current, uid)
             .await
             .map_err(|e| (super::files::delete_failure_status(&e), e))?;
     }

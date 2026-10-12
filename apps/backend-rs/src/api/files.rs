@@ -3576,7 +3576,7 @@ pub async fn create_directory(
                 Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
             }
             if let Err(e) =
-                delete_name(&state, payload.parent_id, payload.name.clone(), existing_ino).await
+                delete_name(&state, payload.parent_id, payload.name.clone(), existing_ino, uid).await
             {
                 return (delete_failure_status(&e), format!("Failed to overwrite: {e}"))
                     .into_response();
@@ -4019,6 +4019,8 @@ pub async fn delete_file(
 pub(crate) fn delete_failure_status(error: &str) -> StatusCode {
     if error == NAME_CHANGED {
         StatusCode::CONFLICT
+    } else if error.starts_with(DELETE_REFUSED) {
+        StatusCode::FORBIDDEN
     } else {
         StatusCode::INTERNAL_SERVER_ERROR
     }
@@ -4037,7 +4039,7 @@ pub(crate) async fn delete_and_announce(
     action: &str,
 ) -> Result<(), String> {
     if inode.parent_id != 0 {
-        delete_name(state, inode.parent_id, inode.name.clone(), inode.id).await?;
+        delete_name(state, inode.parent_id, inode.name.clone(), inode.id, uid).await?;
         crate::vfs::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, inode.parent_id);
     } else {
         state.metadata.remove_inode_data(inode.id).map_err(|e| e.to_string())?;
@@ -4069,6 +4071,10 @@ pub(crate) async fn delete_and_announce(
 /// handlers answer 409 for it; nothing was removed.
 pub const NAME_CHANGED: &str = "The name now refers to something else; nothing was removed";
 
+/// What a refusal of `delete_name` starts with: the folder holds an entry the
+/// caller may not take out (SE-20). The handlers answer 403 for it.
+pub const DELETE_REFUSED: &str = "Not allowed to delete everything in the folder";
+
 /// Take the name `parent/name` out of the tree, and a directory's entries
 /// first (depth first): the Web's delete, and what an overwrite does to the
 /// name it replaces. The inode and its data go only when this was its last
@@ -4083,11 +4089,21 @@ pub const NAME_CHANGED: &str = "The name now refers to something else; nothing w
 /// delete empty whatever had been put under the name, and a name added to an
 /// inode meanwhile was lost with it. A name that points elsewhere is
 /// [`NAME_CHANGED`]; one that is gone already is done.
+///
+/// `uid` is who the delete is for. The top name is for the caller to have
+/// authorized (`authorize_unlink`), but what is below a folder is looked at
+/// when the walk reaches it, as FUSE's `rm -rf` does: the authorization read
+/// the folder once, and a folder moved into it afterwards (a move does not
+/// look inside) brought in entries nobody checked (SE-20). An entry `uid`
+/// cannot see, or may not take out of its folder, stops the delete with
+/// [`DELETE_REFUSED`]: it stays, and so does every folder above it. What was
+/// taken out before it is gone.
 pub fn delete_name<'a>(
     state: &'a Arc<super::ApiState>,
     parent: u64,
     name: String,
     expected: u64,
+    uid: u32,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send + 'a>> {
     Box::pin(async move {
         match state.metadata.lookup(parent, &name).map_err(|e| e.to_string())? {
@@ -4106,10 +4122,20 @@ pub fn delete_name<'a>(
         if is_directory {
             let children = state.metadata.readdir(ino).map_err(|e| e.to_string())?;
             for entry in children {
+                // What is under the folder now, not what the authorization
+                // saw. An entry that is gone since the listing is not ours
+                // to refuse.
+                if let Some(child) = state.metadata.get_inode(entry.ino).map_err(|e| e.to_string())? {
+                    if let Err((_, message)) =
+                        crate::api::util::authorize_entry_below(state, &inode, &child, uid)
+                    {
+                        return Err(format!("{DELETE_REFUSED}: {message}"));
+                    }
+                }
                 // An entry that was moved since the listing is not the one
                 // to delete; if it is still here the folder is not empty
                 // below, and says so.
-                match delete_name(state, ino, entry.name, entry.ino).await {
+                match delete_name(state, ino, entry.name, entry.ino, uid).await {
                     Err(error) if error == NAME_CHANGED => {}
                     other => other?,
                 }
@@ -5298,12 +5324,12 @@ mod delete_name_tests {
         state.metadata.link_child(clone, "object", object.id).unwrap();
         let blob = pool.join(object.file_uuid.as_deref().unwrap());
 
-        delete_name(&state, ROOT_INODE, "repo".to_string(), repo).await.unwrap();
+        delete_name(&state, ROOT_INODE, "repo".to_string(), repo, 1000).await.unwrap();
         assert_eq!(state.metadata.lookup(ROOT_INODE, "repo").unwrap(), None);
         assert_eq!(state.metadata.lookup(clone, "object").unwrap(), Some(object.id));
         assert_eq!(std::fs::read(&blob).unwrap(), b"git object");
 
-        delete_name(&state, clone, "object".to_string(), object.id).await.unwrap();
+        delete_name(&state, clone, "object".to_string(), object.id, 1000).await.unwrap();
         assert!(state.metadata.get_inode(object.id).unwrap().is_none());
         assert!(!blob.exists(), "the last name took the bytes");
         let _ = std::fs::remove_dir_all(&pool);
@@ -5335,13 +5361,115 @@ mod delete_name_tests {
         state.metadata.rename_entry(shared, "x", shared, "y").unwrap();
         state.metadata.rename_entry(shared, "d", shared, "x").unwrap();
 
-        let result = delete_name(&state, shared, "x".to_string(), a).await;
+        let result = delete_name(&state, shared, "x".to_string(), a, 1001).await;
 
         assert_eq!(result, Err(NAME_CHANGED.to_string()), "the name is not the folder that was authorized");
         assert_eq!(state.metadata.lookup(shared, "x").unwrap(), Some(theirs));
         assert_eq!(state.metadata.lookup(theirs, "secret").unwrap(), Some(secret.id));
         assert!(state.metadata.get_inode(secret.id).unwrap().is_some());
         assert_eq!(state.metadata.lookup(shared, "y").unwrap(), Some(a));
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    fn put(state: &Arc<crate::api::ApiState>, inode: crate::common::inode::Inode) -> crate::common::inode::Inode {
+        state.metadata.save_inode(Arc::new(inode.clone())).unwrap();
+        state.metadata.link_child(inode.parent_id, &inode.name, inode.id).unwrap();
+        state.metadata.refresh_visibility(inode.id).unwrap();
+        inode
+    }
+
+    /// A shared folder everyone may write, and in it the caller's `D` (a file
+    /// and an empty subfolder `z`) and the caller's folder `M`: the state a
+    /// delete is authorized in (SE-20).
+    fn shared_with_two_folders(state: &Arc<crate::api::ApiState>) -> u64 {
+        use crate::api::test_support::make_inode;
+        use crate::common::inode::{FileKind, Permission};
+        let mut shared = make_inode(2, ROOT_INODE, "shared", FileKind::Directory, 0);
+        shared.mode = 0o777;
+        shared
+            .acl
+            .entries
+            .insert("*".to_string(), vec![Permission::Read, Permission::Write, Permission::Execute]);
+        put(state, shared);
+        put(state, make_inode(3, 2, "D", FileKind::Directory, 1002));
+        put(state, make_inode(4, 3, "a.txt", FileKind::File, 1002));
+        put(state, make_inode(5, 3, "z", FileKind::Directory, 1002));
+        put(state, make_inode(6, 2, "M", FileKind::Directory, 1002));
+        3
+    }
+
+    /// SE-20: `authorize_unlink` looked at what was under `D` once. A folder
+    /// moved into `D` afterwards (moving a folder does not look inside it)
+    /// brought another user's file the caller cannot see, and the walk took it
+    /// out unchecked. FUSE's `rm -rf` asks again for each entry; so does this.
+    #[tokio::test]
+    async fn an_entry_that_arrived_after_the_check_and_is_not_the_callers_to_see_stays() {
+        let (state, pool) = test_state_with_pool();
+        let d = shared_with_two_folders(&state);
+        put(&state, crate::api::test_support::make_inode(7, 6, "theirs.txt", crate::common::inode::FileKind::File, 1001));
+        let shared = state.metadata.get_inode(2).unwrap().unwrap();
+        let d_inode = state.metadata.get_inode(d).unwrap().unwrap();
+        assert!(crate::api::util::authorize_unlink(&state, &shared, &d_inode, 1002, true).is_ok());
+        // The move: `M` (with the other user's file) goes into `D/z`.
+        state.metadata.rename_entry(2, "M", 5, "M").unwrap();
+        assert!(
+            crate::api::util::authorize_unlink(&state, &shared, &d_inode, 1002, true).is_err(),
+            "asked again, the delete is refused"
+        );
+
+        let result = delete_name(&state, 2, "D".to_string(), d, 1002).await;
+
+        let error = result.expect_err("a delete that reaches what it may not see is refused");
+        assert_eq!(delete_failure_status(&error), StatusCode::FORBIDDEN, "{error}");
+        assert!(state.metadata.get_inode(7).unwrap().is_some(), "the file the caller cannot see");
+        assert_eq!(state.metadata.lookup(5, "M").unwrap(), Some(6));
+        assert_eq!(state.metadata.lookup(3, "z").unwrap(), Some(5), "its ancestors stay");
+        assert_eq!(state.metadata.lookup(2, "D").unwrap(), Some(d));
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    /// The other shape: the caller sees the arrived folder and its file but
+    /// has no Write on the folder, so FUSE could not take the file out.
+    #[tokio::test]
+    async fn an_entry_in_a_folder_the_caller_cannot_write_stays() {
+        use crate::api::test_support::make_inode;
+        use crate::common::inode::{FileKind, Permission};
+        let (state, pool) = test_state_with_pool();
+        let d = shared_with_two_folders(&state);
+        // `M` is another user's, readable by everyone; so is its file.
+        let mut theirs_folder = make_inode(6, 2, "M", FileKind::Directory, 1001);
+        theirs_folder.acl.entries.insert("*".to_string(), vec![Permission::Read]);
+        state.metadata.save_inode(Arc::new(theirs_folder)).unwrap();
+        let mut theirs = make_inode(7, 6, "theirs.txt", FileKind::File, 1001);
+        theirs.acl.entries.insert("*".to_string(), vec![Permission::Read]);
+        put(&state, theirs);
+        state.metadata.rename_entry(2, "M", 5, "M").unwrap();
+
+        let result = delete_name(&state, 2, "D".to_string(), d, 1002).await;
+
+        let error = result.expect_err("a delete FUSE would refuse is refused");
+        assert_eq!(delete_failure_status(&error), StatusCode::FORBIDDEN, "{error}");
+        assert!(state.metadata.get_inode(7).unwrap().is_some());
+        assert_eq!(state.metadata.lookup(6, "theirs.txt").unwrap(), Some(7));
+        assert_eq!(state.metadata.lookup(2, "D").unwrap(), Some(d));
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    /// What the caller may take is still taken: the check is per entry, not a
+    /// refusal of every recursive delete.
+    #[tokio::test]
+    async fn a_folder_of_the_callers_own_is_deleted_whole() {
+        use crate::api::test_support::make_inode;
+        let (state, pool) = test_state_with_pool();
+        let d = shared_with_two_folders(&state);
+        put(&state, make_inode(7, 6, "mine.txt", crate::common::inode::FileKind::File, 1002));
+        state.metadata.rename_entry(2, "M", 5, "M").unwrap();
+
+        delete_name(&state, 2, "D".to_string(), d, 1002).await.unwrap();
+
+        for ino in [3, 4, 5, 6, 7] {
+            assert!(state.metadata.get_inode(ino).unwrap().is_none(), "ino {ino}");
+        }
         let _ = std::fs::remove_dir_all(&pool);
     }
 }
