@@ -742,9 +742,12 @@ mod tests {
         let taro = changed(vec![fx.taro], vec![fx.mine]);
         assert!(heard(1000, &taro));
         assert!(!photo_event_relevant(&state, 1000, &in_a_share, &taro), "a share's listener");
-        // A person with no cluster yet is the shell everyone sees.
-        let shell = state.photo_store.create_person("名前だけ".into(), Vec::new(), Vec::new()).unwrap().id;
-        assert!(heard(1000, &changed(vec![shell], Vec::new())));
+        // A person with no cluster yet is its creator's and the admins' alone
+        // (SE-1).
+        let shell = state.photo_store.create_person_as(Some(2000), "名前だけ".into(), Vec::new(), Vec::new()).unwrap().id;
+        assert!(!heard(1000, &changed(vec![shell], Vec::new())));
+        assert!(heard(2000, &changed(vec![shell], Vec::new())));
+        assert!(heard(0, &changed(vec![shell], Vec::new())));
         assert!(!heard(1000, &changed(Vec::new(), Vec::new())), "names no one");
         assert!(heard(0, &changed(Vec::new(), Vec::new())));
 
@@ -761,6 +764,120 @@ mod tests {
             PhotoEvent::PeopleChanged { person_ids, .. } => assert_eq!(person_ids.len(), 2),
             other => panic!("{other:?}"),
         }
+    }
+
+    /// SE-1: a person that lost its last cluster (its owner merged the
+    /// cluster into another person's, gave it to another person, or took
+    /// another's by a new cluster list) is its creator's and the admins',
+    /// not everyone's: 1000 has no right to 2000's photos, and read the
+    /// person's name and aliases, its groups' names and the news of it
+    /// anyway. The ones nobody made are the admins'.
+    #[tokio::test]
+    async fn a_person_who_lost_its_last_cluster_is_not_shown_to_everyone() {
+        use super::events::photo_event_relevant;
+        use super::PhotoEventsQuery;
+        use crate::common::event::PhotoEvent;
+        use axum::extract::State;
+        use std::collections::HashSet;
+        let fx = photo_people_fixture();
+        let state = fx.state.clone();
+        let store = &state.photo_store;
+        let on_hers = |key: &str| store.seed_face_for_tests(11, key);
+
+        // 1. merge_clusters: the source's person is left with no cluster.
+        let merged_away = on_hers("face_merged_away");
+        let merged_person = store
+            .create_person_as(Some(2000), "統合された人".into(), vec!["統合の別名".into()], vec![merged_away])
+            .unwrap()
+            .id;
+        store.merge_clusters(fx.theirs, vec![merged_away], 2000, None).unwrap();
+        // 2. assign_cluster_to_person: the previous owner of the cluster.
+        let given = on_hers("face_given");
+        let given_person = store
+            .create_person_as(Some(2000), "渡した人".into(), vec!["渡しの別名".into()], vec![given])
+            .unwrap()
+            .id;
+        store.assign_cluster_to_person(fx.hanako, given, "confirmed").unwrap();
+        // 3. a person made with (or updated to) a list that has the cluster.
+        let taken = on_hers("face_taken");
+        let taken_person = store
+            .create_person_as(Some(2000), "取られた人".into(), vec!["取られの別名".into()], vec![taken])
+            .unwrap()
+            .id;
+        store.create_person_as(Some(2000), "取った人".into(), Vec::new(), vec![taken]).unwrap();
+        // 4. one made outside the API, with a name and no cluster.
+        let nobodys = store.create_person("誰のでもない人".into(), vec!["誰の別名".into()], Vec::new()).unwrap().id;
+        let emptied = [merged_person, given_person, taken_person];
+        for id in emptied {
+            assert!(store.get_person(id).unwrap().unwrap().cluster_ids.is_empty(), "person {id} still has a cluster");
+        }
+        let group = store
+            .create_person_group_by(2000, "2000 の整理済み".into(), None, Vec::new(), vec![merged_person], None)
+            .unwrap()
+            .id;
+
+        let listed = |uid: u32| {
+            let state = state.clone();
+            async move {
+                let response = axum::response::IntoResponse::into_response(
+                    super::list_people(as_uid(uid), State(state)).await,
+                );
+                let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+                serde_json::from_slice::<Vec<serde_json::Value>>(&body).unwrap()
+            }
+        };
+        let grouped = |uid: u32| {
+            let state = state.clone();
+            async move {
+                let response = axum::response::IntoResponse::into_response(
+                    super::list_person_groups(as_uid(uid), State(state)).await,
+                );
+                let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+                serde_json::from_slice::<Vec<serde_json::Value>>(&body).unwrap()
+            }
+        };
+        let ids = |people: &[serde_json::Value]| {
+            people.iter().map(|person| person["id"].as_i64().unwrap()).collect::<HashSet<_>>()
+        };
+        let everywhere: PhotoEventsQuery = serde_json::from_value(serde_json::json!({})).unwrap();
+        let heard = |uid: u32, person: i64| {
+            let event = PhotoEvent::PeopleChanged {
+                asset_id: None,
+                person_ids: vec![person],
+                cluster_ids: Vec::new(),
+                reason: "person_updated".to_string(),
+            };
+            photo_event_relevant(&state, uid, &everywhere, &event)
+        };
+
+        // 1000: not the list, not the groups, not a name typed or asked of
+        // the AI, not the person's page, not the news.
+        let seen = ids(&listed(1000).await);
+        for id in emptied.into_iter().chain([nobodys]) {
+            assert!(!seen.contains(&id), "person {id} is in 1000's list");
+            assert!(super::require_person_visible(&state, id, 1000).is_err(), "person {id} opens for 1000");
+            assert!(!heard(1000, id), "1000 hears of person {id}");
+        }
+        assert!(seen.contains(&fx.taro), "1000's own person is still there");
+        assert!(
+            grouped(1000).await.iter().all(|g| g["id"].as_i64() != Some(group)),
+            "the group of 2000's emptied person is listed for 1000"
+        );
+        for name in ["統合された人", "渡しの別名", "取られた人", "誰のでもない人"] {
+            assert!(super::resolve_people_from_query(&state, name, 1000).is_empty(), "{name} resolves for 1000");
+        }
+
+        // Its creator and an admin: still there.
+        let seen = ids(&listed(2000).await);
+        assert!(emptied.into_iter().all(|id| seen.contains(&id)), "the creator lost its people");
+        assert!(!seen.contains(&nobodys), "one nobody made is not 2000's");
+        assert!(grouped(2000).await.iter().any(|g| g["id"].as_i64() == Some(group)));
+        assert!(heard(2000, merged_person));
+        assert_eq!(super::resolve_people_from_query(&state, "統合された人", 2000).len(), 1);
+        let seen = ids(&listed(0).await);
+        assert!(emptied.into_iter().chain([nobodys]).all(|id| seen.contains(&id)), "an admin sees all");
+        assert!(super::require_person_visible(&state, nobodys, 0).is_ok());
+        assert!(heard(0, nobodys));
     }
 
     /// SC-39, SC-64: a share's listener hears of its own photos only, and of
@@ -1051,8 +1168,9 @@ mod tests {
         .await;
         assert_eq!(status_of(split).await, StatusCode::FORBIDDEN);
 
-        // A person with no cluster is visible to all, changeable by its
-        // creator (and admins) only; one made outside the API by no one.
+        // A person with no cluster is visible to, and changeable by, its
+        // creator (and admins) only (SE-1; SR-22); one made outside the API
+        // by no one is an admin's.
         let created = super::create_person(
             as_uid(2000),
             State(state.clone()),
@@ -1063,11 +1181,12 @@ mod tests {
         assert_eq!(created.status(), StatusCode::CREATED);
         let body = axum::body::to_bytes(created.into_body(), usize::MAX).await.unwrap();
         let empty = serde_json::from_slice::<serde_json::Value>(&body).unwrap()["id"].as_i64().unwrap();
-        assert_eq!(status_of(patch(1000, empty, serde_json::json!({"display_name": "x"})).await).await, StatusCode::FORBIDDEN);
-        assert_eq!(status_of(merge(1000, empty, fx.taro).await).await, StatusCode::FORBIDDEN);
+        assert_eq!(status_of(patch(1000, empty, serde_json::json!({"display_name": "x"})).await).await, StatusCode::NOT_FOUND);
+        assert_eq!(status_of(merge(1000, empty, fx.taro).await).await, StatusCode::NOT_FOUND);
         assert_eq!(status_of(patch(2000, empty, serde_json::json!({"display_name": "名前"})).await).await, StatusCode::OK);
         let nobodys = state.photo_store.create_person("誰の".into(), Vec::new(), Vec::new()).unwrap().id;
-        assert_eq!(status_of(patch(2000, nobodys, serde_json::json!({"display_name": "x"})).await).await, StatusCode::FORBIDDEN);
+        assert_eq!(status_of(patch(2000, nobodys, serde_json::json!({"display_name": "x"})).await).await, StatusCode::NOT_FOUND);
+        assert_eq!(status_of(patch(0, nobodys, serde_json::json!({"display_name": "x"})).await).await, StatusCode::OK);
 
         // 1000 may write a photo it cannot see (a drop box: Write, no Read).
         // Its person of both is its own; a merge moves the cluster it sees

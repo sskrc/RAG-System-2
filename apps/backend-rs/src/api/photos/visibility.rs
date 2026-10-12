@@ -127,15 +127,31 @@ fn judge_foreign(
     visible
 }
 
-/// A person with no cluster yet has no photo to hide behind, so everyone who
-/// can use the people view sees it (it is the empty shell a name is typed
-/// into before faces are assigned).
+/// Whether `uid` is an admin or the one who made person `person_id`: the
+/// only ones a person with no cluster is for. It has no photo to ask "may you
+/// see (or change) it", so who made it answers; one nobody recorded (made
+/// outside the API) is an admin's alone. [`person_has_visible_assets`] and
+/// [`visible_people`] (reading) and [`person_writable`] (changing) share it.
+fn person_is_admins_or_creators(state: &crate::api::ApiState, person_id: i64, uid: u32) -> bool {
+    state.is_admin_uid(uid) || state.photo_store.person_creator(person_id).ok().flatten() == Some(uid)
+}
+
+/// Whether `uid` sees `person`: through a photo of one of its clusters it
+/// sees; a person with no cluster is its creator's and the admins' alone
+/// (security-review-2026-10-12.md SE-1). It used to be everyone's, as the
+/// empty shell a name is typed into before faces are assigned; but a person
+/// loses its last cluster whenever its owner merges or moves clusters
+/// (merge, assign, replace), and then its name and aliases, the names of its
+/// groups, were in every user's list.
 pub(crate) fn person_has_visible_assets(state: &crate::api::ApiState, person: &PhotoPerson, uid: u32) -> bool {
-    person.cluster_ids.is_empty() || visible_person_ids(state, &[person.id], uid).contains(&person.id)
+    if person.cluster_ids.is_empty() {
+        return person_is_admins_or_creators(state, person.id, uid);
+    }
+    visible_person_ids(state, &[person.id], uid).contains(&person.id)
 }
 
 /// `people` without those `uid` cannot see ([`person_has_visible_assets`]
-/// for the whole list in one query), each the way `uid` sees it
+/// for the whole list in one query), each the way `uid` sees them
 /// ([`people_as_seen_by`]).
 pub(crate) fn visible_people(
     state: &crate::api::ApiState,
@@ -150,7 +166,13 @@ pub(crate) fn visible_people(
     let visible = visible_person_ids(state, &with_clusters, uid);
     let people = people
         .into_iter()
-        .filter(|person| person.cluster_ids.is_empty() || visible.contains(&person.id))
+        .filter(|person| {
+            if person.cluster_ids.is_empty() {
+                person_is_admins_or_creators(state, person.id, uid)
+            } else {
+                visible.contains(&person.id)
+            }
+        })
         .collect();
     people_as_seen_by(state, people, uid)
 }
@@ -479,9 +501,7 @@ pub(crate) fn clusters_writable(state: &crate::api::ApiState, cluster_ids: &[i64
 /// of its clusters. A person with no cluster has no photo to ask, so only
 /// its creator and admins (SR-22).
 pub(crate) fn person_writable(state: &crate::api::ApiState, person: &PhotoPerson, uid: u32) -> bool {
-    if state.is_admin_uid(uid)
-        || state.photo_store.person_creator(person.id).ok().flatten() == Some(uid)
-    {
+    if person_is_admins_or_creators(state, person.id, uid) {
         return true;
     }
     if person.cluster_ids.is_empty() {

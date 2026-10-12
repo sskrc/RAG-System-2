@@ -361,8 +361,8 @@ pub(crate) fn photo_event_relevant(
 
 /// The ids among `person_ids` and `cluster_ids` that `uid` sees: a cluster
 /// with a face on a photo it sees, a person with such a cluster, or a person
-/// with no cluster yet (the empty shell everyone who uses the people view
-/// sees, as `person_has_visible_assets` says).
+/// with no cluster that it made (an admin sees them all), as
+/// `person_has_visible_assets` says (SE-1).
 fn seen_people_and_clusters(
     state: &crate::api::ApiState,
     uid: u32,
