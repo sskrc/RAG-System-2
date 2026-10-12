@@ -1957,6 +1957,12 @@ mod approved_operation_session_tests {
     /// with one `search_files` call (a different query each time), and
     /// counts the requests.
     async fn tool_calling_server(count: Arc<AtomicUsize>) -> String {
+        calling_server(count, "search_files").await
+    }
+
+    /// `tool_calling_server`, asking for the tool `tool` (one that takes a
+    /// `query`).
+    async fn calling_server(count: Arc<AtomicUsize>, tool: &'static str) -> String {
         use axum::routing::post;
         let app = axum::Router::new().route(
             "/v1/chat/completions",
@@ -1968,7 +1974,7 @@ mod approved_operation_session_tests {
                     let call = json!({"choices": [{"delta": {"tool_calls": [{
                         "index": 0,
                         "id": format!("call-{n}"),
-                        "function": {"name": "search_files", "arguments": json!({"query": format!("q{n}")}).to_string()},
+                        "function": {"name": tool, "arguments": json!({"query": format!("q{n}")}).to_string()},
                     }]}}]});
                     let body = format!("data: {call}\n\ndata: [DONE]\n\n");
                     axum::response::Response::builder()
@@ -1984,16 +1990,14 @@ mod approved_operation_session_tests {
         format!("http://{address}/v1")
     }
 
-    /// SE-31: an approved delegation runs the children's loops from the
-    /// click, so it ends with the session that clicked, as a chat turn does
-    /// (SD-42). A forced logout used to leave the child asking its row and
-    /// running tools as the user, and the report came back in the answer.
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn an_approved_delegation_ends_with_the_session_that_approved_it() {
-        crate::common::env::set_for_test("AI_SUBAGENT_MAX_STEPS", Some("6"));
-        let state = crate::api::test_support::test_state();
-        let requests = Arc::new(AtomicUsize::new(0));
-        let base = tool_calling_server(requests.clone()).await;
+    /// An approved delegation of one `explore` child on row `b`, the parent
+    /// on row `a`, both served by `base`, running from a click of the
+    /// session `uid` holds.
+    fn start_approved_delegation(
+        state: &Arc<ApiState>,
+        uid: u32,
+        base: &str,
+    ) -> tokio::task::JoinHandle<axum::response::Response> {
         let mut config = state.config_store.load().unwrap().unwrap_or_default();
         config.ai_endpoints = Some(
             json!([
@@ -2018,21 +2022,39 @@ mod approved_operation_session_tests {
             "",
         );
         let operation_id = field_str(&pending, "operation_id").unwrap().to_string();
-        register_pending_operation(&state, &pending, UID, None);
-        let cookie = crate::api::auth::issue_session(&state, UID, false, None).unwrap();
-        let (_, binding) = crate::api::auth::resolve_session_binding(&state, &cookie).unwrap();
+        register_pending_operation(state, &pending, uid, None);
+        let cookie = crate::api::auth::issue_session(state, uid, false, None).unwrap();
+        let (_, binding) = crate::api::auth::resolve_session_binding(state, &cookie).unwrap();
         let mut headers = HeaderMap::new();
-        headers.insert("X-User-ID", UID.to_string().parse().unwrap());
-        let call = tokio::spawn(execute_operation(
-            headers,
-            State(state.clone()),
-            Some(axum::Extension(binding)),
-            None,
-            Json(ExecuteOperationRequest {
-                operation: json!({"operation_id": operation_id}),
-                user_id: None,
-            }),
-        ));
+        headers.insert("X-User-ID", uid.to_string().parse().unwrap());
+        let state = state.clone();
+        tokio::spawn(async move {
+            execute_operation(
+                headers,
+                State(state),
+                Some(axum::Extension(binding)),
+                None,
+                Json(ExecuteOperationRequest {
+                    operation: json!({"operation_id": operation_id}),
+                    user_id: None,
+                }),
+            )
+            .await
+            .into_response()
+        })
+    }
+
+    /// SE-31: an approved delegation runs the children's loops from the
+    /// click, so it ends with the session that clicked, as a chat turn does
+    /// (SD-42). A forced logout used to leave the child asking its row and
+    /// running tools as the user, and the report came back in the answer.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_approved_delegation_ends_with_the_session_that_approved_it() {
+        crate::common::env::set_for_test("AI_SUBAGENT_MAX_STEPS", Some("6"));
+        let state = crate::api::test_support::test_state();
+        let requests = Arc::new(AtomicUsize::new(0));
+        let base = tool_calling_server(requests.clone()).await;
+        let call = start_approved_delegation(&state, UID, &base);
         let started = std::time::Instant::now();
         while requests.load(Ordering::SeqCst) < 2 {
             assert!(started.elapsed() < std::time::Duration::from_secs(10), "the child ran");
@@ -2043,13 +2065,72 @@ mod approved_operation_session_tests {
         let response = tokio::time::timeout(std::time::Duration::from_secs(5), call)
             .await
             .expect("the approval's answer came soon after the logout")
-            .unwrap()
-            .into_response();
+            .unwrap();
         tokio::time::sleep(std::time::Duration::from_millis(600)).await;
         let after = requests.load(Ordering::SeqCst);
         crate::common::env::set_for_test("AI_SUBAGENT_MAX_STEPS", None);
         assert!(after <= at_end + 1, "the child went on asking its row: {at_end} -> {after}");
         assert_eq!(response.status(), StatusCode::BAD_REQUEST, "a stopped run is not a report");
+    }
+
+    /// SE-31: a tool the child has started is dropped when the session ends,
+    /// as the parent's is (PA-194), not left to run as the user until its
+    /// own timeout. The child's search waits on a SearXNG that never answers
+    /// (the search's timeout is 20 s); the logout ends the approval's answer
+    /// and the search's connection at once.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_tool_a_child_is_running_is_dropped_when_the_session_ends() {
+        use axum::routing::get;
+        let _env = SEARXNG_ENV_TEST_LOCK.lock().await;
+        // Counts the searches that came in and the ones still waiting: a
+        // dropped request frees its handler.
+        let arrived = Arc::new(AtomicUsize::new(0));
+        let waiting = Arc::new(AtomicUsize::new(0));
+        struct Waiting(Arc<AtomicUsize>);
+        impl Drop for Waiting {
+            fn drop(&mut self) {
+                self.0.fetch_sub(1, Ordering::SeqCst);
+            }
+        }
+        let (arrived_in, waiting_in) = (arrived.clone(), waiting.clone());
+        let app = axum::Router::new().route(
+            "/search",
+            get(move || {
+                let (arrived, waiting) = (arrived_in.clone(), waiting_in.clone());
+                async move {
+                    arrived.fetch_add(1, Ordering::SeqCst);
+                    waiting.fetch_add(1, Ordering::SeqCst);
+                    let _held = Waiting(waiting);
+                    tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+                    "{}"
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        crate::common::env::set_for_test("SEARXNG_URL", Some(&format!("http://{address}")));
+        let state = crate::api::test_support::test_state();
+        let base = calling_server(Arc::new(AtomicUsize::new(0)), "web_search").await;
+        let call = start_approved_delegation(&state, UID + 1, &base);
+        let started = std::time::Instant::now();
+        while arrived.load(Ordering::SeqCst) < 1 {
+            assert!(started.elapsed() < std::time::Duration::from_secs(10), "the child searched");
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        crate::api::auth::end_sessions_of(&state, UID + 1).unwrap();
+        let answered = tokio::time::timeout(std::time::Duration::from_secs(5), call).await;
+        let dropped = {
+            let until = std::time::Instant::now();
+            while waiting.load(Ordering::SeqCst) > 0 && until.elapsed() < std::time::Duration::from_secs(3) {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+            waiting.load(Ordering::SeqCst) == 0
+        };
+        crate::common::env::set_for_test("SEARXNG_URL", None);
+        let response = answered.expect("the answer came soon after the logout, not after the search's timeout");
+        assert_eq!(response.unwrap().status(), StatusCode::BAD_REQUEST);
+        assert!(dropped, "the search was left running");
     }
 }
 

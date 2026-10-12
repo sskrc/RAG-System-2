@@ -5,6 +5,10 @@ const SEARXNG_TOOL_NAME: &str = "web_search";
 const SEARXNG_SERVER_NAME: &str = "searxng";
 const SEARXNG_MCP_TOOL: &str = "web_search";
 
+/// The tests that set SEARXNG_URL (the process's environment) take turns.
+#[cfg(test)]
+pub(super) static SEARXNG_ENV_TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 pub(super) fn searxng_mcp_enabled() -> bool {
     env_flag_enabled("AI_MCP_ENABLED", true) && env_flag_enabled("SEARXNG_MCP_ENABLED", true)
 }
@@ -716,6 +720,7 @@ mod tests {
     /// where SR-24 and SC-50 keep it from them.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_successful_search_does_not_hand_out_the_searxng_address() {
+        let _env = SEARXNG_ENV_TEST_LOCK.lock().await;
         let address = searxng_stub().await;
         crate::common::env::set_for_test(
             "SEARXNG_URL",

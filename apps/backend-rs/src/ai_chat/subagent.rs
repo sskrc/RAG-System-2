@@ -452,16 +452,25 @@ async fn run_subagent(run: &SubagentRun<'_>, spec: SubagentSpec, row: LlmModel) 
                 if tool_reads(&call.name, &call.arguments) {
                     ctx.has_read = true;
                 }
-                dispatch_tool(
-                    run.state,
-                    run.uid,
-                    &call,
-                    step,
-                    run.selected_parent_path,
-                    Some(&row.id),
-                    run.turn,
-                )
-                .await
+                // A running tool is dropped when the turn is stopped or the
+                // session ends, as the parent's is (PA-194): it was left to
+                // finish as the user, a fetch or a long search up to its own
+                // timeout (SE-31).
+                tokio::select! {
+                    dispatched_result = dispatch_tool(
+                        run.state,
+                        run.uid,
+                        &call,
+                        step,
+                        run.selected_parent_path,
+                        Some(&row.id),
+                        run.turn,
+                    ) => dispatched_result,
+                    _ = until_turn_stopped() => {
+                        outcome.error = Some("stopped".to_string());
+                        break 'turns;
+                    }
+                }
             };
             let mut result = match dispatched {
                 Ok(result) => {
@@ -709,6 +718,11 @@ pub(super) async fn run_task_tool(
 ) -> Result<ToolResult, String> {
     let models = chat_models(state);
     let parent = selected_chat_model(state, parent_model_id);
+    // The card names the row the turn is on, not the id the client sent: an
+    // id the table no longer has runs on the default row, and a card that
+    // pinned the vanished one would never match the row its report is for
+    // (SE-33).
+    let parent_row_id = parent.as_ref().map(|row| row.id.as_str());
     if !subagents_available(&delegable_rows(&models, parent.as_ref())) {
         return Err("サブエージェントには、委任できる LLM 行が 2 本以上必要です。".to_string());
     }
@@ -718,7 +732,7 @@ pub(super) async fn run_task_tool(
         let row = pick_subagent_row(&models, parent.as_ref(), spec.model_id.as_deref(), index)?;
         assignments.push((spec, row));
     }
-    if let Some(card) = delegation_card(call, step, &assignments, selected_parent_path, parent_model_id, language, parent_has_read, approval) {
+    if let Some(card) = delegation_card(call, step, &assignments, selected_parent_path, parent_row_id, language, parent_has_read, approval) {
         return Ok(card);
     }
     let run = SubagentRun {

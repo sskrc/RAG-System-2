@@ -552,6 +552,39 @@ mod tests {
         assert!(ask("w", Some("row-y")).1.contains("DUMMY-WRITE"));
     }
 
+    /// SE-33: a delegation card names the row the turn ran on. A client that
+    /// keeps sending an id the table no longer has runs on the default row,
+    /// and a card that pinned the id as sent named a row nobody runs on: its
+    /// report was withheld from the turn that asked, every time.
+    #[tokio::test]
+    async fn a_delegation_card_names_the_row_the_turn_ran_on_not_the_id_sent() {
+        let state = crate::api::test_support::test_state();
+        two_rows(&state);
+        let call = ParsedToolCall {
+            id: "c1".into(),
+            name: TASK_TOOL_NAME.into(),
+            arguments: json!({"tasks": [{"description": "d", "prompt": "p", "agent": "explore", "model_id": "row-y"}]}),
+        };
+        let (tx, _rx) = mpsc::channel(8);
+        let ask = ApprovalPolicy { full_access: false, auto_kinds: HashSet::new() };
+        for (sent, row) in [(Some("row-gone"), "row-x"), (None, "row-x"), (Some("row-x"), "row-x")] {
+            let result = run_task_tool(
+                &state, 1000, &call, 1, "/", sent, &ask, &tx, language::ReplyLanguage::Ja, None, true,
+            )
+            .await
+            .unwrap();
+            let pending = result.pending_operation.expect("a card");
+            assert_eq!(pending["arguments"]["parent_model_id"], row, "sent {sent:?}");
+            // The turn that follows runs on what the client sends again.
+            let id = field_str(&pending, "operation_id").unwrap().to_string();
+            record_operation_run(1000, &id, OperationRun::Executed { operation: pending, context: "DUMMY-REPORT".into() });
+            let followup =
+                operation_followup(&state, 1000, &request_on(&id, sent), language::ReplyLanguage::Ja).unwrap();
+            let everything = serde_json::to_string(&followup.exchange).unwrap() + &followup.system;
+            assert!(everything.contains("DUMMY-REPORT"), "sent {sent:?}: {everything}");
+        }
+    }
+
     /// SD-71: one user's stream of answered cards drops that user's oldest
     /// records, and no one else's.
     #[test]
