@@ -115,7 +115,7 @@ const BackendAccessFields: React.FC<Props> = ({ backend, onChange }) => {
               className="glass-input"
               placeholder={t('setup.backend.aclPrincipalPlaceholder')}
               aria-label={t('setup.backend.aclPrincipalPlaceholder')}
-              style={{ flex: '0 1 10rem', minWidth: 0 }}
+              style={{ flex: '0 1 10rem' }}
             />
             {PERMISSIONS.map((permission) => (
               <label key={permission} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-2)', cursor: 'pointer' }}>

@@ -464,7 +464,6 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                         onChange={(e) => handleBackendChange(index, 'name', normalizeMountPathInput(e.target.value))}
                         placeholder={config.backends.length === 1 ? t('setup.backend.rootPlaceholder') : t('setup.backend.namePlaceholder')}
                         className="glass-input config-backend-url"
-                        style={{ minWidth: 0 }}
                       />
                     </div>
                     <div className="ui-field-hint">

@@ -2475,7 +2475,6 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
                     className="glass-input"
                     value={targetPersonId}
                     onChange={(event) => setTargetPersonId(event.target.value ? Number(event.target.value) : '')}
-                    style={{ minWidth: 0 }}
                   >
                     <option value="">{t('photos.peopleWorkspace.faces.choosePerson')}</option>
                     {people.map((person) => (
@@ -2505,7 +2504,6 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
                     value={newPersonName}
                     onChange={(event) => setNewPersonName(event.target.value)}
                     placeholder={t('photos.peopleWorkspace.faces.newPersonName')}
-                    style={{ minWidth: 0 }}
                   />
                   <button
                     type="button"

@@ -431,7 +431,6 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
           className="glass-input"
           style={{
             minHeight: '43px',
-            minWidth: 0,
             display: 'flex',
             alignItems: 'center',
             gap: 'var(--space-4)',

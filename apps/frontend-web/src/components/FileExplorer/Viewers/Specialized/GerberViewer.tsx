@@ -580,7 +580,7 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                                         aria-pressed={finish === f}
                                         onClick={() => setFinish(f)}
                                         className={`vw-row ${finish === f ? 'is-active' : ''}`}
-                                        style={{ flex: '1 1 0', minWidth: 0 }}
+                                        style={{ flex: '1 1 0' }}
                                     >
                                         <div className="vw-swatch" style={{ background: finishSwatch(f) }} />
                                         <span className="vw-row-name" style={{ fontSize: 'var(--text-3)' }}>

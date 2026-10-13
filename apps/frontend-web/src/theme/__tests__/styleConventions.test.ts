@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
+import { styleSites } from './styleSites';
 
 /**
  * Conventions of the *component* layer, as opposed to the token layer.
@@ -24,6 +25,12 @@ import { describe, expect, it } from 'vitest';
  *
  * Both are invisible to `tsc` and to ESLint, and both came back after being
  * fixed by hand, so they are checked here instead of remembered.
+ *
+ * An element's own style is its inline object AND the rules of the CSS Module
+ * classes it wears: a module sits outside the `global` layer, so it beats the
+ * shared sheet exactly as inline does (global.css). Every check below that
+ * reads "inline" reads both, through styleSites.ts -- otherwise each
+ * declaration moved out of `style={{}}` would quietly leave its view.
  *
  * The JSX is read with the TypeScript parser rather than a regex. A regex
  * cannot tell `<` in `for (let i = 0; i<n; i++)` from the start of a tag, and
@@ -59,7 +66,11 @@ const files = walk(srcDir).map((path) => ({
 /** A template literal is CSS if it holds a declaration block. */
 const isCss = (body: string): boolean => /[.#:\w][^{}]*\{[^{}]*[\w-]+\s*:/.test(body);
 
+/** The shared sheet. A CSS Module is a component's own style, read per element below. */
+const isGlobalSheet = (path: string) => path.endsWith('.css') && !path.endsWith('.module.css');
+
 const styleSheets = files.flatMap((file) => {
+    if (file.path.endsWith('.module.css')) return [];
     if (file.path.endsWith('.css')) return [stripComments(file.text)];
     return [...file.text.matchAll(/`([^`]*)`/g)]
         .filter((m) => isCss(m[1]))
@@ -213,26 +224,6 @@ for (const rule of rules) {
     if (decls.size && !guardedClasses.has(name)) guardedClasses.set(name, decls);
 }
 
-/**
- * Inline declarations with a literal value, normalised the way the CSS side is.
- * A numeric length is what React turns into `px`; anything computed is left
- * out, so a conditional value never counts as reproducing a class.
- */
-const LENGTH = /^(gap|padding|margin|width|height|top|left|right|bottom|inset|fontSize|borderRadius|min|max|rowGap|columnGap)/;
-const literalDeclarations = (object: ts.ObjectLiteralExpression, source: ts.SourceFile): Map<string, string> => {
-    const out = new Map<string, string>();
-    for (const prop of object.properties) {
-        if (!ts.isPropertyAssignment(prop)) continue;
-        if (!ts.isIdentifier(prop.name) && !ts.isStringLiteral(prop.name)) continue;
-        const key = prop.name.text;
-        const value = prop.initializer;
-        if (ts.isStringLiteralLike(value)) out.set(key, value.text.trim().replace(/\s+/g, ' ').toLowerCase());
-        else if (ts.isNumericLiteral(value)) out.set(key, LENGTH.test(key) ? `${value.text}px` : value.text);
-        void source;
-    }
-    return out;
-};
-
 /* -------------------------------------------------------------------------
    JSX elements carrying a class, and what they inline.
    ------------------------------------------------------------------------- */
@@ -253,137 +244,48 @@ interface Element {
     path: string;
     line: number;
     classes: string[];
-    /** Inline properties that are always set -- see `alwaysSet`. */
+    /**
+     * Properties the element's own style always sets: inline ones that are set
+     * on every render (`alwaysSet` in styleSites.ts) and the plain rules of the
+     * module classes it always wears.
+     */
     styleKeys: string[];
 }
 
-/**
- * Whether an inline value is set unconditionally.
- *
- * `background: selected ? 'var(--accent-soft)' : undefined` does not shadow a
- * hover: React drops the property in the branch that matters, which is
- * precisely how `.ui-selectable-row:not(.is-selected):hover` is meant to be
- * driven. A value that is always a string does shadow.
- */
-const alwaysSet = (value: ts.Expression): boolean => {
-    if (value.kind === ts.SyntaxKind.UndefinedKeyword) return false;
-    if (ts.isIdentifier(value) && value.text === 'undefined') return false;
-    if (ts.isConditionalExpression(value)) {
-        return alwaysSet(value.whenTrue) && alwaysSet(value.whenFalse);
-    }
-    // `a ?? b` / `a || b` are as set as their fallback.
-    if (ts.isBinaryExpression(value)) {
-        const kind = value.operatorToken.kind;
-        if (
-            kind === ts.SyntaxKind.QuestionQuestionToken ||
-            kind === ts.SyntaxKind.BarBarToken ||
-            kind === ts.SyntaxKind.AmpersandAmpersandToken
-        ) {
-            return alwaysSet(value.right);
-        }
-    }
-    return true;
-};
-
-/**
- * String literals in a className expression, minus the ones being compared
- * against: `className={t.type === 'tool_start' ? a : b}` names a message
- * kind, not a class.
- */
-const classLiterals = (node: ts.Node): string[] => {
-    const out: string[] = [];
-    const visit = (n: ts.Node) => {
-        if (
-            ts.isBinaryExpression(n) &&
-            [
-                ts.SyntaxKind.EqualsEqualsEqualsToken,
-                ts.SyntaxKind.ExclamationEqualsEqualsToken,
-                ts.SyntaxKind.EqualsEqualsToken,
-                ts.SyntaxKind.ExclamationEqualsToken,
-            ].includes(n.operatorToken.kind)
-        ) {
-            // Only the operands can be the compared value; anything nested
-            // deeper (a ternary inside one) is still a class position.
-            if (!ts.isStringLiteralLike(n.left)) visit(n.left);
-            if (!ts.isStringLiteralLike(n.right)) visit(n.right);
-            return;
-        }
-        if (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) out.push(n.text);
-        else if (ts.isTemplateExpression(n)) {
-            out.push(n.head.text, ...n.templateSpans.map((span) => span.literal.text));
-            n.templateSpans.forEach((span) => visit(span.expression));
-        } else ts.forEachChild(n, visit);
-    };
-    visit(node);
-    return out;
-};
-
 const elements: Element[] = [];
-/** Every inline `style={{...}}`, with or without a className. */
+/** Every element whose own style says something: an inline object, a module class, or both. */
 let inlineStyleCount = 0;
-/** ...and the subset that also carries a className, i.e. what `elements` sees. */
+/** ...and the subset that also carries a shared class, i.e. what `elements` sees. */
 let elementsWithBoth = 0;
-/** Inline objects whose literal declarations reproduce a guarded class. */
+/** Elements whose own literal declarations reproduce a guarded class. */
 const reinlined: string[] = [];
-for (const file of files) {
-    if (!file.path.endsWith('.tsx')) continue;
-    const source = ts.createSourceFile(file.path, file.text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-    const visit = (node: ts.Node): void => {
-        if (ts.isJsxOpeningLikeElement(node)) {
-            const attrs = node.attributes.properties.filter(ts.isJsxAttribute);
-            const byName = (name: string) =>
-                attrs.find((attr) => ts.isIdentifier(attr.name) && attr.name.text === name);
-            const classAttr = byName('className');
-            const anyStyle = byName('style')?.initializer;
-            const anyObject =
-                anyStyle && ts.isJsxExpression(anyStyle) && anyStyle.expression && ts.isObjectLiteralExpression(anyStyle.expression)
-                    ? anyStyle.expression
-                    : undefined;
-            if (anyObject) {
-                inlineStyleCount += 1;
-                if (classAttr) elementsWithBoth += 1;
-                const inline = literalDeclarations(anyObject, source);
-                const own = classAttr ? classAttr.getText(source) : '';
-                for (const [name, decls] of guardedClasses) {
-                    if (own.includes(name)) continue;
-                    if ([...decls].every(([prop, value]) => inline.get(prop) === value)) {
-                        const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
-                        reinlined.push(`${file.path}:${line} reproduces .${name}`);
-                    }
-                }
-            }
-            if (classAttr?.initializer) {
-                const classes = classLiterals(classAttr.initializer)
-                    .flatMap((literal) => literal.split(/\s+/))
-                    .filter((cls) => cls && /^-?[A-Za-z_][\w:./[\]-]*$/.test(cls));
-                const styleAttr = byName('style')?.initializer;
-                const objectLiteral =
-                    styleAttr && ts.isJsxExpression(styleAttr) && styleAttr.expression
-                        ? styleAttr.expression
-                        : undefined;
-                const styleKeys =
-                    objectLiteral && ts.isObjectLiteralExpression(objectLiteral)
-                        ? objectLiteral.properties.flatMap((prop) =>
-                              ts.isPropertyAssignment(prop) &&
-                              (ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name)) &&
-                              alwaysSet(prop.initializer)
-                                  ? [prop.name.text]
-                                  : [],
-                          )
-                        : [];
-                if (classes.length) {
-                    elements.push({
-                        path: file.path,
-                        line: source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1,
-                        classes,
-                        styleKeys,
-                    });
-                }
-            }
+const normalise = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase();
+for (const site of styleSites()) {
+    const ownModules = site.modules.filter((ref) => ref.always);
+    if (site.styleObject || site.modules.length) {
+        inlineStyleCount += 1;
+        if (site.classText) elementsWithBoth += 1;
+        // What the element's own style always says, keyed the way a guarded
+        // class is (camelCase): its inline literals and its module rules.
+        const inline = new Map<string, string>();
+        for (const d of site.inline) if (d.literal) inline.set(camel(d.prop), normalise(d.literals[0]));
+        for (const ref of ownModules) for (const decl of ref.sheet.unconditional.get(ref.name) ?? []) inline.set(camel(decl.prop), normalise(decl.value));
+        for (const [name, decls] of guardedClasses) {
+            if (site.classText.includes(name)) continue;
+            if ([...decls].every(([prop, value]) => inline.get(prop) === value)) reinlined.push(`${site.rel}:${site.line} reproduces .${name}`);
         }
-        ts.forEachChild(node, visit);
-    };
-    visit(source);
+    }
+    if (site.classes.length) {
+        elements.push({
+            path: site.rel,
+            line: site.line,
+            classes: site.classes,
+            styleKeys: [
+                ...site.inline.filter((d) => d.alwaysSet).map((d) => d.key),
+                ...ownModules.flatMap((ref) => (ref.sheet.unconditional.get(ref.name) ?? []).map((decl) => decl.prop)),
+            ],
+        });
+    }
 }
 
 describe('inline styles do not shadow interactive rules', () => {
@@ -519,7 +421,7 @@ describe('every class name resolves to a rule', () => {
 
 /** class -> property -> value, for single-class unconditioned rules only. */
 const unconditionalDecls = new Map<string, Map<string, string>>();
-for (const file of files.filter((f) => f.path.endsWith('.css'))) {
+for (const file of files.filter((f) => isGlobalSheet(f.path))) {
     const css = stripComments(file.text);
     let at = 0;
     let head = '';
@@ -574,45 +476,22 @@ for (const file of files.filter((f) => f.path.endsWith('.css'))) {
 }
 
 const restated: string[] = [];
-for (const file of files.filter((f) => f.path.endsWith('.tsx'))) {
-    const source = ts.createSourceFile(file.path, file.text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-    const visit = (node: ts.Node): void => {
-        if (ts.isJsxOpeningLikeElement(node)) {
-            const attrs = node.attributes.properties.filter(ts.isJsxAttribute);
-            const byName = (name: string) => attrs.find((a) => ts.isIdentifier(a.name) && a.name.text === name);
-            const classAttr = byName('className');
-            const styleAttr = byName('style')?.initializer;
-            if (
-                classAttr?.initializer &&
-                styleAttr &&
-                ts.isJsxExpression(styleAttr) &&
-                styleAttr.expression &&
-                ts.isObjectLiteralExpression(styleAttr.expression)
-            ) {
-                const classes = classLiterals(classAttr.initializer)
-                    .flatMap((literal) => literal.split(/\s+/))
-                    .filter(Boolean);
-                for (const prop of styleAttr.expression.properties) {
-                    if (!ts.isPropertyAssignment(prop) || !ts.isIdentifier(prop.name)) continue;
-                    const value = prop.initializer;
-                    let inline: string | null = null;
-                    if (ts.isStringLiteralLike(value)) inline = value.text.trim().replace(/\s+/g, ' ').toLowerCase();
-                    else if (ts.isNumericLiteral(value)) inline = LENGTH.test(prop.name.text) ? `${value.text}px` : value.text;
-                    if (inline === null) continue;
-                    const property = kebab(prop.name.text);
-                    const declaring = classes.filter((cls) => unconditionalDecls.get(cls)?.has(property));
-                    if (!declaring.length) continue;
-                    // Two classes can disagree; only the unanimous case is a
-                    // certain no-op, and the cascade then settles it either way.
-                    if (!declaring.every((cls) => unconditionalDecls.get(cls)!.get(property) === inline)) continue;
-                    const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
-                    restated.push(`${file.path}:${line} .${declaring.join('/.')} already says ${property}: ${inline}`);
-                }
-            }
-        }
-        ts.forEachChild(node, visit);
-    };
-    visit(source);
+for (const site of styleSites()) {
+    if (!site.classes.length) continue;
+    const own = [
+        ...site.inline.filter((d) => d.literal).map((d) => ({ property: d.prop, value: normalise(d.literals[0]) })),
+        ...site.modules
+            .filter((ref) => ref.always)
+            .flatMap((ref) => (ref.sheet.unconditional.get(ref.name) ?? []).map((decl) => ({ property: decl.prop, value: normalise(decl.value) }))),
+    ];
+    for (const { property, value } of own) {
+        const declaring = site.classes.filter((cls) => unconditionalDecls.get(cls)?.has(property));
+        if (!declaring.length) continue;
+        // Two classes can disagree; only the unanimous case is a
+        // certain no-op, and the cascade then settles it either way.
+        if (!declaring.every((cls) => unconditionalDecls.get(cls)!.get(property) === value)) continue;
+        restated.push(`${site.rel}:${site.line} .${declaring.join('/.')} already says ${property}: ${value}`);
+    }
 }
 
 describe('no element repeats what its own class says', () => {
@@ -649,7 +528,7 @@ type Rule = { file: string; at: number; where: string; selectors: string; declar
 /** Rules inside a width-conditioned at-rule, and the unconditioned ones. */
 const responsiveRules: Rule[] = [];
 const baseRules: Rule[] = [];
-for (const file of files.filter((f) => f.path.endsWith('.css'))) {
+for (const file of files.filter((f) => isGlobalSheet(f.path))) {
     const css = stripComments(file.text);
     const open: string[] = [];
     let head = '';
@@ -834,7 +713,7 @@ const withoutFunctionalPseudos = (selector: string): string =>
 
 /** class -> is every rule for it scoped inside someone else's document? */
 const cssFileClasses = new Map<string, boolean>();
-for (const file of files.filter((f) => f.path.endsWith('.css'))) {
+for (const file of files.filter((f) => isGlobalSheet(f.path))) {
     for (const rule of stripComments(file.text).matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
         // The pseudo contents go first: splitting on `,` before stripping
         // would tear `:where(.a, .b)` into fragments and make `.a` a subject.

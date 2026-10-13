@@ -254,7 +254,7 @@ const AppContent = () => {
         isOpen={isSidebarOpen}
         setIsOpen={setIsSidebarOpen}
       />
-      <main className="flex-1 flex flex-col overflow-hidden app-main" style={{ minWidth: 0, minHeight: 0 }}>
+      <main className="flex-1 flex flex-col overflow-hidden app-main" style={{ minHeight: 0 }}>
         <ErrorBoundary label={`tab:${activeTab}`} resetKey={activeTab}>
           <Suspense fallback={<div className="ui-loading-note">{t('common.loading')}</div>}>
             {renderContent()}

@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
+import { styleSites } from '../../../../theme/__tests__/styleSites';
 
 /**
  * `.vw-paper-frame` deliberately has no height: a notebook's output frame is
@@ -14,7 +15,8 @@ import { describe, expect, it } from 'vitest';
  * paper-frame-fill-2026-09-20.md).
  *
  * So the rule: a paper frame without `--fill` must say how tall it is on the
- * element itself — an inline `style` that mentions `height` or `flex`.
+ * element itself — its own style (inline, or a class from the component's CSS
+ * Module) sets `height` or `flex`.
  *
  * Elements are found with the TypeScript parser for the same reason
  * iframeSandbox.test.ts does it: `<` in ordinary code is not a tag.
@@ -60,7 +62,17 @@ const collectPaperFrames = (): Frame[] => {
     return frames;
 };
 
-const frames = collectPaperFrames();
+/** Frames whose module class sets the height (the inline check above only reads `style`). */
+const moduleSized = new Set(
+    styleSites()
+        .filter((site) => site.tag === 'iframe' && site.classes.includes('vw-paper-frame'))
+        .filter((site) =>
+            site.modules.some((ref) => (ref.sheet.unconditional.get(ref.name) ?? []).some((decl) => decl.prop === 'height' || decl.prop === 'flex')),
+        )
+        .map((site) => `${site.rel}:${site.line}`),
+);
+
+const frames = collectPaperFrames().map((f) => ({ ...f, sizedInline: f.sizedInline || moduleSized.has(`${f.file}:${f.line}`) }));
 
 describe('paper frame height', () => {
     it('finds the frames (parser health)', () => {

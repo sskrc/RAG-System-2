@@ -219,7 +219,7 @@ export const AlbumPickerModal: React.FC<AlbumPickerModalProps> = ({
                 void createAndAdd();
               }
             }}
-            style={{ flex: 1, minWidth: 0 }}
+            style={{ flex: 1 }}
           />
           <button
             type="button"

@@ -1538,7 +1538,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
                             }
                           }}
                           className="glass-input"
-                          style={{ minWidth: 0 }}
                           placeholder={t('photos.placeholders.name')}
                         />
                         <div style={{ display: 'flex', gap: 'var(--space-4)', alignItems: 'center', flexWrap: 'nowrap' }}>

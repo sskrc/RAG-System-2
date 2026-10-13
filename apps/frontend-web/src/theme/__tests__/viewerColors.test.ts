@@ -2,6 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { effective, moduleSheets, ownerOf, styleSites } from './styleSites';
 
 /**
  * No raw color in a viewer's chrome.
@@ -23,6 +24,11 @@ import { describe, expect, it } from 'vitest';
  *
  * Both directions are checked: a file that leaves the allowlist has to lose
  * its literals, and an entry that no longer has any has to leave the list.
+ *
+ * A component's CSS Module counts as part of the component: `Foo.module.css`
+ * is read with `Foo.tsx` and answers to its allowlist entry, and the context
+ * check reads what an element's own style says from both places
+ * (styleSites.ts).
  */
 
 const srcDir = fileURLToPath(new URL('../..', import.meta.url));
@@ -146,13 +152,28 @@ const stripComments = (text: string): string =>
 const COLOR =
     /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?)\(|['"](?:white|black|red|green|blue|yellow|orange|purple|gray|grey|silver|pink|brown|gold|cyan|magenta)['"]/g;
 
+/** In a stylesheet a colour name is a bare word in a value, not a quoted string. */
+const CSS_COLOR_NAME = /(?:^|[\s,(])(white|black|red|green|blue|yellow|orange|purple|gray|grey|silver|pink|brown|gold|cyan|magenta)(?=$|[\s,)])/g;
+
+const moduleLiterals = new Map<string, string[]>();
+for (const sheet of moduleSheets()) {
+    const found = sheet.rules.flatMap((rule) =>
+        rule.decls.flatMap((decl) => [
+            ...[...decl.value.matchAll(COLOR)].map((m) => m[0]),
+            ...[...decl.value.matchAll(CSS_COLOR_NAME)].map((m) => m[1]),
+        ]),
+    );
+    const owner = ownerOf(sheet.rel);
+    moduleLiterals.set(owner, [...(moduleLiterals.get(owner) ?? []), ...found]);
+}
+
 const files = walk(srcDir).map((path) => {
     const rel = path.slice(srcDir.length);
     const text = readFileSync(path, 'utf8');
     return {
         rel,
         text,
-        literals: [...stripComments(text).matchAll(COLOR)].map((m) => m[0]),
+        literals: [...[...stripComments(text).matchAll(COLOR)].map((m) => m[0]), ...(moduleLiterals.get(rel) ?? [])],
     };
 });
 
@@ -194,37 +215,43 @@ describe('raw colors', () => {
        theme, which is why they are worth a machine.
        --------------------------------------------------------------------- */
 
-    const styleObjects = files.flatMap(({ rel, text }) =>
-        [...text.matchAll(/style=\{\{([^}]*)\}\}/g)].map((m) => ({
-            rel,
-            line: text.slice(0, m.index).split('\n').length,
-            body: m[1],
-        })),
-    );
+    /** Each element's own style -- inline and module -- as property -> every value it can take. */
+    const styleObjects = styleSites()
+        .map((site) => {
+            const decls = effective(site);
+            return { rel: site.rel, line: site.line, decls };
+        })
+        .filter((s) => s.decls.length > 0);
 
-    const ON_MEDIA_SURFACE = /var\(--on-media-(?:plate|plate-strong|scrim|dim)\)/;
-    const THEMED_SURFACE =
-        /background(?:Color)?:\s*'var\(--(?:viewer-canvas|bg-color|bg-elevated|surface-color|code-bg|viewer-bar|bar-sunken)\)'/;
-    const CHROME_INK =
-        /(?:^|[^-])color:\s*'var\(--(text-primary|text-secondary|text-muted|accent-primary|danger|warning|success|info)\)'/;
-    const ON_MEDIA_INK = /color:\s*'var\(--on-media-(?:text|text-muted|accent|danger|warning)\)'/;
+    const any = (decls: ReturnType<typeof effective>, test: (prop: string, value: string) => boolean) =>
+        decls.some((d) => d.values.some((v) => test(d.prop, v)));
+    const onMediaSurface = (_prop: string, value: string) => /var\(--on-media-(?:plate|plate-strong|scrim|dim)\)/.test(value);
+    const themedSurface = (prop: string, value: string) =>
+        (prop === 'background' || prop === 'background-color') &&
+        /^var\(--(?:viewer-canvas|bg-color|bg-elevated|surface-color|code-bg|viewer-bar|bar-sunken)\)$/.test(value);
+    const chromeInk = (prop: string, value: string) =>
+        prop === 'color' && /^var\(--(text-primary|text-secondary|text-muted|accent-primary|danger|warning|success|info)\)$/.test(value);
+    const onMediaInk = (prop: string, value: string) => prop === 'color' && /^var\(--on-media-(?:text|text-muted|accent|danger|warning)\)$/.test(value);
 
     it('puts no chrome ink on a surface that floats over the file', () => {
         const mixed = styleObjects
-            .filter((s) => ON_MEDIA_SURFACE.test(s.body) && CHROME_INK.test(s.body))
+            .filter((s) => any(s.decls, onMediaSurface) && any(s.decls, chromeInk))
             .map((s) => `${s.rel}:${s.line}`);
         expect(mixed).toEqual([]);
     });
 
     it('puts no on-media ink on a surface that follows the theme', () => {
         const mixed = styleObjects
-            .filter((s) => THEMED_SURFACE.test(s.body) && ON_MEDIA_INK.test(s.body))
+            .filter((s) => any(s.decls, themedSurface) && any(s.decls, onMediaInk))
             .map((s) => `${s.rel}:${s.line}`);
         expect(mixed).toEqual([]);
     });
 
     it('reads the style objects it claims to check (parser health)', () => {
         expect(styleObjects.length).toBeGreaterThan(1000);
+        // ...and the contexts in them: a matcher that finds nothing passes both checks above.
+        expect(styleObjects.filter((s) => any(s.decls, onMediaSurface)).length).toBeGreaterThan(20);
+        expect(styleObjects.filter((s) => any(s.decls, chromeInk)).length).toBeGreaterThan(200);
     });
 
     it('gives a reason for every allowlist entry', () => {

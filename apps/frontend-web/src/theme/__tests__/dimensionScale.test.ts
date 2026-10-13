@@ -137,6 +137,32 @@ const walk = (dir: string): string[] =>
 
 type Offender = { where: string; property: string; value: string };
 
+/** The inline half, as a function so its parser can be checked on a fixture. */
+const inlineOffenders = (text: string, where: string): { checked: number; offenders: Offender[] } => {
+    const offenders: Offender[] = [];
+    let checked = 0;
+    const source = ts.createSourceFile(where, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    const lines = text.split('\n');
+    const visit = (node: ts.Node): void => {
+        if (ts.isPropertyAssignment(node) && ts.isIdentifier(node.name)) {
+            const steps = SCALES[node.name.text];
+            if (steps) {
+                for (const value of chosenLiterals(node.initializer)) {
+                    checked += 1;
+                    const { line } = source.getLineAndCharacterOfPosition(value.getStart(source));
+                    const justified = line > 0 && /off-scale:/.test(lines[line - 1]);
+                    if (!justified && !onScale(value.text, steps, node.name.text)) {
+                        offenders.push({ where: `${where}:${line + 1}`, property: node.name.text, value: value.text });
+                    }
+                }
+            }
+        }
+        ts.forEachChild(node, visit);
+    };
+    visit(source);
+    return { checked, offenders };
+};
+
 const inline: Offender[] = [];
 const stylesheet: Offender[] = [];
 let inlineChecked = 0;
@@ -164,25 +190,9 @@ for (const path of walk(srcDir)) {
         continue;
     }
 
-    const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-    const lines = text.split('\n');
-    const visit = (node: ts.Node): void => {
-        if (ts.isPropertyAssignment(node) && ts.isIdentifier(node.name)) {
-            const steps = SCALES[node.name.text];
-            if (steps) {
-                for (const value of chosenLiterals(node.initializer)) {
-                    inlineChecked += 1;
-                    const { line } = source.getLineAndCharacterOfPosition(value.getStart(source));
-                    const justified = line > 0 && /off-scale:/.test(lines[line - 1]);
-                    if (!justified && !onScale(value.text, steps, node.name.text)) {
-                        inline.push({ where: `${where}:${line + 1}`, property: node.name.text, value: value.text });
-                    }
-                }
-            }
-        }
-        ts.forEachChild(node, visit);
-    };
-    visit(source);
+    const found = inlineOffenders(text, where);
+    inlineChecked += found.checked;
+    inline.push(...found.offenders);
 }
 
 const format = (offenders: Offender[]): string[] =>
@@ -190,9 +200,19 @@ const format = (offenders: Offender[]): string[] =>
 
 describe('dimension scale', () => {
     it('reads the values it claims to check (parser health)', () => {
-        // A checker that matches nothing reports a clean result.
-        expect(inlineChecked).toBeGreaterThan(2000);
+        // A checker that matches nothing reports a clean result. Inline values
+        // move into CSS Modules (inline-style-to-css-modules-2026-10-13.md), so
+        // the floor is on both halves together, and the inline half is shown
+        // to still read a style object on a fixture.
+        expect(inlineChecked + cssChecked).toBeGreaterThan(2200);
         expect(cssChecked).toBeGreaterThan(200);
+        const fixture = inlineOffenders(
+            "const a = <div style={{ padding: active ? 'var(--space-4)' : '13px', fontSize: 14 }} />;\n" +
+                "const b = <div style={{\n    // off-scale: a reason\n    gap: '3px' }} />;",
+            'fixture.tsx',
+        );
+        expect(fixture.checked).toBe(4);
+        expect(fixture.offenders.map((o) => `${o.property}: ${o.value}`)).toEqual(['padding: 13px', 'fontSize: 14']);
     });
 
     it('keeps every step at least 2px apart at the small end', () => {

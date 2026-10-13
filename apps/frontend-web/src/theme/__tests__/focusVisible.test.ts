@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
+import { moduleSheets, ownerOf } from './styleSites';
 
 /**
  * Keyboard focus stays visible.
@@ -63,6 +64,16 @@ const collect = (): Suppression[] => {
             ts.forEachChild(node, visit);
         };
         visit(sf);
+    }
+    // A CSS Module is the component's own style, so the same reason is due
+    // there, as a comment right above the declaration (`/* no-outline: … */`).
+    for (const sheet of moduleSheets()) {
+        for (const rule of sheet.rules) {
+            for (const decl of rule.decls) {
+                if (decl.prop !== 'outline' || !/^(none|0)$/.test(decl.value)) continue;
+                found.push({ file: ownerOf(sheet.rel), line: decl.line, justified: /no-outline:/.test(decl.comment) });
+            }
+        }
     }
     return found;
 };
