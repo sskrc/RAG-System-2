@@ -2003,16 +2003,6 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                     }
                 }}
             />
-
-            <style>
-                {`
-@keyframes pulse {
-    0 % { opacity: 0.4; }
-    50 % { opacity: 1; }
-    100 % { opacity: 0.4; }
-}
-`}
-            </style>
             <OverlayScrollbar targetRef={dashScrollRef} />
         </div>
     );
