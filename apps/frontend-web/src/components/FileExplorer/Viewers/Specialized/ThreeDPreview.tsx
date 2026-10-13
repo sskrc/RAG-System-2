@@ -6,6 +6,8 @@ import { Box, RotateCcw } from 'lucide-react';
 import { buildContentUrl, buildThumbnailUrl } from '../Common/fileUrls';
 import { ASSET_REFERENCE_BASE, createAssetResolver, referenceDirectoryBase } from '../Common/siblings';
 import { fbxReferenceRemap, fbxRelativeTexturePaths } from './fbxTextureRefs';
+import { assertNoReservedFbxNames } from './fbxReservedNames';
+import { importUsd } from './usdImport';
 import { assemble3mf, type Mf3Reference } from './threeMfAssembly';
 import { checkTdsChunkTree } from './tdsChunkTree';
 import { apiFetch } from '../../../../lib/api';
@@ -492,6 +494,9 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                         const res = await apiFetch(url);
                         const buffer = await res.arrayBuffer();
                         if (disposed) return;
+                        // FBXLoader writes with names the file chooses, and
+                        // cannot be moved off the page (fbxReservedNames.ts).
+                        assertNoReservedFbxNames(buffer);
                         const remap = fbxReferenceRemap(fbxRelativeTexturePaths(buffer));
                         const loader = new FBXLoader(assetManager(remap));
                         loader.setResourcePath(ASSET_REFERENCE_BASE);
@@ -567,23 +572,23 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                 })();
             } else if (ext === 'usdz') {
                 if (DEBUG_3D) console.log(`[ThreeDPreview] Loading USDZ: ${url}`);
-                import('three/examples/jsm/loaders/USDZLoader.js').then(({ USDZLoader }) => {
-                    const loader = new USDZLoader();
-                    loader.load(url, (obj) => {
+                // Read in a worker and composed here (usdImport.ts): the
+                // parsers write with names the file chooses.
+                (async () => {
+                    try {
+                        const res = await apiFetch(url);
+                        const buffer = await res.arrayBuffer();
+                        if (disposed) return;
+                        const obj = await importUsd(buffer);
                         if (disposed) return;
                         if (DEBUG_3D) console.log(`[ThreeDPreview] USDZ Loaded successfully: ${filename}`);
                         onModelLoaded(obj);
-                    }, (progress) => {
-                        if (disposed) return;
-                        if (progress.total) {
-                            if (DEBUG_3D) console.log(`[ThreeDPreview] USDZ Progress: ${Math.round(progress.loaded / progress.total * 100)}%`);
-                        }
-                    }, (err) => {
+                    } catch (err) {
                         if (disposed) return;
                         console.error(`[ThreeDPreview] USDZ Load Error:`, err);
                         onError(err);
-                    });
-                }).catch(onError);
+                    }
+                })();
             } else if (ext === 'vrm') {
                 Promise.all([
                     import('three/examples/jsm/loaders/GLTFLoader.js'),
