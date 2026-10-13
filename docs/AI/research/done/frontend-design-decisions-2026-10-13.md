@@ -81,6 +81,11 @@ baseline 55 ファイル内) ・ `pnpm test` **34 ファイル / 456 ケース�
   それ以外の静的インライン (2,690) は**引き続き移さない** —— 理由は大きさではなく、異なり署名 1,501 に
   名前を付けると CSS の方が管理しにくくなり、トークン経由の静的インラインは「一箇所で変えられる」を既に満たすため
   ([style-responsive-single-mechanism-2026-09-19.md](../../plan/done/style-responsive-single-mechanism-2026-09-19.md))。
+  **2026-10-13 追記 — この判断も外した (ユーザーの指示: 実装コストを考えず完成品の質で比べる)**。
+  「名前を付けると管理しにくい」は、名前が全体の CSS 2 ファイルに並ぶ前提で成り立つ。部品の隣の CSS Modules なら、
+  名前はファイルの中で閉じる。静的なインラインはすべて CSS Modules へ移し、全体の CSS は `@layer global` に入れて、
+  モジュールがインラインと同じ順位で勝つようにする
+  ([inline-style-to-css-modules-2026-10-13.md](../../plan/open/inline-style-to-css-modules-2026-10-13.md))。
 - **`ui-primary-action` / `ui-secondary-action` の `padding` 上書き約 50 箇所の一括吸収は採らない**。
   値は 23〜25 種に散っていて 3 段階が drift したのではなく最初から場当たり。sm/md/lg を当てるのは
   約 50 個のボタンを目視でしか検証できない変更。背景が状態を表す呼び出し側には
