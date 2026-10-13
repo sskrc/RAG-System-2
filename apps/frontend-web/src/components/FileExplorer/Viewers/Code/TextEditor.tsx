@@ -94,7 +94,9 @@ interface TextEditorProps {
      * The file whose folder the document's relative references are resolved
      * against, for text that is not a file of its own (the inside of a .gz:
      * `fileUuid` stays unset, because it makes this an editable, collaborative
-     * file). Without either, no reference resolves (siblings.ts).
+     * file). Without either, no reference resolves (siblings.ts). Only the
+     * Markdown preview uses it: an HTML document is not embedded with the
+     * files beside it (inlineHtmlAssets), which a `.html.gz` never was.
      */
     assetBaseFileUuid?: string;
     fileSizeBytes?: number;
@@ -269,9 +271,9 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
     const showsHtmlPane = viewMode !== 'edit';
     const inlineCacheRef = useRef<{ fileUuid?: string; assets: Map<string, InlinedAsset> }>({ assets: new Map() });
     useEffect(() => {
-        if (!isHtml || !assetBaseUuid || !value || !showsHtmlPane) return;
-        if (inlineCacheRef.current.fileUuid !== assetBaseUuid) {
-            inlineCacheRef.current = { fileUuid: assetBaseUuid, assets: new Map() };
+        if (!isHtml || !fileUuid || !value || !showsHtmlPane) return;
+        if (inlineCacheRef.current.fileUuid !== fileUuid) {
+            inlineCacheRef.current = { fileUuid, assets: new Map() };
         }
         const cache = inlineCacheRef.current.assets;
         const controller = new AbortController();
@@ -300,7 +302,7 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
             controller.abort();
             window.clearTimeout(timer);
         };
-    }, [isHtml, value, assetBaseUuid, resolveAssetUrl, showsHtmlPane]);
+    }, [isHtml, value, fileUuid, resolveAssetUrl, showsHtmlPane]);
     const htmlSrcDoc = useMemo(
         () => (isHtml ? withPreviewCsp(inlinedHtml?.source === value ? inlinedHtml.html : value) : ''),
         [isHtml, inlinedHtml, value]
