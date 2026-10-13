@@ -174,6 +174,7 @@ const getServicePalette = (state: ServiceState) => {
 
 import StorageTreemap from './StorageTreemap';
 import OverlayScrollbar from '../common/OverlayScrollbar';
+import styles from './Dashboard.module.css';
 
 interface PublishedPage {
     slug: string;
@@ -895,7 +896,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
         const iconColor = isRoot ? 'var(--info)' : palette.accent;
 
         return (
-            <div key={node.key} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+            <div key={node.key} className={styles.topologyNode}>
                 <motion.div
                     initial={{ opacity: 0, y: 12 }}
                     animate={{ opacity: 1, y: 0 }}
@@ -922,92 +923,50 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                         marginLeft: depth > 0 ? 'var(--space-5)' : 0,
                     }}
                 >
-                    <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 'var(--space-5)' }}>
-                        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 'var(--space-4)', minWidth: 0, flex: 1 }}>
-                            <div style={{
+                    <div className={styles.nodeRow}>
+                        <div className={styles.nodeMain}>
+                            <div className={styles.nodeIcon} style={{
                                 color: iconColor,
                                 fontSize: depth > 0 ? 'var(--text-4)' : 'var(--text-5)',
-                                lineHeight: 'var(--leading-none)',
                                 marginTop: depth > 0 ? 'var(--space-1)' : '0',
                             }}>
                                 {isRoot ? <Shield size={16} /> : node.dependency ? '┗' : '•'}
                             </div>
-                            <div style={{ minWidth: 0, flex: 1 }}>
-                                <div style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: 'var(--space-4)',
-                                    flexWrap: 'wrap',
+                            <div className={styles.nodeText}>
+                                <div className={styles.nodeTitle} style={{
                                     fontSize: depth > 0 ? 'var(--text-2)' : 'var(--text-3)',
-                                    fontWeight: 'var(--weight-bold)',
-                                    lineHeight: 'var(--leading-tight)',
                                 }}>
                                     <span>{node.name}</span>
                                     {node.label && (
-                                        <span style={{
-                                            fontSize: 'var(--text-1)',
-                                            fontWeight: 'var(--weight-bold)',
-                                            color: 'var(--text-secondary)',
-                                            background: 'var(--surface-active)',
-                                            border: '1px solid var(--border-strong)',
-                                            borderRadius: 'var(--radius-pill)',
-                                            padding: 'var(--space-1) var(--space-3)',
-                                            letterSpacing: '0.04em',
-                                        }}>
+                                        <span className={styles.nodeLabel}>
                                             {node.label}
                                         </span>
                                     )}
                                 </div>
-                                <div style={{
-                                    fontSize: 'var(--text-2)',
-                                    color: 'var(--text-muted)',
-                                    marginTop: 'var(--space-2)',
-                                    lineHeight: 'var(--leading-normal)',
-                                    wordBreak: 'break-word',
-                                }}>
+                                <div className={styles.nodeSubtitle}>
                                     {subtitle}
-                                    {node.error && <span style={{ color: 'var(--danger)', marginLeft: 'var(--space-4)' }}>[{node.error}]</span>}
+                                    {node.error && <span className={styles.nodeError}>[{node.error}]</span>}
                                 </div>
                             </div>
                         </div>
 
-                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 'var(--space-4)', flexShrink: 0 }}>
-                            <span style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: 'var(--space-3)',
-                                padding: 'var(--space-2) var(--space-4)',
+                        <div className={styles.nodeStatus}>
+                            <span className={styles.nodeStateChip} style={{
                                 borderRadius: 'var(--radius-pill)',
                                 background: palette.background,
                                 border: `1px solid ${palette.border}`,
                                 color: palette.accent,
-                                fontSize: 'var(--text-2)',
-                                fontWeight: 'var(--weight-bold)',
-                                whiteSpace: 'nowrap',
                             }}>
-                                <span style={{
-                                    width: '7px',
-                                    height: '7px',
-                                    borderRadius: 'var(--radius-pill)',
+                                <span className={styles.nodeStateDot} style={{
                                     background: palette.accent,
                                     boxShadow: node.state === 'operational' ? `0 0 10px ${palette.accent}` : 'none',
                                 }} />
                                 {describeServiceState(node.state)}
                             </span>
                             {node.chips && node.chips.length > 0 && (
-                                <div style={{ display: 'flex', gap: 'var(--space-3)', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                                <div className={styles.nodeChips}>
                                     {node.chips.map((chip: string) => (
-                                        <span key={chip} style={{
-                                            fontSize: 'var(--text-1)',
-                                            fontWeight: 'var(--weight-bold)',
-                                            letterSpacing: '0.04em',
-                                            color: 'var(--text-secondary)',
-                                            background: 'var(--surface-hover)',
-                                            border: '1px solid var(--border-color)',
-                                            borderRadius: 'var(--radius-pill)',
-                                            padding: 'var(--space-2) var(--space-4)',
-                                            whiteSpace: 'nowrap',
-                                        }}>
+                                        <span key={chip} className={styles.nodeChip}>
                                             {chip}
                                         </span>
                                     ))}
@@ -1018,14 +977,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                 </motion.div>
 
                 {hasChildren && (
-                    <div style={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 'var(--space-4)',
-                        marginLeft: 'var(--space-6)',
-                        paddingLeft: 'var(--space-6)',
-                        borderLeft: '1px solid var(--border-strong)',
-                    }}>
+                    <div className={styles.nodeChildren}>
                         {node.children!.map((child) => renderTopologyNode(child, depth + 1))}
                     </div>
                 )}
@@ -1036,19 +988,11 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
     return (
         <div
             ref={dashScrollRef}
-            className="animate-fade flex flex-col overflow-auto dash-root ui-oscroll"
-            style={{
-                gap: 'var(--space-8)',
-                minHeight: 'var(--app-viewport-height)',
-                minWidth: 0,
-                width: '100%',
-                maxWidth: '100%',
-                overflowX: 'hidden'
-            }}
+            className={`animate-fade flex flex-col overflow-auto dash-root ui-oscroll ${styles.root}`}
         >
             <header>
                 <div className="flex justify-between items-center">
-                    <div className="flex items-center" style={{ gap: 'var(--space-6)' }}>
+                    <div className={`flex items-center ${styles.titleGroup}`}>
                         {onMenuClick && (
                             <button
                                 onClick={onMenuClick}
@@ -1058,53 +1002,39 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                             </button>
                         )}
                         <div>
-                            <h2 style={{ fontSize: 'var(--text-page-title)', fontWeight: 'var(--weight-bold)' }}>{t('dashboard.title')}</h2>
-                            <p style={{ color: 'var(--text-secondary)', fontSize: 'var(--text-3)' }}>{t('dashboard.subtitle')}</p>
+                            <h2 className={styles.pageTitle}>{t('dashboard.title')}</h2>
+                            <p className={styles.pageSubtitle}>{t('dashboard.subtitle')}</p>
                         </div>
                     </div>
                 </div>
             </header>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', gap: 'var(--space-6)', minWidth: 0 }}>
+            <div className={styles.statsGrid}>
                 {mainStats.map((stat, i) => (
                     <motion.div
                         key={i}
                         whileHover={{ y: -4 }}
-                        className="glass flex items-center"
-                        style={{ padding: 'var(--space-8)', gap: 'var(--space-8)', minHeight: '100px', minWidth: 0 }}
+                        className={`glass flex items-center ${styles.statCard}`}
                     >
-                        <div className="flex items-center justify-center" style={{
-                            width: '48px',
-                            height: '48px',
-                            borderRadius: 'var(--radius-3)',
-                            background: 'var(--surface-color)',
-                            color: stat.color,
-                            border: '1px solid var(--border-color)',
-                            flexShrink: 0
+                        <div className={`flex items-center justify-center ${styles.statIcon}`} style={{
+                            color: stat.color
                         }}>
                             <stat.icon size={24} />
                         </div>
-                        <div style={{ overflow: 'hidden', flex: 1 }}>
-                            <p style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', fontWeight: 'var(--weight-medium)', textTransform: 'uppercase' }}>{stat.label}</p>
-                            <p style={{
-                                fontSize: 'var(--text-4)',
-                                fontWeight: 'var(--weight-semibold)',
-                                marginTop: 'var(--space-1)',
-                                whiteSpace: 'normal',
-                                wordBreak: 'break-word',
-                                lineHeight: 'var(--leading-tight)'
-                            }} title={stat.value}>{stat.value}</p>
+                        <div className={styles.statText}>
+                            <p className={styles.statLabel}>{stat.label}</p>
+                            <p className={styles.statValue} title={stat.value}>{stat.value}</p>
                         </div>
                     </motion.div>
                 ))}
             </div>
 
-            <div className="dash-card-grid" style={{ display: 'grid', gap: 'var(--space-8)', minWidth: 0 }}>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-8)', minWidth: 0 }}>
+            <div className={`dash-card-grid ${styles.cardGrid}`}>
+                <div className={styles.cardColumn}>
                     {hasObjectBackend && (
-                        <div className="glass" style={{ padding: 'var(--space-8)' }}>
-                            <h3 style={{ fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-7)' }}>{t('dashboard.storagePool.title')}</h3>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-8)' }}>
+                        <div className={`glass ${styles.storagePoolPanel}`}>
+                            <h3 className={styles.storagePoolTitle}>{t('dashboard.storagePool.title')}</h3>
+                            <div className={styles.poolGroups}>
                             {systemStats ? (() => {
                                 const pools = [...systemStats.storage.pools].sort((a, b) => a.path.localeCompare(b.path));
                                 const groups: { [key: string]: any[] } = {};
@@ -1114,24 +1044,12 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                 });
 
                                 const groupElements = Object.entries(groups).map(([groupName, groupPools], groupIdx) => (
-                                    <div key={groupIdx} className="glass" style={{
-                                        padding: 'var(--space-6)',
-                                        borderRadius: 'var(--radius-3)',
-                                    }}>
-                                        <div style={{
-                                            fontSize: 'var(--text-2)',
-                                            color: 'var(--accent-primary)',
-                                            fontWeight: 'var(--weight-bold)',
-                                            textTransform: 'uppercase',
-                                            marginBottom: 'var(--space-5)',
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            gap: 'var(--space-3)'
-                                        }}>
+                                    <div key={groupIdx} className={`glass ${styles.poolGroup}`}>
+                                        <div className={styles.poolGroupTitle}>
                                             <Database size={12} />
                                             {t('dashboard.storagePool.mirrorGroup', { name: groupName })}
                                         </div>
-                                        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
+                                        <div className={styles.poolList}>
                                             {groupPools.map((pool, i) => {
                                                 const usagePercent = Math.round((pool.used_bytes / pool.total_bytes) * 100) || 0;
                                                 const isFastest = systemStats.storage.pools[0]?.path === pool.path;
@@ -1139,90 +1057,64 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
 
                                                 return (
                                                     <div key={i}>
-                                                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 'var(--space-4)', alignItems: 'flex-end', gap: 'var(--space-5)', flexWrap: 'wrap' }}>
-                                                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', minWidth: 0, flex: 1 }}>
+                                                        <div className={styles.poolHeader}>
+                                                            <div className={styles.poolTitle}>
                                                                 <div
                                                                     title={pool.path}
-                                                                    className="ui-text-ellipsis"
-                                                                    style={{
-                                                                        fontSize: 'var(--text-3)',
-                                                                        fontWeight: 'var(--weight-medium)',
-                                                                        minWidth: 0,
-                                                                    }}
+                                                                    className={`ui-text-ellipsis ${styles.poolPath}`}
                                                                 >
                                                                     {pool.path}
                                                                 </div>
                                                                 {isFastest && (
-                                                                    <div style={{
-                                                                        display: 'flex',
-                                                                        alignItems: 'center',
-                                                                        gap: 'var(--space-2)',
-                                                                        background: 'var(--warning-soft)',
-                                                                        color: 'var(--warning)',
-                                                                        padding: 'var(--space-1) var(--space-3)',
-                                                                        borderRadius: 'var(--radius-1)',
-                                                                        fontSize: 'var(--text-1)',
-                                                                        fontWeight: 'var(--weight-bold)',
-                                                                        textTransform: 'uppercase',
-                                                                        border: '1px solid var(--warning-border)'
-                                                                    }}>
+                                                                    <div className={styles.fastestBadge}>
                                                                         <Zap size={10} fill="var(--warning)" />
                                                                         {t('dashboard.storagePool.fastest')}
                                                                     </div>
                                                                 )}
                                                             </div>
-                                                            <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                                                                <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)' }}>{usagePercent}%</div>
-                                                                <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>
+                                                            <div className={styles.poolUsage}>
+                                                                <div className={styles.poolUsagePercent}>{usagePercent}%</div>
+                                                                <div className={styles.poolUsageBytes}>
                                                                     {formatBytes(pool.used_bytes)} / {formatBytes(pool.total_bytes)}
                                                                 </div>
                                                             </div>
                                                         </div>
-                                                        <div style={{ height: '6px', background: 'var(--surface-hover)', borderRadius: 'var(--radius-1)', overflow: 'hidden', marginBottom: 'var(--space-5)' }}>
+                                                        <div className={styles.usageBar}>
                                                             <motion.div
                                                                 initial={{ width: 0 }}
                                                                 animate={{ width: `${usagePercent}%` }}
                                                                 transition={{ type: 'spring', stiffness: 50, damping: 15 }}
+                                                                className={styles.usageBarFill}
                                                                 style={{
-                                                                    height: '100%',
-                                                                    background: usagePercent > 90 ? 'var(--danger-solid)' : usagePercent > 70 ? 'var(--warning-solid)' : 'var(--accent-primary)',
-                                                                    borderRadius: 'var(--radius-1)'
+                                                                    background: usagePercent > 90 ? 'var(--danger-solid)' : usagePercent > 70 ? 'var(--warning-solid)' : 'var(--accent-primary)'
                                                                 }}
                                                             />
                                                         </div>
 
                                                         {perf && (
-                                                            <div style={{
-                                                                display: 'grid',
-                                                                gridTemplateColumns: 'repeat(2, 1fr)',
-                                                                gap: 'var(--space-4)',
-                                                                background: 'var(--surface-color)',
-                                                                padding: 'var(--space-4)',
-                                                                borderRadius: 'var(--radius-2)',
-                                                                border: '1px solid var(--border-color)'
-                                                            }}>
-                                                                <div style={{ display: 'flex', flexDirection: 'column' }}>
-                                                                    <span style={{ fontSize: 'var(--text-1)', color: 'var(--text-muted)', textTransform: 'uppercase' }}>{t('dashboard.storagePool.seqRead')}</span>
-                                                                    <span style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', color: 'var(--text-primary)' }}>
-                                                                        {perf.seq_read_mbps.toFixed(1)} <span style={{ fontSize: 'var(--text-1)', fontWeight: 'var(--weight-normal)' }}>MiB/s</span>
+                                                            <div className={styles.perfGrid}>
+                                                                <div className={styles.perfMetric}>
+                                                                    <span className={styles.perfLabel}>{t('dashboard.storagePool.seqRead')}</span>
+                                                                    <span className={styles.perfValue}>
+                                                                        {perf.seq_read_mbps.toFixed(1)} <span className={styles.perfUnit}>MiB/s</span>
                                                                     </span>
                                                                 </div>
-                                                                <div style={{ display: 'flex', flexDirection: 'column' }}>
-                                                                    <span style={{ fontSize: 'var(--text-1)', color: 'var(--text-muted)', textTransform: 'uppercase' }}>{t('dashboard.storagePool.seqWrite')}</span>
-                                                                    <span style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', color: 'var(--text-primary)' }}>
-                                                                        {perf.seq_write_mbps.toFixed(1)} <span style={{ fontSize: 'var(--text-1)', fontWeight: 'var(--weight-normal)' }}>MiB/s</span>
+                                                                <div className={styles.perfMetric}>
+                                                                    <span className={styles.perfLabel}>{t('dashboard.storagePool.seqWrite')}</span>
+                                                                    <span className={styles.perfValue}>
+                                                                        {perf.seq_write_mbps.toFixed(1)} <span className={styles.perfUnit}>MiB/s</span>
                                                                     </span>
                                                                 </div>
-                                                                <div style={{ display: 'flex', flexDirection: 'column' }}>
-                                                                    <span style={{ fontSize: 'var(--text-1)', color: 'var(--text-muted)', textTransform: 'uppercase' }}>{t('dashboard.storagePool.randomIops')}</span>
-                                                                    <span style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', color: 'var(--text-primary)' }}>
-                                                                        {Math.round(perf.rand_read_iops)} <span style={{ fontSize: 'var(--text-1)', fontWeight: 'var(--weight-normal)' }}>IOPS</span>
+                                                                <div className={styles.perfMetric}>
+                                                                    <span className={styles.perfLabel}>{t('dashboard.storagePool.randomIops')}</span>
+                                                                    <span className={styles.perfValue}>
+                                                                        {Math.round(perf.rand_read_iops)} <span className={styles.perfUnit}>IOPS</span>
                                                                     </span>
                                                                 </div>
-                                                                <div style={{ display: 'flex', flexDirection: 'column' }}>
-                                                                    <span style={{ fontSize: 'var(--text-1)', color: 'var(--text-muted)', textTransform: 'uppercase' }}>{t('dashboard.storagePool.latency')}</span>
-                                                                    <span style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', color: 'var(--text-primary)' }}>
-                                                                        {perf.latency_us} <span style={{ fontSize: 'var(--text-1)', fontWeight: 'var(--weight-normal)' }}>μs</span>
+                                                                <div className={styles.perfMetric}>
+                                                                    <span className={styles.perfLabel}>{t('dashboard.storagePool.latency')}</span>
+                                                                    <span className={styles.perfValue}>
+                                                                        {perf.latency_us} <span className={styles.perfUnit}>μs</span>
                                                                     </span>
                                                                 </div>
                                                             </div>
@@ -1238,76 +1130,45 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                     <>
                                         {groupElements}
                                         {fuseMetrics?.fusePerf && (
-                                            <div style={{
-                                                marginTop: 'var(--space-8)',
-                                                padding: 'var(--space-6)',
-                                                paddingTop: 'var(--space-9)',
-                                                background: 'var(--info-soft)',
-                                                borderRadius: 'var(--radius-3)',
-                                                border: '1px solid var(--info-border)',
-                                                position: 'relative',
-                                                overflow: 'hidden'
-                                            }}>
-                                                <div style={{
-                                                    position: 'absolute',
-                                                    top: 0,
-                                                    left: 0,
-                                                    padding: 'var(--space-2) var(--space-5)',
-                                                    background: 'var(--accent-solid)',
-                                                    color: 'var(--text-on-accent)',
-                                                    fontSize: 'var(--text-1)',
-                                                    fontWeight: 'var(--weight-bold)',
-                                                    textTransform: 'uppercase',
-                                                    borderBottomRightRadius: 'var(--radius-2)',
-                                                    display: 'flex',
-                                                    alignItems: 'center',
-                                                    gap: 'var(--space-3)'
-                                                }}>
+                                            <div className={styles.fusePerf}>
+                                                <div className={styles.fuseTag}>
                                                     <Activity size={12} />
                                                     {t('dashboard.storagePool.fusePerformance')}
                                                 </div>
 
-                                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-6)' }}>
+                                                <div className={styles.fuseGrid}>
                                                     <div>
-                                                        <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', marginBottom: 'var(--space-2)' }}>{t('dashboard.storagePool.seqRead')}</div>
-                                                        <div style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-bold)', color: 'var(--text-primary)' }}>
-                                                            {fuseMetrics.fusePerf.seq_read_mbps.toFixed(1)} <span style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-normal)' }}>MiB/s</span>
+                                                        <div className={styles.fuseLabel}>{t('dashboard.storagePool.seqRead')}</div>
+                                                        <div className={styles.fuseValue}>
+                                                            {fuseMetrics.fusePerf.seq_read_mbps.toFixed(1)} <span className={styles.fuseUnit}>MiB/s</span>
                                                         </div>
-                                                        <div style={{ fontSize: 'var(--text-2)', color: 'var(--danger)', marginTop: 'var(--space-2)', display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-                                                            <Zap size={10} style={{ transform: 'rotate(180deg)', color: 'var(--danger)' }} />
+                                                        <div className={styles.fuseOverhead}>
+                                                            <Zap size={10} className={styles.fuseOverheadIcon} />
                                                             {t('dashboard.storagePool.fuseOverhead')}: {fuseMetrics.overheadRead.toFixed(1)}%
                                                         </div>
                                                     </div>
                                                     <div>
-                                                        <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', marginBottom: 'var(--space-2)' }}>{t('dashboard.storagePool.seqWrite')}</div>
-                                                        <div style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-bold)', color: 'var(--text-primary)' }}>
-                                                            {fuseMetrics.fusePerf.seq_write_mbps.toFixed(1)} <span style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-normal)' }}>MiB/s</span>
+                                                        <div className={styles.fuseLabel}>{t('dashboard.storagePool.seqWrite')}</div>
+                                                        <div className={styles.fuseValue}>
+                                                            {fuseMetrics.fusePerf.seq_write_mbps.toFixed(1)} <span className={styles.fuseUnit}>MiB/s</span>
                                                         </div>
-                                                        <div style={{ fontSize: 'var(--text-2)', color: 'var(--danger)', marginTop: 'var(--space-2)', display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-                                                            <Zap size={10} style={{ transform: 'rotate(180deg)', color: 'var(--danger)' }} />
+                                                        <div className={styles.fuseOverhead}>
+                                                            <Zap size={10} className={styles.fuseOverheadIcon} />
                                                             {t('dashboard.storagePool.fuseOverhead')}: {fuseMetrics.overheadWrite.toFixed(1)}%
                                                         </div>
                                                     </div>
                                                 </div>
 
-                                                <div style={{
-                                                    marginTop: 'var(--space-5)',
-                                                    paddingTop: 'var(--space-5)',
-                                                    borderTop: '1px solid var(--border-color)',
-                                                    fontSize: 'var(--text-2)',
-                                                    color: 'var(--text-muted)',
-                                                    display: 'flex',
-                                                    justifyContent: 'space-between'
-                                                }}>
+                                                <div className={styles.rawPerformance}>
                                                     <span>{t('dashboard.storagePool.rawPerformance')}</span>
-                                                    <span style={{ fontWeight: 'var(--weight-semibold)' }}>{fuseMetrics.rawMaxRead.toFixed(1)} / {fuseMetrics.rawMaxWrite.toFixed(1)} MiB/s</span>
+                                                    <span className={styles.rawPerformanceValue}>{fuseMetrics.rawMaxRead.toFixed(1)} / {fuseMetrics.rawMaxWrite.toFixed(1)} MiB/s</span>
                                                 </div>
                                             </div>
                                         )}
                                     </>
                                 );
                             })() : (
-                                <p style={{ color: 'var(--text-muted)' }}>{t('dashboard.storagePool.loading')}</p>
+                                <p className={styles.poolLoading}>{t('dashboard.storagePool.loading')}</p>
                             )}
                         </div>
                     </div>
@@ -1320,17 +1181,17 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                     />
 
                     {isAdmin && (
-                        <div className="glass" style={{ padding: 'var(--space-8)' }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-6)', flexWrap: 'wrap', gap: 'var(--space-4)' }}>
-                                <h3 style={{ fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)' }}>{t('dashboard.queueMonitor.title')}</h3>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', flexWrap: 'wrap' }}>
+                        <div className={`glass ${styles.queuePanel}`}>
+                            <div className={styles.queueHeader}>
+                                <h3 className={styles.queueTitle}>{t('dashboard.queueMonitor.title')}</h3>
+                                <div className={styles.queueBadges}>
                                     {queueStatus?.chat_priority_active && (
-                                        <span style={{ fontSize: 'var(--text-2)', background: 'var(--accent-secondary-soft)', color: 'var(--accent-secondary)', padding: 'var(--space-1) var(--space-4)', borderRadius: 'var(--radius-2)', display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+                                        <span className={styles.chatPriorityBadge}>
                                             <Zap size={11} />
                                             {t('dashboard.queueMonitor.chatPriority')}
                                         </span>
                                     )}
-                                    <span style={{ fontSize: 'var(--text-2)', background: 'var(--accent-solid)', color: 'var(--text-on-accent)', padding: 'var(--space-1) var(--space-4)', borderRadius: 'var(--radius-2)' }}>
+                                    <span className={styles.queueCount}>
                                         {t('dashboard.queueMonitor.activeCount', {
                                             count: (queueStatus?.queues || []).reduce((sum, q) => sum + q.pending + q.deferred + q.running, 0),
                                         })}
@@ -1339,11 +1200,11 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                             </div>
 
                             {(queueStatus?.queues?.length || 0) === 0 ? (
-                                <p style={{ textAlign: 'center', padding: 'var(--space-7)', color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>
+                                <p className={styles.noTasksNote}>
                                     {t('dashboard.queueMonitor.noTasks')}
                                 </p>
                             ) : (
-                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: 'var(--space-5)', alignItems: 'start' }}>
+                                <div className={styles.queueGrid}>
                                     {(queueStatus?.queues || []).map((q) => {
                                         const key = q.queue.replace(/^tasks:/, '');
                                         const running = (queueStatus?.running || []).filter((task) => task.queue === q.queue);
@@ -1370,42 +1231,30 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                         return (
                                             <div
                                                 key={q.queue}
+                                                className={styles.queueCard}
                                                 style={{
-                                                    padding: 'var(--space-5)',
-                                                    /* The run state is said by the border and by the chip
-                                                       inside; the card does not also take the wash as a
-                                                       fill. Same call as the topology nodes above, and
-                                                       here it is also what the muted figures inside need:
-                                                       on `--success-soft` in dark they measured 3.30:1,
-                                                       and `--text-secondary` would still only reach 4.44. */
-                                                    background: 'var(--surface-color)',
                                                     border: `1px solid ${state === 'running' ? 'var(--success-border)' : state === 'paused' || state === 'waitingGpu' ? 'var(--warning-border)' : 'var(--border-color)'}`,
                                                     borderRadius: 'var(--radius-3)',
-                                                    display: 'flex',
-                                                    flexDirection: 'column',
-                                                    gap: 'var(--space-4)',
                                                 }}
                                             >
-                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-4)', flexWrap: 'wrap' }}>
-                                                    <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)' }}>
+                                                <div className={styles.queueCardHeader}>
+                                                    <div className={styles.queueName}>
                                                         {t(`dashboard.queueMonitor.queueNames.${key}`, key)}
                                                     </div>
-                                                    <span style={{ fontSize: 'var(--text-1)', display: 'flex', alignItems: 'center', gap: 'var(--space-2)', color: stateColor, fontWeight: 'var(--weight-semibold)' }}>
-                                                        <span style={{
-                                                            width: '6px', height: '6px', borderRadius: '50%', background: stateColor,
+                                                    <span className={styles.queueState} style={{ color: stateColor }}>
+                                                        <span className={styles.queueStateDot} style={{
+                                                            background: stateColor,
                                                             animation: state === 'running' ? 'pulse 1.5s infinite' : undefined,
-                                                            display: 'inline-block',
                                                         }}></span>
                                                         {t(`dashboard.queueMonitor.state.${state}`)}
                                                     </span>
                                                 </div>
 
                                                 {mySlots.length > 0 && (
-                                                    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                                                    <div className={styles.slotList}>
                                                         {mySlots.map((slot) => (
-                                                            <div key={slot.holder} style={{ fontSize: 'var(--text-1)', color: slot.yielded ? 'var(--warning)' : 'var(--text-muted)', display: 'flex', gap: 'var(--space-3)', flexWrap: 'wrap', alignItems: 'center' }}>
-                                                                <span style={{
-                                                                    padding: 'var(--space-1) var(--space-3)', borderRadius: 'var(--radius-2)', fontWeight: 'var(--weight-semibold)',
+                                                            <div key={slot.holder} className={styles.slotRow} style={{ color: slot.yielded ? 'var(--warning)' : 'var(--text-muted)' }}>
+                                                                <span className={styles.slotGroup} style={{
                                                                     background: slot.yielded ? 'var(--warning-soft)' : 'var(--success-soft)',
                                                                     color: slot.yielded ? 'var(--warning)' : 'var(--success)',
                                                                 }}>
@@ -1417,21 +1266,21 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                     </div>
                                                 )}
 
-                                                <div style={{ display: 'flex', gap: 'var(--space-4)', fontSize: 'var(--text-2)', color: 'var(--text-muted)', flexWrap: 'wrap' }}>
-                                                    <span>{t('dashboard.queueMonitor.pendingShort')}: <span style={{ color: 'var(--warning)', fontWeight: 'var(--weight-semibold)' }}>{q.pending + q.deferred}</span></span>
-                                                    <span>{t('dashboard.queueMonitor.runningShort')}: <span style={{ color: 'var(--success)', fontWeight: 'var(--weight-semibold)' }}>{q.running}</span></span>
+                                                <div className={styles.queueCounts}>
+                                                    <span>{t('dashboard.queueMonitor.pendingShort')}: <span className={styles.pendingCount}>{q.pending + q.deferred}</span></span>
+                                                    <span>{t('dashboard.queueMonitor.runningShort')}: <span className={styles.runningCount}>{q.running}</span></span>
                                                     {(q.waiting || 0) > 0 && (
-                                                        <span>{t('dashboard.queueMonitor.waitingChildren')}: <span style={{ color: 'var(--info)', fontWeight: 'var(--weight-semibold)' }}>{q.waiting}</span></span>
+                                                        <span>{t('dashboard.queueMonitor.waitingChildren')}: <span className={styles.waitingCount}>{q.waiting}</span></span>
                                                     )}
                                                     {q.failed > 0 && (
-                                                        <span>{t('dashboard.queueMonitor.failedShort')}: <span style={{ color: 'var(--danger)', fontWeight: 'var(--weight-semibold)' }}>{q.failed}</span></span>
+                                                        <span>{t('dashboard.queueMonitor.failedShort')}: <span className={styles.failedCount}>{q.failed}</span></span>
                                                     )}
                                                     {q.oldest_pending_seconds !== null && q.oldest_pending_seconds !== undefined && (q.pending + q.deferred) > 0 && (
                                                         <span>{t('dashboard.queueMonitor.oldestWait')}: {formatQueueDuration(q.oldest_pending_seconds)}</span>
                                                     )}
                                                 </div>
 
-                                                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', maxHeight: '220px', overflowY: 'auto', paddingRight: 'var(--space-1)' }}>
+                                                <div className={styles.taskList}>
                                                     <AnimatePresence initial={false}>
                                                         {running.map((task) => (
                                                             <motion.div
@@ -1440,18 +1289,18 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                                 initial={{ opacity: 0, scale: 0.97 }}
                                                                 animate={{ opacity: 1, scale: 1 }}
                                                                 exit={{ opacity: 0, scale: 0.97, transition: { duration: 0.15 } }}
-                                                                style={{ padding: 'var(--space-3) var(--space-4)', background: 'var(--success-soft)', border: '1px solid var(--success-border)', borderRadius: 'var(--radius-2)' }}
+                                                                className={styles.runningTask}
                                                             >
-                                                                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', minWidth: 0 }}>
-                                                                    <span style={{ width: '5px', height: '5px', borderRadius: '50%', background: 'var(--success-solid)', animation: 'pulse 1.5s infinite', flexShrink: 0 }}></span>
-                                                                    <span title={queueTaskTarget(task.payload)} className="ui-text-ellipsis" style={{ fontSize: 'var(--text-2)', flex: 1 }}>
+                                                                <div className={styles.taskLine}>
+                                                                    <span className={styles.runningTaskDot}></span>
+                                                                    <span title={queueTaskTarget(task.payload)} className={`ui-text-ellipsis ${styles.runningTaskTarget}`}>
                                                                         {queueTaskTarget(task.payload)}
                                                                     </span>
                                                                     {/* secondary, not muted: this row keeps its
                                                                         --success-soft wash (it is what separates a
                                                                         running task from a pending one), and muted
                                                                         on that wash measures 4.12:1 in dark. */}
-                                                                    <span style={{ fontSize: 'var(--text-1)', color: 'var(--text-secondary)', flexShrink: 0 }}>
+                                                                    <span className={styles.runningTaskTime}>
                                                                         {formatQueueDuration(task.running_seconds)}
                                                                         {(task.attempts || 0) > 1 ? ` · ${t('dashboard.queueMonitor.attempt', { count: task.attempts })}` : ''}
                                                                     </span>
@@ -1465,11 +1314,12 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                                 initial={{ opacity: 0 }}
                                                                 animate={{ opacity: 1 }}
                                                                 exit={{ opacity: 0, transition: { duration: 0.15 } }}
-                                                                style={{ padding: 'var(--space-3) var(--space-4)', background: 'var(--surface-color)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-2)', opacity: 0.7 }}
+                                                                className={styles.pendingTask}
+                                                                style={{ opacity: 0.7 }}
                                                             >
-                                                                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', minWidth: 0 }}>
-                                                                    <span style={{ width: '4px', height: '4px', borderRadius: '50%', background: 'var(--warning-solid)', flexShrink: 0 }}></span>
-                                                                    <span title={queueTaskTarget(task.payload)} className="ui-text-ellipsis" style={{ fontSize: 'var(--text-1)', color: 'var(--text-muted)' }}>
+                                                                <div className={styles.taskLine}>
+                                                                    <span className={styles.pendingTaskDot}></span>
+                                                                    <span title={queueTaskTarget(task.payload)} className={`ui-text-ellipsis ${styles.pendingTaskTarget}`}>
                                                                         {queueTaskTarget(task.payload)}
                                                                     </span>
                                                                 </div>
@@ -1477,19 +1327,19 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                         ))}
                                                     </AnimatePresence>
                                                     {failed.map((task) => (
-                                                        <div key={task.id} style={{ padding: 'var(--space-3) var(--space-4)', background: 'var(--danger-soft)', border: '1px solid var(--danger-border)', borderRadius: 'var(--radius-2)' }}>
-                                                            <div title={queueTaskTarget(task.payload)} className="ui-text-ellipsis" style={{ fontSize: 'var(--text-1)' }}>
+                                                        <div key={task.id} className={styles.failedTask}>
+                                                            <div title={queueTaskTarget(task.payload)} className={`ui-text-ellipsis ${styles.failedTaskTarget}`}>
                                                                 {queueTaskTarget(task.payload)}
                                                             </div>
                                                             {task.last_error && (
-                                                                <div title={task.last_error} className="ui-text-ellipsis" style={{ fontSize: 'var(--text-1)', color: 'var(--danger)', marginTop: 'var(--space-1)' }}>
+                                                                <div title={task.last_error} className={`ui-text-ellipsis ${styles.failedTaskError}`}>
                                                                     {task.last_error}
                                                                 </div>
                                                             )}
                                                         </div>
                                                     ))}
                                                     {running.length === 0 && pending.length === 0 && failed.length === 0 && (
-                                                        <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', textAlign: 'center', padding: 'var(--space-4) 0' }}>
+                                                        <div className={styles.emptyQueueNote}>
                                                             {t('dashboard.queueMonitor.emptyQueue')}
                                                         </div>
                                                     )}
@@ -1503,105 +1353,92 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                     )}
                 </div>
 
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-8)', minWidth: 0 }}>
-                    <div className="glass" style={{ padding: 'var(--space-8)' }}>
-                        <h3 style={{ fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-6)' }}>{t('dashboard.overview.title')}</h3>
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 'var(--space-6)' }}>
-                            <div style={{ borderRight: '1px solid var(--border-color)', paddingRight: 'var(--space-5)' }}>
-                                <div style={{ marginBottom: 'var(--space-6)' }}>
-                                    <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+                <div className={styles.cardColumn}>
+                    <div className={`glass ${styles.overviewPanel}`}>
+                        <h3 className={styles.overviewTitle}>{t('dashboard.overview.title')}</h3>
+                        <div className={styles.overviewGrid}>
+                            <div className={styles.systemColumn}>
+                                <div className={styles.overviewItem}>
+                                    <div className={styles.overviewLabel}>
                                         <Server size={12} /> {t('dashboard.overview.os')}
                                     </div>
-                                    <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)', marginTop: 'var(--space-2)' }}>{systemStats?.system.os || '...'}</div>
+                                    <div className={styles.overviewValue}>{systemStats?.system.os || '...'}</div>
                                 </div>
-                                <div style={{ marginBottom: 'var(--space-6)' }}>
-                                    <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+                                <div className={styles.overviewItem}>
+                                    <div className={styles.overviewLabel}>
                                         <Activity size={12} /> {t('dashboard.overview.uptime')}
                                     </div>
-                                    <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)', marginTop: 'var(--space-2)' }}>{formatUptime(systemStats?.system.uptime_seconds)}</div>
+                                    <div className={styles.overviewValue}>{formatUptime(systemStats?.system.uptime_seconds)}</div>
                                 </div>
                                 <div>
-                                    <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+                                    <div className={styles.overviewLabel}>
                                         <HardDrive size={12} /> {t('dashboard.overview.mountPoint')}
                                     </div>
-                                    <div style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-medium)', marginTop: 'var(--space-2)', overflow: 'hidden', textOverflow: 'ellipsis' }}><code>{systemStats?.config.mount_point || '...'}</code></div>
+                                    <div className={styles.mountPointValue}><code>{systemStats?.config.mount_point || '...'}</code></div>
                                 </div>
                             </div>
-                            <div style={{ paddingLeft: 'var(--space-2)' }}>
-                                <div style={{ marginBottom: 'var(--space-6)' }}>
-                                    <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+                            <div className={styles.hardwareColumn}>
+                                <div className={styles.overviewItem}>
+                                    <div className={styles.overviewLabel}>
                                         <Cpu size={12} /> {t('dashboard.overview.cpu')}
                                     </div>
-                                    <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)', marginTop: 'var(--space-2)', whiteSpace: 'normal', wordBreak: 'break-word' }} title={systemStats?.cpu.model}>
+                                    <div className={styles.cpuModelValue} title={systemStats?.cpu.model}>
                                         {systemStats?.cpu.model || '...'}
                                     </div>
                                 </div>
-                                <div style={{ marginBottom: 'var(--space-6)' }}>
-                                    <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+                                <div className={styles.overviewItem}>
+                                    <div className={styles.overviewLabel}>
                                         <Shield size={12} /> {t('dashboard.overview.ramTotal')}
                                     </div>
-                                    <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)', marginTop: 'var(--space-2)' }}>{systemStats ? formatBytes(systemStats.memory.total_bytes) : '...'}</div>
+                                    <div className={styles.overviewValue}>{systemStats ? formatBytes(systemStats.memory.total_bytes) : '...'}</div>
                                 </div>
                                 <div>
-                                    <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+                                    <div className={styles.overviewLabel}>
                                         <Database size={12} /> {t('dashboard.overview.coreDb')}
                                     </div>
-                                    <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)', marginTop: 'var(--space-2)' }}>{systemStats?.config?.db_type.toUpperCase() || '...'}</div>
+                                    <div className={styles.overviewValue}>{systemStats?.config?.db_type.toUpperCase() || '...'}</div>
                                 </div>
                             </div>
                         </div>
-                        <div style={{ marginTop: 'var(--space-7)', paddingTop: 'var(--space-6)', borderTop: '1px solid var(--border-color)' }}>
-                            <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 'var(--space-4)' }}>{t('dashboard.overview.ragModels')}</div>
-                            <div style={{ padding: 'var(--space-4)', background: 'var(--surface-color)', borderRadius: 'var(--radius-2)', border: '1px solid var(--border-color)', fontSize: 'var(--text-2)' }}>
-                                <div><span style={{ color: 'var(--warning)', fontWeight: 'var(--weight-semibold)' }}>{t('dashboard.overview.chat')}:</span> {describeRuntime(status?.models?.chat)}</div>
-                                <div style={{ marginTop: 'var(--space-2)' }}>
-                                    <span style={{ color: 'var(--warning)', fontWeight: 'var(--weight-semibold)' }}>{t('dashboard.overview.captionModels')}:</span>{' '}
+                        <div className={styles.ragModels}>
+                            <div className={styles.ragModelsTitle}>{t('dashboard.overview.ragModels')}</div>
+                            <div className={styles.ragModelList}>
+                                <div><span className={styles.chatModelLabel}>{t('dashboard.overview.chat')}:</span> {describeRuntime(status?.models?.chat)}</div>
+                                <div className={styles.modelLine}>
+                                    <span className={styles.captionModelLabel}>{t('dashboard.overview.captionModels')}:</span>{' '}
                                     {Array.isArray(status?.models?.caption?.selected) && status.models.caption.selected.length > 0
                                         ? status.models.caption.selected.map((row: { model: string; provider: string }) => `${row.model} (${row.provider})`).join(', ')
                                         : describeRuntime(status?.models?.caption)}
                                 </div>
-                                <div style={{ marginTop: 'var(--space-2)' }}><span style={{ color: 'var(--accent-primary)', fontWeight: 'var(--weight-semibold)' }}>{t('dashboard.overview.embed')}:</span> {describeRuntime(status?.models?.embedding)}</div>
-                                <div style={{ marginTop: 'var(--space-2)' }}><span style={{ color: 'var(--success)', fontWeight: 'var(--weight-semibold)' }}>{t('dashboard.overview.ocr')}:</span> {describeOcr(aiWorkerOcrStatus || status?.models?.ocr)}</div>
+                                <div className={styles.modelLine}><span className={styles.embedModelLabel}>{t('dashboard.overview.embed')}:</span> {describeRuntime(status?.models?.embedding)}</div>
+                                <div className={styles.modelLine}><span className={styles.ocrModelLabel}>{t('dashboard.overview.ocr')}:</span> {describeOcr(aiWorkerOcrStatus || status?.models?.ocr)}</div>
                                 {/* The rose these labels used is --danger; here it only tells the
                                     row apart from the four above it, it does not report a fault. */}
-                                <div style={{ marginTop: 'var(--space-2)' }}><span style={{ color: 'var(--danger)', fontWeight: 'var(--weight-semibold)' }}>{t('dashboard.overview.face')}:</span> {describeFace(aiWorkerFaceStatus)}</div>
+                                <div className={styles.modelLine}><span className={styles.faceModelLabel}>{t('dashboard.overview.face')}:</span> {describeFace(aiWorkerFaceStatus)}</div>
                             </div>
                         </div>
                     </div>
 
                     {showLegacyBenchmarks && (
-                    <div className="glass" style={{ padding: 'var(--space-8)', display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
-                        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 'var(--space-5)', flexWrap: 'wrap' }}>
-                            <h3 style={{ fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
+                    <div className={`glass ${styles.benchmarkPanel}`}>
+                        <div className={styles.benchmarkHeader}>
+                            <h3 className={styles.benchmarkTitle}>
                                 <Activity size={16} />
                                 {t('dashboard.benchmarks.title')}
                             </h3>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', flexWrap: 'wrap' }}>
-                                <span style={{
-                                    fontSize: 'var(--text-2)',
-                                    background: 'var(--surface-hover)',
-                                    color: 'var(--text-secondary)',
-                                    padding: 'var(--space-1) var(--space-4)',
-                                    borderRadius: 'var(--radius-2)',
-                                    border: '1px solid var(--border-color)',
-                                }}>
+                            <div className={styles.benchmarkBadges}>
+                                <span className={styles.benchmarkOverallBadge}>
                                     {startupBenchmarkOverallLabel}
                                 </span>
-                                <span style={{
-                                    fontSize: 'var(--text-2)',
-                                    background: 'var(--accent-solid)',
-                                    color: 'var(--text-on-accent)',
-                                    padding: 'var(--space-1) var(--space-4)',
-                                    borderRadius: 'var(--radius-2)'
-                                }}>
+                                <span className={styles.benchmarkCount}>
                                     {startupBenchmarkCompleted}/{startupBenchmarkItems.length || 0}
                                 </span>
                             </div>
                         </div>
-                        <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)', lineHeight: 'var(--leading-normal)' }}>
+                        <p className={styles.benchmarkSubtitle}>
                             {t('dashboard.benchmarks.subtitle')}
                         </p>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+                        <div className={styles.benchmarkList}>
                             {startupBenchmarkItems.length > 0 ? startupBenchmarkItems.map((item, idx) => {
                                 const palette = getServicePalette(getBenchmarkState(item));
                                 const benchmarkPerformance = describeBenchmarkPerformance(item);
@@ -1611,131 +1448,70 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                         initial={{ opacity: 0, y: 8 }}
                                         animate={{ opacity: 1, y: 0 }}
                                         transition={{ duration: 0.22, delay: idx * 0.03 }}
+                                        className={styles.benchmarkItem}
                                         style={{
-                                            padding: 'var(--space-5)',
                                             borderRadius: 'var(--radius-3)',
-                                            background: 'var(--surface-color)',
                                             border: `1px solid ${palette.border}`,
                                         }}
                                     >
-                                        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 'var(--space-5)' }}>
-                                            <div style={{ minWidth: 0, flex: 1 }}>
-                                                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', flexWrap: 'wrap' }}>
-                                                    <span style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)', lineHeight: 'var(--leading-tight)' }}>
+                                        <div className={styles.benchmarkItemRow}>
+                                            <div className={styles.benchmarkItemText}>
+                                                <div className={styles.benchmarkItemTitle}>
+                                                    <span className={styles.benchmarkItemName}>
                                                         {describeBenchmarkLabel(item)}
                                                     </span>
                                                     {!item.enabled && (
-                                                        <span style={{
-                                                            fontSize: 'var(--text-1)',
-                                                            fontWeight: 'var(--weight-bold)',
-                                                            letterSpacing: '0.04em',
-                                                            color: 'var(--text-secondary)',
-                                                            background: 'var(--surface-active)',
-                                                            border: '1px solid var(--border-strong)',
-                                                            borderRadius: 'var(--radius-pill)',
-                                                            padding: 'var(--space-1) var(--space-3)',
-                                                        }}>
+                                                        <span className={styles.disabledBadge}>
                                                             {t('dashboard.benchmarks.disabled')}
                                                         </span>
                                                     )}
                                                 </div>
                                                 {item.detail && (
-                                                    <div style={{
-                                                        fontSize: 'var(--text-2)',
-                                                        color: 'var(--text-muted)',
-                                                        marginTop: 'var(--space-2)',
-                                                        lineHeight: 'var(--leading-normal)',
-                                                        wordBreak: 'break-word',
-                                                    }}>
+                                                    <div className={styles.benchmarkItemDetail}>
                                                         {item.detail}
                                                     </div>
                                                 )}
                                                 {item.error && (
-                                                    <div style={{
-                                                        fontSize: 'var(--text-2)',
-                                                        color: 'var(--danger)',
-                                                        marginTop: 'var(--space-2)',
-                                                        lineHeight: 'var(--leading-normal)',
-                                                        wordBreak: 'break-word',
-                                                    }}>
+                                                    <div className={styles.benchmarkItemError}>
                                                         {item.error}
                                                     </div>
                                                 )}
                                             </div>
-                                            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 'var(--space-4)', flexShrink: 0 }}>
-                                                <span style={{
-                                                    display: 'inline-flex',
-                                                    alignItems: 'center',
-                                                    gap: 'var(--space-3)',
-                                                    padding: 'var(--space-2) var(--space-4)',
+                                            <div className={styles.benchmarkItemStatus}>
+                                                <span className={styles.benchmarkStatusChip} style={{
                                                     borderRadius: 'var(--radius-pill)',
                                                     background: palette.background,
                                                     border: `1px solid ${palette.border}`,
                                                     color: palette.accent,
-                                                    fontSize: 'var(--text-2)',
-                                                    fontWeight: 'var(--weight-bold)',
-                                                    whiteSpace: 'nowrap',
                                                 }}>
-                                                    <span style={{
-                                                        width: '7px',
-                                                        height: '7px',
-                                                        borderRadius: 'var(--radius-pill)',
+                                                    <span className={styles.benchmarkStatusDot} style={{
                                                         background: palette.accent,
                                                     }} />
                                                     {describeBenchmarkStatus(item)}
                                                 </span>
-                                                <div style={{ display: 'flex', gap: 'var(--space-3)', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                                                <div className={styles.benchmarkChips}>
                                                     {typeof item.duration_ms === 'number' && (
-                                                        <span style={{
-                                                            fontSize: 'var(--text-1)',
-                                                            fontWeight: 'var(--weight-bold)',
-                                                            letterSpacing: '0.04em',
-                                                            color: 'var(--text-secondary)',
-                                                            background: 'var(--surface-hover)',
-                                                            border: '1px solid var(--border-color)',
-                                                            borderRadius: 'var(--radius-pill)',
-                                                            padding: 'var(--space-2) var(--space-4)',
-                                                            whiteSpace: 'nowrap',
-                                                        }}>
+                                                        <span className={styles.benchmarkChip}>
                                                             {formatBenchmarkDuration(item.duration_ms)}
                                                         </span>
                                                     )}
                                                     {typeof item.metric_value === 'number' && item.metric_label && (
-                                                        <span style={{
-                                                            fontSize: 'var(--text-1)',
-                                                            fontWeight: 'var(--weight-bold)',
-                                                            letterSpacing: '0.04em',
-                                                            color: 'var(--text-secondary)',
-                                                            background: 'var(--surface-hover)',
-                                                            border: '1px solid var(--border-color)',
-                                                            borderRadius: 'var(--radius-pill)',
-                                                            padding: 'var(--space-2) var(--space-4)',
-                                                            whiteSpace: 'nowrap',
-                                                        }}>
+                                                        <span className={styles.benchmarkChip}>
                                                             {item.metric_value.toFixed(1)} {item.metric_label}
                                                         </span>
                                                     )}
                                                 </div>
                                                 {benchmarkPerformance && (
-                                                    <div style={{
-                                                        display: 'flex',
-                                                        justifyContent: 'flex-end',
-                                                        marginTop: 'var(--space-4)',
-                                                    }}>
-                                                        <div style={{
-                                                            display: 'grid',
-                                                            gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
-                                                            gap: 'var(--space-2)',
-                                                            width: '160px',
-                                                        }}>
+                                                    <div className={styles.performanceRow}>
+                                                        <div className={styles.performanceTiers}>
                                                             {BENCHMARK_PERFORMANCE_COLORS.map((color, tierIdx) => {
                                                                 const active = benchmarkPerformance.score === tierIdx;
                                                                 return (
                                                                     <span
                                                                         key={tierIdx}
                                                                         aria-hidden="true"
+                                                                        className={styles.performanceTier}
                                                                         style={{
-                                                                            height: '8px',
                                                                             borderRadius: tierIdx === 0
                                                                                 ? 'var(--radius-pill) 0 0 var(--radius-pill)'
                                                                                 : tierIdx === BENCHMARK_PERFORMANCE_COLORS.length - 1
@@ -1762,67 +1538,52 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                     </motion.div>
                                 );
                             }) : (
-                                <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>{t('dashboard.benchmarks.empty')}</p>
+                                <p className={styles.benchmarkEmpty}>{t('dashboard.benchmarks.empty')}</p>
                             )}
                         </div>
                     </div>
                     )}
 
-                    <div className="glass" style={{ padding: 'var(--space-8)', display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                            <h3 style={{ fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
+                    <div className={`glass ${styles.publishedPanel}`}>
+                        <div className={styles.publishedHeader}>
+                            <h3 className={styles.publishedTitle}>
                                 <Globe size={16} />
                                 {t('dashboard.published.title')}
                             </h3>
-                            <span style={{
-                                fontSize: 'var(--text-2)',
-                                background: 'var(--accent-solid)',
-                                color: 'var(--text-on-accent)',
-                                padding: 'var(--space-1) var(--space-4)',
-                                borderRadius: 'var(--radius-2)'
-                            }}>
+                            <span className={styles.publishedCount}>
                                 {t('dashboard.published.count', { count: publishedPages.length })}
                             </span>
                         </div>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', maxHeight: '300px', overflowY: 'auto', paddingRight: 'var(--space-2)' }}>
+                        <div className={styles.pageList}>
                             {config?.allow_publishing === false && (
-                                <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>{t('dashboard.published.disabled')}</p>
+                                <p className={styles.publishedNote}>{t('dashboard.published.disabled')}</p>
                             )}
                             {config?.allow_publishing !== false && publishedPagesLoading && publishedPages.length === 0 && (
-                                <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>{t('dashboard.published.loading')}</p>
+                                <p className={styles.publishedNote}>{t('dashboard.published.loading')}</p>
                             )}
                             {config?.allow_publishing !== false && !publishedPagesLoading && publishedPages.length === 0 && (
-                                <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>{t('dashboard.published.empty')}</p>
+                                <p className={styles.publishedNote}>{t('dashboard.published.empty')}</p>
                             )}
                             {config?.allow_publishing !== false && publishedPagesError && publishedPages.length === 0 && (
-                                <p style={{ color: 'var(--danger)', fontSize: 'var(--text-2)' }}>{publishedPagesError}</p>
+                                <p className={styles.publishedError}>{publishedPagesError}</p>
                             )}
                             {config?.allow_publishing !== false && publishedPages.map((p) => {
                                 const url = publishedPagePath(p.slug);
                                 return (
-                                    <div key={p.slug} style={{
-                                        display: 'grid',
-                                        gridTemplateColumns: '1fr auto',
-                                        alignItems: 'center',
-                                        padding: 'var(--space-4) var(--space-5)',
-                                        borderRadius: 'var(--radius-2)',
-                                        background: 'var(--surface-color)',
-                                        border: '1px solid var(--border-color)',
-                                        gap: 'var(--space-4)'
-                                    }}>
-                                        <div style={{ minWidth: 0 }}>
-                                            <div className="ui-text-ellipsis" style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)', fontFamily: '"JetBrains Mono", monospace' }}>
+                                    <div key={p.slug} className={styles.pageRow}>
+                                        <div className={styles.pageInfo}>
+                                            <div className={`ui-text-ellipsis ${styles.pageSlug}`}>
                                                 {(p.slug || '').substring(0, 10).toUpperCase()}
                                             </div>
                                             {(p.has_password || p.expires_at) && (
-                                                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginTop: 'var(--space-2)' }}>
+                                                <div className={styles.pageMeta}>
                                                     {p.has_password && (
-                                                        <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--space-1) var(--space-2)', borderRadius: 'var(--radius-1)', background: 'var(--accent-soft)', color: 'var(--accent-primary)', fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)' }}>
+                                                        <span className={styles.pageLock}>
                                                             <LockIcon size={10} />
                                                         </span>
                                                     )}
                                                     {p.expires_at && (
-                                                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)', padding: 'var(--space-1) var(--space-2)', borderRadius: 'var(--radius-1)', background: 'var(--surface-active)', color: 'var(--text-secondary)', fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)' }}>
+                                                        <span className={styles.pageExpiry}>
                                                             <Calendar size={10} />
                                                             {new Date(p.expires_at * 1000).toLocaleDateString([], { month: 'short', day: 'numeric' })}
                                                         </span>
@@ -1830,7 +1591,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                 </div>
                                             )}
                                         </div>
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
+                                        <div className={styles.pageActions}>
                                             <a
                                                 href={url}
                                                 target="_blank"
@@ -1861,64 +1622,49 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                         </div>
                     </div>
 
-                    <div className="glass" style={{ padding: 'var(--space-8)', display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                            <h3 style={{ fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
+                    <div className={`glass ${styles.sharesPanel}`}>
+                        <div className={styles.sharesHeader}>
+                            <h3 className={styles.sharesTitle}>
                                 <Globe size={16} />
                                 {t('dashboard.shares.title')}
                             </h3>
-                            <span style={{
-                                fontSize: 'var(--text-2)',
-                                background: 'var(--accent-solid)',
-                                color: 'var(--text-on-accent)',
-                                padding: 'var(--space-1) var(--space-4)',
-                                borderRadius: 'var(--radius-2)'
-                            }}>
+                            <span className={styles.sharesCount}>
                                 {t('dashboard.shares.count', { count: shares.length })}
                             </span>
                         </div>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', maxHeight: '300px', overflowY: 'auto', paddingRight: 'var(--space-2)' }}>
+                        <div className={styles.shareList}>
                             {config?.allow_sharing === false && (
-                                <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>{t('dashboard.shares.disabled')}</p>
+                                <p className={styles.sharesNote}>{t('dashboard.shares.disabled')}</p>
                             )}
                             {config?.allow_sharing !== false && sharesLoading && shares.length === 0 && (
-                                <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>{t('dashboard.shares.loading')}</p>
+                                <p className={styles.sharesNote}>{t('dashboard.shares.loading')}</p>
                             )}
                             {config?.allow_sharing !== false && !sharesLoading && shares.length === 0 && (
-                                <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>{t('dashboard.shares.empty')}</p>
+                                <p className={styles.sharesNote}>{t('dashboard.shares.empty')}</p>
                             )}
                             {config?.allow_sharing !== false && sharesError && shares.length === 0 && (
-                                <p style={{ color: 'var(--danger)', fontSize: 'var(--text-2)' }}>{sharesError}</p>
+                                <p className={styles.sharesError}>{sharesError}</p>
                             )}
                             {config?.allow_sharing !== false && shares.map((s) => {
                                 const shortToken = (s.token || '').substring(0, 10).toUpperCase();
                                 return (
-                                    <div key={s.token} style={{
-                                        display: 'grid',
-                                        gridTemplateColumns: '1fr auto',
-                                        alignItems: 'center',
-                                        padding: 'var(--space-4) var(--space-5)',
-                                        borderRadius: 'var(--radius-2)',
-                                        background: 'var(--surface-color)',
-                                        border: '1px solid var(--border-color)',
-                                        gap: 'var(--space-4)'
-                                    }}>
-                                        <div style={{ minWidth: 0 }}>
-                                            <div className="ui-text-ellipsis" style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)', fontFamily: '"JetBrains Mono", monospace' }}>
+                                    <div key={s.token} className={styles.shareRow}>
+                                        <div className={styles.shareInfo}>
+                                            <div className={`ui-text-ellipsis ${styles.shareToken}`}>
                                                 {shortToken}
                                             </div>
-                                            <div className="ui-text-ellipsis" style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>
+                                            <div className={`ui-text-ellipsis ${styles.shareTarget}`}>
                                                 {s.inode_name || `inode:${s.inode_id}`}
                                             </div>
                                             {(s.has_password || s.expires_at) && (
-                                                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginTop: 'var(--space-2)' }}>
+                                                <div className={styles.shareMeta}>
                                                     {s.has_password && (
-                                                        <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--space-1) var(--space-2)', borderRadius: 'var(--radius-1)', background: 'var(--accent-soft)', color: 'var(--accent-primary)', fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)' }}>
+                                                        <span className={styles.shareLock}>
                                                             <LockIcon size={10} />
                                                         </span>
                                                     )}
                                                     {s.expires_at && (
-                                                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)', padding: 'var(--space-1) var(--space-2)', borderRadius: 'var(--radius-1)', background: 'var(--surface-active)', color: 'var(--text-secondary)', fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)' }}>
+                                                        <span className={styles.shareExpiry}>
                                                             <Calendar size={10} />
                                                             {new Date(s.expires_at * 1000).toLocaleDateString([], { month: 'short', day: 'numeric' })}
                                                         </span>
@@ -1926,7 +1672,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                 </div>
                                             )}
                                         </div>
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
+                                        <div className={styles.shareActions}>
                                             <a
                                                 href={`/share/${s.token}`}
                                                 target="_blank"
@@ -1957,21 +1703,21 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                         </div>
                     </div>
 
-                    <div className="glass" style={{ padding: 'var(--space-8)', display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 'var(--space-5)' }}>
+                    <div className={`glass ${styles.servicesPanel}`}>
+                        <div className={styles.servicesHeader}>
                             <div>
-                                <h3 style={{ fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)' }}>{t('dashboard.services.title')}</h3>
+                                <h3 className={styles.servicesTitle}>{t('dashboard.services.title')}</h3>
                             </div>
                         </div>
 
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+                        <div className={styles.serviceTopology}>
                             {renderTopologyNode(serviceTopologyRoot, 0)}
                         </div>
                     </div>
                 </div>
             </div>
 
-            <div style={{ padding: '0 0 var(--space-8) 0' }}>
+            <div className={styles.treemapSection}>
                 <StorageTreemap data={diskUsage} />
             </div>
 

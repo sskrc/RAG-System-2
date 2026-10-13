@@ -10,7 +10,6 @@
   "components/Config/ExternalServicesSection.tsx": 62,
   "components/Config/UnifiedConfigForm.tsx": 453,
   "components/Dashboard/BenchmarkCard.tsx": 124,
-  "components/Dashboard/Dashboard.tsx": 784,
   "components/Dashboard/StorageTreemap.tsx": 140,
   "components/FileExplorer/Components/Breadcrumbs.tsx": 24,
   "components/FileExplorer/Components/ExplorerToolbar.tsx": 130,
