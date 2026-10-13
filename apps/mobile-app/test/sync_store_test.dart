@@ -11,6 +11,8 @@ SyncRecord record({
   String server = serverA,
   int ino = 42,
   int size = 1234,
+  int mtime = 1790000000000,
+  int ctime = 1790000000500,
   int localSize = 1200,
   int created = 1690000000,
   String path = '2023/07/IMG_0001.HEIC',
@@ -19,6 +21,8 @@ SyncRecord record({
       server: server,
       ino: ino,
       size: size,
+      mtime: mtime,
+      ctime: ctime,
       localSize: localSize,
       created: created,
       path: path,
@@ -36,18 +40,20 @@ void main() {
   tearDown(() => dir.delete(recursive: true));
 
   group('format', () {
-    test('writes version 2 with the whole record, and reads it back', () async {
+    test('writes version 3 with the whole record, and reads it back', () async {
       final store = await SyncStore.openFile(file);
       await store.markSynced('asset-1', record());
       await store.flush();
 
       final json = jsonDecode(await file.readAsString()) as Map;
-      expect(json['version'], 2);
+      expect(json['version'], 3);
       expect(json['records'], {
         'asset-1': {
           'server': serverA,
           'ino': 42,
           'size': 1234,
+          'mtime': 1790000000000,
+          'ctime': 1790000000500,
           'localSize': 1200,
           'created': 1690000000,
           'path': '2023/07/IMG_0001.HEIC',
@@ -76,11 +82,34 @@ void main() {
       }
     });
 
+    test('drops version 2, which did not record the file\'s times (SE-50)',
+        () async {
+      // Nothing in it can show the file was overwritten on the server since.
+      final old = record().toJson()
+        ..remove('mtime')
+        ..remove('ctime');
+      await file.writeAsString(jsonEncode({
+        'version': 2,
+        'records': {'asset-1': old},
+      }));
+      final store = await SyncStore.openFile(file);
+      expect(store.recordFor('asset-1'), isNull);
+    });
+
+    test('skips a record without the times', () async {
+      final noTimes = record().toJson()..remove('ctime');
+      await file.writeAsString(jsonEncode({
+        'version': 3,
+        'records': {'a': noTimes},
+      }));
+      expect((await SyncStore.openFile(file)).recordFor('a'), isNull);
+    });
+
     test('skips a record with a missing or mistyped field', () async {
       final broken = record().toJson()..remove('size');
       final mistyped = record().toJson()..['ino'] = '42';
       await file.writeAsString(jsonEncode({
-        'version': 2,
+        'version': 3,
         'records': {
           'good': record().toJson(),
           'broken': broken,
@@ -94,7 +123,7 @@ void main() {
     });
 
     test('a file that does not parse counts as empty', () async {
-      await file.writeAsString('{"version": 2, "records": {"a": ');
+      await file.writeAsString('{"version": 3, "records": {"a": ');
       final store = await SyncStore.openFile(file);
       expect(store.recordFor('a'), isNull);
     });
@@ -166,7 +195,7 @@ void main() {
     test('replaces the file through a temporary file and leaves none behind',
         () async {
       await file.writeAsString(jsonEncode({
-        'version': 2,
+        'version': 3,
         'records': {'old': record().toJson()},
       }));
       final store = await SyncStore.openFile(file);
@@ -184,7 +213,7 @@ void main() {
       await store.markSynced('asset-1', record());
       await store.flush();
       // What a crash between the write and the rename leaves.
-      await File('${file.path}.tmp').writeAsString('{"version": 2, "rec');
+      await File('${file.path}.tmp').writeAsString('{"version": 3, "rec');
 
       final reopened = await SyncStore.openFile(file);
       expect(reopened.recordFor('asset-1'), isNotNull);

@@ -8,6 +8,14 @@ class Inode {
   final String? contentHash;
   final String? fileUuid;
 
+  /// When the content and the inode last changed, in milliseconds since the
+  /// epoch, as the server reports them. 0 when the server sent none. A write
+  /// to the file (another user's PUT, a rewrite over SMB) moves both, and
+  /// only the owner can set mtime back, so a recorded pair that no longer
+  /// matches means the file is not what the app saw (SE-50).
+  final int mtime;
+  final int ctime;
+
   const Inode({
     required this.id,
     required this.parentId,
@@ -16,6 +24,8 @@ class Inode {
     required this.size,
     this.contentHash,
     this.fileUuid,
+    this.mtime = 0,
+    this.ctime = 0,
   });
 
   bool get isDirectory => kind == 'Directory';
@@ -40,6 +50,8 @@ class Inode {
       size: (json['size'] as num?)?.toInt() ?? 0,
       contentHash: json['content_hash']?.toString(),
       fileUuid: json['file_uuid']?.toString(),
+      mtime: (json['mtime'] as num?)?.toInt() ?? 0,
+      ctime: (json['ctime'] as num?)?.toInt() ?? 0,
     );
   }
 }

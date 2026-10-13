@@ -1,8 +1,14 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:photo_manager/photo_manager.dart';
+import 'package:rag_photo_sync/models/inode.dart';
+import 'package:rag_photo_sync/services/api_client.dart';
 import 'package:rag_photo_sync/services/cleanup_service.dart';
 import 'package:rag_photo_sync/services/sync_engine.dart';
+import 'package:rag_photo_sync/services/sync_store.dart';
+
+import 'support/fake_http.dart';
 
 const mb = 1024 * 1024;
 
@@ -67,6 +73,131 @@ void main() {
       expect(
           spaceDeficitMb(minFreeGb: 5, freeMb: 3 * 1024, pendingBytes: 512 * mb),
           1536);
+    });
+  });
+
+  group('the server copy is the one that was synced (SE-50)', () {
+    const server = 'uid=1000;root=1700000000000';
+    late Directory dir;
+    late SyncStore store;
+    setUp(() async {
+      dir = await Directory.systemTemp.createTemp('cleanup');
+      store = await SyncStore.openFile(File('${dir.path}/sync_state.json'));
+      await store.markSynced(
+        'asset-1',
+        const SyncRecord(
+          server: server,
+          ino: 42,
+          size: 100,
+          mtime: 1000,
+          ctime: 1000,
+          localSize: 100,
+          created: 1,
+          path: '2026/10/IMG_1.HEIC',
+        ),
+      );
+    });
+    tearDown(() => dir.delete(recursive: true));
+
+    final asset = AssetEntity(id: 'asset-1', typeInt: 1, width: 1, height: 1);
+
+    Map<String, dynamic> metadata({
+      int size = 100,
+      int mtime = 1000,
+      int ctime = 1000,
+      String kind = 'File',
+    }) =>
+        {
+          'id': 42,
+          'parent_id': 7,
+          'name': 'IMG_1.HEIC',
+          'kind': kind,
+          'size': size,
+          'mtime': mtime,
+          'ctime': ctime,
+          'file_uuid': 'same-uuid',
+        };
+
+    Future<({List<AssetEntity> kept, int changed})> check(
+        Map<String, dynamic> served) {
+      final api = ApiClient(
+        baseUrl: 'http://server',
+        httpClientAdapter: FakeHttp((options) {
+          expect(options.path, '/api/fs/metadata/42');
+          return FakeHttp.json(served);
+        }),
+      );
+      return CleanupService.onServer(api, store, [asset]);
+    }
+
+    test('the file as it was recorded may go from the phone', () async {
+      final result = await check(metadata());
+      expect(result.kept, [asset]);
+      expect(result.changed, 0);
+    });
+
+    test('another content of the same size and inode is not deleted for',
+        () async {
+      // PUT keeps the inode, the file_uuid and (for equal length) the size;
+      // the write moves mtime and ctime.
+      for (final served in [
+        metadata(mtime: 2000, ctime: 2000),
+        // Only the owner can set mtime back; ctime follows every write.
+        metadata(mtime: 1000, ctime: 2000),
+        metadata(mtime: 2000, ctime: 1000),
+      ]) {
+        final result = await check(served);
+        expect(result.kept, isEmpty);
+        expect(result.changed, 1);
+      }
+    });
+
+    test('a changed size or kind is not deleted for either', () async {
+      expect((await check(metadata(size: 99))).kept, isEmpty);
+      expect((await check(metadata(kind: 'Directory'))).kept, isEmpty);
+    });
+
+    test('a reply without times is not trusted', () async {
+      final bare = metadata()
+        ..remove('mtime')
+        ..remove('ctime');
+      expect((await check(bare)).kept, isEmpty);
+    });
+
+    test('a record without times never matches', () {
+      const unstamped = SyncRecord(
+        server: server,
+        ino: 42,
+        size: 100,
+        mtime: 0,
+        ctime: 0,
+        localSize: 100,
+        created: 1,
+        path: 'x',
+      );
+      expect(
+          CleanupService.sameFile(
+              Inode(id: 42, parentId: 7, name: 'x', kind: 'File', size: 100),
+              unstamped),
+          isFalse);
+    });
+
+    test('a file gone from the server is skipped, not counted as changed',
+        () async {
+      final api = ApiClient(
+        baseUrl: 'http://server',
+        httpClientAdapter:
+            FakeHttp((_) => FakeHttp.json({'error': 'gone'}, status: 404)),
+      );
+      final result = await CleanupService.onServer(api, store, [asset]);
+      expect(result.kept, isEmpty);
+      expect(result.changed, 0);
+    });
+
+    test('the times in the reply are read as milliseconds', () {
+      final inode = Inode.fromJson(metadata(mtime: 1790000000123, ctime: 5));
+      expect(inode.mtime, 1790000000123);
+      expect(inode.ctime, 5);
     });
   });
 }

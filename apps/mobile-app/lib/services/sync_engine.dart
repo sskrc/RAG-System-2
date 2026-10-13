@@ -410,6 +410,8 @@ class SyncEngine {
           server: server.key,
           ino: result.inode.id,
           size: result.inode.size,
+          mtime: result.inode.mtime,
+          ctime: result.inode.ctime,
           localSize: result.localSize,
           created: createdSecond(asset),
           path: result.path,

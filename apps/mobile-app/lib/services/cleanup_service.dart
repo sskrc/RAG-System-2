@@ -1,9 +1,11 @@
 import 'dart:io';
 
 import 'package:disk_space_2/disk_space_2.dart';
+import 'package:flutter/foundation.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../models/inode.dart';
 import '../models/server_identity.dart';
 import 'api_client.dart';
 import 'sync_engine.dart';
@@ -108,8 +110,10 @@ class CleanupResult {
 ///
 /// 安全策として **サーバーにあると確かめた写真だけ** が対象: SyncStore の記録が
 /// いま接続しているサーバーのもので、写真の (asset id・大きさ・作成日時) と合い
-/// (PA-157・PA-174)、そのうえ削除の直前にサーバーがその inode を同じ大きさの
-/// ファイルとして持っていること。未同期・同期失敗の写真は決して削除しない。
+/// (PA-157・PA-174)、そのうえ削除の直前にサーバーがその inode を、記録したときと
+/// 同じ大きさ・同じ更新時刻 (mtime・ctime) のファイルとして持っていること
+/// (SE-50)。サーバーのファイルに書ける別の利用者が同じ大きさの別の中身に差し替え
+/// ても、時刻が動くので端末の原本は残る。未同期・同期失敗の写真は決して削除しない。
 /// 実際の削除は PhotoManager 経由で OS の確認ダイアログを伴う (フォアグラウンド専用)。
 class CleanupService {
   /// How many records are checked against the server at once.
@@ -161,19 +165,24 @@ class CleanupService {
         (a, b) => SyncEngine.effectiveDate(a).compareTo(SyncEngine.effectiveDate(b)));
 
     final toDelete = <AssetEntity>[];
+    // How many the server holds in another state than when they were synced.
+    var changed = 0;
     final ledger = Platform.isIOS ? await RecentlyDeletedLedger.load() : null;
     try {
       if (mode == CleanupMode.age) {
         final cutoff = DateTime.now().subtract(Duration(days: keepDays));
-        toDelete.addAll(await _onServer(
+        final check = await onServer(
           api,
           store,
           candidates
               .where((a) => SyncEngine.effectiveDate(a).isBefore(cutoff))
               .toList(),
-        ));
+        );
+        changed += check.changed;
+        toDelete.addAll(check.kept);
         if (toDelete.isEmpty) {
-          return CleanupResult(0, '$keepDays 日より古い同期済み写真はありません');
+          return CleanupResult(
+              0, '$keepDays 日より古い同期済み写真はありません${_changedNote(changed)}');
         }
       } else {
         final freeMb = await DiskSpace.getFreeDiskSpace ?? -1;
@@ -194,7 +203,9 @@ class CleanupService {
         for (var i = 0; i < candidates.length && deficitMb > 0; i += _verifyBatch) {
           final batch = candidates.sublist(
               i, (i + _verifyBatch).clamp(0, candidates.length));
-          for (final asset in await _onServer(api, store, batch)) {
+          final check = await onServer(api, store, batch);
+          changed += check.changed;
+          for (final asset in check.kept) {
             if (deficitMb <= 0) break;
             // The size the record took from AssetEntity.fileSize. On iOS
             // originFile would write a copy of the photo just to measure it,
@@ -204,7 +215,8 @@ class CleanupService {
           }
         }
         if (toDelete.isEmpty) {
-          return const CleanupResult(0, '削除できる同期済み写真がありません');
+          return CleanupResult(
+              0, '削除できる同期済み写真がありません${_changedNote(changed)}');
         }
       }
     } catch (e) {
@@ -227,40 +239,62 @@ class CleanupService {
       );
       await ledger.save();
     }
-    return CleanupResult(
-        deletedIds.length, '${deletedIds.length} 件を端末から削除しました');
+    return CleanupResult(deletedIds.length,
+        '${deletedIds.length} 件を端末から削除しました${_changedNote(changed)}');
   }
 
-  /// The assets of [assets] whose file the server still holds: the recorded
-  /// inode, a file, of the recorded size. Removing from the phone is the one
-  /// step that cannot be undone, so the record alone is not enough — the file
-  /// may have been deleted on the server since, or the server put back from
-  /// an older copy. Any other error than 404 (the server cannot be reached)
-  /// is thrown, and nothing is deleted.
-  static Future<List<AssetEntity>> _onServer(
+  static String _changedNote(int changed) => changed == 0
+      ? ''
+      : '。サーバー側で変更されていた $changed 件は端末に残しました';
+
+  /// Whether the file the server holds under the recorded inode is the one
+  /// the app saw: a file, of the recorded size, with the recorded mtime and
+  /// ctime (SE-50). A write to a file keeps its inode and file_uuid and, for
+  /// bytes of the same length, its size; it moves mtime and ctime, and only
+  /// the owner can set mtime back, ctime not at all. A record without times
+  /// (0) is not trusted.
+  @visibleForTesting
+  static bool sameFile(Inode inode, SyncRecord record) =>
+      inode.isFile &&
+      inode.size == record.size &&
+      record.mtime > 0 &&
+      record.ctime > 0 &&
+      inode.mtime == record.mtime &&
+      inode.ctime == record.ctime;
+
+  /// The assets of [assets] whose file the server still holds as recorded
+  /// ([sameFile]), and how many it holds in another state. Removing from the
+  /// phone is the one step that cannot be undone, so the record alone is not
+  /// enough — the file may have been deleted on the server since, put back
+  /// from an older copy, or overwritten by someone else. Any other error than
+  /// 404 (the server cannot be reached) is thrown, and nothing is deleted.
+  @visibleForTesting
+  static Future<({List<AssetEntity> kept, int changed})> onServer(
     ApiClient api,
     SyncStore store,
     List<AssetEntity> assets,
   ) async {
     final kept = <AssetEntity>[];
+    var changed = 0;
     for (var i = 0; i < assets.length; i += _verifyBatch) {
       final batch =
           assets.sublist(i, (i + _verifyBatch).clamp(0, assets.length));
       final found = await Future.wait(batch.map((asset) async {
         final record = store.recordFor(asset.id);
-        if (record == null) return false;
+        if (record == null) return null;
         try {
-          final inode = await api.inode(record.ino);
-          return inode.isFile && inode.size == record.size;
+          return sameFile(await api.inode(record.ino), record);
         } on ApiException catch (e) {
-          if (e.statusCode == 404) return false;
+          if (e.statusCode == 404) return null;
           rethrow;
         }
       }));
       for (var j = 0; j < batch.length; j++) {
-        if (found[j]) kept.add(batch[j]);
+        final ok = found[j];
+        if (ok == true) kept.add(batch[j]);
+        if (ok == false) changed++;
       }
     }
-    return kept;
+    return (kept: kept, changed: changed);
   }
 }

@@ -13,6 +13,11 @@ import 'package:path_provider/path_provider.dart';
 /// sent, and then deleted from the phone by the auto-delete.
 ///
 /// [server] ties the record to the server it was checked on (PA-173).
+/// [mtime] and [ctime] are the file's times on the server when it was shown
+/// (SE-50). The auto-delete compares them again before it removes the photo:
+/// anyone who can write the file on the server (a shared folder, SMB) can put
+/// other bytes of the same size there, and size alone would not show it.
+///
 /// [localSize] and [created] are what the asset looked like then: Android's
 /// MediaStore ids are small per-device counters, so on another phone (a
 /// restored backup) the same id names some other photo, and the record must
@@ -23,6 +28,8 @@ class SyncRecord {
     required this.server,
     required this.ino,
     required this.size,
+    required this.mtime,
+    required this.ctime,
     required this.localSize,
     required this.created,
     required this.path,
@@ -36,6 +43,12 @@ class SyncRecord {
 
   /// Its size there, in bytes, as the server reported it.
   final int size;
+
+  /// Its modification and change times there, in milliseconds
+  /// ([Inode.mtime], [Inode.ctime]). 0 means the server gave none, which
+  /// never matches a real file's time: the auto-delete leaves the photo.
+  final int mtime;
+  final int ctime;
 
   /// `AssetEntity.fileSize` when recorded. Not the same as [size] on iOS,
   /// where it is the size of the current (possibly edited) resource while
@@ -52,6 +65,8 @@ class SyncRecord {
         'server': server,
         'ino': ino,
         'size': size,
+        'mtime': mtime,
+        'ctime': ctime,
         'localSize': localSize,
         'created': created,
         'path': path,
@@ -64,12 +79,16 @@ class SyncRecord {
     final server = json['server'];
     final ino = json['ino'];
     final size = json['size'];
+    final mtime = json['mtime'];
+    final ctime = json['ctime'];
     final localSize = json['localSize'];
     final created = json['created'];
     final path = json['path'];
     if (server is! String ||
         ino is! int ||
         size is! int ||
+        mtime is! int ||
+        ctime is! int ||
         localSize is! int ||
         created is! int ||
         path is! String) {
@@ -79,6 +98,8 @@ class SyncRecord {
       server: server,
       ino: ino,
       size: size,
+      mtime: mtime,
+      ctime: ctime,
       localSize: localSize,
       created: created,
       path: path,
@@ -95,7 +116,9 @@ class SyncStore {
   /// Version of sync_state.json. Version 1 (assetId -> remote path, with
   /// '(既存)' for every 409) recorded names, not files, so it is not read:
   /// the next sync checks every asset against the server again (PA-157).
-  static const int formatVersion = 2;
+  /// Version 2 had no mtime and ctime of the file (SE-50): nothing in it
+  /// could show a file replaced since, so it is not read either.
+  static const int formatVersion = 3;
 
   /// Records are written to the file after this many changes (and at the end
   /// of a run).
