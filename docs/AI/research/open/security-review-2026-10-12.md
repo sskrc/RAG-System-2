@@ -19,10 +19,10 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 0 | 確定。人物の名前の可視性、チャットの Mermaid の外部画像 |
-| low | 3 | 確定。ビューアの解析 3 件 (EAGLE・KiCad・VCD) |
+| low | 2 | 確定。ビューアの解析 2 件 (KiCad・VCD) |
 | 要確認 | 5 | needs_validation。深刻度は付けていない |
 
-未修正は 8 件。ほかに、反証したもの 2 件がある (末尾の節)。
+未修正は 7 件。ほかに、反証したもの 2 件がある (末尾の節)。
 
 確定は、サンドボックスで判定の式・SQL・ビューアの解析関数を動かして、起きることを観測したものだけ。
 手掛かり (needs_validation) は深刻度を付けていない。ソースでは欠陥と読めるが、決め手が手元の外 (Rust の実行・配備の設定・ブラウザ・上流の挙動) にあるもの。
@@ -65,14 +65,6 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 ## low
 
 確定した所見。手元のサンドボックスで、判定の式や SQL・解析関数を動かして観測した。深刻度は配備の事実を仮定しない範囲で付けた。
-
-### SE-9 EAGLE 回路図の読み込みで、symbolResolver が (deviceset・device・gate) の鍵ごとに同じ symbol の図形を作り直して保持し、記憶に無い鍵ごとに devicesets・gates・device の connects を頭から走査する。どれにも上限が無く、主スレッドの時間と保持するメモリがファイルの大きさの 2 乗で伸びる
-
-- 場所: `apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/EdaSchematicPreview.tsx:48` → `apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/ic/eagleXml.ts:734`
-- 届く主体: 共有フォルダに書ける利用者、または公開共有リンクを渡せる利用者が置いた回路図を、別の利用者が SPA のプレビューで開く場面。検証はブラウザを使わず、同じ解析関数を node で動かして測った。
-- 根本原因: symbolResolver は、devicesets・gates・symbols・devices の名前の索引も、device の connects をゲート名で引く索引も持たず、記憶に無い鍵ごとに子の配列を全部ふるい分けて線形に探す。さらに、新しい鍵ごとに symbol の図形の完全な写しを作って保持する。どれにも ExpansionBudget などの予算が無い。鍵の数・名前の数・connects の数・symbol の大きさはどれもファイルが決めるので、読み込みの時間とメモリは (鍵の数 × 名前の数)、(鍵の数 × connects の数)、(鍵の数 × symbol の点の数) になる。
-- 観測した結果: 元のコード (agents/f77/artifacts/eagle-resolver-f77-1.txt と、独立に作り直した agents/f77b/artifacts/eagle-orig-f77b-1.txt): 形 A は 33 KB → 鍵 300・点 90,000・保持 2.5 MB・33 ms、66 KB → 360,000 点・6.9〜7.1 MB・57〜100 ms、132 KB → 1,440,000 点・30.1〜30.2 MB・205〜229 ms、266〜270 KB → 5,760,000 点・133.4〜133.5 MB・819〜855 ms。
-- 影響: 影響は開いた閲覧者のタブ 1 つの主スレッドとメモリに限られる (2.1 MB で約 20 秒占有、266 KB で 133 MB を保持し、ファイルが 2 倍になると約 4 倍)。サーバーや他の利用者のデータには及ばない。タブを閉じれば戻る。
 
 ### SE-10 KiCad 基板の銅箔層の一覧に上限が無く、`*.Cu` の展開で図形ごとに (層数)^2 の重複除去と層数倍の格納が主スレッドで走る
 

@@ -81,6 +81,12 @@ export interface SchDoc {
     /** Some parts were not drawn because their symbols add up past the per-frame limit; set while drawing. */
     clipped?: boolean;
     /**
+     * Some parts were left out when the file was read (EAGLE: their symbols
+     * would have added up past the load limit). drawSch folds it into
+     * `clipped`, which it rewrites every frame.
+     */
+    loadClipped?: boolean;
+    /**
      * Sheet border, when the format states one explicitly (EAGLE `<frame>`).
      * Takes the place of `paper` for imported sheets.
      */

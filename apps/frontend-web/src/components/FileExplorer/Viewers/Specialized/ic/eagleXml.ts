@@ -690,53 +690,157 @@ interface PartInfo { library: string; deviceset: string; device: string; value: 
 
 interface ResolvedSymbol { key: string; anchors: SymbolAnchors }
 
+/** Points the symbols of one schematic may add up to, charged per symbol built (SE-9). */
+export const MAX_SCH_SYMBOL_POINTS = 400_000;
+
+/**
+ * What a symbol is built from, counted before it is built: one per graphic,
+ * the vertices of a polygon, and a curved vertex as the 16 points it becomes
+ * (polygonPoints). The symbol itself costs at least 1, so even an empty one
+ * counts against the number of symbols kept.
+ */
+function symbolWeight(sym: XmlNode): number {
+    let w = 1;
+    for (const c of sym.children) {
+        if (c.tag !== 'polygon') { w += 1; continue; }
+        for (const v of xKids(c, 'vertex')) w += xNum(v, 'curve', 0) ? 16 : 1;
+    }
+    return w;
+}
+
+/** The first node of each name, as `.find` on the list would pick it. */
+function firstByName(nodes: XmlNode[]): Map<string, XmlNode> {
+    const out = new Map<string, XmlNode>();
+    for (const n of nodes) {
+        const name = xAttr(n, 'name');
+        if (!out.has(name)) out.set(name, n);
+    }
+    return out;
+}
+
+interface LibraryInfo { symbols: Map<string, XmlNode>; devicesets: Map<string, XmlNode> }
+
+interface DeviceSetInfo {
+    prefix: string;
+    gates: XmlNode[];
+    gateByName: Map<string, XmlNode>;
+    devices: Map<string, XmlNode>;
+}
+
 /**
  * Symbols are registered per device variant, not per symbol: the pad numbers a
  * pin shows come from the chosen device's `<connects>`, so two devices sharing
  * one symbol need two entries.
+ *
+ * Every lookup goes through a Map made once per library, deviceset or device
+ * (a scan of the siblings, once per key, was keys x names), and a symbol is
+ * charged to a budget by its points before it is built, so the file cannot
+ * make the load build more than MAX_SCH_SYMBOL_POINTS of them (SE-9). Once
+ * the budget is spent a part whose symbol is not built yet resolves to null
+ * and is drawn as missing.
  */
 function symbolResolver(scope: XmlNode | null, index: SymbolIndex, src: string) {
     const libs = new Map<string, XmlNode>();
     for (const lib of xKids(xKid(scope, 'libraries'), 'library')) libs.set(xAttr(lib, 'name'), lib);
-    const cache = new Map<string, ResolvedSymbol | null>();
+    const libInfo = new Map<XmlNode, LibraryInfo>();
+    const setInfo = new Map<XmlNode, DeviceSetInfo>();
+    const padTables = new Map<XmlNode, Map<string, Map<string, string>>>();
+    const weights = new Map<XmlNode, number>();
+    const noPads = new Map<string, string>();
+    const budget = new ExpansionBudget(MAX_SCH_SYMBOL_POINTS);
+    // By part object, then by the gate name the instance wrote: the strings of
+    // a long part never become a key again for each of its instances.
+    const byPart = new Map<PartInfo, Map<string, ResolvedSymbol | null>>();
+    // By the device variant and the gate found: two parts that name the same
+    // variant share one symbol.
+    const byVariant = new Map<string, ResolvedSymbol>();
 
-    return (part: PartInfo, gate: string): ResolvedSymbol | null => {
-        const cacheKey = `${part.library} ${part.deviceset} ${part.device} ${gate}`;
-        const hit = cache.get(cacheKey);
-        if (hit !== undefined) return hit;
+    const libraryOf = (lib: XmlNode): LibraryInfo => {
+        let info = libInfo.get(lib);
+        if (!info) {
+            info = {
+                symbols: firstByName(xKids(xKid(lib, 'symbols'), 'symbol')),
+                devicesets: firstByName(xKids(xKid(lib, 'devicesets'), 'deviceset')),
+            };
+            libInfo.set(lib, info);
+        }
+        return info;
+    };
+    const deviceSetOf = (ds: XmlNode): DeviceSetInfo => {
+        let info = setInfo.get(ds);
+        if (!info) {
+            const gates = xKids(xKid(ds, 'gates'), 'gate');
+            info = {
+                prefix: xAttr(ds, 'prefix', 'U'), gates, gateByName: firstByName(gates),
+                devices: firstByName(xKids(xKid(ds, 'devices'), 'device')),
+            };
+            setInfo.set(ds, info);
+        }
+        return info;
+    };
+    /** gate → pin → pad, from the `<connects>` of one device, made once. */
+    const padsOf = (device: XmlNode | undefined, gate: string): Map<string, string> => {
+        if (!device) return noPads;
+        let table = padTables.get(device);
+        if (!table) {
+            table = new Map();
+            for (const cn of xKids(xKid(device, 'connects'), 'connect')) {
+                const g = xAttr(cn, 'gate');
+                let pads = table.get(g);
+                if (!pads) { pads = new Map(); table.set(g, pads); }
+                pads.set(xAttr(cn, 'pin'), xAttr(cn, 'pad'));
+            }
+            padTables.set(device, table);
+        }
+        return table.get(gate) ?? noPads;
+    };
 
+    const find = (part: PartInfo, gate: string, cached: Map<string, ResolvedSymbol | null>): ResolvedSymbol | null => {
         const lib = libs.get(part.library);
-        const ds = xKids(xKid(lib, 'devicesets'), 'deviceset').find(d => xAttr(d, 'name') === part.deviceset);
-        const gates = xKids(xKid(ds, 'gates'), 'gate');
-        const gateNode = gates.find(g => xAttr(g, 'name') === gate) ?? gates[0];
+        const info = lib ? libraryOf(lib) : undefined;
+        const ds = info?.devicesets.get(part.deviceset);
+        const set = ds ? deviceSetOf(ds) : undefined;
+        const gates = set?.gates ?? [];
+        const gateNode = set?.gateByName.get(gate) ?? gates[0];
         // A gate name the device does not have falls back to its first gate.
         // The symbol is cached under the gate that was found, not the name the
         // file wrote: a name per part would build the same symbol once per
         // part (SD-37).
-        const foundKey = `${part.library} ${part.deviceset} ${part.device} ${xAttr(gateNode, 'name')}`;
-        const sameGate = foundKey === cacheKey ? undefined : cache.get(foundKey);
-        if (sameGate !== undefined) { cache.set(cacheKey, sameGate); return sameGate; }
-        const symName = xAttr(gateNode, 'symbol');
-        const symNode = xKids(xKid(lib, 'symbols'), 'symbol').find(s => xAttr(s, 'name') === symName);
-        if (!symNode) { cache.set(cacheKey, null); cache.set(foundKey, null); return null; }
+        const foundGate = xAttr(gateNode, 'name');
+        const sameGate = foundGate === gate ? undefined : cached.get(foundGate);
+        if (sameGate !== undefined) return sameGate;
+        const done = (out: ResolvedSymbol | null) => { cached.set(foundGate, out); return out; };
+        const symNode = info?.symbols.get(xAttr(gateNode, 'symbol'));
+        if (!symNode) return done(null);
 
-        const device = xKids(xKid(ds, 'devices'), 'device').find(d => xAttr(d, 'name') === part.device);
-        const padOf = new Map<string, string>();
-        for (const cn of xKids(xKid(device, 'connects'), 'connect')) {
-            if (xAttr(cn, 'gate') !== xAttr(gateNode, 'name')) continue;
-            padOf.set(xAttr(cn, 'pin'), xAttr(cn, 'pad'));
-        }
+        const variant = `${part.library} ${part.deviceset} ${part.device} ${foundGate}`;
+        const shared = byVariant.get(variant);
+        if (shared) return done(shared);
+
+        let weight = weights.get(symNode);
+        if (weight === undefined) { weight = symbolWeight(symNode); weights.set(symNode, weight); }
+        if (!budget.take(weight)) return done(null);
 
         const base = `${part.library}:${part.deviceset}${part.device}`;
-        const key = gates.length > 1 ? `${base}:${xAttr(gateNode, 'name')}` : base;
-        const built = eagleSymbol(symNode, key, xAttr(ds, 'prefix', 'U'), padOf);
+        const key = gates.length > 1 ? `${base}:${foundGate}` : base;
+        const built = eagleSymbol(symNode, key, set?.prefix ?? 'U', padsOf(set?.devices.get(part.device), foundGate));
         built.sym.src = src;
         if (!index.syms.has(key)) symAdd(index, key, built.sym);
         const out: ResolvedSymbol = { key, anchors: built.anchors };
-        cache.set(cacheKey, out);
-        cache.set(foundKey, out);
+        byVariant.set(variant, out);
+        return done(out);
+    };
+
+    const resolve = (part: PartInfo, gate: string): ResolvedSymbol | null => {
+        let cached = byPart.get(part);
+        if (!cached) { cached = new Map(); byPart.set(part, cached); }
+        const hit = cached.get(gate);
+        if (hit !== undefined) return hit;
+        const out = find(part, gate, cached);
+        cached.set(gate, out);
         return out;
     };
+    return { resolve, budget };
 }
 
 /** Wires of one `<segment>`, flattened and flipped into sheet space. */
@@ -802,7 +906,7 @@ function addPlain(D: SchDoc, plain: XmlNode): void {
 export function eagleSchematic(root: XmlNode, filename: string, index: SymbolIndex): SchDoc[] {
     const schematic = findDeep(root, 'schematic');
     if (!schematic) return [];
-    const resolve = symbolResolver(schematic, index, filename);
+    const { resolve, budget } = symbolResolver(schematic, index, filename);
 
     const parts = new Map<string, PartInfo>();
     for (const p of xKids(xKid(schematic, 'parts'), 'part')) {
@@ -830,7 +934,12 @@ export function eagleSchematic(root: XmlNode, filename: string, index: SymbolInd
 
         for (const inst of xKids(xKid(sheet, 'instances'), 'instance')) {
             const partName = xAttr(inst, 'part');
-            const part = parts.get(partName) ?? { library: '', deviceset: partName, device: '', value: '' };
+            let part = parts.get(partName);
+            if (!part) {
+                // Kept, so the instances that name the same missing part share one.
+                part = { library: '', deviceset: partName, device: '', value: '' };
+                parts.set(partName, part);
+            }
             const resolved = resolve(part, xAttr(inst, 'gate'));
             const spec = rotSpec(xAttr(inst, 'rot', 'R0'));
             const c: SchComp = {
@@ -905,6 +1014,8 @@ export function eagleSchematic(root: XmlNode, filename: string, index: SymbolInd
             }
         }
 
+        // A symbol that was not built, for the budget: those parts are drawn as missing.
+        if (budget.exhausted) D.loadClipped = true;
         return D;
     });
 }

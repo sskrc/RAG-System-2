@@ -608,7 +608,7 @@ export function drawSch(ctx: CanvasRenderingContext2D, v: Viewport2D, st: SchDra
         }
     }
 
-    D.clipped = clipped;
+    D.clipped = clipped || !!D.loadClipped;
     for (const l of D.labels) drawLabel(ctx, l, px, k);
     for (const t of D.texts) {
         if ((t.h || 1.27) * k < 3.5) continue;
