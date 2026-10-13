@@ -1,0 +1,139 @@
+.datePicker {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+
+.trigger {
+  min-height: 43px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  text-align: left;
+  cursor: pointer;
+}
+
+.triggerValue {
+  min-width: 0;
+}
+
+.triggerIcon {
+  flex: 0 0 auto;
+  color: var(--text-muted);
+}
+
+.calendarPopover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 120;
+  width: min(280px, calc(100vw - 32px));
+  border-radius: var(--radius-2);
+  background: var(--panel-strong);
+  box-shadow: var(--shadow-lg);
+  backdrop-filter: blur(18px);
+  padding: var(--space-4);
+  color: var(--text-primary);
+}
+
+.calendarHeader {
+  display: grid;
+  grid-template-columns: 34px 1fr 34px;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.stepButton {
+  height: 32px;
+  border-radius: var(--radius-2);
+  color: var(--text-primary);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+
+.zoomOutButton {
+  border: none;
+  background: transparent;
+  text-align: center;
+  font-size: var(--text-3);
+  font-weight: var(--weight-bold);
+  color: var(--text-primary);
+  min-width: 0;
+  padding: var(--space-3) var(--space-1);
+  border-radius: var(--radius-2);
+}
+
+.weekdayRow {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.weekdayLabel {
+  height: 22px;
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+  font-size: var(--text-2);
+  font-weight: var(--weight-bold);
+}
+
+.dayGrid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: var(--space-2);
+}
+
+.dayButton {
+  height: 32px;
+  font-size: var(--text-2);
+}
+
+.monthGrid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-2);
+}
+
+.monthButton {
+  height: 40px;
+  color: var(--text-primary);
+  cursor: pointer;
+  font-size: var(--text-2);
+}
+
+.yearGrid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-2);
+}
+
+.yearButton {
+  height: 40px;
+  color: var(--text-primary);
+  cursor: pointer;
+  font-size: var(--text-2);
+}
+
+.calendarFooter {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+}
+
+.todayButton {
+  min-height: 32px;
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--text-2);
+}
+
+.clearButton {
+  min-height: 32px;
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--text-2);
+}

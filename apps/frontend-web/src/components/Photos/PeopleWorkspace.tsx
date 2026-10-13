@@ -28,6 +28,7 @@ import {
 import { readError } from './photoShared';
 import { getPersonGroupHistoryId, writePersonGroupHistoryId } from './photoUiHistory';
 import { isImeComposing } from '../../utils/ime';
+import styles from './PeopleWorkspace.module.css';
 
 export interface PeopleWorkspacePerson {
   id: number;
@@ -156,15 +157,9 @@ const PeopleWorkspace: React.FC<PeopleWorkspaceProps> = ({
   }, [groupsAvailable, groupsLoaded, loadGroups]);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)', minWidth: 0 }}>
+    <div className={styles.workspace}>
       {workspaceError && (
-        <div className="people-error" style={{
-          padding: 'var(--space-5)',
-          borderRadius: 'var(--radius-2)',
-          color: 'var(--danger)',
-          background: 'var(--danger-soft)',
-          border: '1px solid var(--danger-border)',
-        }}>
+        <div className={`people-error ${styles.workspaceError}`}>
           {workspaceError}
         </div>
       )}
@@ -824,10 +819,8 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
         }}
         onDragStart={(event) => event.preventDefault()}
         onContextMenu={(event) => canEdit && event.preventDefault()}
+        className={styles.personTile}
         style={{
-          width: '100%',
-          minWidth: 0,
-          padding: 'var(--space-3) var(--space-2) var(--space-4)',
           borderRadius: 'var(--radius-3)',
           border: dropTarget
             ? '2px solid var(--accent-primary)'
@@ -835,40 +828,14 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
           background: dropTarget
             ? 'color-mix(in srgb, var(--accent-primary) 18%, transparent)'
             : 'transparent',
-          color: 'var(--text-primary)',
-          textAlign: 'center',
           cursor: canEdit ? (dragging ? 'grabbing' : 'grab') : 'pointer',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          gap: 'var(--space-3)',
           touchAction: canEdit ? 'pan-y' : 'manipulation',
-          userSelect: 'none',
-          WebkitUserSelect: 'none',
           opacity: dragging ? 0.35 : 1,
           transform: dropTarget ? 'scale(1.06)' : 'scale(1)',
-          transition: 'transform var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard)',
-          position: 'relative',
         }}
       >
         {dropTarget && (
-          <span style={{
-            position: 'absolute',
-            left: '50%',
-            top: '50%',
-            width: 38,
-            height: 38,
-            borderRadius: 'var(--radius-3)',
-            display: 'grid',
-            placeItems: 'center',
-            color: 'var(--text-on-accent)',
-            background: 'var(--accent-solid)',
-            border: '3px solid var(--surface-color)',
-            boxShadow: 'var(--shadow-md)',
-            transform: 'translate(-50%, -65%)',
-            zIndex: 2,
-            pointerEvents: 'none',
-          }}>
+          <span className={styles.dropFolderBadge}>
             <Folder size={20} />
           </span>
         )}
@@ -877,15 +844,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
           personLabel,
           avatarSize,
         )}
-        <span className="ui-text-ellipsis" style={{
-          width: '100%',
-          minHeight: '15px',
-          color: 'var(--text-primary)',
-          fontSize: 'var(--text-2)',
-          fontWeight: 'var(--weight-bold)',
-          lineHeight: 'var(--leading-tight)',
-          pointerEvents: 'none',
-}}>
+        <span className={`ui-text-ellipsis ${styles.personName}`}>
           {person.is_unnamed ? '\u00a0' : person.display_name}
         </span>
       </button>
@@ -912,10 +871,8 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
         onClick={() => {
           if (!suppressClickRef.current) showGroup(group.id);
         }}
+        className={styles.groupTile}
         style={{
-          width: '100%',
-          minWidth: 0,
-          padding: 'var(--space-3) var(--space-2) var(--space-4)',
           borderRadius: 'var(--radius-3)',
           border: dropTarget
             ? '2px solid var(--accent-primary)'
@@ -923,45 +880,25 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
           background: dropTarget
             ? 'color-mix(in srgb, var(--accent-primary) 18%, transparent)'
             : 'transparent',
-          color: 'var(--text-primary)',
-          textAlign: 'center',
-          cursor: 'pointer',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          gap: 'var(--space-3)',
           transform: dropTarget ? 'scale(1.08)' : 'scale(1)',
-          transition: 'transform var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard)',
         }}
       >
-        <span style={{
+        <span className={styles.groupCover} style={{
           width: cssAvatarSize,
           height: typeof avatarSize === 'number' ? cssAvatarSize : undefined,
-          aspectRatio: '1 / 1',
           borderRadius: 'var(--radius-4)',
-          padding: '11%',
-          boxSizing: 'border-box',
-          display: 'grid',
-          gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-          gridTemplateRows: 'repeat(2, minmax(0, 1fr))',
-          gap: '5%',
-          alignItems: 'center',
-          justifyItems: 'center',
-          overflow: 'hidden',
           background: dropTarget
             ? 'color-mix(in srgb, var(--accent-primary) 22%, var(--surface-color))'
             : 'var(--surface-active)',
           border: dropTarget
             ? '1px solid color-mix(in srgb, var(--accent-primary) 60%, var(--border-color))'
             : '1px solid var(--border-color)',
-          boxShadow: 'var(--shadow-md)',
-          pointerEvents: 'none',
         }}>
           {previewPeople.length > 0
             ? previewPeople.map((person) => (
               <span
                 key={person.id}
-                style={{ width: '100%', minWidth: 0, aspectRatio: '1 / 1' }}
+                className={styles.groupCoverFace}
               >
                 {renderFaceAvatar(
                   getPersonFaceId(person),
@@ -973,26 +910,14 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
             : (
               <Folder
                 size={isMobile ? 34 : 44}
-                style={{ gridColumn: '1 / -1', gridRow: '1 / -1' }}
+                className={styles.groupCoverIcon}
               />
             )}
         </span>
-        <span className="ui-text-ellipsis" style={{
-          width: '100%',
-          color: 'var(--text-primary)',
-          fontSize: 'var(--text-2)',
-          fontWeight: 'var(--weight-bold)',
-          lineHeight: 'var(--leading-tight)',
-          pointerEvents: 'none',
-}}>
+        <span className={`ui-text-ellipsis ${styles.groupName}`}>
           {group.name}
         </span>
-        <span style={{
-          marginTop: '-4px',
-          color: 'var(--text-muted)',
-          fontSize: 'var(--text-1)',
-          pointerEvents: 'none',
-        }}>
+        <span className={styles.groupMemberCount}>
           {t('photos.peopleWorkspace.groups.memberCount', {
             count: group.members.length,
           })}
@@ -1002,33 +927,17 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
   };
 
   return (
-    <section className="people-section" style={{ minWidth: 0, position: 'relative' }}>
+    <section className={`people-section ${styles.overview}`}>
       {notice && (
-        <div style={{
-          marginBottom: 'var(--space-4)',
-          padding: 'var(--space-4) var(--space-5)',
-          borderRadius: 'var(--radius-2)',
-          // 三者そろってアクセントのティント組。--accent-on-soft は
-          // 「そのティントの上に乗るラベル」で、白混ぜだと light で
-          // 淡いインディゴ同士になって読めなくなる。
-          color: 'var(--accent-on-soft)',
-          background: 'var(--accent-soft)',
-          border: '1px solid var(--accent-border)',
-          fontSize: 'var(--text-2)',
-          fontWeight: 'var(--weight-bold)',
-        }}>
+        <div className={styles.notice}>
           {notice}
         </div>
       )}
 
-      <div className="people-grid-frame"
+      <div className={`people-grid-frame ${styles.overviewGrid}`}
         style={{
-          display: 'grid',
           gridTemplateColumns,
-          gap: 'var(--space-5) var(--space-4)',
-          alignItems: 'start',
           opacity: busy ? 0.72 : 1,
-          transition: 'opacity var(--duration-fast) var(--ease-standard)',
         }}
       >
         {rootGroups.map(renderGroupTile)}
@@ -1074,10 +983,8 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
               title={canEdit
                 ? t('photos.peopleWorkspace.overview.personDragTitle')
                 : unknownFaceLabel}
+              className={styles.personTile}
               style={{
-                width: '100%',
-                minWidth: 0,
-                padding: 'var(--space-3) var(--space-2) var(--space-4)',
                 border: dropTarget
                   ? '2px solid var(--accent-primary)'
                   : '2px solid transparent',
@@ -1085,40 +992,14 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                 background: dropTarget
                   ? 'color-mix(in srgb, var(--accent-primary) 18%, transparent)'
                   : 'transparent',
-                color: 'var(--text-primary)',
-                textAlign: 'center',
                 cursor: canEdit ? (dragging ? 'grabbing' : 'grab') : 'pointer',
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                gap: 'var(--space-3)',
                 touchAction: canEdit ? 'pan-y' : 'manipulation',
-                userSelect: 'none',
-                WebkitUserSelect: 'none',
                 opacity: dragging ? 0.35 : 1,
                 transform: dropTarget ? 'scale(1.06)' : 'scale(1)',
-                transition: 'transform var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard)',
-                position: 'relative',
               }}
             >
               {dropTarget && (
-                <span style={{
-                  position: 'absolute',
-                  left: '50%',
-                  top: '50%',
-                  width: 38,
-                  height: 38,
-                  borderRadius: 'var(--radius-3)',
-                  display: 'grid',
-                  placeItems: 'center',
-                  color: 'var(--text-on-accent)',
-                  background: 'var(--accent-solid)',
-                  border: '3px solid var(--surface-color)',
-                  boxShadow: 'var(--shadow-md)',
-                  transform: 'translate(-50%, -65%)',
-                  zIndex: 2,
-                  pointerEvents: 'none',
-                }}>
+                <span className={styles.dropFolderBadge}>
                   <Folder size={20} />
                 </span>
               )}
@@ -1129,16 +1010,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
               )}
               <span
                 aria-hidden="true"
-                style={{
-                  width: '100%',
-                  minHeight: '15px',
-                  color: 'var(--text-primary)',
-                  fontSize: 'var(--text-2)',
-                  fontWeight: 'var(--weight-bold)',
-                  lineHeight: 'var(--leading-tight)',
-                  overflow: 'hidden',
-                  whiteSpace: 'nowrap',
-                }}
+                className={styles.clusterNameSpacer}
               >
                 {'\u00a0'}
               </span>
@@ -1148,16 +1020,8 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
         {rootGroups.length === 0
           && visiblePeople.length === 0
           && unnamedClusters.length === 0 && (
-          <div className="people-empty" style={{
-            gridColumn: '1 / -1',
-            borderRadius: 'var(--radius-3)',
-            border: '1px dashed var(--border-color)',
-            color: 'var(--text-muted)',
-            display: 'grid',
-            placeItems: 'center',
-            textAlign: 'center',
-          }}>
-            <span style={{ display: 'grid', justifyItems: 'center', gap: 'var(--space-4)' }}>
+          <div className={`people-empty ${styles.overviewEmpty}`}>
+            <span className={styles.emptyMessage}>
               <Users size={34} />
               {t('photos.empty.noPeople')}
             </span>
@@ -1166,23 +1030,10 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
       </div>
 
       {(loading || busy) && (
-        <span className="people-busy-badge"
+        <span className={`people-busy-badge ${styles.busyIndicator}`}
           aria-label={busy
             ? t('photos.peopleWorkspace.overview.moving')
             : t('common.loading')}
-          style={{
-            position: 'absolute',
-            top: 8,
-            width: 30,
-            height: 30,
-            borderRadius: 'var(--radius-pill)',
-            display: 'grid',
-            placeItems: 'center',
-            color: 'var(--text-muted)',
-            background: 'color-mix(in srgb, var(--surface-color) 82%, transparent)',
-            border: '1px solid var(--border-color)',
-            zIndex: 3,
-          }}
         >
           <Loader2 size={15} className="animate-spin" />
         </span>
@@ -1190,7 +1041,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
 
       {openGroup && (
         <div
-          className="modal-backdrop modal-backdrop--center"
+          className={`modal-backdrop modal-backdrop--center ${styles.folderBackdrop}`}
           role="dialog"
           aria-modal="true"
           aria-label={openGroup.name}
@@ -1199,72 +1050,34 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
               returnToPeopleList();
             }
           }}
-          style={{ padding: 'var(--space-6)', '--backdrop-blur': '10px' }}
         >
           <div
             ref={folderDialogRef}
-            className="modal-sheet"
-            style={{ width: '100%', maxWidth: '720px', maxHeight: '90vh', background: 'linear-gradient(180deg, var(--sheet-top), var(--sheet-bottom))', border: dragVisual?.outsideFolder ? '1px solid var(--accent-primary)' : '1px solid var(--border-color)', transform: dragVisual?.outsideFolder ? 'scale(0.99)' : 'scale(1)', transition: 'border var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard)' }}
+            className={`modal-sheet ${styles.folderSheet}`}
+            style={{ border: dragVisual?.outsideFolder ? '1px solid var(--accent-primary)' : '1px solid var(--border-color)', transform: dragVisual?.outsideFolder ? 'scale(0.99)' : 'scale(1)' }}
           >
-            <div className="people-sheet-header" style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 'var(--space-5)',
-              borderBottom: '1px solid var(--border-color)',
-              background: 'var(--surface-color)',
-              color: 'var(--text-primary)',
-            }}>
-              <div style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 'var(--space-5)',
-                minWidth: 0,
-                flex: '1 1 auto',
-              }}>
+            <div className={`people-sheet-header ${styles.folderHeader}`}>
+              <div className={styles.folderHeaderMain}>
                 <button
                   type="button"
                   onClick={() => !busy && returnToPeopleList()}
                   disabled={busy}
                   aria-label={t('photos.peopleWorkspace.groups.back')}
                   title={t('photos.peopleWorkspace.groups.back')}
+                  className={styles.backButton}
                   style={{
-                    width: 32,
-                    height: 32,
-                    padding: 0,
-                    borderRadius: 'var(--radius-2)',
-                    border: '1px solid var(--border-color)',
-                    display: 'grid',
-                    placeItems: 'center',
-                    flex: '0 0 auto',
-                    background: 'var(--surface-hover)',
-                    color: 'var(--text-secondary)',
                     cursor: busy ? 'default' : 'pointer',
                     opacity: busy ? 0.5 : 1,
                   }}
                 >
                   <ArrowLeft size={18} />
                 </button>
-                <span style={{
-                  width: 36,
-                  height: 36,
-                  borderRadius: 'var(--radius-2)',
-                  display: 'grid',
-                  placeItems: 'center',
-                  flex: '0 0 auto',
-                  color: 'var(--text-on-accent)',
-                  background: 'var(--accent-solid)',
-                }}>
+                <span className={styles.folderIcon}>
                   <Folder size={18} />
                 </span>
-                <div style={{ minWidth: 0, flex: '1 1 auto' }}>
+                <div className={styles.folderTitleBlock}>
                   {renamingGroupId === openGroup.id ? (
-                    <div style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 'var(--space-3)',
-                      maxWidth: '420px',
-                    }}>
+                    <div className={styles.renameRow}>
                       <input
                         type="text"
                         value={groupNameDraft}
@@ -1287,20 +1100,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                           }
                         }}
                         disabled={busy}
-                        style={{
-                          width: '100%',
-                          minWidth: 0,
-                          height: 32,
-                          padding: '0 var(--space-4)',
-                          borderRadius: 'var(--radius-2)',
-                          border: '1px solid var(--accent-primary)',
-                          // no-outline: autoFocus edit field that exists only while editing; the caret is the mark
-                          outline: 'none',
-                          color: 'var(--text-primary)',
-                          background: 'var(--surface-active)',
-                          fontSize: 'var(--text-4)',
-                          fontWeight: 'var(--weight-bold)',
-                        }}
+                        className={styles.renameInput}
                       />
                       <button
                         type="button"
@@ -1308,19 +1108,10 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                         disabled={busy || !groupNameDraft.trim()}
                         aria-label={t('common.save')}
                         title={t('common.save')}
+                        className={styles.renameSaveButton}
                         style={{
-                          width: 30,
-                          height: 30,
-                          padding: 0,
-                          borderRadius: 'var(--radius-2)',
-                          border: '1px solid var(--border-color)',
-                          display: 'grid',
-                          placeItems: 'center',
-                          color: 'var(--text-on-accent)',
-                          background: 'var(--accent-solid)',
                           cursor: busy || !groupNameDraft.trim() ? 'default' : 'pointer',
                           opacity: busy || !groupNameDraft.trim() ? 0.5 : 1,
-                          flex: '0 0 auto',
                         }}
                       >
                         <Check size={15} />
@@ -1331,36 +1122,17 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                         disabled={busy}
                         aria-label={t('common.cancel')}
                         title={t('common.cancel')}
+                        className={styles.renameCancelButton}
                         style={{
-                          width: 30,
-                          height: 30,
-                          padding: 0,
-                          borderRadius: 'var(--radius-2)',
-                          border: '1px solid var(--border-color)',
-                          display: 'grid',
-                          placeItems: 'center',
-                          color: 'var(--text-secondary)',
-                          background: 'var(--surface-hover)',
                           cursor: busy ? 'default' : 'pointer',
-                          flex: '0 0 auto',
                         }}
                       >
                         <X size={15} />
                       </button>
                     </div>
                   ) : (
-                    <div style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 'var(--space-3)',
-                      minWidth: 0,
-                    }}>
-                      <h3 className="ui-text-ellipsis" style={{
-                        margin: 0,
-                        color: 'var(--text-primary)',
-                        fontSize: 'var(--text-4)',
-                        fontWeight: 'var(--weight-bold)',
-}}>
+                    <div className={styles.folderTitleRow}>
+                      <h3 className={`ui-text-ellipsis ${styles.folderTitle}`}>
                         {openGroup.name}
                       </h3>
                       {canEdit && (
@@ -1370,18 +1142,9 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                           disabled={busy}
                           aria-label={t('common.rename')}
                           title={t('common.rename')}
+                          className={styles.renameButton}
                           style={{
-                            width: 27,
-                            height: 27,
-                            padding: 0,
-                            borderRadius: 'var(--radius-2)',
-                            border: 'none',
-                            display: 'grid',
-                            placeItems: 'center',
-                            color: 'var(--text-secondary)',
-                            background: 'transparent',
                             cursor: busy ? 'default' : 'pointer',
-                            flex: '0 0 auto',
                           }}
                         >
                           <Pencil size={14} />
@@ -1389,24 +1152,14 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                       )}
                     </div>
                   )}
-                  <span style={{
-                    display: 'block',
-                    marginTop: 'var(--space-1)',
-                    color: 'var(--text-secondary)',
-                    fontSize: 'var(--text-2)',
-                  }}>
+                  <span className={styles.folderMemberCount}>
                     {t('photos.peopleWorkspace.groups.memberCount', {
                       count: openGroupMembers.length,
                     })}
                   </span>
                 </div>
               </div>
-              <div style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 'var(--space-3)',
-                flex: '0 0 auto',
-              }}>
+              <div className={styles.folderActions}>
                 {canEdit && (
                   <button
                     type="button"
@@ -1414,21 +1167,10 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                     disabled={busy}
                     aria-label={t('common.delete')}
                     title={t('common.delete')}
+                    className={styles.folderDeleteButton}
                     style={{
-                      height: 32,
-                      padding: '0 var(--space-4)',
-                      borderRadius: 'var(--radius-2)',
-                      border: '1px solid var(--danger-border)',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: 'var(--space-2)',
-                      background: 'var(--danger-soft)',
-                      color: 'var(--danger)',
                       cursor: busy ? 'default' : 'pointer',
                       opacity: busy ? 0.5 : 1,
-                      fontSize: 'var(--text-2)',
-                      fontWeight: 'var(--weight-bold)',
                     }}
                   >
                     <Trash2 size={16} />
@@ -1441,15 +1183,8 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                   disabled={busy}
                   aria-label={t('common.close')}
                   title={t('common.close')}
+                  className={styles.closeButton}
                   style={{
-                    width: 32,
-                    height: 32,
-                    padding: 0,
-                    border: 'none',
-                    display: 'grid',
-                    placeItems: 'center',
-                    background: 'transparent',
-                    color: 'var(--text-secondary)',
                     cursor: busy ? 'default' : 'pointer',
                     opacity: busy ? 0.5 : 1,
                   }}
@@ -1459,26 +1194,15 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
               </div>
             </div>
 
-            <div className="people-group-body"
-              style={{
-                overflowY: 'auto',
-              }}
+            <div className={`people-group-body ${styles.folderBody}`}
             >
               {openGroupMembers.length > 0 ? (
-                <div className="people-member-grid" style={{
-                  display: 'grid',
-                  alignItems: 'start',
-                }}>
+                <div className={`people-member-grid ${styles.folderMemberGrid}`}>
                   {openGroupMembers.map((person) => renderPersonTile(person, openGroup.id))}
                 </div>
               ) : (
-                <div className="people-member-empty" style={{
-                  display: 'grid',
-                  placeItems: 'center',
-                  color: 'var(--text-secondary)',
-                  textAlign: 'center',
-                }}>
-                  <span style={{ display: 'grid', justifyItems: 'center', gap: 'var(--space-4)' }}>
+                <div className={`people-member-empty ${styles.folderEmpty}`}>
+                  <span className={styles.emptyMessage}>
                     <Folder size={42} />
                     {t('photos.peopleWorkspace.overview.emptyFolder')}
                   </span>
@@ -1487,21 +1211,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
             </div>
           </div>
           {dragVisual?.outsideFolder && (
-            <div style={{
-              position: 'fixed',
-              left: '50%',
-              bottom: 28,
-              transform: 'translateX(-50%)',
-              padding: 'var(--space-4) var(--space-5)',
-              borderRadius: 'var(--radius-2)',
-              color: 'var(--on-solid)',
-              background: 'var(--accent-solid)',
-              border: '1px solid var(--border-strong)',
-              boxShadow: 'var(--shadow-lg)',
-              fontSize: 'var(--text-2)',
-              fontWeight: 'var(--weight-bold)',
-              pointerEvents: 'none',
-            }}>
+            <div className={styles.releaseOutsideHint}>
               {t('photos.peopleWorkspace.overview.releaseOutside')}
             </div>
           )}
@@ -1510,7 +1220,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
 
       {openGroup && deleteConfirmOpen && (
         <div
-          className="modal-backdrop modal-backdrop--center"
+          className={`modal-backdrop modal-backdrop--center ${styles.deleteConfirmBackdrop}`}
           role="alertdialog"
           aria-modal="true"
           aria-labelledby="people-group-delete-title"
@@ -1520,50 +1230,24 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
               setDeleteConfirmOpen(false);
             }
           }}
-          style={{ zIndex: 'var(--z-overlay-stacked)', padding: 'var(--space-7)', '--backdrop-blur': '8px' }}
         >
           <div
-            className="modal-content people-dialog-card"
-            style={{ width: '100%', maxWidth: '420px' }}
+            className={`modal-content people-dialog-card ${styles.deleteConfirmCard}`}
           >
-            <div style={{
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: 'var(--space-6)',
-              textAlign: 'center',
-            }}>
-              <span style={{
-                width: 52,
-                height: 52,
-                borderRadius: 'var(--radius-4)',
-                display: 'grid',
-                placeItems: 'center',
-                color: 'var(--danger)',
-                background: 'var(--danger-soft)',
-                border: '1px solid var(--danger-border)',
-              }}>
+            <div className={styles.deleteConfirmBody}>
+              <span className={styles.deleteConfirmIcon}>
                 <Trash2 size={24} />
               </span>
               <div>
                 <h3
                   id="people-group-delete-title"
-                  style={{
-                    margin: 0,
-                    fontSize: 'var(--text-5)',
-                    fontWeight: 'var(--weight-bold)',
-                  }}
+                  className={styles.deleteConfirmTitle}
                 >
                   {t('photos.peopleWorkspace.groups.deleteTitle')}
                 </h3>
                 <p
                   id="people-group-delete-description"
-                  style={{
-                    margin: 'var(--space-4) 0 0',
-                    color: 'var(--text-secondary)',
-                    fontSize: 'var(--text-3)',
-                    lineHeight: 'var(--leading-loose)',
-                  }}
+                  className={styles.deleteConfirmText}
                 >
                   {t(
                     'photos.peopleWorkspace.groups.deleteConfirm',
@@ -1571,22 +1255,13 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                   )}
                 </p>
               </div>
-              <div style={{
-                display: 'flex',
-                gap: 'var(--space-4)',
-                width: '100%',
-                marginTop: 'var(--space-2)',
-              }}>
+              <div className={styles.deleteConfirmActions}>
                 <button
                   type="button"
-                  className="ui-secondary-action"
+                  className={`ui-secondary-action ${styles.deleteConfirmCancel}`}
                   autoFocus
                   onClick={() => setDeleteConfirmOpen(false)}
                   disabled={busy}
-                  style={{
-                    flex: 1,
-                    padding: 'var(--space-4) var(--space-5)',
-                  }}
                 >
                   {t('common.cancel')}
                 </button>
@@ -1594,23 +1269,10 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                   type="button"
                   onClick={() => void deleteOpenGroup()}
                   disabled={busy}
+                  className={styles.deleteConfirmButton}
                   style={{
-                    flex: 1,
-                    minHeight: 40,
-                    padding: 'var(--space-4) var(--space-5)',
-                    borderRadius: 'var(--radius-2)',
-                    border: '1px solid var(--danger-border)',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 'var(--space-3)',
-                    color: 'var(--on-solid)',
-                    background: 'var(--danger-solid)',
-                    boxShadow: '0 6px 18px var(--danger-border)',
                     cursor: busy ? 'default' : 'pointer',
                     opacity: busy ? 0.6 : 1,
-                    fontSize: 'var(--text-3)',
-                    fontWeight: 'var(--weight-bold)',
                   }}
                 >
                   {busy
@@ -1625,24 +1287,11 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
       )}
 
       {dragVisual && (
-        <div className="people-drag-ghost"
+        <div className={`people-drag-ghost ${styles.dragGhost}`}
           aria-hidden="true"
           style={{
-            position: 'fixed',
             left: dragVisual.x,
             top: dragVisual.y,
-            padding: 'var(--space-4)',
-            borderRadius: 'var(--radius-3)',
-            border: '1px solid var(--accent-primary)',
-            background: 'var(--panel-strong)',
-            boxShadow: 'var(--shadow-lg)',
-            color: 'var(--text-primary)',
-            pointerEvents: 'none',
-            zIndex: 'var(--z-overlay)',
-            transform: 'translate(-50%, -62%) scale(1.02)',
-            display: 'grid',
-            justifyItems: 'center',
-            gap: 'var(--space-2)',
           }}
         >
           {renderFaceAvatar(
@@ -1650,13 +1299,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
             visiblePersonName(dragVisual.person),
             isMobile ? 48 : 58,
           )}
-          <span className="ui-text-ellipsis" style={{
-            width: '100%',
-            minHeight: '12px',
-            fontSize: 'var(--text-1)',
-            fontWeight: 'var(--weight-bold)',
-            textAlign: 'center',
-}}>
+          <span className={`ui-text-ellipsis ${styles.dragGhostName}`}>
             {dragVisual.person.is_unnamed ? '\u00a0' : dragVisual.person.display_name}
           </span>
         </div>
@@ -1838,30 +1481,20 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
     const selected = group.id === selectedGroupId;
     return (
       <div key={`${Array.from(path).join('-')}-${group.id}`}>
-        <div style={{ position: 'relative', paddingLeft: `${depth * 18}px` }}>
+        <div className={styles.treeNodeIndent} style={{ paddingLeft: `${depth * 18}px` }}>
           {depth > 0 && (
-            <span style={{
-              position: 'absolute',
+            <span className={styles.treeConnector} style={{
               left: `${(depth * 18) - 10}px`,
-              top: 0,
-              bottom: 0,
-              width: 12,
-              borderLeft: '1px solid color-mix(in srgb, var(--text-muted) 30%, transparent)',
-              borderBottom: '1px solid color-mix(in srgb, var(--text-muted) 30%, transparent)',
-              borderBottomLeftRadius: 'var(--radius-2)',
-              pointerEvents: 'none',
             }} />
           )}
-          <div style={{ display: 'flex', gap: 'var(--space-2)', alignItems: 'stretch', marginBottom: 'var(--space-2)' }}>
+          <div className={styles.treeNodeRow}>
             <button
               type="button"
               onClick={() => children.length > 0 && toggleExpanded(group.id)}
               disabled={children.length === 0}
               aria-label={isExpanded ? 'Collapse' : 'Expand'}
+              className={styles.expandToggle}
               style={{
-                width: 28,
-                border: 'none',
-                background: 'transparent',
                 color: children.length ? 'var(--text-muted)' : 'transparent',
                 cursor: children.length ? 'pointer' : 'default',
               }}
@@ -1871,33 +1504,19 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
             <button
               type="button"
               onClick={() => setSelectedGroupId(group.id)}
+              className={styles.treeNodeButton}
               style={{
-                minWidth: 0,
-                flex: 1,
-                padding: 'var(--space-4)',
                 borderRadius: 'var(--radius-2)',
                 border: selected ? '1px solid var(--accent-border)' : '1px solid transparent',
                 background: selected ? 'var(--accent-soft)' : 'var(--surface-hover)',
-                color: 'var(--text-primary)',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 'var(--space-4)',
-                textAlign: 'left',
               }}
             >
-              <span style={{
-                width: 9,
-                height: 30,
-                borderRadius: 'var(--radius-1)',
-                background: 'var(--accent-primary)',
-                flex: '0 0 auto',
-              }} />
-              <span style={{ minWidth: 0, flex: 1 }}>
-                <strong className="ui-text-ellipsis" style={{ display: 'block', fontSize: 'var(--text-2)' }}>
+              <span className={styles.treeNodeMarker} />
+              <span className={styles.treeNodeText}>
+                <strong className={`ui-text-ellipsis ${styles.treeNodeName}`}>
                   {group.name}
                 </strong>
-                <span style={{ display: 'block', fontSize: 'var(--text-1)', color: 'var(--text-muted)', marginTop: 'var(--space-1)' }}>
+                <span className={styles.treeNodeMeta}>
                   {t('photos.peopleWorkspace.groups.memberCount', { count: group.members.length })}
                   {group.parent_group_ids.length > 1
                     ? ` · ${t('photos.peopleWorkspace.groups.multiParent', { count: group.parent_group_ids.length })}`
@@ -1921,31 +1540,25 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
   }
 
   return (
-    <div className="people-groups-layout"
-      style={{
-        display: 'grid',
-        gap: 'var(--space-5)',
-        alignItems: 'start',
-      }}
+    <div className={`people-groups-layout ${styles.relationshipsLayout}`}
     >
       <section style={{ ...panelStyle, padding: 'var(--space-5)', minWidth: 0 }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-4)', marginBottom: 'var(--space-5)' }}>
+        <div className={styles.structureHeader}>
           <div>
-            <strong style={{ display: 'block', fontSize: 'var(--text-3)' }}>
+            <strong className={styles.structureTitle}>
               {t('photos.peopleWorkspace.groups.structure')}
             </strong>
-            <span style={{ display: 'block', fontSize: 'var(--text-1)', color: 'var(--text-muted)', marginTop: 'var(--space-1)' }}>
+            <span className={styles.structureHint}>
               {t('photos.peopleWorkspace.groups.structureHint')}
             </span>
           </div>
           {canEdit && (
             <button
               type="button"
-              className="ui-primary-action"
+              className={`ui-primary-action ${styles.addRootButton}`}
               onClick={() => void createGroup()}
               disabled={saving}
               title={t('photos.peopleWorkspace.groups.addRoot')}
-              style={{ padding: 'var(--space-4)' }}
             >
               {saving ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />}
             </button>
@@ -1956,19 +1569,12 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
           <button
             type="button"
             onClick={() => canEdit && void createGroup()}
+            className={styles.emptyTreeButton}
             style={{
-              width: '100%',
-              minHeight: 180,
-              borderRadius: 'var(--radius-3)',
-              border: '1px dashed var(--border-color)',
-              background: 'var(--surface-hover)',
-              color: 'var(--text-muted)',
               cursor: canEdit ? 'pointer' : 'default',
-              display: 'grid',
-              placeItems: 'center',
             }}
           >
-            <span style={{ display: 'grid', justifyItems: 'center', gap: 'var(--space-4)' }}>
+            <span className={styles.emptyMessage}>
               <FolderTree size={32} />
               {t('photos.peopleWorkspace.groups.empty')}
             </span>
@@ -1980,8 +1586,8 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
         )}
 
         {people.length > 0 && (
-          <div style={{ marginTop: 'var(--space-5)', paddingTop: 'var(--space-4)', borderTop: '1px solid var(--border-color)' }}>
-            <span style={{ fontSize: 'var(--text-1)', color: 'var(--text-muted)' }}>
+          <div className={styles.unassignedFooter}>
+            <span className={styles.unassignedCount}>
               {t('photos.peopleWorkspace.groups.unassigned')}
               {' · '}
               {people.filter((person) => !assignedPersonIds.has(person.id)).length}
@@ -1992,33 +1598,32 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
 
       <section style={{ ...panelStyle, padding: 'var(--pad-card)', minWidth: 0 }}>
         {!selectedGroup ? (
-          <div style={{ minHeight: 300, display: 'grid', placeItems: 'center', color: 'var(--text-muted)' }}>
-            <span style={{ display: 'grid', justifyItems: 'center', gap: 'var(--space-4)', textAlign: 'center' }}>
+          <div className={styles.detailPlaceholder}>
+            <span className={styles.detailPlaceholderMessage}>
               <GitBranch size={34} />
               {t('photos.peopleWorkspace.groups.select')}
             </span>
           </div>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-4)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', minWidth: 0 }}>
-                <span style={{ width: 12, height: 42, borderRadius: 'var(--radius-2)', background: 'var(--accent-primary)', flex: '0 0 auto' }} />
-                <div style={{ minWidth: 0 }}>
-                  <strong className="ui-text-ellipsis" style={{ display: 'block' }}>{selectedGroup.name}</strong>
-                  <span style={{ fontSize: 'var(--text-1)', color: 'var(--text-muted)' }}>
+          <div className={styles.detailForm}>
+            <div className={styles.detailHeader}>
+              <div className={styles.detailHeading}>
+                <span className={styles.detailMarker} />
+                <div className={styles.detailTitleBlock}>
+                  <strong className={`ui-text-ellipsis ${styles.detailName}`}>{selectedGroup.name}</strong>
+                  <span className={styles.detailMeta}>
                     ID {selectedGroup.id} · {selectedGroup.child_group_ids.length} {t('photos.peopleWorkspace.groups.children')}
                   </span>
                 </div>
               </div>
               {canEdit && (
-                <div style={{ display: 'flex', gap: 'var(--space-3)' }}>
+                <div className={styles.detailActions}>
                   <button
                     type="button"
-                    className="ui-secondary-action"
+                    className={`ui-secondary-action ${styles.addChildButton}`}
                     onClick={() => void createGroup(selectedGroup.id)}
                     disabled={saving}
                     title={t('photos.peopleWorkspace.groups.addChild')}
-                    style={{ padding: 'var(--space-4)' }}
                   >
                     <Plus size={15} />
                     {!isMobile && t('photos.peopleWorkspace.groups.child')}
@@ -2028,14 +1633,7 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
                     onClick={() => void deleteGroup()}
                     disabled={saving}
                     title={t('common.delete')}
-                    style={{
-                      padding: 'var(--space-4)',
-                      borderRadius: 'var(--radius-2)',
-                      border: '1px solid var(--danger-border)',
-                      background: 'var(--danger-soft)',
-                      color: 'var(--danger)',
-                      cursor: 'pointer',
-                    }}
+                    className={styles.deleteGroupButton}
                   >
                     <Trash2 size={15} />
                   </button>
@@ -2051,18 +1649,17 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
             <label>
               <span style={labelStyle}>{t('photos.peopleWorkspace.groups.description')}</span>
               <textarea
-                className="glass-input"
+                className={`glass-input ${styles.descriptionInput}`}
                 rows={2}
                 value={description}
                 onChange={(event) => setDescription(event.target.value)}
                 disabled={!canEdit}
-                style={{ resize: 'vertical' }}
               />
             </label>
 
             <div>
               <span style={labelStyle}>{t('photos.peopleWorkspace.groups.parents')}</span>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-3)' }}>
+              <div className={styles.parentList}>
                 {groups.filter((group) => group.id !== selectedGroup.id).map((group) => {
                   const disabled = descendantIds.has(group.id);
                   const checked = parentIds.includes(group.id);
@@ -2073,24 +1670,23 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
                       onClick={() => !disabled && canEdit && toggleParent(group.id)}
                       disabled={disabled || !canEdit}
                       aria-pressed={checked}
+                      className={styles.parentChip}
                       style={{
-                        padding: 'var(--space-3) var(--space-4)',
                         borderRadius: 'var(--radius-pill)',
                         border: checked ? '1px solid var(--accent-border)' : '1px solid var(--border-color)',
                         background: checked ? 'var(--accent-soft)' : 'var(--surface-hover)',
                         color: disabled ? 'var(--text-muted)' : 'var(--text-primary)',
                         cursor: disabled ? 'not-allowed' : 'pointer',
-                        fontSize: 'var(--text-2)',
                         opacity: disabled ? 0.45 : 1,
                       }}
                     >
-                      {checked && <Check size={11} style={{ marginRight: 'var(--space-2)', verticalAlign: '-2px' }} />}
+                      {checked && <Check size={11} className={styles.parentChipCheck} />}
                       {group.name}
                     </button>
                   );
                 })}
                 {groups.length <= 1 && (
-                  <span style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>
+                  <span className={styles.noParentsNote}>
                     {t('photos.peopleWorkspace.groups.noParents')}
                   </span>
                 )}
@@ -2099,28 +1695,22 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
 
             <div>
               <span style={labelStyle}>{t('photos.peopleWorkspace.groups.members')}</span>
-              <div className="people-group-members-grid" style={{
-                display: 'grid',
-                gap: 'var(--space-3)',
-                maxHeight: 300,
-                overflowY: 'auto',
-                paddingRight: 'var(--space-1)',
-              }}>
+              <div className={`people-group-members-grid ${styles.memberList}`}>
                 {people.map((person) => {
                   const member = members.includes(person.id);
                   return (
                     <div
                       key={person.id}
+                      className={styles.memberCard}
                       style={{
                         borderRadius: 'var(--radius-2)',
                         border: member ? '1px solid var(--accent-border)' : '1px solid var(--border-color)',
                         background: member ? 'var(--accent-soft)' : 'var(--surface-hover)',
-                        padding: 'var(--space-4)',
                       }}
                     >
-                      <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', cursor: canEdit ? 'pointer' : 'default' }}>
+                      <label className={styles.memberLabel} style={{ cursor: canEdit ? 'pointer' : 'default' }}>
                         <input type="checkbox" checked={member} onChange={() => toggleMember(person.id)} disabled={!canEdit} />
-                        <span className="ui-text-ellipsis" style={{ minWidth: 0, fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)' }}>
+                        <span className={`ui-text-ellipsis ${styles.memberName}`}>
                           {person.is_unnamed ? '\u00a0' : person.display_name}
                         </span>
                       </label>
@@ -2133,10 +1723,9 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
             {canEdit && (
               <button
                 type="button"
-                className="ui-primary-action"
+                className={`ui-primary-action ${styles.saveButton}`}
                 onClick={() => void saveGroup()}
                 disabled={saving || !name.trim()}
-                style={{ alignSelf: 'flex-end' }}
               >
                 {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
                 {t('common.save')}
@@ -2289,39 +1878,27 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
   };
 
   return (
-    <div className="people-faces-layout"
-      style={{
-        display: 'grid',
-        gap: 'var(--space-5)',
-        alignItems: 'start',
-      }}
+    <div className={`people-faces-layout ${styles.faceOrganizerLayout}`}
     >
       <section style={{ ...panelStyle, padding: 'var(--space-5)', minWidth: 0 }}>
-        <strong style={{ display: 'block', fontSize: 'var(--text-3)' }}>
+        <strong className={styles.clustersTitle}>
           {t('photos.peopleWorkspace.faces.clusters')}
         </strong>
-        <span style={{ display: 'block', marginTop: 'var(--space-1)', marginBottom: 'var(--space-4)', fontSize: 'var(--text-1)', color: 'var(--text-muted)' }}>
+        <span className={styles.clustersHint}>
           {t('photos.peopleWorkspace.faces.clustersHint')}
         </span>
-        <div className="people-cluster-list" style={{ display: 'flex', gap: 'var(--space-3)' }}>
+        <div className={`people-cluster-list ${styles.clusterList}`}>
           {clusters.map((cluster) => {
             const active = cluster.id === activeClusterId;
             return (
-              <button className="people-cluster-item"
+              <button className={`people-cluster-item ${styles.clusterItem}`}
                 key={cluster.id}
                 type="button"
                 onClick={() => setActiveClusterId(cluster.id)}
                 style={{
-                  padding: 'var(--space-4)',
                   borderRadius: 'var(--radius-3)',
                   border: active ? '1px solid var(--accent-border)' : '1px solid var(--border-color)',
                   background: active ? 'var(--accent-soft)' : 'var(--surface-hover)',
-                  color: 'var(--text-primary)',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  gap: 'var(--space-4)',
-                  alignItems: 'center',
-                  textAlign: 'left',
                 }}
               >
                 <img
@@ -2329,19 +1906,19 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
                     ? `${apiBasePath}/faces/${cluster.representative_face_id}/thumbnail`
                     : ''}
                   alt=""
-                  style={{ width: 42, height: 42, borderRadius: 'var(--radius-3)', objectFit: 'cover', background: 'var(--surface-active)' }}
+                  className={styles.clusterThumb}
                 />
-                <span style={{ minWidth: 0, flex: 1 }}>
-                  <strong className="ui-text-ellipsis" style={{ display: 'block', fontSize: 'var(--text-2)' }}>
+                <span className={styles.clusterText}>
+                  <strong className={`ui-text-ellipsis ${styles.clusterName}`}>
                     {cluster.person_name || t('photos.peopleWorkspace.faces.unknown')}
                   </strong>
-                  <span style={{ display: 'block', marginTop: 'var(--space-1)', color: 'var(--text-muted)', fontSize: 'var(--text-1)' }}>
+                  <span className={styles.clusterMeta}>
                     {t('photos.peopleWorkspace.faces.faceCount', { count: cluster.face_count })}
                     {' · '}
                     #{cluster.id}
                   </span>
                 </span>
-                <ChevronRight size={14} style={{ color: 'var(--text-muted)' }} />
+                <ChevronRight size={14} className={styles.clusterChevron} />
               </button>
             );
           })}
@@ -2350,17 +1927,17 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
 
       <section style={{ ...panelStyle, padding: 'var(--pad-card)', minWidth: 0 }}>
         {!activeCluster ? (
-          <div style={{ minHeight: 300, display: 'grid', placeItems: 'center', color: 'var(--text-muted)' }}>
+          <div className={styles.facesEmpty}>
             {t('photos.peopleWorkspace.faces.empty')}
           </div>
         ) : (
           <>
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--space-4)', alignItems: 'center', flexWrap: 'wrap', marginBottom: 'var(--space-5)' }}>
+            <div className={styles.facesHeader}>
               <div>
-                <strong style={{ display: 'block' }}>
+                <strong className={styles.activeClusterName}>
                   {activeCluster.person_name || t('photos.peopleWorkspace.faces.unknown')}
                 </strong>
-                <span style={{ display: 'block', fontSize: 'var(--text-1)', color: 'var(--text-muted)', marginTop: 'var(--space-1)' }}>
+                <span className={styles.selectHint}>
                   {t('photos.peopleWorkspace.faces.selectHint')}
                 </span>
               </div>
@@ -2378,16 +1955,11 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
             </div>
 
             {loading ? (
-              <div style={{ minHeight: 250, display: 'grid', placeItems: 'center' }}>
+              <div className={styles.facesLoading}>
                 <Loader2 size={26} className="animate-spin" />
               </div>
             ) : (
-              <div className="people-face-grid" style={{
-                display: 'grid',
-                gap: 'var(--space-4)',
-                overflowY: 'auto',
-                padding: 'var(--space-1)',
-              }}>
+              <div className={`people-face-grid ${styles.faceGrid}`}>
                 {faces.map((item) => {
                   const selected = selectedFaceIds.has(item.face.id);
                   return (
@@ -2397,37 +1969,22 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
                       onClick={() => toggleFace(item.face.id)}
                       aria-pressed={selected}
                       title={item.asset.filename}
+                      className={styles.faceTile}
                       style={{
-                        position: 'relative',
-                        aspectRatio: '1',
-                        padding: 0,
                         borderRadius: 'var(--radius-3)',
-                        overflow: 'hidden',
                         border: selected ? '3px solid var(--accent-primary)' : '1px solid var(--border-color)',
-                        background: 'var(--surface-active)',
-                        cursor: 'pointer',
                       }}
                     >
                       <img
                         src={`${apiBasePath}/faces/${item.face.id}/thumbnail`}
                         alt={item.asset.filename}
                         loading="lazy"
-                        style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                        className={styles.faceThumb}
                       />
-                      <span style={{
-                        position: 'absolute',
-                        top: 6,
-                        right: 6,
-                        width: 21,
-                        height: 21,
-                        borderRadius: 'var(--radius-pill)',
-                        display: 'grid',
-                        placeItems: 'center',
+                      <span className={styles.faceCheck} style={{
                         // 顔サムネの上に乗るので未選択側は --on-media-*
                         // (--border-strong は light で暗い罫線になり、黒いプレートに沈む)。
                         background: selected ? 'var(--accent-solid)' : 'var(--on-media-plate)',
-                        border: '1px solid var(--on-media-border)',
-                        color: 'var(--on-solid)',
                       }}>
                         {selected && <Check size={13} />}
                       </span>
@@ -2437,31 +1994,14 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
               </div>
             )}
 
-            <div className="people-face-actions" style={{
-              marginTop: 'var(--space-5)',
-              paddingTop: 'var(--space-5)',
-              borderTop: '1px solid var(--border-color)',
-              display: 'grid',
-              gap: 'var(--space-4)',
-              alignItems: 'end',
-            }}>
+            <div className={`people-face-actions ${styles.faceActions}`}>
               <button
                 type="button"
                 onClick={() => void excludeSelected()}
                 disabled={selectedIds.length === 0 || busyAction !== null}
+                className={styles.excludeButton}
                 style={{
-                  minHeight: 42,
-                  padding: 'var(--space-4) var(--space-5)',
-                  borderRadius: 'var(--radius-2)',
-                  border: '1px solid var(--danger-border)',
-                  background: 'var(--danger-soft)',
-                  color: 'var(--danger)',
                   cursor: selectedIds.length ? 'pointer' : 'not-allowed',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 'var(--space-3)',
-                  fontWeight: 'var(--weight-bold)',
                 }}
               >
                 {busyAction === 'exclude' ? <Loader2 size={16} className="animate-spin" /> : <ShieldX size={16} />}
@@ -2470,7 +2010,7 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
 
               <div>
                 <span style={labelStyle}>{t('photos.peopleWorkspace.faces.assignExisting')}</span>
-                <div style={{ display: 'flex', gap: 'var(--space-3)' }}>
+                <div className={styles.fieldRow}>
                   <select
                     className="glass-input"
                     value={targetPersonId}
@@ -2485,11 +2025,10 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
                   </select>
                   <button
                     type="button"
-                    className="ui-primary-action"
+                    className={`ui-primary-action ${styles.fieldSubmit}`}
                     onClick={() => void assignSelected()}
                     disabled={selectedIds.length === 0 || targetPersonId === '' || busyAction !== null}
                     title={t('photos.peopleWorkspace.faces.move')}
-                    style={{ padding: 'var(--space-4) var(--space-5)' }}
                   >
                     {busyAction === 'assign' ? <Loader2 size={16} className="animate-spin" /> : <UserPlus size={16} />}
                   </button>
@@ -2498,7 +2037,7 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
 
               <div>
                 <span style={labelStyle}>{t('photos.peopleWorkspace.faces.createDifferent')}</span>
-                <div style={{ display: 'flex', gap: 'var(--space-3)' }}>
+                <div className={styles.fieldRow}>
                   <input
                     className="glass-input"
                     value={newPersonName}
@@ -2507,11 +2046,10 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
                   />
                   <button
                     type="button"
-                    className="ui-primary-action"
+                    className={`ui-primary-action ${styles.fieldSubmit}`}
                     onClick={() => void createPersonFromSelected()}
                     disabled={selectedIds.length === 0 || !newPersonName.trim() || busyAction !== null}
                     title={t('photos.peopleWorkspace.faces.create')}
-                    style={{ padding: 'var(--space-4) var(--space-5)' }}
                   >
                     {busyAction === 'create' ? <Loader2 size={16} className="animate-spin" /> : <Plus size={16} />}
                   </button>
@@ -2519,7 +2057,7 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
               </div>
             </div>
 
-            <div style={{ marginTop: 'var(--space-4)', fontSize: 'var(--text-1)', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
+            <div className={styles.reversibleHint}>
               <GitBranch size={12} />
               {t('photos.peopleWorkspace.faces.reversibleHint')}
             </div>

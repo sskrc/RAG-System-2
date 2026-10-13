@@ -1,6 +1,7 @@
 import React from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { X } from 'lucide-react';
+import styles from './PhotoSelectionToolbar.module.css';
 
 export interface PhotoSelectionToolbarAction {
   key: string;
@@ -44,47 +45,19 @@ const PhotoSelectionToolbar: React.FC<PhotoSelectionToolbarProps> = ({
         initial={{ y: 100, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         exit={{ y: 100, opacity: 0 }}
+        className={styles.toolbarDock}
         style={{
-          position: 'fixed',
-          bottom: 'calc(24px + env(safe-area-inset-bottom, 0px))',
           left: alignRight ? 'auto' : 0,
           right: alignRight ? '24px' : 0,
           margin: alignRight ? 0 : '0 auto',
-          maxWidth: 'calc(100vw - 24px)',
-          width: 'fit-content',
-          zIndex: 'var(--z-floating-toolbar)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
         }}
       >
         <div
-          className="glass"
-          style={{
-            width: '100%',
-            background: 'var(--panel-strong)',
-            backdropFilter: 'blur(20px)',
-            border: '1px solid var(--border-strong)',
-            borderRadius: 'var(--radius-5)',
-            padding: 'var(--space-4) var(--space-6)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 'var(--space-6)',
-            boxShadow: 'var(--shadow-lg)',
-          }}
+          className={`glass ${styles.toolbar}`}
         >
           <div
             aria-label={`${selectedCount}`}
-            style={{
-              paddingRight: 'var(--space-5)',
-              borderRight: '1px solid var(--border-color)',
-              fontSize: 'var(--text-2)',
-              fontWeight: 'var(--weight-bold)',
-              color: 'var(--accent-primary)',
-              display: 'flex',
-              alignItems: 'center',
-              height: '24px',
-            }}
+            className={styles.selectedCount}
           >
             {selectedCount}
           </div>
@@ -97,14 +70,9 @@ const PhotoSelectionToolbar: React.FC<PhotoSelectionToolbarProps> = ({
               disabled={action.disabled}
               title={action.label}
               aria-label={action.label}
+              className={styles.actionButton}
               style={{
-                background: 'transparent',
-                border: 'none',
                 color: action.disabled ? 'var(--text-muted)' : actionColor(action.tone),
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                padding: 'var(--space-3)',
                 cursor: action.disabled ? 'not-allowed' : 'pointer',
                 opacity: action.disabled ? 0.5 : 1,
               }}
@@ -113,23 +81,13 @@ const PhotoSelectionToolbar: React.FC<PhotoSelectionToolbarProps> = ({
             </button>
           ))}
 
-          <div style={{ marginLeft: 'var(--space-2)', paddingLeft: 'var(--space-5)', borderLeft: '1px solid var(--border-color)', height: '24px', display: 'flex', alignItems: 'center' }}>
+          <div className={styles.closeGroup}>
             <button
               type="button"
               onClick={onClose}
               title={closeLabel}
               aria-label={closeLabel}
-              style={{
-                background: 'var(--surface-hover)',
-                border: 'none',
-                color: 'var(--text-muted)',
-                padding: 'var(--space-3)',
-                borderRadius: '50%',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
+              className={styles.closeButton}
             >
               <X size={14} />
             </button>

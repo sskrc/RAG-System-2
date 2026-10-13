@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { User } from 'lucide-react';
 import { faceThumbnailUrlById } from './photoGallery';
 import { SmartThumbnailImage } from './PhotoThumbnails';
+import styles from './FaceThumbnailAvatar.module.css';
 
 /** A detected face, cropped to its bounding box, with an initials fallback. */
 const FaceThumbnailAvatar: React.FC<{
@@ -28,19 +29,11 @@ const FaceThumbnailAvatar: React.FC<{
   return (
     <span
       title={label}
+      className={styles.avatar}
       style={{
         width: cssSize,
         height: typeof size === 'number' ? cssSize : undefined,
-        aspectRatio: '1 / 1',
-        borderRadius: 'var(--radius-pill)',
-        overflow: 'hidden',
         flex: typeof size === 'number' ? `0 0 ${cssSize}` : '0 0 auto',
-        display: 'inline-flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        background: 'var(--surface-active)',
-        border: '1px solid var(--border-color)',
-        color: 'var(--text-muted)',
       }}
     >
       {failed || !faceId ? (
@@ -52,7 +45,7 @@ const FaceThumbnailAvatar: React.FC<{
           loading="eager"
           decoding="async"
           onError={() => setFailed(true)}
-          style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+          className={styles.faceImage}
         />
       ) : (
         <SmartThumbnailImage

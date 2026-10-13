@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import styles from './PhotoThumbnails.module.css';
 
 /**
  * The two thumbnail components the photo views share. Split from
@@ -39,33 +40,7 @@ export const VideoDurationBadge: React.FC<{
     <span
       title={`${label} · ${duration}`}
       aria-label={`${label} · ${duration}`}
-      style={{
-        position: 'absolute',
-        right: 6,
-        bottom: 6,
-        zIndex: 2,
-        maxWidth: 'calc(100% - 12px)',
-        padding: 'var(--space-1) var(--space-3)',
-        borderRadius: 'var(--radius-1)',
-        // Sits on the user's own frame, so the whole plate is `--on-media-*`:
-        // `--border-strong` inverts to a dark hairline that a near-black badge
-        // swallows, and `--text-primary` to near-black text on it.
-        // `--on-media-scrim` rather than `--on-media-plate` (0.5) because this
-        // plate is only as tall as the label and has to carry it over a bright
-        // frame; the scrim is the value that exists for keeping glyphs legible.
-        background: 'var(--on-media-scrim)',
-        border: '1px solid var(--on-media-border)',
-        boxShadow: 'var(--shadow-sm)',
-        color: 'var(--on-media-text)',
-        fontSize: 'var(--text-2)',
-        fontWeight: 'var(--weight-bold)',
-        fontVariantNumeric: 'tabular-nums',
-        lineHeight: 'var(--leading-tight)',
-        whiteSpace: 'nowrap',
-        overflow: 'hidden',
-        textOverflow: 'clip',
-        pointerEvents: 'none',
-      }}
+      className={styles.durationBadge}
     >
       {duration}
     </span>

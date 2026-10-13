@@ -54,6 +54,7 @@ import type { PhotoAssetDetail, PhotoPerson, SimilarityGroup, FaceCluster } from
 import { visiblePhotoPersonName } from './photoTypes';
 import { BREAKPOINT } from '../../theme/breakpoints';
 import { isImeComposing } from '../../utils/ime';
+import styles from './PhotoExplorer.module.css';
 
 type PhotoTab = 'timeline' | 'albums' | 'people' | 'search' | 'similar' | 'places';
 const PHOTO_TABS: readonly PhotoTab[] = ['timeline', 'albums', 'people', 'search', 'similar', 'places'];
@@ -704,23 +705,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
       return (
         <span
           title={t('photos.preview.generating')}
-          style={{
-            position: 'absolute',
-            right: 8,
-            top: 8,
-            width: 28,
-            height: 28,
-            borderRadius: 'var(--radius-1)',
-            // Both badges below sit on the thumbnail, so their plate, hairline
-            // and glyph come from the on-media family: --border-strong reads as
-            // a dark line on a near-black plate once the chrome goes light.
-            background: 'var(--on-media-plate)',
-            border: '1px solid var(--on-media-border)',
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            color: 'var(--on-media-text)',
-          }}
+          className={styles.previewBusyBadge}
         >
           <Loader2 size={15} className="animate-spin" />
         </span>
@@ -732,24 +717,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
         type="button"
         onClick={(event) => void regeneratePreview(asset, event)}
         title={asset.derivative_error || t('photos.preview.retry')}
-        style={{
-          position: 'absolute',
-          right: 8,
-          top: 8,
-          width: 28,
-          height: 28,
-          borderRadius: 'var(--radius-1)',
-          // A destructive plate over media. There is no on-media danger *fill*,
-          // so this takes the solid, which carries --on-solid in both themes;
-          // the ring stays on-media because the plate is red either way.
-          background: 'var(--danger-solid)',
-          border: '1px solid var(--on-media-border)',
-          display: 'inline-flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          color: 'var(--on-solid)',
-          cursor: 'pointer',
-        }}
+        className={styles.previewRetryButton}
       >
         <RefreshCw size={14} />
       </button>
@@ -1312,12 +1280,12 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
           string the sidebar's nav item already shows, and the summary wrapped
           to two lines at 360px, growing the header rather than informing. */}
       <div className="photo-title-row">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', minWidth: 0 }}>
+        <div className={styles.titleGroup}>
           <div>
-            <h2 style={{ fontSize: 'var(--text-page-title)', fontWeight: 'var(--weight-bold)', margin: 0, display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
+            <h2 className={styles.pageTitle}>
               <ImageIcon size={24} /> {t('sidebar.menu.photos')}
             </h2>
-            <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', marginTop: 'var(--space-2)' }}>
+            <div className={styles.summary}>
               {summaryText}
             </div>
           </div>
@@ -1347,7 +1315,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
       </div>
 
       {error && (
-        <div style={{ marginBottom: 'var(--space-5)', padding: 'var(--space-5)', borderRadius: 'var(--radius-2)', color: 'var(--danger)', background: 'var(--danger-soft)', border: '1px solid var(--danger-border)' }}>
+        <div className={styles.errorBanner}>
           {error}
         </div>
       )}
@@ -1379,26 +1347,15 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
           photoSelection.activateAsset(event, asset.id, () => openFullPreview(asset, items));
         }
       }}
+      className={styles.assetTile}
       style={{
-        padding: 0,
         border: selected ? '3px solid var(--accent-primary)' : 'none',
         borderRadius: 0,
-        overflow: 'hidden',
-        cursor: 'pointer',
-        // The floor the photo sits on, and the label color anything drawn over
-        // it inherits; neither follows the theme.
-        background: 'var(--media-ground)',
-        color: 'var(--on-media-text)',
-        textAlign: 'left',
-        aspectRatio: '1 / 1',
-        display: 'block',
-        minWidth: 0,
-        backdropFilter: 'none',
       }}
       title={asset.filename}
       aria-label={asset.filename}
     >
-      <div style={{ position: 'relative', width: '100%', height: '100%', background: 'var(--media-ground)', overflow: 'hidden', borderRadius: 0 }}>
+      <div className={styles.assetFrame}>
         <SmartThumbnailImage
           src={galleryThumbnailUrl(asset)}
           alt=""
@@ -1429,20 +1386,9 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
             and carries its own label color, so it stays. */}
         {photoSelectionMode && (
           <span
+            className={styles.selectionCheck}
             style={{
-              position: 'absolute',
-              top: 7,
-              right: 7,
-              zIndex: 5,
-              width: 24,
-              height: 24,
-              borderRadius: '50%',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
               background: selected ? 'var(--info-solid)' : 'var(--on-media-plate)',
-              border: '2px solid var(--on-media-border)',
-              color: 'var(--on-media-text)',
             }}
           >
             {selected && <Check size={15} strokeWidth={3} />}
@@ -1463,29 +1409,16 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
         key={person.id}
         type="button"
         onClick={() => openPersonView(person)}
-        className="glass"
+        className={`glass ${styles.candidateTile}`}
         aria-label={accessibleName}
         title={accessibleName}
-        style={{
-          minWidth: 0,
-          minHeight: '72px',
-          padding: 'var(--space-4)',
-          borderRadius: 'var(--radius-2)',
-          background: 'var(--surface-hover)',
-          color: 'var(--text-primary)',
-          cursor: 'pointer',
-          display: 'flex',
-          alignItems: 'center',
-          gap: 'var(--space-4)',
-          textAlign: 'left',
-        }}
       >
         <FaceThumbnailAvatar faceId={faceId} label={accessibleName} size={52} apiBasePath={apiBasePath} />
-        <span style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-          <span className="ui-text-ellipsis" style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)' }}>
+        <span className={styles.candidateText}>
+          <span className={`ui-text-ellipsis ${styles.candidateName}`}>
             {personName || '\u00a0'}
           </span>
-          <span className="ui-text-ellipsis" style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>
+          <span className={`ui-text-ellipsis ${styles.candidatePhotoCount}`}>
             {t('photos.personView.photosCount', { count: person.asset_count })}
           </span>
         </span>
@@ -1500,33 +1433,28 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     const isClusterView = activeFocusType === 'cluster';
     const activeSubjectId = isClusterView ? activeCluster?.id : activePerson.id;
     return (
-      <div style={{ height: '100%', overflow: 'hidden', color: 'var(--text-primary)', display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+      <div className={styles.personView}>
         {photoNavigationHeader}
 
-        <div className="photo-view-body" style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: '1fr', gap: 'var(--space-5)' }}>
-          <main className="photo-view-scroll ui-oscroll"
+        <div className={`photo-view-body ${styles.personViewBody}`}>
+          <main className={`photo-view-scroll ui-oscroll ${styles.personViewScroll}`}
             ref={galleryScrollRef}
-            style={{
-              overflowY: 'auto',
-              minWidth: 0,
-              touchAction: 'pan-y',
-            }}
           >
-            <section className="glass" style={{ borderRadius: 'var(--radius-2)', padding: 'var(--pad-card)', marginBottom: 'var(--space-5)' }}>
-              <div style={{ display: 'flex', gap: 'var(--space-5)', alignItems: 'center', minWidth: 0 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)', flexWrap: 'wrap' }}>
+            <section className={`glass ${styles.personCard}`}>
+              <div className={styles.identityRow}>
+                <div className={styles.identity}>
                   <FaceThumbnailAvatar
                     faceId={getPersonAvatarFaceId(activePerson)}
                     label={activePersonAccessibleName}
                     size={80}
                     apiBasePath={apiBasePath}
                   />
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', marginBottom: 'var(--space-4)' }}>
+                  <div className={styles.nameColumn}>
+                    <div className={styles.nameLabel}>
                       {t('photos.personView.name')}
                     </div>
                     {canEditPeople ? (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', minWidth: 0 }}>
+                      <div className={styles.nameEditor}>
                         <input
                           value={personNameDraft}
                           onChange={(e) => setPersonNameDraft(e.target.value)}
@@ -1540,12 +1468,11 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
                           className="glass-input"
                           placeholder={t('photos.placeholders.name')}
                         />
-                        <div style={{ display: 'flex', gap: 'var(--space-4)', alignItems: 'center', flexWrap: 'nowrap' }}>
+                        <div className={styles.nameActions}>
                           <button
                             onClick={openPersonMergeModal}
                             disabled={isClusterView ? people.length === 0 : people.length <= 1}
-                            className="ui-secondary-action"
-                            style={{ whiteSpace: 'nowrap', flex: '0 0 auto' }}
+                            className={`ui-secondary-action ${styles.nameActionButton}`}
                           >
                             <GitMerge size={16} />
                             {isClusterView
@@ -1555,8 +1482,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
                           <button
                             onClick={() => void savePersonName()}
                             disabled={personNameSaving || !personNameDraft.trim() || personNameDraft.trim() === activePerson.display_name.trim()}
-                            className="ui-primary-action"
-                            style={{ whiteSpace: 'nowrap', flex: '0 0 auto' }}
+                            className={`ui-primary-action ${styles.nameActionButton}`}
                           >
                             {personNameSaving ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />}
                             {t('common.save')}
@@ -1565,18 +1491,8 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
                       </div>
                     ) : (
                       <div
-                        className="glass"
+                        className={`glass ${styles.nameReadonly}`}
                         title={activePersonAccessibleName}
-                        style={{
-                          padding: 'var(--space-5)',
-                          borderRadius: 'var(--radius-3)',
-                          background: 'var(--surface-hover)',
-                          color: 'var(--text-primary)',
-                          fontSize: 'var(--text-3)',
-                          fontWeight: 'var(--weight-bold)',
-                          lineHeight: 'var(--leading-tight)',
-                          wordBreak: 'break-word',
-                        }}
                       >
                         {activePersonName || '\u00a0'}
                       </div>
@@ -1585,32 +1501,26 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
                 </div>
               </div>
 
-              <div style={{
-                display: 'flex',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-                gap: 'var(--space-3) var(--space-4)',
-                marginTop: 'var(--space-5)',
-              }}>
-                <div className="glass" style={{ borderRadius: 'var(--radius-2)', padding: 'var(--space-3) var(--space-4)', display: 'inline-flex', alignItems: 'baseline', gap: 'var(--space-2)' }}>
-                  <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-1)' }}>{t('photos.personView.photos')}</span>
-                  <strong style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)' }}>{activePerson.asset_count}</strong>
+              <div className={styles.personStats}>
+                <div className={`glass ${styles.statChip}`}>
+                  <span className={styles.statLabel}>{t('photos.personView.photos')}</span>
+                  <strong className={styles.statValue}>{activePerson.asset_count}</strong>
                 </div>
-                <div className="glass" style={{ borderRadius: 'var(--radius-2)', padding: 'var(--space-3) var(--space-4)', display: 'inline-flex', alignItems: 'baseline', gap: 'var(--space-2)' }}>
-                  <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-1)' }}>{t('photos.personView.clusters')}</span>
-                  <strong style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)' }}>{activePerson.cluster_ids.length}</strong>
+                <div className={`glass ${styles.statChip}`}>
+                  <span className={styles.statLabel}>{t('photos.personView.clusters')}</span>
+                  <strong className={styles.statValue}>{activePerson.cluster_ids.length}</strong>
                 </div>
-                <div className="glass" style={{ borderRadius: 'var(--radius-2)', padding: 'var(--space-3) var(--space-4)', display: 'inline-flex', alignItems: 'baseline', gap: 'var(--space-2)' }}>
-                  <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-1)' }}>ID</span>
-                  <strong style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)' }}>{activeSubjectId ?? '—'}</strong>
+                <div className={`glass ${styles.statChip}`}>
+                  <span className={styles.statLabel}>ID</span>
+                  <strong className={styles.statValue}>{activeSubjectId ?? '—'}</strong>
                 </div>
               </div>
             </section>
 
-            <section className="glass" style={{ borderRadius: 'var(--radius-2)', padding: 'var(--space-5)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-4)', marginBottom: 'var(--space-4)', flexWrap: 'wrap' }}>
-                <strong style={{ fontSize: 'var(--text-3)' }}>{t('photos.personView.photosTitle')}</strong>
-                <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>
+            <section className={`glass ${styles.personPhotos}`}>
+                <div className={styles.personPhotosHeader}>
+                <strong className={styles.personPhotosTitle}>{t('photos.personView.photosTitle')}</strong>
+                <span className={styles.personPhotosCount}>
                   {/* While pages remain, what is loaded is not the total. */}
                   {t('photos.personView.photosCount', {
                     count: personQuery.hasMore ? Math.max(activePerson.asset_count, personAssets.length) : personAssets.length,
@@ -1623,7 +1533,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
                 <EmptyState icon={<ImageIcon size={42} />} label={t('photos.personView.noPhotos')} />
               ) : (
                 <>
-                  <div className="photo-person-grid" style={{ display: 'grid', gridTemplateColumns: personGridColumns }}>
+                  <div className={`photo-person-grid ${styles.photoGrid}`} style={{ gridTemplateColumns: personGridColumns }}>
                     {personAssets.map((asset) => assetTile(asset, personAssets))}
                   </div>
                   <InfiniteScrollSentinel
@@ -1676,17 +1586,12 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
   }
 
   return (
-    <div style={{ height: '100%', overflow: 'hidden', color: 'var(--text-primary)', display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+    <div className={styles.galleryView}>
       {photoNavigationHeader}
 
-      <div className="photo-gallery-body" style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: '1fr', gap: 'var(--space-5)' }}>
-        <main className="photo-gallery-scroll ui-oscroll"
+      <div className={`photo-gallery-body ${styles.galleryBody}`}>
+        <main className={`photo-gallery-scroll ui-oscroll ${styles.galleryScroll}`}
           ref={galleryScrollRef}
-          style={{
-            overflowY: 'auto',
-            minWidth: 0,
-            touchAction: 'pan-y',
-          }}
         >
           {tab === 'search' && (
             <>
@@ -1704,15 +1609,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
               {searchDegraded.includes('clip') && (
                 <div
                   role="status"
-                  style={{
-                    marginBottom: 'var(--space-5)',
-                    padding: 'var(--space-4) var(--space-5)',
-                    borderRadius: 'var(--radius-2)',
-                    border: '1px solid var(--warning-border)',
-                    background: 'var(--warning-soft)',
-                    color: 'var(--text-primary)',
-                    fontSize: 'var(--text-2)',
-                  }}
+                  className={styles.degradedNotice}
                 >
                   {t('photos.search.degradedClip')}
                 </div>
@@ -1739,34 +1636,17 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
             ) : groupedAssets.length === 0 && !gallery.hasMore ? (
               <EmptyState icon={<CalendarDays size={42} />} label={t('photos.empty.noPhotos')} />
             ) : (
-              <div style={{ display: 'flex', flexDirection: 'column' }}>
+              <div className={styles.timeline}>
                 {groupedAssets.map(([label, items]) => (
                   <section key={label}>
-                    <div className="photo-gallery-bar"
-                      style={{
-                        position: 'sticky',
-                        // Stick 2px above the scrollport edge: sticky +
-                        // backdrop-filter rounds fractionally in Chromium and
-                        // otherwise leaves a slit where photos peek through.
-                        top: '-2px',
-                        zIndex: 30,
-                        display: 'flex',
-                        alignItems: 'baseline',
-                        gap: 'var(--space-4)',
-                        // Chrome, not on-media: the labels in this bar are
-                        // --text-primary / --text-muted, so the bar has to
-                        // invert with them even though photos scroll under it.
-                        background: 'var(--panel-strong)',
-                        backdropFilter: 'blur(10px)',
-                        WebkitBackdropFilter: 'blur(10px)',
-                      }}
+                    <div className={`photo-gallery-bar ${styles.dateBar}`}
                     >
-                      <span style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)' }}>{label}</span>
-                      <span style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>
+                      <span className={styles.dateLabel}>{label}</span>
+                      <span className={styles.dateCount}>
                         {t('photos.counts.items', { count: items.length })}
                       </span>
                     </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: photoGridColumns, gap: photoGridGap }}>
+                    <div className={styles.photoGrid} style={{ gridTemplateColumns: photoGridColumns, gap: photoGridGap }}>
                       {items.map((asset) => assetTile(asset, timelineAssets))}
                     </div>
                   </section>
@@ -1785,20 +1665,16 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
           )}
 
           {tab === 'search' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+            <div className={styles.searchResults}>
               {searchPeopleCandidates.length > 0 && (
-                <section className="glass" style={{ borderRadius: 'var(--radius-2)', padding: 'var(--space-5)' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-4)', marginBottom: 'var(--space-4)', flexWrap: 'wrap' }}>
-                    <strong style={{ fontSize: 'var(--text-3)' }}>{t('photos.search.peopleCandidates')}</strong>
-                    <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>
+                <section className={`glass ${styles.candidatesSection}`}>
+                  <div className={styles.candidatesHeader}>
+                    <strong className={styles.candidatesTitle}>{t('photos.search.peopleCandidates')}</strong>
+                    <span className={styles.candidatesCount}>
                       {t('photos.counts.items', { count: searchPeopleCandidates.length })}
                     </span>
                   </div>
-                  <div className="photo-candidate-grid"
-                    style={{
-                      display: 'grid',
-                      gap: 'var(--space-4)',
-                    }}
+                  <div className={`photo-candidate-grid ${styles.candidateGrid}`}
                   >
                     {searchPeopleCandidates.map(searchPersonCandidateTile)}
                   </div>
@@ -1808,7 +1684,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
                 <EmptyState icon={<Loader2 size={22} className="animate-spin" />} label={t('photos.loading.photos')} />
               ) : (
                 <>
-                  <div style={{ display: 'grid', gridTemplateColumns: photoGridColumns, gap: photoGridGap }}>
+                  <div className={styles.photoGrid} style={{ gridTemplateColumns: photoGridColumns, gap: photoGridGap }}>
                     {assets.map((asset) => assetTile(asset, assets))}
                   </div>
                   <InfiniteScrollSentinel
@@ -1849,15 +1725,15 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
           )}
 
           {tab === 'similar' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+            <div className={styles.similarGroups}>
               {similarGroups.map((group) => {
                 const groupAssets = group.items.map((item) => item.asset);
                 return (
-                  <section key={group.id} className="glass" style={{ borderRadius: 'var(--radius-2)', padding: 'var(--space-5)' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-4)', marginBottom: 'var(--space-4)' }}>
+                  <section key={group.id} className={`glass ${styles.similarGroup}`}>
+                    <div className={styles.similarGroupHeader}>
                       <div>
                         <strong>{translateSimilarityReason(group.reason)}</strong>
-                        <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)', marginLeft: 'var(--space-4)' }}>
+                        <span className={styles.similarScore}>
                           {typeof group.score === 'number' ? `${Math.round(group.score * 100)}%` : ''}
                         </span>
                       </div>
@@ -1867,7 +1743,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
                         </button>
                       )}
                     </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: photoGridColumns, gap: photoGridGap }}>
+                    <div className={styles.photoGrid} style={{ gridTemplateColumns: photoGridColumns, gap: photoGridGap }}>
                       {group.items.map((item) => assetTile(item.asset, groupAssets))}
                     </div>
                   </section>

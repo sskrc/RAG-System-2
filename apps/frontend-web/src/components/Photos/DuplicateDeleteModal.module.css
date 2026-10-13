@@ -1,0 +1,139 @@
+.backdrop {
+  --backdrop-blur: 10px;
+}
+
+.dialogLayer {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-overlay);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-6);
+  pointer-events: none;
+}
+
+.dialog {
+  pointer-events: auto;
+  width: 100%;
+  max-width: 1040px;
+  max-height: 90vh;
+  background: linear-gradient(180deg, var(--sheet-top), var(--sheet-bottom));
+  border-radius: var(--radius-4);
+  border: 1px solid var(--border-color);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.header {
+  border-bottom: 1px solid var(--border-color);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-5);
+}
+
+.titleText {
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+  font-size: var(--text-4);
+  font-weight: var(--weight-bold);
+  color: var(--text-primary);
+}
+
+.subtitle {
+  margin-top: var(--space-2);
+  color: var(--text-secondary);
+  font-size: var(--text-2);
+}
+
+.closeButton {
+  background: transparent;
+  border: none;
+  color: var(--text-secondary);
+  padding: var(--space-2);
+  flex: 0 0 auto;
+}
+
+.itemsPane {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.itemGrid {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.itemCard {
+  padding: var(--space-4);
+  color: var(--text-primary);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  text-align: left;
+  min-width: 0;
+}
+
+.thumbFrame {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  border-radius: var(--radius-1);
+  overflow: hidden;
+  background: var(--media-ground);
+}
+
+.thumbFallbackIcon {
+  color: var(--text-muted);
+}
+
+.keepCheck {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.itemInfo {
+  min-width: 0;
+}
+
+.itemFilename {
+  font-size: var(--text-2);
+  font-weight: var(--weight-bold);
+}
+
+.itemStatus {
+  margin-top: var(--space-1);
+  color: var(--text-secondary);
+  font-size: var(--text-2);
+}
+
+.footer {
+  border-top: 1px solid var(--border-color);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}
+
+.deleteCount {
+  color: var(--text-secondary);
+  font-size: var(--text-2);
+}
+
+.footerActions {
+  display: flex;
+  gap: var(--space-4);
+}

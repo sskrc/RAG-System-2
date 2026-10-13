@@ -11,6 +11,7 @@ import type { GpsBoundsValue } from './MapAreaPicker';
 import type { PhotoPerson } from './photoTypes';
 import { visiblePhotoPersonName } from './photoTypes';
 import type { PhotoMediaTypeFilter } from './photoGallery';
+import styles from './PhotoFilterBar.module.css';
 
 export interface PhotoCameraOption {
   key: string;
@@ -153,10 +154,10 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
   };
 
   return (
-    <section className="glass" style={{ position: 'relative', zIndex: 100, overflow: 'visible', padding: 'var(--space-5)', borderRadius: 'var(--radius-2)', marginBottom: 'var(--space-5)' }}>
-      <div className="photo-filter-grid" style={{ display: 'grid', gap: 'var(--space-4)', alignItems: 'center' }}>
-        <div style={{ position: 'relative' }}>
-          <Search size={16} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+    <section className={`glass ${styles.filterBar}`}>
+      <div className={`photo-filter-grid ${styles.filterGrid}`}>
+        <div className={styles.queryField}>
+          <Search size={16} className={styles.queryIcon} />
           {/* 入口は 1 つ。内容・人物・場所・画像内の文字を同じ 1 本のクエリで
               引く (トグルは 2026-09-20 に撤去)。 */}
           <input
@@ -166,94 +167,52 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
             placeholder={t('photos.searchPlaceholder')}
           />
         </div>
-        <div ref={personPickerRef} style={{ position: 'relative', minWidth: 0 }}>
+        <div ref={personPickerRef} className={styles.personPicker}>
           <button
             type="button"
-            className="glass-input"
+            className={`glass-input ${styles.personTrigger}`}
             onClick={() => setPersonPickerOpen((open) => !open)}
             aria-haspopup="listbox"
             aria-expanded={personPickerOpen}
-            style={{
-              minHeight: '43px',
-              padding: 'var(--space-3) var(--space-9) var(--space-3) var(--space-4)',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 'var(--space-4)',
-              cursor: 'pointer',
-              textAlign: 'left',
-              position: 'relative',
-            }}
           >
             {!singleSelectedPerson ? (
               <span
-                style={{
-                  width: 24,
-                  height: 24,
-                  borderRadius: 'var(--radius-pill)',
-                  flex: '0 0 24px',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  background: 'var(--surface-active)',
-                  color: 'var(--text-muted)',
-                }}
+                className={styles.personTriggerIcon}
               >
                 <Users size={14} />
               </span>
             ) : (
               <FaceThumbnailAvatar faceId={singleSelectedPerson.faceId} label={singleSelectedPerson.label} size={24} apiBasePath={apiBasePath} eager />
             )}
-            <span className="ui-text-ellipsis" style={{ minWidth: 0 }}>
+            <span className={`ui-text-ellipsis ${styles.personTriggerLabel}`}>
               {personFilterLabel}
             </span>
             <ChevronDown
               size={16}
+              className={styles.personTriggerChevron}
               style={{
-                position: 'absolute',
-                right: 10,
-                top: '50%',
                 transform: `translateY(-50%) rotate(${personPickerOpen ? 180 : 0}deg)`,
-                color: 'var(--text-muted)',
-                transition: 'transform var(--duration-base) var(--ease-standard)',
               }}
             />
           </button>
           {personPickerOpen && (
             <div
-              className="glass"
+              className={`glass ${styles.personMenu}`}
               role="listbox"
-              style={{
-                position: 'absolute',
-                left: 0,
-                right: 0,
-                top: 'calc(100% + 6px)',
-                zIndex: 130,
-                maxHeight: '280px',
-                overflowY: 'auto',
-                borderRadius: 'var(--radius-2)',
-                padding: 'var(--space-3)',
-                background: 'var(--panel-strong)',
-                boxShadow: 'var(--shadow-lg)',
-                backdropFilter: 'blur(18px)',
-              }}
             >
               {selectedPersonIds.length > 1 && (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-2)', padding: 'var(--space-1) var(--space-1) var(--space-3)' }}>
+                <div className={styles.matchModeToggle}>
                   {(['any', 'all'] as const).map((mode) => (
                     <button
                       key={mode}
                       type="button"
                       onClick={() => onChange({ personMatch: mode })}
                       aria-pressed={personMatch === mode}
+                      className={styles.matchModeButton}
                       style={{
-                        minHeight: '34px',
                         border: personMatch === mode ? '1px solid var(--accent-primary)' : '1px solid var(--border-color)',
                         borderRadius: 'var(--radius-1)',
                         background: personMatch === mode ? 'var(--info-soft)' : 'var(--surface-color)',
-                        color: 'var(--text-primary)',
-                        cursor: 'pointer',
-                        fontSize: 'var(--text-2)',
-                        fontWeight: 'var(--weight-bold)',
                       }}
                     >
                       {mode === 'any'
@@ -273,59 +232,36 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
                     type="button"
                     role="option"
                     aria-selected={selected}
-                    className={selected ? 'photo-picker-option is-selected' : 'photo-picker-option'}
+                    className={`${selected ? 'photo-picker-option is-selected' : 'photo-picker-option'} ${styles.personOption}`}
                     onClick={() => selectPersonFilter(option)}
-                    style={{
-                      width: '100%',
-                      minHeight: '40px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 'var(--space-4)',
-                      padding: 'var(--space-3) var(--space-4)',
-                      border: 'none',
-                      borderRadius: 'var(--radius-1)',
-                      color: 'var(--text-primary)',
-                      cursor: 'pointer',
-                      textAlign: 'left',
-                    }}
                   >
                     {option.kind === 'all' ? (
                       <span
-                        style={{
-                          width: 28,
-                          height: 28,
-                          borderRadius: 'var(--radius-pill)',
-                          flex: '0 0 28px',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          background: 'var(--surface-active)',
-                          color: 'var(--text-muted)',
-                        }}
+                        className={styles.anyPersonIcon}
                       >
                         <Users size={15} />
                       </span>
                     ) : (
                       <FaceThumbnailAvatar faceId={option.faceId} label={option.label} size={28} apiBasePath={apiBasePath} eager />
                     )}
-                    <span style={{ minWidth: 0, flex: 1 }}>
-                      <span className="ui-text-ellipsis" style={{ display: 'block', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)' }}>
+                    <span className={styles.personOptionText}>
+                      <span className={`ui-text-ellipsis ${styles.personOptionName}`}>
                         {option.label}
                       </span>
                       {option.count !== null && (
-                        <span style={{ display: 'block', marginTop: 'var(--space-1)', color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>
+                        <span className={styles.personOptionCount}>
                           {t('photos.personView.photosCount', { count: option.count })}
                         </span>
                       )}
                     </span>
-                    {selected && <Check size={14} style={{ flex: '0 0 auto', color: 'var(--accent-primary)' }} />}
+                    {selected && <Check size={14} className={styles.personOptionCheck} />}
                   </button>
                 );
               })}
             </div>
           )}
         </div>
-        <div style={{ position: 'relative', minWidth: 0 }}>
+        <div className={styles.cameraField}>
           <input
             {...cameraField.input}
             onChange={(e) => {
@@ -355,33 +291,11 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
           />
           {showCameraSuggestions && (
             <div
-              className="glass"
-              style={{
-                position: 'absolute',
-                left: 0,
-                right: 0,
-                top: 'calc(100% + 6px)',
-                zIndex: 120,
-                maxHeight: 'min(420px, 56vh)',
-                overflowY: 'auto',
-                borderRadius: 'var(--radius-2)',
-                padding: 'var(--space-3)',
-                background: 'var(--panel-strong)',
-                boxShadow: 'var(--shadow-lg)',
-                backdropFilter: 'blur(18px)',
-              }}
+              className={`glass ${styles.cameraSuggestions}`}
             >
               {cameraSuggestions.length === 0 ? (
                 <div
-                  style={{
-                    minHeight: '72px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    padding: 'var(--space-5)',
-                    color: 'var(--text-muted)',
-                    fontSize: 'var(--text-2)',
-                  }}
+                  className={styles.cameraEmpty}
                 >
                   {t('photos.empty.noCameraMatches')}
                 </div>
@@ -391,27 +305,14 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
                     <button
                       key={option.key}
                       type="button"
-                      className="photo-picker-option"
+                      className={`photo-picker-option ${styles.cameraOption}`}
                       onPointerDown={(event) => {
                         event.preventDefault();
                         selectCameraSuggestion(option);
                       }}
                       onClick={() => selectCameraSuggestion(option)}
-                      style={{
-                        width: '100%',
-                        minHeight: '44px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 'var(--space-4)',
-                        padding: 'var(--space-4)',
-                        border: 'none',
-                        borderRadius: 'var(--radius-2)',
-                        color: 'var(--text-primary)',
-                        cursor: 'pointer',
-                        textAlign: 'left',
-                      }}
                     >
-                      <span className="ui-text-ellipsis" style={{ minWidth: 0, flex: 1, fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)' }}>
+                      <span className={`ui-text-ellipsis ${styles.cameraOptionLabel}`}>
                         {option.label}
                       </span>
                     </button>
@@ -428,14 +329,8 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
           title={gpsBounds
             ? `${t('photos.mapFilter.active')} (${gpsBounds.min_lat.toFixed(2)}, ${gpsBounds.min_lon.toFixed(2)}) – (${gpsBounds.max_lat.toFixed(2)}, ${gpsBounds.max_lon.toFixed(2)})`
             : t('photos.mapFilter.button')}
-          className="glass-input"
+          className={`glass-input ${styles.mapButton}`}
           style={{
-            minHeight: '43px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 'var(--space-4)',
-            cursor: 'pointer',
-            textAlign: 'left',
             border: gpsBounds ? '1px solid var(--accent-primary)' : undefined,
             background: gpsBounds ? 'var(--accent-soft)' : undefined,
             color: gpsBounds ? 'var(--text-primary)' : 'var(--text-muted)',
@@ -443,8 +338,8 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
         >
           {/* 有効時はボタン自体が --accent-soft なので、その上に乗るラベル色を使う
               (--accent-primary は自分のティントの中では沈む)。無効時はボタンの色を継ぐ。 */}
-          <MapPin size={16} style={{ flex: '0 0 auto', color: gpsBounds ? 'var(--accent-on-soft)' : undefined }} />
-          <span className="ui-text-ellipsis" style={{ minWidth: 0 }}>
+          <MapPin size={16} className={styles.mapButtonIcon} style={{ color: gpsBounds ? 'var(--accent-on-soft)' : undefined }} />
+          <span className={`ui-text-ellipsis ${styles.mapButtonLabel}`}>
             {gpsBounds
               ? t('photos.mapFilter.active')
               : t('photos.mapFilter.placeholder')}
@@ -463,7 +358,7 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
           ]}
         />
         <PhotoDatePicker value={dateFrom} onChange={(value) => onChange({ dateFrom: value })} max={dateTo || undefined} placeholder={t('photos.dateFromPlaceholder')} ariaLabel={t('photos.dateFromPlaceholder')} />
-        <div style={{ display: 'flex', gap: 'var(--space-4)' }}>
+        <div className={styles.dateToRow}>
           <PhotoDatePicker value={dateTo} onChange={(value) => onChange({ dateTo: value })} min={dateFrom || undefined} placeholder={t('photos.dateToPlaceholder')} ariaLabel={t('photos.dateToPlaceholder')} />
           {(queryField.input.value || cameraDraft || gpsBounds || dateFrom || dateTo || selectedPersonIds.length > 0 || selectedClusterId || mediaType) && (
             <button
@@ -482,10 +377,9 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
                   mediaType: '',
                 });
               }}
-              className="glass"
+              className={`glass ${styles.clearButton}`}
               aria-label={t('photos.buttons.clearFilters')}
               title={t('photos.buttons.clearFilters')}
-              style={{ width: '42px', borderRadius: 'var(--radius-2)', color: 'var(--text-primary)', cursor: 'pointer' }}
             >
               <X size={16} />
             </button>

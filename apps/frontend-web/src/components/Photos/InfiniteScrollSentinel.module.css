@@ -1,0 +1,7 @@
+.sentinel {
+  min-height: 1px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+}

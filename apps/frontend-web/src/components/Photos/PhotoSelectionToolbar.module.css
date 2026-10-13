@@ -1,0 +1,64 @@
+.toolbarDock {
+  position: fixed;
+  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  max-width: calc(100vw - 24px);
+  width: fit-content;
+  z-index: var(--z-floating-toolbar);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.toolbar {
+  width: 100%;
+  background: var(--panel-strong);
+  backdrop-filter: blur(20px);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-5);
+  padding: var(--space-4) var(--space-6);
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  box-shadow: var(--shadow-lg);
+}
+
+.selectedCount {
+  padding-right: var(--space-5);
+  border-right: 1px solid var(--border-color);
+  font-size: var(--text-2);
+  font-weight: var(--weight-bold);
+  color: var(--accent-primary);
+  display: flex;
+  align-items: center;
+  height: 24px;
+}
+
+.actionButton {
+  background: transparent;
+  border: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-3);
+}
+
+.closeGroup {
+  margin-left: var(--space-2);
+  padding-left: var(--space-5);
+  border-left: 1px solid var(--border-color);
+  height: 24px;
+  display: flex;
+  align-items: center;
+}
+
+.closeButton {
+  background: var(--surface-hover);
+  border: none;
+  color: var(--text-muted);
+  padding: var(--space-3);
+  border-radius: 50%;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}

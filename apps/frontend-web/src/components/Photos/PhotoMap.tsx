@@ -3,6 +3,7 @@ import L from 'leaflet';
 import '../../vendor/leaflet.css';
 import { useExternalService, useExternalServices } from '../../config';
 import ExternalServiceUnavailable from '../common/ExternalServiceUnavailable';
+import styles from './PhotoMap.module.css';
 
 export interface PhotoGeoAsset {
   id: number;
@@ -271,7 +272,7 @@ const PhotoMap: React.FC<{
   }, [points]);
 
   return (
-    <div style={{ position: 'relative', width: '100%', height: '100%' }}>
+    <div className={styles.mapFrame}>
       <style>{PHOTO_MAP_STYLES}</style>
       <div ref={containerRef} className="photo-map-container" />
       {!tileService.isLoading && !tileService.available && (

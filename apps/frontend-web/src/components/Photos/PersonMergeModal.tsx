@@ -6,6 +6,7 @@ import { visiblePhotoPersonName } from './photoTypes';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { motion, AnimatePresence } from 'framer-motion';
+import styles from './PersonMergeModal.module.css';
 
 /** Picks another person to merge the current one into. */
 const PersonMergeModal: React.FC<{
@@ -62,73 +63,33 @@ const PersonMergeModal: React.FC<{
       {isOpen && currentPerson && (
         <>
           <div
-            className="modal-backdrop"
-            style={{ '--backdrop-blur': '10px' }}
+            className={`modal-backdrop ${styles.backdrop}`}
             onClick={onClose}
           />
           <div
-            style={{
-              position: 'fixed',
-              inset: 0,
-              zIndex: 'var(--z-overlay)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              padding: 'var(--space-6)',
-              pointerEvents: 'none',
-            }}
+            className={styles.dialogLayer}
           >
             <motion.div
               initial={{ opacity: 0, scale: 0.96, y: 18 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.96, y: 18 }}
               transition={{ duration: 0.18, ease: 'easeOut' }}
-              style={{
-                pointerEvents: 'auto',
-                width: '100%',
-                maxWidth: '980px',
-                maxHeight: '90vh',
-                background: 'linear-gradient(180deg, var(--sheet-top), var(--sheet-bottom))',
-                borderRadius: 'var(--radius-4)',
-                border: '1px solid var(--border-color)',
-                boxShadow: 'var(--shadow-lg)',
-                overflow: 'hidden',
-                display: 'flex',
-                flexDirection: 'column',
-              }}
+              className={styles.dialog}
             >
               <div
-                style={{
-                  padding: 'var(--space-7) var(--space-8)',
-                  borderBottom: '1px solid var(--border-color)',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  gap: 'var(--space-5)',
-                  background: 'var(--surface-color)',
-                }}
+                className={styles.header}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)', minWidth: 0 }}>
+                <div className={styles.titleGroup}>
                   <div
-                    style={{
-                      width: '36px',
-                      height: '36px',
-                      borderRadius: 'var(--radius-2)',
-                      background: 'linear-gradient(135deg, var(--accent-secondary), var(--info-solid))',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      color: 'var(--on-solid)',
-                      flex: '0 0 auto',
-                    }}
+                    className={styles.mergeIcon}
                   >
                     <GitMerge size={18} />
                   </div>
-                  <div style={{ minWidth: 0 }}>
-                    <h3 style={{ margin: 0, fontSize: 'var(--text-4)', fontWeight: 'var(--weight-bold)', color: 'var(--text-primary)' }}>
+                  <div className={styles.titleText}>
+                    <h3 className={styles.title}>
                       {t('photos.personView.mergeWindowTitle')}
                     </h3>
-                    <div className="ui-text-ellipsis" style={{ marginTop: 'var(--space-1)', fontSize: 'var(--text-2)', color: 'var(--text-secondary)' }}>
+                    <div className={`ui-text-ellipsis ${styles.subtitle}`}>
                       {t('photos.personView.mergeWindowSubtitle', {
                         name: currentPersonName || t('photos.unknown.face'),
                       })}
@@ -137,14 +98,7 @@ const PersonMergeModal: React.FC<{
                 </div>
                 <button
                   onClick={onClose}
-                  style={{
-                    background: 'transparent',
-                    border: 'none',
-                    color: 'var(--text-secondary)',
-                    cursor: 'pointer',
-                    padding: 'var(--space-2)',
-                    flex: '0 0 auto',
-                  }}
+                  className={styles.closeButton}
                   aria-label={t('common.close')}
                   title={t('common.close')}
                 >
@@ -152,40 +106,28 @@ const PersonMergeModal: React.FC<{
                 </button>
               </div>
 
-              <div style={{ padding: 'var(--space-7) var(--space-8) 0', borderBottom: '1px solid var(--border-color)' }}>
-                <div style={{ position: 'relative', marginBottom: 'var(--space-6)' }}>
-                  <Search size={16} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+              <div className={styles.searchSection}>
+                <div className={styles.searchField}>
+                  <Search size={16} className={styles.searchIcon} />
                   <input
                     value={search}
                     onChange={(e) => onSearchChange(e.target.value)}
-                    className="glass-input"
+                    className={`glass-input ${styles.searchInput}`}
                     placeholder={t('photos.personView.mergeSearch')}
-                    style={{ paddingLeft: 'var(--space-9)' }}
                   />
                 </div>
               </div>
 
-              <div style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: 'var(--space-6) var(--space-8) var(--space-8)' }}>
+              <div className={styles.candidatesPane}>
                 {candidates.length === 0 ? (
                   <div
-                    className="glass"
-                    style={{
-                      minHeight: '240px',
-                      borderRadius: 'var(--radius-3)',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: 'var(--space-4)',
-                      color: 'var(--text-secondary)',
-                      border: '1px dashed var(--border-color)',
-                    }}
+                    className={`glass ${styles.emptyState}`}
                   >
                     <Users size={32} />
                     <div>{t('photos.personView.mergeEmpty')}</div>
                   </div>
                 ) : (
-                  <div className="merge-card-grid" style={{ display: 'grid', gap: 'var(--space-5)' }}>
+                  <div className={`merge-card-grid ${styles.candidateGrid}`}>
                     {candidates.map((person) => {
                       const busy = busyTargetId === person.id;
                       const personName = visiblePhotoPersonName(person);
@@ -196,35 +138,26 @@ const PersonMergeModal: React.FC<{
                           type="button"
                           onClick={() => void onMerge(person)}
                           disabled={busyTargetId !== null}
+                          className={styles.candidateCard}
                           style={{
                             border: busy ? '1px solid var(--info-border)' : '1px solid var(--border-color)',
                             background: busy ? 'var(--info-soft)' : 'var(--surface-hover)',
                             borderRadius: 'var(--radius-4)',
-                            padding: 'var(--space-6) var(--space-5)',
                             cursor: busyTargetId !== null ? 'wait' : 'pointer',
-                            color: 'var(--text-primary)',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            gap: 'var(--space-4)',
-                            minHeight: '162px',
-                            transition: 'all var(--duration-base) var(--ease-standard)',
-                            textAlign: 'center',
                           }}
                           aria-label={accessibleName}
                           title={accessibleName}
                         >
                           <FaceThumbnailAvatar faceId={getAvatarFaceId(person)} label={accessibleName} size={72} apiBasePath={apiBasePath} />
-                          <div style={{ width: '100%', minWidth: 0 }}>
-                            <div className="ui-text-ellipsis" style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)', lineHeight: 'var(--leading-tight)' }}>
+                          <div className={styles.candidateInfo}>
+                            <div className={`ui-text-ellipsis ${styles.candidateName}`}>
                               {personName || '\u00a0'}
                             </div>
-                            <div style={{ marginTop: 'var(--space-2)', fontSize: 'var(--text-2)', color: 'var(--text-secondary)' }}>
+                            <div className={styles.candidateCount}>
                               {t('photos.personView.photosCount', { count: person.asset_count })}
                             </div>
                           </div>
-                          {busy && <Loader2 size={16} className="animate-spin" style={{ color: 'var(--text-secondary)' }} />}
+                          {busy && <Loader2 size={16} className={`animate-spin ${styles.busySpinner}`} />}
                         </button>
                       );
                     })}

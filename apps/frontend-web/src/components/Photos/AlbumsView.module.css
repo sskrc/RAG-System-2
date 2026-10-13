@@ -1,0 +1,324 @@
+.cover {
+  width: 100%;
+  min-height: 0;
+  background: var(--media-ground);
+  overflow: hidden;
+  position: relative;
+}
+
+.pickerBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-over-viewer);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-6);
+  background: var(--overlay-scrim);
+}
+
+.pickerDialog {
+  width: min(520px, 100%);
+  max-height: min(720px, 90vh);
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-3);
+  overflow: hidden;
+}
+
+.pickerHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-5);
+  padding: var(--space-6);
+  border-bottom: 1px solid var(--border-color);
+}
+
+.pickerTitle {
+  font-size: var(--text-4);
+}
+
+.pickerSelectedCount {
+  color: var(--text-muted);
+  font-size: var(--text-2);
+  margin-top: var(--space-1);
+}
+
+.pickerCreateRow {
+  padding: var(--space-5);
+  display: flex;
+  gap: var(--space-4);
+  border-bottom: 1px solid var(--border-color);
+}
+
+.pickerNewTitle {
+  flex: 1;
+}
+
+.pickerError {
+  margin: var(--space-5) var(--space-5) 0;
+  color: var(--danger);
+  font-size: var(--text-3);
+}
+
+.pickerList {
+  overflow-y: auto;
+  padding: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.pickerLoading {
+  padding: var(--space-8);
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.pickerAlbumRow {
+  display: grid;
+  grid-template-columns: 58px 1fr auto;
+  gap: var(--space-5);
+  align-items: center;
+  padding: var(--space-4);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-2);
+  background: var(--surface-color);
+  color: var(--text-primary);
+  cursor: pointer;
+  text-align: left;
+}
+
+.pickerCover {
+  width: 58px;
+  height: 58px;
+  border-radius: var(--radius-1);
+  overflow: hidden;
+}
+
+.pickerAlbumText {
+  min-width: 0;
+}
+
+.albumTitle {
+  display: block;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  line-height: var(--leading-tight);
+}
+
+.pickerItemCount {
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}
+
+.pickerEmpty {
+  padding: var(--space-8);
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.detailView {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.errorBanner {
+  color: var(--danger);
+  padding: var(--space-4) var(--space-5);
+  background: var(--danger-soft);
+  border-radius: var(--radius-2);
+}
+
+.pageLoading {
+  padding: var(--space-11);
+  text-align: center;
+}
+
+.detailCard {
+  display: grid;
+  align-items: stretch;
+  border-radius: var(--radius-2);
+  min-width: 0;
+}
+
+.detailCover {
+  width: 100%;
+  align-self: center;
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+  border-radius: var(--radius-2);
+}
+
+.editForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.editActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-4);
+  margin-top: auto;
+  flex-wrap: wrap;
+}
+
+.detailInfo {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.detailTitle {
+  margin: 0;
+  font-size: var(--text-page-title);
+  line-height: var(--leading-tight);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.detailItemCount {
+  margin-top: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-3);
+}
+
+.detailDescription {
+  margin: var(--space-4) 0 0;
+  color: var(--text-muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  line-height: var(--leading-normal);
+}
+
+.detailActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-4);
+  margin-top: auto;
+  padding-top: var(--space-4);
+  flex-wrap: wrap;
+}
+
+.photoGrid {
+  display: grid;
+}
+
+.photoTile {
+  position: relative;
+  padding: 0;
+  overflow: hidden;
+  cursor: pointer;
+  background: var(--media-ground);
+  aspect-ratio: 1 / 1;
+}
+
+.selectionCheck {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid var(--on-media-border);
+  color: var(--on-media-text);
+}
+
+.noPhotos {
+  padding: var(--space-11) var(--space-6);
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.noPhotosIcon {
+  margin-bottom: var(--space-4);
+}
+
+.loadMoreButton {
+  align-self: center;
+}
+
+.listView {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.listHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-5);
+}
+
+.listTitle {
+  margin: 0;
+}
+
+.albumCount {
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}
+
+.createForm {
+  padding: var(--space-5);
+  border-radius: var(--radius-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.createActions {
+  display: flex;
+  gap: var(--space-4);
+}
+
+.albumGrid {
+  display: grid;
+}
+
+.albumTile {
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--radius-2);
+  border: 1px solid var(--border-color);
+  background: var(--surface-color);
+  color: var(--text-primary);
+  cursor: pointer;
+  text-align: left;
+}
+
+.tileCover {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+}
+
+.tileCaption {
+  display: block;
+  min-width: 0;
+}
+
+.tileItemCount {
+  color: var(--text-muted);
+  font-size: var(--text-2);
+  display: block;
+  margin-top: var(--space-1);
+}
+
+.noAlbums {
+  padding: var(--space-11) var(--space-6);
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.noAlbumsIcon {
+  margin-bottom: var(--space-5);
+}

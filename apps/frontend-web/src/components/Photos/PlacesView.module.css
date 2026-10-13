@@ -1,0 +1,197 @@
+.emptyState {
+  min-height: 240px;
+  border-radius: var(--radius-2);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  gap: var(--space-4);
+}
+
+.assetTile {
+  position: relative;
+  padding: 0;
+  overflow: hidden;
+  cursor: pointer;
+  /* 写真が載る床とその上のラベル。テーマで反転させない */
+  /* (明テーマの --text-primary はほぼ黒で、写真の上では読めない)。 */
+  background: var(--media-ground);
+  color: var(--on-media-text);
+  text-align: left;
+  aspect-ratio: 1 / 1;
+  display: block;
+  min-width: 0;
+}
+
+.assetTileCheck {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  z-index: 5;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid var(--on-media-border);
+  color: var(--on-media-text);
+}
+
+.errorBanner {
+  margin-bottom: var(--space-5);
+  padding: var(--space-5);
+  border-radius: var(--radius-2);
+  color: var(--danger);
+  background: var(--danger-soft);
+  border: 1px solid var(--danger-border);
+}
+
+.selectionView {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.selectionHeader {
+  min-width: 0;
+}
+
+.selectionTitle {
+  font-size: var(--text-4);
+  font-weight: var(--weight-bold);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.selectionTitleIcon {
+  flex: 0 0 auto;
+}
+
+.selectionCount {
+  font-size: var(--text-2);
+  color: var(--text-muted);
+  margin-top: var(--space-1);
+}
+
+.assetGrid {
+  display: grid;
+}
+
+.loadMoreRow {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-4) 0;
+}
+
+.overviewView {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.mapSection {
+  overflow: hidden;
+  position: relative;
+}
+
+.geoCountBadge {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 1000;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-pill);
+  /* 地図の上に浮く枚数バッジ。中身は枠線もラベルも */
+  /* クロームのトークンなので、下地もクローム側で揃える。 */
+  background: var(--panel-strong);
+  border: 1px solid var(--border-color);
+  color: var(--text-primary);
+  font-size: var(--text-2);
+  font-weight: var(--weight-bold);
+  pointer-events: none;
+}
+
+.placesHeader {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin: var(--space-1) var(--space-1) var(--space-4);
+  flex-wrap: wrap;
+}
+
+.placesTitle {
+  font-size: var(--text-3);
+}
+
+.placesCount {
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}
+
+.groupingToggle {
+  margin-left: auto;
+  display: flex;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-color);
+  background: var(--surface-hover);
+}
+
+.groupingOption {
+  padding: var(--space-1) var(--space-4);
+  border-radius: var(--radius-pill);
+  border: none;
+  cursor: pointer;
+  font-size: var(--text-2);
+  font-weight: var(--weight-bold);
+  white-space: nowrap;
+}
+
+.placeCardGrid {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.placeCard {
+  position: relative;
+  padding: 0;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-2);
+  overflow: hidden;
+  cursor: pointer;
+  background: var(--media-ground);
+  color: var(--on-media-text);
+  text-align: left;
+  aspect-ratio: 4 / 3;
+  min-width: 0;
+  display: block;
+}
+
+.placeCaption {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: var(--space-7) var(--space-4) var(--space-4);
+  /* カバー写真を暗くして地名を読ませるスクリム */
+  background: linear-gradient(180deg, transparent 0%, var(--on-media-scrim) 78%);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.placeLabel {
+  font-size: var(--text-3);
+  font-weight: var(--weight-bold);
+}
+
+.placeMeta {
+  font-size: var(--text-2);
+  color: var(--on-media-text-muted);
+}

@@ -1,0 +1,163 @@
+.backdrop {
+  --backdrop-blur: 10px;
+}
+
+.dialogLayer {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-overlay);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-6);
+  pointer-events: none;
+}
+
+.dialog {
+  pointer-events: auto;
+  width: 100%;
+  max-width: 980px;
+  max-height: 90vh;
+  background: linear-gradient(180deg, var(--sheet-top), var(--sheet-bottom));
+  border-radius: var(--radius-4);
+  border: 1px solid var(--border-color);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.header {
+  padding: var(--space-7) var(--space-8);
+  border-bottom: 1px solid var(--border-color);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-5);
+  background: var(--surface-color);
+}
+
+.titleGroup {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+.mergeIcon {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-2);
+  background: linear-gradient(135deg, var(--accent-secondary), var(--info-solid));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--on-solid);
+  flex: 0 0 auto;
+}
+
+.titleText {
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+  font-size: var(--text-4);
+  font-weight: var(--weight-bold);
+  color: var(--text-primary);
+}
+
+.subtitle {
+  margin-top: var(--space-1);
+  font-size: var(--text-2);
+  color: var(--text-secondary);
+}
+
+.closeButton {
+  background: transparent;
+  border: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+  padding: var(--space-2);
+  flex: 0 0 auto;
+}
+
+.searchSection {
+  padding: var(--space-7) var(--space-8) 0;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.searchField {
+  position: relative;
+  margin-bottom: var(--space-6);
+}
+
+.searchIcon {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-muted);
+}
+
+.searchInput {
+  padding-left: var(--space-9);
+}
+
+.candidatesPane {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-6) var(--space-8) var(--space-8);
+}
+
+.emptyState {
+  min-height: 240px;
+  border-radius: var(--radius-3);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  color: var(--text-secondary);
+  border: 1px dashed var(--border-color);
+}
+
+.candidateGrid {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.candidateCard {
+  padding: var(--space-6) var(--space-5);
+  color: var(--text-primary);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  min-height: 162px;
+  transition: all var(--duration-base) var(--ease-standard);
+  text-align: center;
+}
+
+.candidateInfo {
+  width: 100%;
+  min-width: 0;
+}
+
+.candidateName {
+  font-size: var(--text-3);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-tight);
+}
+
+.candidateCount {
+  margin-top: var(--space-2);
+  font-size: var(--text-2);
+  color: var(--text-secondary);
+}
+
+.busySpinner {
+  color: var(--text-secondary);
+}

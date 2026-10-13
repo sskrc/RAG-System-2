@@ -1,0 +1,900 @@
+.workspace {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+.workspaceError {
+  padding: var(--space-5);
+  border-radius: var(--radius-2);
+  color: var(--danger);
+  background: var(--danger-soft);
+  border: 1px solid var(--danger-border);
+}
+
+.personTile {
+  width: 100%;
+  min-width: 0;
+  padding: var(--space-3) var(--space-2) var(--space-4);
+  color: var(--text-primary);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  user-select: none;
+  -webkit-user-select: none;
+  transition: transform var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
+  position: relative;
+}
+
+.dropFolderBadge {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-3);
+  display: grid;
+  place-items: center;
+  color: var(--text-on-accent);
+  background: var(--accent-solid);
+  border: 3px solid var(--surface-color);
+  box-shadow: var(--shadow-md);
+  transform: translate(-50%, -65%);
+  z-index: 2;
+  pointer-events: none;
+}
+
+.personName {
+  width: 100%;
+  min-height: 15px;
+  color: var(--text-primary);
+  font-size: var(--text-2);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-tight);
+  pointer-events: none;
+}
+
+.groupTile {
+  width: 100%;
+  min-width: 0;
+  padding: var(--space-3) var(--space-2) var(--space-4);
+  color: var(--text-primary);
+  text-align: center;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  transition: transform var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard);
+}
+
+.groupCover {
+  aspect-ratio: 1 / 1;
+  padding: 11%;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 5%;
+  align-items: center;
+  justify-items: center;
+  overflow: hidden;
+  box-shadow: var(--shadow-md);
+  pointer-events: none;
+}
+
+.groupCoverFace {
+  width: 100%;
+  min-width: 0;
+  aspect-ratio: 1 / 1;
+}
+
+.groupCoverIcon {
+  grid-column: 1 / -1;
+  grid-row: 1 / -1;
+}
+
+.groupName {
+  width: 100%;
+  color: var(--text-primary);
+  font-size: var(--text-2);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-tight);
+  pointer-events: none;
+}
+
+.groupMemberCount {
+  margin-top: -4px;
+  color: var(--text-muted);
+  font-size: var(--text-1);
+  pointer-events: none;
+}
+
+.overview {
+  min-width: 0;
+  position: relative;
+}
+
+.notice {
+  margin-bottom: var(--space-4);
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-2);
+  /* 三者そろってアクセントのティント組。--accent-on-soft は */
+  /* 「そのティントの上に乗るラベル」で、白混ぜだと light で */
+  /* 淡いインディゴ同士になって読めなくなる。 */
+  color: var(--accent-on-soft);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  font-size: var(--text-2);
+  font-weight: var(--weight-bold);
+}
+
+.overviewGrid {
+  display: grid;
+  gap: var(--space-5) var(--space-4);
+  align-items: start;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+
+.clusterNameSpacer {
+  width: 100%;
+  min-height: 15px;
+  color: var(--text-primary);
+  font-size: var(--text-2);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-tight);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.overviewEmpty {
+  grid-column: 1 / -1;
+  border-radius: var(--radius-3);
+  border: 1px dashed var(--border-color);
+  color: var(--text-muted);
+  display: grid;
+  place-items: center;
+  text-align: center;
+}
+
+.emptyMessage {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-4);
+}
+
+.busyIndicator {
+  position: absolute;
+  top: 8px;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-pill);
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+  background: color-mix(in srgb, var(--surface-color) 82%, transparent);
+  border: 1px solid var(--border-color);
+  z-index: 3;
+}
+
+.folderBackdrop {
+  padding: var(--space-6);
+  --backdrop-blur: 10px;
+}
+
+.folderSheet {
+  width: 100%;
+  max-width: 720px;
+  max-height: 90vh;
+  background: linear-gradient(180deg, var(--sheet-top), var(--sheet-bottom));
+  transition: border var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
+}
+
+.folderHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-5);
+  border-bottom: 1px solid var(--border-color);
+  background: var(--surface-color);
+  color: var(--text-primary);
+}
+
+.folderHeaderMain {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.backButton {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: var(--radius-2);
+  border: 1px solid var(--border-color);
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  background: var(--surface-hover);
+  color: var(--text-secondary);
+}
+
+.folderIcon {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-2);
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  color: var(--text-on-accent);
+  background: var(--accent-solid);
+}
+
+.folderTitleBlock {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.renameRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  max-width: 420px;
+}
+
+.renameInput {
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-2);
+  border: 1px solid var(--accent-primary);
+  /* no-outline: autoFocus edit field that exists only while editing; the caret is the mark */
+  outline: none;
+  color: var(--text-primary);
+  background: var(--surface-active);
+  font-size: var(--text-4);
+  font-weight: var(--weight-bold);
+}
+
+.renameSaveButton {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: var(--radius-2);
+  border: 1px solid var(--border-color);
+  display: grid;
+  place-items: center;
+  color: var(--text-on-accent);
+  background: var(--accent-solid);
+  flex: 0 0 auto;
+}
+
+.renameCancelButton {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: var(--radius-2);
+  border: 1px solid var(--border-color);
+  display: grid;
+  place-items: center;
+  color: var(--text-secondary);
+  background: var(--surface-hover);
+  flex: 0 0 auto;
+}
+
+.folderTitleRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.folderTitle {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--text-4);
+  font-weight: var(--weight-bold);
+}
+
+.renameButton {
+  width: 27px;
+  height: 27px;
+  padding: 0;
+  border-radius: var(--radius-2);
+  border: none;
+  display: grid;
+  place-items: center;
+  color: var(--text-secondary);
+  background: transparent;
+  flex: 0 0 auto;
+}
+
+.folderMemberCount {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--text-secondary);
+  font-size: var(--text-2);
+}
+
+.folderActions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex: 0 0 auto;
+}
+
+.folderDeleteButton {
+  height: 32px;
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-2);
+  border: 1px solid var(--danger-border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: var(--text-2);
+  font-weight: var(--weight-bold);
+}
+
+.closeButton {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.folderBody {
+  overflow-y: auto;
+}
+
+.folderMemberGrid {
+  display: grid;
+  align-items: start;
+}
+
+.folderEmpty {
+  display: grid;
+  place-items: center;
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+.releaseOutsideHint {
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  transform: translateX(-50%);
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-2);
+  color: var(--on-solid);
+  background: var(--accent-solid);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-lg);
+  font-size: var(--text-2);
+  font-weight: var(--weight-bold);
+  pointer-events: none;
+}
+
+.deleteConfirmBackdrop {
+  z-index: var(--z-overlay-stacked);
+  padding: var(--space-7);
+  --backdrop-blur: 8px;
+}
+
+.deleteConfirmCard {
+  width: 100%;
+  max-width: 420px;
+}
+
+.deleteConfirmBody {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-6);
+  text-align: center;
+}
+
+.deleteConfirmIcon {
+  width: 52px;
+  height: 52px;
+  border-radius: var(--radius-4);
+  display: grid;
+  place-items: center;
+  color: var(--danger);
+  background: var(--danger-soft);
+  border: 1px solid var(--danger-border);
+}
+
+.deleteConfirmTitle {
+  margin: 0;
+  font-size: var(--text-5);
+  font-weight: var(--weight-bold);
+}
+
+.deleteConfirmText {
+  margin: var(--space-4) 0 0;
+  color: var(--text-secondary);
+  font-size: var(--text-3);
+  line-height: var(--leading-loose);
+}
+
+.deleteConfirmActions {
+  display: flex;
+  gap: var(--space-4);
+  width: 100%;
+  margin-top: var(--space-2);
+}
+
+.deleteConfirmCancel {
+  flex: 1;
+  padding: var(--space-4) var(--space-5);
+}
+
+.deleteConfirmButton {
+  flex: 1;
+  min-height: 40px;
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-2);
+  border: 1px solid var(--danger-border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  color: var(--on-solid);
+  background: var(--danger-solid);
+  box-shadow: 0 6px 18px var(--danger-border);
+  font-size: var(--text-3);
+  font-weight: var(--weight-bold);
+}
+
+.dragGhost {
+  position: fixed;
+  padding: var(--space-4);
+  border-radius: var(--radius-3);
+  border: 1px solid var(--accent-primary);
+  background: var(--panel-strong);
+  box-shadow: var(--shadow-lg);
+  color: var(--text-primary);
+  pointer-events: none;
+  z-index: var(--z-overlay);
+  transform: translate(-50%, -62%) scale(1.02);
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+}
+
+.dragGhostName {
+  width: 100%;
+  min-height: 12px;
+  font-size: var(--text-1);
+  font-weight: var(--weight-bold);
+  text-align: center;
+}
+
+.treeNodeIndent {
+  position: relative;
+}
+
+.treeConnector {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 12px;
+  border-left: 1px solid color-mix(in srgb, var(--text-muted) 30%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--text-muted) 30%, transparent);
+  border-bottom-left-radius: var(--radius-2);
+  pointer-events: none;
+}
+
+.treeNodeRow {
+  display: flex;
+  gap: var(--space-2);
+  align-items: stretch;
+  margin-bottom: var(--space-2);
+}
+
+.expandToggle {
+  width: 28px;
+  border: none;
+  background: transparent;
+}
+
+.treeNodeButton {
+  min-width: 0;
+  flex: 1;
+  padding: var(--space-4);
+  color: var(--text-primary);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  text-align: left;
+}
+
+.treeNodeMarker {
+  width: 9px;
+  height: 30px;
+  border-radius: var(--radius-1);
+  background: var(--accent-primary);
+  flex: 0 0 auto;
+}
+
+.treeNodeText {
+  min-width: 0;
+  flex: 1;
+}
+
+.treeNodeName {
+  display: block;
+  font-size: var(--text-2);
+}
+
+.treeNodeMeta {
+  display: block;
+  font-size: var(--text-1);
+  color: var(--text-muted);
+  margin-top: var(--space-1);
+}
+
+.relationshipsLayout {
+  display: grid;
+  gap: var(--space-5);
+  align-items: start;
+}
+
+.structureHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: var(--space-5);
+}
+
+.structureTitle {
+  display: block;
+  font-size: var(--text-3);
+}
+
+.structureHint {
+  display: block;
+  font-size: var(--text-1);
+  color: var(--text-muted);
+  margin-top: var(--space-1);
+}
+
+.addRootButton {
+  padding: var(--space-4);
+}
+
+.emptyTreeButton {
+  width: 100%;
+  min-height: 180px;
+  border-radius: var(--radius-3);
+  border: 1px dashed var(--border-color);
+  background: var(--surface-hover);
+  color: var(--text-muted);
+  display: grid;
+  place-items: center;
+}
+
+.unassignedFooter {
+  margin-top: var(--space-5);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border-color);
+}
+
+.unassignedCount {
+  font-size: var(--text-1);
+  color: var(--text-muted);
+}
+
+.detailPlaceholder {
+  min-height: 300px;
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+}
+
+.detailPlaceholderMessage {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-4);
+  text-align: center;
+}
+
+.detailForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.detailHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.detailHeading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.detailMarker {
+  width: 12px;
+  height: 42px;
+  border-radius: var(--radius-2);
+  background: var(--accent-primary);
+  flex: 0 0 auto;
+}
+
+.detailTitleBlock {
+  min-width: 0;
+}
+
+.detailName {
+  display: block;
+}
+
+.detailMeta {
+  font-size: var(--text-1);
+  color: var(--text-muted);
+}
+
+.detailActions {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.addChildButton {
+  padding: var(--space-4);
+}
+
+.deleteGroupButton {
+  padding: var(--space-4);
+  border-radius: var(--radius-2);
+  border: 1px solid var(--danger-border);
+  background: var(--danger-soft);
+  color: var(--danger);
+  cursor: pointer;
+}
+
+.descriptionInput {
+  resize: vertical;
+}
+
+.parentList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.parentChip {
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--text-2);
+}
+
+.parentChipCheck {
+  margin-right: var(--space-2);
+  vertical-align: -2px;
+}
+
+.noParentsNote {
+  font-size: var(--text-2);
+  color: var(--text-muted);
+}
+
+.memberList {
+  display: grid;
+  gap: var(--space-3);
+  max-height: 300px;
+  overflow-y: auto;
+  padding-right: var(--space-1);
+}
+
+.memberCard {
+  padding: var(--space-4);
+}
+
+.memberLabel {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.memberName {
+  min-width: 0;
+  font-size: var(--text-2);
+  font-weight: var(--weight-bold);
+}
+
+.saveButton {
+  align-self: flex-end;
+}
+
+.faceOrganizerLayout {
+  display: grid;
+  gap: var(--space-5);
+  align-items: start;
+}
+
+.clustersTitle {
+  display: block;
+  font-size: var(--text-3);
+}
+
+.clustersHint {
+  display: block;
+  margin-top: var(--space-1);
+  margin-bottom: var(--space-4);
+  font-size: var(--text-1);
+  color: var(--text-muted);
+}
+
+.clusterList {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.clusterItem {
+  padding: var(--space-4);
+  color: var(--text-primary);
+  cursor: pointer;
+  display: flex;
+  gap: var(--space-4);
+  align-items: center;
+  text-align: left;
+}
+
+.clusterThumb {
+  width: 42px;
+  height: 42px;
+  border-radius: var(--radius-3);
+  object-fit: cover;
+  background: var(--surface-active);
+}
+
+.clusterText {
+  min-width: 0;
+  flex: 1;
+}
+
+.clusterName {
+  display: block;
+  font-size: var(--text-2);
+}
+
+.clusterMeta {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--text-1);
+}
+
+.clusterChevron {
+  color: var(--text-muted);
+}
+
+.facesEmpty {
+  min-height: 300px;
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+}
+
+.facesHeader {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: var(--space-5);
+}
+
+.activeClusterName {
+  display: block;
+}
+
+.selectHint {
+  display: block;
+  font-size: var(--text-1);
+  color: var(--text-muted);
+  margin-top: var(--space-1);
+}
+
+.facesLoading {
+  min-height: 250px;
+  display: grid;
+  place-items: center;
+}
+
+.faceGrid {
+  display: grid;
+  gap: var(--space-4);
+  overflow-y: auto;
+  padding: var(--space-1);
+}
+
+.faceTile {
+  position: relative;
+  aspect-ratio: 1;
+  padding: 0;
+  overflow: hidden;
+  background: var(--surface-active);
+  cursor: pointer;
+}
+
+.faceThumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.faceCheck {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 21px;
+  height: 21px;
+  border-radius: var(--radius-pill);
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--on-media-border);
+  color: var(--on-solid);
+}
+
+.faceActions {
+  margin-top: var(--space-5);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--border-color);
+  display: grid;
+  gap: var(--space-4);
+  align-items: end;
+}
+
+.excludeButton {
+  min-height: 42px;
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-2);
+  border: 1px solid var(--danger-border);
+  background: var(--danger-soft);
+  color: var(--danger);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  font-weight: var(--weight-bold);
+}
+
+.fieldRow {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.fieldSubmit {
+  padding: var(--space-4) var(--space-5);
+}
+
+.reversibleHint {
+  margin-top: var(--space-4);
+  font-size: var(--text-1);
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}

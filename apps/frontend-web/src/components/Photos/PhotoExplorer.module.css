@@ -1,0 +1,399 @@
+.previewBusyBadge {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-1);
+  /* Both badges below sit on the thumbnail, so their plate, hairline */
+  /* and glyph come from the on-media family: --border-strong reads as */
+  /* a dark line on a near-black plate once the chrome goes light. */
+  background: var(--on-media-plate);
+  border: 1px solid var(--on-media-border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--on-media-text);
+}
+
+.previewRetryButton {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-1);
+  /* A destructive plate over media. There is no on-media danger *fill*, */
+  /* so this takes the solid, which carries --on-solid in both themes; */
+  /* the ring stays on-media because the plate is red either way. */
+  background: var(--danger-solid);
+  border: 1px solid var(--on-media-border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--on-solid);
+  cursor: pointer;
+}
+
+.titleGroup {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.pageTitle {
+  font-size: var(--text-page-title);
+  font-weight: var(--weight-bold);
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.summary {
+  font-size: var(--text-2);
+  color: var(--text-muted);
+  margin-top: var(--space-2);
+}
+
+.errorBanner {
+  margin-bottom: var(--space-5);
+  padding: var(--space-5);
+  border-radius: var(--radius-2);
+  color: var(--danger);
+  background: var(--danger-soft);
+  border: 1px solid var(--danger-border);
+}
+
+.assetTile {
+  padding: 0;
+  overflow: hidden;
+  cursor: pointer;
+  /* The floor the photo sits on, and the label color anything drawn over */
+  /* it inherits; neither follows the theme. */
+  background: var(--media-ground);
+  color: var(--on-media-text);
+  text-align: left;
+  aspect-ratio: 1 / 1;
+  display: block;
+  min-width: 0;
+  backdrop-filter: none;
+}
+
+.assetFrame {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: var(--media-ground);
+  overflow: hidden;
+  border-radius: 0;
+}
+
+.selectionCheck {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  z-index: 5;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid var(--on-media-border);
+  color: var(--on-media-text);
+}
+
+.candidateTile {
+  min-width: 0;
+  min-height: 72px;
+  padding: var(--space-4);
+  border-radius: var(--radius-2);
+  background: var(--surface-hover);
+  color: var(--text-primary);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  text-align: left;
+}
+
+.candidateText {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.candidateName {
+  font-size: var(--text-3);
+  font-weight: var(--weight-bold);
+}
+
+.candidatePhotoCount {
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}
+
+.personView {
+  height: 100%;
+  overflow: hidden;
+  color: var(--text-primary);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.personViewBody {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-5);
+}
+
+.personViewScroll {
+  overflow-y: auto;
+  min-width: 0;
+  touch-action: pan-y;
+}
+
+.personCard {
+  border-radius: var(--radius-2);
+  padding: var(--pad-card);
+  margin-bottom: var(--space-5);
+}
+
+.identityRow {
+  display: flex;
+  gap: var(--space-5);
+  align-items: center;
+  min-width: 0;
+}
+
+.identity {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  flex-wrap: wrap;
+}
+
+.nameColumn {
+  flex: 1;
+  min-width: 0;
+}
+
+.nameLabel {
+  font-size: var(--text-2);
+  color: var(--text-muted);
+  margin-bottom: var(--space-4);
+}
+
+.nameEditor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.nameActions {
+  display: flex;
+  gap: var(--space-4);
+  align-items: center;
+  flex-wrap: nowrap;
+}
+
+.nameActionButton {
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+.nameReadonly {
+  padding: var(--space-5);
+  border-radius: var(--radius-3);
+  background: var(--surface-hover);
+  color: var(--text-primary);
+  font-size: var(--text-3);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-tight);
+  word-break: break-word;
+}
+
+.personStats {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-4);
+  margin-top: var(--space-5);
+}
+
+.statChip {
+  border-radius: var(--radius-2);
+  padding: var(--space-3) var(--space-4);
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.statLabel {
+  color: var(--text-muted);
+  font-size: var(--text-1);
+}
+
+.statValue {
+  font-size: var(--text-3);
+  font-weight: var(--weight-bold);
+}
+
+.personPhotos {
+  border-radius: var(--radius-2);
+  padding: var(--space-5);
+}
+
+.personPhotosHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+  flex-wrap: wrap;
+}
+
+.personPhotosTitle {
+  font-size: var(--text-3);
+}
+
+.personPhotosCount {
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}
+
+.photoGrid {
+  display: grid;
+}
+
+.galleryView {
+  height: 100%;
+  overflow: hidden;
+  color: var(--text-primary);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.galleryBody {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-5);
+}
+
+.galleryScroll {
+  overflow-y: auto;
+  min-width: 0;
+  touch-action: pan-y;
+}
+
+.degradedNotice {
+  margin-bottom: var(--space-5);
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-2);
+  border: 1px solid var(--warning-border);
+  background: var(--warning-soft);
+  color: var(--text-primary);
+  font-size: var(--text-2);
+}
+
+.timeline {
+  display: flex;
+  flex-direction: column;
+}
+
+.dateBar {
+  position: sticky;
+  /* Stick 2px above the scrollport edge: sticky + */
+  /* backdrop-filter rounds fractionally in Chromium and */
+  /* otherwise leaves a slit where photos peek through. */
+  top: -2px;
+  z-index: 30;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-4);
+  /* Chrome, not on-media: the labels in this bar are */
+  /* --text-primary / --text-muted, so the bar has to */
+  /* invert with them even though photos scroll under it. */
+  background: var(--panel-strong);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.dateLabel {
+  font-size: var(--text-3);
+  font-weight: var(--weight-bold);
+}
+
+.dateCount {
+  font-size: var(--text-2);
+  color: var(--text-muted);
+}
+
+.searchResults {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.candidatesSection {
+  border-radius: var(--radius-2);
+  padding: var(--space-5);
+}
+
+.candidatesHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+  flex-wrap: wrap;
+}
+
+.candidatesTitle {
+  font-size: var(--text-3);
+}
+
+.candidatesCount {
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}
+
+.candidateGrid {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.similarGroups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.similarGroup {
+  border-radius: var(--radius-2);
+  padding: var(--space-5);
+}
+
+.similarGroupHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.similarScore {
+  color: var(--text-muted);
+  font-size: var(--text-2);
+  margin-left: var(--space-4);
+}

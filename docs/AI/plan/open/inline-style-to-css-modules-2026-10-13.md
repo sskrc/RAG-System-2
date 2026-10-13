@@ -55,7 +55,7 @@
 | 2 | 番人の土台: `styles.x` の定義と使用の検査、`styleConventions` などがモジュールの宣言をインラインと同じに扱う、リテラルのインラインを禁じる検査 (未移行のファイルは一覧で除外し、移すたびに一覧から消す) | 検査 | ✅ 2026-10-13 |
 | 3 | 試し: `Dashboard.tsx` (206 か所) を通しでやり、道具と手順を固める | 1 ファイル | ✅ 2026-10-13 |
 | 4 | ダッシュボードの残り・設定・管理 (`Dashboard/`・`Settings/`・`Config/`・`LogViewer/`) | 8 ファイル | ✅ 2026-10-13 |
-| 5 | 写真 (`Photos/`) | 約 15 ファイル | |
+| 5 | 写真 (`Photos/`) | 16 ファイル | ✅ 2026-10-13 |
 | 6 | チャット (`AIChat/`) | 5 ファイル | ✅ 2026-10-13 |
 | 7 | エクスプローラ本体 (`FileExplorer/` のビューア以外: `Sidebar/`・`Modals/`・`Components/`・`MediaInfoSheet`・`FullPreviewOverlay` など) | 約 35 ファイル | |
 | 8 | ビューア (`FileExplorer/Viewers/`) | 約 70 ファイル | |
@@ -128,6 +128,24 @@
 - 実画面は、データの入ったダッシュボード (1,025 要素)、設定 (管理者の構成フォームの全部が出る、1,050 要素)、SMB のモーダル、初回設定、操作ログで比べた。どれも 2 テーマで差は 0 だった。模擬は `snap/mocks/admin.mjs`。
   - 設定の速度の表示は、計測が失敗すると `navigator.connection.downlink` を出し、その値は起動ごとに変わる。模擬は計測に一定の応答を返す。
 - 比べる道具に正規化を 1 つ足した。本番ビルドの圧縮は、グラデーションの最初の色の `0%` と最後の色の `100%` を省く。位置を書かない最初の色は 0%、最後の色は 100% に置かれる (CSS Images 3) ので、描画は同じである。インラインはこの位置を書いたまま残るので、計算済みの値の書き方だけが変わる (ツリーマップのラベルの帯の 60 か所)。
+
+### 段 5. 写真
+
+**✅ 2026-10-13**。
+
+- 写真の 16 ファイル (PeopleWorkspace・PhotoExplorer・AlbumsView・AlbumShareModal・PhotoFilterBar・PhotoDatePicker・PlacesView・MapAreaPicker・PhotoMap・PersonMergeModal・DuplicateDeleteModal ほか) を移した。400 要素・1,840 宣言を 383 クラスにした。名前の例: `personTile`・`dropFolderBadge`・`dateBar`・`calendarPopover`・`placeCard`。
+- `verify.cjs` の差は 0 だった。`pnpm test`・`tsc`・`eslint` も通った。
+- 検証の道具の誤検出を 1 つ直した。属性の中の JSX (`fallback={<ImageIcon style={…} />}`) を書き換えると、外側の要素の「その他の属性」が違うと出ていた。内側の要素は別に照合されるので、属性の中の JSX は伏せて比べる。
+- 実画面は 25 画面で比べた (`snap/mocks/photos.mjs`)。比べた状態は次のとおり。どれも 2 テーマで差は 0 だった。
+  - タイムライン、選択とツールバー
+  - アルバムの一覧・詳細・選ぶダイアログ・共有のダイアログ
+  - 人物の一覧・フォルダ・ドラッグ中・結合、人物のページ・結合のダイアログ
+  - 検索とメニュー、日付の選び方 3 種、地図の範囲の選び方
+  - 重複の削除、場所の一覧と詳細、空の状態
+- 撮影の台本の 1 つが、落とし込み先の印をインラインの値 (`style*="translate(-50%, -65%)"`) で探していた。移行の後はクラスに移るので見つからない。印の中のアイコンで探す形に直した。
+- 撮影の台本を作る途中で、移行とは別のことが 2 つ分かった。
+  - `visiblePeople.map(renderPersonTile)` は map の添字を `sourceGroupId` に渡してしまう。そのため、フォルダに入っていない人物を別の人物や顔へドラッグできない。別のコミットで直した。
+  - `PeopleWorkspace.tsx` の `RelationshipsView` と `FaceOrganizer` は export されているが、どこからも描かれていない。
 
 ### 段 6. チャット
 

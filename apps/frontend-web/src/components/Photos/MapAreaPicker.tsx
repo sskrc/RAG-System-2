@@ -7,6 +7,7 @@ import L from 'leaflet';
 import '../../vendor/leaflet.css';
 import { useExternalService, useExternalServices } from '../../config';
 import ExternalServiceUnavailable from '../common/ExternalServiceUnavailable';
+import styles from './MapAreaPicker.module.css';
 
 export interface GpsBoundsValue {
   min_lat: number;
@@ -192,66 +193,30 @@ const MapAreaPicker: React.FC<{
   return createPortal(
     <>
       <div
-        className="modal-backdrop"
-        style={{ '--backdrop-blur': '10px' }}
+        className={`modal-backdrop ${styles.backdrop}`}
         onClick={onClose}
       />
       <div
-        style={{
-          position: 'fixed',
-          inset: 0,
-          zIndex: 'var(--z-overlay)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          padding: 'var(--space-6)',
-          pointerEvents: 'none',
-        }}
+        className={styles.dialogLayer}
       >
         <div
-          style={{
-            pointerEvents: 'auto',
-            width: '100%',
-            maxWidth: '880px',
-            maxHeight: '90vh',
-            background: 'linear-gradient(180deg, var(--sheet-top), var(--sheet-bottom))',
-            borderRadius: 'var(--radius-4)',
-            border: '1px solid var(--border-color)',
-            boxShadow: 'var(--shadow-lg)',
-            overflow: 'hidden',
-            display: 'flex',
-            flexDirection: 'column',
-          }}
+          className={styles.dialog}
         >
           <style>{MAP_PICKER_STYLES}</style>
-          <div className="map-picker-header"
-            style={{
-              borderBottom: '1px solid var(--border-color)',
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              gap: 'var(--space-5)',
-            }}
+          <div className={`map-picker-header ${styles.header}`}
           >
-            <div style={{ minWidth: 0 }}>
-              <h3 style={{ margin: 0, fontSize: 'var(--text-4)', fontWeight: 'var(--weight-bold)', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
+            <div className={styles.headerText}>
+              <h3 className={styles.title}>
                 <MapPin size={16} />
                 {t('photos.mapFilter.title')}
               </h3>
-              <div style={{ marginTop: 'var(--space-2)', color: 'var(--text-secondary)', fontSize: 'var(--text-2)' }}>
+              <div className={styles.hint}>
                 {t('photos.mapFilter.hint')}
               </div>
             </div>
             <button
               onClick={onClose}
-              style={{
-                background: 'transparent',
-                border: 'none',
-                color: 'var(--text-secondary)',
-                cursor: 'pointer',
-                padding: 'var(--space-2)',
-                flex: '0 0 auto',
-              }}
+              className={styles.closeButton}
               aria-label={t('common.close')}
               title={t('common.close')}
             >
@@ -259,7 +224,7 @@ const MapAreaPicker: React.FC<{
             </button>
           </div>
 
-          <div className="map-picker-canvas" style={{ position: 'relative', minHeight: '260px' }}>
+          <div className={`map-picker-canvas ${styles.mapCanvas}`}>
             <div ref={containerRef} className="photo-map-picker" />
             {!tileService.isLoading && !tileService.available && (
               <div className="photo-map-picker-tiles-missing">
@@ -268,25 +233,7 @@ const MapAreaPicker: React.FC<{
             )}
             {visibleCount !== null && (
               <div
-                style={{
-                  position: 'absolute',
-                  top: 10,
-                  right: 10,
-                  zIndex: 1000,
-                  padding: 'var(--space-3) var(--space-5)',
-                  borderRadius: 'var(--radius-pill)',
-                  // A dark pill floating over the map tiles, not over a themed
-                  // surface, so its colors stay fixed in both themes.
-                  background: 'rgba(11,13,22,0.85)',
-                  border: '1px solid rgba(255,255,255,0.16)',
-                  color: '#fff',
-                  fontSize: 'var(--text-2)',
-                  fontWeight: 'var(--weight-bold)',
-                  pointerEvents: 'none',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 'var(--space-2)',
-                }}
+                className={styles.areaCountBadge}
               >
                 <MapPin size={12} />
                 {t('photos.mapFilter.areaCount', { count: visibleCount })}
@@ -294,15 +241,7 @@ const MapAreaPicker: React.FC<{
             )}
           </div>
 
-          <div className="map-picker-footer"
-            style={{
-              borderTop: '1px solid var(--border-color)',
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              gap: 'var(--space-4)',
-              flexWrap: 'wrap',
-            }}
+          <div className={`map-picker-footer ${styles.footer}`}
           >
             <div>
               {bounds && (
@@ -311,7 +250,7 @@ const MapAreaPicker: React.FC<{
                 </button>
               )}
             </div>
-            <div style={{ display: 'flex', gap: 'var(--space-4)' }}>
+            <div className={styles.footerActions}>
               <button onClick={onClose} className="ui-secondary-action">
                 <X size={15} /> {t('common.cancel')}
               </button>

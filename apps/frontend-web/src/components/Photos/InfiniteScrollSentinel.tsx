@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { Loader2 } from 'lucide-react';
+import styles from './InfiniteScrollSentinel.module.css';
 
 /**
  * Fires `onVisible` when the bottom of the list scrolls into view.
@@ -51,13 +52,9 @@ const InfiniteScrollSentinel: React.FC<{
   return (
     <div
       ref={nodeRef}
+      className={styles.sentinel}
       style={{
-        minHeight: '1px',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
         padding: loading ? 'var(--space-6) 0' : 0,
-        color: 'var(--text-muted)',
       }}
     >
       {loading && <Loader2 size={18} className="animate-spin" />}

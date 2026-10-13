@@ -1,0 +1,225 @@
+.filterBar {
+  position: relative;
+  z-index: 100;
+  overflow: visible;
+  padding: var(--space-5);
+  border-radius: var(--radius-2);
+  margin-bottom: var(--space-5);
+}
+
+.filterGrid {
+  display: grid;
+  gap: var(--space-4);
+  align-items: center;
+}
+
+.queryField {
+  position: relative;
+}
+
+.queryIcon {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-muted);
+}
+
+.personPicker {
+  position: relative;
+  min-width: 0;
+}
+
+.personTrigger {
+  min-height: 43px;
+  padding: var(--space-3) var(--space-9) var(--space-3) var(--space-4);
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  cursor: pointer;
+  text-align: left;
+  position: relative;
+}
+
+.personTriggerIcon {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-pill);
+  flex: 0 0 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface-active);
+  color: var(--text-muted);
+}
+
+.personTriggerLabel {
+  min-width: 0;
+}
+
+.personTriggerChevron {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  color: var(--text-muted);
+  transition: transform var(--duration-base) var(--ease-standard);
+}
+
+.personMenu {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 130;
+  max-height: 280px;
+  overflow-y: auto;
+  border-radius: var(--radius-2);
+  padding: var(--space-3);
+  background: var(--panel-strong);
+  box-shadow: var(--shadow-lg);
+  backdrop-filter: blur(18px);
+}
+
+.matchModeToggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-1) var(--space-3);
+}
+
+.matchModeButton {
+  min-height: 34px;
+  color: var(--text-primary);
+  cursor: pointer;
+  font-size: var(--text-2);
+  font-weight: var(--weight-bold);
+}
+
+.personOption {
+  width: 100%;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: none;
+  border-radius: var(--radius-1);
+  color: var(--text-primary);
+  cursor: pointer;
+  text-align: left;
+}
+
+.anyPersonIcon {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-pill);
+  flex: 0 0 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface-active);
+  color: var(--text-muted);
+}
+
+.personOptionText {
+  min-width: 0;
+  flex: 1;
+}
+
+.personOptionName {
+  display: block;
+  font-size: var(--text-2);
+  font-weight: var(--weight-bold);
+}
+
+.personOptionCount {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}
+
+.personOptionCheck {
+  flex: 0 0 auto;
+  color: var(--accent-primary);
+}
+
+.cameraField {
+  position: relative;
+  min-width: 0;
+}
+
+.cameraSuggestions {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 120;
+  max-height: min(420px, 56vh);
+  overflow-y: auto;
+  border-radius: var(--radius-2);
+  padding: var(--space-3);
+  background: var(--panel-strong);
+  box-shadow: var(--shadow-lg);
+  backdrop-filter: blur(18px);
+}
+
+.cameraEmpty {
+  min-height: 72px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-5);
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}
+
+.cameraOption {
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border: none;
+  border-radius: var(--radius-2);
+  color: var(--text-primary);
+  cursor: pointer;
+  text-align: left;
+}
+
+.cameraOptionLabel {
+  min-width: 0;
+  flex: 1;
+  font-size: var(--text-3);
+  font-weight: var(--weight-bold);
+}
+
+.mapButton {
+  min-height: 43px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  cursor: pointer;
+  text-align: left;
+}
+
+.mapButtonIcon {
+  flex: 0 0 auto;
+}
+
+.mapButtonLabel {
+  min-width: 0;
+}
+
+.dateToRow {
+  display: flex;
+  gap: var(--space-4);
+}
+
+.clearButton {
+  width: 42px;
+  border-radius: var(--radius-2);
+  color: var(--text-primary);
+  cursor: pointer;
+}
