@@ -56,6 +56,13 @@ export interface FeatureLocation {
 
 class LocationSyntaxError extends Error {}
 
+/**
+ * Operators nested inside one another. Real INSDC locations nest a few
+ * levels (`join(complement(join(...)))`); each level copies the spans below it,
+ * so the work is depth x spans and only the call stack stops it (SE-73).
+ */
+export const MAX_LOCATION_DEPTH = 32;
+
 const OPERATORS = new Set(['join', 'order', 'bond', 'one-of', 'complement', 'gap']);
 
 interface Cursor {
@@ -120,13 +127,16 @@ const readRange = (c: Cursor, remote?: string): LocationSpan[] => {
     return [span];
 };
 
-const readExpr = (c: Cursor, top: { op: string | null }): LocationSpan[] => {
+const readExpr = (c: Cursor, top: { op: string | null }, depth: number): LocationSpan[] => {
     // Word: an operator name or a remote accession (`AB000123.1:`).
     const m = /^[A-Za-z_][A-Za-z0-9_.-]*/.exec(c.s.slice(c.i));
     if (m) {
         const word = m[0];
         const after = c.s[c.i + word.length];
         if (after === '(' && OPERATORS.has(word)) {
+            if (depth >= MAX_LOCATION_DEPTH) {
+                throw new LocationSyntaxError(`operators nested more than ${MAX_LOCATION_DEPTH} deep at ${c.i}`);
+            }
             if (top.op === null) top.op = word === 'one-of' ? 'order' : word;
             c.i += word.length + 1;
             if (word === 'gap') {
@@ -136,10 +146,10 @@ const readExpr = (c: Cursor, top: { op: string | null }): LocationSpan[] => {
                 return [];
             }
             const parts: LocationSpan[] = [];
-            pushAll(parts, readExpr(c, top));
+            pushAll(parts, readExpr(c, top, depth + 1));
             while (peek(c) === ',') {
                 c.i += 1;
-                pushAll(parts, readExpr(c, top));
+                pushAll(parts, readExpr(c, top, depth + 1));
             }
             expect(c, ')');
             if (word === 'complement') {
@@ -165,7 +175,7 @@ export function parseLocation(raw: string): FeatureLocation {
     let spans: LocationSpan[] = [];
     let error: string | undefined;
     try {
-        spans = readExpr(cursor, top);
+        spans = readExpr(cursor, top, 0);
         if (cursor.i !== text.length) throw new LocationSyntaxError(`trailing text at ${cursor.i}`);
     } catch (e) {
         error = e instanceof Error ? e.message : String(e);

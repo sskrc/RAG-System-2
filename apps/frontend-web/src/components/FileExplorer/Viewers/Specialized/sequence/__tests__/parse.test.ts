@@ -246,3 +246,48 @@ describe('a join of very many pieces (SD-86)', () => {
         expect(loc.strand).toBe(-1);
     });
 });
+
+describe('a location nested deeply (SE-73)', () => {
+    const ranges = (n: number) => Array.from({ length: n }, (_, i) => `${i * 2 + 1}..${i * 2 + 2}`).join(',');
+    const nest = (depth: number, op: string, inner: string) => `${`${op}(`.repeat(depth)}${inner}${')'.repeat(depth)}`;
+
+    it('stops a 2000-deep complement over 5000 ranges with an error, in constant time', () => {
+        const text = nest(2000, 'complement', ranges(5000));
+        const t0 = performance.now();
+        const loc = parseLocation(text);
+        const elapsed = performance.now() - t0;
+        expect(loc.error).toMatch(/nested/);
+        expect(loc.spans).toHaveLength(0);
+        expect(elapsed).toBeLessThan(50);
+    });
+
+    it('stops a 5536-deep join with an error before the stack does', () => {
+        const loc = parseLocation(nest(5536, 'join', ranges(10_000)));
+        expect(loc.error).toMatch(/nested/);
+        expect(loc.error).not.toMatch(/call stack/i);
+    });
+
+    it('reads 32 levels and refuses 33', () => {
+        const ok = parseLocation(nest(32, 'complement', '1..10'));
+        expect(ok.error).toBeUndefined();
+        expect(ok.spans).toEqual([expect.objectContaining({ start: 1, end: 10, strand: 1 })]);
+        expect(parseLocation(nest(33, 'complement', '1..10')).error).toMatch(/nested/);
+    });
+
+    it('counts depth along the nesting, not across siblings', () => {
+        const siblings = Array.from({ length: 200 }, (_, i) => `complement(${i * 10 + 1}..${i * 10 + 5})`).join(',');
+        const loc = parseLocation(`join(${siblings})`);
+        expect(loc.error).toBeUndefined();
+        expect(loc.spans).toHaveLength(200);
+    });
+
+    it('reads the real two- and three-level shapes as before', () => {
+        const a = parseLocation('complement(join(10..30,40..60))');
+        expect(a.error).toBeUndefined();
+        expect(a.spans.map(s => [s.start, s.end, s.strand])).toEqual([[40, 60, -1], [10, 30, -1]]);
+        const b = parseLocation('join(complement(5..10),20..30,complement(join(40..50,60..70)))');
+        expect(b.error).toBeUndefined();
+        expect(b.spans.map(s => [s.start, s.end, s.strand])).toEqual([[5, 10, -1], [20, 30, 1], [60, 70, -1], [40, 50, -1]]);
+        expect(b.strand).toBe(0);
+    });
+});
