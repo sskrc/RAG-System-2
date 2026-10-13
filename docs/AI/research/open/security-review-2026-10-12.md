@@ -20,9 +20,9 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 | high | 0 | — |
 | medium | 1 | 確定。人物の名前の可視性、チャットの Mermaid の外部画像 |
 | low | 4 | 確定。共有とパスの漏れ、資材の参照、ビューアの解析 3 件 (EAGLE・KiCad・VCD) |
-| 要確認 | 13 | needs_validation。深刻度は付けていない |
+| 要確認 | 12 | needs_validation。深刻度は付けていない |
 
-未修正は 18 件。ほかに、反証したもの 2 件がある (末尾の節)。
+未修正は 17 件。ほかに、反証したもの 2 件がある (末尾の節)。
 
 確定は、サンドボックスで判定の式・SQL・ビューアの解析関数を動かして、起きることを観測したものだけ。
 手掛かり (needs_validation) は深刻度を付けていない。ソースでは欠陥と読めるが、決め手が手元の外 (Rust の実行・配備の設定・ブラウザ・上流の挙動) にあるもの。
@@ -187,15 +187,6 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
   - WebDAV PUT が同じ ino・同じ file_uuid のまま中身を置き換え、size だけが同じ値で残ることは Rust の実行でしか観測できない。
   - photo_manager 3.11.0 の deleteWithIds が各 Android 版で完全削除かゴミ箱か、どの版で確認ダイアログが出るか、iOS の「最近削除した項目」での保持期間は、端末とパッケージングの事実で、ここでは観測できない
   - 実際の運用で、同期先が別の利用者にもファイルの Read と Write を与える共有フォルダ (inherit の ACL・`*` の Read と Write・inherit_owner で別の利用者が持ち主) になっているかは、配備のデータに依存する
-
-### SE-66 7z の encoded header の事前検査が、coder の unpack size を crate と別の添字で読むため、LZMA 辞書の上限 (SD-2) の判定が crate の実際の確保と食い違う
-
-- 領域: 可用性
-- 経路: `apps/backend-rs/src/api/files.rs:1831` → `apps/backend-rs/src/common/sevenz_open.rs:59`
-- 根: check_headers は crate の解釈を自前で写しているが、coder ごとの unpack size の添字の決め方だけが crate (Block::get_unpack_size_at_index: coder の番号をそのまま添字にする) と違う (Folder::out_size_of_coder: 前の coder の出力ストリームの通し番号)。
-- 決め手 (手元で確かめられなかったこと):
-  - この実行では rustc/cargo が使えない (crate を含むビルドはオフラインのロックが解決できず、承認もされていない) ため、事前検査を通り、かつ crate が鎖に乗った LZMA coder に事前検査より大きい unpack size を渡して辞書の確保まで進む folder が実際にあるかを、crate を通して観測できていない。
-  - 確保が成功したときに実メモリをどれだけ消費するか (resize の 0 埋めで committed になる量)、try_reserve_exact が失敗してエラーで終わるか、OOM killer に至るかは、配備先のメモリ量・MemoryMax・vm.overcommit_memory と heavy_read のスロット数に依存し、ここでは観測できない。
 
 ### SE-70 SD-37 の上限は図形の個数を数え、1 つの多角形・polyline が持つ点の数を数えない (EAGLE 基板のパッケージ予算と、回路図の 1 フレームの上限)
 

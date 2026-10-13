@@ -165,8 +165,17 @@ fn check_headers<R: Read + Seek>(reader: &mut R) -> Result<(), String> {
             "the 7z's header unpacks to {unpack} bytes; more than {MAX_HEADER_BYTES} are not opened"
         ));
     }
+    // The crate decodes an encoded header with a coder that has one input and
+    // one output, and takes the size a coder unpacks to from the unpack sizes
+    // by the number of the coder, not of its output stream. For such coders
+    // the two are the same; for any other they are not, so what the crate
+    // would allocate cannot be read from here (security-review-2026-10-12.md
+    // SE-66).
+    if folder.coders.iter().any(|coder| coder.in_streams != 1 || coder.out_streams != 1) {
+        return Err("the 7z's encoded header has a coder with more than one input or output stream; it is not opened".to_string());
+    }
     for (index, coder) in folder.coders.iter().enumerate() {
-        coder_within_limit(&coder.id, &coder.properties, folder.out_size_of_coder(index))?;
+        coder_within_limit(&coder.id, &coder.properties, folder.unpack_size_at(index))?;
     }
     match unpack_header(reader, &streams, folder, unpack)? {
         // The header the crate will read, as far as it declares.
@@ -390,10 +399,11 @@ impl Folder {
             .unwrap_or(0)
     }
 
-    /// What the coder at `index` unpacks to: its first output stream.
-    fn out_size_of_coder(&self, index: usize) -> u64 {
-        let first_out: u64 = self.coders[..index].iter().map(|coder| coder.out_streams).sum();
-        self.unpack_sizes.get(first_out as usize).copied().unwrap_or(0)
+    /// What the crate takes the coder at `index` to unpack to: the unpack
+    /// size at the number of the coder (`Block::get_unpack_size_at_index`),
+    /// which is its output stream only when every coder before it has one.
+    fn unpack_size_at(&self, index: usize) -> u64 {
+        self.unpack_sizes.get(index).copied().unwrap_or(0)
     }
 }
 
@@ -998,6 +1008,114 @@ mod tests {
         // And not by much: the limit is what keeps a header's counts from
         // asking for gigabytes.
         assert!(MAX_HEADER_MEMORY <= 2 * ENTRIES * per_file);
+    }
+
+    // --- The size a coder unpacks to (security-review-2026-10-12.md SE-66):
+    // the crate reads it by the number of the coder.
+
+    /// An encoded header whose folder chains `coders` (each `(method id,
+    /// properties, inputs, outputs)`), with the given bind pairs `(input,
+    /// output)` and unpack sizes by output stream.
+    fn encoded_folder_header(coders: &[(&[u8], Vec<u8>, u64, u64)], pairs: &[(u64, u64)], sizes: &[u64]) -> Vec<u8> {
+        let mut header = vec![ENCODED_HEADER, K_PACK_INFO];
+        number(&mut header, 0);
+        number(&mut header, 1);
+        header.push(K_SIZE);
+        number(&mut header, 10);
+        header.push(K_END);
+        header.extend([K_UNPACK_INFO, K_FOLDER]);
+        number(&mut header, 1);
+        header.push(0);
+        number(&mut header, coders.len() as u64);
+        for (id, properties, ins, outs) in coders {
+            let simple = *ins == 1 && *outs == 1;
+            let mut flags = id.len() as u8;
+            if !simple {
+                flags |= 0x10;
+            }
+            if !properties.is_empty() {
+                flags |= 0x20;
+            }
+            header.push(flags);
+            header.extend(*id);
+            if !simple {
+                number(&mut header, *ins);
+                number(&mut header, *outs);
+            }
+            if !properties.is_empty() {
+                number(&mut header, properties.len() as u64);
+                header.extend(properties);
+            }
+        }
+        for (input, output) in pairs {
+            number(&mut header, *input);
+            number(&mut header, *output);
+        }
+        header.push(K_CODERS_UNPACK_SIZE);
+        for size in sizes {
+            number(&mut header, *size);
+        }
+        header.extend([K_END, K_END]);
+        header
+    }
+
+    /// What `check_headers` says of `header` as the encoded header of a 7z.
+    fn checked(header: Vec<u8>) -> Result<(), String> {
+        check_headers(&mut std::io::Cursor::new(raw_7z(&[0; 10], &header, header.len() as u64)))
+    }
+
+    /// A coder of two outputs before a LZMA coder: the crate reads the size
+    /// of the LZMA coder at 1 (its number), the module read it at 2 (its
+    /// output stream). Coder 0 takes inputs 0 and 1 and gives outputs 0 and
+    /// 1; the LZMA coder takes input 2 and gives output 2. Inputs 0 and 2
+    /// are bound, so input 1 is the packed stream, and the crate starts its
+    /// chain at "coder" 1: the LZMA coder, with the 1 GiB the header says
+    /// is at 1. The folder itself unpacks to the 100 bytes at output 2.
+    #[test]
+    fn a_coder_of_many_streams_in_an_encoded_header_is_refused() {
+        let header = encoded_folder_header(
+            &[(&[0x00], Vec::new(), 2, 2), (METHOD_LZMA, lzma_props(1 << 30), 1, 1)],
+            &[(0, 0), (2, 1)],
+            &[1, 1 << 30, 100],
+        );
+        let error = checked(header).unwrap_err();
+        assert!(error.contains("more than one input or output"), "{error}");
+    }
+
+    /// The same with a coder that has no output at all (the sizes are then
+    /// by output stream: the LZMA coder has output 0 and the module read it).
+    /// With two inputs and no bind pair, the folder lists its two packed
+    /// streams, which are written here where the pairs go.
+    #[test]
+    fn a_coder_without_outputs_in_an_encoded_header_is_refused() {
+        let header = encoded_folder_header(
+            &[(&[0x00], Vec::new(), 1, 0), (METHOD_LZMA, lzma_props(1 << 30), 1, 1)],
+            &[(1, 0)],
+            &[100],
+        );
+        let error = checked(header).unwrap_err();
+        assert!(error.contains("more than one input or output"), "{error}");
+    }
+
+    /// With one input and one output each, the number of the coder is its
+    /// output stream: the size is read there, for each coder of the chain.
+    #[test]
+    fn the_size_of_each_coder_of_a_chain_is_read_by_its_number() {
+        // LZMA (coder 0) unpacks 1 GiB into a copy (coder 1) of 100 bytes.
+        let header = encoded_folder_header(
+            &[(METHOD_LZMA, lzma_props(1 << 30), 1, 1), (&[0x00], Vec::new(), 1, 1)],
+            &[(1, 0)],
+            &[1 << 30, 100],
+        );
+        let error = checked(header).unwrap_err();
+        assert!(error.contains("LZMA dictionary"), "{error}");
+        // Unpacking 100 bytes, the same dictionary is no allocation.
+        let header = encoded_folder_header(
+            &[(METHOD_LZMA, lzma_props(1 << 30), 1, 1), (&[0x00], Vec::new(), 1, 1)],
+            &[(1, 0)],
+            &[100, 100],
+        );
+        checked(header).unwrap();
     }
 
     #[test]
