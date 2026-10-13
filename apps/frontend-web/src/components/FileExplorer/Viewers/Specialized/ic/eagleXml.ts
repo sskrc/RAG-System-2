@@ -444,8 +444,39 @@ function packageTable(scope: XmlNode | null): Map<string, Map<string, XmlNode>> 
     return out;
 }
 
-/** Shapes the packages of one board may add up to, counted per placed element. */
+/**
+ * Points the packages of one board may add up to, counted per placed element.
+ * One shape is one point, a polygon is its vertices, and a curved edge is the
+ * points it flattens to (SE-70).
+ */
 export const MAX_PACKAGE_SHAPES = 400_000;
+
+/** Points a curved vertex of a polygon, and a curved wire, flatten to. */
+const POLYGON_CURVE_POINTS = 16;
+const WIRE_CURVE_POINTS = 25;
+
+const packageWeights = new WeakMap<XmlNode, number>();
+
+/**
+ * What one placed element of `pkg` adds to the board: 1 for the part, then
+ * the points of each child. Added up once per package, not once per element.
+ */
+function packageWeight(pkg: XmlNode): number {
+    let w = packageWeights.get(pkg);
+    if (w !== undefined) return w;
+    w = 1;
+    for (const c of pkg.children) {
+        if (c.tag === 'polygon') {
+            for (const v of xKids(c, 'vertex')) w += xNum(v, 'curve', 0) ? POLYGON_CURVE_POINTS : 1;
+        } else if (c.tag === 'wire') {
+            w += xNum(c, 'curve', 0) ? WIRE_CURVE_POINTS : 1;
+        } else {
+            w += 1;
+        }
+    }
+    packageWeights.set(pkg, w);
+    return w;
+}
 
 export function eagleBoard(root: XmlNode, name: string): PcbDoc {
     const layers = readLayers(root);
@@ -480,7 +511,7 @@ export function eagleBoard(root: XmlNode, name: string): PcbDoc {
         bbAdd(fp.bb, fp.x, fp.y);
 
         const p: Placement = { x: fp.x, y: fp.y, deg: spec.deg, mirror: spec.mirror, ref, value, attrs };
-        if (pkg && budget.take(pkg.children.length + 1)) addPackage(b, pkg, p, fp);
+        if (pkg && budget.take(packageWeight(pkg))) addPackage(b, pkg, p, fp);
 
         // A smashed element positions NAME / VALUE itself, in board coordinates.
         for (const [key, node] of attrs) {

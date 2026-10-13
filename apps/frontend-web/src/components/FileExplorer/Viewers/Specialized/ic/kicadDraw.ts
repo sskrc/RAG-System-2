@@ -255,8 +255,27 @@ export interface SchOptions {
 
 export const defaultSchOptions = (): SchOptions => ({ frame: true, fields: true, allFields: false, hidden: false });
 
-/** Symbol graphics drawn in one frame of a schematic, summed over its parts. */
+/**
+ * Symbol graphics drawn in one frame of a schematic, summed over its parts. A
+ * polyline or polygon is as many graphics as it has points (SE-70).
+ */
 export const MAX_SCH_FRAME_WORK = 200_000;
+
+const symWeights = new WeakMap<KiSymbol, { items: number; pins: number; w: number }>();
+
+/**
+ * What one part of `sym` costs a frame: the points of its poly items, one for
+ * every other graphic and pin, and one for the part. Counted once per symbol;
+ * the counts of items and pins are kept to notice a symbol that grew after.
+ */
+function symFrameWork(sym: KiSymbol): number {
+    const hit = symWeights.get(sym);
+    if (hit && hit.items === sym.items.length && hit.pins === sym.pins.length) return hit.w;
+    let w = sym.pins.length + 1;
+    for (const it of sym.items) w += it.k === 'poly' ? Math.max(it.pts.length >> 1, 1) : 1;
+    symWeights.set(sym, { items: sym.items.length, pins: sym.pins.length, w });
+    return w;
+}
 
 export interface SchDrawState {
     doc: SchDoc;
@@ -581,7 +600,7 @@ export function drawSch(ctx: CanvasRenderingContext2D, v: Viewport2D, st: SchDra
     for (const c of D.comps) {
         const sym = symFind(st.index, c.lib);
         if (sym) {
-            work += sym.items.length + sym.pins.length + 1;
+            work += symFrameWork(sym);
             if (work > MAX_SCH_FRAME_WORK) { clipped = true; continue; }
         }
         if (!sym) { D.missing.add(c.lib || '?'); drawMissing(ctx, c, px, k); }
