@@ -941,7 +941,9 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
         }}
       >
         {rootGroups.map(renderGroupTile)}
-        {visiblePeople.map(renderPersonTile)}
+        {/* Not `.map(renderPersonTile)`: map would pass its index as `sourceGroupId`,
+            and a person outside every folder would drag as if leaving folder 0, 1, 2… */}
+        {visiblePeople.map((person) => renderPersonTile(person))}
         {unnamedClusters.map((cluster) => {
           const unknownFaceLabel = t('photos.unknown.face');
           const dragPerson: PeopleWorkspacePerson = {
