@@ -1,0 +1,2 @@
+/* x3dom/x3dom.css, inside the global layer like every non-module stylesheet (see global.css). */
+@import "x3dom/x3dom.css" layer(global);

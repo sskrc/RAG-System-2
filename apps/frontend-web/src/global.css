@@ -1,0 +1,23 @@
+/* Every stylesheet that is not a component's CSS Module sits in the `global`
+   layer: index.css with everything it @imports, the libraries' own CSS
+   (src/vendor/*.css) and the few <style> blocks components still render.
+
+   CSS Modules stay outside any layer, and unlayered rules beat layered ones
+   whatever their specificity. A component's `.metaRow` therefore wins over
+   `.ui-secondary-action:disabled` or `.modal-content button` exactly as the
+   inline style it replaced did, and nobody has to out-specify the shared
+   sheet to style their own element (inline-style-to-css-modules-2026-10-13.md).
+
+   Keeping the libraries in the same layer is what makes this a no-op for
+   them: inside one layer the cascade is specificity and order, as before.
+   Putting them below (`@layer vendor, global`) would let a bare `button {}`
+   here beat Excalidraw's own toolbar rules.
+
+   One sheet stays outside: Monaco imports its CSS from inside its own JS, so
+   it never passes through src/vendor/ and now beats everything here. Nothing
+   in this layer targets the editor's DOM (no `.monaco` selector, no element
+   rule under the editor's wrappers), and the editor's computed styles came
+   out identical before and after the layer went in. The same holds for the
+   <style> elements Monaco and react-remove-scroll add at run time. */
+@layer global;
+@import "./index.css" layer(global);

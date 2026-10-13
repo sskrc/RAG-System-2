@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useMemo } from 'react';
-import 'katex/dist/katex.min.css';
+import '../../../../vendor/katex.css';
 import renderMathInElement from 'katex/dist/contrib/auto-render.mjs';
 import { LATEX_MATH_DELIMITERS, latexToHtml } from './latexToHtml';
 

@@ -1,0 +1,2 @@
+/* leaflet/dist/leaflet.css, inside the global layer like every non-module stylesheet (see global.css). */
+@import "leaflet/dist/leaflet.css" layer(global);

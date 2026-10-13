@@ -1,0 +1,2 @@
+/* @excalidraw/excalidraw/index.css, inside the global layer like every non-module stylesheet (see global.css). */
+@import "@excalidraw/excalidraw/index.css" layer(global);

@@ -33,11 +33,14 @@ const FontPreview: React.FC<FontPreviewProps> = ({ fileUuid, filename, shareToke
         // ground and its own scroll container, which the shell's
         // `overflow: hidden` would break.
         <div className="vw-ground vw-scroll" style={{ padding: 'var(--space-10)', width: '100%', height: '100%', overflowY: 'auto' }}>
+            {/* In the global layer like every non-module stylesheet (global.css). */}
             <style>
                 {`
-                @font-face {
-                    font-family: '${fontFamily}';
-                    src: url('${fontUrl}');
+                @layer global {
+                  @font-face {
+                      font-family: '${fontFamily}';
+                      src: url('${fontUrl}');
+                  }
                 }
                 `}
             </style>

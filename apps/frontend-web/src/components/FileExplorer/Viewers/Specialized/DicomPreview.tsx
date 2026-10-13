@@ -204,7 +204,9 @@ const DicomPreview: React.FC<DicomPreviewProps> = ({ fileUuid, filename, shareTo
 
             {error && <StatusPane tone="error" overlay onMedia>{error}</StatusPane>}
 
+            {/* In the global layer like every non-module stylesheet (global.css). */}
             <style>{`
+              @layer global {
                 .dwv-dicom-layerGroup {
                     width: 100%;
                     height: 100%;
@@ -237,6 +239,7 @@ const DicomPreview: React.FC<DicomPreviewProps> = ({ fileUuid, filename, shareTo
                     position: absolute;
                     margin: 0;
                 }
+              }
             `}</style>
         </div>
     );

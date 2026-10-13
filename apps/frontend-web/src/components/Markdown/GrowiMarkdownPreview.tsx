@@ -19,7 +19,7 @@ import { isLocalImageSrc, withoutDisallowedSvgResources } from './imagePolicy';
 import { renderMermaid } from './mermaidFrameClient';
 import { sanitizeSchema } from './markdownSanitizeSchema';
 import { GROWI_REMARK_PLUGINS } from './remarkPipeline';
-import 'katex/dist/katex.min.css';
+import '../../vendor/katex.css';
 import { schemeOfTheme, useTheme, type ColorScheme, type ResolvedTheme } from '../../theme';
 
 /**

@@ -289,10 +289,13 @@ const V86Preview: React.FC<V86PreviewProps> = ({
                 </div>
             )}
 
+            {/* In the global layer like every non-module stylesheet (global.css). */}
             <style>{`
+              @layer global {
                 iframe:focus {
                     outline: none;
                 }
+              }
             `}</style>
         </div>
     );

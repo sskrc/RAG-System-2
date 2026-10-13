@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import 'x3dom/x3dom.css';
+import '../../../../vendor/x3dom.css';
 import { useFileUrls } from '../Common/ShareContext';
 import { createAssetResolver, isResolvedAssetUrl } from '../Common/siblings';
 import { apiFetch, apiFetchOptional } from '../../../../lib/api';

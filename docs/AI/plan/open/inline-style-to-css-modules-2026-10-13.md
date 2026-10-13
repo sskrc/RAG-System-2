@@ -51,7 +51,7 @@
 | 段 | 内容 | 規模 | 状態 |
 | --- | --- | --- | --- |
 | 0 | 判断の書き換えと、この計画・調査を置く | 文書 | ✅ 2026-10-13 |
-| 1 | 全体の CSS を `@layer global` に入れる (`index.css` の読み込み、ライブラリの CSS 4、部品の `<style>` 4)。番人「全体の CSS は global を通る」 | 約 12 ファイル + 検査 1 | |
+| 1 | 全体の CSS を `@layer global` に入れる (`index.css` の読み込み、ライブラリの CSS 4、部品の `<style>` 6)。番人「全体の CSS は global を通る」 | 約 12 ファイル + 検査 1 | ✅ 2026-10-13 |
 | 2 | 番人の土台: `styles.x` の定義と使用の検査、`styleConventions` などがモジュールの宣言をインラインと同じに扱う、リテラルのインラインを禁じる検査 (未移行のファイルは一覧で除外し、移すたびに一覧から消す) | 検査 | |
 | 3 | 試し: `Dashboard.tsx` (206 か所) を通しでやり、道具と手順を固める | 1 ファイル | |
 | 4 | ダッシュボードの残り・設定・管理 (`Dashboard/`・`Settings/`・`Config/`・`Admin` 系) | 約 15 ファイル | |
@@ -76,6 +76,16 @@
 - 部品の `<style>` の中身は `@layer global { … }` で包む。
 - 番人: JS が読む `.css` は、`*.module.css`、`global.css`、`src/vendor/*.css` のどれかに限る。`vendor/*.css` は `layer(global)` 付きの `@import` だけを持つ。部品の `<style>` の中身は `@layer global` で始まる。
 - 検証: モジュールがまだ無いので、計算済みスタイルは全画面で前と同じはず。変わり得るのは Monaco が差し込む `<style>` との勝負だけなので、コードエディタも開く。地図・数式・Excalidraw・X3D・DICOM も開く。
+
+**✅ 2026-10-13**。
+
+- `<style>` は 4 ではなく 6 だった。番人 (`cssLayers.test.ts`) が `Dashboard.tsx` と `FontPreview.tsx` を見つけた。
+  - Dashboard のものは、段がすべて無効 (`0 %` と空白入り) の `@keyframes pulse` だった。同じ名前の後勝ちで `index.css` の `pulse` を空にしていたので、別のコミットで消した (f0ba1643)。
+  - FontPreview のものは `@font-face` なので、包んだ。
+- ビルドを見ると、Monaco の CSS だけがレイヤーの外に出る。Monaco は自分の JS の中から CSS を読むので、`src/vendor/` を通らないためである。全体の CSS に、エディタの DOM に効く規則は無い (`.monaco` を含むセレクタも、エディタの容器を祖先にとる要素セレクタも無い)。`global.css` に書いた。
+- 番人をわざと壊して確かめた。leaflet の CSS を直接読む形に戻すと落ち、`<style>` のレイヤー名を崩しても落ちる。
+- `pnpm test` は 167 ファイル / 1,653 件が通った。`tsc` と `eslint` も通った。
+- 実画面は 19 画面 × 2 テーマで比べた。画面はエクスプローラ (広い幅と狭い幅)、Markdown の分割表示 (Monaco と katex)、コード、Excalidraw、X3D、DICOM、画像、音声、楽譜、写真、人物、場所 (leaflet)、ダッシュボード、設定、操作ログ、チャット。全要素の全プロパティを比べ、差は 0 だった。同じビルドを 2 回撮っても変わる 2 要素 (ダッシュボードの回転の途中、Excalidraw の Web フォントの届き方で幅が変わるボタン) は除いた。
 
 ### 段 3 以降の 1 段の手順
 

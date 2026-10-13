@@ -1,6 +1,6 @@
 import './shims/node-shims'
 import { createRoot } from 'react-dom/client'
-import './index.css'
+import './global.css'
 import './i18n'
 import App from './App.tsx'
 

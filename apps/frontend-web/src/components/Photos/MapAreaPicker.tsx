@@ -4,7 +4,7 @@ import { apiClient } from '../../lib/api';
 import { useTranslation } from 'react-i18next';
 import { Check, MapPin, Trash2, X } from 'lucide-react';
 import L from 'leaflet';
-import 'leaflet/dist/leaflet.css';
+import '../../vendor/leaflet.css';
 import { useExternalService, useExternalServices } from '../../config';
 import ExternalServiceUnavailable from '../common/ExternalServiceUnavailable';
 
@@ -40,8 +40,11 @@ const countPointsInBounds = (points: GeoPoint[], bounds: L.LatLngBounds) => {
 
 /* Self-contained dark map skin. The tile pane is darkened with a CSS filter, so
    the controls and markers below keep fixed light-on-dark colors in both themes;
-   themed tokens would put dark text on these permanently dark chips. */
+   themed tokens would put dark text on these permanently dark chips. In the
+   global layer with Leaflet's own sheet, so the two still meet on specificity
+   (global.css). */
 const MAP_PICKER_STYLES = `
+@layer global {
 .photo-map-picker { width: 100%; height: 100%; background: #0b0d16; outline: none; }
 .photo-map-picker-tiles-missing { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 500; }
 .photo-map-picker-tiles-missing > * { pointer-events: auto; max-width: 420px; height: auto; background: rgba(11, 13, 22, 0.88); border: 1px solid var(--border-color); border-radius: 12px; }
@@ -52,6 +55,7 @@ const MAP_PICKER_STYLES = `
   background: rgba(21,24,35,0.92); color: #fff; border-color: rgba(255,255,255,0.14);
 }
 .photo-map-picker .leaflet-control-zoom a:hover { background: rgba(40,45,64,0.95); }
+}
 `;
 
 const MapAreaPicker: React.FC<{
