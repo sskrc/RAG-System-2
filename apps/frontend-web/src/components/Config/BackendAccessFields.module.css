@@ -1,0 +1,75 @@
+.accessCard {
+  border-radius: var(--radius-4);
+  background: var(--bar-sunken);
+  border: 1px solid var(--border-color);
+  margin-top: var(--space-6);
+}
+
+.accessTitle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  font-size: var(--text-3);
+  font-weight: var(--weight-semibold);
+}
+
+.accessIcon {
+  color: var(--info);
+}
+
+.accessHint {
+  margin-bottom: var(--space-6);
+}
+
+.ownerGrid {
+  display: grid;
+  gap: var(--space-6);
+  margin-bottom: var(--space-6);
+}
+
+.aclList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.aclRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-5);
+}
+
+.principalInput {
+  flex: 0 1 10rem;
+}
+
+.permissionToggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-2);
+  cursor: pointer;
+}
+
+.removeEntryButton {
+  padding: var(--space-3);
+  background: transparent;
+  border: none;
+  color: var(--danger);
+  cursor: pointer;
+}
+
+.addEntryButton {
+  padding: var(--space-4) var(--space-6);
+  background: var(--info-soft);
+  border: none;
+  border-radius: var(--radius-2);
+  color: var(--info);
+  cursor: pointer;
+  font-size: var(--text-2);
+  font-weight: var(--weight-semibold);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}

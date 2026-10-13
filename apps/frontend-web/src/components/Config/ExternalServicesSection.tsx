@@ -10,6 +10,7 @@ import {
     type ExternalServiceId,
     type ExternalServicesConfig,
 } from '../../config';
+import styles from './ExternalServicesSection.module.css';
 
 /**
  * Administrator controls for the third-party hosts the viewers may contact.
@@ -127,20 +128,20 @@ const ExternalServicesSection: React.FC<Props> = ({ value, onChange }) => {
 
     return (
         <div className="glass config-card">
-            <h3 style={{ fontSize: 'var(--text-4)', fontWeight: 'var(--weight-bold)', marginBottom: 'var(--space-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
+            <h3 className={styles.sectionTitle}>
                 <Globe size={18} />
                 {t('settings.externalServices.title')}
             </h3>
-            <p style={{ fontSize: 'var(--text-3)', color: 'var(--text-muted)', lineHeight: 'var(--leading-normal)', marginBottom: 'var(--space-6)' }}>
+            <p className={styles.sectionDescription}>
                 {t('settings.externalServices.description')}
             </p>
 
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-5)' }}>
-                <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 'var(--weight-semibold)' }}>
+            <div className={styles.enabledRow}>
+                <div className={styles.enabledText}>
+                    <div className={styles.enabledLabel}>
                         {t('settings.externalServices.enabled')}
                     </div>
-                    <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>
+                    <div className={styles.enabledHint}>
                         {t('settings.externalServices.enabledDesc')}
                     </div>
                 </div>
@@ -156,17 +157,11 @@ const ExternalServicesSection: React.FC<Props> = ({ value, onChange }) => {
 
             <section
                 aria-labelledby="external-services-data-sent"
-                style={{
-                    marginTop: 'var(--space-6)',
-                    padding: 'var(--space-5) var(--space-6)',
-                    borderRadius: 'var(--radius-3)',
-                    border: '1px solid var(--warning-border)',
-                    background: 'var(--warning-soft)',
-                }}
+                className={styles.dataSentPanel}
             >
                 <h4
                     id="external-services-data-sent"
-                    style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)', margin: 0, display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}
+                    className={styles.dataSentTitle}
                 >
                     <ShieldAlert size={16} />
                     {t('settings.externalServices.dataSent.title')}
@@ -175,7 +170,7 @@ const ExternalServicesSection: React.FC<Props> = ({ value, onChange }) => {
                     load-bearing (it is a warning about data leaving the system),
                     so it stays - and muted on it measures 3.97:1 in dark. Body
                     text inside a tinted notice is not muted text. */}
-                <p style={{ fontSize: 'var(--text-2)', color: 'var(--text-secondary)', lineHeight: 'var(--leading-normal)', margin: 'var(--space-3) 0 var(--space-2)' }}>
+                <p className={styles.dataSentDescription}>
                     {t('settings.externalServices.dataSent.description')}
                 </p>
                 {EXTERNAL_SERVICE_IDS.map((id) => {
@@ -187,11 +182,11 @@ const ExternalServicesSection: React.FC<Props> = ({ value, onChange }) => {
                     return (
                         <div
                             key={id}
-                            style={{ display: 'flex', alignItems: 'flex-start', gap: 'var(--space-5)', padding: 'var(--space-4) 0', borderTop: '1px solid var(--border-color)' }}
+                            className={styles.featureRow}
                         >
-                            <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 'var(--space-1)' }}>
-                                <div style={{ fontWeight: 'var(--weight-semibold)', fontSize: 'var(--text-3)' }}>{name}</div>
-                                <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-secondary)' }}>
+                            <div className={styles.featureInfo}>
+                                <div className={styles.featureName}>{name}</div>
+                                <div className={styles.featureDestination}>
                                     {t('settings.externalServices.dataSent.destination')}:{' '}
                                     {host ? (
                                         <code>{host}</code>
@@ -202,7 +197,7 @@ const ExternalServicesSection: React.FC<Props> = ({ value, onChange }) => {
                                     )}
                                     {host && isDefault ? ` (${t('settings.externalServices.dataSent.defaultDestination')})` : ''}
                                 </div>
-                                <div style={{ fontSize: 'var(--text-2)', lineHeight: 'var(--leading-normal)' }}>
+                                <div className={styles.featureSends}>
                                     {t('settings.externalServices.dataSent.sends')}:{' '}
                                     {t(`settings.externalServices.dataSent.features.${id}.sends`, DATA_SENT[id].fallbackSends)}
                                 </div>
@@ -233,8 +228,8 @@ const ExternalServicesSection: React.FC<Props> = ({ value, onChange }) => {
                 }}
             >
                 {FIELDS.map((field) => (
-                    <div key={field.key} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', minWidth: 0 }}>
-                        <label style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)' }}>
+                    <div key={field.key} className={styles.urlField}>
+                        <label className={styles.urlLabel}>
                             {t(field.labelKey, field.fallbackLabel)}
                         </label>
                         <input
@@ -244,14 +239,14 @@ const ExternalServicesSection: React.FC<Props> = ({ value, onChange }) => {
                             placeholder={DEFAULT_EXTERNAL_SERVICES[field.key]}
                             onChange={(event) => update({ [field.key]: event.target.value })}
                         />
-                        <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', lineHeight: 'var(--leading-normal)' }}>
+                        <div className={styles.urlHint}>
                             {t(field.descriptionKey, field.fallbackDescription)}
                         </div>
                     </div>
                 ))}
             </div>
 
-            <div style={{ marginTop: 'var(--space-5)', fontSize: 'var(--text-2)', color: 'var(--text-muted)', lineHeight: 'var(--leading-normal)' }}>
+            <div className={styles.blankNote}>
                 {t('settings.externalServices.blankNote')}
             </div>
         </div>

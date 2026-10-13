@@ -1,0 +1,81 @@
+.logView {
+  gap: var(--space-6);
+}
+
+.pageTitle {
+  font-size: var(--text-title);
+  font-weight: var(--weight-semibold);
+}
+
+.subtitle {
+  font-size: var(--text-2);
+  color: var(--text-secondary);
+}
+
+.refreshButton {
+  padding: var(--space-4) var(--space-5);
+}
+
+.columnHeader {
+  display: grid;
+  padding: var(--space-6) var(--space-8);
+  border-bottom: 1px solid var(--border-color);
+}
+
+.statusHeading {
+  text-align: right;
+}
+
+.logList {
+  padding: var(--space-4);
+}
+
+.logRow {
+  display: grid;
+  padding: var(--space-5) var(--space-6);
+}
+
+.timeCell {
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.uidCell {
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.serviceCell {
+  color: var(--text-secondary);
+  font-size: var(--text-2);
+  font-weight: var(--weight-semibold);
+}
+
+.actionCell {
+  min-width: 0;
+  display: flex;
+}
+
+.actionChip {
+  padding: var(--space-1) var(--space-4);
+  border-radius: var(--radius-1);
+  font-size: var(--text-2);
+  font-weight: var(--weight-semibold);
+}
+
+.pathCell {
+  color: var(--text-primary);
+  font-family: monospace;
+}
+
+.statusCell {
+  text-align: right;
+}
+
+.statusIndicator {
+  font-size: var(--text-2);
+}

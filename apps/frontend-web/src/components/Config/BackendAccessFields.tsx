@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Plus, Shield, Trash2 } from 'lucide-react';
 import type { BackendConfig, BackendPermission } from '../../types/config';
 import { randomUUID } from '../../utils/randomId';
+import styles from './BackendAccessFields.module.css';
 
 /**
  * Owner and ACL of an `fs` / `gdrive` backend. Neither keeps them per entry,
@@ -74,12 +75,12 @@ const BackendAccessFields: React.FC<Props> = ({ backend, onChange }) => {
     );
 
   return (
-    <div className="config-card" style={{ borderRadius: 'var(--radius-4)', background: 'var(--bar-sunken)', border: '1px solid var(--border-color)', marginTop: 'var(--space-6)' }}>
-      <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)' }}>
-        <Shield size={16} style={{ color: 'var(--info)' }} /> {t('setup.backend.access')}
+    <div className={`config-card ${styles.accessCard}`}>
+      <label className={styles.accessTitle}>
+        <Shield size={16} className={styles.accessIcon} /> {t('setup.backend.access')}
       </label>
-      <div className="ui-field-hint" style={{ marginBottom: 'var(--space-6)' }}>{t('setup.backend.accessHint')}</div>
-      <div className="config-grid-260" style={{ display: 'grid', gap: 'var(--space-6)', marginBottom: 'var(--space-6)' }}>
+      <div className={`ui-field-hint ${styles.accessHint}`}>{t('setup.backend.accessHint')}</div>
+      <div className={`config-grid-260 ${styles.ownerGrid}`}>
         <div>
           <label className="ui-field-label ui-field-label--sub">{t('setup.backend.ownerUid')}</label>
           <input
@@ -104,21 +105,20 @@ const BackendAccessFields: React.FC<Props> = ({ backend, onChange }) => {
         </div>
       </div>
       <label className="ui-field-label ui-field-label--sub">{t('setup.backend.acl')}</label>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+      <div className={styles.aclList}>
         {rows.length === 0 && <div className="ui-field-hint">{t('setup.backend.noAclEntries')}</div>}
         {rows.map((row) => (
-          <div key={row.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--space-5)' }}>
+          <div key={row.id} className={styles.aclRow}>
             <input
               type="text"
               value={row.principal}
               onChange={(e) => update(rows.map((r) => (r.id === row.id ? { ...r, principal: e.target.value } : r)))}
-              className="glass-input"
+              className={`glass-input ${styles.principalInput}`}
               placeholder={t('setup.backend.aclPrincipalPlaceholder')}
               aria-label={t('setup.backend.aclPrincipalPlaceholder')}
-              style={{ flex: '0 1 10rem' }}
             />
             {PERMISSIONS.map((permission) => (
-              <label key={permission} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-2)', cursor: 'pointer' }}>
+              <label key={permission} className={styles.permissionToggle}>
                 <input type="checkbox" checked={row.permissions.includes(permission)} onChange={() => togglePermission(row.id, permission)} />
                 {t(`acl.permissions.${permission}`)}
               </label>
@@ -128,7 +128,7 @@ const BackendAccessFields: React.FC<Props> = ({ backend, onChange }) => {
               onClick={() => update(rows.filter((r) => r.id !== row.id))}
               aria-label={t('setup.backend.removeAclEntry')}
               title={t('setup.backend.removeAclEntry')}
-              style={{ padding: 'var(--space-3)', background: 'transparent', border: 'none', color: 'var(--danger)', cursor: 'pointer' }}
+              className={styles.removeEntryButton}
             >
               <Trash2 size={16} />
             </button>
@@ -137,9 +137,8 @@ const BackendAccessFields: React.FC<Props> = ({ backend, onChange }) => {
         <div>
           <button
             type="button"
-            className="config-add-button"
+            className={`config-add-button ${styles.addEntryButton}`}
             onClick={() => update([...rows, { id: randomUUID(), principal: '', permissions: ['Read'] }])}
-            style={{ padding: 'var(--space-4) var(--space-6)', background: 'var(--info-soft)', border: 'none', borderRadius: 'var(--radius-2)', color: 'var(--info)', cursor: 'pointer', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}
           >
             <Plus size={14} /> {t('setup.backend.addAclEntry')}
           </button>

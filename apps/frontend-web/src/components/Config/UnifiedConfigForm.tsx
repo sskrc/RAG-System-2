@@ -38,6 +38,7 @@ import ExternalServicesSection from './ExternalServicesSection';
 import BackendAccessFields from './BackendAccessFields';
 import SelectMenu from '../common/SelectMenu';
 import type { SelectMenuOption } from '../common/SelectMenu';
+import styles from './UnifiedConfigForm.module.css';
 
 /**
  * Icon and English fallback for each service in `AI_ENDPOINT_SERVICES`.
@@ -67,10 +68,9 @@ const ToggleRow: React.FC<{
 }> = ({ name, checked, onChange, label, description, disabled = false, indent = 0 }) => {
   return (
     <label
+      className={styles.toggleRow}
       style={{
-        display: 'flex',
         alignItems: description ? 'flex-start' : 'center',
-        gap: 'var(--space-5)',
         cursor: disabled ? 'not-allowed' : 'pointer',
         opacity: disabled ? 0.55 : 1,
         paddingLeft: indent,
@@ -80,8 +80,8 @@ const ToggleRow: React.FC<{
         <input type="checkbox" name={name} checked={checked} onChange={onChange} disabled={disabled} />
         <span className="slider round"></span>
       </div>
-      <div style={{ minWidth: 0 }}>
-        <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)', lineHeight: 'var(--leading-normal)' }}>{label}</div>
+      <div className={styles.toggleText}>
+        <div className={styles.toggleLabel}>{label}</div>
         {description && (
           <div className="ui-field-hint">
             {description}
@@ -340,19 +340,19 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
   const disablePhotoChildren = !config.photo_explorer_enabled;
 
   return (
-    <form onSubmit={onSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-10)' }}>
+    <form onSubmit={onSubmit} className={styles.form}>
       {error && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', padding: 'var(--space-6)', borderRadius: 'var(--radius-2)', background: 'var(--danger-soft)', color: 'var(--danger)', border: '1px solid var(--danger-border)' }}>
+        <div className={styles.errorBanner}>
           <AlertCircle size={20} />
           {error}
         </div>
       )}
 
       <div>
-        <h3 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-7)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)', color: 'var(--info)' }}>
+        <h3 className={styles.sectionTitle}>
           <Globe size={22} /> {t('setup.sections.language')}
         </h3>
-        <div className="config-grid-260" style={{ display: 'grid', gap: 'var(--space-7)' }}>
+        <div className={`config-grid-260 ${styles.languageGrid}`}>
           <div>
             <label className="ui-field-label">{t('setup.fields.instanceName')}</label>
             <input type="text" name="instance_name" value={config.instance_name} onChange={handleChange} className="glass-input" placeholder="RAG-System" />
@@ -360,8 +360,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
           <div>
             <label
               aria-hidden="true"
-              className="ui-field-label"
-              style={{ visibility: 'hidden' }}
+              className={`ui-field-label ${styles.faviconLabel}`}
             >
               {t('setup.fields.favicon')}
             </label>
@@ -370,25 +369,16 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
               type="file"
               accept="image/png,image/jpeg,image/webp,image/x-icon,.ico"
               onChange={handleFaviconChange}
-              style={{ display: 'none' }}
+              className={styles.faviconInput}
             />
             <button
               type="button"
               onClick={() => faviconInputRef.current?.click()}
               disabled={faviconUploading}
-              className="glass-input"
+              className={`glass-input ${styles.faviconButton}`}
               style={{
-                height: '42px',
-                padding: '0 var(--space-6)',
                 cursor: faviconUploading ? 'wait' : 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontSize: 'var(--text-3)',
-                lineHeight: 'var(--leading-none)',
-                fontWeight: 'var(--weight-semibold)',
                 opacity: faviconUploading ? 0.7 : 1,
-                whiteSpace: 'nowrap',
               }}
             >
               {t('setup.fields.faviconButton')}
@@ -413,11 +403,11 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
       </div>
 
       {mode === 'bootstrap' && (
-        <div style={{ paddingTop: 'var(--space-8)', borderTop: '1px solid var(--border-color)' }}>
-          <h3 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-7)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)', color: 'var(--info)' }}>
+        <div className={styles.formSection}>
+          <h3 className={styles.sectionTitle}>
             <HardDrive size={22} /> {t('setup.sections.infra')}
           </h3>
-          <div className="config-grid-240" style={{ display: 'grid', gap: 'var(--space-7)' }}>
+          <div className={`config-grid-240 ${styles.infraGrid}`}>
             <div>
               <label className="ui-field-label">{t('setup.fields.mountPoint')}</label>
               <input type="text" name="mount_point" value={config.mount_point} onChange={handleChange} placeholder="/mnt/fuse" className="glass-input" required />
@@ -428,36 +418,32 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
 
       {beforeBackendsSection}
 
-      <div style={{ paddingTop: 'var(--space-8)', borderTop: '1px solid var(--border-color)' }}>
-        <div className="config-section-head" style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 'var(--space-8)' }}>
-          <h3 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)', color: 'var(--info)', margin: 0 }}>
+      <div className={styles.formSection}>
+        <div className={`config-section-head ${styles.backendsHeader}`}>
+          <h3 className={styles.backendsTitle}>
             <Database size={22} /> {t('setup.sections.backends')}
           </h3>
-          <button className="config-add-button" type="button" onClick={addBackend} style={{ padding: 'var(--space-4) var(--space-6)', background: 'var(--info-soft)', border: 'none', borderRadius: 'var(--radius-2)', color: 'var(--info)', cursor: 'pointer', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-3)' }}>
+          <button className={`config-add-button ${styles.addBackendButton}`} type="button" onClick={addBackend}>
             <Plus size={16} /> {t('setup.fields.addBackend')}
           </button>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 'var(--space-7)' }}>
+        <div className={styles.backendList}>
           {config.backends.map((backend, index) => (
             <div key={index} className="glass config-card">
-              <div className="config-backend-head" style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                gap: 'var(--space-6)'
-              }}>
-                <div className="config-backend-title" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)' }}>
+              <div className={`config-backend-head ${styles.backendHeader}`}>
+                <div className={`config-backend-title ${styles.backendTitle}`}>
                   {/* Google Drive keeps the violet identity of --accent-secondary,
                       fill and label in the same hue. */}
-                  <div style={{ padding: 'var(--space-4)', borderRadius: 'var(--radius-3)', background: backend.backend_type === 'fs' ? 'var(--success-soft)' : backend.backend_type === 'gdrive' ? 'var(--accent-secondary-soft)' : 'var(--info-soft)', color: backend.backend_type === 'fs' ? 'var(--success)' : backend.backend_type === 'gdrive' ? 'var(--accent-secondary)' : 'var(--info)', flexShrink: 0 }}>
+                  <div className={styles.backendTypeIcon} style={{ background: backend.backend_type === 'fs' ? 'var(--success-soft)' : backend.backend_type === 'gdrive' ? 'var(--accent-secondary-soft)' : 'var(--info-soft)', color: backend.backend_type === 'fs' ? 'var(--success)' : backend.backend_type === 'gdrive' ? 'var(--accent-secondary)' : 'var(--info)' }}>
                     {backend.backend_type === 'fs' ? <Folder size={20} /> : backend.backend_type === 'gdrive' ? <Cloud size={20} /> : <Database size={20} />}
                   </div>
-                  <div style={{ flex: 1 }}>
+                  <div className={styles.mountPathField}>
                     <label className="ui-field-label ui-field-label--sub">
                       {t('setup.backend.mountPath')}
                     </label>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', width: '100%' }}>
-                      <span style={{ color: 'var(--info)', fontWeight: 'var(--weight-bold)', fontSize: 'var(--text-4)' }}>/</span>
+                    <div className={styles.mountPathRow}>
+                      <span className={styles.mountPathPrefix}>/</span>
                       <input
                         type="text"
                         value={backend.name === 'Default' ? '' : backend.name}
@@ -471,31 +457,27 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                     </div>
                   </div>
                 </div>
-                <div className="config-backend-actions config-backend-types" style={{
-                  display: 'grid',
-                  gap: 'var(--space-4)',
-                  alignItems: 'center'
-                }}>
-                  <button type="button" onClick={() => handleBackendTypeChange(index, 'object')} style={{ padding: 'var(--space-3) var(--space-5)', borderRadius: 'var(--radius-2)', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', border: 'none', cursor: 'pointer', background: backend.backend_type === 'object' ? 'var(--info-soft)' : 'transparent', color: backend.backend_type === 'object' ? 'var(--info)' : 'var(--text-muted)', width: '100%', whiteSpace: 'nowrap' }}>{t('setup.backend.typeObject')}</button>
-                  <button type="button" onClick={() => handleBackendTypeChange(index, 'fs')} style={{ padding: 'var(--space-3) var(--space-5)', borderRadius: 'var(--radius-2)', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', border: 'none', cursor: 'pointer', background: backend.backend_type === 'fs' ? 'var(--success-soft)' : 'transparent', color: backend.backend_type === 'fs' ? 'var(--success)' : 'var(--text-muted)', width: '100%', whiteSpace: 'nowrap' }}>{t('setup.backend.typeFileSystem')}</button>
-                  <button type="button" onClick={() => handleBackendTypeChange(index, 'gdrive')} style={{ padding: 'var(--space-3) var(--space-5)', borderRadius: 'var(--radius-2)', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', border: 'none', cursor: 'pointer', background: backend.backend_type === 'gdrive' ? 'var(--accent-secondary-soft)' : 'transparent', color: backend.backend_type === 'gdrive' ? 'var(--accent-secondary)' : 'var(--text-muted)', width: '100%', whiteSpace: 'nowrap' }}>{t('setup.backend.typeGoogleDrive')}</button>
-                  <button type="button" onClick={() => removeBackend(index)} style={{ padding: 'var(--space-4)', background: 'var(--danger-soft)', border: 'none', borderRadius: 'var(--radius-2)', color: 'var(--danger)', cursor: 'pointer', width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Trash2 size={18} /></button>
+                <div className={`config-backend-actions config-backend-types ${styles.backendActions}`}>
+                  <button type="button" onClick={() => handleBackendTypeChange(index, 'object')} className={styles.backendTypeButton} style={{ background: backend.backend_type === 'object' ? 'var(--info-soft)' : 'transparent', color: backend.backend_type === 'object' ? 'var(--info)' : 'var(--text-muted)' }}>{t('setup.backend.typeObject')}</button>
+                  <button type="button" onClick={() => handleBackendTypeChange(index, 'fs')} className={styles.backendTypeButton} style={{ background: backend.backend_type === 'fs' ? 'var(--success-soft)' : 'transparent', color: backend.backend_type === 'fs' ? 'var(--success)' : 'var(--text-muted)' }}>{t('setup.backend.typeFileSystem')}</button>
+                  <button type="button" onClick={() => handleBackendTypeChange(index, 'gdrive')} className={styles.backendTypeButton} style={{ background: backend.backend_type === 'gdrive' ? 'var(--accent-secondary-soft)' : 'transparent', color: backend.backend_type === 'gdrive' ? 'var(--accent-secondary)' : 'var(--text-muted)' }}>{t('setup.backend.typeGoogleDrive')}</button>
+                  <button type="button" onClick={() => removeBackend(index)} className={styles.removeBackendButton}><Trash2 size={18} /></button>
                 </div>
               </div>
 
               {backend.backend_type === 'fs' ? (
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginBottom: 'var(--space-4)' }}>
-                    <Settings size={14} style={{ color: 'var(--success)', opacity: 0.7 }} />
-                    <label style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', color: 'var(--text-muted)' }}>{t('setup.fields.backendPath')}</label>
+                <div className={styles.fsSettings}>
+                  <div className={styles.fsPathHeader}>
+                    <Settings size={14} className={styles.fsPathIcon} />
+                    <label className={styles.fsPathLabel}>{t('setup.fields.backendPath')}</label>
                   </div>
                   <input type="text" value={backend.path || ''} onChange={(e) => handleBackendChange(index, 'path', e.target.value)} className="glass-input" placeholder="/home/user/my_docs" />
                   <BackendAccessFields backend={backend} onChange={(field, value) => handleBackendChange(index, field, value)} />
                 </div>
               ) : backend.backend_type === 'gdrive' ? (
-                <div className="config-card" style={{ borderRadius: 'var(--radius-4)', background: 'var(--bar-sunken)', border: '1px solid var(--border-color)' }}>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-6)' }}><Cloud size={16} style={{ color: 'var(--accent-secondary)' }} /> {t('setup.backend.googleOAuth')}</label>
-                  <div className="config-grid-260" style={{ display: 'grid', gap: 'var(--space-6)' }}>
+                <div className={`config-card ${styles.gdriveCard}`}>
+                  <label className={styles.gdriveTitle}><Cloud size={16} className={styles.gdriveTitleIcon} /> {t('setup.backend.googleOAuth')}</label>
+                  <div className={`config-grid-260 ${styles.gdriveGrid}`}>
                     <div>
                       <label className="ui-field-label ui-field-label--sub">{t('setup.backend.clientId')}</label>
                       <input type="text" value={backend.google_client_id || ''} onChange={(e) => handleBackendChange(index, 'google_client_id', e.target.value)} className="glass-input" placeholder={t('setup.placeholders.googleOAuthClientId')} />
@@ -505,27 +487,14 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                       <input type="password" value={backend.google_client_secret || ''} onChange={(e) => handleBackendChange(index, 'google_client_secret', e.target.value)} className="glass-input" placeholder={t('setup.placeholders.googleOAuthClientSecret')} />
                     </div>
                     <div>
-                      <div className="config-token-row" style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--space-5)', marginBottom: 'var(--space-3)' }}>
+                      <div className={`config-token-row ${styles.refreshTokenHeader}`}>
                         <label className="ui-field-label ui-field-label--sub">{t('setup.backend.refreshToken')}</label>
-                        <button className="config-token-button"
+                        <button className={`config-token-button ${styles.authorizeGoogleButton}`}
                           type="button"
                           onClick={() => authorizeGoogleDrive(index)}
                           disabled={googleOAuthBusyIndex === index}
                           style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 'var(--space-3)',
-                            padding: 'var(--space-3) var(--space-4)',
-                            /* A hairline in the same hue as the wash: this button leaves
-                               the app for Google's consent screen, so it reads better as
-                               a bordered chip than as a bare tint. */
-                            border: '1px solid var(--accent-secondary-border)',
-                            borderRadius: 'var(--radius-2)',
-                            background: 'var(--accent-secondary-soft)',
-                            color: 'var(--accent-secondary)',
                             cursor: googleOAuthBusyIndex === index ? 'wait' : 'pointer',
-                            fontSize: 'var(--text-2)',
-                            fontWeight: 'var(--weight-bold)',
                             opacity: googleOAuthBusyIndex === index ? 0.7 : 1,
                           }}
                         >
@@ -535,7 +504,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                       </div>
                       <input type="password" value={backend.google_refresh_token || ''} onChange={(e) => handleBackendChange(index, 'google_refresh_token', e.target.value)} className="glass-input" placeholder={t('setup.placeholders.oauthRefreshToken')} />
                       {googleOAuthStatus[index] && (
-                        <div style={{ marginTop: 'var(--space-3)', fontSize: 'var(--text-2)', color: backend.google_refresh_token ? 'var(--success)' : 'var(--text-muted)' }}>
+                        <div className={styles.oauthStatus} style={{ color: backend.google_refresh_token ? 'var(--success)' : 'var(--text-muted)' }}>
                           {googleOAuthStatus[index]}
                         </div>
                       )}
@@ -556,19 +525,19 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                   <BackendAccessFields backend={backend} onChange={(field, value) => handleBackendChange(index, field, value)} />
                 </div>
               ) : (
-                <div className="config-card" style={{ borderRadius: 'var(--radius-4)', background: 'var(--bar-sunken)', border: '1px solid var(--border-color)' }}>
-                  <div className="config-pool-head" style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 'var(--space-7)' }}>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)' }}><Server size={16} style={{ color: 'var(--info)' }} /> {t('setup.sections.storage')}</label>
-                    <button className="config-add-button" type="button" onClick={() => addPoolToBackend(index)} style={{ padding: 'var(--space-4) var(--space-6)', background: 'var(--info-soft)', border: 'none', borderRadius: 'var(--radius-2)', color: 'var(--info)', cursor: 'pointer', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-2)' }}>
+                <div className={`config-card ${styles.poolCard}`}>
+                  <div className={`config-pool-head ${styles.poolHeader}`}>
+                    <label className={styles.poolTitle}><Server size={16} className={styles.poolTitleIcon} /> {t('setup.sections.storage')}</label>
+                    <button className={`config-add-button ${styles.addPoolButton}`} type="button" onClick={() => addPoolToBackend(index)}>
                       <Plus size={14} /> {t('setup.fields.addStorage')}
                     </button>
                   </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+                  <div className={styles.poolList}>
                     {(backend.storage_pools || []).map((pool, pIndex) => (
-                      <div className="config-pool-row" key={pIndex} style={{ display: 'flex', gap: 'var(--space-4)', background: 'var(--surface-color)', borderRadius: 'var(--radius-3)' }}>
-                        <input type="text" value={pool.path} onChange={(e) => handleBackendPoolChange(index, pIndex, 'path', e.target.value)} placeholder="/mnt/disk1/data" style={{ flex: 1, minWidth: 0, height: '38px', background: 'transparent', border: 'none', color: 'var(--text-primary)', fontSize: 'var(--text-3)', width: '100%' }} />
-                        <input className="config-pool-group" type="text" value={pool.group} onChange={(e) => handleBackendPoolChange(index, pIndex, 'group', e.target.value)} placeholder="g1" style={{ height: '38px', background: 'transparent', border: 'none', textAlign: 'center', color: 'var(--info)', fontWeight: 'var(--weight-bold)', fontSize: 'var(--text-3)' }} />
-                        <button className="config-pool-remove" type="button" onClick={() => removePoolFromBackend(index, pIndex)} style={{ padding: 'var(--space-4)', background: 'transparent', border: 'none', color: 'var(--danger)', cursor: 'pointer' }}><Trash2 size={16} /></button>
+                      <div className={`config-pool-row ${styles.poolRow}`} key={pIndex}>
+                        <input type="text" value={pool.path} onChange={(e) => handleBackendPoolChange(index, pIndex, 'path', e.target.value)} placeholder="/mnt/disk1/data" className={styles.poolPathInput} />
+                        <input className={`config-pool-group ${styles.poolGroupInput}`} type="text" value={pool.group} onChange={(e) => handleBackendPoolChange(index, pIndex, 'group', e.target.value)} placeholder="g1" />
+                        <button className={`config-pool-remove ${styles.removePoolButton}`} type="button" onClick={() => removePoolFromBackend(index, pIndex)}><Trash2 size={16} /></button>
                       </div>
                     ))}
                   </div>
@@ -579,17 +548,13 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
         </div>
       </div>
 
-      <div style={{ paddingTop: 'var(--space-8)', borderTop: '1px solid var(--border-color)' }}>
-        <h3 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-7)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)', color: 'var(--info)' }}>
+      <div className={styles.formSection}>
+        <h3 className={styles.sectionTitle}>
           <Shield size={22} /> {t('settings.ai.sectionTitle')}
         </h3>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
+        <div className={styles.aiCards}>
           <div
-            className="glass config-card"
-            style={{
-              border: '1px solid var(--success-border)',
-              background: 'linear-gradient(180deg, var(--success-soft), var(--surface-color))',
-            }}
+            className={`glass config-card ${styles.aiProcessingCard}`}
           >
             <ToggleRow
               name="ai_processing_enabled"
@@ -600,27 +565,17 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
             />
 
             <div
-              style={{
-                marginTop: 'var(--space-6)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 'var(--space-6)',
-              }}
+              className={styles.aiGroups}
             >
               <div
-                style={{
-                  padding: 'var(--space-6)',
-                  borderRadius: 'var(--radius-4)',
-                  background: 'var(--bar-sunken)',
-                  border: '1px solid var(--border-color)',
-                }}
+                className={styles.aiGroup}
               >
-                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 'var(--space-4)', marginBottom: 'var(--space-5)' }}>
-                  <div style={{ padding: 'var(--space-4)', borderRadius: 'var(--radius-2)', background: 'var(--info-soft)', color: 'var(--info)', flexShrink: 0 }}>
+                <div className={styles.groupHeader}>
+                  <div className={styles.mediaGroupIcon}>
                     <Cpu size={16} />
                   </div>
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)', lineHeight: 'var(--leading-normal)' }}>{t('settings.ai.mediaProcessingGroupTitle')}</div>
+                  <div className={styles.groupText}>
+                    <div className={styles.groupTitle}>{t('settings.ai.mediaProcessingGroupTitle')}</div>
                     <div className="ui-field-hint">
                       {t('settings.ai.mediaProcessingDescription')}
                     </div>
@@ -655,19 +610,14 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
               </div>
 
               <div
-                style={{
-                  padding: 'var(--space-6)',
-                  borderRadius: 'var(--radius-4)',
-                  background: 'var(--bar-sunken)',
-                  border: '1px solid var(--border-color)',
-                }}
+                className={styles.aiGroup}
               >
-                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 'var(--space-4)', marginBottom: 'var(--space-5)' }}>
-                  <div style={{ padding: 'var(--space-4)', borderRadius: 'var(--radius-2)', background: 'var(--warning-soft)', color: 'var(--warning)', flexShrink: 0 }}>
+                <div className={styles.groupHeader}>
+                  <div className={styles.chatGroupIcon}>
                     <MessageSquare size={16} />
                   </div>
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)', lineHeight: 'var(--leading-normal)' }}>{t('settings.ai.chatGroupTitle')}</div>
+                  <div className={styles.groupText}>
+                    <div className={styles.groupTitle}>{t('settings.ai.chatGroupTitle')}</div>
                     <div className="ui-field-hint">
                       {t('settings.ai.chatGroupDescription')}
                     </div>
@@ -697,19 +647,14 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
               </div>
 
               <div
-                style={{
-                  padding: 'var(--space-6)',
-                  borderRadius: 'var(--radius-4)',
-                  background: 'var(--bar-sunken)',
-                  border: '1px solid var(--border-color)',
-                }}
+                className={styles.aiGroup}
               >
-                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 'var(--space-4)', marginBottom: 'var(--space-5)' }}>
-                  <div style={{ padding: 'var(--space-4)', borderRadius: 'var(--radius-2)', background: 'var(--accent-secondary-soft)', color: 'var(--accent-secondary)', flexShrink: 0 }}>
+                <div className={styles.groupHeader}>
+                  <div className={styles.indexingGroupIcon}>
                     <Shield size={16} />
                   </div>
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)', lineHeight: 'var(--leading-normal)' }}>
+                  <div className={styles.groupText}>
+                    <div className={styles.groupTitle}>
                       {t('settings.ai.indexingGroupTitle')}
                     </div>
                     <div className="ui-field-hint">
@@ -717,7 +662,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                     </div>
                   </div>
                 </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+                <div className={styles.indexingFields}>
                   <div>
                     <label className="ui-field-label">{t('settings.ai.ocrDevice')}</label>
                     <SelectMenu
@@ -799,7 +744,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                     <label className="ui-field-label">
                       {t('settings.ai.aiEndpoints')}
                     </label>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+                    <div className={styles.endpointList}>
                       {parseAiEndpoints(config.ai_endpoints).map((entry, index, entries) => {
                         const llm = isLlmService(entry.service);
                         const updateRow = (patch: Partial<AiEndpointEntry>, drop: (keyof AiEndpointEntry)[] = []) => {
@@ -812,7 +757,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                           setConfig((prev) => ({ ...prev, ai_endpoints: JSON.stringify(next) }));
                         };
                         return (
-                          <div key={entry.id || index} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', padding: 'var(--space-3) 0', borderBottom: '1px solid var(--border-color)' }}>
+                          <div key={entry.id || index} className={styles.endpointEntry}>
                             <div className="config-endpoint-row">
                               <SelectMenu
                                 compact
@@ -857,7 +802,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                                   setConfig((prev) => ({ ...prev, ai_endpoints: JSON.stringify(next) }));
                                 }}
                                 disabled={disableAiChildren}
-                                style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: 'var(--space-2)' }}
+                                className={styles.removeEndpointButton}
                                 title={t('settings.ai.aiEndpointRemove')}
                               >
                                 <Trash2 size={14} />
@@ -865,7 +810,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                             </div>
                             {llm && (
                               <div className="config-endpoint-model-row">
-                                <label className="ui-field-label" style={{ margin: 0 }}>{t('settings.ai.endpointModel')}</label>
+                                <label className={`ui-field-label ${styles.endpointModelLabel}`}>{t('settings.ai.endpointModel')}</label>
                                 <input
                                   type="text"
                                   className="glass-input"
@@ -892,8 +837,8 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                               </div>
                             )}
                             {llm && (
-                              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--space-6)' }}>
-                                <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', fontSize: 'var(--text-2)', cursor: 'pointer' }}>
+                              <div className={styles.endpointOptions}>
+                                <label className={styles.endpointToggle}>
                                   <input
                                     type="checkbox"
                                     checked={entry.caption === true}
@@ -902,7 +847,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                                   />
                                   {t('settings.ai.endpointCaption')}
                                 </label>
-                                <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', fontSize: 'var(--text-2)', cursor: 'pointer' }}>
+                                <label className={styles.endpointToggle}>
                                   <input
                                     type="radio"
                                     name="ai_endpoint_chat_default"
@@ -920,7 +865,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                                   {t('settings.ai.endpointChatDefault')}
                                 </label>
                                 <label
-                                  style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', fontSize: 'var(--text-2)' }}
+                                  className={styles.endpointInlineField}
                                   title={t('settings.ai.endpointConfirmReadsHint')}
                                 >
                                   {t('settings.ai.endpointConfirmReads')}
@@ -937,13 +882,12 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                                   />
                                 </label>
                                 {entry.service === 'openai' && (
-                                  <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', fontSize: 'var(--text-2)' }}>
+                                  <label className={styles.endpointInlineField}>
                                     {t('settings.ai.endpointTemperature')}
                                     <input
                                       type="text"
                                       inputMode="decimal"
-                                      className="glass-input"
-                                      style={{ width: '72px', height: '30px', padding: '0 var(--space-3)' }}
+                                      className={`glass-input ${styles.temperatureInput}`}
                                       value={entry.temperature ?? '0.2'}
                                       placeholder="0.2"
                                       disabled={disableAiChildren}
@@ -953,15 +897,14 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                                 )}
                                 {entry.service === 'openai' && (
                                   <label
-                                    style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', fontSize: 'var(--text-2)' }}
+                                    className={styles.endpointInlineField}
                                     title={t('settings.ai.endpointContextLengthHint')}
                                   >
                                     {t('settings.ai.endpointContextLength')}
                                     <input
                                       type="text"
                                       inputMode="numeric"
-                                      className="glass-input"
-                                      style={{ width: '96px', height: '30px', padding: '0 var(--space-3)' }}
+                                      className={`glass-input ${styles.contextLengthInput}`}
                                       value={entry.context_length ?? ''}
                                       placeholder="128000"
                                       disabled={disableAiChildren}
@@ -979,7 +922,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                             )}
                             {entry.service === 'openai' && (
                               <div className="config-endpoint-key-row">
-                                <label className="ui-field-label" style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+                                <label className={`ui-field-label ${styles.apiKeyLabel}`}>
                                   <Key size={12} /> {t('settings.ai.aiEndpointApiKey')}
                                 </label>
                                 <input
@@ -1010,7 +953,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                           setConfig((prev) => ({ ...prev, ai_endpoints: JSON.stringify(next) }));
                         }}
                         disabled={disableAiChildren}
-                        style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', background: 'var(--surface-hover)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-2)', color: 'var(--text-primary)', cursor: 'pointer', padding: 'var(--space-4) var(--space-5)', fontSize: 'var(--text-2)', width: 'fit-content' }}
+                        className={styles.addEndpointButton}
                       >
                         <Plus size={14} />
                         {t('settings.ai.aiEndpointAdd')}
@@ -1101,12 +1044,12 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                 ...(disablePhotoChildren ? { opacity: 0.45, pointerEvents: 'none' as const } : {}),
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 'var(--space-4)', marginBottom: 'var(--space-5)' }}>
-                <div style={{ padding: 'var(--space-4)', borderRadius: 'var(--radius-2)', background: 'var(--info-soft)', color: 'var(--info)', flexShrink: 0 }}>
+              <div className={styles.groupHeader}>
+                <div className={styles.previewTuningIcon}>
                   <Settings size={16} />
                 </div>
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)', lineHeight: 'var(--leading-normal)' }}>
+                <div className={styles.groupText}>
+                  <div className={styles.groupTitle}>
                     {t('settings.ai.photoPreviewTuningTitle')}
                   </div>
                   <div className="ui-field-hint">
@@ -1114,7 +1057,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                   </div>
                 </div>
               </div>
-              <div className="config-grid-3col" style={{ display: 'grid', gap: 'var(--space-5)' }}>
+              <div className={`config-grid-3col ${styles.previewTuningGrid}`}>
                 <div>
                   <label className="ui-field-label">
                     {t('settings.ai.photoPreviewMaxEdge')}
@@ -1177,15 +1120,15 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
         </div>
       </div>
 
-      <div style={{ paddingTop: 'var(--space-8)', borderTop: '1px solid var(--border-color)' }}>
-        <h3 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-7)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)', color: 'var(--info)' }}>
+      <div className={styles.formSection}>
+        <h3 className={styles.sectionTitle}>
           <Settings size={22} /> {t('settings.mediaTools.title')}
         </h3>
         <div className="glass config-card">
-          <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', lineHeight: 'var(--leading-normal)', marginBottom: 'var(--space-5)' }}>
+          <div className={styles.mediaToolsDescription}>
             {t('settings.mediaTools.description')}
           </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+          <div className={styles.mediaToolsToggles}>
             <ToggleRow
               name="media_conversion_enabled"
               checked={config.media_conversion_enabled}
@@ -1204,26 +1147,26 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
         </div>
       </div>
 
-      <div style={{ paddingTop: 'var(--space-8)', borderTop: '1px solid var(--border-color)' }}>
+      <div className={styles.formSection}>
         <ExternalServicesSection
           value={config.external_services}
           onChange={(next) => setConfig((prev) => ({ ...prev, external_services: next }))}
         />
       </div>
 
-      <div style={{ paddingTop: 'var(--space-8)', borderTop: '1px solid var(--border-color)' }}>
-        <h3 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-7)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)', color: 'var(--info)' }}>
+      <div className={styles.formSection}>
+        <h3 className={styles.sectionTitle}>
           <Shield size={22} /> {t('setup.sections.security')}
         </h3>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-8)', maxWidth: '500px' }}>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)', cursor: 'pointer' }}><div className="switch"><input type="checkbox" name="allow_sharing" checked={config.allow_sharing} onChange={handleChange} /><span className="slider round"></span></div><div style={{ fontWeight: 'var(--weight-semibold)', fontSize: 'var(--text-3)' }}>{t('settings.allow_sharing')}</div></label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)', cursor: 'pointer' }}><div className="switch"><input type="checkbox" name="allow_publishing" checked={config.allow_publishing} onChange={handleChange} /><span className="slider round"></span></div><div style={{ fontWeight: 'var(--weight-semibold)', fontSize: 'var(--text-3)' }}>{t('settings.allow_publishing')}</div></label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)', cursor: 'pointer' }}><div className="switch"><input type="checkbox" name="auth_enabled" checked={config.auth_enabled} onChange={handleChange} /><span className="slider round"></span></div><div style={{ fontWeight: 'var(--weight-semibold)', fontSize: 'var(--text-3)' }}>{t('setup.fields.oidc')}</div></label>
+        <div className={styles.securityFields}>
+          <label className={styles.securityToggle}><div className="switch"><input type="checkbox" name="allow_sharing" checked={config.allow_sharing} onChange={handleChange} /><span className="slider round"></span></div><div className={styles.securityToggleLabel}>{t('settings.allow_sharing')}</div></label>
+          <label className={styles.securityToggle}><div className="switch"><input type="checkbox" name="allow_publishing" checked={config.allow_publishing} onChange={handleChange} /><span className="slider round"></span></div><div className={styles.securityToggleLabel}>{t('settings.allow_publishing')}</div></label>
+          <label className={styles.securityToggle}><div className="switch"><input type="checkbox" name="auth_enabled" checked={config.auth_enabled} onChange={handleChange} /><span className="slider round"></span></div><div className={styles.securityToggleLabel}>{t('setup.fields.oidc')}</div></label>
           <div>
             <label htmlFor="audit_level" className="ui-field-label">
               {t('settings.audit_level')}
             </label>
-            <div style={{ maxWidth: '360px' }}>
+            <div className={styles.auditLevelSelect}>
               <SelectMenu
                 id="audit_level"
                 value={config.audit_level}
@@ -1238,17 +1181,17 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
         </div>
 
         {config.auth_enabled && (
-          <div className="config-auth-grid config-card" style={{ marginTop: 'var(--space-8)', borderRadius: 'var(--radius-3)', background: 'var(--info-soft)', border: '1px solid var(--info-border)', display: 'grid' }}>
-            <div className="config-auth-span"><label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-4)' }}><Link size={16} style={{ color: 'var(--info)' }} /> {t('setup.fields.oidcIssuer')}</label><input type="text" name="oidc_issuer_url" value={config.oidc_issuer_url} onChange={handleChange} className="glass-input" /></div>
-            <div><label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-4)' }}><Key size={16} style={{ color: 'var(--info)' }} /> {t('setup.fields.oidcClientId')}</label><input type="text" name="oidc_client_id" value={config.oidc_client_id} onChange={handleChange} className="glass-input" /></div>
-            <div><label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-4)' }}><Lock size={16} style={{ color: 'var(--info)' }} /> {t('setup.fields.oidcClientSecret')}</label><input type="password" name="oidc_client_secret" value={config.oidc_client_secret} onChange={handleChange} className="glass-input" placeholder={config.oidc_client_secret_configured ? String(t('setup.fields.secretConfigured')) : undefined} /></div>
-            <div className="config-auth-span"><label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-4)' }}><Globe size={16} style={{ color: 'var(--info)' }} /> {t('setup.fields.oidcRedirect')}</label><input type="text" name="oidc_redirect_url" value={config.oidc_redirect_url} onChange={handleChange} className="glass-input" /></div>
+          <div className={`config-auth-grid config-card ${styles.oidcPanel}`}>
+            <div className="config-auth-span"><label className={styles.oidcFieldLabel}><Link size={16} className={styles.oidcFieldIcon} /> {t('setup.fields.oidcIssuer')}</label><input type="text" name="oidc_issuer_url" value={config.oidc_issuer_url} onChange={handleChange} className="glass-input" /></div>
+            <div><label className={styles.oidcFieldLabel}><Key size={16} className={styles.oidcFieldIcon} /> {t('setup.fields.oidcClientId')}</label><input type="text" name="oidc_client_id" value={config.oidc_client_id} onChange={handleChange} className="glass-input" /></div>
+            <div><label className={styles.oidcFieldLabel}><Lock size={16} className={styles.oidcFieldIcon} /> {t('setup.fields.oidcClientSecret')}</label><input type="password" name="oidc_client_secret" value={config.oidc_client_secret} onChange={handleChange} className="glass-input" placeholder={config.oidc_client_secret_configured ? String(t('setup.fields.secretConfigured')) : undefined} /></div>
+            <div className="config-auth-span"><label className={styles.oidcFieldLabel}><Globe size={16} className={styles.oidcFieldIcon} /> {t('setup.fields.oidcRedirect')}</label><input type="text" name="oidc_redirect_url" value={config.oidc_redirect_url} onChange={handleChange} className="glass-input" /></div>
           </div>
         )}
       </div>
 
-      <div style={{ marginTop: 'var(--space-4)', display: 'flex', justifyContent: mode === 'bootstrap' ? 'center' : 'flex-end' }}>
-        <button type="submit" disabled={saving} className={mode === 'bootstrap' ? 'ui-primary-action' : 'ui-primary-action config-submit'} style={{ padding: mode === 'bootstrap' ? 'var(--space-6) var(--space-12)' : 'var(--space-5) var(--space-8)', borderRadius: 'var(--radius-4)', fontWeight: 'var(--weight-bold)', fontSize: mode === 'bootstrap' ? 'var(--text-5)' : 'var(--text-4)' }}>
+      <div className={styles.submitRow} style={{ justifyContent: mode === 'bootstrap' ? 'center' : 'flex-end' }}>
+        <button type="submit" disabled={saving} className={`${mode === 'bootstrap' ? 'ui-primary-action' : 'ui-primary-action config-submit'} ${styles.submitButton}`} style={{ padding: mode === 'bootstrap' ? 'var(--space-6) var(--space-12)' : 'var(--space-5) var(--space-8)', fontSize: mode === 'bootstrap' ? 'var(--text-5)' : 'var(--text-4)' }}>
           <Save size={mode === 'bootstrap' ? 26 : 18} />
           {submitLabel}
         </button>

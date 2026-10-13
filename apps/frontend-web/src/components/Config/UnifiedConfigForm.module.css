@@ -1,0 +1,564 @@
+.toggleRow {
+  display: flex;
+  gap: var(--space-5);
+}
+
+.toggleText {
+  min-width: 0;
+}
+
+.toggleLabel {
+  font-size: var(--text-3);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-normal);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+}
+
+.errorBanner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-6);
+  border-radius: var(--radius-2);
+  background: var(--danger-soft);
+  color: var(--danger);
+  border: 1px solid var(--danger-border);
+}
+
+.sectionTitle {
+  font-size: var(--text-5);
+  font-weight: var(--weight-semibold);
+  margin-bottom: var(--space-7);
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  color: var(--info);
+}
+
+.languageGrid {
+  display: grid;
+  gap: var(--space-7);
+}
+
+.faviconLabel {
+  visibility: hidden;
+}
+
+.faviconInput {
+  display: none;
+}
+
+.faviconButton {
+  height: 42px;
+  padding: 0 var(--space-6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--text-3);
+  line-height: var(--leading-none);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+}
+
+.formSection {
+  padding-top: var(--space-8);
+  border-top: 1px solid var(--border-color);
+}
+
+.infraGrid {
+  display: grid;
+  gap: var(--space-7);
+}
+
+.backendsHeader {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: var(--space-8);
+}
+
+.backendsTitle {
+  font-size: var(--text-5);
+  font-weight: var(--weight-semibold);
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  color: var(--info);
+  margin: 0;
+}
+
+.addBackendButton {
+  padding: var(--space-4) var(--space-6);
+  background: var(--info-soft);
+  border: none;
+  border-radius: var(--radius-2);
+  color: var(--info);
+  cursor: pointer;
+  font-size: var(--text-3);
+  font-weight: var(--weight-semibold);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+}
+
+.backendList {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-7);
+}
+
+.backendHeader {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-6);
+}
+
+.backendTitle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+}
+
+.backendTypeIcon {
+  padding: var(--space-4);
+  border-radius: var(--radius-3);
+  flex-shrink: 0;
+}
+
+.mountPathField {
+  flex: 1;
+}
+
+.mountPathRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+}
+
+.mountPathPrefix {
+  color: var(--info);
+  font-weight: var(--weight-bold);
+  font-size: var(--text-4);
+}
+
+.backendActions {
+  display: grid;
+  gap: var(--space-4);
+  align-items: center;
+}
+
+.backendTypeButton {
+  padding: var(--space-3) var(--space-5);
+  border-radius: var(--radius-2);
+  font-size: var(--text-2);
+  font-weight: var(--weight-semibold);
+  border: none;
+  cursor: pointer;
+  width: 100%;
+  white-space: nowrap;
+}
+
+.removeBackendButton {
+  padding: var(--space-4);
+  background: var(--danger-soft);
+  border: none;
+  border-radius: var(--radius-2);
+  color: var(--danger);
+  cursor: pointer;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.fsSettings {
+  min-width: 0;
+}
+
+.fsPathHeader {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.fsPathIcon {
+  color: var(--success);
+  opacity: 0.7;
+}
+
+.fsPathLabel {
+  font-size: var(--text-2);
+  font-weight: var(--weight-semibold);
+  color: var(--text-muted);
+}
+
+.gdriveCard {
+  border-radius: var(--radius-4);
+  background: var(--bar-sunken);
+  border: 1px solid var(--border-color);
+}
+
+.gdriveTitle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  font-size: var(--text-3);
+  font-weight: var(--weight-semibold);
+  margin-bottom: var(--space-6);
+}
+
+.gdriveTitleIcon {
+  color: var(--accent-secondary);
+}
+
+.gdriveGrid {
+  display: grid;
+  gap: var(--space-6);
+}
+
+.refreshTokenHeader {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-5);
+  margin-bottom: var(--space-3);
+}
+
+.authorizeGoogleButton {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  /* A hairline in the same hue as the wash: this button leaves the app for Google's consent screen, so it reads better as a bordered chip than as a bare tint. */
+  border: 1px solid var(--accent-secondary-border);
+  border-radius: var(--radius-2);
+  background: var(--accent-secondary-soft);
+  color: var(--accent-secondary);
+  font-size: var(--text-2);
+  font-weight: var(--weight-bold);
+}
+
+.oauthStatus {
+  margin-top: var(--space-3);
+  font-size: var(--text-2);
+}
+
+.poolCard {
+  border-radius: var(--radius-4);
+  background: var(--bar-sunken);
+  border: 1px solid var(--border-color);
+}
+
+.poolHeader {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: var(--space-7);
+}
+
+.poolTitle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  font-size: var(--text-3);
+  font-weight: var(--weight-semibold);
+}
+
+.poolTitleIcon {
+  color: var(--info);
+}
+
+.addPoolButton {
+  padding: var(--space-4) var(--space-6);
+  background: var(--info-soft);
+  border: none;
+  border-radius: var(--radius-2);
+  color: var(--info);
+  cursor: pointer;
+  font-size: var(--text-2);
+  font-weight: var(--weight-semibold);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+}
+
+.poolList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.poolRow {
+  display: flex;
+  gap: var(--space-4);
+  background: var(--surface-color);
+  border-radius: var(--radius-3);
+}
+
+.poolPathInput {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  background: transparent;
+  border: none;
+  color: var(--text-primary);
+  font-size: var(--text-3);
+  width: 100%;
+}
+
+.poolGroupInput {
+  height: 38px;
+  background: transparent;
+  border: none;
+  text-align: center;
+  color: var(--info);
+  font-weight: var(--weight-bold);
+  font-size: var(--text-3);
+}
+
+.removePoolButton {
+  padding: var(--space-4);
+  background: transparent;
+  border: none;
+  color: var(--danger);
+  cursor: pointer;
+}
+
+.aiCards {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.aiProcessingCard {
+  border: 1px solid var(--success-border);
+  background: linear-gradient(180deg, var(--success-soft), var(--surface-color));
+}
+
+.aiGroups {
+  margin-top: var(--space-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.aiGroup {
+  padding: var(--space-6);
+  border-radius: var(--radius-4);
+  background: var(--bar-sunken);
+  border: 1px solid var(--border-color);
+}
+
+.groupHeader {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+  margin-bottom: var(--space-5);
+}
+
+.mediaGroupIcon {
+  padding: var(--space-4);
+  border-radius: var(--radius-2);
+  background: var(--info-soft);
+  color: var(--info);
+  flex-shrink: 0;
+}
+
+.groupText {
+  min-width: 0;
+}
+
+.groupTitle {
+  font-size: var(--text-3);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-normal);
+}
+
+.chatGroupIcon {
+  padding: var(--space-4);
+  border-radius: var(--radius-2);
+  background: var(--warning-soft);
+  color: var(--warning);
+  flex-shrink: 0;
+}
+
+.indexingGroupIcon {
+  padding: var(--space-4);
+  border-radius: var(--radius-2);
+  background: var(--accent-secondary-soft);
+  color: var(--accent-secondary);
+  flex-shrink: 0;
+}
+
+.indexingFields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.endpointList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.endpointEntry {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.removeEndpointButton {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: var(--space-2);
+}
+
+.endpointModelLabel {
+  margin: 0;
+}
+
+.endpointOptions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-6);
+}
+
+.endpointToggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--text-2);
+  cursor: pointer;
+}
+
+.endpointInlineField {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--text-2);
+}
+
+.temperatureInput {
+  width: 72px;
+  height: 30px;
+  padding: 0 var(--space-3);
+}
+
+.contextLengthInput {
+  width: 96px;
+  height: 30px;
+  padding: 0 var(--space-3);
+}
+
+.apiKeyLabel {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.addEndpointButton {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  background: var(--surface-hover);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-2);
+  color: var(--text-primary);
+  cursor: pointer;
+  padding: var(--space-4) var(--space-5);
+  font-size: var(--text-2);
+  width: fit-content;
+}
+
+.previewTuningIcon {
+  padding: var(--space-4);
+  border-radius: var(--radius-2);
+  background: var(--info-soft);
+  color: var(--info);
+  flex-shrink: 0;
+}
+
+.previewTuningGrid {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.mediaToolsDescription {
+  font-size: var(--text-2);
+  color: var(--text-muted);
+  line-height: var(--leading-normal);
+  margin-bottom: var(--space-5);
+}
+
+.mediaToolsToggles {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.securityFields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  max-width: 500px;
+}
+
+.securityToggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  cursor: pointer;
+}
+
+.securityToggleLabel {
+  font-weight: var(--weight-semibold);
+  font-size: var(--text-3);
+}
+
+.auditLevelSelect {
+  max-width: 360px;
+}
+
+.oidcPanel {
+  margin-top: var(--space-8);
+  border-radius: var(--radius-3);
+  background: var(--info-soft);
+  border: 1px solid var(--info-border);
+  display: grid;
+}
+
+.oidcFieldLabel {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  font-size: var(--text-3);
+  font-weight: var(--weight-semibold);
+  margin-bottom: var(--space-4);
+}
+
+.oidcFieldIcon {
+  color: var(--info);
+}
+
+.submitRow {
+  margin-top: var(--space-4);
+  display: flex;
+}
+
+.submitButton {
+  border-radius: var(--radius-4);
+  font-weight: var(--weight-bold);
+}

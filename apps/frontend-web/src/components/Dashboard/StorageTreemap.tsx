@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { Folder, File, AlertCircle } from 'lucide-react';
 import { useIsMobile } from '../../hooks/useIsMobile';
+import styles from './StorageTreemap.module.css';
 
 interface DiskUsageNode {
     name: string;
@@ -187,11 +188,11 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
 
     if (!data || !currentNode) {
         return (
-            <div className="glass" style={{ height: '400px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-5)' }}>
-                <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 1, ease: 'linear' }} style={{ color: 'var(--accent-primary)' }}>
+            <div className={`glass ${styles.loadingPanel}`}>
+                <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 1, ease: 'linear' }} className={styles.loadingSpinner}>
                     <AlertCircle size={32} />
                 </motion.div>
-                <div style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>{t('dashboard.storageTreemap.loading')}</div>
+                <div className={styles.loadingText}>{t('dashboard.storageTreemap.loading')}</div>
             </div>
         );
     }
@@ -209,16 +210,8 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
            the rectangles on it are pinned dark, for the reason written there.
            Before 2026-09-17 the whole card was pinned, which put a full-width
            black slab in the middle of the light dashboard. */
-        <div className="glass treemap-card" style={{
-            padding: 'var(--pad-panel)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 'var(--space-7)',
-            minWidth: 0,
-            width: '100%',
-            maxWidth: '100%'
-        }}>
-            <div style={{ display: 'flex', flexDirection: 'column', background: 'var(--bg-inset)', borderRadius: 'var(--radius-1)', border: '1px solid var(--border-color)' }}>
+        <div className={`glass treemap-card ${styles.panel}`}>
+            <div className={styles.breadcrumbList}>
                 {([data, ...viewStack]).map((node, i) => {
                     if (!node) return null;
                     const isLast = i === viewStack.length;
@@ -226,22 +219,15 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
                         <div
                             key={i}
                             onClick={() => setViewStack(viewStack.slice(0, i))}
-                            className="ui-state-row"
+                            className={`ui-state-row ${styles.crumbRow}`}
                             style={{
-                                display: 'flex',
-                                justifyContent: 'space-between',
-                                alignItems: 'center',
-                                padding: 'var(--space-3) var(--space-6)',
-                                cursor: 'pointer',
                                 '--row-base': isLast ? 'var(--surface-hover)' : 'transparent',
-                                borderBottom: i < viewStack.length ? '1px solid var(--border-hairline)' : 'none',
-                                transition: 'all var(--duration-base)',
-                                fontSize: 'var(--text-3)'
+                                borderBottom: i < viewStack.length ? '1px solid var(--border-hairline)' : 'none'
                             }}
 
                         >
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', minWidth: 0 }}>
-                                <Folder size={14} style={{ color: 'var(--warning)', opacity: 0.8 }} />
+                            <div className={styles.crumbTitle}>
+                                <Folder size={14} className={styles.crumbIcon} />
                                 <span className="ui-text-ellipsis treemap-crumb" style={{
                                     fontWeight: isLast ? 'var(--weight-bold)' : 'var(--weight-normal)',
 }}>{i === 0 ? "/" : node.name}</span>
@@ -249,16 +235,16 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
                             {/* --text-secondary, not --text-muted: the current level's
                                 row carries --surface-hover on top of --bg-inset, and
                                 muted on those two stacked measures 4.33:1. */}
-                            <span style={{ fontFamily: 'monospace', color: 'var(--text-secondary)', fontSize: 'var(--text-2)' }}>({formatBytes(node.size)})</span>
+                            <span className={styles.crumbSize}>({formatBytes(node.size)})</span>
                         </div>
                     );
                 })}
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <h3 style={{ fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)', color: 'var(--text-muted)', letterSpacing: '0.05em', textTransform: 'uppercase' }}>{t('dashboard.storageTreemap.title')}</h3>
+            <div className={styles.header}>
+                <h3 className={styles.title}>{t('dashboard.storageTreemap.title')}</h3>
                 {viewStack.length > 0 && (
-                    <button onClick={handleNavigateOut} style={{ background: 'transparent', border: 'none', color: 'var(--accent-primary)', fontSize: 'var(--text-3)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+                    <button onClick={handleNavigateOut} className={styles.upButton}>
                         ↑ {t('dashboard.storageTreemap.upOneLevel')}
                     </button>
                 )}
@@ -272,9 +258,9 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
                 into each fill - so on a light ground the relief inverts and the
                 shapes stop reading. `--media-ground` is the same floor the file
                 viewers put pixels on. */}
-            <div className="treemap-canvas" style={{ position: 'relative', isolation: 'isolate', flex: 1, background: 'var(--media-ground)', borderRadius: 'var(--radius-1)', overflow: 'hidden', border: '1px solid var(--on-media-border)', boxShadow: 'var(--shadow-ambient)' }}>
+            <div className={`treemap-canvas ${styles.canvas}`}>
                 <AnimatePresence mode="wait">
-                    <motion.div key={currentNode.name + viewStack.length} initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 1.02 }} transition={{ duration: 0.3, ease: 'easeOut' }} style={{ position: 'absolute', inset: 0 }}>
+                    <motion.div key={currentNode.name + viewStack.length} initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 1.02 }} transition={{ duration: 0.3, ease: 'easeOut' }} className={styles.rectLayer}>
                         {layoutRects.map((rect, i) => {
                             const isDir = rect.data.kind === 'directory';
                             const isOthers = rect.data.kind === 'others';
@@ -295,8 +281,8 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
                                     onMouseEnter={() => setHoveredNode(rect)}
                                     onMouseLeave={() => setHoveredNode(null)}
                                     onClick={(e) => { if (isDir) { e.stopPropagation(); handleNavigateIn(rect.data); } }}
+                                    className={styles.rect}
                                     style={{
-                                        position: 'absolute',
                                         left: `${rect.x}%`,
                                         top: `${rect.y}%`,
                                         width: `${rect.w}%`,
@@ -305,16 +291,10 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
                                         backgroundImage: cushion,
                                         border: isDir ? `1px solid rgba(255,255,255,0.15)` : `1px solid rgba(0,0,0,0.4)`,
                                         cursor: isDir ? 'pointer' : 'default',
-                                        overflow: 'hidden',
-                                        boxSizing: 'border-box',
                                         boxShadow: isDir
                                             ? `none`
                                             : 'inset 0 1px 1px rgba(255,255,255,0.2), 0 1px 2px rgba(0,0,0,0.6)',
                                         zIndex: 10 + rect.depth,
-                                        display: 'flex',
-                                        flexDirection: 'column',
-                                        alignItems: 'stretch',
-                                        justifyContent: 'flex-start',
                                         borderRadius: 'var(--radius-1)',
                                         opacity: isDir ? 0.4 + rect.depth * 0.05 : 0.95
                                     }}
@@ -339,28 +319,19 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
                                            reads as chrome. The glyphs are 10px inside a ~14px strip, so
                                            the alpha is held past them and only the bottom edge fades -
                                            worst case under a glyph is 6.2:1. */
-                                        <div style={{
-                                            padding: 'var(--space-1)',
-                                            textAlign: 'left',
-                                            pointerEvents: 'none',
-                                            flexShrink: 0,
-                                            background: 'linear-gradient(to bottom, rgba(0,0,0,0.55) 0%, rgba(0,0,0,0.45) 70%, rgba(0,0,0,0) 100%)',
+                                        <div className={styles.rectCaption} style={{
                                             /* Kept for directories only: it divides the label from the
                                                child rectangles nested under it, which is a different
                                                job from giving the text a ground. */
-                                            borderBottom: isDir ? '1px solid rgba(255,255,255,0.03)' : 'none',
-                                            lineHeight: 'var(--leading-none)'
+                                            borderBottom: isDir ? '1px solid rgba(255,255,255,0.03)' : 'none'
                                         }}>
                                             {/* Still white, and now that is measurable: the scrim above
                                                makes one ink correct on every fill. The shadow stays as
                                                cover for the fading bottom edge. */}
-                                            <div className="ui-text-ellipsis" style={{
-                                                fontSize: 'var(--text-1)',
+                                            <div className={`ui-text-ellipsis ${styles.rectName}`} style={{
                                                 fontWeight: isDir ? 'var(--weight-semibold)' : 'var(--weight-bold)',
-                                                color: '#fff',
-                                                textShadow: '0 1px 1px rgba(0,0,0,0.8)',
 }}>
-                                                {rect.data.name.startsWith('__grouped:') ? t('dashboard.storageTreemap.groupedItems', { count: Number(rect.data.name.split(':')[1]) || 0 }) : rect.data.name} <span style={{ opacity: 0.6, fontWeight: 'var(--weight-normal)', fontSize: 'var(--text-1)' }}>({formatBytes(rect.data.size)})</span>
+                                                {rect.data.name.startsWith('__grouped:') ? t('dashboard.storageTreemap.groupedItems', { count: Number(rect.data.name.split(':')[1]) || 0 }) : rect.data.name} <span className={styles.rectSize}>({formatBytes(rect.data.size)})</span>
                                             </div>
                                         </div>
                                     )}
@@ -376,33 +347,20 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
                             initial={{ opacity: 0, y: 10 }}
                             animate={{ opacity: 1, y: 0 }}
                             exit={{ opacity: 0, y: 10 }}
-                            style={{
-                                position: 'absolute',
-                                bottom: '20px',
-                                left: '20px',
-                                background: 'var(--on-media-plate-strong)',
-                                border: '1px solid var(--on-media-border)',
-                                borderRadius: 'var(--radius-1)',
-                                padding: 'var(--space-5) var(--space-6)',
-                                zIndex: 1000,
-                                boxShadow: 'var(--shadow-md)',
-                                pointerEvents: 'none',
-                                minWidth: '280px',
-                                maxWidth: '400px'
-                            }}
+                            className={styles.tooltip}
                         >
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)' }}>
+                            <div className={styles.tooltipHeader}>
                                 <div style={{ color: hoveredNode.data.kind === 'directory' ? 'var(--on-media-warning)' : 'var(--on-media-accent)' }}>
                                     {hoveredNode.data.kind === 'directory' ? <Folder size={20} /> : <File size={20} />}
                                 </div>
-                                <div style={{ overflow: 'hidden' }}>
-                                    <div className="ui-text-ellipsis" style={{ fontSize: 'var(--text-4)', fontWeight: 'var(--weight-bold)', color: 'var(--on-media-text)' }}>{hoveredNode.data.name}</div>
-                                    <div style={{ fontSize: 'var(--text-2)', color: 'var(--on-media-text-muted)', marginTop: 'var(--space-1)' }}>
-                                        <b style={{ color: 'var(--on-media-text)' }}>{formatBytes(hoveredNode.data.actualSize || hoveredNode.data.size)}</b> ({t('dashboard.storageTreemap.percentOfCurrent', { percent: Math.round(((hoveredNode.data.actualSize || hoveredNode.data.size) / currentNode.size) * 1000) / 10 })})
+                                <div className={styles.tooltipBody}>
+                                    <div className={`ui-text-ellipsis ${styles.tooltipName}`}>{hoveredNode.data.name}</div>
+                                    <div className={styles.tooltipStats}>
+                                        <b className={styles.tooltipBytes}>{formatBytes(hoveredNode.data.actualSize || hoveredNode.data.size)}</b> ({t('dashboard.storageTreemap.percentOfCurrent', { percent: Math.round(((hoveredNode.data.actualSize || hoveredNode.data.size) / currentNode.size) * 1000) / 10 })})
                                     </div>
                                 </div>
                             </div>
-                            <div style={{ marginTop: 'var(--space-4)', padding: 'var(--space-3)', background: 'var(--on-media-scrim)', borderRadius: 'var(--radius-1)', fontSize: 'var(--text-2)', color: 'var(--on-media-text-muted)', wordBreak: 'break-all', fontFamily: 'monospace' }}>
+                            <div className={styles.tooltipPath}>
                                 {t('dashboard.storageTreemap.path')}: {hoveredNode.path || '/'}
                             </div>
                         </motion.div>
@@ -410,29 +368,13 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
                 </AnimatePresence>
             </div>
 
-            <div className="treemap-legend" style={{
-                fontSize: 'var(--text-2)',
-                color: 'var(--text-muted)',
-                display: 'flex',
-                justifyContent: 'space-between',
-                gap: 'var(--gap-section)',
-                padding: '0 var(--space-2)'
-            }}>
-                <div className="treemap-legend-row" style={{
-                    display: 'flex',
-                }}>
-                    <span style={{ fontWeight: 'var(--weight-semibold)' }}>{t('dashboard.storageTreemap.description')}</span>
-                    {!isMobile && <span style={{ width: '4px', height: '4px', borderRadius: '50%', background: 'var(--border-strong)' }} />}
-                    <span>{t('dashboard.storageTreemap.totalVisible')}: <b style={{ color: 'var(--text-primary)' }}>{formatBytes(currentNode.size)}</b></span>
+            <div className={`treemap-legend ${styles.footer}`}>
+                <div className={`treemap-legend-row ${styles.summaryRow}`}>
+                    <span className={styles.summaryDescription}>{t('dashboard.storageTreemap.description')}</span>
+                    {!isMobile && <span className={styles.summarySeparator} />}
+                    <span>{t('dashboard.storageTreemap.totalVisible')}: <b className={styles.totalSize}>{formatBytes(currentNode.size)}</b></span>
                 </div>
-                <div className="treemap-legend-note" style={{
-                    display: 'flex',
-                    gap: 'var(--space-5)',
-                    flexWrap: 'wrap',
-                    background: 'var(--bg-inset)',
-                    padding: 'var(--space-4) var(--space-5)',
-                    borderRadius: 'var(--radius-1)'
-                }}>
+                <div className={`treemap-legend-note ${styles.colorLegend}`}>
                     {[
                         { label: t('dashboard.storageTreemap.legend.video'), color: '#3b82f6' },
                         { label: t('dashboard.storageTreemap.legend.image'), color: '#ec4899' },
@@ -440,9 +382,9 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
                         { label: t('dashboard.storageTreemap.legend.code'), color: '#10b981' },
                         { label: t('dashboard.storageTreemap.legend.folder'), color: 'rgba(30, 41, 59, 1)' }
                     ].map(item => (
-                        <div key={item.label} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
-                            <div style={{ width: 10, height: 10, background: item.color, borderRadius: 'var(--radius-1)' }} />
-                            <span style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)' }}>{item.label}</span>
+                        <div key={item.label} className={styles.legendItem}>
+                            <div className={styles.legendSwatch} style={{ background: item.color }} />
+                            <span className={styles.legendLabel}>{item.label}</span>
                         </div>
                     ))}
                 </div>

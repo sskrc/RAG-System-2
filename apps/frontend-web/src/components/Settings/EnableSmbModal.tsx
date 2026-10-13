@@ -3,6 +3,7 @@ import { api, apiPost, errorStatus, isApiError } from '../../lib/api';
 import { HardDrive, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import NestedModalShell from '../common/NestedModalShell';
+import styles from './EnableSmbModal.module.css';
 
 interface EnableSmbModalProps {
     isOpen: boolean;
@@ -59,25 +60,20 @@ const EnableSmbModal: React.FC<EnableSmbModalProps> = ({ isOpen, onClose, userna
             width="420px"
             showClose={false}
         >
-            <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)', margin: 0, lineHeight: 'var(--leading-normal)' }}>
+            <p className={styles.description}>
                 {t('settings.smb.modal_description')}
             </p>
 
-            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
+            <form onSubmit={handleSubmit} className={styles.credentialsForm}>
                 <input
-                    className="glass-input"
+                    className={`glass-input ${styles.usernameInput}`}
                     type="text"
                     value={username}
                     disabled
                     autoComplete="username"
-                    style={{
-                        padding: 'var(--space-5) var(--space-6)',
-                        fontSize: 'var(--text-3)',
-                        opacity: 0.6,
-                    }}
                 />
                 <input
-                    className="glass-input"
+                    className={`glass-input ${styles.passwordInput}`}
                     autoFocus
                     type="password"
                     value={password}
@@ -87,30 +83,25 @@ const EnableSmbModal: React.FC<EnableSmbModalProps> = ({ isOpen, onClose, userna
                     onKeyDown={(e) => {
                         if (e.key === 'Escape') onClose();
                     }}
-                    style={{
-                        padding: 'var(--space-5) var(--space-6)',
-                        fontSize: 'var(--text-3)',
-                    }}
                 />
 
                 {error && (
-                    <div style={{ fontSize: 'var(--text-3)', color: 'var(--danger)' }}>{error}</div>
+                    <div className={styles.errorMessage}>{error}</div>
                 )}
 
-                <div style={{ display: 'flex', gap: 'var(--space-5)', marginTop: 'var(--space-2)' }}>
+                <div className={styles.actions}>
                     <button
                         type="button"
                         onClick={onClose}
-                        className="ui-secondary-action"
-                        style={{ flex: 1, padding: 'var(--space-4)' }}
+                        className={`ui-secondary-action ${styles.cancelButton}`}
                     >
                         {t('common.cancel')}
                     </button>
                     <button
                         type="submit"
-                        className="ui-primary-action"
+                        className={`ui-primary-action ${styles.submitButton}`}
                         disabled={!password || submitting}
-                        style={{ flex: 1, padding: 'var(--space-4)', display: 'flex', opacity: !password || submitting ? 0.6 : 1 }}
+                        style={{ opacity: !password || submitting ? 0.6 : 1 }}
                     >
                         {submitting && <Loader2 size={16} className="animate-spin" />}
                         {t('settings.smb.enable_confirm')}

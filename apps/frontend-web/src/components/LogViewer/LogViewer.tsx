@@ -5,6 +5,7 @@ import { RefreshCw, Clock, User, Menu } from 'lucide-react';
 import { motion } from 'framer-motion';
 import OverlayScrollbar from '../common/OverlayScrollbar';
 import { useReconnectingEventSource } from '../../hooks/useReconnectingEventSource';
+import styles from './LogViewer.module.css';
 
 interface AuditEntry {
     id: number;
@@ -150,7 +151,7 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
     };
 
     return (
-        <div className="animate-fade ui-stack-fill app-gutter" style={{ gap: 'var(--space-6)' }}>
+        <div className={`animate-fade ui-stack-fill app-gutter ${styles.logView}`}>
             <header className="ui-toolbar">
                 <div className="ui-toolbar-group">
                     {onMenuClick && (
@@ -162,14 +163,13 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                         </button>
                     )}
                     <div>
-                        <h2 style={{ fontSize: 'var(--text-title)', fontWeight: 'var(--weight-semibold)' }}>{t('logs.title')}</h2>
-                        <p style={{ fontSize: 'var(--text-2)', color: 'var(--text-secondary)' }}>{t('logs.subtitle')}</p>
+                        <h2 className={styles.pageTitle}>{t('logs.title')}</h2>
+                        <p className={styles.subtitle}>{t('logs.subtitle')}</p>
                     </div>
                 </div>
                 <button
                     onClick={() => fetchLogs(false)}
-                    className="ui-secondary-action"
-                    style={{ padding: 'var(--space-4) var(--space-5)' }}
+                    className={`ui-secondary-action ${styles.refreshButton}`}
                 >
                     <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
                     <span>{t('logs.refresh')}</span>
@@ -177,21 +177,18 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
             </header>
 
             <div className="glass ui-list-panel">
-                <div className="ui-list-header" style={{
-                    display: 'grid',
+                <div className={`ui-list-header ${styles.columnHeader}`} style={{
                     gridTemplateColumns: LOG_COLUMNS,
-                    padding: 'var(--space-6) var(--space-8)',
-                    borderBottom: '1px solid var(--border-color)',
                 }}>
                     <div>{t('logs.columns.time')}</div>
                     <div>{t('logs.columns.uid')}</div>
                     <div>{t('logs.columns.service')}</div>
                     <div>{t('logs.columns.action')}</div>
                     <div>{t('logs.columns.path')}</div>
-                    <div style={{ textAlign: 'right' }}>{t('logs.columns.status')}</div>
+                    <div className={styles.statusHeading}>{t('logs.columns.status')}</div>
                 </div>
 
-                <div ref={logScrollRef} className="ui-list-scroll ui-oscroll" style={{ padding: 'var(--space-4)' }}>
+                <div ref={logScrollRef} className={`ui-list-scroll ui-oscroll ${styles.logList}`}>
                     {logs.map((log, i) => {
                         const parsed = parseServiceAction(log);
                         const action = parsed.action;
@@ -209,42 +206,35 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                 key={log.id ?? `${String(log.timestamp)}-${log.uid}-${log.path}-${i}`}
                                 initial={{ opacity: 0, x: -10 }}
                                 animate={{ opacity: 1, x: 0 }}
-                                className="ui-list-row ui-hover-soft"
+                                className={`ui-list-row ui-hover-soft ${styles.logRow}`}
                                 style={{
-                                    display: 'grid',
                                     gridTemplateColumns: LOG_COLUMNS,
-                                    padding: 'var(--space-5) var(--space-6)',
                                 }}
                             >
-                                <div style={{ color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
+                                <div className={styles.timeCell}>
                                     <Clock size={12} />
                                     {formatTime(log.timestamp)}
                                 </div>
-                                <div style={{ color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
+                                <div className={styles.uidCell}>
                                     <User size={12} />
                                     {log.uid}
                                 </div>
-                                <div style={{ color: 'var(--text-secondary)', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)' }}>
+                                <div className={styles.serviceCell}>
                                     {service}
                                 </div>
-                                <div style={{ minWidth: 0, display: 'flex' }}>
-                                    <span className="ui-text-ellipsis" title={action} style={{
-                                        padding: 'var(--space-1) var(--space-4)',
-                                        borderRadius: 'var(--radius-1)',
-                                        fontSize: 'var(--text-2)',
-                                        fontWeight: 'var(--weight-semibold)',
+                                <div className={styles.actionCell}>
+                                    <span className={`ui-text-ellipsis ${styles.actionChip}`} title={action} style={{
                                         background: actionBg,
                                         color: actionColor
                                     }}>
                                         {action}
                                     </span>
                                 </div>
-                                <div className="ui-text-ellipsis" style={{ color: 'var(--text-primary)', fontFamily: 'monospace' }}>
+                                <div className={`ui-text-ellipsis ${styles.pathCell}`}>
                                     {log.path}
                                 </div>
-                                <div style={{ textAlign: 'right' }}>
-                                    <span style={{
-                                        fontSize: 'var(--text-2)',
+                                <div className={styles.statusCell}>
+                                    <span className={styles.statusIndicator} style={{
                                         color: log.status === 0 ? 'var(--success)' : 'var(--danger)'
                                     }}>
                                         ● {log.status === 0 ? 'OK' : `ERR(${log.status})`}

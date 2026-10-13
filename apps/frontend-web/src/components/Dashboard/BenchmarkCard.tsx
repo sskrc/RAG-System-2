@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { Activity, Cpu, Zap } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { BENCHMARK_PERFORMANCE_COLORS, describeBenchmarkPerformance } from './benchmarkPerformance';
+import styles from './BenchmarkCard.module.css';
 
 type ServiceState = 'operational' | 'down' | 'warning' | 'not_monitored' | 'not_configured';
 
@@ -188,55 +189,27 @@ const BenchmarkCard: React.FC<{
 
     return (
         <div
-            className="glass"
-            style={{
-                padding: 'var(--pad-panel)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 'var(--gap-section)',
-                minWidth: 0,
-                width: '100%',
-                maxWidth: '100%',
-            }}
+            className={`glass ${styles.panel}`}
         >
-            <div className="bench-head"
-                style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    gap: 'var(--space-5)',
-                    flexWrap: 'wrap',
-                }}
+            <div className={`bench-head ${styles.header}`}
             >
-                <h3 style={{ fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
+                <h3 className={styles.title}>
                     <Activity size={16} />
                     {t('dashboard.benchmarks.title')}
                 </h3>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', flexWrap: 'wrap' }}>
-                    <span style={{
-                        fontSize: 'var(--text-2)',
-                        background: 'var(--surface-hover)',
-                        color: 'var(--text-secondary)',
-                        padding: 'var(--space-1) var(--space-4)',
-                        borderRadius: 'var(--radius-2)',
-                        border: '1px solid var(--border-color)',
-                    }}>
+                <div className={styles.headerBadges}>
+                    <span className={styles.overallBadge}>
                         {overallLabel}
                     </span>
-                    <span style={{
-                        fontSize: 'var(--text-2)',
-                        background: 'var(--accent-solid)',
-                        color: 'var(--text-on-accent)',
-                        padding: 'var(--space-1) var(--space-4)',
-                        borderRadius: 'var(--radius-2)'
-                    }}>
+                    <span className={styles.progressBadge}>
                         {completedCount}/{items.length || 0}
                     </span>
                 </div>
             </div>
-            <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)', lineHeight: 'var(--leading-normal)' }}>
+            <p className={styles.subtitle}>
                 {t('dashboard.benchmarks.subtitle')}
             </p>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+            <div className={styles.itemList}>
                 {items.length > 0 ? items.map((item, idx) => {
                     const palette = getServicePalette(getBenchmarkState(item));
                     const shouldShowDevice = item.key !== 'image_upscale' && !!item.backend;
@@ -248,159 +221,86 @@ const BenchmarkCard: React.FC<{
                             initial={{ opacity: 0, y: 8 }}
                             animate={{ opacity: 1, y: 0 }}
                             transition={{ duration: 0.22, delay: idx * 0.03 }}
+                            className={styles.itemCard}
                             style={{
-                                padding: 'var(--space-5)',
                                 borderRadius: 'var(--radius-3)',
-                                background: 'var(--surface-color)',
                                 border: `1px solid ${palette.border}`,
-                                display: 'flex',
-                                flexDirection: 'column',
-                                gap: 'var(--space-4)',
                             }}
                         >
-                            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 'var(--space-5)', flexWrap: 'wrap' }}>
-                                <div style={{ minWidth: 0, flex: 1 }}>
-                                    <span style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)', lineHeight: 'var(--leading-tight)', wordBreak: 'break-word' }}>
+                            <div className={styles.itemHeader}>
+                                <div className={styles.itemLabelColumn}>
+                                    <span className={styles.itemLabel}>
                                         {describeBenchmarkLabel(item)}
                                     </span>
                                 </div>
-                                <span style={{
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: 'var(--space-3)',
-                                    padding: 'var(--space-2) var(--space-4)',
+                                <span className={styles.statusPill} style={{
                                     borderRadius: 'var(--radius-pill)',
                                     background: palette.background,
                                     border: `1px solid ${palette.border}`,
                                     color: palette.accent,
-                                    fontSize: 'var(--text-2)',
-                                    fontWeight: 'var(--weight-bold)',
-                                    whiteSpace: 'nowrap',
-                                    flexShrink: 0,
                                 }}>
-                                    <span style={{
-                                        width: '7px',
-                                        height: '7px',
-                                        borderRadius: 'var(--radius-pill)',
+                                    <span className={styles.statusDot} style={{
                                         background: palette.accent,
                                     }} />
                                     {describeBenchmarkStatus(item)}
                                 </span>
                             </div>
                             {shouldShowDevice && item.backend && (
-                                <div style={{ display: 'flex', justifyContent: 'flex-start' }}>
+                                <div className={styles.deviceRow}>
                                     <span
                                         title={item.backend}
                                         aria-label={item.backend}
-                                        className="ui-text-ellipsis bench-name"
+                                        className={`ui-text-ellipsis bench-name ${styles.deviceBadge}`}
                                         style={{
-                                            display: 'inline-flex',
-                                            alignItems: 'center',
-                                            gap: 'var(--space-3)',
-                                            padding: 'var(--space-2) var(--space-4)',
                                             borderRadius: 'var(--radius-pill)',
                                             background: devicePalette?.background,
                                             border: `1px solid ${devicePalette?.border}`,
                                             color: devicePalette?.accent,
-                                            fontSize: 'var(--text-2)',
-                                            fontWeight: 'var(--weight-bold)',
-                                            letterSpacing: '0.04em',
                                         }}
                                     >
                                         {isAcceleratedBackend(item.backend) ? <Zap size={10} /> : <Cpu size={10} />}
-                                        <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                        <span className={styles.deviceLabel}>
                                             {formatBenchmarkDeviceLabel(item.backend)}
                                         </span>
                                     </span>
                                 </div>
                             )}
                             {item.detail && (
-                                <div style={{
-                                    fontSize: 'var(--text-2)',
-                                    color: 'var(--text-muted)',
-                                    lineHeight: 'var(--leading-normal)',
-                                    wordBreak: 'break-word',
-                                }}>
+                                <div className={styles.itemDetail}>
                                     {item.detail}
                                 </div>
                             )}
                             {item.error && (
-                                <div style={{
-                                    fontSize: 'var(--text-2)',
-                                    color: 'var(--danger)',
-                                    lineHeight: 'var(--leading-normal)',
-                                    wordBreak: 'break-word',
-                                }}>
+                                <div className={styles.itemError}>
                                     {item.error}
                                 </div>
                             )}
                             <div
-                                style={{
-                                    display: 'flex',
-                                    gap: 'var(--space-3)',
-                                    flexWrap: 'wrap',
-                                    justifyContent: 'flex-end',
-                                    width: '100%',
-                                }}
+                                className={styles.metaRow}
                             >
                                 {item.binary && (
                                     <span
                                         title={item.binary}
-                                        className="ui-text-ellipsis bench-binary"
-                                        style={{
-                                            fontSize: 'var(--text-1)',
-                                            fontWeight: 'var(--weight-bold)',
-                                            letterSpacing: '0.04em',
-                                            color: 'var(--text-secondary)',
-                                            background: 'var(--surface-hover)',
-                                            border: '1px solid var(--border-color)',
-                                            borderRadius: 'var(--radius-pill)',
-                                            padding: 'var(--space-2) var(--space-4)',
-                                        }}
+                                        className={`ui-text-ellipsis bench-binary ${styles.binaryTag}`}
                                     >
                                         {formatBinaryLabel(item.binary)}
                                     </span>
                                 )}
                                 {typeof item.duration_ms === 'number' && (
-                                    <span className="bench-value" style={{
-                                        fontSize: 'var(--text-1)',
-                                        fontWeight: 'var(--weight-bold)',
-                                        letterSpacing: '0.04em',
-                                        color: 'var(--text-secondary)',
-                                        background: 'var(--surface-hover)',
-                                        border: '1px solid var(--border-color)',
-                                        borderRadius: 'var(--radius-pill)',
-                                        padding: 'var(--space-2) var(--space-4)',
-                                        whiteSpace: 'nowrap',
-                                    }}>
+                                    <span className={`bench-value ${styles.valueTag}`}>
                                         {formatBenchmarkDuration(item.duration_ms)}
                                     </span>
                                 )}
                                 {typeof item.metric_value === 'number' && item.metric_label && (
-                                    <span className="bench-value" style={{
-                                        fontSize: 'var(--text-1)',
-                                        fontWeight: 'var(--weight-bold)',
-                                        letterSpacing: '0.04em',
-                                        color: 'var(--text-secondary)',
-                                        background: 'var(--surface-hover)',
-                                        border: '1px solid var(--border-color)',
-                                        borderRadius: 'var(--radius-pill)',
-                                        padding: 'var(--space-2) var(--space-4)',
-                                        whiteSpace: 'nowrap',
-                                    }}>
+                                    <span className={`bench-value ${styles.valueTag}`}>
                                         {item.metric_value.toFixed(1)} {item.metric_label}
                                     </span>
                                 )}
                             </div>
                             {benchmarkPerformance && (
-                                <div style={{ width: '100%' }}>
+                                <div className={styles.performance}>
                                     <div
-                                        style={{
-                                            display: 'grid',
-                                            gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
-                                            gap: 'var(--space-2)',
-                                            width: '100%',
-                                        }}
+                                        className={styles.performanceTiers}
                                     >
                                         {BENCHMARK_PERFORMANCE_COLORS.map((color, tierIdx) => {
                                             const active = benchmarkPerformance.score === tierIdx;
@@ -410,14 +310,13 @@ const BenchmarkCard: React.FC<{
                                                     aria-hidden="true"
                                                     title={benchmarkPerformanceLabels[tierIdx]}
                                                     aria-label={benchmarkPerformanceLabels[tierIdx]}
+                                                    className={styles.performanceTier}
                                                     style={{
-                                                        height: '8px',
                                                         borderRadius: tierIdx === 0
                                                             ? 'var(--radius-pill) 0 0 var(--radius-pill)'
                                                             : tierIdx === BENCHMARK_PERFORMANCE_COLORS.length - 1
                                                                 ? '0 var(--radius-pill) var(--radius-pill) 0'
                                                                 : '0',
-                                                        cursor: 'help',
                                                         background: active
                                                             ? color
                                                             : 'var(--surface-active)',
@@ -436,7 +335,7 @@ const BenchmarkCard: React.FC<{
                         </motion.div>
                     );
                 }) : (
-                    <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>{t('dashboard.benchmarks.empty')}</p>
+                    <p className={styles.emptyNote}>{t('dashboard.benchmarks.empty')}</p>
                 )}
             </div>
         </div>

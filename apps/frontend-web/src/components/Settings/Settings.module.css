@@ -1,0 +1,441 @@
+.ruleCheckboxInput {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ruleCheckboxBox {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
+}
+
+.rootAclSection {
+  margin-top: var(--space-7);
+  border-top: 1px solid var(--border-color);
+  padding-top: var(--space-6);
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-6);
+}
+
+.settingTitle {
+  font-weight: var(--weight-semibold);
+}
+
+.settingDescription {
+  font-size: var(--text-3);
+  color: var(--text-muted);
+}
+
+.rootAclActions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.physicalRootNotice {
+  font-size: var(--text-2);
+  color: var(--accent-primary);
+}
+
+.configLoading {
+  color: var(--text-primary);
+}
+
+.page {
+  max-width: 100%;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.headerNav {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex-shrink: 0;
+}
+
+.backButton {
+  padding: var(--space-4);
+  border-radius: var(--radius-3);
+  background: var(--surface-hover);
+  cursor: pointer;
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.headerText {
+  min-width: 0;
+  flex: 1;
+}
+
+.pageTitle {
+  font-size: var(--text-page-title);
+  font-weight: var(--weight-semibold);
+  margin-bottom: var(--space-2);
+}
+
+.pageDescription {
+  color: var(--text-muted);
+}
+
+.sectionStack {
+  display: flex;
+  flex-direction: column;
+}
+
+.cardTitle {
+  font-size: var(--text-5);
+  font-weight: var(--weight-semibold);
+  margin-bottom: var(--space-3);
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.appearanceDescription {
+  font-size: var(--text-3);
+  color: var(--text-muted);
+  margin-bottom: var(--space-6);
+}
+
+.systemThemeNote {
+  margin-top: var(--space-4);
+  font-size: var(--text-2);
+  color: var(--text-muted);
+}
+
+.viewerNote {
+  margin-top: var(--space-6);
+  font-size: var(--text-2);
+  color: var(--text-muted);
+  line-height: var(--leading-normal);
+}
+
+.cardTitleNoDescription {
+  font-size: var(--text-5);
+  font-weight: var(--weight-semibold);
+  margin-bottom: var(--space-7);
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.languageOptions {
+  display: flex;
+  gap: var(--space-5);
+}
+
+.languageButton {
+  padding: var(--space-4) var(--space-7);
+  cursor: pointer;
+  color: var(--text-primary);
+}
+
+.showHiddenRow {
+  margin-top: var(--space-8);
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-5);
+}
+
+.settingText {
+  min-width: 0;
+}
+
+.quickActions {
+  margin-top: var(--space-6);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+.cardHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-6);
+  margin-bottom: var(--space-6);
+}
+
+.cardHeadText {
+  min-width: 0;
+}
+
+.cardDescription {
+  color: var(--text-muted);
+  font-size: var(--text-3);
+  margin: 0;
+  line-height: var(--leading-normal);
+}
+
+.addressRow {
+  display: flex;
+  gap: var(--space-5);
+}
+
+.addressField {
+  flex: 1;
+  min-width: 0;
+}
+
+.addressLabel {
+  font-size: var(--text-2);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin-bottom: var(--space-3);
+}
+
+.addressValue {
+  padding: var(--space-5);
+  border-radius: var(--radius-3);
+  border: 1px solid var(--border-color);
+  background: var(--surface-hover);
+  color: var(--text-primary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: var(--text-3);
+  line-height: var(--leading-normal);
+  word-break: break-all;
+  user-select: all;
+}
+
+.networkStatus {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.speedRow {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-5);
+}
+
+.speedReadout {
+  min-width: 0;
+}
+
+.speedLabel {
+  font-size: var(--text-3);
+  color: var(--text-muted);
+  margin-bottom: var(--space-2);
+}
+
+.speedValue {
+  font-size: var(--text-6);
+  font-weight: var(--weight-bold);
+  color: var(--accent-primary);
+}
+
+.retestButton {
+  padding: var(--space-4) var(--space-6);
+  border-radius: var(--radius-3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  cursor: pointer;
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.networkDetail {
+  font-size: var(--text-3);
+  color: var(--text-muted);
+}
+
+.configLoadError {
+  color: var(--danger);
+}
+
+.statusSuccess {
+  margin-top: var(--space-6);
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  font-size: var(--text-3);
+  color: var(--success);
+}
+
+.photoModalBackdrop {
+  padding: var(--pad-section);
+}
+
+.photoModal {
+  width: min(920px, 100%);
+  max-height: min(760px, calc(var(--app-viewport-height) - 32px));
+  border-radius: var(--radius-2);
+}
+
+.photoModalHeader {
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-5);
+  padding: 0 var(--space-5);
+  border-bottom: 1px solid var(--border-color);
+  background: var(--surface-hover);
+}
+
+.photoModalTitle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+  font-weight: var(--weight-bold);
+}
+
+.photoModalBody {
+  padding: var(--pad-card);
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.photoModalLoading {
+  min-height: 260px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  color: var(--text-muted);
+}
+
+.photoToolbar {
+  display: flex;
+  gap: var(--space-4);
+  justify-content: space-between;
+}
+
+.modeSwitch {
+  display: inline-grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+  padding: var(--space-2);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-2);
+  background: var(--surface-color);
+}
+
+.modeButton {
+  min-height: 34px;
+}
+
+.blacklistIcon {
+  color: var(--danger);
+}
+
+.whitelistIcon {
+  color: var(--success);
+}
+
+.ruleSectionTitle {
+  margin: 0 0 var(--space-4);
+  font-size: var(--text-3);
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.extensionGrid {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.extensionOption {
+  min-height: 42px;
+  border-radius: var(--radius-2);
+  padding: var(--space-4);
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  cursor: pointer;
+}
+
+.extensionName {
+  font-weight: var(--weight-bold);
+}
+
+.assetCount {
+  margin-left: auto;
+  font-size: var(--text-2);
+  color: var(--text-muted);
+}
+
+.extensionsEmpty {
+  color: var(--text-muted);
+  font-size: var(--text-3);
+}
+
+.directoryList {
+  overflow: auto;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-2);
+}
+
+.directoryOption {
+  min-height: 34px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  border-bottom: 1px solid var(--border-color);
+  cursor: pointer;
+  color: var(--text-primary);
+}
+
+.directoryIcon {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.directoryName {
+  min-width: 0;
+}
+
+.directoriesEmpty {
+  padding: var(--space-6);
+  color: var(--text-muted);
+  font-size: var(--text-3);
+}
+
+.photoModalError {
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-2);
+  color: var(--danger);
+  background: var(--danger-soft);
+  border: 1px solid var(--danger-border);
+}
+
+.photoModalFooter {
+  padding: var(--space-5);
+  border-top: 1px solid var(--border-color);
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-4);
+  background: var(--surface-color);
+}
+
+.statusError {
+  margin-top: var(--space-8);
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  color: var(--danger);
+}

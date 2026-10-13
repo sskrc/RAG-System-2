@@ -36,6 +36,7 @@ const themeLabel = (option: ThemePreference): string =>
   THEME_FALLBACK_LABELS[option] ?? option.charAt(0).toUpperCase() + option.slice(1);
 import { getRuntimeConfig, saveRuntimeConfig, validateUnifiedConfig } from '../../services/configService';
 import { copyTextToClipboard } from '../../utils/clipboard';
+import styles from './Settings.module.css';
 
 interface SettingsProps {
   onConfigChange?: () => void | Promise<void>;
@@ -88,22 +89,16 @@ const PhotoRuleCheckbox: React.FC<{
         type="checkbox"
         checked={selected}
         onChange={(event) => onEnabledChange(isWhitelist ? event.target.checked : !event.target.checked)}
-        style={{ position: 'absolute', width: '1px', height: '1px', opacity: 0, pointerEvents: 'none' }}
+        className={styles.ruleCheckboxInput}
       />
       <span
         aria-hidden="true"
+        className={styles.ruleCheckboxBox}
         style={{
-          width: '22px',
-          height: '22px',
-          flexShrink: 0,
           borderRadius: 'var(--radius-1)',
           border: `1px solid ${selected ? activeBorder : 'var(--border-color)'}`,
           background: selected ? activeBackground : 'var(--surface-color)',
           color: selected ? activeColor : 'transparent',
-          display: 'inline-flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          transition: 'background var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard)',
         }}
       >
         {selected && (isWhitelist ? <Check size={15} strokeWidth={3} /> : <X size={15} strokeWidth={3} />)}
@@ -369,63 +364,52 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
   };
 
   const rootAclSection = user?.is_admin ? (
-    <div className="settings-acl-row" style={{
-      marginTop: 'var(--space-7)',
-      borderTop: '1px solid var(--border-color)',
-      paddingTop: 'var(--space-6)',
-      display: 'flex',
-      justifyContent: 'space-between',
-      gap: 'var(--space-6)'
-    }}>
+    <div className={`settings-acl-row ${styles.rootAclSection}`}>
       <div>
-        <div style={{ fontWeight: 'var(--weight-semibold)' }}>{t('settings.root_acl_title')}</div>
-        <div style={{ fontSize: 'var(--text-3)', color: 'var(--text-muted)' }}>{t('settings.root_acl_desc')}</div>
+        <div className={styles.settingTitle}>{t('settings.root_acl_title')}</div>
+        <div className={styles.settingDescription}>{t('settings.root_acl_desc')}</div>
       </div>
-      <div className="settings-acl-actions" style={{
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 'var(--space-4)'
-      }}>
+      <div className={`settings-acl-actions ${styles.rootAclActions}`}>
         <button onClick={openRootAclEditor} disabled={rootAclLoading} className="ui-secondary-action settings-acl-button">
           {rootAclLoading ? t('common.loading') : t('settings.edit_root_acl')}
         </button>
-        {isPhysicalRoot && <div className="settings-acl-note" style={{ fontSize: 'var(--text-2)', color: 'var(--accent-primary)', }}>{t('settings.physical_root_notice')}</div>}
+        {isPhysicalRoot && <div className={`settings-acl-note ${styles.physicalRootNotice}`}>{t('settings.physical_root_notice')}</div>}
       </div>
     </div>
   ) : null;
 
-  if (isAdmin && loading) return <div className="ui-loading-note" style={{ color: 'var(--text-primary)' }}>{t('common.loading')}</div>;
+  if (isAdmin && loading) return <div className={`ui-loading-note ${styles.configLoading}`}>{t('common.loading')}</div>;
   // The admin's own copy once loaded (it reflects a save at once), the shell
   // config otherwise.
   const photoExplorerEnabled = config?.photo_explorer_enabled ?? shellConfig?.photo_explorer_enabled ?? false;
 
   return (
-    <div ref={settingsScrollRef} className="app-gutter ui-oscroll" style={{ maxWidth: '100%', margin: 0, width: '100%', height: '100%', minHeight: 0, overflowX: 'hidden', overflowY: 'auto', flex: 1 }}>
+    <div ref={settingsScrollRef} className={`app-gutter ui-oscroll ${styles.page}`}>
       <div className="settings-header">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', flexShrink: 0 }}>
+        <div className={styles.headerNav}>
           {onMenuClick && (
             <button onClick={onMenuClick} className="mobile-only-flex glass ui-drawer-button">
               <Menu size={20} />
             </button>
           )}
           {onNavigate && !isMobile && (
-            <button onClick={() => onNavigate('explorer')} className="glass" style={{ padding: 'var(--space-4)', borderRadius: 'var(--radius-3)', background: 'var(--surface-hover)', cursor: 'pointer', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <button onClick={() => onNavigate('explorer')} className={`glass ${styles.backButton}`}>
               <ArrowLeft size={20} />
             </button>
           )}
         </div>
-        <div style={{ minWidth: 0, flex: 1 }}>
-          <h2 style={{ fontSize: 'var(--text-page-title)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-2)' }}>{t('sidebar.menu.settings')}</h2>
-          <p style={{ color: 'var(--text-muted)' }}>{t('settings.description')}</p>
+        <div className={styles.headerText}>
+          <h2 className={styles.pageTitle}>{t('sidebar.menu.settings')}</h2>
+          <p className={styles.pageDescription}>{t('settings.description')}</p>
         </div>
       </div>
 
-      <div className="settings-stack" style={{ display: 'flex', flexDirection: 'column' }}>
+      <div className={`settings-stack ${styles.sectionStack}`}>
         <section className="glass settings-card">
-          <h3 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
+          <h3 className={styles.cardTitle}>
             <Palette size={20} /> {t('settings.appearance.title')}
           </h3>
-          <p style={{ fontSize: 'var(--text-3)', color: 'var(--text-muted)', marginBottom: 'var(--space-6)' }}>
+          <p className={styles.appearanceDescription}>
             {t('settings.appearance.desc')}
           </p>
           <div className="ui-tab-group is-stretch" role="radiogroup" aria-label={t('settings.appearance.title')}>
@@ -447,33 +431,33 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
             })}
           </div>
           {preference === 'system' && (
-            <div style={{ marginTop: 'var(--space-4)', fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>
+            <div className={styles.systemThemeNote}>
               {t('settings.appearance.systemResolved', {
                 theme: t(`settings.appearance.${theme}`, themeLabel(theme)),
               })}
             </div>
           )}
-          <div style={{ marginTop: 'var(--space-6)', fontSize: 'var(--text-2)', color: 'var(--text-muted)', lineHeight: 'var(--leading-normal)' }}>
+          <div className={styles.viewerNote}>
             {t('settings.appearance.viewerNote')}
           </div>
         </section>
 
         <section className="glass settings-card">
-          <h3 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-7)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
+          <h3 className={styles.cardTitleNoDescription}>
             <Languages size={20} /> {t('settings.personal_lang')}
           </h3>
-          <div className="settings-lang-row" style={{ display: 'flex', gap: 'var(--space-5)' }}>
-            <button onClick={() => handleLanguageChange('ja')} className="glass settings-lang-button" style={{ padding: 'var(--space-4) var(--space-7)', borderRadius: 'var(--radius-3)', border: personalLang === 'ja' ? '2px solid var(--accent-primary)' : '1px solid var(--border-color)', cursor: 'pointer', background: personalLang === 'ja' ? 'var(--accent-soft)' : 'transparent', color: 'var(--text-primary)' }}>{t('settings.languageOptions.ja')}</button>
-            <button onClick={() => handleLanguageChange('en')} className="glass settings-lang-button" style={{ padding: 'var(--space-4) var(--space-7)', borderRadius: 'var(--radius-3)', border: personalLang === 'en' ? '2px solid var(--accent-primary)' : '1px solid var(--border-color)', cursor: 'pointer', background: personalLang === 'en' ? 'var(--accent-soft)' : 'transparent', color: 'var(--text-primary)' }}>{t('settings.languageOptions.en')}</button>
+          <div className={`settings-lang-row ${styles.languageOptions}`}>
+            <button onClick={() => handleLanguageChange('ja')} className={`glass settings-lang-button ${styles.languageButton}`} style={{ borderRadius: 'var(--radius-3)', border: personalLang === 'ja' ? '2px solid var(--accent-primary)' : '1px solid var(--border-color)', background: personalLang === 'ja' ? 'var(--accent-soft)' : 'transparent' }}>{t('settings.languageOptions.ja')}</button>
+            <button onClick={() => handleLanguageChange('en')} className={`glass settings-lang-button ${styles.languageButton}`} style={{ borderRadius: 'var(--radius-3)', border: personalLang === 'en' ? '2px solid var(--accent-primary)' : '1px solid var(--border-color)', background: personalLang === 'en' ? 'var(--accent-soft)' : 'transparent' }}>{t('settings.languageOptions.en')}</button>
           </div>
-          <div className="settings-theme-row" style={{ marginTop: 'var(--space-8)', display: 'flex', justifyContent: 'space-between', gap: 'var(--space-5)' }}>
-            <div style={{ minWidth: 0 }}>
-              <div style={{ fontWeight: 'var(--weight-semibold)' }}>{t('settings.show_hidden')}</div>
-              <div style={{ fontSize: 'var(--text-3)', color: 'var(--text-muted)' }}>{t('settings.show_hidden_desc')}</div>
+          <div className={`settings-theme-row ${styles.showHiddenRow}`}>
+            <div className={styles.settingText}>
+              <div className={styles.settingTitle}>{t('settings.show_hidden')}</div>
+              <div className={styles.settingDescription}>{t('settings.show_hidden_desc')}</div>
             </div>
             <label className="switch"><input type="checkbox" checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)} /><span className="slider round"></span></label>
           </div>
-          <div className="settings-quick-actions" style={{ marginTop: 'var(--space-6)', display: 'flex', flexWrap: 'wrap', gap: 'var(--space-4)' }}>
+          <div className={`settings-quick-actions ${styles.quickActions}`}>
             {photoExplorerEnabled && (
               <button
                 type="button"
@@ -496,35 +480,24 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
         </section>
 
         <section className="glass settings-card">
-          <div className="settings-card-head" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 'var(--space-6)', marginBottom: 'var(--space-6)' }}>
-            <div style={{ minWidth: 0 }}>
-              <h3 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
+          <div className={`settings-card-head ${styles.cardHead}`}>
+            <div className={styles.cardHeadText}>
+              <h3 className={styles.cardTitle}>
                 <Link2 size={20} /> {t('settings.webdav.title')}
               </h3>
-              <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)', margin: 0, lineHeight: 'var(--leading-normal)' }}>
+              <p className={styles.cardDescription}>
                 {t('settings.webdav.description')}
               </p>
             </div>
           </div>
 
-          <div className="settings-form-row" style={{ display: 'flex', gap: 'var(--space-5)' }}>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontSize: 'var(--text-2)', letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
+          <div className={`settings-form-row ${styles.addressRow}`}>
+            <div className={styles.addressField}>
+              <div className={styles.addressLabel}>
                 {t('settings.webdav.url_label')}
               </div>
               <div
-                style={{
-                  padding: 'var(--space-5)',
-                  borderRadius: 'var(--radius-3)',
-                  border: '1px solid var(--border-color)',
-                  background: 'var(--surface-hover)',
-                  color: 'var(--text-primary)',
-                  fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-                  fontSize: 'var(--text-3)',
-                  lineHeight: 'var(--leading-normal)',
-                  wordBreak: 'break-all',
-                  userSelect: 'all',
-                }}
+                className={styles.addressValue}
               >
                 {davUrl}
               </div>
@@ -542,12 +515,12 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
 
         {smbStatus?.enabled && (
           <section className="glass settings-card">
-            <div className="settings-card-head" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 'var(--space-6)', marginBottom: 'var(--space-6)' }}>
-              <div style={{ minWidth: 0 }}>
-                <h3 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
+            <div className={`settings-card-head ${styles.cardHead}`}>
+              <div className={styles.cardHeadText}>
+                <h3 className={styles.cardTitle}>
                   <HardDrive size={20} /> {t('settings.smb.title')}
                 </h3>
-                <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)', margin: 0, lineHeight: 'var(--leading-normal)' }}>
+                <p className={styles.cardDescription}>
                   {smbStatus.provisioned
                     ? t('settings.smb.description_ready')
                     : t('settings.smb.description')}
@@ -555,24 +528,13 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
               </div>
             </div>
 
-            <div className="settings-form-row" style={{ display: 'flex', gap: 'var(--space-5)' }}>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 'var(--text-2)', letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
+            <div className={`settings-form-row ${styles.addressRow}`}>
+              <div className={styles.addressField}>
+                <div className={styles.addressLabel}>
                   {t('settings.smb.address_label')}
                 </div>
                 <div
-                  style={{
-                    padding: 'var(--space-5)',
-                    borderRadius: 'var(--radius-3)',
-                    border: '1px solid var(--border-color)',
-                    background: 'var(--surface-hover)',
-                    color: 'var(--text-primary)',
-                    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-                    fontSize: 'var(--text-3)',
-                    lineHeight: 'var(--leading-normal)',
-                    wordBreak: 'break-all',
-                    userSelect: 'all',
-                  }}
+                  className={styles.addressValue}
                 >
                   {smbSharePath}
                 </div>
@@ -600,29 +562,29 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
         )}
 
         <section className="glass settings-card">
-          <h3 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-7)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
+          <h3 className={styles.cardTitleNoDescription}>
             <Wifi size={20} /> {t('settings.network_status')}
           </h3>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
-            <div className="settings-speed-row" style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--space-5)' }}>
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 'var(--text-3)', color: 'var(--text-muted)', marginBottom: 'var(--space-2)' }}>{t('settings.download_speed')}</div>
-                <div style={{ fontSize: 'var(--text-6)', fontWeight: 'var(--weight-bold)', color: 'var(--accent-primary)' }}>{networkSpeed !== null ? `${networkSpeed} Mbps` : t('common.testing')}</div>
+          <div className={styles.networkStatus}>
+            <div className={`settings-speed-row ${styles.speedRow}`}>
+              <div className={styles.speedReadout}>
+                <div className={styles.speedLabel}>{t('settings.download_speed')}</div>
+                <div className={styles.speedValue}>{networkSpeed !== null ? `${networkSpeed} Mbps` : t('common.testing')}</div>
               </div>
-              <button onClick={async () => { setTestingSpeed(true); await runSpeedTest(); setTestingSpeed(false); }} disabled={testingSpeed} className="glass settings-speed-button" style={{ padding: 'var(--space-4) var(--space-6)', borderRadius: 'var(--radius-3)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-4)', cursor: 'pointer', background: 'var(--surface-hover)', color: 'var(--text-primary)', opacity: testingSpeed ? 0.5 : 1 }}>
+              <button onClick={async () => { setTestingSpeed(true); await runSpeedTest(); setTestingSpeed(false); }} disabled={testingSpeed} className={`glass settings-speed-button ${styles.retestButton}`} style={{ opacity: testingSpeed ? 0.5 : 1 }}>
                 <RefreshCw size={16} className={testingSpeed ? 'animate-spin' : ''} />
                 {testingSpeed ? t('common.testing') : t('settings.retest')}
               </button>
             </div>
-            <div style={{ fontSize: 'var(--text-3)', color: 'var(--text-muted)' }}>{t('settings.save_data')}: {saveData === null ? t('common.unknown') : saveData ? t('common.enabled') : t('common.disabled')}</div>
-            <div style={{ fontSize: 'var(--text-3)', color: 'var(--text-muted)' }}>{t('settings.effective_type')}: {effectiveType ?? t('common.unknown')}</div>
-            <div style={{ fontSize: 'var(--text-3)', color: 'var(--text-muted)' }}>{t('settings.connection_type')}: {connectionType ?? t('common.unknown')}</div>
+            <div className={styles.networkDetail}>{t('settings.save_data')}: {saveData === null ? t('common.unknown') : saveData ? t('common.enabled') : t('common.disabled')}</div>
+            <div className={styles.networkDetail}>{t('settings.effective_type')}: {effectiveType ?? t('common.unknown')}</div>
+            <div className={styles.networkDetail}>{t('settings.connection_type')}: {connectionType ?? t('common.unknown')}</div>
           </div>
         </section>
 
         {isAdmin && !config && (
           <section className="glass settings-card">
-            <div className="ui-loading-note" style={{ color: 'var(--danger)' }}>{status?.message || t('settings.load_error')}</div>
+            <div className={`ui-loading-note ${styles.configLoadError}`}>{status?.message || t('settings.load_error')}</div>
           </section>
         )}
 
@@ -640,7 +602,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
             />
 
             {status?.type === 'success' && (
-              <div style={{ marginTop: 'var(--space-6)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)', fontSize: 'var(--text-3)', color: 'var(--success)' }}>
+              <div className={styles.statusSuccess}>
                 <CheckCircle size={16} />
                 {status.message}
               </div>
@@ -652,36 +614,21 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
 
       {photoSettingsOpen && (
         <div
-          className="modal-backdrop modal-backdrop--center"
-          style={{ padding: 'var(--pad-section)' }}
+          className={`modal-backdrop modal-backdrop--center ${styles.photoModalBackdrop}`}
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) setPhotoSettingsOpen(false);
           }}
         >
           <div
-            className="modal-sheet"
+            className={`modal-sheet ${styles.photoModal}`}
             role="dialog"
             aria-modal="true"
             aria-label={t('settings.photo_index.title')}
-            style={{
-              width: 'min(920px, 100%)',
-              maxHeight: 'min(760px, calc(var(--app-viewport-height) - 32px))',
-              borderRadius: 'var(--radius-2)',
-            }}
           >
             <div
-              style={{
-                height: '48px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 'var(--space-5)',
-                padding: '0 var(--space-5)',
-                borderBottom: '1px solid var(--border-color)',
-                background: 'var(--surface-hover)',
-              }}
+              className={styles.photoModalHeader}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', minWidth: 0, fontWeight: 'var(--weight-bold)' }}>
+              <div className={styles.photoModalTitle}>
                 <SlidersHorizontal size={18} />
                 <span className="ui-text-ellipsis" >
                   {t('settings.photo_index.title')}
@@ -698,27 +645,26 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
               </button>
             </div>
 
-            <div style={{ padding: 'var(--pad-card)', overflow: 'auto', display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
+            <div className={styles.photoModalBody}>
               {photoSettingsLoading ? (
-                <div style={{ minHeight: '260px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-4)', color: 'var(--text-muted)' }}>
+                <div className={styles.photoModalLoading}>
                   <Loader2 size={18} className="animate-spin" />
                   {t('common.loading')}
                 </div>
               ) : photoSettings ? (
                 <>
-                  <section className="settings-photo-row" style={{ display: 'flex', gap: 'var(--space-4)', justifyContent: 'space-between' }}>
-                    <div style={{ display: 'inline-grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-3)', padding: 'var(--space-2)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-2)', background: 'var(--surface-color)' }}>
+                  <section className={`settings-photo-row ${styles.photoToolbar}`}>
+                    <div className={styles.modeSwitch}>
                       {(['blacklist', 'whitelist'] as PhotoIndexMode[]).map((mode) => (
                         <button
                           key={mode}
                           type="button"
                           onClick={() => setPhotoSettings((current) => current ? { ...current, mode } : current)}
-                          className={photoSettings.mode === mode ? 'ui-primary-action' : 'ui-secondary-action'}
-                          style={{ minHeight: '34px' }}
+                          className={`${photoSettings.mode === mode ? 'ui-primary-action' : 'ui-secondary-action'} ${styles.modeButton}`}
                         >
                           {mode === 'blacklist'
-                            ? <X size={16} strokeWidth={3} style={{ color: 'var(--danger)' }} />
-                            : <Check size={16} strokeWidth={3} style={{ color: 'var(--success)' }} />}
+                            ? <X size={16} strokeWidth={3} className={styles.blacklistIcon} />
+                            : <Check size={16} strokeWidth={3} className={styles.whitelistIcon} />}
                           {mode === 'blacklist'
                             ? t('settings.photo_index.blacklist')
                             : t('settings.photo_index.whitelist')}
@@ -737,58 +683,43 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
                   </section>
 
                   <section>
-                    <h4 style={{ margin: '0 0 var(--space-4)', fontSize: 'var(--text-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
+                    <h4 className={styles.ruleSectionTitle}>
                       <FileType size={16} /> {t('settings.photo_index.extensions')}
                     </h4>
                     {photoSettings.extensions.length > 0 ? (
-                      <div className="settings-ext-grid" style={{ display: 'grid', gap: 'var(--space-4)' }}>
+                      <div className={`settings-ext-grid ${styles.extensionGrid}`}>
                         {photoSettings.extensions.map((item) => (
                           <label
                             key={item.extension}
-                            className="glass"
-                            style={{
-                              minHeight: '42px',
-                              borderRadius: 'var(--radius-2)',
-                              padding: 'var(--space-4)',
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: 'var(--space-4)',
-                              cursor: 'pointer',
-                            }}
+                            className={`glass ${styles.extensionOption}`}
                           >
                             <PhotoRuleCheckbox
                               mode={photoSettings.mode}
                               enabled={item.enabled}
                               onEnabledChange={(enabled) => togglePhotoExtension(item.extension, enabled)}
                             />
-                            <span style={{ fontWeight: 'var(--weight-bold)' }}>.{item.extension}</span>
-                            <span style={{ marginLeft: 'auto', fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>{item.asset_count}</span>
+                            <span className={styles.extensionName}>.{item.extension}</span>
+                            <span className={styles.assetCount}>{item.asset_count}</span>
                           </label>
                         ))}
                       </div>
                     ) : (
-                      <div style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>{t('settings.photo_index.no_extensions')}</div>
+                      <div className={styles.extensionsEmpty}>{t('settings.photo_index.no_extensions')}</div>
                     )}
                   </section>
 
                   <section>
-                    <h4 style={{ margin: '0 0 var(--space-4)', fontSize: 'var(--text-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
+                    <h4 className={styles.ruleSectionTitle}>
                       <FolderTree size={16} /> {t('settings.photo_index.directories')}
                     </h4>
-                    <div className="settings-ext-list" style={{ overflow: 'auto', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-2)' }}>
+                    <div className={`settings-ext-list ${styles.directoryList}`}>
                       {photoSettings.directories.map((dir) => (
                         <label
                           key={dir.path}
+                          className={styles.directoryOption}
                           style={{
-                            minHeight: '34px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 'var(--space-4)',
                             padding: 'var(--space-3) var(--space-4)',
                             paddingLeft: `${10 + dir.depth * 18}px`,
-                            borderBottom: '1px solid var(--border-color)',
-                            cursor: 'pointer',
-                            color: 'var(--text-primary)',
                           }}
                         >
                           <PhotoRuleCheckbox
@@ -796,15 +727,15 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
                             enabled={dir.enabled}
                             onEnabledChange={(enabled) => togglePhotoDirectory(dir.path, enabled)}
                           />
-                          <FolderTree size={14} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
-                          <span className="ui-text-ellipsis" style={{ minWidth: 0 }}>
+                          <FolderTree size={14} className={styles.directoryIcon} />
+                          <span className={`ui-text-ellipsis ${styles.directoryName}`}>
                             {dir.path === '/' ? '/' : dir.name}
                           </span>
-                          <span style={{ marginLeft: 'auto', fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>{dir.asset_count}</span>
+                          <span className={styles.assetCount}>{dir.asset_count}</span>
                         </label>
                       ))}
                       {photoSettings.directories.length === 0 && (
-                        <div style={{ padding: 'var(--space-6)', color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>
+                        <div className={styles.directoriesEmpty}>
                           {t('settings.photo_index.no_directories')}
                         </div>
                       )}
@@ -814,13 +745,13 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
               ) : null}
 
               {photoSettingsError && (
-                <div style={{ padding: 'var(--space-4) var(--space-5)', borderRadius: 'var(--radius-2)', color: 'var(--danger)', background: 'var(--danger-soft)', border: '1px solid var(--danger-border)' }}>
+                <div className={styles.photoModalError}>
                   {photoSettingsError}
                 </div>
               )}
             </div>
 
-            <div style={{ padding: 'var(--space-5)', borderTop: '1px solid var(--border-color)', display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-4)', background: 'var(--surface-color)' }}>
+            <div className={styles.photoModalFooter}>
               <button
                 type="button"
                 onClick={() => setPhotoSettingsOpen(false)}
@@ -871,7 +802,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
       />
 
       {status?.type === 'error' && !user?.is_admin && (
-        <div style={{ marginTop: 'var(--space-8)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)', color: 'var(--danger)' }}>
+        <div className={styles.statusError}>
           <AlertCircle size={16} />
           {status.message}
         </div>
