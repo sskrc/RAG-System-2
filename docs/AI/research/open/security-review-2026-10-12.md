@@ -20,9 +20,9 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 | high | 0 | — |
 | medium | 0 | 確定。人物の名前の可視性、チャットの Mermaid の外部画像 |
 | low | 3 | 確定。共有とパスの漏れ、資材の参照、ビューアの解析 3 件 (EAGLE・KiCad・VCD) |
-| 要確認 | 9 | needs_validation。深刻度は付けていない |
+| 要確認 | 8 | needs_validation。深刻度は付けていない |
 
-未修正は 12 件。ほかに、反証したもの 2 件がある (末尾の節)。
+未修正は 11 件。ほかに、反証したもの 2 件がある (末尾の節)。
 
 確定は、サンドボックスで判定の式・SQL・ビューアの解析関数を動かして、起きることを観測したものだけ。
 手掛かり (needs_validation) は深刻度を付けていない。ソースでは欠陥と読めるが、決め手が手元の外 (Rust の実行・配備の設定・ブラウザ・上流の挙動) にあるもの。
@@ -104,15 +104,6 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 - 決め手 (手元で確かめられなかったこと):
   - この実行では cargo test が承認されておらず、サンドボックスの rustc でも crate を組めない。
   - ソースは「共有・公開ページは作成者の権限で動く」と明記する (shares.rs:126・1449、pages.rs:445、docs/sharing.md:32) が、作成者が管理者のときに管理者の素通しまで匿名の訪問者に渡すかは書いていない。
-
-### SE-45 GeoMapPreview の .fit プレビューが fit-file-parser 3.1.3 をメインスレッドで動かし、ファイル由来のキーで Array.prototype に書き込める (影響はタブの可用性までしか示されていない)
-
-- 領域: フロントエンド
-- 経路: `apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/GeoMapPreview.tsx:833` → `apps/frontend-web/node_modules/fit-file-parser/dist/binary.js:405`
-- 根: untrusted なファイルを解析する fit-file-parser@3.1.3 を SPA と同じ JavaScript realm (メインスレッド) で動かしている。
-- 決め手 (手元で確かめられなかったこと):
-  - 検証役は再現していない。
-  - 示されている観測は 2 つだけ: node のハーネスで Array.prototype に own キーが増えたこと、そしてハーネス自身の配列メソッド呼び出しが throw したこと。
 
 ### SE-46 3D ビューアの FBX と USD(A) の解析が、ファイルの選んだ名前で SPA の Object.prototype に書き込む
 

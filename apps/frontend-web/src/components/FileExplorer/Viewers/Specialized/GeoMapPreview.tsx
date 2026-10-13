@@ -7,6 +7,7 @@ import { buildContentUrl } from '../Common/fileUrls';
 import { formatTileUrl, useExternalService } from '../../../../config';
 import ExternalServiceUnavailable from '../../../common/ExternalServiceUnavailable';
 import { apiFetch } from '../../../../lib/api';
+import { importFit } from './fitImport';
 import { MAX_ZOOM, MIN_ZOOM, TILE_SIZE, getFitView, project, unproject, visibleTiles } from './geomap/mercator';
 
 interface GeoMapPreviewProps {
@@ -666,55 +667,26 @@ const parseShpDocument = async (buffer: ArrayBuffer): Promise<GeoDocument> => {
 // Garmin FIT — activity records become a single track
 // ---------------------------------------------------------------------------
 
-interface FitRecord {
-    position_lat?: number;
-    position_long?: number;
-    altitude?: number;
-    enhanced_altitude?: number;
-    timestamp?: string | Date;
-}
-
 const parseFitDocument = async (buffer: ArrayBuffer): Promise<GeoDocument> => {
-    const fitModule = await import('fit-file-parser');
-    const FitParser = (fitModule.default || fitModule) as new (options: Record<string, unknown>) => {
-        parse: (content: ArrayBuffer, callback: (error: unknown, data: { records?: FitRecord[]; sessions?: Array<{ sport?: string }> }) => void) => void;
-    };
-
-    const parser = new FitParser({
-        force: true,
-        speedUnit: 'm/s',
-        lengthUnit: 'm',
-        temperatureUnit: 'celsius',
-        elapsedRecordField: true,
-        mode: 'list',
+    // The parse runs in a worker of its own (fitParse.ts says why); only the
+    // track and the sessions come back. Check the shapes again here: they are
+    // the file's, not the page's.
+    const data = await importFit(buffer);
+    const points: GeoPoint[] = (Array.isArray(data.points) ? data.points : []).flatMap((point) => {
+        const { lat, lon, alt, time } = point ?? {};
+        if (!isFiniteNumber(lat) || !isFiniteNumber(lon)) return [];
+        return [{ lat, lon, alt: isFiniteNumber(alt) ? alt : null, time: typeof time === 'string' ? time : null }];
     });
+    const sessions = Array.isArray(data.sessions) ? data.sessions : [];
+    const recordCount = isFiniteNumber(data.recordCount) ? data.recordCount : points.length;
 
-    const data = await new Promise<{ records?: FitRecord[]; sessions?: Array<{ sport?: string }> }>((resolve, reject) => {
-        parser.parse(buffer, (error, result) => {
-            if (error) reject(error instanceof Error ? error : new Error(String(error)));
-            else resolve(result || {});
-        });
-    });
-
-    const records = Array.isArray(data.records) ? data.records : [];
-    const points: GeoPoint[] = [];
-    records.forEach(record => {
-        const lat = record.position_lat;
-        const lon = record.position_long;
-        if (!isFiniteNumber(lat) || !isFiniteNumber(lon)) return;
-        const alt = isFiniteNumber(record.enhanced_altitude) ? record.enhanced_altitude
-            : (isFiniteNumber(record.altitude) ? record.altitude : null);
-        const time = record.timestamp instanceof Date
-            ? record.timestamp.toISOString()
-            : (typeof record.timestamp === 'string' ? record.timestamp : null);
-        points.push({ lat, lon, alt, time });
-    });
-
-    const sport = data.sessions?.[0]?.sport;
+    const firstSession: unknown = sessions[0];
+    const sport = firstSession && typeof firstSession === 'object' && 'sport' in firstSession
+        && typeof firstSession.sport === 'string' ? firstSession.sport : undefined;
     const features: GeoFeature[] = points.length > 0
         ? [{ id: 'fit-track', kind: 'track', name: sport ? `FIT (${sport})` : 'FIT activity', points }]
         : [];
-    const rawText = JSON.stringify({ recordCount: records.length, trackPoints: points.length, sessions: data.sessions || [] }, null, 2);
+    const rawText = JSON.stringify({ recordCount, trackPoints: points.length, sessions }, null, 2);
     return finalizeDocument('fit', rawText, features);
 };
 
