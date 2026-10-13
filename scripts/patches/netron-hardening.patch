@@ -4,7 +4,8 @@
 # disabled. Re-apply after re-vendoring:  git apply scripts/patches/netron-hardening.patch
 # (project-audit-fixes-2026-09-26.md 段 4, PA-193 / PA-234; security-review-fixes-2026-10-12.md
 # 段 11, SE-47: TextView の code / bold・TensorView・DocumentationSidebar と、index.html の meta の CSP
-# (ヘッダの CSP は async-setup.sh の NETRON_CONTENT_SECURITY_POLICY と同じ値)).
+# (ヘッダの CSP は async-setup.sh の NETRON_CONTENT_SECURITY_POLICY と同じ値). 確認役の指摘: markdown.Generator の
+# inline の text を <code>・<pre>・<kbd>・<script> の中でもエスケープする).
 
 diff --git a/apps/frontend-web/public/netron/browser.js b/apps/frontend-web/public/netron/browser.js
 index 4cb6413..ca55a95 100644
@@ -56,7 +57,7 @@ index a588b3c..9ab4cdc 100644
  <meta name="date" content="">
  <title>Netron</title>
 diff --git a/apps/frontend-web/public/netron/view.js b/apps/frontend-web/public/netron/view.js
-index 1e2bb87..de11b75 100644
+index 1e2bb87..4d51d37 100644
 --- a/apps/frontend-web/public/netron/view.js
 +++ b/apps/frontend-web/public/netron/view.js
 @@ -12,6 +12,13 @@ import * as xml from './xml.js';
@@ -366,7 +367,20 @@ index 1e2bb87..de11b75 100644
          this._content.appendChild(element);
      }
  };
-@@ -5071,7 +5080,9 @@ markdown.Generator = class {
+@@ -4951,7 +4960,11 @@ markdown.Generator = class {
+             if (match) {
+                 source = source.substring(match[0].length);
+                 prevChar = match[0].slice(-1);
+-                tokens.push({ type: 'text' , text: inRawBlock ? match[0] : this._escape(match[0]) });
++                // RAG-System patch (netron-hardening.patch): the text inside <code>, <pre>,
++                // <kbd> and <script> was left raw, so '<code> <img/src=x onerror=...>' (a tag
++                // _tagRegExp does not match) reached the page as an element. The html tokens
++                // are encoded by the renderer, so the text is too.
++                tokens.push({ type: 'text' , text: this._escape(match[0]) });
+                 continue;
+             }
+             throw new Error(`Unexpected '${source.charCodeAt(0)}'.`);
+@@ -5071,7 +5084,9 @@ markdown.Generator = class {
                      continue;
                  }
                  case 'html': {
@@ -377,7 +391,7 @@ index 1e2bb87..de11b75 100644
                      continue;
                  }
                  case 'paragraph': {
-@@ -5101,18 +5112,25 @@ markdown.Generator = class {
+@@ -5101,18 +5116,25 @@ markdown.Generator = class {
          for (const token of tokens) {
              switch (token.type) {
                  case 'escape':

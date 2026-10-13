@@ -141,6 +141,45 @@ describe('the documentation sidebar', () => {
         expect(element.querySelector('p b, p strong')?.textContent).toBe('bold');
         expect(element.querySelector('p code')?.textContent).toBe('code');
     });
+
+    // The generator leaves the text between <code>, <pre>, <kbd> and <script> tags raw
+    // in an unpatched Netron, and a tag _tagRegExp does not match ('<img/src=x ...>',
+    // no space after the name) is text, so it came out as an element.
+    const OPENERS = ['<code>', '<kbd>', '<pre>', '<script>'];
+    const PAYLOADS = [
+        '<img/src=x onerror=alert(1)>',
+        '<svg/onload=alert(1)>',
+        "<meta/http-equiv=refresh content='0;url=//evil.example/'>",
+        '<iframe/srcdoc=x>',
+        '<link/rel=stylesheet href=//evil.example/x.css>',
+    ];
+    const ELEMENTS = 'img, svg, meta, iframe, link, script, style, object, embed, form, base';
+    const hostile = OPENERS.flatMap((opener) => PAYLOADS.map((payload) => `a ${opener} ${payload}`));
+
+    it('shows markup after an opening <code>, <kbd>, <pre> or <script> as text in the summary and the description', async () => {
+        for (const text of hostile) {
+            const element = await render({ name: 'Op', summary: text, description: text });
+            expect(element.querySelector(ELEMENTS), text).toBeNull();
+        }
+    });
+
+    it('shows markup in the description of an attribute, an input and an output as text', async () => {
+        for (const text of hostile) {
+            const element = await render({
+                name: 'Op',
+                attributes: [{ name: 'a', description: text }],
+                inputs: [{ name: 'i', description: text }],
+                outputs: [{ name: 'o', description: text }],
+            });
+            expect(element.querySelector(ELEMENTS), text).toBeNull();
+        }
+    });
+
+    it('keeps the text of a code span and a code block readable', async () => {
+        const element = await render({ name: 'Op', description: 'Use `a < b && c` or <code>x < y</code>' });
+        expect(element.textContent).toContain('a < b && c');
+        expect(element.textContent).toContain('x < y');
+    });
 });
 
 describe('the page Netron is served as', () => {

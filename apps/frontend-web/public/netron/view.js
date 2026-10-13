@@ -4960,7 +4960,11 @@ markdown.Generator = class {
             if (match) {
                 source = source.substring(match[0].length);
                 prevChar = match[0].slice(-1);
-                tokens.push({ type: 'text' , text: inRawBlock ? match[0] : this._escape(match[0]) });
+                // RAG-System patch (netron-hardening.patch): the text inside <code>, <pre>,
+                // <kbd> and <script> was left raw, so '<code> <img/src=x onerror=...>' (a tag
+                // _tagRegExp does not match) reached the page as an element. The html tokens
+                // are encoded by the renderer, so the text is too.
+                tokens.push({ type: 'text' , text: this._escape(match[0]) });
                 continue;
             }
             throw new Error(`Unexpected '${source.charCodeAt(0)}'.`);
