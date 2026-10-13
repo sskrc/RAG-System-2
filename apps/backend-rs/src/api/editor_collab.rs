@@ -2721,4 +2721,152 @@ mod tests {
         assert_eq!(session.inner.lock().await.current_text(), "q-changed");
         let _ = std::fs::remove_dir_all(two.p_root.parent().unwrap());
     }
+
+    /// What an update can claim, in the bytes of a short v1 update: a count
+    /// far past what the rest of the input holds. `None` for a name this
+    /// does not know.
+    fn update_claiming(case: &str) -> Option<Vec<u8>> {
+        let var = |out: &mut Vec<u8>, value: u64| write_var_u64(out, value);
+        let mut out = Vec::new();
+        match case {
+            // No blocks; a delete set of 1 client with u32::MAX ranges and
+            // none of them there: `Vec::with_capacity(len)` asked for 32 GiB.
+            "range_count" => {
+                var(&mut out, 0);
+                var(&mut out, 1);
+                var(&mut out, 0);
+                var(&mut out, u64::from(u32::MAX));
+            }
+            // 100 million clients and nothing after: the map reserved room
+            // for them, and writing its control bytes took 128 MiB.
+            "client_count" => var(&mut out, 100_000_000),
+            // 1 client claiming u32::MAX blocks.
+            "block_count" => {
+                for value in [1, u64::from(u32::MAX), 1, 0] {
+                    var(&mut out, value);
+                }
+            }
+            // One item (an `Any` content) whose value is an array or a map of
+            // 2^44 elements: past what an address space holds, so the
+            // allocation was refused on any host.
+            "any_array" | "any_map" => {
+                for value in [1, 1, 1, 0] {
+                    var(&mut out, value);
+                }
+                // info: an item of `Any` content with no origins, so its
+                // parent follows: a named root, "monaco".
+                out.push(8);
+                var(&mut out, 1);
+                out.push(6);
+                out.extend_from_slice(b"monaco");
+                // the content: 1 value, an array (117) or a map (118)
+                var(&mut out, 1);
+                out.push(if case == "any_array" { 117 } else { 118 });
+                var(&mut out, 1 << 44);
+            }
+            _ => return None,
+        }
+        // ... and a delete set of no clients.
+        if case != "range_count" && case != "client_count" {
+            var(&mut out, 0);
+        }
+        Some(out)
+    }
+
+    /// SE-63: yrs reserved memory for the number of items an update said it
+    /// had, so a short update from a user could ask for tens of GiB and, where
+    /// the host refuses, abort the backend (Web, WebDAV and FUSE with it). The
+    /// copy in vendor/yrs refuses a count the rest of the input cannot hold.
+    ///
+    /// Each case runs in a copy of the test binary, which limits its own
+    /// address space (an abort ends the process, not one test) or, for the
+    /// count that made the map write its control bytes, measures its own peak
+    /// memory.
+    #[test]
+    fn an_update_claiming_more_than_it_holds_is_refused_not_allocated() {
+        const COPY: &str = "RAG_SE63_COPY";
+        if let Some(case) = crate::common::env::env_raw(COPY) {
+            in_the_decode_copy(&case);
+            return;
+        }
+        let name = concat!(module_path!(), "::an_update_claiming_more_than_it_holds_is_refused_not_allocated");
+        let name = name.split_once("::").map(|(_, rest)| rest).unwrap_or(name);
+        let mut failed = Vec::new();
+        for case in ["range_count", "client_count", "block_count", "any_array", "any_map"] {
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", name, "--nocapture", "--test-threads=1"])
+                .env(COPY, case)
+                .output()
+                .unwrap();
+            let report = format!(
+                "{}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            if !output.status.success() || !report.contains("1 passed") {
+                failed.push(format!("{case}: {report}"));
+            }
+        }
+        assert!(failed.is_empty(), "{}", failed.join("\n"));
+    }
+
+    fn in_the_decode_copy(case: &str) {
+        let status_kb = |key: &str| -> u64 {
+            let status = std::fs::read_to_string("/proc/self/status").unwrap();
+            let line = status.lines().find(|line| line.starts_with(key)).unwrap();
+            line.split_whitespace().nth(1).unwrap().parse().unwrap()
+        };
+        let payload = update_claiming(case).expect("a known case");
+        let peak_before = status_kb("VmHWM:");
+        if case != "client_count" {
+            // Room for the runtime and the test, not for a 32 GiB claim.
+            let limit = (status_kb("VmSize:") + 1024 * 1024) * 1024;
+            let limit = libc::rlimit { rlim_cur: limit, rlim_max: limit };
+            // SAFETY: a plain struct, set for this process.
+            assert_eq!(unsafe { libc::setrlimit(libc::RLIMIT_AS, &limit) }, 0);
+        }
+        let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        runtime.block_on(async {
+            let session = CollabSession::new(EditorText::from_file("hello"));
+            let (_snapshot, _rx) = session.connect_and_snapshot("c1", 1000).await.unwrap();
+            let encoded = encode(payload.clone());
+            let err = session.apply_doc_updates("c1", 1000, vec![encoded.clone()]).await.unwrap_err();
+            assert!(err.starts_with("Invalid doc update"), "{case}: {err}");
+            let err = session.merge_client_state("c1", 1000, &encoded).await.unwrap_err();
+            assert!(err.starts_with("Invalid doc update"), "{case}: {err}");
+        });
+        let grew_kb = status_kb("VmHWM:").saturating_sub(peak_before);
+        assert!(grew_kb < 32 * 1024, "{case}: the decode touched {grew_kb} KiB for a {} byte update", payload.len());
+    }
+
+    /// The bound is a floor on what a count takes, not a cap: an update that
+    /// carries a thousand-range delete set and a thousand-element array, in
+    /// their real encoding, still decodes.
+    #[test]
+    fn a_large_but_real_update_still_decodes() {
+        let doc = Doc::new();
+        let text = doc.get_or_insert_text(COLLAB_TEXT_NAME);
+        {
+            let mut txn = doc.transact_mut();
+            text.insert(&mut txn, 0, &"ab".repeat(2000));
+            // Every other character removed: 2000 ranges in the delete set.
+            for at in (0..2000).rev() {
+                text.remove_range(&mut txn, at * 2, 1);
+            }
+        }
+        let update = doc.transact().encode_state_as_update_v1(&StateVector::default());
+        let decoded = Update::decode_v1(&update).expect("a real update");
+        let other = Doc::new();
+        other.get_or_insert_text(COLLAB_TEXT_NAME);
+        other.transact_mut().apply_update(decoded).unwrap();
+        assert_eq!(
+            other.get_or_insert_text(COLLAB_TEXT_NAME).get_string(&other.transact()),
+            "b".repeat(2000)
+        );
+        let array = yrs::Any::Array(std::sync::Arc::from((0..1000).map(|n| yrs::Any::Number(n as f64)).collect::<Vec<_>>()));
+        let mut bytes = Vec::new();
+        array.encode(&mut bytes);
+        let mut cursor = yrs::encoding::read::Cursor::new(&bytes);
+        assert_eq!(yrs::Any::decode(&mut cursor).unwrap(), array);
+    }
 }

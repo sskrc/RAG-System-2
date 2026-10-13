@@ -1,0 +1,198 @@
+# Bounded decoding for the vendored yrs 0.24.0 (apps/backend-rs/vendor/yrs).
+# yrs reserves memory for the item count an update *claims* (a delete-set range
+# count of u32::MAX asks for ~32 GiB, a client count of 100M makes hashbrown write
+# its control bytes), so one short update from a user could abort the backend.
+# Every such count is now checked against what is left of the input first.
+# Re-vendor:  copy the new crates.io yrs source (src, Cargo.toml, README.md; no
+# benches directory, the patch drops the [[bench]] tables) into
+# apps/backend-rs/vendor/yrs, then
+#   git apply scripts/patches/yrs-bounded-decode.patch
+# (security-review-2026-10-12.md SE-63). Drop it when upstream has the fix.
+
+diff -ruN a/apps/backend-rs/vendor/yrs/Cargo.toml b/apps/backend-rs/vendor/yrs/Cargo.toml
+--- a/apps/backend-rs/vendor/yrs/Cargo.toml
++++ b/apps/backend-rs/vendor/yrs/Cargo.toml
+@@ -42,18 +42,9 @@
+ name = "yrs"
+ path = "src/lib.rs"
+ doctest = true
+-bench = true
++bench = false
+ doc = true
+ 
+-[[bench]]
+-name = "benches"
+-path = "benches/benches.rs"
+-harness = false
+-
+-[[bench]]
+-name = "serialization"
+-path = "benches/serialization.rs"
+-
+ [dependencies.arc-swap]
+ version = "1.7"
+ 
+@@ -120,3 +111,8 @@
+ 
+ [dev-dependencies.uuid]
+ version = "1.16.0"
++
++# RAG-System: a vendored copy is built with its own warnings off (the upstream
++# crate is built as a registry dependency, where cargo caps them).
++[lints.rust]
++warnings = "allow"
+diff -ruN a/apps/backend-rs/vendor/yrs/src/any.rs b/apps/backend-rs/vendor/yrs/src/any.rs
+--- a/apps/backend-rs/vendor/yrs/src/any.rs
++++ b/apps/backend-rs/vendor/yrs/src/any.rs
+@@ -60,6 +60,8 @@
+             // CASE 118: Map<string,Any>
+             118 => {
+                 let len: usize = decoder.read_var()?;
++                // An entry takes 2 bytes at least (key length and value type).
++                decoder.check_count(len, 2)?;
+                 let mut map = HashMap::with_capacity(len);
+                 for _ in 0..len {
+                     let key = decoder.read_string()?;
+@@ -70,6 +72,8 @@
+             // CASE 117: Array<Any>
+             117 => {
+                 let len: usize = decoder.read_var()?;
++                // An element takes 1 byte at least (its type).
++                decoder.check_count(len, 1)?;
+                 let mut arr = Vec::with_capacity(len);
+                 for _ in 0..len {
+                     arr.push(Any::decode(decoder)?);
+diff -ruN a/apps/backend-rs/vendor/yrs/src/block.rs b/apps/backend-rs/vendor/yrs/src/block.rs
+--- a/apps/backend-rs/vendor/yrs/src/block.rs
++++ b/apps/backend-rs/vendor/yrs/src/block.rs
+@@ -1794,6 +1794,8 @@
+             BLOCK_ITEM_JSON_REF_NUMBER => {
+                 let mut remaining = decoder.read_len()? as i32;
+                 let mut buf = Vec::new();
++                // A string takes 1 byte at least (its length).
++                decoder.check_count(remaining as usize, 1)?;
+                 buf.try_reserve(remaining as usize)?;
+ 
+                 while remaining >= 0 {
+@@ -1817,6 +1819,8 @@
+             BLOCK_ITEM_ANY_REF_NUMBER => {
+                 let len = decoder.read_len()? as usize;
+                 let mut values = Vec::new();
++                // A value takes 1 byte at least (its type).
++                decoder.check_count(len, 1)?;
+                 values.try_reserve(len)?;
+ 
+                 let mut i = 0;
+diff -ruN a/apps/backend-rs/vendor/yrs/src/encoding/read.rs b/apps/backend-rs/vendor/yrs/src/encoding/read.rs
+--- a/apps/backend-rs/vendor/yrs/src/encoding/read.rs
++++ b/apps/backend-rs/vendor/yrs/src/encoding/read.rs
+@@ -59,6 +59,10 @@
+ }
+ 
+ impl<'a> Read for Cursor<'a> {
++    fn remaining(&self) -> usize {
++        self.buf.len().saturating_sub(self.next)
++    }
++
+     /// Take a slice of the next `len` bytes and advance the position by `len`.
+     fn read_exact(&mut self, len: usize) -> Result<&[u8], Error> {
+         if self.next + len > self.buf.len() {
+@@ -84,6 +88,26 @@
+ pub trait Read: Sized {
+     fn read_exact(&mut self, len: usize) -> Result<&[u8], Error>;
+ 
++    /// How many bytes of input are left to read, or `usize::MAX` when the reader cannot tell
++    /// (a reader whose items are not stored one after another, like the v2 decoder).
++    ///
++    /// RAG-System patch (yrs-bounded-decode.patch): lets a decoder refuse a count that the rest
++    /// of the input cannot hold, before it reserves memory for that many items.
++    fn remaining(&self) -> usize {
++        usize::MAX
++    }
++
++    /// Fails if `count` items, each taking at least `min_bytes` of input, cannot fit in what is
++    /// left of the input. Call it before reserving memory for `count` items.
++    fn check_count(&self, count: usize, min_bytes: usize) -> Result<(), Error> {
++        let needed = count.saturating_mul(min_bytes);
++        if needed > self.remaining() {
++            Err(Error::EndOfBuffer(needed))
++        } else {
++            Ok(())
++        }
++    }
++
+     /// Read a single byte.
+     fn read_u8(&mut self) -> Result<u8, Error> {
+         let buf = self.read_exact(1)?;
+diff -ruN a/apps/backend-rs/vendor/yrs/src/id_set.rs b/apps/backend-rs/vendor/yrs/src/id_set.rs
+--- a/apps/backend-rs/vendor/yrs/src/id_set.rs
++++ b/apps/backend-rs/vendor/yrs/src/id_set.rs
+@@ -271,6 +271,8 @@
+                 Ok(IdRange::Continuous(range))
+             }
+             len => {
++                // A range takes 2 bytes at least (clock and length).
++                decoder.check_count(len as usize, 2)?;
+                 let mut ranges = Vec::with_capacity(len as usize);
+                 let mut i = 0;
+                 while i < len {
+diff -ruN a/apps/backend-rs/vendor/yrs/src/state_vector.rs b/apps/backend-rs/vendor/yrs/src/state_vector.rs
+--- a/apps/backend-rs/vendor/yrs/src/state_vector.rs
++++ b/apps/backend-rs/vendor/yrs/src/state_vector.rs
+@@ -117,6 +117,8 @@
+ impl Decode for StateVector {
+     fn decode<D: Decoder>(decoder: &mut D) -> Result<Self, Error> {
+         let len = decoder.read_var::<u32>()? as usize;
++        // An entry takes 2 bytes at least (client and clock).
++        decoder.check_count(len, 2)?;
+         let mut sv = HashMap::with_capacity_and_hasher(len, BuildHasherDefault::default());
+         let mut i = 0;
+         while i < len {
+diff -ruN a/apps/backend-rs/vendor/yrs/src/sync/awareness.rs b/apps/backend-rs/vendor/yrs/src/sync/awareness.rs
+--- a/apps/backend-rs/vendor/yrs/src/sync/awareness.rs
++++ b/apps/backend-rs/vendor/yrs/src/sync/awareness.rs
+@@ -550,6 +550,8 @@
+ impl Decode for AwarenessUpdate {
+     fn decode<D: Decoder>(decoder: &mut D) -> Result<Self, crate::encoding::read::Error> {
+         let len: usize = decoder.read_var()?;
++        // An entry takes 3 bytes at least (client, clock and the length of the JSON).
++        decoder.check_count(len, 3)?;
+         let mut clients = HashMap::with_capacity(len);
+         for _ in 0..len {
+             let client_id: ClientID = decoder.read_var()?;
+diff -ruN a/apps/backend-rs/vendor/yrs/src/update.rs b/apps/backend-rs/vendor/yrs/src/update.rs
+--- a/apps/backend-rs/vendor/yrs/src/update.rs
++++ b/apps/backend-rs/vendor/yrs/src/update.rs
+@@ -800,6 +800,8 @@
+     fn decode<D: Decoder>(decoder: &mut D) -> Result<Self, Error> {
+         // read blocks
+         let clients_len: u32 = decoder.read_var()?;
++        // A client takes 3 bytes at least (block count, client and clock).
++        decoder.check_count(clients_len as usize, 3)?;
+         let mut clients = HashMap::with_hasher(BuildHasherDefault::default());
+         clients.try_reserve(clients_len as usize)?;
+ 
+@@ -809,6 +811,8 @@
+ 
+             let client = decoder.read_client()?;
+             let mut clock: u32 = decoder.read_var()?;
++            // A block takes 1 byte at least (its info).
++            decoder.check_count(blocks_len, 1)?;
+             let blocks = blocks
+                 .clients
+                 .entry(client)
+diff -ruN a/apps/backend-rs/vendor/yrs/src/updates/decoder.rs b/apps/backend-rs/vendor/yrs/src/updates/decoder.rs
+--- a/apps/backend-rs/vendor/yrs/src/updates/decoder.rs
++++ b/apps/backend-rs/vendor/yrs/src/updates/decoder.rs
+@@ -103,6 +103,11 @@
+ 
+ impl<'a> Read for DecoderV1<'a> {
+     #[inline]
++    fn remaining(&self) -> usize {
++        self.cursor.remaining()
++    }
++
++    #[inline]
+     fn read_u8(&mut self) -> Result<u8, Error> {
+         self.cursor.read_u8()
+     }
