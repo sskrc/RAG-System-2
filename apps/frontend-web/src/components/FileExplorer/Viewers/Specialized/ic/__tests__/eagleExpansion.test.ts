@@ -7,6 +7,7 @@ import { parseXml } from '../xmlLite';
 import { parseSchematic } from '../kicadSch';
 import { MAX_PACKAGE_SHAPES, eagleBoard, eagleSchematic } from '../eagleXml';
 import { MAX_SCH_FRAME_WORK, drawSch, defaultSchOptions } from '../kicadDraw';
+import { MAX_TEXT_CHARS, drawText, textBB, textWidth } from '../kicadText';
 import { symBB, newSymbolIndex, symFind, type KiSymbol } from '../kicadSym';
 import { compBB } from '../kicadSch';
 import { countingContext } from '../../../Common/__tests__/fakeCanvas';
@@ -125,6 +126,43 @@ describe('shapes weighed by their points (SE-70)', () => {
         expect(P.clipped).toBe(true);
     });
 
+    const textsOf = (P: ReturnType<typeof eagleBoard>) =>
+        [...P.byLayer.values()].reduce((n, L) => n + L.texts.length, 0);
+
+    it('board: 2000 parts x a 100 KB text stop at the ceiling, charged by the text length', () => {
+        // The file is about 250 KB; the text was placed and measured once per part.
+        const text = `<text x="0" y="0" size="1" layer="25">${'W'.repeat(100_000)}</text>`;
+        const P = timed(() => eagleBoard(pcb(2000, text), 'text.brd'), 5000);
+        expect(P.fps).toHaveLength(2000);
+        expect(P.clipped).toBe(true);
+        expect(textsOf(P)).toBeGreaterThan(0);
+        expect(textsOf(P)).toBeLessThan(2000);
+    });
+
+    it('board: an ordinary package with short texts is not clipped', () => {
+        const text = '<text x="0" y="0" size="1" layer="25">REF-1234</text>'.repeat(10);
+        const P = eagleBoard(pcb(2000, text), 'short.brd');
+        expect(P.clipped).toBeFalsy();
+        expect(textsOf(P)).toBe(20000);
+    });
+
+    it('drawText and textWidth cut a text at MAX_TEXT_CHARS', () => {
+        const drawn: string[] = [];
+        const ctx = new Proxy({} as Record<string, unknown>, {
+            get: (t, k) => (k in t ? t[k as string] : (...a: unknown[]) => { if (k === 'fillText') drawn.push(String(a[0])); }),
+            set: (t, k, v) => { t[k as string] = v; return true; },
+        }) as unknown as CanvasRenderingContext2D;
+        drawText(ctx, 'W'.repeat(100_000), 0, 0, 1, 1);
+        drawText(ctx, 'ab\n' + 'c'.repeat(100_000), 0, 0, 1, 1);
+        expect(drawn.every(l => l.length <= MAX_TEXT_CHARS + 1)).toBe(true);
+        expect(drawn).toHaveLength(3);
+        expect(textWidth('W'.repeat(100_000), 1)).toBe(textWidth('W'.repeat(MAX_TEXT_CHARS + 1), 1));
+        const bb = textBB('W'.repeat(100_000), 0, 0, 1, 1);
+        expect(bb[2] - bb[0]).toBe(textWidth('W'.repeat(MAX_TEXT_CHARS + 1), 1));
+        // A text at the limit and a short one are untouched.
+        expect(textWidth('W'.repeat(MAX_TEXT_CHARS), 1)).toBeLessThan(textWidth('W'.repeat(MAX_TEXT_CHARS + 1), 1));
+    });
+
     it('board: an ordinary package with a polygon is not clipped', () => {
         const P = eagleBoard(pcb(50, polygon(8, '') + polygon(8, ' curve="30"')), 'small.brd');
         expect(P.clipped).toBeFalsy();
@@ -159,6 +197,24 @@ describe('shapes weighed by their points (SE-70)', () => {
         const D = parseSchematic(src, 'poly.kicad_sch', index);
         expect(D.comps).toHaveLength(1000);
         expect(lineTos(D, index)).toBeLessThanOrEqual(MAX_SCH_FRAME_WORK);
+        expect(D.clipped).toBe(true);
+    });
+
+    it('KiCad schematic: 1000 parts of a symbol with a 100 KB text draw at most the frame limit of work', () => {
+        const parts = Array.from({ length: 1000 }, (_, i) =>
+            `(symbol (lib_id "Big:T") (at ${(i % 100) * 10} ${Math.floor(i / 100) * 10} 0) (unit 1) (uuid "u${i}")`
+            + ` (property "Reference" "U${i}" (at 0 0 0) (effects (font (size 1.27 1.27)))))`).join('\n');
+        const src = `(kicad_sch (version 20230121) (generator eeschema) (paper "A4")
+  (lib_symbols (symbol "Big:T" (property "Reference" "U" (at 0 0 0))
+    (symbol "T_0_1" (text "${'W'.repeat(100_000)}" (at 0 0 0) (effects (font (size 1.27 1.27)))))))
+  ${parts})`;
+        const index = newSymbolIndex();
+        const D = parseSchematic(src, 'text.kicad_sch', index);
+        expect(D.comps).toHaveLength(1000);
+        const { ctx, calls } = countingContext();
+        timed(() => drawSch(ctx, viewport, { doc: D, index, opt: defaultSchOptions(), sel: null }), 3000);
+        // Each text is cut at 4096 characters and counts as 257 graphics: 200,000 / 257 parts.
+        expect(calls.get('fillText') ?? 0).toBeLessThanOrEqual(Math.ceil(MAX_SCH_FRAME_WORK / 257) + 1);
         expect(D.clipped).toBe(true);
     });
 

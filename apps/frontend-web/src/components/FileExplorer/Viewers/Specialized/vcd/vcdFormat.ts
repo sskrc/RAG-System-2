@@ -12,6 +12,13 @@ import { UNIT_SECONDS, type Timescale, type WaveKind } from './vcdParser';
  */
 export const MAX_FORMAT_BITS = 4096;
 
+/**
+ * Most characters of a real or string value one label formats. A string value
+ * is a token of any length (a `$var string` is shown as written), so it is cut
+ * here, with a trailing `…`, before it is parsed or measured (SE-11).
+ */
+export const MAX_FORMAT_CHARS = 256;
+
 export type Radix = 'hex' | 'bin' | 'dec' | 'sdec';
 
 /** Unknown-ish states that are not z: x, u, w, -. */
@@ -93,6 +100,7 @@ export function formatBits(raw: string, width: number, radix: Radix): string {
 }
 
 export function formatReal(raw: string): string {
+    if (raw.length > MAX_FORMAT_CHARS) return raw.slice(0, MAX_FORMAT_CHARS) + '…';
     const v = Number(raw);
     if (!Number.isFinite(v)) return raw;
     if (Number.isInteger(v) && Math.abs(v) < 1e15) return String(v);

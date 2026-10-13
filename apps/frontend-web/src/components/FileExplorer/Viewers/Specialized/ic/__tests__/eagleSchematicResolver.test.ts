@@ -146,6 +146,35 @@ describe('EAGLE schematic resolver: symbols kept per key (SE-9)', () => {
         expect(curved.loadClipped).toBe(true);
     });
 
+    it('charges the length of the names a symbol is kept under, not only its points', () => {
+        // One deviceset with a 20 KB name and 1000 gates, each gate used once:
+        // every gate's variant and key is a new copy of the name, kept for as
+        // long as the load (and the index) lives. The symbols are tiny, so the
+        // points alone never reach the ceiling.
+        const G = 1000;
+        const name = 'N'.repeat(20_000);
+        const gates = Array.from({ length: G }, (_, i) => `<gate name="G${i}" symbol="S" x="0" y="0"/>`).join('');
+        const instances = Array.from({ length: G }, (_, i) => `<instance part="P" gate="G${i}" x="${i}" y="0"/>`).join('');
+        const root = parseXml(wrap(
+            `<symbols>${tinySymbol}</symbols><devicesets><deviceset name="${name}" prefix="U"><gates>${gates}</gates>`
+            + `<devices><device name=""/></devices></deviceset></devicesets>`,
+            part('P', name), instances));
+        const index = newSymbolIndex();
+        const D = eagleSchematic(root, 'long-names.sch', index)[0];
+        expect(D.comps).toHaveLength(G);
+        let chars = 0;
+        for (const k of index.syms.keys()) chars += k.length;
+        // Without the charge all 1000 keys are kept: 20,000,000 characters.
+        expect(chars).toBeLessThan(5_000_000);
+        expect(index.syms.size).toBeGreaterThan(0);
+        expect(D.loadClipped).toBe(true);
+    });
+
+    it('does not charge an ordinary name more than a point or two', () => {
+        const D = eagleSchematic(manyGates(400, '<wire x1="0" y1="0" x2="1" y2="0" width="0.1" layer="94"/>'), 'g.sch', newSymbolIndex())[0];
+        expect(D.loadClipped).toBeFalsy();
+    });
+
     it('does not clip an ordinary schematic', () => {
         const D = eagleSchematic(parseXml(read('eagle.sch')), 'eagle.sch', newSymbolIndex())[0];
         expect(D.loadClipped).toBeFalsy();

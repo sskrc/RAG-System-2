@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { MAX_SCOPE_DEPTH, MAX_VAR_WIDTH, VcdError, countVars, indexAt, parseTimescale, parseVcd, valueAt, varPath, type VcdFile } from '../vcdParser';
 import {
-    MAX_FORMAT_BITS, extendBits, formatBits, formatReal, formatTime, formatTimeIn, formatValue, niceStep, pickUnit, valueClass,
+    MAX_FORMAT_BITS, MAX_FORMAT_CHARS, extendBits, formatBits, formatReal, formatTime, formatTimeIn, formatValue, niceStep, pickUnit, valueClass,
 } from '../vcdFormat';
 import { drawWaves, segments } from '../vcdDraw';
 import { countingContext } from '../../../Common/__tests__/fakeCanvas';
@@ -354,6 +354,39 @@ describe('declared bit width (SE-11)', () => {
         expect(out).toBe('…' + 'f'.repeat(MAX_FORMAT_BITS / 4));
         expect(valueClass('vec', long)).toBe('v');
         expect(valueClass('vec', 'x' + long)).toBe('v');
+    });
+
+    it('cuts a long string or real value before it is parsed or measured', () => {
+        const long = 'a'.repeat(2_000_000);
+        const t0 = performance.now();
+        let out = '';
+        for (let i = 0; i < 20; i++) out = formatValue('real', 1, long, 'hex');
+        expect(performance.now() - t0).toBeLessThan(200);
+        expect(out).toBe('a'.repeat(MAX_FORMAT_CHARS) + '…');
+        // Reals and short strings are as they were.
+        expect(formatReal('a'.repeat(MAX_FORMAT_CHARS))).toBe('a'.repeat(MAX_FORMAT_CHARS));
+        expect(formatReal('hello')).toBe('hello');
+        expect(formatReal('0.' + '3'.repeat(MAX_FORMAT_CHARS - 2))).toBe('0.333333');
+    });
+
+    it('lets one frame of a dump of file-long string values finish in a bounded time', () => {
+        const src = [
+            '$timescale 1ns $end', '$scope module m $end', '$var string 1 ! s $end', '$upscope $end', '$enddefinitions $end',
+            '#0', 's' + 'q'.repeat(1_000_000) + ' !', '#10', 's' + 'r'.repeat(1_000_000) + ' !', '#20', 's' + 'z'.repeat(1_000_000) + ' !',
+        ].join('\n');
+        const f = parseVcd(src);
+        const rows = f.vars.map(v => ({ v, wave: f.waves.get(v.id)! }));
+        const widths: number[] = [];
+        const { ctx } = countingContext();
+        const measure = ctx.measureText.bind(ctx);
+        ctx.measureText = (s: string) => { widths.push(s.length); return measure(s); };
+        const t0 = performance.now();
+        drawWaves(ctx, {
+            w: 1200, h: 200, t0: 0, k: 20, scrollTop: 0, rows, radix: 'hex',
+            cursor: 15, selected: -1, timescale: f.timescale, endTime: 40,
+        });
+        expect(performance.now() - t0).toBeLessThan(300);
+        expect(Math.max(0, ...widths)).toBeLessThanOrEqual(MAX_FORMAT_CHARS + 1);
     });
 
     it('marks what was cut and leaves a value that fits alone', () => {

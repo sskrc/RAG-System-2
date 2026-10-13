@@ -50,10 +50,11 @@ describe('parsePCB copper layer ceiling (SE-10)', () => {
     });
 
     it('de-duplicates a long explicit layer list in linear time', () => {
-        const names = Array.from({ length: 20000 }, (_, i) => `"L${i % 10000}"`).join(' ');
+        const names = Array.from({ length: 100000 }, (_, i) => `"L${i % 50000}"`).join(' ');
         const src = `(kicad_pcb (version 20240108) (layers (0 "F.Cu" signal) (31 "B.Cu" signal))`
             + ` (footprint "A" (layer "F.Cu") (at 0 0) (pad "1" smd rect (at 0 0) (size 1 1) (layers ${names}))))`;
         const P = timed(() => parsePCB(src, 'x.kicad_pcb'), 500);
-        expect(P.pads[0].layers.length).toBe(10000);
+        expect(P.pads[0].layers.length).toBe(50000);
+        expect(P.pads[0].layers.slice(0, 3)).toEqual(['L0', 'L1', 'L2']);
     });
 });

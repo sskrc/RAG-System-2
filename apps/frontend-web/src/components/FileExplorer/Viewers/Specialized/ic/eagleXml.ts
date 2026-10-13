@@ -14,7 +14,7 @@
 //     palette index, both of which are preserved so the panel reads like Eagle.
 
 import { bbAdd, bbNew, bbOk, rot, type BB } from './kicadSexpr';
-import { textBB } from './kicadText';
+import { textBB, textPoints } from './kicadText';
 import {
     angDir, newSymbolIndex, symAdd, type KiSymbol, type SymField, type SymItem,
     type SymPin, type SymbolIndex,
@@ -459,7 +459,7 @@ const packageWeights = new WeakMap<XmlNode, number>();
 
 /**
  * What one placed element of `pkg` adds to the board: 1 for the part, then
- * the points of each child. Added up once per package, not once per element.
+ * the points of each child (a text by its length, too). Added up once per package, not once per element.
  */
 function packageWeight(pkg: XmlNode): number {
     let w = packageWeights.get(pkg);
@@ -470,6 +470,9 @@ function packageWeight(pkg: XmlNode): number {
             for (const v of xKids(c, 'vertex')) w += xNum(v, 'curve', 0) ? POLYGON_CURVE_POINTS : 1;
         } else if (c.tag === 'wire') {
             w += xNum(c, 'curve', 0) ? WIRE_CURVE_POINTS : 1;
+        } else if (c.tag === 'text') {
+            // Measured once per placement when the board is read, so its length counts (SE-70).
+            w += 1 + textPoints(c.text);
         } else {
             w += 1;
         }
@@ -723,6 +726,8 @@ interface ResolvedSymbol { key: string; anchors: SymbolAnchors }
 
 /** Points the symbols of one schematic may add up to, charged per symbol built (SE-9). */
 export const MAX_SCH_SYMBOL_POINTS = 400_000;
+/** Characters of a symbol's name and variant that cost one point of that budget (SE-9). */
+const NAME_CHARS_PER_POINT = 16;
 
 /**
  * What a symbol is built from, counted before it is built: one per graphic,
@@ -733,6 +738,7 @@ export const MAX_SCH_SYMBOL_POINTS = 400_000;
 function symbolWeight(sym: XmlNode): number {
     let w = 1;
     for (const c of sym.children) {
+        if (c.tag === 'text') { w += 1 + textPoints(c.text); continue; }
         if (c.tag !== 'polygon') { w += 1; continue; }
         for (const v of xKids(c, 'vertex')) w += xNum(v, 'curve', 0) ? 16 : 1;
     }
@@ -850,10 +856,12 @@ function symbolResolver(scope: XmlNode | null, index: SymbolIndex, src: string) 
 
         let weight = weights.get(symNode);
         if (weight === undefined) { weight = symbolWeight(symNode); weights.set(symNode, weight); }
-        if (!budget.take(weight)) return done(null);
-
         const base = `${part.library}:${part.deviceset}${part.device}`;
         const key = gates.length > 1 ? `${base}:${foundGate}` : base;
+        // The variant and the key are new strings for each gate, and the index
+        // keeps the key under several spellings; a long name on a device with
+        // many gates is kept once per gate, so its length is charged too.
+        if (!budget.take(weight + Math.ceil((variant.length + key.length) / NAME_CHARS_PER_POINT))) return done(null);
         const built = eagleSymbol(symNode, key, set?.prefix ?? 'U', padsOf(set?.devices.get(part.device), foundGate));
         built.sym.src = src;
         if (!index.syms.has(key)) symAdd(index, key, built.sym);

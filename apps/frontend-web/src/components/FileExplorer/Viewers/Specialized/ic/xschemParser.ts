@@ -57,7 +57,12 @@ function tokenizeXschem(src: string): Tok[][] {
 function props(str: string): Record<string, string> {
     const o: Record<string, string> = {};
     if (!str) return o;
-    const re = /([A-Za-z_][\w.$]*)\s*=\s*("([^"]*)"|\S+)/g;
+    // A match starts only at the head of a run of name characters; the name
+    // begins at the first letter of the run, as it did when every position of
+    // the run was tried. Without the look-behind, a run that no `=` follows was
+    // tried again from each of its letters, and a `{...}` took time in the
+    // square of its length (SE-71).
+    const re = /(?<![\w.$])[.$\d]*([A-Za-z_][\w.$]*)\s*=\s*("([^"]*)"|\S+)/g;
     let m: RegExpExecArray | null;
     while ((m = re.exec(str))) o[m[1]] = m[3] !== undefined ? m[3] : m[2];
     return o;

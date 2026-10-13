@@ -8,6 +8,30 @@ import type { BB } from './kicadSexpr';
 
 const FONT = '"Segoe UI",system-ui,-apple-system,sans-serif';
 
+/**
+ * The longest text drawn or measured. A file can put a text of any length on a
+ * symbol or package that is placed once per part, so what each placement
+ * costs has a ceiling; a longer text is cut and ends in an ellipsis (SE-70).
+ */
+export const MAX_TEXT_CHARS = 4096;
+
+/** Characters of a text that cost one graphic in the work budgets (SE-70). */
+const TEXT_CHARS_PER_POINT = 16;
+
+/** The text as it is drawn: cut to MAX_TEXT_CHARS. */
+export const clipText = (text: string): string => {
+    const s = String(text);
+    return s.length > MAX_TEXT_CHARS ? s.slice(0, MAX_TEXT_CHARS) + '\u2026' : s;
+};
+
+/**
+ * What a text adds to a budget beyond the one graphic it already counts as:
+ * its length, cut as it is drawn, in units of TEXT_CHARS_PER_POINT (0 for a
+ * short label).
+ */
+export const textPoints = (text: string | undefined | null): number =>
+    text ? Math.min(text.length, MAX_TEXT_CHARS) / TEXT_CHARS_PER_POINT | 0 : 0;
+
 export interface TextOpts {
     rot?: number;
     mirror?: boolean;
@@ -28,6 +52,7 @@ export function drawText(
     o: TextOpts = {}
 ): void {
     if (text === '' || text == null) return;
+    text = clipText(text);
     ctx.save();
     ctx.translate(x, y);
     if (o.rot) ctx.rotate(-o.rot * Math.PI / 180);
@@ -55,6 +80,7 @@ function measure(): CanvasRenderingContext2D | null {
 }
 
 export function textWidth(text: string, h: number, w?: number, bold?: boolean): number {
+    text = clipText(text);
     const ctx = measure();
     // Without a canvas (SSR / tests) fall back to a rough per-character estimate.
     if (!ctx) return String(text).length * h * 0.62;
@@ -65,8 +91,9 @@ export function textWidth(text: string, h: number, w?: number, bold?: boolean): 
 }
 
 export function textBB(text: string, x: number, y: number, h: number, w: number | undefined, o: TextOpts = {}): BB {
+    text = clipText(text);
     const tw = textWidth(text, h, w, o.bold);
-    const lines = String(text).split('\n').length;
+    const lines = text.split('\n').length;
     const th = h * 1.32 * (1 + (lines - 1) * 1.26);
     if (o.rot === 90 || o.rot === 270 || o.rot === -90) return [x - th / 2, y - tw / 2, x + th / 2, y + tw / 2];
     const x0 = o.hj === 'L' ? x : o.hj === 'R' ? x - tw : x - tw / 2;

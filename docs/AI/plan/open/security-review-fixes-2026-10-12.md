@@ -242,11 +242,11 @@
 
 | SE | 区分 | 直し方 | 状態 |
 | --- | --- | --- | --- |
-| SE-9 | low | symbolResolver の名前の探索と device の connects を、1 回だけ作る Map から引く。新しい symbol の実体は点の重みで ExpansionBudget から引き、尽きたら部品を missing として描く。読み込みの切り捨ては SchDoc.loadClipped に分け、drawSch で clipped と合わせる | ✅ |
-| SE-70 | 要確認 | SD-37 の予算に点の重みを渡す (polygon は vertex の数、curve 付きは 16 倍、curve 付きの wire は 25)。回路図は、シンボルごとの点の重みを覚えて 1 フレームの仕事に足す | ✅ |
-| SE-71 | 要確認 | xmlLite の readAttrs の正規表現の名前の部分に、直前が名前の文字でないことの後読みを足す (または手書きの走査にする) | ✅ |
+| SE-9 | low | symbolResolver の名前の探索と device の connects を、1 回だけ作る Map から引く。新しい symbol の実体は点の重みで ExpansionBudget から引き、尽きたら部品を missing として描く。読み込みの切り捨ては SchDoc.loadClipped に分け、drawSch で clipped と合わせる。variant と key の文字数も 16 文字 1 点で引く (長い deviceset 名 x 多数のゲート) | ✅ |
+| SE-70 | 要確認 | SD-37 の予算に点の重みを渡す (polygon は vertex の数、curve 付きは 16 倍、curve 付きの wire は 25)。回路図は、シンボルごとの点の重みを覚えて 1 フレームの仕事に足す。text は長さ 16 文字 1 点を足し、drawText・textWidth・textBB は 4096 文字で切る | ✅ |
+| SE-71 | 要確認 | xmlLite の readAttrs の正規表現の名前の部分に、直前が名前の文字でないことの後読みを足す (または手書きの走査にする)。xschemParser の props も同じ形で、同じ直しを入れた (名前は最初の英字から取る従来の振る舞いを保つ) | ✅ |
 | SE-10 | low | 宣言された銅箔層を 64 で切り、超えたら P.clipped を立てる。expandLayers の重複除去を、挿入順を保つ Set にする | ✅ |
-| SE-11 | low | VCD の `$var` の幅を boundedCount で切り、表示側でも書式化するビット数を 4096 で切る。16 進のループは配列に積んで join する | ✅ |
+| SE-11 | low | VCD の `$var` の幅を boundedCount で切り、表示側でも書式化するビット数を 4096 で切る。16 進のループは配列に積んで join する。real / string の値は 256 文字で切る | ✅ |
 | SE-72 | 要確認 | VoxPreview のグリッドの分割数を上限で挟むか、他のビューアと同じく固定にする。parseVox で SIZE の各辺を 256 に挟むのは補助 | ✅ |
 | SE-73 | 要確認 | GenBank の readExpr に深さを渡し、32 段を超えたら LocationSyntaxError にする | ✅ |
 

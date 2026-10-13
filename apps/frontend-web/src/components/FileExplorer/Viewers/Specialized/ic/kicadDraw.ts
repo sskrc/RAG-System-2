@@ -7,7 +7,7 @@ import { arc3, bbOk, type BB } from './kicadSexpr';
 import { colOf, isCu, type Pad, type PcbDoc } from './kicadPcb';
 import { PINDIR, symBB, symFind, type KiSymbol, type SymbolIndex } from './kicadSym';
 import { compBB, XANG, XMIR, XP, type SchComp, type SchDoc, type SchLabel } from './kicadSch';
-import { drawText, textWidth } from './kicadText';
+import { drawText, textPoints, textWidth } from './kicadText';
 
 export const KICAD_BG = '#0b0e12';
 
@@ -265,14 +265,16 @@ const symWeights = new WeakMap<KiSymbol, { items: number; pins: number; w: numbe
 
 /**
  * What one part of `sym` costs a frame: the points of its poly items, one for
- * every other graphic and pin, and one for the part. Counted once per symbol;
+ * every other graphic and pin, and one for the part. A text, and the name and
+ * number of a pin, add their length too (SE-70). Counted once per symbol;
  * the counts of items and pins are kept to notice a symbol that grew after.
  */
 function symFrameWork(sym: KiSymbol): number {
     const hit = symWeights.get(sym);
     if (hit && hit.items === sym.items.length && hit.pins === sym.pins.length) return hit.w;
     let w = sym.pins.length + 1;
-    for (const it of sym.items) w += it.k === 'poly' ? Math.max(it.pts.length >> 1, 1) : 1;
+    for (const p of sym.pins) w += textPoints(p.name) + textPoints(p.num);
+    for (const it of sym.items) w += it.k === 'poly' ? Math.max(it.pts.length >> 1, 1) : it.k === 'text' ? 1 + textPoints(it.t) : 1;
     symWeights.set(sym, { items: sym.items.length, pins: sym.pins.length, w });
     return w;
 }
