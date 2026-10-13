@@ -1,6 +1,6 @@
 # RAG 検索に dense スコアの下限を入れた (2026-10-13)
 
-調査: [rag-score-threshold-2026-10-13.md](../research/done/rag-score-threshold-2026-10-13.md)。残り: [rag-score-threshold-remaining-2026-10-13.md](../research/open/rag-score-threshold-remaining-2026-10-13.md)。
+調査: [rag-score-threshold-2026-10-13.md](../research/done/rag-score-threshold-2026-10-13.md)。残り: [rag-score-threshold-remaining-2026-10-13.md](../research/done/rag-score-threshold-remaining-2026-10-13.md)。
 
 ## 直したこと
 

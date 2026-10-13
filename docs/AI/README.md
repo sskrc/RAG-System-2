@@ -24,7 +24,6 @@ AI エージェントとの作業記録。運用規約はリポジトリ直下�
 | --- | --- |
 | [security-leftovers-2026-10-13.md](research/open/security-leftovers-2026-10-13.md) | セキュリティの精査で見送ったもの・見ていない範囲・直した後に残った別の問題 (旧 remaining.md の 38〜47) |
 | [sqlite-writer-hold-leftovers-remaining-2026-10-13.md](research/open/sqlite-writer-hold-leftovers-remaining-2026-10-13.md) | 共有 writer を長く握る書き込みの残り: ディスクの待ち (顔のクラスタの照合は外へ出した。旧 4。VFS の回帰確認の手順は [元の文書](research/done/sqlite-writer-hold-leftovers-2026-10-13.md)) |
-| [rag-score-threshold-remaining-2026-10-13.md](research/open/rag-score-threshold-remaining-2026-10-13.md) | RAG のしきい値の残り: リランカ・実際の質問での確かめ (下限は入れた。旧 8) |
 | [frontend-structure-leftovers-2026-10-13.md](research/open/frontend-structure-leftovers-2026-10-13.md) | 巨大コンポーネントの残りと、140 桁超の行 (旧 28・10・33) |
 | [device-verification-pending-2026-10-13.md](research/open/device-verification-pending-2026-10-13.md) | 修正は入っているが、実機で見ていないもの |
 | [project-audit-2026-09-25.md](research/done/project-audit-2026-09-25.md) | プロジェクト全体の監査。未修正の 1 件 (PA-n)。直したものは本文から消す |
