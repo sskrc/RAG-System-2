@@ -32,6 +32,7 @@ RAG_TEST_STR                # 同上
 RAG_TEST_NUM                # 同上
 RAG_TEST_CACHED             # 同上 (値が 1 度しか読まれないことの確認)
 RAG_SR38_UNDUMPABLE_COPY    # workers/rag_index_worker/child.rs のテストが、テストのバイナリの写しに「写しの側で走る」ことを伝える (security-review-2026-10-06.md SR-38)
+RAG_SE63_COPY             # api/editor_collab.rs のテストが、テストのバイナリの写しに「写しの側で走る場合」を伝える (security-review-2026-10-12.md SE-63)
 
 # --- systemd ユニットがサービスごとに値を変えて渡す (1 設定 = 1 値にならず表に書けない)
 AI_WORKER_MODE              # async-setup.sh: rag-yomitoku / rag-face / rag-clip の各ユニットが Environment= で渡す

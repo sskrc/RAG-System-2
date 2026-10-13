@@ -2916,8 +2916,8 @@ mod tests {
     /// memory.
     #[test]
     fn an_update_claiming_more_than_it_holds_is_refused_not_allocated() {
-        const COPY: &str = "RAG_SE63_COPY";
-        if let Some(case) = crate::common::env::env_raw(COPY) {
+        const SE63_COPY: &str = "RAG_SE63_COPY";
+        if let Some(case) = crate::common::env::env_raw(SE63_COPY) {
             in_the_decode_copy(&case);
             return;
         }
@@ -2935,7 +2935,7 @@ mod tests {
         ] {
             let output = std::process::Command::new(std::env::current_exe().unwrap())
                 .args(["--exact", name, "--nocapture", "--test-threads=1"])
-                .env(COPY, case)
+                .env(SE63_COPY, case)
                 .output()
                 .unwrap();
             let report = format!(
