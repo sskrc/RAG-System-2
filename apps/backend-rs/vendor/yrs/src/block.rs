@@ -547,6 +547,11 @@ impl ItemPtr {
                     let mut o = parent_ref.map.get(sub).cloned();
                     while let Some(item) = o.as_deref() {
                         if item.left.is_some() {
+                            // RAG-System patch (SE-64): walking back to the first entry of a key
+                            // is a scan step too: n entries of one key took n^2 steps in all.
+                            if !crate::work_limit::take_scan_step() {
+                                break;
+                            }
                             o = item.left.clone();
                             continue;
                         }
@@ -628,6 +633,10 @@ impl ItemPtr {
                     let mut r = parent_ref.map.get(parent_sub).cloned();
                     while let Some(item) = r {
                         if item.left.is_some() {
+                            // RAG-System patch (SE-64): a scan step, as above.
+                            if !crate::work_limit::take_scan_step() {
+                                break;
+                            }
                             r = item.left;
                         } else {
                             break;

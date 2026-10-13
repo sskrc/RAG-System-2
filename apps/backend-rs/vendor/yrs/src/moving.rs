@@ -126,6 +126,11 @@ impl Move {
                 if start == end {
                     break;
                 }
+                // RAG-System patch (SE-64): every item of a moved range is a scan step; the
+                // ranges of many moves over a long text are not bounded by the update's size.
+                if !crate::work_limit::take_scan_step() {
+                    break;
+                }
 
                 if !item.is_deleted() && item.moved == Some(moved) {
                     if let ItemContent::Move(m) = &item.content {
@@ -153,6 +158,10 @@ impl Move {
         let adapt_priority = self.priority < 0;
         let mut start = init;
         while start != end && start.is_some() {
+            // RAG-System patch (SE-64): a scan step for every item of the range.
+            if !crate::work_limit::take_scan_step() {
+                break;
+            }
             let start_ptr = start.unwrap().clone();
             if let Some(start_item) = start.as_deref_mut() {
                 let mut prev_move = start_item.moved;
@@ -229,6 +238,10 @@ impl Move {
     pub(crate) fn delete(&self, txn: &mut TransactionMut, item: ItemPtr) {
         let (mut start, end) = self.get_moved_coords(txn);
         while start != end && start.is_some() {
+            // RAG-System patch (SE-64): a scan step for every item of the range.
+            if !crate::work_limit::take_scan_step() {
+                break;
+            }
             if let Some(mut start_ptr) = start {
                 if start_ptr.moved == Some(item) {
                     if let Some(&prev_moved) = txn.prev_moved.get(&start_ptr) {

@@ -8,6 +8,10 @@ use std::sync::Arc;
 pub const F64_MAX_SAFE_INTEGER: f64 = (i64::pow(2, 53) - 1) as f64;
 pub const F64_MIN_SAFE_INTEGER: f64 = -F64_MAX_SAFE_INTEGER;
 
+/// How many arrays and maps a decoded [Any] may be nested in (RAG-System patch, SE-63). Values
+/// that editors make are a few levels deep; serde_json stops at 128 as well.
+pub const MAX_ANY_DEPTH: usize = 128;
+
 /// Any is an enum with a potentially associated value that is used to represent JSON values
 /// and supports efficient encoding of those values.
 #[derive(Debug, Clone, PartialEq)]
@@ -35,6 +39,17 @@ impl Any {
     }
 
     pub fn decode<R: Read>(decoder: &mut R) -> Result<Self, Error> {
+        Self::decode_nested(decoder, 0)
+    }
+
+    // RAG-System patch (yrs-bounded-decode.patch, security-review-2026-10-12.md SE-63): an array
+    // or a map inside an array or a map is read by this function calling itself, and a prefix of
+    // 2 bytes ([117, 1]) opens one more level, so an update of some tens of KB nested far deeper
+    // than the stack goes (a stack overflow ends the whole process). `depth` is the number of
+    // arrays and maps this value is inside of; past MAX_ANY_DEPTH the value is refused. Clone,
+    // drop and comparison of the value recurse the same way, so what is refused here is never
+    // made.
+    fn decode_nested<R: Read>(decoder: &mut R, depth: usize) -> Result<Self, Error> {
         Ok(match decoder.read_u8()? {
             // CASE 127: undefined
             127 => Any::Undefined,
@@ -59,24 +74,30 @@ impl Any {
             }
             // CASE 118: Map<string,Any>
             118 => {
+                if depth >= MAX_ANY_DEPTH {
+                    return Err(Error::UnexpectedValue);
+                }
                 let len: usize = decoder.read_var()?;
                 // An entry takes 2 bytes at least (key length and value type).
                 decoder.check_count(len, 2)?;
                 let mut map = HashMap::with_capacity(len);
                 for _ in 0..len {
                     let key = decoder.read_string()?;
-                    map.insert(key.to_owned(), Any::decode(decoder)?);
+                    map.insert(key.to_owned(), Any::decode_nested(decoder, depth + 1)?);
                 }
                 Any::Map(Arc::new(map))
             }
             // CASE 117: Array<Any>
             117 => {
+                if depth >= MAX_ANY_DEPTH {
+                    return Err(Error::UnexpectedValue);
+                }
                 let len: usize = decoder.read_var()?;
                 // An element takes 1 byte at least (its type).
                 decoder.check_count(len, 1)?;
                 let mut arr = Vec::with_capacity(len);
                 for _ in 0..len {
-                    arr.push(Any::decode(decoder)?);
+                    arr.push(Any::decode_nested(decoder, depth + 1)?);
                 }
                 Any::Array(Arc::from(arr))
             }

@@ -49,9 +49,15 @@ const BROADCAST_CAPACITY: usize = 128;
 /// of integrating them was not: yrs scans every sibling inserted at the same
 /// place, so an update of 80 KB took thirty seconds, with the session locked
 /// and a worker of the runtime that serves everything else held. The blocks
-/// one call may decode (a long session's whole state is some thousands; this
-/// is far past it) and the siblings its scans may step over are limited in
-/// yrs itself ([`yrs::work_limit`]).
+/// one call may decode and the siblings its scans may step over are limited in
+/// yrs itself ([`yrs::work_limit`]). The blocks: a client's whole state (what
+/// a save sends) has a block for each separate place it edited, 3 for each
+/// occurrence of a replace-all (measured in
+/// `a_long_sessions_whole_state_is_far_under_the_block_limit`), so this holds
+/// some 66,000 separate edits of one session, and a decoded block takes about
+/// 0.45 KB: 90 MB for a call at the limit, and [`MAX_INTEGRATIONS_AT_ONCE`]
+/// of them at once. A save the limit refuses is made by the editor's own
+/// request instead (`handleSave`).
 const MAX_UPDATE_BLOCKS: u64 = 200_000;
 const MAX_SCAN_STEPS: u64 = 1_000_000;
 /// How many updates are integrated at once, in all sessions: each takes a
@@ -545,6 +551,13 @@ fn integrate_updates(inner: &mut CollabSessionInner, updates: &[Vec<u8>]) -> Res
         let mut txn = inner.doc.transact_mut();
         for bytes in updates {
             let update = Update::decode_v1(bytes).map_err(|err| format!("Invalid doc update: {}", err))?;
+            // Before it is integrated, not after (check_document_size): a block of
+            // another kind (a move, a map key's entry, a shared type) costs work
+            // that grows with the square of their number, and what an editor
+            // makes has none of them (SE-64).
+            if !update.holds_only_text_edits(COLLAB_TEXT_NAME) {
+                return Err(DOCUMENT_NOT_TEXT.to_string());
+            }
             txn.apply_update(update)
                 .map_err(|err| format!("Failed to apply doc update: {}", err))?;
         }
@@ -562,6 +575,9 @@ fn integrate_updates(inner: &mut CollabSessionInner, updates: &[Vec<u8>]) -> Res
         // other participants would not put it: no more edits on this.
         inner.oversized = true;
         return Err(DOCUMENT_TOO_COMPLEX.to_string());
+    }
+    if applied.as_ref().is_err_and(|error| error == DOCUMENT_NOT_TEXT) {
+        inner.oversized = true;
     }
     applied
 }
@@ -2827,6 +2843,8 @@ mod tests {
         match case {
             // No blocks; a delete set of 1 client with u32::MAX ranges and
             // none of them there: `Vec::with_capacity(len)` asked for 32 GiB.
+            // 8 bytes in all (three of 1 byte, the count of 5), the update
+            // to give an upstream report.
             "range_count" => {
                 var(&mut out, 0);
                 var(&mut out, 1);
@@ -2860,6 +2878,24 @@ mod tests {
                 out.push(if case == "any_array" { 117 } else { 118 });
                 var(&mut out, 1 << 44);
             }
+            // SE-63, the depth: one item (an `Any` content) whose value is
+            // arrays (or maps) nested a hundred thousand levels, 2 (or 4)
+            // bytes a level. Read by recursion, that is past the stack of any
+            // thread, and a stack overflow ends the process.
+            "any_array_deep" | "any_map_deep" => {
+                for value in [1, 1, 1, 0] {
+                    var(&mut out, value);
+                }
+                out.push(8);
+                var(&mut out, 1);
+                out.push(6);
+                out.extend_from_slice(b"monaco");
+                var(&mut out, 1);
+                for _ in 0..100_000 {
+                    out.extend_from_slice(if case == "any_array_deep" { &[117, 1][..] } else { &[118, 1, 1, b'k'][..] });
+                }
+                out.push(127);
+            }
             _ => return None,
         }
         // ... and a delete set of no clients.
@@ -2888,7 +2924,15 @@ mod tests {
         let name = concat!(module_path!(), "::an_update_claiming_more_than_it_holds_is_refused_not_allocated");
         let name = name.split_once("::").map(|(_, rest)| rest).unwrap_or(name);
         let mut failed = Vec::new();
-        for case in ["range_count", "client_count", "block_count", "any_array", "any_map"] {
+        for case in [
+            "range_count",
+            "client_count",
+            "block_count",
+            "any_array",
+            "any_map",
+            "any_array_deep",
+            "any_map_deep",
+        ] {
             let output = std::process::Command::new(std::env::current_exe().unwrap())
                 .args(["--exact", name, "--nocapture", "--test-threads=1"])
                 .env(COPY, case)
@@ -3058,6 +3102,248 @@ mod tests {
             let more = client_edit(&snapshot, 0, "y");
             assert_eq!(session.apply_doc_updates("c2", 1001, vec![more]).await, Err(DOCUMENT_TOO_LARGE.to_string()));
         }
+    }
+
+    fn write_str(out: &mut Vec<u8>, text: &str) {
+        write_var_u64(out, text.len() as u64);
+        out.extend_from_slice(text.as_bytes());
+    }
+
+    /// An update of `n` blocks, each from a client of its own, each put in the
+    /// text itself with no neighbour to name: `content` writes what follows
+    /// the parent (the key, if there is one, and the content), and `info` is
+    /// the block's first byte. Nothing in it is large, and nothing in it
+    /// names another block, so there is nothing for it to wait for.
+    fn blocks_of_clients_of_their_own(n: u64, info: u8, mut content: impl FnMut(&mut Vec<u8>, u64)) -> Vec<u8> {
+        let mut update = Vec::new();
+        write_var_u64(&mut update, n);
+        for i in 0..n {
+            write_var_u64(&mut update, 1); // blocks of the client
+            write_var_u64(&mut update, 1000 + i); // client
+            write_var_u64(&mut update, 0); // clock
+            update.push(info);
+            write_var_u64(&mut update, 1); // the parent is a root, named:
+            write_str(&mut update, COLLAB_TEXT_NAME);
+            content(&mut update, i);
+        }
+        write_var_u64(&mut update, 0); // delete set
+        update
+    }
+
+    /// SE-64 (the round after the first): the entries of one key of the text
+    /// root. Each insert under a key walked the whole chain of the key back
+    /// to its first entry, so the work grew with the square of the entries,
+    /// and nothing of it was counted: 14 bytes an entry.
+    fn key_flood(n: u64) -> Vec<u8> {
+        blocks_of_clients_of_their_own(n, 4 | 0x20, |update, _| {
+            write_str(update, "k"); // the key
+            write_str(update, "x"); // a string
+        })
+    }
+
+    /// And the moves: each walks its whole range, which is as long as the
+    /// text. The first of the two updates is the text (3,000 blocks of
+    /// client 5), the second the moves of all of it.
+    fn move_flood(n: u64, blocks: u64) -> (Vec<u8>, Vec<u8>) {
+        let seed = Doc::with_client_id(5);
+        let text = seed.get_or_insert_text(COLLAB_TEXT_NAME);
+        for _ in 0..blocks {
+            text.insert(&mut seed.transact_mut(), 0, "z");
+        }
+        let seed_update = seed.transact().encode_state_as_update_v1(&StateVector::default());
+        let moves = blocks_of_clients_of_their_own(n, 11, |update, _| {
+            write_var_u64(update, 0); // flags: a range, priority 0
+            write_var_u64(update, 5); // start: client 5 ...
+            write_var_u64(update, 0); // ... clock 0
+            write_var_u64(update, 5); // end: the last of them
+            write_var_u64(update, blocks - 1);
+        });
+        (seed_update, moves)
+    }
+
+    /// SE-64: the update is refused before its blocks are integrated when a
+    /// block is not what a text editor makes (a key's entry, a move, a list
+    /// of values, a shared type of its own), whichever way it came; and the
+    /// document is closed to edits, as for a root of another name.
+    #[tokio::test]
+    async fn an_update_of_blocks_no_text_editor_makes_is_refused() {
+        let (seed, moves) = move_flood(2000, 3000);
+        let cases: Vec<(&str, String)> = vec![
+            ("a key's entries", encode(key_flood(20_000))),
+            ("moves", encode(moves)),
+            (
+                "a list of values",
+                encode(blocks_of_clients_of_their_own(5, 8, |update, _| {
+                    write_var_u64(update, 1); // one value
+                    update.push(126); // null
+                })),
+            ),
+        ];
+        for (case, update) in cases {
+            for save in [false, true] {
+                let session = CollabSession::new(EditorText::from_file(""));
+                session.apply_doc_updates("c1", 1000, vec![encode(seed.clone())]).await.unwrap();
+                let started = std::time::Instant::now();
+                let result = if save {
+                    session.merge_client_state("c1", 1000, &update).await
+                } else {
+                    session.apply_doc_updates("c1", 1000, vec![update.clone()]).await
+                };
+                assert_eq!(result, Err(DOCUMENT_NOT_TEXT.to_string()), "{case}, save={save}");
+                assert!(started.elapsed() < Duration::from_secs(5), "{case}, save={save}: {:?}", started.elapsed());
+                assert!(session.inner.lock().await.oversized, "{case}, save={save}");
+            }
+        }
+    }
+
+    /// An update of one text's edits still goes through the check: what a
+    /// client makes by typing, deleting and pasting, from its whole state.
+    #[tokio::test]
+    async fn an_update_of_text_edits_is_not_refused_as_not_text() {
+        let session = CollabSession::new(EditorText::from_file("hello world"));
+        let (snapshot, _rx) = session.connect_and_snapshot("c1", 1000).await.unwrap();
+        let doc = Doc::with_client_id(31);
+        let text = doc.get_or_insert_text(COLLAB_TEXT_NAME);
+        {
+            let mut txn = doc.transact_mut();
+            let update = base64::engine::general_purpose::STANDARD.decode(&snapshot.update).unwrap();
+            txn.apply_update(Update::decode_v1(&update).unwrap()).unwrap();
+        }
+        {
+            let mut txn = doc.transact_mut();
+            text.insert(&mut txn, 5, ", dear");
+            text.remove_range(&mut txn, 0, 2);
+            text.insert_embed(&mut txn, 3, yrs::Any::Number(1.0));
+            text.insert_with_attributes(&mut txn, 0, "bold", yrs::types::Attrs::from([("b".into(), true.into())]));
+        }
+        let whole = encode(doc.transact().encode_state_as_update_v1(&StateVector::default()));
+        session.merge_client_state("c1", 1000, &whole).await.unwrap();
+        assert!(!session.inner.lock().await.oversized);
+    }
+
+    /// SE-64, for a caller that does not refuse them first: what yrs counts
+    /// as work covers the walks of a key's entries and of a move's range as
+    /// well as the scan of siblings, and is spent long before the update is
+    /// integrated.
+    #[test]
+    fn the_work_limit_covers_a_keys_entries_and_a_moves_range() {
+        let (seed, moves) = move_flood(1000, 3000);
+        for (case, seed, update) in [("key", Vec::new(), key_flood(20_000)), ("move", seed, moves)] {
+            let doc = Doc::new();
+            doc.get_or_insert_text(COLLAB_TEXT_NAME);
+            if !seed.is_empty() {
+                doc.transact_mut().apply_update(Update::decode_v1(&seed).unwrap()).unwrap();
+            }
+            let limit = WorkLimit { max_blocks: 1_000_000, max_scan_steps: 100_000 };
+            let started = std::time::Instant::now();
+            let ((), cut_short) = yrs::work_limit::with(limit, || {
+                let update = Update::decode_v1(&update).unwrap();
+                let _ = doc.transact_mut().apply_update(update);
+            });
+            assert!(cut_short, "{case}: the limit was not spent");
+            assert!(started.elapsed() < Duration::from_secs(10), "{case}: {:?}", started.elapsed());
+        }
+    }
+
+    /// SE-63: a value nested in arrays and maps is read by recursion, and
+    /// every level is 2 bytes ([117, 1]): an update of 200 KB was a hundred
+    /// thousand levels, which is past the stack of any thread (and a stack
+    /// overflow ends the process, the web server, WebDAV and the file system
+    /// with it). Past 128 levels the value is refused. (The levels that end
+    /// the process are tried in copies of the binary, not here.)
+    #[tokio::test]
+    async fn a_value_nested_without_end_is_refused_not_recursed() {
+        let nested = |depth: usize, array: bool| {
+            let mut value = Vec::new();
+            for _ in 0..depth {
+                if array {
+                    value.extend_from_slice(&[117, 1]);
+                } else {
+                    value.extend_from_slice(&[118, 1, 1, b'k']);
+                }
+            }
+            value.push(127); // undefined
+            value
+        };
+        for array in [true, false] {
+            let decode = |depth: usize| yrs::Any::decode(&mut yrs::encoding::read::Cursor::new(&nested(depth, array)));
+            assert!(decode(128).is_ok(), "128 levels is what an editor never reaches, and it is read");
+            assert!(decode(129).is_err());
+            assert!(decode(2000).is_err());
+        }
+        // In an update (the hundred thousand levels, which a stack does not
+        // survive, are the cases `any_array_deep` and `any_map_deep` of
+        // `an_update_claiming_more_than_it_holds_is_refused_not_allocated`,
+        // each in a copy of the test binary).
+        let bomb = encode(blocks_of_clients_of_their_own(1, 8, |update, _| {
+            write_var_u64(update, 1); // one value
+            update.extend_from_slice(&nested(129, true));
+        }));
+        let session = CollabSession::new(EditorText::from_file("hello"));
+        let err = session.apply_doc_updates("c1", 1000, vec![bomb.clone()]).await.unwrap_err();
+        assert!(err.starts_with("Invalid doc update"), "{err}");
+        let err = session.merge_client_state("c1", 1000, &bomb).await.unwrap_err();
+        assert!(err.starts_with("Invalid doc update"), "{err}");
+    }
+
+    /// How many blocks `update` holds, as the least limit that decodes it.
+    fn blocks_in(update: &[u8]) -> u64 {
+        let decodes = |max_blocks: u64| {
+            let limit = WorkLimit { max_blocks, max_scan_steps: u64::MAX };
+            yrs::work_limit::with(limit, || Update::decode_v1(update).is_ok()).0
+        };
+        let (mut low, mut high) = (0, 100_000_000);
+        while low < high {
+            let middle = (low + high) / 2;
+            if decodes(middle) {
+                high = middle;
+            } else {
+                low = middle + 1;
+            }
+        }
+        low
+    }
+
+    /// SE-64: what the limit on blocks leaves to a long session, measured.
+    /// A client's whole state (what a save sends) has a block for each
+    /// separate place it edited: a replace-all (a delete and an insert at each
+    /// occurrence) in a 1 MB text is 3 blocks an occurrence. The limit holds
+    /// some 66,000 of those in one session: more than a person edits by hand,
+    /// and a replace-all of more occurrences than that is saved by the
+    /// editor's own request (`handleSave` falls back to it when the
+    /// collaborative save is refused).
+    #[test]
+    fn a_long_sessions_whole_state_is_far_under_the_block_limit() {
+        let doc = Doc::with_client_id(77);
+        let text = doc.get_or_insert_text(COLLAB_TEXT_NAME);
+        text.insert(&mut doc.transact_mut(), 0, &"word ".repeat(200_000));
+        let edits = 2_000u32;
+        for i in (0..edits).rev() {
+            let mut txn = doc.transact_mut();
+            text.remove_range(&mut txn, i * 50, 4);
+            text.insert(&mut txn, i * 50, "WORD");
+        }
+        let whole = doc.transact().encode_state_as_update_v1(&StateVector::default());
+        let rss_kb = || -> u64 {
+            let status = std::fs::read_to_string("/proc/self/status").unwrap();
+            let line = status.lines().find(|line| line.starts_with("VmRSS:")).unwrap();
+            line.split_whitespace().nth(1).unwrap().parse().unwrap()
+        };
+        let before = rss_kb();
+        let held = Update::decode_v1(&whole).unwrap();
+        let held_kb = rss_kb().saturating_sub(before);
+        let blocks = blocks_in(&whole);
+        eprintln!(
+            "MEASURED {blocks} blocks, {} bytes encoded, {held_kb} KiB held decoded, for {edits} replaced occurrences",
+            whole.len()
+        );
+        drop(held);
+        // 3 blocks an edit (the text before, the deleted run, the new text):
+        // 20,000 occurrences made 60,000 blocks and 1.5 MB.
+        assert!(
+            (u64::from(edits) * 2..=u64::from(edits) * 4).contains(&blocks),
+            "{blocks} blocks for {edits} replaced occurrences"
+        );
     }
 
     /// SE-64: the blocks an update may hold are limited, before they are

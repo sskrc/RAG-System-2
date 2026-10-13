@@ -8,6 +8,13 @@
 //! user runs it inside [`with`], which caps the number of blocks the decoder reads and the number
 //! of siblings the scan steps over. Outside [`with`] nothing is limited.
 //!
+//! The same steps are counted where the other walks of an integration are: the walk back to the
+//! first entry of a map key (each insert under a key walks the key's whole chain, so a flood of
+//! entries of one key, each from a client of its own, took the square of their number in steps)
+//! and every item of the range of a move. A text editor makes neither, and
+//! [`Update::holds_only_text_edits`](crate::Update) lets a caller that edits one text refuse
+//! them before they are integrated; the limit is what is left if a caller does not.
+//!
 //! Past the scan limit a scan stops where it is: the block is put in at the place reached so far
 //! (not where every peer would put it), and [`with`] says so, so the caller can give the document
 //! up. The state is kept per thread, as an update is decoded and integrated on one thread.

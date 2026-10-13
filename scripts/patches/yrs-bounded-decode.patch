@@ -8,6 +8,12 @@
 # scan steps over every sibling put in at the same place, so 80 KB of siblings took
 # thirty seconds. work_limit.rs (new) caps the blocks a decoder reads and the siblings
 # a scan steps over, for a caller that runs its work inside work_limit::with (SE-64).
+# The walk back to the first entry of a map key (Item::integrate) and the walks over the range
+# of a move (Move::integrate_block, find_move_loop, delete) are counted as scan steps too, and
+# Update::holds_only_text_edits lets a caller that edits one text refuse the blocks that cost
+# that work (a key's entries, moves, other roots, values) before integrating them (SE-64).
+# Any::decode refuses arrays and maps nested deeper than MAX_ANY_DEPTH (128): a level is
+# 2 bytes, and the recursion past the stack ended the process (SE-63).
 # Re-vendor:  copy the new crates.io yrs source (src, Cargo.toml, README.md; no
 # benches directory, the patch drops the [[bench]] tables) into
 # apps/backend-rs/vendor/yrs, then
@@ -49,28 +55,84 @@ diff -ruN a/apps/backend-rs/vendor/yrs/Cargo.toml b/apps/backend-rs/vendor/yrs/C
 diff -ruN a/apps/backend-rs/vendor/yrs/src/any.rs b/apps/backend-rs/vendor/yrs/src/any.rs
 --- a/apps/backend-rs/vendor/yrs/src/any.rs
 +++ b/apps/backend-rs/vendor/yrs/src/any.rs
-@@ -60,6 +60,8 @@
+@@ -8,6 +8,10 @@
+ pub const F64_MAX_SAFE_INTEGER: f64 = (i64::pow(2, 53) - 1) as f64;
+ pub const F64_MIN_SAFE_INTEGER: f64 = -F64_MAX_SAFE_INTEGER;
+ 
++/// How many arrays and maps a decoded [Any] may be nested in (RAG-System patch, SE-63). Values
++/// that editors make are a few levels deep; serde_json stops at 128 as well.
++pub const MAX_ANY_DEPTH: usize = 128;
++
+ /// Any is an enum with a potentially associated value that is used to represent JSON values
+ /// and supports efficient encoding of those values.
+ #[derive(Debug, Clone, PartialEq)]
+@@ -35,6 +39,17 @@
+     }
+ 
+     pub fn decode<R: Read>(decoder: &mut R) -> Result<Self, Error> {
++        Self::decode_nested(decoder, 0)
++    }
++
++    // RAG-System patch (yrs-bounded-decode.patch, security-review-2026-10-12.md SE-63): an array
++    // or a map inside an array or a map is read by this function calling itself, and a prefix of
++    // 2 bytes ([117, 1]) opens one more level, so an update of some tens of KB nested far deeper
++    // than the stack goes (a stack overflow ends the whole process). `depth` is the number of
++    // arrays and maps this value is inside of; past MAX_ANY_DEPTH the value is refused. Clone,
++    // drop and comparison of the value recurse the same way, so what is refused here is never
++    // made.
++    fn decode_nested<R: Read>(decoder: &mut R, depth: usize) -> Result<Self, Error> {
+         Ok(match decoder.read_u8()? {
+             // CASE 127: undefined
+             127 => Any::Undefined,
+@@ -59,20 +74,30 @@
+             }
              // CASE 118: Map<string,Any>
              118 => {
++                if depth >= MAX_ANY_DEPTH {
++                    return Err(Error::UnexpectedValue);
++                }
                  let len: usize = decoder.read_var()?;
 +                // An entry takes 2 bytes at least (key length and value type).
 +                decoder.check_count(len, 2)?;
                  let mut map = HashMap::with_capacity(len);
                  for _ in 0..len {
                      let key = decoder.read_string()?;
-@@ -70,6 +72,8 @@
+-                    map.insert(key.to_owned(), Any::decode(decoder)?);
++                    map.insert(key.to_owned(), Any::decode_nested(decoder, depth + 1)?);
+                 }
+                 Any::Map(Arc::new(map))
+             }
              // CASE 117: Array<Any>
              117 => {
++                if depth >= MAX_ANY_DEPTH {
++                    return Err(Error::UnexpectedValue);
++                }
                  let len: usize = decoder.read_var()?;
 +                // An element takes 1 byte at least (its type).
 +                decoder.check_count(len, 1)?;
                  let mut arr = Vec::with_capacity(len);
                  for _ in 0..len {
-                     arr.push(Any::decode(decoder)?);
+-                    arr.push(Any::decode(decoder)?);
++                    arr.push(Any::decode_nested(decoder, depth + 1)?);
+                 }
+                 Any::Array(Arc::from(arr))
+             }
 diff -ruN a/apps/backend-rs/vendor/yrs/src/block.rs b/apps/backend-rs/vendor/yrs/src/block.rs
 --- a/apps/backend-rs/vendor/yrs/src/block.rs
 +++ b/apps/backend-rs/vendor/yrs/src/block.rs
-@@ -568,6 +568,10 @@
+@@ -547,6 +547,11 @@
+                     let mut o = parent_ref.map.get(sub).cloned();
+                     while let Some(item) = o.as_deref() {
+                         if item.left.is_some() {
++                            // RAG-System patch (SE-64): walking back to the first entry of a key
++                            // is a scan step too: n entries of one key took n^2 steps in all.
++                            if !crate::work_limit::take_scan_step() {
++                                break;
++                            }
+                             o = item.left.clone();
+                             continue;
+                         }
+@@ -568,6 +573,10 @@
                      if Some(item) == this.right {
                          break;
                      }
@@ -81,7 +143,18 @@ diff -ruN a/apps/backend-rs/vendor/yrs/src/block.rs b/apps/backend-rs/vendor/yrs
  
                      items_before_origin.insert(item);
                      conflicting_items.insert(item);
-@@ -1794,6 +1798,8 @@
+@@ -624,6 +633,10 @@
+                     let mut r = parent_ref.map.get(parent_sub).cloned();
+                     while let Some(item) = r {
+                         if item.left.is_some() {
++                            // RAG-System patch (SE-64): a scan step, as above.
++                            if !crate::work_limit::take_scan_step() {
++                                break;
++                            }
+                             r = item.left;
+                         } else {
+                             break;
+@@ -1794,6 +1807,8 @@
              BLOCK_ITEM_JSON_REF_NUMBER => {
                  let mut remaining = decoder.read_len()? as i32;
                  let mut buf = Vec::new();
@@ -90,7 +163,7 @@ diff -ruN a/apps/backend-rs/vendor/yrs/src/block.rs b/apps/backend-rs/vendor/yrs
                  buf.try_reserve(remaining as usize)?;
  
                  while remaining >= 0 {
-@@ -1817,6 +1823,8 @@
+@@ -1817,6 +1832,8 @@
              BLOCK_ITEM_ANY_REF_NUMBER => {
                  let len = decoder.read_len()? as usize;
                  let mut values = Vec::new();
@@ -163,6 +236,43 @@ diff -ruN a/apps/backend-rs/vendor/yrs/src/lib.rs b/apps/backend-rs/vendor/yrs/s
  
  pub mod any;
  pub mod atomic;
+diff -ruN a/apps/backend-rs/vendor/yrs/src/moving.rs b/apps/backend-rs/vendor/yrs/src/moving.rs
+--- a/apps/backend-rs/vendor/yrs/src/moving.rs
++++ b/apps/backend-rs/vendor/yrs/src/moving.rs
+@@ -126,6 +126,11 @@
+                 if start == end {
+                     break;
+                 }
++                // RAG-System patch (SE-64): every item of a moved range is a scan step; the
++                // ranges of many moves over a long text are not bounded by the update's size.
++                if !crate::work_limit::take_scan_step() {
++                    break;
++                }
+ 
+                 if !item.is_deleted() && item.moved == Some(moved) {
+                     if let ItemContent::Move(m) = &item.content {
+@@ -153,6 +158,10 @@
+         let adapt_priority = self.priority < 0;
+         let mut start = init;
+         while start != end && start.is_some() {
++            // RAG-System patch (SE-64): a scan step for every item of the range.
++            if !crate::work_limit::take_scan_step() {
++                break;
++            }
+             let start_ptr = start.unwrap().clone();
+             if let Some(start_item) = start.as_deref_mut() {
+                 let mut prev_move = start_item.moved;
+@@ -229,6 +238,10 @@
+     pub(crate) fn delete(&self, txn: &mut TransactionMut, item: ItemPtr) {
+         let (mut start, end) = self.get_moved_coords(txn);
+         while start != end && start.is_some() {
++            // RAG-System patch (SE-64): a scan step for every item of the range.
++            if !crate::work_limit::take_scan_step() {
++                break;
++            }
+             if let Some(mut start_ptr) = start {
+                 if start_ptr.moved == Some(item) {
+                     if let Some(&prev_moved) = txn.prev_moved.get(&start_ptr) {
 diff -ruN a/apps/backend-rs/vendor/yrs/src/state_vector.rs b/apps/backend-rs/vendor/yrs/src/state_vector.rs
 --- a/apps/backend-rs/vendor/yrs/src/state_vector.rs
 +++ b/apps/backend-rs/vendor/yrs/src/state_vector.rs
@@ -190,7 +300,43 @@ diff -ruN a/apps/backend-rs/vendor/yrs/src/sync/awareness.rs b/apps/backend-rs/v
 diff -ruN a/apps/backend-rs/vendor/yrs/src/update.rs b/apps/backend-rs/vendor/yrs/src/update.rs
 --- a/apps/backend-rs/vendor/yrs/src/update.rs
 +++ b/apps/backend-rs/vendor/yrs/src/update.rs
-@@ -800,6 +800,8 @@
+@@ -110,6 +110,35 @@
+         self.blocks.is_empty() && self.delete_set.is_empty()
+     }
+ 
++    /// RAG-System patch (yrs-bounded-decode.patch, security-review-2026-10-12.md SE-64): whether
++    /// every block of this update is what an edit of the one text `root` makes: a run of text, a
++    /// deleted run, a format mark or an embed, put in the root itself (or, by its origins, in
++    /// whatever its neighbours are in), with no map key. A block of any other kind (a shared type
++    /// of its own, a move, a sub-document, a list of values) or one in another root or under a
++    /// key is not made by a text editor, and the work of integrating them grows with the square
++    /// of their number (a key's entries are walked back to the first on each insert, a move walks
++    /// its whole range), which an update's size does not bound.
++    pub fn holds_only_text_edits(&self, root: &str) -> bool {
++        self.blocks.blocks().all(|block| match block {
++            BlockCarrier::Item(item) => {
++                item.parent_sub.is_none()
++                    && match &item.parent {
++                        TypePtr::Unknown => true,
++                        TypePtr::Named(name) => &**name == root,
++                        TypePtr::ID(_) | TypePtr::Branch(_) => false,
++                    }
++                    && matches!(
++                        item.content,
++                        ItemContent::String(_)
++                            | ItemContent::Deleted(_)
++                            | ItemContent::Format(_, _)
++                            | ItemContent::Embed(_)
++                    )
++            }
++            BlockCarrier::GC(_) | BlockCarrier::Skip(_) => true,
++        })
++    }
++
+     /// Check if current update has changes that add new information to a document with given state.
+     pub fn extends(&self, state_vector: &StateVector) -> bool {
+         for (client_id, blocks) in self.blocks.clients.iter() {
+@@ -800,6 +829,8 @@
      fn decode<D: Decoder>(decoder: &mut D) -> Result<Self, Error> {
          // read blocks
          let clients_len: u32 = decoder.read_var()?;
@@ -199,7 +345,7 @@ diff -ruN a/apps/backend-rs/vendor/yrs/src/update.rs b/apps/backend-rs/vendor/yr
          let mut clients = HashMap::with_hasher(BuildHasherDefault::default());
          clients.try_reserve(clients_len as usize)?;
  
-@@ -809,6 +811,12 @@
+@@ -809,6 +840,12 @@
  
              let client = decoder.read_client()?;
              let mut clock: u32 = decoder.read_var()?;
@@ -228,9 +374,9 @@ diff -ruN a/apps/backend-rs/vendor/yrs/src/updates/decoder.rs b/apps/backend-rs/
          self.cursor.read_u8()
      }
 diff -ruN a/apps/backend-rs/vendor/yrs/src/work_limit.rs b/apps/backend-rs/vendor/yrs/src/work_limit.rs
---- a/apps/backend-rs/vendor/yrs/src/work_limit.rs	1970-01-01 09:00:00.000000000 +0900
+--- a/apps/backend-rs/vendor/yrs/src/work_limit.rs
 +++ b/apps/backend-rs/vendor/yrs/src/work_limit.rs
-@@ -0,0 +1,105 @@
+@@ -0,0 +1,112 @@
 +//! A limit on the work one call may make, for input that is not trusted.
 +//!
 +//! RAG-System patch (yrs-bounded-decode.patch, security-review-2026-10-12.md SE-64): the
@@ -240,6 +386,13 @@ diff -ruN a/apps/backend-rs/vendor/yrs/src/work_limit.rs b/apps/backend-rs/vendo
 +//! number of blocks, not with the size of the update. A caller that integrates an update from a
 +//! user runs it inside [`with`], which caps the number of blocks the decoder reads and the number
 +//! of siblings the scan steps over. Outside [`with`] nothing is limited.
++//!
++//! The same steps are counted where the other walks of an integration are: the walk back to the
++//! first entry of a map key (each insert under a key walks the key's whole chain, so a flood of
++//! entries of one key, each from a client of its own, took the square of their number in steps)
++//! and every item of the range of a move. A text editor makes neither, and
++//! [`Update::holds_only_text_edits`](crate::Update) lets a caller that edits one text refuse
++//! them before they are integrated; the limit is what is left if a caller does not.
 +//!
 +//! Past the scan limit a scan stops where it is: the block is put in at the place reached so far
 +//! (not where every peer would put it), and [`with`] says so, so the caller can give the document

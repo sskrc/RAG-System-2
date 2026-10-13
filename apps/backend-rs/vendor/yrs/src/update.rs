@@ -110,6 +110,35 @@ impl Update {
         self.blocks.is_empty() && self.delete_set.is_empty()
     }
 
+    /// RAG-System patch (yrs-bounded-decode.patch, security-review-2026-10-12.md SE-64): whether
+    /// every block of this update is what an edit of the one text `root` makes: a run of text, a
+    /// deleted run, a format mark or an embed, put in the root itself (or, by its origins, in
+    /// whatever its neighbours are in), with no map key. A block of any other kind (a shared type
+    /// of its own, a move, a sub-document, a list of values) or one in another root or under a
+    /// key is not made by a text editor, and the work of integrating them grows with the square
+    /// of their number (a key's entries are walked back to the first on each insert, a move walks
+    /// its whole range), which an update's size does not bound.
+    pub fn holds_only_text_edits(&self, root: &str) -> bool {
+        self.blocks.blocks().all(|block| match block {
+            BlockCarrier::Item(item) => {
+                item.parent_sub.is_none()
+                    && match &item.parent {
+                        TypePtr::Unknown => true,
+                        TypePtr::Named(name) => &**name == root,
+                        TypePtr::ID(_) | TypePtr::Branch(_) => false,
+                    }
+                    && matches!(
+                        item.content,
+                        ItemContent::String(_)
+                            | ItemContent::Deleted(_)
+                            | ItemContent::Format(_, _)
+                            | ItemContent::Embed(_)
+                    )
+            }
+            BlockCarrier::GC(_) | BlockCarrier::Skip(_) => true,
+        })
+    }
+
     /// Check if current update has changes that add new information to a document with given state.
     pub fn extends(&self, state_vector: &StateVector) -> bool {
         for (client_id, blocks) in self.blocks.clients.iter() {
