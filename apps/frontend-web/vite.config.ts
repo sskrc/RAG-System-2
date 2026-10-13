@@ -251,6 +251,122 @@ const tsxPreviewRuntimePlugin = (): Plugin => {
   }
 }
 
+// The Mermaid frame's script (public/mermaid-frame.html). mermaid lays a chart
+// out in a sandboxed frame and not in the app's window, because it fetches a
+// node's `img` while it lays out, ahead of any policy on the finished SVG
+// (security-review-2026-10-12.md SE-3). The frame's page is a classic script
+// from an opaque origin, so mermaid is bundled whole into one IIFE file
+// (every diagram type inlined, no dynamic import) and served from
+// /libs/mermaid-frame/. The nested build is cached on disk like the TSX
+// preview's runtime above, keyed by what goes into it.
+const MERMAID_FRAME_BASE = '/libs/mermaid-frame'
+const MERMAID_FRAME_FILE = 'mermaid-frame.js'
+
+const mermaidFramePlugin = (): Plugin => {
+  const projectRoot = fileURLToPath(new URL('./', import.meta.url))
+  const entry = join(projectRoot, 'src', 'mermaidFrame', 'entry.ts')
+  const sourceDir = join(projectRoot, 'src', 'mermaidFrame')
+  let pending: Promise<string> | null = null
+
+  // Beside Vite's own cache when the service sets XDG_CACHE_HOME (as the TSX
+  // preview's runtime does, SD-93), otherwise under node_modules.
+  const cacheRoot = process.env.XDG_CACHE_HOME
+    ? join(process.env.XDG_CACHE_HOME, 'mermaid-frame')
+    : join(projectRoot, 'node_modules', '.cache', 'mermaid-frame')
+
+  const cacheKey = (): string | null => {
+    try {
+      const hash = createHash('sha256')
+      for (const name of ['mermaid', 'vite']) {
+        const pkg = JSON.parse(fs.readFileSync(join(projectRoot, 'node_modules', name, 'package.json'), 'utf8')) as { version?: string }
+        hash.update(`${name}@${pkg.version ?? '?'}|`)
+      }
+      // What mermaid's own dependencies resolve to is in the lock file.
+      hash.update(fs.readFileSync(join(projectRoot, 'pnpm-lock.yaml')))
+      for (const file of fs.readdirSync(sourceDir).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts')).sort()) {
+        hash.update(`|${file}|`).update(fs.readFileSync(join(sourceDir, file)))
+      }
+      return hash.digest('hex').slice(0, 20)
+    } catch {
+      return null
+    }
+  }
+
+  const bundleFrame = () => {
+    pending ??= (async () => {
+      const key = cacheKey()
+      if (key) {
+        try {
+          return fs.readFileSync(join(cacheRoot, key, MERMAID_FRAME_FILE), 'utf8')
+        } catch {
+          // Not built yet.
+        }
+      }
+      // `configFile: false` so this nested build does not re-enter this very
+      // config (see tsxPreviewRuntimePlugin). The defines are the app's own.
+      const result = await viteBuild({
+        configFile: false,
+        root: projectRoot,
+        mode: 'production',
+        logLevel: 'warn',
+        define: { 'process.env.NODE_ENV': '"production"', 'process.env': {} },
+        build: {
+          write: false,
+          minify: true,
+          target: 'es2022',
+          // The file's one script is the whole frame: its CSS has nowhere to go.
+          cssCodeSplit: false,
+          rollupOptions: {
+            input: { 'mermaid-frame': entry },
+            output: {
+              format: 'iife',
+              entryFileNames: '[name].js',
+              inlineDynamicImports: true,
+            },
+          },
+        },
+      })
+      const outputs = Array.isArray(result) ? result.flatMap((one) => one.output) : 'output' in result ? result.output : []
+      const chunk = outputs.find((item) => item.type === 'chunk' && item.isEntry)
+      if (!chunk || chunk.type !== 'chunk') throw new Error('the Mermaid frame bundle has no entry chunk')
+      if (key) {
+        try {
+          fs.mkdirSync(join(cacheRoot, key), { recursive: true })
+          fs.writeFileSync(join(cacheRoot, key, MERMAID_FRAME_FILE), chunk.code)
+        } catch {
+          // A read-only cache just means a rebuild next time.
+        }
+      }
+      return chunk.code
+    })().catch((error) => {
+      pending = null
+      throw error
+    })
+    return pending
+  }
+
+  return {
+    name: 'mermaid-frame',
+    configureServer(server) {
+      server.middlewares.use(`${MERMAID_FRAME_BASE}/${MERMAID_FRAME_FILE}`, (_req, res, next) => {
+        bundleFrame()
+          .then((code) => {
+            res.setHeader('Content-Type', 'text/javascript')
+            res.end(code)
+          })
+          .catch(next)
+      })
+    },
+    async generateBundle() {
+      this.emitFile({
+        type: 'asset',
+        fileName: `${MERMAID_FRAME_BASE.replace(/^\//, '')}/${MERMAID_FRAME_FILE}`,
+        source: await bundleFrame(),
+      })
+    },
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
@@ -271,7 +387,7 @@ export default defineConfig(({ mode }) => {
       // Matches tsconfig.app.json; Vite's default would down-level for nothing.
       target: 'es2022',
     },
-    plugins: [react(), dwvWorkerAssetsPlugin(), tsxPreviewRuntimePlugin(), ruffleCorsPlugin(), spaPolicyMetaPlugin()],
+    plugins: [react(), dwvWorkerAssetsPlugin(), tsxPreviewRuntimePlugin(), mermaidFramePlugin(), ruffleCorsPlugin(), spaPolicyMetaPlugin()],
     define: {
       // NODE_ENV first and explicitly: the blanket `process.env` replacement
       // below turns every other read into `({}).X`, and a library that checks

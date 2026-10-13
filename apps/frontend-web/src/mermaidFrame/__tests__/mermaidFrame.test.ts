@@ -1,0 +1,161 @@
+// @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+    MERMAID_FRAME_ERROR,
+    MERMAID_FRAME_PATH,
+    MERMAID_FRAME_READY,
+    MERMAID_FRAME_RENDER,
+    MERMAID_FRAME_RESULT,
+    parseFrameReply,
+    parseRenderRequest,
+} from '../protocol';
+import { renderChart, type MermaidApi } from '../render';
+
+// security-review-2026-10-12.md SE-3: the page and the messages of the frame
+// that lays a chart out for the app.
+
+const read = (relative: string) => readFileSync(fileURLToPath(new URL(relative, import.meta.url)), 'utf8');
+
+afterEach(() => {
+    vi.restoreAllMocks();
+});
+
+describe('what the frame accepts', () => {
+    const base = { type: MERMAID_FRAME_RENDER, id: 3, chart: 'graph TD; A-->B', themeVariables: { darkMode: true, lineColor: '#fff' } };
+
+    it('takes a render request of numbers, strings and plain theme variables', () => {
+        expect(parseRenderRequest(base)).toEqual(base);
+    });
+
+    it('refuses anything else, theme variables that are not strings or booleans included', () => {
+        expect(parseRenderRequest(null)).toBeNull();
+        expect(parseRenderRequest('x')).toBeNull();
+        expect(parseRenderRequest({ ...base, type: 'other' })).toBeNull();
+        expect(parseRenderRequest({ ...base, id: '3' })).toBeNull();
+        expect(parseRenderRequest({ ...base, chart: 3 })).toBeNull();
+        expect(parseRenderRequest({ ...base, themeVariables: null })).toBeNull();
+        expect(parseRenderRequest({ ...base, themeVariables: [] })).toBeNull();
+        expect(parseRenderRequest({ ...base, themeVariables: { a: { b: 1 } } })).toBeNull();
+        expect(parseRenderRequest({ ...base, themeVariables: { a: 1 } })).toBeNull();
+    });
+
+    it('lets the app read the three things the frame says, and nothing else', () => {
+        expect(parseFrameReply({ type: MERMAID_FRAME_READY })).toEqual({ type: MERMAID_FRAME_READY });
+        expect(parseFrameReply({ type: MERMAID_FRAME_RESULT, id: 1, svg: '<svg/>' })).toEqual({ type: MERMAID_FRAME_RESULT, id: 1, svg: '<svg/>' });
+        expect(parseFrameReply({ type: MERMAID_FRAME_ERROR, id: 1, message: 'm' })).toEqual({ type: MERMAID_FRAME_ERROR, id: 1, message: 'm' });
+        expect(parseFrameReply({ type: MERMAID_FRAME_RESULT, id: 1, svg: 2 })).toBeNull();
+        expect(parseFrameReply({ type: MERMAID_FRAME_ERROR, message: 'm' })).toBeNull();
+        expect(parseFrameReply({ type: 'x' })).toBeNull();
+        expect(parseFrameReply(undefined)).toBeNull();
+    });
+});
+
+describe('the frame page', () => {
+    const html = read('../../../public/mermaid-frame.html');
+    const csp = html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)?.[1] ?? '';
+    const directive = (name: string) =>
+        csp
+            .split(';')
+            .map((d) => d.trim().split(/\s+/))
+            .find(([n]) => n === name)
+            ?.slice(1);
+
+    it('is where the app loads it from', () => {
+        expect(MERMAID_FRAME_PATH).toBe('/mermaid-frame.html');
+    });
+
+    it('loads no image from the network, and no style, font or connection', () => {
+        expect(csp).not.toBe('');
+        expect(directive('default-src')).toEqual(["'none'"]);
+        expect(directive('img-src')).toEqual(['data:', 'blob:']);
+        expect(directive('style-src')).toEqual(["'unsafe-inline'"]);
+        for (const name of ['connect-src', 'font-src', 'frame-src', 'media-src', 'object-src']) {
+            // Not named, so default-src 'none' stands; or named and closed.
+            const value = directive(name);
+            expect(value === undefined || (value.length === 1 && value[0] === "'none'"), name).toBe(true);
+        }
+    });
+
+    it('runs one script from its own server and no inline or eval script', () => {
+        expect(directive('script-src')).toEqual(["'self'"]);
+        const scripts = [...html.matchAll(/<script\b([^>]*)>/g)].map((m) => m[1]);
+        expect(scripts).toHaveLength(1);
+        expect(scripts[0]).toContain('src="/libs/mermaid-frame/mermaid-frame.js"');
+        // A classic script: a module from an opaque origin is fetched in CORS mode.
+        expect(scripts[0]).not.toContain('type=');
+        expect(html).not.toMatch(/<script[^>]*>[^<]+<\/script>/);
+    });
+
+    it('is the file that vite.config.ts serves and bundles', () => {
+        const config = read('../../../vite.config.ts');
+        expect(config).toContain("const MERMAID_FRAME_BASE = '/libs/mermaid-frame'");
+        expect(config).toContain("const MERMAID_FRAME_FILE = 'mermaid-frame.js'");
+        expect(config).toContain("format: 'iife'");
+        expect(config).toContain('inlineDynamicImports: true');
+        expect(config).toMatch(/plugins: \[[^\]]*mermaidFramePlugin\(\)/);
+    });
+});
+
+describe('drawing a chart in the frame', () => {
+    it('keeps its own settings: strict, and only the palette from the request', async () => {
+        const initialize = vi.fn();
+        const api: MermaidApi = { initialize, render: async () => ({ svg: '<svg/>' }) };
+        const svg = await renderChart(api, { type: MERMAID_FRAME_RENDER, id: 7, chart: 'graph TD; A-->B', themeVariables: { darkMode: true } });
+        expect(svg).toBe('<svg/>');
+        expect(initialize).toHaveBeenCalledTimes(1);
+        const config = initialize.mock.calls[0][0] as Record<string, unknown>;
+        expect(config.securityLevel).toBe('strict');
+        expect(config.themeVariables).toEqual({ darkMode: true });
+        expect(config.startOnLoad).toBe(false);
+    });
+
+    it('clears the scratch element mermaid leaves on <body>, on success and on failure', async () => {
+        const scratch = () => {
+            const el = document.createElement('div');
+            el.id = 'dmermaid-1';
+            document.body.appendChild(el);
+        };
+        await renderChart({ initialize: () => {}, render: async () => (scratch(), { svg: '<svg/>' }) }, { type: MERMAID_FRAME_RENDER, id: 1, chart: 'c', themeVariables: {} });
+        expect(document.getElementById('dmermaid-1')).toBeNull();
+        await expect(
+            renderChart(
+                {
+                    initialize: () => {},
+                    render: async () => {
+                        scratch();
+                        throw new Error('Parse error');
+                    },
+                },
+                { type: MERMAID_FRAME_RENDER, id: 1, chart: 'c', themeVariables: {} },
+            ),
+        ).rejects.toThrow('Parse error');
+        expect(document.getElementById('dmermaid-1')).toBeNull();
+    });
+
+    it('draws a chart with the real mermaid and rejects one that does not parse', async () => {
+        const box = () => ({ x: 0, y: 0, width: 40, height: 16, top: 0, left: 0, right: 40, bottom: 16 });
+        (SVGElement.prototype as unknown as { getBBox: () => unknown }).getBBox = box;
+        (SVGElement.prototype as unknown as { getComputedTextLength: () => number }).getComputedTextLength = () => 40;
+        const { default: mermaid } = await import('mermaid');
+        const svg = await renderChart(mermaid, { type: MERMAID_FRAME_RENDER, id: 2, chart: 'flowchart TD\n  A[Start] --> B[End]', themeVariables: {} });
+        expect(svg).toContain('<svg');
+        expect(svg).toContain('Start');
+        await expect(renderChart(mermaid, { type: MERMAID_FRAME_RENDER, id: 3, chart: 'this is not a chart', themeVariables: {} })).rejects.toThrow();
+        // mermaid leaves nothing of its scratch work in the document.
+        expect(document.body.querySelectorAll('[id^="dmermaid-"]').length).toBe(0);
+    }, 30000);
+});
+
+describe('the frame script', () => {
+    it('stays idle anywhere but a sandboxed frame of the app', async () => {
+        // jsdom's window is a top-level page of a real origin: opened that way
+        // the page would be a mermaid with the app's rights.
+        const listen = vi.spyOn(window, 'addEventListener');
+        const post = vi.spyOn(window.parent, 'postMessage');
+        await import('../entry');
+        expect(listen.mock.calls.filter(([type]) => type === 'message')).toEqual([]);
+        expect(post).not.toHaveBeenCalled();
+    }, 30000);
+});

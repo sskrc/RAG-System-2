@@ -111,10 +111,11 @@ rag-ai と rag-index のユニットには、データディレクトリが空�
 このシステムは、利用者が置いたファイルをそのままブラウザで開きます。ファイルの中身にスクリプトが仕込まれていても (XSS) アプリのページでは動かないように、本番の構成ではアプリのページ (共有の `/share` も) に `Content-Security-Policy: script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'` を付け、このサーバーから配るスクリプトしか動かしません。
 値は async-setup.sh の `SPA_CONTENT_SECURITY_POLICY` (Caddy) と、バックエンドの同じ名前の定数の 2 か所にあり、テストで一致を確かめています。開発モード (Vite) では付けません。
 
-この CSP と違う扱いをするページが 3 種類あります。
+この CSP と違う扱いをするページが 4 種類あります。
 
 - 別のアプリのページ (v86・EmulatorJS・Scratch・Netron) には付けません。
 - 読む人のスクリプトを動かすプレビュー (HTML の「スクリプトを実行」・TSX) は `/preview-frame.html` の中で動き、そこには別の CSP (常にサンドボックス) を付けます。
+- Mermaid の図は、アプリの window ではなく `/mermaid-frame.html` の中で組みます (`sandbox="allow-scripts"` の枠で、opaque origin)。図の本文はモデル・ツール・ファイルが書いたもので、mermaid は組む途中でノードの `img` を自分で取りに行くため、出来上がった SVG にかける画像の方針 (`withoutDisallowedSvgResources`) では間に合いません。この枠のページは meta の CSP (`default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data: blob:`) で、ネットワークの画像も接続も許さず、アプリへは SVG の文字列だけを postMessage で返します。mermaid は `vite.config.ts` の `mermaidFramePlugin` が 1 本の IIFE (`/libs/mermaid-frame/mermaid-frame.js`) に束ねます (`src/mermaidFrame/`、`mermaidFrameClient.ts`)。
 - STEP のビューアがメッシュ化に使う worker (`/assets/stepImport.worker-*`) にだけは、`'unsafe-eval'` を足した CSP を付けます。CAD カーネルの糊のコードが eval を使うためです。worker には worker のスクリプトと一緒に返した CSP が適用されるので、ページの側では eval は動きません。
 
 ## 認証

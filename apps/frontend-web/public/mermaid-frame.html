@@ -1,0 +1,17 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <!-- Where the app has mermaid lay a chart out (src/mermaidFrame/, loaded by
+       mermaidFrameClient.ts into a `sandbox="allow-scripts"` frame, so an
+       opaque origin). The chart is whatever the AI chat's model, a tool or a
+       file wrote, and mermaid fetches a node's `img` while it lays out
+       (SE-3): this page loads no image from the network (img-src data: blob:),
+       no style or font from it, and talks to nothing (default-src 'none'), so
+       the one thing that leaves is the SVG text it posts back. Its one script
+       comes from this server. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data: blob:" />
+  <script src="/libs/mermaid-frame/mermaid-frame.js"></script>
+</head>
+<body></body>
+</html>

@@ -16,6 +16,7 @@ import ZoomableImage from '../common/ZoomableImage';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import type { AlertType } from './growiRemarkPlugins';
 import { isLocalImageSrc, withoutDisallowedSvgResources } from './imagePolicy';
+import { renderMermaid } from './mermaidFrameClient';
 import { sanitizeSchema } from './markdownSanitizeSchema';
 import { GROWI_REMARK_PLUGINS } from './remarkPipeline';
 import 'katex/dist/katex.min.css';
@@ -390,36 +391,22 @@ const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ chart, variant, zoomabl
     const [svg, setSvg] = useState('');
     const [enlarged, setEnlarged] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    const idRef = useRef(`mermaid-${Math.random().toString(36).slice(2)}`);
 
     useEffect(() => {
         let cancelled = false;
 
         const render = async () => {
-            const renderId = `${idRef.current}-${Date.now()}`;
             try {
-                const { default: mermaid } = await import('mermaid');
-                if (cancelled) return;
-                mermaid.initialize({
-                    startOnLoad: false,
-                    theme: 'base',
-                    themeVariables: MERMAID_THEME_VARIABLES[schemeOfTheme(variant)],
-                    securityLevel: 'strict',
-                    // Without this a chart that fails to parse leaves mermaid's
-                    // own "Syntax error in text" picture in <body>, one per try,
-                    // stacked behind the whole app. The error is shown below instead.
-                    suppressErrorRendering: true,
-                    flowchart: { htmlLabels: false },
-                    sequence: { useMaxWidth: true },
-                    gantt: { useMaxWidth: true },
-                });
-                const result = await mermaid.render(renderId, chart);
+                // Laid out in a sandboxed frame, not in this window: mermaid
+                // fetches a node's `img` while it lays out, ahead of any policy
+                // on the finished SVG (SE-3; mermaidFrameClient.ts).
+                const svgText = await renderMermaid(chart, MERMAID_THEME_VARIABLES[schemeOfTheme(variant)]);
                 if (!cancelled) {
                     // `A@{ img: "https://..." }` and a `style` line can name a
                     // URL, and the picture goes into the app's own DOM. Without
                     // a policy of the caller's (a file's preview), only this
                     // origin, as for the file's own images (SC-67).
-                    setSvg(withoutDisallowedSvgResources(result.svg, allowImageSrc ?? isLocalImageSrc));
+                    setSvg(withoutDisallowedSvgResources(svgText, allowImageSrc ?? isLocalImageSrc));
                     setError(null);
                 }
             } catch (err) {
@@ -427,10 +414,6 @@ const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ chart, variant, zoomabl
                     setSvg('');
                     setError(err instanceof Error ? err.message : String(err));
                 }
-            } finally {
-                // mermaid lays the chart out in a scratch element on <body> and
-                // removes it itself only on the paths it expects to fail.
-                document.getElementById(`d${renderId}`)?.remove();
             }
         };
 

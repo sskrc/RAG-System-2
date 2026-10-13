@@ -8,13 +8,11 @@ import GrowiMarkdownPreview from '../GrowiMarkdownPreview';
 // own DOM, so even in a file's preview (no policy from the caller) it keeps no
 // reference to another server.
 
-vi.mock('mermaid', () => ({
-    default: {
-        initialize: () => {},
-        render: async () => ({
-            svg: '<svg xmlns="http://www.w3.org/2000/svg"><image href="https://t.example/x.png"/><image href="/api/fs/files/u/thumbnail"/><use href="#marker"/></svg>',
-        }),
-    },
+// The chart is drawn in the Mermaid frame (SE-3); this test is about what the
+// app does with the SVG the frame sends back.
+vi.mock('../mermaidFrameClient', () => ({
+    renderMermaid: async () =>
+        '<svg xmlns="http://www.w3.org/2000/svg"><image href="https://t.example/x.png"/><image href="/api/fs/files/u/thumbnail"/><use href="#marker"/></svg>',
 }));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

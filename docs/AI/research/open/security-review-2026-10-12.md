@@ -18,11 +18,11 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | critical | 0 | — |
 | high | 0 | — |
-| medium | 1 | 確定。人物の名前の可視性、チャットの Mermaid の外部画像 |
+| medium | 0 | 確定。人物の名前の可視性、チャットの Mermaid の外部画像 |
 | low | 4 | 確定。共有とパスの漏れ、資材の参照、ビューアの解析 3 件 (EAGLE・KiCad・VCD) |
 | 要確認 | 12 | needs_validation。深刻度は付けていない |
 
-未修正は 17 件。ほかに、反証したもの 2 件がある (末尾の節)。
+未修正は 16 件。ほかに、反証したもの 2 件がある (末尾の節)。
 
 確定は、サンドボックスで判定の式・SQL・ビューアの解析関数を動かして、起きることを観測したものだけ。
 手掛かり (needs_validation) は深刻度を付けていない。ソースでは欠陥と読めるが、決め手が手元の外 (Rust の実行・配備の設定・ブラウザ・上流の挙動) にあるもの。
@@ -61,14 +61,6 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 ## medium
 
 確定した所見。手元のサンドボックスで、判定の式や SQL・解析関数を動かして観測した。深刻度は配備の事実を仮定しない範囲で付けた。
-
-### SE-3 AI チャットの Mermaid 図は、画像の方針 (isChatImageSrc) より先に mermaid 自身が外部の画像を読み込ませる
-
-- 場所: `apps/frontend-web/src/components/AIChat/AIChat.tsx:2564` → `apps/frontend-web/src/components/Markdown/GrowiMarkdownPreview.tsx:416`
-- 届く主体: 被害者のファイルにもセッションにも触れられない第三者。被害者のチャットが読む検索結果・MCP の応答・文書に、図を書かせる指示を置ける。得たいのは、被害者の会話と、モデルが被害者の権限で読んだファイルの中身。
-- 根本原因: MermaidDiagram (GrowiMarkdownPreview.tsx:387-445) は、信頼できない図の本文を、アプリ自身の document と window で動く mermaid.render() に渡す (:416)。画像の方針は、render の戻り値 result.svg に掛ける withoutDisallowedSvgResources (GrowiMarkdownPreview.tsx:422、imagePolicy.ts:48) にしか無い。mermaid がレイアウト中に行う new Image().src への代入と、document.body の作業用の SVG への <image href> の追加は、その前に起きる。つまり方針は、取得を起こす操作より後ろに置かれている。SC-67 の修正は「Mermaid の SVG がアプリの DOM に入る」ことだけを穴と見ており、描画中の取得を見ていない。
-- 観測した結果: isChatImageSrc("https://dummy.invalid/p.png?q=marker-v26") = false。
-- 影響: 被害者のクリックも確認待ちも通らずに、会話やモデルが被害者の権限で読んだファイルの中身が、URL に載る分だけ第三者のサーバーへ出る。開き直すたびに繰り返される。書き込みや権限の取得は伴わない。SR-6 で塞いだのと同じ流出で、その修正を Mermaid の経路で迂回する。
 
 ## low
 
