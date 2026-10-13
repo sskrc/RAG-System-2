@@ -135,9 +135,18 @@ export interface PcbDoc {
     ordOf: Map<string, number>;
     colorOf: Map<string, string>;
     isFp?: boolean;
-    /** Part of the file was left out because it expands past a limit (EAGLE packages). */
+    /** Part of the file was left out because it expands past a limit (EAGLE packages, KiCad layer lists). */
     clipped?: boolean;
 }
+
+/**
+ * Copper layers kept from the board's `(layers …)`. KiCad has 32 (F, B and 30
+ * inner); the rest is slack. Every `*.Cu` pad, via and zone expands to this
+ * many names, so the count is a multiplier on every shape (SE-10).
+ */
+export const MAX_COPPER_LAYERS = 64;
+/** All declared layers kept: copper plus the fixed technical and user layers (about 60 in KiCad). */
+export const MAX_DECLARED_LAYERS = 256;
 
 /** File format version that renumbered the layer ids (KiCad 9.0). */
 const NEW_LAYER_IDS = 20241229;
@@ -196,7 +205,9 @@ function expandLayers(P: PcbDoc, list: string[]): string[] {
         else if (l.startsWith('*.')) out.push('F.' + l.slice(2), 'B.' + l.slice(2));
         else out.push(l);
     }
-    return out.filter((x, i, a) => a.indexOf(x) === i);
+    // A Set keeps the first-seen order and costs one lookup per name, where
+    // indexOf made a list of n names cost n^2 (SE-10).
+    return [...new Set(out)];
 }
 
 interface Tf { x: number; y: number; rot: number; ref: string; value?: string; name?: string }
@@ -234,6 +245,10 @@ export function parsePCB(src: string, fname: string): PcbDoc {
             const l = lys[i];
             if (!isL(l)) continue;
             const name = String(l[1]);
+            if (P.layers.length >= MAX_DECLARED_LAYERS || (isCu(name) && P.cu.length >= MAX_COPPER_LAYERS)) {
+                P.clipped = true;
+                continue;
+            }
             const type = String(l[2] ?? 'user');
             P.layers.push({
                 ord: parseInt(String(l[0]), 10), name, type,
