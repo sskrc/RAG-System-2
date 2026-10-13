@@ -2,6 +2,7 @@ import React from 'react';
 import { Menu, ArrowLeft, FolderPlus, UploadCloud, Search, List, LayoutGrid, Plus, FileText } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import Breadcrumbs from './Breadcrumbs';
+import styles from './ExplorerToolbar.module.css';
 
 interface ExplorerToolbarProps {
     onMenuClick?: () => void;
@@ -95,10 +96,7 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                     <button
                         type="button"
                         onClick={onMenuClick}
-                        className="mobile-only-flex glass ui-drawer-button"
-                        style={{
-                            flexShrink: 0
-                        }}
+                        className={`mobile-only-flex glass ui-drawer-button ${styles.menuButton}`}
                     >
                         <Menu size={20} />
                     </button>
@@ -107,66 +105,38 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                     type="button"
                     onClick={onBack}
                     disabled={!canBack}
+                    className={styles.backButton}
                     style={{
-                        background: 'var(--surface-color)',
-                        border: '1px solid var(--border-color)',
-                        borderRadius: 'var(--radius-2)',
-                        padding: 'var(--space-4)',
                         color: !canBack ? 'var(--text-muted)' : 'var(--text-primary)',
-                        cursor: !canBack ? 'not-allowed' : 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        flexShrink: 0
+                        cursor: !canBack ? 'not-allowed' : 'pointer'
                     }}
                 >
                     <ArrowLeft size={16} />
                 </button>
                 <div className="explorer-heading">
                     {/* `flex: 1` is `1 1 0%`; the two branches this used to switch between were the same value. */}
-                    <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, overflow: 'hidden' }}>
+                    <div className={styles.headingText}>
                         <Breadcrumbs pathStack={pathStack} onNavigate={onNavigate} onDropToFolder={onDropToFolder} touchDropTargetIno={touchDropTargetIno} />
                         <h2 className="explorer-title ui-text-ellipsis">{t('explorer.title')}</h2>
                     </div>
                     {isMobile && (
-                        <div style={{ display: 'flex', gap: 'var(--space-4)', flex: '0 0 auto', justifyContent: 'flex-end', alignItems: 'center', position: 'relative', zIndex: 1 }}>
+                        <div className={styles.mobileActions}>
                             {toolbarActions}
                             {(onCreateFile || onCreateFolder) && (
-                                <div style={{ position: 'relative' }} ref={isMobile ? createMenuRef : null}>
+                                <div className={styles.createMenuAnchor} ref={isMobile ? createMenuRef : null}>
                                     <button
                                         type="button"
                                         onClick={() => {
                                             setCreateMenuOpen(!createMenuOpen);
                                             setUploadMenuOpen(false);
                                         }}
-                                        className="glass"
+                                        className={`glass ${styles.createButton}`}
                                         title={t('explorer.newItem')}
-                                        style={{
-                                            padding: 'var(--space-4)',
-                                            borderRadius: 'var(--radius-2)',
-                                            color: 'var(--text-primary)',
-                                            cursor: 'pointer',
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            justifyContent: 'center',
-                                            background: 'var(--surface-hover)',
-                                        }}
                                     >
                                         <Plus size={18} />
                                     </button>
                                     {createMenuOpen && (
-                                        <div style={{
-                                            position: 'absolute',
-                                            top: '100%',
-                                            right: 0,
-                                            marginTop: 'var(--space-4)',
-                                            background: 'var(--bg-elevated)',
-                                            border: '1px solid var(--border-color)',
-                                            borderRadius: 'var(--radius-2)',
-                                            boxShadow: 'var(--shadow-md)',
-                                            zIndex: 1000,
-                                            minWidth: '132px',
-                                            overflow: 'hidden'
-                                        }}>
+                                        <div className={styles.createMenu}>
                                             {onCreateFile && (
                                                 <button
                                                     type="button"
@@ -198,42 +168,20 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                                 </div>
                             )}
                             {onUpload && (
-                                <div style={{ position: 'relative' }} ref={isMobile ? uploadMenuRef : null}>
+                                <div className={styles.uploadMenuAnchor} ref={isMobile ? uploadMenuRef : null}>
                                     <button
                                         type="button"
                                         onClick={() => {
                                             setUploadMenuOpen(!uploadMenuOpen);
                                             setCreateMenuOpen(false);
                                         }}
-                                        className="glass"
+                                        className={`glass ${styles.uploadButton}`}
                                         title={t('explorer.upload')}
-                                        style={{
-                                            padding: 'var(--space-4)',
-                                            borderRadius: 'var(--radius-2)',
-                                            color: 'var(--text-primary)',
-                                            cursor: 'pointer',
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            justifyContent: 'center',
-                                            background: 'var(--surface-hover)',
-                                        }}
                                     >
                                         <UploadCloud size={18} />
                                     </button>
                                     {uploadMenuOpen && (
-                                        <div style={{
-                                            position: 'absolute',
-                                            top: '100%',
-                                            right: 0,
-                                            marginTop: 'var(--space-4)',
-                                            background: 'var(--bg-elevated)',
-                                            border: '1px solid var(--border-color)',
-                                            borderRadius: 'var(--radius-2)',
-                                            boxShadow: 'var(--shadow-md)',
-                                            zIndex: 1000,
-                                            minWidth: '132px',
-                                            overflow: 'hidden'
-                                        }}>
+                                        <div className={styles.uploadMenu}>
                                             <button
                                                 type="button"
                                                 onClick={() => {
@@ -269,45 +217,23 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
             </div>
 
             {!isMobile && (
-                <div style={{ display: 'flex', gap: 'var(--space-4)', alignItems: 'center', flexShrink: 0 }}>
+                <div className={styles.desktopActions}>
                     {toolbarActions}
                     {(onCreateFile || onCreateFolder) && (
-                        <div style={{ position: 'relative' }} ref={!isMobile ? createMenuRef : null}>
+                        <div className={styles.createMenuAnchor} ref={!isMobile ? createMenuRef : null}>
                             <button
                                 type="button"
                                 onClick={() => {
                                     setCreateMenuOpen(!createMenuOpen);
                                     setUploadMenuOpen(false);
                                 }}
-                                className="glass"
+                                className={`glass ${styles.createButton}`}
                                 title={t('explorer.newItem')}
-                                style={{
-                                    padding: 'var(--space-4)',
-                                    borderRadius: 'var(--radius-2)',
-                                    color: 'var(--text-primary)',
-                                    cursor: 'pointer',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    background: 'var(--surface-hover)',
-                                }}
                             >
                                 <Plus size={16} />
                             </button>
                             {createMenuOpen && (
-                                <div style={{
-                                    position: 'absolute',
-                                    top: '100%',
-                                    right: 0,
-                                    marginTop: 'var(--space-4)',
-                                    background: 'var(--bg-elevated)',
-                                    border: '1px solid var(--border-color)',
-                                    borderRadius: 'var(--radius-2)',
-                                    boxShadow: 'var(--shadow-md)',
-                                    zIndex: 1000,
-                                    minWidth: '132px',
-                                    overflow: 'hidden'
-                                }}>
+                                <div className={styles.createMenu}>
                                     {onCreateFile && (
                                         <button
                                             type="button"
@@ -339,42 +265,20 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                         </div>
                     )}
                     {onUpload && (
-                        <div style={{ position: 'relative' }} ref={!isMobile ? uploadMenuRef : null}>
+                        <div className={styles.uploadMenuAnchor} ref={!isMobile ? uploadMenuRef : null}>
                             <button
                                 type="button"
                                 onClick={() => {
                                     setUploadMenuOpen(!uploadMenuOpen);
                                     setCreateMenuOpen(false);
                                 }}
-                                className="glass"
+                                className={`glass ${styles.uploadButton}`}
                                 title={t('explorer.upload')}
-                                style={{
-                                    padding: 'var(--space-4)',
-                                    borderRadius: 'var(--radius-2)',
-                                    color: 'var(--text-primary)',
-                                    cursor: 'pointer',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    background: 'var(--surface-hover)',
-                                }}
                             >
                                 <UploadCloud size={16} />
                             </button>
                             {uploadMenuOpen && (
-                                <div style={{
-                                    position: 'absolute',
-                                    top: '100%',
-                                    right: 0,
-                                    marginTop: 'var(--space-4)',
-                                    background: 'var(--bg-elevated)',
-                                    border: '1px solid var(--border-color)',
-                                    borderRadius: 'var(--radius-2)',
-                                    boxShadow: 'var(--shadow-md)',
-                                    zIndex: 1000,
-                                    minWidth: '132px',
-                                    overflow: 'hidden'
-                                }}>
+                                <div className={styles.uploadMenu}>
                                     <button
                                         type="button"
                                         onClick={() => {
@@ -404,44 +308,37 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                             )}
                         </div>
                     )}
-                    <div style={{ position: 'relative' }}>
-                        <Search size={14} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+                    <div className={styles.searchField}>
+                        <Search size={14} className={styles.searchIcon} />
                         <input
                             ref={searchInputRef}
                             type="text"
                             placeholder={t('explorer.searchPlaceholder')}
                             value={search}
                             onChange={(e) => onSearchChange(e.target.value)}
-                            className="glass-input"
-                            style={{
-                                padding: 'var(--space-4) var(--space-5)',
-                                paddingLeft: 'var(--space-9)',
-                                fontSize: 'var(--text-3)',
-                                width: '200px',
-                            }}
+                            className={`glass-input ${styles.searchInput}`}
                         />
                     </div>
                     <div
-                        className="glass"
-                        style={{ display: 'flex', gap: 'var(--space-2)', padding: 'var(--space-2)', borderRadius: 'var(--radius-2)', cursor: 'pointer' }}
+                        className={`glass ${styles.viewModeToggle}`}
                         onClick={() => onViewModeChange(viewMode === 'list' ? 'grid' : 'list')}
                     >
                         <button
                             type="button"
+                            className={styles.viewModeButton}
                             style={{
                                 background: viewMode === 'list' ? 'var(--surface-active)' : 'transparent',
-                                border: 'none', color: viewMode === 'list' ? 'var(--accent-primary)' : 'var(--text-muted)',
-                                padding: 'var(--space-3)', borderRadius: 'var(--radius-1)', cursor: 'pointer', pointerEvents: 'none'
+                                color: viewMode === 'list' ? 'var(--accent-primary)' : 'var(--text-muted)'
                             }}
                         >
                             <List size={18} />
                         </button>
                         <button
                             type="button"
+                            className={styles.viewModeButton}
                             style={{
                                 background: viewMode === 'grid' ? 'var(--surface-active)' : 'transparent',
-                                border: 'none', color: viewMode === 'grid' ? 'var(--accent-primary)' : 'var(--text-muted)',
-                                padding: 'var(--space-3)', borderRadius: 'var(--radius-1)', cursor: 'pointer', pointerEvents: 'none'
+                                color: viewMode === 'grid' ? 'var(--accent-primary)' : 'var(--text-muted)'
                             }}
                         >
                             <LayoutGrid size={18} />
@@ -455,7 +352,7 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                     <input
                         type="file"
                         ref={fileInputRef}
-                        style={{ display: 'none' }}
+                        className={styles.uploadFileInput}
                         onChange={onUpload}
                         onClick={(event) => {
                             event.currentTarget.value = '';

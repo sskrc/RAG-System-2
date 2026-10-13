@@ -3,6 +3,7 @@ import { AlertTriangle, Edit2, Loader2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import NestedModalShell from '../../common/NestedModalShell';
+import styles from './RenameModal.module.css';
 
 interface RenameModalProps {
     isOpen: boolean;
@@ -63,10 +64,10 @@ const RenameModal: React.FC<RenameModalProps> = ({ isOpen, onClose, onConfirm, i
             showClose={false}
             busy={isSubmitting}
         >
-            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+            <form onSubmit={handleSubmit} className={styles.form}>
+            <div className={styles.nameField}>
                 <input
-                    className="glass-input"
+                    className={`glass-input ${styles.nameInput}`}
                     autoFocus
                     type="text"
                     value={name}
@@ -79,8 +80,6 @@ const RenameModal: React.FC<RenameModalProps> = ({ isOpen, onClose, onConfirm, i
                     }}
                     aria-invalid={Boolean(errorState)}
                     style={{
-                        padding: 'var(--space-5) var(--space-6)',
-                        fontSize: 'var(--text-3)',
                         borderColor: errorState ? 'var(--danger-border)' : undefined,
                         boxShadow: errorState ? '0 0 0 1px var(--danger-soft)' : undefined,
                     }}
@@ -104,40 +103,22 @@ const RenameModal: React.FC<RenameModalProps> = ({ isOpen, onClose, onConfirm, i
                             exit={{ opacity: 0, y: -4 }}
                             role="alert"
                             aria-live="polite"
-                            style={{
-                                display: 'flex',
-                                gap: 'var(--space-5)',
-                                padding: 'var(--space-5)',
-                                borderRadius: 'var(--radius-3)',
-                                border: '1px solid var(--danger-border)',
-                                background: 'var(--danger-soft)',
-                                color: 'var(--danger)',
-                            }}
+                            className={styles.errorAlert}
                         >
-                            <div style={{
-                                width: '28px',
-                                height: '28px',
-                                borderRadius: 'var(--radius-pill)',
-                                background: 'var(--danger-soft)',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                flexShrink: 0,
-                                color: 'var(--danger)',
-                            }}>
+                            <div className={styles.errorIcon}>
                                 <AlertTriangle size={16} />
                             </div>
-                            <div style={{ minWidth: 0, flex: 1 }}>
-                                <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)', color: 'var(--text-primary)', marginBottom: 'var(--space-2)' }}>
+                            <div className={styles.errorBody}>
+                                <div className={styles.errorTitle}>
                                     {errorState.kind === 'conflict'
                                         ? t('shared.actions.renameConflict.title')
                                         : t('common.error')}
                                 </div>
-                                <div style={{ fontSize: 'var(--text-3)', lineHeight: 'var(--leading-normal)' }}>
+                                <div className={styles.errorMessage}>
                                     {errorState.message}
                                 </div>
                                 {errorState.kind === 'conflict' && (
-                                    <div style={{ marginTop: 'var(--space-3)', fontSize: 'var(--text-2)', lineHeight: 'var(--leading-normal)', color: 'var(--danger)' }}>
+                                    <div className={styles.conflictHint}>
                                         {t('shared.actions.renameConflict.hint')}
                                     </div>
                                 )}
@@ -147,24 +128,22 @@ const RenameModal: React.FC<RenameModalProps> = ({ isOpen, onClose, onConfirm, i
                 </AnimatePresence>
             </div>
 
-            <div style={{ display: 'flex', gap: 'var(--space-5)', marginTop: 'var(--space-2)' }}>
+            <div className={styles.actions}>
                 <button
                     type="button"
                     onClick={onClose}
                     disabled={isSubmitting}
-                    className="ui-secondary-action"
-                    style={{ flex: 1, padding: 'var(--space-4)' }}
+                    className={`ui-secondary-action ${styles.cancelButton}`}
                 >
                     {t('common.cancel')}
                 </button>
                 <button
                     type="submit"
                     disabled={!canSubmit}
-                    className="ui-primary-action"
-                    style={{ flex: 1, padding: 'var(--space-4)' }}
+                    className={`ui-primary-action ${styles.submitButton}`}
                 >
                     {isSubmitting ? (
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-4)' }}>
+                        <span className={styles.submittingLabel}>
                             <Loader2 size={16} className="animate-spin" />
                             {t('common.processing')}
                         </span>

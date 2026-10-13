@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import NestedModalShell from '../../common/NestedModalShell';
 import { useUser } from '../../UserContext';
 import type { Inode } from '../../../types';
+import styles from './MoveToModal.module.css';
 
 interface MoveToModalProps {
     isOpen: boolean;
@@ -108,13 +109,8 @@ export const MoveToModal: React.FC<MoveToModalProps> = ({ isOpen, onClose, onMov
     };
 
     const statusRow = (key: string, level: number, text: string, isError = false) => (
-        <div key={key} style={{
+        <div key={key} className={styles.statusRow} style={{
             marginLeft: `${level * 12}px`,
-            padding: 'var(--space-3) var(--space-5)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 'var(--space-3)',
-            fontSize: 'var(--text-2)',
             color: isError ? 'var(--danger)' : 'var(--text-muted)',
         }}>
             {!isError && <Loader2 size={12} className="animate-spin" />}
@@ -137,32 +133,24 @@ export const MoveToModal: React.FC<MoveToModalProps> = ({ isOpen, onClose, onMov
         return children.map(dir => (
             <div key={dir.id} style={{ marginLeft: `${level * 12}px` }}>
                 <div
-                    className={`ui-selectable-row${selectedIno === dir.id ? ' is-selected' : ''}`}
+                    className={`ui-selectable-row${selectedIno === dir.id ? ' is-selected' : ''} ${styles.folderRow}`}
                     onClick={() => toggleDirectory(dir.id)}
                     style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 'var(--space-4)',
-                        padding: 'var(--space-4) var(--space-5)',
-                        borderRadius: 'var(--radius-2)',
-                        cursor: 'pointer',
-                        transition: 'all var(--duration-base) var(--ease-standard)',
                         background: selectedIno === dir.id ? 'var(--accent-soft)' : undefined,
-                        color: selectedIno === dir.id ? 'var(--accent-primary)' : 'var(--text-primary)',
-                        marginBottom: 'var(--space-1)'
+                        color: selectedIno === dir.id ? 'var(--accent-primary)' : 'var(--text-primary)'
                     }}
                 >
                     {/* Unopened folders get a chevron: whether they have
                         subfolders is only known once they are read. */}
                     {!childrenByParent.has(dir.id) || visibleChildren(dir.id).length > 0 ? (
-                        <div style={{ display: 'flex', alignItems: 'center', color: 'var(--text-muted)' }}>
+                        <div className={styles.chevron}>
                             {expanded[dir.id] ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                         </div>
                     ) : (
-                        <div style={{ width: 14 }} />
+                        <div className={styles.chevronSpacer} />
                     )}
                     <Folder size={16} style={{ color: selectedIno === dir.id ? 'var(--accent-primary)' : 'var(--text-muted)' }} />
-                    <span className="ui-text-ellipsis" style={{ fontSize: 'var(--text-3)', fontWeight: selectedIno === dir.id ? 'var(--weight-semibold)' : 'var(--weight-normal)' }}>
+                    <span className={`ui-text-ellipsis ${styles.folderName}`} style={{ fontWeight: selectedIno === dir.id ? 'var(--weight-semibold)' : 'var(--weight-normal)' }}>
                         {dir.name}
                     </span>
                 </div>
@@ -179,53 +167,35 @@ export const MoveToModal: React.FC<MoveToModalProps> = ({ isOpen, onClose, onMov
             title={t('moveModal.title')}
         >
             <div
-                style={{
-                    maxHeight: '400px',
-                    overflowY: 'auto',
-                    padding: 'var(--space-5)',
-                    borderRadius: 'var(--radius-3)',
-                    background: 'var(--bar-sunken)',
-                    border: '1px solid var(--border-color)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 'var(--space-1)'
-                }}
+                className={styles.folderTree}
             >
                 {!childrenByParent.has(ROOT_INO) && !failedParents.has(ROOT_INO) ? (
-                    <div style={{ padding: 'var(--space-9)', textAlign: 'center', color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>
+                    <div className={styles.loadingNote}>
                         {t('moveModal.loading')}
                     </div>
                 ) : (
                     <>
                         <div
-                            className={`ui-selectable-row${selectedIno === 1 ? ' is-selected' : ''}`}
+                            className={`ui-selectable-row${selectedIno === 1 ? ' is-selected' : ''} ${styles.folderRow}`}
                             onClick={() => {
                                 setSelectedIno(ROOT_INO);
                                 setExpanded(prev => ({ ...prev, [ROOT_INO]: true }));
                             }}
                             style={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: 'var(--space-4)',
-                                padding: 'var(--space-4) var(--space-5)',
-                                borderRadius: 'var(--radius-2)',
-                                cursor: 'pointer',
-                                transition: 'all var(--duration-base) var(--ease-standard)',
                                 background: selectedIno === 1 ? 'var(--accent-soft)' : undefined,
-                                color: selectedIno === 1 ? 'var(--accent-primary)' : 'var(--text-primary)',
-                                marginBottom: 'var(--space-1)'
+                                color: selectedIno === 1 ? 'var(--accent-primary)' : 'var(--text-primary)'
                             }}
                         >
-                            <ChevronDown size={14} style={{ color: 'var(--text-muted)' }} />
+                            <ChevronDown size={14} className={styles.rootChevron} />
                             <Folder size={16} style={{ color: selectedIno === 1 ? 'var(--accent-primary)' : 'var(--text-muted)' }} />
-                            <span style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)' }}>{t('moveModal.root')}</span>
+                            <span className={styles.rootName}>{t('moveModal.root')}</span>
                         </div>
                         {expanded[ROOT_INO] && renderLevel(ROOT_INO, 1)}
                     </>
                 )}
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-5)', paddingTop: 'var(--space-4)' }}>
+            <div className={styles.footerActions}>
                 <button
                     onClick={onClose}
                     className="ui-secondary-action"

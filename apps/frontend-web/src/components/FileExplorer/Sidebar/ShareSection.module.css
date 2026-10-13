@@ -1,0 +1,335 @@
+.modalBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.successCard {
+  background: var(--success-soft);
+  border: 1px solid var(--success-border);
+  border-radius: var(--radius-2);
+  padding: var(--space-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  align-items: center;
+}
+
+.successIcon {
+  background: var(--success-soft);
+  padding: var(--space-4);
+  border-radius: 50%;
+  color: var(--success);
+}
+
+.successText {
+  text-align: center;
+}
+
+.successTitle {
+  font-size: var(--text-3);
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+  margin-bottom: var(--space-2);
+}
+
+.successMessage {
+  font-size: var(--text-2);
+  color: var(--text-secondary);
+}
+
+.linkBar {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  background: var(--bar-sunken);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-1);
+  overflow: hidden;
+}
+
+.linkUrl {
+  flex: 1;
+  padding: var(--space-4) var(--space-5);
+  font-size: var(--text-2);
+  font-family: "JetBrains Mono", monospace;
+  color: var(--text-primary);
+}
+
+.copyButton {
+  border: none;
+  padding: var(--space-4) var(--space-5);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  transition: all var(--duration-base);
+}
+
+.copyLabel {
+  font-size: var(--text-2);
+  font-weight: var(--weight-semibold);
+}
+
+.openLinkButton {
+  background: var(--surface-hover);
+  border-left: 1px solid var(--border-color);
+  color: var(--text-primary);
+  padding: var(--space-4);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: all var(--duration-base);
+  text-decoration: none;
+}
+
+.formReveal {
+  overflow: hidden;
+}
+
+.modalFormFields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.modalToggleRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.optionIcon {
+  color: var(--accent-primary);
+}
+
+.optionLabel {
+  font-size: var(--text-2);
+  font-weight: var(--weight-bold);
+}
+
+.optionSwitch {
+  margin-left: auto;
+  transform: scale(0.85);
+  transform-origin: right center;
+}
+
+.passwordInput {
+  font-size: var(--text-3);
+  padding: var(--space-4) var(--space-5);
+}
+
+.modalExpiryHeader {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.expiryChoices {
+  display: flex;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.modalActions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.modalCreateButton {
+  min-width: 160px;
+  padding: var(--space-4) var(--space-5);
+}
+
+.sidebarBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.sectionHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.sectionTitle {
+  font-size: var(--text-3);
+  font-weight: var(--weight-semibold);
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.sectionContent {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.createForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  background: var(--surface-color);
+  padding: var(--space-6);
+  border-radius: var(--radius-3);
+  border: 1px solid var(--border-color);
+}
+
+.fieldGroup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.toggleRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  width: 100%;
+}
+
+.expiryLabel {
+  font-size: var(--text-2);
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-weight: var(--weight-semibold);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.formActions {
+  display: flex;
+  gap: var(--space-5);
+  margin-top: var(--space-2);
+}
+
+.cancelButton {
+  flex: 1;
+  padding: var(--space-4);
+}
+
+.createButton {
+  flex: 1.5;
+  padding: var(--space-4);
+}
+
+.modalListSpacer {
+  padding: var(--space-4) 0;
+}
+
+.shareList {
+  border-radius: var(--radius-2);
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  background: var(--bar-sunken);
+}
+
+.shareRow {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  padding: var(--space-1) 0;
+  gap: var(--space-3);
+}
+
+.shareInfo {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.shareToken {
+  font-size: var(--text-2);
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+  font-family: "JetBrains Mono", monospace;
+  letter-spacing: 0.04em;
+}
+
+.shareBadges {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.passwordBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-1);
+  background: var(--accent-soft);
+  color: var(--accent-primary);
+  font-size: var(--text-1);
+  font-weight: var(--weight-bold);
+}
+
+.expiryBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-1);
+  background: var(--surface-active);
+  color: var(--text-secondary);
+  font-size: var(--text-1);
+  font-weight: var(--weight-bold);
+  gap: var(--space-2);
+}
+
+.writeBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-1);
+  background: var(--success-soft);
+  color: var(--success);
+  font-size: var(--text-1);
+  font-weight: var(--weight-bold);
+}
+
+.photoModeBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-1);
+  background: var(--info-soft);
+  color: var(--info);
+  font-size: var(--text-1);
+  font-weight: var(--weight-bold);
+}
+
+.shareActions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.otherUserNote {
+  font-size: var(--text-1);
+  color: var(--text-muted);
+}
+
+.emptyState {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-5);
+  padding: var(--space-8) 0;
+}
+
+.emptyNote {
+  font-size: var(--text-3);
+  color: var(--text-muted);
+  text-align: center;
+}

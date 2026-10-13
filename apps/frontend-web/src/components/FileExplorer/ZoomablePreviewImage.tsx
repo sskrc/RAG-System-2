@@ -48,6 +48,7 @@ import {
 } from './utils/ocrRegions';
 import { useShortcutScope, useShortcuts } from '../../shortcuts';
 import { copyBlobToClipboard, copyTextToClipboard } from '../../utils/clipboard';
+import styles from './ZoomablePreviewImage.module.css';
 
 type OcrMetadataStatus = 'idle' | 'loading' | 'ready' | 'empty' | 'error';
 
@@ -1265,37 +1266,14 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
             onMouseMoveCapture={handleMouseMoveCapture}
             onMouseUpCapture={handleMouseUpCapture}
             onContextMenu={handleContextMenu}
+            className={styles.zoomSurface}
             style={{
-                position: 'relative',
-                width: '100%',
-                height: '100%',
-                minWidth: 0,
-                minHeight: 0,
-                overflow: 'hidden',
-                touchAction: 'pan-y',
-                userSelect: 'none',
-                WebkitUserSelect: 'none',
-                WebkitTapHighlightColor: 'transparent',
                 cursor,
             }}
         >
             {(!imageLoaded || isOriginalLoading || isSourceSwapping) && (
                 <div
-                    style={{
-                        position: 'absolute',
-                        inset: 0,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        // Sits on the picture, so both the wash and the clock take the
-                        // on-media family: --text-muted inverts to a dark slate that this
-                        // (theme-fixed) wash would swallow.
-                        color: 'var(--on-media-text-muted)',
-                        background: 'var(--on-media-dim)',
-                        backdropFilter: 'blur(2px)',
-                        zIndex: 3,
-                        pointerEvents: 'none',
-                    }}
+                    className={styles.loadingOverlay}
                 >
                     <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 2, ease: 'linear' }}>
                         <Clock size={28} />
@@ -1303,13 +1281,11 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                 </div>
             )}
             <motion.div
+                className={styles.rotationLayer}
                 style={{
-                    position: 'absolute',
-                    inset: 0,
                     rotate: rotationMv,
                     scale: rotationScaleMv,
                     transformOrigin: 'center center',
-                    pointerEvents: 'none',
                 }}
             >
                 <div style={imageLayerStyle}>
@@ -1343,18 +1319,13 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                             }
                             setImageLoaded(true);
                         }}
+                        className={styles.previewImage}
                         style={{
-                            position: 'absolute',
-                            left: 0,
-                            top: 0,
                             width: `${naturalSize?.width ?? 0}px`,
                             height: `${naturalSize?.height ?? 0}px`,
                             transformOrigin: 'top left',
                             transform: rotationAdjustTransform,
                             opacity: imageLoaded ? 1 : 0,
-                            pointerEvents: 'none',
-                            userSelect: 'none',
-                            WebkitUserSelect: 'none',
                         }}
                     />
                 </div>
@@ -1378,8 +1349,8 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                                     event.stopPropagation();
                                     void selectOrCopyRegion(region);
                                 }}
+                                className={styles.ocrRegion}
                                 style={{
-                                    position: 'absolute',
                                     left: `${region.box.left * 100}%`,
                                     top: `${region.box.top * 100}%`,
                                     width: `${Math.max(0, (region.box.right - region.box.left) * 100)}%`,
@@ -1392,12 +1363,6 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                                     background: isSelected ? 'var(--on-media-track)' : 'transparent',
                                     boxShadow: isSelected ? `0 0 0 1px ${kindStyle.border}, 0 0 0 3px color-mix(in srgb, var(--on-media-plate) 30%, transparent)` : 'none',
                                     borderRadius: 'var(--radius-2)',
-                                    padding: 0,
-                                    margin: 0,
-                                    cursor: 'pointer',
-                                    pointerEvents: 'auto',
-                                    appearance: 'none',
-                                    transition: 'transform var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard)',
                                     transform: isSelected ? 'scale(1.01)' : 'scale(1)',
                                 }}
                                 aria-label={`${region.kind}: ${region.text || 'region'}`}
@@ -1408,36 +1373,11 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
             )}
             {ocrSelectionActive && (
                 <div
-                    style={{
-                        position: 'absolute',
-                        left: '50%',
-                        bottom: '16px',
-                        transform: 'translateX(-50%)',
-                        zIndex: 4,
-                        minWidth: 'min(560px, calc(100% - 24px))',
-                        maxWidth: 'calc(100% - 24px)',
-                        borderRadius: 'var(--radius-4)',
-                        border: '1px solid var(--on-media-border)',
-                        background: 'var(--on-media-plate-strong)',
-                        boxShadow: 'var(--shadow-lg)',
-                        color: 'var(--on-media-text)',
-                        padding: 'var(--space-5)',
-                        backdropFilter: 'blur(14px)',
-                        pointerEvents: 'auto',
-                    }}
+                    className={styles.ocrPanel}
                 >
-                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 'var(--space-4)', justifyContent: 'space-between', marginBottom: 'var(--space-4)' }}>
-                        <div style={{
-                            minWidth: 0,
-                            flex: 1,
-                            fontSize: 'var(--text-3)',
-                            lineHeight: 'var(--leading-normal)',
-                            fontWeight: 'var(--weight-semibold)',
+                    <div className={styles.ocrPanelHeader}>
+                        <div className={styles.selectedRegionText} style={{
                             color: selectedRegion?.kind === 'figure' || selectedRegionText ? 'var(--on-media-text)' : 'var(--on-media-text-muted)',
-                            whiteSpace: 'pre-wrap',
-                            wordBreak: 'break-word',
-                            maxHeight: '4.35em',
-                            overflow: 'hidden',
                         }}>
                             {selectedRegionDisplayText}
                         </div>
@@ -1454,7 +1394,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                             <X size={16} />
                         </button>
                     </div>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-4)', alignItems: 'center' }}>
+                    <div className={styles.ocrPanelActions}>
                         {selectedRegion && (
                             <button
                                 type="button"
@@ -1464,26 +1404,18 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                                     event.stopPropagation();
                                     void copySelectedRegion();
                                 }}
-                                className="no-preview-zoom"
+                                className={`no-preview-zoom ${styles.copyRegionButton}`}
                                 style={{
-                                    padding: 'var(--space-4) var(--space-5)',
-                                    borderRadius: 'var(--radius-pill)',
-                                    border: '1px solid var(--on-media-border)',
                                     background: canCopySelectedRegion ? 'var(--on-media-track)' : 'transparent',
                                     color: canCopySelectedRegion ? 'var(--on-media-text)' : 'var(--on-media-text-muted)',
                                     cursor: canCopySelectedRegion ? 'pointer' : 'not-allowed',
-                                    fontSize: 'var(--text-3)',
-                                    fontWeight: 'var(--weight-semibold)',
                                 }}
                             >
                                 {selectedRegionActionLabel}
                             </button>
                         )}
-                        <div style={{
-                            marginLeft: 'auto',
-                            fontSize: 'var(--text-2)',
+                        <div className={styles.copyStatus} style={{
                             color: copyState === 'failed' ? 'var(--on-media-danger)' : 'var(--on-media-text-muted)',
-                            minHeight: '18px',
                         }}>
                             {copyState === 'copied' ? t('common.copied') : (copyState === 'failed' ? t('preview.ocrSelection.copyFailed') : '')}
                         </div>

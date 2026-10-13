@@ -1,0 +1,91 @@
+.dock {
+  position: fixed;
+  bottom: 24px;
+  left: 0;
+  right: 0;
+  margin: 0 auto;
+  max-width: 95%;
+  width: fit-content;
+  z-index: var(--z-floating-toolbar);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.actionBar {
+  width: 100%;
+  background: var(--panel-strong);
+  backdrop-filter: blur(20px);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-5);
+  padding: var(--space-4) var(--space-6);
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  box-shadow: var(--shadow-lg);
+}
+
+.selectionCount {
+  padding-right: var(--space-5);
+  border-right: 1px solid var(--border-color);
+  font-size: var(--text-2);
+  font-weight: var(--weight-bold);
+  color: var(--accent-primary);
+  display: flex;
+  align-items: center;
+  height: 24px;
+}
+
+.actionButton {
+  background: transparent;
+  border: none;
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-3);
+  cursor: pointer;
+}
+
+.deleteButton {
+  background: transparent;
+  border: none;
+  color: var(--danger);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-3);
+  cursor: pointer;
+}
+
+.infoButton {
+  background: transparent;
+  border: none;
+  color: var(--accent-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-3);
+  cursor: pointer;
+}
+
+.closeSection {
+  margin-left: var(--space-2);
+  padding-left: var(--space-5);
+  border-left: 1px solid var(--border-color);
+  height: 24px;
+  display: flex;
+  align-items: center;
+}
+
+.closeButton {
+  background: var(--surface-hover);
+  border: none;
+  color: var(--text-muted);
+  padding: var(--space-3);
+  border-radius: 50%;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}

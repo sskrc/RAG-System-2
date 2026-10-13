@@ -1,0 +1,112 @@
+.zoomSurface {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.loadingOverlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* Sits on the picture, so both the wash and the clock take the */
+  /* on-media family: --text-muted inverts to a dark slate that this */
+  /* (theme-fixed) wash would swallow. */
+  color: var(--on-media-text-muted);
+  background: var(--on-media-dim);
+  backdrop-filter: blur(2px);
+  z-index: 3;
+  pointer-events: none;
+}
+
+.rotationLayer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.previewImage {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.ocrRegion {
+  position: absolute;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+  pointer-events: auto;
+  appearance: none;
+  transition: transform var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);
+}
+
+.ocrPanel {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  z-index: 4;
+  min-width: min(560px, calc(100% - 24px));
+  max-width: calc(100% - 24px);
+  border-radius: var(--radius-4);
+  border: 1px solid var(--on-media-border);
+  background: var(--on-media-plate-strong);
+  box-shadow: var(--shadow-lg);
+  color: var(--on-media-text);
+  padding: var(--space-5);
+  backdrop-filter: blur(14px);
+  pointer-events: auto;
+}
+
+.ocrPanelHeader {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+  justify-content: space-between;
+  margin-bottom: var(--space-4);
+}
+
+.selectedRegionText {
+  min-width: 0;
+  flex: 1;
+  font-size: var(--text-3);
+  line-height: var(--leading-normal);
+  font-weight: var(--weight-semibold);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 4.35em;
+  overflow: hidden;
+}
+
+.ocrPanelActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  align-items: center;
+}
+
+.copyRegionButton {
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--on-media-border);
+  font-size: var(--text-3);
+  font-weight: var(--weight-semibold);
+}
+
+.copyStatus {
+  margin-left: auto;
+  font-size: var(--text-2);
+  min-height: 18px;
+}

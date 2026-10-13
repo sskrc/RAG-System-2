@@ -11,6 +11,7 @@ import { useFolderDropTargets } from '../utils/useFolderDropTargets';
 import { beginRowDrag } from '../utils/internalRowDrag';
 import { useRowMetrics } from '../utils/useRowWindow';
 import { WINDOWING_MIN_ITEMS, computeWindow } from '../utils/windowing';
+import styles from './FileGrid.module.css';
 
 interface FileGridCardProps {
     file: Inode;
@@ -65,9 +66,8 @@ const FileGridCard = React.memo<FileGridCardProps>(({
             onDragOver={(e: any) => onDragOver(e, file)}
             onDragLeave={onDragLeave}
             onDrop={(e: any) => onDrop(e, file)}
-            className={cardClassName}
+            className={`${cardClassName} ${styles.card}`}
             style={{
-                position: 'relative',
                 outline: isFocused ? '2px solid var(--border-strong)' : 'none',
                 outlineOffset: '2px',
                 boxShadow: isFocused ? 'inset 0 0 0 1px var(--focus-ring)' : 'none'
@@ -81,28 +81,14 @@ const FileGridCard = React.memo<FileGridCardProps>(({
                         animate={{ opacity: 1, scale: 1 }}
                         exit={{ opacity: 0, scale: 0.4 }}
                         transition={{ duration: 0.15, ease: 'easeOut' }}
-                        style={{
-                            position: 'absolute',
-                            top: 0,
-                            left: 0,
-                            zIndex: 2,
-                            // Generous hit area for tap-toggle and sweep starts.
-                            padding: 'var(--space-5)',
-                            display: 'flex'
-                        }}
+                        className={styles.checkHitArea}
                     >
                         <div
+                            className={styles.checkbox}
                             style={{
-                                width: '22px',
-                                height: '22px',
                                 borderRadius: '50%',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
                                 background: isSelected ? 'var(--accent-primary)' : 'var(--panel-bg)',
-                                border: isSelected ? '2px solid var(--accent-primary)' : '2px solid var(--border-strong)',
-                                color: 'var(--text-on-accent)',
-                                transition: 'all var(--duration-fast) var(--ease-standard)'
+                                border: isSelected ? '2px solid var(--accent-primary)' : '2px solid var(--border-strong)'
                             }}
                         >
                             {isSelected && <Check size={14} strokeWidth={3} />}
@@ -291,7 +277,7 @@ const FileGridInner: React.FC<FileGridProps> = ({
                     <div className={`file-grid-preview ${createItemKind === 'file' ? 'is-file' : 'is-directory'}`}>
                         {createItemKind === 'file' ? <FileText size={40} /> : <FolderPlus size={40} />}
                     </div>
-                    <div className="file-grid-info" style={{ gap: 'var(--space-4)' }}>
+                    <div className={`file-grid-info ${styles.draftInfo}`}>
                         <input
                             ref={newFolderInputRef}
                             type="text"
@@ -301,19 +287,13 @@ const FileGridInner: React.FC<FileGridProps> = ({
                                 if (e.key === 'Enter') onConfirmCreateFolder?.();
                                 if (e.key === 'Escape') onCancelCreateFolder?.();
                             }}
-                            className="glass-input"
-                            style={{
-                                borderRadius: 'var(--radius-1)',
-                                padding: 'var(--space-3) var(--space-4)',
-                                fontSize: 'var(--text-2)',
-                                textAlign: 'center',
-                            }}
+                            className={`glass-input ${styles.draftNameInput}`}
                         />
-                        <div style={{ display: 'flex', justifyContent: 'center', gap: 'var(--space-3)' }}>
-                            <button onClick={() => onConfirmCreateFolder?.()} className="glass" style={{ padding: 'var(--space-2)', borderRadius: 'var(--radius-1)', cursor: 'pointer', color: 'var(--success)' }}>
+                        <div className={styles.draftActions}>
+                            <button onClick={() => onConfirmCreateFolder?.()} className={`glass ${styles.draftConfirmButton}`}>
                                 <Check size={14} />
                             </button>
-                            <button onClick={() => onCancelCreateFolder?.()} className="glass" style={{ padding: 'var(--space-2)', borderRadius: 'var(--radius-1)', cursor: 'pointer', color: 'var(--danger)' }}>
+                            <button onClick={() => onCancelCreateFolder?.()} className={`glass ${styles.draftCancelButton}`}>
                                 <X size={14} />
                             </button>
                         </div>
@@ -323,7 +303,7 @@ const FileGridInner: React.FC<FileGridProps> = ({
             {/* Spacers stand in for the rows outside the window. They span the
                 full track list so the grid keeps its column alignment. */}
             {paddingTop > 0 && (
-                <div aria-hidden style={{ gridColumn: '1 / -1', height: `${paddingTop}px` }} />
+                <div aria-hidden className={styles.windowSpacer} style={{ height: `${paddingTop}px` }} />
             )}
             {visibleFiles.map((file) => (
                 <FileGridCard
@@ -343,7 +323,7 @@ const FileGridInner: React.FC<FileGridProps> = ({
                 />
             ))}
             {paddingBottom > 0 && (
-                <div aria-hidden style={{ gridColumn: '1 / -1', height: `${paddingBottom}px` }} />
+                <div aria-hidden className={styles.windowSpacer} style={{ height: `${paddingBottom}px` }} />
             )}
             {files.length === 0 && !loading && !isCreatingFolder && (
                 <div className="file-grid-empty">

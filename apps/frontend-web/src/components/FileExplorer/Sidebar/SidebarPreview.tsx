@@ -16,6 +16,7 @@ import { isImageFile, is3DFile, isGCodeFile, isAudioFile, isBrowserPlayableAudio
 import ComicViewer from '../Viewers/Specialized/ComicViewer';
 import EmbeddedImagePreview from '../Viewers/Image/EmbeddedImagePreview';
 import { api } from '../../../lib/api';
+import styles from './SidebarPreview.module.css';
 
 interface SidebarPreviewProps {
     file: Inode;
@@ -61,48 +62,34 @@ const SidebarPreview: React.FC<SidebarPreviewProps> = ({
 
     return (
         <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginBottom: 'var(--space-5)' }}>
+            <div className={styles.header}>
                 <Eye size={16} />
-                <h5 style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{t('sidebar.preview')}</h5>
+                <h5 className={styles.title}>{t('sidebar.preview')}</h5>
             </div>
-            <div className="glass" style={{
-                padding: 'var(--space-5)',
-                // The well frames the file's own pixels (photo, video, 3D,
-                // map), so its floor is the fixed media ground rather than a
-                // theme surface -- and everything drawn inside it therefore
-                // uses the on-media family, not --text-*.
-                background: 'var(--media-ground)',
-                maxHeight: '400px',
-                overflowY: 'auto',
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'center',
-                userSelect: 'none'
-            }}>
+            <div className={`glass ${styles.previewWell}`}>
                 {isXbmFile(file.name) && file.file_uuid ? (
-                    <div style={{ width: '100%', height: '220px', borderRadius: 'var(--radius-2)', overflow: 'hidden' }}>
+                    <div className={styles.xbmFrame}>
                         <XbmPreview fileUuid={file.file_uuid} />
                     </div>
                 ) : isDdsFile(file.name) && file.file_uuid ? (
-                    <div style={{ width: '100%', height: '260px', borderRadius: 'var(--radius-2)', overflow: 'hidden' }}>
+                    <div className={styles.ddsFrame}>
                         <DdsPreview fileUuid={file.file_uuid} filename={file.name} storageMode={file.storage_mode} />
                     </div>
                 ) : isTgaFile(file.name) && file.file_uuid ? (
-                    <div style={{ width: '100%', height: '260px', borderRadius: 'var(--radius-2)', overflow: 'hidden' }}>
+                    <div className={styles.tgaFrame}>
                         <TgaPreview fileUuid={file.file_uuid} filename={file.name} storageMode={file.storage_mode} />
                     </div>
                 ) : isImageFile(file.name) && file.file_uuid ? (
                     <img
                         src={(isPhysicalStorage || !isBrowserViewableImage(file.name) || isPsdFile(file.name) || isXcfFile(file.name)) && !isPhysicalStorage ? api.fs(`files/${file.file_uuid}/thumbnail`) : api.fs(`files/${file.file_uuid}`)}
                         alt={file.name}
-                        style={{ maxWidth: '100%', height: 'auto', borderRadius: 'var(--radius-1)' }}
+                        className={styles.image}
                     />) : (isPhysicalStorage && isImageFile(file.name) && !isBrowserViewableImage(file.name)) ? (
-                        <div style={{ width: '100%', aspectRatio: '1/1', background: 'var(--media-ground)', borderRadius: 'var(--radius-1)', overflow: 'hidden' }}>
+                        <div className={styles.imageThumbnailFrame}>
                             <Thumbnail file={file} size="100%" />
                         </div>
                     ) : is3DFile(file.name) && !isX3dFile(file.name) && file.file_uuid ? (
-                        <div style={{ width: '100%', height: '300px', borderRadius: 'var(--radius-2)', overflow: 'hidden' }}>
+                        <div className={styles.modelFrame}>
                             <ThreeDPreview
                                 fileUuid={file.file_uuid}
                                 filename={file.name}
@@ -111,7 +98,7 @@ const SidebarPreview: React.FC<SidebarPreviewProps> = ({
                             />
                         </div>
                     ) : isGCodeFile(file.name) && file.file_uuid ? (
-                        <div style={{ width: '100%', height: '300px', borderRadius: 'var(--radius-2)', overflow: 'hidden' }}>
+                        <div className={styles.gcodeFrame}>
                             <GCodeViewer
                                 fileUuid={file.file_uuid}
                                 filename={file.name}
@@ -119,7 +106,7 @@ const SidebarPreview: React.FC<SidebarPreviewProps> = ({
                             />
                         </div>
                     ) : isBrowserPlayableAudio(file.name) && file.file_uuid ? (
-                        <div style={{ width: '100%', borderRadius: 'var(--radius-2)', overflow: 'hidden' }}>
+                        <div className={styles.audioPlayerFrame}>
                             <AudioAnalysisPlayer
                                 fileUuid={file.file_uuid}
                                 filename={file.name}
@@ -128,10 +115,10 @@ const SidebarPreview: React.FC<SidebarPreviewProps> = ({
                             // Note: AudioAnalysisPlayer might need internal ref if it's browser playable
                             />
                             {/* Audio element for sidebar-to-fullscreen handoff */}
-                            <audio ref={sidebarAudioRef} src={api.fs(`files/${file.file_uuid}`)} style={{ display: 'none' }} />
+                            <audio ref={sidebarAudioRef} src={api.fs(`files/${file.file_uuid}`)} className={styles.handoffAudio} />
                         </div>
                     ) : (isBrowserPlayableVideo(file.name) && !isWebmAudioOnly(file.name, richMetadata)) && file.file_uuid ? (
-                        <div ref={sidebarMediaContainerRef} style={{ width: '100%', position: 'relative' }}>
+                        <div ref={sidebarMediaContainerRef} className={styles.videoContainer}>
                             <video
                                 ref={sidebarVideoRef}
                                 src={api.fs(`files/${file.file_uuid}`)}
@@ -144,12 +131,7 @@ const SidebarPreview: React.FC<SidebarPreviewProps> = ({
                                 }}
                                 onPause={() => setSidebarMediaPlaying(false)}
                                 onEnded={() => setSidebarMediaPlaying(false)}
-                                style={{
-                                    display: 'block',
-                                    width: '100%',
-                                    aspectRatio: '16/9',
-                                    borderRadius: 'var(--radius-1)'
-                                }}
+                                className={styles.video}
                             />
                             <div
                                 onClick={() => {
@@ -158,27 +140,19 @@ const SidebarPreview: React.FC<SidebarPreviewProps> = ({
                                     if (sidebarMediaPlaying) { el.pause(); setSidebarMediaPlaying(false); }
                                     else { el.play().catch(() => { }); setSidebarMediaPlaying(true); }
                                 }}
-                                style={{
-                                    width: '100%', aspectRatio: '16/9', borderRadius: 'var(--radius-2)',
-                                    overflow: 'hidden', position: 'relative', cursor: 'pointer',
-                                    background: 'var(--media-ground)',
-                                }}
+                                className={styles.videoCover}
                             >
-                                <div style={{ position: 'absolute', inset: 0, opacity: hasStartedVideo ? 0 : 1, transition: 'opacity var(--duration-base) var(--ease-standard)' }}>
+                                <div className={styles.posterLayer} style={{ opacity: hasStartedVideo ? 0 : 1 }}>
                                     {isPhysicalStorage ? (
-                                        <div style={{ width: '100%', height: '100%', background: 'var(--media-ground)' }} />
+                                        <div className={styles.posterBlank} />
                                     ) : (
                                         <Thumbnail file={file} size="100%" />
                                     )}
                                 </div>
-                                <div style={{
-                                    position: 'absolute', inset: 0, display: 'flex',
-                                    alignItems: 'center', justifyContent: 'center',
+                                <div className={styles.playOverlay} style={{
                                     background: sidebarMediaPlaying ? 'transparent' : 'var(--on-media-dim)',
-                                    transition: 'background var(--duration-base)',
                                 }}>
                                     <div style={{
-                                        width: 48, height: 48, borderRadius: '50%',
                                         // Paused shows an accent disc, playing a plain dark plate. The
                                         // accent stays translucent so the frame reads through it, and it
                                         // is --accent-solid rather than --on-media-accent because the
@@ -186,23 +160,19 @@ const SidebarPreview: React.FC<SidebarPreviewProps> = ({
                                         background: sidebarMediaPlaying
                                             ? 'var(--on-media-plate)'
                                             : 'color-mix(in srgb, var(--accent-solid) 85%, transparent)',
-                                        color: 'var(--on-media-text)',
-                                        display: 'flex',
-                                        alignItems: 'center', justifyContent: 'center',
-                                        boxShadow: 'var(--shadow-md)',
                                     }}
-                                        className={sidebarMediaPlaying ? 'sidebar-media-play-btn is-playing' : 'sidebar-media-play-btn'}
+                                        className={`${sidebarMediaPlaying ? 'sidebar-media-play-btn is-playing' : 'sidebar-media-play-btn'} ${styles.playButton}`}
                                     >
                                         {sidebarMediaPlaying
                                             ? <Pause size={20} fill="currentColor" />
-                                            : <Play size={20} fill="currentColor" style={{ marginLeft: 'var(--space-1)' }} />
+                                            : <Play size={20} fill="currentColor" className={styles.playIcon} />
                                         }
                                     </div>
                                 </div>
                             </div>
                         </div>
                 ) : isUrlFile(file.name) && file.file_uuid ? (
-                    <div style={{ width: '100%' }}>
+                    <div className={styles.urlFrame}>
                         <UrlPreview
                             fileUuid={file.file_uuid!}
                             filename={file.name}
@@ -210,7 +180,7 @@ const SidebarPreview: React.FC<SidebarPreviewProps> = ({
                         />
                     </div>
                 ) : isComicArchiveFile(file.name) && file.file_uuid ? (
-                    <div style={{ width: '100%', height: '320px', borderRadius: 'var(--radius-2)', overflow: 'hidden' }}>
+                    <div className={styles.comicFrame}>
                         <ComicViewer
                             fileUuid={file.file_uuid!}
                             filename={file.name}
@@ -218,7 +188,7 @@ const SidebarPreview: React.FC<SidebarPreviewProps> = ({
                         />
                     </div>
                 ) : isEmbeddedPreviewFile(file.name) && file.file_uuid ? (
-                    <div style={{ width: '100%', height: '260px', borderRadius: 'var(--radius-2)', overflow: 'hidden' }}>
+                    <div className={styles.embeddedFrame}>
                         <EmbeddedImagePreview
                             fileUuid={file.file_uuid!}
                             filename={file.name}
@@ -226,7 +196,7 @@ const SidebarPreview: React.FC<SidebarPreviewProps> = ({
                         />
                     </div>
                 ) : isEpubFile(file.name) && file.file_uuid ? (
-                    <div style={{ width: '100%', height: '360px', borderRadius: 'var(--radius-2)', overflow: 'hidden' }}>
+                    <div className={styles.epubFrame}>
                         <EpubPreview
                             fileUuid={file.file_uuid!}
                             filename={file.name}
@@ -234,7 +204,7 @@ const SidebarPreview: React.FC<SidebarPreviewProps> = ({
                         />
                     </div>
                     ) : isX3dFile(file.name) && file.file_uuid ? (
-                        <div style={{ width: '100%', height: '200px' }}>
+                        <div className={styles.x3dFrame}>
                             <X3dPreview
                                 fileUuid={file.file_uuid!}
                                 filename={file.name}
@@ -242,7 +212,7 @@ const SidebarPreview: React.FC<SidebarPreviewProps> = ({
                             />
                         </div>
                     ) : isGeoMapFile(file.name) ? (
-                        <div style={{ width: '100%', height: '320px', borderRadius: 'var(--radius-2)', overflow: 'hidden' }}>
+                        <div className={styles.mapFrame}>
                             <GeoMapPreview
                                 fileUuid={file.file_uuid || undefined}
                                 filename={file.name}
@@ -251,26 +221,16 @@ const SidebarPreview: React.FC<SidebarPreviewProps> = ({
                             />
                         </div>
                     ) : isTextFile(file.name) ? (
-                        <div style={{
-                            width: '100%',
-                            fontSize: 'var(--text-2)',
-                            fontFamily: 'monospace',
-                            lineHeight: 'var(--leading-normal)',
-                            color: 'var(--on-media-text)',
-                            whiteSpace: 'pre-wrap',
-                            maxHeight: '200px',
-                            overflowY: 'auto',
-                            userSelect: 'text'
-                        }}>
+                        <div className={styles.textPreview}>
                             {previewLoading ? 'Loading content...' : (previewContent || 'Empty file.')}
                         </div>
                     ) : (isAudioFile(file.name) || isWebmAudioOnly(file.name, richMetadata)) && file.file_uuid ? (
-                        <div style={{ width: '100%', aspectRatio: '1/1', borderRadius: 'var(--radius-2)', overflow: 'hidden', background: 'var(--media-ground)' }}>
+                        <div className={styles.audioThumbnailFrame}>
                             <Thumbnail file={file} size="100%" />
-                            <audio ref={sidebarAudioRef} src={api.fs(`files/${file.file_uuid}`)} style={{ display: 'none' }} />
+                            <audio ref={sidebarAudioRef} src={api.fs(`files/${file.file_uuid}`)} className={styles.handoffAudio} />
                         </div>
                     ) : isVideoFile(file.name) && file.file_uuid ? (
-                        <div style={{ width: '100%', aspectRatio: '1/1', borderRadius: 'var(--radius-2)', overflow: 'hidden', background: 'var(--media-ground)' }}>
+                        <div className={styles.videoThumbnailFrame}>
                             <Thumbnail file={file} size="100%" />
                         </div>
                     ) : null}

@@ -1,0 +1,135 @@
+.menuButton {
+  flex-shrink: 0;
+}
+
+.backButton {
+  background: var(--surface-color);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-2);
+  padding: var(--space-4);
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.headingText {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.mobileActions {
+  display: flex;
+  gap: var(--space-4);
+  flex: 0 0 auto;
+  justify-content: flex-end;
+  align-items: center;
+  position: relative;
+  z-index: 1;
+}
+
+.createMenuAnchor {
+  position: relative;
+}
+
+.createButton {
+  padding: var(--space-4);
+  border-radius: var(--radius-2);
+  color: var(--text-primary);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface-hover);
+}
+
+.createMenu {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  margin-top: var(--space-4);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-2);
+  box-shadow: var(--shadow-md);
+  z-index: 1000;
+  min-width: 132px;
+  overflow: hidden;
+}
+
+.uploadMenuAnchor {
+  position: relative;
+}
+
+.uploadButton {
+  padding: var(--space-4);
+  border-radius: var(--radius-2);
+  color: var(--text-primary);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface-hover);
+}
+
+.uploadMenu {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  margin-top: var(--space-4);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-2);
+  box-shadow: var(--shadow-md);
+  z-index: 1000;
+  min-width: 132px;
+  overflow: hidden;
+}
+
+.desktopActions {
+  display: flex;
+  gap: var(--space-4);
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.searchField {
+  position: relative;
+}
+
+.searchIcon {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-muted);
+}
+
+.searchInput {
+  padding: var(--space-4) var(--space-5);
+  padding-left: var(--space-9);
+  font-size: var(--text-3);
+  width: 200px;
+}
+
+.viewModeToggle {
+  display: flex;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border-radius: var(--radius-2);
+  cursor: pointer;
+}
+
+.viewModeButton {
+  border: none;
+  padding: var(--space-3);
+  border-radius: var(--radius-1);
+  cursor: pointer;
+  pointer-events: none;
+}
+
+.uploadFileInput {
+  display: none;
+}

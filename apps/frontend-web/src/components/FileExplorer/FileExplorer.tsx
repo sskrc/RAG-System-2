@@ -43,6 +43,7 @@ import type { Inode } from '../../types';
 import type { MidiHandoff } from './Viewers/Registry';
 import { useEventCallback } from '../../hooks/useEventCallback';
 import { BREAKPOINT } from '../../theme/breakpoints';
+import styles from './FileExplorer.module.css';
 
 const UtaformatixModal = React.lazy(() => import('./Modals/UtaformatixModal'));
 const AclEditor = React.lazy(() => import('./Modals/AclEditor'));
@@ -2281,8 +2282,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
 
     return (
         <div
-            className="animate-fade flex flex-col h-full"
-            style={{ gap: 'var(--space-6)', position: 'relative', minHeight: 0, overflow: 'hidden' }}
+            className={`animate-fade flex flex-col h-full ${styles.explorer}`}
             onDragOver={handleDragOver}
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
@@ -2293,44 +2293,13 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0 }}
-                        style={{
-                            position: 'absolute',
-                            inset: 0,
-                            background: 'var(--info-soft)',
-                            border: '2px dashed var(--accent-primary)',
-                            borderRadius: 'var(--radius-4)',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            zIndex: 100,
-                            pointerEvents: 'none',
-                            backdropFilter: 'blur(4px)'
-                        }}
+                        className={styles.dropOverlay}
                     >
-                        <div style={{
-                            background: 'var(--surface-color)',
-                            padding: 'var(--space-8) var(--space-10)',
-                            borderRadius: 'var(--radius-4)',
-                            boxShadow: 'var(--shadow-lg)',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            alignItems: 'center',
-                            gap: 'var(--space-6)',
-                            border: '1px solid var(--border-color)'
-                        }}>
-                            <div style={{
-                                width: '64px',
-                                height: '64px',
-                                borderRadius: 'var(--radius-5)',
-                                background: 'var(--info-soft)',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                color: 'var(--accent-primary)'
-                            }}>
+                        <div className={styles.dropCard}>
+                            <div className={styles.dropIcon}>
                                 <UploadCloud size={32} />
                             </div>
-                            <span style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)' }}>{t('explorer.dropToUploadTo', { name: pathStack[pathStack.length - 1].name })}</span>
+                            <span className={styles.dropLabel}>{t('explorer.dropToUploadTo', { name: pathStack[pathStack.length - 1].name })}</span>
                         </div>
                     </motion.div>
                 )}
@@ -2364,33 +2333,25 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                 isMobile={isMobile}
             />
 
-            <div className="main-content-area flex-1 flex overflow-hidden" style={{ minHeight: 0 }}>
+            <div className={`main-content-area flex-1 flex overflow-hidden ${styles.contentArea}`}>
                 <div
                     ref={scrollContainerRef}
-                    className="flex-1 overflow-auto flex flex-col"
-                    style={{ minHeight: 0 }}
+                    className={`flex-1 overflow-auto flex flex-col ${styles.scrollContainer}`}
                 >
                     {isMobile && (
-                        <div className="flex items-center explorer-search-row" style={{ borderBottom: '1px solid var(--border-color)', flexShrink: 0, background: 'var(--bar-sunken)' }}>
-                            <div className="flex-1" style={{ position: 'relative' }}>
-                                <Search size={16} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+                        <div className={`flex items-center explorer-search-row ${styles.searchRow}`}>
+                            <div className={`flex-1 ${styles.searchField}`}>
+                                <Search size={16} className={styles.searchIcon} />
                                 <input
                                     ref={searchInputRef}
                                     type="text"
                                     placeholder={t('explorer.searchPlaceholder')}
                                     value={search}
                                     onChange={(e) => setSearch(e.target.value)}
-                                    className="w-full bg-surface"
-                                    style={{
-                                        border: '1px solid var(--border-color)',
-                                        borderRadius: 'var(--radius-2)',
-                                        padding: 'var(--space-4) var(--space-5) var(--space-4) var(--space-10)',
-                                        color: 'var(--text-primary)',
-                                        fontSize: 'var(--text-3)',
-                                    }}
+                                    className={`w-full bg-surface ${styles.searchInput}`}
                                 />
                             </div>
-                            <div ref={sortMenuRef} style={{ position: 'relative', flexShrink: 0 }}>
+                            <div ref={sortMenuRef} className={styles.sortMenuAnchor}>
                                 <button
                                     type="button"
                                     className="explorer-sort-button"
@@ -2432,14 +2393,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                         tabIndex={0}
                         onMouseDownCapture={handleFileNavigatorMouseDownCapture}
                         onKeyDown={handleFileNavigatorKeyDown}
-                        style={{
-                            flex: 1,
-                            minHeight: 0,
-                            display: 'flex',
-                            flexDirection: 'column',
-                            // no-outline: focus target for the list's key handling, not a control the user aims at
-                            outline: 'none'
-                        }}
+                        className={styles.fileNavigator}
                     >
                         {viewMode === 'list' ? (
                             <FileList
@@ -2570,35 +2524,16 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                 {touchDragGhost && (
                     <div
                         ref={touchDragGhostRef}
+                        className={styles.touchDragGhost}
                         style={{
-                            position: 'fixed',
-                            left: 0,
-                            top: 0,
-                            zIndex: 1200,
-                            pointerEvents: 'none',
                             transform: `translate(${touchDragGhost.x}px, ${touchDragGhost.y}px)`
                         }}
                     >
                         <div
-                            className="glass"
-                            style={{
-                                transform: 'translate(-50%, -130%)',
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: 'var(--space-3)',
-                                padding: 'var(--space-4) var(--space-5)',
-                                borderRadius: 'var(--radius-2)',
-                                background: 'var(--panel-strong)',
-                                border: '1px solid var(--accent-primary)',
-                                color: 'var(--on-solid)',
-                                fontSize: 'var(--text-3)',
-                                fontWeight: 'var(--weight-semibold)',
-                                maxWidth: '200px',
-                                whiteSpace: 'nowrap'
-                            }}
+                            className={`glass ${styles.dragGhostBadge}`}
                         >
-                            <Move size={14} style={{ flexShrink: 0, color: 'var(--accent-primary)' }} />
-                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            <Move size={14} className={styles.dragGhostIcon} />
+                            <span className={styles.dragGhostLabel}>
                                 {touchDragGhost.count === 1 ? touchDragGhost.label : touchDragGhost.count}
                             </span>
                         </div>

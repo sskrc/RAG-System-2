@@ -1,0 +1,264 @@
+.backdrop {
+  z-index: var(--z-overlay);
+  --backdrop-blur: 10px;
+}
+
+.dialog {
+  background: linear-gradient(180deg, var(--sheet-top), var(--sheet-bottom));
+  border-radius: var(--radius-4);
+  border: 1px solid var(--border-color);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  pointer-events: auto;
+}
+
+.header {
+  border-bottom: 1px solid var(--border-color);
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--space-6);
+  background: linear-gradient(90deg, var(--accent-soft), var(--info-soft));
+}
+
+.headerLead {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-5);
+}
+
+.headerIcon {
+  border-radius: var(--radius-3);
+  background: var(--surface-active);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.title {
+  margin: 0;
+  color: var(--text-primary);
+  font-weight: var(--weight-bold);
+}
+
+.subtitle {
+  margin: var(--space-3) 0 0;
+  color: var(--text-secondary);
+  line-height: var(--leading-normal);
+}
+
+.closeButton {
+  background: transparent;
+  border: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+  padding: var(--space-2);
+}
+
+.body {
+  display: grid;
+  overflow: auto;
+}
+
+.sourceColumn {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.filePanel {
+  border-radius: var(--radius-4);
+  border: 1px solid var(--border-color);
+  background: var(--surface-color);
+}
+
+.fileSummary {
+  display: flex;
+  gap: var(--space-5);
+}
+
+.filePreview {
+  width: 72px;
+  height: 72px;
+  overflow: hidden;
+  /* What sits on this square is the user's own picture, so the */
+  /* floor behind it stays fixed instead of following the theme. */
+  background: var(--media-ground);
+  flex-shrink: 0;
+}
+
+.fileInfo {
+  min-width: 0;
+}
+
+.fileName {
+  color: var(--text-primary);
+  font-size: var(--text-4);
+  font-weight: var(--weight-semibold);
+  word-break: break-all;
+}
+
+.fileSize {
+  color: var(--text-secondary);
+  font-size: var(--text-2);
+  margin-top: var(--space-2);
+}
+
+.outputFormatRow {
+  margin-top: var(--space-6);
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-5);
+  flex-wrap: wrap;
+  padding: var(--space-5);
+  border-radius: var(--radius-3);
+  background: var(--bar-sunken);
+  color: var(--text-secondary);
+  font-size: var(--text-3);
+  line-height: var(--leading-normal);
+}
+
+.outputFormatValue {
+  color: var(--text-primary);
+  font-weight: var(--weight-semibold);
+}
+
+.errorBanner {
+  padding: var(--space-5) var(--space-6);
+  border-radius: var(--radius-3);
+  background: var(--danger-soft);
+  border: 1px solid var(--danger-border);
+  color: var(--danger);
+  display: flex;
+  gap: var(--space-4);
+  align-items: flex-start;
+  font-size: var(--text-3);
+  line-height: var(--leading-normal);
+}
+
+.errorIcon {
+  margin-top: var(--space-1);
+  flex-shrink: 0;
+}
+
+.modelColumn {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-width: 0;
+}
+
+.modelsHeader {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-5);
+}
+
+.modelsTitle {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--text-4);
+  font-weight: var(--weight-semibold);
+}
+
+.modelsLoading {
+  border-radius: var(--radius-4);
+  border: 1px solid var(--border-color);
+  background: var(--surface-color);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+  gap: var(--space-4);
+}
+
+.modelList {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.modelOption {
+  text-align: left;
+  width: 100%;
+  color: var(--text-primary);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-5);
+}
+
+.modelLabelGroup {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}
+
+.modelLabel {
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-tight);
+}
+
+.defaultBadge {
+  padding: var(--space-1) var(--space-4);
+  border-radius: var(--radius-pill);
+  background: var(--surface-active);
+  color: var(--text-primary);
+  font-size: var(--text-2);
+  line-height: var(--leading-tight);
+}
+
+.modelMeta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex-shrink: 0;
+}
+
+.scaleChip {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-primary);
+  font-size: var(--text-2);
+  font-weight: var(--weight-bold);
+}
+
+.selectionRadio {
+  width: 16px;
+  height: 16px;
+}
+
+.emptyModelsNote {
+  padding: var(--space-6);
+  border-radius: var(--radius-4);
+  border: 1px solid var(--border-color);
+  background: var(--surface-color);
+  color: var(--text-secondary);
+  font-size: var(--text-3);
+}
+
+.footer {
+  border-top: 1px solid var(--border-color);
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-5);
+  background: var(--bar-sunken);
+}
+
+.actions {
+  display: flex;
+  gap: var(--space-4);
+}
+
+.actionButton {
+  padding: var(--space-4) var(--space-6);
+}

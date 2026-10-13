@@ -1,0 +1,32 @@
+.trail {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 24px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  white-space: nowrap;
+  font-size: var(--text-2);
+  color: var(--text-muted);
+  margin-bottom: var(--space-1);
+  user-select: none;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+}
+
+.crumb {
+  cursor: pointer;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-1);
+  display: block;
+  flex: 0 0 auto;
+  transition: all var(--duration-base) var(--ease-standard);
+}
+
+.crumbSeparator {
+  flex: 0 0 auto;
+}

@@ -30,6 +30,7 @@ import { displayedOrientation } from './utils/photoOrientation';
 import { useExternalService } from '../../config';
 import ExternalServiceUnavailable from '../common/ExternalServiceUnavailable';
 import { BREAKPOINT } from '../../theme/breakpoints';
+import styles from './MediaInfoSheet.module.css';
 
 const SMART_THUMBNAIL_ROOT_MARGIN = '10% 0px';
 
@@ -403,67 +404,31 @@ const MapPreviewCard: React.FC<MapPreviewCardProps> = ({ lat, lon, placeLabel, t
     const mapPageUrl = useMemo(() => buildOpenStreetMapPageUrl(lat, lon), [lat, lon]);
 
     return (
-        <div style={{
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 'var(--space-4)',
-        }}>
-            <div style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 'var(--space-5)',
-            }}>
-                <strong style={{ fontSize: 'var(--text-3)', letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-secondary)' }}>
+        <div className={styles.mapCard}>
+            <div className={styles.mapHeader}>
+                <strong className={styles.mapTitle}>
                     {placeLabel || title}
                 </strong>
-                <div style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 'var(--space-4)',
-                    flexWrap: 'wrap',
-                    justifyContent: 'flex-end',
-                }}>
-                    <span style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>
+                <div className={styles.mapActions}>
+                    <span className={styles.mapCoordinates}>
                         {lat.toFixed(5)}, {lon.toFixed(5)}
                     </span>
                     <a
                         href={mapPageUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="ui-secondary-action"
-                        style={{
-                            padding: 'var(--space-3) var(--space-4)',
-                            fontSize: 'var(--text-2)',
-                            textDecoration: 'none',
-                        }}
+                        className={`ui-secondary-action ${styles.mapOpenLink}`}
                     >
                         {openLabel}
                     </a>
                 </div>
             </div>
-            <div style={{
-                position: 'relative',
-                minHeight: '220px',
-                borderRadius: 'var(--radius-4)',
-                overflow: 'hidden',
-                border: '1px solid var(--border-color)',
-                background: 'linear-gradient(135deg, var(--info-soft), var(--panel-strong))',
-                boxShadow: 'var(--shadow-lg)',
-            }}>
+            <div className={styles.mapFrame}>
                 {mapAllowed && !loadFailed && (
                     <iframe
                         title={placeLabel || 'Map'}
                         src={mapUrl}
-                        style={{
-                            position: 'absolute',
-                            inset: 0,
-                            width: '100%',
-                            height: '100%',
-                            border: 'none',
-                            pointerEvents: 'auto',
-                            filter: 'saturate(0.92) contrast(0.98)',
-                        }}
+                        className={styles.mapEmbed}
                         loading="lazy"
                         sandbox="allow-scripts allow-same-origin allow-popups allow-forms"
                         referrerPolicy="no-referrer"
@@ -471,36 +436,17 @@ const MapPreviewCard: React.FC<MapPreviewCardProps> = ({ lat, lon, placeLabel, t
                         onError={() => setLoadFailed(true)}
                     />
                 )}
-                <div style={{
-                    position: 'absolute',
-                    inset: 0,
-                    // A vignette that settles foreign map tiles into the card. Fractions of
-                    // --on-media-plate rather than the token itself (0.5 would flatten the map),
-                    // and on-media rather than a theme wash because mapnik tiles are light in
-                    // both themes.
-                    background: 'linear-gradient(180deg, color-mix(in srgb, var(--on-media-plate) 10%, transparent), color-mix(in srgb, var(--on-media-plate) 44%, transparent))',
-                    pointerEvents: 'none',
-                }} />
+                <div className={styles.mapVignette} />
                 {loadFailed && (
-                    <div style={{
-                        position: 'absolute',
-                        inset: 0,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        color: 'var(--on-media-text-muted)',
-                        background: 'var(--on-media-scrim)',
-                        padding: 'var(--space-6)',
-                        textAlign: 'center',
-                    }}>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', alignItems: 'center' }}>
+                    <div className={styles.mapUnavailableOverlay}>
+                        <div className={styles.mapUnavailableMessage}>
                             <MapPin size={28} />
                             <span>{unavailableLabel}</span>
                         </div>
                     </div>
                 )}
                 {!tileService.isLoading && !tileService.available && (
-                    <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--space-6)' }}>
+                    <div className={styles.mapServiceOffOverlay}>
                         <ExternalServiceUnavailable service="mapTiles" state={tileService} compact />
                     </div>
                 )}
@@ -527,19 +473,7 @@ const PersonFaceChip: React.FC<{
             className="media-info-person-chip no-preview-zoom"
             style={{ cursor: onSelect ? 'pointer' : 'default' }}
         >
-            <span style={{
-                width: '58px',
-                height: '58px',
-                borderRadius: 'var(--radius-pill)',
-                overflow: 'hidden',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                background: 'var(--surface-active)',
-                border: '1px solid var(--border-color)',
-                color: 'var(--text-muted)',
-                boxShadow: 'var(--shadow-md)',
-            }}>
+            <span className={styles.chipAvatar}>
                 {failed ? (
                     <User size={24} />
                 ) : (
@@ -551,14 +485,7 @@ const PersonFaceChip: React.FC<{
                     />
                 )}
             </span>
-            <span className="ui-text-ellipsis" style={{
-                width: '100%',
-                color: 'var(--text-primary)',
-                fontSize: 'var(--text-2)',
-                fontWeight: 'var(--weight-bold)',
-                lineHeight: 'var(--leading-tight)',
-                textAlign: 'center',
-}}>
+            <span className={`ui-text-ellipsis ${styles.chipName}`}>
                 {name || '\u00a0'}
             </span>
         </button>
@@ -716,58 +643,31 @@ const FaceActionOverlay: React.FC<{
                 <div
                     role="presentation"
                     onPointerDown={onClose}
-                    style={{ position: 'fixed', inset: 0, zIndex: 'var(--z-over-viewer-backdrop)' }}
+                    className={styles.faceMenuBackdrop}
                 />
                 <motion.div
                     role="menu"
                     initial={{ opacity: 0, scale: 0.96, y: showBelow ? -4 : 4 }}
                     animate={{ opacity: 1, scale: 1, y: 0 }}
                     exit={{ opacity: 0, scale: 0.96 }}
-                    className="glass no-preview-zoom"
+                    className={`glass no-preview-zoom ${styles.faceMenu}`}
                     style={{
-                        position: 'fixed',
-                        zIndex: 'var(--z-over-viewer-menu)',
                         left,
                         top,
                         width: menuWidth,
                         maxHeight: menuHeight,
-                        boxSizing: 'border-box',
-                        padding: 'var(--space-4)',
-                        borderRadius: 'var(--radius-3)',
-                        background: 'var(--panel-strong)',
-                        boxShadow: 'var(--shadow-lg)',
-                        overflowY: 'auto',
                     }}
                     onPointerDown={(event) => event.stopPropagation()}
                 >
-                    <div style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 'var(--space-4)',
-                        padding: 'var(--space-3) var(--space-4) var(--space-4)',
-                        borderBottom: '1px solid var(--border-color)',
-                        marginBottom: 'var(--space-2)',
-                    }}>
-                        <span style={{
-                            width: 34,
-                            height: 34,
-                            borderRadius: '50%',
-                            overflow: 'hidden',
-                            background: 'var(--surface-active)',
-                            flex: '0 0 auto',
-                        }}>
+                    <div className={styles.faceMenuHeader}>
+                        <span className={styles.faceMenuAvatar}>
                             <DeferredThumbnailImage
                                 src={thumbnailUrl}
                                 alt=""
                                 style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                             />
                         </span>
-                        <span className="ui-text-ellipsis" style={{
-                            minWidth: 0,
-                            fontSize: 'var(--text-2)',
-                            fontWeight: 'var(--weight-bold)',
-                            color: 'var(--text-primary)',
-}}>
+                        <span className={`ui-text-ellipsis ${styles.faceMenuName}`}>
                             {personName || t('preview.mediaInfo.faceActions.unnamed')}
                         </span>
                     </div>
@@ -783,7 +683,7 @@ const FaceActionOverlay: React.FC<{
                             }}
                         >
                             <Pencil size={17} />
-                            <span style={{ flex: 1 }}>
+                            <span className={styles.setNameLabel}>
                                 {t('preview.mediaInfo.faceActions.setName')}
                             </span>
                             <ChevronRight size={16} />
@@ -831,10 +731,7 @@ const FaceActionOverlay: React.FC<{
                             }}
                         >
                             <UserRoundX size={17} />
-                            <span className="ui-text-ellipsis" style={{
-                                flex: 1,
-                                minWidth: 0,
-}}>
+                            <span className={`ui-text-ellipsis ${styles.notPersonLabel}`}>
                                 {t('preview.mediaInfo.faceActions.notPerson', {
                                     name: personName,
                                 })}
@@ -864,29 +761,21 @@ const FaceActionOverlay: React.FC<{
             });
 
     return createPortal(
-        <div style={{
-            position: 'fixed',
+        <div className={styles.faceDialogLayer} style={{
             top: viewport.offsetTop,
             left: viewport.offsetLeft,
             width: viewport.width || fallbackViewportWidth,
             height: viewport.height || fallbackViewportHeight,
-            zIndex: 'var(--z-over-viewer-sheet)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
             padding: `${viewport.width < BREAKPOINT.COMPACT ? 12 : 18}px`,
-            boxSizing: 'border-box',
-            overflow: 'hidden',
         }}>
             <ShortcutModalScope />
             <motion.div
-                className="modal-backdrop modal-backdrop--nested"
+                className={`modal-backdrop modal-backdrop--nested ${styles.faceDialogBackdrop}`}
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 onClick={() => {
                     if (!busy) onClose();
                 }}
-                style={{ '--backdrop-blur': '8px' }}
             />
             <motion.div
                 role="dialog"
@@ -898,39 +787,22 @@ const FaceActionOverlay: React.FC<{
                 onClick={(event) => event.stopPropagation()}
                 style={{ width: mode === 'reassign' ? 'min(620px, 100%)' : 'min(420px, 100%)', maxHeight: viewport.height > 0 ? `${Math.min(720, Math.max(0, viewport.height - ((viewport.width < BREAKPOINT.COMPACT ? 12 : 18) * 2)))}px` : 'min(720px, calc(var(--app-viewport-height) - 36px))' }}
             >
-                <div style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 'var(--space-4)',
-                    padding: 'var(--space-6)',
-                    borderBottom: '1px solid var(--border-color)',
-                }}>
-                    <strong className="ui-text-ellipsis" style={{
-                        flex: 1,
-                        minWidth: 0,
-                        fontSize: 'var(--text-4)',
-}}>
+                <div className={styles.faceDialogHeader}>
+                    <strong className={`ui-text-ellipsis ${styles.faceDialogTitle}`}>
                         {dialogTitle}
                     </strong>
                     <button
                         type="button"
-                        className="ui-secondary-action"
+                        className={`ui-secondary-action ${styles.dialogCloseButton}`}
                         onClick={onClose}
                         disabled={busy}
                         aria-label={t('common.close')}
-                        style={{ width: 34, height: 34, padding: 0 }}
                     >
                         <X size={17} />
                     </button>
                 </div>
 
-                <div style={{
-                    padding: 'var(--space-6)',
-                    overflowY: 'auto',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 'var(--space-5)',
-                }}>
+                <div className={styles.faceDialogBody}>
                     {mode === 'name' && (
                         <form
                             onSubmit={(event) => {
@@ -940,7 +812,7 @@ const FaceActionOverlay: React.FC<{
                                     void runAction(() => onSetName(face, nextName));
                                 }
                             }}
-                            style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}
+                            className={styles.nameForm}
                         >
                             <input
                                 autoFocus
@@ -952,9 +824,8 @@ const FaceActionOverlay: React.FC<{
                             />
                             <button
                                 type="submit"
-                                className="ui-primary-action"
+                                className={`ui-primary-action ${styles.nameSaveButton}`}
                                 disabled={busy || !nameDraft.trim()}
-                                style={{ alignSelf: 'flex-end' }}
                             >
                                 {busy ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />}
                                 {t('common.save')}
@@ -964,12 +835,7 @@ const FaceActionOverlay: React.FC<{
 
                     {mode === 'not-face' && (
                         <>
-                            <p style={{
-                                margin: 0,
-                                color: 'var(--text-secondary)',
-                                fontSize: 'var(--text-3)',
-                                lineHeight: 'var(--leading-normal)',
-                            }}>
+                            <p className={styles.dialogPrompt}>
                                 {t('preview.mediaInfo.faceActions.notFaceConfirm')}
                             </p>
                             <button
@@ -978,18 +844,8 @@ const FaceActionOverlay: React.FC<{
                                 onClick={() => {
                                     if (onMarkNotFace) void runAction(() => onMarkNotFace(face));
                                 }}
+                                className={styles.notFaceButton}
                                 style={{
-                                    alignSelf: 'flex-end',
-                                    minHeight: 40,
-                                    padding: 'var(--space-4) var(--space-5)',
-                                    borderRadius: 'var(--radius-2)',
-                                    border: '1px solid var(--danger-border)',
-                                    background: 'var(--danger-soft)',
-                                    color: 'var(--danger)',
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: 'var(--space-4)',
-                                    fontWeight: 'var(--weight-bold)',
                                     cursor: busy ? 'wait' : 'pointer',
                                 }}
                             >
@@ -1001,63 +857,30 @@ const FaceActionOverlay: React.FC<{
 
                     {mode === 'reassign' && (
                         <>
-                            <p style={{
-                                margin: 0,
-                                color: 'var(--text-secondary)',
-                                fontSize: 'var(--text-3)',
-                                lineHeight: 'var(--leading-normal)',
-                            }}>
+                            <p className={styles.dialogPrompt}>
                                 {t('preview.mediaInfo.faceActions.chooseDestination')}
                             </p>
-                            <div style={{ position: 'relative' }}>
+                            <div className={styles.peopleSearch}>
                                 <Search
                                     size={16}
-                                    style={{
-                                        position: 'absolute',
-                                        left: 12,
-                                        top: '50%',
-                                        transform: 'translateY(-50%)',
-                                        color: 'var(--text-muted)',
-                                        pointerEvents: 'none',
-                                    }}
+                                    className={styles.peopleSearchIcon}
                                 />
                                 <input
-                                    className="glass-input"
+                                    className={`glass-input ${styles.peopleSearchInput}`}
                                     value={search}
                                     onChange={(event) => setSearch(event.target.value)}
                                     placeholder={t('preview.mediaInfo.faceActions.searchPeople')}
-                                    style={{ paddingLeft: 'var(--space-9)' }}
                                     disabled={busy}
                                 />
                             </div>
 
-                            <div style={{
-                                minHeight: 120,
-                                maxHeight: 330,
-                                overflowY: 'auto',
-                                display: 'grid',
-                                gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))',
-                                gap: 'var(--space-4)',
-                            }}>
+                            <div className={styles.peopleGrid}>
                                 {peopleLoading ? (
-                                    <div style={{
-                                        gridColumn: '1 / -1',
-                                        minHeight: 120,
-                                        display: 'grid',
-                                        placeItems: 'center',
-                                        color: 'var(--text-muted)',
-                                    }}>
+                                    <div className={styles.peopleLoading}>
                                         <Loader2 size={22} className="animate-spin" />
                                     </div>
                                 ) : filteredPeople.length === 0 ? (
-                                    <div style={{
-                                        gridColumn: '1 / -1',
-                                        minHeight: 120,
-                                        display: 'grid',
-                                        placeItems: 'center',
-                                        color: 'var(--text-muted)',
-                                        fontSize: 'var(--text-3)',
-                                    }}>
+                                    <div className={styles.peopleEmpty}>
                                         {t('preview.mediaInfo.faceActions.noPeople')}
                                     </div>
                                 ) : filteredPeople.map((person) => (
@@ -1070,30 +893,12 @@ const FaceActionOverlay: React.FC<{
                                                 void runAction(() => onMoveToPerson(face, person));
                                             }
                                         }}
+                                        className={styles.personOption}
                                         style={{
-                                            minWidth: 0,
-                                            padding: 'var(--space-4)',
-                                            borderRadius: 'var(--radius-3)',
-                                            border: '1px solid var(--border-color)',
-                                            background: 'var(--surface-hover)',
-                                            color: 'var(--text-primary)',
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            gap: 'var(--space-4)',
                                             cursor: busy ? 'wait' : 'pointer',
-                                            textAlign: 'left',
                                         }}
                                     >
-                                        <span style={{
-                                            width: 38,
-                                            height: 38,
-                                            flex: '0 0 auto',
-                                            borderRadius: '50%',
-                                            overflow: 'hidden',
-                                            display: 'grid',
-                                            placeItems: 'center',
-                                            background: 'var(--surface-active)',
-                                        }}>
+                                        <span className={styles.personOptionAvatar}>
                                             {person.representative_face_id ? (
                                                 <DeferredThumbnailImage
                                                     src={personThumbnailUrl(person.representative_face_id)}
@@ -1106,11 +911,7 @@ const FaceActionOverlay: React.FC<{
                                                 />
                                             ) : <User size={18} />}
                                         </span>
-                                        <span className="ui-text-ellipsis" style={{
-                                            minWidth: 0,
-                                            fontSize: 'var(--text-2)',
-                                            fontWeight: 'var(--weight-bold)',
-}}>
+                                        <span className={`ui-text-ellipsis ${styles.personOptionName}`}>
                                             {person.display_name}
                                         </span>
                                     </button>
@@ -1123,18 +924,8 @@ const FaceActionOverlay: React.FC<{
                                 onClick={() => {
                                     if (onUnassign) void runAction(() => onUnassign(face));
                                 }}
+                                className={styles.unassignButton}
                                 style={{
-                                    minHeight: 42,
-                                    padding: 'var(--space-4) var(--space-5)',
-                                    borderRadius: 'var(--radius-2)',
-                                    border: '1px solid var(--danger-border)',
-                                    background: 'var(--danger-soft)',
-                                    color: 'var(--danger)',
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    gap: 'var(--space-4)',
-                                    fontWeight: 'var(--weight-bold)',
                                     cursor: busy ? 'wait' : 'pointer',
                                 }}
                             >
@@ -1145,14 +936,7 @@ const FaceActionOverlay: React.FC<{
                     )}
 
                     {error && (
-                        <div style={{
-                            padding: 'var(--space-4) var(--space-5)',
-                            borderRadius: 'var(--radius-2)',
-                            border: '1px solid var(--danger-border)',
-                            background: 'var(--danger-soft)',
-                            color: 'var(--danger)',
-                            fontSize: 'var(--text-2)',
-                        }}>
+                        <div className={styles.dialogError}>
                             {error}
                         </div>
                     )}
@@ -1373,46 +1157,21 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
             } : undefined}
         >
             {!isInline && (
-                <div style={{
-                    display: 'flex',
-                    justifyContent: 'center',
-                    padding: 'var(--space-5) 0 var(--space-3)',
-                }}>
-                    <div style={{
-                        width: '44px',
-                        height: '5px',
-                        borderRadius: 'var(--radius-pill)',
-                        background: 'var(--border-strong)',
-                    }} />
+                <div className={styles.sheetHandleArea}>
+                    <div className={styles.sheetHandle} />
                 </div>
             )}
 
-            <div style={{
-                display: 'flex',
-                alignItems: 'flex-start',
-                justifyContent: 'space-between',
-                gap: 'var(--space-6)',
+            <div className={styles.sheetHeader} style={{
                 padding: isInline ? '0 0 var(--space-4)' : '0 var(--space-6) var(--space-4)',
             }}>
-                <div style={{ minWidth: 0, flex: 1 }}>
+                <div className={styles.headerText}>
                     {headerDate && (
-                        <div style={{
-                            fontSize: 'var(--text-5)',
-                            lineHeight: 'var(--leading-tight)',
-                            fontWeight: 'var(--weight-bold)',
-                            color: 'var(--text-primary)',
-                            marginBottom: 'var(--space-1)',
-                            wordBreak: 'break-word',
-                        }}>
+                        <div className={styles.headerDate}>
                             {headerDate}
                         </div>
                     )}
-                    <div style={{
-                        fontSize: 'var(--text-3)',
-                        lineHeight: 'var(--leading-normal)',
-                        color: 'var(--text-muted)',
-                        wordBreak: 'break-word',
-                    }}>
+                    <div className={styles.fileName}>
                         {metadata.name}
                     </div>
                 </div>
@@ -1421,11 +1180,7 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
                     <button
                         type="button"
                         onClick={onClose}
-                        className="ui-secondary-action"
-                        style={{
-                            padding: 'var(--space-4)',
-                            flexShrink: 0,
-                        }}
+                        className={`ui-secondary-action ${styles.sheetCloseButton}`}
                         aria-label={t('common.close')}
                     >
                         <X size={18} />
@@ -1433,41 +1188,17 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
                 )}
             </div>
 
-            <div style={{
-                display: 'flex',
-                flexWrap: 'wrap',
-                gap: 'var(--space-4)',
+            <div className={styles.badgeRow} style={{
                 padding: isInline ? '0 0 var(--space-5)' : '0 var(--space-6) var(--space-5)',
             }}>
                 {formatBadge && (
-                    <span style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 'var(--space-3)',
-                        padding: 'var(--space-3) var(--space-5)',
-                        borderRadius: 'var(--radius-pill)',
-                        background: 'var(--surface-active)',
-                        color: 'var(--text-primary)',
-                        fontSize: 'var(--text-2)',
-                        fontWeight: 'var(--weight-bold)',
-                        letterSpacing: '0.03em',
-                    }}>
+                    <span className={styles.formatBadge}>
                         <Info size={13} />
                         {formatBadge}
                     </span>
                 )}
                 {hasPeople && (
-                    <span style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 'var(--space-3)',
-                        padding: 'var(--space-3) var(--space-5)',
-                        borderRadius: 'var(--radius-pill)',
-                        background: 'var(--accent-soft)',
-                        color: 'var(--accent-on-soft)',
-                        fontSize: 'var(--text-2)',
-                        fontWeight: 'var(--weight-bold)',
-                    }}>
+                    <span className={styles.peopleBadge}>
                         <User size={13} />
                         {t('preview.mediaInfo.peopleCount', { count: faceTotal })}
                     </span>
@@ -1475,72 +1206,33 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
             </div>
 
             <div style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 'var(--space-6)',
-                flex: 1,
-                minHeight: 0,
                 padding: isInline ? '0' : '0 var(--space-6) calc(16px + env(safe-area-inset-bottom))',
-                overflowY: 'auto',
-                WebkitOverflowScrolling: 'touch',
-            }} className="scrollbar-hidden">
+            }} className={`scrollbar-hidden ${styles.sheetBody}`}>
                 {hasOverview && (
-                    <section style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-                        <div style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: 'var(--space-4)',
-                        }}>
-                            <strong style={{ fontSize: 'var(--text-3)', letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-secondary)' }}>
+                    <section className={styles.infoSection}>
+                        <div className={styles.overviewHeader}>
+                            <strong className={styles.sectionTitle}>
                                 {t('preview.mediaInfo.overview')}
                             </strong>
                         </div>
-                        <div className="glass" style={{
-                            padding: 'var(--space-5) var(--space-5) var(--space-4)',
-                            background: 'var(--surface-hover)',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: 'var(--space-4)',
-                        }}>
+                        <div className={`glass ${styles.overviewCard}`}>
                             {camera && (
-                                <div style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'space-between',
-                                    gap: 'var(--space-5)',
-                                }}>
-                                    <div style={{
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        gap: 'var(--space-4)',
-                                        minWidth: 0,
-                                        color: 'var(--text-primary)',
-                                    }}>
-                                        <Camera size={15} style={{ color: 'var(--text-muted)' }} />
-                                        <span className="ui-text-ellipsis" style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)' }}>
+                                <div className={styles.cameraRow}>
+                                    <div className={styles.cameraLabel}>
+                                        <Camera size={15} className={styles.cameraIcon} />
+                                        <span className={`ui-text-ellipsis ${styles.cameraName}`}>
                                             {camera}
                                         </span>
                                     </div>
                                 </div>
                             )}
                             {summaryPieces.length > 0 && (
-                                <div style={{
-                                    fontSize: 'var(--text-3)',
-                                    color: 'var(--text-secondary)',
-                                    lineHeight: 'var(--leading-normal)',
-                                }}>
+                                <div className={styles.summaryLine}>
                                     {summaryPieces.join(' • ')}
                                 </div>
                             )}
                             {metadata.mediaType === 'video' && durationMs != null && (
-                                <div style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: 'var(--space-4)',
-                                    color: 'var(--text-secondary)',
-                                    fontSize: 'var(--text-3)',
-                                }}>
+                                <div className={styles.durationRow}>
                                     <Clock size={14} />
                                     <span>{formatMediaTime(durationMs / 1000)}</span>
                                 </div>
@@ -1550,11 +1242,11 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
                 )}
 
                 {hasPhotoMeta && (
-                    <section style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-                        <strong style={{ fontSize: 'var(--text-3)', letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-secondary)' }}>
+                    <section className={styles.infoSection}>
+                        <strong className={styles.sectionTitle}>
                             {t('preview.mediaInfo.camera')}
                         </strong>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+                        <div className={styles.metaList}>
                             {lensModel && <MetadataItem icon={<Camera size={14} />} label={t('preview.mediaInfo.lens')} value={lensModel} compact variant="row" />}
                             {iso && <MetadataItem icon={<Hash size={14} />} label={t('preview.mediaInfo.iso')} value={iso} compact variant="row" />}
                             {aperture && <MetadataItem icon={<Aperture size={14} />} label={t('preview.mediaInfo.aperture')} value={aperture} compact variant="row" />}
@@ -1566,11 +1258,11 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
                 )}
 
                 {hasVideoMeta && (
-                    <section style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-                        <strong style={{ fontSize: 'var(--text-3)', letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-secondary)' }}>
+                    <section className={styles.infoSection}>
+                        <strong className={styles.sectionTitle}>
                             {t('preview.mediaInfo.video')}
                         </strong>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+                        <div className={styles.metaList}>
                             {durationMs != null && <MetadataItem icon={<Clock size={14} />} label={t('preview.mediaInfo.duration')} value={formatMediaTime(durationMs / 1000)} compact variant="row" />}
                             {width && height && <MetadataItem icon={<Film size={14} />} label={t('preview.mediaInfo.resolution')} value={`${width} × ${height}`} compact variant="row" />}
                             {formatFps(videoFrameRate) && <MetadataItem icon={<Film size={14} />} label={t('preview.mediaInfo.frameRate')} value={formatFps(videoFrameRate) as string} compact variant="row" />}
@@ -1582,12 +1274,12 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
                 )}
 
                 {hasLocation && (
-                    <section style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-                        <strong style={{ fontSize: 'var(--text-3)', letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-secondary)' }}>
+                    <section className={styles.infoSection}>
+                        <strong className={styles.sectionTitle}>
                             {t('preview.mediaInfo.location')}
                         </strong>
                         {locationMap}
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+                        <div className={styles.metaList}>
                             {locationLabel && <MetadataItem icon={<MapPin size={14} />} label={t('preview.mediaInfo.place')} value={locationLabel} compact variant="row" />}
                             {fullAddress && <MetadataItem icon={<MapPin size={14} />} label={t('preview.mediaInfo.address')} value={fullAddress} compact variant="row" />}
                             {postalCode && <MetadataItem icon={<Hash size={14} />} label={t('preview.mediaInfo.postalCode')} value={postalCode} compact variant="row" />}
@@ -1598,15 +1290,11 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
                 )}
 
                 {hasPeople && (
-                    <section style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-                        <strong style={{ fontSize: 'var(--text-3)', letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-secondary)' }}>
+                    <section className={styles.infoSection}>
+                        <strong className={styles.sectionTitle}>
                             {t('preview.mediaInfo.people')}
                         </strong>
-                        <div style={{
-                            display: 'flex',
-                            flexWrap: 'wrap',
-                            gap: 'var(--space-5) var(--space-4)',
-                        }}>
+                        <div className={styles.peopleChips}>
                             {peopleFaces.map((face) => (
                                 <PersonFaceChip
                                     key={face.face.id}

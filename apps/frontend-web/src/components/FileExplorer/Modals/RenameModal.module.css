@@ -1,0 +1,84 @@
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.nameField {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.nameInput {
+  padding: var(--space-5) var(--space-6);
+  font-size: var(--text-3);
+}
+
+.errorAlert {
+  display: flex;
+  gap: var(--space-5);
+  padding: var(--space-5);
+  border-radius: var(--radius-3);
+  border: 1px solid var(--danger-border);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.errorIcon {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-pill);
+  background: var(--danger-soft);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--danger);
+}
+
+.errorBody {
+  min-width: 0;
+  flex: 1;
+}
+
+.errorTitle {
+  font-size: var(--text-3);
+  font-weight: var(--weight-bold);
+  color: var(--text-primary);
+  margin-bottom: var(--space-2);
+}
+
+.errorMessage {
+  font-size: var(--text-3);
+  line-height: var(--leading-normal);
+}
+
+.conflictHint {
+  margin-top: var(--space-3);
+  font-size: var(--text-2);
+  line-height: var(--leading-normal);
+  color: var(--danger);
+}
+
+.actions {
+  display: flex;
+  gap: var(--space-5);
+  margin-top: var(--space-2);
+}
+
+.cancelButton {
+  flex: 1;
+  padding: var(--space-4);
+}
+
+.submitButton {
+  flex: 1;
+  padding: var(--space-4);
+}
+
+.submittingLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+}

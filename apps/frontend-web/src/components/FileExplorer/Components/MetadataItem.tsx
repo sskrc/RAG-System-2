@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import styles from './MetadataItem.module.css';
 
 interface MetadataItemProps {
     icon: React.ReactNode;
@@ -73,21 +74,16 @@ const MetadataItem: React.FC<MetadataItemProps> = ({ icon, label, value, compact
     if (variant === 'row') {
         return (
             <div
+                className={styles.row}
                 style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 'var(--space-4)',
-                    padding: compact ? 'var(--space-1) 0' : 'var(--space-2) 0',
-                    borderBottom: '1px solid var(--border-color)',
-                    userSelect: 'none'
+                    padding: compact ? 'var(--space-1) 0' : 'var(--space-2) 0'
                 }}
             >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', color: 'var(--text-muted)', minWidth: 0 }}>
-                    <span style={{ display: 'inline-flex', flex: '0 0 auto', width: compact ? 14 : 16, height: compact ? 14 : 16, alignItems: 'center', justifyContent: 'center' }}>
+                <div className={styles.rowLabelGroup}>
+                    <span className={styles.rowIcon} style={{ width: compact ? 14 : 16, height: compact ? 14 : 16 }}>
                         {icon}
                     </span>
-                    <span className="ui-text-ellipsis" style={{ fontSize: 'var(--text-1)', fontWeight: 'var(--weight-semibold)', textTransform: 'uppercase' }}>{label}</span>
+                    <span className={`ui-text-ellipsis ${styles.label}`}>{label}</span>
                 </div>
                 <div
                     ref={valueWrapRef}
@@ -97,22 +93,13 @@ const MetadataItem: React.FC<MetadataItemProps> = ({ icon, label, value, compact
                         startHoverScroll();
                     }}
                     onMouseLeave={stopHoverScroll}
+                    className={styles.rowValue}
                     style={{
-                        fontSize: 'var(--text-2)',
-                        fontWeight: 'var(--weight-medium)',
-                        color: 'var(--text-primary)',
-                        userSelect: 'text',
-                        textAlign: 'left',
-                        minWidth: 0,
-                        maxWidth: '62%',
-                        overflowX: 'hidden',
-                        overflowY: 'hidden',
-                        whiteSpace: 'nowrap',
                         textOverflow: isHovering && canHoverScroll ? 'clip' : 'ellipsis',
                         cursor: canHoverScroll ? 'ew-resize' : 'text'
                     }}
                 >
-                    <span ref={valueInnerRef} style={{ display: 'inline-block', whiteSpace: 'nowrap', paddingRight: canHoverScroll ? 'var(--space-4)' : 0 }}>
+                    <span ref={valueInnerRef} className={styles.rowValueText} style={{ paddingRight: canHoverScroll ? 'var(--space-4)' : 0 }}>
                         {normalizedValue}
                     </span>
                 </div>
@@ -122,20 +109,17 @@ const MetadataItem: React.FC<MetadataItemProps> = ({ icon, label, value, compact
 
     return (
         <div
-            className="glass"
+            className={`glass ${styles.card}`}
             style={{
                 padding: compact ? 'var(--space-3) var(--space-4)' : 'var(--space-4)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: compact ? 'var(--space-1)' : 'var(--space-2)',
-                userSelect: 'none'
+                gap: compact ? 'var(--space-1)' : 'var(--space-2)'
             }}
         >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', color: 'var(--text-muted)' }}>
+            <div className={styles.cardLabelGroup}>
                 {icon}
-                <span style={{ fontSize: 'var(--text-1)', fontWeight: 'var(--weight-semibold)', textTransform: 'uppercase' }}>{label}</span>
+                <span className={styles.label}>{label}</span>
             </div>
-            <span style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-medium)', color: 'var(--text-primary)', userSelect: 'text' }}>{value}</span>
+            <span className={styles.cardValue}>{value}</span>
         </div>
     );
 };

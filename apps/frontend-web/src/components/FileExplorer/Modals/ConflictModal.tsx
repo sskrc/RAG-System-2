@@ -1,6 +1,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { motion, AnimatePresence } from 'framer-motion';
+import styles from './ConflictModal.module.css';
 
 interface ConflictModalProps {
     isOpen: boolean;
@@ -15,15 +16,7 @@ const ConflictModal: React.FC<ConflictModalProps> = ({ isOpen, onClose, onResolv
     return (
         <AnimatePresence>
             {isOpen && (
-                <div style={{
-                    position: 'fixed',
-                    inset: 0,
-                    zIndex: 'var(--z-overlay)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    padding: 'var(--space-7)'
-                }}>
+                <div className={styles.overlay}>
                     <motion.div
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
@@ -38,80 +31,40 @@ const ConflictModal: React.FC<ConflictModalProps> = ({ isOpen, onClose, onResolv
                         initial={{ opacity: 0, scale: 0.95, y: 20 }}
                         animate={{ opacity: 1, scale: 1, y: 0 }}
                         exit={{ opacity: 0, scale: 0.95, y: 20 }}
-                        className="modal-content modal-content--nested"
+                        className={`modal-content modal-content--nested ${styles.dialog}`}
                         onClick={(e) => e.stopPropagation()}
-                        style={{
-                            width: '400px',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: 'var(--space-7)'
-                        }}
                     >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-6)' }}>
-                            <div style={{
-                                width: '48px',
-                                height: '48px',
-                                borderRadius: 'var(--radius-3)',
-                                background: 'var(--warning-soft)',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                fontSize: 'var(--text-6)'
-                            }}>
+                        <div className={styles.header}>
+                            <div className={styles.warningIcon}>
                                 ⚠️
                             </div>
-                            <h3 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-bold)', color: 'var(--text-primary)', margin: 0 }}>
+                            <h3 className={styles.title}>
                                 {t('common.conflict.title')}
                             </h3>
                         </div>
 
-                        <p style={{ color: 'var(--text-secondary)', margin: 0, lineHeight: 'var(--leading-normal)', fontSize: 'var(--text-4)' }}>
+                        <p className={styles.message}>
                             {t('common.conflict.message', { name: itemName })}
                         </p>
 
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+                        <div className={styles.actions}>
                             <button
-                                className="ui-warning-solid"
+                                className={`ui-warning-solid ${styles.overwriteButton}`}
                                 onClick={() => onResolve('overwrite')}
-                                style={{
-                                    width: '100%',
-                                    padding: 'var(--space-5)',
-                                    borderRadius: 'var(--radius-2)',
-                                    fontSize: 'var(--text-4)',
-                                    fontWeight: 'var(--weight-semibold)',
-                                    boxShadow: '0 4px 12px var(--warning-border)'
-                                }}
                             >
                                 {t('common.conflict.overwrite')}
                             </button>
                             <button
-                                className="ui-neutral-action"
+                                className={`ui-neutral-action ${styles.skipButton}`}
                                 onClick={() => onResolve('skip')}
-                                style={{
-                                    width: '100%',
-                                    padding: 'var(--space-5)',
-                                    border: '1px solid var(--border-color)',
-                                    borderRadius: 'var(--radius-2)',
-                                    fontSize: 'var(--text-4)',
-                                    fontWeight: 'var(--weight-semibold)',
-                                }}
                             >
                                 {t('common.conflict.skip')}
                             </button>
                             <button
-                                className="ui-quiet-action"
+                                className={`ui-quiet-action ${styles.cancelButton}`}
                                 onClick={() => {
                                     onResolve('cancel');
                                     onClose();
-                                }}
-                                style={{
-                                    width: '100%',
-                                    padding: 'var(--space-5)',
-                                    background: 'none',
-                                    border: 'none',
-                                    borderRadius: 'var(--radius-2)',
-                                    fontSize: 'var(--text-3)',
-                                    fontWeight: 'var(--weight-medium)',
                                 }}
                             >
                                 {t('common.conflict.cancel')}

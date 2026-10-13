@@ -10,6 +10,7 @@ import { useImageUpscale } from '../../../contexts/ImageUpscaleContext';
 import { getCapabilities, type ImageUpscaleCapabilities, type ImageUpscaleModelSpec } from '../../../services/ImageUpscaleService';
 import type { Inode } from '../../../types';
 import { errorMessage } from '../../../lib/api';
+import styles from './ImageUpscaleModal.module.css';
 
 interface ImageUpscaleModalProps {
     isOpen: boolean;
@@ -123,231 +124,115 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
         <AnimatePresence>
             {isOpen && (
                 <div
-                    className="modal-backdrop modal-backdrop--center upscale-backdrop"
-                    style={{ zIndex: 'var(--z-overlay)', '--backdrop-blur': '10px' }}
+                    className={`modal-backdrop modal-backdrop--center upscale-backdrop ${styles.backdrop}`}
                     onClick={onClose}
                 >
-                    <motion.div className="upscale-dialog"
+                    <motion.div className={`upscale-dialog ${styles.dialog}`}
                         initial={{ opacity: 0, scale: 0.96, y: 18 }}
                         animate={{ opacity: 1, scale: 1, y: 0 }}
                         exit={{ opacity: 0, scale: 0.96, y: 18 }}
                         transition={{ duration: 0.18 }}
-                        style={{
-                            background: 'linear-gradient(180deg, var(--sheet-top), var(--sheet-bottom))',
-                            borderRadius: 'var(--radius-4)',
-                            border: '1px solid var(--border-color)',
-                            boxShadow: 'var(--shadow-lg)',
-                            overflow: 'hidden',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            pointerEvents: 'auto',
-                        }}
                         onClick={(e) => e.stopPropagation()}
                     >
-                        <div className="upscale-head" style={{
-                            borderBottom: '1px solid var(--border-color)',
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'flex-start',
-                            gap: 'var(--space-6)',
-                            background: 'linear-gradient(90deg, var(--accent-soft), var(--info-soft))',
-                        }}>
-                            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 'var(--space-5)' }}>
-                                <div className="upscale-icon" style={{
-                                    borderRadius: 'var(--radius-3)',
-                                    background: 'var(--surface-active)',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    flexShrink: 0,
-                                }}>
+                        <div className={`upscale-head ${styles.header}`}>
+                            <div className={styles.headerLead}>
+                                <div className={`upscale-icon ${styles.headerIcon}`}>
                                     <Sparkles size={isCompact ? 18 : 20} />
                                 </div>
                                 <div>
-                                    <h3 className="upscale-title" style={{ margin: 0, color: 'var(--text-primary)', fontWeight: 'var(--weight-bold)' }}>
+                                    <h3 className={`upscale-title ${styles.title}`}>
                                         {t('upscale.title')}
                                     </h3>
-                                    <p className="upscale-subtitle" style={{ margin: 'var(--space-3) 0 0', color: 'var(--text-secondary)', lineHeight: 'var(--leading-normal)' }}>
+                                    <p className={`upscale-subtitle ${styles.subtitle}`}>
                                         {t('upscale.subtitle')}
                                     </p>
                                 </div>
                             </div>
                             <button
                                 onClick={onClose}
-                                style={{
-                                    background: 'transparent',
-                                    border: 'none',
-                                    color: 'var(--text-secondary)',
-                                    cursor: 'pointer',
-                                    padding: 'var(--space-2)',
-                                }}
+                                className={styles.closeButton}
                             >
                                 <X size={20} />
                             </button>
                         </div>
 
-                        <div className="upscale-body" style={{
-                            display: 'grid',
-                            overflow: 'auto',
-                        }}>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
-                                <div className="upscale-panel" style={{
-                                    borderRadius: 'var(--radius-4)',
-                                    border: '1px solid var(--border-color)',
-                                    background: 'var(--surface-color)',
-                                }}>
-                                    <div className="upscale-panel-head" style={{
-                                        display: 'flex',
-                                        gap: 'var(--space-5)',
-                                    }}>
-                                        <div className="upscale-preview" style={{
-                                            width: '72px',
-                                            height: '72px',
-                                            overflow: 'hidden',
-                                            // What sits on this square is the user's own picture, so the
-                                            // floor behind it stays fixed instead of following the theme.
-                                            background: 'var(--media-ground)',
-                                            flexShrink: 0,
-                                        }}>
+                        <div className={`upscale-body ${styles.body}`}>
+                            <div className={styles.sourceColumn}>
+                                <div className={`upscale-panel ${styles.filePanel}`}>
+                                    <div className={`upscale-panel-head ${styles.fileSummary}`}>
+                                        <div className={`upscale-preview ${styles.filePreview}`}>
                                             {file ? <Thumbnail file={file} size={72} /> : null}
                                         </div>
-                                        <div style={{ minWidth: 0 }}>
-                                            <div style={{ color: 'var(--text-primary)', fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)', wordBreak: 'break-all' }}>
+                                        <div className={styles.fileInfo}>
+                                            <div className={styles.fileName}>
                                                 {file?.name || '-'}
                                             </div>
-                                            <div style={{ color: 'var(--text-secondary)', fontSize: 'var(--text-2)', marginTop: 'var(--space-2)' }}>
+                                            <div className={styles.fileSize}>
                                                 {file ? `${formatSize(file.size)}` : ''}
                                             </div>
                                         </div>
                                     </div>
 
-                                    <div className="upscale-row" style={{
-                                        marginTop: 'var(--space-6)',
-                                        display: 'flex',
-                                        justifyContent: 'space-between',
-                                        gap: 'var(--space-5)',
-                                        flexWrap: 'wrap',
-                                        padding: 'var(--space-5)',
-                                        borderRadius: 'var(--radius-3)',
-                                        background: 'var(--bar-sunken)',
-                                        color: 'var(--text-secondary)',
-                                        fontSize: 'var(--text-3)',
-                                        lineHeight: 'var(--leading-normal)',
-                                    }}>
+                                    <div className={`upscale-row ${styles.outputFormatRow}`}>
                                         <span>{t('upscale.outputFormat', { format: outputFormat })}</span>
-                                        <span style={{ color: 'var(--text-primary)', fontWeight: 'var(--weight-semibold)' }}>{t('upscale.outputFormatShort', { format: outputFormat })}</span>
+                                        <span className={styles.outputFormatValue}>{t('upscale.outputFormatShort', { format: outputFormat })}</span>
                                     </div>
                                 </div>
 
                                 {combinedError && (
-                                    <div style={{
-                                        padding: 'var(--space-5) var(--space-6)',
-                                        borderRadius: 'var(--radius-3)',
-                                        background: 'var(--danger-soft)',
-                                        border: '1px solid var(--danger-border)',
-                                        color: 'var(--danger)',
-                                        display: 'flex',
-                                        gap: 'var(--space-4)',
-                                        alignItems: 'flex-start',
-                                        fontSize: 'var(--text-3)',
-                                        lineHeight: 'var(--leading-normal)',
-                                    }}>
-                                        <AlertTriangle size={16} style={{ marginTop: 'var(--space-1)', flexShrink: 0 }} />
+                                    <div className={styles.errorBanner}>
+                                        <AlertTriangle size={16} className={styles.errorIcon} />
                                         <div>{combinedError}</div>
                                     </div>
                                 )}
                             </div>
 
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)', minWidth: 0 }}>
-                                <div className="upscale-row--baseline" style={{
-                                    display: 'flex',
-                                    justifyContent: 'space-between',
-                                    gap: 'var(--space-5)',
-                                }}>
+                            <div className={styles.modelColumn}>
+                                <div className={`upscale-row--baseline ${styles.modelsHeader}`}>
                                     <div>
-                                        <h4 style={{ margin: 0, color: 'var(--text-primary)', fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)' }}>
+                                        <h4 className={styles.modelsTitle}>
                                             {t('upscale.modelsTitle')}
                                         </h4>
                                     </div>
                                 </div>
 
                                 {loadingCapabilities ? (
-                                    <div className="upscale-stage" style={{
-                                        borderRadius: 'var(--radius-4)',
-                                        border: '1px solid var(--border-color)',
-                                        background: 'var(--surface-color)',
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        justifyContent: 'center',
-                                        color: 'var(--text-secondary)',
-                                        gap: 'var(--space-4)',
-                                    }}>
+                                    <div className={`upscale-stage ${styles.modelsLoading}`}>
                                         <Loader2 size={18} className="animate-spin" />
                                         <span>{t('upscale.loading')}</span>
                                     </div>
                                 ) : (
-                                    <div style={{
-                                        display: 'grid',
-                                        gap: 'var(--space-4)',
-                                    }}>
+                                    <div className={styles.modelList}>
                                         {models.map((model: ImageUpscaleModelSpec) => {
                                             const selected = model.id === selectedModelId;
                                             return (
                                                 <button
-                                                    className={`ui-selectable-row ui-selectable-row--card${selected ? ' is-selected' : ''} upscale-option`}
+                                                    className={`ui-selectable-row ui-selectable-row--card${selected ? ' is-selected' : ''} upscale-option ${styles.modelOption}`}
                                                     key={model.id}
                                                     type="button"
                                                     onClick={() => {
                                                         setSelectedModelId(model.id);
                                                         setError(null);
                                                     }}
-                                                    style={{
-                                                        textAlign: 'left',
-                                                        width: '100%',
-                                                        color: 'var(--text-primary)',
-                                                        cursor: 'pointer',
-                                                        display: 'flex',
-                                                        alignItems: 'center',
-                                                        justifyContent: 'space-between',
-                                                        gap: 'var(--space-5)',
-                                                    }}
                                                     aria-pressed={selected}
                                                 >
-                                                    <div style={{ minWidth: 0, display: 'flex', alignItems: 'center', gap: 'var(--space-4)', flexWrap: 'wrap' }}>
-                                                        <span className="upscale-option-label" style={{ fontWeight: 'var(--weight-bold)', lineHeight: 'var(--leading-tight)' }}>
+                                                    <div className={styles.modelLabelGroup}>
+                                                        <span className={`upscale-option-label ${styles.modelLabel}`}>
                                                             {model.label}
                                                         </span>
                                                         {model.id === capabilities?.default_model_id && (
-                                                            <span style={{
-                                                                padding: 'var(--space-1) var(--space-4)',
-                                                                borderRadius: 'var(--radius-pill)',
-                                                                background: 'var(--surface-active)',
-                                                                color: 'var(--text-primary)',
-                                                                fontSize: 'var(--text-2)',
-                                                                lineHeight: 'var(--leading-tight)',
-                                                            }}>
+                                                            <span className={styles.defaultBadge}>
                                                                 {t('upscale.defaultModel')}
                                                             </span>
                                                         )}
                                                     </div>
-                                                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', flexShrink: 0 }}>
-                                                        <div style={{
-                                                            width: '40px',
-                                                            height: '40px',
-                                                            borderRadius: 'var(--radius-3)',
+                                                    <div className={styles.modelMeta}>
+                                                        <div className={styles.scaleChip} style={{
                                                             background: selected ? 'var(--surface-active)' : 'var(--surface-hover)',
-                                                            display: 'flex',
-                                                            alignItems: 'center',
-                                                            justifyContent: 'center',
-                                                            color: 'var(--text-primary)',
-                                                            fontSize: 'var(--text-2)',
-                                                            fontWeight: 'var(--weight-bold)',
                                                         }}>
                                                             {t('upscale.scaleChip', { scale: model.scale })}
                                                         </div>
-                                                        <div style={{
-                                                            width: '16px',
-                                                            height: '16px',
+                                                        <div className={styles.selectionRadio} style={{
                                                             borderRadius: 'var(--radius-pill)',
                                                             border: `2px solid ${selected ? 'var(--accent-primary)' : 'var(--border-strong)'}`,
                                                             boxShadow: selected ? 'inset 0 0 0 3px var(--accent-primary)' : 'none',
@@ -360,46 +245,26 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                 )}
 
                                 {!loadingCapabilities && models.length === 0 && !combinedError && (
-                                    <div style={{
-                                        padding: 'var(--space-6)',
-                                        borderRadius: 'var(--radius-4)',
-                                        border: '1px solid var(--border-color)',
-                                        background: 'var(--surface-color)',
-                                        color: 'var(--text-secondary)',
-                                        fontSize: 'var(--text-3)',
-                                    }}>
+                                    <div className={styles.emptyModelsNote}>
                                         {t('upscale.errors.fetchFailed')}
                                     </div>
                                 )}
                             </div>
                         </div>
 
-                        <div className="upscale-foot" style={{
-                            borderTop: '1px solid var(--border-color)',
-                            display: 'flex',
-                            justifyContent: 'flex-end',
-                            gap: 'var(--space-5)',
-                            background: 'var(--bar-sunken)',
-                        }}>
-                            <div className="upscale-actions" style={{
-                                display: 'flex',
-                                gap: 'var(--space-4)',
-                            }}>
+                        <div className={`upscale-foot ${styles.footer}`}>
+                            <div className={`upscale-actions ${styles.actions}`}>
                                 <button
                                     onClick={onClose}
-                                    className="ui-secondary-action upscale-action"
-                                    style={{
-                                        padding: 'var(--space-4) var(--space-6)',
-                                    }}
+                                    className={`ui-secondary-action upscale-action ${styles.actionButton}`}
                                 >
                                     {t('upscale.buttons.cancel')}
                                 </button>
                                 <button
                                     onClick={() => void handleStart(false)}
                                     disabled={!canStart}
-                                    className="ui-secondary-action upscale-action--wide"
+                                    className={`ui-secondary-action upscale-action--wide ${styles.actionButton}`}
                                     style={{
-                                        padding: 'var(--space-4) var(--space-6)',
                                         opacity: canStart ? 1 : 0.6,
                                     }}
                                 >
@@ -409,9 +274,8 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                 <button
                                     onClick={() => void handleStart(true)}
                                     disabled={!canStart}
-                                    className="ui-primary-action upscale-action--primary"
+                                    className={`ui-primary-action upscale-action--primary ${styles.actionButton}`}
                                     style={{
-                                        padding: 'var(--space-4) var(--space-6)',
                                         opacity: canStart ? 1 : 0.6,
                                     }}
                                 >

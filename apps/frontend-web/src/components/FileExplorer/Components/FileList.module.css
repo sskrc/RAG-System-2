@@ -1,0 +1,123 @@
+.checkHitArea {
+  /* Invisible hit area: everything left of the */
+  /* file icon (row padding + checkbox + gap; the */
+  /* icon starts at 56px on mobile) acts as the */
+  /* checkbox for taps and sweep starts. */
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 56px;
+  z-index: 1;
+}
+
+.nameCell {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  min-width: 0;
+  flex: 1;
+}
+
+.checkboxSlot {
+  flex-shrink: 0;
+  /* Full row height as the tap/sweep hit area. */
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.checkbox {
+  width: 20px;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-on-accent);
+  transition: all var(--duration-fast) var(--ease-standard);
+  flex-shrink: 0;
+}
+
+.fileName {
+  font-weight: var(--weight-medium);
+  color: var(--text-primary);
+}
+
+.kindCell {
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}
+
+.modifiedCell {
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}
+
+.sortHeader {
+  cursor: pointer;
+  transition: color var(--duration-base);
+}
+
+.draftContent {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  grid-column: 1 / -1;
+}
+
+.draftEntry {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+}
+
+.draftIcon {
+  color: var(--accent-primary);
+}
+
+.draftControls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.draftNameInput {
+  background: var(--bg-elevated);
+  border: 1px solid var(--accent-primary);
+  border-radius: var(--radius-1);
+  color: var(--text-primary);
+  padding: var(--space-1) var(--space-4);
+  font-size: var(--text-3);
+  /* no-outline: the accent border below is this field's focus mark, and it only exists while naming */
+  outline: none;
+}
+
+.draftConfirmButton {
+  padding: var(--space-2);
+  border-radius: var(--radius-1);
+  cursor: pointer;
+  color: var(--success);
+}
+
+.draftCancelButton {
+  padding: var(--space-2);
+  border-radius: var(--radius-1);
+  cursor: pointer;
+  color: var(--danger);
+}
+
+.emptyState {
+  padding: var(--space-12);
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.emptyIconSlot {
+  margin-bottom: var(--space-5);
+  opacity: 0.3;
+}
+
+.emptyIcon {
+  margin: 0 auto;
+}

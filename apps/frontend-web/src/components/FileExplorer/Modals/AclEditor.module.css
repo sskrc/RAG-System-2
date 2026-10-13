@@ -1,0 +1,193 @@
+.dialog {
+  width: 90%;
+  max-width: 600px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-7);
+}
+
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.title {
+  font-size: var(--text-5);
+  font-weight: var(--weight-semibold);
+}
+
+.closeButton {
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.optionsSection {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.toggleRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-5);
+  font-size: var(--text-3);
+}
+
+.toggleLabel {
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.toggleText {
+  display: flex;
+  flex-direction: column;
+}
+
+.toggleHelp {
+  font-size: var(--text-2);
+  color: var(--text-muted);
+}
+
+.ownerFields {
+  display: flex;
+  gap: var(--space-5);
+  padding: var(--space-5);
+  border-radius: var(--radius-2);
+  background: var(--surface-color);
+  border: 1px solid var(--border-color);
+}
+
+.ownerField {
+  flex: 1;
+}
+
+.ownerInput {
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--text-3);
+}
+
+.entryList {
+  flex: 1;
+  overflow-y: auto;
+  max-height: 400px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.entryCard {
+  padding: var(--space-5);
+  border-radius: var(--radius-2);
+  background: var(--surface-color);
+  border: 1px solid var(--border-color);
+}
+
+.entryHeader {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: var(--space-4);
+  align-items: center;
+}
+
+.entryUid {
+  font-weight: var(--weight-semibold);
+  color: var(--accent-primary);
+  font-size: var(--text-3);
+}
+
+.removeEntryButton {
+  background: none;
+  border: none;
+  color: var(--danger);
+  cursor: pointer;
+  padding: var(--space-2);
+}
+
+.permissionList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+.permissionToggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--text-2);
+  color: var(--text-secondary);
+  padding: var(--space-2) var(--space-4);
+  cursor: pointer;
+  transition: all var(--duration-base);
+}
+
+.permissionCheckbox {
+  display: none;
+}
+
+.emptyNote {
+  text-align: center;
+  padding: var(--space-7);
+  color: var(--text-muted);
+  font-size: var(--text-3);
+}
+
+.addEntryRow {
+  display: flex;
+  gap: var(--space-5);
+  align-items: flex-start;
+}
+
+.newUidField {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  flex: 1;
+}
+
+.newUidInput {
+  font-size: var(--text-3);
+}
+
+.newUidHelp {
+  font-size: var(--text-1);
+  color: var(--text-muted);
+}
+
+.addEntryButton {
+  white-space: nowrap;
+  align-self: flex-start;
+  height: 38px;
+  flex-shrink: 0;
+}
+
+.footerActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-5);
+  margin-top: var(--space-5);
+}
+
+.cancelButton {
+  padding: var(--space-4) var(--space-8);
+  border-radius: var(--radius-2);
+  background: transparent;
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.saveButton {
+  padding: var(--space-4) var(--space-8);
+  border-radius: var(--radius-2);
+  background: var(--accent-solid);
+  border: none;
+  color: var(--text-on-accent);
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}

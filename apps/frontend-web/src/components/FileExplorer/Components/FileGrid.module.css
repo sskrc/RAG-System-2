@@ -1,0 +1,58 @@
+.card {
+  position: relative;
+}
+
+.checkHitArea {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  /* Generous hit area for tap-toggle and sweep starts. */
+  padding: var(--space-5);
+  display: flex;
+}
+
+.checkbox {
+  width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-on-accent);
+  transition: all var(--duration-fast) var(--ease-standard);
+}
+
+.draftInfo {
+  gap: var(--space-4);
+}
+
+.draftNameInput {
+  border-radius: var(--radius-1);
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--text-2);
+  text-align: center;
+}
+
+.draftActions {
+  display: flex;
+  justify-content: center;
+  gap: var(--space-3);
+}
+
+.draftConfirmButton {
+  padding: var(--space-2);
+  border-radius: var(--radius-1);
+  cursor: pointer;
+  color: var(--success);
+}
+
+.draftCancelButton {
+  padding: var(--space-2);
+  border-radius: var(--radius-1);
+  cursor: pointer;
+  color: var(--danger);
+}
+
+.windowSpacer {
+  grid-column: 1 / -1;
+}

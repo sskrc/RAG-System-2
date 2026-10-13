@@ -1,0 +1,85 @@
+.header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin-bottom: var(--space-5);
+  color: var(--accent-primary);
+}
+
+.title {
+  font-size: var(--text-3);
+  font-weight: var(--weight-semibold);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.summaryPanel {
+  padding: var(--space-5);
+  background: linear-gradient(180deg, var(--info-soft), var(--success-soft));
+  border: 1px solid var(--accent-border);
+  font-size: var(--text-3);
+  line-height: var(--leading-normal);
+  color: var(--text-secondary);
+  user-select: text;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.statusButton {
+  appearance: none;
+  border: 1px solid var(--border-color);
+  padding: var(--space-5);
+  border-radius: var(--radius-3);
+  color: inherit;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-5);
+  text-align: left;
+}
+
+.statusText {
+  min-width: 0;
+}
+
+.statusCaption {
+  font-size: var(--text-2);
+  color: var(--text-muted);
+  font-weight: var(--weight-bold);
+  margin-bottom: var(--space-2);
+}
+
+.statusValue {
+  font-size: var(--text-3);
+  color: var(--text-primary);
+  font-weight: var(--weight-semibold);
+}
+
+.statusIndicators {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.progressIndicator {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--text-2);
+  color: var(--accent-primary);
+  font-weight: var(--weight-semibold);
+}
+
+.previewPane {
+  padding: var(--space-5);
+  border-radius: var(--radius-3);
+  background: var(--bar-sunken);
+  border: 1px solid var(--border-color);
+  color: var(--text-primary);
+  line-height: var(--leading-loose);
+  white-space: pre-wrap;
+  overflow: hidden;
+}

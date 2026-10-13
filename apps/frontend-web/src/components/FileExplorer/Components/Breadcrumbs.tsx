@@ -2,6 +2,7 @@ import React from 'react';
 import { ChevronRight } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { draggedRowInos } from '../utils/internalRowDrag';
+import styles from './Breadcrumbs.module.css';
 
 interface BreadcrumbsProps {
     pathStack: { id: any, name: string }[];
@@ -64,27 +65,8 @@ const Breadcrumbs: React.FC<BreadcrumbsProps> = ({ pathStack, onNavigate, onDrop
     return (
         <div
             ref={scrollContainerRef}
-            className="scrollbar-hidden"
+            className={`scrollbar-hidden ${styles.trail}`}
             aria-label={t('explorer.breadcrumbs')}
-            style={{
-                display: 'flex',
-                alignItems: 'center',
-                flexWrap: 'nowrap',
-                gap: 'var(--space-2)',
-                width: '100%',
-                minWidth: 0,
-                maxWidth: '100%',
-                minHeight: '24px',
-                overflowX: 'auto',
-                overflowY: 'hidden',
-                whiteSpace: 'nowrap',
-                fontSize: 'var(--text-2)',
-                color: 'var(--text-muted)',
-                marginBottom: 'var(--space-1)',
-                userSelect: 'none',
-                WebkitOverflowScrolling: 'touch',
-                overscrollBehaviorX: 'contain',
-            }}
         >
             {pathStack.map((p, i) => (
                 <React.Fragment key={p.id}>
@@ -95,22 +77,16 @@ const Breadcrumbs: React.FC<BreadcrumbsProps> = ({ pathStack, onNavigate, onDrop
                         onDragOver={(e) => handleDragOver(e, p)}
                         onDragLeave={handleDragLeave}
                         onDrop={(e) => handleDrop(e, p)}
-                        className="ui-text-ellipsis explorer-crumb"
+                        className={`ui-text-ellipsis explorer-crumb ${styles.crumb}`}
                         style={{
-                            cursor: 'pointer',
                             color: i === pathStack.length - 1 ? 'var(--text-secondary)' : 'var(--text-muted)',
                             background: (dragOverIno === p.id || touchDropTargetIno === p.id) ? 'var(--accent-soft)' : 'transparent',
-                            padding: 'var(--space-1) var(--space-3)',
-                            borderRadius: 'var(--radius-1)',
-                            display: 'block',
-                            flex: '0 0 auto',
                             outline: (dragOverIno === p.id || touchDropTargetIno === p.id) ? '1px dashed var(--accent-primary)' : 'none',
-                            transition: 'all var(--duration-base) var(--ease-standard)',
                         }}
                     >
                         {p.name === 'Root' ? t('explorer.root') : p.name}
                     </span>
-                    {i < pathStack.length - 1 && <ChevronRight size={12} style={{ flex: '0 0 auto' }} />}
+                    {i < pathStack.length - 1 && <ChevronRight size={12} className={styles.crumbSeparator} />}
                 </React.Fragment>
             ))}
         </div>

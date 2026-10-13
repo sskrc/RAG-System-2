@@ -14,6 +14,7 @@ import {
     sortCountEntries,
     truncateValue,
 } from '../Sidebar/aiIndexUtils';
+import styles from './AiIndexModal.module.css';
 
 interface AiIndexModalProps {
     isOpen: boolean;
@@ -27,21 +28,17 @@ interface AiIndexModalProps {
 
 const StatPill: React.FC<{ label: string; value: string; accent?: string }> = ({ label, value, accent }) => (
     <div
+        className={styles.statPill}
         style={{
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 'var(--space-1)',
-            padding: 'var(--space-4)',
             borderRadius: 'var(--radius-2)',
             border: `1px solid ${accent || 'var(--border-color)'}`,
             background: accent ? 'var(--surface-hover)' : 'var(--surface-color)',
-            minWidth: 0,
         }}
     >
-        <span style={{ fontSize: 'var(--text-1)', color: 'var(--text-muted)', fontWeight: 'var(--weight-bold)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+        <span className={styles.statLabel}>
             {label}
         </span>
-        <span className="ui-text-ellipsis" style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', color: 'var(--text-primary)' }}>
+        <span className={`ui-text-ellipsis ${styles.statValue}`}>
             {value}
         </span>
     </div>
@@ -53,15 +50,13 @@ const FieldBlock: React.FC<{
     accent?: string;
 }> = ({ label, value, accent }) => (
     <div
+        className={styles.fieldBlock}
         style={{
             borderRadius: 'var(--radius-2)',
             border: `1px solid ${accent || 'var(--border-color)'}`,
-            background: 'var(--bar-sunken)',
-            padding: 'var(--space-4)',
-            minWidth: 0,
         }}
     >
-        <div style={{ fontSize: 'var(--text-1)', color: 'var(--text-muted)', fontWeight: 'var(--weight-bold)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 'var(--space-3)' }}>
+        <div className={styles.fieldLabel}>
             {label}
         </div>
         <div style={{ ...FIELD_MONO_STYLE }}>
@@ -136,82 +131,50 @@ const UnitDetailsCard: React.FC<{ unit: AiIndexUnit; index: number }> = ({ unit,
 
     return (
         <div
+            className={styles.unitCard}
             style={{
                 borderRadius: 'var(--radius-3)',
                 border: `1px solid ${theme.border}`,
                 background: `linear-gradient(180deg, ${theme.background}, var(--bar-sunken))`,
-                overflow: 'hidden',
-                display: 'flex',
-                flexDirection: 'column',
             }}
         >
             <button
                 type="button"
                 onClick={() => setExpanded((prev) => !prev)}
-                style={{
-                    appearance: 'none',
-                    border: 'none',
-                    background: 'transparent',
-                    width: '100%',
-                    padding: 'var(--space-5) var(--space-6)',
-                    display: 'flex',
-                    alignItems: 'flex-start',
-                    justifyContent: 'space-between',
-                    gap: 'var(--space-5)',
-                    cursor: 'pointer',
-                    color: 'inherit',
-                    textAlign: 'left',
-                }}
+                className={styles.unitToggle}
             >
-                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 'var(--space-5)', minWidth: 0 }}>
+                <div className={styles.unitSummary}>
                     <div
+                        className={styles.unitIcon}
                         style={{
-                            width: '34px',
-                            height: '34px',
-                            borderRadius: 'var(--radius-2)',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            background: 'var(--surface-hover)',
                             color: theme.color,
-                            flexShrink: 0,
                         }}
                     >
                         {getUnitIcon(unit.unit_type)}
                     </div>
-                    <div style={{ minWidth: 0 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', flexWrap: 'wrap' }}>
-                            <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)', color: 'var(--text-primary)' }}>
+                    <div className={styles.unitInfo}>
+                        <div className={styles.unitTitleRow}>
+                            <div className={styles.unitTitle}>
                                 {`${index + 1}. ${unit.unit_type_label || unit.unit_type}`}
                             </div>
                             <span
+                                className={styles.searchRoleBadge}
                                 style={{
-                                    padding: 'var(--space-1) var(--space-4)',
                                     borderRadius: 'var(--radius-pill)',
                                     background: theme.background,
                                     color: theme.color,
                                     border: `1px solid ${theme.border}`,
-                                    fontSize: 'var(--text-1)',
-                                    fontWeight: 'var(--weight-bold)',
                                 }}
                             >
                                 {unit.search_role_label || unit.search_role}
                             </span>
                             <span
-                                style={{
-                                    padding: 'var(--space-1) var(--space-4)',
-                                    borderRadius: 'var(--radius-pill)',
-                                    background: 'var(--surface-hover)',
-                                    color: 'var(--text-secondary)',
-                                    border: '1px solid var(--border-color)',
-                                    fontSize: 'var(--text-1)',
-                                    fontWeight: 'var(--weight-bold)',
-                                }}
+                                className={styles.modalityBadge}
                             >
                                 {unit.modality}
                             </span>
                         </div>
-                        <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', marginTop: 'var(--space-2)', wordBreak: 'break-all' }}>
+                        <div className={styles.pointId}>
                             {unit.point_id ? unit.point_id : `point-${unit.unit_index}`}
                         </div>
                         <div style={{ marginTop: 'var(--space-4)', color: 'var(--text-secondary)', fontSize: 'var(--text-2)', lineHeight: 'var(--leading-normal)', ...LINE_CLAMP_3_STYLE }}>
@@ -220,32 +183,19 @@ const UnitDetailsCard: React.FC<{ unit: AiIndexUnit; index: number }> = ({ unit,
                     </div>
                 </div>
                 <div
-                    style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 'var(--space-2)',
-                        padding: 'var(--space-2) var(--space-4)',
-                        borderRadius: 'var(--radius-pill)',
-                        background: 'var(--surface-hover)',
-                        border: '1px solid var(--border-color)',
-                        color: 'var(--text-secondary)',
-                        fontSize: 'var(--text-1)',
-                        fontWeight: 'var(--weight-bold)',
-                        whiteSpace: 'nowrap',
-                        flexShrink: 0,
-                    }}
+                    className={styles.detailsToggleLabel}
                 >
                     {expanded ? (t('sidebar.aiIndexHideDetails') || 'Hide details') : (t('sidebar.aiIndexShowDetails') || 'Show details')}
-                    <ChevronDown size={12} style={{ transform: expanded ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform var(--duration-base) var(--ease-standard)' }} />
+                    <ChevronDown size={12} className={styles.detailsChevron} style={{ transform: expanded ? 'rotate(180deg)' : 'rotate(0deg)' }} />
                 </div>
             </button>
 
             {expanded && detailTextEntries.length > 0 && (
-                <div style={{ padding: '0 var(--space-6) var(--space-5)', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-                    <div style={{ fontSize: 'var(--text-1)', color: 'var(--text-muted)', fontWeight: 'var(--weight-bold)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                <div className={styles.detailTextsSection}>
+                    <div className={styles.detailSectionTitle}>
                         {t('sidebar.aiIndexDetailTexts') || 'Text fields'}
                     </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 'var(--space-4)' }}>
+                    <div className={styles.fieldGrid}>
                         {detailTextEntries.map(([key, value]) => (
                             <div
                                 key={key}
@@ -259,11 +209,11 @@ const UnitDetailsCard: React.FC<{ unit: AiIndexUnit; index: number }> = ({ unit,
             )}
 
             {expanded && (
-                <div style={{ padding: '0 var(--space-6) var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-                    <div style={{ fontSize: 'var(--text-1)', color: 'var(--text-muted)', fontWeight: 'var(--weight-bold)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                <div className={styles.payloadSection}>
+                    <div className={styles.detailSectionTitle}>
                         {t('sidebar.aiIndexStoredPayload') || 'Stored Qdrant payload'}
                     </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 'var(--space-4)' }}>
+                    <div className={styles.fieldGrid}>
                         {payloadEntries.map(([key, value]) => (
                             <div
                                 key={key}
@@ -273,7 +223,7 @@ const UnitDetailsCard: React.FC<{ unit: AiIndexUnit; index: number }> = ({ unit,
                             </div>
                         ))}
                         {payloadEntries.length === 0 && (
-                            <div style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>
+                            <div className={styles.emptyPayloadNote}>
                                 {t('sidebar.aiIndexEmptyPayload') || 'This point has no payload.'}
                             </div>
                         )}
@@ -312,11 +262,11 @@ const AiIndexModal: React.FC<AiIndexModalProps> = ({ isOpen, onClose, fileName, 
             backdropBlur="8px"
             subtitle={(
                 <>
-                    <div style={{ fontSize: 'var(--text-3)', color: 'var(--text-secondary)', marginTop: 'var(--space-2)', wordBreak: 'break-all' }}>
+                    <div className={styles.subtitleName}>
                         {subtitleName}
                     </div>
                     {subtitlePath && (
-                        <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', marginTop: 'var(--space-1)', wordBreak: 'break-all' }}>
+                        <div className={styles.subtitlePath}>
                             {subtitlePath}
                         </div>
                     )}
@@ -324,38 +274,21 @@ const AiIndexModal: React.FC<AiIndexModalProps> = ({ isOpen, onClose, fileName, 
             )}
         >
             {loading ? (
-                <div style={{
-                    flex: 1,
-                    minHeight: 0,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexDirection: 'column',
-                    gap: 'var(--space-5)',
-                    color: 'var(--text-muted)'
-                }}>
+                <div className={styles.loadingState}>
                     <Loader2 size={24} className="animate-spin" />
-                    <div style={{ fontSize: 'var(--text-3)' }}>
+                    <div className={styles.loadingText}>
                         {t('sidebar.aiIndexLoadingFull') || 'Loading all chunks...'}
                     </div>
                 </div>
             ) : report ? (
                 <>
                     {error && (
-                        <div style={{
-                            borderRadius: 'var(--radius-3)',
-                            padding: 'var(--space-5)',
-                            border: '1px solid var(--danger-border)',
-                            background: 'var(--danger-soft)',
-                            color: 'var(--danger)',
-                            fontSize: 'var(--text-3)',
-                            lineHeight: 'var(--leading-normal)',
-                        }}>
+                        <div className={styles.errorBanner}>
                             {error}
                         </div>
                     )}
 
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 'var(--space-4)' }}>
+                    <div className={styles.statsGrid}>
                         <StatPill
                             label={t('sidebar.aiIndexCollection') || 'Collection'}
                             value={collectionLabel}
@@ -380,33 +313,17 @@ const AiIndexModal: React.FC<AiIndexModalProps> = ({ isOpen, onClose, fileName, 
 
                     {pointCount !== units.length && (
                         <div
-                            style={{
-                                borderRadius: 'var(--radius-3)',
-                                padding: 'var(--space-5)',
-                                border: '1px solid var(--warning-border)',
-                                background: 'var(--warning-soft)',
-                                color: 'var(--warning)',
-                                fontSize: 'var(--text-3)',
-                                lineHeight: 'var(--leading-normal)',
-                            }}
+                            className={styles.truncationWarning}
                         >
                             {`Showing ${units.length} of ${pointCount} points.`}
                         </div>
                     )}
 
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-3)' }}>
+                    <div className={styles.countBadges}>
                         {sortCountEntries(unitTypeCounts).map(([key, count]) => (
                             <span
                                 key={`unit-${key}`}
-                                style={{
-                                    padding: 'var(--space-2) var(--space-4)',
-                                    borderRadius: 'var(--radius-pill)',
-                                    background: 'var(--info-soft)',
-                                    border: '1px solid var(--info-border)',
-                                    color: 'var(--info)',
-                                    fontSize: 'var(--text-1)',
-                                    fontWeight: 'var(--weight-bold)',
-                                }}
+                                className={styles.unitTypeCount}
                             >
                                 {`${key}: ${count}`}
                             </span>
@@ -414,15 +331,7 @@ const AiIndexModal: React.FC<AiIndexModalProps> = ({ isOpen, onClose, fileName, 
                         {sortCountEntries(searchRoleCounts).map(([key, count]) => (
                             <span
                                 key={`role-${key}`}
-                                style={{
-                                    padding: 'var(--space-2) var(--space-4)',
-                                    borderRadius: 'var(--radius-pill)',
-                                    background: 'var(--accent-soft)',
-                                    border: '1px solid var(--accent-border)',
-                                    color: 'var(--accent-secondary)',
-                                    fontSize: 'var(--text-1)',
-                                    fontWeight: 'var(--weight-bold)',
-                                }}
+                                className={styles.searchRoleCount}
                             >
                                 {`${key}: ${count}`}
                             </span>
@@ -430,15 +339,7 @@ const AiIndexModal: React.FC<AiIndexModalProps> = ({ isOpen, onClose, fileName, 
                         {sortCountEntries(modalityCounts).map(([key, count]) => (
                             <span
                                 key={`modality-${key}`}
-                                style={{
-                                    padding: 'var(--space-2) var(--space-4)',
-                                    borderRadius: 'var(--radius-pill)',
-                                    background: 'var(--success-soft)',
-                                    border: '1px solid var(--success-border)',
-                                    color: 'var(--success)',
-                                    fontSize: 'var(--text-1)',
-                                    fontWeight: 'var(--weight-bold)',
-                                }}
+                                className={styles.modalityCount}
                             >
                                 {`${key}: ${count}`}
                             </span>
@@ -446,11 +347,7 @@ const AiIndexModal: React.FC<AiIndexModalProps> = ({ isOpen, onClose, fileName, 
                     </div>
 
                     <div
-                        style={{
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: 'var(--space-5)',
-                        }}
+                        className={styles.unitList}
                     >
                         {units.length > 0 ? (
                             units.map((unit, index) => (
@@ -458,15 +355,7 @@ const AiIndexModal: React.FC<AiIndexModalProps> = ({ isOpen, onClose, fileName, 
                             ))
                         ) : (
                             <div
-                                style={{
-                                    padding: 'var(--space-5)',
-                                    borderRadius: 'var(--radius-3)',
-                                    border: '1px dashed var(--border-color)',
-                                    background: 'var(--surface-color)',
-                                    color: 'var(--text-muted)',
-                                    fontSize: 'var(--text-3)',
-                                    lineHeight: 'var(--leading-normal)',
-                                }}
+                                className={styles.emptyChunksNote}
                             >
                                 {t('sidebar.aiIndexNoChunks') || 'No index chunks were found for this file.'}
                             </div>
@@ -474,28 +363,12 @@ const AiIndexModal: React.FC<AiIndexModalProps> = ({ isOpen, onClose, fileName, 
                     </div>
                 </>
             ) : error ? (
-                <div style={{
-                    borderRadius: 'var(--radius-3)',
-                    padding: 'var(--space-5)',
-                    border: '1px solid var(--danger-border)',
-                    background: 'var(--danger-soft)',
-                    color: 'var(--danger)',
-                    fontSize: 'var(--text-3)',
-                    lineHeight: 'var(--leading-normal)',
-                }}>
+                <div className={styles.errorBanner}>
                     {error}
                 </div>
             ) : (
                 <div
-                    style={{
-                        padding: 'var(--space-5)',
-                        borderRadius: 'var(--radius-3)',
-                        border: '1px dashed var(--border-color)',
-                        background: 'var(--surface-color)',
-                        color: 'var(--text-muted)',
-                        fontSize: 'var(--text-3)',
-                        lineHeight: 'var(--leading-normal)',
-                    }}
+                    className={styles.emptyChunksNote}
                 >
                     {t('sidebar.aiIndexNoChunks') || 'No index chunks were found for this file.'}
                 </div>

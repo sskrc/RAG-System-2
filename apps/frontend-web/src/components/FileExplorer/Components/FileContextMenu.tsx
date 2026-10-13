@@ -4,6 +4,7 @@ import { motion } from 'framer-motion';
 import { Edit2, Info, Share2, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { Inode } from '../../../types';
+import styles from './FileContextMenu.module.css';
 
 interface FileContextMenuProps {
     file: Inode;
@@ -116,18 +117,10 @@ const FileContextMenu: React.FC<FileContextMenuProps> = ({
             transition={{ duration: 0.12, ease: 'easeOut' }}
             onContextMenu={(event) => event.preventDefault()}
             onKeyDown={handleMenuKeyDown}
+            className={styles.menu}
             style={{
-                position: 'fixed',
                 left: position.left,
                 top: position.top,
-                zIndex: 1400,
-                minWidth: '190px',
-                padding: 'var(--space-3)',
-                borderRadius: 'var(--radius-3)',
-                border: '1px solid var(--border-color)',
-                background: 'var(--panel-strong)',
-                backdropFilter: 'blur(18px)',
-                boxShadow: 'var(--shadow-lg)',
             }}
         >
             <button

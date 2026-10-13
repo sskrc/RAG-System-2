@@ -1,0 +1,323 @@
+.navPlaceholder {
+  width: 56px;
+  flex-shrink: 0;
+}
+
+.previewCard {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  user-select: none;
+}
+
+.fileHeading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+
+.fileIcon {
+  color: var(--accent-primary);
+}
+
+.fileInfo {
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+
+.fileMeta {
+  font-size: var(--text-2);
+  color: var(--text-muted);
+}
+
+.headerActions {
+  display: flex;
+  gap: var(--space-5);
+  flex-shrink: 0;
+  align-items: center;
+  margin-left: auto;
+}
+
+.saveButton {
+  padding: var(--space-4) var(--space-6);
+  flex-shrink: 0;
+}
+
+.unsavedDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--danger);
+  margin-left: var(--space-2);
+}
+
+.mediaInfoToggle {
+  padding: var(--space-4);
+  flex-shrink: 0;
+}
+
+.shareDownloadButton {
+  padding: var(--space-4) var(--space-7);
+  display: flex;
+  text-decoration: none;
+  flex-shrink: 0;
+}
+
+.downloadButton {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  text-decoration: none;
+  box-shadow: none;
+  flex-shrink: 0;
+}
+
+.closeButton {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.previewBody {
+  flex: 1;
+  overflow: hidden;
+  padding: 0;
+  position: relative;
+}
+
+.mediaScrollPage {
+  height: 100%;
+  width: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scroll-snap-type: y mandatory;
+  scroll-behavior: smooth;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+}
+
+.mediaSection {
+  height: 100%;
+  min-height: 100%;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  box-sizing: border-box;
+}
+
+.mediaStage {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  overflow: hidden;
+  border-radius: 0;
+  background: transparent;
+  border: none;
+}
+
+.infoSection {
+  position: relative;
+  height: 100%;
+  min-height: 100%;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+  box-sizing: border-box;
+}
+
+.rotateControls {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 5;
+  display: flex;
+  gap: var(--space-4);
+}
+
+.rotateButton {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  flex-shrink: 0;
+}
+
+.viewerPane {
+  height: 100%;
+  width: 100%;
+  display: flex;
+  background: var(--bg-color);
+  color: var(--text-primary);
+}
+
+.registryViewer {
+  width: 100%;
+  height: 100%;
+}
+
+.gerberArchiveView {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--viewer-canvas);
+}
+
+.gerberTabBar {
+  height: 40px;
+  border-bottom: 1px solid var(--border-color);
+  display: flex;
+  align-items: center;
+  padding: 0 var(--space-6);
+  gap: var(--space-4);
+  background: var(--viewer-bar);
+}
+
+.gerberContent {
+  flex: 1;
+  overflow: hidden;
+}
+
+.imageStage {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  position: relative;
+}
+
+.fallbackScroll {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+}
+
+.videoFallbackColumn {
+  width: 100%;
+  max-width: 560px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  align-items: center;
+  padding: var(--space-9) var(--space-6);
+}
+
+.videoFallbackThumbnail {
+  width: 100%;
+  aspect-ratio: 16/9;
+  border-radius: var(--radius-4);
+  overflow: hidden;
+  box-shadow: var(--shadow-lg);
+  border: 1px solid var(--border-color);
+  background: var(--media-ground);
+}
+
+.fallbackCard {
+  text-align: center;
+  background: var(--surface-color);
+  padding: var(--space-8);
+  border-radius: var(--radius-4);
+  width: 100%;
+  border: 1px solid var(--border-color);
+  box-sizing: border-box;
+}
+
+.fallbackTitle {
+  font-size: var(--text-5);
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+  margin-bottom: var(--space-4);
+  word-break: break-all;
+}
+
+.fallbackNote {
+  color: var(--text-muted);
+  font-size: var(--text-3);
+}
+
+.videoFallbackDownload {
+  color: var(--accent-primary);
+  margin-top: var(--space-5);
+  display: inline-block;
+  font-size: var(--text-3);
+  font-weight: var(--weight-medium);
+}
+
+.fallbackMediaInfo {
+  margin-top: var(--space-7);
+}
+
+.audioFallbackColumn {
+  width: 100%;
+  max-width: 500px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-9);
+  align-items: center;
+  padding: var(--space-9) var(--space-6);
+}
+
+.audioFallbackCover {
+  width: 100%;
+  aspect-ratio: 1/1;
+  border-radius: var(--radius-4);
+  overflow: hidden;
+  box-shadow: var(--shadow-lg);
+  border: 1px solid var(--border-color);
+}
+
+.audioFallbackDownload {
+  color: var(--accent-primary);
+  margin-top: var(--space-7);
+  display: inline-block;
+  font-size: var(--text-3);
+  font-weight: var(--weight-medium);
+}
+
+.aiChatPanel {
+  position: absolute;
+  top: 24px;
+  right: 24px;
+  bottom: 24px;
+  width: min(460px, calc(100vw - 64px));
+  border-radius: var(--radius-4);
+  border: 1px solid var(--border-color);
+  background: var(--panel-strong);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.aiChatCloseButton {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 2;
+}
+
+.aiChatBody {
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-5);
+}

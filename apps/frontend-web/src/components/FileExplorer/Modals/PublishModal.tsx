@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import NestedModalShell from '../../common/NestedModalShell';
 import type { Inode } from '../../../types';
 import PublishSection from '../Sidebar/PublishSection';
+import styles from './PublishModal.module.css';
 
 interface PublishModalProps {
     isOpen: boolean;
@@ -24,11 +25,11 @@ const PublishModal: React.FC<PublishModalProps> = ({ isOpen, onClose, file }) =>
             title={t('publish.title')}
             scroll="body"
         >
-            <div style={{ marginBottom: 'var(--space-4)' }}>
-                <p style={{ fontSize: 'var(--text-3)', color: 'var(--text-muted)', marginBottom: 'var(--space-2)' }}>
+            <div className={styles.target}>
+                <p className={styles.targetLabel}>
                     {t('publish.target')}
                 </p>
-                <p style={{ fontSize: 'var(--text-4)', fontWeight: 'var(--weight-medium)', color: 'var(--text-primary)', wordBreak: 'break-all' }}>
+                <p className={styles.targetName}>
                     {file.name}
                 </p>
             </div>

@@ -1,0 +1,274 @@
+.statPill {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-4);
+  min-width: 0;
+}
+
+.statLabel {
+  font-size: var(--text-1);
+  color: var(--text-muted);
+  font-weight: var(--weight-bold);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.statValue {
+  font-size: var(--text-2);
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+}
+
+.fieldBlock {
+  background: var(--bar-sunken);
+  padding: var(--space-4);
+  min-width: 0;
+}
+
+.fieldLabel {
+  font-size: var(--text-1);
+  color: var(--text-muted);
+  font-weight: var(--weight-bold);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: var(--space-3);
+}
+
+.unitCard {
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.unitToggle {
+  appearance: none;
+  border: none;
+  background: transparent;
+  width: 100%;
+  padding: var(--space-5) var(--space-6);
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-5);
+  cursor: pointer;
+  color: inherit;
+  text-align: left;
+}
+
+.unitSummary {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+.unitIcon {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface-hover);
+  flex-shrink: 0;
+}
+
+.unitInfo {
+  min-width: 0;
+}
+
+.unitTitleRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}
+
+.unitTitle {
+  font-size: var(--text-3);
+  font-weight: var(--weight-bold);
+  color: var(--text-primary);
+}
+
+.searchRoleBadge {
+  padding: var(--space-1) var(--space-4);
+  font-size: var(--text-1);
+  font-weight: var(--weight-bold);
+}
+
+.modalityBadge {
+  padding: var(--space-1) var(--space-4);
+  border-radius: var(--radius-pill);
+  background: var(--surface-hover);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-color);
+  font-size: var(--text-1);
+  font-weight: var(--weight-bold);
+}
+
+.pointId {
+  font-size: var(--text-2);
+  color: var(--text-muted);
+  margin-top: var(--space-2);
+  word-break: break-all;
+}
+
+.detailsToggleLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-pill);
+  background: var(--surface-hover);
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
+  font-size: var(--text-1);
+  font-weight: var(--weight-bold);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.detailsChevron {
+  transition: transform var(--duration-base) var(--ease-standard);
+}
+
+.detailTextsSection {
+  padding: 0 var(--space-6) var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.detailSectionTitle {
+  font-size: var(--text-1);
+  color: var(--text-muted);
+  font-weight: var(--weight-bold);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.fieldGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--space-4);
+}
+
+.payloadSection {
+  padding: 0 var(--space-6) var(--space-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.emptyPayloadNote {
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}
+
+.subtitleName {
+  font-size: var(--text-3);
+  color: var(--text-secondary);
+  margin-top: var(--space-2);
+  word-break: break-all;
+}
+
+.subtitlePath {
+  font-size: var(--text-2);
+  color: var(--text-muted);
+  margin-top: var(--space-1);
+  word-break: break-all;
+}
+
+.loadingState {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: var(--space-5);
+  color: var(--text-muted);
+}
+
+.loadingText {
+  font-size: var(--text-3);
+}
+
+.errorBanner {
+  border-radius: var(--radius-3);
+  padding: var(--space-5);
+  border: 1px solid var(--danger-border);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: var(--text-3);
+  line-height: var(--leading-normal);
+}
+
+.statsGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--space-4);
+}
+
+.truncationWarning {
+  border-radius: var(--radius-3);
+  padding: var(--space-5);
+  border: 1px solid var(--warning-border);
+  background: var(--warning-soft);
+  color: var(--warning);
+  font-size: var(--text-3);
+  line-height: var(--leading-normal);
+}
+
+.countBadges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.unitTypeCount {
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-pill);
+  background: var(--info-soft);
+  border: 1px solid var(--info-border);
+  color: var(--info);
+  font-size: var(--text-1);
+  font-weight: var(--weight-bold);
+}
+
+.searchRoleCount {
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--accent-secondary);
+  font-size: var(--text-1);
+  font-weight: var(--weight-bold);
+}
+
+.modalityCount {
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-pill);
+  background: var(--success-soft);
+  border: 1px solid var(--success-border);
+  color: var(--success);
+  font-size: var(--text-1);
+  font-weight: var(--weight-bold);
+}
+
+.unitList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.emptyChunksNote {
+  padding: var(--space-5);
+  border-radius: var(--radius-3);
+  border: 1px dashed var(--border-color);
+  background: var(--surface-color);
+  color: var(--text-muted);
+  font-size: var(--text-3);
+  line-height: var(--leading-normal);
+}

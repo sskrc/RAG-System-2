@@ -13,6 +13,7 @@ import { beginRowDrag } from '../utils/internalRowDrag';
 import { useRowMetrics } from '../utils/useRowWindow';
 import { WINDOWING_MIN_ITEMS, computeWindow } from '../utils/windowing';
 import OverlayScrollbar from '../../common/OverlayScrollbar';
+import styles from './FileList.module.css';
 
 export interface SortConfig {
     key: string;
@@ -138,21 +139,10 @@ const FileListRow = React.memo<FileListRowProps>(({
             {selectionActive && (
                 <div
                     data-file-check
-                    style={{
-                        // Invisible hit area: everything left of the
-                        // file icon (row padding + checkbox + gap; the
-                        // icon starts at 56px on mobile) acts as the
-                        // checkbox for taps and sweep starts.
-                        position: 'absolute',
-                        left: 0,
-                        top: 0,
-                        bottom: 0,
-                        width: '56px',
-                        zIndex: 1
-                    }}
+                    className={styles.checkHitArea}
                 />
             )}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)', minWidth: 0, flex: 1 }}>
+            <div className={styles.nameCell}>
                 <AnimatePresence initial={false}>
                     {selectionActive && (
                         <motion.div
@@ -162,28 +152,14 @@ const FileListRow = React.memo<FileListRowProps>(({
                             animate={{ width: 28, marginRight: 0, opacity: 1, scale: 1 }}
                             exit={{ width: 0, marginRight: -12, opacity: 0, scale: 0.4 }}
                             transition={{ duration: 0.18, ease: 'easeOut' }}
-                            style={{
-                                flexShrink: 0,
-                                // Full row height as the tap/sweep hit area.
-                                alignSelf: 'stretch',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center'
-                            }}
+                            className={styles.checkboxSlot}
                         >
                             <div
+                                className={styles.checkbox}
                                 style={{
-                                    width: '20px',
-                                    height: '20px',
                                     borderRadius: '50%',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
                                     background: isSelected ? 'var(--accent-primary)' : 'transparent',
-                                    border: isSelected ? '2px solid var(--accent-primary)' : '2px solid var(--border-strong)',
-                                    color: 'var(--text-on-accent)',
-                                    transition: 'all var(--duration-fast) var(--ease-standard)',
-                                    flexShrink: 0
+                                    border: isSelected ? '2px solid var(--accent-primary)' : '2px solid var(--border-strong)'
                                 }}
                             >
                                 {isSelected && <Check size={13} strokeWidth={3} />}
@@ -209,13 +185,13 @@ const FileListRow = React.memo<FileListRowProps>(({
                         <FileIcon file={file} size={18} />
                     </div>
                 )}
-                <span className="ui-text-ellipsis" style={{ fontWeight: 'var(--weight-medium)', color: 'var(--text-primary)' }}>{file.name}</span>
+                <span className={`ui-text-ellipsis ${styles.fileName}`}>{file.name}</span>
             </div>
-            <div className="file-list-cell-kind" style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>{file.kind}</div>
+            <div className={`file-list-cell-kind ${styles.kindCell}`}>{file.kind}</div>
             <div className="file-list-cell-size">
                 {file.kind === 'Directory' && file.storage_mode !== 'Object' ? '--' : formatSize(file.size)}
             </div>
-                <div className="file-list-cell-modified" style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>
+                <div className={`file-list-cell-modified ${styles.modifiedCell}`}>
                     {new Date(file.mtime).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
                 </div>
             </motion.div>
@@ -376,12 +352,10 @@ const FileListInner: React.FC<FileListProps> = ({
                 {SORT_KEYS.map((key) => (
                     <div
                         key={key}
-                        className={`file-list-header-column file-list-header-column-${key}`}
+                        className={`file-list-header-column file-list-header-column-${key} ${styles.sortHeader}`}
                         onClick={() => onSort(key)}
                         style={{
-                            cursor: 'pointer',
-                            color: sortConfig.key === key ? 'var(--accent-primary)' : 'inherit',
-                            transition: 'color var(--duration-base)'
+                            color: sortConfig.key === key ? 'var(--accent-primary)' : 'inherit'
                         }}
                     >
                         {key.charAt(0).toUpperCase() + key.slice(1)}
@@ -419,14 +393,14 @@ const FileListInner: React.FC<FileListProps> = ({
                             exit={{ opacity: 0, y: -10 }}
                             className="file-list-row file-list-row--draft file-list-grid-row"
                         >
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)', gridColumn: '1 / -1' }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)' }}>
+                            <div className={styles.draftContent}>
+                                <div className={styles.draftEntry}>
                                     {createItemKind === 'file' ? (
-                                        <FileText size={18} style={{ color: 'var(--accent-primary)' }} />
+                                        <FileText size={18} className={styles.draftIcon} />
                                     ) : (
-                                        <Folder size={18} style={{ color: 'var(--accent-primary)' }} />
+                                        <Folder size={18} className={styles.draftIcon} />
                                     )}
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
+                                    <div className={styles.draftControls}>
                                         <input
                                             ref={newFolderInputRef}
                                             type="text"
@@ -436,21 +410,12 @@ const FileListInner: React.FC<FileListProps> = ({
                                                 if (e.key === 'Enter') onConfirmCreateFolder?.();
                                                 if (e.key === 'Escape') onCancelCreateFolder?.();
                                             }}
-                                            style={{
-                                                background: 'var(--bg-elevated)',
-                                                border: '1px solid var(--accent-primary)',
-                                                borderRadius: 'var(--radius-1)',
-                                                color: 'var(--text-primary)',
-                                                padding: 'var(--space-1) var(--space-4)',
-                                                fontSize: 'var(--text-3)',
-                                                // no-outline: the accent border below is this field's focus mark, and it only exists while naming
-                                                outline: 'none'
-                                            }}
+                                            className={styles.draftNameInput}
                                         />
-                                        <button onClick={() => onConfirmCreateFolder?.()} className="glass" style={{ padding: 'var(--space-2)', borderRadius: 'var(--radius-1)', cursor: 'pointer', color: 'var(--success)' }}>
+                                        <button onClick={() => onConfirmCreateFolder?.()} className={`glass ${styles.draftConfirmButton}`}>
                                             <Check size={14} />
                                         </button>
-                                        <button onClick={() => onCancelCreateFolder?.()} className="glass" style={{ padding: 'var(--space-2)', borderRadius: 'var(--radius-1)', cursor: 'pointer', color: 'var(--danger)' }}>
+                                        <button onClick={() => onCancelCreateFolder?.()} className={`glass ${styles.draftCancelButton}`}>
                                             <X size={14} />
                                         </button>
                                     </div>
@@ -482,8 +447,8 @@ const FileListInner: React.FC<FileListProps> = ({
                         />
                     ))}
                     {files.length === 0 && !loading && (
-                        <div style={{ padding: 'var(--space-12)', textAlign: 'center', color: 'var(--text-muted)' }}>
-                            <div style={{ marginBottom: 'var(--space-5)', opacity: 0.3 }}><HardDrive size={48} style={{ margin: '0 auto' }} /></div>
+                        <div className={styles.emptyState}>
+                            <div className={styles.emptyIconSlot}><HardDrive size={48} className={styles.emptyIcon} /></div>
                             {t('explorer.noFiles')}
                         </div>
                     )}

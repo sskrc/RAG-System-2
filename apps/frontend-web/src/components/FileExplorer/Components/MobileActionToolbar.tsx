@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Download, Info, X, Move, Share2, Edit2, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { Inode } from '../../../types';
+import styles from './MobileActionToolbar.module.css';
 
 interface MobileActionToolbarProps {
     selectedFiles: Inode[];
@@ -38,62 +39,20 @@ const MobileActionToolbar: React.FC<MobileActionToolbarProps> = ({
                     initial={{ y: 100, opacity: 0 }}
                     animate={{ y: 0, opacity: 1 }}
                     exit={{ y: 100, opacity: 0 }}
-                    style={{
-                        position: 'fixed',
-                        bottom: '24px',
-                        left: 0,
-                        right: 0,
-                        margin: '0 auto',
-                        maxWidth: '95%',
-                        width: 'fit-content',
-                        zIndex: 'var(--z-floating-toolbar)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center'
-                    }}
+                    className={styles.dock}
                 >
                     <div
-                        className="glass"
-                        style={{
-                            width: '100%',
-                            background: 'var(--panel-strong)',
-                            backdropFilter: 'blur(20px)',
-                            border: '1px solid var(--border-strong)',
-                            borderRadius: 'var(--radius-5)',
-                            padding: 'var(--space-4) var(--space-6)',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 'var(--space-6)',
-                            boxShadow: 'var(--shadow-lg)'
-                        }}
+                        className={`glass ${styles.actionBar}`}
                     >
                         {selectedFiles.length > 1 && (
-                            <div style={{
-                                paddingRight: 'var(--space-5)',
-                                borderRight: '1px solid var(--border-color)',
-                                fontSize: 'var(--text-2)',
-                                fontWeight: 'var(--weight-bold)',
-                                color: 'var(--accent-primary)',
-                                display: 'flex',
-                                alignItems: 'center',
-                                height: '24px'
-                            }}>
+                            <div className={styles.selectionCount}>
                                 {selectedFiles.length}
                             </div>
                         )}
 
                         <button
                             onClick={() => onMove(selectedFiles)}
-                            style={{
-                                background: 'transparent',
-                                border: 'none',
-                                color: 'var(--text-primary)',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                padding: 'var(--space-3)',
-                                cursor: 'pointer'
-                            }}
+                            className={styles.actionButton}
                             title={t('common.move') || 'Move'}
                         >
                             <Move size={18} />
@@ -101,16 +60,7 @@ const MobileActionToolbar: React.FC<MobileActionToolbarProps> = ({
 
                         <button
                             onClick={() => onDownload(selectedFiles)}
-                            style={{
-                                background: 'transparent',
-                                border: 'none',
-                                color: 'var(--text-primary)',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                padding: 'var(--space-3)',
-                                cursor: 'pointer'
-                            }}
+                            className={styles.actionButton}
                             title={t('common.download')}
                         >
                             <Download size={18} />
@@ -119,16 +69,7 @@ const MobileActionToolbar: React.FC<MobileActionToolbarProps> = ({
                         {isSingle && (
                             <button
                                 onClick={() => onRename(selectedFiles[0])}
-                                style={{
-                                    background: 'transparent',
-                                    border: 'none',
-                                    color: 'var(--text-primary)',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    padding: 'var(--space-3)',
-                                    cursor: 'pointer'
-                                }}
+                                className={styles.actionButton}
                                 title={t('common.rename') || 'Rename'}
                             >
                                 <Edit2 size={18} />
@@ -137,16 +78,7 @@ const MobileActionToolbar: React.FC<MobileActionToolbarProps> = ({
 
                         <button
                             onClick={() => onDelete(selectedFiles)}
-                            style={{
-                                background: 'transparent',
-                                border: 'none',
-                                color: 'var(--danger)',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                padding: 'var(--space-3)',
-                                cursor: 'pointer'
-                            }}
+                            className={styles.deleteButton}
                             title={t('common.delete') || 'Delete'}
                         >
                             <Trash2 size={18} />
@@ -155,16 +87,7 @@ const MobileActionToolbar: React.FC<MobileActionToolbarProps> = ({
                         {isSingle && allowSharing && (
                             <button
                                 onClick={() => onShare(selectedFiles[0])}
-                                style={{
-                                    background: 'transparent',
-                                    border: 'none',
-                                    color: 'var(--text-primary)',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    padding: 'var(--space-3)',
-                                    cursor: 'pointer'
-                                }}
+                                className={styles.actionButton}
                                 title={t('common.share') || 'Share'}
                             >
                                 <Share2 size={18} />
@@ -174,36 +97,17 @@ const MobileActionToolbar: React.FC<MobileActionToolbarProps> = ({
                         {isSingle && (
                             <button
                                 onClick={() => onInfo(selectedFiles[0])}
-                                style={{
-                                    background: 'transparent',
-                                    border: 'none',
-                                    color: 'var(--accent-primary)',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    padding: 'var(--space-3)',
-                                    cursor: 'pointer'
-                                }}
+                                className={styles.infoButton}
                                 title={t('sidebar.infoTitle') || 'Info'}
                             >
                                 <Info size={18} />
                             </button>
                         )}
 
-                        <div style={{ marginLeft: 'var(--space-2)', paddingLeft: 'var(--space-5)', borderLeft: '1px solid var(--border-color)', height: '24px', display: 'flex', alignItems: 'center' }}>
+                        <div className={styles.closeSection}>
                             <button
                                 onClick={onClose}
-                                style={{
-                                    background: 'var(--surface-hover)',
-                                    border: 'none',
-                                    color: 'var(--text-muted)',
-                                    padding: 'var(--space-3)',
-                                    borderRadius: '50%',
-                                    cursor: 'pointer',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center'
-                                }}
+                                className={styles.closeButton}
                             >
                                 <X size={14} />
                             </button>

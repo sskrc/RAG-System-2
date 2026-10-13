@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { isWebmAudioOnly } from '../../../utils/fileUtils';
 import { getCapabilities, type Capabilities } from '../../../services/ConversionService';
 import type { Inode } from '../../../types';
+import styles from './ConversionModal.module.css';
 
 type ConversionTarget = Pick<Inode, 'id' | 'name' | 'file_uuid' | 'kind'>;
 
@@ -115,32 +116,27 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, file
             {isOpen && (
                 <>
                     <div
-                        className="modal-backdrop modal-backdrop--center"
-                        style={{ zIndex: 'var(--z-overlay)' }}
+                        className={`modal-backdrop modal-backdrop--center ${styles.overlay}`}
                         onClick={onClose}
                     >
                         <motion.div
                             initial={{ opacity: 0, scale: 0.95, y: 20 }}
                             animate={{ opacity: 1, scale: 1, y: 0 }}
                             exit={{ opacity: 0, scale: 0.95, y: 20 }}
-                            className="modal-sheet"
-                            style={{
-                                width: '500px',
-                                pointerEvents: 'auto'
-                            }}
+                            className={`modal-sheet ${styles.dialog}`}
                             onClick={e => e.stopPropagation()}
                         >
-                            <div style={{ padding: 'var(--space-7) var(--space-8)', borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                <h3 style={{ margin: 0, color: 'var(--text-primary)', fontSize: 'var(--text-4)' }}>{t('conversion.title')}</h3>
-                                <button onClick={onClose} style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer' }}><X size={20} /></button>
+                            <div className={styles.header}>
+                                <h3 className={styles.title}>{t('conversion.title')}</h3>
+                                <button onClick={onClose} className={styles.closeButton}><X size={20} /></button>
                             </div>
 
-                            <div style={{ padding: 'var(--space-8)' }}>
-                                <div style={{ marginBottom: 'var(--space-7)', color: 'var(--text-secondary)', fontSize: 'var(--text-3)' }}>
+                            <div className={styles.body}>
+                                <div className={styles.fileSummary}>
                                     {t('conversion.convertingCount', { count: files.length })}
-                                    <div style={{ marginTop: 'var(--space-4)', maxHeight: '100px', overflowY: 'auto', background: 'var(--bar-sunken)', padding: 'var(--space-4)', borderRadius: 'var(--radius-2)' }}>
+                                    <div className={styles.fileList}>
                                         {files.map(f => (
-                                            <div key={f.id} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginBottom: 'var(--space-2)' }}>
+                                            <div key={f.id} className={styles.fileItem}>
                                                 <FileVideo size={14} /> {f.name}
                                             </div>
                                         ))}
@@ -148,26 +144,23 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, file
                                 </div>
 
                                 {error ? (
-                                    <div style={{ padding: 'var(--space-5)', background: 'var(--danger-soft)', color: 'var(--danger)', borderRadius: 'var(--radius-2)', display: 'flex', gap: 'var(--space-4)', fontSize: 'var(--text-3)' }}>
+                                    <div className={styles.errorBanner}>
                                         <AlertTriangle size={16} /> {error}
                                     </div>
                                 ) : (
                                     <>
-                                        <div style={{ marginBottom: 'var(--space-6)' }}>
+                                        <div className={styles.field}>
                                             <label className="ui-field-label">{t('conversion.targetFormat')}</label>
-                                            <div style={{ display: 'flex', gap: 'var(--space-4)', flexWrap: 'wrap' }}>
+                                            <div className={styles.formatOptions}>
                                                 {mediaType && capabilities?.formats[mediaType]?.map((fmt: string) => (
                                                     <button
                                                         key={fmt}
                                                         onClick={() => setTargetFormat(fmt)}
+                                                        className={styles.formatButton}
                                                         style={{
-                                                            padding: 'var(--space-4) var(--space-6)',
                                                             borderRadius: 'var(--radius-2)',
                                                             border: `1px solid ${targetFormat === fmt ? 'var(--accent-primary)' : 'var(--border-color)'}`,
-                                                            background: targetFormat === fmt ? 'var(--accent-soft)' : 'var(--surface-hover)',
-                                                            color: 'var(--text-primary)',
-                                                            cursor: 'pointer',
-                                                            fontSize: 'var(--text-3)'
+                                                            background: targetFormat === fmt ? 'var(--accent-soft)' : 'var(--surface-hover)'
                                                         }}
                                                     >
                                                         {fmt.toUpperCase()}
@@ -176,19 +169,12 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, file
                                             </div>
                                         </div>
 
-                                        <div style={{ marginBottom: 'var(--space-6)' }}>
+                                        <div className={styles.field}>
                                             <label className="ui-field-label">{t('conversion.quality')}</label>
                                             <select
                                                 value={quality}
                                                 onChange={(e) => setQuality(e.target.value)}
-                                                style={{
-                                                    width: '100%',
-                                                    padding: 'var(--space-4)',
-                                                    borderRadius: 'var(--radius-2)',
-                                                    background: 'var(--bg-elevated)',
-                                                    border: '1px solid var(--border-color)',
-                                                    color: 'var(--text-primary)'
-                                                }}
+                                                className={styles.qualitySelect}
                                             >
                                                 {QUALITY_OPTIONS.map(opt => (
                                                     <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -200,21 +186,19 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, file
                                 )}
                             </div>
 
-                            <div style={{ padding: 'var(--space-7) var(--space-8)', borderTop: '1px solid var(--border-color)', display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-5)' }}>
-                                <button onClick={onClose} className="ui-secondary-action" style={{ padding: 'var(--space-4) var(--space-6)', borderRadius: 'var(--radius-1)' }}>{t('conversion.buttons.cancel')}</button>
+                            <div className={styles.footer}>
+                                <button onClick={onClose} className={`ui-secondary-action ${styles.cancelButton}`}>{t('conversion.buttons.cancel')}</button>
                                 <button
                                     onClick={() => handleStart(false)}
                                     disabled={!!error}
-                                    className="ui-secondary-action"
-                                    style={{ padding: 'var(--space-4) var(--space-6)', borderRadius: 'var(--radius-1)' }}
+                                    className={`ui-secondary-action ${styles.downloadButton}`}
                                 >
                                     {t('conversion.buttons.download')}
                                 </button>
                                 <button
                                     onClick={() => handleStart(true)}
                                     disabled={!!error}
-                                    className="ui-primary-action"
-                                    style={{ borderRadius: 'var(--radius-1)' }}
+                                    className={`ui-primary-action ${styles.saveButton}`}
                                 >
                                     {t('conversion.buttons.save')} <Play size={14} />
                                 </button>

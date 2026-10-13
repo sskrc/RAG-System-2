@@ -1,0 +1,8 @@
+.folderIcon {
+  color: var(--accent-primary);
+}
+
+.vocalSynthIcon {
+  object-fit: contain;
+  border-radius: var(--radius-1);
+}

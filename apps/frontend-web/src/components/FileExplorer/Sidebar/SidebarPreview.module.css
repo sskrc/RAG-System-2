@@ -1,0 +1,211 @@
+.header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin-bottom: var(--space-5);
+}
+
+.title {
+  font-size: var(--text-3);
+  font-weight: var(--weight-semibold);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.previewWell {
+  padding: var(--space-5);
+  /* The well frames the file's own pixels (photo, video, 3D, */
+  /* map), so its floor is the fixed media ground rather than a */
+  /* theme surface -- and everything drawn inside it therefore */
+  /* uses the on-media family, not --text-*. */
+  background: var(--media-ground);
+  max-height: 400px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+}
+
+.xbmFrame {
+  width: 100%;
+  height: 220px;
+  border-radius: var(--radius-2);
+  overflow: hidden;
+}
+
+.ddsFrame {
+  width: 100%;
+  height: 260px;
+  border-radius: var(--radius-2);
+  overflow: hidden;
+}
+
+.tgaFrame {
+  width: 100%;
+  height: 260px;
+  border-radius: var(--radius-2);
+  overflow: hidden;
+}
+
+.image {
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--radius-1);
+}
+
+.imageThumbnailFrame {
+  width: 100%;
+  aspect-ratio: 1/1;
+  background: var(--media-ground);
+  border-radius: var(--radius-1);
+  overflow: hidden;
+}
+
+.modelFrame {
+  width: 100%;
+  height: 300px;
+  border-radius: var(--radius-2);
+  overflow: hidden;
+}
+
+.gcodeFrame {
+  width: 100%;
+  height: 300px;
+  border-radius: var(--radius-2);
+  overflow: hidden;
+}
+
+.audioPlayerFrame {
+  width: 100%;
+  border-radius: var(--radius-2);
+  overflow: hidden;
+}
+
+.handoffAudio {
+  display: none;
+}
+
+.videoContainer {
+  width: 100%;
+  position: relative;
+}
+
+.video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16/9;
+  border-radius: var(--radius-1);
+}
+
+.videoCover {
+  width: 100%;
+  aspect-ratio: 16/9;
+  border-radius: var(--radius-2);
+  overflow: hidden;
+  position: relative;
+  cursor: pointer;
+  background: var(--media-ground);
+}
+
+.posterLayer {
+  position: absolute;
+  inset: 0;
+  transition: opacity var(--duration-base) var(--ease-standard);
+}
+
+.posterBlank {
+  width: 100%;
+  height: 100%;
+  background: var(--media-ground);
+}
+
+.playOverlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background var(--duration-base);
+}
+
+.playButton {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  color: var(--on-media-text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: var(--shadow-md);
+}
+
+.playIcon {
+  margin-left: var(--space-1);
+}
+
+.urlFrame {
+  width: 100%;
+}
+
+.comicFrame {
+  width: 100%;
+  height: 320px;
+  border-radius: var(--radius-2);
+  overflow: hidden;
+}
+
+.embeddedFrame {
+  width: 100%;
+  height: 260px;
+  border-radius: var(--radius-2);
+  overflow: hidden;
+}
+
+.epubFrame {
+  width: 100%;
+  height: 360px;
+  border-radius: var(--radius-2);
+  overflow: hidden;
+}
+
+.x3dFrame {
+  width: 100%;
+  height: 200px;
+}
+
+.mapFrame {
+  width: 100%;
+  height: 320px;
+  border-radius: var(--radius-2);
+  overflow: hidden;
+}
+
+.textPreview {
+  width: 100%;
+  font-size: var(--text-2);
+  font-family: monospace;
+  line-height: var(--leading-normal);
+  color: var(--on-media-text);
+  white-space: pre-wrap;
+  max-height: 200px;
+  overflow-y: auto;
+  user-select: text;
+}
+
+.audioThumbnailFrame {
+  width: 100%;
+  aspect-ratio: 1/1;
+  border-radius: var(--radius-2);
+  overflow: hidden;
+  background: var(--media-ground);
+}
+
+.videoThumbnailFrame {
+  width: 100%;
+  aspect-ratio: 1/1;
+  border-radius: var(--radius-2);
+  overflow: hidden;
+  background: var(--media-ground);
+}

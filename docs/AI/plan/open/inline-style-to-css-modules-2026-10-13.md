@@ -57,7 +57,7 @@
 | 4 | ダッシュボードの残り・設定・管理 (`Dashboard/`・`Settings/`・`Config/`・`LogViewer/`) | 8 ファイル | ✅ 2026-10-13 |
 | 5 | 写真 (`Photos/`) | 16 ファイル | ✅ 2026-10-13 |
 | 6 | チャット (`AIChat/`) | 5 ファイル | ✅ 2026-10-13 |
-| 7 | エクスプローラ本体 (`FileExplorer/` のビューア以外: `Sidebar/`・`Modals/`・`Components/`・`MediaInfoSheet`・`FullPreviewOverlay` など) | 約 35 ファイル | |
+| 7 | エクスプローラ本体 (`FileExplorer/` のビューア以外: `Sidebar/`・`Modals/`・`Components/`・`MediaInfoSheet`・`FullPreviewOverlay` など) | 29 ファイル | ✅ 2026-10-13 |
 | 8 | ビューア (`FileExplorer/Viewers/`) | 約 70 ファイル | |
 | 9 | 残り (`common/`・`shortcuts/`・`Markdown/`・アプリの枠など) | 約 20 ファイル | |
 | 10 | 文字列 2 つの三項 (477) を状態のクラスに | 約 100 ファイル | |
@@ -161,6 +161,21 @@
   - 提示されたファイル、添付、入力欄の添付
   - 流れている途中の 2 状態、スマホの幅
 - 前からあった `chat` の撮影は、模擬の形が違っていてエラー画面を撮っていたので外した。
+
+### 段 7. エクスプローラ本体
+
+**✅ 2026-10-13**。
+
+- `FileExplorer/` のビューア以外の 29 ファイルを移した。対象は一覧・格子・パンくず・ツールバー・メニュー・詳細欄・共有と公開と ACL の欄・モーダル 11 種・全画面プレビューの枠・メディア情報のシート・拡大画像。721 要素・3,131 宣言を 621 クラスにした。名前の例: `draftNameInput`・`shareRow`・`saveAndCloseButton`・`ocrRegion`・`touchDragGhost`。
+- 道具は、`className` が同じファイルの文字列の `const` を指すとき (`className={cardClassName}`) も足し込めるようにした。
+- `verify.cjs` の差は 0 だった。`pnpm test`・`tsc`・`eslint` も通った。
+- 実画面は 34 画面で比べた (`snap/mocks/explorer.mjs`)。比べた状態は次のとおり。どれも 2 テーマで差は 0 だった。
+  - 一覧・メニュー・格子と下書き・複数選択・空のフォルダ・右クリックのメニュー
+  - 詳細欄 (写真・読み込み中・動画・公開・フォルダ)
+  - 名前の変更の衝突・移動・共有・公開・ACL・衝突・変換・高解像度化・AI インデックス・Utaformatix・閉じる確認
+  - プレビューのメディア情報・OCR
+  - スマホの複数選択・並べ替え・詳細・スワイプ・ドラッグ
+- 撮影の台本を作る途中で、`Sidebar/SidebarPreview.tsx` がどこからも読まれていないことを確かめた (前から分かっていたこと)。サイドバーの外の `PublishSection` も、公開のモーダルからしか描かれない。
 
 ### 段 3 以降の 1 段の手順
 

@@ -1,0 +1,113 @@
+.overlay {
+  z-index: var(--z-overlay);
+}
+
+.dialog {
+  width: 500px;
+  pointer-events: auto;
+}
+
+.header {
+  padding: var(--space-7) var(--space-8);
+  border-bottom: 1px solid var(--border-color);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.title {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--text-4);
+}
+
+.closeButton {
+  background: none;
+  border: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.body {
+  padding: var(--space-8);
+}
+
+.fileSummary {
+  margin-bottom: var(--space-7);
+  color: var(--text-secondary);
+  font-size: var(--text-3);
+}
+
+.fileList {
+  margin-top: var(--space-4);
+  max-height: 100px;
+  overflow-y: auto;
+  background: var(--bar-sunken);
+  padding: var(--space-4);
+  border-radius: var(--radius-2);
+}
+
+.fileItem {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin-bottom: var(--space-2);
+}
+
+.errorBanner {
+  padding: var(--space-5);
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-radius: var(--radius-2);
+  display: flex;
+  gap: var(--space-4);
+  font-size: var(--text-3);
+}
+
+.field {
+  margin-bottom: var(--space-6);
+}
+
+.formatOptions {
+  display: flex;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}
+
+.formatButton {
+  padding: var(--space-4) var(--space-6);
+  color: var(--text-primary);
+  cursor: pointer;
+  font-size: var(--text-3);
+}
+
+.qualitySelect {
+  width: 100%;
+  padding: var(--space-4);
+  border-radius: var(--radius-2);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-color);
+  color: var(--text-primary);
+}
+
+.footer {
+  padding: var(--space-7) var(--space-8);
+  border-top: 1px solid var(--border-color);
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-5);
+}
+
+.cancelButton {
+  padding: var(--space-4) var(--space-6);
+  border-radius: var(--radius-1);
+}
+
+.downloadButton {
+  padding: var(--space-4) var(--space-6);
+  border-radius: var(--radius-1);
+}
+
+.saveButton {
+  border-radius: var(--radius-1);
+}

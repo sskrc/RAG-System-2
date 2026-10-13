@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { Inode } from '../../../types';
 import PublishDeleteConfirmModal from '../Modals/PublishDeleteConfirmModal';
+import styles from './PublishSection.module.css';
 
 interface PublishSectionProps {
     file: Inode;
@@ -144,7 +145,7 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
 
     if (isModal) {
         return (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+            <div className={styles.modalRoot}>
                 <AnimatePresence mode="wait">
                     {lastCreatedSlug ? (
                         <motion.div
@@ -152,56 +153,33 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                             initial={{ opacity: 0, scale: 0.95 }}
                             animate={{ opacity: 1, scale: 1 }}
                             exit={{ opacity: 0, scale: 0.95 }}
-                            style={{
-                                background: 'var(--success-soft)',
-                                border: '1px solid var(--success-border)',
-                                borderRadius: 'var(--radius-2)',
-                                padding: 'var(--space-6)',
-                                display: 'flex',
-                                flexDirection: 'column',
-                                gap: 'var(--space-5)',
-                                alignItems: 'center'
-                            }}
+                            className={styles.successCard}
                         >
-                            <div style={{ background: 'var(--success-soft)', padding: 'var(--space-4)', borderRadius: '50%', color: 'var(--success)' }}>
+                            <div className={styles.successIcon}>
                                 <Check size={20} />
                             </div>
-                            <div style={{ textAlign: 'center' }}>
-                                <p style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)', color: 'var(--text-primary)', marginBottom: 'var(--space-2)' }}>
+                            <div className={styles.successText}>
+                                <p className={styles.successTitle}>
                                     {t('publish.created')}
                                 </p>
-                                <p style={{ fontSize: 'var(--text-2)', color: 'var(--text-secondary)' }}>
+                                <p className={styles.successMessage}>
                                     {t('publish.readyToShare')}
                                 </p>
                             </div>
-                            <div style={{
-                                width: '100%',
-                                display: 'flex',
-                                alignItems: 'center',
-                                background: 'var(--bar-sunken)',
-                                border: '1px solid var(--border-color)',
-                                borderRadius: 'var(--radius-1)',
-                                overflow: 'hidden'
-                            }}>
-                                <span className="ui-text-ellipsis" style={{ flex: 1, padding: 'var(--space-4) var(--space-5)', fontSize: 'var(--text-2)', fontFamily: '"JetBrains Mono", monospace', color: 'var(--text-primary)' }}>
+                            <div className={styles.urlBar}>
+                                <span className={`ui-text-ellipsis ${styles.urlText}`}>
                                     {publishedPageUrl(lastCreatedSlug)}
                                 </span>
                                 <button
                                     onClick={() => void copyUrl(lastCreatedSlug)}
+                                    className={styles.copyButton}
                                     style={{
                                         background: copying === lastCreatedSlug ? 'var(--success-solid)' : 'var(--surface-hover)',
-                                        border: 'none',
-                                        color: copying === lastCreatedSlug ? 'var(--on-solid)' : 'var(--text-primary)',
-                                        padding: 'var(--space-4) var(--space-5)',
-                                        cursor: 'pointer',
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        gap: 'var(--space-3)',
-                                        transition: 'all var(--duration-base)'
+                                        color: copying === lastCreatedSlug ? 'var(--on-solid)' : 'var(--text-primary)'
                                     }}
                                 >
                                     {copying === lastCreatedSlug ? <Check size={14} /> : <Copy size={14} />}
-                                    <span style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)' }}>
+                                    <span className={styles.copyLabel}>
                                         {copying === lastCreatedSlug ? (t('common.copied') || 'Copied!') : (t('common.copy') || 'Copy')}
                                     </span>
                                 </button>
@@ -209,18 +187,7 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                                     href={publishedPagePath(lastCreatedSlug)}
                                     target="_blank"
                                     rel="noreferrer"
-                                    style={{
-                                        background: 'var(--surface-hover)',
-                                        borderLeft: '1px solid var(--border-color)',
-                                        color: 'var(--text-primary)',
-                                        padding: 'var(--space-4)',
-                                        cursor: 'pointer',
-                                        display: 'inline-flex',
-                                        alignItems: 'center',
-                                        justifyContent: 'center',
-                                        transition: 'all var(--duration-base)',
-                                        textDecoration: 'none'
-                                    }}
+                                    className={styles.openLink}
                                     title={String(t('common.open') || 'Open')}
                                 >
                                     <ExternalLink size={14} />
@@ -233,30 +200,28 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                             initial={{ opacity: 0, y: 4 }}
                             animate={{ opacity: 1, y: 0 }}
                             exit={{ opacity: 0, y: 4 }}
-                            style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}
+                            className={styles.modalForm}
                         >
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', width: '100%' }}>
+                            <div className={styles.modalSlugRow}>
                                 <input
                                     value={slug}
                                     onChange={(e) => setSlug(e.target.value)}
                                     placeholder="slug"
-                                    className="glass-input"
-                                    style={{ flex: 1, padding: 'var(--space-4)', fontSize: 'var(--text-2)' }}
+                                    className={`glass-input ${styles.slugInput}`}
                                 />
                                 <button
                                     onClick={handlePublish}
                                     disabled={creating}
-                                    className="ui-primary-action"
-                                    style={{ padding: 'var(--space-4)', fontSize: 'var(--text-2)', gap: 'var(--space-3)' }}
+                                    className={`ui-primary-action ${styles.publishButton}`}
                                 >
                                     {creating ? (t('common.processing') || 'Processing...') : t('publish.publishAction')}
                                 </button>
                             </div>
 
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', width: '100%' }}>
-                                <LockIcon size={14} style={{ color: 'var(--accent-primary)' }} />
-                                <span style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)' }}>{String(t('sidebar.passwordProtection') || 'Password Protection')}</span>
-                                <label className="switch" style={{ marginLeft: 'auto', transform: 'scale(0.85)', transformOrigin: 'right center' }}>
+                            <div className={styles.optionHeader}>
+                                <LockIcon size={14} className={styles.optionIcon} />
+                                <span className={styles.optionLabel}>{String(t('sidebar.passwordProtection') || 'Password Protection')}</span>
+                                <label className={`switch ${styles.passwordSwitch}`}>
                                     <input
                                         type="checkbox"
                                         checked={usePassword}
@@ -271,16 +236,15 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                                     placeholder={String(t('sidebar.optionalPassword') || 'Optional')}
                                     value={password}
                                     onChange={(e) => setPassword(e.target.value)}
-                                    className="glass-input"
-                                    style={{ fontSize: 'var(--text-3)', padding: 'var(--space-4) var(--space-5)' }}
+                                    className={`glass-input ${styles.passwordInput}`}
                                 />
                             )}
 
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', width: '100%' }}>
-                                <Calendar size={14} style={{ color: 'var(--accent-primary)' }} />
-                                <span style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)' }}>{String(t('sidebar.expiresIn') || 'Expires In')}</span>
+                            <div className={styles.optionHeader}>
+                                <Calendar size={14} className={styles.optionIcon} />
+                                <span className={styles.optionLabel}>{String(t('sidebar.expiresIn') || 'Expires In')}</span>
                             </div>
-                            <div style={{ display: 'flex', gap: 'var(--space-3)', flexWrap: 'wrap', width: '100%' }}>
+                            <div className={styles.expiryOptions}>
                                 {[
                                     { label: '24h', value: 1 },
                                     { label: `7d`, value: 7 },
@@ -304,7 +268,7 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
     }
 
     return (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+        <div className={styles.sidebarRoot}>
             <AnimatePresence mode="wait">
                 {showCreateForm ? (
                     <motion.div
@@ -312,29 +276,27 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                         initial={{ opacity: 0, height: 0 }}
                         animate={{ opacity: 1, height: 'auto' }}
                         exit={{ opacity: 0, height: 0 }}
-                        style={{ overflow: 'hidden' }}
+                        className={styles.createFormReveal}
                     >
-                        <div className="glass" style={{ padding: 'var(--space-5)', borderRadius: 'var(--radius-2)', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
+                        <div className={`glass ${styles.createForm}`}>
+                            <div className={styles.sidebarSlugRow}>
                                 <input
                                     value={slug}
                                     onChange={(e) => setSlug(e.target.value)}
                                     placeholder="slug"
-                                    className="glass-input"
-                                    style={{ flex: 1, padding: 'var(--space-4)', fontSize: 'var(--text-2)' }}
+                                    className={`glass-input ${styles.slugInput}`}
                                 />
                                 <button
                                     onClick={handlePublish}
                                     disabled={creating}
-                                    className="ui-primary-action"
-                                    style={{ padding: 'var(--space-4)', fontSize: 'var(--text-2)', gap: 'var(--space-3)' }}
+                                    className={`ui-primary-action ${styles.publishButton}`}
                                 >
                                     {creating ? (t('common.processing') || 'Processing...') : t('publish.publishAction')}
                                 </button>
                             </div>
                             {!isModal && (
-                                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                                    <button onClick={() => setShowCreateForm(false)} className="ui-secondary-action" style={{ padding: 'var(--space-3) var(--space-4)', fontSize: 'var(--text-2)' }}>
+                                <div className={styles.formActions}>
+                                    <button onClick={() => setShowCreateForm(false)} className={`ui-secondary-action ${styles.cancelButton}`}>
                                         {t('common.cancel') || 'Cancel'}
                                     </button>
                                 </div>
@@ -345,37 +307,33 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
             </AnimatePresence>
 
             {!isModal && entries.length > 0 && (
-                <div className="glass" style={{ borderRadius: 'var(--radius-2)', padding: 'var(--space-4)', display: 'flex', flexDirection: 'column', gap: 0, background: 'var(--bar-sunken)' }}>
+                <div className={`glass ${styles.publishedList}`}>
                     {entries.map((p, idx) => {
                         const slugUpper = (p.slug || '').toString().substring(0, 10).toUpperCase();
                         return (
                             <div
                                 key={p.slug}
+                                className={styles.publishedRow}
                                 style={{
-                                    display: 'grid',
-                                    gridTemplateColumns: '1fr auto',
-                                    alignItems: 'center',
-                                    padding: 'var(--space-2) 0',
-                                    borderTop: idx === 0 ? 'none' : '1px solid var(--border-color)',
-                                    gap: 'var(--space-4)'
+                                    borderTop: idx === 0 ? 'none' : '1px solid var(--border-color)'
                                 }}
                             >
-                                <div style={{ minWidth: 0 }}>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', minWidth: 0 }}>
-                                        <span className="ui-text-ellipsis" style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)', color: 'var(--text-primary)', fontFamily: '"JetBrains Mono", monospace', letterSpacing: '0.04em' }}>
+                                <div className={styles.publishedInfo}>
+                                    <div className={styles.slugLine}>
+                                        <span className={`ui-text-ellipsis ${styles.slugText}`}>
                                             {slugUpper}
                                         </span>
                                         {(p.has_password || p.expires_at) && (
-                                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)', flexShrink: 0 }}>
+                                            <span className={styles.badges}>
                                                 {p.has_password && (
-                                                    <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--space-1) var(--space-2)', borderRadius: 'var(--radius-1)', background: 'var(--accent-soft)', color: 'var(--accent-primary)', fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)' }}>
+                                                    <span className={styles.passwordBadge}>
                                                         <LockIcon size={10} />
                                                     </span>
                                                 )}
                                                 {p.expires_at && (
                                                     <span
                                                         title={formatExpiry(p.expires_at)}
-                                                        style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--space-1) var(--space-2)', borderRadius: 'var(--radius-1)', background: 'var(--surface-active)', color: 'var(--text-secondary)', fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)', gap: 'var(--space-2)' }}
+                                                        className={styles.expiryBadge}
                                                     >
                                                         <Calendar size={10} />
                                                         <span>{new Date(p.expires_at * 1000).toLocaleDateString([], { month: 'short', day: 'numeric' })}</span>
@@ -385,7 +343,7 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                                         )}
                                     </div>
                                 </div>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
+                                <div className={styles.rowActions}>
                                     <a
                                         href={publishedPagePath(p.slug)}
                                         target="_blank"

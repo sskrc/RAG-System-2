@@ -1,0 +1,67 @@
+.statusRow {
+  padding: var(--space-3) var(--space-5);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--text-2);
+}
+
+.folderRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-2);
+  cursor: pointer;
+  transition: all var(--duration-base) var(--ease-standard);
+  margin-bottom: var(--space-1);
+}
+
+.chevron {
+  display: flex;
+  align-items: center;
+  color: var(--text-muted);
+}
+
+.chevronSpacer {
+  width: 14px;
+}
+
+.folderName {
+  font-size: var(--text-3);
+}
+
+.folderTree {
+  max-height: 400px;
+  overflow-y: auto;
+  padding: var(--space-5);
+  border-radius: var(--radius-3);
+  background: var(--bar-sunken);
+  border: 1px solid var(--border-color);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.loadingNote {
+  padding: var(--space-9);
+  text-align: center;
+  color: var(--text-muted);
+  font-size: var(--text-3);
+}
+
+.rootChevron {
+  color: var(--text-muted);
+}
+
+.rootName {
+  font-size: var(--text-3);
+  font-weight: var(--weight-semibold);
+}
+
+.footerActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-5);
+  padding-top: var(--space-4);
+}

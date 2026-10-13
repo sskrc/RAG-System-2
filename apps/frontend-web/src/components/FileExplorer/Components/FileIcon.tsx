@@ -2,6 +2,7 @@ import React from 'react';
 import { File, Folder, FileCode, Terminal, FileJson, Database, FileImage, FileVideo, FileAudio, FileText, FileArchive, Binary, Gamepad2, Blocks, Box, Printer, Stethoscope, FileSpreadsheet, Presentation, Workflow, Type, Brain, Magnet, BookOpen } from 'lucide-react';
 import { isImageFile, isVideoFile, isAudioFile, isRomFile, is3DFile, isGCodeFile, isDicomFile, isDrawioFile, isMmdFile, isScratchFile, isFontFile, isModelFile, isNetpbmFile, isEpsFile, isTorrentFile, isCadFile, isEpubFile } from '../../../utils/fileUtils';
 import type { Inode } from '../../../types';
+import styles from './FileIcon.module.css';
 
 interface FileIconProps {
     file: Inode;
@@ -26,7 +27,7 @@ const UTAFORMATIX_ICON_MAP: Record<string, string> = {
 
 const FileIconInner: React.FC<FileIconProps> = ({ file, size = 18 }) => {
     if (!file?.name) return <File size={size} />;
-    if (file.kind === 'Directory') return <Folder size={size} style={{ color: 'var(--accent-primary)' }} />;
+    if (file.kind === 'Directory') return <Folder size={size} className={styles.folderIcon} />;
 
     const ext = file.name.split('.').pop()?.toLowerCase() || '';
 
@@ -38,11 +39,10 @@ const FileIconInner: React.FC<FileIconProps> = ({ file, size = 18 }) => {
             <img
                 src={`/utaformatix-icons/${UTAFORMATIX_ICON_MAP[ext]}`}
                 alt={ext}
+                className={styles.vocalSynthIcon}
                 style={{
                     width: size,
-                    height: size,
-                    objectFit: 'contain',
-                    borderRadius: 'var(--radius-1)'
+                    height: size
                 }}
             />
         );
