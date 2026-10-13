@@ -346,6 +346,12 @@ impl PhotoStore {
             }
             result.error = Some(stored);
         }
+        // Matched on a read connection, checked under the lock
+        // (face-cluster-match-outside-writer-2026-10-13.md).
+        let prematch = match result.faces.as_deref() {
+            Some(faces) => Some(prematch_face_clusters(&self.reader(), asset_id, faces)?),
+            None => None,
+        };
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
         let now = unix_now();
@@ -394,7 +400,7 @@ impl PhotoStore {
         // Only the stages that ran touch what they produce (PA-24).
         let clip_ran = result.clip_ran();
         if let Some(faces) = result.faces.as_ref() {
-            replace_asset_faces(&tx, asset_id, faces, now)?;
+            replace_asset_faces(&tx, asset_id, faces, prematch.as_ref(), now)?;
         }
 
         let status = clean_string(result.status).unwrap_or_else(|| {
@@ -1313,10 +1319,12 @@ pub(super) const ASSET_SELECT_COLUMNS: [&str; 36] = [
 /// manual work on the old ones (moves, confirmations, not-a-face) is carried
 /// over to the new ones, and every cluster that lost or gained a face is
 /// recounted. Only called when face detection actually ran (PA-24).
+/// `prematch` is [`prematch_face_clusters`] of the same `faces`.
 fn replace_asset_faces(
     tx: &rusqlite::Transaction<'_>,
     asset_id: i64,
     faces: &[PhotoIndexFaceInput],
+    prematch: Option<&FaceClusterPrematch>,
     now: i64,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let old_cluster_ids = distinct_effective_cluster_ids(tx, asset_id)?;
@@ -1337,6 +1345,7 @@ fn replace_asset_faces(
                 blob,
                 asset_id,
                 now,
+                prematch.and_then(|prematch| prematch.for_face(index)),
             )?;
             if !affected_cluster_ids.contains(&cluster_id) {
                 affected_cluster_ids.push(cluster_id);

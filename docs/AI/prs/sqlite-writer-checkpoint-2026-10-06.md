@@ -1,6 +1,6 @@
 # SQLite の書き込みを握った時間を記録し、チェックポイントを書き込みの外へ出す (2026-10-06)
 
-調査: [sqlite-writer-hold-leftovers-2026-10-13.md](../research/open/sqlite-writer-hold-leftovers-2026-10-13.md) の 4。
+調査: [sqlite-writer-hold-leftovers-2026-10-13.md](../research/done/sqlite-writer-hold-leftovers-2026-10-13.md) の 4。
 
 ## 何をしたか
 

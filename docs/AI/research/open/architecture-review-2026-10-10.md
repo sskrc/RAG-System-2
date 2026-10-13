@@ -1284,7 +1284,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
   - 主クラスタの表し方が 2 つある: `photo_people.primary_cluster_id` と `photo_person_clusters.relation='primary'` (`0001_init.sql:419,435-444`)。`repair_people_primary_clusters` (`people.rs:1051-1081`) で揃え直す。
   - `create_face_cluster` (`faces.rs:797-826`) は、最初の顔の埋め込みをクラスタに保存する。`photo_face_clusters.embedding` を更新する文はどこにも無い。統合元は `status='hidden'` になり (`:313-316`)、照合は active だけを対象にする (`:750-761`)。修正の記録 `photo_face_corrections` は書くだけで読まれない。
 - 影響: 顔の操作を 1 つ足すとき `recalculate` を呼び忘れると、管理者の画面だけ数がずれる (片方の画面しか見ないテストでは気付かない)。主クラスタは、片方の表現だけを書く変更で食い違う。手で統合・移動・分割しても次に来る顔の照合は変わらないので、同じ人の統合を何度も繰り返すことになりうる。照合の方式を変える (平均の中心や複数の代表) には、埋め込みの持ち方から変える必要がある。
-- 過去の決定: SR-63・SC-20 (0006 の持ち主ごとのクラスタ)。照合のコストがクラスタの数に比例する件は既知 (remaining.md 4) で、この件とは別。
+- 過去の決定: SR-63・SC-20 (0006 の持ち主ごとのクラスタ)。照合のコストがクラスタの数に比例する件は既知 (remaining.md 4) で、この件とは別。2026-10-13 に照合を書き込み接続の外へ出した ([face-cluster-match-outside-writer-2026-10-13.md](../../prs/face-cluster-match-outside-writer-2026-10-13.md))。照合が最初の顔の埋め込みだけを見る点は変えていない。
 
 ### AR-78 文字から人物を引く処理が 4 つある
 

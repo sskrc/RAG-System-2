@@ -734,12 +734,126 @@ pub(super) fn distinct_effective_cluster_ids(conn: &Connection, asset_id: i64) -
     cluster_ids
 }
 
+/// The clusters a face of model `?1` on a photo of owner `?2` can join, with
+/// an id in `(?3, ?4]`, oldest first: of equal scores the older cluster wins.
+const FACE_CLUSTER_CANDIDATES_SQL: &str = r#"
+    SELECT id, embedding
+    FROM photo_face_clusters
+    WHERE status = 'active'
+      AND owner_uid = ?2
+      AND (
+        embedding_model = ?1 OR (embedding_model IS NULL AND ?1 IS NULL)
+      )
+      AND embedding IS NOT NULL
+      AND id > ?3 AND id <= ?4
+    ORDER BY id
+"#;
+
+fn keep_best(best: &mut Option<(i64, f32)>, cluster_id: i64, score: Option<f32>) {
+    if let Some(score) = score {
+        if best.is_none_or(|(_, best_score)| score > best_score) {
+            *best = Some((cluster_id, score));
+        }
+    }
+}
+
+/// What one photo's faces matched among its owner's clusters, read before
+/// the write lock is taken (face-cluster-match-outside-writer-2026-10-13.md).
+/// Matching reads and compares every active cluster of the owner; under the
+/// shared write connection that held every other metadata write for as long,
+/// and grew with the clusters.
+///
+/// What was read still holds under the lock but for two things, which
+/// [`find_or_create_face_cluster`] checks: a cluster made since, and a merge
+/// that hid the best one. A cluster's embedding, model and owner are written
+/// once when it is made, a hidden cluster never comes back, and no cluster is
+/// deleted, so every cluster made after the read has an id above
+/// `seen_up_to` (a rowid is one more than the largest when it is taken, and
+/// SQLite commits one write at a time).
+#[derive(Debug, Clone)]
+pub(super) struct FaceClusterPrematch {
+    pub(super) owner: Option<i64>,
+    pub(super) seen_up_to: i64,
+    /// Per face, in the order given: the best `(cluster, score)` among the
+    /// clusters up to `seen_up_to`, `None` when none could be compared.
+    pub(super) best: Vec<Option<(i64, f32)>>,
+}
+
+impl FaceClusterPrematch {
+    pub(super) fn for_face(&self, index: usize) -> Option<PriorFaceMatch> {
+        self.best.get(index).map(|best| PriorFaceMatch {
+            owner: self.owner,
+            seen_up_to: self.seen_up_to,
+            best: *best,
+        })
+    }
+}
+
+/// One face's share of a [`FaceClusterPrematch`].
+#[derive(Debug, Clone, Copy)]
+pub(super) struct PriorFaceMatch {
+    pub(super) owner: Option<i64>,
+    pub(super) seen_up_to: i64,
+    pub(super) best: Option<(i64, f32)>,
+}
+
+/// Match `faces` of photo `asset_id` against its owner's clusters, on a read
+/// connection. Each cluster is read once for all the faces of its model.
+pub(super) fn prematch_face_clusters(
+    conn: &Connection,
+    asset_id: i64,
+    faces: &[PhotoIndexFaceInput],
+) -> rusqlite::Result<FaceClusterPrematch> {
+    // Before the scan: a cluster committed after this has a higher id
+    // whether or not the scan sees it.
+    let seen_up_to: i64 =
+        conn.query_row("SELECT COALESCE(MAX(id), 0) FROM photo_face_clusters", [], |row| row.get(0))?;
+    let owner = photo_owner_uid(conn, asset_id)?;
+    let mut best = vec![None; faces.len()];
+    let Some(owner_uid) = owner else {
+        return Ok(FaceClusterPrematch { owner, seen_up_to, best });
+    };
+    let mut models: Vec<Option<&str>> = Vec::new();
+    for face in faces.iter().filter(|face| face.embedding.is_some()) {
+        let model = face.embedding_model.as_deref();
+        if !models.contains(&model) {
+            models.push(model);
+        }
+    }
+    let mut stmt = conn.prepare(FACE_CLUSTER_CANDIDATES_SQL)?;
+    for model in models {
+        let wanted: Vec<(usize, &[f32])> = faces
+            .iter()
+            .enumerate()
+            .filter(|(_, face)| face.embedding_model.as_deref() == model)
+            .filter_map(|(index, face)| face.embedding.as_deref().map(|embedding| (index, embedding)))
+            .collect();
+        let rows = stmt.query_map(params![model, owner_uid, i64::MIN, seen_up_to], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, Vec<u8>>(1)?))
+        })?;
+        for row in rows {
+            let (cluster_id, cluster_blob) = row?;
+            let Some(cluster_embedding) = blob_to_f32_vec(&cluster_blob) else {
+                continue;
+            };
+            for &(index, embedding) in &wanted {
+                keep_best(&mut best[index], cluster_id, cosine_similarity(embedding, &cluster_embedding));
+            }
+        }
+    }
+    Ok(FaceClusterPrematch { owner, seen_up_to, best })
+}
+
+/// The cluster for one face, under the write lock. With `prior` from
+/// [`prematch_face_clusters`] only the clusters made since are read; without
+/// it, or when it no longer holds, all of the owner's.
 pub(super) fn find_or_create_face_cluster(
     conn: &Connection,
     embedding_model: Option<&str>,
     embedding_blob: &[u8],
     representative_asset_id: i64,
     now: i64,
+    prior: Option<PriorFaceMatch>,
 ) -> rusqlite::Result<i64> {
     let Some(embedding) = blob_to_f32_vec(embedding_blob) else {
         return create_face_cluster(
@@ -768,20 +882,28 @@ pub(super) fn find_or_create_face_cluster(
             now,
         );
     };
-    let mut best: Option<(i64, f32)> = None;
-    let mut stmt = conn.prepare(
-        r#"
-        SELECT id, embedding
-        FROM photo_face_clusters
-        WHERE status = 'active'
-          AND owner_uid = ?2
-          AND (
-            embedding_model = ?1 OR (embedding_model IS NULL AND ?1 IS NULL)
-          )
-          AND embedding IS NOT NULL
-        "#,
-    )?;
-    let rows = stmt.query_map(params![embedding_model, owner], |row| {
+    // The prematch stands for the clusters up to its `seen_up_to` while the
+    // photo has the owner it matched for and its best is still active.
+    let still_holds = match prior {
+        Some(prior) if prior.owner == Some(owner) => match prior.best {
+            Some((cluster_id, _)) => conn
+                .query_row(
+                    "SELECT status = 'active' FROM photo_face_clusters WHERE id = ?1",
+                    params![cluster_id],
+                    |row| row.get::<_, bool>(0),
+                )
+                .optional()?
+                .unwrap_or(false),
+            None => true,
+        },
+        _ => false,
+    };
+    let (mut best, after) = match prior {
+        Some(prior) if still_holds => (prior.best, prior.seen_up_to),
+        _ => (None, i64::MIN),
+    };
+    let mut stmt = conn.prepare(FACE_CLUSTER_CANDIDATES_SQL)?;
+    let rows = stmt.query_map(params![embedding_model, owner, after, i64::MAX], |row| {
         Ok((row.get::<_, i64>(0)?, row.get::<_, Vec<u8>>(1)?))
     })?;
     for row in rows {
@@ -789,12 +911,7 @@ pub(super) fn find_or_create_face_cluster(
         let Some(cluster_embedding) = blob_to_f32_vec(&cluster_blob) else {
             continue;
         };
-        let Some(score) = cosine_similarity(&embedding, &cluster_embedding) else {
-            continue;
-        };
-        if best.is_none_or(|(_, best_score)| score > best_score) {
-            best = Some((cluster_id, score));
-        }
+        keep_best(&mut best, cluster_id, cosine_similarity(&embedding, &cluster_embedding));
     }
 
     if let Some((cluster_id, score)) = best {

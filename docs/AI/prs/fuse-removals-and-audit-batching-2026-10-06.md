@@ -1,6 +1,6 @@
 # FUSE の unlink からブロブの削除を外し、監査ログを 1 本のスレッドでまとめて書く (2026-10-06)
 
-調査: [sqlite-writer-hold-leftovers-2026-10-13.md](../research/open/sqlite-writer-hold-leftovers-2026-10-13.md) の 4。方針: [sqlite-writer-holds-2026-10-06.md](../plan/done/sqlite-writer-holds-2026-10-06.md) の 2〜4。
+調査: [sqlite-writer-hold-leftovers-2026-10-13.md](../research/done/sqlite-writer-hold-leftovers-2026-10-13.md) の 4。方針: [sqlite-writer-holds-2026-10-06.md](../plan/done/sqlite-writer-holds-2026-10-06.md) の 2〜4。
 
 ## 何をしたか
 
