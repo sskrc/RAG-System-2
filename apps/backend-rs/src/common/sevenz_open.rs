@@ -16,6 +16,13 @@
 //!   first (encoded) header are parsed here. The size of the next header, the
 //!   size the encoded header unpacks to ([`MAX_HEADER_BYTES`]) and the memory
 //!   each of its coders asks for ([`MAX_CODER_MEMORY`]) are checked.
+//!   Then the header itself, plain or unpacked here, is read as far as its
+//!   counts: the crate allocates by what the header declares (an entry of 96 B
+//!   for each file, and as much again for the streams and folders), and bounds
+//!   a count only by the length of the header, so 32 MiB of header can ask for
+//!   3 GiB (security-review-2026-10-12.md SE-65). The entries ([`MAX_ENTRIES`])
+//!   and everything the crate allocates for the header ([`MAX_HEADER_MEMORY`])
+//!   are bounded here.
 //! - [`check_block`]: before one block of the archive is decoded (to extract
 //!   an entry), the memory its coders ask for is checked the same way.
 //!
@@ -25,7 +32,12 @@
 
 use std::io::{Read, Seek, SeekFrom};
 
-use sevenz_rust2::{Archive, Block, Password};
+use std::mem::size_of;
+
+use lzma_rust2::{Lzma2Reader, LzmaReader};
+use sevenz_rust2::{Archive, ArchiveEntry, Block, Coder as CrateCoder, Password};
+
+use super::zip_open;
 
 /// The most the next header may take in the file, and the most an encoded
 /// header may unpack to.
@@ -33,11 +45,40 @@ pub const MAX_HEADER_BYTES: u64 = 32 * 1024 * 1024;
 /// The most memory one coder may ask for: a LZMA or LZMA2 dictionary, or the
 /// model of PPMd. 7-Zip's own best compression uses a dictionary of 64 MiB.
 pub const MAX_CODER_MEMORY: u64 = 64 * 1024 * 1024;
+/// The most an encoded header may unpack to when this module cannot unpack it
+/// itself to read what it declares (a method other than LZMA, LZMA2 and copy).
+pub const MAX_UNREAD_HEADER_BYTES: u64 = 1024 * 1024;
+/// The most entries (files and directories), folders and sub-streams a 7z may
+/// declare: the same as a zip ([`zip_open::MAX_ENTRIES`]).
+pub const MAX_ENTRIES: u64 = zip_open::MAX_ENTRIES;
+/// The most memory the crate may allocate for what a header declares, by the
+/// costs below. A 7z of [`MAX_ENTRIES`] files that are each a folder of their
+/// own (`-ms=off`) fits.
+pub const MAX_HEADER_MEMORY: u64 = 128 * 1024 * 1024;
+
+/// What the crate allocates for each file: its `ArchiveEntry`, its slot in
+/// the stream map, and the allocation of its name.
+const ENTRY_COST: u64 = (size_of::<ArchiveEntry>() + 16 + 32) as u64;
+/// ... for each folder (the crate calls it a block).
+const FOLDER_COST: u64 = (size_of::<Block>() + 16) as u64;
+/// ... for each coder, and the copy of it this module keeps while it reads.
+const CODER_COST: u64 = (size_of::<CrateCoder>() + 64) as u64;
+/// ... for each input or output stream of a folder (its size, its bind pair).
+const STREAM_COST: u64 = 32;
+/// ... for each sub-stream (its size, its digest, the digest it is read with).
+const SUB_STREAM_COST: u64 = 32;
+/// ... for each pack stream (its size, its digest, its offset).
+const PACK_COST: u64 = 32;
 
 const SIGNATURE: [u8; 6] = [0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C];
 const SIGNATURE_HEADER_LEN: u64 = 32;
 const ENCODED_HEADER: u8 = 0x17;
 const K_END: u8 = 0x00;
+const K_HEADER: u8 = 0x01;
+const K_ARCHIVE_PROPERTIES: u8 = 0x02;
+const K_ADDITIONAL_STREAMS_INFO: u8 = 0x03;
+const K_MAIN_STREAMS_INFO: u8 = 0x04;
+const K_FILES_INFO: u8 = 0x05;
 const K_PACK_INFO: u8 = 0x06;
 const K_UNPACK_INFO: u8 = 0x07;
 const K_SUB_STREAMS_INFO: u8 = 0x08;
@@ -45,9 +86,11 @@ const K_SIZE: u8 = 0x09;
 const K_CRC: u8 = 0x0A;
 const K_FOLDER: u8 = 0x0B;
 const K_CODERS_UNPACK_SIZE: u8 = 0x0C;
+const K_NUM_UNPACK_STREAM: u8 = 0x0D;
 /// The most coders a block may chain (the crate allows 32).
 const MAX_CODERS: u64 = 32;
 
+const METHOD_COPY: &[u8] = &[0x00];
 const METHOD_LZMA: &[u8] = &[0x03, 0x01, 0x01];
 const METHOD_LZMA2: &[u8] = &[0x21];
 const METHOD_PPMD: &[u8] = &[0x03, 0x04, 0x01];
@@ -103,13 +146,17 @@ fn check_headers<R: Read + Seek>(reader: &mut R) -> Result<(), String> {
     reader.seek(SeekFrom::Start(position)).map_err(io)?;
     let mut header = vec![0u8; next_size as usize];
     reader.read_exact(&mut header).map_err(io)?;
+    if header[0] == K_HEADER {
+        // A plain header is at most MAX_HEADER_BYTES, and the crate bounds
+        // what it declares by its length only: its counts are read here.
+        return check_declared(&header);
+    }
     if header[0] != ENCODED_HEADER {
-        // A plain header is at most MAX_HEADER_BYTES, and what the crate reads
-        // from it is bounded by its length.
+        // The crate refuses it; it says why.
         return Ok(());
     }
-    let streams = parse_streams_info(&mut Cursor::new(&header[1..]))
-        .map_err(|error| format!("the 7z's encoded header is not understood ({error}); it is not opened"))?;
+    let streams = parse_streams_info(&mut Cursor::new(&header[1..]), &mut Budget::default(), false)
+        .map_err(|error| refusal("encoded header", error))?;
     // The crate decodes the first folder of the first pack stream.
     let folder = streams.folders.first().ok_or("the 7z's encoded header names no folder")?;
     let unpack = folder.unpack_size();
@@ -121,7 +168,92 @@ fn check_headers<R: Read + Seek>(reader: &mut R) -> Result<(), String> {
     for (index, coder) in folder.coders.iter().enumerate() {
         coder_within_limit(&coder.id, &coder.properties, folder.out_size_of_coder(index))?;
     }
-    Ok(())
+    match unpack_header(reader, &streams, folder, unpack)? {
+        // The header the crate will read, as far as it declares.
+        Some(unpacked) => check_declared(&unpacked),
+        // Not unpacked here: the crate bounds what it declares by its length,
+        // so a short one cannot declare much.
+        None if unpack > MAX_UNREAD_HEADER_BYTES => Err(format!(
+            "the 7z's header unpacks to {unpack} bytes, by a method that is not read here; more than {MAX_UNREAD_HEADER_BYTES} are not opened"
+        )),
+        None => Ok(()),
+    }
+}
+
+/// The header the crate reads as `header`, for what it declares: the entries
+/// and everything the crate allocates for them ([`MAX_HEADER_MEMORY`]).
+fn check_declared(header: &[u8]) -> Result<(), String> {
+    if header.first() != Some(&K_HEADER) {
+        // The crate refuses it; it says why.
+        return Ok(());
+    }
+    parse_header(&mut Cursor::new(&header[1..]), &mut Budget::default()).map_err(|error| refusal("header", error))
+}
+
+/// Why a header the module read is not opened.
+fn refusal(what: &str, error: &str) -> String {
+    if error.starts_with("it declares") {
+        format!("the 7z's {what} {error}; it is not opened")
+    } else {
+        format!("the 7z's {what} is not understood ({error}); it is not opened")
+    }
+}
+
+/// The encoded header `folder` of `streams`, unpacked as the crate unpacks it,
+/// or `None` for a method that is not LZMA, LZMA2 or a copy.
+fn unpack_header<R: Read + Seek>(
+    reader: &mut R,
+    streams: &StreamsInfo,
+    folder: &Folder,
+    unpack: u64,
+) -> Result<Option<Vec<u8>>, String> {
+    let [coder] = folder.coders.as_slice() else {
+        return Ok(None);
+    };
+    if coder.in_streams != 1 || coder.out_streams != 1 {
+        return Ok(None);
+    }
+    let io = |error: std::io::Error| format!("the 7z's encoded header cannot be unpacked ({error}); it is not opened");
+    let pack_size = streams.first_pack_size.ok_or("the 7z's encoded header names no pack stream")?;
+    let position = SIGNATURE_HEADER_LEN
+        .checked_add(streams.pack_pos)
+        .ok_or("the 7z's encoded header is outside the file")?;
+    if ![METHOD_LZMA, METHOD_LZMA2, METHOD_COPY].contains(&coder.id.as_slice()) {
+        return Ok(None);
+    }
+    reader.seek(SeekFrom::Start(position)).map_err(io)?;
+    let input = reader.by_ref().take(pack_size);
+    // The properties were checked by coder_within_limit.
+    let mut decoder: Box<dyn Read + '_> = match coder.id.as_slice() {
+        METHOD_LZMA => {
+            let props = &coder.properties;
+            let dictionary = u32::from_le_bytes([props[1], props[2], props[3], props[4]]);
+            Box::new(LzmaReader::new_with_props(input, unpack, props[0], dictionary, None).map_err(io)?)
+        }
+        METHOD_LZMA2 => {
+            let dictionary = lzma2_dictionary(u64::from(coder.properties[0]))
+                .ok_or("a LZMA2 coder of the 7z has an invalid dictionary size")?;
+            Box::new(Lzma2Reader::new(input, dictionary as u32, None))
+        }
+        _ => Box::new(input),
+    };
+    // Only as much as the header says it unpacks to, and the buffer grows
+    // with what is really decoded.
+    let mut unpacked = Vec::new();
+    decoder.by_ref().take(unpack).read_to_end(&mut unpacked).map_err(io)?;
+    if unpacked.len() as u64 != unpack {
+        return Err("the 7z's encoded header unpacks to less than it says; it is not opened".to_string());
+    }
+    Ok(Some(unpacked))
+}
+
+/// What a LZMA2 coder's property byte says its dictionary is.
+fn lzma2_dictionary(bits: u64) -> Option<u64> {
+    match bits {
+        0..=39 => Some((2 | (bits & 1)) << (bits / 2 + 11)),
+        40 => Some(0xFFFF_FFFF),
+        _ => None,
+    }
 }
 
 /// Whether a coder of method `id` with `properties`, unpacking `unpack_size`
@@ -141,11 +273,8 @@ fn coder_within_limit(id: &[u8], properties: &[u8], unpack_size: u64) -> Result<
             let Some(&bits) = properties.first() else {
                 return Err("a LZMA2 coder of the 7z has no dictionary size".to_string());
             };
-            let bits = u64::from(bits);
-            let dictionary = match bits {
-                0..=39 => (2 | (bits & 1)) << (bits / 2 + 11),
-                40 => 0xFFFF_FFFF,
-                _ => return Err("a LZMA2 coder of the 7z has an invalid dictionary size".to_string()),
+            let Some(dictionary) = lzma2_dictionary(u64::from(bits)) else {
+                return Err("a LZMA2 coder of the 7z has an invalid dictionary size".to_string());
             };
             ("LZMA2 dictionary", dictionary)
         }
@@ -222,21 +351,24 @@ impl<'a> Cursor<'a> {
     }
 
     /// The digests of `count` streams: which are defined, then each defined one.
-    fn digests(&mut self, count: u64) -> Parsed<()> {
+    fn digests(&mut self, count: u64) -> Parsed<Vec<bool>> {
         let all_defined = self.byte()?;
-        let defined = if all_defined != 0 {
-            count
+        let defined: Vec<bool> = if all_defined != 0 {
+            vec![true; usize::try_from(count).map_err(|_| "a count is too large")?]
         } else {
             let bits = self.take(count.div_ceil(8))?;
-            bits.iter().map(|byte| u64::from(byte.count_ones())).sum::<u64>().min(count)
+            (0..count as usize).map(|index| bits[index / 8] & (0x80 >> (index % 8)) != 0).collect()
         };
-        self.take(defined.checked_mul(4).ok_or("a count is too large")?).map(|_| ())
+        let present = defined.iter().filter(|defined| **defined).count() as u64;
+        self.take(present.checked_mul(4).ok_or("a count is too large")?)?;
+        Ok(defined)
     }
 }
 
 struct Coder {
     id: Vec<u8>,
     properties: Vec<u8>,
+    in_streams: u64,
     out_streams: u64,
 }
 
@@ -244,6 +376,8 @@ struct Folder {
     coders: Vec<Coder>,
     bound_out_streams: Vec<u64>,
     unpack_sizes: Vec<u64>,
+    /// Whether the folder's digest is defined.
+    has_crc: bool,
 }
 
 impl Folder {
@@ -265,25 +399,85 @@ impl Folder {
 
 struct StreamsInfo {
     folders: Vec<Folder>,
+    /// Where the pack streams begin, after the signature header.
+    pack_pos: u64,
+    first_pack_size: Option<u64>,
 }
 
-fn parse_streams_info(cursor: &mut Cursor<'_>) -> Parsed<StreamsInfo> {
-    let mut folders = Vec::new();
+/// What the crate allocates for a header, counted as the header is read: a
+/// count is charged before the things it counts are read.
+#[derive(Default)]
+struct Budget {
+    used: u64,
+}
+
+impl Budget {
+    fn charge(&mut self, cost: u64, count: u64) -> Parsed<()> {
+        self.used = self.used.saturating_add(cost.saturating_mul(count));
+        if self.used > MAX_HEADER_MEMORY {
+            return Err("it declares more than a 7z may ask the crate to allocate");
+        }
+        Ok(())
+    }
+}
+
+/// A header (after its first byte), as far as the entries: the streams info
+/// and the number of files. The crate reads these in this order.
+fn parse_header(cursor: &mut Cursor<'_>, budget: &mut Budget) -> Parsed<()> {
+    let mut id = cursor.byte()?;
+    if id == K_ARCHIVE_PROPERTIES {
+        loop {
+            if cursor.byte()? == K_END {
+                break;
+            }
+            let size = cursor.number()?;
+            cursor.take(size)?;
+        }
+        id = cursor.byte()?;
+    }
+    if id == K_ADDITIONAL_STREAMS_INFO {
+        return Err("additional streams");
+    }
+    if id == K_MAIN_STREAMS_INFO {
+        parse_streams_info(cursor, budget, true)?;
+        id = cursor.byte()?;
+    }
+    if id == K_FILES_INFO {
+        let files = cursor.number()?;
+        if files > MAX_ENTRIES {
+            return Err("it declares more entries than are opened");
+        }
+        budget.charge(ENTRY_COST, files)?;
+    }
+    Ok(())
+}
+
+/// A StreamsInfo. The one of an encoded header has no sub-streams: it is
+/// written by 7-Zip without, and the crate would read them but this does
+/// not, so such a header is not opened. The one of the header has.
+fn parse_streams_info(cursor: &mut Cursor<'_>, budget: &mut Budget, sub_streams: bool) -> Parsed<StreamsInfo> {
+    let mut info = StreamsInfo { folders: Vec::new(), pack_pos: 0, first_pack_size: None };
     loop {
         match cursor.byte()? {
-            K_END => return Ok(StreamsInfo { folders }),
+            K_END => return Ok(info),
             K_PACK_INFO => {
-                cursor.number()?; // where the packed streams begin
+                info.pack_pos = cursor.number()?; // where the packed streams begin
                 let streams = cursor.count()?;
+                budget.charge(PACK_COST, streams)?;
                 loop {
                     match cursor.byte()? {
                         K_END => break,
                         K_SIZE => {
-                            for _ in 0..streams {
-                                cursor.number()?;
+                            for index in 0..streams {
+                                let size = cursor.number()?;
+                                if index == 0 {
+                                    info.first_pack_size = Some(size);
+                                }
                             }
                         }
-                        K_CRC => cursor.digests(streams)?,
+                        K_CRC => {
+                            cursor.digests(streams)?;
+                        }
                         _ => return Err("unknown pack info"),
                     }
                 }
@@ -293,16 +487,21 @@ fn parse_streams_info(cursor: &mut Cursor<'_>) -> Parsed<StreamsInfo> {
                     return Err("no folders");
                 }
                 let count = cursor.count()?;
+                if count > MAX_ENTRIES {
+                    return Err("it declares more folders than are opened");
+                }
+                budget.charge(FOLDER_COST, count)?;
                 if cursor.byte()? != 0 {
                     return Err("external folders");
                 }
+                info.folders.clear();
                 for _ in 0..count {
-                    folders.push(parse_folder(cursor)?);
+                    info.folders.push(parse_folder(cursor, budget)?);
                 }
                 if cursor.byte()? != K_CODERS_UNPACK_SIZE {
                     return Err("no unpack sizes");
                 }
-                for folder in &mut folders {
+                for folder in &mut info.folders {
                     let outs: u64 = folder.coders.iter().map(|coder| coder.out_streams).sum();
                     for _ in 0..outs {
                         folder.unpack_sizes.push(cursor.number()?);
@@ -311,11 +510,17 @@ fn parse_streams_info(cursor: &mut Cursor<'_>) -> Parsed<StreamsInfo> {
                 loop {
                     match cursor.byte()? {
                         K_END => break,
-                        K_CRC => cursor.digests(count)?,
+                        K_CRC => {
+                            let defined = cursor.digests(count)?;
+                            for (folder, defined) in info.folders.iter_mut().zip(defined) {
+                                folder.has_crc = defined;
+                            }
+                        }
                         _ => return Err("unknown unpack info"),
                     }
                 }
             }
+            K_SUB_STREAMS_INFO if sub_streams => parse_sub_streams_info(cursor, budget, &info.folders)?,
             // An encoded header written by 7-Zip has none; the crate would
             // read it, this does not, so it is not opened.
             K_SUB_STREAMS_INFO => return Err("sub-streams in an encoded header"),
@@ -324,11 +529,55 @@ fn parse_streams_info(cursor: &mut Cursor<'_>) -> Parsed<StreamsInfo> {
     }
 }
 
-fn parse_folder(cursor: &mut Cursor<'_>) -> Parsed<Folder> {
+/// The sub-streams of `folders`: how many each has, their sizes and digests.
+fn parse_sub_streams_info(cursor: &mut Cursor<'_>, budget: &mut Budget, folders: &[Folder]) -> Parsed<()> {
+    let mut per_folder = vec![1u64; folders.len()];
+    let mut total = folders.len() as u64;
+    let mut id = cursor.byte()?;
+    if id == K_NUM_UNPACK_STREAM {
+        total = 0;
+        for streams in &mut per_folder {
+            *streams = cursor.number()?;
+            total = total.saturating_add(*streams);
+            if total > MAX_ENTRIES {
+                return Err("it declares more sub-streams than are opened");
+            }
+        }
+        id = cursor.byte()?;
+    }
+    budget.charge(SUB_STREAM_COST, total)?;
+    if id == K_SIZE {
+        for streams in &per_folder {
+            // All but the last: the last is what the folder has left.
+            for _ in 1..*streams {
+                cursor.number()?;
+            }
+        }
+        id = cursor.byte()?;
+    }
+    if id == K_CRC {
+        // The digest of a folder that has one stream is the folder's own.
+        let digests: u64 = per_folder
+            .iter()
+            .zip(folders)
+            .filter(|(streams, folder)| **streams != 1 || !folder.has_crc)
+            .map(|(streams, _)| *streams)
+            .sum();
+        cursor.digests(digests)?;
+        id = cursor.byte()?;
+    }
+    if id != K_END {
+        return Err("unknown sub-streams info");
+    }
+    Ok(())
+}
+
+fn parse_folder(cursor: &mut Cursor<'_>, budget: &mut Budget) -> Parsed<Folder> {
     let coder_count = cursor.count()?;
     if coder_count == 0 || coder_count > MAX_CODERS {
         return Err("a folder with no or too many coders");
     }
+    budget.charge(CODER_COST, coder_count)?;
     let mut coders = Vec::new();
     let (mut ins, mut outs) = (0u64, 0u64);
     for _ in 0..coder_count {
@@ -347,17 +596,19 @@ fn parse_folder(cursor: &mut Cursor<'_>) -> Parsed<Folder> {
         }
         let properties = if flags & 0x20 != 0 {
             let size = cursor.count()?;
+            budget.charge(1, size)?;
             cursor.take(size)?.to_vec()
         } else {
             Vec::new()
         };
         ins += in_streams;
         outs += out_streams;
-        coders.push(Coder { id, properties, out_streams });
+        coders.push(Coder { id, properties, in_streams, out_streams });
     }
     if outs == 0 || ins < outs - 1 {
         return Err("a folder whose streams do not fit");
     }
+    budget.charge(STREAM_COST, ins + outs)?;
     let pairs = outs - 1;
     let mut bound_out_streams = Vec::new();
     for _ in 0..pairs {
@@ -370,7 +621,7 @@ fn parse_folder(cursor: &mut Cursor<'_>) -> Parsed<Folder> {
             cursor.number()?;
         }
     }
-    Ok(Folder { coders, bound_out_streams, unpack_sizes: Vec::new() })
+    Ok(Folder { coders, bound_out_streams, unpack_sizes: Vec::new(), has_crc: false })
 }
 
 #[cfg(test)]
@@ -424,11 +675,16 @@ mod tests {
     /// An encoded header whose folder has one coder `id` with `properties`
     /// and unpacks to `unpack_size`.
     fn encoded_header(id: &[u8], properties: &[u8], unpack_size: u64) -> Vec<u8> {
+        encoded_header_of(id, properties, 10, unpack_size)
+    }
+
+    /// The same, for a packed stream of `packed_len` bytes.
+    fn encoded_header_of(id: &[u8], properties: &[u8], packed_len: u64, unpack_size: u64) -> Vec<u8> {
         let mut header = vec![ENCODED_HEADER, K_PACK_INFO];
         number(&mut header, 0);
         number(&mut header, 1);
         header.push(K_SIZE);
-        number(&mut header, 10);
+        number(&mut header, packed_len);
         header.push(K_END);
         header.extend([K_UNPACK_INFO, K_FOLDER]);
         number(&mut header, 1);
@@ -559,6 +815,189 @@ mod tests {
         for block in 0..archive.blocks.len() {
             check_block(&archive, block).unwrap();
         }
+    }
+
+    // --- What the header declares (security-review-2026-10-12.md SE-65): the
+    // crate allocates by the counts the header gives, not by its length.
+
+    const ENTRIES: u64 = crate::common::zip_open::MAX_ENTRIES;
+
+    /// `bytes` padded with zeros to `len`: the crate bounds every count by the
+    /// length of the header, so a hostile one is as long as what it declares.
+    fn padded(mut bytes: Vec<u8>, len: u64) -> Vec<u8> {
+        if (bytes.len() as u64) < len {
+            bytes.resize(len as usize, 0);
+        }
+        bytes
+    }
+
+    /// A plain header that declares `files` entries and nothing else.
+    fn header_declaring_files(files: u64) -> Vec<u8> {
+        let mut header = vec![K_HEADER, K_FILES_INFO];
+        number(&mut header, files);
+        header.push(K_END);
+        padded(header, files + 16)
+    }
+
+    /// A LZMA2 stream of stored chunks: no compression, so a header of any
+    /// size can be written without an encoder.
+    fn lzma2_stored(data: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        for (index, chunk) in data.chunks(0x10000).enumerate() {
+            out.push(if index == 0 { 0x01 } else { 0x02 });
+            out.extend(((chunk.len() - 1) as u16).to_be_bytes());
+            out.extend(chunk);
+        }
+        out.push(0x00);
+        out
+    }
+
+    /// The 7z whose header is `header`, packed as stored LZMA2.
+    fn encoded_7z(header: &[u8]) -> Vec<u8> {
+        let packed = lzma2_stored(header);
+        // LZMA2 property 16 is a dictionary of 1 MiB.
+        let encoded = encoded_header_of(METHOD_LZMA2, &[16], packed.len() as u64, header.len() as u64);
+        raw_7z(&packed, &encoded, encoded.len() as u64)
+    }
+
+    /// A plain header whose main streams info has one pack stream and
+    /// `folders` folders of one LZMA2 coder each, with `substreams` in the first.
+    fn header_declaring_folders(folders: u64, substreams: Option<u64>) -> Vec<u8> {
+        let mut header = vec![K_HEADER, K_MAIN_STREAMS_INFO, K_PACK_INFO];
+        number(&mut header, 0);
+        number(&mut header, 1);
+        header.push(K_SIZE);
+        number(&mut header, 4);
+        header.push(K_END);
+        header.extend([K_UNPACK_INFO, K_FOLDER]);
+        number(&mut header, folders);
+        header.push(0);
+        for _ in 0..folders {
+            number(&mut header, 1);
+            header.push(0x20 | METHOD_LZMA2.len() as u8);
+            header.extend(METHOD_LZMA2);
+            number(&mut header, 1);
+            header.push(16);
+        }
+        header.push(K_CODERS_UNPACK_SIZE);
+        for _ in 0..folders {
+            number(&mut header, 100);
+        }
+        header.push(K_END);
+        if let Some(count) = substreams {
+            header.extend([K_SUB_STREAMS_INFO, K_NUM_UNPACK_STREAM]);
+            number(&mut header, count);
+            for _ in 1..folders {
+                number(&mut header, 1);
+            }
+            header.push(K_END);
+        }
+        header.push(K_END);
+        padded(header, folders.max(substreams.unwrap_or(0)) + 64)
+    }
+
+    /// Why `bytes` are not opened (an opened archive would print every entry).
+    fn refusal(bytes: Vec<u8>) -> String {
+        match opened(bytes) {
+            Err(error) => error,
+            Ok(archive) => panic!("the 7z was opened, with {} entries", archive.files.len()),
+        }
+    }
+
+    fn refused_for_its_counts(bytes: Vec<u8>) {
+        let error = refusal(bytes);
+        assert!(error.contains("declares"), "{error}");
+    }
+
+    /// 96 B of ArchiveEntry for each of the files a header declares, with
+    /// nothing else read: the crate allocates them before it reads the next
+    /// property.
+    #[test]
+    fn a_plain_header_that_declares_too_many_files_is_refused() {
+        let header = header_declaring_files(ENTRIES + 1);
+        refused_for_its_counts(raw_7z(&[], &header, header.len() as u64));
+    }
+
+    /// The same inside an encoded header, which is small in the file and
+    /// large once unpacked: the module unpacks it to see the count.
+    #[test]
+    fn an_encoded_header_that_declares_too_many_files_is_refused() {
+        refused_for_its_counts(encoded_7z(&header_declaring_files(ENTRIES + 1)));
+    }
+
+    #[test]
+    fn as_many_files_as_the_limit_allows_are_left_to_the_crate() {
+        let header = header_declaring_files(ENTRIES);
+        let error = refusal(raw_7z(&[], &header, header.len() as u64));
+        assert!(!error.contains("declares"), "{error}");
+        let error = refusal(encoded_7z(&header_declaring_files(ENTRIES)));
+        assert!(!error.contains("declares"), "{error}");
+    }
+
+    #[test]
+    fn a_header_that_declares_too_many_folders_or_streams_is_refused() {
+        for (folders, streams) in [(ENTRIES + 1, None), (1, Some(ENTRIES + 1))] {
+            let header = header_declaring_folders(folders, streams);
+            let error = refusal(raw_7z(&[0; 4], &header, header.len() as u64));
+            assert!(error.contains("declares"), "{folders} folders, {streams:?} sub-streams: {error}");
+        }
+    }
+
+    /// 32 coders per folder cost the crate more than a hundred bytes each,
+    /// for one byte of header each.
+    #[test]
+    fn a_header_whose_folders_chain_many_coders_is_refused() {
+        let folders = 40_000u64;
+        let mut header = vec![K_HEADER, K_MAIN_STREAMS_INFO, K_PACK_INFO];
+        number(&mut header, 0);
+        number(&mut header, 1);
+        header.push(K_SIZE);
+        number(&mut header, 4);
+        header.push(K_END);
+        header.extend([K_UNPACK_INFO, K_FOLDER]);
+        number(&mut header, folders);
+        header.push(0);
+        for _ in 0..folders {
+            number(&mut header, 32);
+            for _ in 0..32 {
+                header.extend([0x01, 0x00]); // a coder with a 1-byte method id 0 (copy)
+            }
+            for _ in 0..31 {
+                number(&mut header, 1); // the bind pair: an input
+                number(&mut header, 0); // and an output
+            }
+        }
+        header.push(K_CODERS_UNPACK_SIZE);
+        for _ in 0..folders * 32 {
+            number(&mut header, 1);
+        }
+        header.extend([K_END, K_END, K_END]);
+        refused_for_its_counts(raw_7z(&[0; 4], &header, header.len() as u64));
+    }
+
+    /// An encoded header the module cannot unpack itself (a method other than
+    /// LZMA, LZMA2 and copy) is not believed to be small either.
+    #[test]
+    fn an_encoded_header_the_module_cannot_unpack_is_kept_small() {
+        const BCJ_X86: &[u8] = &[0x03, 0x03, 0x01, 0x03];
+        let header = encoded_header(BCJ_X86, &[], MAX_UNREAD_HEADER_BYTES + 1);
+        let error = opened(raw_7z(&[0; 10], &header, header.len() as u64)).unwrap_err();
+        assert!(error.contains("more than"), "{error}");
+        let header = encoded_header(BCJ_X86, &[], MAX_UNREAD_HEADER_BYTES);
+        let error = opened(raw_7z(&[0; 10], &header, header.len() as u64)).unwrap_err();
+        assert!(!error.contains("more than"), "{error}");
+    }
+
+    /// The limits are not tighter than the archives they leave out: a 7z of
+    /// as many files as may be opened, each in a folder of its own with a
+    /// coder and a pack stream, is within what the crate may allocate.
+    #[test]
+    fn the_most_entries_fit_in_the_memory_limit() {
+        let per_file = ENTRY_COST + FOLDER_COST + CODER_COST + 2 * STREAM_COST + SUB_STREAM_COST + PACK_COST;
+        assert!(ENTRIES * per_file <= MAX_HEADER_MEMORY, "{} > {MAX_HEADER_MEMORY}", ENTRIES * per_file);
+        // And not by much: the limit is what keeps a header's counts from
+        // asking for gigabytes.
+        assert!(MAX_HEADER_MEMORY <= 2 * ENTRIES * per_file);
     }
 
     #[test]

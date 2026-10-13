@@ -20,9 +20,9 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 | high | 0 | — |
 | medium | 1 | 確定。人物の名前の可視性、チャットの Mermaid の外部画像 |
 | low | 4 | 確定。共有とパスの漏れ、資材の参照、ビューアの解析 3 件 (EAGLE・KiCad・VCD) |
-| 要確認 | 14 | needs_validation。深刻度は付けていない |
+| 要確認 | 13 | needs_validation。深刻度は付けていない |
 
-未修正は 19 件。ほかに、反証したもの 2 件がある (末尾の節)。
+未修正は 18 件。ほかに、反証したもの 2 件がある (末尾の節)。
 
 確定は、サンドボックスで判定の式・SQL・ビューアの解析関数を動かして、起きることを観測したものだけ。
 手掛かり (needs_validation) は深刻度を付けていない。ソースでは欠陥と読めるが、決め手が手元の外 (Rust の実行・配備の設定・ブラウザ・上流の挙動) にあるもの。
@@ -187,15 +187,6 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
   - WebDAV PUT が同じ ino・同じ file_uuid のまま中身を置き換え、size だけが同じ値で残ることは Rust の実行でしか観測できない。
   - photo_manager 3.11.0 の deleteWithIds が各 Android 版で完全削除かゴミ箱か、どの版で確認ダイアログが出るか、iOS の「最近削除した項目」での保持期間は、端末とパッケージングの事実で、ここでは観測できない
   - 実際の運用で、同期先が別の利用者にもファイルの Read と Write を与える共有フォルダ (inherit の ACL・`*` の Read と Write・inherit_owner で別の利用者が持ち主) になっているかは、配備のデータに依存する
-
-### SE-65 7z の一覧・取り出しで、header が宣言するファイル数ぶんの ArchiveEntry (1 件 96 B) を件数の上限なしに確保し、32 MiB の header から約 3 GiB を root のバックエンドで使う
-
-- 領域: 可用性
-- 経路: `apps/backend-rs/src/api/shares.rs:1906` → `apps/backend-rs/src/common/sevenz_open.rs:59`
-- 根: sevenz_open が抑えるのは header のバイト数と coder のメモリだけ。
-- 決め手 (手元で確かめられなかったこと):
-  - このランでは Rust を動かせない (rustc・cargo を使えない)。
-  - この確保が共有の影響 (バックエンドの abort か OOM kill による Web・WebDAV・FUSE の停止) になるかは、実機の rag-backend.service の cgroup のメモリ上限、LXD コンテナの limits.memory、ホストの空きメモリ、vm.overcommit_memory で決まる。
 
 ### SE-66 7z の encoded header の事前検査が、coder の unpack size を crate と別の添字で読むため、LZMA 辞書の上限 (SD-2) の判定が crate の実際の確保と食い違う
 
