@@ -3,6 +3,15 @@
 
 import { UNIT_SECONDS, type Timescale, type WaveKind } from './vcdParser';
 
+/**
+ * Most bits one label formats. A label is a few dozen characters wide on
+ * screen; the low bits are the ones shown, and a longer value is marked with
+ * a leading `…` (SE-11). The parser cuts the declared width at MAX_VAR_WIDTH,
+ * but a value token can be as long as the file, so this bound is the one the
+ * work per label rests on.
+ */
+export const MAX_FORMAT_BITS = 4096;
+
 export type Radix = 'hex' | 'bin' | 'dec' | 'sdec';
 
 /** Unknown-ish states that are not z: x, u, w, -. */
@@ -14,7 +23,8 @@ const isUnknown = (ch: string) => ch === 'x' || ch === 'u' || ch === 'w' || ch =
  * leading x or z itself). Longer values keep their low `width` bits.
  */
 export function extendBits(raw: string, width: number): string {
-    let b = raw.toLowerCase();
+    // Only the low `width` bits survive, so the rest is not worth lower-casing.
+    let b = (raw.length > width && width > 0 ? raw.slice(raw.length - width) : raw).toLowerCase();
     if (/[lh]/.test(b)) b = b.replace(/l/g, '0').replace(/h/g, '1');
     if (b.length === 0) return 'x'.repeat(Math.max(1, width));
     if (b.length < width) {
@@ -29,7 +39,8 @@ export function extendBits(raw: string, width: number): string {
 /** Classification used for colouring: '0'/'1' for bits, 'x', 'z' or 'v' (valid data). */
 export function valueClass(kind: WaveKind, raw: string): '0' | '1' | 'x' | 'z' | 'v' {
     if (kind === 'real') return 'v';
-    const b = raw.toLowerCase();
+    // The colour follows what the label shows: the low MAX_FORMAT_BITS bits.
+    const b = (raw.length > MAX_FORMAT_BITS ? raw.slice(raw.length - MAX_FORMAT_BITS) : raw).toLowerCase();
     if (kind === 'bit' || b.length === 1) {
         const c = b[b.length - 1];
         if (c === '1' || c === 'h') return kind === 'bit' ? '1' : 'v';
@@ -59,22 +70,26 @@ function nibble(bits: string): string {
 }
 
 export function formatBits(raw: string, width: number, radix: Radix): string {
-    const b = extendBits(raw, width);
-    if (radix === 'bin') return b;
+    // A wider value shows its low MAX_FORMAT_BITS bits behind a `…`.
+    const cut = width > MAX_FORMAT_BITS;
+    const b = extendBits(raw, cut ? MAX_FORMAT_BITS : width);
+    const mark = cut ? '…' : '';
+    if (radix === 'bin') return mark + b;
     if (radix === 'hex') {
-        let out = '';
-        for (let end = b.length; end > 0; end -= 4) out = nibble(b.slice(Math.max(0, end - 4), end)) + out;
-        return out;
+        // Low nibble first, then one join: prepending to a string per nibble is quadratic.
+        const nibbles: string[] = [];
+        for (let end = b.length; end > 0; end -= 4) nibbles.push(nibble(b.slice(Math.max(0, end - 4), end)));
+        return mark + nibbles.reverse().join('');
     }
     // Decimal: any non-binary bit makes the whole value unknown.
     if (!/^[01]+$/.test(b)) return /^z+$/.test(b) ? 'z' : 'x';
     const signed = radix === 'sdec' && b[0] === '1';
     if (b.length <= 52) {
         const u = Number.parseInt(b, 2);
-        return String(signed ? u - 2 ** b.length : u);
+        return mark + String(signed ? u - 2 ** b.length : u);
     }
     const u = BigInt('0b' + b);
-    return (signed ? u - (1n << BigInt(b.length)) : u).toString();
+    return mark + (signed ? u - (1n << BigInt(b.length)) : u).toString();
 }
 
 export function formatReal(raw: string): string {

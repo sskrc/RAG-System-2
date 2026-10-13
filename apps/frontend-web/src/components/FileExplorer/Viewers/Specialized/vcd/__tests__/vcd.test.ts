@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { MAX_SCOPE_DEPTH, VcdError, countVars, indexAt, parseTimescale, parseVcd, valueAt, varPath, type VcdFile } from '../vcdParser';
+import { MAX_SCOPE_DEPTH, MAX_VAR_WIDTH, VcdError, countVars, indexAt, parseTimescale, parseVcd, valueAt, varPath, type VcdFile } from '../vcdParser';
 import {
-    extendBits, formatBits, formatReal, formatTime, formatTimeIn, formatValue, niceStep, pickUnit, valueClass,
+    MAX_FORMAT_BITS, extendBits, formatBits, formatReal, formatTime, formatTimeIn, formatValue, niceStep, pickUnit, valueClass,
 } from '../vcdFormat';
 import { drawWaves, segments } from '../vcdDraw';
 import { countingContext } from '../../../Common/__tests__/fakeCanvas';
@@ -308,5 +308,77 @@ describe('scope nesting (SD-85)', () => {
             cur = c;
         }
         expect(countVars(root)).toBe(200_000);
+    });
+});
+
+describe('declared bit width (SE-11)', () => {
+    /** 20 vectors of the declared width, each with a short value and a few segments. */
+    const wide = (width: number) => [
+        '$timescale 1ns $end', '$scope module m $end',
+        ...Array.from({ length: 20 }, (_, i) => `$var wire ${width} v${i} bus${i} $end`),
+        '$upscope $end', '$enddefinitions $end',
+        '#0', ...Array.from({ length: 20 }, (_, i) => `b1010 v${i}`),
+        '#10', ...Array.from({ length: 20 }, (_, i) => `b1 v${i}`),
+        '#20', ...Array.from({ length: 20 }, (_, i) => `bx v${i}`),
+        '#30', ...Array.from({ length: 20 }, (_, i) => `b11 v${i}`),
+    ].join('\n');
+
+    it('cuts a declared width at MAX_VAR_WIDTH and keeps ordinary ones', () => {
+        for (const declared of [100_000, 1_000_000, 4_000_000, 1e12]) {
+            const f = parseVcd(wide(declared));
+            expect(f.vars[0].width).toBe(MAX_VAR_WIDTH);
+            expect(f.waves.get('v0')!.width).toBe(MAX_VAR_WIDTH);
+        }
+        const normal = parseVcd(wide(1024));
+        expect(normal.vars[0].width).toBe(1024);
+        expect(parseVcd(wide(0)).vars[0].width).toBe(1);
+        expect(parseVcd(wide(MAX_VAR_WIDTH)).vars[0].width).toBe(MAX_VAR_WIDTH);
+    });
+
+    it('formats a value of a very wide signal in a bounded string and time', () => {
+        for (const radix of ['hex', 'bin', 'dec', 'sdec'] as const) {
+            const t0 = performance.now();
+            let out = '';
+            for (let i = 0; i < 20; i++) out = formatBits('1010', 4_000_000, radix);
+            expect(performance.now() - t0).toBeLessThan(500);
+            expect(out.startsWith('…')).toBe(true);
+            expect(out.length).toBeLessThanOrEqual(MAX_FORMAT_BITS + 1);
+        }
+    });
+
+    it('does not walk a long value token either', () => {
+        const long = '1'.repeat(2_000_000);
+        const t0 = performance.now();
+        const out = formatBits(long, 2_000_000, 'hex');
+        expect(performance.now() - t0).toBeLessThan(200);
+        expect(out).toBe('…' + 'f'.repeat(MAX_FORMAT_BITS / 4));
+        expect(valueClass('vec', long)).toBe('v');
+        expect(valueClass('vec', 'x' + long)).toBe('v');
+    });
+
+    it('marks what was cut and leaves a value that fits alone', () => {
+        // The low MAX_FORMAT_BITS bits are what is shown, so a short value reads as itself, zero-extended.
+        expect(formatBits('1010', 8192, 'bin')).toBe('…' + '0'.repeat(MAX_FORMAT_BITS - 4) + '1010');
+        expect(formatBits('1010', 8192, 'hex')).toBe('…' + '0'.repeat(MAX_FORMAT_BITS / 4 - 1) + 'a');
+        expect(formatBits('x1', 8192, 'hex')).toBe('…' + 'x'.repeat(MAX_FORMAT_BITS / 4 - 1) + 'X');
+        expect(formatBits('1010', MAX_FORMAT_BITS, 'bin')).toBe('0'.repeat(MAX_FORMAT_BITS - 4) + '1010');
+        expect(formatBits('1010', MAX_FORMAT_BITS, 'bin').startsWith('…')).toBe(false);
+        expect(formatBits('10100101', 8, 'hex')).toBe('a5');
+        expect(extendBits('110011', 4)).toBe('0011');
+    });
+
+    it('lets one frame of a wide-signal dump finish in a bounded time', () => {
+        const f = parseVcd(wide(1_000_000));
+        const rows = f.vars.map(v => ({ v, wave: f.waves.get(v.id)! }));
+        const { ctx, calls } = countingContext();
+        const t0 = performance.now();
+        for (const radix of ['hex', 'dec', 'bin'] as const) {
+            drawWaves(ctx, {
+                w: 1200, h: 800, t0: 0, k: 20, scrollTop: 0, rows, radix,
+                cursor: 15, selected: -1, timescale: f.timescale, endTime: 40,
+            });
+        }
+        expect(performance.now() - t0).toBeLessThan(300);
+        expect(calls.get('fillText') ?? 0).toBeGreaterThan(0);
     });
 });

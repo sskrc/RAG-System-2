@@ -12,6 +12,8 @@
 // values as one char code per change (Uint8Array), wider ones keep the bit
 // string as written.
 
+import { boundedCount } from '../../Common/parseLimits';
+
 export type WaveKind = 'bit' | 'vec' | 'real';
 
 export interface Wave {
@@ -59,6 +61,13 @@ export interface Timescale {
 
 /** Deepest `$scope` nesting kept; a design is a few dozen levels deep, at most. */
 export const MAX_SCOPE_DEPTH = 128;
+
+/**
+ * Widest `$var` kept. Real buses are at most a few thousand bits; the width a
+ * file declares is only ever a number it wrote (SE-11), so it is cut here and
+ * the formatter and the row labels never see more.
+ */
+export const MAX_VAR_WIDTH = 65_536;
 
 export interface VcdFile {
     date: string;
@@ -250,7 +259,7 @@ export class VcdParser {
                 const a = this.untilEnd();
                 if (a.length < 4) return;
                 const [type, sizeTok, id] = a;
-                const width = Math.max(1, Number.parseInt(sizeTok, 10) || 1);
+                const width = Math.max(1, boundedCount(Number.parseInt(sizeTok, 10), Infinity, MAX_VAR_WIDTH));
                 let name = a.slice(3).join(' ');
                 let range = '';
                 const b = name.indexOf('[');
