@@ -67,4 +67,23 @@ describe('importFit', () => {
         await expect(unreadable).rejects.toThrow(/could not read/);
         expect(FakeWorker.all[1].terminated).toBe(true);
     });
+
+    it('ends the worker and rejects when the buffer cannot be handed over', async () => {
+        const buffer = new ArrayBuffer(8);
+        // Already detached by an earlier import of the same buffer.
+        structuredClone(buffer, { transfer: [buffer] });
+        FakeWorker.prototype.postMessage = function postMessage(this: FakeWorker, message: unknown, transfer?: unknown[]) {
+            if (transfer) structuredClone(message, { transfer: transfer as Transferable[] });
+            this.posted.push({ message, transfer });
+        };
+        try {
+            await expect(importFit(buffer)).rejects.toThrow();
+            expect(FakeWorker.all).toHaveLength(1);
+            expect(FakeWorker.all[0].terminated).toBe(true);
+        } finally {
+            FakeWorker.prototype.postMessage = function postMessage(this: FakeWorker, message: unknown, transfer?: unknown[]) {
+                this.posted.push({ message, transfer });
+            };
+        }
+    });
 });

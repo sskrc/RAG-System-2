@@ -40,6 +40,12 @@ export function importFit(buffer: ArrayBuffer): Promise<FitDocumentData> {
         worker.onmessageerror = () => {
             done(() => reject(new Error('The FIT importer sent back data the page could not read.')));
         };
-        worker.postMessage({ id: 0, buffer } satisfies FitImportRequest, [buffer]);
+        try {
+            worker.postMessage({ id: 0, buffer } satisfies FitImportRequest, [buffer]);
+        } catch (error) {
+            // A buffer that is already detached (or cannot be transferred):
+            // the worker exists, and nothing else would end it.
+            done(() => reject(error instanceof Error ? error : new Error(String(error))));
+        }
     });
 }

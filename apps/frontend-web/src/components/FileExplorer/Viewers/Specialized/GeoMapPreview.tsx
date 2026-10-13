@@ -800,7 +800,11 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                 if (isBinarySource) {
                     let buffer: ArrayBuffer;
                     if (normalizeInitialData instanceof ArrayBuffer) {
-                        buffer = normalizeInitialData;
+                        // importFit hands its buffer to the worker, which detaches
+                        // it here; the prop is the caller's and this effect can run
+                        // again on it (a new filename, the dev double run), so a
+                        // .fit parses a copy.
+                        buffer = lower.endsWith('.fit') ? normalizeInitialData.slice(0) : normalizeInitialData;
                     } else {
                         const response = await apiFetch(resolveSourceUrl(fileUuid, shareToken));
                         buffer = await response.arrayBuffer();
