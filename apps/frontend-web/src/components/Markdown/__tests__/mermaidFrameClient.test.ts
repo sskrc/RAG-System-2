@@ -30,6 +30,7 @@ afterEach(() => {
 const startRender = async (chart: string) => {
     const result = renderMermaid(chart, { darkMode: false });
     result.catch(() => {});
+    await vi.advanceTimersByTimeAsync(0);
     const frame = frames().at(-1)!;
     const win = frame.contentWindow!;
     const post = vi.spyOn(win, 'postMessage');
@@ -100,6 +101,7 @@ describe('the Mermaid frame client', () => {
         expect(frames()).toHaveLength(0);
         const next = renderMermaid('c', {});
         next.catch(() => {});
+        await vi.advanceTimersByTimeAsync(0);
         expect(frames()).toHaveLength(1);
         expect(frames()[0]).not.toBe(frame);
     });
@@ -107,8 +109,48 @@ describe('the Mermaid frame client', () => {
     it('gives up on a frame that never says it is ready', async () => {
         const result = renderMermaid('graph TD; A-->B', {});
         const failed = expect(result).rejects.toThrow('did not start');
+        await vi.advanceTimersByTimeAsync(0);
         await vi.advanceTimersByTimeAsync(61_000);
         await failed;
         expect(frames()).toHaveLength(0);
+    });
+
+    it('counts the 30 seconds of a chart from when the frame is given it, not from when it was queued', async () => {
+        // A heavy chart takes 25 seconds, the one behind it 10: each is within its own time.
+        const first = await startRender('heavy');
+        const second = renderMermaid('light', {});
+        second.catch(() => {});
+        await vi.advanceTimersByTimeAsync(0);
+        // The frame is given one chart; the second waits in the app.
+        expect(first.post).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(25_000);
+        const id1 = (first.post.mock.calls[0][0] as { id: number }).id;
+        sayFrom(first.win, { type: MERMAID_FRAME_RESULT, id: id1, svg: '1' });
+        await expect(first.result).resolves.toBe('1');
+        await vi.advanceTimersByTimeAsync(0);
+        expect(first.post).toHaveBeenCalledTimes(2);
+        await vi.advanceTimersByTimeAsync(10_000);
+        const id2 = (first.post.mock.calls[1][0] as { id: number }).id;
+        sayFrom(first.win, { type: MERMAID_FRAME_RESULT, id: id2, svg: '2' });
+        await expect(second).resolves.toBe('2');
+        expect(frames()).toHaveLength(1);
+    });
+
+    it('throws away the frame of a chart that hangs without rejecting the charts queued behind it', async () => {
+        const first = await startRender('hangs');
+        const failed = expect(first.result).rejects.toThrow('did not respond');
+        const second = renderMermaid('behind', {});
+        await vi.advanceTimersByTimeAsync(0);
+        await vi.advanceTimersByTimeAsync(31_000);
+        await failed;
+        // The second chart gets a new frame and is drawn there.
+        const frame = frames().at(-1)!;
+        expect(frame).not.toBe(first.frame);
+        const post = vi.spyOn(frame.contentWindow!, 'postMessage');
+        sayFrom(frame.contentWindow, { type: MERMAID_FRAME_READY });
+        await vi.advanceTimersByTimeAsync(0);
+        const id = (post.mock.calls[0][0] as { id: number }).id;
+        sayFrom(frame.contentWindow, { type: MERMAID_FRAME_RESULT, id, svg: 'ok' });
+        await expect(second).resolves.toBe('ok');
     });
 });

@@ -115,12 +115,7 @@ const createFrame = (): FrameState => {
     return { element, ready, markReady: settle.markReady, failReady: settle.failReady, readyTimer };
 };
 
-/**
- * The finished SVG of `chart`, drawn with `themeVariables`. Untrusted text:
- * it is the frame's answer about a chart the reader did not write, so the
- * caller applies its image policy to it (withoutDisallowedSvgResources).
- */
-export const renderMermaid = async (chart: string, themeVariables: MermaidThemeVariables): Promise<string> => {
+const renderOne = async (chart: string, themeVariables: MermaidThemeVariables): Promise<string> => {
     if (!listening) {
         window.addEventListener('message', onMessage);
         listening = true;
@@ -140,6 +135,25 @@ export const renderMermaid = async (chart: string, themeVariables: MermaidThemeV
         // what the reader is about to see anyway.
         state.element.contentWindow?.postMessage(request, '*');
     });
+};
+
+/** The chart being drawn: the next one is posted only after it has settled. */
+let queue: Promise<unknown> = Promise.resolve();
+
+/**
+ * The finished SVG of `chart`, drawn with `themeVariables`. Untrusted text:
+ * it is the frame's answer about a chart the reader did not write, so the
+ * caller applies its image policy to it (withoutDisallowedSvgResources).
+ *
+ * One chart at a time, and the 30 seconds of RENDER_TIMEOUT_MS count from the
+ * moment the frame is given that chart. The frame draws in turn anyway, so a
+ * heavy chart would otherwise use up the time of every chart posted behind it,
+ * and the timeout that throws the frame away would reject all of them.
+ */
+export const renderMermaid = (chart: string, themeVariables: MermaidThemeVariables): Promise<string> => {
+    const run = queue.then(() => renderOne(chart, themeVariables));
+    queue = run.catch(() => {});
+    return run;
 };
 
 /** For tests: drop the frame and everything waiting on it. */

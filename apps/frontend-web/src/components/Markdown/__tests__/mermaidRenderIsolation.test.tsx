@@ -11,8 +11,13 @@ import { resetMermaidFrame } from '../mermaidFrameClient';
 // while it lays the chart out (`new Image().src = ...`, then an <image href>
 // in a scratch SVG on <body>), before the policy on the finished SVG
 // (withoutDisallowedSvgResources) runs. So the chart is not laid out in the
-// app's own window at all: this test runs the REAL mermaid, and records every
-// image URL the app's window is asked to load.
+// app's own window at all, but in a sandboxed frame (mermaidFrameClient.ts).
+// jsdom does not load a frame, so no mermaid runs in this test: it guards that
+// the chart is handed to the frame and that the app's window is asked to load
+// no image URL (the instruments below record where a browser would fetch; they
+// are what caught mermaid running in the window before the frame existed). That
+// the frame's own CSP keeps the network away from mermaid is checked as a string
+// in mermaidFrame.test.ts, and by hand in a browser.
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -80,7 +85,7 @@ describe('a Mermaid diagram that names an image', () => {
                 <GrowiMarkdownPreview content={content} normalizeMathDelimiters zoomableMedia allowImageSrc={isChatImageSrc} />,
             );
         });
-        // Long enough for the settle delay and for a real mermaid to lay out.
+        // Long enough for the settle delay and for the chart to be handed over.
         await settle(2500);
         // The chart went to the sandboxed frame, so this is not a test of
         // nothing having been drawn.

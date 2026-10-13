@@ -9,7 +9,10 @@ import GrowiMarkdownPreview from '../GrowiMarkdownPreview';
 // reference to another server.
 
 // The chart is drawn in the Mermaid frame (SE-3); this test is about what the
-// app does with the SVG the frame sends back.
+// app does with the SVG the frame sends back. The frame's own CSP (img-src
+// data: blob:) refuses this origin's images too, so a same-origin <image> is
+// not what a real frame returns now; the app's policy is kept as the second
+// layer, for an SVG that arrives some other way.
 vi.mock('../mermaidFrameClient', () => ({
     renderMermaid: async () =>
         '<svg xmlns="http://www.w3.org/2000/svg"><image href="https://t.example/x.png"/><image href="/api/fs/files/u/thumbnail"/><use href="#marker"/></svg>',

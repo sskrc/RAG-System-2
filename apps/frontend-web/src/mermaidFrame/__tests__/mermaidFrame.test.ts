@@ -11,6 +11,7 @@ import {
     parseFrameReply,
     parseRenderRequest,
 } from '../protocol';
+import { startFrame, type FrameWindow } from '../frame';
 import { renderChart, type MermaidApi } from '../render';
 
 // security-review-2026-10-12.md SE-3: the page and the messages of the frame
@@ -158,4 +159,107 @@ describe('the frame script', () => {
         expect(listen.mock.calls.filter(([type]) => type === 'message')).toEqual([]);
         expect(post).not.toHaveBeenCalled();
     }, 30000);
+});
+
+describe('the frame, started in a window of its own', () => {
+    const APP = 'https://app.example';
+    const ask = (id: number, chart = 'graph TD; A-->B') => ({
+        type: MERMAID_FRAME_RENDER,
+        id,
+        chart,
+        themeVariables: {},
+    });
+
+    /** A frame window: an opaque origin with a parent, and the listener it registered. */
+    const setup = (overrides: Partial<{ origin: string; sameParent: boolean }> = {}) => {
+        const posted: { message: unknown; target: string }[] = [];
+        const parent = { postMessage: (message: unknown, target: string) => void posted.push({ message, target }) };
+        const listeners: ((event: MessageEvent) => void)[] = [];
+        const win = {
+            origin: overrides.origin ?? 'null',
+            parent,
+            addEventListener: (_type: 'message', listener: (event: MessageEvent) => void) => void listeners.push(listener),
+        } as FrameWindow;
+        if (overrides.sameParent) (win as { parent: unknown }).parent = win;
+        const send = (data: unknown, source: unknown = parent, origin: string = APP) =>
+            listeners.forEach((listener) => listener({ data, source, origin } as unknown as MessageEvent));
+        return { win, parent, posted, listeners, send };
+    };
+    const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    it('says it is ready to its parent, at the app\'s origin and no other', () => {
+        const { win, posted } = setup();
+        const api: MermaidApi = { initialize: () => {}, render: async () => ({ svg: '<svg/>' }) };
+        expect(startFrame(win, APP, api)).toBe(true);
+        expect(posted).toEqual([{ message: { type: MERMAID_FRAME_READY }, target: APP }]);
+    });
+
+    it('stays idle when the origin is not opaque, or when it is its own parent', () => {
+        const api: MermaidApi = { initialize: vi.fn(), render: vi.fn() };
+        for (const options of [{ origin: APP }, { origin: '' }, { sameParent: true }]) {
+            const { win, posted, listeners, send } = setup(options);
+            expect(startFrame(win, APP, api)).toBe(false);
+            send(ask(1));
+            expect(listeners).toHaveLength(0);
+            expect(posted).toEqual([]);
+        }
+        expect(api.render).not.toHaveBeenCalled();
+    });
+
+    it('draws only what its parent asks from the app\'s origin', async () => {
+        const { win, posted, send } = setup();
+        const render = vi.fn(async () => ({ svg: '<svg/>' }));
+        startFrame(win, APP, { initialize: () => {}, render });
+        posted.length = 0;
+        // Another window, no source, the parent from another origin, and not a request.
+        send(ask(1), {});
+        send(ask(2), null);
+        send(ask(3), undefined, 'https://evil.example');
+        send(ask(4), undefined, 'null');
+        send({ type: MERMAID_FRAME_RENDER, id: '5', chart: 'x', themeVariables: {} });
+        send('graph TD; A-->B');
+        await settled();
+        expect(render).not.toHaveBeenCalled();
+        expect(posted).toEqual([]);
+    });
+
+    it('answers each request with its id, a result or the error', async () => {
+        const { win, posted, send } = setup();
+        const render = vi.fn(async (_id: string, chart: string) => {
+            if (chart === 'bad') throw new Error('Parse error on line 1');
+            return { svg: `<svg>${chart}</svg>` };
+        });
+        startFrame(win, APP, { initialize: () => {}, render });
+        posted.length = 0;
+        send(ask(7, 'good'));
+        send(ask(8, 'bad'));
+        await settled();
+        expect(posted).toEqual([
+            { message: { type: MERMAID_FRAME_RESULT, id: 7, svg: '<svg>good</svg>' }, target: APP },
+            { message: { type: MERMAID_FRAME_ERROR, id: 8, message: 'Parse error on line 1' }, target: APP },
+        ]);
+    });
+
+    it('draws one chart at a time, so a second request cannot change the settings under the first', async () => {
+        const { win, send } = setup();
+        const log: string[] = [];
+        let release: () => void = () => {};
+        const api: MermaidApi = {
+            initialize: () => void log.push('initialize'),
+            render: async (_id, chart) => {
+                log.push(`start ${chart}`);
+                if (chart === 'slow') await new Promise<void>((resolve) => (release = resolve));
+                log.push(`end ${chart}`);
+                return { svg: chart };
+            },
+        };
+        startFrame(win, APP, api);
+        send(ask(1, 'slow'));
+        send(ask(2, 'fast'));
+        await settled();
+        expect(log).toEqual(['initialize', 'start slow']);
+        release();
+        await settled();
+        expect(log).toEqual(['initialize', 'start slow', 'end slow', 'initialize', 'start fast', 'end fast']);
+    });
 });

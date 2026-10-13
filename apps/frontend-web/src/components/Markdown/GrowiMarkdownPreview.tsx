@@ -405,7 +405,10 @@ const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ chart, variant, zoomabl
                     // `A@{ img: "https://..." }` and a `style` line can name a
                     // URL, and the picture goes into the app's own DOM. Without
                     // a policy of the caller's (a file's preview), only this
-                    // origin, as for the file's own images (SC-67).
+                    // origin, as for the file's own images (SC-67). The frame
+                    // draws with img-src data: blob: (SE-3), so a node's image
+                    // of this origin does not get this far; the policy stays as
+                    // the second layer.
                     setSvg(withoutDisallowedSvgResources(svgText, allowImageSrc ?? isLocalImageSrc));
                     setError(null);
                 }
