@@ -19,6 +19,7 @@ import type { ImageUpscaleJob } from '../../services/ImageUpscaleService';
 import type { Message, ToolTraceItem } from './chatTypes';
 import type { ConversionJobRow } from './useConversionJobRows';
 import { alwaysAllowKey, collapsedArguments } from './operationFollowUp';
+import styles from './ToolTraceView.module.css';
 
 /** An approval card's operation, as the server sent it. */
 type PendingOperation = NonNullable<ToolTraceItem['pending_operation']>;
@@ -46,7 +47,7 @@ export const ThinkingStream: React.FC<ThinkingStreamProps> = ({ message, index, 
     if (!text.trim()) return null;
     const displayText = expanded ? text.trimEnd() : latestThinkingLine(text);
     return (
-        <div className="chat-panel"
+        <div className={`chat-panel ${styles.thinkingStream}`}
             role="button"
             tabIndex={0}
             aria-expanded={expanded}
@@ -59,26 +60,12 @@ export const ThinkingStream: React.FC<ThinkingStreamProps> = ({ message, index, 
                 }
             }}
             style={{
-                maxWidth: '100%',
-                boxSizing: 'border-box',
-                color: 'var(--text-primary)',
-                background: 'var(--surface-hover)',
-                border: '1px solid var(--border-color)',
-                borderRadius: 'var(--radius-1)',
-                padding: 'var(--space-3) var(--space-4)',
-                fontSize: 'var(--text-2)',
-                lineHeight: 'var(--leading-normal)',
-                fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-                cursor: 'pointer',
                 height: expanded ? undefined : 'calc(1.45em + 12px)',
-                minHeight: 'calc(1.45em + 12px)',
                 maxHeight: expanded ? '180px' : 'calc(1.45em + 12px)',
                 overflow: expanded ? 'auto' : 'hidden',
                 whiteSpace: expanded ? 'pre-wrap' : 'nowrap',
                 textOverflow: expanded ? undefined : 'ellipsis',
-                wordBreak: 'break-word',
                 opacity: expanded ? 0.94 : 0.72,
-                transition: 'opacity var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard)',
             }}
         >
             {displayText}
@@ -97,15 +84,15 @@ export const TodoList: React.FC<{ message: Message }> = ({ message }) => {
             <div className="chat-todo-title">
                 <ListChecks size={13} />
                 <span>{t('chat.todo.title')}</span>
-                <span style={{ color: 'var(--text-muted)', fontWeight: 'var(--weight-normal)' }}>{completed}/{todos.length}</span>
+                <span className={styles.todoCount}>{completed}/{todos.length}</span>
             </div>
             <ul className="chat-todo-list">
                 {todos.map((item) => (
                     <li key={item.id} className={`chat-todo-item is-${item.status}`}>
-                        {item.status === 'completed' ? <CircleCheck size={14} style={{ color: 'var(--success)' }} />
-                            : item.status === 'in_progress' ? (message.isStreaming ? <Loader2 size={14} className="animate-spin" style={{ color: 'var(--info)' }} /> : <CircleDot size={14} style={{ color: 'var(--info)' }} />)
-                                : item.status === 'cancelled' ? <CircleX size={14} style={{ color: 'var(--text-muted)' }} />
-                                    : <Circle size={14} style={{ color: 'var(--text-muted)' }} />}
+                        {item.status === 'completed' ? <CircleCheck size={14} className={styles.todoIconCompleted} />
+                            : item.status === 'in_progress' ? (message.isStreaming ? <Loader2 size={14} className={`animate-spin ${styles.todoIconInProgress}`} /> : <CircleDot size={14} className={styles.todoIconInProgress} />)
+                                : item.status === 'cancelled' ? <CircleX size={14} className={styles.todoIconCancelled} />
+                                    : <Circle size={14} className={styles.todoIconPending} />}
                         <span>{item.content}</span>
                     </li>
                 ))}
@@ -171,7 +158,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
         const expanded = expandedTraceThinking.has(key);
         const displayText = expanded ? text.trimEnd() : latestThinkingLine(text);
         return (
-            <div className="chat-panel"
+            <div className={`chat-panel ${styles.traceThinking}`}
                 key={`thinking-${trace.step ?? 'x'}-${traceIndex}`}
                 role="button"
                 tabIndex={0}
@@ -185,27 +172,14 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                     }
                 }}
                 style={{
-                    maxWidth: '100%',
-                    boxSizing: 'border-box',
-                    color: 'var(--text-primary)',
-                    background: 'var(--surface-hover)',
-                    border: '1px solid var(--border-color)',
-                    borderRadius: 'var(--radius-2)',
-                    padding: 'var(--space-3) var(--space-4)',
-                    fontSize: 'var(--text-2)',
-                    lineHeight: 'var(--leading-normal)',
-                    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-                    cursor: 'pointer',
                     maxHeight: expanded ? '180px' : 'calc(1.45em + 12px)',
                     overflow: expanded ? 'auto' : 'hidden',
                     whiteSpace: expanded ? 'pre-wrap' : 'nowrap',
                     textOverflow: expanded ? undefined : 'ellipsis',
-                    wordBreak: 'break-word',
                     opacity: expanded ? 0.94 : 0.72,
-                    transition: 'opacity var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard)',
                 }}
             >
-                <span style={{ color: 'var(--text-secondary)', fontWeight: 'var(--weight-bold)', marginRight: 'var(--space-4)' }}>
+                <span className={styles.traceThinkingLabel}>
                     {t('chat.thinking')}
                 </span>
                 {displayText}
@@ -219,18 +193,14 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
         return (
             <div
                 key={`assistant-text-${trace.step ?? 'x'}-${traceIndex}`}
+                className={styles.assistantText}
                 style={{
                     borderRadius: 'var(--radius-3)',
                     border: `1px ${trace.discarded ? 'dashed' : 'solid'} var(--border-color)`,
-                    background: 'var(--surface-color)',
-                    padding: 'var(--space-4)',
-                    color: 'var(--text-primary)',
-                    fontSize: 'var(--text-3)',
-                    lineHeight: 'var(--leading-normal)',
                 }}
             >
                 {trace.discarded && (
-                    <div style={{ marginBottom: 'var(--space-3)', color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>
+                    <div className={styles.discardedNote}>
                         {t(`chat.discardedReply.${trace.discarded}`, { defaultValue: t('chat.discardedReply.default') })}
                     </div>
                 )}
@@ -284,19 +254,17 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                     ? t('chat.progress.failed')
                     : t('chat.progress.completed'));
         return (
-            <div style={{ marginTop: 'var(--space-4)' }}>
+            <div className={styles.inlineProgress}>
                 <div className="ai-tool-progress-track">
                     <div
-                        className={isRunning && trace.type === 'tool_start' && !imageUpscaleTool ? 'ai-tool-progress-bar is-indeterminate' : ''}
+                        className={`${isRunning && trace.type === 'tool_start' && !imageUpscaleTool ? 'ai-tool-progress-bar is-indeterminate' : ''} ${styles.inlineProgressBar}`}
                         style={{
                             width: isRunning && !imageUpscaleTool ? '45%' : `${percent}%`,
-                            height: '100%',
-                            borderRadius: 'var(--radius-pill)',
                             background: isError ? 'var(--danger-solid)' : isCompleted ? 'var(--success-solid)' : 'var(--info-solid)',
                         }}
                     />
                 </div>
-                <div style={{ marginTop: 'var(--space-2)', color: 'var(--text-muted)' }}>
+                <div className={styles.inlineProgressLabel}>
                     {imageUpscaleTool && trackedImageUpscaleDetail
                         ? trackedImageUpscaleDetail
                         : progressLabel}
@@ -308,7 +276,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
     const renderFfmpegJobs = (trace: ToolTraceItem) => {
         if (!trace.jobs || trace.jobs.length === 0) return null;
         return (
-            <div style={{ marginTop: 'var(--space-4)', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', width: '100%', minWidth: 0 }}>
+            <div className={styles.ffmpegJobList}>
                 {trace.jobs.map((job) => {
                     const jobId = String(job.job_id || job.id || '');
                     const row = conversionRows.rowFor(jobId);
@@ -319,23 +287,15 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                     return (
                         <div
                             key={jobId || `${job.source_path || job.source_label}-${job.target_format}`}
-                            style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', minWidth: 0 }}
+                            className={styles.ffmpegJob}
                         >
                             <div
-                                style={{
-                                    display: 'flex',
-                                    justifyContent: 'space-between',
-                                    gap: 'var(--space-4)',
-                                    color: 'var(--text-muted)',
-                                    width: '100%',
-                                    minWidth: 0,
-                                    alignItems: 'baseline',
-                                }}
+                                className={styles.ffmpegJobHeader}
                             >
-                                <span className="ui-text-ellipsis" style={{ flex: 1, minWidth: 0 }}>
+                                <span className={`ui-text-ellipsis ${styles.ffmpegJobSource}`}>
                                     {job.source_path || job.source_label || t('chat.progress.ffmpegJob')}
                                 </span>
-                                <span style={{ whiteSpace: 'nowrap' }}>
+                                <span className={styles.ffmpegJobStatus}>
                                     {row.kind === 'known'
                                         ? `${status} · ${Math.round(progress)}%`
                                         : row.kind === 'gone'
@@ -345,10 +305,9 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                             </div>
                             <div className="ai-tool-progress-track">
                                 <div
+                                    className={styles.ffmpegJobBar}
                                     style={{
                                         width: `${complete || row.kind === 'gone' ? 100 : progress}%`,
-                                        height: '100%',
-                                        borderRadius: 'var(--radius-pill)',
                                         background: failed
                                             ? 'var(--danger-solid)'
                                             : complete
@@ -356,7 +315,6 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                                                 : row.kind === 'gone'
                                                     ? 'var(--border-strong)'
                                                     : 'var(--info-solid)',
-                                        transition: 'width var(--duration-base) var(--ease-standard)',
                                     }}
                                 />
                             </div>
@@ -381,8 +339,8 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                         : ''
         );
         return (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', minWidth: 0 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>
+            <div className={styles.diffBlock}>
+                <div className={styles.diffHeader}>
                     <span>{t('chat.operations.diff')}</span>
                     {(typeof added === 'number' || typeof removed === 'number') && (
                         <span>{t('chat.operations.lineCounts', { added: added ?? 0, removed: removed ?? 0 })}</span>
@@ -419,8 +377,8 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
         const expanded = expandedDiffs.has(key);
         const collapsed = collapsedArguments(text);
         return (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', minWidth: 0 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>
+            <div className={styles.argumentsBlock}>
+                <div className={styles.argumentsHeader}>
                     <span>{t('chat.operations.arguments')}</span>
                     {collapsed !== null && (
                         <button
@@ -462,19 +420,9 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
 
         return (
             <div
-                style={{
-                    marginTop: 'var(--space-4)',
-                    borderRadius: 'var(--radius-2)',
-                    border: '1px solid var(--warning-border)',
-                    background: 'var(--warning-soft)',
-                    padding: 'var(--space-4)',
-                    color: 'var(--text-primary)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 'var(--space-3)',
-                }}
+                className={styles.operationCard}
             >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', fontWeight: 'var(--weight-bold)' }}>
+                <div className={styles.operationHeader}>
                     {busy ? <Loader2 size={13} className="animate-spin" /> : executed ? <Check size={13} /> : <AlertTriangle size={13} />}
                     <span>
                         {executed
@@ -486,11 +434,11 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                                     : t('chat.operations.pending')}
                     </span>
                     {autoLabel && (
-                        <span style={{ color: 'var(--text-muted)', fontWeight: 'var(--weight-normal)' }}>· {autoLabel}</span>
+                        <span className={styles.operationAutoLabel}>· {autoLabel}</span>
                     )}
                 </div>
                 {(previewSummary || trace.operation_summary) && (
-                    <div style={{ color: 'var(--text-muted)', overflowWrap: 'anywhere' }}>
+                    <div className={styles.operationSummary}>
                         {previewSummary || trace.operation_summary}
                     </div>
                 )}
@@ -502,41 +450,30 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                 )}
                 {typeof preview.arguments === 'string' && preview.arguments.trim() && renderArguments(preview.arguments, argumentsKey)}
                 {warning && status !== 'executed' && (
-                    <div style={{ color: 'var(--warning)' }}>{warning}</div>
+                    <div className={styles.operationWarning}>{warning}</div>
                 )}
                 {operation?.target?.path && (
-                    <div style={{ color: 'var(--text-muted)', overflowWrap: 'anywhere' }}>
+                    <div className={styles.operationTarget}>
                         {t('chat.operations.target')}: {operation.target.path}
                     </div>
                 )}
                 {trace.operation_error && (
-                    <div style={{ color: 'var(--danger)', overflowWrap: 'anywhere' }}>{trace.operation_error}</div>
+                    <div className={styles.operationError}>{trace.operation_error}</div>
                 )}
                 {result?.target?.path && (
-                    <div style={{ color: 'var(--text-muted)', overflowWrap: 'anywhere' }}>
+                    <div className={styles.operationResultPath}>
                         {t('chat.operations.resultPath')}: {result.target.path}
                     </div>
                 )}
                 {operation && status === 'pending' && nested && (
-                    <div style={{ color: 'var(--text-muted)' }}>{t('chat.operations.nestedPending')}</div>
+                    <div className={styles.nestedPendingNote}>{t('chat.operations.nestedPending')}</div>
                 )}
                 {operation && status === 'pending' && !nested && (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-4)' }}>
+                    <div className={styles.operationActions}>
                         <button
                             type="button"
                             onClick={() => void onExecuteOperation(operation)}
-                            style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: 'var(--space-3)',
-                                border: '1px solid var(--success-border)',
-                                background: 'var(--success-soft)',
-                                color: 'var(--success)',
-                                borderRadius: 'var(--radius-2)',
-                                padding: 'var(--space-3) var(--space-4)',
-                                cursor: 'pointer',
-                                fontSize: 'var(--text-2)',
-                            }}
+                            className={styles.executeButton}
                         >
                             <Check size={13} />
                             {t('chat.operations.execute')}
@@ -551,18 +488,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                                 title={operation.kind === 'mcp_call'
                                     ? t('chat.operations.alwaysAllowToolHint', { tool: operation.target?.path || '' })
                                     : t('chat.operations.alwaysAllowHint')}
-                                style={{
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: 'var(--space-3)',
-                                    border: '1px solid var(--info-border)',
-                                    background: 'var(--info-soft)',
-                                    color: 'var(--info)',
-                                    borderRadius: 'var(--radius-2)',
-                                    padding: 'var(--space-3) var(--space-4)',
-                                    cursor: 'pointer',
-                                    fontSize: 'var(--text-2)',
-                                }}
+                                className={styles.alwaysAllowButton}
                             >
                                 <ShieldCheck size={13} />
                                 {t('chat.operations.alwaysAllow')}
@@ -571,18 +497,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                         <button
                             type="button"
                             onClick={() => onRejectOperation(operation)}
-                            style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: 'var(--space-3)',
-                                border: '1px solid var(--border-color)',
-                                background: 'var(--surface-color)',
-                                color: 'var(--text-muted)',
-                                borderRadius: 'var(--radius-2)',
-                                padding: 'var(--space-3) var(--space-4)',
-                                cursor: 'pointer',
-                                fontSize: 'var(--text-2)',
-                            }}
+                            className={styles.rejectButton}
                         >
                             <X size={13} />
                             {t('chat.operations.reject')}
@@ -604,10 +519,10 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
         const key = `${messageIndex}:${traceIndex}:${trace.agent_id || 'main'}:code`;
         const expanded = expandedCode.has(key);
         return (
-            <div style={{ marginTop: 'var(--space-3)', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', minWidth: 0 }}>
+            <div className={styles.runCode}>
                 {trace.code && (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', minWidth: 0 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', color: 'var(--text-muted)' }}>
+                    <div className={styles.codeSource}>
+                        <div className={styles.codeSourceHeader}>
                             <Code2 size={13} />
                             <span>{t('chat.runCode.source')}</span>
                             <button
@@ -691,12 +606,12 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
     const renderSearchImages = (trace: ToolTraceItem) => {
         if (!trace.images || trace.images.length === 0) return null;
         return (
-            <div className="chat-image-results" style={{ marginTop: 'var(--space-4)', display: 'flex', flexDirection: 'column', width: '100%', minWidth: 0 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', color: 'var(--text-muted)', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)' }}>
+            <div className={`chat-image-results ${styles.searchImages}`}>
+                <div className={styles.searchImagesHeader}>
                     <ImageIcon size={13} />
                     <span>{t('chat.toolTrace.images')}</span>
                 </div>
-                <div className="chat-image-grid" style={{ display: 'grid', width: '100%', minWidth: 0 }}>
+                <div className={`chat-image-grid ${styles.searchImageGrid}`}>
                     {trace.images.map((image, imageIndex) => {
                         // Only a picture the chat may load by itself: a search's
                         // or an MCP server's are elsewhere, and stay links
@@ -713,20 +628,9 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                                 target="_blank"
                                 rel="noreferrer"
                                 aria-label={title}
-                                style={{
-                                    display: 'flex',
-                                    flexDirection: 'column',
-                                    textDecoration: 'none',
-                                    color: 'inherit',
-                                    border: '1px solid var(--border-strong)',
-                                    borderRadius: 'var(--radius-2)',
-                                    background: 'var(--surface-hover)',
-                                    overflow: 'hidden',
-                                    minWidth: 0,
-                                    width: '100%',
-                                }}
+                                className={styles.searchImageCard}
                             >
-                                <div className="chat-image-frame" style={{ position: 'relative', background: 'var(--surface-color)' }}>
+                                <div className={`chat-image-frame ${styles.searchImagePreview}`}>
                                     {previewSource ? (
                                         <img
                                             src={previewSource}
@@ -740,7 +644,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                                                     imageElement.src = fallbackSource;
                                                 }
                                             }}
-                                            style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                                            className={styles.searchImageThumbnail}
                                         />
                                     ) : (
                                         <div
@@ -751,32 +655,19 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                                         )}
                                     {image.page_url && (
                                         <div
-                                            style={{
-                                                position: 'absolute',
-                                                right: '8px',
-                                                top: '8px',
-                                                display: 'inline-flex',
-                                                alignItems: 'center',
-                                                justifyContent: 'center',
-                                                borderRadius: 'var(--radius-pill)',
-                                                padding: 'var(--space-2)',
-                                                // On the thumbnail's own pixels, so it is pinned across
-                                                // themes: the picture behind it does not lighten.
-                                                background: 'var(--on-media-plate)',
-                                                color: 'var(--on-media-text)',
-                                            }}
+                                            className={styles.searchImageLinkBadge}
                                             >
                                             <ExternalLink size={isMobile ? 10 : 11} />
                                         </div>
                                     )}
                                 </div>
                                 {!isMobile && (
-                                    <div style={{ padding: 'var(--space-4)', display: 'flex', flexDirection: 'column', gap: 'var(--space-1)', minWidth: 0 }}>
-                                        <div style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)', color: 'var(--text-primary)', overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                                    <div className={styles.searchImageCaption}>
+                                        <div className={styles.searchImageTitle}>
                                             {title}
                                         </div>
                                         {(image.engine || image.category) && (
-                                            <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', overflowWrap: 'anywhere' }}>
+                                            <div className={styles.searchImageMeta}>
                                                 {[image.engine, image.category].filter(Boolean).join(' · ')}
                                             </div>
                                         )}
@@ -829,7 +720,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                 {expanded && (
                     <div className="chat-subagent-body">
                         {children.length > 0 && (
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', minWidth: 0 }}>
+                            <div className={styles.subagentChildren}>
                                 {children.map((child, childIndex) => renderTraceItem(child, childIndex, true))}
                             </div>
                         )}
@@ -839,7 +730,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                             </div>
                         )}
                         {info?.error && (
-                            <div style={{ color: 'var(--danger)', overflowWrap: 'anywhere' }}>{info.error}</div>
+                            <div className={styles.subagentError}>{info.error}</div>
                         )}
                     </div>
                 )}
@@ -878,31 +769,27 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                 return (
                     <div
                         key={`${trace.tool}-${trace.type}-${traceIndex}`}
+                        className={styles.toolCard}
                         style={{
-                            width: '100%',
-                            minWidth: 0,
                             borderRadius: 'var(--radius-2)',
                             border: `1px solid ${tone.border}`,
                             background: tone.background,
-                            padding: 'var(--space-4)',
                             color: tone.color,
-                            fontSize: 'var(--text-2)',
-                            lineHeight: 'var(--leading-normal)',
                         }}
                     >
-                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--space-4)', alignItems: 'center', width: '100%', minWidth: 0, flexWrap: 'wrap' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', minWidth: 0, flex: '1 1 0' }}>
-                                <span style={{ fontWeight: 'var(--weight-bold)' }}>{trace.label || trace.tool}</span>
+                        <div className={styles.toolCardHeader}>
+                            <div className={styles.toolCardHeading}>
+                                <span className={styles.toolLabel}>{trace.label || trace.tool}</span>
                                 {trace.detail && (
-                                    <span style={{ color: 'var(--text-muted)', overflowWrap: 'anywhere', minWidth: 0 }}>{trace.detail}</span>
+                                    <span className={styles.toolDetail}>{trace.detail}</span>
                                 )}
                             </div>
                             {typeof trace.duration_ms === 'number' && (
-                                <span style={{ color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{trace.duration_ms} ms</span>
+                                <span className={styles.toolDuration}>{trace.duration_ms} ms</span>
                             )}
                         </div>
                         {trace.summary && (
-                            <div style={{ marginTop: 'var(--space-2)', color: 'var(--text-primary)' }}>{trace.summary}</div>
+                            <div className={styles.toolSummary}>{trace.summary}</div>
                         )}
                         {trace.type === 'tool_start' && trace.progress && !(trace.call_id && settledCallIds.has(trace.call_id)) && (
                             <div className="chat-tool-progress-line">
@@ -911,7 +798,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                             </div>
                         )}
                         {trace.error && (
-                            <div style={{ marginTop: 'var(--space-2)', color: 'var(--danger)' }}>{trace.error}</div>
+                            <div className={styles.toolError}>{trace.error}</div>
                         )}
                         {renderRunCode(trace, traceIndex)}
                         {renderVideoFrames(trace)}
@@ -920,15 +807,15 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                         {renderFfmpegJobs(trace)}
                         {renderPendingOperation(trace, traceIndex, nested)}
                         {trace.tool.startsWith('yt_dlp_download') && trace.uploaded_count !== undefined && trace.type === 'tool_result' && (
-                            <div style={{ marginTop: 'var(--space-3)', color: 'var(--text-muted)' }}>
+                            <div className={styles.savedFilesNote}>
                                 {t('chat.progress.savedFiles', { count: trace.uploaded_count })}
                             </div>
                         )}
                         {(trace.source_path || trace.source_label || trace.target_format || typeof trace.save_to_storage === 'boolean' || (trace.tool === 'image_upscale' && (trace.job_id || trace.model_id || trace.scale || trace.output_filename))) && (
-                            <div style={{ marginTop: 'var(--space-3)', display: 'flex', flexDirection: 'column', gap: 'var(--space-1)', color: 'var(--text-muted)' }}>
+                            <div className={styles.jobDetails}>
                                 {trace.tool === 'image_upscale' && (trace.job_id || trace.model_id || trace.scale || trace.output_filename) && (
-                                    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1)' }}>
-                                        <div style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)', color: 'var(--text-primary)' }}>
+                                    <div className={styles.upscaleJobDetails}>
+                                        <div className={styles.upscaleJobTitle}>
                                             {t('chat.progress.imageUpscaleJob')}
                                         </div>
                                         {trace.job_id && (
@@ -959,14 +846,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                                         href={trace.download_url}
                                         target="_blank"
                                         rel="noreferrer"
-                                        style={{
-                                            display: 'inline-flex',
-                                            alignItems: 'center',
-                                            gap: 'var(--space-2)',
-                                            color: 'var(--text-primary)',
-                                            textDecoration: 'none',
-                                            width: 'fit-content',
-                                        }}
+                                        className={styles.downloadLink}
                                     >
                                         <ExternalLink size={12} />
                                         {t('chat.toolTrace.download')}
@@ -979,7 +859,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
     };
 
     return (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', marginBottom: 'var(--space-4)', width: '100%', minWidth: 0 }}>
+        <div className={styles.traceList}>
             {traces.map((trace, traceIndex) => renderTraceItem(trace, traceIndex, false))}
         </div>
     );

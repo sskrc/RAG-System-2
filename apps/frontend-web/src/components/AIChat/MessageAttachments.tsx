@@ -11,6 +11,7 @@ import { FileText, Film, Image as ImageIcon, Music } from 'lucide-react';
 import ZoomableImage from '../common/ZoomableImage';
 import type { ChatAttachment } from './chatTypes';
 import { formatBytes, formatDuration, mediaKindOfAttachment } from './chatAttachments';
+import styles from './MessageAttachments.module.css';
 
 interface MessageAttachmentsProps {
     items: ChatAttachment[];
@@ -21,7 +22,7 @@ const MessageAttachments: React.FC<MessageAttachmentsProps> = ({ items, compact 
     const { t } = useTranslation();
     if (items.length === 0) return null;
     return (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', marginBottom: compact ? 0 : 'var(--space-5)' }}>
+        <div className={styles.attachmentList} style={{ marginBottom: compact ? 0 : 'var(--space-5)' }}>
             {items.map((attachment) => {
                 const mediaKind = mediaKindOfAttachment(attachment);
                 if (mediaKind) {
@@ -52,13 +53,9 @@ const MessageAttachments: React.FC<MessageAttachmentsProps> = ({ items, compact 
                     return (
                         <div
                             key={attachment.id}
+                            className={styles.imageCard}
                             style={{
-                                borderRadius: 'var(--radius-2)',
-                                overflow: 'hidden',
-                                border: '1px solid var(--border-color)',
-                                background: 'var(--surface-color)',
                                 width: compact ? '104px' : 'min(360px, 100%)',
-                                position: 'relative',
                             }}
                         >
                             {previewSource && !compact ? (
@@ -74,30 +71,23 @@ const MessageAttachments: React.FC<MessageAttachmentsProps> = ({ items, compact 
                                 <img
                                     src={previewSource}
                                     alt={attachment.name}
-                                    style={{ width: '100%', maxHeight: '104px', objectFit: 'cover', display: 'block' }}
+                                    className={styles.imageThumbnail}
                                 />
                             ) : (
                                 <div
+                                    className={styles.imagePlaceholder}
                                     style={{
-                                        width: '100%',
                                         height: compact ? '104px' : '180px',
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        justifyContent: 'center',
-                                        flexDirection: 'column',
-                                        gap: 'var(--space-3)',
-                                        background: 'var(--surface-color)',
-                                        color: 'var(--text-muted)',
                                     }}
                                 >
                                     <ImageIcon size={20} />
-                                    <span style={{ fontSize: 'var(--text-2)', textAlign: 'center', padding: '0 var(--space-4)', overflowWrap: 'anywhere' }}>
+                                    <span className={styles.imagePlaceholderName}>
                                         {attachment.name}
                                     </span>
                                 </div>
                             )}
                             {!compact && (
-                                <div style={{ padding: 'var(--space-3) var(--space-4)', fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>
+                                <div className={styles.imageCaption}>
                                     {attachment.name} · {formatBytes(attachment.size)}
                                 </div>
                             )}
@@ -111,28 +101,19 @@ const MessageAttachments: React.FC<MessageAttachmentsProps> = ({ items, compact 
                 return (
                     <div
                         key={attachment.id}
-                        style={{
-                            borderRadius: 'var(--radius-2)',
-                            border: '1px solid var(--border-color)',
-                            background: 'var(--surface-color)',
-                            padding: 'var(--space-4)',
-                            display: 'flex',
-                            gap: 'var(--space-4)',
-                            alignItems: 'flex-start',
-                            minWidth: 0,
-                        }}
+                        className={styles.fileCard}
                     >
-                        <FileText size={14} style={{ flexShrink: 0, marginTop: 'var(--space-1)', color: 'var(--text-muted)' }} />
-                        <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 'var(--space-1)' }}>
-                            <div style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)', overflowWrap: 'anywhere' }}>
+                        <FileText size={14} className={styles.fileIcon} />
+                        <div className={styles.fileText}>
+                            <div className={styles.fileName}>
                                 {attachment.name}
                             </div>
-                            <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>
+                            <div className={styles.fileMeta}>
                                 {formatBytes(attachment.size)}{attachment.truncated ? ` · ${t('chat.attachments.truncated')}` : ''}
                                 {attachment.kind === 'document' ? ` · ${t('chat.attachments.document')}` : ''}
                             </div>
                             {!compact && preview && (
-                                <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', overflowWrap: 'anywhere' }}>
+                                <div className={styles.filePreview}>
                                     {preview}
                                 </div>
                             )}

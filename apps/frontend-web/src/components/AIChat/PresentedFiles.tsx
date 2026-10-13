@@ -12,6 +12,7 @@ import { ExternalLink } from 'lucide-react';
 import { Thumbnail } from '../FileExplorer/Components/Thumbnail';
 import type { PresentedFileItem } from './chatTypes';
 import { presentedFileFolder, presentedFileLayout, presentedFileToInode } from './chatMessages';
+import styles from './PresentedFiles.module.css';
 
 interface PresentedFilesProps {
     items: PresentedFileItem[];
@@ -36,15 +37,9 @@ const PresentedFiles: React.FC<PresentedFilesProps> = ({ items, onOpenPreview, o
                 disabled={!canOpen}
                 aria-label={t('chat.presentedFiles.openInExplorer')}
                 title={t('chat.presentedFiles.openInExplorer')}
+                className={styles.rowExplorerButton}
                 style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0,
-                    border: 'none',
-                    background: 'transparent',
                     color: canOpen ? 'var(--accent-primary)' : 'var(--text-muted)',
-                    padding: 'var(--space-1)',
                     cursor: canOpen ? 'pointer' : 'not-allowed',
                 }}
             >
@@ -55,26 +50,14 @@ const PresentedFiles: React.FC<PresentedFilesProps> = ({ items, onOpenPreview, o
     // The explorer button sits on the thumbnail's corner, so the name
     // under it gets the tile's whole width.
     const renderTile = (file: PresentedFileItem) => (
-        <div key={file.path || file.uuid || file.filename} style={{ width: '96px', display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-            <div style={{ position: 'relative' }}>
+        <div key={file.path || file.uuid || file.filename} className={styles.tile}>
+            <div className={styles.tileFrame}>
                 <button
                     type="button"
                     onClick={() => onOpenPreview(file, layout.ordered)}
                     title={file.path}
                     aria-label={file.filename || file.path}
-                    style={{
-                        width: '100%',
-                        aspectRatio: '1 / 1',
-                        padding: 0,
-                        border: '1px solid var(--border-color)',
-                        borderRadius: 'var(--radius-2)',
-                        overflow: 'hidden',
-                        background: 'var(--surface-hover)',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                    }}
+                    className={styles.tilePreviewButton}
                 >
                     <Thumbnail file={presentedFileToInode(file)} size={96} />
                 </button>
@@ -83,22 +66,7 @@ const PresentedFiles: React.FC<PresentedFilesProps> = ({ items, onOpenPreview, o
                     onClick={() => onOpenInExplorer(file)}
                     aria-label={t('chat.presentedFiles.openInExplorer')}
                     title={t('chat.presentedFiles.openInExplorer')}
-                    style={{
-                        position: 'absolute',
-                        right: '4px',
-                        top: '4px',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        border: 'none',
-                        borderRadius: 'var(--radius-pill)',
-                        padding: 'var(--space-2)',
-                        // On the thumbnail's own pixels, so it is pinned across
-                        // themes: the picture behind it does not lighten.
-                        background: 'var(--on-media-plate)',
-                        color: 'var(--on-media-text)',
-                        cursor: 'pointer',
-                    }}
+                    className={styles.tileExplorerButton}
                 >
                     <ExternalLink size={11} />
                 </button>
@@ -114,51 +82,24 @@ const PresentedFiles: React.FC<PresentedFilesProps> = ({ items, onOpenPreview, o
         return (
             <div
                 key={file.path || file.uuid || file.filename}
-                style={{
-                    minWidth: 0,
-                    border: '1px solid var(--border-color)',
-                    borderRadius: 'var(--radius-2)',
-                    background: 'var(--surface-color)',
-                    padding: 'var(--space-3) var(--space-4)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 'var(--space-3)',
-                }}
+                className={styles.fileRow}
             >
                 <button
                     type="button"
                     onClick={() => onOpenPreview(file, layout.ordered)}
                     disabled={!canPreview}
                     title={file.path}
+                    className={styles.rowPreviewButton}
                     style={{
-                        minWidth: 0,
-                        flex: 1,
-                        border: 'none',
-                        background: 'transparent',
-                        color: 'var(--text-primary)',
-                        padding: 0,
-                        textAlign: 'left',
                         cursor: canPreview ? 'pointer' : 'default',
-                        display: 'flex',
-                        gap: 'var(--space-4)',
-                        alignItems: 'center',
                     }}
                 >
                     <span
-                        style={{
-                            width: '28px',
-                            height: '28px',
-                            flexShrink: 0,
-                            borderRadius: 'var(--radius-1)',
-                            overflow: 'hidden',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                        }}
+                        className={styles.rowThumbnail}
                     >
                         <Thumbnail file={presentedFileToInode(file)} size={28} fallbackIconSize={20} />
                     </span>
-                    <span style={{ minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+                    <span className={styles.rowText}>
                         <span style={{ ...oneLine, fontSize: 'var(--text-3)' }}>{file.filename || file.path}</span>
                         {folder && (
                             <span style={{ ...oneLine, fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>{folder}</span>
@@ -170,9 +111,9 @@ const PresentedFiles: React.FC<PresentedFilesProps> = ({ items, onOpenPreview, o
         );
     };
     return (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', marginTop: 'var(--space-4)', minWidth: 0 }}>
-            <div style={{ display: 'flex', alignItems: 'baseline', gap: 'var(--space-4)', minWidth: 0, fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>
-                <span style={{ fontWeight: 'var(--weight-bold)', whiteSpace: 'nowrap' }}>
+        <div className={styles.filesPanel}>
+            <div className={styles.header}>
+                <span className={styles.title}>
                     {t('chat.presentedFiles.titleWithCount', { count: items.length })}
                 </span>
                 {layout.folder && (
@@ -180,9 +121,9 @@ const PresentedFiles: React.FC<PresentedFilesProps> = ({ items, onOpenPreview, o
                 )}
             </div>
             {layout.groups.map((group, groupIndex) => (
-                <div key={groupIndex} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', minWidth: 0 }}>
+                <div key={groupIndex} className={styles.fileGroup}>
                     {group.note && (
-                        <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-secondary)', overflowWrap: 'anywhere' }}>
+                        <div className={styles.groupNote}>
                             {group.note}
                         </div>
                     )}
@@ -190,12 +131,12 @@ const PresentedFiles: React.FC<PresentedFilesProps> = ({ items, onOpenPreview, o
                         bubble sizes to its content, and auto-fill inside a
                         content-sized box collapses to one column. */}
                     {group.tiles.length > 0 && (
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-4)' }}>
+                        <div className={styles.tileList}>
                             {group.tiles.map(renderTile)}
                         </div>
                     )}
                     {group.rows.length > 0 && (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+                        <div className={styles.rowList}>
                             {group.rows.map(renderRow)}
                         </div>
                     )}

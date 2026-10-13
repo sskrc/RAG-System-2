@@ -1,0 +1,471 @@
+.thinkingStream {
+  max-width: 100%;
+  box-sizing: border-box;
+  color: var(--text-primary);
+  background: var(--surface-hover);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-1);
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--text-2);
+  line-height: var(--leading-normal);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  cursor: pointer;
+  min-height: calc(1.45em + 12px);
+  word-break: break-word;
+  transition: opacity var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard);
+}
+
+.todoCount {
+  color: var(--text-muted);
+  font-weight: var(--weight-normal);
+}
+
+.todoIconCompleted {
+  color: var(--success);
+}
+
+.todoIconInProgress {
+  color: var(--info);
+}
+
+.todoIconCancelled {
+  color: var(--text-muted);
+}
+
+.todoIconPending {
+  color: var(--text-muted);
+}
+
+.traceThinking {
+  max-width: 100%;
+  box-sizing: border-box;
+  color: var(--text-primary);
+  background: var(--surface-hover);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-2);
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--text-2);
+  line-height: var(--leading-normal);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  cursor: pointer;
+  word-break: break-word;
+  transition: opacity var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard);
+}
+
+.traceThinkingLabel {
+  color: var(--text-secondary);
+  font-weight: var(--weight-bold);
+  margin-right: var(--space-4);
+}
+
+.assistantText {
+  background: var(--surface-color);
+  padding: var(--space-4);
+  color: var(--text-primary);
+  font-size: var(--text-3);
+  line-height: var(--leading-normal);
+}
+
+.discardedNote {
+  margin-bottom: var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}
+
+.inlineProgress {
+  margin-top: var(--space-4);
+}
+
+.inlineProgressBar {
+  height: 100%;
+  border-radius: var(--radius-pill);
+}
+
+.inlineProgressLabel {
+  margin-top: var(--space-2);
+  color: var(--text-muted);
+}
+
+.ffmpegJobList {
+  margin-top: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: 100%;
+  min-width: 0;
+}
+
+.ffmpegJob {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.ffmpegJobHeader {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+  color: var(--text-muted);
+  width: 100%;
+  min-width: 0;
+  align-items: baseline;
+}
+
+.ffmpegJobSource {
+  flex: 1;
+  min-width: 0;
+}
+
+.ffmpegJobStatus {
+  white-space: nowrap;
+}
+
+.ffmpegJobBar {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  transition: width var(--duration-base) var(--ease-standard);
+}
+
+.diffBlock {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.diffHeader {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}
+
+.argumentsBlock {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.argumentsHeader {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}
+
+.operationCard {
+  margin-top: var(--space-4);
+  border-radius: var(--radius-2);
+  border: 1px solid var(--warning-border);
+  background: var(--warning-soft);
+  padding: var(--space-4);
+  color: var(--text-primary);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.operationHeader {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-weight: var(--weight-bold);
+}
+
+.operationAutoLabel {
+  color: var(--text-muted);
+  font-weight: var(--weight-normal);
+}
+
+.operationSummary {
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.operationWarning {
+  color: var(--warning);
+}
+
+.operationTarget {
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.operationError {
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
+.operationResultPath {
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.nestedPendingNote {
+  color: var(--text-muted);
+}
+
+.operationActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+.executeButton {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  border: 1px solid var(--success-border);
+  background: var(--success-soft);
+  color: var(--success);
+  border-radius: var(--radius-2);
+  padding: var(--space-3) var(--space-4);
+  cursor: pointer;
+  font-size: var(--text-2);
+}
+
+.alwaysAllowButton {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  border: 1px solid var(--info-border);
+  background: var(--info-soft);
+  color: var(--info);
+  border-radius: var(--radius-2);
+  padding: var(--space-3) var(--space-4);
+  cursor: pointer;
+  font-size: var(--text-2);
+}
+
+.rejectButton {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  border: 1px solid var(--border-color);
+  background: var(--surface-color);
+  color: var(--text-muted);
+  border-radius: var(--radius-2);
+  padding: var(--space-3) var(--space-4);
+  cursor: pointer;
+  font-size: var(--text-2);
+}
+
+.runCode {
+  margin-top: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.codeSource {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.codeSourceHeader {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  color: var(--text-muted);
+}
+
+.searchImages {
+  margin-top: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+}
+
+.searchImagesHeader {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--text-2);
+  font-weight: var(--weight-bold);
+}
+
+.searchImageGrid {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+}
+
+.searchImageCard {
+  display: flex;
+  flex-direction: column;
+  text-decoration: none;
+  color: inherit;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-2);
+  background: var(--surface-hover);
+  overflow: hidden;
+  min-width: 0;
+  width: 100%;
+}
+
+.searchImagePreview {
+  position: relative;
+  background: var(--surface-color);
+}
+
+.searchImageThumbnail {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.searchImageLinkBadge {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-pill);
+  padding: var(--space-2);
+  /* On the thumbnail's own pixels, so it is pinned across */
+  /* themes: the picture behind it does not lighten. */
+  background: var(--on-media-plate);
+  color: var(--on-media-text);
+}
+
+.searchImageCaption {
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.searchImageTitle {
+  font-size: var(--text-2);
+  font-weight: var(--weight-bold);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.searchImageMeta {
+  font-size: var(--text-2);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.subagentChildren {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.subagentError {
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
+.toolCard {
+  width: 100%;
+  min-width: 0;
+  padding: var(--space-4);
+  font-size: var(--text-2);
+  line-height: var(--leading-normal);
+}
+
+.toolCardHeader {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.toolCardHeading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+  flex: 1 1 0;
+}
+
+.toolLabel {
+  font-weight: var(--weight-bold);
+}
+
+.toolDetail {
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.toolDuration {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.toolSummary {
+  margin-top: var(--space-2);
+  color: var(--text-primary);
+}
+
+.toolError {
+  margin-top: var(--space-2);
+  color: var(--danger);
+}
+
+.savedFilesNote {
+  margin-top: var(--space-3);
+  color: var(--text-muted);
+}
+
+.jobDetails {
+  margin-top: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  color: var(--text-muted);
+}
+
+.upscaleJobDetails {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.upscaleJobTitle {
+  font-size: var(--text-2);
+  font-weight: var(--weight-bold);
+  color: var(--text-primary);
+}
+
+.downloadLink {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-primary);
+  text-decoration: none;
+  width: fit-content;
+}
+
+.traceList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+  width: 100%;
+  min-width: 0;
+}

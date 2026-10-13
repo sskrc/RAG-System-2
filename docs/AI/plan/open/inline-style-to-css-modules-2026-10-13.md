@@ -56,7 +56,7 @@
 | 3 | 試し: `Dashboard.tsx` (206 か所) を通しでやり、道具と手順を固める | 1 ファイル | ✅ 2026-10-13 |
 | 4 | ダッシュボードの残り・設定・管理 (`Dashboard/`・`Settings/`・`Config/`・`LogViewer/`) | 8 ファイル | ✅ 2026-10-13 |
 | 5 | 写真 (`Photos/`) | 約 15 ファイル | |
-| 6 | チャット (`AIChat/`) | 約 10 ファイル | |
+| 6 | チャット (`AIChat/`) | 5 ファイル | ✅ 2026-10-13 |
 | 7 | エクスプローラ本体 (`FileExplorer/` のビューア以外: `Sidebar/`・`Modals/`・`Components/`・`MediaInfoSheet`・`FullPreviewOverlay` など) | 約 35 ファイル | |
 | 8 | ビューア (`FileExplorer/Viewers/`) | 約 70 ファイル | |
 | 9 | 残り (`common/`・`shortcuts/`・`Markdown/`・アプリの枠など) | 約 20 ファイル | |
@@ -128,6 +128,21 @@
 - 実画面は、データの入ったダッシュボード (1,025 要素)、設定 (管理者の構成フォームの全部が出る、1,050 要素)、SMB のモーダル、初回設定、操作ログで比べた。どれも 2 テーマで差は 0 だった。模擬は `snap/mocks/admin.mjs`。
   - 設定の速度の表示は、計測が失敗すると `navigator.connection.downlink` を出し、その値は起動ごとに変わる。模擬は計測に一定の応答を返す。
 - 比べる道具に正規化を 1 つ足した。本番ビルドの圧縮は、グラデーションの最初の色の `0%` と最後の色の `100%` を省く。位置を書かない最初の色は 0%、最後の色は 100% に置かれる (CSS Images 3) ので、描画は同じである。インラインはこの位置を書いたまま残るので、計算済みの値の書き方だけが変わる (ツリーマップのラベルの帯の 60 か所)。
+
+### 段 6. チャット
+
+**✅ 2026-10-13**。
+
+- 移したのは AIChat・ToolTraceView・PresentedFiles・MessageAttachments・ComposerAttachments。136 要素・632 宣言を 133 クラスにした。名前の例: `capabilityGuide`・`messageBubble`・`operationCard`・`todoIconInProgress`・`chipThumbnail`。
+- 段 5〜9 の名前付けは、手引き `mig/NAMING.md` を渡した下位のエージェントが並行して行った。適用と検証は段ごとに行い、コミットも段ごとに分けた。
+- `verify.cjs` の差は 0 だった。`pnpm test`・`tsc`・`eslint` も通った。
+- 実画面は、保存された会話を模擬した 11 画面で比べた (`snap/mocks/chat.mjs`)。比べた状態は次のとおり。どれも 2 テーマで差は 0 だった。
+  - 機能の案内、Markdown の答え、数式、詳細の JSON
+  - todo・思考・ツールの記録・承認待ちの操作・下位のエージェント
+  - ffmpeg・yt-dlp・画像検索
+  - 提示されたファイル、添付、入力欄の添付
+  - 流れている途中の 2 状態、スマホの幅
+- 前からあった `chat` の撮影は、模擬の形が違っていてエラー画面を撮っていたので外した。
 
 ### 段 3 以降の 1 段の手順
 

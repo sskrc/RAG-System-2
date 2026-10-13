@@ -96,6 +96,7 @@ import { createTurnController } from './turnController';
 import { conversionJobIdsIn, useConversionJobRows } from './useConversionJobRows';
 import type { ChatTurn, ViewStamp } from './turnController';
 import { dropRowScopedKeys, type OperationFollowUp } from './operationFollowUp';
+import styles from './AIChat.module.css';
 
 /**
  * How long a message waits for the server to finish with a turn this screen
@@ -2164,24 +2165,16 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             : [];
         if (visibleSections.length === 0) return null;
         return (
-            <div className="chat-result-grid"
-                style={{
-                    border: '1px solid var(--border-color)',
-                    background: 'var(--surface-color)',
-                    borderRadius: 'var(--radius-2)',
-                    padding: 'var(--space-5)',
-                    display: 'grid',
-                    gap: 'var(--space-5)',
-                }}
+            <div className={`chat-result-grid ${styles.capabilityGuide}`}
             >
                 {visibleSections.map((section) => (
-                    <div key={section.title} style={{ display: 'flex', gap: 'var(--space-4)', alignItems: 'flex-start', minWidth: 0 }}>
-                        <Sparkles size={14} style={{ color: 'var(--accent-primary)', flexShrink: 0, marginTop: 'var(--space-1)' }} />
-                        <div style={{ minWidth: 0 }}>
-                            <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)', color: 'var(--text-primary)', marginBottom: 'var(--space-1)' }}>
+                    <div key={section.title} className={styles.guideSection}>
+                        <Sparkles size={14} className={styles.guideSectionIcon} />
+                        <div className={styles.guideSectionText}>
+                            <div className={styles.guideSectionTitle}>
                                 {section.title}
                             </div>
-                            <div style={{ fontSize: 'var(--text-2)', lineHeight: 'var(--leading-normal)', color: 'var(--text-muted)' }}>
+                            <div className={styles.guideSectionBody}>
                                 {section.body}
                             </div>
                         </div>
@@ -2195,24 +2188,12 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         if (message.role !== 'assistant') return null;
         const expanded = expandedDetails.has(index);
         return (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', alignItems: 'flex-start' }}>
+            <div className={styles.messageDetails}>
                 <button
                     type="button"
                     onClick={() => toggleDetails(index)}
                     aria-expanded={expanded}
-                    style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 'var(--space-3)',
-                        border: '1px solid var(--border-color)',
-                        background: 'var(--surface-color)',
-                        color: 'var(--text-muted)',
-                        borderRadius: 'var(--radius-2)',
-                        padding: 'var(--space-3) var(--space-4)',
-                        fontSize: 'var(--text-2)',
-                        lineHeight: 'var(--leading-none)',
-                        cursor: 'pointer',
-                    }}
+                    className={styles.detailsToggle}
                 >
                     <Code2 size={14} />
                     <span>{expanded ? t('chat.details.hide') : t('chat.details.show')}</span>
@@ -2220,23 +2201,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                 </button>
                 {expanded && (
                     <pre
-                        style={{
-                            width: '100%',
-                            maxWidth: '100%',
-                            maxHeight: '360px',
-                            overflow: 'auto',
-                            margin: 0,
-                            padding: 'var(--space-5)',
-                            borderRadius: 'var(--radius-2)',
-                            border: '1px solid var(--border-color)',
-                            background: 'var(--code-bg)',
-                            color: 'var(--text-primary)',
-                            fontSize: 'var(--text-2)',
-                            lineHeight: 'var(--leading-normal)',
-                            whiteSpace: 'pre-wrap',
-                            overflowWrap: 'anywhere',
-                            fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-                        }}
+                        className={styles.detailsJson}
                     >
                         {JSON.stringify(buildMessageRawDetails(message), null, 2)}
                     </pre>
@@ -2269,7 +2234,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         };
 
         return (
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-3)' }}>
+            <div className={styles.userMessageActions}>
                 <button
                     type="button"
                     onClick={() => void handleCopyMessage(message)}
@@ -2314,7 +2279,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
 
     return (
         <div
-            className="animate-fade"
+            className={`animate-fade ${styles.chatPage}`}
             onDragOver={(e) => {
                 if (Array.from(e.dataTransfer.types).includes('Files')) {
                     e.preventDefault();
@@ -2327,17 +2292,6 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                 }
             }}
             onDrop={handleDrop}
-            style={{
-                height: '100%',
-                minHeight: 0,
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 'var(--space-6)',
-                maxWidth: '100%',
-                margin: '0',
-                width: '100%',
-                overflow: 'hidden',
-            }}
         >
             <header className="chat-header">
                 {onMenuClick && (
@@ -2360,10 +2314,10 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                         aria-label={t('chat.sessions.open')}
                     >
                         <span className="ui-text-ellipsis">{activeSessionTitle}</span>
-                        <ChevronDown size={14} style={{ flexShrink: 0 }} />
+                        <ChevronDown size={14} className={styles.sessionChevron} />
                     </button>
                     <h2 className="chat-header-title">
-                        <Sparkles size={20} className="gradient-text chat-header-spark" style={{ fill: 'currentColor' }} />
+                        <Sparkles size={20} className={`gradient-text chat-header-spark ${styles.titleIcon}`} />
                         <span className="chat-header-name">{t('chat.title')}</span>
                         <span
                             className="ui-text-ellipsis chat-header-model"
@@ -2373,23 +2327,14 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                         </span>
                     </h2>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', flexShrink: 0 }}>
+                <div className={styles.headerActions}>
                     <button
                         type="button"
                         onClick={() => setGuideOpen((value) => !value)}
                         aria-expanded={guideOpen}
+                        className={styles.guideButton}
                         style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 'var(--space-3)',
-                            border: '1px solid var(--border-color)',
                             background: guideOpen ? 'var(--accent-soft)' : 'var(--surface-color)',
-                            color: 'var(--text-primary)',
-                            borderRadius: 'var(--radius-2)',
-                            padding: 'var(--space-4)',
-                            fontSize: 'var(--text-2)',
-                            cursor: 'pointer',
-                            whiteSpace: 'nowrap',
                         }}
                         >
                         <Info size={14} />
@@ -2400,19 +2345,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                         onClick={handleNewConversation}
                         aria-label={t('chat.sessions.new')}
                         title={t('chat.sessions.new')}
-                        style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 'var(--space-3)',
-                            border: '1px solid var(--border-color)',
-                            background: 'var(--surface-color)',
-                            color: 'var(--text-primary)',
-                            borderRadius: 'var(--radius-2)',
-                            padding: 'var(--space-4)',
-                            fontSize: 'var(--text-2)',
-                            cursor: 'pointer',
-                            whiteSpace: 'nowrap',
-                        }}
+                        className={styles.newConversationButton}
                     >
                         <MessageSquarePlus size={14} />
                         {!isMobile && <span>{t('chat.sessions.new')}</span>}
@@ -2433,23 +2366,10 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                 onTogglePin={(id, pinned) => void sessions.setPinned(id, pinned)}
                 onDelete={handleDeleteConversation}
             />
-            <div className="glass" style={{ flex: 1, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column', position: 'relative' }}>
+            <div className={`glass ${styles.conversationPanel}`}>
                 {dragActive && (
                     <div
-                        style={{
-                            position: 'absolute',
-                            inset: '12px',
-                            border: '1px dashed var(--accent-primary)',
-                            background: 'var(--accent-soft)',
-                            borderRadius: 'var(--radius-3)',
-                            zIndex: 5,
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            color: 'var(--text-primary)',
-                            fontSize: 'var(--text-3)',
-                            pointerEvents: 'none',
-                        }}
+                        className={styles.dropOverlay}
                     >
                         {t('chat.attachments.dropHint')}
                     </div>
@@ -2457,45 +2377,28 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                 {messages.length === 0 && (
                     // Decorative only: it spans the whole panel (composer
                     // included), so it must not take the pointer.
-                    <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 'var(--space-5)', opacity: 0.5, pointerEvents: 'none' }}>
+                    <div className={styles.emptyState}>
                         <Bot size={48} strokeWidth={1} />
-                        <p style={{ fontSize: 'var(--text-3)' }}>{t('chat.empty')}</p>
+                        <p className={styles.emptyText}>{t('chat.empty')}</p>
                     </div>
                 )}
 
-                <div className="chat-thread ui-oscroll"
+                <div className={`chat-thread ui-oscroll ${styles.messageList}`}
                     ref={scrollRef}
                     onScroll={handleMessagesScroll}
-                    style={{
-                        flex: 1,
-                        minHeight: 0,
-                        overflowY: 'auto',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        overscrollBehaviorY: 'contain',
-                        WebkitOverflowScrolling: 'touch',
-                    }}
                 >
                     {messages.map((msg, i) => (
                         <motion.div
                             key={i}
-                            className="chat-message"
+                            className={`chat-message ${styles.messageRow}`}
                             initial={{ opacity: 0, y: 10 }}
                             animate={{ opacity: 1, y: 0 }}
                             style={{
-                                display: 'flex',
-                                flexDirection: msg.role === 'assistant' ? 'row' : 'row-reverse',
-                                alignItems: 'flex-start'
+                                flexDirection: msg.role === 'assistant' ? 'row' : 'row-reverse'
                             }}
                         >
-                            <div className="chat-avatar" style={{
-                                borderRadius: 'var(--radius-2)',
-                                background: msg.role === 'assistant' ? 'var(--surface-color)' : 'var(--accent-primary)',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                flexShrink: 0,
-                                border: '1px solid var(--border-color)'
+                            <div className={`chat-avatar ${styles.messageAvatar}`} style={{
+                                background: msg.role === 'assistant' ? 'var(--surface-color)' : 'var(--accent-primary)'
                             }}>
                                 {msg.role === 'assistant' ? (
                                     msg.isStreaming ? (
@@ -2507,33 +2410,21 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                     <User size={isMobile ? 14 : 16} />
                                 )}
                             </div>
-                            <div className="chat-bubble-wrap"
+                            <div className={`chat-bubble-wrap ${styles.bubbleColumn}`}
                                 style={{
-                                    flex: '0 1 auto',
-                                    minWidth: 0,
-                                    width: 'fit-content',
-                                    display: 'flex',
-                                    flexDirection: 'column',
-                                    gap: 'var(--space-4)',
                                     alignItems: msg.role === 'user' ? 'flex-end' : 'flex-start',
                                 }}
                             >
                                 <div
-                                    className="markdown-content chat-bubble"
+                                    className={`markdown-content chat-bubble ${styles.messageBubble}`}
                                     style={{
-                                        display: 'inline-block',
-                                        width: 'fit-content',
-                                        maxWidth: '100%',
                                         background: msg.role === 'assistant' ? 'var(--surface-color)' : 'var(--accent-soft)',
-                                        fontSize: 'var(--text-3)',
-                                        lineHeight: 'var(--leading-normal)',
-                                        minWidth: 0,
                                     }}
                                 >
                                     {attachmentsToShow(msg) && <MessageAttachments items={attachmentsToShow(msg)!} />}
                                     {!msg.attachments && msg.image && (
-                                        <div style={{ marginBottom: 'var(--space-5)', borderRadius: 'var(--radius-2)', overflow: 'hidden', border: '1px solid var(--border-color)' }}>
-                                            <img src={msg.image} alt={t('chat.attachments.userUploadAlt')} style={{ maxWidth: '100%', maxHeight: '300px', display: 'block' }} />
+                                        <div className={styles.legacyImageFrame}>
+                                            <img src={msg.image} alt={t('chat.attachments.userUploadAlt')} className={styles.legacyImage} />
                                         </div>
                                     )}
                                     {msg.role === 'assistant' && !messageHasTimelineThinking(msg) && (
@@ -2570,7 +2461,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                         />
                                     )}
                                     {msg.role === 'assistant' && msg.isStreaming && !messageHasTimelineActivity(msg) && (
-                                        <div style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)', fontStyle: 'italic' }}>
+                                        <div className={styles.streamingStatus}>
                                             {msg.statusStage === 'transcribing'
                                                 ? `${t('chat.stageTranscribing')}${msg.statusDetail ? ` — ${msg.statusDetail}` : ''}`
                                                 : msg.statusStage === 'queue_wait'
@@ -2592,7 +2483,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                 </div>
                 <OverlayScrollbar targetRef={scrollRef} />
 
-                <div className="chat-composer" style={{ borderTop: '1px solid var(--border-color)', flexShrink: 0 }}>
+                <div className={`chat-composer ${styles.composer}`}>
                     <AnimatePresence>
                         {(attachments.length > 0 || attachmentNotice) && (
                             <motion.div
@@ -2616,7 +2507,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                             onChange={handleFileInput}
                             accept="image/*,text/*,audio/*,video/*,.png,.jpg,.jpeg,.webp,.gif,.bmp,.tif,.tiff,.heic,.heif,.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.odt,.ods,.odp,.rtf,.txt,.md,.json,.jsonl,.csv,.tsv,.yaml,.yml,.toml,.ini,.cfg,.conf,.log,.xml,.html,.css,.js,.jsx,.ts,.tsx,.py,.rs,.go,.java,.c,.cpp,.h,.hpp,.cs,.rb,.php,.sh,.sql,.diff,.patch,.tex,.svg"
                             multiple
-                            style={{ display: 'none' }}
+                            className={styles.fileInput}
                         />
                         <textarea
                             className="chat-composer-input"

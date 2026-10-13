@@ -1,10 +1,5 @@
 {
   "PrivateAppShell.tsx": 3,
-  "components/AIChat/AIChat.tsx": 158,
-  "components/AIChat/ComposerAttachments.tsx": 58,
-  "components/AIChat/MessageAttachments.tsx": 50,
-  "components/AIChat/PresentedFiles.tsx": 90,
-  "components/AIChat/ToolTraceView.tsx": 276,
   "components/BackendOffline.tsx": 49,
   "components/FileExplorer/Components/Breadcrumbs.tsx": 24,
   "components/FileExplorer/Components/ExplorerToolbar.tsx": 130,

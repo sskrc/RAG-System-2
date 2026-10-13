@@ -1,0 +1,85 @@
+.attachmentList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.imageCard {
+  border-radius: var(--radius-2);
+  overflow: hidden;
+  border: 1px solid var(--border-color);
+  background: var(--surface-color);
+  position: relative;
+}
+
+.imageThumbnail {
+  width: 100%;
+  max-height: 104px;
+  object-fit: cover;
+  display: block;
+}
+
+.imagePlaceholder {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: var(--space-3);
+  background: var(--surface-color);
+  color: var(--text-muted);
+}
+
+.imagePlaceholderName {
+  font-size: var(--text-2);
+  text-align: center;
+  padding: 0 var(--space-4);
+  overflow-wrap: anywhere;
+}
+
+.imageCaption {
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--text-2);
+  color: var(--text-muted);
+}
+
+.fileCard {
+  border-radius: var(--radius-2);
+  border: 1px solid var(--border-color);
+  background: var(--surface-color);
+  padding: var(--space-4);
+  display: flex;
+  gap: var(--space-4);
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.fileIcon {
+  flex-shrink: 0;
+  margin-top: var(--space-1);
+  color: var(--text-muted);
+}
+
+.fileText {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.fileName {
+  font-size: var(--text-2);
+  font-weight: var(--weight-bold);
+  overflow-wrap: anywhere;
+}
+
+.fileMeta {
+  font-size: var(--text-2);
+  color: var(--text-muted);
+}
+
+.filePreview {
+  font-size: var(--text-2);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}

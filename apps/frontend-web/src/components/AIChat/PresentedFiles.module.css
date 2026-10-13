@@ -1,0 +1,139 @@
+.rowExplorerButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border: none;
+  background: transparent;
+  padding: var(--space-1);
+}
+
+.tile {
+  width: 96px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.tileFrame {
+  position: relative;
+}
+
+.tilePreviewButton {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  padding: 0;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-2);
+  overflow: hidden;
+  background: var(--surface-hover);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tileExplorerButton {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: var(--radius-pill);
+  padding: var(--space-2);
+  /* On the thumbnail's own pixels, so it is pinned across */
+  /* themes: the picture behind it does not lighten. */
+  background: var(--on-media-plate);
+  color: var(--on-media-text);
+  cursor: pointer;
+}
+
+.fileRow {
+  min-width: 0;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-2);
+  background: var(--surface-color);
+  padding: var(--space-3) var(--space-4);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.rowPreviewButton {
+  min-width: 0;
+  flex: 1;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  padding: 0;
+  text-align: left;
+  display: flex;
+  gap: var(--space-4);
+  align-items: center;
+}
+
+.rowThumbnail {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border-radius: var(--radius-1);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.rowText {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.filesPanel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+  min-width: 0;
+}
+
+.header {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-4);
+  min-width: 0;
+  font-size: var(--text-2);
+  color: var(--text-muted);
+}
+
+.title {
+  font-weight: var(--weight-bold);
+  white-space: nowrap;
+}
+
+.fileGroup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.groupNote {
+  font-size: var(--text-2);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.tileList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+.rowList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}

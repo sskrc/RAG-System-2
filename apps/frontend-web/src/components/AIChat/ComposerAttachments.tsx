@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next';
 import { AlertTriangle, FileText, Film, Music, X } from 'lucide-react';
 import type { ChatAttachment } from './chatTypes';
 import { formatBytes, formatDuration } from './chatAttachments';
+import styles from './ComposerAttachments.module.css';
 
 interface ComposerAttachmentsProps {
     attachments: ChatAttachment[];
@@ -42,62 +43,44 @@ const ComposerAttachments: React.FC<ComposerAttachmentsProps> = ({ attachments, 
 
     if (attachments.length === 0 && !attachmentNotice) return null;
     return (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', marginBottom: 'var(--space-5)' }}>
+        <div className={styles.tray}>
             {attachmentNotice && (
                 <div
                     role="status"
-                    style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 'var(--space-4)',
-                        border: '1px solid var(--warning-border)',
-                        background: 'var(--warning-soft)',
-                        color: 'var(--warning)',
-                        borderRadius: 'var(--radius-2)',
-                        padding: 'var(--space-4)',
-                        fontSize: 'var(--text-2)',
-                    }}
+                    className={styles.rejectedNotice}
                 >
                     <AlertTriangle size={14} />
                     <span>{attachmentNotice}</span>
                 </div>
             )}
             {attachments.length > 0 && (
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-4)' }}>
+                <div className={styles.chipList}>
                     {attachments.map((attachment) => (
                         <div
                             key={attachment.id}
+                            className={styles.chip}
                             style={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: 'var(--space-4)',
-                                border: '1px solid var(--border-color)',
-                                background: 'var(--surface-color)',
-                                borderRadius: 'var(--radius-2)',
                                 padding: attachment.kind === 'image' ? 'var(--space-3) var(--space-10) var(--space-3) var(--space-3)' : 'var(--space-4) var(--space-10) var(--space-4) var(--space-4)',
-                                maxWidth: '280px',
-                                position: 'relative',
-                                overflow: 'hidden',
                             }}
                         >
                             {attachment.kind === 'image' ? (
                                 <img
                                     src={attachment.previewUrl || attachment.dataUrl}
                                     alt={attachment.name}
-                                    style={{ width: '44px', height: '44px', objectFit: 'cover', borderRadius: 'var(--radius-1)' }}
+                                    className={styles.chipThumbnail}
                                 />
                             ) : attachment.kind === 'video' ? (
-                                <Film size={16} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+                                <Film size={16} className={styles.chipIcon} />
                             ) : attachment.kind === 'audio' ? (
-                                <Music size={16} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+                                <Music size={16} className={styles.chipIcon} />
                             ) : (
-                                <FileText size={16} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+                                <FileText size={16} className={styles.chipIcon} />
                             )}
-                            <div style={{ minWidth: 0, flex: 1 }}>
-                                <div className="ui-text-ellipsis" style={{ fontSize: 'var(--text-2)', color: 'var(--text-primary)' }}>
+                            <div className={styles.chipText}>
+                                <div className={`ui-text-ellipsis ${styles.chipName}`}>
                                     {attachment.name}
                                 </div>
-                                <div className="ui-text-ellipsis" style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>
+                                <div className={`ui-text-ellipsis ${styles.chipMeta}`}>
                                     {attachment.kind === 'audio' || attachment.kind === 'video'
                                         ? mediaChipStatus(attachment)
                                         : `${attachment.kind === 'image'
@@ -127,28 +110,7 @@ const ComposerAttachments: React.FC<ComposerAttachmentsProps> = ({ attachments, 
                                 }}
                                 aria-label={t('chat.attachments.remove')}
                                 title={t('chat.attachments.remove')}
-                                style={{
-                                    position: 'absolute',
-                                    top: '6px',
-                                    right: '6px',
-                                    width: '28px',
-                                    height: '28px',
-                                    border: '1px solid var(--border-color)',
-                                    borderRadius: 'var(--radius-pill)',
-                                    // A near-opaque plate, not a surface tint: the button overlaps
-                                    // the chip (and, for an image attachment, its thumbnail), so it
-                                    // has to carry --text-primary on its own ground in both themes.
-                                    background: 'var(--panel-strong)',
-                                    color: 'var(--text-primary)',
-                                    cursor: 'pointer',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    padding: 0,
-                                    zIndex: 1,
-                                    flexShrink: 0,
-                                    touchAction: 'manipulation',
-                                }}
+                                className={styles.removeButton}
                             >
                                 <X size={14} />
                             </button>
