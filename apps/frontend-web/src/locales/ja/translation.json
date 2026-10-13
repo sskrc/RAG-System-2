@@ -1928,7 +1928,9 @@
         "downloadFailed": "ダウンロードに失敗しました。もう一度お試しください。",
         "renameFailed": "名前の変更に失敗しました",
         "moveFailed": "移動に失敗しました",
-        "copyFailed": "コピーに失敗しました"
+        "copyFailed": "コピーに失敗しました",
+        "copyNoSpace": "ディスクの空きが足りないため、コピーできませんでした",
+        "copyTooMany": "一度にコピーできる件数を超えています"
     },
     "acl": {
         "title": "アクセス制御 (ACL) の編集",

@@ -1928,7 +1928,9 @@
         "downloadFailed": "Download failed. Please try again.",
         "renameFailed": "Rename failed",
         "moveFailed": "Move failed",
-        "copyFailed": "Copy failed"
+        "copyFailed": "Copy failed",
+        "copyNoSpace": "Not enough free disk space to copy",
+        "copyTooMany": "Too many items to copy at once"
     },
     "acl": {
         "title": "Edit Access Control",

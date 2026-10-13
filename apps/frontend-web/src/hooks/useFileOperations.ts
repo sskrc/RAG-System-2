@@ -1,5 +1,6 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { api, apiClient, buildUploadForm, isApiError } from '../lib/api';
+import { chunkInos, copyFailureKey } from './batchCopy';
 import { useTranslation } from 'react-i18next';
 import type { Inode } from '../types';
 import { useFileUploadGlobal } from '../contexts/FileUploadContext';
@@ -310,18 +311,24 @@ export const useFileOperations = ({ currentIno, setFiles, setLoading, setSelecte
     }, [setSelectedFiles, t]);
 
     const handleBatchCopy = useCallback(async (inos: number[], destParentIno: number) => {
+        // バックエンドは 1 回に BATCH_COPY_MAX_INOS 件までなので、超える分は要求を分ける。
+        // 途中で失敗したら、そこまでにコピーできた分を返す。
+        const copied: Inode[] = [];
         try {
-            const response = await apiClient.post(api.fs('files/batch-copy'), {
-                inos,
-                destination_parent_ino: destParentIno
-            });
-            const copied = response.data?.copied || [];
+            for (const chunk of chunkInos(inos)) {
+                const response = await apiClient.post(api.fs('files/batch-copy'), {
+                    inos: chunk,
+                    destination_parent_ino: destParentIno
+                });
+                copied.push(...(response.data?.copied || []));
+            }
             setSelectedFiles(copied);
             return copied;
         } catch (err) {
             console.error("Batch copy failed:", err);
-            alert(t('hooks.copyFailed') || 'Copy failed');
-            return [];
+            alert(t(copyFailureKey(err)) || 'Copy failed');
+            if (copied.length > 0) setSelectedFiles(copied);
+            return copied;
         }
     }, [setSelectedFiles, t]);
 
