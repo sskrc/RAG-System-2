@@ -405,6 +405,7 @@ PHOTO_IMAGE_EMBEDDING_TRUST_REMOTE_CODE|ca|false|画像埋め込みモデルの�
 PHOTO_SEARCH_CLIP_MIN_SCORE|cb|0.06|写真検索で画像ベクトルの「当たり」とみなす最小コサイン (下げると緩く、上げると厳しく)
 PHOTO_SEARCH_CLIP_MIN_MEDIAN_RATIO|cb|1.5|写真検索で画像ベクトルの「当たり」とみなす、そのクエリ自身の中央値に対する倍率 (当たりの無いクエリを丸ごと落とす)
 PHOTO_SEARCH_TEXT_MIN_SCORE|cb|0.52|写真検索でキャプション/OCR の「当たり」とみなす最小コサイン
+RAG_SEARCH_MIN_DENSE_SCORE|cb|0.50|RAG 検索 (チャットの search_rag) でベクトルだけが見つけた hit を落とす最小コサイン (字句が一致する hit は対象外。0 で無効。下げると緩く、上げると厳しく)
 PHOTO_FACE_DET_SIZE|ca|640|顔検出の入力解像度
 PHOTO_VIDEO_MAX_FRAMES|cb|3|動画から解析する最大フレーム数
 PHOTO_VIDEO_KEYFRAME_MAX_FPS|cb|2.0|動画の索引に使うキーフレームの上限レート (動画1秒あたりの枚数。0で無制限。尺に対する上限ではない)

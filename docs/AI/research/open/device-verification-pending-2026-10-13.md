@@ -17,3 +17,4 @@
 - [ ] **SE-1〜SE-80 (2026-10-13)** 4 回目の精査の修正は、dev の rag-backend を再起動もデプロイもせず、`async-setup.sh` も流していないので、どれも実機では見ていない。確かめることは [security-review-fixes-2026-10-12.md](../../prs/security-review-fixes-2026-10-12.md) の各段の「次のセットアップで確かめること」にある (段 1 の sssd と nft と Caddyfile の `X-Rag-Proxy`、段 7 の Collabora の許可リスト、段 10 の共同編集と `vendor/yrs` を含むビルド、段 11 の `NETRON_CONTENT_SECURITY_POLICY` と Worker など)。
 - 運用メモ: 新しい秘密 `FS_SHARE_COOKIE_SECRET` は次回セットアップで自動生成される。
   それまでは共有 / 公開ページのパスワード Cookie がバックエンド再起動で失効する (WARN ログで通知)。
+- [ ] **RAG の dense スコアの下限 (2026-10-13)** dev の rag-backend を再構築・再起動していないので、`search_rag` では見ていない。コーパスに無い話題を聞くと該当なしになること、本文の語を含む質問が従来どおり当たることを、次のデプロイの後に確かめる ([rag-dense-floor-2026-10-13.md](../../prs/rag-dense-floor-2026-10-13.md))。

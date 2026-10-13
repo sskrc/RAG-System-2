@@ -482,6 +482,7 @@ async fn search_units(
         let projections = Arc::clone(projections);
         let query_kind = query_kind.clone();
         let variants = search_variants.clone();
+        let min_dense_score = min_dense_score();
         tokio::task::spawn_blocking(move || {
             score_dense_hits(
                 &state,
@@ -492,6 +493,7 @@ async fn search_units(
                 lexical_weight,
                 &query_kind,
                 &projections,
+                min_dense_score,
             )
         })
         .await
@@ -1119,6 +1121,31 @@ fn resolve_current_projection_cached(
     resolved
 }
 
+/// A hit that only the vector found (no filename, path, OCR, caption or text
+/// overlap with any variant) and whose cosine is below this is dropped: a
+/// dense retriever returns `limit` neighbours whether or not any is about the
+/// query, and without a floor the answer for a query the library has nothing
+/// on is `limit` unrelated units.
+///
+/// Measured on dev (bge-m3, 5,033 units; rag-score-threshold-2026-10-13.md):
+/// 30 unrelated queries scored 0.33..0.57 at the top (median 0.48) and left
+/// 17 of 20 hits at 0.40 but 2.4 at 0.50. Queries a model wrote about a unit
+/// without its wording kept the file they were about at the same rate at 0.50
+/// as at 0.40 (84%), lost 2 points at 0.52 and 9 at 0.55. 0.50 is the
+/// highest floor that cost no match. Hits that overlap the query lexically
+/// are exempt: they are found by the words, and their cosine may be low.
+const DEFAULT_MIN_DENSE_SCORE: f64 = 0.50;
+
+fn min_dense_score() -> f64 {
+    crate::common::env::env_optional_f64("RAG_SEARCH_MIN_DENSE_SCORE")
+        .unwrap_or(DEFAULT_MIN_DENSE_SCORE)
+}
+
+/// `true` when a hit found by the vector alone is too far from the query.
+fn below_dense_floor(dense_score: f64, floor: f64, lexical: f64, match_reason: &str) -> bool {
+    dense_score < floor && lexical <= 0.0 && match_reason == "vector"
+}
+
 /// Hybrid scoring of the dense hits: ACL/projection, lexical overlap and
 /// match-reason boosts, deduplicated per `source_key`, best first. Every hit
 /// is scored against every variant and keeps the best one, so variants that
@@ -1133,6 +1160,7 @@ fn score_dense_hits(
     lexical_weight: f64,
     query_kind: &str,
     projections: &ProjectionCache,
+    min_dense_score: f64,
 ) -> Vec<Value> {
     let mut candidate_map: HashMap<String, Value> = HashMap::new();
     let variant_tokens: Vec<VariantTokens> = search_variants
@@ -1213,6 +1241,9 @@ fn score_dense_hits(
         let Some((variant_index, lexical, match_reason, combined_score)) = best else {
             continue;
         };
+        if below_dense_floor(dense_score, min_dense_score, lexical, &match_reason) {
+            continue;
+        }
         let variant = search_variants[variant_index].as_str();
 
         let source_key = projected_payload
@@ -2324,6 +2355,7 @@ mod index_freshness_tests {
                 1.0,
                 "general",
                 &new_projection_cache(),
+                0.0,
             )
         };
 
@@ -2400,6 +2432,7 @@ mod index_freshness_tests {
                 1.0,
                 "general",
                 &new_projection_cache(),
+                0.0,
             )
         };
         let carrier = crate::common::qdrant::rag_point_id("u-carrier", 0, "video_frame_caption");
@@ -2409,5 +2442,67 @@ mod index_freshness_tests {
         let mut no_id = hit(String::new());
         no_id.as_object_mut().unwrap().remove("id");
         assert!(search(no_id).is_empty(), "a hit without an id proves nothing");
+    }
+
+    #[test]
+    fn dense_floor_drops_only_hits_the_vector_alone_found() {
+        assert!(below_dense_floor(0.45, 0.50, 0.0, "vector"));
+        assert!(!below_dense_floor(0.50, 0.50, 0.0, "vector"), "at the floor stays");
+        assert!(!below_dense_floor(0.30, 0.50, 0.0, "filename"), "named by its file");
+        assert!(!below_dense_floor(0.30, 0.50, 0.2, "vector"), "shares words");
+        assert!(!below_dense_floor(0.01, 0.0, 0.0, "vector"), "a floor of 0 is off");
+    }
+
+    /// A unit at cosine 0.40 is answered only when the query shares words with
+    /// it; the same unit for a query with nothing in common is dropped.
+    #[test]
+    fn a_low_cosine_unit_is_kept_only_when_a_query_word_is_in_it() {
+        let state = crate::api::test_support::test_state();
+        let mut inode = crate::api::test_support::make_inode(
+            10,
+            crate::common::metadata::ROOT_INODE,
+            "plan.txt",
+            crate::common::inode::FileKind::File,
+            1000,
+        );
+        inode.file_uuid = Some("u-plan".to_string());
+        inode.size = 5;
+        state.metadata.save_inode(Arc::new(inode.clone())).unwrap();
+        state
+            .metadata
+            .link_child(crate::common::metadata::ROOT_INODE, "plan.txt", 10)
+            .unwrap();
+        state.metadata.refresh_visibility(10).unwrap();
+        let mtime_ns = inode.mtime.duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos() as i64;
+        state
+            .metadata
+            .record_rag_index_state("u-plan", "ok", 5, mtime_ns)
+            .unwrap();
+        let hit = json!({
+            "id": crate::common::qdrant::rag_point_id("u-plan", 0, "text_chunk"),
+            "score": 0.40,
+            "payload": {
+                "uuid": "u-plan",
+                "unit_index": 0,
+                "unit_type": "text_chunk",
+                "source_text": "merger with acme next quarter",
+            },
+        });
+        let search = |variant: &str, floor: f64| {
+            score_dense_hits(
+                &state,
+                1000,
+                vec![hit.clone()],
+                &[variant.to_string()],
+                1.0,
+                1.0,
+                "general",
+                &new_projection_cache(),
+                floor,
+            )
+        };
+        assert_eq!(search("merger", 0.50).len(), 1, "the word is in the unit");
+        assert!(search("weather forecast", 0.50).is_empty(), "nothing in common");
+        assert_eq!(search("weather forecast", 0.0).len(), 1, "a floor of 0 is off");
     }
 }
