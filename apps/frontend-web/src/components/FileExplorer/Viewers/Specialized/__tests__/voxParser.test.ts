@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_VOX_VOXELS, parseVox } from '../voxParser';
+import { MAX_VOX_VOXELS, parseVox, voxGridFor } from '../voxParser';
 
 // security-review-2026-10-10.md SD-36: the XYZI count was the file's word,
 // and each chunk could read the bytes of the chunks after it again.
@@ -74,5 +74,62 @@ describe('parseVox', () => {
     it('refuses a file that is not VOX', () => {
         expect(() => parseVox(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]).buffer)).toThrow('Not a VOX file');
         expect(() => parseVox(new Uint8Array([1, 2]).buffer)).toThrow('Not a VOX file');
+    });
+});
+
+// security-review-2026-10-12.md SE-72: SIZE is a uint32 and the models are set
+// side by side without limit, so the box the floor grid is sized from, and its
+// divisions (three's GridHelper builds them in JS arrays), followed the file.
+describe('voxGridFor', () => {
+    // The sizing the viewer used before: no ceiling on the divisions.
+    const oldDivisions = (f: ReturnType<typeof parseVox>) => {
+        let offset = 0;
+        let min = Infinity, max = -Infinity;
+        for (const m of f.models) {
+            for (const v of m.voxels) {
+                const x = offset + v.x - m.sizeX / 2;
+                min = Math.min(min, x); max = Math.max(max, x);
+            }
+            offset += m.sizeX + 4;
+        }
+        return Math.ceil((max - min + 1) * 2 / 4);
+    };
+
+    it('stops a SIZE of 4e9 at 256 and the grid at its ceiling', () => {
+        const f = parseVox(file(size(4_000_000_000, 4, 4), xyzi([[0, 0, 0, 1]]), size(4, 4, 4), xyzi([[0, 0, 0, 1]])));
+        expect(f.models[0].sizeX).toBe(256);
+        const g = voxGridFor(f);
+        expect(g.divisions).toBeLessThanOrEqual(200);
+        expect(g.divisions).toBeGreaterThanOrEqual(1);
+    });
+
+    it('keeps 20,000 models of 256 to the ceiling (the box still spreads)', () => {
+        const chunks: number[][] = [];
+        for (let i = 0; i < 20_000; i++) chunks.push(size(256, 256, 256), xyzi([[0, 0, 0, 1], [255, 0, 0, 1]]));
+        const f = parseVox(file(...chunks));
+        // Without a ceiling this is over 2.5 million.
+        expect(oldDivisions(f)).toBeGreaterThan(1_000_000);
+        const t0 = performance.now();
+        const g = voxGridFor(f);
+        expect(performance.now() - t0).toBeLessThan(500);
+        expect(g.divisions).toBe(200);
+        expect(g.maxDim).toBeGreaterThan(1_000_000);
+    });
+
+    it('does not clip an ordinary model: the grid is the same as before', () => {
+        const f = parseVox(file(size(64, 64, 64), xyzi([[0, 0, 0, 1], [63, 63, 63, 1]])));
+        expect(f.models[0].sizeX).toBe(64);
+        const g = voxGridFor(f);
+        expect(g.maxDim).toBe(64);
+        expect(g.size).toBe(128);
+        expect(g.divisions).toBe(oldDivisions(f));
+        expect(g.divisions).toBe(32);
+    });
+
+    it('gives a sane grid for a file with no voxels', () => {
+        const g = voxGridFor(parseVox(file(size(4, 4, 4), xyzi([]))));
+        expect(g.maxDim).toBe(10);
+        expect(g.divisions).toBeGreaterThanOrEqual(1);
+        expect(g.divisions).toBeLessThanOrEqual(200);
     });
 });

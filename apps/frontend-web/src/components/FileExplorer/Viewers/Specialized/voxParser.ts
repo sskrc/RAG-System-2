@@ -24,6 +24,23 @@ export interface VoxFile {
  */
 export const MAX_VOX_VOXELS = 2_000_000;
 
+/**
+ * MagicaVoxel's own ceiling for one model's edge (the voxel coordinates are
+ * bytes, so nothing past 255 is ever filled). SIZE is a uint32 in the file; the
+ * parser keeps it to this so a model's centring and the step to the next model
+ * cannot be pushed to 4e9 by one chunk (SE-72).
+ */
+export const MAX_VOX_SIZE = 256;
+
+/**
+ * Divisions of the floor grid. Models can be set side by side without limit
+ * (each takes at least its 4-unit gap), so the box they span, and the grid
+ * sized from it, followed the file: 20,000 models of 256 made 2.6 million
+ * divisions, and three's GridHelper builds its line list in JS arrays
+ * (SE-72). The sibling viewers draw a fixed 20-25.
+ */
+export const MAX_GRID_DIVISIONS = 200;
+
 // Default MagicaVoxel palette (generated the same way the reference
 // implementation does when no RGBA chunk is present)
 const buildDefaultPalette = (): number[] => {
@@ -93,9 +110,9 @@ export const parseVox = (buffer: ArrayBuffer): VoxFile => {
             }
             total += count;
             models.push({
-                sizeX: pendingSize?.x || 0,
-                sizeY: pendingSize?.y || 0,
-                sizeZ: pendingSize?.z || 0,
+                sizeX: Math.min(pendingSize?.x || 0, MAX_VOX_SIZE),
+                sizeY: Math.min(pendingSize?.y || 0, MAX_VOX_SIZE),
+                sizeZ: Math.min(pendingSize?.z || 0, MAX_VOX_SIZE),
                 voxels,
             });
             pendingSize = null;
@@ -117,4 +134,47 @@ export const parseVox = (buffer: ArrayBuffer): VoxFile => {
 
     if (models.length === 0) throw new Error('No voxel models found');
     return { models, palette: palette || buildDefaultPalette(), truncated };
+};
+
+/**
+ * Where each model sits: models are set side by side along X, each centred on
+ * its own SIZE. Shared by the viewer and `voxGridFor`, so the grid is sized
+ * from the same positions the cubes are drawn at.
+ */
+export const voxPlacements = (models: VoxModel[]): Array<{ offsetX: number; centerX: number; centerY: number; centerZ: number }> => {
+    let offsetX = 0;
+    return models.map(model => {
+        const placed = { offsetX, centerX: model.sizeX / 2, centerY: model.sizeY / 2, centerZ: model.sizeZ / 2 };
+        offsetX += model.sizeX + 4;
+        return placed;
+    });
+};
+
+/**
+ * The floor grid for a file, from the box the placed cubes span (the viewer's
+ * axes: X along the file's X, Y up from the file's Z, Z from the file's -Y; each
+ * cube is 1 across). `divisions` stops at MAX_GRID_DIVISIONS however far the
+ * models are set apart.
+ */
+export const voxGridFor = (file: VoxFile): { maxDim: number; size: number; divisions: number } => {
+    let minX = Infinity, minY = Infinity, minZ = Infinity;
+    let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+    const placements = voxPlacements(file.models);
+    file.models.forEach((model, i) => {
+        const { offsetX, centerX, centerY, centerZ } = placements[i];
+        for (const v of model.voxels) {
+            const x = offsetX + v.x - centerX;
+            const y = v.z - centerZ;
+            const z = -(v.y - centerY);
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+            if (z < minZ) minZ = z;
+            if (z > maxZ) maxZ = z;
+        }
+    });
+    const maxDim = (maxX >= minX ? Math.max(maxX - minX, maxY - minY, maxZ - minZ) + 1 : 0) || 10;
+    const size = Math.ceil(maxDim * 2);
+    return { maxDim, size, divisions: Math.min(MAX_GRID_DIVISIONS, Math.max(1, Math.ceil(size / 4))) };
 };

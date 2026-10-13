@@ -20,9 +20,9 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 | high | 0 | — |
 | medium | 0 | 確定。人物の名前の可視性、チャットの Mermaid の外部画像 |
 | low | 0 | 確定。ビューアの解析 2 件 (KiCad・VCD) |
-| 要確認 | 3 | needs_validation。深刻度は付けていない |
+| 要確認 | 2 | needs_validation。深刻度は付けていない |
 
-未修正は 3 件。ほかに、反証したもの 2 件がある (末尾の節)。
+未修正は 2 件。ほかに、反証したもの 2 件がある (末尾の節)。
 
 確定は、サンドボックスで判定の式・SQL・ビューアの解析関数を動かして、起きることを観測したものだけ。
 手掛かり (needs_validation) は深刻度を付けていない。ソースでは欠陥と読めるが、決め手が手元の外 (Rust の実行・配備の設定・ブラウザ・上流の挙動) にあるもの。
@@ -80,14 +80,6 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 - 決め手 (手元で確かめられなかったこと):
   - この実行では cargo test が承認されておらず、サンドボックスの rustc でも crate を組めない。
   - ソースは「共有・公開ページは作成者の権限で動く」と明記する (shares.rs:126・1449、pages.rs:445、docs/sharing.md:32) が、作成者が管理者のときに管理者の素通しまで匿名の訪問者に渡すかは書いていない。
-
-### SE-72 VOX の SIZE チャンクとモデルの数に上限が無く、VoxPreview の GridHelper の分割数がファイルで決まる
-
-- 領域: ビューアの負荷
-- 経路: `apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/VoxPreview.tsx:41` → `apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/VoxPreview.tsx:117`
-- 根: ファイルが書くモデルの大きさ (SIZE の uint32) とモデルの並びから出る外接箱の辺を、表示用のグリッドの分割数にそのまま流している。
-- 決め手 (手元で確かめられなかったこと):
-  - ブラウザのタブでの停止・クラッシュは観測していない。
 
 ### SE-73 GenBank の location の解析は入れ子の深さに上限が無く、各段が下の span を全部写すので、仕事が (深さ × span の数) になる
 

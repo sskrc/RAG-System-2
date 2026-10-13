@@ -5,7 +5,7 @@ import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
 import { disposeThreeScene } from '../Common/disposeThreeScene';
-import { parseVox } from './voxParser';
+import { parseVox, voxGridFor, voxPlacements } from './voxParser';
 
 // MagicaVoxel (.vox) viewer: minimal parser for the RIFF-style VOX format
 // (SIZE / XYZI / RGBA chunks, multiple models), rendered as instanced cubes
@@ -79,12 +79,10 @@ const VoxPreview: React.FC<VoxPreviewProps> = ({ fileUuid, filename, shareToken,
                 const matrix = new THREE.Matrix4();
                 const color = new THREE.Color();
                 let instanceIndex = 0;
-                let modelOffsetX = 0;
+                const placements = voxPlacements(voxFile.models);
 
-                voxFile.models.forEach(model => {
-                    const centerX = model.sizeX / 2;
-                    const centerY = model.sizeY / 2;
-                    const centerZ = model.sizeZ / 2;
+                voxFile.models.forEach((model, modelIndex) => {
+                    const { offsetX: modelOffsetX, centerX, centerY, centerZ } = placements[modelIndex];
                     model.voxels.forEach(voxel => {
                         matrix.setPosition(
                             modelOffsetX + voxel.x - centerX,
@@ -97,7 +95,6 @@ const VoxPreview: React.FC<VoxPreviewProps> = ({ fileUuid, filename, shareToken,
                         instanced.setColorAt(instanceIndex, color);
                         instanceIndex++;
                     });
-                    modelOffsetX += model.sizeX + 4;
                 });
                 instanced.instanceMatrix.needsUpdate = true;
                 if (instanced.instanceColor) instanced.instanceColor.needsUpdate = true;
@@ -105,16 +102,20 @@ const VoxPreview: React.FC<VoxPreviewProps> = ({ fileUuid, filename, shareToken,
 
                 // Frame the content
                 const box = new THREE.Box3().setFromObject(instanced);
-                const size = box.getSize(new THREE.Vector3());
                 const center = box.getCenter(new THREE.Vector3());
-                const maxDim = Math.max(size.x, size.y, size.z) || 10;
+                // The same box worked out from the positions, so the grid's
+                // divisions are bounded however far apart the file sets its
+                // models (SE-72).
+                const { maxDim, size: gridSize, divisions: gridDivisions } = voxGridFor(voxFile);
+                camera.far = Math.max(camera.far, maxDim * 4);
+                camera.updateProjectionMatrix();
                 camera.position.set(center.x + maxDim * 1.2, center.y + maxDim * 0.9, center.z + maxDim * 1.2);
                 camera.lookAt(center);
 
                 // Scene furniture rather than part of the model, so it takes
                 // the shared grid pair from `viewerPalette` instead of a sixth
                 // hand-picked one.
-                const grid = new THREE.GridHelper(Math.ceil(maxDim * 2), Math.ceil(maxDim * 2 / 4), hexToInt(STAGE.gridMajor), hexToInt(STAGE.gridMinor));
+                const grid = new THREE.GridHelper(gridSize, gridDivisions, hexToInt(STAGE.gridMajor), hexToInt(STAGE.gridMinor));
                 grid.position.y = box.min.y;
                 scene.add(grid);
 
