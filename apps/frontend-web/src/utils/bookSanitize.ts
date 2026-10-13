@@ -71,8 +71,15 @@ const withPolicyInXhtml = (doc: Document): { markup: string; mediaType: string }
     let head = Array.from(root.children).find((child) => child.namespaceURI === XHTML_NS && child.localName === 'head');
     if (!head) {
         head = doc.createElementNS(XHTML_NS, 'head');
-        root.insertBefore(head, root.firstChild);
     }
+    // The head goes first among the root's children. A body, a stylesheet link
+    // or an image written ahead of it would otherwise be parsed, and its fetch
+    // started, before the meta below is in the tree (SE-48). The order of head
+    // and body does not matter to how the section is drawn.
+    root.insertBefore(head, root.firstChild);
+    // The root's own start tag is read before anything the meta could govern, so
+    // a `style` on it (`background: url(...)`) cannot be held to the policy.
+    root.removeAttribute('style');
     const meta = doc.createElementNS(XHTML_NS, 'meta');
     meta.setAttribute('http-equiv', 'Content-Security-Policy');
     meta.setAttribute('content', offlineDocumentPolicy());

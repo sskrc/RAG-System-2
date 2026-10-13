@@ -101,7 +101,7 @@ describe('sanitizeBookSection and the offline policy', () => {
         const doc = new DOMParser().parseFromString(markup, 'text/html');
         expect(doc.head.firstElementChild?.getAttribute('http-equiv')).toBe('Content-Security-Policy');
         expectOffline(policyOf(doc));
-        expect(markup.indexOf('Content-Security-Policy')).toBeLessThan(markup.indexOf('t.example'));
+        if (markup.includes('t.example')) expect(markup.indexOf('Content-Security-Policy')).toBeLessThan(markup.indexOf('t.example'));
     });
 
     it('puts it first in an XHTML section that is not well-formed and is served as HTML', () => {
@@ -203,6 +203,77 @@ ${head}<!DOCTYPE html>
         const { markup, mediaType } = sanitizeBookSection('<?xml-stylesheet type="text/xsl" href="https://t.example/x.xsl"?><p>unclosed', 'application/xhtml+xml');
         expect(mediaType).toBe('text/html');
         expect(markup).not.toContain('xml-stylesheet');
+    });
+});
+
+// security-review-2026-10-12.md SE-48: the policy's meta is only as early as
+// the head it sits in. A section that wrote its body, a stylesheet link or an
+// image ahead of the head put them in front of the meta in document order, so
+// the fetch they name started before the policy existed.
+describe('sanitizeBookSection and what sits ahead of the head', () => {
+    const NS = 'xmlns="http://www.w3.org/1999/xhtml"';
+    const T = 'https://t.example';
+
+    // Nothing may start in front of the head, and the meta has to be the head's
+    // first child: the document order the browser parses in.
+    const expectPolicyIsFirst = (markup: string, mediaType: string) => {
+        expect(mediaType).toBe('application/xhtml+xml');
+        const doc = new DOMParser().parseFromString(markup, 'application/xhtml+xml');
+        expect(doc.querySelector('parsererror')).toBeNull();
+        const root = doc.documentElement;
+        expect(root.firstElementChild?.localName).toBe('head');
+        expect(root.firstElementChild?.firstElementChild?.getAttribute('http-equiv')).toBe('Content-Security-Policy');
+        const all = Array.from(doc.getElementsByTagName('*'));
+        expect(all[0]).toBe(root);
+        expect(all[1]).toBe(root.firstElementChild);
+        expect(all[2]).toBe(root.firstElementChild?.firstElementChild);
+        if (markup.includes('t.example')) expect(markup.indexOf('Content-Security-Policy')).toBeLessThan(markup.indexOf('t.example'));
+        return doc;
+    };
+
+    it.each([
+        ['a body (with an image) before the head', `<html ${NS}><body><img src="${T}/p.png"/></body><head><title>t</title></head></html>`],
+        ['a stylesheet link before the head', `<html ${NS}><link rel="stylesheet" href="${T}/a.css"/><head><title>t</title></head><body/></html>`],
+        ['a style with @import before the head', `<html ${NS}><style>@import url(${T}/a.css);</style><head/><body/></html>`],
+        ['an image directly under the root', `<html ${NS}><img src="${T}/p.png"/><head/><body/></html>`],
+        ['an svg image before the head', `<html ${NS}><svg xmlns="http://www.w3.org/2000/svg"><image href="${T}/p.png"/></svg><head/><body/></html>`],
+        ['text and a comment before the head', `<html ${NS}>x<!--c--><head/><body><img src="${T}/p.png"/></body></html>`],
+        ['a body, a link and then the head', `<html ${NS}><body><img src="${T}/p.png"/></body><link rel="stylesheet" href="${T}/a.css"/><head><link rel="stylesheet" href="${T}/b.css"/></head></html>`],
+        ['a second head', `<html ${NS}><head><title>t</title></head><head><link rel="stylesheet" href="${T}/a.css"/></head><body/></html>`],
+    ])('keeps the policy first: %s', (_name, markup) => {
+        const out = sanitizeBookSection(markup, 'application/xhtml+xml');
+        const doc = expectPolicyIsFirst(out.markup, out.mediaType);
+        // The book is not lost: its body and its styling are still there.
+        expect(doc.documentElement.children.length).toBeGreaterThanOrEqual(2);
+    });
+
+    it('keeps the head in front when a processing instruction and a body-first section come together', () => {
+        const out = sanitizeBookSection(
+            `<?xml-stylesheet type="text/xsl" href="${T}/x.xsl"?>\n<html ${NS}><body><img src="${T}/p.png"/></body><head/></html>`,
+            'application/xhtml+xml',
+        );
+        expect(out.markup).not.toContain('xml-stylesheet');
+        expectPolicyIsFirst(out.markup, out.mediaType);
+    });
+
+    it('does not leave a style on the root, which is read before the meta can be', () => {
+        const out = sanitizeBookSection(
+            `<html ${NS} style="background: url(${T}/bg.png)"><head/><body/></html>`,
+            'application/xhtml+xml',
+        );
+        expect(out.markup).not.toContain('t.example');
+        expectPolicyIsFirst(out.markup, out.mediaType);
+    });
+
+    it('still leaves a head that was already first alone', () => {
+        const out = sanitizeBookSection(
+            `<html ${NS}><head><title>t</title><link rel="stylesheet" href="blob:http://app/css-1"/></head><body><p>Chapter 1</p></body></html>`,
+            'application/xhtml+xml',
+        );
+        const doc = expectPolicyIsFirst(out.markup, out.mediaType);
+        expect(doc.querySelector('head title')).not.toBeNull();
+        expect(doc.querySelector('head link')?.getAttribute('href')).toBe('blob:http://app/css-1');
+        expect(out.markup).toContain('Chapter 1');
     });
 });
 

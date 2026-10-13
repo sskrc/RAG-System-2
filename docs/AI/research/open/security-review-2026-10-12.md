@@ -20,9 +20,9 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 | high | 0 | — |
 | medium | 0 | 確定。人物の名前の可視性、チャットの Mermaid の外部画像 |
 | low | 3 | 確定。共有とパスの漏れ、資材の参照、ビューアの解析 3 件 (EAGLE・KiCad・VCD) |
-| 要確認 | 11 | needs_validation。深刻度は付けていない |
+| 要確認 | 10 | needs_validation。深刻度は付けていない |
 
-未修正は 14 件。ほかに、反証したもの 2 件がある (末尾の節)。
+未修正は 13 件。ほかに、反証したもの 2 件がある (末尾の節)。
 
 確定は、サンドボックスで判定の式・SQL・ビューアの解析関数を動かして、起きることを観測したものだけ。
 手掛かり (needs_validation) は深刻度を付けていない。ソースでは欠陥と読めるが、決め手が手元の外 (Rust の実行・配備の設定・ブラウザ・上流の挙動) にあるもの。
@@ -131,16 +131,6 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 - 決め手 (手元で確かめられなかったこと):
   - 検証のサンドボックスに実ブラウザが無い。
   - 入ったマークアップが作る子の枠は sandbox の許可 (allow-scripts allow-same-origin) を引き継いで、アプリと同じオリジンの文書になる。
-
-### SE-48 foliate の XHTML の章で、オフラインの CSP meta が文書順の先頭にならない (SD-80 の横の経路)
-
-- 領域: フロントエンド
-- 経路: `apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/EbookPreview.tsx:91` → `apps/frontend-web/src/utils/bookSanitize.ts:80`
-- 根: withPolicyInXhtml (bookSanitize.ts:64-81) は、meta を最初の head の先頭に入れれば文書の最初になると仮定している。
-- 決め手 (手元で確かめられなかったこと):
-  - 承認された sandbox の中にブラウザが無い。
-  - (B) の画像は、HTML の仕様では取得を安定状態 (マイクロタスク) まで待たせる。
-  - 実物の AZW3 (KF8 の骨格に処理命令を持つもの) と、拡張子を mobi・azw3 にした EPUB を、foliate-js の実際の読み込み経路で開いたことはない。
 
 ### SE-49 ファイル一覧とパンくずの drop が、application/json を持つどのドラッグも内部の行ドラッグとみなし、中身の inode 番号を確認無しに一括移動する
 
