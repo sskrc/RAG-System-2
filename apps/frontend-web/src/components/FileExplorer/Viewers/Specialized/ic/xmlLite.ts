@@ -134,7 +134,11 @@ function findTagEnd(src: string, start: number): number {
 
 function readAttrs(s: string): Record<string, string> {
     const out: Record<string, string> = {};
-    const re = /([\w:.-]+)\s*=\s*("([^"]*)"|'([^']*)'|([^\s"'>]+))/g;
+    // A match starts only at the head of a run of name characters. Without the
+    // look-behind, a run that no `=` follows was tried again from each of its
+    // characters, and a tag's attributes took time in the square of their
+    // length (SE-71). A start in the middle of a run never matched anyway.
+    const re = /(?<![\w:.-])([\w:.-]+)\s*=\s*("([^"]*)"|'([^']*)'|([^\s"'>]+))/g;
     let m: RegExpExecArray | null;
     while ((m = re.exec(s))) {
         out[m[1]] = decodeEntities(m[3] ?? m[4] ?? m[5] ?? '');

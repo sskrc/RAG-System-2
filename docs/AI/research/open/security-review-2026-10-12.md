@@ -20,9 +20,9 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 | high | 0 | — |
 | medium | 0 | 確定。人物の名前の可視性、チャットの Mermaid の外部画像 |
 | low | 2 | 確定。ビューアの解析 2 件 (KiCad・VCD) |
-| 要確認 | 4 | needs_validation。深刻度は付けていない |
+| 要確認 | 3 | needs_validation。深刻度は付けていない |
 
-未修正は 6 件。ほかに、反証したもの 2 件がある (末尾の節)。
+未修正は 5 件。ほかに、反証したもの 2 件がある (末尾の節)。
 
 確定は、サンドボックスで判定の式・SQL・ビューアの解析関数を動かして、起きることを観測したものだけ。
 手掛かり (needs_validation) は深刻度を付けていない。ソースでは欠陥と読めるが、決め手が手元の外 (Rust の実行・配備の設定・ブラウザ・上流の挙動) にあるもの。
@@ -96,14 +96,6 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 - 決め手 (手元で確かめられなかったこと):
   - この実行では cargo test が承認されておらず、サンドボックスの rustc でも crate を組めない。
   - ソースは「共有・公開ページは作成者の権限で動く」と明記する (shares.rs:126・1449、pages.rs:445、docs/sharing.md:32) が、作成者が管理者のときに管理者の素通しまで匿名の訪問者に渡すかは書いていない。
-
-### SE-71 xmlLite の属性の正規表現は、`=` の続かない長い名前文字の並びで開始位置ごとに後戻りし、1 つのタグの属性の長さの 2 乗で回る
-
-- 領域: ビューアの負荷
-- 経路: `apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/EdaSchematicPreview.tsx:48` → `apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/ic/xmlLite.ts:137`
-- 根: readAttrs の正規表現は名前の並びの途中の位置からも照合を始める。
-- 決め手 (手元で確かめられなかったこと):
-  - ブラウザ (Chromium などの V8) でのタブの主スレッドの止まる時間は観測していない。
 
 ### SE-72 VOX の SIZE チャンクとモデルの数に上限が無く、VoxPreview の GridHelper の分割数がファイルで決まる
 

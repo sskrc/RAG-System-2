@@ -52,3 +52,39 @@ describe('breadth-first lookup (SD-39)', () => {
         expect(doc).toBeTruthy();
     });
 });
+
+// security-review-2026-10-12.md SE-71: the attribute pattern started a match at
+// every position of a run of name characters that no `=` follows.
+describe('xmlLite attributes (SE-71)', () => {
+    it('reads a 160000-character run of name characters with no = in linear time', () => {
+        const root = timed(() => parseXml('<eagle ' + 'a'.repeat(160_000) + '></eagle>'), 500);
+        expect(root.tag).toBe('eagle');
+        expect(root.attrs).toEqual({});
+    });
+
+    it('stays linear for the other runs that no value follows', () => {
+        const spaced = 'a' + ' '.repeat(160_000) + 'b';
+        expect(timed(() => parseXml(`<x ${spaced}/>`), 500).attrs).toEqual({});
+        const noValue = 'a=' + ' '.repeat(160_000);
+        expect(timed(() => parseXml(`<x ${noValue}/>`), 500).attrs).toEqual({});
+        const many = 'a:b.c-d '.repeat(20_000);
+        expect(timed(() => parseXml(`<x ${many}/>`), 500).attrs).toEqual({});
+        const dots = 'a.'.repeat(80_000);
+        expect(timed(() => parseXml(`<x ${dots}/>`), 500).attrs).toEqual({});
+    });
+
+    it('reads ordinary attributes the same as before', () => {
+        const node = parseXml(
+            `<t a="1" b='two' c=three d = "four" e="5"f="6" xlink:href="#x" g.h-i:j="k&amp;l" lone x=""/>`,
+        );
+        expect(node.attrs).toEqual({
+            a: '1', b: 'two', c: 'three', d: 'four', e: '5', f: '6',
+            'xlink:href': '#x', 'g.h-i:j': 'k&l', x: '',
+        });
+    });
+
+    it('finds an attribute after a long name that has no value', () => {
+        const node = parseXml('<t ' + 'n'.repeat(5000) + ' k="v"/>');
+        expect(node.attrs).toEqual({ k: 'v' });
+    });
+});
