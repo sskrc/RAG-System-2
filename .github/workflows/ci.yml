@@ -1,5 +1,5 @@
 # 最小の CI。
-# - backend : cargo test --lib / cargo check --bins / cargo clippy --all-targets -D warnings (remaining.md W-21 で 0 件にした)
+# - backend : cargo test --lib / cargo check --bins / cargo clippy --all-targets -D warnings (W-21 で 0 件にした)
 # - frontend: pnpm lint / pnpm test / tsc -b
 #             (vite build は gitignore 済みのベンダリング資産 scripts/web-assets-dist.sh ensure
 #              に依存するため CI では型検査のみ)
@@ -58,7 +58,7 @@ jobs:
         # (以前は cargo build で lib をもう一度コンパイルしていた)。
         run: cargo check --bins --locked
       - name: cargo clippy
-        # 警告は 0 件 (remaining.md W-21)。わざと切っている lint は Cargo.toml の [lints.clippy] に理由付きで書く。
+        # 警告は 0 件。わざと切っている lint は Cargo.toml の [lints.clippy] に理由付きで書く。
         run: cargo clippy --all-targets --no-deps --locked -- -D warnings
 
   frontend:
@@ -129,7 +129,7 @@ jobs:
         with:
           node-version: 22
       - name: pnpm audit --prod
-        # high 以上を 0 件にしてあるので、これも失敗させる (remaining.md 17)。
+        # high 以上を 0 件にしてあるので、これも失敗させる。
         # package.json の pnpm.auditConfig.ignoreGhsas で除外しているのは 1 件だけ:
         # GHSA-2p57-rm9w-gvfp (ip の isPublic)。修正版が無く、webtorrent の Node 側
         # (load-ip-set) からしか届かない。ブラウザのバンドルは dist/webtorrent.min.js

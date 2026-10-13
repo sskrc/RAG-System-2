@@ -1269,8 +1269,8 @@ impl MetadataStore for RoutingMetadataStore {
         self.backends[idx].get_recursive_size(self.to_local_ino(ino))
     }
 
-    /// Grouped per backend so each answers its own directories in one query
-    /// (remaining.md W-2); the inos are translated on the way in and back out.
+    /// Grouped per backend so each answers its own directories in one query;
+    /// the inos are translated on the way in and back out.
     fn get_recursive_sizes(
         &self,
         inos: &[u64],

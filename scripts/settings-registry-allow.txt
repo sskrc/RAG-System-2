@@ -49,7 +49,7 @@ SSSD_LDAP_SEARCH_BASE       # api/mod.rs: AUTHENTIK_LDAP_BASE_DN の別名 (そ�
 
 # --- (e) の対象外: サービスではない / わざと env ファイルに書かない
 @setup-time apps/ai-worker/install_worker_requirements.py   # セットアップ中にコンテナの環境 (/root/rag-dev.env) で走る venv の構築。ai-worker.env とは関係ない
-@env-exempt FS_INTERNAL_API_TOKEN a   # ai-worker/ai_worker_common.py: FS_AI_INTERNAL_API_TOKEN が無い古い env の後方互換。万能鍵なので ai-worker.env には書かない (remaining.md 12)
+@env-exempt FS_INTERNAL_API_TOKEN a   # ai-worker/ai_worker_common.py: FS_AI_INTERNAL_API_TOKEN が無い古い env の後方互換。万能鍵なので ai-worker.env には書かない
 
 # --- (e) 索引ワーカー・whisper・埋め込みサーバーが読む名前 (security-review-2026-10-06.md SR-37)
 # 3 つのユニットは backend.env を読まず、自分の env ファイルだけを読む:

@@ -12,8 +12,8 @@ interface Result<T> {
  *
  * This replaced the project's single `useSWR` call site. `swr` was a
  * dependency used by exactly one file while the other ~360 fetching effects
- * were hand-written, and one file on a different scheme was the worst of both
- * (remaining.md W-18). What that file actually used from swr was a conditional
+ * were hand-written, and one file on a different scheme was the worst of both.
+ * What that file actually used from swr was a conditional
  * key, an on-demand refetch, and no revalidate-on-focus — which is this hook.
  *
  * It is deliberately not a shared cache: results are per-hook, like every

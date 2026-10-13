@@ -427,8 +427,7 @@ struct ChatSessionState {
     /// The last step's token accounting, for the composer's context gauge.
     context_usage: Option<ContextUsage>,
     /// Language the user is reading the UI in; tool feedback that tells the
-    /// model how to phrase things back has to agree with the system prompt
-    /// (remaining.md W-8).
+    /// model how to phrase things back has to agree with the system prompt.
     language: language::ReplyLanguage,
     /// The conversation holds what a tool read (files, search results, MCP
     /// results, attachments): from then on a web search is a card

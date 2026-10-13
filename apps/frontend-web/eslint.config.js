@@ -6,7 +6,7 @@ import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 import { readFileSync } from 'node:fs'
 
-// Files that still carry `any` (docs/problem/remaining.md, item 27). The rule
+// Files that still carry `any` (frontend-design-decisions-2026-10-13.md). The rule
 // is 'warn' inside this list and 'error' everywhere else, so a new file — or a
 // new `any` in a file that had none — fails lint while the 260 existing
 // findings (mostly typeless vendor boundaries: three.js loaders, x3dom, v86,
@@ -38,14 +38,14 @@ export default defineConfig([
     },
     linterOptions: {
       // A disable comment whose rule no longer fires is a reason that quietly
-      // stopped being true (docs/problem/remaining.md, フロントエンド設計). Fail on it.
+      // stopped being true (frontend-design-decisions-2026-10-13.md). Fail on it.
       reportUnusedDisableDirectives: 'error',
     },
     rules: {
       '@typescript-eslint/no-explicit-any': 'warn',
       '@typescript-eslint/ban-ts-comment': 'warn',
       // The three hook rules reached zero findings on 2026-09-13
-      // (docs/problem/remaining.md, item 27). Keep them there: a new stale
+      // (frontend-design-decisions-2026-10-13.md). Keep them there: a new stale
       // closure or a setState-in-effect should fail lint, not join a backlog.
       // A genuinely intentional exception carries
       // `// eslint-disable-next-line <rule> -- <why>` on the line above.

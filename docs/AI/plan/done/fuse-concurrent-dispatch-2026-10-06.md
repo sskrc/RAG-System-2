@@ -1,6 +1,6 @@
 # FUSE の要求を並列に処理する (2026-10-06)
 
-調査: [fuse-dispatch-thread-2026-10-06.md](../../research/done/fuse-dispatch-thread-2026-10-06.md)、[remaining.md](../../research/open/remaining.md) の 4。
+調査: [fuse-dispatch-thread-2026-10-06.md](../../research/done/fuse-dispatch-thread-2026-10-06.md)、[sqlite-writer-hold-leftovers-2026-10-13.md](../../research/open/sqlite-writer-hold-leftovers-2026-10-13.md) の 4。
 
 取り込みの最中に、release (ブロブの close) や create (書き込み接続の待ち) が 0.2〜0.9 秒止まると、FUSE の要求を処理する 1 本のスレッドが止まり、関係の無いフォルダの読み取りまで同じだけ待つ。要求を複数のスレッドで処理し、1 つの要求の待ちがほかの要求を止めないようにする。
 

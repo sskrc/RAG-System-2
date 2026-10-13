@@ -74,7 +74,7 @@ pub(super) fn chat_full_access_enabled(state: &ApiState) -> bool {
 ///
 /// `AI_OLLAMA_NUM_CTX=auto` (the default) used to mean "ask for the maximum",
 /// which is not what the name says and asks a small model for a window it
-/// does not have (remaining.md 8). It now means what it reads
+/// does not have (rag-score-threshold-2026-10-13.md). It now means what it reads
 /// like: the caller looks the model's own context length up from
 /// `/api/show` and clamps it to the configured bounds. The returned `usize`
 /// is the fallback for when that lookup fails.

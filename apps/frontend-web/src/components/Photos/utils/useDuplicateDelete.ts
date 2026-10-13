@@ -7,7 +7,7 @@ import type { SimilarityGroup } from '../photoTypes';
 /**
  * The "delete the duplicates, keep these" flow behind `DuplicateDeleteModal`.
  *
- * Split out of `PhotoExplorer` (remaining.md 28): it was the one cluster in
+ * Split out of `PhotoExplorer` (frontend-structure-leftovers-2026-10-13.md): it was the one cluster in
  * that component with a single entry point and no back-and-forth with the
  * others — everything it touches outside itself happens in one function, and
  * that is passed in rather than reached for.

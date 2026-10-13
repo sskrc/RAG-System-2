@@ -273,7 +273,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         session: Mutex::new(None),
         loaded: AtomicBool::new(false),
         // AI-side service: it verifies what the backend sends, and the
-        // backend now sends the AI-node token (remaining.md 12).
+        // backend now sends the AI-node token.
         internal_token: crate::common::http::ai_internal_api_token_from_env(),
     });
 

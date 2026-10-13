@@ -16,7 +16,7 @@ pub(super) struct BackendClient {
     /// This worker talks to two different trust domains with one struct in
     /// scope: our own backend, where the full `FS_INTERNAL_API_TOKEN` is
     /// required and lets the caller pick a uid, and AI endpoints, which only
-    /// ever get `FS_AI_INTERNAL_API_TOKEN` (remaining.md 12). Keeping both
+    /// ever get `FS_AI_INTERNAL_API_TOKEN`. Keeping both
     /// here means an AI call site says which one it means instead of reaching
     /// for whatever token happens to be nearest.
     pub(super) ai_token: Option<String>,
@@ -365,8 +365,8 @@ impl BackendClient {
     /// when the worker answers 415.
     ///
     /// Images used to travel as base64 inside JSON, which inflates them 33%
-    /// and makes the receiver's peak memory about 2.33x the original
-    /// (remaining.md W-20). An AI node is provisioned separately from the
+    /// and makes the receiver's peak memory about 2.33x the original.
+    /// An AI node is provisioned separately from the
     /// backend, though, so a worker on the old code — or one whose venv
     /// predates `python-multipart` — still has to work: it answers 415 and
     /// this retries as JSON once, remembering the answer so the cost is one
@@ -413,7 +413,7 @@ impl BackendClient {
     }
 
     /// `claim_task`, but the server holds the request open for up to
-    /// `wait_seconds` while the queue is empty (remaining.md W-21). The
+    /// `wait_seconds` while the queue is empty. The
     /// request timeout has to outlast that wait.
     pub(super) async fn claim_task_waiting(
         &self,
@@ -736,7 +736,7 @@ pub(super) struct ResolvedMetadata {
     /// Owner uid, and the principals allowed to READ the file ("*" included).
     /// Stored in the Qdrant payload so a search can narrow candidates to what
     /// the caller could plausibly see, instead of fetching `limit` hits and
-    /// throwing most of them away (remaining.md 7).
+    /// throwing most of them away.
     pub(super) owner_uid: u64,
     pub(super) acl_principals: Vec<String>,
     /// Size and mtime (ns) the backend reported when the task started. Echoed

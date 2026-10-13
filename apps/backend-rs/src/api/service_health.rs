@@ -297,7 +297,7 @@ fn probe_targets(state: &ApiState) -> Vec<ProbeTarget> {
 /// Cached probe results, plus the lock that makes a refresh single-flight.
 /// The results do not depend on the caller, so one global entry serves every
 /// dashboard tab: without this, N tabs polling every 15 s sent N x
-/// (service count) real HTTP probes per interval (remaining.md W-16).
+/// (service count) real HTTP probes per interval.
 ///
 /// A background prober would let the endpoint return without ever waiting, but
 /// it would also probe while nobody is looking; this keeps probing demand-driven.

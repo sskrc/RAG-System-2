@@ -898,7 +898,7 @@ fn build_public_share_info(
 /// A password-protected share used to hand out name / size / mtime /
 /// `file_uuid` / MIME / preview URL to anyone holding the link — and
 /// `serve_public_share_page` put them into OGP tags, so pasting the link into
-/// a chat app leaked them to its crawler (remaining.md 16). Until the password
+/// a chat app leaked them to its crawler. Until the password
 /// cookie checks out only the fields the lock screen needs survive: what kind
 /// of thing it is, that it is locked, and until when.
 fn public_share_info_for_request(
@@ -1546,7 +1546,7 @@ fn resolve_shared_relative(
 /// checked against the share's scope first". Each handler used to synthesise
 /// the owner's headers itself after its own preamble, and one handler
 /// forgetting a check would have let a share visitor reach the creator's whole
-/// tree (remaining.md W-15).
+/// tree.
 ///
 /// Those headers now exist only inside [`ScopedShare`], whose fields are
 /// private to this module: the parent module cannot build one, and every
@@ -1895,7 +1895,7 @@ impl SharePhotoScope {
     }
 
     /// The same confinement as [`Self::contains`], for the catalog queries to
-    /// apply in SQL instead of filtering rows in Rust (remaining.md W-3).
+    /// apply in SQL instead of filtering rows in Rust.
     ///
     /// The album arm selects through `photo_album_items`, which is where
     /// `asset_ids` came from in the first place
@@ -3117,7 +3117,7 @@ fn build_share_person_summaries(
     root: &SharePhotoScope,
     uid: u32,
 ) -> Result<HashMap<i64, SharePersonSummary>, (StatusCode, String)> {
-    // 共有スコープと可視性は SQL 述語で落とす (remaining.md W-3)。顔は残った
+    // 共有スコープと可視性は SQL 述語で落とす。顔は残った
     // 写真の分を 1 本の SQL でまとめて引く (SC-10)。
     let catalog = state
         .photo_store
@@ -3331,7 +3331,7 @@ pub async fn get_public_photo_summary(
     headers: axum::http::HeaderMap,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     let (share, root) = ensure_photo_share_context(&state, &token, &headers)?;
-    // 整数 1 個なので SQL で数える (remaining.md W-3)。
+    // 整数 1 個なので SQL で数える。
     let counted = state
         .photo_store
         .count_assets_for_index_catalog(
@@ -3366,7 +3366,7 @@ pub async fn list_public_photo_camera_options(
         .filter(|value| !value.is_empty());
 
     // SQL が生の (make, model) で束ね、このループは正規化後のマージだけをする
-    // — 本体側の /photos/cameras と同じ形 (remaining.md W-3)。
+    // — 本体側の /photos/cameras と同じ形。
     let grouped = state
         .photo_store
         .group_catalog_cameras(
@@ -5395,7 +5395,7 @@ mod public_share_access_tests {
 
     /// Public-share handlers run unauthenticated but call internal handlers as
     /// the share's creator, so the whole permission boundary is "was the target
-    /// checked against the share's scope first" (remaining.md W-15). The
+    /// checked against the share's scope first". The
     /// headers that carry that impersonation live only inside `ScopedShare`,
     /// whose fields and constructor are private to `share_scope` — the
     /// compiler refuses `ScopedShare { .. }` and `ScopedShare::mint(..)` from

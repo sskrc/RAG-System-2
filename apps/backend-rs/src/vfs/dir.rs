@@ -188,8 +188,8 @@ impl VirtualFS {
 
             // The URL UUID is issued here, in the same INSERT as the rest of
             // the inode. It used to be minted lazily by `inode_for_response`,
-            // which made read-only API calls take the global write mutex
-            // (remaining.md W-6). Every other directory-creating path — the
+            // which made read-only API calls take the global write mutex.
+            // Every other directory-creating path — the
             // API, WebDAV MKCOL, the local_fs backend — already assigned one;
             // `mkdir` was the only one that did not.
             let new_inode = Self::new_inode(

@@ -326,8 +326,8 @@ impl TaskQueueStore {
     /// due, or one of the clean-ups the empty path runs (an expired lease, a
     /// parent left waiting with no child). Read on a reader, so an idle
     /// consumer no longer pays a writer transaction per poll; on an idle dev
-    /// that was nearly all of the 170 writer acquisitions a minute
-    /// (remaining.md W-22). A task enqueued just after this check is not
+    /// that was nearly all of the 170 writer acquisitions a minute.
+    /// A task enqueued just after this check is not
     /// missed: the enqueue wakes `claim_or_wait`, which claims again.
     fn claim_has_work(&self, queues: &[String], now: i64) -> Result<bool, rusqlite::Error> {
         let conn = self.reader();
@@ -1376,7 +1376,7 @@ mod tests {
         assert_eq!(reclaimed.unwrap().id, "a");
     }
 
-    /// An idle poll must not queue behind the writer (remaining.md W-22):
+    /// An idle poll must not queue behind the writer:
     /// with the writer held elsewhere, a claim on an empty queue still
     /// returns at once.
     #[test]

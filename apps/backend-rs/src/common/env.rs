@@ -1,4 +1,4 @@
-//! The one place the process reads its environment (remaining.md 26).
+//! The one place the process reads its environment.
 //!
 //! Before this, 16 near-identical `env_*` helpers were spread over
 //! `ai_chat/`, `api/`, `common/` and `workers/`, and they did not agree:

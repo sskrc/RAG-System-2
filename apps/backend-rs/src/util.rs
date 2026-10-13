@@ -15,7 +15,7 @@ use std::time::Duration;
 /// Raise it (via `FS_ATTR_TTL_SECONDS`) only where the mount is the sole
 /// writer: `getattr` and `lookup` each cost a `get_inode()` — 3 SQL queries —
 /// so a longer TTL cuts metadata traffic by an order of magnitude for
-/// read-heavy trees (remaining.md W-1).
+/// read-heavy trees (settled-limits-and-non-issues-2026-10-13.md).
 pub fn ttl() -> Duration {
     static TTL: std::sync::OnceLock<Duration> = std::sync::OnceLock::new();
     *TTL.get_or_init(|| {

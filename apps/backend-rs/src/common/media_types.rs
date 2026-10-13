@@ -204,8 +204,7 @@ fn content_type_override(extension: &str) -> Option<&'static str> {
 /// One table for every route. `/api/fs/files/{uuid}` used to carry its own
 /// 71-arm `match` while WebDAV, share links and published pages went straight
 /// to `mime_guess`, so the same file was served as a previewable type through
-/// one route and `application/octet-stream` through another
-/// (remaining.md W-7).
+/// one route and `application/octet-stream` through another.
 pub fn content_type_for_name_opt(name: &str) -> Option<String> {
     let extension = extension_lower(name)?;
     if let Some(mime) = content_type_override(&extension) {
@@ -398,7 +397,7 @@ mod tests {
 
     /// The app's own answer must win over `mime_guess` wherever the two
     /// disagree; before the two tables were merged, which one applied depended
-    /// on the route the file was fetched through (remaining.md W-7).
+    /// on the route the file was fetched through.
     #[test]
     fn overrides_win_over_mime_guess() {
         for (name, expected) in [

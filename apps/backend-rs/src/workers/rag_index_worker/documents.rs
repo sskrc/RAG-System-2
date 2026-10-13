@@ -106,7 +106,7 @@ pub(super) fn extract_zip_xml_text(data: &[u8], ext: &str) -> DocumentTextResult
     };
 
     // Names come from the central directory; reading an encrypted part below
-    // fails per part with a warning (remaining.md W-27).
+    // fails per part with a warning.
     let entry_names = || archive.file_names().map(str::to_string);
     let mut names: Vec<String> = Vec::new();
     if ext == "docx" {

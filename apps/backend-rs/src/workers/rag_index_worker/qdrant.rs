@@ -30,7 +30,7 @@ pub(super) struct QdrantClient {
 /// `search_text` except the `metadata` unit built by `build_path_only_unit`).
 /// It used to be prefixed onto every unit, which made the vectors depend on
 /// the name, so a rename forced a full re-index — whisper, frame captions and
-/// all — for a file whose bytes never changed (remaining.md 5). With the name
+/// all — for a file whose bytes never changed. With the name
 /// confined to one cheap unit, a rename is a `rag_repath` task: a payload
 /// update plus re-embedding that single unit.
 pub(super) fn unit_embedding_text(unit: &IndexUnit, filename: &str, path: Option<&str>) -> String {
@@ -285,7 +285,7 @@ impl QdrantClient {
 
     /// Overwrite just these payload keys on every point of `file_uuid`,
     /// leaving vectors and the rest of the payload alone. This is what makes
-    /// a rename cheap (remaining.md 2 / 5).
+    /// a rename cheap.
     pub(super) async fn set_payload_by_uuid(
         &self,
         file_uuid: &str,
@@ -418,7 +418,7 @@ mod tests {
     use super::*;
 
     /// The rename fix rests on this: content vectors must not encode the
-    /// file's name, and exactly one unit must (remaining.md 2 / 5).
+    /// file's name, and exactly one unit must.
     #[test]
     fn only_the_metadata_unit_embeds_the_filename() {
         let chunk = build_text_units_from_text(

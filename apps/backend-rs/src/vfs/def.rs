@@ -10,7 +10,7 @@ use std::{
 
 use crate::common::audit::{AuditEntry, AuditLevelHandle};
 // parking_lot: a panic while holding one of these locks must not poison it and
-// take every later FUSE request down with it (remaining.md 24).
+// take every later FUSE request down with it.
 use parking_lot::Mutex;
 use crate::common::event::FsEvent;
 use crate::common::inode::{FileKind, Inode};
@@ -104,7 +104,7 @@ pub struct OpenedFile {
     pub audited: bool,
     /// The inode's `inline_pattern` as of this `open`, so `read` / `write` do
     /// not spend a `get_inode()` (3 SQL queries) per 128 KiB chunk on a check
-    /// that misses for every file with real content (remaining.md W-1).
+    /// that misses for every file with real content (settled-limits-and-non-issues-2026-10-13.md).
     ///
     /// Only `create` ever sets a pattern (before any handle exists), and the
     /// backend clears it by materializing the file when it is opened for
@@ -169,7 +169,7 @@ pub struct VirtualFS {
     /// The blob and the row of a nameless inode are removed on a dedicated
     /// thread: deleting a blob also unlinks its thumbnails and previews in
     /// the directories the thumbnailer is writing into, and during an
-    /// ingest that held a FUSE unlink for 0.2–0.5 s (remaining.md 4). The
+    /// ingest that held a FUSE unlink for 0.2–0.5 s (sqlite-writer-hold-leftovers-2026-10-13.md). The
     /// nameless row is the durable record: if the process stops before the
     /// thread gets to it, the next start removes it (`remove_nameless_inodes`).
     removal_tx: std::sync::mpsc::SyncSender<RemovalRequest>,
@@ -1675,7 +1675,7 @@ mod tests {
     /// `read` / `write` used to spend a `get_inode()` (3 SQL queries) per
     /// 128 KiB chunk on an `inline_pattern` check that misses for every file
     /// with real content. The answer now lives on the handle, resolved once
-    /// (remaining.md W-1) — these pin the two halves of that resolution.
+    /// (settled-limits-and-non-issues-2026-10-13.md) — these pin the two halves of that resolution.
     #[test]
     fn a_handle_answers_the_inline_pattern_without_touching_the_inode() {
         let (vfs, _temp) = create_test_vfs();

@@ -711,7 +711,7 @@ impl PhotoStore {
     ///
     /// The Rust-side `.filter(asset_visible)` that used to follow
     /// `list_assets_for_index_catalog` cost one `get_inode()` — 3 queries —
-    /// per asset (remaining.md W-3). Callers that only need an aggregate
+    /// per asset. Callers that only need an aggregate
     /// should use one of the `group_catalog_*` methods instead, which never
     /// materialize a row.
     pub fn list_assets_for_index_catalog_visible(
@@ -936,8 +936,7 @@ pub struct AssetVisibilityFilter {
 ///
 /// This is `api::shares::SharePhotoScope` expressed for SQL: a public photo
 /// share covers either a directory subtree or one album, and the share
-/// endpoints used to apply that in Rust after loading every row
-/// (remaining.md W-3).
+/// endpoints used to apply that in Rust after loading every row.
 #[derive(Debug, Clone, Default)]
 pub enum CatalogScope {
     #[default]

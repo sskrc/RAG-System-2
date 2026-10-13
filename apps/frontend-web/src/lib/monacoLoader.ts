@@ -7,7 +7,7 @@
  * the editor failed on a network without internet, told a third party about
  * every file opened, and ran a script from that third party with this
  * origin's rights. y-monaco meanwhile imported the local copy, so two Monacos
- * were loaded (remaining.md 17).
+ * were loaded.
  *
  * Import this module for its side effect before the first `<Editor>` renders.
  * The workers are Vite `?worker` chunks from the same package, so the language

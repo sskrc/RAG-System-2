@@ -23,7 +23,7 @@ import { describe, expect, it } from 'vitest';
  * The exceptions that remain are real: containers that are focusable only to
  * receive key events, fields that exist only while they are already focused,
  * and `input[type=range]`, where a ring needs `::-webkit-slider-thumb` as well
- * (remaining.md 33). Each says so on the line above, the way
+ * (frontend-structure-leftovers-2026-10-13.md). Each says so on the line above, the way
  * `iframeSandbox.test.ts` handles `no-sandbox:`.
  *
  * Elements are read with the TypeScript parser rather than a regex, for the

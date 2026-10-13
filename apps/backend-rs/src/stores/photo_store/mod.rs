@@ -971,7 +971,7 @@ mod tests {
 
     /// With FTS5's automatic merging off, the writes leave their segments
     /// alone and the bounded steps fold them, a step at a time, without
-    /// losing a document (remaining.md 4).
+    /// losing a document (sqlite-writer-hold-leftovers-2026-10-13.md).
     #[test]
     fn the_full_text_index_is_merged_in_bounded_steps() {
         use super::search::SEARCH_MERGE_EVERY;
@@ -2763,7 +2763,7 @@ mod tests {
 
     /// `count_assets_for_index_catalog` replaced a Rust-side
     /// `.filter(check_visible)`, so its SQL predicate has to agree with the
-    /// ACL rules `api::util::check_visible` applies (remaining.md W-3).
+    /// ACL rules `api::util::check_visible` applies.
     #[test]
     fn catalog_count_applies_the_same_acl_rules_as_check_visible() {
         let fx = fixture();
@@ -2999,7 +2999,7 @@ mod tests {
     }
 
     /// The catalog aggregates replaced "load every row, filter in Rust, count
-    /// in a BTreeMap" (remaining.md W-3), so they have to agree with that loop
+    /// in a BTreeMap", so they have to agree with that loop
     /// — including which rows the visibility predicate drops.
     #[test]
     fn catalog_groups_agree_with_counting_the_rows_in_rust() {
@@ -3113,7 +3113,7 @@ mod tests {
     }
 
     /// `CatalogScope` は `api::shares::SharePhotoScope::contains` を SQL にした
-    /// もの (remaining.md W-3)。共有経路の 3 ハンドラがこれに乗ったので、
+    /// もの。共有経路の 3 ハンドラがこれに乗ったので、
     /// ディレクトリ前置とアルバム所属の判定が Rust 版と一致する必要がある。
     #[test]
     fn catalog_scope_confines_like_share_photo_scope_contains() {

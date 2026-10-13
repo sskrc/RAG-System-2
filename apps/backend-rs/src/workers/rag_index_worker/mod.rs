@@ -559,8 +559,8 @@ async fn release_batch(backend: &BackendClient, tasks: &[Task], reason: &str) {
 }
 
 /// A rename or a move: update the stored name and path, and re-embed the one
-/// unit that carries the name. No model runs here — that is the whole point
-/// (remaining.md 2 / 5): re-indexing a two-hour video because someone renamed
+/// unit that carries the name. No model runs here — that is the whole point:
+/// re-indexing a two-hour video because someone renamed
 /// it used to re-run whisper and every frame caption.
 async fn process_repath(
     config: &RuntimeConfig,
@@ -625,7 +625,7 @@ async fn process_repath(
     let path = resolved.path.clone();
 
     // Same payload-update path serves renames and ACL changes: both leave the
-    // vectors alone (remaining.md 5 / 7).
+    // vectors alone.
     if let Err(error) = qdrant
         .set_payload_by_uuid(
             file_uuid,
@@ -1095,8 +1095,8 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             // is running on), and a caption batch can run for the better
             // part of an hour. Waiting for it blocked all of that
             // (index-group-aware-scheduling-remaining-2026-09-28.md). One pass
-            // per IDLE_WAIT_SECONDS is what the idle wait below costs anyway
-            // (remaining.md W-21). `join_next` is cancel safe, so a timeout
+            // per IDLE_WAIT_SECONDS is what the idle wait below costs anyway.
+            // `join_next` is cancel safe, so a timeout
             // loses nothing.
             match tokio::time::timeout(Duration::from_secs(IDLE_WAIT_SECONDS), running.join_next())
                 .await
@@ -1119,8 +1119,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         if !progressed {
             // Idle: let the server hold one request open instead of polling
             // every IDLE_POLL_SECONDS. At 2 s that was about 43,200 requests a
-            // day per worker, times the three claims in this loop
-            // (remaining.md W-21).
+            // day per worker, times the three claims in this loop.
             //
             // The wait covers every queue, so responsiveness is unchanged. A
             // task that arrives is released straight back rather than handled
@@ -1244,8 +1243,8 @@ mod tests {
     /// This worker holds two credentials that are *not* interchangeable: the
     /// full `FS_INTERNAL_API_TOKEN`, which our own backend requires and which
     /// lets its bearer pick any uid, and `FS_AI_INTERNAL_API_TOKEN`, which is
-    /// all a (possibly remote, possibly compromised) AI node ever gets
-    /// (remaining.md 12). `BackendClient` carries both, so every AI call site
+    /// all a (possibly remote, possibly compromised) AI node ever gets.
+    /// `BackendClient` carries both, so every AI call site
     /// has the wrong one within easy reach — and reaching for it would hand
     /// the admin-equivalent token to the box the split exists to contain.
     ///

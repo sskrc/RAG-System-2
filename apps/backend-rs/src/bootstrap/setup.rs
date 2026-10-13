@@ -457,7 +457,7 @@ async fn get_setup_defaults() -> impl IntoResponse {
         .is_some_and(|value| !value.trim().is_empty());
 
     // Anything the environment leaves unset comes from the one place that
-    // defines it, not from a second hand-copied list (remaining.md 8).
+    // defines it, not from a second hand-copied list (rag-score-threshold-2026-10-13.md).
     let defaults = AppConfig::default();
     Json(SetupDefaultsResponse {
         mount_point: cfg.mount_point,

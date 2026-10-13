@@ -59,7 +59,7 @@ pub(super) async fn ocr_image_payload(
     let mut outcome = OcrOutcome::default();
     let started = Instant::now();
     // multipart first: the worker streams the part straight into its temp
-    // file, so neither side holds the base64 text (remaining.md W-20). The
+    // file, so neither side holds the base64 text. The
     // JSON body is only built if a worker turns out not to accept multipart.
     let make_form = || {
         let part = reqwest::multipart::Part::bytes(payload.to_vec())

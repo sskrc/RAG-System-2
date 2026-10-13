@@ -176,7 +176,7 @@ const DEFAULT_SESSION_MAX_AGE_SECS: u64 = 7 * 24 * 60 * 60;
 /// Admin sessions expire sooner. The `admin` flag is evaluated from the ID
 /// token at login and then trusted for the life of the session — nothing
 /// re-asks the IdP — so a role revoked in the IdP would otherwise stay in
-/// force for the full 7 days (remaining.md 14). Expiring admin sessions after
+/// force for the full 7 days. Expiring admin sessions after
 /// `FS_ADMIN_SESSION_MAX_AGE_SECONDS` (default 1 h) forces a re-login, which
 /// re-evaluates the roles; with an active IdP session that redirect is
 /// silent. Non-admin sessions keep the long lifetime.
@@ -901,8 +901,8 @@ pub async fn login_handler(
     .set_redirect_uri(redirect_url);
 
     // PKCE (S256). We are a confidential client, so this is defence in depth
-    // against an intercepted authorization code rather than a requirement
-    // (remaining.md 20): the code alone is useless without the verifier,
+    // against an intercepted authorization code rather than a requirement:
+    // the code alone is useless without the verifier,
     // which never leaves this server's encrypted cookie jar.
     let (pkce_challenge, pkce_verifier) = PkceCodeChallenge::new_random_sha256();
 
@@ -949,8 +949,8 @@ fn parse_env_admin_roles() -> Vec<String> {
 
 /// The non-standard claims this integration reads from the ID token. Typed
 /// so they come out of the same signature + nonce verified path as the
-/// standard claims instead of a hand-rolled base64 decode of the raw token
-/// (remaining.md 22). Authentik emits both as arrays; some IdPs send a single
+/// standard claims instead of a hand-rolled base64 decode of the raw token.
+/// Authentik emits both as arrays; some IdPs send a single
 /// string, which `string_or_list` accepts too.
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 struct RoleClaims {

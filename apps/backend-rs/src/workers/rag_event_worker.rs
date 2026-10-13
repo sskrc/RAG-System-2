@@ -45,7 +45,7 @@ enum RagWorkItem {
 /// Renames and moves produce `rag_repath`, not `rag_index`: since the file's
 /// name is confined to one index unit, refreshing it costs a payload update
 /// and at most one embedding instead of re-running whisper and every frame
-/// caption (remaining.md 2 / 5). Three cases feed it — renaming a file,
+/// caption. Three cases feed it — renaming a file,
 /// moving one (the name need not change), and renaming or moving a directory,
 /// which changes the stored path of everything beneath it. A rename that
 /// changes the *extension* still re-indexes, because the extension is what
@@ -193,7 +193,7 @@ async fn handle_rename(
 }
 
 /// A permission change: the payload carries the principals the search
-/// pre-filters on, so it has to follow (remaining.md 7). Directories
+/// pre-filters on, so it has to follow. Directories
 /// propagate their ACL downwards, so those take the subtree with them.
 async fn handle_acl_change(
     metadata: &(dyn MetadataStore + Send + Sync),

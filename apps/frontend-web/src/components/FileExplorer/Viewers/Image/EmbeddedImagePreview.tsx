@@ -155,7 +155,7 @@ const EmbeddedImagePreview: React.FC<EmbeddedImagePreviewProps> = ({ fileUuid, f
         // The justification below has to stay on the line directly above the
         // frame: `iframeSandbox.test.ts` reads `lines[line - 1]`, so a comment
         // slipped in between silently unjustifies it.
-        // no-sandbox: Chrome refuses to instantiate its PDF viewer inside a sandboxed frame — with any `sandbox` value, allow-same-origin included, the frame shows the blocked-document placeholder instead (measured with Chrome 139, 2026-09-13). The built-in viewer is isolated by the browser itself. remaining.md 21.
+        // no-sandbox: Chrome refuses to instantiate its PDF viewer inside a sandboxed frame — with any `sandbox` value, allow-same-origin included, the frame shows the blocked-document placeholder instead (measured with Chrome 139, 2026-09-13). The built-in viewer is isolated by the browser itself.
         return <iframe src={previewUrl} title={filename} className="vw-paper-frame vw-paper-frame--fill" />;
     }
 

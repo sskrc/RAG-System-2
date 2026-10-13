@@ -32,7 +32,7 @@
 
 ## 動かさない前提
 
-[remaining.md](../../research/open/remaining.md) の「フロントエンド設計」節で決着している判断は
+[frontend-design-decisions-2026-10-13.md](../../research/done/frontend-design-decisions-2026-10-13.md) の「フロントエンド設計」節で決着している判断は
 **そのまま**。各段がどれにも触れないことを先に示す。
 
 | 決定 | この計画での扱い |
@@ -60,7 +60,7 @@
 3. **検証範囲が閉じている** (1〜2 画面を両テーマで見れば済む)
 
 を満たす。3 が要るのは、この環境では実インスタンスを開けず
-headless Chrome + CDP でしか見られないため ([remaining.md](../../research/open/remaining.md) 35)。
+headless Chrome + CDP でしか見られないため (`remaining.md` (廃止) 35)。
 
 ---
 
@@ -216,7 +216,7 @@ tsc 0 error で参照解決も確認したため、CDP は**回していない**
 `.growi-markdown` の表の角 9px は 8px でよい (表の他の角丸と揃う)。
 
 **検証**: 検査 + 該当 5 画面の CDP 差分。2px 以下の変化なので、
-[`remaining.md`](../../research/open/remaining.md) の「段は 2px 以上離す」規約の内側。
+[frontend-design-decisions-2026-10-13.md](../../research/done/frontend-design-decisions-2026-10-13.md) の「段は 2px 以上離す」規約の内側。
 
 **✅ 2026-09-17**。`SCALES` に 4 行足すだけで `CSS_SCALES` 経由で CSS 側も入った。
 落ちた 10 宣言の寄せ先:
@@ -247,7 +247,7 @@ tsc 0 error で参照解決も確認したため、CDP は**回していない**
 アプリクロームに新しく `color: '#fff'` を書いても全テストが緑で通る。
 
 **やること**: 走査を `src/` 全体にし、外の 8 ファイルを**理由付きで**許可リストに入れる。
-理由は 6 つ既に [remaining.md](../../research/open/remaining.md) の「固定色のまま残すもの」にあるので写す。
+理由は 6 つ既に [frontend-design-decisions-2026-10-13.md](../../research/done/frontend-design-decisions-2026-10-13.md) の「固定色のまま残すもの」にあるので写す。
 残り 2 つ (`Sidebar.tsx:149` の管理者バッジ金色、`benchmarkPerformance.ts` の赤→緑ランプ) は
 この段で**理由を決める** —— 金色は「ロールの識別色」、ランプは「データ」。
 

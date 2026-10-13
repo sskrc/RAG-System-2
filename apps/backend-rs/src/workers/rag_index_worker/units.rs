@@ -1026,7 +1026,7 @@ pub(super) async fn stored_subtitles(
 }
 
 /// The frame captions already in the RDB, when they still describe this
-/// file's current content (remaining.md 5).
+/// file's current content.
 ///
 /// Symmetric with [`reusable_transcription`]: reusing these skips the vision
 /// model, which is the expensive half of indexing a video. They are read from
@@ -1095,7 +1095,7 @@ pub(super) struct StoredImageCaption {
 }
 
 /// The caption already in the RDB, when it still describes this image's
-/// current content (remaining.md 5).
+/// current content.
 ///
 /// The still-image twin of [`reusable_frame_captions`], and reusable for the
 /// same reason: the vision model is the whole cost of indexing a photo, and

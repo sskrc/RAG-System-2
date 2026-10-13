@@ -16,7 +16,7 @@ import { remarkGrowiAlerts, remarkGrowiDirectives, remarkGrowiWikiLinks } from '
  * in. Without them CommonMark does not close `**「…」**と`: the closing run
  * has punctuation inside and a letter outside, so it is not right-flanking,
  * and the asterisks are printed. Japanese puts a letter after a closing
- * bracket all the time (remaining.md W-25). The same rule decides `~~`.
+ * bracket all the time. The same rule decides `~~`.
  */
 export const GROWI_REMARK_PLUGINS: NonNullable<Options['remarkPlugins']> = [
     remarkDirective,

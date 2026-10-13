@@ -22,7 +22,11 @@ AI エージェントとの作業記録。運用規約はリポジトリ直下�
 
 | 文書 | 内容 |
 | --- | --- |
-| [remaining.md](research/open/remaining.md) | 常設の残課題表。個別監査と 2026-09-12 の全体監査の未解決分。項目番号はコード中の 100 箇所以上から参照されている |
+| [security-leftovers-2026-10-13.md](research/open/security-leftovers-2026-10-13.md) | セキュリティの精査で見送ったもの・見ていない範囲・直した後に残った別の問題 (旧 remaining.md の 38〜47) |
+| [sqlite-writer-hold-leftovers-2026-10-13.md](research/open/sqlite-writer-hold-leftovers-2026-10-13.md) | 共有 writer を長く握る書き込みの残り (旧 4) と、VFS の回帰確認の手順 |
+| [rag-score-threshold-2026-10-13.md](research/open/rag-score-threshold-2026-10-13.md) | RAG のしきい値の調整余地 (旧 8) |
+| [frontend-structure-leftovers-2026-10-13.md](research/open/frontend-structure-leftovers-2026-10-13.md) | 巨大コンポーネントの残りと、140 桁超の行 (旧 28・10・33) |
+| [device-verification-pending-2026-10-13.md](research/open/device-verification-pending-2026-10-13.md) | 修正は入っているが、実機で見ていないもの |
 | [project-audit-2026-09-25.md](research/done/project-audit-2026-09-25.md) | プロジェクト全体の監査。未修正の 1 件 (PA-n)。直したものは本文から消す |
 
 ### plan/open
@@ -30,3 +34,12 @@ AI エージェントとの作業記録。運用規約はリポジトリ直下�
 | 文書 | 内容 |
 | --- | --- |
 | [project-audit-fixes-remaining-2026-09-28.md](plan/done/project-audit-fixes-remaining-2026-09-28.md) | 全体監査の修正の残り 段 4〜21 (1 件)。済んだ段 0〜3 は [plan/done](plan/done/project-audit-fixes-2026-09-26.md) |
+
+## remaining.md の廃止 (2026-10-13)
+
+`research/open/remaining.md` は、番号つきの常設の残課題表だった。未解決の項目は 4・8・28・10・33・38〜47 の 13 件だけで、残りの本文は、解決済みの番号をコードのコメント (約 160 箇所) から指し続けるための置き場になっていた。
+そこで、未解決の項目と、決着済みの判断を、種類ごとに上の調査文書へ移して廃止した。本文は書き換えずに移している。
+
+- 決着済みのもの: [frontend-design-decisions-2026-10-13.md](research/done/frontend-design-decisions-2026-10-13.md) (行わないと決めた判断と、退行を止める検査の一覧)、[settled-limits-and-non-issues-2026-10-13.md](research/done/settled-limits-and-non-issues-2026-10-13.md) (仕様として確定した制限と、問題ではないと判断したもの。旧 W-1・W-24 の測定を含む)。
+- コードのコメントからは、解決済みの番号への参照を外した (文は残してある)。未解決・決着済みの項目を指していたものは、上のファイル名に直した。
+- 過去の文書 (`plan/done/`・`prs/`・`research/done/`) に残る「remaining.md 12」「W-21」などの番号は、廃止前の表の番号である。当時の本文は git の履歴にある: `git log --diff-filter=D --format=%h -- docs/AI/research/open/remaining.md` で削除のコミットを探し、`git show <そのコミット>^:docs/AI/research/open/remaining.md` で読む。

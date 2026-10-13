@@ -26,7 +26,7 @@ pub fn is_expired(expires_at: Option<u64>) -> bool {
 /// middleware that still asks for the caller). The old default, 1000 — the
 /// first ordinary user — made that bug fail *open*. `u32::MAX` matches no
 /// owner, no ACL principal and no admin set, so it fails closed while still
-/// letting the handler answer 403/404 instead of panicking (remaining.md 13).
+/// letting the handler answer 403/404 instead of panicking.
 /// An ACL's `*` does not speak for it either: [`check_visible`] leaves `*`
 /// out for this uid (SE-17).
 /// New handlers should take [`AuthUid`], which turns the same condition into
@@ -87,9 +87,8 @@ where
 ///
 /// One place to resolve-and-authorize instead of every handler choosing
 /// between `check_visible`, `Inode::is_visible` and `Vfs::is_visible` (three
-/// implementations that disagree on OIDC admins and ghost traversal —
-/// remaining.md 13). Unknown or invisible inodes are both `404`, so callers
-/// cannot probe for existence.
+/// implementations that disagree on OIDC admins and ghost traversal). Unknown or invisible inodes are both `404`,
+/// so callers cannot probe for existence.
 pub struct VisibleInode {
     pub uid: u32,
     pub inode: std::sync::Arc<crate::common::inode::Inode>,
@@ -454,7 +453,7 @@ pub enum UntrustedInternalCaller {
 /// `X-User-ID` (including 0 = admin). It is meant for workers on the same
 /// host / private network, never for the Internet, but the token is also
 /// distributed to AI nodes and Caddy does not strip the header on the public
-/// site (remaining.md 12). Refuse to honour it when the request evidently did
+/// site. Refuse to honour it when the request evidently did
 /// not come from a trusted network position.
 ///
 /// `FS_INTERNAL_TOKEN_ALLOW_PROXIED=true` disables the proxy-header check for
@@ -604,7 +603,7 @@ pub struct ThroughProxy;
 
 /// The client address, outermost on the router. Caddy appends the peer
 /// address to `X-Forwarded-For` (the last element is the one the client did
-/// not write, remaining.md 15), but those headers were believed from anyone:
+/// not write), but those headers were believed from anyone:
 /// a process that reached the backend's port directly - a local user, a
 /// compromised converter - chose its address afresh on every password guess
 /// (security-review-2026-10-07.md SC-31). The forwarded headers now count

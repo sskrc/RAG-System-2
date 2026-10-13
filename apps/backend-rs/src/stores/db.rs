@@ -166,7 +166,7 @@ impl From<std::io::Error> for DatabaseError {
 /// if they are not queued behind a single mutex: with one read connection per
 /// store, a FUSE `read` (one `get_inode` each), a directory listing's
 /// recursive size sum and a photo API full scan all serialized on the
-/// metadata store's one reader (remaining.md 23). The pool is round-robin
+/// metadata store's one reader. The pool is round-robin
 /// with `try_lock`, so a long read on one connection does not block the
 /// others.
 ///
@@ -242,7 +242,7 @@ const WAL_SIZE_LIMIT_BYTES: i64 = 64 * 1024 * 1024;
 /// commit then — a one-row FUSE update, a task acknowledgement — holds the
 /// writer while about 4 MB is copied into the database file and the file is
 /// synced. Under a busy disk that is 100-250 ms on dev, scattered over the
-/// cheapest writes (remaining.md 4). A PASSIVE checkpoint takes no write lock
+/// cheapest writes (sqlite-writer-hold-leftovers-2026-10-13.md). A PASSIVE checkpoint takes no write lock
 /// and runs alongside the writer, so the writer connection turns the automatic
 /// one off and this thread does it once a second instead.
 struct Checkpointer {
@@ -305,7 +305,7 @@ pub fn writer_hold_stats() -> serde_json::Value {
 /// One writer connection means one queue: while the photo scan commits a batch
 /// of upserts, the FUSE dispatch thread's next metadata write — and therefore
 /// the whole mount — is stopped behind it, and vice versa
-/// (remaining.md 4). Whether that matters is a question about the
+/// (sqlite-writer-hold-leftovers-2026-10-13.md). Whether that matters is a question about the
 /// tail, not the mean, so `/system/stats` reports these as percentiles, for
 /// the wait to get the writer and for the time it is held. Counters only: no
 /// allocation, no lock, nothing on the path but a clock read and two atomic adds.

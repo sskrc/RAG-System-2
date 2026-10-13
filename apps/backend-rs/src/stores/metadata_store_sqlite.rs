@@ -103,7 +103,7 @@ enum AuditMessage {
 /// queued here and written in batches on the `audit-log` thread, so no
 /// caller commits a single row on the shared writer. The RAG index worker's
 /// events alone were about 24,000 one-row commits in ten minutes of an
-/// ingest (remaining.md 4).
+/// ingest (sqlite-writer-hold-leftovers-2026-10-13.md).
 struct AuditWriter {
     tx: Option<std::sync::mpsc::SyncSender<AuditMessage>>,
     thread: Option<std::thread::JoinHandle<()>>,
@@ -997,7 +997,7 @@ const PARTIAL_RETRY_AFTER_SECS: i64 = 6 * 60 * 60;
 
 impl SqliteMetadataStore {
     /// One pass for every requested directory, instead of one subtree walk per
-    /// directory (remaining.md W-2). The recursion carries the directory it
+    /// directory. The recursion carries the directory it
     /// started from, so a single `GROUP BY` yields all the totals.
     ///
     /// `viewer` is `(uid, physical_storage_bypass)` to count only the files
@@ -1866,7 +1866,7 @@ impl MetadataStore for SqliteMetadataStore {
     }
 
     /// One pass for every requested directory, instead of one subtree walk per
-    /// directory (remaining.md W-2). The recursion carries the directory it
+    /// directory. The recursion carries the directory it
     /// started from, so a single `GROUP BY` yields all the totals.
     ///
     /// Directories absent from the result have no descendants; the caller
@@ -2991,7 +2991,7 @@ mod tests {
         add(&store, f2, b, "f2");
         assert_eq!(store.get_recursive_size(a).unwrap(), 42);
         // The batch form answers every directory in one query, and has to
-        // agree with the single one for each (remaining.md W-2).
+        // agree with the single one for each.
         let empty = add(&store, create_test_dir(6), ROOT_INODE, "empty");
         let batch = store.get_recursive_sizes(&[a, b, 5, empty, 9999]).unwrap();
         assert_eq!(batch.get(&a), Some(&42));
@@ -3123,7 +3123,7 @@ mod tests {
 
     /// Logging an audit row never waits for the writer: the row is queued
     /// and the `audit-log` thread writes the queue once the writer is free
-    /// (remaining.md 4).
+    /// (sqlite-writer-hold-leftovers-2026-10-13.md).
     #[test]
     fn audit_rows_are_written_off_the_caller() {
         let store = Arc::new(store());

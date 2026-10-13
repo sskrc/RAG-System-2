@@ -360,8 +360,8 @@ impl MediaMetadataStore {
     /// The stored transcription, but only when it still describes the file's
     /// current content.
     ///
-    /// Use this wherever the text would be *reused* instead of recomputed
-    /// (remaining.md 5). `get_transcription_by_uuid` answers "what text do we
+    /// Use this wherever the text would be *reused* instead of recomputed.
+    /// `get_transcription_by_uuid` answers "what text do we
     /// have", which is right for showing a transcript that the user asked for
     /// and wrong for deciding not to run whisper: a file overwritten in place
     /// keeps its uuid, so the unchecked read can hand back text for content
@@ -675,7 +675,7 @@ impl MediaMetadataStore {
     /// Forget everything derived from this inode's content: the transcription,
     /// the frame captions, and the image caption.
     ///
-    /// All three are reused to skip GPU work (remaining.md 5), so a file that
+    /// All three are reused to skip GPU work, so a file that
     /// stops being media — or stops existing — has to take them with it, or
     /// the next file to land on the same blob would inherit them.
     pub fn delete_transcription_by_ino(

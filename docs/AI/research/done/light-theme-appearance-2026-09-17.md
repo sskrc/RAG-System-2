@@ -3,7 +3,7 @@
 無認証モード (`FS_AUTH_ENABLED = false`) で dev インスタンスが上がったため、**初めて実機の
 画面を両テーマで撮って測れた**。これまで本番は authentik SSO の後ろでヘッドレスから入れず、
 light の検証は「トークンの値」と「合成ページ」までしかできなかった
-([remaining.md](../open/remaining.md) 35)。
+(`remaining.md` (廃止) 35)。
 
 調査だけ。直し方は [plan/done/light-theme-refinement-2026-09-17.md](../../plan/done/light-theme-refinement-2026-09-17.md)。
 
@@ -169,5 +169,5 @@ light では同じ帯が (237,238,243) ではっきり出る。左右で非対�
 
 - 実装済みの構造側の整理は [plan/done/frontend-design-system-2026-09-17.md](../../plan/done/frontend-design-system-2026-09-17.md)
   (形 = コンポーネントの同一性)。今回は**色と段**の側で、そこと重ならない。
-- [remaining.md](../open/remaining.md) 35 「実機 (モバイル幅) の確認が未了」は、無認証モードで
+- `remaining.md` (廃止) 35 「実機 (モバイル幅) の確認が未了」は、無認証モードで
   撮れるようになったので解消した (light の実描画とモバイル幅の項)。

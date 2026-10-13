@@ -85,8 +85,8 @@ pub struct ApiState {
     pub cookie_key: Key,
     pub internal_token: Option<String>,
     /// Credential handed to AI nodes (`FS_AI_INTERNAL_API_TOKEN`). Accepted on
-    /// [`util::AI_TOKEN_ALLOWED_PATHS`] only, and never selects a uid
-    /// (remaining.md 12). Equal to `internal_token` when unsplit, which the
+    /// [`util::AI_TOKEN_ALLOWED_PATHS`] only, and never selects a uid.
+    /// Equal to `internal_token` when unsplit, which the
     /// matcher treats as "not configured".
     pub ai_internal_token: Option<String>,
     pub wopi_token_secret: String,
@@ -253,7 +253,7 @@ pub async fn start_api_server(
     // passes a remote node's AI gateway unchanged. It is the *AI* token: the
     // gateway on a remote node only ever knows that one, so sending the full
     // internal token outward would hand it to the box we are trying to
-    // contain (remaining.md 12).
+    // contain.
     let ai_client = crate::common::http::ai_client_builder(ai_internal_token.as_deref()).build()?;
     let support_client = crate::common::http::support_client_builder().build()?;
     // Dedicated signing key for WOPI access tokens. Never falls back to the
@@ -555,7 +555,7 @@ pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
         // POST only: the GET variant filtered visibility *after* LIMIT/OFFSET,
         // so pages came back short and page boundaries dropped rows. No client
         // ever used it — every caller posts the search payload, which pages
-        // correctly (remaining.md W-5).
+        // correctly.
         .route(
             "/api/v1/internal/photos/assets",
             post(photos::search_assets),
@@ -1853,7 +1853,7 @@ pub async fn auth_middleware(
     // Internal token shortcut (for worker / trusted backend callers). The
     // token lets the caller choose `X-User-ID`, so it is only honoured from a
     // trusted network position: not through the reverse proxy, not from a
-    // public peer (remaining.md 12). A token presented from anywhere else is
+    // public peer. A token presented from anywhere else is
     // refused outright rather than downgraded — a legitimate browser session
     // never sends this header.
     if util::internal_token_matches(req.headers(), &state) {
@@ -1887,8 +1887,7 @@ pub async fn auth_middleware(
     // AI-node token. Same network-position requirement, but deliberately not
     // an identity: the header that would choose a uid is stripped rather than
     // defaulted, and only the allowlisted paths are reachable. A compromised
-    // inference node therefore gets its own config back and nothing else
-    // (remaining.md 12).
+    // inference node therefore gets its own config back and nothing else.
     if util::ai_internal_token_matches(req.headers(), &state) {
         let peer = req
             .extensions()

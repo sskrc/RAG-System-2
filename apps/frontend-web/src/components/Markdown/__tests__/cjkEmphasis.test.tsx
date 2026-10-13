@@ -7,7 +7,7 @@ const render = (markdown: string) => renderToStaticMarkup(
     <ReactMarkdown remarkPlugins={GROWI_REMARK_PLUGINS}>{markdown}</ReactMarkdown>,
 );
 
-// remaining.md W-25: plain CommonMark leaves the asterisks in all of these.
+// Plain CommonMark leaves the asterisks in all of these.
 describe('CJK emphasis', () => {
     it('closes ** after a closing bracket that a letter follows', () => {
         // The sentence that turned up in the AI chat on 2026-09-23.

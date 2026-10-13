@@ -222,7 +222,7 @@ async fn process_media_event(
     // Content changed => the stored transcription describes bytes that are
     // gone. Nothing else notices: blob:inode is 1:1 and overwriting a file in
     // place keeps its uuid, so without this the text would survive its own
-    // source and be reused on the next re-index (remaining.md 5).
+    // source and be reused on the next re-index.
     let file_uuid = inode.file_uuid.clone();
     if let Some(file_uuid) = file_uuid {
         let current = ContentFingerprint::of(&inode);

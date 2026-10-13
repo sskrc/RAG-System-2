@@ -225,7 +225,7 @@ pub async fn get_system_stats(State(state): State<Arc<ApiState>>) -> impl IntoRe
         },
         // Contention on the single SQLite write connection. A rising p99 here
         // is what "the photo scan is stalling the mount" looks like before
-        // anyone notices it as slowness (remaining.md 4).
+        // anyone notices it as slowness (sqlite-writer-hold-leftovers-2026-10-13.md).
         "database": {
             "writer_wait": crate::stores::db::writer_wait_stats(),
             "writer_hold": crate::stores::db::writer_hold_stats(),
@@ -665,7 +665,7 @@ fn should_skip_response_header(name: &header::HeaderName) -> bool {
 /// walk single-flight. The walk touches every inode the user can see, so it is
 /// slow and pure CPU: without the lock, N dashboard tabs started N identical
 /// full-tree walks, and `spawn_blocking` does not cancel when the client gives
-/// up (remaining.md W-12).
+/// up.
 #[derive(Default)]
 struct DiskUsageCache {
     ready: parking_lot::Mutex<std::collections::HashMap<u32, (std::time::Instant, Bytes)>>,

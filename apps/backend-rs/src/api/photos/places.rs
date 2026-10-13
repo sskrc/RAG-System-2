@@ -92,7 +92,7 @@ pub async fn list_camera_options(
 
     // SQL groups by the raw (make, model); this loop only merges the handful of
     // distinct cameras, instead of walking every asset and calling `get_inode`
-    // on each (remaining.md W-3). The `index_uid` filter already applies the
+    // on each. The `index_uid` filter already applies the
     // per-user index rules, which is the other half of
     // `asset_visible_in_photo_index`, so the SQL predicate covers both.
     let grouped = match state
@@ -185,7 +185,7 @@ pub async fn list_place_options(
     // Unlike the camera list this cannot become a GROUP BY: it picks a cover
     // asset per place, averages GPS and builds the geo-asset list, all of which
     // need the rows. What it no longer does is one `get_inode` per row — the
-    // visibility check is a SQL predicate now (remaining.md W-3).
+    // visibility check is a SQL predicate now.
     let catalog = match state
         .photo_store
         .list_assets_for_index_catalog_visible(

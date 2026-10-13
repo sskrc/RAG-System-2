@@ -209,5 +209,5 @@ light は `rgba(15,23,42,0.04)` のまま (沈む方向で正しく見えてい�
 段が全部 ✅ になったので `plan/done/` へ、調査は `research/done/` へ移した。
 実装内容は [prs/light-theme-refinement-2026-09-17.md](../../prs/light-theme-refinement-2026-09-17.md)。
 残した 2 件 (トレイマップのセル上のラベル / dark の `--text-muted`) は
-[remaining.md](../../research/open/remaining.md) の「フロントエンド設計」節へ。
+[frontend-design-decisions-2026-10-13.md](../../research/done/frontend-design-decisions-2026-10-13.md) の「フロントエンド設計」節へ。
 `remaining.md` 35 の「light テーマの実描画」と「モバイル幅での確認」は外した。

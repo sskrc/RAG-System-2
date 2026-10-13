@@ -859,8 +859,7 @@ fn main() {
                     api_rag_event_config_store.clone(),
                 ));
                 // The event bus is lossy, so nothing guarantees every file was
-                // seen; this queues the ones that were missed
-                // (remaining.md 3).
+                // seen; this queues the ones that were missed.
                 tokio::spawn(
                     fs::workers::rag_reconcile_worker::start_rag_reconcile_worker(
                         api_rag_reconcile_metadata,
@@ -869,7 +868,7 @@ fn main() {
                     ),
                 );
                 // FUSE / SMB writes reach one pool of a mirror group; this copies
-                // them to the rest (remaining.md 1).
+                // them to the rest.
                 fs::workers::rebuild_worker::start_rebuild_worker(
                     api_mirror_metadata,
                     api_mirror_storage,

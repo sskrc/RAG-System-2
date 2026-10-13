@@ -975,8 +975,8 @@ pub trait MetadataStore: Send + Sync {
     /// Recursive sizes for several directories at once.
     ///
     /// A directory listing needs one per subdirectory, and calling
-    /// `get_recursive_size` in a loop walked each subtree in its own query
-    /// (remaining.md W-2). The default falls back to that loop; a store that
+    /// `get_recursive_size` in a loop walked each subtree in its own query.
+    /// The default falls back to that loop; a store that
     /// can answer them together overrides it.
     fn get_recursive_sizes(
         &self,

@@ -80,7 +80,7 @@ pub fn init() {
 
 #[cfg(test)]
 mod tests {
-    /// Console printing is the thing this module replaced (remaining.md 25):
+    /// Console printing is the thing this module replaced:
     /// diagnostics go through `tracing`, so a new `println!` / `eprintln!` in
     /// `src/` is a regression that silently bypasses the subscriber (no level,
     /// no filter, no JSON when `FS_LOG_FORMAT=json` asks for it).

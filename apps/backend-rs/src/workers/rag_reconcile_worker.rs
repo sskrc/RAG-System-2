@@ -4,7 +4,7 @@
 //! listens on is a lossy broadcast: a bulk import can outrun a subscriber, and
 //! the events dropped in between name files that then stay unindexed until
 //! someone writes them again. Photos recover through `photo_index` scanning;
-//! RAG had no equivalent (remaining.md 3).
+//! RAG had no equivalent.
 //!
 //! This worker is that equivalent. `rag_index_state` records the size and
 //! mtime each file had when its index task finished, so "never indexed" and

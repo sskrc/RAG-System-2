@@ -364,7 +364,7 @@ impl ConfigStore {
 /// `FS_SYSTEM_CONFIG_DB` and `RAG_DATA_DIR` are both set by `async-setup.sh`,
 /// so this only decides what a bare `cargo run` does. That used to be
 /// `current_dir()`, which is how a root-owned `system_config.db` and
-/// `branding/` kept appearing in the work tree (remaining.md W-19).
+/// `branding/` kept appearing in the work tree.
 ///
 /// An existing dev environment is left alone: when the old current-directory
 /// database is already there it is still used, so nobody loses settings to an
@@ -436,7 +436,7 @@ mod tests {
     /// Production always sets one of the two variables, so the branch this
     /// changes is the unconfigured one: it must not put a database (and a
     /// `branding/` beside it) into whatever directory the process was started
-    /// from (remaining.md W-19).
+    /// from.
     #[test]
     fn an_unconfigured_run_stays_out_of_the_working_directory() {
         use crate::common::env::set_for_test;

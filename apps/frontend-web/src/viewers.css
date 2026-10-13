@@ -515,8 +515,7 @@
  * the pseudo-elements; both are here so a viewer opts in with one class.
  *
  * Mouse only, like the app-wide bar in index.css: a styled bar is a classic
- * one, and on a touch screen the platform's overlay bar takes no width
- * (remaining.md W-26).
+ * one, and on a touch screen the platform's overlay bar takes no width.
  */
 @media (pointer: fine) {
   .vw-scroll {

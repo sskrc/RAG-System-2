@@ -243,8 +243,8 @@ pub async fn list_directories(
     }
     let uid = extract_uid(&headers);
     // One row per distinct directory instead of per asset, and the visibility
-    // check runs as a SQL predicate rather than a `get_inode` per asset
-    // (remaining.md W-3). The ancestor chain depends only on the directory, so
+    // check runs as a SQL predicate rather than a `get_inode` per asset.
+    // The ancestor chain depends only on the directory, so
     // expanding it per group and adding the group's count is the same sum.
     let grouped = match state
         .photo_store
@@ -301,7 +301,7 @@ pub async fn get_summary(
     // This handler returns one integer, so it counts in SQL. Loading the whole
     // catalog to `.filter(asset_visible).count()` it in Rust cost 36 columns
     // per asset plus one `get_inode()` (3 queries) each, on every mount of the
-    // photo explorer (remaining.md W-3).
+    // photo explorer.
     let counted = match state
         .photo_store
         .count_assets_for_index_catalog(

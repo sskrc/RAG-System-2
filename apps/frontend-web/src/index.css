@@ -189,7 +189,7 @@
   /* Flat backdrop of a file viewer: what `.status-pane--filled` paints over a
      half-drawn canvas. Same value as `--code-bg` in dark, but a separate token
      because the two drift apart the moment the code theme is touched. The
-     viewers still sit inside `data-theme="dark"` (remaining.md 33), so the
+     viewers still sit inside `data-theme="dark"` (frontend-structure-leftovers-2026-10-13.md), so the
      light value only starts to matter as they come out of it. */
   --viewer-canvas: #1e1e2e;
 
@@ -2109,8 +2109,8 @@ input[type='range']:focus-visible::-moz-range-thumb {
    container whether or not anything is scrolling. Styling it at all is what
    makes it classic -- it overrides the platform's overlay bar -- so it is
    styled for a mouse only. On a touch screen every nested scroller (modals,
-   viewers, textareas) keeps the platform's overlay bar, which takes no width
-   (remaining.md W-26). The app's main content areas opt out on every device
+   viewers, textareas) keeps the platform's overlay bar, which takes no width.
+   The app's main content areas opt out on every device
    with `.ui-oscroll` below and get a draggable overlay bar drawn over the
    content instead. */
 @media (pointer: fine) {
@@ -2241,7 +2241,7 @@ input[type='range']:focus-visible::-moz-range-thumb {
   width: 100%;
   height: 100%;
   /* Above the drawer band, below the viewer: an ordering inside the explorer,
-     not a global layer (remaining.md, z-index の局所値). */
+     not a global layer (frontend-design-decisions-2026-10-13.md, z-index の局所値). */
   z-index: 2000;
   background: var(--bg-color);
   /* Edge to edge, so not the card's corners and frame from `.glass`: the

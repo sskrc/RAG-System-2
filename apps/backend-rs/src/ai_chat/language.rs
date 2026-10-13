@@ -2,7 +2,7 @@
 //!
 //! The prompts used to end with a hard-coded "返答は自然な日本語で簡潔に。"
 //! while the rest of the app has a complete ja/en catalog and a per-user
-//! language switch, so an English UI got Japanese answers (remaining.md W-8).
+//! language switch, so an English UI got Japanese answers.
 //!
 //! Only the *instruction* is swapped, not the whole prompt: the tool rules are
 //! long, load-bearing and validated against the models in use, and maintaining

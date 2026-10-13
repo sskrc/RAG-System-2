@@ -46,8 +46,7 @@ pub struct ClaimRequest {
     pub lease_seconds: Option<u64>,
     /// Hold the request open for up to this many seconds while the queue is
     /// empty, instead of answering `204` straight away. Workers used to poll
-    /// every 2 s, which is about 43,200 requests a day per worker while idle
-    /// (remaining.md W-21).
+    /// every 2 s, which is about 43,200 requests a day per worker while idle.
     #[serde(default)]
     pub wait_seconds: Option<u64>,
 }
@@ -190,7 +189,7 @@ fn record_index_ack(state: &super::ApiState, uuid: &str, status: Option<&str>, i
 
 /// Stamp the file's current size and mtime against `status`, so the reconcile
 /// worker can tell "indexed, and still current" from "indexed, then written
-/// again" (remaining.md 3).
+/// again".
 fn record_rag_index_state(
     state: &super::ApiState,
     uuid: &str,
@@ -843,8 +842,8 @@ mod tests {
         assert!(state.metadata.get_rag_index_state("next").unwrap().is_none());
     }
 
-    /// The wait is what turns 2 s polling into one held request
-    /// (remaining.md W-21), and it has to stay under the worker's request
+    /// The wait is what turns 2 s polling into one held request,
+    /// and it has to stay under the worker's request
     /// timeout however large a value a caller sends.
     #[test]
     fn claim_wait_is_clamped_and_defaults_to_not_waiting() {

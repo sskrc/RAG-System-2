@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
  * Every `<iframe>` either carries a `sandbox` attribute or says, on the line
  * above it, why it cannot (`// no-sandbox: ...` or `{/* no-sandbox: ... *\/}`).
  *
- * remaining.md 21 found 11 unsandboxed frames; the ones that
+ * An earlier audit found 11 unsandboxed frames; the ones that
  * stay unsandboxed do so for a measured reason (Chrome will not instantiate
  * its PDF viewer in a sandboxed frame; Collabora and scratch-gui are editors
  * that need the full frame). The reason must sit next to the element so the

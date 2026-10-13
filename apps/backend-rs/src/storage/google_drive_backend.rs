@@ -1255,7 +1255,7 @@ fn transfer_timeout(bytes: u64) -> Duration {
 /// handlers' store calls may land on a gdrive inode. On the multi-threaded
 /// runtime, `block_in_place` first hands this worker's other tasks to another
 /// thread, so a slow Drive holds up the one request that waits for it rather
-/// than a worker of the whole runtime (remaining.md W-4). Elsewhere (FUSE
+/// than a worker of the whole runtime. Elsewhere (FUSE
 /// threads, `spawn_blocking`, a current-thread runtime in tests) the call just
 /// runs: there is no runtime worker to free, and `block_in_place` panics on a
 /// current-thread runtime.

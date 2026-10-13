@@ -248,7 +248,7 @@ fn unit_point_payload(
         Value::String(unit.search_role.clone()),
     );
     payload.insert("timestamp".to_string(), Value::from(now));
-    // Visibility hints for the search-time pre-filter (remaining.md 7).
+    // Visibility hints for the search-time pre-filter.
     payload.insert("owner_uid".to_string(), Value::from(owner_uid));
     payload.insert(
         "acl_principals".to_string(),
@@ -310,7 +310,7 @@ pub(super) async fn finalize_units(
     }
 
     // Exactly one unit carries the file's name, so a rename only has to
-    // re-embed that one (remaining.md 5). The modality branches that start
+    // re-embed that one. The modality branches that start
     // from `build_path_only_unit` already have it; text and document files
     // do not, so add it here — the single place all four branches converge.
     let mut units = units;
@@ -1073,7 +1073,7 @@ pub(super) async fn build_media_modality(
             //
             // A re-index of content that did not change (an event replayed, a
             // task retried) can also reuse the transcription already in the
-            // RDB, which skips both whisper and the download (remaining.md 5).
+            // RDB, which skips both whisper and the download.
             // The backend only answers when its stored fingerprint still
             // matches the live inode, so an overwritten file re-transcribes.
             let mut transcription_was_reused = false;

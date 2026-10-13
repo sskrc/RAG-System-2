@@ -171,7 +171,7 @@ struct PhotoIndexAiClient {
     client: Client,
     base_url: String,
     internal_token: Option<String>,
-    /// 415 を一度でも受けたら以降は base64 JSON で送る (remaining.md W-20)。
+    /// 415 を一度でも受けたら以降は base64 JSON で送る。
     /// AI ノードはバックエンドと別に構築されるので、multipart を解さない
     /// 旧ワーカーが相手でも動き続ける必要がある。
     multipart_unsupported: std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -429,8 +429,7 @@ fn photo_video_max_frames() -> usize {
 }
 
 /// Credential for the outbound calls to face / CLIP services. The AI-node
-/// token, not the full internal one: these go *to* the box we are containing
-/// (remaining.md 12).
+/// token, not the full internal one: these go *to* the box we are containing.
 fn internal_api_token() -> Option<String> {
     crate::common::http::ai_internal_api_token_from_env()
 }

@@ -32,7 +32,7 @@ pub struct ArchiveEntry {
     pub last_modified: Option<String>,
     /// The entry's content needs a password. Only ZIP sets it: its name, size
     /// and date are still listed from the central directory, but extracting
-    /// it is refused (remaining.md W-27).
+    /// it is refused.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub encrypted: bool,
 }
@@ -75,7 +75,7 @@ pub struct InodeMetadataResponse {
 /// This used to mint a directory's URL UUID here when it had none, which made
 /// every read-only handler take `Database::writer()` — the same single mutex
 /// FUSE writes through — and open a `BEGIN IMMEDIATE` transaction per listed
-/// subdirectory (remaining.md W-6). Directories are given their UUID where
+/// subdirectory. Directories are given their UUID where
 /// they are created instead: FUSE `mkdir` was the only path that skipped it,
 /// and migration 4 backfilled the ones created before that. The synthetic
 /// mount-point directories of a multi-backend routing store still have none,
@@ -124,7 +124,7 @@ fn needs_recursive_size(state: &super::ApiState, inode: &Inode) -> bool {
 ///
 /// A listing asks for one per subdirectory, and each answer used to be its own
 /// subtree walk: 20 top-level directories of 100k files each meant 2 million
-/// rows scanned per listing, with nothing cached (remaining.md W-2).
+/// rows scanned per listing, with nothing cached.
 ///
 /// Two changes, neither of which touches the write path. The store answers all
 /// the directories in one query now, and this caches the result for
@@ -793,8 +793,8 @@ impl<R: std::io::Seek> std::io::Seek for CappedReader<'_, R> {
 }
 
 /// Lists a ZIP from its central directory without decrypting anything:
-/// `by_index` refuses an encrypted entry, which used to fail the whole listing
-/// (remaining.md W-27). `by_index_raw` reads the same name, size and date.
+/// `by_index` refuses an encrypted entry, which used to fail the whole listing.
+/// `by_index_raw` reads the same name, size and date.
 fn list_zip_entries<R: std::io::Read + std::io::Seek>(
     reader: R,
     listing: &mut ArchiveListing,
@@ -922,7 +922,7 @@ fn detect_rom_from_zip_path(path: &std::path::Path) -> Result<RomDetectionRespon
     let mut standard_rom_candidates: Vec<(String, &'static str, u64)> = Vec::new();
 
     for i in 0..archive.len() {
-        // Raw: an encrypted entry must not fail the detection (remaining.md W-27).
+        // Raw: an encrypted entry must not fail the detection.
         let entry = archive.by_index_raw(i).map_err(|e| e.to_string())?;
         if entry.is_dir() {
             continue;
@@ -1031,7 +1031,7 @@ mod rom_detection_tests {
         assert_eq!(detection.system.as_deref(), Some("mgba"));
     }
 
-    /// A ZIP with one ZipCrypto entry next to a plain one (remaining.md W-27).
+    /// A ZIP with one ZipCrypto entry next to a plain one.
     fn zip_with_encrypted_entry(encrypted_name: &str) -> Vec<u8> {
         use zip::unstable::write::FileOptionsExt;
         let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
@@ -1454,8 +1454,8 @@ mod acl_update_tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// The JSON and SSE children handlers share one resolve now
-    /// (remaining.md W-17), and the JSON one pages. Paging has to happen
+    /// The JSON and SSE children handlers share one resolve now,
+    /// and the JSON one pages. Paging has to happen
     /// *after* the visibility filter: slicing the raw children first would
     /// hand back short pages and skip entries at the boundaries, which is what
     /// `GET /photos/assets` was deleted for (W-5).
@@ -1491,7 +1491,7 @@ mod acl_update_tests {
     /// `inode_for_response` sits on every read handler that returns an inode.
     /// It used to mint a directory's URL UUID here, so `GET` took
     /// `Database::writer()` — the same single mutex FUSE writes through — once
-    /// per listed subdirectory (remaining.md W-6). Directories are given their
+    /// per listed subdirectory. Directories are given their
     /// UUID where they are created instead, and nothing on this path may write.
     #[test]
     fn shaping_an_inode_for_a_response_does_not_write() {
@@ -2063,7 +2063,7 @@ pub async fn detect_rom_type(
 ///
 /// The JSON and SSE handlers below used to carry a copy of this each —
 /// directory lookup, visibility check on the directory, child load, visibility
-/// filter — so fixing one left the other behind (remaining.md W-17).
+/// filter — so fixing one left the other behind.
 ///
 /// Returns the inodes unshaped: `inode_for_response` is applied per item by the
 /// caller, so the SSE version can shape lazily as it streams instead of
@@ -2099,8 +2099,8 @@ pub struct ListChildrenQuery {
 
 /// Children returned in one JSON response. A directory with 100k entries used
 /// to serialize all of them — and `inode_for_response` runs a recursive size
-/// query per subdirectory, so the cost was per entry, not per byte
-/// (remaining.md W-17). The cap is generous because this endpoint is only the
+/// query per subdirectory, so the cost was per entry, not per byte.
+/// The cap is generous because this endpoint is only the
 /// fallback for the SSE stream and the client virtualizes the list anyway.
 const DEFAULT_CHILDREN_LIMIT: usize = 10_000;
 
@@ -2124,7 +2124,7 @@ pub async fn get_children(
     let limit = query.limit.unwrap_or(DEFAULT_CHILDREN_LIMIT).max(1);
     let end = offset.saturating_add(limit).min(total);
     // One query for the whole page's subdirectories, so `inode_for_response`
-    // below finds every size already cached (remaining.md W-2).
+    // below finds every size already cached.
     let page = &visible[offset..end];
     let dirs: Vec<u64> = page
         .iter()

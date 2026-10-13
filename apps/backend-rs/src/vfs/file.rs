@@ -472,7 +472,7 @@ impl VirtualFS {
         // Inline files are served from the pattern instead of the backend
         // handle (which is a `NullFile` for them). The answer was resolved when
         // the handle was opened, so a file with real content no longer pays a
-        // `get_inode()` — 3 SQL queries — per chunk (remaining.md W-1).
+        // `get_inode()` — 3 SQL queries — per chunk (settled-limits-and-non-issues-2026-10-13.md).
         if let Some(pattern) = self.handle_inline_pattern(fh, ino) {
             // The size still comes from the inode: a write of matching bytes on
             // another handle grows an inline file without materializing it.
@@ -552,7 +552,7 @@ impl VirtualFS {
         offset: i64,
         data: &[u8],
     ) -> Result<u32, i32> {
-        // Same as `read`: the handle already knows (remaining.md W-1). A
+        // Same as `read`: the handle already knows (settled-limits-and-non-issues-2026-10-13.md). A
         // writable handle is never inline, because the backend materializes on
         // a write open — this fires for the `mknod` + read-only-open shape.
         if let Some(pattern) = self.handle_inline_pattern(fh, ino) {

@@ -2,7 +2,7 @@
 
 「スタイルが正しく管理されているか」を実測で確かめた記録。**事実のみ**で、直し方は書かない
 (方針が要るものは `plan/open/` 側)。既に決着している判断は
-[remaining.md](../open/remaining.md) の「フロントエンド設計」節と
+[frontend-design-decisions-2026-10-13.md](frontend-design-decisions-2026-10-13.md) の「フロントエンド設計」節と
 [frontend-style-plan-2026-09-15.md](../../plan/done/frontend-style-plan-2026-09-15.md) にあり、
 この文書は**それらを蒸し返さず**、その外側に残っている事実だけを並べる。
 
@@ -210,5 +210,5 @@ push (main) と PR のたびに `pnpm lint` / `pnpm test` / `tsc -b` を走ら�
 
 ## 参照
 
-- 決着済みの判断と退行防止機構の一覧: [remaining.md](../open/remaining.md) 「フロントエンド設計」節
+- 決着済みの判断と退行防止機構の一覧: [frontend-design-decisions-2026-10-13.md](frontend-design-decisions-2026-10-13.md) 「フロントエンド設計」節
 - 段 1〜9 の経緯と採らなかった案: [frontend-style-plan-2026-09-15.md](../../plan/done/frontend-style-plan-2026-09-15.md)

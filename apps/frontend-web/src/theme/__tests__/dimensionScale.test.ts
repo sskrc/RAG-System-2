@@ -16,7 +16,7 @@ import { describe, expect, it } from 'vitest';
  *
  * The scales below are the whole spec: there is no `--font-size-*` token set,
  * because 96% of these values are written inline where a token would only add
- * indirection (remaining.md's "寸法トークンは足さない"). This test is what
+ * indirection (frontend-design-decisions-2026-10-13.md's "寸法トークンは足さない"). This test is what
  * keeps them honest instead.
  *
  * Steps are at least 2px apart at the small end, so no two can be confused.

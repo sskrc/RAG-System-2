@@ -222,7 +222,7 @@ CREATE INDEX idx_media_metadata_type ON media_metadata(media_type);
 -- Whisper output, keyed by content. `source_size` / `source_mtime` are the
 -- inode's size and mtime when the text was stored: blob:inode is 1:1 and
 -- overwriting a file keeps its uuid, so the row alone cannot say whether the
--- text still describes what is in the file (remaining.md 5). A reader compares
+-- text still describes what is in the file. A reader compares
 -- them before reusing the text, and media_metadata_event_worker deletes rows
 -- whose fingerprint no longer matches.
 CREATE TABLE media_transcriptions (
@@ -233,7 +233,7 @@ CREATE TABLE media_transcriptions (
 );
 
 -- Vision-model captions for sampled video frames, with the same fingerprint
--- rule as media_transcriptions above (remaining.md 5). They are kept here
+-- rule as media_transcriptions above. They are kept here
 -- rather than read back out of Qdrant because the Qdrant payload trims long
 -- text and carries no fingerprint, so it cannot be replayed faithfully.
 CREATE TABLE media_frame_captions (
@@ -611,7 +611,7 @@ CREATE TABLE task_results (
 -- The FsEvent bus is a lossy broadcast: under a bulk import a subscriber can
 -- fall behind and miss events, and the files behind them then stay unindexed
 -- until someone touches them again. Photos have `photo_index` scanning to fall
--- back on; RAG had nothing (docs/problem/remaining.md 3).
+-- back on; RAG had nothing.
 --
 -- This table is that fallback's other half: `rag_reconcile_worker` joins it
 -- against `inodes` and queues the files whose content has no vectors, or whose

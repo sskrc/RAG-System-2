@@ -340,7 +340,7 @@ const ScratchPreview: React.FC<ScratchPreviewProps> = ({
                 which would otherwise make this area scroll. */}
             <div ref={paperRef} data-theme="light" className="vw-paper" style={{ flex: 1, position: 'relative', minHeight: 0, overflow: 'hidden' }}>
                 {iframeSrc && (
-                    // no-sandbox: the bundled scratch-gui (same origin) needs storage, fullscreen, popups and downloads; it is the editor, not untrusted content. remaining.md 21.
+                    // no-sandbox: the bundled scratch-gui (same origin) needs storage, fullscreen, popups and downloads; it is the editor, not untrusted content.
                     <iframe
                         ref={iframeRef}
                         title={filename}

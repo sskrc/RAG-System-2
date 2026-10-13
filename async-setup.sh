@@ -4380,8 +4380,8 @@ write_caddyfile() {
   local app_hostport app_scheme auth_hostport auth_scheme frontend_handle
   # 内部トークンは「どの uid にもなりすませる万能鍵」で、X-User-ID / X-User-Is-Admin
   # はバックエンドが認証済み uid を載せるヘッダ。どれもクライアントが送ってよい
-  # ものではないので、公開サイトを通る要求からは必ず剥がす
-  # (remaining.md 12)。バックエンド側の送信元ガードとの二重防御。
+  # ものではないので、公開サイトを通る要求からは必ず剥がす。
+  # バックエンド側の送信元ガードとの二重防御。
   local strip_client_auth_headers
   strip_client_auth_headers='            header_up -X-Internal-Token
             header_up -X-User-ID
@@ -5444,7 +5444,7 @@ RestartSec=5
 # of the data directory, and it writes only the launcher's record
 # (security-review-2026-10-06.md SR-16 / SR-37 / SR-74). A PID namespace of
 # its own, so the parsers that share its user cannot signal it (SE-38; the port
-# is still open to whoever binds it while the unit is down, remaining.md 41).
+# is still open to whoever binds it while the unit is down, security-leftovers-2026-10-13.md).
 $(ai_unit_sandbox_lines "$RAG_AI_HOME" "" "-/run/rag-system/native-backends/llama")
 
 [Install]

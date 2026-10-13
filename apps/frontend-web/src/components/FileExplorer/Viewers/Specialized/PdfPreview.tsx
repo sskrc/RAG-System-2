@@ -73,7 +73,7 @@ const PdfPreview: React.FC<PdfPreviewProps> = ({ fileUuid, filename, shareToken 
         // The justification below has to stay on the line directly above the
         // tag: iframeSandbox.test.ts reads `lines[line - 1]` and nothing else,
         // so a comment slipped in between silently unjustifies the frame.
-        // no-sandbox: Chrome refuses to instantiate its PDF viewer inside a sandboxed frame — with any `sandbox` value, allow-same-origin included, the frame shows the blocked-document placeholder instead (measured with Chrome 139, 2026-09-13). The built-in viewer is isolated by the browser itself. remaining.md 21.
+        // no-sandbox: Chrome refuses to instantiate its PDF viewer inside a sandboxed frame — with any `sandbox` value, allow-same-origin included, the frame shows the blocked-document placeholder instead (measured with Chrome 139, 2026-09-13). The built-in viewer is isolated by the browser itself.
         <iframe
             src={url}
             title={filename}

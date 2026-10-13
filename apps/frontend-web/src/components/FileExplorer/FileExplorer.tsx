@@ -1811,7 +1811,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         // chosen key and then sort again to float directories, which happened
         // to work because Array#sort is stable but read as if the second pass
         // undid the first — and it built a Date per comparison for `mtime`,
-        // so an mtime sort allocated O(n log n) of them (remaining.md W-21).
+        // so an mtime sort allocated O(n log n) of them.
         const direction = sortConfig.direction === 'asc' ? 1 : -1;
         const keyed = filtered.map(file => {
             const raw = file[sortConfig.key as keyof Inode];

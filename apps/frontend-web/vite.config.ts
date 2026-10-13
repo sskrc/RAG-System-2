@@ -392,7 +392,7 @@ export default defineConfig(({ mode }) => {
       // NODE_ENV first and explicitly: the blanket `process.env` replacement
       // below turns every other read into `({}).X`, and a library that checks
       // `process.env.NODE_ENV !== 'production'` would then always take its
-      // development branch and ship dev-only code (remaining.md W-21).
+      // development branch and ship dev-only code.
       // esbuild prefers the more specific key, so this wins for NODE_ENV.
       'process.env.NODE_ENV': JSON.stringify(mode === 'development' ? 'development' : 'production'),
       'process.env': {},

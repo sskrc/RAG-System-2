@@ -242,8 +242,8 @@ pub async fn get_config(
 /// The slice of the config an AI worker actually consumes.
 ///
 /// The worker used to read the full admin `/config` with the shared internal
-/// token, which is why an AI node needed admin-equivalent credentials at all
-/// (remaining.md 12). These switches and the OCR device are the only keys
+/// token, which is why an AI node needed admin-equivalent credentials at all.
+/// These switches and the OCR device are the only keys
 /// its `DEFAULT_REMOTE_CONFIG` merge ever picks up; the rest of its settings
 /// come from its own environment. Nothing here is user-specific, so the
 /// handler never looks at the caller's uid.

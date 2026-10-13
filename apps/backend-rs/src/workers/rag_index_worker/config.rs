@@ -37,7 +37,7 @@ pub(super) const DEFAULT_WHISPER_CPP_BEAM_SIZE: usize = 5;
 pub(super) const INDEX_QUEUE_NAME: &str = "tasks:rag_index";
 pub(super) const DELETE_QUEUE_NAME: &str = "tasks:rag_delete";
 /// Renames / moves land here instead of on the index queue: updating the
-/// stored name and path needs no GPU stage (remaining.md 2 / 5).
+/// stored name and path needs no GPU stage.
 pub(super) const REPATH_QUEUE_NAME: &str = "tasks:rag_repath";
 pub(super) use crate::common::config::DEFAULT_AI_INDEX_MAX_IMAGE_PIXELS;
 pub(super) const DEFAULT_PDFTOTEXT_TIMEOUT_SECONDS: u64 = 60;
@@ -128,7 +128,7 @@ impl Default for RemoteFlags {
     }
 }
 
-// Env readers live in `common::env` (remaining.md 26). `env_bool` here was
+// Env readers live in `common::env`. `env_bool` here was
 // the opt-in spelling and `env_usize` rejected 0, so the aliases keep this
 // module's meaning explicit rather than silently picking a different one.
 pub(super) use crate::common::env::{
@@ -145,7 +145,7 @@ impl RuntimeConfig {
                 .unwrap_or_else(default_internal_api_url),
             // The full token: this one is for our own backend, which is the
             // only caller allowed to pick a uid. AI endpoints get
-            // `ai_internal_api_token` instead (remaining.md 12).
+            // `ai_internal_api_token` instead.
             internal_api_token: crate::common::http::internal_api_token_from_env(),
             ai_internal_api_token: crate::common::http::ai_internal_api_token_from_env(),
             ocr_api_url: env_string("YOMITOKU_SERVICE_URL", DEFAULT_YOMITOKU_SERVICE_URL),

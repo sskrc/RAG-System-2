@@ -283,7 +283,7 @@ pub async fn post_transcription(
     }
 
     // Stamp the content the text was produced from, so a later reader can
-    // tell whether it still applies (remaining.md 5). Taken from the inode
+    // tell whether it still applies. Taken from the inode
     // now rather than from the worker: the worker transcribed a downloaded
     // copy and has no view of the live inode. A write that lands *during*
     // transcription is therefore recorded as if it had been transcribed —
@@ -309,7 +309,7 @@ pub async fn post_transcription(
 /// Separate from [`get_transcription`], which is what the UI reads: showing a
 /// transcript that is slightly behind the file is harmless, whereas *reusing*
 /// it instead of re-running whisper would silently index text for content that
-/// is gone (remaining.md 5). 204 means "recompute".
+/// is gone. 204 means "recompute".
 pub async fn get_fresh_transcription(
     visible: VisibleInode,
     Path(uuid): Path<String>,

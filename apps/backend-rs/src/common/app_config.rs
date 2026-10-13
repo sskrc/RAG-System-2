@@ -1075,7 +1075,7 @@ mod tests {
     }
 
     /// The defaults used to be written out by hand in four places and drifted
-    /// (remaining.md 8). `bootstrap/setup.rs` now reads `AppConfig::default()`;
+    /// (rag-score-threshold-2026-10-13.md). `bootstrap/setup.rs` now reads `AppConfig::default()`;
     /// the settings table in async-setup.sh and the web form's
     /// `defaultUnifiedConfig` cannot, so they are held to it here.
     #[test]

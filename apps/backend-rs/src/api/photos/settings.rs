@@ -137,7 +137,7 @@ pub(crate) fn build_index_settings_response(
     // Not grouped in SQL: the media type shown next to an extension is the one
     // of the first asset with it in path order, which a GROUP BY would have to
     // reproduce with a tie-break. The `get_inode` per asset is gone all the
-    // same — visibility is a SQL predicate now (remaining.md W-3). This is the
+    // same — visibility is a SQL predicate now. This is the
     // admin settings screen, and it deliberately counts the whole catalog
     // (index_uid = None) rather than the user's indexed subset.
     let catalog = state

@@ -473,7 +473,7 @@ impl PhotoStore {
     /// one level: that one write then holds the shared writer for the merge,
     /// not just for its document. During a photo import it was the longest
     /// writer on dev (994 ms). With automatic merging off, the merging is done
-    /// by [`Self::merge_search_index_step`] instead (remaining.md 4).
+    /// by [`Self::merge_search_index_step`] instead (sqlite-writer-hold-leftovers-2026-10-13.md).
     /// The setting is stored in the index itself; setting it again is a no-op.
     pub fn configure_search_index(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         self.writer().execute(

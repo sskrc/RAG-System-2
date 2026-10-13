@@ -27,7 +27,7 @@ pub(super) fn object_schema(properties: Value, required: &[&str]) -> Value {
 /// thing) and `parent_path` (the folder a bare name goes into), but offering
 /// all three, undescribed, is the shape that broke `write_file`: a folder and a
 /// name side by side, with nothing to say whether they combine
-/// (remaining.md 36, ai-chat-write-file-args-2026-09-27.md).
+/// (ai-chat-write-file-args-2026-09-27.md).
 const YT_DLP_OUTPUT_PATH_DESCRIPTION: &str = "既存のフォルダの path (その中へ保存) か、ファイル名まで含めた path。省くと選択中のフォルダ。無いフォルダは先に create_directory で作る";
 
 pub(super) fn base_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef> {
@@ -282,7 +282,7 @@ pub(super) fn base_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef> {
             image_upscale_models
         );
         // One source and one destination on offer; the handler still reads
-        // `path` and `parent_path` (remaining.md 36).
+        // `path` and `parent_path`.
         tools.push(tool_def_schema(
             "image_upscale",
             &image_upscale_description,
@@ -308,7 +308,7 @@ pub(super) fn base_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef> {
 
     // `paths` only: the handler also reads `path` / `target` / `targets` and
     // `description` for `note`, which the schema listed side by side with
-    // nothing to say they were the same (remaining.md 36).
+    // nothing to say they were the same.
     tools.push(tool_def_schema(
         "present_files",
         "ユーザーに見せるべき成果物・候補・確認対象のファイルカードを提示します。検索結果を機械的に出すのではなく、AI が提示すべきと判断したファイルだけに使ってください。",
@@ -596,7 +596,7 @@ mod tests {
             .expect("properties")
     }
 
-    /// One destination per tool (remaining.md 36): a folder and a name side
+    /// One destination per tool: a folder and a name side
     /// by side, undescribed, is the shape that broke `write_file`. The
     /// handlers still read `path` / `parent_path` / `targets`. `source_uuid`
     /// is no argument at all: files are named by path only

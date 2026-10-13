@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Rewrite git history to drop the large binary assets that were moved to
 # GitHub Releases distribution (scripts/web-assets-dist.sh) but still live in
-# old commits, keeping `.git` at ~400MB (remaining.md item 11).
+# old commits, keeping `.git` at ~400MB.
 #
 # THIS IS A DESTRUCTIVE, REPOSITORY-WIDE OPERATION.
 #   * Every commit hash after the oldest touched commit changes.

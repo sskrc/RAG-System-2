@@ -1,6 +1,6 @@
 # FUSE の要求を、読む側と変える側のスレッドで並列に処理する (2026-10-06)
 
-調査: [fuse-dispatch-thread-2026-10-06.md](../research/done/fuse-dispatch-thread-2026-10-06.md)、[remaining.md](../research/open/remaining.md) の 4。方針: [fuse-concurrent-dispatch-2026-10-06.md](../plan/done/fuse-concurrent-dispatch-2026-10-06.md)。
+調査: [fuse-dispatch-thread-2026-10-06.md](../research/done/fuse-dispatch-thread-2026-10-06.md)、[sqlite-writer-hold-leftovers-2026-10-13.md](../research/open/sqlite-writer-hold-leftovers-2026-10-13.md) の 4。方針: [fuse-concurrent-dispatch-2026-10-06.md](../plan/done/fuse-concurrent-dispatch-2026-10-06.md)。
 
 ## 何をしたか
 
