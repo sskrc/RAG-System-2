@@ -199,5 +199,15 @@ void main() {
       expect(inode.mtime, 1790000000123);
       expect(inode.ctime, 5);
     });
+
+    test('the note says what counts as a change, and says nothing when none', () {
+      expect(CleanupService.changedNote(0), '');
+      final note = CleanupService.changedNote(3);
+      expect(note, contains('3 件'));
+      expect(note, contains('回転・移動'));
+      // Resetting the sync history would make the next sync take the server's
+      // file as it is now; the note does not send the reader there.
+      expect(note, isNot(contains('リセット')));
+    });
   });
 }

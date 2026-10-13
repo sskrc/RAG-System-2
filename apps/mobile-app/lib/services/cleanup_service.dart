@@ -182,7 +182,7 @@ class CleanupService {
         toDelete.addAll(check.kept);
         if (toDelete.isEmpty) {
           return CleanupResult(
-              0, '$keepDays 日より古い同期済み写真はありません${_changedNote(changed)}');
+              0, '$keepDays 日より古い同期済み写真はありません${changedNote(changed)}');
         }
       } else {
         final freeMb = await DiskSpace.getFreeDiskSpace ?? -1;
@@ -216,7 +216,7 @@ class CleanupService {
         }
         if (toDelete.isEmpty) {
           return CleanupResult(
-              0, '削除できる同期済み写真がありません${_changedNote(changed)}');
+              0, '削除できる同期済み写真がありません${changedNote(changed)}');
         }
       }
     } catch (e) {
@@ -240,12 +240,18 @@ class CleanupService {
       await ledger.save();
     }
     return CleanupResult(deletedIds.length,
-        '${deletedIds.length} 件を端末から削除しました${_changedNote(changed)}');
+        '${deletedIds.length} 件を端末から削除しました${changedNote(changed)}');
   }
 
-  static String _changedNote(int changed) => changed == 0
+  /// ctime moves on the owner's own operations too (rotating, moving or
+  /// renaming a photo, changing its sharing), so the note says which changes
+  /// count. It does not point at resetting the sync history: the next sync
+  /// would take whatever the server holds under that name as the synced file,
+  /// which is what [sameFile] keeps a replacement from becoming.
+  @visibleForTesting
+  static String changedNote(int changed) => changed == 0
       ? ''
-      : '。サーバー側で変更されていた $changed 件は端末に残しました';
+      : '。サーバー側で変更されていた (回転・移動・名前や共有の変更を含む) $changed 件は端末に残しました';
 
   /// Whether the file the server holds under the recorded inode is the one
   /// the app saw: a file, of the recorded size, with the recorded mtime and
