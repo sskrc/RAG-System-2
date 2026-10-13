@@ -23,9 +23,9 @@
 | 8 | AI チャットと RAG | 8 | 8 |
 | 9 | AI サービスの応答の読み | 3 | 3 |
 | 10 | 容量・共同編集・アーカイブ | 6 | 6 |
-| 11 | クライアント (SPA・モバイル) | 9 | 1 |
+| 11 | クライアント (SPA・モバイル) | 9 | 2 |
 | 12 | ビューアの負荷 | 7 | 0 |
-| 計 | | 79 | 64 |
+| 計 | | 79 | 65 |
 
 ## 進め方
 
@@ -229,7 +229,7 @@
 | SE | 区分 | 直し方 | 状態 |
 | --- | --- | --- | --- |
 | SE-3 | medium | Mermaid の描画を、opaque origin の sandbox の枠 (preview-frame.html と同じ形) に移し、SVG の文字列だけを postMessage で返す。枠の CSP は `default-src 'none'`・`img-src data: blob:`・`style-src 'unsafe-inline'` とスクリプト 1 本 | ✅ |
-| SE-8 | low | base の無い createAssetResolver は、相対参照も素通しせず BLOCKED_ASSET_URL を返す。GzipPreview は、元の .gz の fileUuid と shareToken を TextEditor に渡す | ⬜ |
+| SE-8 | low | base の無い createAssetResolver は、相対参照も素通しせず BLOCKED_ASSET_URL を返す。GzipPreview は、元の .gz の fileUuid と shareToken を TextEditor に渡す | ✅ |
 | SE-44 | 要確認 | withPolicyInXhtml の直列化の前に、Document の子のうち doctype と根以外 (処理命令とコメント) を取り除く | ⬜ |
 | SE-48 | 要確認 | foliate の XHTML の章で、オフラインの CSP の meta を文書順の先頭 (head の最初の子) に置く。それより前に要素も処理命令も無いことを、bookSanitize.test.ts で確かめる | ⬜ |
 | SE-47 | 要確認 | 決めること 8。netron-hardening.patch に、TextView の code・bold の書式の view.escape、TensorView の textContent (tensor.layout の 2 か所も)、DocumentationSidebar の名前と型の欄の view.escape を足す | ⬜ |

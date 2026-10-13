@@ -19,10 +19,10 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 | critical | 0 | — |
 | high | 0 | — |
 | medium | 0 | 確定。人物の名前の可視性、チャットの Mermaid の外部画像 |
-| low | 4 | 確定。共有とパスの漏れ、資材の参照、ビューアの解析 3 件 (EAGLE・KiCad・VCD) |
+| low | 3 | 確定。共有とパスの漏れ、資材の参照、ビューアの解析 3 件 (EAGLE・KiCad・VCD) |
 | 要確認 | 12 | needs_validation。深刻度は付けていない |
 
-未修正は 16 件。ほかに、反証したもの 2 件がある (末尾の節)。
+未修正は 15 件。ほかに、反証したもの 2 件がある (末尾の節)。
 
 確定は、サンドボックスで判定の式・SQL・ビューアの解析関数を動かして、起きることを観測したものだけ。
 手掛かり (needs_validation) は深刻度を付けていない。ソースでは欠陥と読めるが、決め手が手元の外 (Rust の実行・配備の設定・ブラウザ・上流の挙動) にあるもの。
@@ -65,14 +65,6 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 ## low
 
 確定した所見。手元のサンドボックスで、判定の式や SQL・解析関数を動かして観測した。深刻度は配備の事実を仮定しない範囲で付けた。
-
-### SE-8 base の無い createAssetResolver が正規化前の参照をそのまま返し、gzip 内 Markdown のプレビューで生 HTML の <img> が別オリジンの画像を取得する
-
-- 場所: `apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/GzipPreview.tsx:77` → `apps/frontend-web/src/components/FileExplorer/Viewers/Common/siblings.ts:183`
-- 届く主体: 閲覧者が開く .md.gz の作成者として、プレビューの参照解決が別オリジンを返すかを、resolver 関数と実際の Markdown パイプライン (rehypeRaw + sanitizeSchema + urlTransform) の描画だけで確かめた。ネットワークへの取得は行っていない
-- 根本原因: siblings.ts:183 の `if (!baseFileUuid) return requested;` が、正規化した結果 (relative) ではなく生の参照を返す。外部 URL を止める判定 (siblings.ts:110-111 と isUsableAsIs) は、\ を / に直す前 (siblings.ts:114) の生の文字列に対して行い、'//' 始まりしか見ない。そのため '/\host' や '\\host' は正規化で 'host/...' という相対パスになり (siblings.ts:114, 123)、null にならない。base があれば buildRelativeAssetUrl が同一オリジンの API URL にするが (fileUrls.ts:35-49)、base が無いと、ブラウザには別ホストに見える元の形のまま呼び出し元に返る。
-- 観測した結果: base 無し: '/\other.test/a.png' と '\\other.test\a.png' が入力のまま返り、host は other.test。
-- 影響: 起きるのは作成者が決めた URL への画像の GET だけで、閲覧者のデータや共有トークンは乗らない (Referer はオリジンだけ)。閲覧の事実・IP・UA が漏れ、閉じたネットワークの外向きを塞ぐ方針 (siblings.ts:162-165) を破る
 
 ### SE-9 EAGLE 回路図の読み込みで、symbolResolver が (deviceset・device・gate) の鍵ごとに同じ symbol の図形を作り直して保持し、記憶に無い鍵ごとに devicesets・gates・device の connects を頭から走査する。どれにも上限が無く、主スレッドの時間と保持するメモリがファイルの大きさの 2 乗で伸びる
 

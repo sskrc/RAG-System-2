@@ -129,6 +129,10 @@ const GzipPreview: React.FC<GzipPreviewProps> = ({ fileUuid, filename, shareToke
                 value={inner.text}
                 onChange={() => {}}
                 filename={innerName}
+                // The text has no file of its own: its relative references
+                // sit beside the .gz it came out of (SE-8 in security-review-2026-10-12.md).
+                assetBaseFileUuid={fileUuid}
+                shareToken={shareToken}
                 readOnly
             />
         );

@@ -127,9 +127,30 @@ describe('createAssetResolver', () => {
         expect(resolve('file:///etc/passwd')).toBe('data:,');
     });
 
-    it('is a no-op without a base file, rather than building a broken URL', () => {
+    // security-review-2026-10-12.md SE-8: with no base there is nothing to
+    // resolve a reference against, and handing it back as written let a
+    // spelling the normalizer reads as a path ('/\\host', '\\\\host') reach the
+    // browser, which reads it as another host.
+    it('resolves nothing without a base file: every reference is blocked, not handed back', () => {
         const resolve = createAssetResolver({});
-        expect(resolve('tex/body.png')).toBe('tex/body.png');
+        for (const reference of [
+            'tex/body.png',
+            './a.png',
+            '/\\other.test/a.png',
+            '\\\\other.test\\a.png',
+            '/\t/other.test/a.png',
+            '\\/other.test/a.png',
+            'https://other.test/a.png',
+            '//other.test/a.png',
+        ]) {
+            expect(resolve(reference), JSON.stringify(reference)).toBe('data:,');
+        }
+    });
+
+    it('still passes the bytes and an already-resolved URL through without a base file', () => {
+        const resolve = createAssetResolver({});
+        expect(resolve('data:image/png;base64,AAAA')).toBe('data:image/png;base64,AAAA');
+        expect(resolve(api.fs('files/u1/relative?path=a.png'))).toBe(api.fs('files/u1/relative?path=a.png'));
     });
 });
 

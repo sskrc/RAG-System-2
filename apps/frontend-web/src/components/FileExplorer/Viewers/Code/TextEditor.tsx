@@ -90,6 +90,13 @@ interface TextEditorProps {
     onChange: (val: string, meta?: TextChangeMeta) => void;
     filename: string;
     fileUuid?: string;
+    /**
+     * The file whose folder the document's relative references are resolved
+     * against, for text that is not a file of its own (the inside of a .gz:
+     * `fileUuid` stays unset, because it makes this an editable, collaborative
+     * file). Without either, no reference resolves (siblings.ts).
+     */
+    assetBaseFileUuid?: string;
     fileSizeBytes?: number;
     readOnly?: boolean;
     shareToken?: string;
@@ -97,7 +104,7 @@ interface TextEditorProps {
     onPeerCountChange?: (count: number) => void;
 }
 
-const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, fileUuid, fileSizeBytes, readOnly, shareToken, shareSubPath, onPeerCountChange }) => {
+const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, fileUuid, assetBaseFileUuid, fileSizeBytes, readOnly, shareToken, shareSubPath, onPeerCountChange }) => {
     const { t } = useTranslation();
     // Monaco resolves its palette in JS and cannot see a custom property, so it
     // is told which side of the theme it is on rather than reading a token.
@@ -241,9 +248,10 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
     // `images/a.png` in a markdown file, `logo.png` in an HTML one: a reference
     // relative to the file being previewed, which the app's own route is not a
     // base for (viewer-relative-asset-resolution-2026-09-21.md).
+    const assetBaseUuid = fileUuid ?? assetBaseFileUuid;
     const resolveAssetUrl = useMemo(
-        () => createAssetResolver({ baseFileUuid: fileUuid, shareToken }),
-        [fileUuid, shareToken]
+        () => createAssetResolver({ baseFileUuid: assetBaseUuid, shareToken }),
+        [assetBaseUuid, shareToken]
     );
 
     // The HTML pane renders in a sandbox without `allow-same-origin`: an opaque
@@ -261,9 +269,9 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
     const showsHtmlPane = viewMode !== 'edit';
     const inlineCacheRef = useRef<{ fileUuid?: string; assets: Map<string, InlinedAsset> }>({ assets: new Map() });
     useEffect(() => {
-        if (!isHtml || !fileUuid || !value || !showsHtmlPane) return;
-        if (inlineCacheRef.current.fileUuid !== fileUuid) {
-            inlineCacheRef.current = { fileUuid, assets: new Map() };
+        if (!isHtml || !assetBaseUuid || !value || !showsHtmlPane) return;
+        if (inlineCacheRef.current.fileUuid !== assetBaseUuid) {
+            inlineCacheRef.current = { fileUuid: assetBaseUuid, assets: new Map() };
         }
         const cache = inlineCacheRef.current.assets;
         const controller = new AbortController();
@@ -292,7 +300,7 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
             controller.abort();
             window.clearTimeout(timer);
         };
-    }, [isHtml, value, fileUuid, resolveAssetUrl, showsHtmlPane]);
+    }, [isHtml, value, assetBaseUuid, resolveAssetUrl, showsHtmlPane]);
     const htmlSrcDoc = useMemo(
         () => (isHtml ? withPreviewCsp(inlinedHtml?.source === value ? inlinedHtml.html : value) : ''),
         [isHtml, inlinedHtml, value]

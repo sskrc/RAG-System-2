@@ -180,7 +180,11 @@ export const createAssetResolver = ({
 }: AssetResolverOptions) => (requested: string): string => {
     const relative = normalizeAssetReference(requested);
     if (!relative) return isUsableAsIs(requested) ? requested : BLOCKED_ASSET_URL;
-    if (!baseFileUuid) return requested;
+    // No file to resolve against: nothing is fetchable, so nothing is handed
+    // back as written (SE-8 in security-review-2026-10-12.md). `requested` is
+    // the raw spelling, and `/\host` or `\\host` normalizes to a path
+    // here while the browser reads the same string as another host.
+    if (!baseFileUuid) return BLOCKED_ASSET_URL;
     const remapped = remapReference?.(relative);
     const target = (remapped && normalizeAssetReference(remapped)) || relative;
     return buildRelativeAssetUrl(baseFileUuid, target, shareToken);
