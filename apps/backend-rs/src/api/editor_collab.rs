@@ -18,10 +18,10 @@ use std::{
     sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use tokio::sync::{broadcast, Mutex, RwLock};
+use tokio::sync::{broadcast, Mutex, RwLock, Semaphore};
 use yrs::{
-    updates::decoder::Decode, updates::encoder::Encode, Doc, GetString, ReadTxn, StateVector, Text,
-    Transact, Update,
+    updates::decoder::Decode, updates::encoder::Encode, work_limit::WorkLimit, Doc, GetString, ReadTxn,
+    StateVector, Text, Transact, Update, WriteTxn,
 };
 
 mod text_merge;
@@ -44,6 +44,25 @@ const MAX_SESSIONS_PER_USER: usize = 32;
 /// update, so this is also what one stalled receiver can hold in memory
 /// (security-review-2026-10-10.md SD-7).
 const BROADCAST_CAPACITY: usize = 128;
+/// What integrating the updates of one message (or one save) may cost
+/// (security-review-2026-10-12.md SE-64). The bytes were limited, but the work
+/// of integrating them was not: yrs scans every sibling inserted at the same
+/// place, so an update of 80 KB took thirty seconds, with the session locked
+/// and a worker of the runtime that serves everything else held. The blocks
+/// one call may decode (a long session's whole state is some thousands; this
+/// is far past it) and the siblings its scans may step over are limited in
+/// yrs itself ([`yrs::work_limit`]).
+const MAX_UPDATE_BLOCKS: u64 = 200_000;
+const MAX_SCAN_STEPS: u64 = 1_000_000;
+/// How many updates are integrated at once, in all sessions: each takes a
+/// thread of its own and up to [`MAX_SCAN_STEPS`] of work, and a user may
+/// have 32 sessions.
+const MAX_INTEGRATIONS_AT_ONCE: usize = 4;
+static INTEGRATION_SLOTS: Semaphore = Semaphore::const_new(MAX_INTEGRATIONS_AT_ONCE);
+/// How many times, and how far apart, an idle session's cleanup asks again
+/// when the session is busy at the moment it looks.
+const IDLE_CLEANUP_TRIES: usize = 30;
+const IDLE_CLEANUP_RETRY: Duration = Duration::from_secs(1);
 /// How long one message to a client may take to send. A client that does not
 /// read stops its connection's loop at the send, with the session's events
 /// piling up behind it (SD-7); past this it is cut.
@@ -339,9 +358,11 @@ pub struct CollabSession {
     ino: u64,
     /// What it takes, as [`CollabSessionInner::state_bytes`], readable
     /// without its lock.
-    footprint: std::sync::atomic::AtomicU64,
+    footprint: Arc<std::sync::atomic::AtomicU64>,
     event_tx: broadcast::Sender<CollabBroadcastEvent>,
-    inner: Mutex<CollabSessionInner>,
+    /// Behind an `Arc` so that an update is integrated on a blocking thread
+    /// that holds the lock ([`CollabSession::integrate`], SE-64).
+    inner: Arc<Mutex<CollabSessionInner>>,
 }
 
 #[derive(Debug)]
@@ -419,6 +440,15 @@ const DOCUMENT_TOO_LARGE: &str = "The document is too large for collaborative ed
 /// file is), which no editor does (SD-7).
 const DOCUMENT_NOT_TEXT: &str = "The document holds content a text editor does not make";
 
+/// An update whose conflicts took more work to settle than an editor's ever
+/// do (SE-64); the document is closed to edits, as past [`DOCUMENT_TOO_LARGE`].
+const DOCUMENT_TOO_COMPLEX: &str = "The document is too complex for collaborative editing";
+
+/// An update that needs content the document does not have. A client builds
+/// its edits on what the session sent it, so one never does; it was kept
+/// waiting, and every later update merged the whole of what waited again.
+const UPDATE_NEEDS_MISSING_CONTENT: &str = "The update depends on content the document does not have";
+
 /// Why a session cannot be opened when the sessions are held to their limits
 /// ([`CollabManager::make_room`]); the client edits without a session.
 const TOO_MANY_SESSIONS: &str = "Too many collaborative editing sessions are open; try again later";
@@ -426,7 +456,7 @@ const TOO_MANY_SESSIONS: &str = "Too many collaborative editing sessions are ope
 /// Whether `error` is one of the refusals that closes the connection with
 /// [`COLLAB_REFUSED_CLOSE_CODE`].
 fn is_document_refusal(error: &str) -> bool {
-    error == DOCUMENT_TOO_LARGE || error == DOCUMENT_NOT_TEXT
+    error == DOCUMENT_TOO_LARGE || error == DOCUMENT_NOT_TEXT || error == DOCUMENT_TOO_COMPLEX
 }
 
 /// What a session's whole Yjs state may take, encoded: the visible text is
@@ -470,6 +500,70 @@ fn check_document_size(inner: &mut CollabSessionInner, applied_bytes: u64) -> Re
         }
     }
     Ok(())
+}
+
+/// Runs `work` on a blocking thread with the session's lock, held since
+/// `inner` was taken, and gives it back when the work is done (SE-64).
+/// Integrating an update took a worker of the runtime that serves everything
+/// else, for as long as it ran; now it takes a thread of its own, one of
+/// [`MAX_INTEGRATIONS_AT_ONCE`]. The lock goes with the work, so a connection
+/// that is dropped in the meantime does not free the document to a second
+/// update while the first is still being made.
+async fn integrate_blocking<R: Send + 'static>(
+    mut inner: tokio::sync::OwnedMutexGuard<CollabSessionInner>,
+    work: impl FnOnce(&mut CollabSessionInner) -> R + Send + 'static,
+) -> Result<R, String> {
+    // After the lock, not before: one that waits for a slot while another
+    // waits for this lock is a wait with no end.
+    let slot = INTEGRATION_SLOTS
+        .acquire()
+        .await
+        .map_err(|_| "Failed to apply doc update".to_string())?;
+    // The limit a test set is its thread's; the work runs on another.
+    #[cfg(test)]
+    let lowered = test_limit::get();
+    tokio::task::spawn_blocking(move || {
+        let _slot = slot;
+        #[cfg(test)]
+        let _lowered = lowered.map(test_limit::lower);
+        work(&mut inner)
+    })
+    .await
+    .map_err(|err| format!("Failed to apply doc update: {err}"))
+}
+
+/// Decodes and integrates `updates` into the session's document, and returns
+/// what they changed, as one update. Runs on a blocking thread
+/// ([`CollabSession::integrate`]); a decoded `Update` is !Send, so it is made
+/// and used in here (SE-64).
+fn integrate_updates(inner: &mut CollabSessionInner, updates: &[Vec<u8>]) -> Result<Vec<u8>, String> {
+    let limit = WorkLimit {
+        max_blocks: MAX_UPDATE_BLOCKS,
+        max_scan_steps: MAX_SCAN_STEPS,
+    };
+    let (applied, cut_short) = yrs::work_limit::with(limit, || {
+        let mut txn = inner.doc.transact_mut();
+        for bytes in updates {
+            let update = Update::decode_v1(bytes).map_err(|err| format!("Invalid doc update: {}", err))?;
+            txn.apply_update(update)
+                .map_err(|err| format!("Failed to apply doc update: {}", err))?;
+        }
+        if txn.has_missing_updates() {
+            txn.prune_pending();
+            return Err(UPDATE_NEEDS_MISSING_CONTENT.to_string());
+        }
+        // What the updates changed, and nothing else: an update the document
+        // already had changes nothing, and is not sent on to the participants
+        // (SD-7: a resent update was relayed, whole, every time).
+        Ok(txn.encode_update_v1())
+    });
+    if cut_short {
+        // A scan stopped before the end, so the block may stand where the
+        // other participants would not put it: no more edits on this.
+        inner.oversized = true;
+        return Err(DOCUMENT_TOO_COMPLEX.to_string());
+    }
+    applied
 }
 
 /// What one connection may send in [`RECEIVE_WINDOW`]: messages, and bytes
@@ -647,17 +741,35 @@ impl CollabManager {
         let manager = self.clone();
         tokio::spawn(async move {
             tokio::time::sleep(grace).await;
-            let mut sessions = manager.sessions.write().await;
-            let Some(current) = sessions.get(&file_uuid) else {
-                return;
-            };
-            if !Arc::ptr_eq(current, &session) {
-                return;
-            }
-            let inner = session.inner.lock().await;
-            if inner.active_clients.is_empty() && inner.generation == generation {
-                drop(inner);
-                sessions.remove(&file_uuid);
+            // The session's lock is waited for with the table not held: a
+            // session whose lock is busy (an update being integrated) kept
+            // every other file's join and lookup waiting behind this one
+            // (SE-64).
+            for _ in 0..IDLE_CLEANUP_TRIES {
+                {
+                    let inner = session.inner.lock().await;
+                    if !(inner.active_clients.is_empty() && inner.generation == generation) {
+                        return;
+                    }
+                }
+                let mut sessions = manager.sessions.write().await;
+                let Some(current) = sessions.get(&file_uuid) else {
+                    return;
+                };
+                if !Arc::ptr_eq(current, &session) {
+                    return;
+                }
+                // Looked at again, but not waited for: busy is not idle, and
+                // is asked again in a moment.
+                if let Ok(inner) = session.inner.try_lock() {
+                    if inner.active_clients.is_empty() && inner.generation == generation {
+                        drop(inner);
+                        sessions.remove(&file_uuid);
+                    }
+                    return;
+                }
+                drop(sessions);
+                tokio::time::sleep(IDLE_CLEANUP_RETRY).await;
             }
         });
     }
@@ -758,9 +870,9 @@ impl CollabSession {
             id: uuid::Uuid::new_v4().to_string(),
             opener: 0,
             ino: 0,
-            footprint: std::sync::atomic::AtomicU64::new(text_bytes),
+            footprint: Arc::new(std::sync::atomic::AtomicU64::new(text_bytes)),
             event_tx,
-            inner: Mutex::new(CollabSessionInner {
+            inner: Arc::new(Mutex::new(CollabSessionInner {
                 doc,
                 saved_text: base.text,
                 bom: base.bom,
@@ -772,7 +884,7 @@ impl CollabSession {
                 oversized: false,
                 state_bytes: text_bytes,
                 awareness_clients: HashMap::new(),
-            }),
+            })),
         }
     }
 
@@ -907,31 +1019,19 @@ impl CollabSession {
 
         let applied_bytes: u64 = decoded_bytes.iter().map(|bytes| bytes.len() as u64).sum();
         let changed = {
-            // Decoded `Update` values are !Send, so decode and apply them
-            // inside a scope that never crosses an await point.
-            let mut inner = self.inner.lock().await;
+            let mut inner = self.inner.clone().lock_owned().await;
             if inner.oversized {
                 return Err(DOCUMENT_TOO_LARGE.to_string());
             }
             inner.contributors.insert(uid);
-            let changed = {
-                let mut txn = inner.doc.transact_mut();
-                for bytes in &decoded_bytes {
-                    let update = Update::decode_v1(bytes)
-                        .map_err(|err| format!("Invalid doc update: {}", err))?;
-                    txn.apply_update(update)
-                        .map_err(|err| format!("Failed to apply doc update: {}", err))?;
-                }
-                // What the updates changed, and nothing else: an update the
-                // document already had changes nothing, and is not sent on
-                // to the participants (SD-7: a resent update was relayed,
-                // whole, every time).
-                txn.encode_update_v1()
-            };
-            let checked = check_document_size(&mut inner, applied_bytes);
-            self.footprint.store(inner.state_bytes, std::sync::atomic::Ordering::Relaxed);
-            checked?;
-            changed
+            let footprint = self.footprint.clone();
+            integrate_blocking(inner, move |inner| {
+                let changed = integrate_updates(inner, &decoded_bytes);
+                let checked = changed.and_then(|changed| check_document_size(inner, applied_bytes).map(|()| changed));
+                footprint.store(inner.state_bytes, std::sync::atomic::Ordering::Relaxed);
+                checked
+            })
+            .await??
         };
 
         // An empty v1 update is 2 bytes (no structs, no deletes).
@@ -951,8 +1051,7 @@ impl CollabSession {
             .decode(update_b64.trim())
             .map_err(|err| format!("Invalid doc update: {}", err))?;
         let missing = {
-            // `Update` is !Send: decode, apply and encode without an await.
-            let mut inner = self.inner.lock().await;
+            let mut inner = self.inner.clone().lock_owned().await;
             // Relayed under the id, which its owner's client takes for its
             // own echo and skips (SR-89).
             if inner.client_owners.get(client_id).is_some_and(|owner| *owner != uid) {
@@ -962,18 +1061,15 @@ impl CollabSession {
                 return Err(DOCUMENT_TOO_LARGE.to_string());
             }
             inner.contributors.insert(uid);
-            let missing = {
-                let update = Update::decode_v1(&bytes)
-                    .map_err(|err| format!("Invalid doc update: {}", err))?;
-                let mut txn = inner.doc.transact_mut();
-                txn.apply_update(update)
-                    .map_err(|err| format!("Failed to apply doc update: {}", err))?;
-                txn.encode_update_v1()
-            };
-            let checked = check_document_size(&mut inner, bytes.len() as u64);
-            self.footprint.store(inner.state_bytes, std::sync::atomic::Ordering::Relaxed);
-            checked?;
-            missing
+            let footprint = self.footprint.clone();
+            integrate_blocking(inner, move |inner| {
+                let applied_bytes = bytes.len() as u64;
+                let missing = integrate_updates(inner, &[bytes]);
+                let checked = missing.and_then(|missing| check_document_size(inner, applied_bytes).map(|()| missing));
+                footprint.store(inner.state_bytes, std::sync::atomic::Ordering::Relaxed);
+                checked
+            })
+            .await??
         };
         // An empty v1 update is 2 bytes (no structs, no deletes).
         if missing.len() > 2 {
@@ -2868,5 +2964,194 @@ mod tests {
         array.encode(&mut bytes);
         let mut cursor = yrs::encoding::read::Cursor::new(&bytes);
         assert_eq!(yrs::Any::decode(&mut cursor).unwrap(), array);
+    }
+
+    /// The updates of SE-64: `n` blocks from client 5, each put in at the start
+    /// of the text on its own (so each is a block of its own), and a flood of
+    /// `n` blocks from other clients, each with no left neighbour and a right
+    /// origin of its own among them. 20 KB, and every one of them is a sibling
+    /// of the ones before it, with a scan that runs on to its own right origin:
+    /// the work grows with the square of `n`.
+    fn sibling_flood(n: u64) -> (String, String) {
+        let seed = Doc::with_client_id(5);
+        let text = seed.get_or_insert_text(COLLAB_TEXT_NAME);
+        for _ in 0..n {
+            text.insert(&mut seed.transact_mut(), 0, "z");
+        }
+        let seed_update = seed.transact().encode_state_as_update_v1(&StateVector::default());
+        let mut flood = Vec::new();
+        write_var_u64(&mut flood, n);
+        for i in 0..n {
+            write_var_u64(&mut flood, 1); // blocks of the client
+            write_var_u64(&mut flood, 1000 + i); // client
+            write_var_u64(&mut flood, 0); // clock
+            flood.push(4 | 0x40); // a string, with a right origin
+            write_var_u64(&mut flood, 5); // right origin: client 5 ...
+            write_var_u64(&mut flood, (i * 7919) % n); // ... and a clock of its own
+            write_var_u64(&mut flood, 1);
+            flood.push(b'x');
+        }
+        write_var_u64(&mut flood, 0); // delete set
+        (encode(seed_update), encode(flood))
+    }
+
+    /// SE-64: an update is integrated on a thread of its own, not on the
+    /// runtime's worker, with the session locked: another task of the same
+    /// runtime goes on while it is made. (On a runtime of one thread, as here,
+    /// nothing else ran until the update was done.)
+    #[tokio::test]
+    async fn an_update_is_integrated_off_the_runtime() {
+        let doc = Doc::with_client_id(7);
+        let text = doc.get_or_insert_text(COLLAB_TEXT_NAME);
+        for _ in 0..60_000 {
+            text.insert(&mut doc.transact_mut(), 0, "a");
+        }
+        let update = encode(doc.transact().encode_state_as_update_v1(&StateVector::default()));
+        let session = CollabSession::new(EditorText::from_file(""));
+
+        let ticks = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let ticker = {
+            let ticks = ticks.clone();
+            tokio::spawn(async move {
+                loop {
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                    ticks.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                }
+            })
+        };
+        tokio::task::yield_now().await;
+        let started = std::time::Instant::now();
+        session.apply_doc_updates("c1", 1000, vec![update]).await.unwrap();
+        let took = started.elapsed();
+        ticker.abort();
+
+        let ticks = ticks.load(std::sync::atomic::Ordering::Relaxed);
+        assert!(took >= Duration::from_millis(30), "the update took {took:?}: too little to tell");
+        assert!(
+            u128::from(ticks) * 10 >= took.as_millis(),
+            "{ticks} ticks of 1 ms while an update took {took:?}: the runtime was held"
+        );
+        assert_eq!(session.inner.lock().await.current_text(), "a".repeat(60_000));
+    }
+
+    /// SE-64: the siblings a scan steps over are limited. 2,000 of them took
+    /// two seconds here, 8,000 half a minute; now the session is closed to
+    /// edits when the limit is spent, whichever way the update came.
+    #[tokio::test]
+    async fn an_update_that_takes_too_much_work_closes_the_document() {
+        let (seed, flood) = sibling_flood(2000);
+        for save in [false, true] {
+            let session = CollabSession::new(EditorText::from_file(""));
+            session.apply_doc_updates("c1", 1000, vec![seed.clone()]).await.unwrap();
+            let started = std::time::Instant::now();
+            let result = if save {
+                session.merge_client_state("c1", 1000, &flood).await
+            } else {
+                session.apply_doc_updates("c1", 1000, vec![flood.clone()]).await
+            };
+            let took = started.elapsed();
+            assert_eq!(result, Err(DOCUMENT_TOO_COMPLEX.to_string()), "save={save}, took {took:?}");
+            assert!(is_document_refusal(DOCUMENT_TOO_COMPLEX));
+            assert!(took < Duration::from_secs(15), "save={save}: took {took:?}");
+            assert!(session.inner.lock().await.oversized);
+            let (snapshot, _rx) = session.connect_and_snapshot("c2", 1001).await.unwrap();
+            let more = client_edit(&snapshot, 0, "y");
+            assert_eq!(session.apply_doc_updates("c2", 1001, vec![more]).await, Err(DOCUMENT_TOO_LARGE.to_string()));
+        }
+    }
+
+    /// SE-64: the blocks an update may hold are limited, before they are
+    /// made. 200,001 of them are 400 KB of garbage blocks.
+    #[tokio::test]
+    async fn an_update_with_too_many_blocks_is_refused_unread() {
+        let count = MAX_UPDATE_BLOCKS + 1;
+        let mut bytes = Vec::new();
+        write_var_u64(&mut bytes, 1);
+        write_var_u64(&mut bytes, count);
+        write_var_u64(&mut bytes, 9); // client
+        write_var_u64(&mut bytes, 0); // clock
+        for _ in 0..count {
+            bytes.extend_from_slice(&[0, 1]); // a gc block of length 1
+        }
+        write_var_u64(&mut bytes, 0);
+        let encoded = encode(bytes);
+        let session = CollabSession::new(EditorText::from_file("hello"));
+        let (snapshot, _rx) = session.connect_and_snapshot("c1", 1000).await.unwrap();
+        let err = session.apply_doc_updates("c1", 1000, vec![encoded.clone()]).await.unwrap_err();
+        assert!(err.starts_with("Invalid doc update"), "{err}");
+        let err = session.merge_client_state("c1", 1000, &encoded).await.unwrap_err();
+        assert!(err.starts_with("Invalid doc update"), "{err}");
+        // Refused, not closed: an edit goes on.
+        session.apply_doc_updates("c1", 1000, vec![client_edit(&snapshot, 5, "!")]).await.unwrap();
+        assert_eq!(session.inner.lock().await.current_text(), "hello!");
+    }
+
+    /// SE-64: an update that needs what the document does not have was kept
+    /// waiting, and each later update merged all that waited again. It is
+    /// refused, and nothing waits.
+    #[tokio::test]
+    async fn an_update_that_needs_missing_content_is_refused_and_not_kept() {
+        let mut bytes = Vec::new();
+        write_var_u64(&mut bytes, 1);
+        write_var_u64(&mut bytes, 1);
+        write_var_u64(&mut bytes, 77); // client
+        write_var_u64(&mut bytes, 5); // clock
+        bytes.push(4 | 0x80); // a string, with an origin
+        write_var_u64(&mut bytes, 99); // origin: a client the document has not seen
+        write_var_u64(&mut bytes, 3);
+        write_var_u64(&mut bytes, 1);
+        bytes.push(b'x');
+        write_var_u64(&mut bytes, 0);
+        let encoded = encode(bytes);
+        let session = CollabSession::new(EditorText::from_file("hello"));
+        let (snapshot, _rx) = session.connect_and_snapshot("c1", 1000).await.unwrap();
+        for save in [false, true] {
+            let result = if save {
+                session.merge_client_state("c1", 1000, &encoded).await
+            } else {
+                session.apply_doc_updates("c1", 1000, vec![encoded.clone()]).await
+            };
+            assert_eq!(result, Err(UPDATE_NEEDS_MISSING_CONTENT.to_string()), "save={save}");
+            let inner = session.inner.lock().await;
+            assert!(!inner.doc.transact().has_missing_updates(), "save={save}: kept waiting");
+            assert!(!inner.oversized);
+        }
+        session.apply_doc_updates("c1", 1000, vec![client_edit(&snapshot, 5, "!")]).await.unwrap();
+        assert_eq!(session.inner.lock().await.current_text(), "hello!");
+    }
+
+    /// SE-64: the cleanup of an idle session waited for the session's lock
+    /// with the table of all sessions held for writing: while one session
+    /// was busy, every other file's lookup and join waited too.
+    #[tokio::test]
+    async fn a_busy_session_does_not_hold_up_the_table() {
+        let manager = Arc::new(CollabManager {
+            grace: Duration::from_millis(10),
+            ..CollabManager::default()
+        });
+        let busy = Arc::new(CollabSession::new(EditorText::from_file("busy")));
+        let other = Arc::new(CollabSession::new(EditorText::from_file("other")));
+        {
+            let mut sessions = manager.sessions.write().await;
+            sessions.insert("busy".to_string(), busy.clone());
+            sessions.insert("other".to_string(), other.clone());
+        }
+        let held = busy.inner.lock().await;
+        manager.schedule_idle_cleanup("busy".to_string(), busy.clone(), 0, Duration::from_millis(10));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+
+        let found = tokio::time::timeout(Duration::from_secs(2), manager.existing_session("other")).await;
+        assert!(found.is_ok_and(|session| session.is_some()), "another file's lookup was held up");
+        assert!(manager.existing_session("busy").await.is_some(), "busy is not idle");
+
+        drop(held);
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while manager.existing_session("busy").await.is_some() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("the idle session goes once it is free");
+        assert!(manager.existing_session("other").await.is_some());
     }
 }

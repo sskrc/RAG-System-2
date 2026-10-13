@@ -813,6 +813,10 @@ impl Decode for Update {
             let mut clock: u32 = decoder.read_var()?;
             // A block takes 1 byte at least (its info).
             decoder.check_count(blocks_len, 1)?;
+            // RAG-System patch (SE-64): the blocks read are limited by work_limit::with.
+            if !crate::work_limit::take_blocks(blocks_len) {
+                return Err(Error::Custom("the update holds too many blocks".to_string()));
+            }
             let blocks = blocks
                 .clients
                 .entry(client)

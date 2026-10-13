@@ -1,13 +1,18 @@
-# Bounded decoding for the vendored yrs 0.24.0 (apps/backend-rs/vendor/yrs).
+# Bounded decoding and bounded work for the vendored yrs 0.24.0 (apps/backend-rs/vendor/yrs).
 # yrs reserves memory for the item count an update *claims* (a delete-set range
 # count of u32::MAX asks for ~32 GiB, a client count of 100M makes hashbrown write
 # its control bytes), so one short update from a user could abort the backend.
-# Every such count is now checked against what is left of the input first.
+# Every such count is now checked against what is left of the input first
+# (security-review-2026-10-12.md SE-63).
+# The work of integrating an update is not bounded by its size either: the conflict
+# scan steps over every sibling put in at the same place, so 80 KB of siblings took
+# thirty seconds. work_limit.rs (new) caps the blocks a decoder reads and the siblings
+# a scan steps over, for a caller that runs its work inside work_limit::with (SE-64).
 # Re-vendor:  copy the new crates.io yrs source (src, Cargo.toml, README.md; no
 # benches directory, the patch drops the [[bench]] tables) into
 # apps/backend-rs/vendor/yrs, then
 #   git apply scripts/patches/yrs-bounded-decode.patch
-# (security-review-2026-10-12.md SE-63). Drop it when upstream has the fix.
+# Drop it when upstream has the fixes.
 
 diff -ruN a/apps/backend-rs/vendor/yrs/Cargo.toml b/apps/backend-rs/vendor/yrs/Cargo.toml
 --- a/apps/backend-rs/vendor/yrs/Cargo.toml
@@ -65,7 +70,18 @@ diff -ruN a/apps/backend-rs/vendor/yrs/src/any.rs b/apps/backend-rs/vendor/yrs/s
 diff -ruN a/apps/backend-rs/vendor/yrs/src/block.rs b/apps/backend-rs/vendor/yrs/src/block.rs
 --- a/apps/backend-rs/vendor/yrs/src/block.rs
 +++ b/apps/backend-rs/vendor/yrs/src/block.rs
-@@ -1794,6 +1794,8 @@
+@@ -568,6 +568,10 @@
+                     if Some(item) == this.right {
+                         break;
+                     }
++                    // RAG-System patch (SE-64): the scan is limited by work_limit::with.
++                    if !crate::work_limit::take_scan_step() {
++                        break;
++                    }
+ 
+                     items_before_origin.insert(item);
+                     conflicting_items.insert(item);
+@@ -1794,6 +1798,8 @@
              BLOCK_ITEM_JSON_REF_NUMBER => {
                  let mut remaining = decoder.read_len()? as i32;
                  let mut buf = Vec::new();
@@ -74,7 +90,7 @@ diff -ruN a/apps/backend-rs/vendor/yrs/src/block.rs b/apps/backend-rs/vendor/yrs
                  buf.try_reserve(remaining as usize)?;
  
                  while remaining >= 0 {
-@@ -1817,6 +1819,8 @@
+@@ -1817,6 +1823,8 @@
              BLOCK_ITEM_ANY_REF_NUMBER => {
                  let len = decoder.read_len()? as usize;
                  let mut values = Vec::new();
@@ -136,6 +152,17 @@ diff -ruN a/apps/backend-rs/vendor/yrs/src/id_set.rs b/apps/backend-rs/vendor/yr
                  let mut ranges = Vec::with_capacity(len as usize);
                  let mut i = 0;
                  while i < len {
+diff -ruN a/apps/backend-rs/vendor/yrs/src/lib.rs b/apps/backend-rs/vendor/yrs/src/lib.rs
+--- a/apps/backend-rs/vendor/yrs/src/lib.rs
++++ b/apps/backend-rs/vendor/yrs/src/lib.rs
+@@ -614,6 +614,7 @@
+ mod update;
+ pub mod updates;
+ mod utils;
++pub mod work_limit;
+ 
+ pub mod any;
+ pub mod atomic;
 diff -ruN a/apps/backend-rs/vendor/yrs/src/state_vector.rs b/apps/backend-rs/vendor/yrs/src/state_vector.rs
 --- a/apps/backend-rs/vendor/yrs/src/state_vector.rs
 +++ b/apps/backend-rs/vendor/yrs/src/state_vector.rs
@@ -172,12 +199,16 @@ diff -ruN a/apps/backend-rs/vendor/yrs/src/update.rs b/apps/backend-rs/vendor/yr
          let mut clients = HashMap::with_hasher(BuildHasherDefault::default());
          clients.try_reserve(clients_len as usize)?;
  
-@@ -809,6 +811,8 @@
+@@ -809,6 +811,12 @@
  
              let client = decoder.read_client()?;
              let mut clock: u32 = decoder.read_var()?;
 +            // A block takes 1 byte at least (its info).
 +            decoder.check_count(blocks_len, 1)?;
++            // RAG-System patch (SE-64): the blocks read are limited by work_limit::with.
++            if !crate::work_limit::take_blocks(blocks_len) {
++                return Err(Error::Custom("the update holds too many blocks".to_string()));
++            }
              let blocks = blocks
                  .clients
                  .entry(client)
@@ -196,3 +227,112 @@ diff -ruN a/apps/backend-rs/vendor/yrs/src/updates/decoder.rs b/apps/backend-rs/
      fn read_u8(&mut self) -> Result<u8, Error> {
          self.cursor.read_u8()
      }
+diff -ruN a/apps/backend-rs/vendor/yrs/src/work_limit.rs b/apps/backend-rs/vendor/yrs/src/work_limit.rs
+--- a/apps/backend-rs/vendor/yrs/src/work_limit.rs	1970-01-01 09:00:00.000000000 +0900
++++ b/apps/backend-rs/vendor/yrs/src/work_limit.rs
+@@ -0,0 +1,105 @@
++//! A limit on the work one call may make, for input that is not trusted.
++//!
++//! RAG-System patch (yrs-bounded-decode.patch, security-review-2026-10-12.md SE-64): the
++//! conflict scan in [`Item::integrate`](crate::block::Item) walks every sibling that was
++//! inserted at the same place, so a single update of 80 KB, made of siblings that name different
++//! right origins, took thirty seconds to integrate: the work grows with the square of the
++//! number of blocks, not with the size of the update. A caller that integrates an update from a
++//! user runs it inside [`with`], which caps the number of blocks the decoder reads and the number
++//! of siblings the scan steps over. Outside [`with`] nothing is limited.
++//!
++//! Past the scan limit a scan stops where it is: the block is put in at the place reached so far
++//! (not where every peer would put it), and [`with`] says so, so the caller can give the document
++//! up. The state is kept per thread, as an update is decoded and integrated on one thread.
++
++use std::cell::Cell;
++
++/// What one call to [`with`] may spend.
++#[derive(Clone, Copy, Debug)]
++pub struct WorkLimit {
++    /// Blocks the decoders may read in all.
++    pub max_blocks: u64,
++    /// Siblings the conflict scans may step over in all.
++    pub max_scan_steps: u64,
++}
++
++#[derive(Clone, Copy)]
++struct State {
++    blocks_left: Option<u64>,
++    steps_left: Option<u64>,
++    exhausted: bool,
++}
++
++const UNLIMITED: State = State {
++    blocks_left: None,
++    steps_left: None,
++    exhausted: false,
++};
++
++thread_local! {
++    static STATE: Cell<State> = const { Cell::new(UNLIMITED) };
++}
++
++/// Puts back what was set before, also when the closure panics.
++struct Restore(State);
++
++impl Drop for Restore {
++    fn drop(&mut self) {
++        STATE.with(|state| state.set(self.0));
++    }
++}
++
++/// Runs `work` with `limit`, and returns its result and whether a conflict scan was cut short
++/// by the limit on scan steps.
++pub fn with<R>(limit: WorkLimit, work: impl FnOnce() -> R) -> (R, bool) {
++    let _restore = Restore(STATE.with(|state| {
++        state.replace(State {
++            blocks_left: Some(limit.max_blocks),
++            steps_left: Some(limit.max_scan_steps),
++            exhausted: false,
++        })
++    }));
++    let result = work();
++    let exhausted = STATE.with(|state| state.get().exhausted);
++    (result, exhausted)
++}
++
++/// Takes `count` blocks from the decoding limit; `false` when there are not that many left.
++pub(crate) fn take_blocks(count: usize) -> bool {
++    STATE.with(|cell| {
++        let mut state = cell.get();
++        let Some(left) = state.blocks_left else {
++            return true;
++        };
++        match left.checked_sub(count as u64) {
++            Some(rest) => {
++                state.blocks_left = Some(rest);
++                cell.set(state);
++                true
++            }
++            None => {
++                state.blocks_left = Some(0);
++                cell.set(state);
++                false
++            }
++        }
++    })
++}
++
++/// Takes one step of a conflict scan; `false` when the limit is spent (and the scan must stop).
++pub(crate) fn take_scan_step() -> bool {
++    STATE.with(|cell| {
++        let mut state = cell.get();
++        let Some(left) = state.steps_left else {
++            return true;
++        };
++        if left == 0 {
++            state.exhausted = true;
++            cell.set(state);
++            return false;
++        }
++        state.steps_left = Some(left - 1);
++        cell.set(state);
++        true
++    })
++}

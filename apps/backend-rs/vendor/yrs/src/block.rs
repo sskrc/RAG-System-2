@@ -568,6 +568,10 @@ impl ItemPtr {
                     if Some(item) == this.right {
                         break;
                     }
+                    // RAG-System patch (SE-64): the scan is limited by work_limit::with.
+                    if !crate::work_limit::take_scan_step() {
+                        break;
+                    }
 
                     items_before_origin.insert(item);
                     conflicting_items.insert(item);
