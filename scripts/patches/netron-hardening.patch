@@ -2,7 +2,9 @@
 # It runs inside the app's origin, so model-derived strings must not reach
 # innerHTML as markup, and the vendor's consent / telemetry / age checks are
 # disabled. Re-apply after re-vendoring:  git apply scripts/patches/netron-hardening.patch
-# (project-audit-fixes-2026-09-26.md 段 4, PA-193 / PA-234).
+# (project-audit-fixes-2026-09-26.md 段 4, PA-193 / PA-234; security-review-fixes-2026-10-12.md
+# 段 11, SE-47: TextView の code / bold・TensorView・DocumentationSidebar と、index.html の meta の CSP
+# (ヘッダの CSP は async-setup.sh の NETRON_CONTENT_SECURITY_POLICY と同じ値)).
 
 diff --git a/apps/frontend-web/public/netron/browser.js b/apps/frontend-web/public/netron/browser.js
 index 4cb6413..ca55a95 100644
@@ -41,7 +43,7 @@ index 4cb6413..ca55a95 100644
                  this._window.addEventListener('error', (event) => {
                      if (event instanceof ErrorEvent && event.error && event.error instanceof Error) {
 diff --git a/apps/frontend-web/public/netron/index.html b/apps/frontend-web/public/netron/index.html
-index a588b3c..734423c 100644
+index a588b3c..9ab4cdc 100644
 --- a/apps/frontend-web/public/netron/index.html
 +++ b/apps/frontend-web/public/netron/index.html
 @@ -4,7 +4,7 @@
@@ -49,12 +51,12 @@ index a588b3c..734423c 100644
  <meta name="description" content="Visualizer for neural network, deep learning and machine learning models." />
  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 -<meta http-equiv="Content-Security-Policy" content="script-src 'self'">
-+<meta http-equiv="Content-Security-Policy" content="script-src 'self'; connect-src 'self' blob: data:; object-src 'none'; base-uri 'self'">
++<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; connect-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'">
  <meta name="version" content="0.0.0">
  <meta name="date" content="">
  <title>Netron</title>
 diff --git a/apps/frontend-web/public/netron/view.js b/apps/frontend-web/public/netron/view.js
-index 1e2bb87..c58cb68 100644
+index 1e2bb87..de11b75 100644
 --- a/apps/frontend-web/public/netron/view.js
 +++ b/apps/frontend-web/public/netron/view.js
 @@ -12,6 +12,13 @@ import * as xml from './xml.js';
@@ -93,6 +95,19 @@ index 1e2bb87..c58cb68 100644
          this.element.appendChild(element);
      }
  };
+@@ -2859,10 +2866,10 @@ view.TextView = class extends view.Control {
+                 const line = this.createElement('div', className);
+                 switch (style) {
+                     case 'code':
+-                        line.innerHTML = `<code>${item}<code>`;
++                        line.innerHTML = `<code>${view.escape(item)}<code>`;
+                         break;
+                     case 'bold':
+-                        line.innerHTML = `<b>${item}<b>`;
++                        line.innerHTML = `<b>${view.escape(item)}<b>`;
+                         break;
+                     case 'nowrap':
+                         line.innerText = item;
 @@ -2984,14 +2991,14 @@ view.PrimitiveView = class extends view.Expander {
              switch (type) {
                  case 'graph': {
@@ -207,6 +222,27 @@ index 1e2bb87..c58cb68 100644
          this._add(line);
      }
  
+@@ -3254,9 +3260,9 @@ view.TensorView = class extends view.Expander {
+         const value = this._value;
+         const tensor = this._tensor;
+         if (tensor.encoding !== '<' && tensor.encoding !== '>' && tensor.encoding !== '|') {
+-            content.innerHTML = `Tensor encoding '${tensor.layout}' is not implemented.`;
++            content.textContent = `Tensor encoding '${tensor.layout}' is not implemented.`;
+         } else if (tensor.layout && (tensor.layout !== 'sparse' && tensor.layout !== 'sparse.coo')) {
+-            content.innerHTML = `Tensor layout '${tensor.layout}' is not implemented.`;
++            content.textContent = `Tensor layout '${tensor.layout}' is not implemented.`;
+         } else if (tensor.empty) {
+             content.innerHTML = 'Tensor data is empty.';
+         } else if (tensor.type && tensor.type.dataType === '?') {
+@@ -3264,7 +3270,7 @@ view.TensorView = class extends view.Expander {
+         } else if (tensor.type && !tensor.type.shape) {
+             content.innerHTML = 'Tensor shape is not defined.';
+         } else {
+-            content.innerHTML = tensor.toString();
++            content.textContent = tensor.toString();
+             if (this._host.save && value.type.shape && value.type.shape.dimensions && value.type.shape.dimensions.length > 0) {
+                 this._saveButton = this.createElement('div', 'sidebar-item-value-button');
+                 this._saveButton.classList.add('sidebar-item-value-button-context');
 @@ -3282,7 +3288,7 @@ view.TensorView = class extends view.Expander {
      error(error, fatal) {
          super.error(error, fatal);
@@ -243,7 +279,76 @@ index 1e2bb87..c58cb68 100644
          element.addEventListener('pointerenter', () => this.emit('focus', this._node));
          element.addEventListener('pointerleave', () => this.emit('blur', this._node));
          element.addEventListener('click', () => this.emit('activate', this._node));
-@@ -3754,7 +3760,7 @@ view.DocumentationSidebar = class extends view.Control {
+@@ -3674,7 +3680,7 @@ view.DocumentationSidebar = class extends view.Control {
+         if (!this.element) {
+             this.element = this.createElement('div', 'sidebar-documentation');
+             const type = view.Documentation.open(this._type);
+-            this._append(this.element, 'h1', type.name);
++            this._append(this.element, 'h1', view.escape(type.name || ''));
+             if (type.summary) {
+                 this._append(this.element, 'p', type.summary);
+             }
+@@ -3685,24 +3691,24 @@ view.DocumentationSidebar = class extends view.Control {
+                 this._append(this.element, 'h2', 'Attributes');
+                 const attributes = this._append(this.element, 'dl');
+                 for (const attribute of type.attributes) {
+-                    this._append(attributes, 'dt', attribute.name + (attribute.type ? `: <tt>${attribute.type}</tt>` : ''));
++                    this._append(attributes, 'dt', view.escape(attribute.name) + (attribute.type ? `: <tt>${view.escape(attribute.type)}</tt>` : ''));
+                     this._append(attributes, 'dd', attribute.description);
+                 }
+                 this.element.appendChild(attributes);
+             }
+             if (Array.isArray(type.inputs) && type.inputs.length > 0) {
+-                this._append(this.element, 'h2', `Inputs${type.inputs_range ? ` (${type.inputs_range})` : ''}`);
++                this._append(this.element, 'h2', `Inputs${type.inputs_range ? ` (${view.escape(type.inputs_range)})` : ''}`);
+                 const inputs = this._append(this.element, 'dl');
+                 for (const input of type.inputs) {
+-                    this._append(inputs, 'dt', input.name + (input.type ? `: <tt>${input.type}</tt>` : '') + (input.option ? ` (${input.option})` : ''));
++                    this._append(inputs, 'dt', view.escape(input.name) + (input.type ? `: <tt>${view.escape(input.type)}</tt>` : '') + (input.option ? ` (${view.escape(input.option)})` : ''));
+                     this._append(inputs, 'dd', input.description);
+                 }
+             }
+             if (Array.isArray(type.outputs) && type.outputs.length > 0) {
+-                this._append(this.element, 'h2', `Outputs${type.outputs_range ? ` (${type.outputs_range})` : ''}`);
++                this._append(this.element, 'h2', `Outputs${type.outputs_range ? ` (${view.escape(type.outputs_range)})` : ''}`);
+                 const outputs = this._append(this.element, 'dl');
+                 for (const output of type.outputs) {
+-                    this._append(outputs, 'dt', output.name + (output.type ? `: <tt>${output.type}</tt>` : '') + (output.option ? ` (${output.option})` : ''));
++                    this._append(outputs, 'dt', view.escape(output.name) + (output.type ? `: <tt>${view.escape(output.type)}</tt>` : '') + (output.option ? ` (${view.escape(output.option)})` : ''));
+                     this._append(outputs, 'dd', output.description);
+                 }
+             }
+@@ -3710,15 +3716,15 @@ view.DocumentationSidebar = class extends view.Control {
+                 this._append(this.element, 'h2', 'Type Constraints');
+                 const type_constraints = this._append(this.element, 'dl');
+                 for (const type_constraint of type.type_constraints) {
+-                    this._append(type_constraints, 'dt', `${type_constraint.type_param_str}: ${type_constraint.allowed_type_strs.map((item) => `<tt>${item}</tt>`).join(', ')}`);
+-                    this._append(type_constraints, 'dd', type_constraint.description);
++                    this._append(type_constraints, 'dt', `${view.escape(type_constraint.type_param_str)}: ${type_constraint.allowed_type_strs.map((item) => `<tt>${view.escape(item)}</tt>`).join(', ')}`);
++                    this._append(type_constraints, 'dd', view.escape(type_constraint.description || ''));
+                 }
+             }
+             if (Array.isArray(type.examples) && type.examples.length > 0) {
+                 this._append(this.element, 'h2', 'Examples');
+                 for (const example of type.examples) {
+-                    this._append(this.element, 'h3', example.summary);
+-                    this._append(this.element, 'pre', example.code);
++                    this._append(this.element, 'h3', view.escape(example.summary || ''));
++                    this._append(this.element, 'pre', view.escape(example.code || ''));
+                 }
+             }
+             if (Array.isArray(type.references) && type.references.length > 0) {
+@@ -3742,6 +3748,9 @@ view.DocumentationSidebar = class extends view.Control {
+         }
+     }
+ 
++    // RAG-System patch (netron-hardening.patch): content is markup. Only the
++    // markdown generator's output goes in as it is; a name, type or option that
++    // comes out of the model file goes through view.escape first.
+     _append(parent, type, content) {
+         const element = this.createElement(type);
+         if (content) {
+@@ -3754,7 +3763,7 @@ view.DocumentationSidebar = class extends view.Control {
      error(error, fatal) {
          super.error(error, fatal);
          const element = this.createElement('span');
@@ -252,7 +357,7 @@ index 1e2bb87..c58cb68 100644
          this.element.appendChild(element);
      }
  };
-@@ -4066,7 +4072,7 @@ view.FindSidebar = class extends view.Control {
+@@ -4066,7 +4075,7 @@ view.FindSidebar = class extends view.Control {
      error(error, fatal) {
          super.error(error, fatal);
          const element = this.createElement('li');
@@ -261,7 +366,7 @@ index 1e2bb87..c58cb68 100644
          this._content.appendChild(element);
      }
  };
-@@ -5071,7 +5077,9 @@ markdown.Generator = class {
+@@ -5071,7 +5080,9 @@ markdown.Generator = class {
                      continue;
                  }
                  case 'html': {
@@ -272,7 +377,7 @@ index 1e2bb87..c58cb68 100644
                      continue;
                  }
                  case 'paragraph': {
-@@ -5101,18 +5109,25 @@ markdown.Generator = class {
+@@ -5101,18 +5112,25 @@ markdown.Generator = class {
          for (const token of tokens) {
              switch (token.type) {
                  case 'escape':

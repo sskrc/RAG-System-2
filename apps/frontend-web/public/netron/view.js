@@ -2866,10 +2866,10 @@ view.TextView = class extends view.Control {
                 const line = this.createElement('div', className);
                 switch (style) {
                     case 'code':
-                        line.innerHTML = `<code>${item}<code>`;
+                        line.innerHTML = `<code>${view.escape(item)}<code>`;
                         break;
                     case 'bold':
-                        line.innerHTML = `<b>${item}<b>`;
+                        line.innerHTML = `<b>${view.escape(item)}<b>`;
                         break;
                     case 'nowrap':
                         line.innerText = item;
@@ -3260,9 +3260,9 @@ view.TensorView = class extends view.Expander {
         const value = this._value;
         const tensor = this._tensor;
         if (tensor.encoding !== '<' && tensor.encoding !== '>' && tensor.encoding !== '|') {
-            content.innerHTML = `Tensor encoding '${tensor.layout}' is not implemented.`;
+            content.textContent = `Tensor encoding '${tensor.layout}' is not implemented.`;
         } else if (tensor.layout && (tensor.layout !== 'sparse' && tensor.layout !== 'sparse.coo')) {
-            content.innerHTML = `Tensor layout '${tensor.layout}' is not implemented.`;
+            content.textContent = `Tensor layout '${tensor.layout}' is not implemented.`;
         } else if (tensor.empty) {
             content.innerHTML = 'Tensor data is empty.';
         } else if (tensor.type && tensor.type.dataType === '?') {
@@ -3270,7 +3270,7 @@ view.TensorView = class extends view.Expander {
         } else if (tensor.type && !tensor.type.shape) {
             content.innerHTML = 'Tensor shape is not defined.';
         } else {
-            content.innerHTML = tensor.toString();
+            content.textContent = tensor.toString();
             if (this._host.save && value.type.shape && value.type.shape.dimensions && value.type.shape.dimensions.length > 0) {
                 this._saveButton = this.createElement('div', 'sidebar-item-value-button');
                 this._saveButton.classList.add('sidebar-item-value-button-context');
@@ -3680,7 +3680,7 @@ view.DocumentationSidebar = class extends view.Control {
         if (!this.element) {
             this.element = this.createElement('div', 'sidebar-documentation');
             const type = view.Documentation.open(this._type);
-            this._append(this.element, 'h1', type.name);
+            this._append(this.element, 'h1', view.escape(type.name || ''));
             if (type.summary) {
                 this._append(this.element, 'p', type.summary);
             }
@@ -3691,24 +3691,24 @@ view.DocumentationSidebar = class extends view.Control {
                 this._append(this.element, 'h2', 'Attributes');
                 const attributes = this._append(this.element, 'dl');
                 for (const attribute of type.attributes) {
-                    this._append(attributes, 'dt', attribute.name + (attribute.type ? `: <tt>${attribute.type}</tt>` : ''));
+                    this._append(attributes, 'dt', view.escape(attribute.name) + (attribute.type ? `: <tt>${view.escape(attribute.type)}</tt>` : ''));
                     this._append(attributes, 'dd', attribute.description);
                 }
                 this.element.appendChild(attributes);
             }
             if (Array.isArray(type.inputs) && type.inputs.length > 0) {
-                this._append(this.element, 'h2', `Inputs${type.inputs_range ? ` (${type.inputs_range})` : ''}`);
+                this._append(this.element, 'h2', `Inputs${type.inputs_range ? ` (${view.escape(type.inputs_range)})` : ''}`);
                 const inputs = this._append(this.element, 'dl');
                 for (const input of type.inputs) {
-                    this._append(inputs, 'dt', input.name + (input.type ? `: <tt>${input.type}</tt>` : '') + (input.option ? ` (${input.option})` : ''));
+                    this._append(inputs, 'dt', view.escape(input.name) + (input.type ? `: <tt>${view.escape(input.type)}</tt>` : '') + (input.option ? ` (${view.escape(input.option)})` : ''));
                     this._append(inputs, 'dd', input.description);
                 }
             }
             if (Array.isArray(type.outputs) && type.outputs.length > 0) {
-                this._append(this.element, 'h2', `Outputs${type.outputs_range ? ` (${type.outputs_range})` : ''}`);
+                this._append(this.element, 'h2', `Outputs${type.outputs_range ? ` (${view.escape(type.outputs_range)})` : ''}`);
                 const outputs = this._append(this.element, 'dl');
                 for (const output of type.outputs) {
-                    this._append(outputs, 'dt', output.name + (output.type ? `: <tt>${output.type}</tt>` : '') + (output.option ? ` (${output.option})` : ''));
+                    this._append(outputs, 'dt', view.escape(output.name) + (output.type ? `: <tt>${view.escape(output.type)}</tt>` : '') + (output.option ? ` (${view.escape(output.option)})` : ''));
                     this._append(outputs, 'dd', output.description);
                 }
             }
@@ -3716,15 +3716,15 @@ view.DocumentationSidebar = class extends view.Control {
                 this._append(this.element, 'h2', 'Type Constraints');
                 const type_constraints = this._append(this.element, 'dl');
                 for (const type_constraint of type.type_constraints) {
-                    this._append(type_constraints, 'dt', `${type_constraint.type_param_str}: ${type_constraint.allowed_type_strs.map((item) => `<tt>${item}</tt>`).join(', ')}`);
-                    this._append(type_constraints, 'dd', type_constraint.description);
+                    this._append(type_constraints, 'dt', `${view.escape(type_constraint.type_param_str)}: ${type_constraint.allowed_type_strs.map((item) => `<tt>${view.escape(item)}</tt>`).join(', ')}`);
+                    this._append(type_constraints, 'dd', view.escape(type_constraint.description || ''));
                 }
             }
             if (Array.isArray(type.examples) && type.examples.length > 0) {
                 this._append(this.element, 'h2', 'Examples');
                 for (const example of type.examples) {
-                    this._append(this.element, 'h3', example.summary);
-                    this._append(this.element, 'pre', example.code);
+                    this._append(this.element, 'h3', view.escape(example.summary || ''));
+                    this._append(this.element, 'pre', view.escape(example.code || ''));
                 }
             }
             if (Array.isArray(type.references) && type.references.length > 0) {
@@ -3748,6 +3748,9 @@ view.DocumentationSidebar = class extends view.Control {
         }
     }
 
+    // RAG-System patch (netron-hardening.patch): content is markup. Only the
+    // markdown generator's output goes in as it is; a name, type or option that
+    // comes out of the model file goes through view.escape first.
     _append(parent, type, content) {
         const element = this.createElement(type);
         if (content) {

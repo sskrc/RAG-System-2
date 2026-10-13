@@ -20,9 +20,9 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 | high | 0 | — |
 | medium | 0 | 確定。人物の名前の可視性、チャットの Mermaid の外部画像 |
 | low | 3 | 確定。共有とパスの漏れ、資材の参照、ビューアの解析 3 件 (EAGLE・KiCad・VCD) |
-| 要確認 | 10 | needs_validation。深刻度は付けていない |
+| 要確認 | 9 | needs_validation。深刻度は付けていない |
 
-未修正は 13 件。ほかに、反証したもの 2 件がある (末尾の節)。
+未修正は 12 件。ほかに、反証したもの 2 件がある (末尾の節)。
 
 確定は、サンドボックスで判定の式・SQL・ビューアの解析関数を動かして、起きることを観測したものだけ。
 手掛かり (needs_validation) は深刻度を付けていない。ソースでは欠陥と読めるが、決め手が手元の外 (Rust の実行・配備の設定・ブラウザ・上流の挙動) にあるもの。
@@ -122,15 +122,6 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 - 決め手 (手元で確かめられなかったこと):
   - Object.prototype に書かれた継承プロパティを読んで、認可・リクエスト・遷移・描画を変える、セキュリティ上意味のある消費箇所 (gadget) が確定していない。
   - 観測はサンドボックスの node (ローダー単体を ThreeDPreview と同じ呼び出し形で動かしたもの) で行った。
-
-### SE-47 ベンダリングした Netron で、モデルのファイルの文字列が 3 か所の innerHTML にマークアップとして入る (PA-193 の直しの漏れ)
-
-- 領域: フロントエンド
-- 経路: `apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/NetronPreview.tsx:41` → `apps/frontend-web/public/netron/view.js:2869`
-- 根: PA-193 のパッチが sink を 1 つずつ直したため、同じ innerHTML への書き込みのうち TextView の 'code' / 'bold' の書式、TensorView の tensor.toString()、DocumentationSidebar._append (名前・型の欄) が漏れた。
-- 決め手 (手元で確かめられなかったこと):
-  - 検証のサンドボックスに実ブラウザが無い。
-  - 入ったマークアップが作る子の枠は sandbox の許可 (allow-scripts allow-same-origin) を引き継いで、アプリと同じオリジンの文書になる。
 
 ### SE-49 ファイル一覧とパンくずの drop が、application/json を持つどのドラッグも内部の行ドラッグとみなし、中身の inode 番号を確認無しに一括移動する
 

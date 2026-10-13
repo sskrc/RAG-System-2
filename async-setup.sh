@@ -4318,6 +4318,16 @@ STEP_WORKER_CONTENT_SECURITY_POLICY="script-src 'self' 'unsafe-eval' 'wasm-unsaf
 # together (swfFrame.test.ts).
 SWF_FRAME_CONTENT_SECURITY_POLICY="sandbox allow-scripts; default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; style-src 'unsafe-inline'; img-src blob: data:; media-src blob: data:; font-src data:; base-uri 'none'; form-action 'none'"
 
+# The Netron viewer (public/netron, vendored; netron-hardening.patch keeps the
+# model's strings out of innerHTML). It runs on the app's origin and shows what
+# a model file says, so it fetches and frames nothing but this server's files
+# and data: / blob: images (its own SVG export). The inline <style> and style
+# attributes of its page need 'unsafe-inline'. The page carries the same policy
+# in a meta, for the dev server; a test holds the two together
+# (netronSinks.test.ts). A model's https image in a description is not shown
+# (security-review-2026-10-12.md SE-47).
+NETRON_CONTENT_SECURITY_POLICY="default-src 'self'; script-src 'self'; connect-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'"
+
 # Files of the frontend served under a policy other than the app's: "<path>
 # <variable holding the policy, or - for none>". The separate apps (v86,
 # EmulatorJS, Scratch, Netron) bring their own scripts and are left as they
@@ -4335,7 +4345,7 @@ FRONTEND_OWN_POLICY_FILES=(
   "/emulator.html -"
   "/emulatorjs/* -"
   "/libs/scratch/* -"
-  "/netron/* -"
+  "/netron/* NETRON_CONTENT_SECURITY_POLICY"
 )
 
 # The handles for FRONTEND_OWN_POLICY_FILES.

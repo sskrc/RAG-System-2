@@ -23,9 +23,9 @@
 | 8 | AI チャットと RAG | 8 | 8 |
 | 9 | AI サービスの応答の読み | 3 | 3 |
 | 10 | 容量・共同編集・アーカイブ | 6 | 6 |
-| 11 | クライアント (SPA・モバイル) | 9 | 4 |
+| 11 | クライアント (SPA・モバイル) | 9 | 5 |
 | 12 | ビューアの負荷 | 7 | 0 |
-| 計 | | 79 | 67 |
+| 計 | | 79 | 68 |
 
 ## 進め方
 
@@ -232,7 +232,7 @@
 | SE-8 | low | base の無い createAssetResolver は、相対参照も素通しせず BLOCKED_ASSET_URL を返す。GzipPreview は、元の .gz の fileUuid と shareToken を TextEditor に渡す | ✅ |
 | SE-44 | 要確認 | withPolicyInXhtml の直列化の前に、Document の子のうち doctype と根以外 (処理命令とコメント) を取り除く | ✅ |
 | SE-48 | 要確認 | foliate の XHTML の章で、オフラインの CSP の meta を文書順の先頭 (head の最初の子) に置く。それより前に要素も処理命令も無いことを、bookSanitize.test.ts で確かめる | ✅ |
-| SE-47 | 要確認 | 決めること 8。netron-hardening.patch に、TextView の code・bold の書式の view.escape、TensorView の textContent (tensor.layout の 2 か所も)、DocumentationSidebar の名前と型の欄の view.escape を足す | ⬜ |
+| SE-47 | 要確認 | 決めること 8。netron-hardening.patch に、TextView の code・bold の書式の view.escape、TensorView の textContent (tensor.layout の 2 か所も)、DocumentationSidebar の名前と型の欄の view.escape を足す | ✅ |
 | SE-45 | 要確認 | 決めること 9。fit の解析を専用の Worker に移し、records と sessions だけを受け取る | ⬜ |
 | SE-46 | 要確認 | 決めること 9。FBX と USD(A) の解析を専用の Worker に移す (stepImport と同じ形)。すぐに移せないなら、`__proto__`・`constructor`・`prototype` の名前を断る事前検査を置く | ⬜ |
 | SE-49 | 要確認 | ファイル一覧とパンくずの drop は、文書の中で dragstart が起きたときだけ移動として扱う。inode の一覧も、DataTransfer ではなくその記録から取る | ⬜ |

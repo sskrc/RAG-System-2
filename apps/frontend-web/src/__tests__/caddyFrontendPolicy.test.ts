@@ -19,6 +19,7 @@ const POLICIES = [
     'PREVIEW_FRAME_CONTENT_SECURITY_POLICY',
     'STEP_WORKER_CONTENT_SECURITY_POLICY',
     'SWF_FRAME_CONTENT_SECURITY_POLICY',
+    'NETRON_CONTENT_SECURITY_POLICY',
 ] as const;
 
 const lines = setup.split('\n');
@@ -78,6 +79,7 @@ describe('the frontend handles in the Caddyfile', () => {
         expect(header('/preview-frame.html')).toBe(`header Content-Security-Policy "${policyOf('PREVIEW_FRAME_CONTENT_SECURITY_POLICY')}"`);
         expect(header('/swf-frame.html')).toBe(`header Content-Security-Policy "${policyOf('SWF_FRAME_CONTENT_SECURITY_POLICY')}"`);
         expect(header('/assets/stepImport.worker-*')).toBe(`header Content-Security-Policy "${policyOf('STEP_WORKER_CONTENT_SECURITY_POLICY')}"`);
+        expect(header('/netron/*')).toBe(`header Content-Security-Policy "${policyOf('NETRON_CONTENT_SECURITY_POLICY')}"`);
         expect(header('/emulatorjs/*')).toBeUndefined();
     });
 
