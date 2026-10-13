@@ -77,6 +77,15 @@ const withPolicyInXhtml = (doc: Document): { markup: string; mediaType: string }
     meta.setAttribute('http-equiv', 'Content-Security-Policy');
     meta.setAttribute('content', offlineDocumentPolicy());
     head.insertBefore(meta, head.firstChild);
+    // The sanitizer cleaned the root and nothing beside it, and the whole
+    // document is written out below. What sits next to the root is a processing
+    // instruction (or a comment) the book put there, and an `xml-stylesheet`
+    // one ahead of the root is read before the meta above: the browser fetches
+    // the stylesheet and swaps the section for the transform's result, which no
+    // sanitizer saw (SE-44). Only the doctype and the root go out.
+    for (const node of Array.from(doc.childNodes)) {
+        if (node !== root && node.nodeType !== Node.DOCUMENT_TYPE_NODE) doc.removeChild(node);
+    }
     return { markup: serializer.serializeToString(doc), mediaType: 'application/xhtml+xml' };
 };
 

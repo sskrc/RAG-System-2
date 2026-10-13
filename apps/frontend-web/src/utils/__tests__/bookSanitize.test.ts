@@ -136,6 +136,76 @@ describe('sanitizeBookSection and the offline policy', () => {
     });
 });
 
+// security-review-2026-10-12.md SE-44: DOMPurify cleans the root element
+// only, and the whole Document is serialized. A processing instruction before
+// the root (`xml-stylesheet`, the XSLT hook) was written out ahead of the
+// offline policy's meta, so the browser could replace the cleaned section with
+// the result of a transform that no sanitizer saw.
+describe('sanitizeBookSection and what sits before the root', () => {
+    const topLevelNodes = (markup: string, mediaType: string) => {
+        const doc = new DOMParser().parseFromString(markup, mediaType === 'text/html' ? 'text/html' : 'application/xhtml+xml');
+        expect(doc.querySelector('parsererror')).toBeNull();
+        return Array.from(doc.childNodes);
+    };
+
+    const BEFORE_ROOT = (head: string, tail = '') => `<?xml version="1.0" encoding="utf-8"?>
+${head}<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml"><head><title>t</title></head><body><p>Chapter 1</p></body></html>${tail}`;
+
+    it.each([
+        ['a stylesheet instruction (blob:)', '<?xml-stylesheet type="text/xsl" href="blob:http://app/x"?>\n'],
+        ['a stylesheet instruction (absolute URL)', '<?xml-stylesheet type="text/xsl" href="https://t.example/x.xsl"?>\n'],
+        ['a stylesheet instruction (data:)', '<?xml-stylesheet type="text/xsl" href="data:text/xml,x"?>\n'],
+        ['a CSS stylesheet instruction', '<?xml-stylesheet type="text/css" href="https://t.example/a.css"?>\n'],
+        ['an instruction of another name', '<?xml-foo bar?>\n'],
+        ['a comment', '<!-- <?xml-stylesheet href="x"?> -->\n'],
+        ['several of them', '<?xml-stylesheet type="text/xsl" href="a"?>\n<!--c-->\n<?xml-stylesheet type="text/xsl" href="b"?>\n'],
+    ])('leaves no processing instruction or comment ahead of the root: %s', (_name, head) => {
+        const { markup, mediaType } = sanitizeBookSection(BEFORE_ROOT(head), 'application/xhtml+xml');
+        expect(mediaType).toBe('application/xhtml+xml');
+        expect(markup).not.toContain('xml-stylesheet');
+        const nodes = topLevelNodes(markup, mediaType);
+        expect(nodes.map((n) => n.nodeType)).not.toContain(Node.PROCESSING_INSTRUCTION_NODE);
+        expect(nodes.map((n) => n.nodeType)).not.toContain(Node.COMMENT_NODE);
+        // The book is still there.
+        expect(nodes.filter((n) => n.nodeType === Node.ELEMENT_NODE)).toHaveLength(1);
+        expect(markup).toContain('Chapter 1');
+    });
+
+    it('leaves none after the root either', () => {
+        const { markup } = sanitizeBookSection(BEFORE_ROOT('', '\n<?xml-stylesheet type="text/xsl" href="https://t.example/x.xsl"?>\n<!--end-->'), 'application/xhtml+xml');
+        expect(markup).not.toContain('xml-stylesheet');
+        const types = topLevelNodes(markup, 'application/xhtml+xml').map((n) => n.nodeType);
+        expect(types).not.toContain(Node.PROCESSING_INSTRUCTION_NODE);
+        expect(types).not.toContain(Node.COMMENT_NODE);
+    });
+
+    it('keeps the offline policy as the first thing in the head, with nothing but the doctype before the root', () => {
+        const { markup } = sanitizeBookSection(BEFORE_ROOT('<?xml-stylesheet type="text/xsl" href="https://t.example/x.xsl"?>\n'), 'application/xhtml+xml');
+        expect(markup.indexOf('Content-Security-Policy')).toBeLessThan(markup.indexOf('Chapter 1'));
+        const doc = new DOMParser().parseFromString(markup, 'application/xhtml+xml');
+        expect(doc.head?.firstElementChild?.getAttribute('http-equiv')).toBe('Content-Security-Policy');
+        const beforeRoot = Array.from(doc.childNodes).filter((n) => n !== doc.documentElement);
+        expect(beforeRoot.every((n) => n.nodeType === Node.DOCUMENT_TYPE_NODE)).toBe(true);
+    });
+
+    it('does not carry it into the HTML wrapper of a section whose root is not <html>', () => {
+        const { markup, mediaType } = sanitizeBookSection(
+            '<?xml-stylesheet type="text/xsl" href="https://t.example/x.xsl"?>\n<svg xmlns="http://www.w3.org/2000/svg"><circle r="1"/></svg>',
+            'application/xhtml+xml',
+        );
+        expect(mediaType).toBe('text/html');
+        expect(markup).not.toContain('xml-stylesheet');
+        expect(markup).toContain('<circle');
+    });
+
+    it('does not carry it into a section served as HTML', () => {
+        const { markup, mediaType } = sanitizeBookSection('<?xml-stylesheet type="text/xsl" href="https://t.example/x.xsl"?><p>unclosed', 'application/xhtml+xml');
+        expect(mediaType).toBe('text/html');
+        expect(markup).not.toContain('xml-stylesheet');
+    });
+});
+
 // security-review-2026-10-07.md SC-68: the EPUB viewer's chapters are cleaned
 // by the same rules, so nothing in a chapter navigates its frame.
 describe('sanitizeBookDocument', () => {
