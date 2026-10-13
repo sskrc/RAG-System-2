@@ -37,9 +37,10 @@ describe('collectDroppedFiles', () => {
 });
 
 describe('drag kinds', () => {
-    it('tells a row being moved from files coming from the OS (PA-105)', () => {
+    it('tells files coming from the OS (PA-105)', () => {
         const types = (list: string[]) => ({ types: list }) as unknown as DataTransfer;
-        expect(isInternalDrag(types(['application/json']))).toBe(true);
+        // The payload type alone is not a row drag (SE-49); foreignRowDrag.test.tsx covers the record.
+        expect(isInternalDrag(types(['application/json']))).toBe(false);
         expect(isOsFileDrag(types(['application/json']))).toBe(false);
         expect(isOsFileDrag(types(['Files']))).toBe(true);
         expect(isInternalDrag(types(['Files']))).toBe(false);

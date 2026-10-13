@@ -20,9 +20,9 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 | high | 0 | — |
 | medium | 0 | 確定。人物の名前の可視性、チャットの Mermaid の外部画像 |
 | low | 3 | 確定。共有とパスの漏れ、資材の参照、ビューアの解析 3 件 (EAGLE・KiCad・VCD) |
-| 要確認 | 7 | needs_validation。深刻度は付けていない |
+| 要確認 | 6 | needs_validation。深刻度は付けていない |
 
-未修正は 10 件。ほかに、反証したもの 2 件がある (末尾の節)。
+未修正は 9 件。ほかに、反証したもの 2 件がある (末尾の節)。
 
 確定は、サンドボックスで判定の式・SQL・ビューアの解析関数を動かして、起きることを観測したものだけ。
 手掛かり (needs_validation) は深刻度を付けていない。ソースでは欠陥と読めるが、決め手が手元の外 (Rust の実行・配備の設定・ブラウザ・上流の挙動) にあるもの。
@@ -104,15 +104,6 @@ ID (`SE-n`) は振り直さない。直したら本文から消し、要約は�
 - 決め手 (手元で確かめられなかったこと):
   - この実行では cargo test が承認されておらず、サンドボックスの rustc でも crate を組めない。
   - ソースは「共有・公開ページは作成者の権限で動く」と明記する (shares.rs:126・1449、pages.rs:445、docs/sharing.md:32) が、作成者が管理者のときに管理者の素通しまで匿名の訪問者に渡すかは書いていない。
-
-### SE-49 ファイル一覧とパンくずの drop が、application/json を持つどのドラッグも内部の行ドラッグとみなし、中身の inode 番号を確認無しに一括移動する
-
-- 領域: フロントエンド
-- 経路: `apps/frontend-web/src/components/FileExplorer/utils/useFolderDropTargets.ts:107` → `apps/backend-rs/src/api/files.rs:4479`
-- 根: isInternalDrag (droppedFiles.ts:11) が、どこで始まったドラッグかを区別しない型名 application/json の有無だけで内部ドラッグと決め、readDraggedInos (useFolderDropTargets.ts:22-31) と Breadcrumbs の handleDrop (Breadcrumbs.tsx:50-72) が DataTransfer の中身を移動対象の inode 一覧としてそのまま信用する。
-- 決め手 (手元で確かめられなかったこと):
-  - 別ウィンドウで開いた別オリジン (別サイト) のページの dragstart で setData('application/json', …) した中身が、このアプリのウィンドウの drop で types に現れ getData で読めるか。
-  - 同じタブ内の不透明オリジンの枠 (ScriptedPreviewFrame の /preview-frame.html や SwfPreview など、sandbox に allow-same-origin を持たない枠) で始まったドラッグが親文書の一覧の drop に届き application/json を読めるか (Chromium のフレーム間ドラッグの制限、Firefox のクロスドメイン子フレームからのドロップの制限) も未確認。
 
 ### SE-50 モバイルの自動削除は「記録した inode が同じ大きさのファイル」であることだけで端末の写真を消す — 同期先のファイルに書ける別の利用者が同じ大きさの別の中身に差し替えると、端末の原本まで消える
 

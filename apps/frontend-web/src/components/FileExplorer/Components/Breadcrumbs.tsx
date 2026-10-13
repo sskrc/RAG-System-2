@@ -1,6 +1,7 @@
 import React from 'react';
 import { ChevronRight } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { draggedRowInos } from '../utils/internalRowDrag';
 
 interface BreadcrumbsProps {
     pathStack: { id: any, name: string }[];
@@ -55,20 +56,9 @@ const Breadcrumbs: React.FC<BreadcrumbsProps> = ({ pathStack, onNavigate, onDrop
             springLoadTimerRef.current = null;
         }
 
-        if (onDropToFolder) {
-            try {
-                const data = e.dataTransfer.getData('application/json');
-                if (data) {
-                    const inos = JSON.parse(data) as number[];
-                    const validInos = inos.filter(id => id !== p.id);
-                    if (validInos.length > 0) {
-                        onDropToFolder(validInos, p.id);
-                    }
-                }
-            } catch (err) {
-                console.error("Breadcrumb drop failed:", err);
-            }
-        }
+        // Only a row drag that started in this document moves anything (SE-49).
+        const inos = draggedRowInos(e.dataTransfer).filter((id) => id !== p.id);
+        if (onDropToFolder && inos.length > 0) onDropToFolder(inos, p.id);
     };
 
     return (

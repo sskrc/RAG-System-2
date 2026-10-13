@@ -23,9 +23,9 @@
 | 8 | AI チャットと RAG | 8 | 8 |
 | 9 | AI サービスの応答の読み | 3 | 3 |
 | 10 | 容量・共同編集・アーカイブ | 6 | 6 |
-| 11 | クライアント (SPA・モバイル) | 9 | 7 |
+| 11 | クライアント (SPA・モバイル) | 9 | 8 |
 | 12 | ビューアの負荷 | 7 | 0 |
-| 計 | | 79 | 70 |
+| 計 | | 79 | 71 |
 
 ## 進め方
 
@@ -235,7 +235,7 @@
 | SE-47 | 要確認 | 決めること 8。netron-hardening.patch に、TextView の code・bold の書式の view.escape、TensorView の textContent (tensor.layout の 2 か所も)、DocumentationSidebar の名前と型の欄の view.escape を足す | ✅ |
 | SE-45 | 要確認 | 決めること 9。fit の解析を専用の Worker に移し、records と sessions だけを受け取る | ✅ |
 | SE-46 | 要確認 | 決めること 9。FBX と USD(A) の解析を専用の Worker に移す (stepImport と同じ形)。すぐに移せないなら、`__proto__`・`constructor`・`prototype` の名前を断る事前検査を置く | ✅ |
-| SE-49 | 要確認 | ファイル一覧とパンくずの drop は、文書の中で dragstart が起きたときだけ移動として扱う。inode の一覧も、DataTransfer ではなくその記録から取る | ⬜ |
+| SE-49 | 要確認 | ファイル一覧とパンくずの drop は、文書の中で dragstart が起きたときだけ移動として扱う。inode の一覧も、DataTransfer ではなくその記録から取る | ✅ |
 | SE-50 | 要確認 | 決めること 10。モバイルの自動削除は、同期のときに記録した mtime と ctime がサーバーの今の値と違えば、端末の写真を消さない | ⬜ |
 
 ## 段 12: ビューアの負荷

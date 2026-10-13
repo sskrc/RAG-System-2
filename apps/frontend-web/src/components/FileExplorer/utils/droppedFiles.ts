@@ -7,9 +7,14 @@
  * first `await`; the walk over the entries can then take its time.
  */
 
-/** An app-internal drag (rows dragged to move) carries the inode ids as JSON. */
-export const isInternalDrag = (dataTransfer: DataTransfer) =>
-    Array.from(dataTransfer.types).includes('application/json');
+import { isRowDragOnRecord } from './internalRowDrag';
+
+/**
+ * An app-internal drag: rows of this document dragged to move. The payload type
+ * alone proves nothing (SE-49), so the drag must also be on record
+ * (internalRowDrag.ts).
+ */
+export const isInternalDrag = (dataTransfer: DataTransfer) => isRowDragOnRecord(dataTransfer);
 
 /** Files or folders dragged in from the OS. */
 export const isOsFileDrag = (dataTransfer: DataTransfer) =>

@@ -2,6 +2,7 @@ import React from 'react';
 import { useEventCallback } from '../../../hooks/useEventCallback';
 import type { Inode } from '../../../types';
 import { isInternalDrag, isOsFileDrag, readDroppedEntries } from './droppedFiles';
+import { draggedRowInos } from './internalRowDrag';
 
 interface FolderDropTargetOptions {
     /** Spring-loading: hovering a folder for a moment opens it. */
@@ -18,17 +19,6 @@ interface FolderDropTargetOptions {
 }
 
 const SPRING_LOAD_MS = 600;
-
-const readDraggedInos = (dataTransfer: DataTransfer): number[] => {
-    try {
-        const data = dataTransfer.getData('application/json');
-        if (!data) return [];
-        return (JSON.parse(data) as unknown[]).map(Number).filter(Number.isFinite);
-    } catch (err) {
-        console.error('Drop failed:', err);
-        return [];
-    }
-};
 
 /**
  * Drag and drop onto the folder rows (FileList) and tiles (FileGrid), one
@@ -85,7 +75,7 @@ export function useFolderDropTargets(options: FolderDropTargetOptions) {
 
         if (isInternalDrag(e.dataTransfer)) {
             e.stopPropagation();
-            const inos = readDraggedInos(e.dataTransfer).filter((id) => id !== target.id);
+            const inos = draggedRowInos(e.dataTransfer).filter((id) => id !== target.id);
             if (inos.length > 0) onDropToFolder?.(inos, target);
             return;
         }
@@ -107,7 +97,7 @@ export function useFolderDropTargets(options: FolderDropTargetOptions) {
     const handleContainerDrop = useEventCallback((e: React.DragEvent) => {
         if (!isInternalDrag(e.dataTransfer) || !onDropToCurrent) return;
         e.preventDefault();
-        const inos = readDraggedInos(e.dataTransfer);
+        const inos = draggedRowInos(e.dataTransfer);
         if (inos.length > 0) onDropToCurrent(inos);
     });
 

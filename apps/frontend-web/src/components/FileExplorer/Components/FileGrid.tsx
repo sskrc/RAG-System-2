@@ -8,6 +8,7 @@ import { FileIcon } from './FileIcon';
 import { useTranslation } from 'react-i18next';
 import { useEventCallback } from '../../../hooks/useEventCallback';
 import { useFolderDropTargets } from '../utils/useFolderDropTargets';
+import { beginRowDrag } from '../utils/internalRowDrag';
 import { useRowMetrics } from '../utils/useRowWindow';
 import { WINDOWING_MIN_ITEMS, computeWindow } from '../utils/windowing';
 
@@ -259,7 +260,7 @@ const FileGridInner: React.FC<FileGridProps> = ({
         const isSelected = selectedIds.has(file.id);
         const inos = isSelected ? selectedFiles.map(f => f.id) : [file.id];
 
-        e.dataTransfer.setData('application/json', JSON.stringify(inos));
+        beginRowDrag(inos, e.dataTransfer);
         e.dataTransfer.effectAllowed = 'move';
     });
 
