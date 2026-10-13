@@ -817,6 +817,28 @@ fn safe_ytdlp_output_filename(name: &str) -> Result<String, String> {
     Ok(filename)
 }
 
+/// The floor for starting a download on the disk under `output_root`
+/// (security-review-2026-10-12.md SE-59): nothing is reserved, since what is
+/// downloaded is written outside the data directory and its size is not
+/// known yet.
+fn admit_ytdlp_start(output_root: &std::path::Path) -> Result<(), String> {
+    crate::common::disk_floor::admit_server_write(output_root.to_path_buf(), 0)
+        .map(drop)
+        .map_err(|_| "ディスクの空きが足りないため、yt-dlp のダウンロードを始められませんでした".to_string())
+}
+
+/// The floor for copying one downloaded file of `len` bytes into
+/// `output_root`: held until the guard is dropped, which is after the copy.
+fn admit_ytdlp_take_in(
+    output_root: &std::path::Path,
+    filename: &str,
+    len: u64,
+) -> Result<crate::common::disk_floor::ServerWrite, String> {
+    crate::common::disk_floor::admit_server_write(output_root.to_path_buf(), len).map_err(|_| {
+        format!("ディスクの空きが足りないため、ダウンロードしたファイルを取り込めませんでした ({filename})")
+    })
+}
+
 fn ytdlp_max_file_mb() -> usize {
     env_positive_usize("AI_YTDLP_MAX_FILE_MB", 2048)
 }
@@ -874,8 +896,7 @@ pub(super) async fn execute_yt_dlp_operation(
     // Not started on a disk at its free-space floor, as an upload is not
     // taken (security-review-2026-10-12.md SE-59); what is copied out of the
     // download below is held to it again, file by file.
-    crate::common::disk_floor::admit_server_write(output_root.clone(), 0)
-        .map_err(|_| "ディスクの空きが足りないため、yt-dlp のダウンロードを始められませんでした".to_string())?;
+    admit_ytdlp_start(&output_root)?;
     // yt-dlp runs as the converter user and downloads into its workspace;
     // what it leaves there is copied out, without following links, before
     // it is taken in (security-review-2026-10-06.md SR-44).
@@ -1003,9 +1024,7 @@ pub(super) async fn execute_yt_dlp_operation(
         drop(file);
         // The copy out is the bytes written to the data disk: held to the
         // floor before it is made (SE-59).
-        crate::common::disk_floor::admit_server_write(output_root.clone(), downloaded_len.min(copy_cap)).map_err(|_| {
-            format!("ディスクの空きが足りないため、ダウンロードしたファイルを取り込めませんでした ({filename})")
-        })?;
+        let _reserved = admit_ytdlp_take_in(&output_root, &filename, downloaded_len.min(copy_cap))?;
         let path = output_root.join(&filename);
         let mut copy = crate::common::converter::create_output(&path).map_err(|e| e.to_string())?;
         download
@@ -1930,5 +1949,26 @@ mod create_directory_tests {
         .unwrap();
         assert!(err.contains("編集するファイルの path"), "{err}");
         assert!(error_is_permanent(&err), "{err}");
+    }
+}
+
+#[cfg(test)]
+mod ytdlp_floor_tests {
+    use super::*;
+
+    /// SE-59: a download is not started, and a downloaded file is not copied
+    /// out, on a disk at its free-space floor.
+    #[test]
+    fn a_download_keeps_the_disks_floor_at_the_start_and_for_each_file() {
+        let root = std::env::temp_dir().join(format!("rag-se59-ytdlp-{}", uuid::Uuid::new_v4()));
+        {
+            let _floor = crate::common::disk_floor::FloorUnderForTest::set(&root, u64::MAX);
+            assert!(admit_ytdlp_start(&root).unwrap_err().contains("始められません"));
+            let refused = admit_ytdlp_take_in(&root, "clip.webm", 4096).err().unwrap();
+            assert!(refused.contains("clip.webm"), "{refused}");
+        }
+        let _floor = crate::common::disk_floor::FloorUnderForTest::set(&root, 1);
+        assert!(admit_ytdlp_start(&root).is_ok());
+        assert!(admit_ytdlp_take_in(&root, "clip.webm", 4096).is_ok());
     }
 }

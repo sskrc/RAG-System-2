@@ -433,6 +433,25 @@ fn should_retry_with_smaller_tile(error: &str) -> bool {
         || lowered.contains("tile")
 }
 
+/// What an attempt answers when the disk under the output is at its floor:
+/// the next attempt (a smaller tile, the CPU) would produce the same output
+/// for the same disk, so the job ends on it (SE-59).
+const DISK_FULL_OUTPUT: &str = "Not enough free disk space to write the upscaled image";
+
+/// The floor for the `produced` bytes about to be copied to `output_path` on
+/// the data disk, reserved until the guard is dropped (SE-59).
+fn admit_output(
+    output_path: &Path,
+    produced: u64,
+) -> Result<Option<crate::common::disk_floor::ServerWrite>, String> {
+    let Some(dir) = output_path.parent() else {
+        return Ok(None);
+    };
+    crate::common::disk_floor::admit_server_write(dir.to_path_buf(), produced.min(MODEL_OUTPUT_MAX_BYTES))
+        .map(Some)
+        .map_err(|_| DISK_FULL_OUTPUT.to_string())
+}
+
 fn parse_progress_percent(line: &str) -> Option<f32> {
     let trimmed = line.trim();
     let percent = trimmed.strip_suffix('%')?.trim();
@@ -609,9 +628,12 @@ impl ImageUpscaleManager {
             .ok_or_else(|| "Unsupported image upscale model".to_string())?;
         // The output is written under the work directory, which is on the
         // data disk: the floor is held before the job is made, as an
-        // upload's is (SE-59). The source's size is what is known of it.
+        // upload's is (SE-59). The source's size is what is known of it, and
+        // nothing stays reserved: the model works outside the data
+        // directory, and the output is admitted again with its real size
+        // when it is copied out (`admit_output`).
         let expected = std::fs::metadata(params.source_read.path()).map(|meta| meta.len()).unwrap_or(0);
-        crate::common::disk_floor::admit_server_write(
+        let _admitted = crate::common::disk_floor::admit_server_write(
             crate::common::scratch::work_dir(UPSCALE_WORK_KIND),
             expected,
         )
@@ -974,6 +996,11 @@ impl ImageUpscaleManager {
                                 error
                             )),
                         });
+                        if error == DISK_FULL_OUTPUT {
+                            // Another attempt writes the same output to the same disk.
+                            device_failed = false;
+                            break;
+                        }
                         let retryable = should_retry_with_smaller_tile(&error);
                         let has_more_tiles = index + 1 < tile_sizes.len();
                         if retryable && has_more_tiles {
@@ -1364,6 +1391,16 @@ impl ImageUpscaleManager {
             return Err(message);
         }
 
+        // The model's output is outside the data directory; what is copied
+        // out is the write on the data disk, and its size is known now.
+        let produced = workspace.open(MODEL_OUTPUT).and_then(|file| file.metadata()).map(|meta| meta.len()).unwrap_or(0);
+        let _reserved = match admit_output(&output_path, produced) {
+            Ok(reserved) => reserved,
+            Err(message) => {
+                let _ = std::fs::remove_file(&output_path);
+                return Err(message);
+            }
+        };
         let copied = crate::common::converter::create_output(&output_path)
             .and_then(|mut file| workspace.copy_out(MODEL_OUTPUT, &mut file, MODEL_OUTPUT_MAX_BYTES));
         if let Err(error) = copied {
@@ -1625,6 +1662,22 @@ mod tests {
             assert_eq!(manager.start_job(params()).unwrap_err(), StartError::DiskFull);
         }
         assert_eq!(manager.get_activity().total, 0, "no job was made");
+    }
+
+    /// SE-59: the output of the model is admitted with its real size when it
+    /// is copied out to the data disk, and a disk at its floor refuses it
+    /// with the answer that ends the job (a retry would write the same).
+    #[test]
+    fn an_upscaled_output_is_admitted_when_it_is_copied_out() {
+        let dir = std::env::temp_dir().join(format!("rag-se59-up-{}", uuid::Uuid::new_v4()));
+        let output = dir.join("out.png");
+        {
+            let _floor = crate::common::disk_floor::FloorUnderForTest::set(&dir, u64::MAX);
+            assert_eq!(admit_output(&output, 4096).err().as_deref(), Some(DISK_FULL_OUTPUT));
+        }
+        let _floor = crate::common::disk_floor::FloorUnderForTest::set(&dir, 1);
+        assert!(admit_output(&output, 4096).unwrap().is_some());
+        assert!(!should_retry_with_smaller_tile(DISK_FULL_OUTPUT), "not retried with a smaller tile");
     }
 
     /// The binary and its models are where the setup installs them, outside

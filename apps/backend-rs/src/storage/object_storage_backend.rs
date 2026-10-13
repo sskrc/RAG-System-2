@@ -716,13 +716,18 @@ impl ObjectStorageBackend {
         // upload is, before anything is written: a batch copy, a WebDAV COPY,
         // a conversion's or an upscale's output and a download's take-in
         // all come through here (security-review-2026-10-12.md SE-59).
+        // Reserved until the write below is done, so that imports at the
+        // same moment are measured against what is left.
         let incoming = fs::metadata(source_path)?.len();
+        let mut _reserved = Vec::new();
         for (index, path) in paths.iter().enumerate() {
             let Some(dir) = path.parent() else { continue };
             let adds = index > 0 || !consume || !on_same_disk(source_path, dir);
             if adds {
-                crate::common::disk_floor::admit_server_write(dir.to_path_buf(), incoming)
-                    .map_err(|full| -> Box<dyn std::error::Error + Send + Sync> { Box::new(full) })?;
+                _reserved.push(
+                    crate::common::disk_floor::admit_server_write(dir.to_path_buf(), incoming)
+                        .map_err(|full| -> Box<dyn std::error::Error + Send + Sync> { Box::new(full) })?,
+                );
             }
         }
 

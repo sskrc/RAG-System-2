@@ -1012,7 +1012,8 @@ impl StorageBackend for LocalFSBackend {
         // The copy is held to the free-space floor of the disk under the
         // folder, before the name is made (security-review-2026-10-12.md
         // SE-59).
-        crate::common::disk_floor::admit_server_write(parent_path.clone(), fs::metadata(source_path)?.len())
+        // Reserved until the copy is done.
+        let _reserved = crate::common::disk_floor::admit_server_write(parent_path.clone(), fs::metadata(source_path)?.len())
             .map_err(|full| -> Box<dyn std::error::Error + Send + Sync> { Box::new(full) })?;
         // Created new in the directory opened beneath the root: O_EXCL with
         // O_NOFOLLOW fails on any name already there, a dangling symlink

@@ -1343,6 +1343,41 @@ pub(crate) async fn transcript_response(
 }
 
 #[cfg(test)]
+mod image_upscale_start_tests {
+    use super::*;
+
+    /// SE-59: the request for an upscale on a disk at its free-space floor is
+    /// answered 507 (and not 500), and starts no job.
+    #[tokio::test]
+    async fn an_upscale_on_a_disk_at_its_floor_is_answered_507() {
+        use crate::common::metadata::ROOT_INODE;
+        let (state, pool) = crate::api::test_support::test_state_with_pool();
+        let upload = pool.join("upload");
+        std::fs::write(&upload, b"x").unwrap();
+        let picture = state
+            .metadata
+            .import_file(ROOT_INODE, "a.png", &upload, 1000, 1000, 0o644, crate::common::inode::Acl::default(), None)
+            .unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert("X-User-ID", "1000".parse().unwrap());
+        let request = ImageUpscaleStartRequest {
+            source: format!("uuid:{}", picture.file_uuid.clone().unwrap()),
+            model_id: String::new(),
+            save_to_storage: Some(false),
+        };
+        {
+            let _floor = crate::common::disk_floor::FloorForTest::set(1 << 60);
+            let response = proxy_image_upscale_start(headers, State(state.clone()), Json(request))
+                .await
+                .into_response();
+            assert_eq!(response.status(), StatusCode::INSUFFICIENT_STORAGE);
+        }
+        assert_eq!(state.image_upscale_manager.get_activity().total, 0, "no job was made");
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+}
+
+#[cfg(test)]
 mod report_audience_tests {
     use super::*;
 

@@ -361,6 +361,13 @@ fn write_backup_file(root: &FsPath, uuid: &str, source: &FsPath, keep: usize) ->
     }
     let mut input = std::fs::File::open(source)
         .map_err(|e| format!("編集前バックアップに失敗したため操作を中断しました: {e}"))?;
+    // バックアップはデータディスクへの書き込みなので、アップロードと同じ空き容量の下限を
+    // 書く前に通す (SE-59)。コピーが終わるまで予約を持つ。
+    let _reserved = crate::common::disk_floor::admit_server_write(
+        uuid_dir.clone(),
+        input.metadata().map(|meta| meta.len()).unwrap_or(0),
+    )
+    .map_err(|_| "ディスクの空きが足りないため、編集前バックアップを作れず操作を中断しました".to_string())?;
     let mut millis = unix_millis();
     for _ in 0..100 {
         let backup_path = uuid_dir.join(format!("{millis}.bak"));
@@ -573,6 +580,26 @@ mod tests {
         record_file_read(uid, "/docs//note.md/", &sha);
         assert!(verify_read_before_edit(uid, "/docs/note.md", &sha).is_ok());
         forget_file_read(uid, "/docs/note.md");
+    }
+
+    /// SE-59: a backup is a write on the data disk, so it keeps the free-space
+    /// floor: on a disk at it, the backup is not made and the operation stops.
+    #[test]
+    fn a_backup_is_not_written_on_a_disk_at_its_floor() {
+        let base = std::env::temp_dir().join(format!("rag-se59-backup-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&base).unwrap();
+        let source = base.join("source.txt");
+        std::fs::write(&source, b"their file").unwrap();
+        let root = base.join("backups");
+        {
+            let _floor = crate::common::disk_floor::FloorUnderForTest::set(&base, u64::MAX);
+            let error = write_backup_file(&root, "u1", &source, 5).unwrap_err();
+            assert!(error.contains("ディスクの空き"), "{error}");
+            assert_eq!(std::fs::read_dir(root.join("u1")).unwrap().count(), 0, "nothing was written");
+        }
+        let _floor = crate::common::disk_floor::FloorUnderForTest::set(&base, 0);
+        assert!(write_backup_file(&root, "u1", &source, 5).is_ok());
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     /// SE-42: the backup directory is the backend's own, and nothing in it is

@@ -178,12 +178,12 @@ pub async fn convert_media(
         save_to_storage,
     ) {
         Ok(job_id) => job_id,
-        // As many as this user (or the server) may have: not started
-        // (security-review-2026-10-10.md SD-19).
         // The disk is at its floor: 507, as an upload is (SE-59).
         Err(refused @ crate::workers::ffmpeg_worker::StartRefused::DiskFull) => {
             return (StatusCode::INSUFFICIENT_STORAGE, refused.to_string()).into_response()
         }
+        // As many as this user (or the server) may have: not started
+        // (security-review-2026-10-10.md SD-19).
         Err(refused) => return (StatusCode::TOO_MANY_REQUESTS, refused.to_string()).into_response(),
     };
 
@@ -327,6 +327,36 @@ fn result_disposition(filename: &str) -> axum::http::HeaderValue {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// SE-59: the request for a conversion on a disk at its free-space floor
+    /// is answered 507 (and not 429 or 500), and starts no job.
+    #[tokio::test]
+    async fn a_conversion_on_a_disk_at_its_floor_is_answered_507() {
+        let (state, pool) = crate::api::test_support::test_state_with_pool();
+        let upload = pool.join("upload");
+        std::fs::write(&upload, b"x").unwrap();
+        let clip = state
+            .metadata
+            .import_file(ROOT_INODE, "clip.mp4", &upload, 1000, 1000, 0o644, crate::common::inode::Acl::default(), None)
+            .unwrap();
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert("X-User-ID", "1000".parse().unwrap());
+        let request = || ConvertRequest {
+            source: format!("uuid:{}", clip.file_uuid.clone().unwrap()),
+            target_format: "webm".to_string(),
+            save_to_storage: Some(false),
+            options: None,
+        };
+        {
+            let _floor = crate::common::disk_floor::FloorForTest::set(1 << 60);
+            let response = convert_media(State(state.clone()), headers.clone(), Json(request()))
+                .await
+                .into_response();
+            assert_eq!(response.status(), StatusCode::INSUFFICIENT_STORAGE);
+        }
+        assert_eq!(state.conversion_manager.get_activity().total, 0, "no job was made");
+        let _ = std::fs::remove_dir_all(&pool);
+    }
 
     /// SR-55: a result named after a source with a quote, a control
     /// character or non-ASCII text still gets a valid header, with the whole

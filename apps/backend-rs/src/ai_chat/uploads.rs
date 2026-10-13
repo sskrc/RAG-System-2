@@ -505,4 +505,22 @@ mod tests {
         assert_eq!(std::fs::metadata(pool.join("ai-chat-uploads/1000").join(id)).unwrap().len(), 1024);
         let _ = std::fs::remove_dir_all(&pool);
     }
+
+    /// SE-58: an upload that finds the disk above the floor at its start and
+    /// under it a little way into the body is stopped there (507), and what
+    /// it wrote is not kept. The disk is scripted: room at the start, none at
+    /// the first look while the body is written.
+    #[tokio::test]
+    async fn a_media_upload_is_stopped_when_the_disk_reaches_the_floor_while_it_is_written() {
+        let (state, pool) = crate::api::test_support::test_state_with_pool();
+        let _floor = crate::common::disk_floor::FloorForTest::set(1);
+        let _looks = crate::common::disk_floor::LooksForTest::set(1, &[1 << 40, 0]);
+        let refused = media_upload(&state, 1000, 4096).await.unwrap_err();
+        assert_eq!(refused.0, StatusCode::INSUFFICIENT_STORAGE);
+        let left: Vec<_> = std::fs::read_dir(pool.join("ai-chat-uploads/1000"))
+            .map(|entries| entries.flatten().map(|entry| entry.file_name()).collect())
+            .unwrap_or_default();
+        assert!(left.is_empty(), "the part is not kept: {left:?}");
+        let _ = std::fs::remove_dir_all(&pool);
+    }
 }

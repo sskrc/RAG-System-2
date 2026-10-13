@@ -73,6 +73,9 @@ const PROGRESS_LINE_MAX: usize = 4096;
 /// start as many as they liked, each holding a slot for as long as the video
 /// is long, and the thumbnails, previews and index extraction of everyone
 /// else waited (security-review-2026-10-10.md SD-19).
+/// How often a running conversion's disk is looked at for the free-space floor
+/// (SE-59): ffmpeg writes at most some hundred MB a second.
+const DISK_FLOOR_LOOK_EVERY: std::time::Duration = std::time::Duration::from_secs(2);
 const MAX_ACTIVE_JOBS_PER_USER: usize = 8;
 const MAX_RUNNING_JOBS_PER_USER: usize = 2;
 const MAX_ACTIVE_JOBS: usize = 64;
@@ -215,9 +218,13 @@ impl ConversionManager {
         // Where the output is written, and about as large as the source (a
         // converted video is; a sound written as PCM can be larger). The
         // floor is held before the job is made, as an upload's is, so a job
-        // that cannot be written is not started at all (SE-59).
+        // that cannot be written is not started at all, and what it is
+        // admitted for stays reserved until it has run, so that the jobs
+        // waiting in the queue are not all measured against the same free
+        // space. A job that grows past it is stopped by the look kept while
+        // it runs (SE-59).
         let expected = std::fs::metadata(source_read.path()).map(|meta| meta.len()).unwrap_or(0);
-        crate::common::disk_floor::admit_server_write(
+        let reserved = crate::common::disk_floor::admit_server_write(
             crate::common::scratch::work_dir(CONVERSION_WORK_KIND),
             expected,
         )
@@ -346,8 +353,11 @@ impl ConversionManager {
                 &task_cancel,
             )
             .await;
-            // ffmpeg is done with the source.
+            // ffmpeg is done with the source, and with what it was admitted
+            // to write: the output is on the disk now, and taking it in
+            // below is measured on its own.
             drop(source_read);
+            drop(reserved);
             if task_cancel.is_cancelled() {
                 // ffmpeg is killed and reaped by now; what it wrote goes, and
                 // only then does the slot (`_permit`) come free.
@@ -836,6 +846,7 @@ impl ConversionManager {
         duration: f64,
         limit: std::time::Duration,
         cancel: &CancellationToken,
+        output_dir: Option<&Path>,
     ) -> std::io::Result<(std::process::ExitStatus, String)> {
         let cancelled = || std::io::Error::new(std::io::ErrorKind::Interrupted, "cancelled");
         // The workspace stays until ffmpeg is gone.
@@ -885,6 +896,23 @@ impl ConversionManager {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::TimedOut,
                     format!("the conversion ran longer than {} minutes and was stopped", limit.as_secs() / 60),
+                ));
+            }
+            // ffmpeg writes its output on the data disk by itself, and a
+            // small source can make a far larger output (a long silence as
+            // PCM): the disk is looked at while it runs, at once when it
+            // leaves the queue and then every few seconds, and the job is
+            // stopped at the floor (security-review-2026-10-12.md SE-59).
+            _ = async {
+                match output_dir {
+                    Some(dir) => crate::common::disk_floor::until_under_floor(dir.to_path_buf(), DISK_FLOOR_LOOK_EVERY).await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                running.kill().await;
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::StorageFull,
+                    "the disk ran down to its free-space floor and the conversion was stopped",
                 ));
             }
         };
@@ -937,7 +965,16 @@ impl ConversionManager {
                     .and_then(|()| Self::build_ffmpeg_command(&source, file, &format, options.as_ref(), hw))
                 {
                     Ok(cmd) => {
-                        Self::execute_ffmpeg(&jobs, &job_id, cmd, duration, conversion_time_limit(duration), cancel).await
+                        Self::execute_ffmpeg(
+                            &jobs,
+                            &job_id,
+                            cmd,
+                            duration,
+                            conversion_time_limit(duration),
+                            cancel,
+                            Path::new(&target).parent(),
+                        )
+                        .await
                     }
                     Err(error) => Err(std::io::Error::other(error)),
                 },
@@ -978,7 +1015,9 @@ impl ConversionManager {
 
             // Out of time is not the hardware's doing: no second try, with
             // the whole limit again (SD-19).
-            let timed_out = matches!(&attempt_kind, Some(std::io::ErrorKind::TimedOut));
+            // Nor is a disk at its floor (SE-59), which a second try writes
+            // into again.
+            let timed_out = matches!(&attempt_kind, Some(std::io::ErrorKind::TimedOut | std::io::ErrorKind::StorageFull));
             if let (Some(accel), false) = (hw, timed_out) {
                 hw = None;
                 crate::util::log_event(
@@ -1008,6 +1047,11 @@ impl ConversionManager {
                 if let Some(job) = jobs_guard.get_mut(&job_id) {
                     job.status = JobStatus::Failed(err_msg.clone());
                 }
+            }
+            // What was written before the stop is not kept: it would stay
+            // in the work directory for a day, on the disk that ran out.
+            if matches!(&attempt_kind, Some(std::io::ErrorKind::StorageFull)) {
+                let _ = std::fs::remove_file(&target);
             }
             // Log failure, as the row of the user who started the job (like
             // its START row): it names the source blob and ffmpeg's error,
@@ -1233,6 +1277,105 @@ mod tests {
         manager.cancel_job(&id);
     }
 
+    /// SE-59: what a conversion is admitted for stays reserved while it waits
+    /// and runs, so that conversions queued at the same moment are not each
+    /// measured against the same free space; the room comes back when the
+    /// job is over.
+    #[tokio::test]
+    async fn queued_conversions_reserve_the_disk_together() {
+        let state = crate::api::test_support::test_state();
+        let manager = super::ConversionManager::new(state.metadata.clone(), state.event_tx.clone());
+        let work = crate::common::scratch::work_dir(super::CONVERSION_WORK_KIND);
+        std::fs::create_dir_all(&work).unwrap();
+        let free = crate::common::scratch::free_bytes(&work).unwrap();
+        let each = free / 4;
+        // A source of that size (sparse), and a floor with room for one and
+        // half of the next.
+        let source = work.join(format!("source-{}", uuid::Uuid::new_v4()));
+        std::fs::File::create(&source).unwrap().set_len(each).unwrap();
+        let _floor = crate::common::disk_floor::FloorUnderForTest::set(&work, free - each * 3 / 2);
+        let start = || {
+            manager.start_job(
+                crate::storage::local_read::LocalRead::at(source.clone()),
+                "video",
+                "webm".to_string(),
+                None,
+                "out.webm".to_string(),
+                1,
+                7,
+                false,
+            )
+        };
+        // The user's turns are taken, so that the first waits as it would
+        // behind other conversions.
+        let slots = manager
+            .user_slots
+            .lock()
+            .entry(7)
+            .or_insert_with(|| Arc::new(tokio::sync::Semaphore::new(super::MAX_RUNNING_JOBS_PER_USER)))
+            .clone();
+        let _turns = slots.try_acquire_many_owned(super::MAX_RUNNING_JOBS_PER_USER as u32).unwrap();
+        let first = start().expect("room for the first");
+        assert_eq!(start().unwrap_err(), super::StartRefused::DiskFull, "the first's room is not offered again");
+        // Over (cancelled while it waits): the room is back.
+        manager.cancel_job(&first);
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            loop {
+                if manager.active_tasks.lock().is_empty() {
+                    return;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("the cancelled job's task ends");
+        let again = start().expect("room again once the first is over");
+        manager.cancel_job(&again);
+        let _ = std::fs::remove_file(&source);
+    }
+
+    /// SE-59: a conversion whose output grows until the disk is at its floor
+    /// is stopped while it runs (the output is written by ffmpeg itself, so
+    /// the start-up check cannot see it), and one on a disk with room is not.
+    #[tokio::test]
+    async fn a_conversion_is_stopped_when_its_disk_reaches_the_floor() {
+        let dir = std::env::temp_dir().join(format!("rag-se59-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let jobs = a_job("j");
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let _scarce = crate::common::disk_floor::FloorUnderForTest::set(&dir, u64::MAX);
+        let started = std::time::Instant::now();
+        let error = super::ConversionManager::execute_ffmpeg(
+            &jobs,
+            "j",
+            a_script("sleep 60"),
+            10.0,
+            std::time::Duration::from_secs(60),
+            &cancel,
+            Some(&dir),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::StorageFull, "{error}");
+        assert!(started.elapsed() < std::time::Duration::from_secs(10), "{:?}", started.elapsed());
+        drop(_scarce);
+
+        let _plenty = crate::common::disk_floor::FloorUnderForTest::set(&dir, 1);
+        let (status, _) = super::ConversionManager::execute_ffmpeg(
+            &jobs,
+            "j",
+            a_script("printf 'progress=end\\n'"),
+            10.0,
+            std::time::Duration::from_secs(60),
+            &cancel,
+            Some(&dir),
+        )
+        .await
+        .unwrap();
+        assert!(status.success());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// SD-19: how long a conversion may run follows the length of what it
     /// converts, and ffmpeg is stopped at it, with what it started.
     #[tokio::test]
@@ -1253,7 +1396,7 @@ mod tests {
         let cancel = tokio_util::sync::CancellationToken::new();
         let command = a_script(&format!("sleep 60 & echo $! > {}; wait", pid_file.display()));
         let started = std::time::Instant::now();
-        let error = super::ConversionManager::execute_ffmpeg(&jobs, "j", command, 10.0, std::time::Duration::from_millis(500), &cancel)
+        let error = super::ConversionManager::execute_ffmpeg(&jobs, "j", command, 10.0, std::time::Duration::from_millis(500), &cancel, None)
             .await
             .unwrap_err();
         assert_eq!(error.kind(), std::io::ErrorKind::TimedOut, "{error}");
@@ -1279,7 +1422,7 @@ mod tests {
             "head -c 60000000 /dev/zero | tr '\\0' 'e' >&2; printf 'LAST ERROR\\n' >&2; \
              printf 'out_time_us=2000000\\n'; head -c 60000000 /dev/zero | tr '\\0' 'x'; printf '\\nout_time_us=5000000\\nprogress=end\\n'",
         );
-        let (status, stderr) = super::ConversionManager::execute_ffmpeg(&jobs, "j", command, 10.0, std::time::Duration::from_secs(60), &cancel).await.unwrap();
+        let (status, stderr) = super::ConversionManager::execute_ffmpeg(&jobs, "j", command, 10.0, std::time::Duration::from_secs(60), &cancel, None).await.unwrap();
         assert!(status.success());
         assert!(stderr.len() <= crate::common::process::STDERR_TAIL, "{} bytes", stderr.len());
         assert!(stderr.trim_end().ends_with("LAST ERROR"));
@@ -1306,7 +1449,7 @@ mod tests {
         let cancel = tokio_util::sync::CancellationToken::new();
         let command = a_script(&format!("sleep 60 & echo $! > {}; printf 'progress=end\\n'", pid_file.display()));
         let started = std::time::Instant::now();
-        let (status, _) = super::ConversionManager::execute_ffmpeg(&jobs, "j", command, 10.0, std::time::Duration::from_secs(60), &cancel).await.unwrap();
+        let (status, _) = super::ConversionManager::execute_ffmpeg(&jobs, "j", command, 10.0, std::time::Duration::from_secs(60), &cancel, None).await.unwrap();
         assert!(status.success() && started.elapsed() < std::time::Duration::from_secs(10), "{:?}", started.elapsed());
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
         assert!(!alive(&pid_file), "the child it left is killed when it ends");
@@ -1319,7 +1462,7 @@ mod tests {
             tokio::time::sleep(std::time::Duration::from_millis(500)).await;
             stop.cancel();
         });
-        let error = super::ConversionManager::execute_ffmpeg(&jobs, "j", command, 10.0, std::time::Duration::from_secs(60), &cancel).await.unwrap_err();
+        let error = super::ConversionManager::execute_ffmpeg(&jobs, "j", command, 10.0, std::time::Duration::from_secs(60), &cancel, None).await.unwrap_err();
         assert_eq!(error.kind(), std::io::ErrorKind::Interrupted);
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
         assert!(!alive(&pid_file), "the child is killed with the job");
