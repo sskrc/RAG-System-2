@@ -108,7 +108,7 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
             >
                 <div className={styles.header}>
                     <h3 className={styles.title}>{t('acl.title')}</h3>
-                    <button onClick={onClose} className={styles.closeButton}>
+                    <button type="button" onClick={onClose} aria-label={t('common.close')} title={t('common.close')} className={styles.closeButton}>
                         <X size={24} />
                     </button>
                 </div>

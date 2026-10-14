@@ -128,7 +128,7 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, file
                         >
                             <div className={styles.header}>
                                 <h3 className={styles.title}>{t('conversion.title')}</h3>
-                                <button onClick={onClose} className={styles.closeButton}><X size={20} /></button>
+                                <button type="button" onClick={onClose} aria-label={t('common.close')} title={t('common.close')} className={styles.closeButton}><X size={20} /></button>
                             </div>
 
                             <div className={styles.body}>

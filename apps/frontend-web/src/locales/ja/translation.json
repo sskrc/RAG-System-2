@@ -1594,7 +1594,9 @@
             "locationError": "位置の表記を一部解釈できませんでした",
             "showMore": "さらに {{count}} 件表示 (残り {{rest}} 件)",
             "noFeatures": "このレコードには特徴 (FEATURES) がありません"
-        }
+        },
+        "previousFile": "前のファイル",
+        "nextFile": "次のファイル"
     },
     "photos": {
         "summary": "メディア {{assetCount}} 件 · 人物 {{peopleCount}} 人 · 類似グループ {{groupCount}} 件",
@@ -1996,6 +1998,7 @@
         "chineseHelp": "辞書を使用して漢字をピンインに自動変換します。",
         "lyricsReplacement": "歌詞の置換",
         "addRule": "ルールを追加",
+        "removeRule": "このルールを削除",
         "lyricsMapping": "歌詞のマッピング",
         "phonemeConversion": "発音記号の変換",
         "phonemeMapping": "発音記号をマッピング",
@@ -2741,6 +2744,7 @@
             "storagePath": "物理パス",
             "group": "グループ (g1, g2...)",
             "addStorage": "ストレージプールを追加",
+            "removeStorage": "このストレージプールを削除",
             "adminUsers": "管理者ユーザー名/UID (コンマ区切り)",
             "apiPort": "Core API ポート",
             "oidc": "外部認証 (OIDC / Authentik) を有効化",
@@ -2769,6 +2773,7 @@
         },
         "backend": {
             "newName": "新しいバックエンド",
+            "remove": "このバックエンドを削除",
             "mountPath": "マウントパス",
             "mountedAt": "/{{name}} にマウント",
             "mountedAtRoot": "/ (ルート) にマウント",

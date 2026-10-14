@@ -458,7 +458,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                   <button type="button" onClick={() => handleBackendTypeChange(index, 'object')} className={`${styles.backendTypeButton} ${(backend.backend_type === 'object') ? styles.backendTypeButtonObjectSelected : styles.backendTypeButtonUnselected}`}>{t('setup.backend.typeObject')}</button>
                   <button type="button" onClick={() => handleBackendTypeChange(index, 'fs')} className={`${styles.backendTypeButton} ${(backend.backend_type === 'fs') ? styles.backendTypeButtonFsSelected : styles.backendTypeButtonUnselected}`}>{t('setup.backend.typeFileSystem')}</button>
                   <button type="button" onClick={() => handleBackendTypeChange(index, 'gdrive')} className={`${styles.backendTypeButton} ${(backend.backend_type === 'gdrive') ? styles.backendTypeButtonGdriveSelected : styles.backendTypeButtonUnselected}`}>{t('setup.backend.typeGoogleDrive')}</button>
-                  <button type="button" onClick={() => removeBackend(index)} className={styles.removeBackendButton}><Trash2 size={18} /></button>
+                  <button type="button" onClick={() => removeBackend(index)} aria-label={t('setup.backend.remove')} title={t('setup.backend.remove')} className={styles.removeBackendButton}><Trash2 size={18} /></button>
                 </div>
               </div>
 
@@ -530,7 +530,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                       <div className={`config-pool-row ${styles.poolRow}`} key={pIndex}>
                         <input type="text" value={pool.path} onChange={(e) => handleBackendPoolChange(index, pIndex, 'path', e.target.value)} placeholder="/mnt/disk1/data" className={styles.poolPathInput} />
                         <input className={`config-pool-group ${styles.poolGroupInput}`} type="text" value={pool.group} onChange={(e) => handleBackendPoolChange(index, pIndex, 'group', e.target.value)} placeholder="g1" />
-                        <button className={`config-pool-remove ${styles.removePoolButton}`} type="button" onClick={() => removePoolFromBackend(index, pIndex)}><Trash2 size={16} /></button>
+                        <button className={`config-pool-remove ${styles.removePoolButton}`} type="button" onClick={() => removePoolFromBackend(index, pIndex)} aria-label={t('setup.fields.removeStorage')} title={t('setup.fields.removeStorage')}><Trash2 size={16} /></button>
                       </div>
                     ))}
                   </div>

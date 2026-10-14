@@ -271,7 +271,7 @@ const UtaformatixModal: React.FC<UtaformatixModalProps> = ({ isOpen, onClose, fi
                                         <p className={styles.poweredBy}>{t('utaformatix.poweredBy')}</p>
                                     </div>
                                 </div>
-                                <button onClick={onClose} className={styles.closeButton}><X size={20} /></button>
+                                <button type="button" onClick={onClose} aria-label={t('common.close')} title={t('common.close')} className={styles.closeButton}><X size={20} /></button>
                             </div>
 
                             {/* Content */}
@@ -352,7 +352,7 @@ const UtaformatixModal: React.FC<UtaformatixModalProps> = ({ isOpen, onClose, fi
                                                 </select>
                                                 <input type="text" placeholder={t('utaformatix.placeholders.from')} value={rule.from} onChange={e => handleUpdateRule(idx, 'from', e.target.value)} className={styles.ruleInput} />
                                                 <input type="text" placeholder={t('utaformatix.placeholders.to')} value={rule.to} onChange={e => handleUpdateRule(idx, 'to', e.target.value)} className={styles.ruleInput} />
-                                                <button onClick={() => handleRemoveRule(idx)} className={styles.removeRuleButton}><Trash size={14} /></button>
+                                                <button type="button" onClick={() => handleRemoveRule(idx)} aria-label={t('utaformatix.removeRule')} title={t('utaformatix.removeRule')} className={styles.removeRuleButton}><Trash size={14} /></button>
                                             </div>
                                         ))}
                                         <button onClick={handleAddRule} className={styles.addRuleButton}>

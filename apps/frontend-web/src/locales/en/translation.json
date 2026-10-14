@@ -1594,7 +1594,9 @@
             "locationError": "Part of the location could not be read",
             "showMore": "Show {{count}} more ({{rest}} left)",
             "noFeatures": "This record has no features"
-        }
+        },
+        "previousFile": "Previous file",
+        "nextFile": "Next file"
     },
     "photos": {
         "summary": "{{assetCount}} media · {{peopleCount}} people · {{groupCount}} similar groups",
@@ -1996,6 +1998,7 @@
         "chineseHelp": "Automatically convert Kanji to Pinyin using a dictionary.",
         "lyricsReplacement": "Lyrics Replacement",
         "addRule": "Add Rule",
+        "removeRule": "Remove this rule",
         "lyricsMapping": "Lyrics Mapping",
         "phonemeConversion": "Phoneme conversion",
         "phonemeMapping": "Map Phonemes",
@@ -2741,6 +2744,7 @@
             "storagePath": "Physical Path",
             "group": "Group (g1, g2...)",
             "addStorage": "Add Storage Pool",
+            "removeStorage": "Remove this storage pool",
             "adminUsers": "Admin Users/UIDs (comma-separated)",
             "apiPort": "Core API Port",
             "oidc": "Enable External Auth (OIDC / Authentik)",
@@ -2769,6 +2773,7 @@
         },
         "backend": {
             "newName": "New Backend",
+            "remove": "Remove this backend",
             "mountPath": "Mount Path",
             "mountedAt": "Mounted at /{{name}}",
             "mountedAtRoot": "Mounted at / (root)",

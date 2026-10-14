@@ -1469,8 +1469,11 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
             />
             {hasPrev ? (
                 <button
+                    type="button"
                     className="full-preview-nav"
                     onClick={(e) => { e.stopPropagation(); handlePrev(); }}
+                    aria-label={t('preview.previousFile')}
+                    title={t('preview.previousFile')}
                 >
                     <ChevronLeft size={32} />
                 </button>
@@ -1992,8 +1995,11 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
             </AnimatePresence>
             {hasNext ? (
                 <button
+                    type="button"
                     className="full-preview-nav"
                     onClick={(e) => { e.stopPropagation(); handleNext(); }}
+                    aria-label={t('preview.nextFile')}
+                    title={t('preview.nextFile')}
                 >
                     <ChevronRight size={32} />
                 </button>

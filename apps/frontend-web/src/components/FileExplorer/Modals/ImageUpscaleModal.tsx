@@ -149,7 +149,10 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                 </div>
                             </div>
                             <button
+                                type="button"
                                 onClick={onClose}
+                                aria-label={t('common.close')}
+                                title={t('common.close')}
                                 className={styles.closeButton}
                             >
                                 <X size={20} />

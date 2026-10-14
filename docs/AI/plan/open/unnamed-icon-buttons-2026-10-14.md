@@ -20,9 +20,9 @@
 | 3 | 戻る (エクスプローラ・設定) | 2 |✅ |
 | 4 | 新しいフォルダの確定と取り消し (`FileGrid`・`FileList`) | 4 |✅ |
 | 5 | 詳細の面と選択中のツールバー (`FileDetailsSidebar`・`MobileActionToolbar`) | 5 |✅ |
-| 6 | プレビューの前後のファイル (`FullPreviewOverlay`) | 2 | |
-| 7 | ダイアログの閉じる (ACL・動画の変換・高解像度化・UtaFormatix) | 4 | |
-| 8 | 行の削除 (ストレージの設定のバックエンドとプール、UtaFormatix の規則) | 3 | |
+| 6 | プレビューの前後のファイル (`FullPreviewOverlay`) | 2 |✅ |
+| 7 | ダイアログの閉じる (ACL・動画の変換・高解像度化・UtaFormatix) | 4 |✅ |
+| 8 | 行の削除 (ストレージの設定のバックエンドとプール、UtaFormatix の規則) | 3 |✅ |
 | 9 | 再生の操作 (`PlaybackToggleButton`・停止・ミュート・再生と一時停止) | 11 | |
 | 10 | VOCALOID のトラックの有効化 | 1 | |
 | 11 | 拡大縮小 (Netpbm・XBM・DXF)。XBM の背景の切り替えの英語の名前も訳す | 9 | |
