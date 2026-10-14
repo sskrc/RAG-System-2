@@ -87,8 +87,13 @@ const JobMonitoringWidget: React.FC = () => {
             exit={{ y: 100, opacity: 0 }}
             className={`${failedCount > 0 ? 'job-monitor-widget job-monitor-widget--failed' : 'job-monitor-widget'} ${expanded ? styles.widgetExpanded : styles.widgetCollapsed}`}
         >
-            <div className="job-monitor-header" onClick={() => setExpanded(!expanded)}>
-                <div className={styles.summary}>
+            <button
+                type="button"
+                className="ui-plain-button job-monitor-header"
+                onClick={() => setExpanded(!expanded)}
+                aria-expanded={expanded}
+            >
+                <span className={styles.summary}>
                     {activeCount > 0 ? (
                         <Loader2 size={16} className="animate-spin" color="var(--accent-primary)" />
                     ) : failedCount > 0 ? (
@@ -96,7 +101,7 @@ const JobMonitoringWidget: React.FC = () => {
                     ) : (
                         <Check size={16} color="var(--success)" />
                     )}
-                    <div className={styles.summaryText}>
+                    <span className={styles.summaryText}>
                         <span className={`${styles.summaryTitle} ${(activeCount === 0 && failedCount > 0) ? styles.summaryTitleFailed : styles.summaryTitleNormal}`}>
                             {activeCount > 0
                                 ? t('jobs.processingCount', { count: activeCount })
@@ -110,14 +115,14 @@ const JobMonitoringWidget: React.FC = () => {
                             </span>
                         )}
                         {activeCount > 0 && (
-                            <div className="job-monitor-progress-container">
-                                <div className="job-monitor-progress-bar" style={{ width: `${avgProgress}%` }} />
-                            </div>
+                            <span className="job-monitor-progress-container">
+                                <span className="job-monitor-progress-bar" style={{ width: `${avgProgress}%` }} />
+                            </span>
                         )}
-                    </div>
-                </div>
+                    </span>
+                </span>
                 {expanded ? <ChevronDown size={16} color="var(--text-secondary)" /> : <ChevronUp size={16} color="var(--text-secondary)" />}
-            </div>
+            </button>
 
             <AnimatePresence>
                 {expanded && (

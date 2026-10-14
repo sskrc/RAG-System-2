@@ -176,6 +176,14 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
     const isMobile = useIsMobile();
     const [viewStack, setViewStack] = useState<DiskUsageNode[]>([]);
     const [hoveredNode, setHoveredNode] = useState<Rect | null>(null);
+    // The small items folded into one cell carry a marker name, not a name to show.
+    const nodeLabel = (name: string) => name.startsWith('__grouped:')
+        ? t('dashboard.storageTreemap.groupedItems', { count: Number(name.split(':')[1]) || 0 })
+        : name;
+    // ...and no path of its own: the items are in the folder above it.
+    const nodePath = (rect: Rect) => (rect.data.name.startsWith('__grouped:')
+        ? rect.path.slice(0, rect.path.lastIndexOf('/'))
+        : rect.path) || '/';
 
     const currentNode = viewStack.length > 0 ? viewStack[viewStack.length - 1] : data;
 
@@ -216,21 +224,22 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
                     if (!node) return null;
                     const isLast = i === viewStack.length;
                     return (
-                        <div
+                        <button
+                            type="button"
                             key={i}
                             onClick={() => setViewStack(viewStack.slice(0, i))}
-                            className={`ui-state-row ${styles.crumbRow} ${isLast ? styles.crumbRowCurrent : styles.crumbRowAncestor} ${(i < viewStack.length) ? styles.crumbRowHasNext : styles.crumbRowLast}`}
-
+                            aria-current={isLast ? 'location' : undefined}
+                            className={`ui-plain-button ui-state-row ${styles.crumbRow} ${isLast ? styles.crumbRowCurrent : styles.crumbRowAncestor} ${(i < viewStack.length) ? styles.crumbRowHasNext : styles.crumbRowLast}`}
                         >
-                            <div className={styles.crumbTitle}>
+                            <span className={styles.crumbTitle}>
                                 <Folder size={14} className={styles.crumbIcon} />
                                 <span className={`ui-text-ellipsis treemap-crumb ${isLast ? styles.crumbNameCurrent : styles.crumbNameAncestor}`}>{i === 0 ? "/" : node.name}</span>
-                            </div>
+                            </span>
                             {/* --text-secondary, not --text-muted: the current level's
                                 row carries --surface-hover on top of --bg-inset, and
                                 muted on those two stacked measures 4.33:1. */}
                             <span className={styles.crumbSize}>({formatBytes(node.size)})</span>
-                        </div>
+                        </button>
                     );
                 })}
             </div>
@@ -269,30 +278,25 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
                                 cushion = `repeating-linear-gradient(45deg, rgba(255,255,255,0.05) 0, rgba(255,255,255,0.05) 2px, transparent 2px, transparent 4px), ${cushion}`;
                             }
 
-                            return (
-                                <motion.div
-                                    key={`${rect.path}-${i}`}
-                                    onMouseEnter={() => setHoveredNode(rect)}
-                                    onMouseLeave={() => setHoveredNode(null)}
-                                    onClick={(e) => { if (isDir) { e.stopPropagation(); handleNavigateIn(rect.data); } }}
-                                    className={`${styles.rect} ${isDir ? styles.rectDirectory : styles.rectFile}`}
-                                    style={{
-                                        left: `${rect.x}%`,
-                                        top: `${rect.y}%`,
-                                        width: `${rect.w}%`,
-                                        height: `${rect.h}%`,
-                                        backgroundColor: baseColor,
-                                        backgroundImage: cushion,
-                                        zIndex: 10 + rect.depth,
-                                        opacity: isDir ? 0.4 + rect.depth * 0.05 : 0.95,
-                                    }}
-                                    whileHover={{
-                                        filter: 'brightness(1.1) contrast(1.1)',
-                                        zIndex: 100,
-                                        outline: '2px solid #fff',
-                                        boxShadow: '0 0 30px rgba(255,255,255,0.3)'
-                                    }}
-                                >
+                            const label = nodeLabel(rect.data.name);
+                            const cellStyle = {
+                                left: `${rect.x}%`,
+                                top: `${rect.y}%`,
+                                width: `${rect.w}%`,
+                                height: `${rect.h}%`,
+                                backgroundColor: baseColor,
+                                backgroundImage: cushion,
+                                zIndex: 10 + rect.depth,
+                                opacity: isDir ? 0.4 + rect.depth * 0.05 : 0.95,
+                            };
+                            const lifted = {
+                                filter: 'brightness(1.1) contrast(1.1)',
+                                zIndex: 100,
+                                outline: '2px solid #fff',
+                                boxShadow: '0 0 30px rgba(255,255,255,0.3)'
+                            };
+                            const caption = (
+                                <>
                                     {rect.w > 2 && rect.h > 1 && (
                                         /* The label carries its own ground, the way a caption over a
                                            photograph does. Measured over the ten fills below, with the
@@ -307,15 +311,47 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
                                            reads as chrome. The glyphs are 10px inside a ~14px strip, so
                                            the alpha is held past them and only the bottom edge fades -
                                            worst case under a glyph is 6.2:1. */
-                                        <div className={`${styles.rectCaption} ${isDir ? styles.rectCaptionDirectory : styles.rectCaptionFile}`}>
+                                        <span className={`${styles.rectCaption} ${isDir ? styles.rectCaptionDirectory : styles.rectCaptionFile}`}>
                                             {/* Still white, and now that is measurable: the scrim above
                                                makes one ink correct on every fill. The shadow stays as
                                                cover for the fading bottom edge. */}
-                                            <div className={`ui-text-ellipsis ${styles.rectName} ${isDir ? styles.rectNameDirectory : styles.rectNameFile}`}>
-                                                {rect.data.name.startsWith('__grouped:') ? t('dashboard.storageTreemap.groupedItems', { count: Number(rect.data.name.split(':')[1]) || 0 }) : rect.data.name} <span className={styles.rectSize}>({formatBytes(rect.data.size)})</span>
-                                            </div>
-                                        </div>
+                                            <span className={`ui-text-ellipsis ${styles.rectName} ${isDir ? styles.rectNameDirectory : styles.rectNameFile}`}>
+                                                {label} <span className={styles.rectSize}>({formatBytes(rect.data.size)})</span>
+                                            </span>
+                                        </span>
                                     )}
+                                </>
+                            );
+                            // A folder opens on a click, so it is a button - reached by
+                            // Tab, lifted and described on focus as it is on hover. A
+                            // file does nothing and stays a picture.
+                            return isDir ? (
+                                <motion.button
+                                    type="button"
+                                    key={`${rect.path}-${i}`}
+                                    aria-label={`${label} (${formatBytes(rect.data.size)})`}
+                                    onMouseEnter={() => setHoveredNode(rect)}
+                                    onMouseLeave={() => setHoveredNode(null)}
+                                    onFocus={() => setHoveredNode(rect)}
+                                    onBlur={() => setHoveredNode(null)}
+                                    onClick={(e) => { e.stopPropagation(); handleNavigateIn(rect.data); }}
+                                    className={`ui-plain-button ${styles.rect} ${styles.rectDirectory}`}
+                                    style={cellStyle}
+                                    whileHover={lifted}
+                                    whileFocus={lifted}
+                                >
+                                    {caption}
+                                </motion.button>
+                            ) : (
+                                <motion.div
+                                    key={`${rect.path}-${i}`}
+                                    onMouseEnter={() => setHoveredNode(rect)}
+                                    onMouseLeave={() => setHoveredNode(null)}
+                                    className={`${styles.rect} ${styles.rectFile}`}
+                                    style={cellStyle}
+                                    whileHover={lifted}
+                                >
+                                    {caption}
                                 </motion.div>
                             );
                         })}
@@ -335,14 +371,14 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
                                     {hoveredNode.data.kind === 'directory' ? <Folder size={20} /> : <File size={20} />}
                                 </div>
                                 <div className={styles.tooltipBody}>
-                                    <div className={`ui-text-ellipsis ${styles.tooltipName}`}>{hoveredNode.data.name}</div>
+                                    <div className={`ui-text-ellipsis ${styles.tooltipName}`}>{nodeLabel(hoveredNode.data.name)}</div>
                                     <div className={styles.tooltipStats}>
                                         <b className={styles.tooltipBytes}>{formatBytes(hoveredNode.data.actualSize || hoveredNode.data.size)}</b> ({t('dashboard.storageTreemap.percentOfCurrent', { percent: Math.round(((hoveredNode.data.actualSize || hoveredNode.data.size) / currentNode.size) * 1000) / 10 })})
                                     </div>
                                 </div>
                             </div>
                             <div className={styles.tooltipPath}>
-                                {t('dashboard.storageTreemap.path')}: {hoveredNode.path || '/'}
+                                {t('dashboard.storageTreemap.path')}: {nodePath(hoveredNode)}
                             </div>
                         </motion.div>
                     )}

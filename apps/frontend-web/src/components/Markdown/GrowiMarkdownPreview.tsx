@@ -456,8 +456,9 @@ const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ chart, variant, zoomabl
     const label = t('preview.markdown.mermaidAlt');
     return (
         <div className="growi-md-zoomable">
-            {/* A tap anywhere on the chart; the corner button is the same
-                action for the keyboard. A drag that selected text is not a tap. */}
+            {/* pointer-only: a tap anywhere on the chart; the corner button is
+                the same action for the keyboard. A drag that selected text is
+                not a tap. */}
             <div
                 className="growi-md-mermaid"
                 onClick={() => {

@@ -35,6 +35,7 @@
 }
 
 .crumbRow {
+  width: 100%;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -115,6 +116,7 @@
 }
 
 .rectCaption {
+  display: block;
   padding: var(--space-1);
   text-align: left;
   pointer-events: none;
@@ -124,6 +126,7 @@
 }
 
 .rectName {
+  display: block;
   font-size: var(--text-1);
   color: #fff;
   text-shadow: 0 1px 1px rgba(0,0,0,0.8);
