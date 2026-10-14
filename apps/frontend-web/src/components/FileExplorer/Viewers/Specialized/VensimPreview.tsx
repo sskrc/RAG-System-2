@@ -548,7 +548,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                     >
                         <div className={styles.customChips}>
                             {candidates.map(v => (
-                                <span key={v.key} className={`${styles.chip} ${custom.includes(v.key) ? styles.chipOn : styles.chipOff}`} style={custom.includes(v.key) ? { borderColor: colorFor(v.key) } : undefined} onClick={() => toggleCustom(v.key)}>{v.name}</span>
+                                <button type="button" aria-pressed={custom.includes(v.key)} key={v.key} className={`ui-plain-button ${styles.chip} ${custom.includes(v.key) ? styles.chipOn : styles.chipOff}`} style={custom.includes(v.key) ? { borderColor: colorFor(v.key) } : undefined} onClick={() => toggleCustom(v.key)}>{v.name}</button>
                             ))}
                         </div>
                     </ChartCard>
@@ -562,12 +562,12 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                                     const id = g.key + '|' + gv.key;
                                     const off = graphOff.has(id);
                                     return (
-                                        <span key={id} onClick={() => setGraphOff(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; })}
-                                            className={`${styles.legendItem} ${off ? styles.legendItemHidden : styles.legendItemShown}`}>
+                                        <button type="button" aria-pressed={!off} key={id} onClick={() => setGraphOff(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; })}
+                                            className={`ui-plain-button ${styles.legendItem} ${off ? styles.legendItemHidden : styles.legendItemShown}`}>
                                             {/* The series' own colour, as plotted. */}
                                             <span className={styles.legendSwatch} style={{ background: col }} />
                                             {model.vars.get(gv.key)?.name ?? gv.name}
-                                        </span>
+                                        </button>
                                     );
                                 })}
                             </div>
@@ -594,10 +594,10 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                 <div className={styles.tableToolbar}>
                     <div className={styles.tableVarChips}>
                         {allVars.filter(v => !v.err && v.kind !== 'lookup' && !v.isControl && v.role !== 'const').map(v => (
-                            <span key={v.key} className={`${styles.chip} ${effectiveTableVars.includes(v.key) ? styles.chipOn : styles.chipOff}`} onClick={() => {
+                            <button type="button" aria-pressed={effectiveTableVars.includes(v.key)} key={v.key} className={`ui-plain-button ${styles.chip} ${effectiveTableVars.includes(v.key) ? styles.chipOn : styles.chipOff}`} onClick={() => {
                                 const cur = effectiveTableVars;
                                 setTableVars(cur.includes(v.key) ? cur.filter(k => k !== v.key) : [...cur, v.key]);
-                            }}>{v.name}</span>
+                            }}>{v.name}</button>
                         ))}
                     </div>
                     <select value={tableStride} onChange={e => setTableStride(+e.target.value)} className={`vw-field ${styles.strideSelect}`}>
@@ -622,8 +622,12 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                                 // The cursor row marks the instant the charts draw
                                 // their amber cursor at, so it carries the warning
                                 // wash rather than a neutral selection tint.
+                                // pointer-only: anywhere on the row moves the cursor; the time
+                                // is its button, and its click is this one (it has none of its own).
                                 <tr key={i} onClick={() => setCursorManual(i)} className={`${styles.timeRow} ${(i === cursor) ? styles.timeRowAtCursor : ''}`}>
-                                    <td className={styles.timeCell}>{fmt(r.times[i])}</td>
+                                    <td className={styles.timeCell}>
+                                        <button type="button" className="ui-plain-button" aria-current={i === cursor ? 'true' : undefined}>{fmt(r.times[i])}</button>
+                                    </td>
                                     {effectiveTableVars.map(k => <td key={k} className={styles.valueCell}>{fmt(sc.valueAt(k, i))}</td>)}
                                 </tr>
                             ))}
@@ -655,7 +659,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                                     // the two views agree on what is selected.
                                     <div key={v.key} id={`vensim-eq-${v.key}`} className={`vw-card ${styles.equationCard}`} style={{ borderColor: v.key === sel ? C.sel : undefined }}>
                                         <div className={styles.equationHeader}>
-                                            <span className={styles.equationName} onClick={() => { selectVar(v.key); setTab('diagram'); focusVar(v.key); }}>{v.name}</span>
+                                            <button type="button" className={`ui-plain-button ${styles.equationName}`} onClick={() => { selectVar(v.key); setTab('diagram'); focusVar(v.key); }}>{v.name}</button>
                                             <span className={styles.badge} style={{ color: v.err ? C.neg : ROLE_COLORS[v.role] }}>{roleLabel(v)}</span>
                                             {v.range && <span className={`${styles.badge} ${styles.rangeBadge}`}>[{v.range.min ?? ''}, {v.range.max ?? ''}{v.range.step != null ? `, ${v.range.step}` : ''}]</span>}
                                             {sc && sc.has(v.key) && <span className={styles.badge} style={{ color: C.sel }}>t={fmt(sc.times[cursor])}: {fmt(sc.valueAt(v.key, cursor))}</span>}
@@ -668,9 +672,9 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                                         {v.comment && <div className={styles.equationComment}>{v.comment}</div>}
                                         {(v.deps.size > 0 || v.usedBy.size > 0) && (
                                             <div className={styles.equationDeps}>
-                                                {v.deps.size > 0 && <>{t('preview.vensim.uses')}: {[...v.deps].map((k, i) => <React.Fragment key={k}>{i > 0 && ', '}<span className={styles.depLink} onClick={() => { selectVar(k); document.getElementById(`vensim-eq-${k}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }}>{model.vars.get(k)?.name ?? k}</span></React.Fragment>)}</>}
+                                                {v.deps.size > 0 && <>{t('preview.vensim.uses')}: {[...v.deps].map((k, i) => <React.Fragment key={k}>{i > 0 && ', '}<button type="button" className={`ui-plain-button ${styles.depLink}`} onClick={() => { selectVar(k); document.getElementById(`vensim-eq-${k}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }}>{model.vars.get(k)?.name ?? k}</button></React.Fragment>)}</>}
                                                 {v.deps.size > 0 && v.usedBy.size > 0 && '  ·  '}
-                                                {v.usedBy.size > 0 && <>→ {t('preview.vensim.affects')}: {[...v.usedBy].map((k, i) => <React.Fragment key={k}>{i > 0 && ', '}<span className={styles.depLink} onClick={() => { selectVar(k); document.getElementById(`vensim-eq-${k}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }}>{model.vars.get(k)?.name ?? k}</span></React.Fragment>)}</>}
+                                                {v.usedBy.size > 0 && <>→ {t('preview.vensim.affects')}: {[...v.usedBy].map((k, i) => <React.Fragment key={k}>{i > 0 && ', '}<button type="button" className={`ui-plain-button ${styles.depLink}`} onClick={() => { selectVar(k); document.getElementById(`vensim-eq-${k}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }}>{model.vars.get(k)?.name ?? k}</button></React.Fragment>)}</>}
                                             </div>
                                         )}
                                     </div>
@@ -760,7 +764,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                                         {/* `C.const` is the colour the canvas draws a
                                             constant in, so an overridden parameter
                                             reads the same in the list as in the sketch. */}
-                                        <span title={v.comment || ''} className={`vw-row-name ${styles.paramName}`} style={{ color: changed ? C.const : undefined }} onClick={() => { selectVar(v.key); focusVar(v.key); }}>{v.name}</span>
+                                        <button type="button" title={v.comment || ''} className={`ui-plain-button vw-row-name ${styles.paramName}`} style={{ color: changed ? C.const : undefined }} onClick={() => { selectVar(v.key); focusVar(v.key); }}>{v.name}</button>
                                         <input type="number" step="any" value={+val.toPrecision(8)} className={`vw-field vw-field--numeric ${styles.paramInput}`} onChange={e => { setCursorAuto(true); setOverride(v.key, parseFloat(e.target.value)); }} />
                                     </div>
                                     <input type="range" min={lo} max={hi} step={st} value={val} onChange={e => { setCursorAuto(true); setOverride(v.key, +e.target.value); }} className={styles.paramSlider} style={{ accentColor: C.const }} />
@@ -778,15 +782,38 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                 {allVars.filter(v => !v.isControl && (!varFilter || v.name.toLowerCase().includes(varFilter.toLowerCase()))).map(v => {
                     const inC = custom.includes(v.key);
                     return (
-                        <div key={v.key} className={`vw-row${v.key === sel ? ' is-active' : ''}`} onClick={() => { selectVar(v.key); focusVar(v.key); }} onDoubleClick={() => toggleCustom(v.key)}>
+                        // Two controls side by side - the series switch and the
+                        // variable itself - since buttons cannot nest.
+                        <div key={v.key} className={`vw-row${v.key === sel ? ' is-active' : ''}`}>
                             {/* Filled with the colour this variable is plotted in
-                                once it is one of the custom series. */}
-                            <span title={t('preview.vensim.toggleCustomHint')} onClick={e => { e.stopPropagation(); if (v.role !== 'const' && !v.err) toggleCustom(v.key); }}
-                                className={`${styles.customToggle} ${inC ? styles.customToggleOn : styles.customToggleOff}`}
-                                style={inC ? { color: colorFor(v.key) } : undefined} />
-                            <span className="vw-row-name">{v.name}</span>
-                            <span className={styles.badge} style={{ color: v.err ? C.neg : ROLE_COLORS[v.role] }}>{v.err ? '!' : roleLabel(v)}</span>
-                            <span className="vw-row-count">{sc && sc.has(v.key) ? fmt(sc.valueAt(v.key, cursor)) : ''}</span>
+                                once it is one of the custom series. A constant
+                                or a broken variable cannot be plotted, so it
+                                has no switch to press. */}
+                            {v.role !== 'const' && !v.err ? (
+                                <button
+                                    type="button"
+                                    title={t('preview.vensim.toggleCustomHint')}
+                                    aria-label={t('preview.vensim.toggleCustomHint')}
+                                    aria-pressed={inC}
+                                    onClick={() => toggleCustom(v.key)}
+                                    className={`ui-plain-button ${styles.customToggle} ${inC ? styles.customToggleOn : styles.customToggleOff}`}
+                                    style={inC ? { color: colorFor(v.key) } : undefined}
+                                />
+                            ) : (
+                                <span className={`${styles.customToggle} ${styles.customToggleOff}`} />
+                            )}
+                            {/* pointer-only: a double click is the switch beside it. */}
+                            <button
+                                type="button"
+                                className={`ui-plain-button ${styles.varMain}`}
+                                onClick={() => { selectVar(v.key); focusVar(v.key); }}
+                                onDoubleClick={() => toggleCustom(v.key)}
+                                aria-current={v.key === sel ? 'true' : undefined}
+                            >
+                                <span className="vw-row-name">{v.name}</span>
+                                <span className={styles.badge} style={{ color: v.err ? C.neg : ROLE_COLORS[v.role] }}>{v.err ? '!' : roleLabel(v)}</span>
+                                <span className="vw-row-count">{sc && sc.has(v.key) ? fmt(sc.valueAt(v.key, cursor)) : ''}</span>
+                            </button>
                         </div>
                     );
                 })}

@@ -671,3 +671,12 @@
   color: var(--text-muted);
   background: transparent;
 }
+
+/* A variable in the panel list, beside its series switch (VensimPreview.tsx). */
+.varMain {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex: 1 1 auto;
+  min-width: 0;
+}
