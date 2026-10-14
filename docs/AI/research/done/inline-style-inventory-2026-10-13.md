@@ -1,6 +1,6 @@
 # インラインスタイルの棚卸し (2026-10-13)
 
-`style={{…}}` を CSS Modules へ移す前に測った事実。直し方は [inline-style-to-css-modules-2026-10-13.md](../../plan/open/inline-style-to-css-modules-2026-10-13.md) に書く。
+`style={{…}}` を CSS Modules へ移す前に測った事実。直し方は [inline-style-to-css-modules-2026-10-13.md](../../plan/done/inline-style-to-css-modules-2026-10-13.md) に書く。
 
 数え方: `apps/frontend-web/src` の `.tsx` を TypeScript のパーサで読んだ (`__tests__` と `mermaidFrame/` を除く)。値の CSS 文字列は React 19 の `renderToStaticMarkup` に作らせた。数値に `px` を付けるかどうかなど、React 自身の規則で数えるためである。
 

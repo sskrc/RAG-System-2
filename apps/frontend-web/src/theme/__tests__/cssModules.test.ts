@@ -1,8 +1,7 @@
-import { readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
-import { kebab, literalOf, localClasses, moduleImports, moduleSheets, sourceFiles, splitTop, srcDir, styleSites } from './styleSites';
+import { kebab, literalOf, localClasses, moduleImports, moduleSheets, sourceFiles, splitTop, srcDir, unwrap } from './styleSites';
 
 /**
  * A component's own look lives in the CSS Module next to it, and `style={{}}`
@@ -15,16 +14,16 @@ import { kebab, literalOf, localClasses, moduleImports, moduleSheets, sourceFile
  *   3. A module rule styles only its own elements: each selector ends on one
  *      of the sheet's classes. It never needs `!important` -- outside the
  *      `global` layer it already beats the shared sheet.
- *   4. No literal is left in `style={{}}` that could live in the module. The
- *      test decides "could" by the same rules as the migration tool, so a
- *      literal that must stay inline (it overlaps a computed value on the same
- *      element, or framer-motion animates it) passes on its own. Files not yet
- *      migrated are listed in inlineStyleBaseline.json with how many such
- *      literals they hold; the number may only go down, and a file at zero
- *      leaves the list.
+ *   4. Each class has one plain rule (`.x { … }`). Two would merge silently:
+ *      a new class named like an old one once spread a pane to 3,000px.
+ *   5. Nothing is left in `style` that could live in the module: a literal, a
+ *      choice between literals (`cond ? 'a' : 'b'`, nested or not), a
+ *      same-file constant of literals (`style={box}`, `{ ...box }`), or
+ *      `style={cond ? { literals } : undefined}`. What stays inline does so
+ *      for a reason the test can see: it overlaps a computed value on the same
+ *      element (shorthand and longhand count as one family), or framer-motion
+ *      animates it.
  */
-
-const BASELINE: Record<string, number> = JSON.parse(readFileSync(join(srcDir, 'theme/__tests__/inlineStyleBaseline.json'), 'utf8'));
 
 const tsxFiles = sourceFiles.filter((f) => f.path.endsWith('.tsx'));
 const parsed = tsxFiles.map((f) => ({ ...f, source: ts.createSourceFile(f.path, f.text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX) }));
@@ -88,6 +87,21 @@ describe('CSS Modules', () => {
     it('spells classes in camelCase, the way the component reads them', () => {
         const bad = moduleSheets().flatMap((sheet) => [...sheet.classes].filter((c) => !/^[a-z][a-zA-Z0-9]*$/.test(c)).map((c) => `${sheet.rel} .${c}`));
         expect(bad).toEqual([]);
+    });
+
+    it('gives each class one plain rule', () => {
+        const twice = moduleSheets().flatMap((sheet) => {
+            const seen = new Map<string, number>();
+            for (const rule of sheet.rules) {
+                if (rule.at.length) continue;
+                for (const selector of rule.selectors) {
+                    const plain = /^\.([A-Za-z_][\w-]*)$/.exec(selector.trim());
+                    if (plain) seen.set(plain[1], (seen.get(plain[1]) ?? 0) + 1);
+                }
+            }
+            return [...seen].filter(([, n]) => n > 1).map(([name, n]) => `${sheet.rel} .${name} (${n} rules)`);
+        });
+        expect(twice).toEqual([]);
     });
 
     it('styles only its own elements, without !important', () => {
@@ -161,12 +175,13 @@ describe('CSS Modules', () => {
 });
 
 /* -------------------------------------------------------------------------
-   Literals left in style={{}}.
+   What is left in style.
 
-   The same rules as the migration tool (scratchpad mig/lib.cjs): a property
-   can move when its value is a literal, nothing on the same element that
-   stays inline can change it (shorthand and longhand count as one family),
-   and framer-motion does not own it.
+   The same rules as the migration tools (mig/lib.cjs, mig/tern.cjs): a
+   property could live in the module when its value is a literal or a choice
+   between literals, nothing on the same element that stays inline (or moves
+   into a class under another condition) can change it, and framer-motion
+   does not own it.
    ------------------------------------------------------------------------- */
 
 const FAMILY: Record<string, string[]> = {
@@ -194,23 +209,16 @@ const FAMILY: Record<string, string[]> = {
 const stripVendor = (p: string) => p.replace(/^-(webkit|moz|ms|o)-/, '');
 /** Pairs that share a name prefix where neither one sets the other. */
 const disjoint = (a: string, b: string): boolean => {
-    // Corner radii belong to no border shorthand: only radius properties reset radius properties.
     if (a.includes('radius') !== b.includes('radius')) return true;
-    // `flex` is grow/shrink/basis; direction and wrap belong to `flex-flow`.
     const flow = ['flex-direction', 'flex-wrap', 'flex-flow'];
     const size = ['flex', 'flex-grow', 'flex-shrink', 'flex-basis'];
     if ((flow.includes(a) && size.includes(b)) || (flow.includes(b) && size.includes(a))) return true;
-    // `overflow` is overflow-x/-y; overflow-wrap is a text property.
     if (a.startsWith('overflow') && b.startsWith('overflow') && (a === 'overflow-wrap') !== (b === 'overflow-wrap')) return true;
-    // The outline shorthand does not set the offset.
     if (a.startsWith('outline') && b.startsWith('outline') && (a === 'outline-offset') !== (b === 'outline-offset')) return true;
-    // The grid shorthand does not place items.
     const place = /^grid-(row|column|area)/;
     if ((a === 'grid' && place.test(b)) || (b === 'grid' && place.test(a))) return true;
-    // transform and perspective are not shorthands: their -origin/-style/-box are separate properties.
     const lone = ['transform', 'perspective'];
     if ((lone.includes(a) && b.startsWith(`${a}-`)) || (lone.includes(b) && a.startsWith(`${b}-`))) return true;
-    // The border shorthand does not set a table's collapse or spacing.
     const table = ['border-collapse', 'border-spacing'];
     return (a === 'border' && table.includes(b)) || (b === 'border' && table.includes(a));
 };
@@ -223,79 +231,165 @@ const overlaps = (x: string, y: string): boolean => {
     if (a.startsWith(`${b}-`) || b.startsWith(`${a}-`)) return true;
     return (FAMILY[a] ?? []).includes(b) || (FAMILY[b] ?? []).includes(a);
 };
-
 const MOTION_OWNED = new Set(['transform', 'opacity', 'x', 'y', 'z', 'scale', 'scaleX', 'scaleY', 'rotate', 'rotateX', 'rotateY', 'rotateZ', 'skew', 'skewX', 'skewY',
     'translateX', 'translateY', 'translateZ', 'originX', 'originY', 'transformOrigin', 'transformPerspective', 'perspective', 'pathLength', 'pathOffset', 'pathSpacing']);
 const MOTION_ATTRS = new Set(['initial', 'animate', 'exit', 'whileHover', 'whileTap', 'whileFocus', 'whileDrag', 'whileInView', 'variants', 'transition', 'layout', 'layoutId', 'drag', 'custom']);
 
-/** Literals in each file that could move to the module. */
-const movableByFile = new Map<string, string[]>();
-for (const site of styleSites()) {
-    if (!site.styleObject) continue;
-    const tag = site.tag;
-    const lucide = [...site.source.statements].some(
-        (s) => ts.isImportDeclaration(s) && ts.isStringLiteral(s.moduleSpecifier) && s.moduleSpecifier.text === 'lucide-react' &&
-            s.importClause?.namedBindings && ts.isNamedImports(s.importClause.namedBindings) &&
-            s.importClause.namedBindings.elements.some((el) => el.name.text === tag),
-    );
-    const motion = tag.startsWith('motion.');
-    if (!/^[a-z][a-z0-9]*$/.test(tag) && !motion && !lucide) continue;
-    if (site.node.attributes.properties.some(ts.isJsxSpreadAttribute)) continue;
-    const motionKeys = new Set<string>();
-    if (motion) {
-        for (const attr of site.node.attributes.properties) {
-            if (!ts.isJsxAttribute(attr) || !MOTION_ATTRS.has(attr.name.getText(site.source))) continue;
-            for (const m of (attr.initializer?.getText(site.source) ?? '').matchAll(/[A-Za-z_$][\w$]*/g)) motionKeys.add(m[0]);
-        }
+/** Components that hand className and style, untouched, to one DOM element and style nothing there themselves. */
+const PASS_THROUGH = new Set(['SmartThumbnailImage', 'DeferredThumbnailImage']);
+
+const isUndefined = (e: ts.Expression) => e.kind === ts.SyntaxKind.UndefinedKeyword || (ts.isIdentifier(e) && e.text === 'undefined');
+const safe = (value: string) => value !== '' && !/url\(|[;{}]|\/\*/.test(value);
+
+/** The values `cond ? 'a' : 'b'` can take (nested, or one side undefined), or null if a branch is computed. */
+const choiceValues = (key: string, value: ts.Expression): string[] | null => {
+    const e = unwrap(value);
+    if (!ts.isConditionalExpression(e)) return null;
+    const out: string[] = [];
+    for (const branch of [e.whenTrue, e.whenFalse].map(unwrap)) {
+        if (isUndefined(branch)) continue;
+        const literal = literalOf(key, branch);
+        if (literal !== null) { out.push(literal); continue; }
+        const nested = choiceValues(key, branch);
+        if (!nested) return null;
+        out.push(...nested);
     }
-    const props = site.styleObject.properties;
-    if (props.some(ts.isSpreadAssignment)) continue;
-    const entries = props.map((prop) => {
-        // `{ fontFamily }` stays inline as fontFamily; a computed key could be anything.
-        if (ts.isShorthandPropertyAssignment(prop)) return { prop: kebab(prop.name.text), movable: false, key: prop.name.text };
-        if (!ts.isPropertyAssignment(prop) || !(ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name))) return { prop: null, movable: false, key: '' };
-        const key = prop.name.text;
-        const value = literalOf(key, prop.initializer);
-        const movable = value !== null && value !== '' && !/url\(|[;{}]|\/\*/.test(value) && !(motion && (MOTION_OWNED.has(key) || motionKeys.has(key)));
-        return { prop: kebab(key), movable, key };
-    });
-    let changed = true;
-    while (changed) {
-        changed = false;
-        for (const e of entries) {
-            if (!e.movable || !e.prop) continue;
-            if (entries.some((k) => !k.movable && (k.prop === null || overlaps(k.prop, e.prop!)))) {
-                e.movable = false;
-                changed = true;
+    return out.length ? out : null;
+};
+
+/** Same-file `const X = { … }` objects whose every value is a literal. */
+const literalObjectNames = (source: ts.SourceFile): Set<string> => {
+    const names = new Set<string>();
+    const visit = (n: ts.Node): void => {
+        if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.initializer && n.parent && ts.isVariableDeclarationList(n.parent)
+            && (n.parent.flags & ts.NodeFlags.Const)) {
+            const init = unwrap(n.initializer);
+            if (ts.isObjectLiteralExpression(init) && init.properties.length && init.properties.every((p) =>
+                ts.isPropertyAssignment(p) && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) && literalOf(p.name.text, p.initializer) !== null)) {
+                names.add(n.name.text);
             }
         }
+        ts.forEachChild(n, visit);
+    };
+    visit(source);
+    return names;
+};
+const allLiteral = (obj: ts.ObjectLiteralExpression) => obj.properties.length > 0 && obj.properties.every((p) =>
+    ts.isPropertyAssignment(p) && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) && literalOf(p.name.text, p.initializer) !== null);
+
+/** What one file could still move to its module, as `rel:line what`. */
+const movableIn = (source: ts.SourceFile, rel: string): string[] => {
+    const found: string[] = [];
+    const consts = literalObjectNames(source);
+    const lucide = new Set<string>();
+    for (const s of source.statements) {
+        if (ts.isImportDeclaration(s) && ts.isStringLiteral(s.moduleSpecifier) && s.moduleSpecifier.text === 'lucide-react'
+            && s.importClause?.namedBindings && ts.isNamedImports(s.importClause.namedBindings)) {
+            for (const el of s.importClause.namedBindings.elements) lucide.add(el.name.text);
+        }
     }
-    const moving = entries.filter((e) => e.movable).map((e) => `${site.rel}:${site.line} ${e.key}`);
-    if (moving.length) movableByFile.set(site.rel, [...(movableByFile.get(site.rel) ?? []), ...moving]);
-}
+    const visit = (node: ts.Node): void => {
+        if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) check(node);
+        ts.forEachChild(node, visit);
+    };
+    const check = (node: ts.JsxOpeningElement | ts.JsxSelfClosingElement): void => {
+        const tag = node.tagName.getText(source);
+        const motion = tag.startsWith('motion.');
+        if (!/^[a-z][a-z0-9]*$/.test(tag) && !motion && !lucide.has(tag) && !PASS_THROUGH.has(tag)) return;
+        // A spread may carry its own className or style: nothing here can say what wins.
+        if (node.attributes.properties.some(ts.isJsxSpreadAttribute)) return;
+        const attr = node.attributes.properties.find((a) => ts.isJsxAttribute(a) && a.name.getText(source) === 'style');
+        const init = attr && ts.isJsxAttribute(attr) ? attr.initializer : undefined;
+        if (!init || !ts.isJsxExpression(init) || !init.expression) return;
+        const where = `${rel}:${source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1}`;
+        const expr = unwrap(init.expression);
+        if (ts.isIdentifier(expr)) {
+            if (consts.has(expr.text)) found.push(`${where} style={${expr.text}}`);
+            return;
+        }
+        if (ts.isConditionalExpression(expr)) {
+            const branches = [expr.whenTrue, expr.whenFalse].map(unwrap);
+            if (branches.some(ts.isObjectLiteralExpression) && branches.every((b) => isUndefined(b) || (ts.isObjectLiteralExpression(b) && allLiteral(b)))) {
+                found.push(`${where} style={cond ? {…} : …}`);
+            }
+            return;
+        }
+        if (!ts.isObjectLiteralExpression(expr)) return;
+        for (const p of expr.properties) {
+            if (!ts.isSpreadAssignment(p)) continue;
+            const id = unwrap(p.expression);
+            if (ts.isIdentifier(id) && consts.has(id.text)) found.push(`${where} ...${id.text}`);
+        }
+        if (expr.properties.some(ts.isSpreadAssignment)) return;
+        const motionKeys = new Set<string>();
+        let motionOpaque = false;
+        if (motion) {
+            for (const a of node.attributes.properties) {
+                if (!ts.isJsxAttribute(a) || !MOTION_ATTRS.has(a.name.getText(source))) continue;
+                for (const m of (a.initializer?.getText(source) ?? '').matchAll(/[A-Za-z_$][\w$]*/g)) motionKeys.add(m[0]);
+                if (a.initializer && ts.isJsxExpression(a.initializer) && a.initializer.expression && !ts.isObjectLiteralExpression(unwrap(a.initializer.expression))) motionOpaque = true;
+            }
+        }
+        const owned = (key: string) => motion && (MOTION_OWNED.has(key) || motionKeys.has(key) || (motionOpaque && MOTION_OWNED.has(key)));
+        const entries = expr.properties.map((p) => {
+            if (ts.isShorthandPropertyAssignment(p)) return { prop: kebab(p.name.text) as string | null, key: p.name.text, movable: false, group: '' };
+            if (!ts.isPropertyAssignment(p) || !(ts.isIdentifier(p.name) || ts.isStringLiteral(p.name))) return { prop: null, key: '', movable: false, group: '' };
+            const key = p.name.text;
+            const literal = literalOf(key, p.initializer);
+            const choice = literal === null ? choiceValues(key, p.initializer) : null;
+            const cond = choice ? (unwrap(p.initializer) as ts.ConditionalExpression).condition.getText(source).replace(/\s+/g, ' ') : '';
+            const candidate = literal !== null ? safe(literal) : !!choice && choice.every(safe);
+            return { prop: kebab(key) as string | null, key, movable: candidate && !owned(key), group: literal !== null ? '' : `?${cond}` };
+        });
+        // Something that stays inline, or moves into another class, and shares a family keeps it inline.
+        let changed = true;
+        while (changed) {
+            changed = false;
+            for (const e of entries) {
+                if (!e.movable || !e.prop) continue;
+                const blocker = entries.find((k) => k !== e && (k.prop === null || overlaps(k.prop, e.prop!)) && (!k.movable || k.group !== e.group));
+                if (blocker) { e.movable = false; changed = true; }
+            }
+        }
+        for (const e of entries) if (e.movable) found.push(`${where} ${e.key}${e.group ? ' (state)' : ''}`);
+    };
+    visit(source);
+    return found;
+};
 
-describe('literals in style={{}}', () => {
-    it('finds them where they are (parser health)', () => {
-        // The baseline is the measured state on the day it was written, so a
-        // scanner that matches nothing would report every entry stale.
-        if (Object.keys(BASELINE).length) expect(movableByFile.size).toBeGreaterThan(0);
+const parse = (path: string, text: string) => ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+
+describe('what is left in style', () => {
+    it('catches each kind on a sample (parser health)', () => {
+        // A detector that matches nothing reports a clean app.
+        const sample = [
+            "import { X } from 'lucide-react';",
+            "const box = { padding: 'var(--space-4)', gap: 8 };",
+            'const A = () => (<>',
+            "  <div style={{ color: 'red', width: n }} />",
+            "  <div style={{ cursor: busy ? 'wait' : ok ? 'pointer' : 'default' }} />",
+            '  <div style={box} />',
+            "  <div style={{ ...box, width: n }} />",
+            "  <div style={on ? { opacity: 0.5 } : undefined} />",
+            "  <motion.div animate={{ opacity: 1 }} style={{ opacity: 0.5, margin: 0 }} />",
+            "  <div style={{ border: x, borderColor: 'red' }} />",
+            "  <div style={{ border: on ? '1px solid red' : 'none', borderColor: 'blue' }} />",
+            "  <div style={{ border: x, borderRadius: 4 }} />",
+            '</>);',
+        ].join('\n');
+        expect(movableIn(parse('/sample.tsx', sample), 'sample.tsx')).toEqual([
+            'sample.tsx:4 color',
+            'sample.tsx:5 cursor (state)',
+            'sample.tsx:6 style={box}',
+            'sample.tsx:7 ...box',
+            'sample.tsx:8 style={cond ? {…} : …}',
+            'sample.tsx:9 margin',
+            'sample.tsx:12 borderRadius',
+        ]);
     });
 
-    it('leaves none outside the files not yet migrated', () => {
-        const outside = [...movableByFile.entries()].filter(([rel]) => !(rel in BASELINE)).flatMap(([, list]) => list);
-        expect(outside).toEqual([]);
-    });
-
-    it('lets a not-yet-migrated file shrink, never grow', () => {
-        const grown = Object.entries(BASELINE)
-            .filter(([rel, count]) => (movableByFile.get(rel)?.length ?? 0) > count)
-            .map(([rel, count]) => `${rel}: ${movableByFile.get(rel)?.length} > ${count}`);
-        expect(grown).toEqual([]);
-    });
-
-    it('drops a file from the list once it has none', () => {
-        const stale = Object.keys(BASELINE).filter((rel) => !movableByFile.has(rel));
-        expect(stale).toEqual([]);
+    it('holds only computed values and what framer-motion animates', () => {
+        const all = sourceFiles.filter((f) => f.path.endsWith('.tsx')).flatMap((f) => movableIn(parse(f.path, f.text), f.rel));
+        expect(all).toEqual([]);
     });
 });
-

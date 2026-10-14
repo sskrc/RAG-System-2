@@ -16,7 +16,7 @@ baseline 55 ファイル内) ・ `pnpm test` **34 ファイル / 456 ケース�
 `XMLHttpRequest.open` の差し替えで同ファイルから遮断した) ・
 `/api/` リテラル / `axios` 直 import / 生 `fetch` 0 (ESLint で禁止) ・
 未定義トークン参照 / 未定義 `className` / 潰れたホバー 0 (テストで固定) ・
-`style={{` **3,132** 対 `className=` **1,626** ・ 3,000 行超のコンポーネントは 0 ([フロントエンドの構造の残り](../open/frontend-structure-leftovers-2026-10-13.md) の 28。2026-09-29 に `AIChat.tsx` が 3,923 行で戻り、2026-10-05 に 2,811 行にした) ・
+`style={{` **3,132** 対 `className=` **1,626** ・ 3,000 行超のコンポーネントは 0 ([フロントエンドの構造の残り](frontend-structure-leftovers-2026-10-13.md) の 28。2026-09-29 に `AIChat.tsx` が 3,923 行で戻り、2026-10-05 に 2,811 行にした) ・
 寸法はトークン 2 層 (段 + 役割) で、生の px は 0 (`dimensionScale.test.ts` が固定) ・
 **画面幅で変わる塗りは class + `@media` の 1 機構** (`isMobile ? A : B` の `style` は 0、
 `useIsMobile` の購読 8 は全部挙動) ・ `index.css` の `!important` は **0** (`important.test.ts` が固定) ・
@@ -60,10 +60,10 @@ baseline 55 ファイル内) ・ `pnpm test` **34 ファイル / 456 ケース�
   `--radius-0..5` が **段**、`--pad-section` / `--text-title` など 8 つが **役割**。
   役割だけが `@media (max-width: 768px)` で別の段を指す。
   当時の懸念 (使われないトークンが増える) は外れた — 参照は 5,700 箇所を超える。
-  代わりに**行が長くなる**という別の代償が出た ([フロントエンドの構造の残り](../open/frontend-structure-leftovers-2026-10-13.md) の 10)。
+  代わりに**行が長くなる**という別の代償が出た ([フロントエンドの構造の残り](frontend-structure-leftovers-2026-10-13.md) の 10)。
   ([frontend-style-plan-2026-09-15.md](../../plan/done/frontend-style-plan-2026-09-15.md) 段 5・6)。
   `NestedModalShell` 化で減ったのは 55 箇所、`.viewer-status` 集約で 9 箇所と「自然に減る分」は小さい。
-  共有クラス語彙の趣旨 (形 = コンポーネントの同一性) に当てはまる塊だけを処理する ([フロントエンドの構造の残り](../open/frontend-structure-leftovers-2026-10-13.md) の 10)。
+  共有クラス語彙の趣旨 (形 = コンポーネントの同一性) に当てはまる塊だけを処理する ([フロントエンドの構造の残り](frontend-structure-leftovers-2026-10-13.md) の 10)。
   **2026-09-19 追記 — 範囲を 1 つ外した (ユーザーの指示: 変更の大きさを理由にした判断は外してよい)**。
   **画面幅で値が変わる宣言と、`@media` が上書きしようとしている宣言は CSS に置く**。
   応答は class + `@media (max-width: 768px)` (FileExplorer 系は 1024) の **1 機構**で、
@@ -85,7 +85,7 @@ baseline 55 ファイル内) ・ `pnpm test` **34 ファイル / 456 ケース�
   「名前を付けると管理しにくい」は、名前が全体の CSS 2 ファイルに並ぶ前提で成り立つ。部品の隣の CSS Modules なら、
   名前はファイルの中で閉じる。静的なインラインはすべて CSS Modules へ移し、全体の CSS は `@layer global` に入れて、
   モジュールがインラインと同じ順位で勝つようにする
-  ([inline-style-to-css-modules-2026-10-13.md](../../plan/open/inline-style-to-css-modules-2026-10-13.md))。
+  ([inline-style-to-css-modules-2026-10-13.md](../../plan/done/inline-style-to-css-modules-2026-10-13.md))。
 - **`ui-primary-action` / `ui-secondary-action` の `padding` 上書き約 50 箇所の一括吸収は採らない**。
   値は 23〜25 種に散っていて 3 段階が drift したのではなく最初から場当たり。sm/md/lg を当てるのは
   約 50 個のボタンを目視でしか検証できない変更。背景が状態を表す呼び出し側には
