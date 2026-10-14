@@ -1,0 +1,41 @@
+.viewportLayer {
+  position: fixed;
+  z-index: var(--z-overlay-backdrop);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.header {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-6);
+  flex-shrink: 0;
+}
+
+.titleRow {
+  display: flex;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+.iconBadge {
+  background: var(--accent-soft);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent-primary);
+  flex-shrink: 0;
+}
+
+.titleBlock {
+  min-width: 0;
+}
+
+.title {
+  font-size: var(--text-5);
+  color: var(--text-primary);
+  margin: 0;
+}

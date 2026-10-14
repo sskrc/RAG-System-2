@@ -1,0 +1,98 @@
+.completeScreen {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: var(--app-viewport-height);
+  width: 100%;
+  padding: var(--space-8);
+  background: var(--bg-color);
+}
+
+.completeCard {
+  padding: var(--space-12) var(--space-10);
+  border-radius: var(--radius-5);
+  max-width: 500px;
+  width: 100%;
+  text-align: center;
+  border: 1px solid var(--success-border);
+  box-shadow: var(--shadow-lg);
+}
+
+.completeBadge {
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  background: var(--success-soft);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto var(--space-8);
+}
+
+.completeIcon {
+  color: var(--success);
+}
+
+.completeTitle {
+  font-size: var(--text-7);
+  font-weight: var(--weight-bold);
+  margin-bottom: var(--space-6);
+  color: var(--success);
+}
+
+.completeMessage {
+  color: var(--text-primary);
+  font-size: var(--text-4);
+  line-height: var(--leading-normal);
+  margin-bottom: var(--space-4);
+}
+
+.redirectMessage {
+  color: var(--text-muted);
+  font-size: var(--text-3);
+}
+
+.setupPage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: var(--app-viewport-height);
+  width: 100%;
+  overflow-y: auto;
+  background: var(--bg-color);
+}
+
+.setupColumn {
+  margin: auto;
+  padding: var(--space-12) var(--space-8);
+  width: 100%;
+  max-width: 900px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.setupCard {
+  padding: var(--space-10);
+  width: 100%;
+}
+
+.setupHeader {
+  text-align: center;
+  margin-bottom: var(--space-9);
+}
+
+.setupTitle {
+  font-size: var(--text-7);
+  font-weight: var(--weight-bold);
+  margin-bottom: var(--space-4);
+}
+
+.setupSubtitle {
+  color: var(--text-muted);
+}
+
+.tokenField {
+  margin-bottom: var(--space-8);
+}

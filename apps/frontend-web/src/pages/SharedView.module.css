@@ -1,0 +1,473 @@
+.loadingScreen {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: var(--app-viewport-height);
+  width: 100vw;
+  background: var(--bg-color);
+  color: var(--text-primary);
+}
+
+.loadingCard {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-10);
+  border-radius: var(--radius-5);
+  background: var(--surface-color);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--border-color);
+  box-shadow: var(--shadow-lg);
+}
+
+.loadingSpinner {
+  color: var(--accent-primary);
+}
+
+.loadingText {
+  font-size: var(--text-5);
+  font-weight: var(--weight-medium);
+  color: var(--text-primary);
+  letter-spacing: 0.5px;
+}
+
+.errorScreen {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: var(--app-viewport-height);
+  width: 100vw;
+  background: var(--bg-color);
+  color: var(--text-primary);
+  padding: var(--space-8);
+}
+
+.errorCard {
+  padding: var(--space-12) var(--space-10);
+  border-radius: var(--radius-5);
+  max-width: 500px;
+  width: 100%;
+  text-align: center;
+  border: 1px solid var(--danger-border);
+  box-shadow: var(--shadow-lg);
+}
+
+.errorIconBadge {
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  background: var(--danger-soft);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto var(--space-8);
+}
+
+.errorIcon {
+  color: var(--danger);
+}
+
+.errorTitle {
+  font-size: var(--text-7);
+  font-weight: var(--weight-bold);
+  margin-bottom: var(--space-6);
+  color: var(--danger);
+}
+
+.errorSubtitle {
+  color: var(--text-primary);
+  font-size: var(--text-4);
+  line-height: var(--leading-normal);
+  margin-bottom: var(--space-4);
+}
+
+.errorDetail {
+  color: var(--text-muted);
+  font-size: var(--text-3);
+}
+
+.passwordScreen {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  width: 100vw;
+  height: var(--app-viewport-height);
+  background: var(--bg-color);
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-5);
+  box-sizing: border-box;
+  z-index: var(--z-overlay-backdrop);
+}
+
+.passwordCard {
+  width: min(92vw, 420px);
+  background: var(--surface-hover);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-3);
+  padding: var(--space-6);
+}
+
+.passwordTitle {
+  font-size: var(--text-4);
+  font-weight: var(--weight-bold);
+  margin-bottom: var(--space-4);
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.passwordSubtitle {
+  color: var(--text-secondary);
+  font-size: var(--text-2);
+  margin-bottom: var(--space-5);
+}
+
+.passwordForm {
+  display: flex;
+  gap: var(--space-4);
+}
+
+.passwordInput {
+  flex: 1;
+  background: var(--bg-inset);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-2);
+  padding: var(--space-4);
+  font-size: var(--text-3);
+}
+
+.unlockButton {
+  background: var(--accent-solid);
+  color: var(--on-solid);
+  border: none;
+  border-radius: var(--radius-2);
+  padding: var(--space-4) var(--space-5);
+  font-size: var(--text-3);
+}
+
+.verifyError {
+  margin-top: var(--space-4);
+  color: var(--danger);
+  font-size: var(--text-2);
+  min-height: 16px;
+}
+
+.sharedFileScreen {
+  height: var(--app-viewport-height);
+  width: 100%;
+  background: var(--bg-color);
+}
+
+.folderScreen {
+  height: var(--app-viewport-height);
+  width: 100%;
+  background: var(--bg-color);
+  color: var(--text-primary);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.portalHeader {
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--border-color);
+  background: var(--panel-bg);
+  backdrop-filter: blur(18px);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  z-index: 20;
+}
+
+.portalBrand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.portalIcon {
+  flex-shrink: 0;
+}
+
+.portalHeading {
+  min-width: 0;
+}
+
+.instanceName {
+  font-size: var(--text-title);
+  font-weight: var(--weight-bold);
+  margin: 0;
+  letter-spacing: -0.5px;
+  color: var(--text-primary);
+}
+
+.portalTagline {
+  color: var(--text-muted);
+  font-size: var(--text-1);
+  font-weight: var(--weight-semibold);
+  margin: 0;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+
+.pageTabs {
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-3);
+  overflow-x: auto;
+  scrollbar-width: none;
+  min-width: 0;
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--border-color);
+}
+
+.pageTab {
+  appearance: none;
+  font-size: var(--text-3);
+  font-weight: var(--weight-bold);
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background var(--duration-base) var(--ease-standard), color var(--duration-base) var(--ease-standard), border-color var(--duration-base) var(--ease-standard), transform var(--duration-base) var(--ease-standard);
+}
+
+.pageStrip {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+  background: var(--bg-color);
+}
+
+.page {
+  flex: 0 0 100%;
+  min-width: 100%;
+  height: 100%;
+  scroll-snap-align: start;
+  overflow: hidden;
+}
+
+.downloadBody {
+  position: relative;
+  height: 100%;
+  overflow-y: auto;
+}
+
+.downloadGlow {
+  position: absolute;
+  inset: 12% auto auto 50%;
+  width: min(80vw, 860px);
+  height: min(80vw, 860px);
+  transform: translateX(-50%);
+  background: radial-gradient(circle, var(--accent-soft), var(--accent-soft) 35%, transparent 68%);
+  filter: blur(12px);
+  pointer-events: none;
+  opacity: 0.85;
+}
+
+.downloadLayout {
+  min-height: 100%;
+  max-width: 1180px;
+  margin: 0 auto;
+  display: grid;
+  align-items: center;
+  position: relative;
+  z-index: 1;
+}
+
+.folderSummary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-section);
+}
+
+.folderHeading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-width: 0;
+}
+
+.folderIconTile {
+  background: var(--accent-soft);
+  border-radius: var(--radius-5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--accent-border);
+  box-shadow: var(--shadow-md);
+  flex-shrink: 0;
+}
+
+.folderTitleBlock {
+  min-width: 0;
+  flex: 1;
+}
+
+.downloadEyebrow {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-2);
+  font-weight: var(--weight-bold);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.folderName {
+  font-size: var(--text-7);
+  font-weight: var(--weight-bold);
+  margin: var(--space-4) 0 0;
+  color: var(--text-primary);
+  word-break: break-all;
+  line-height: var(--leading-none);
+}
+
+.downloadLead {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-label);
+  line-height: var(--leading-loose);
+  max-width: 44rem;
+}
+
+.folderMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+.sizeBadge {
+  background: var(--accent-soft);
+  color: var(--accent-primary);
+  padding: var(--space-3) var(--space-5);
+  border-radius: var(--radius-2);
+  font-size: var(--text-2);
+  font-weight: var(--weight-semibold);
+}
+
+.dateBadge {
+  background: var(--surface-hover);
+  color: var(--text-muted);
+  padding: var(--space-3) var(--space-5);
+  border-radius: var(--radius-2);
+  font-size: var(--text-2);
+}
+
+.expiryBadge {
+  background: var(--surface-active);
+  color: var(--text-secondary);
+  padding: var(--space-3) var(--space-5);
+  border-radius: var(--radius-2);
+  font-size: var(--text-2);
+  font-weight: var(--weight-semibold);
+}
+
+.downloadActions {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: stretch;
+  gap: var(--space-5);
+}
+
+.downloadZipButton {
+  width: 100%;
+  font-size: var(--text-4);
+  font-weight: var(--weight-bold);
+  border-radius: var(--radius-4);
+  box-shadow: var(--shadow-md);
+}
+
+.downloadNote {
+  color: var(--text-muted);
+  font-size: var(--text-3);
+  line-height: var(--leading-loose);
+}
+
+.filesDropZone {
+  padding: var(--pad-section);
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  position: relative;
+}
+
+.toolbarActions {
+  display: flex;
+  gap: var(--space-4);
+  align-items: center;
+  flex-wrap: nowrap;
+}
+
+.selectionAction {
+  padding: var(--space-4);
+  border-radius: var(--radius-2);
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  background: var(--surface-hover);
+  white-space: nowrap;
+}
+
+.selectionActionLabel {
+  font-size: var(--text-3);
+  font-weight: var(--weight-semibold);
+}
+
+.dropOverlay {
+  position: absolute;
+  border: 2px dashed var(--accent-border);
+  border-radius: var(--radius-3);
+  background: var(--accent-soft);
+  color: var(--text-primary);
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 1px var(--border-color);
+}
+
+.dropMessage {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  font-weight: var(--weight-bold);
+}
+
+.filesPane {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.filesScroll {
+  flex: 1;
+  overflow-y: auto;
+}
+
+.fileNavigator {
+  min-height: 100%;
+  /* no-outline: focus target for the list's key handling, not a control the user aims at */
+  outline: none;
+  display: flex;
+  flex-direction: column;
+}
+
+.photosStage {
+  height: 100%;
+}

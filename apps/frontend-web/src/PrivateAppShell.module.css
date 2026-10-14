@@ -1,0 +1,11 @@
+.authScreen {
+  gap: var(--space-8);
+}
+
+.authTitle {
+  margin-bottom: var(--space-4);
+}
+
+.tabContent {
+  min-height: 0;
+}

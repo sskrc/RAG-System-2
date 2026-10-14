@@ -8,6 +8,7 @@ import { useUser } from './UserContext';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { useConfig } from '../contexts/ConfigContext';
+import styles from './Sidebar.module.css';
 
 interface SidebarProps {
     activeTab: string;
@@ -86,78 +87,51 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0 }}
                         onClick={() => setIsOpen(false)}
-                        style={{
-                            position: 'fixed',
-                            inset: 0,
-                            background: 'var(--overlay-scrim)',
-                            backdropFilter: 'blur(4px)',
-                            zIndex: 'var(--z-drawer-backdrop)'
-                        }}
+                        className={styles.backdrop}
                     />
                 )}
             </AnimatePresence>
 
             <div className={`glass sidebar-drawer ${isOpen ? 'open' : ''}`}>
-                <div style={{ marginBottom: 'var(--space-9)', padding: '0 var(--space-5)' }}>
-                    <h1 className="gradient-text" style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-bold)', letterSpacing: '-0.5px' }}>
+                <div className={styles.brand}>
+                    <h1 className={`gradient-text ${styles.instanceName}`}>
                         {instanceName}
                     </h1>
-                    <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-medium)', marginTop: 'var(--space-2)' }}>
+                    <p className={styles.instanceTagline}>
                         {instanceName.toUpperCase()} MANAGEMENT
                     </p>
                 </div>
 
-                <div ref={userMenuRef} style={{ padding: '0 var(--space-5)', marginBottom: 'var(--space-8)', position: 'relative' }}>
+                <div ref={userMenuRef} className={styles.userMenu}>
                     <button
                         type="button"
-                        className="glass"
+                        className={`glass ${styles.userMenuTrigger}`}
                         aria-haspopup="menu"
                         aria-expanded={userMenuOpen}
                         onClick={() => setUserMenuOpen(open => !open)}
-                        style={{
-                            width: '100%',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 'var(--space-4)',
-                            padding: 'var(--space-4)',
-                            borderRadius: 'var(--radius-3)',
-                            background: 'var(--surface-hover)',
-                            color: 'inherit',
-                            cursor: 'pointer',
-                            userSelect: 'none',
-                            textAlign: 'left',
-                        }}
                     >
-                        <div style={{
-                            width: '32px',
-                            height: '32px',
-                            borderRadius: 'var(--radius-2)',
+                        <div className={styles.avatar} style={{
                             // Decorative avatar gradients: the gold one is the admin marker and
                             // stays gold in both themes. The ordinary one runs between
                             // the two solid fills, which is what keeps the white glyph
                             // legible on it once the theme flips.
-                            background: user?.is_admin ? 'linear-gradient(135deg, #FFD700, #FFA500)' : 'linear-gradient(135deg, var(--accent-solid), var(--info-solid))',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            color: 'var(--text-on-accent)'
+                            background: user?.is_admin ? 'linear-gradient(135deg, #FFD700, #FFA500)' : 'linear-gradient(135deg, var(--accent-solid), var(--info-solid))'
                         }}>
                             {user?.is_admin ? <Crown size={16} /> : <UserIcon size={16} />}
                         </div>
-                        <div style={{ flex: 1, overflow: 'hidden' }}>
-                            <div className="ui-text-ellipsis" style={{ color: 'var(--text-primary)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)' }}>
+                        <div className={styles.userInfo}>
+                            <div className={`ui-text-ellipsis ${styles.username}`}>
                                 {user?.username}
                             </div>
-                            <div style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>
+                            <div className={styles.userUid}>
                                 UID: {user?.uid}
                             </div>
                         </div>
                         <ChevronDown
                             size={16}
+                            className={styles.userMenuChevron}
                             style={{
-                                color: 'var(--text-muted)',
-                                transform: userMenuOpen ? 'rotate(180deg)' : 'rotate(0deg)',
-                                transition: 'transform var(--duration-base) var(--ease-standard)'
+                                transform: userMenuOpen ? 'rotate(180deg)' : 'rotate(0deg)'
                             }}
                         />
                     </button>
@@ -169,40 +143,15 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                                 animate={{ opacity: 1, y: 0, scale: 1 }}
                                 exit={{ opacity: 0, y: -6, scale: 0.98 }}
                                 transition={{ duration: 0.16, ease: 'easeOut' }}
-                                style={{
-                                    position: 'absolute',
-                                    left: '12px',
-                                    right: '12px',
-                                    top: 'calc(100% + 8px)',
-                                    zIndex: 1100,
-                                    padding: 'var(--space-3)',
-                                    borderRadius: 'var(--radius-2)',
-                                    border: '1px solid var(--border-color)',
-                                    background: 'var(--panel-strong)',
-                                    backdropFilter: 'blur(16px)',
-                                    boxShadow: 'var(--shadow-md)'
-                                }}
+                                className={styles.userMenuPopover}
                             >
                                 <button
-                                    className="ui-danger-row"
+                                    className={`ui-danger-row ${styles.logoutButton}`}
                                     type="button"
                                     role="menuitem"
                                     onClick={() => {
                                         setUserMenuOpen(false);
                                         logout();
-                                    }}
-                                    style={{
-                                        width: '100%',
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        gap: 'var(--space-4)',
-                                        padding: 'var(--space-4) var(--space-5)',
-                                        border: 'none',
-                                        borderRadius: 'var(--radius-2)',
-                                        cursor: 'pointer',
-                                        fontSize: 'var(--text-3)',
-                                        fontWeight: 'var(--weight-semibold)',
-                                        textAlign: 'left'
                                     }}
                                 >
                                     <LogOut size={16} />
@@ -213,7 +162,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                     </AnimatePresence>
                 </div>
 
-                <nav style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
+                <nav className={styles.nav}>
                     <div>
                         {topMenuItems.map((item) => {
                             const Icon = item.icon;
@@ -230,20 +179,14 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                                     <Icon size={18} color={isActive ? 'var(--accent-primary)' : 'currentColor'} />
                                     <span>{item.label}</span>
                                     {isActive && (
-                                        <div style={{
-                                            marginLeft: 'auto',
-                                            width: '4px',
-                                            height: '4px',
-                                            borderRadius: 'var(--radius-1)',
-                                            background: 'var(--accent-primary)'
-                                        }} />
+                                        <div className={styles.activeDot} />
                                     )}
                                 </button>
                             );
                         })}
                     </div>
 
-                    <div style={{ marginTop: 'auto', paddingTop: 'var(--space-6)', borderTop: '1px solid var(--border-color)' }}>
+                    <div className={styles.bottomMenu}>
                         {bottomMenuItems.map((item) => {
                             const Icon = item.icon;
                             const isActive = activeTab === item.id;
@@ -259,13 +202,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                                     <Icon size={18} color={isActive ? 'var(--accent-primary)' : 'currentColor'} />
                                     <span>{item.label}</span>
                                     {isActive && (
-                                        <div style={{
-                                            marginLeft: 'auto',
-                                            width: '4px',
-                                            height: '4px',
-                                            borderRadius: 'var(--radius-1)',
-                                            background: 'var(--accent-primary)'
-                                        }} />
+                                        <div className={styles.activeDot} />
                                     )}
                                 </button>
                             );
@@ -273,10 +210,10 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                     </div>
                 </nav>
 
-                <div style={{ marginTop: 'auto', borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-6)' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', padding: 'var(--space-4) var(--space-5)', opacity: 0.6 }}>
+                <div className={styles.footer}>
+                    <div className={styles.versionRow}>
                         <Terminal size={14} />
-                        <span style={{ fontSize: 'var(--text-2)' }}>v0.1.0-alpha</span>
+                        <span className={styles.versionLabel}>v0.1.0-alpha</span>
                     </div>
                 </div>
             </div>

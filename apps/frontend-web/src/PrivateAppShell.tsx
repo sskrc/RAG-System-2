@@ -14,6 +14,7 @@ import { useFileUploadGlobal } from './contexts/FileUploadContext';
 import { ConfigProvider } from './contexts/ConfigProvider';
 import { useConfig, type ConfigLoadError } from './contexts/ConfigContext';
 import ErrorBoundary from './components/common/ErrorBoundary';
+import styles from './PrivateAppShell.module.css';
 
 const Dashboard = lazy(() => import('./components/Dashboard/Dashboard'));
 const FileExplorer = lazy(() => import('./components/FileExplorer/FileExplorer'));
@@ -214,8 +215,8 @@ const AppContent = () => {
 
   if (!isAuthenticated) {
     return (
-      <div className="flex w-full flex-col items-center justify-center h-full text-center" style={{ gap: 'var(--space-8)' }}>
-        <h1 className="text-primary app-auth-title" style={{ marginBottom: 'var(--space-4)' }}>{config?.instance_name?.trim() || 'RAG-System'}</h1>
+      <div className={`flex w-full flex-col items-center justify-center h-full text-center ${styles.authScreen}`}>
+        <h1 className={`text-primary app-auth-title ${styles.authTitle}`}>{config?.instance_name?.trim() || 'RAG-System'}</h1>
         <p className="text-muted app-auth-subtitle">
           {t('app.authenticating')}
         </p>
@@ -254,7 +255,7 @@ const AppContent = () => {
         isOpen={isSidebarOpen}
         setIsOpen={setIsSidebarOpen}
       />
-      <main className="flex-1 flex flex-col overflow-hidden app-main" style={{ minHeight: 0 }}>
+      <main className={`flex-1 flex flex-col overflow-hidden app-main ${styles.tabContent}`}>
         <ErrorBoundary label={`tab:${activeTab}`} resetKey={activeTab}>
           <Suspense fallback={<div className="ui-loading-note">{t('common.loading')}</div>}>
             {renderContent()}

@@ -59,7 +59,7 @@
 | 6 | チャット (`AIChat/`) | 5 ファイル | ✅ 2026-10-13 |
 | 7 | エクスプローラ本体 (`FileExplorer/` のビューア以外: `Sidebar/`・`Modals/`・`Components/`・`MediaInfoSheet`・`FullPreviewOverlay` など) | 29 ファイル | ✅ 2026-10-13 |
 | 8 | ビューア (`FileExplorer/Viewers/`) | 約 70 ファイル | |
-| 9 | 残り (`common/`・`shortcuts/`・`Markdown/`・アプリの枠など) | 約 20 ファイル | |
+| 9 | 残り (`common/`・`shortcuts/`・共有ページ・アプリの枠など) | 10 ファイル | ✅ 2026-10-14 |
 | 10 | 文字列 2 つの三項 (477) を状態のクラスに | 約 100 ファイル | |
 | 11 | 道具が扱わないもの: 部品への `style` (17)、展開のある要素 (5)、`style={x}` (116)、`motion.*` の残り、重なりで残した宣言 (58) | 手作業 | |
 | 12 | 部品の `<style>{…}</style>` (4) を CSS ファイルへ | 4 ファイル | |
@@ -176,6 +176,19 @@
   - プレビューのメディア情報・OCR
   - スマホの複数選択・並べ替え・詳細・スワイプ・ドラッグ
 - 撮影の台本を作る途中で、`Sidebar/SidebarPreview.tsx` がどこからも読まれていないことを確かめた (前から分かっていたこと)。サイドバーの外の `PublishSection` も、公開のモーダルからしか描かれない。
+
+### 段 9. 残り (共有ページ・アプリの枠・共通の部品)
+
+**✅ 2026-10-14**。
+
+- 移したのは SharedView・Sidebar・SetupWizard・BackendOffline・JobMonitoringWidget・PrivateAppShell・ShortcutHelp・ConfirmDialog・ErrorBoundary・NestedModalShell。161 要素・715 宣言を 151 クラスにした。名前の例: `passwordCard`・`pageTab`・`selectionAction`・`userMenuPopover`・`offlineCard`。
+- 理由の注記 (`// no-outline:`) が `style` 属性の 1 行上に書かれていた所は、道具が CSS に運ばない。宣言の直前のコメントだけを運ぶからである。SharedView の 1 か所は手で CSS の宣言の上に移した (段 8 の PcapPreview の `off-scale:` も同じ)。
+- `verify.cjs` の差は 0 だった。`pnpm test`・`tsc`・`eslint` も通った。
+- 実画面は 16 画面で比べた (`snap/mocks/misc.mjs`)。比べた状態は次のとおり。どれも 2 テーマで差は 0 だった。
+  - 共有ページの読み込み中・エラー・パスワード・画像 1 枚・フォルダ・ファイル一覧・プレビュー・スマホ 2 種
+  - 削除の確認、ジョブの小窓の開いた状態と閉じた状態、ショートカットの一覧
+  - バックエンド停止の画面と再試行中、エラーの受け止め画面
+- サイドバー・初回設定・アプリの枠・入れ子のモーダルの殻は、ほかの段の画面にも出ていて、そこでも差は 0 だった。
 
 ### 段 3 以降の 1 段の手順
 

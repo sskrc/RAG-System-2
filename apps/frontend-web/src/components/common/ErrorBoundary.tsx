@@ -1,6 +1,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, RotateCcw } from 'lucide-react';
+import styles from './ErrorBoundary.module.css';
 
 /**
  * Generic error boundary.
@@ -53,23 +54,21 @@ const DefaultFallback: React.FC<FallbackProps> = ({ error, onRetry, staleBundle,
             className="status-pane status-pane--stacked status-pane--padded" style={{ minHeight: compact ? '120px' : '240px' }}
         >
             <AlertTriangle size={compact ? 28 : 40} color="var(--warning)" />
-            <div style={{ color: 'var(--text-primary)', fontWeight: 'var(--weight-semibold)' }}>{heading}</div>
-            <div style={{ fontSize: 'var(--text-3)', maxWidth: '440px', lineHeight: 'var(--leading-normal)' }}>{body}</div>
-            <div style={{ display: 'flex', gap: 'var(--space-4)', flexWrap: 'wrap', justifyContent: 'center' }}>
+            <div className={styles.heading}>{heading}</div>
+            <div className={styles.message}>{body}</div>
+            <div className={styles.actions}>
                 {staleBundle ? (
                     <button
-                        className="glass"
+                        className={`glass ${styles.reloadButton}`}
                         onClick={() => window.location.reload()}
-                        style={{ padding: 'var(--space-4) var(--space-5)', borderRadius: 'var(--radius-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}
                     >
                         <RotateCcw size={14} />
                         {t('errors.boundary.reload')}
                     </button>
                 ) : (
                     <button
-                        className="glass"
+                        className={`glass ${styles.retryButton}`}
                         onClick={onRetry}
-                        style={{ padding: 'var(--space-4) var(--space-5)', borderRadius: 'var(--radius-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}
                     >
                         <RotateCcw size={14} />
                         {t('errors.boundary.retry')}
@@ -77,9 +76,8 @@ const DefaultFallback: React.FC<FallbackProps> = ({ error, onRetry, staleBundle,
                 )}
                 {error?.message && (
                     <button
-                        className="glass"
+                        className={`glass ${styles.detailsToggle}`}
                         onClick={() => setDetailsOpen((v) => !v)}
-                        style={{ padding: 'var(--space-4) var(--space-5)', borderRadius: 'var(--radius-2)', cursor: 'pointer' }}
                     >
                         {detailsOpen ? t('errors.boundary.hideDetails') : t('errors.boundary.showDetails')}
                     </button>
@@ -87,20 +85,7 @@ const DefaultFallback: React.FC<FallbackProps> = ({ error, onRetry, staleBundle,
             </div>
             {detailsOpen && error?.message && (
                 <pre
-                    style={{
-                        maxWidth: '100%',
-                        maxHeight: '180px',
-                        overflow: 'auto',
-                        textAlign: 'left',
-                        fontSize: 'var(--text-2)',
-                        padding: 'var(--space-4)',
-                        borderRadius: 'var(--radius-2)',
-                        /* A sunken well, not --code-bg: this pane is app
-                           chrome, and --code-bg is the ground the code
-                           viewers paint their own syntax palette on. */
-                        background: 'var(--bar-sunken)',
-                        border: '1px solid var(--border-color)'
-                    }}
+                    className={styles.errorDetails}
                 >
                     {error.message}
                 </pre>

@@ -1,0 +1,82 @@
+.summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.summaryText {
+  display: flex;
+  flex-direction: column;
+}
+
+.summaryTitle {
+  font-size: var(--text-3);
+  font-weight: var(--weight-semibold);
+}
+
+.summaryFailed {
+  font-size: var(--text-2);
+  color: var(--warning);
+}
+
+.expandedPanel {
+  overflow: hidden;
+}
+
+.jobInfo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  overflow: hidden;
+  flex: 1;
+  min-width: 0;
+}
+
+.jobNameRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  overflow: hidden;
+}
+
+.upscaleDetail {
+  padding-left: var(--space-7);
+  color: var(--text-secondary);
+  font-size: var(--text-2);
+  line-height: var(--leading-tight);
+}
+
+.failureReason {
+  padding-left: var(--space-7);
+  color: var(--danger);
+  font-size: var(--text-2);
+  line-height: var(--leading-tight);
+}
+
+.jobStatus {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin-left: var(--space-5);
+}
+
+.cancelledLabel {
+  font-size: var(--text-1);
+  color: var(--text-muted);
+}
+
+.progressPercent {
+  color: var(--text-secondary);
+  min-width: 30px;
+  text-align: right;
+}
+
+.footerActions {
+  display: flex;
+  gap: var(--space-4);
+  width: 100%;
+}
+
+.footerAction {
+  flex: 1;
+}

@@ -1,6 +1,4 @@
 {
-  "PrivateAppShell.tsx": 3,
-  "components/BackendOffline.tsx": 49,
   "components/FileExplorer/Viewers/ArchiveViewer.tsx": 72,
   "components/FileExplorer/Viewers/Audio/AudioAnalysisPlayer.tsx": 128,
   "components/FileExplorer/Viewers/Audio/MidiDAWPlayer.tsx": 450,
@@ -94,13 +92,5 @@
   "components/FileExplorer/Viewers/Specialized/X3dPreview.tsx": 2,
   "components/FileExplorer/Viewers/Specialized/XschemPreview.tsx": 34,
   "components/FileExplorer/Viewers/Video/MpegtsPlayer.tsx": 7,
-  "components/FileExplorer/Viewers/Video/VideoPlayer.tsx": 112,
-  "components/JobMonitoringWidget.tsx": 42,
-  "components/SetupWizard.tsx": 57,
-  "components/Sidebar.tsx": 91,
-  "components/common/ConfirmDialog.tsx": 24,
-  "components/common/ErrorBoundary.tsx": 33,
-  "components/common/NestedModalShell.tsx": 24,
-  "pages/SharedView.tsx": 327,
-  "shortcuts/ShortcutHelp.tsx": 65
+  "components/FileExplorer/Viewers/Video/VideoPlayer.tsx": 112
 }

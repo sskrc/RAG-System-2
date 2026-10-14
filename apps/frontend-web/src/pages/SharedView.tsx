@@ -13,6 +13,7 @@ import RenameModal from '../components/FileExplorer/Modals/RenameModal';
 import { useFileNavigatorSelection } from '../components/FileExplorer/utils/fileNavigator';
 import type { Inode } from '../types';
 import { BREAKPOINT } from '../theme/breakpoints';
+import styles from './SharedView.module.css';
 
 const FullPreviewOverlay = React.lazy(() => import('../components/FileExplorer/FullPreviewOverlay'));
 const PhotoExplorer = React.lazy(() => import('../components/Photos/PhotoExplorer'));
@@ -678,35 +679,10 @@ const SharedView: React.FC = () => {
 
     if (loading && !info) {
         return (
-            <div style={{
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'center',
-                height: 'var(--app-viewport-height)',
-                width: '100vw',
-                background: 'var(--bg-color)',
-                color: 'var(--text-primary)'
-            }}>
-                <div style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    gap: 'var(--space-8)',
-                    padding: 'var(--space-10)',
-                    borderRadius: 'var(--radius-5)',
-                    background: 'var(--surface-color)',
-                    backdropFilter: 'var(--glass-blur)',
-                    border: '1px solid var(--border-color)',
-                    boxShadow: 'var(--shadow-lg)'
-                }}>
-                    <Loader2 className="animate-spin" size={48} style={{ color: 'var(--accent-primary)' }} />
-                    <div style={{
-                        fontSize: 'var(--text-5)',
-                        fontWeight: 'var(--weight-medium)',
-                        color: 'var(--text-primary)',
-                        letterSpacing: '0.5px'
-                    }}>
+            <div className={styles.loadingScreen}>
+                <div className={styles.loadingCard}>
+                    <Loader2 className={`animate-spin ${styles.loadingSpinner}`} size={48} />
+                    <div className={styles.loadingText}>
                         {t('shared.loading')}
                     </div>
                 </div>
@@ -717,14 +693,14 @@ const SharedView: React.FC = () => {
     if (error) {
         const text = getUiText(t);
         return (
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: 'var(--app-viewport-height)', width: '100vw', background: 'var(--bg-color)', color: 'var(--text-primary)', padding: 'var(--space-8)' }}>
-                <div className="glass" style={{ padding: 'var(--space-12) var(--space-10)', borderRadius: 'var(--radius-5)', maxWidth: '500px', width: '100%', textAlign: 'center', border: '1px solid var(--danger-border)', boxShadow: 'var(--shadow-lg)' }}>
-                    <div style={{ width: '80px', height: '80px', borderRadius: '50%', background: 'var(--danger-soft)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto var(--space-8)' }}>
-                        <AlertCircle size={40} style={{ color: 'var(--danger)' }} />
+            <div className={styles.errorScreen}>
+                <div className={`glass ${styles.errorCard}`}>
+                    <div className={styles.errorIconBadge}>
+                        <AlertCircle size={40} className={styles.errorIcon} />
                     </div>
-                    <h1 style={{ fontSize: 'var(--text-7)', fontWeight: 'var(--weight-bold)', marginBottom: 'var(--space-6)', color: 'var(--danger)' }}>{text.error.title}</h1>
-                    <p style={{ color: 'var(--text-primary)', fontSize: 'var(--text-4)', lineHeight: 'var(--leading-normal)', marginBottom: 'var(--space-4)' }}>{text.error.subtitle}</p>
-                    <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>{error}</p>
+                    <h1 className={styles.errorTitle}>{text.error.title}</h1>
+                    <p className={styles.errorSubtitle}>{text.error.subtitle}</p>
+                    <p className={styles.errorDetail}>{error}</p>
                 </div>
             </div>
         );
@@ -734,75 +710,42 @@ const SharedView: React.FC = () => {
         const text = getUiText(t).password;
         return (
             <div
-                style={{
-                    position: 'fixed',
-                    inset: 0,
-                    margin: 0,
-                    width: '100vw',
-                    height: 'var(--app-viewport-height)',
-                    background: 'var(--bg-color)',
-                    color: 'var(--text-primary)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    padding: 'var(--space-5)',
-                    boxSizing: 'border-box',
-                    zIndex: 'var(--z-overlay-backdrop)'
-                }}
+                className={styles.passwordScreen}
             >
                 <motion.div
                     initial={{ opacity: 0, y: 20 }}
                     animate={{ opacity: 1, y: 0 }}
-                    style={{
-                        width: 'min(92vw, 420px)',
-                        background: 'var(--surface-hover)',
-                        border: '1px solid var(--border-color)',
-                        borderRadius: 'var(--radius-3)',
-                        padding: 'var(--space-6)'
-                    }}
+                    className={styles.passwordCard}
                 >
-                    <div style={{ fontSize: 'var(--text-4)', fontWeight: 'var(--weight-bold)', marginBottom: 'var(--space-4)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
+                    <div className={styles.passwordTitle}>
                         <Lock size={16} />
                         {text.title}
                     </div>
-                    <div style={{ color: 'var(--text-secondary)', fontSize: 'var(--text-2)', marginBottom: 'var(--space-5)' }}>
+                    <div className={styles.passwordSubtitle}>
                         {text.subtitle}
                     </div>
-                    <form onSubmit={handleVerify} style={{ display: 'flex', gap: 'var(--space-4)' }}>
+                    <form onSubmit={handleVerify} className={styles.passwordForm}>
                         <input
                             type="password"
                             value={password}
                             onChange={(e) => setPassword(e.target.value)}
                             placeholder={text.placeholder}
-                            style={{
-                                flex: 1,
-                                background: 'var(--bg-inset)',
-                                color: 'var(--text-primary)',
-                                border: '1px solid var(--border-strong)',
-                                borderRadius: 'var(--radius-2)',
-                                padding: 'var(--space-4)',
-                                fontSize: 'var(--text-3)'
-                            }}
+                            className={styles.passwordInput}
                             autoFocus
                         />
                         <button
                             type="submit"
                             disabled={verifying}
+                            className={styles.unlockButton}
                             style={{
-                                background: 'var(--accent-solid)',
-                                color: 'var(--on-solid)',
-                                border: 'none',
-                                borderRadius: 'var(--radius-2)',
-                                padding: 'var(--space-4) var(--space-5)',
                                 cursor: verifying ? 'default' : 'pointer',
-                                fontSize: 'var(--text-3)',
                                 opacity: verifying ? 0.8 : 1
                             }}
                         >
                             {verifying ? text.verifying : text.unlock}
                         </button>
                     </form>
-                    <div style={{ marginTop: 'var(--space-4)', color: 'var(--danger)', fontSize: 'var(--text-2)', minHeight: '16px' }}>
+                    <div className={styles.verifyError}>
                         {verifyError}
                     </div>
                 </motion.div>
@@ -821,7 +764,7 @@ const SharedView: React.FC = () => {
     // download button; there is no other page for it to fall back to.
     if (sharedFile) {
         return (
-            <div style={{ height: 'var(--app-viewport-height)', width: '100%', background: 'var(--bg-color)' }}>
+            <div className={styles.sharedFileScreen}>
                 <React.Suspense fallback={<div className="ui-loading-note">{t('common.loading')}</div>}>
                     <FullPreviewOverlay
                         file={sharedFile}
@@ -839,34 +782,16 @@ const SharedView: React.FC = () => {
 
     if (info?.is_dir) {
         return (
-            <div style={{
-                height: 'var(--app-viewport-height)',
-                width: '100%',
-                background: 'var(--bg-color)',
-                color: 'var(--text-primary)',
-                display: 'flex',
-                flexDirection: 'column',
-                overflow: 'hidden'
-            }}>
-                <header className="shared-header"
-                    style={{
-                        flexShrink: 0,
-                        borderBottom: '1px solid var(--border-color)',
-                        background: 'var(--panel-bg)',
-                        backdropFilter: 'blur(18px)',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 'var(--space-5)',
-                        zIndex: 20
-                    }}
+            <div className={styles.folderScreen}>
+                <header className={`shared-header ${styles.portalHeader}`}
                 >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', minWidth: 0 }}>
-                        <Share2 color="var(--accent-primary)" size={18} strokeWidth={2.2} style={{ flexShrink: 0 }} />
-                        <div style={{ minWidth: 0 }}>
-                            <h1 className="ui-text-ellipsis" style={{ fontSize: 'var(--text-title)', fontWeight: 'var(--weight-bold)', margin: 0, letterSpacing: '-0.5px', color: 'var(--text-primary)' }}>
+                    <div className={styles.portalBrand}>
+                        <Share2 color="var(--accent-primary)" size={18} strokeWidth={2.2} className={styles.portalIcon} />
+                        <div className={styles.portalHeading}>
+                            <h1 className={`ui-text-ellipsis ${styles.instanceName}`}>
                                 {instanceName}
                             </h1>
-                            <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-1)', fontWeight: 'var(--weight-semibold)', margin: 0, letterSpacing: '1px', textTransform: 'uppercase' }}>
+                            <p className={styles.portalTagline}>
                                 {t('shared.securePortal')}
                             </p>
                         </div>
@@ -875,39 +800,23 @@ const SharedView: React.FC = () => {
                     <div
                         role="tablist"
                         aria-label={instanceName}
-                        style={{
-                            display: 'flex',
-                            alignItems: 'stretch',
-                            gap: 'var(--space-3)',
-                            overflowX: 'auto',
-                            scrollbarWidth: 'none',
-                            minWidth: 0,
-                            paddingBottom: 'var(--space-4)',
-                            borderBottom: '1px solid var(--border-color)'
-                        }}
+                        className={styles.pageTabs}
                     >
                         {sharedPages.map((page, index) => {
                             const isActive = activePage === index;
                             return (
-                                <button className="shared-tab"
+                                <button className={`shared-tab ${styles.pageTab}`}
                                     key={page.key}
                                     onClick={() => navigateToPage(index)}
                                     aria-selected={isActive}
                                     role="tab"
                                     style={{
-                                        appearance: 'none',
                                         border: 'none',
                                         borderBottom: `2px solid ${isActive ? 'var(--accent-primary)' : 'transparent'}`,
                                         borderTopLeftRadius: 'var(--radius-3)',
                                         borderTopRightRadius: 'var(--radius-3)',
                                         background: isActive ? 'var(--accent-soft)' : 'transparent',
-                                        color: isActive ? 'var(--text-primary)' : 'var(--text-muted)',
-                                        fontSize: 'var(--text-3)',
-                                        fontWeight: 'var(--weight-bold)',
-                                        whiteSpace: 'nowrap',
-                                        flexShrink: 0,
-                                        cursor: 'pointer',
-                                        transition: 'background var(--duration-base) var(--ease-standard), color var(--duration-base) var(--ease-standard), border-color var(--duration-base) var(--ease-standard), transform var(--duration-base) var(--ease-standard)'
+                                        color: isActive ? 'var(--text-primary)' : 'var(--text-muted)'
                                     }}
                                 >
                                     {page.label}
@@ -919,87 +828,52 @@ const SharedView: React.FC = () => {
 
                 <div
                     ref={pageStripRef}
-                    className="shared-pager-scroll"
-                    style={{
-                        flex: 1,
-                        minHeight: 0,
-                        display: 'flex',
-                        overflowX: 'auto',
-                        overflowY: 'hidden',
-                        scrollSnapType: 'x mandatory',
-                        WebkitOverflowScrolling: 'touch',
-                        background: 'var(--bg-color)'
-                    }}
+                    className={`shared-pager-scroll ${styles.pageStrip}`}
                 >
                     <section
-                        style={{
-                            flex: '0 0 100%',
-                            minWidth: '100%',
-                            height: '100%',
-                            scrollSnapAlign: 'start',
-                            overflow: 'hidden'
-                        }}
+                        className={styles.page}
                     >
-                        <div className="shared-body" style={{ position: 'relative', height: '100%', overflowY: 'auto' }}>
+                        <div className={`shared-body ${styles.downloadBody}`}>
                             <div
                                 aria-hidden="true"
-                                style={{
-                                    position: 'absolute',
-                                    inset: '12% auto auto 50%',
-                                    width: 'min(80vw, 860px)',
-                                    height: 'min(80vw, 860px)',
-                                    transform: 'translateX(-50%)',
-                                    background: 'radial-gradient(circle, var(--accent-soft), var(--accent-soft) 35%, transparent 68%)',
-                                    filter: 'blur(12px)',
-                                    pointerEvents: 'none',
-                                    opacity: 0.85
-                                }}
+                                className={styles.downloadGlow}
                             />
-                            <motion.div className="shared-folder-layout"
+                            <motion.div className={`shared-folder-layout ${styles.downloadLayout}`}
                                 initial={{ opacity: 0, y: 12 }}
                                 animate={{ opacity: 1, y: 0 }}
-                                style={{
-                                    minHeight: '100%',
-                                    maxWidth: '1180px',
-                                    margin: '0 auto',
-                                    display: 'grid',
-                                    alignItems: 'center',
-                                    position: 'relative',
-                                    zIndex: 1
-                                }}
                             >
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--gap-section)' }}>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-6)', minWidth: 0 }}>
-                                        <div className="shared-folder-icon" style={{ background: 'var(--accent-soft)', borderRadius: 'var(--radius-5)', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid var(--accent-border)', boxShadow: 'var(--shadow-md)', flexShrink: 0 }}>
+                                <div className={styles.folderSummary}>
+                                    <div className={styles.folderHeading}>
+                                        <div className={`shared-folder-icon ${styles.folderIconTile}`}>
                                             <Folder size={isMobile ? 30 : 38} color="var(--accent-primary)" strokeWidth={1.5} />
                                         </div>
-                                        <div style={{ minWidth: 0, flex: 1 }}>
-                                            <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)', letterSpacing: '0.12em', textTransform: 'uppercase' }}>
+                                        <div className={styles.folderTitleBlock}>
+                                            <p className={styles.downloadEyebrow}>
                                                 {ui.pages.download}
                                             </p>
-                                            <h2 style={{ fontSize: 'var(--text-7)', fontWeight: 'var(--weight-bold)', margin: 'var(--space-4) 0 0', color: 'var(--text-primary)', wordBreak: 'break-all', lineHeight: 'var(--leading-none)' }}>
+                                            <h2 className={styles.folderName}>
                                                 {info?.name}
                                             </h2>
                                         </div>
                                     </div>
 
-                                    <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: 'var(--text-label)', lineHeight: 'var(--leading-loose)', maxWidth: '44rem' }}>
+                                    <p className={styles.downloadLead}>
                                         {t('shared.download.lead')}
                                     </p>
 
-                                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-4)' }}>
-                                        <span style={{ background: 'var(--accent-soft)', color: 'var(--accent-primary)', padding: 'var(--space-3) var(--space-5)', borderRadius: 'var(--radius-2)', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)' }}>
+                                    <div className={styles.folderMeta}>
+                                        <span className={styles.sizeBadge}>
                                             {formatSize(info?.size || 0)}
                                         </span>
                                         {info?.mtime && (
-                                            <span style={{ background: 'var(--surface-hover)', color: 'var(--text-muted)', padding: 'var(--space-3) var(--space-5)', borderRadius: 'var(--radius-2)', fontSize: 'var(--text-2)' }}>
+                                            <span className={styles.dateBadge}>
                                                 {new Date(info.mtime * 1000).toLocaleDateString()}
                                             </span>
                                         )}
                                         {info?.expires_at && (
                                             <span
                                                 title={new Date(info.expires_at * 1000).toLocaleString()}
-                                                style={{ background: 'var(--surface-active)', color: 'var(--text-secondary)', padding: 'var(--space-3) var(--space-5)', borderRadius: 'var(--radius-2)', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)' }}
+                                                className={styles.expiryBadge}
                                             >
                                                 {t('shared.expires')}: {new Date(info.expires_at * 1000).toLocaleDateString([], { month: 'short', day: 'numeric' })}
                                             </span>
@@ -1007,17 +881,16 @@ const SharedView: React.FC = () => {
                                     </div>
                                 </div>
 
-                                <div className="shared-download-block" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'stretch', gap: 'var(--space-5)', }}>
+                                <div className={`shared-download-block ${styles.downloadActions}`}>
                                     <button
                                         onClick={handleDownload}
-                                        className="ui-primary-action shared-download-button"
-                                        style={{ width: '100%', fontSize: 'var(--text-4)', fontWeight: 'var(--weight-bold)', borderRadius: 'var(--radius-4)', boxShadow: 'var(--shadow-md)' }}
+                                        className={`ui-primary-action shared-download-button ${styles.downloadZipButton}`}
                                     >
                                         <Download size={18} />
                                         {ui.actions.downloadZip}
                                     </button>
 
-                                    <div className="shared-download-note" style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)', lineHeight: 'var(--leading-loose)' }}>
+                                    <div className={`shared-download-note ${styles.downloadNote}`}>
                                         {canUsePhotoMode ? t('shared.download.noteWithPhotos') : t('shared.download.note')}
                                     </div>
                                 </div>
@@ -1026,20 +899,14 @@ const SharedView: React.FC = () => {
                     </section>
 
                     <section
-                        style={{
-                            flex: '0 0 100%',
-                            minWidth: '100%',
-                            height: '100%',
-                            scrollSnapAlign: 'start',
-                            overflow: 'hidden'
-                        }}
+                        className={styles.page}
                     >
                         <div
                             onDragEnter={handleUploadDragEnter}
                             onDragOver={handleUploadDragOver}
                             onDragLeave={handleUploadDragLeave}
                             onDrop={handleUploadDrop}
-                            style={{ padding: 'var(--pad-section)', height: '100%', display: 'flex', flexDirection: 'column', gap: 'var(--space-6)', position: 'relative' }}
+                            className={styles.filesDropZone}
                         >
                             <ExplorerToolbar
                                 onBack={() => {
@@ -1056,28 +923,21 @@ const SharedView: React.FC = () => {
                                 viewMode={viewMode}
                                 onViewModeChange={setViewMode}
                                 toolbarActions={
-                                    <div style={{ display: 'flex', gap: 'var(--space-4)', alignItems: 'center', flexWrap: 'nowrap' }}>
+                                    <div className={styles.toolbarActions}>
                                         <button
                                             onClick={() => void handleDownloadSelected()}
                                             disabled={selectedFiles.length === 0}
-                                            className="glass"
+                                            className={`glass ${styles.selectionAction}`}
                                             title={ui.actions.downloadSelected}
                                             style={{
-                                                padding: 'var(--space-4)',
-                                                borderRadius: 'var(--radius-2)',
                                                 color: selectedFiles.length > 0 ? 'var(--text-primary)' : 'var(--text-muted)',
                                                 cursor: selectedFiles.length > 0 ? 'pointer' : 'not-allowed',
-                                                display: 'flex',
-                                                alignItems: 'center',
-                                                gap: 'var(--space-4)',
-                                                background: 'var(--surface-hover)',
                                                 opacity: selectedFiles.length > 0 ? 1 : 0.55,
-                                                whiteSpace: 'nowrap',
                                             }}
                                         >
                                             <Download size={16} />
                                             {!isMobile && (
-                                                <span style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)' }}>
+                                                <span className={styles.selectionActionLabel}>
                                                     {selectedFiles.length > 0
                                                         ? `${ui.actions.downloadSelected} (${selectedFiles.length})`
                                                         : ui.actions.downloadSelected}
@@ -1090,47 +950,33 @@ const SharedView: React.FC = () => {
                                                 <button
                                                     onClick={() => void handleRenameSelected()}
                                                     disabled={writeBusy || selectedFiles.length !== 1}
-                                                    className="glass"
+                                                    className={`glass ${styles.selectionAction}`}
                                                     title={ui.actions.rename}
                                                     style={{
-                                                        padding: 'var(--space-4)',
-                                                        borderRadius: 'var(--radius-2)',
                                                         color: selectedFiles.length === 1 ? 'var(--text-primary)' : 'var(--text-muted)',
                                                         cursor: selectedFiles.length === 1 ? 'pointer' : 'not-allowed',
-                                                        display: 'flex',
-                                                        alignItems: 'center',
-                                                        gap: 'var(--space-4)',
-                                                        background: 'var(--surface-hover)',
                                                         opacity: selectedFiles.length === 1 ? 1 : 0.55,
-                                                        whiteSpace: 'nowrap',
                                                     }}
                                                 >
                                                     <Pencil size={16} />
                                                     {!isMobile && (
-                                                        <span style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)' }}>{ui.actions.rename}</span>
+                                                        <span className={styles.selectionActionLabel}>{ui.actions.rename}</span>
                                                     )}
                                                 </button>
                                                 <button
                                                     onClick={() => handleDeleteSelected()}
                                                     disabled={writeBusy || selectedFiles.length === 0}
-                                                    className="glass"
+                                                    className={`glass ${styles.selectionAction}`}
                                                     title={ui.actions.delete}
                                                     style={{
-                                                        padding: 'var(--space-4)',
-                                                        borderRadius: 'var(--radius-2)',
                                                         color: selectedFiles.length > 0 ? 'var(--text-primary)' : 'var(--text-muted)',
                                                         cursor: selectedFiles.length > 0 ? 'pointer' : 'not-allowed',
-                                                        display: 'flex',
-                                                        alignItems: 'center',
-                                                        gap: 'var(--space-4)',
-                                                        background: 'var(--surface-hover)',
                                                         opacity: selectedFiles.length > 0 ? 1 : 0.55,
-                                                        whiteSpace: 'nowrap',
                                                     }}
                                                 >
                                                     <Trash2 size={16} />
                                                     {!isMobile && (
-                                                        <span style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)' }}>{ui.actions.delete}</span>
+                                                        <span className={styles.selectionActionLabel}>{ui.actions.delete}</span>
                                                     )}
                                                 </button>
                                             </>
@@ -1147,37 +993,23 @@ const SharedView: React.FC = () => {
                             />
 
                             {dragUploadActive && (
-                                <div className="shared-drop-overlay"
-                                    style={{
-                                        position: 'absolute',
-                                        border: '2px dashed var(--accent-border)',
-                                        borderRadius: 'var(--radius-3)',
-                                        background: 'var(--accent-soft)',
-                                        color: 'var(--text-primary)',
-                                        zIndex: 20,
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        justifyContent: 'center',
-                                        pointerEvents: 'none',
-                                        boxShadow: 'inset 0 0 0 1px var(--border-color)',
-                                    }}
+                                <div className={`shared-drop-overlay ${styles.dropOverlay}`}
                                 >
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)', fontWeight: 'var(--weight-bold)' }}>
+                                    <div className={styles.dropMessage}>
                                         <UploadCloud size={24} />
                                         {ui.actions.dropToUpload}
                                     </div>
                                 </div>
                             )}
 
-                            <div style={{ flex: 1, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
-                                <div style={{ flex: 1, overflowY: 'auto' }}>
+                            <div className={styles.filesPane}>
+                                <div className={styles.filesScroll}>
                                     <div
                                         ref={fileNavigatorRef}
                                         tabIndex={0}
                                         onMouseDownCapture={handleFileNavigatorMouseDownCapture}
                                         onKeyDown={handleFileNavigatorKeyDown}
-                                        // no-outline: focus target for the list's key handling, not a control the user aims at
-                                        style={{ minHeight: '100%', outline: 'none', display: 'flex', flexDirection: 'column' }}
+                                        className={styles.fileNavigator}
                                     >
                                         {viewMode === 'list' ? (
                                             <FileList
@@ -1224,15 +1056,9 @@ const SharedView: React.FC = () => {
 
                     {canUsePhotoMode && (
                         <section
-                            style={{
-                                flex: '0 0 100%',
-                                minWidth: '100%',
-                                height: '100%',
-                                scrollSnapAlign: 'start',
-                                overflow: 'hidden'
-                            }}
+                            className={styles.page}
                         >
-                            <div className="vw-stage" style={{ height: '100%' }}>
+                            <div className={`vw-stage ${styles.photosStage}`}>
                                 <React.Suspense fallback={<div className="ui-loading-note">{t('common.loading')}</div>}>
                                     <PhotoExplorer
                                         apiBase={api.public(`shares/${token}/photos`)}

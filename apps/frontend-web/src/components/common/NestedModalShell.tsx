@@ -5,6 +5,7 @@ import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useViewportMetrics } from '../../hooks/useViewportMetrics';
 import { BREAKPOINT } from '../../theme/breakpoints';
+import styles from './NestedModalShell.module.css';
 
 /**
  * The shared shell for dialogs that open *on top of* another overlay: a portal
@@ -86,19 +87,12 @@ const NestedModalShell: React.FC<NestedModalShellProps> = ({
     return createPortal(
         <AnimatePresence>
             {isOpen && (
-                <div style={{
-                    position: 'fixed',
+                <div className={styles.viewportLayer} style={{
                     top: viewport.offsetTop,
                     left: viewport.offsetLeft,
                     width: viewport.width,
                     height: viewport.height,
-                    zIndex: 'var(--z-overlay-backdrop)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
                     padding: `${overlayPadding}px`,
-                    boxSizing: 'border-box',
-                    overflow: 'hidden',
                 }}>
                     <motion.div
                         className="modal-backdrop modal-backdrop--nested"
@@ -127,40 +121,24 @@ const NestedModalShell: React.FC<NestedModalShellProps> = ({
                             ...contentStyle,
                         }}
                     >
-                        <div style={{
-                            display: 'flex',
+                        <div className={styles.header} style={{
                             alignItems: subtitle ? 'flex-start' : 'center',
-                            justifyContent: 'space-between',
-                            gap: 'var(--space-6)',
-                            flexShrink: 0,
                         }}>
-                            <div style={{
-                                display: 'flex',
+                            <div className={styles.titleRow} style={{
                                 alignItems: subtitle ? 'flex-start' : 'center',
-                                gap: 'var(--space-5)',
-                                minWidth: 0,
                             }}>
                                 {icon && (
-                                    <div style={{
+                                    <div className={styles.iconBadge} style={{
                                         width: `${badgeSize}px`,
                                         height: `${badgeSize}px`,
                                         borderRadius: emphasis === 'large' ? 'var(--radius-3)' : 'var(--radius-2)',
-                                        background: 'var(--accent-soft)',
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        justifyContent: 'center',
-                                        color: 'var(--accent-primary)',
-                                        flexShrink: 0,
                                     }}>
                                         {icon}
                                     </div>
                                 )}
-                                <div style={{ minWidth: 0 }}>
-                                    <h3 style={{
-                                        fontSize: 'var(--text-5)',
+                                <div className={styles.titleBlock}>
+                                    <h3 className={styles.title} style={{
                                         fontWeight: emphasis === 'large' ? 'var(--weight-bold)' : 'var(--weight-semibold)',
-                                        color: 'var(--text-primary)',
-                                        margin: 0,
                                     }}>
                                         {title}
                                     </h3>

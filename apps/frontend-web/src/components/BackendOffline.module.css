@@ -1,0 +1,79 @@
+.offlineScreen {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--app-viewport-height);
+  width: 100%;
+  position: fixed;
+  top: 0;
+  left: 0;
+  background-color: var(--bg-color);
+  z-index: var(--z-overlay-backdrop);
+  padding: var(--space-8);
+}
+
+.offlineCard {
+  padding: var(--space-10);
+  max-width: 500px;
+  width: 100%;
+  text-align: center;
+  /* indigo border */
+  border: 1px solid var(--accent-border);
+  background: var(--panel-bg);
+  box-shadow: var(--shadow-lg);
+  backdrop-filter: blur(12px);
+}
+
+.statusIcon {
+  color: var(--accent-primary);
+  margin-bottom: var(--space-8);
+}
+
+.statusGlyph {
+  margin: 0 auto;
+  opacity: 0.8;
+}
+
+.title {
+  font-size: var(--text-6);
+  font-weight: var(--weight-bold);
+  margin-bottom: var(--space-6);
+  color: var(--text-primary);
+  letter-spacing: -0.5px;
+}
+
+.description {
+  color: var(--text-secondary);
+  margin-bottom: var(--space-5);
+  line-height: var(--leading-normal);
+  font-size: var(--text-4);
+}
+
+.contactHint {
+  color: var(--text-muted);
+  margin-bottom: var(--space-9);
+  font-size: var(--text-3);
+}
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.retryButton {
+  padding: var(--space-5) var(--space-10);
+  border-radius: var(--radius-3);
+  margin: 0 auto;
+  font-size: var(--text-4);
+}
+
+.errorDetail {
+  margin-top: var(--space-6);
+  padding-top: var(--space-8);
+  border-top: 1px solid var(--border-color);
+  font-size: var(--text-2);
+  color: var(--text-muted);
+  text-align: center;
+}

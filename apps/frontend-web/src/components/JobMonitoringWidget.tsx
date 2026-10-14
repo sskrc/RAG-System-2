@@ -7,6 +7,7 @@ import { useImageUpscale } from '../contexts/ImageUpscaleContext';
 import { serverJobOutcome, uploadJobOutcome } from '../contexts/jobOutcome';
 import { getErrorMessage, getStatusString } from '../services/ConversionService';
 import { useTranslation } from 'react-i18next';
+import styles from './JobMonitoringWidget.module.css';
 
 const JobMonitoringWidget: React.FC = () => {
     const { t } = useTranslation();
@@ -88,7 +89,7 @@ const JobMonitoringWidget: React.FC = () => {
             style={{ width: expanded ? '320px' : '240px' }}
         >
             <div className="job-monitor-header" onClick={() => setExpanded(!expanded)}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
+                <div className={styles.summary}>
                     {activeCount > 0 ? (
                         <Loader2 size={16} className="animate-spin" color="var(--accent-primary)" />
                     ) : failedCount > 0 ? (
@@ -96,8 +97,8 @@ const JobMonitoringWidget: React.FC = () => {
                     ) : (
                         <Check size={16} color="var(--success)" />
                     )}
-                    <div style={{ display: 'flex', flexDirection: 'column' }}>
-                        <span style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)', color: activeCount === 0 && failedCount > 0 ? 'var(--warning)' : 'var(--text-primary)' }}>
+                    <div className={styles.summaryText}>
+                        <span className={styles.summaryTitle} style={{ color: activeCount === 0 && failedCount > 0 ? 'var(--warning)' : 'var(--text-primary)' }}>
                             {activeCount > 0
                                 ? t('jobs.processingCount', { count: activeCount })
                                 : failedCount > 0
@@ -105,7 +106,7 @@ const JobMonitoringWidget: React.FC = () => {
                                     : t('jobs.allComplete')}
                         </span>
                         {activeCount > 0 && failedCount > 0 && (
-                            <span style={{ fontSize: 'var(--text-2)', color: 'var(--warning)' }}>
+                            <span className={styles.summaryFailed}>
                                 {t('jobs.failedCount', { count: failedCount })}
                             </span>
                         )}
@@ -125,7 +126,7 @@ const JobMonitoringWidget: React.FC = () => {
                         initial={{ height: 0 }}
                         animate={{ height: 'auto' }}
                         exit={{ height: 0 }}
-                        style={{ overflow: 'hidden' }}
+                        className={styles.expandedPanel}
                     >
                         <div className="job-monitor-list ui-list-scroll">
                             {allJobs.map(job => {
@@ -150,8 +151,8 @@ const JobMonitoringWidget: React.FC = () => {
 
                                 return (
                                     <div key={job.id} className="job-monitor-item ui-list-row">
-                                        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1)', overflow: 'hidden', flex: 1, minWidth: 0 }}>
-                                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', overflow: 'hidden' }}>
+                                        <div className={styles.jobInfo}>
+                                            <div className={styles.jobNameRow}>
                                                 {job.type === 'upload' ? (
                                                     <FileCode size={12} color="var(--text-secondary)" />
                                                 ) : job.type === 'delete' ? (
@@ -166,35 +167,25 @@ const JobMonitoringWidget: React.FC = () => {
                                                 </span>
                                             </div>
                                             {job.type === 'upscale' && upscaleDetail && (
-                                                <div className="ui-text-ellipsis" style={{
-                                                    paddingLeft: 'var(--space-7)',
-                                                    color: 'var(--text-secondary)',
-                                                    fontSize: 'var(--text-2)',
-                                                    lineHeight: 'var(--leading-tight)',
-}}>
+                                                <div className={`ui-text-ellipsis ${styles.upscaleDetail}`}>
                                                     {upscaleDetail}
                                                 </div>
                                             )}
                                             {failureReason && (
-                                                <div className="ui-text-ellipsis" title={failureReason} style={{
-                                                    paddingLeft: 'var(--space-7)',
-                                                    color: 'var(--danger)',
-                                                    fontSize: 'var(--text-2)',
-                                                    lineHeight: 'var(--leading-tight)',
-                                                }}>
+                                                <div className={`ui-text-ellipsis ${styles.failureReason}`} title={failureReason}>
                                                     {failureReason}
                                                 </div>
                                             )}
                                         </div>
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginLeft: 'var(--space-5)' }}>
+                                        <div className={styles.jobStatus}>
                                             {isError ? (
                                                 <AlertCircle size={14} color="var(--danger)" />
                                             ) : isDone ? (
                                                 <Check size={14} color="var(--success)" />
                                             ) : isCancelled ? (
-                                                <span style={{ fontSize: 'var(--text-1)', color: 'var(--text-muted)' }}>{t('jobs.cancelled')}</span>
+                                                <span className={styles.cancelledLabel}>{t('jobs.cancelled')}</span>
                                             ) : (
-                                                <span style={{ color: 'var(--text-secondary)', minWidth: '30px', textAlign: 'right' }}>
+                                                <span className={styles.progressPercent}>
                                                     {Math.round(job.progress)}%
                                                 </span>
                                             )}
@@ -217,13 +208,13 @@ const JobMonitoringWidget: React.FC = () => {
                             })}
                         </div>
                         <div className="job-monitor-footer">
-                            <div style={{ display: 'flex', gap: 'var(--space-4)', width: '100%' }}>
+                            <div className={styles.footerActions}>
                                 {activeCount > 0 && (
-                                    <button className="job-monitor-btn-clear job-monitor-btn-clear--danger" onClick={(e) => { e.stopPropagation(); cancelAllFsJobs(); void cancelAllConversions(); void cancelAllImageUpscaleJobs(); }} style={{ flex: 1 }}>
+                                    <button className={`job-monitor-btn-clear job-monitor-btn-clear--danger ${styles.footerAction}`} onClick={(e) => { e.stopPropagation(); cancelAllFsJobs(); void cancelAllConversions(); void cancelAllImageUpscaleJobs(); }}>
                                         {t('jobs.cancelAll')}
                                     </button>
                                 )}
-                                <button className="job-monitor-btn-clear" onClick={handleClearAll} style={{ flex: 1 }}>
+                                <button className={`job-monitor-btn-clear ${styles.footerAction}`} onClick={handleClearAll}>
                                     {t('jobs.clearAll')}
                                 </button>
                             </div>

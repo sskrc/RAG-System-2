@@ -1,0 +1,142 @@
+.backdrop {
+  position: fixed;
+  inset: 0;
+  background: var(--overlay-scrim);
+  backdrop-filter: blur(4px);
+  z-index: var(--z-drawer-backdrop);
+}
+
+.brand {
+  margin-bottom: var(--space-9);
+  padding: 0 var(--space-5);
+}
+
+.instanceName {
+  font-size: var(--text-5);
+  font-weight: var(--weight-bold);
+  letter-spacing: -0.5px;
+}
+
+.instanceTagline {
+  color: var(--text-muted);
+  font-size: var(--text-2);
+  font-weight: var(--weight-medium);
+  margin-top: var(--space-2);
+}
+
+.userMenu {
+  padding: 0 var(--space-5);
+  margin-bottom: var(--space-8);
+  position: relative;
+}
+
+.userMenuTrigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border-radius: var(--radius-3);
+  background: var(--surface-hover);
+  color: inherit;
+  cursor: pointer;
+  user-select: none;
+  text-align: left;
+}
+
+.avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-on-accent);
+}
+
+.userInfo {
+  flex: 1;
+  overflow: hidden;
+}
+
+.username {
+  color: var(--text-primary);
+  font-size: var(--text-3);
+  font-weight: var(--weight-semibold);
+}
+
+.userUid {
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}
+
+.userMenuChevron {
+  color: var(--text-muted);
+  transition: transform var(--duration-base) var(--ease-standard);
+}
+
+.userMenuPopover {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  top: calc(100% + 8px);
+  z-index: 1100;
+  padding: var(--space-3);
+  border-radius: var(--radius-2);
+  border: 1px solid var(--border-color);
+  background: var(--panel-strong);
+  backdrop-filter: blur(16px);
+  box-shadow: var(--shadow-md);
+}
+
+.logoutButton {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-5);
+  border: none;
+  border-radius: var(--radius-2);
+  cursor: pointer;
+  font-size: var(--text-3);
+  font-weight: var(--weight-semibold);
+  text-align: left;
+}
+
+.nav {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.activeDot {
+  margin-left: auto;
+  width: 4px;
+  height: 4px;
+  border-radius: var(--radius-1);
+  background: var(--accent-primary);
+}
+
+.bottomMenu {
+  margin-top: auto;
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--border-color);
+}
+
+.footer {
+  margin-top: auto;
+  border-top: 1px solid var(--border-color);
+  padding-top: var(--space-6);
+}
+
+.versionRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-5);
+  opacity: 0.6;
+}
+
+.versionLabel {
+  font-size: var(--text-2);
+}

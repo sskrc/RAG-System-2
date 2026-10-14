@@ -6,6 +6,7 @@ import UnifiedConfigForm from './Config/UnifiedConfigForm';
 import type { UnifiedConfig } from '../types/config';
 import { checkSetupStatus, getSetupDefaults, setSetupToken, submitSetup, validateUnifiedConfig } from '../services/configService';
 import { errorMessage } from '../lib/api';
+import styles from './SetupWizard.module.css';
 
 const SetupWizard: React.FC = () => {
   const { t, i18n } = useTranslation();
@@ -93,29 +94,29 @@ const SetupWizard: React.FC = () => {
 
   if (success) {
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: 'var(--app-viewport-height)', width: '100%', padding: 'var(--space-8)', background: 'var(--bg-color)' }}>
-        <div className="glass" style={{ padding: 'var(--space-12) var(--space-10)', borderRadius: 'var(--radius-5)', maxWidth: '500px', width: '100%', textAlign: 'center', border: '1px solid var(--success-border)', boxShadow: 'var(--shadow-lg)' }}>
-          <div style={{ width: '80px', height: '80px', borderRadius: '50%', background: 'var(--success-soft)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto var(--space-8)' }}>
-            <Save size={40} style={{ color: 'var(--success)' }} />
+      <div className={styles.completeScreen}>
+        <div className={`glass ${styles.completeCard}`}>
+          <div className={styles.completeBadge}>
+            <Save size={40} className={styles.completeIcon} />
           </div>
-          <h2 style={{ fontSize: 'var(--text-7)', fontWeight: 'var(--weight-bold)', marginBottom: 'var(--space-6)', color: 'var(--success)' }}>{t('setup.completeTitle')}</h2>
-          <p style={{ color: 'var(--text-primary)', fontSize: 'var(--text-4)', lineHeight: 'var(--leading-normal)', marginBottom: 'var(--space-4)' }}>{t('setup.completeMessage')}</p>
-          <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>{t('setup.redirectMessage')}</p>
+          <h2 className={styles.completeTitle}>{t('setup.completeTitle')}</h2>
+          <p className={styles.completeMessage}>{t('setup.completeMessage')}</p>
+          <p className={styles.redirectMessage}>{t('setup.redirectMessage')}</p>
         </div>
       </div>
     );
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', minHeight: 'var(--app-viewport-height)', width: '100%', overflowY: 'auto', background: 'var(--bg-color)' }}>
-      <div style={{ margin: 'auto', padding: 'var(--space-12) var(--space-8)', width: '100%', maxWidth: '900px', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-        <div className="glass" style={{ padding: 'var(--space-10)', width: '100%' }}>
-          <div style={{ textAlign: 'center', marginBottom: 'var(--space-9)' }}>
-            <h1 style={{ fontSize: 'var(--text-7)', fontWeight: 'var(--weight-bold)', marginBottom: 'var(--space-4)' }}>{t('setup.title')}</h1>
-            <p style={{ color: 'var(--text-muted)' }}>{t('setup.subtitle')}</p>
+    <div className={styles.setupPage}>
+      <div className={styles.setupColumn}>
+        <div className={`glass ${styles.setupCard}`}>
+          <div className={styles.setupHeader}>
+            <h1 className={styles.setupTitle}>{t('setup.title')}</h1>
+            <p className={styles.setupSubtitle}>{t('setup.subtitle')}</p>
           </div>
 
-          <div style={{ marginBottom: 'var(--space-8)' }}>
+          <div className={styles.tokenField}>
             <label className="ui-field-label" htmlFor="setup-token">{t('setup.fields.setupToken')}</label>
             <input
               id="setup-token"

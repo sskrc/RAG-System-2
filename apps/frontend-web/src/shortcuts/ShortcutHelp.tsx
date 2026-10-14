@@ -6,6 +6,7 @@ import { SHORTCUT_DEFINITIONS, SHORTCUT_GROUPS } from './registry';
 import { formatStrokes } from './keys';
 import { useShortcutHelp } from './context';
 import ShortcutModalScope from './ShortcutModalScope';
+import styles from './ShortcutHelp.module.css';
 
 // The app-wide counterpart to EditorShortcutHelp, generated from the registry
 // so a new binding shows up here without anyone remembering to add a row.
@@ -41,40 +42,22 @@ const ShortcutHelp: React.FC = () => {
             <ShortcutModalScope onClose={close} />
             <div
                 onClick={close}
-                style={{ position: 'fixed', inset: 0, background: 'var(--overlay-scrim)', backdropFilter: 'blur(4px)', zIndex: 'var(--z-help-backdrop)' }}
+                className={styles.backdrop}
             />
             <div
                 role="dialog"
                 aria-modal="true"
                 aria-label={t('shortcuts.title')}
-                style={{
-                    position: 'fixed', inset: 0, zIndex: 'var(--z-help)', display: 'flex',
-                    alignItems: 'center', justifyContent: 'center', padding: 'var(--space-6)', pointerEvents: 'none',
-                }}
+                className={styles.dialog}
             >
-                <div style={{
-                    pointerEvents: 'auto',
-                    width: '100%',
-                    maxWidth: '900px',
-                    maxHeight: '86vh',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    background: 'var(--panel-bg)',
-                    borderRadius: 'var(--radius-4)',
-                    border: '1px solid var(--border-color)',
-                    boxShadow: 'var(--shadow-lg)',
-                    overflow: 'hidden',
-                }}>
-                    <div style={{
-                        display: 'flex', alignItems: 'center', gap: 'var(--space-4)',
-                        padding: 'var(--space-6) var(--space-7)', borderBottom: '1px solid var(--border-color)',
-                    }}>
+                <div className={styles.panel}>
+                    <div className={styles.header}>
                         <Keyboard size={18} color="var(--info)" />
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                            <div style={{ color: 'var(--text-primary)', fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)' }}>
+                        <div className={styles.headerText}>
+                            <div className={styles.title}>
                                 {t('shortcuts.title')}
                             </div>
-                            <div style={{ color: 'var(--text-secondary)', fontSize: 'var(--text-2)', marginTop: 'var(--space-1)' }}>
+                            <div className={styles.subtitle}>
                                 {t('shortcuts.subtitle')}
                             </div>
                         </div>
@@ -88,29 +71,23 @@ const ShortcutHelp: React.FC = () => {
                         </button>
                     </div>
 
-                    <div style={{ overflowY: 'auto', padding: 'var(--space-6) var(--space-7) var(--space-7)' }}>
-                        <div style={{ columnWidth: '380px', columnGap: 'var(--space-8)' }}>
+                    <div className={styles.scrollBody}>
+                        <div className={styles.groupColumns}>
                             {groups.map((group) => (
-                                <section key={group.id} style={{ breakInside: 'avoid', marginBottom: 'var(--space-7)' }}>
-                                    <h3 style={{
-                                        margin: '0 0 var(--space-4)', color: 'var(--info)', fontSize: 'var(--text-2)',
-                                        fontWeight: 'var(--weight-semibold)', letterSpacing: '0.04em', textTransform: 'uppercase',
-                                    }}>
+                                <section key={group.id} className={styles.group}>
+                                    <h3 className={styles.groupTitle}>
                                         {t(group.titleKey, group.fallback)}
                                     </h3>
-                                    <dl style={{ margin: 0 }}>
+                                    <dl className={styles.shortcutList}>
                                         {group.rows.map((row) => (
                                             <div
                                                 key={row.id}
-                                                style={{
-                                                    display: 'flex', alignItems: 'baseline', gap: 'var(--space-5)',
-                                                    padding: 'var(--space-2) 0', borderBottom: '1px solid var(--border-color)',
-                                                }}
+                                                className={styles.shortcutRow}
                                             >
-                                                <dt style={{ flex: '0 0 auto' }}>
+                                                <dt className={styles.shortcutKeys}>
                                                     <kbd style={keyChipStyle}>{formatStrokes(row.helpKeys ?? row.keys)}</kbd>
                                                 </dt>
-                                                <dd style={{ margin: 0, flex: 1, color: 'var(--text-secondary)', fontSize: 'var(--text-2)', lineHeight: 'var(--leading-normal)' }}>
+                                                <dd className={styles.shortcutLabel}>
                                                     {t(row.labelKey, row.fallback)}
                                                 </dd>
                                             </div>
@@ -119,7 +96,7 @@ const ShortcutHelp: React.FC = () => {
                                 </section>
                             ))}
                         </div>
-                        <p style={{ margin: 'var(--space-2) 0 0', color: 'var(--text-muted)', fontSize: 'var(--text-2)', lineHeight: 'var(--leading-normal)' }}>
+                        <p className={styles.editorNote}>
                             {t('shortcuts.editorNote')}
                         </p>
                     </div>
