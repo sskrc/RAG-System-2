@@ -34,3 +34,10 @@
 - ビューアの横の面 (`vw-scrim`): ECAD・EDF・FITS・IC レイアウト・分子・NIfTI・配列・Touchstone・VCD・Vensim・xschem の 11 個
 
 共有のフック `useModalLayer` は、要素がダイアログとして描かれれば使える。
+
+## 済んだこと
+
+2026-10-14 に全部直した。計画は [keyboard-unreachable-controls-2026-10-14.md](../../plan/done/keyboard-unreachable-controls-2026-10-14.md)、記録は [prs/keyboard-unreachable-controls-2026-10-14.md](../../prs/keyboard-unreachable-controls-2026-10-14.md)。
+
+- 1: 操作する要素は button にし (状態は aria-pressed・aria-expanded・aria-current・role="switch")、行の中に別の操作がある行は器にして操作を並べた。エクスプローラと pcap の一覧は、器が焦点を持つ listbox と option にした。同じことがキーボードでできる補助のクリックは `pointer-only:` の注釈で残した。番人 `clickables.test.ts` は、この表に無かった 6 か所 (プレビューの器、Vensim と配列のグラフ、VOCALOID のクリップの図、pcap の行) も拾い、直した。VOCALOID には再生位置のシークバーを足した。使われていない `SidebarPreview` は消した。
+- 2: ビューアの横の面は共有の `ViewerPanel` にまとめ、狭い幅では覆う中身だけを外すダイアログにした (ツールバーと見出しは使えるまま)。ナビゲーションとチャットの会話の一覧は、開いている間はモーダルのダイアログ、閉じている間は inert にした。

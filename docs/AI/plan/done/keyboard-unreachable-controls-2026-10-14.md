@@ -1,6 +1,6 @@
 # キーボードで届かない操作要素を直す (2026-10-14)
 
-調査: [keyboard-unreachable-controls-2026-10-14.md](../../research/open/keyboard-unreachable-controls-2026-10-14.md)。
+調査: [keyboard-unreachable-controls-2026-10-14.md](../../research/done/keyboard-unreachable-controls-2026-10-14.md)。記録: [prs/keyboard-unreachable-controls-2026-10-14.md](../../prs/keyboard-unreachable-controls-2026-10-14.md)。
 
 ## 方針
 
@@ -33,4 +33,4 @@
 | 11 | アーカイブ・HAR・plist・テキストエディタ・UI の木・Unity・PSD の層・pcap・配列 | ✅ |
 | 12 | `SidebarPreview` を消す (それだけが使っていた `isSidebarPreviewSupported`、全体の CSS、エクスプローラとプレビューの器に残っていた再生の受け渡しも) | ✅ |
 | 13 | 番人のテスト `src/__tests__/clickables.test.ts`。番人が新たに拾った 6 か所 (プレビューの器・Vensim と配列のグラフ・VOCALOID のクリップの図・pcap の行 2 種) も直す。VOCALOID にはキーボードで再生位置を動かす手段が無かったので、ツールバーにシークバーを足す。pcap の一覧は listbox と option に | ✅ |
-| 14 | 前後のビルドの画面の比較と、dev の実画面でのキー操作の確認 | |
+| 14 | 前後のビルドの画面の比較と、dev の実画面でのキー操作の確認。比較で見つけた 3 つ (HAR に注釈が文字として出た、EDF の行が低くなった、ダイアログの器の既定の焦点の輪) も直す | ✅ |
