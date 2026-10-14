@@ -1,4 +1,4 @@
-import { extensionOf, hasKind } from './fileExtensions';
+import { SERVER_THUMBNAIL_EXTENSIONS, extensionOf, hasKind } from './fileExtensions';
 
 export const isTextFile = (name: string) => hasKind(name, 'text');
 
@@ -197,6 +197,8 @@ export const isSqliteFile = (name: string) => hasKind(name, 'sqlite');
 export const isVirtualDiskFile = (name: string) => hasKind(name, 'virtualDisk');
 
 export const isExecutableIconFile = (name: string) => hasKind(name, 'executableIcon');
+/** Whether the server makes a thumbnail for this name (SERVER_THUMBNAIL_EXTENSIONS). */
+export const hasServerThumbnail = (name: string) => SERVER_THUMBNAIL_EXTENSIONS.has(extensionOf(name));
 
 export const isBinaryFile = (name: string) => hasKind(name, 'binary');
 

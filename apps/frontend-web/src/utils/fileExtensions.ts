@@ -260,6 +260,37 @@ export type FileKind = keyof typeof FILE_KIND_EXTENSIONS;
 
 export const FILE_KINDS = Object.keys(FILE_KIND_EXTENSIONS) as FileKind[];
 
+/**
+ * Extensions the server makes a thumbnail for: `is_thumbnail_supported_extension`
+ * in the backend's `common/media_types.rs`, the union of seven tables there
+ * (photo images and videos, conversion inputs for audio, video and images,
+ * 3D models, Windows executables). For anything else the thumbnail API answers
+ * 415, so asking is a wasted request and a console error every time.
+ *
+ * A copy rather than a fetch of `/media/capabilities`, so the list and grid
+ * need not wait on a request before drawing, and shared pages, which cannot
+ * call that API, behave the same. `serverThumbnailExtensions.test.ts` reads
+ * the Rust source and fails when the two drift apart.
+ */
+export const SERVER_THUMBNAIL_EXTENSIONS: ReadonlySet<string> = new Set([
+    '264', '265', '3ds', '3g2', '3gp', '3gpp', '3mf', 'aa', 'aac', 'aax', 'ac3', 'aif', 'aifc',
+    'aiff', 'alac', 'amr', 'amv', 'ape', 'apng', 'arw', 'asf', 'au', 'av1', 'avchd', 'avi', 'avif',
+    'bik', 'bmp', 'caf', 'cin', 'cr2', 'cr3', 'cur', 'dae', 'dav', 'dds', 'dff', 'dib', 'divx',
+    'dng', 'dpx', 'dsd', 'dsf', 'dts', 'dtshd', 'dv', 'dvr-ms', 'eac3', 'evo', 'exe', 'exr', 'f32',
+    'f4v', 'f64', 'farbfeld', 'fbx', 'ff', 'flac', 'flc', 'fli', 'flv', 'gif', 'gifv', 'glb',
+    'gltf', 'gsm', 'h264', 'h265', 'hdr', 'heic', 'heif', 'hevc', 'icns', 'ico', 'it', 'j2c',
+    'j2k', 'jfif', 'jp2', 'jpc', 'jpeg', 'jpg', 'jxl', 'jxr', 'ktx', 'ktx2', 'm1v', 'm2t', 'm2ts',
+    'm2v', 'm4a', 'm4b', 'm4p', 'm4v', 'mjpeg', 'mjpg', 'mk3d', 'mka', 'mkv', 'mlp', 'mng', 'mod',
+    'mov', 'mp1', 'mp2', 'mp3', 'mp4', 'mpa', 'mpc', 'mpe', 'mpeg', 'mpg', 'mpv', 'mts', 'mxf',
+    'nef', 'nsv', 'nut', 'obj', 'oga', 'ogg', 'ogm', 'ogv', 'oma', 'opus', 'orf', 'pam', 'pbm',
+    'pcx', 'pfm', 'pgm', 'pic', 'pict', 'ply', 'png', 'pnm', 'ppm', 'psb', 'psd', 'qoi', 'qt',
+    'ra', 'raf', 'ram', 'ras', 'raw', 'rgb', 'rgba', 'rm', 'rmi', 'rmvb', 'roq', 'rw2', 's3m',
+    'sgi', 'shn', 'smk', 'snd', 'spx', 'sr', 'stl', 'svg', 'swf', 'tak', 'tga', 'tif', 'tiff',
+    'tod', 'trp', 'ts', 'tta', 'usdz', 'vob', 'voc', 'vqf', 'vro', 'w64', 'wav', 'weba', 'webm',
+    'webp', 'wm', 'wma', 'wmv', 'wtv', 'wv', 'x3d', 'xbm', 'xcf', 'xm', 'xpm', 'xvid', 'y4m',
+    'yuv',
+]);
+
 /** Reverse index, built once: extension → every kind that claims it. */
 const KINDS_BY_EXTENSION: ReadonlyMap<string, ReadonlySet<FileKind>> = (() => {
     const index = new Map<string, Set<FileKind>>();
