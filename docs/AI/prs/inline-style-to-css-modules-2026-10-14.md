@@ -71,7 +71,7 @@ dev は Vite の開発サーバーがリポジトリをそのまま配ってい�
 - 見た画面: エクスプローラ (一覧と格子)・写真のタイムライン・アルバム・人物・場所・類似・検索と地図の範囲選択・写真を開いた画面と情報の面と顔のメニュー・名前の無い顔のまとまり・チャット・ダッシュボード・操作ログ・設定、プレビュー 30 種 (MIDI・動画・音声・EPUB・PSD・HTML・画像・テキスト・PDF・DICOM・Markdown・SVG・ONNX・ZIP・STL・HDF5・exe・MATLAB・フォント・Vensim・KiCad の基板と回路図・Gerber・文字起こしの面ほか)、スマホ幅の 6 画面。
 - どの画面も `undefined` のクラス・横のはみ出しは 0 件で、見た目の崩れも無かった。
 - 計算済みスタイルでも確かめた: 地図の外皮 (タイルの `brightness(0.78) saturate(0.72) contrast(1.02)`・54px のマーカーと 50px の写真・件数の札・ズームのボタン)、フォントのプレビューの書体が FontFace で `loaded` になり見本に使われていること、V86 の焦点の規則が `._machineFrame_…:focus` だけで全体の `iframe:focus` が無いこと。
-- console のエラーは移行と関係しないものだけだった: draw.io の外部の編集器 (`embed.diagrams.net`) が 403、NES のエミュレータの資材 (`emulatorjs/`) が dev に無い、文字起こしの無いファイルで `Failed to load transcript: Error: HTTP 200` (単位が 0 件のときに状態の番号で例外を投げる作りで、面には案内が出る)、通知の SSE が一度切れた。
+- console のエラーは移行と関係しないものだけだった: draw.io の外部の編集器 (`embed.diagrams.net`) が 403、NES のエミュレータの資材 (`emulatorjs/`) が dev に無い、文字起こしの無いファイルで `Failed to load transcript: Error: HTTP 200` (単位が 0 件のときに状態の番号で例外を投げる作りで、面には案内が出る。同じ日に直した: `transcript-empty-state-2026-10-14.md`)、通知の SSE が一度切れた。
 - 見られなかったもの: V86 の仮想マシンの画面 (dev にある VHD は可変長で v86 が起動せず、変換の案内が出る)。
 - 撮影の都合: sandbox の iframe (EPUB の本文など) は別プロセスで描かれ、headless の撮影に写らない。`--disable-features=IsolateOrigins,site-per-process` を付けると写り、EPUB の本文が正しく描かれていることを確かめた。
 - 移行と別に気づいたこと: エクスプローラの一覧と格子の切り替えボタンに名前 (`aria-label`・`title`) が無い。移行の前からである。

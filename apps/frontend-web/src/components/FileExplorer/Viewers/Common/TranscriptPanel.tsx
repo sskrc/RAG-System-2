@@ -123,18 +123,15 @@ const isTranscriptUnit = (unit: AiIndexUnit | null | undefined) => {
 
 // The transcript API serves the timestamped chunks straight from the RDB
 // (media_transcriptions) exactly once; the AI index summary no longer
-// carries them, so there is no fallback URL.
+// carries them, so there is no fallback URL. A file with no transcript is
+// answered 200 with no units: that is an empty list, not a failure (only
+// `apiFetch` throws, on a request that really failed).
 const loadTranscriptReport = async (fileUuid: string, shareToken?: string) => {
     const response = await apiFetch(buildTranscriptUrl(fileUuid, shareToken), {
         credentials: 'include',
     });
     const report = (await response.json()) as AiIndexReport;
-    const transcriptUnits = (report?.units || []).filter(isTranscriptUnit);
-    if (transcriptUnits.length === 0) {
-        throw new Error(`HTTP ${response.status}`);
-    }
-
-    return transcriptUnits;
+    return (report?.units || []).filter(isTranscriptUnit);
 };
 
 const sentenceEndPattern = /[。！？!?]$/;
@@ -392,7 +389,9 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
 
                 if (!cancelled) {
                     setSegments(nextSegments);
-                    loadedKeyRef.current = cacheKey;
+                    // An empty answer is not kept: the transcription may
+                    // still be running, so opening the panel again asks again.
+                    if (transcriptUnits.length > 0) loadedKeyRef.current = cacheKey;
                 }
             } catch (fetchError) {
                 if (!cancelled) {
