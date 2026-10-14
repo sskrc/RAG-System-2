@@ -29,7 +29,7 @@
 | 7 | ダッシュボードの容量の図 (まとめた区画の説明に内部の名前が出ていたのも直す)・ジョブの一覧の開閉・Markdown の図 | ✅ |
 | 8 | ECAD・Gerber・IC レイアウト・EDF・VCD | ✅ |
 | 9 | Vensim | ✅ |
-| 10 | MIDI・VOCALOID・プレイリスト・メール・漫画 | |
+| 10 | MIDI・VOCALOID・プレイリスト・メール・漫画 | ✅ |
 | 11 | アーカイブ・HAR・plist・テキストエディタ・UI の木・Unity・PSD の層・pcap・配列 | |
 | 12 | `SidebarPreview` を消す | |
 | 13 | 番人のテスト | |

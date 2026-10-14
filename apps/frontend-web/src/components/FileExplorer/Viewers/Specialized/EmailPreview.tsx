@@ -186,17 +186,17 @@ const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareTo
                         reach the card's own border, which a gutter would break. */}
                     <div className={`vw-card ${styles.messageList}`}>
                         {(mailboxItems || []).map((item, index) => (
-                            <div
-                                className={`ui-hover-soft ${styles.messageRow} ${(index > 0) ? styles.messageRowFollowing : styles.messageRowFirst}`}
+                            <button type="button"
+                                className={`ui-plain-button ui-hover-soft ${styles.messageRow} ${(index > 0) ? styles.messageRowFollowing : styles.messageRowFirst}`}
                                 key={index}
                                 onClick={() => void openMailboxMessage(index)}
                             >
-                                <div className={styles.messageHeadline}>
+                                <span className={styles.messageHeadline}>
                                     <span className={`ui-text-ellipsis ${styles.messageSubject}`}>{item.subject}</span>
                                     {item.date && <span className={styles.messageDate}>{new Date(item.date).toLocaleString()}</span>}
-                                </div>
-                                <div className={styles.messageFrom}>{item.from}</div>
-                            </div>
+                                </span>
+                                <span className={styles.messageFrom}>{item.from}</span>
+                            </button>
                         ))}
                         {(mailboxItems || []).length === 0 && (
                             /* `filled={false}`: the pane sits inside the card above, and

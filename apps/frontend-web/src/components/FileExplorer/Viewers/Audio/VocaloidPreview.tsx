@@ -897,6 +897,8 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
                         belong in state. Flagged rather than silently reshaped. */}
                     {/* eslint-disable-next-line react-hooks/refs */}
                     {ufData?.project.tracks.map((track, idx) => (
+                        // pointer-only: anywhere on the row selects the track; its name
+                        // is the button, and that click is this one.
                         <div
                             key={idx}
                             onClick={() => setSelectedTrackIndex(idx)}
@@ -939,10 +941,10 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
                                 {trackEnabled[idx] ? <CheckCircle2 size={18} /> : <Circle size={18} />}
                             </button>
 
-                            <div className={styles.trackInfo}>
+                            <button type="button" className={`ui-plain-button ${styles.trackInfo}`} aria-current={selectedTrackIndex === idx ? 'true' : undefined}>
                                 <span className={`ui-text-ellipsis ${styles.trackName}`}>{track.name}</span>
                                 <span className={styles.trackNoteCount}>{t('preview.audio.noteCount', { count: track.notes.length })}</span>
-                            </div>
+                            </button>
 
                             {/* Clip Preview */}
                             {/* A miniature stage: the clip canvas draws the track's

@@ -31,6 +31,8 @@
 }
 
 .messageRow {
+  display: block;
+  width: 100%;
   padding: var(--space-5) var(--space-6);
   cursor: pointer;
 }
@@ -52,6 +54,7 @@
 }
 
 .messageFrom {
+  display: block;
   color: var(--text-muted);
   font-size: var(--text-3);
   margin-top: var(--space-1);

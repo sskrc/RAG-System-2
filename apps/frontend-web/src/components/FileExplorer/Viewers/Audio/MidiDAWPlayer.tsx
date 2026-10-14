@@ -1433,13 +1433,13 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                         {/* BPM + Volume */}
                         <div className={styles.compactTempoVolume}>
                             <div className={styles.tempoAnchor}>
-                                <div
+                                <button type="button" aria-expanded={isEditingBpm}
                                     onClick={handleBpmClick}
-                                    className={styles.compactTempo}
+                                    className={`ui-plain-button ${styles.compactTempo}`}
                                 >
                                     <span className={styles.tempoLabel}>BPM</span>
                                     <span ref={tempoRef}>---</span>
-                                </div>
+                                </button>
                                 {isEditingBpm && (
                                     <>
                                         <div
@@ -1541,13 +1541,13 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
 
                     {/* BPM */}
                     <div className={styles.tempoAnchor}>
-                        <div
+                        <button type="button" aria-expanded={isEditingBpm}
                             onClick={handleBpmClick}
-                            className={styles.tempoBadge}
+                            className={`ui-plain-button ${styles.tempoBadge}`}
                         >
                             <span className={styles.tempoLabel}>BPM</span>
                             <span ref={tempoRef}>---</span>
-                        </div>
+                        </button>
                         {isEditingBpm && (
                             <>
                                 <div
@@ -1694,27 +1694,27 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
             {/* ── TRACK INFO BAR ── */}
             <div className={styles.trackBar}>
                 <div className={`vw-scroll ${styles.trackList}`}>
-                    <div
+                    <button type="button"
                         onClick={() => {
                             const newSet = new Set(activeTracks.map(track => track.id));
                             setEnabledTracks(newSet);
                             enabledTracksRef.current = newSet;
                         }}
-                        className={styles.allTracksToggle}
+                        className={`ui-plain-button ${styles.allTracksToggle}`}
                         title={t('preview.audio.enableAllTracks')}
                     >
                         <Layers size={12} color="var(--accent-primary)" />
                         <span className={styles.allTracksLabel}>{t('preview.audio.mixed')}</span>
-                    </div>
+                    </button>
                     {activeTracks.map((track, displayIndex) => (
-                        <div
+                        <button type="button" aria-pressed={enabledTracks.has(track.id)}
                             key={track.id}
                             onClick={(e) => toggleTrack(track.id, e)}
                             // Switched on, the chip is tinted with the track's own
                             // note colour - drawing data, passed in as an inline
                             // fill the way `.vw-swatch` takes a layer's colour.
                             // Switched off it falls back to plain chrome.
-                            className={`${styles.trackChip} ${enabledTracks.has(track.id) ? styles.trackChipEnabled : styles.trackChipDisabled}`}
+                            className={`ui-plain-button ${styles.trackChip} ${enabledTracks.has(track.id) ? styles.trackChipEnabled : styles.trackChipDisabled}`}
                             style={{
                                 background: enabledTracks.has(track.id) ? `${channelColor(track.index)}18` : 'var(--surface-color)',
                                 border: enabledTracks.has(track.id) ? `1px solid ${channelColor(track.index)}40` : '1px solid var(--border-color)',
@@ -1732,7 +1732,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                             aria-label={t('preview.audio.trackAria', { number: displayIndex + 1, name: track.name })}
                         >
                             {displayIndex + 1}
-                        </div>
+                        </button>
                     ))}
                 </div>
 
@@ -1876,15 +1876,15 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                     {activeTracks.length > 0 && liteTracks.size < activeTracks.length && (
                         <div className={styles.liteSwitch}>
                         <span className={styles.liteSwitchLabel}>{t('preview.audio.forceLite')}</span>
-                        <div
+                        <button type="button" role="switch" aria-checked={userForcedLite} aria-label={t('preview.audio.forceLite')}
                             onClick={() => setUserForcedLite(!userForcedLite)}
-                            className={`${styles.liteSwitchTrack} ${userForcedLite ? styles.liteSwitchTrackOn : styles.liteSwitchTrackOff}`}
+                            className={`ui-plain-button ${styles.liteSwitchTrack} ${userForcedLite ? styles.liteSwitchTrackOn : styles.liteSwitchTrackOff}`}
                         >
                             {/* The knob stays white in both themes, the way a
                                 physical switch does; the border and the small
                                 shadow are what separate it from a light track. */}
-                            <div className={`${styles.liteSwitchKnob} ${userForcedLite ? styles.liteSwitchKnobOn : styles.liteSwitchKnobOff}`} />
-                        </div>
+                            <span className={`${styles.liteSwitchKnob} ${userForcedLite ? styles.liteSwitchKnobOn : styles.liteSwitchKnobOff}`} />
+                        </button>
                         </div>
                     )}
                 </div>

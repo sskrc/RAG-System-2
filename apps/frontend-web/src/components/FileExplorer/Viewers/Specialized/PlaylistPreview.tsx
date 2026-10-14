@@ -447,15 +447,29 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
                                    hand-written 0.06 / 0.04 pair was: a pointer
                                    passing over the list must not look like it
                                    has changed which track is playing. */
+                                // pointer-only: anywhere on the row plays the track (the row
+                                // holds its external link, so it cannot be a button); the play
+                                // icon is the button, and that click is this one.
                                 <div
                                     key={index}
                                     onClick={() => playable && togglePlayback(index)}
                                     className={`ui-state-row${playable ? '' : ' is-inert'} ${styles.trackRow} ${(index > 0) ? styles.trackRowFollowing : styles.trackRowFirst} ${playable ? styles.trackRowPlayable : styles.trackRowUnplayable} ${isActive ? styles.trackRowActive : styles.trackRowInactive}`}
 
                                 >
-                                    <div className={`${styles.trackIcon} ${playable ? styles.trackIconPlayable : styles.trackIconUnplayable}`}>
-                                        {isActive && playing ? <Pause size={16} /> : (playable ? <Play size={16} /> : <Music size={14} />)}
-                                    </div>
+                                    {playable ? (
+                                        <button
+                                            type="button"
+                                            className={`ui-plain-button ${styles.trackIcon} ${styles.trackIconPlayable}`}
+                                            aria-label={`${isActive && playing ? t('preview.pause') : t('preview.play')}: ${entry.title}`}
+                                            title={isActive && playing ? t('preview.pause') : t('preview.play')}
+                                        >
+                                            {isActive && playing ? <Pause size={16} /> : <Play size={16} />}
+                                        </button>
+                                    ) : (
+                                        <div className={`${styles.trackIcon} ${styles.trackIconUnplayable}`}>
+                                            <Music size={14} />
+                                        </div>
+                                    )}
                                     <div className={styles.trackText}>
                                         <div className={`ui-text-ellipsis ${styles.trackTitle} ${isActive ? styles.trackTitleActive : styles.trackTitleInactive}`}>
                                             {entry.title}

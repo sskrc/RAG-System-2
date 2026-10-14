@@ -48,6 +48,8 @@
 }
 
 .thumbnailCell {
+  display: block;
+  width: 100%;
   cursor: pointer;
   overflow: hidden;
   aspect-ratio: 3/4;

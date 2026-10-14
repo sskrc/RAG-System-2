@@ -616,7 +616,8 @@
             "readingDirection": "読む方向 (右→左 / 左→右)",
             "thumbnails": "サムネイル一覧",
             "nextPage": "次のページ",
-            "prevPage": "前のページ"
+            "prevPage": "前のページ",
+            "pageNumber": "{{number}} ページ"
         },
         "subtitle": {
             "noCues": "字幕キューが見つかりませんでした",

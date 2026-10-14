@@ -616,7 +616,8 @@
             "readingDirection": "Reading direction (RTL / LTR)",
             "thumbnails": "Thumbnail grid",
             "nextPage": "Next page",
-            "prevPage": "Previous page"
+            "prevPage": "Previous page",
+            "pageNumber": "Page {{number}}"
         },
         "subtitle": {
             "noCues": "No subtitle cues were found",

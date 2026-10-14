@@ -315,7 +315,8 @@ const ThumbnailCell: React.FC<{
     onVisible: () => void;
     onClick: () => void;
 }> = ({ index, active, url, onVisible, onClick }) => {
-    const ref = useRef<HTMLDivElement>(null);
+    const { t } = useTranslation();
+    const ref = useRef<HTMLButtonElement>(null);
     const notifiedRef = useRef(false);
 
     useEffect(() => {
@@ -333,13 +334,13 @@ const ThumbnailCell: React.FC<{
     }, [onVisible]);
 
     return (
-        <div
+        <button type="button" aria-current={active ? 'true' : undefined} aria-label={t('preview.comic.pageNumber', { number: index + 1 })}
             ref={ref}
             onClick={onClick}
-            className={`${styles.thumbnailCell} ${active ? styles.thumbnailCellActive : styles.thumbnailCellIdle}`}
+            className={`ui-plain-button ${styles.thumbnailCell} ${active ? styles.thumbnailCellActive : styles.thumbnailCellIdle}`}
         >
             {url ? (
-                <img src={url} alt={`page ${index + 1}`} className={styles.thumbnailImage} loading="lazy" />
+                <img src={url} alt="" className={styles.thumbnailImage} loading="lazy" />
             ) : (
                 <Loader2 size={16} className={`animate-spin ${styles.thumbnailSpinner}`} />
             )}
@@ -351,7 +352,7 @@ const ThumbnailCell: React.FC<{
             <span className={styles.pageNumber}>
                 {index + 1}
             </span>
-        </div>
+        </button>
     );
 };
 
