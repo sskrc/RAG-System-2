@@ -500,10 +500,7 @@ const PlacesView: React.FC<{
           activate(event);
         }
       }}
-      className={styles.assetTile}
-      style={{
-        border: selected ? '3px solid var(--accent-primary)' : 'none',
-      }}
+      className={`${styles.assetTile} ${selected ? styles.assetTileSelected : styles.assetTileUnselected}`}
       title={asset.filename}
       aria-label={asset.filename}
     >
@@ -515,7 +512,7 @@ const PlacesView: React.FC<{
             <ImageIcon size={24} />
           </span>
         }
-        style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center', display: 'block' }}
+        className={styles.assetImage}
       />
       <VideoDurationBadge
         mediaType={asset.media_type}
@@ -665,7 +662,7 @@ const PlacesView: React.FC<{
                               <MapPin size={26} />
                             </span>
                           }
-                          style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center', display: 'block' }}
+                          className={styles.placeCoverImage}
                         />
                       ) : (
                         <span className="status-pane">

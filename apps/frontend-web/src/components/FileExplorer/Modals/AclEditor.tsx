@@ -221,9 +221,7 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
                             </div>
                             <div className={styles.permissionList}>
                                 {ALL_PERMISSIONS.map(perm => (
-                                    <label key={perm} className={`${styles.permissionToggle} ${entry.permissions.includes(perm) ? styles.permissionToggleChecked : styles.permissionToggleUnchecked}`} style={{
-                                        border: entry.permissions.includes(perm) ? '1px solid var(--accent-border)' : '1px solid var(--border-color)',
-                                    }}>
+                                    <label key={perm} className={`${styles.permissionToggle} ${entry.permissions.includes(perm) ? styles.permissionToggleChecked : styles.permissionToggleUnchecked}`}>
                                         <input
                                             type="checkbox"
                                             checked={entry.permissions.includes(perm)}

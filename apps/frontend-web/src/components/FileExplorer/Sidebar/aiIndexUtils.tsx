@@ -1,65 +1,25 @@
 import React from 'react';
 import { FileImage, FileText, Hash, Layers } from 'lucide-react';
 import type { AiIndexUnit } from './aiIndexTypes';
+import styles from './aiIndexUtils.module.css';
 
-export type UnitTheme = {
-    border: string;
-    background: string;
-    color: string;
-    accent: string;
+const UNIT_TONES: Record<string, string> = {
+    metadata: styles.toneMetadata,
+    image_caption: styles.toneImageCaption,
+    image_ocr: styles.toneImageOcr,
+    text_chunk: styles.toneTextChunk,
 };
 
-export const DEFAULT_THEME: UnitTheme = {
-    border: 'var(--border-strong)',
-    background: 'var(--surface-active)',
-    color: 'var(--text-secondary)',
-    accent: 'var(--text-secondary)',
-};
+/** The class that gives a unit's card its tone (`--unit-border`, `--unit-soft`, `--unit-ink`). */
+export function unitToneClass(unitType: string): string {
+    return UNIT_TONES[unitType] || styles.toneDefault;
+}
 
-export const UNIT_THEMES: Record<string, UnitTheme> = {
-    metadata: {
-        border: 'var(--info-border)',
-        background: 'var(--info-soft)',
-        color: 'var(--info)',
-        accent: 'var(--info)',
-    },
-    image_caption: {
-        // The violet wash has no --accent-secondary-soft / -border of its own,
-        // so the tint borrows the indigo accent pair; the label stays violet
-        // so this unit type is still told apart from `metadata`.
-        border: 'var(--accent-border)',
-        background: 'var(--accent-soft)',
-        color: 'var(--accent-secondary)',
-        accent: 'var(--accent-secondary)',
-    },
-    image_ocr: {
-        border: 'var(--warning-border)',
-        background: 'var(--warning-soft)',
-        color: 'var(--warning)',
-        accent: 'var(--warning)',
-    },
-    text_chunk: {
-        border: 'var(--success-border)',
-        background: 'var(--success-soft)',
-        color: 'var(--success)',
-        accent: 'var(--success)',
-    },
-};
+/** A stored field's value: monospace, wrapping, as stored. */
+export const fieldMonoClass = styles.fieldMono;
 
-export const FIELD_MONO_STYLE: React.CSSProperties = {
-    whiteSpace: 'pre-wrap',
-    fontFamily: '"JetBrains Mono", "SFMono-Regular", Consolas, monospace',
-    fontSize: 'var(--text-2)',
-    lineHeight: 'var(--leading-normal)',
-    color: 'var(--text-primary)',
-};
-
-export const LINE_CLAMP_3_STYLE: React.CSSProperties = {
-    display: '-webkit-box',
-    WebkitBoxOrient: 'vertical',
-    WebkitLineClamp: 3,
-    overflow: 'hidden',
-};
+/** At most three lines, the rest cut with an ellipsis. */
+export const lineClamp3Class = styles.lineClamp3;
 
 export function normalizeValue(value: unknown): string {
     if (value === null || value === undefined) return '—';
@@ -119,10 +79,6 @@ export function sortCountEntries(counter: Record<string, number>): Array<[string
         if (b[1] !== a[1]) return b[1] - a[1];
         return a[0].localeCompare(b[0], 'ja');
     });
-}
-
-export function getUnitTheme(unitType: string): UnitTheme {
-    return UNIT_THEMES[unitType] || DEFAULT_THEME;
 }
 
 export function getUnitIcon(unitType: string, size = 14): React.ReactNode {

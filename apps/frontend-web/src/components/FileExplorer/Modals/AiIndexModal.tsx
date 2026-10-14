@@ -4,15 +4,15 @@ import { useTranslation } from 'react-i18next';
 import NestedModalShell from '../../common/NestedModalShell';
 import type { AiIndexReport, AiIndexUnit } from '../Sidebar/aiIndexTypes';
 import {
-    FIELD_MONO_STYLE,
-    LINE_CLAMP_3_STYLE,
+    fieldMonoClass,
+    lineClamp3Class,
     countEntries,
     getUnitPrimaryText,
     getUnitIcon,
-    getUnitTheme,
     normalizeValue,
     sortCountEntries,
     truncateValue,
+    unitToneClass,
 } from '../Sidebar/aiIndexUtils';
 import styles from './AiIndexModal.module.css';
 
@@ -26,13 +26,15 @@ interface AiIndexModalProps {
     error?: string | null;
 }
 
-const StatPill: React.FC<{ label: string; value: string; accent?: string }> = ({ label, value, accent }) => (
-    <div
-        className={`${styles.statPill} ${accent ? styles.statPillAccented : styles.statPillPlain}`}
-        style={{
-            border: `1px solid ${accent || 'var(--border-color)'}`,
-        }}
-    >
+const STAT_TONES = {
+    info: styles.statPillInfo,
+    success: styles.statPillSuccess,
+    accent: styles.statPillAccent,
+    warning: styles.statPillWarning,
+};
+
+const StatPill: React.FC<{ label: string; value: string; tone: keyof typeof STAT_TONES }> = ({ label, value, tone }) => (
+    <div className={`${styles.statPill} ${STAT_TONES[tone]}`}>
         <span className={styles.statLabel}>
             {label}
         </span>
@@ -45,18 +47,12 @@ const StatPill: React.FC<{ label: string; value: string; accent?: string }> = ({
 const FieldBlock: React.FC<{
     label: string;
     value: unknown;
-    accent?: string;
-}> = ({ label, value, accent }) => (
-    <div
-        className={styles.fieldBlock}
-        style={{
-            border: `1px solid ${accent || 'var(--border-color)'}`,
-        }}
-    >
+}> = ({ label, value }) => (
+    <div className={styles.fieldBlock}>
         <div className={styles.fieldLabel}>
             {label}
         </div>
-        <div style={{ ...FIELD_MONO_STYLE }}>
+        <div className={fieldMonoClass}>
             {truncateValue(normalizeValue(value), 2200)}
         </div>
     </div>
@@ -103,7 +99,6 @@ const buildMergedPayload = (unit: AiIndexUnit): Record<string, unknown> => {
 
 const UnitDetailsCard: React.FC<{ unit: AiIndexUnit; index: number }> = ({ unit, index }) => {
     const { t } = useTranslation();
-    const theme = getUnitTheme(unit.unit_type);
     const [expanded, setExpanded] = React.useState(false);
     const mergedPayload = buildMergedPayload(unit);
     const previewText = truncateValue(getUnitPrimaryText(unit), 520);
@@ -127,25 +122,14 @@ const UnitDetailsCard: React.FC<{ unit: AiIndexUnit; index: number }> = ({ unit,
     ]);
 
     return (
-        <div
-            className={styles.unitCard}
-            style={{
-                border: `1px solid ${theme.border}`,
-                background: `linear-gradient(180deg, ${theme.background}, var(--bar-sunken))`,
-            }}
-        >
+        <div className={`${styles.unitCard} ${unitToneClass(unit.unit_type)}`}>
             <button
                 type="button"
                 onClick={() => setExpanded((prev) => !prev)}
                 className={styles.unitToggle}
             >
                 <div className={styles.unitSummary}>
-                    <div
-                        className={styles.unitIcon}
-                        style={{
-                            color: theme.color,
-                        }}
-                    >
+                    <div className={styles.unitIcon}>
                         {getUnitIcon(unit.unit_type)}
                     </div>
                     <div className={styles.unitInfo}>
@@ -153,14 +137,7 @@ const UnitDetailsCard: React.FC<{ unit: AiIndexUnit; index: number }> = ({ unit,
                             <div className={styles.unitTitle}>
                                 {`${index + 1}. ${unit.unit_type_label || unit.unit_type}`}
                             </div>
-                            <span
-                                className={styles.searchRoleBadge}
-                                style={{
-                                    background: theme.background,
-                                    color: theme.color,
-                                    border: `1px solid ${theme.border}`,
-                                }}
-                            >
+                            <span className={styles.searchRoleBadge}>
                                 {unit.search_role_label || unit.search_role}
                             </span>
                             <span
@@ -172,7 +149,7 @@ const UnitDetailsCard: React.FC<{ unit: AiIndexUnit; index: number }> = ({ unit,
                         <div className={styles.pointId}>
                             {unit.point_id ? unit.point_id : `point-${unit.unit_index}`}
                         </div>
-                        <div style={{ marginTop: 'var(--space-4)', color: 'var(--text-secondary)', fontSize: 'var(--text-2)', lineHeight: 'var(--leading-normal)', ...LINE_CLAMP_3_STYLE }}>
+                        <div className={`${lineClamp3Class} ${styles.unitPreview}`}>
                             {previewText || '—'}
                         </div>
                     </div>
@@ -192,11 +169,8 @@ const UnitDetailsCard: React.FC<{ unit: AiIndexUnit; index: number }> = ({ unit,
                     </div>
                     <div className={styles.fieldGrid}>
                         {detailTextEntries.map(([key, value]) => (
-                            <div
-                                key={key}
-                                style={longTextFields.has(key) ? { gridColumn: '1 / -1' } : undefined}
-                            >
-                                <FieldBlock label={key} value={value} accent={theme.border} />
+                            <div key={key} className={longTextFields.has(key) ? styles.fieldWide : undefined}>
+                                <FieldBlock label={key} value={value} />
                             </div>
                         ))}
                     </div>
@@ -210,11 +184,8 @@ const UnitDetailsCard: React.FC<{ unit: AiIndexUnit; index: number }> = ({ unit,
                     </div>
                     <div className={styles.fieldGrid}>
                         {payloadEntries.map(([key, value]) => (
-                            <div
-                                key={key}
-                                style={longTextFields.has(key) ? { gridColumn: '1 / -1' } : undefined}
-                            >
-                                <FieldBlock label={key} value={value} accent={theme.border} />
+                            <div key={key} className={longTextFields.has(key) ? styles.fieldWide : undefined}>
+                                <FieldBlock label={key} value={value} />
                             </div>
                         ))}
                         {payloadEntries.length === 0 && (
@@ -287,22 +258,22 @@ const AiIndexModal: React.FC<AiIndexModalProps> = ({ isOpen, onClose, fileName, 
                         <StatPill
                             label={t('sidebar.aiIndexCollection') || 'Collection'}
                             value={collectionLabel}
-                            accent="var(--info-border)"
+                            tone="info"
                         />
                         <StatPill
                             label={t('sidebar.aiIndexSchema') || 'Schema'}
                             value={schemaVersionLabel}
-                            accent="var(--success-border)"
+                            tone="success"
                         />
                         <StatPill
                             label={t('sidebar.aiIndexPointsLabel') || 'Points'}
                             value={String(pointCount)}
-                            accent="var(--accent-border)"
+                            tone="accent"
                         />
                         <StatPill
                             label={t('sidebar.aiIndexStorage') || 'Storage'}
                             value={storageLabel}
-                            accent="var(--warning-border)"
+                            tone="warning"
                         />
                     </div>
 

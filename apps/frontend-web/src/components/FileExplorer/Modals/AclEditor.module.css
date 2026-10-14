@@ -195,10 +195,12 @@
 
 .permissionToggleChecked {
   background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
 }
 
 .permissionToggleUnchecked {
   background: transparent;
+  border: 1px solid var(--border-color);
 }
 
 .saveButtonBusy {

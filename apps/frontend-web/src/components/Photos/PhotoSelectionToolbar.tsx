@@ -45,12 +45,7 @@ const PhotoSelectionToolbar: React.FC<PhotoSelectionToolbarProps> = ({
         initial={{ y: 100, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         exit={{ y: 100, opacity: 0 }}
-        className={styles.toolbarDock}
-        style={{
-          left: alignRight ? 'auto' : 0,
-          right: alignRight ? '24px' : 0,
-          margin: alignRight ? 0 : '0 auto',
-        }}
+        className={`${styles.toolbarDock} ${alignRight ? styles.toolbarDockRight : styles.toolbarDockCentered}`}
       >
         <div
           className={`glass ${styles.toolbar}`}

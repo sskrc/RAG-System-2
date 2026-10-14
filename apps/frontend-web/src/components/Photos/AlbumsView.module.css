@@ -338,3 +338,17 @@
 .selectionCheckUnselected {
   background: var(--on-media-plate);
 }
+
+.coverImage {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.photoTileImage {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}

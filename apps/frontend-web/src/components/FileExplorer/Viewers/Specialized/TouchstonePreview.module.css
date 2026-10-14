@@ -112,3 +112,14 @@
 .paramGridButtonDense {
   font-size: var(--text-1);
 }
+
+.readout {
+  pointer-events: none;
+  z-index: 2;
+}
+
+/* Follows the pointer over the plot; the position itself is computed. */
+.readoutAtPointer {
+  position: absolute;
+  min-width: 160px;
+}

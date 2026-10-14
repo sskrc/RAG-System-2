@@ -1,0 +1,49 @@
+/* One tone per kind of index unit. A tone sets three custom properties on the
+   unit's card; the card, its icon, its badge and its field blocks read them. */
+.toneDefault {
+  --unit-border: var(--border-strong);
+  --unit-soft: var(--surface-active);
+  --unit-ink: var(--text-secondary);
+}
+
+.toneMetadata {
+  --unit-border: var(--info-border);
+  --unit-soft: var(--info-soft);
+  --unit-ink: var(--info);
+}
+
+/* The violet wash has no --accent-secondary-soft / -border of its own, so the
+   tint borrows the indigo accent pair; the label stays violet so this unit
+   type is still told apart from `metadata`. */
+.toneImageCaption {
+  --unit-border: var(--accent-border);
+  --unit-soft: var(--accent-soft);
+  --unit-ink: var(--accent-secondary);
+}
+
+.toneImageOcr {
+  --unit-border: var(--warning-border);
+  --unit-soft: var(--warning-soft);
+  --unit-ink: var(--warning);
+}
+
+.toneTextChunk {
+  --unit-border: var(--success-border);
+  --unit-soft: var(--success-soft);
+  --unit-ink: var(--success);
+}
+
+.fieldMono {
+  white-space: pre-wrap;
+  font-family: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+  font-size: var(--text-2);
+  line-height: var(--leading-normal);
+  color: var(--text-primary);
+}
+
+.lineClamp3 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}

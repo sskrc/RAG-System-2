@@ -2367,12 +2367,9 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                     {messages.map((msg, i) => (
                         <motion.div
                             key={i}
-                            className={`chat-message ${styles.messageRow}`}
+                            className={`chat-message ${styles.messageRow} ${(msg.role === 'assistant') ? styles.messageRowAssistant : styles.messageRowUser}`}
                             initial={{ opacity: 0, y: 10 }}
                             animate={{ opacity: 1, y: 0 }}
-                            style={{
-                                flexDirection: msg.role === 'assistant' ? 'row' : 'row-reverse'
-                            }}
                         >
                             <div className={`chat-avatar ${styles.messageAvatar} ${(msg.role === 'assistant') ? styles.messageAvatarAssistant : styles.messageAvatarUser}`}>
                                 {msg.role === 'assistant' ? (

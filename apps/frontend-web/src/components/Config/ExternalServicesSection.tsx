@@ -219,14 +219,7 @@ const ExternalServicesSection: React.FC<Props> = ({ value, onChange }) => {
                 })}
             </section>
 
-            <div className="config-services-grid"
-                style={{
-                    marginTop: 'var(--space-6)',
-                    display: 'grid',
-                    gap: 'var(--space-5)',
-                    ...(parsed.enabled ? {} : { opacity: 0.45, pointerEvents: 'none' as const }),
-                }}
-            >
+            <div className={`config-services-grid ${styles.servicesGrid} ${parsed.enabled ? '' : styles.servicesGridOff}`}>
                 {FIELDS.map((field) => (
                     <div key={field.key} className={styles.urlField}>
                         <label className={styles.urlLabel}>

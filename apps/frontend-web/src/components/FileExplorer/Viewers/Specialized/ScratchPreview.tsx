@@ -234,16 +234,14 @@ const ScratchPreview: React.FC<ScratchPreviewProps> = ({
     }, [mode, status, paper.width, postToEditor]);
 
     const scale = mode === 'editor' ? editorScale(paper, editorLayoutWidth) : 1;
-    const iframeBox: React.CSSProperties = scale < 1
+    const scaled = scale < 1;
+    const iframeScale: React.CSSProperties | undefined = scaled
         ? {
-            left: 0,
-            top: 0,
             width: `${paper.width / scale}px`,
             height: `${paper.height / scale}px`,
             transform: `scale(${scale})`,
-            transformOrigin: '0 0',
         }
-        : { inset: 0, width: '100%', height: '100%' };
+        : undefined;
 
     const locale = (i18n.language || 'en').toLowerCase().startsWith('ja') ? 'ja' : 'en';
     const iframeSrc = initialMode ? `${EDITOR_URL}?locale=${locale}&mode=${initialMode}` : null;
@@ -273,13 +271,7 @@ const ScratchPreview: React.FC<ScratchPreviewProps> = ({
                 {statusText && (
                     <span
                         title={statusText}
-                        className={`ui-text-ellipsis ${styles.saveStatus}`}
-                        style={{
-                            // A save failure and unsaved work are states the app
-                            // is reporting about itself, so they follow the
-                            // theme through the status tokens.
-                            color: saveError ? 'var(--danger)' : (dirty && !saving ? 'var(--warning)' : 'var(--text-muted)'),
-                        }}
+                        className={`ui-text-ellipsis ${styles.saveStatus} ${saveError ? styles.saveStatusFailed : dirty && !saving ? styles.saveStatusUnsaved : styles.saveStatusQuiet}`}
                     >
                         {statusText}
                     </span>
@@ -331,7 +323,8 @@ const ScratchPreview: React.FC<ScratchPreviewProps> = ({
                         ref={iframeRef}
                         title={filename}
                         src={iframeSrc}
-                        style={{ position: 'absolute', ...iframeBox, border: 'none', display: 'block' }}
+                        className={`${styles.editorFrame} ${scaled ? styles.editorFrameScaled : styles.editorFrameFit}`}
+                        style={iframeScale}
                         allow="autoplay; fullscreen; camera; microphone"
                         allowFullScreen
                     />

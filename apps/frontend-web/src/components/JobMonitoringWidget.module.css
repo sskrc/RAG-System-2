@@ -1,3 +1,11 @@
+.widgetExpanded {
+  width: 320px;
+}
+
+.widgetCollapsed {
+  width: 240px;
+}
+
 .summary {
   display: flex;
   align-items: center;

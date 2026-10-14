@@ -34,12 +34,16 @@ interface TranscriptPanelProps {
     variant?: 'audio' | 'video';
     placement?: 'bottom' | 'right';
     onClose?: () => void;
+    /** Where the caller places the panel: its fixed part as a class... */
+    className?: string;
+    /** ...and what it computes, inline. */
     style?: React.CSSProperties;
     /** Whether the current line is overlaid as a caption. Independent of `open`. */
     subtitles?: boolean;
     /** When provided, the list header shows a toggle for the caption overlay. */
     onSubtitlesChange?: (enabled: boolean) => void;
-    /** Positioning for the caption overlay (bottom/zIndex etc.). */
+    /** Placement of the caption overlay, fixed and computed parts as for the panel. */
+    subtitleClassName?: string;
     subtitleStyle?: React.CSSProperties;
 }
 
@@ -306,74 +310,24 @@ const groupTranscriptChunks = (chunks: TranscriptChunk[], transcriptText = ''): 
     return segments;
 };
 
-/**
- * The panel's own surface.
- *
- * A transcript is text the application is showing about the file, not part of
- * the file's pixels, so this is chrome and follows the theme even in the video
- * variant where the panel is parked over the frame. Only the caption overlay
- * further down is genuinely on-media, and that one takes `--on-media-*`.
- *
- * The three grounds were hand-mixed near-blacks; each maps onto the token the
- * app already has for that job -- `--panel-bg` for a blurred surface with
- * content behind it, and the `--sheet-top`/`--sheet-bottom` pair for the
- * gradient the audio player docks.
- */
-const transcriptPanelBaseStyle = (
+/** The panel's own surface (TranscriptPanel.module.css says why it is chrome). */
+const transcriptPanelClass = (
     variant: 'audio' | 'video' = 'audio',
     compact = false,
     placement: 'bottom' | 'right' = 'bottom',
-): React.CSSProperties => {
+): string => {
     if (placement === 'right') {
-        return {
-            padding: compact ? 'var(--space-4) var(--space-5) var(--space-5)' : 'var(--space-5)',
-            borderLeft: '1px solid var(--border-color)',
-            background: variant === 'video' ? 'var(--panel-bg)' : 'linear-gradient(180deg, var(--sheet-top), var(--sheet-bottom))',
-            backdropFilter: 'blur(12px)',
-            boxShadow: 'var(--shadow-lg)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 'var(--space-4)',
-            color: 'var(--text-primary)',
-            minHeight: 0,
-            // Callers position this panel with explicit top/bottom offsets.
-            // A fixed height would override `bottom` and push the panel past
-            // the container's lower edge, so leave the height to the box.
-            borderTopLeftRadius: 'var(--radius-4)',
-            borderBottomLeftRadius: 'var(--radius-4)',
-            borderTopRightRadius: 0,
-            borderBottomRightRadius: 0,
-            overflow: 'hidden',
-        };
+        return `${styles.panel} ${styles.panelDocked} ${variant === 'video' ? styles.panelDockedVideo : styles.panelDockedAudio} ${compact ? styles.panelDockedCompact : styles.panelDockedRegular}`;
     }
+    if (variant === 'video') return `${styles.panel} ${styles.panelCard}`;
+    return `${styles.panel} ${styles.panelSheet} ${compact ? styles.panelSheetCompact : styles.panelSheetRegular}`;
+};
 
-    if (variant === 'video') {
-        return {
-            marginTop: 'var(--space-5)',
-            padding: 'var(--space-5)',
-            borderRadius: 'var(--radius-4)',
-            border: '1px solid var(--border-color)',
-            background: 'var(--panel-bg)',
-            backdropFilter: 'blur(12px)',
-            boxShadow: 'var(--shadow-lg)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 'var(--space-4)',
-            color: 'var(--text-primary)',
-            minHeight: 0,
-        };
-    }
-
-    return {
-        padding: compact ? 'var(--space-4) var(--space-5) var(--space-5)' : 'var(--space-5) var(--space-6) var(--space-6)',
-        borderTop: '1px solid var(--border-color)',
-        background: 'linear-gradient(180deg, var(--sheet-top), var(--sheet-bottom))',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 'var(--space-4)',
-        color: 'var(--text-primary)',
-        minHeight: 0,
-    };
+/** How tall the list may grow before it scrolls; docked to the side, the panel's own height decides. */
+const segmentListClass = (variant: 'audio' | 'video', compact: boolean, placement: 'bottom' | 'right'): string => {
+    if (placement === 'right') return styles.segmentListDocked;
+    if (variant === 'video') return styles.segmentListVideo;
+    return compact ? styles.segmentListCompact : styles.segmentListRegular;
 };
 
 const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
@@ -386,9 +340,11 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
     variant = 'audio',
     placement = 'bottom',
     onClose,
+    className,
     style,
     subtitles = false,
     onSubtitlesChange,
+    subtitleClassName,
     subtitleStyle,
 }) => {
     const { t } = useTranslation();
@@ -495,16 +451,8 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
         ? (
             <div
                 aria-live="polite"
-                style={{
-                    position: 'absolute',
-                    left: 0,
-                    right: 0,
-                    display: 'flex',
-                    justifyContent: 'center',
-                    padding: '0 var(--space-6)',
-                    pointerEvents: 'none',
-                    ...subtitleStyle,
-                }}
+                className={subtitleClassName ? `${styles.subtitleOverlay} ${subtitleClassName}` : styles.subtitleOverlay}
+                style={subtitleStyle}
             >
                 {/* Drawn over the video frame, so it takes the `--on-media-*`
                     family rather than `.vw-plate` itself: a caption has to wrap
@@ -520,12 +468,10 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
 
     if (!open) return subtitleOverlay;
 
-    const panelStyle = transcriptPanelBaseStyle(variant, compact, placement);
-
     return (
         <>
         {subtitleOverlay}
-        <div style={{ ...panelStyle, ...style }}>
+        <div className={className ? `${transcriptPanelClass(variant, compact, placement)} ${className}` : transcriptPanelClass(variant, compact, placement)} style={style}>
             <div className={styles.header}>
                 <div className={styles.title}>
                     <FileText size={14} />
@@ -565,9 +511,7 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                 </div>
             </div>
 
-            <div className={styles.segmentList} style={{
-                maxHeight: placement === 'right' ? 'none' : (variant === 'video' ? '40vh' : (compact ? '160px' : '220px')),
-            }} ref={transcriptScrollRef}>
+            <div className={`${styles.segmentList} ${segmentListClass(variant, compact, placement)}`} ref={transcriptScrollRef}>
                 {loading && (
                     // `filled={false}`: the panel already paints its own
                     // ground, and the pane's --viewer-canvas would cover it.
@@ -607,10 +551,6 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                             // `is-inert` covers the no-seek case, where a
                             // hover would promise something that cannot happen.
                             className={`ui-state-row${onSeek ? '' : ' is-inert'} ${styles.segmentRow} ${isActive ? styles.segmentRowActive : styles.segmentRowInactive} ${onSeek ? styles.segmentRowSeekable : styles.segmentRowInert}`}
-                            style={{
-                                border: '1px solid',
-                                borderColor: isActive ? 'var(--accent-border)' : 'var(--border-color)',
-                            }}
                             title={onSeek ? `${formatTime(segment.start)} - ${formatTime(segment.end)}` : ''}
                         >
                             <div className={`${styles.segmentTime} ${isActive ? styles.segmentTimeActive : styles.segmentTimeInactive}`}>

@@ -113,3 +113,15 @@
   color: var(--text-muted);
   line-height: var(--leading-normal);
 }
+
+.servicesGrid {
+  margin-top: var(--space-6);
+  display: grid;
+  gap: var(--space-5);
+}
+
+/* The service URLs while the switch above them is off. */
+.servicesGridOff {
+  opacity: 0.45;
+  pointer-events: none;
+}

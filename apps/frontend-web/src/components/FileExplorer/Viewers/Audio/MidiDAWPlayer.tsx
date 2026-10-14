@@ -1420,7 +1420,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                 onClick={togglePlay}
                                 size={40}
                                 iconSize={16}
-                                style={{ boxShadow: '0 4px 16px var(--accent-border)' }}
+                                className={styles.compactPlayToggle}
                             />
                             <button onClick={stopPlay} className={`ui-icon-button ui-icon-button--round ${styles.compactStopButton}`}>
                                 <Square size={12} fill="currentColor" />

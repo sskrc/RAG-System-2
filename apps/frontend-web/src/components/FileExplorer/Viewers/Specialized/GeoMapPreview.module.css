@@ -267,10 +267,12 @@
 
 .rawPaneCompact {
   min-height: 240px;
+  border-radius: var(--radius-4);
 }
 
 .rawPaneRegular {
   min-height: 320px;
+  border-radius: 0 0 var(--radius-4) var(--radius-4);
 }
 
 .rawListingCompact {

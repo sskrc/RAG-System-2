@@ -365,3 +365,18 @@
 .featureSummary {
   max-width: 360px;
 }
+
+/* The selected feature's outline is drawn in currentColor. */
+.featureSpanSelected {
+  color: var(--text-primary);
+}
+
+/* A protein translation is one unbroken run of letters. */
+.translationValue {
+  font-family: var(--font-mono);
+  word-break: break-all;
+}
+
+.featureRowSelected {
+  background: var(--surface-active);
+}

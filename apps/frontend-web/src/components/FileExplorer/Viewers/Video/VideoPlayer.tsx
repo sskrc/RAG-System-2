@@ -841,12 +841,10 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
             // carries a className (`no-preview-key-nav`, which is what tells the
             // shortcut dispatcher to leave Space and the volume keys to us), so
             // the stage is joined onto it rather than replacing it.
-            className={`${MEDIA_SHORTCUT_ROOT_PROPS.className} vw-stage`}
+            className={`${MEDIA_SHORTCUT_ROOT_PROPS.className} vw-stage ${styles.stage}`}
             onKeyDown={handleShortcutKey}
             onMouseMove={showControls}
             onTouchStart={showControls}
-            // no-outline: focusable only to receive media keys; the transport bar shows the state
-            style={{ width: '100%', height: '100%', outline: 'none' }}
         >
             <PreviewSourceMenu
                 visible={isPreview && Boolean(onLoadOriginal) && !loadOriginalRequested}
@@ -933,24 +931,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                     initial={{ opacity: 0, scale: 0.8 }}
                     animate={{ opacity: [0, 1, 1, 0], scale: [0.8, 1, 1, 1.05] }}
                     transition={{ duration: SKIP_FEEDBACK_MS / 1000, times: [0, 0.2, 0.7, 1], ease: 'easeOut' }}
-                    className="vw-plate"
-                    style={{
-                        position: 'absolute',
-                        top: '50%',
-                        [skipFeedback.direction === 'back' ? 'left' : 'right']: '18%',
-                        // framer-motion owns `transform` for the scale animation, so center via margin.
-                        marginTop: -36,
-                        width: 72,
-                        height: 72,
-                        borderRadius: '50%',
-                        padding: 0,
-                        // A plate stacked rather than laid out in a row: icon over caption.
-                        flexDirection: 'column',
-                        justifyContent: 'center',
-                        gap: 'var(--space-1)',
-                        pointerEvents: 'none',
-                        zIndex: 12,
-                    }}
+                    className={`vw-plate ${styles.skipFeedback} ${skipFeedback.direction === 'back' ? styles.skipFeedbackBack : styles.skipFeedbackForward}`}
                 >
                     {skipFeedback.direction === 'back' ? <RotateCcw size={22} /> : <RotateCw size={22} />}
                     <span className={styles.skipCaption}>
@@ -1140,17 +1121,15 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                     // Sit just above the controls while they are shown, then drop
                     // toward the bottom edge once they fade out.
                     bottom: controlsVisible ? controlsHeight + 8 : 28,
-                    transition: 'bottom var(--duration-slow) var(--ease-standard)',
-                    zIndex: 15,
                 }}
+                subtitleClassName={styles.subtitles}
+                className={styles.transcriptPanel}
                 style={{
-                    position: 'absolute',
                     top: transcriptEdgeGap,
                     right: transcriptEdgeGap,
                     // Same breathing room above the controls as at the top edge.
                     bottom: controlsHeight + transcriptEdgeGap,
                     width: `min(380px, calc(100% - ${transcriptEdgeGap * 2}px))`,
-                    zIndex: 20,
                 }}
             />
         </div>

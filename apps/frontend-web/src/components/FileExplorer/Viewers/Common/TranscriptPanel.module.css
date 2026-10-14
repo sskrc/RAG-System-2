@@ -1,3 +1,87 @@
+/* The panel's own surface.
+
+   A transcript is text the application is showing about the file, not part of
+   the file's pixels, so this is chrome and follows the theme even in the video
+   variant where the panel is parked over the frame. Only the caption overlay
+   further down is genuinely on-media, and that one takes `--on-media-*`.
+
+   The three grounds were hand-mixed near-blacks; each maps onto the token the
+   app already has for that job -- `--panel-bg` for a blurred surface with
+   content behind it, and the `--sheet-top`/`--sheet-bottom` pair for the
+   gradient the audio player docks. */
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  color: var(--text-primary);
+  min-height: 0;
+}
+
+/* Docked to the right edge. Callers position it with explicit top/bottom
+   offsets: a fixed height would override `bottom` and push the panel past the
+   container's lower edge, so the height is left to the box. */
+.panelDocked {
+  border-left: 1px solid var(--border-color);
+  backdrop-filter: blur(12px);
+  box-shadow: var(--shadow-lg);
+  border-top-left-radius: var(--radius-4);
+  border-bottom-left-radius: var(--radius-4);
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  overflow: hidden;
+}
+
+.panelDockedVideo {
+  background: var(--panel-bg);
+}
+
+.panelDockedAudio {
+  background: linear-gradient(180deg, var(--sheet-top), var(--sheet-bottom));
+}
+
+.panelDockedCompact {
+  padding: var(--space-4) var(--space-5) var(--space-5);
+}
+
+.panelDockedRegular {
+  padding: var(--space-5);
+}
+
+/* Under the video, as a card of its own. */
+.panelCard {
+  margin-top: var(--space-5);
+  padding: var(--space-5);
+  border-radius: var(--radius-4);
+  border: 1px solid var(--border-color);
+  background: var(--panel-bg);
+  backdrop-filter: blur(12px);
+  box-shadow: var(--shadow-lg);
+}
+
+/* Under the audio player, as the lower part of its sheet. */
+.panelSheet {
+  border-top: 1px solid var(--border-color);
+  background: linear-gradient(180deg, var(--sheet-top), var(--sheet-bottom));
+}
+
+.panelSheetCompact {
+  padding: var(--space-4) var(--space-5) var(--space-5);
+}
+
+.panelSheetRegular {
+  padding: var(--space-5) var(--space-6) var(--space-6);
+}
+
+.subtitleOverlay {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: center;
+  padding: 0 var(--space-6);
+  pointer-events: none;
+}
+
 .subtitleCaption {
   max-width: min(760px, 100%);
   border-radius: var(--radius-2);
@@ -107,10 +191,12 @@
 
 .segmentRowActive {
   --row-base: var(--accent-soft);
+  border: 1px solid var(--accent-border);
 }
 
 .segmentRowInactive {
   --row-base: var(--surface-color);
+  border: 1px solid var(--border-color);
 }
 
 .segmentRowSeekable {
@@ -153,4 +239,20 @@
   font-size: var(--text-2);
   line-height: var(--leading-normal);
   text-align: center;
+}
+
+.segmentListDocked {
+  max-height: none;
+}
+
+.segmentListVideo {
+  max-height: 40vh;
+}
+
+.segmentListCompact {
+  max-height: 160px;
+}
+
+.segmentListRegular {
+  max-height: 220px;
 }

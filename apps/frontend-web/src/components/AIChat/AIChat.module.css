@@ -297,3 +297,11 @@
   white-space: nowrap;
   transition: color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard);
 }
+
+.messageRowAssistant {
+  flex-direction: row;
+}
+
+.messageRowUser {
+  flex-direction: row-reverse;
+}

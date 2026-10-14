@@ -6,3 +6,177 @@
   object-fit: contain;
   border-radius: var(--radius-1);
 }
+
+/* One tint per kind of file: the language colours for code, the brand colours
+   for the Office documents. */
+.rust {
+  color: #dea584;
+}
+
+.python {
+  color: #3572A5;
+}
+
+.go {
+  color: #00ADD8;
+}
+
+.javascript {
+  color: #f1e05a;
+}
+
+.typescript {
+  color: #3178c6;
+}
+
+.notebook {
+  color: #f37626;
+}
+
+.html {
+  color: #e34c26;
+}
+
+.csharp {
+  color: #a179dc;
+}
+
+.cpp {
+  color: #f34b7d;
+}
+
+.script {
+  color: #4ade80;
+}
+
+.assembly {
+  color: #4ade80;
+}
+
+.otherCode {
+  color: #6366f1;
+}
+
+.config {
+  color: #9ca3af;
+}
+
+.database {
+  color: #60a5fa;
+}
+
+.image {
+  color: #ec4899;
+}
+
+.svgImage {
+  color: #f97316;
+}
+
+.pngImage {
+  color: #3b82f6;
+}
+
+.netpbmImage {
+  color: #06b6d4;
+}
+
+.video {
+  color: #ef4444;
+}
+
+.mkvVideo {
+  color: #06b6d4;
+}
+
+.aviVideo {
+  color: #8b5cf6;
+}
+
+.audio {
+  color: #a855f7;
+}
+
+.rom {
+  color: #34d399;
+}
+
+.cad {
+  color: #38bdf8;
+}
+
+.model3d {
+  color: #06b6d4;
+}
+
+.mmd {
+  color: #2dd4bf;
+}
+
+.scratch {
+  color: #f59e0b;
+}
+
+.gcode {
+  color: #f97316;
+}
+
+.word {
+  color: #2b579a;
+}
+
+.spreadsheet {
+  color: #217346;
+}
+
+.presentation {
+  color: #d24726;
+}
+
+.pdf {
+  color: #f87171;
+}
+
+.plainText {
+  color: #94a3b8;
+}
+
+.dicom {
+  color: #10b981;
+}
+
+.drawio {
+  color: #f97316;
+}
+
+.font {
+  color: #6366f1;
+}
+
+.mlModel {
+  color: #22d3ee;
+}
+
+.torrent {
+  color: #34d399;
+}
+
+.epub {
+  color: #60a5fa;
+}
+
+.archive {
+  color: #eab308;
+}
+
+.eps {
+  color: #ef4444;
+}
+
+.executable {
+  color: #10b981;
+}
+
+.unknown {
+  color: var(--text-secondary);
+}

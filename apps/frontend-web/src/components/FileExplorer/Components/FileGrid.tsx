@@ -66,11 +66,7 @@ const FileGridCard = React.memo<FileGridCardProps>(({
             onDragOver={(e: any) => onDragOver(e, file)}
             onDragLeave={onDragLeave}
             onDrop={(e: any) => onDrop(e, file)}
-            className={`${cardClassName} ${styles.card}`}
-            style={{
-                outline: isFocused ? '2px solid var(--border-strong)' : 'none',
-                boxShadow: isFocused ? 'inset 0 0 0 1px var(--focus-ring)' : 'none'
-            }}
+            className={`${cardClassName} ${styles.card} ${isFocused ? styles.cardFocused : styles.cardUnfocused}`}
         >
             <AnimatePresence initial={false}>
                 {selectionActive && (
@@ -84,9 +80,6 @@ const FileGridCard = React.memo<FileGridCardProps>(({
                     >
                         <div
                             className={`${styles.checkbox} ${isSelected ? styles.checkboxSelected : styles.checkboxUnselected}`}
-                            style={{
-                                border: isSelected ? '2px solid var(--accent-primary)' : '2px solid var(--border-strong)',
-                            }}
                         >
                             {isSelected && <Check size={14} strokeWidth={3} />}
                         </div>

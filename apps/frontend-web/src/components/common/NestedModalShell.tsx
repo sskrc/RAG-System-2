@@ -45,8 +45,6 @@ export interface NestedModalShellProps {
     backdropBlur?: string;
     /** Larger badge and title, for the wide report dialogs. */
     emphasis?: 'default' | 'large';
-    contentStyle?: React.CSSProperties;
-    bodyStyle?: React.CSSProperties;
     children: React.ReactNode;
 }
 
@@ -64,8 +62,6 @@ const NestedModalShell: React.FC<NestedModalShellProps> = ({
     maxHeight,
     backdropBlur,
     emphasis = 'default',
-    contentStyle,
-    bodyStyle,
     children,
 }) => {
     const { t } = useTranslation();
@@ -105,7 +101,7 @@ const NestedModalShell: React.FC<NestedModalShellProps> = ({
                     <motion.div
                         role="dialog"
                         aria-modal="true"
-                        className="modal-content modal-content--nested"
+                        className={`modal-content modal-content--nested ${styles.card} ${scroll === 'content' ? styles.cardScrolls : styles.cardPinned}`}
                         initial={{ opacity: 0, scale: 0.95, y: 20 }}
                         animate={{ opacity: 1, scale: 1, y: 0 }}
                         exit={{ opacity: 0, scale: 0.95, y: 20 }}
@@ -113,12 +109,7 @@ const NestedModalShell: React.FC<NestedModalShellProps> = ({
                         style={{
                             width,
                             maxHeight: resolvedMaxHeight,
-                            display: 'flex',
-                            flexDirection: 'column',
                             gap: `${gap}px`,
-                            overflowY: scroll === 'content' ? 'auto' : 'hidden',
-                            overflowX: 'hidden',
-                            ...contentStyle,
                         }}
                     >
                         <div className={`${styles.header} ${subtitle ? styles.headerWithSubtitle : styles.headerTitleOnly}`}>
@@ -151,18 +142,7 @@ const NestedModalShell: React.FC<NestedModalShellProps> = ({
                             )}
                         </div>
 
-                        <div
-                            style={{
-                                display: 'flex',
-                                flexDirection: 'column',
-                                gap: 'var(--space-6)',
-                                minHeight: 0,
-                                ...(scroll === 'body'
-                                    ? { flex: 1, overflowY: 'auto', paddingRight: 'var(--space-1)', WebkitOverflowScrolling: 'touch' }
-                                    : null),
-                                ...bodyStyle,
-                            }}
-                        >
+                        <div className={`${styles.body} ${scroll === 'body' ? styles.bodyScrolls : ''}`}>
                             {children}
                         </div>
                     </motion.div>

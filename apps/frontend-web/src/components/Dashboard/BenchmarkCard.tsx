@@ -307,22 +307,8 @@ const BenchmarkCard: React.FC<{
                                                     aria-hidden="true"
                                                     title={benchmarkPerformanceLabels[tierIdx]}
                                                     aria-label={benchmarkPerformanceLabels[tierIdx]}
-                                                    className={styles.performanceTier}
-                                                    style={{
-                                                        borderRadius: tierIdx === 0
-                                                            ? 'var(--radius-pill) 0 0 var(--radius-pill)'
-                                                            : tierIdx === BENCHMARK_PERFORMANCE_COLORS.length - 1
-                                                                ? '0 var(--radius-pill) var(--radius-pill) 0'
-                                                                : '0',
-                                                        background: active
-                                                            ? color
-                                                            : 'var(--surface-active)',
-                                                        // color-mix, not `${color}33`: the ramp is a token now,
-                                                        // and a hex suffix on `var(--perf-n)` is not a colour.
-                                                        boxShadow: active
-                                                            ? `0 0 0 1px color-mix(in srgb, ${color} 20%, transparent), 0 0 10px color-mix(in srgb, ${color} 13%, transparent)`
-                                                            : 'none',
-                                                    }}
+                                                    className={`${styles.performanceTier} ${tierIdx === 0 ? styles.performanceTierFirst : tierIdx === BENCHMARK_PERFORMANCE_COLORS.length - 1 ? styles.performanceTierLast : styles.performanceTierMiddle} ${active ? styles.performanceTierActive : styles.performanceTierIdle}`}
+                                                    style={{ '--tier-color': color } as React.CSSProperties}
                                                 />
                                             );
                                         })}

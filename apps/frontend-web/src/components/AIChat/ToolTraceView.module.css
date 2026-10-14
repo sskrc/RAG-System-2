@@ -502,3 +502,21 @@
   text-overflow: ellipsis;
   opacity: 0.72;
 }
+
+/* The fill of a progress bar: failed, finished, the job no longer known to
+   the server, still running. */
+.progressFailed {
+  background: var(--danger-solid);
+}
+
+.progressDone {
+  background: var(--success-solid);
+}
+
+.progressGone {
+  background: var(--border-strong);
+}
+
+.progressRunning {
+  background: var(--info-solid);
+}

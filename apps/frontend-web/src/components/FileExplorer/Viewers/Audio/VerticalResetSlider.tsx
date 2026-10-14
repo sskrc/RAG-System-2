@@ -1,4 +1,5 @@
 import React from 'react';
+import styles from './VerticalResetSlider.module.css';
 
 interface VerticalResetSliderProps {
     min: number;
@@ -8,7 +9,8 @@ interface VerticalResetSliderProps {
     defaultValue: number;
     onChange: (next: number) => void;
     disabled?: boolean;
-    style?: React.CSSProperties;
+    /** Width of the control in px. */
+    width?: number;
     title?: string;
 }
 
@@ -20,7 +22,7 @@ const VerticalResetSlider: React.FC<VerticalResetSliderProps> = ({
     defaultValue,
     onChange,
     disabled = false,
-    style,
+    width = 4,
     title,
 }) => {
     return (
@@ -34,17 +36,8 @@ const VerticalResetSlider: React.FC<VerticalResetSliderProps> = ({
             title={title}
             onChange={(e) => onChange(parseFloat(e.target.value))}
             onDoubleClick={() => onChange(defaultValue)}
-            style={{
-                writingMode: 'bt-lr' as any,
-                WebkitAppearance: 'slider-vertical' as any,
-                appearance: 'slider-vertical' as any,
-                display: 'block',
-                width: 4,
-                height: '100%',
-                background: 'var(--surface-active)',
-                cursor: disabled ? 'not-allowed' : 'pointer',
-                ...style,
-            }}
+            className={`${styles.slider} ${disabled ? styles.sliderDisabled : styles.sliderEnabled}`}
+            style={{ width }}
         />
     );
 };

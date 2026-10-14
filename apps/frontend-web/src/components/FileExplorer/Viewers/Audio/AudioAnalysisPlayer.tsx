@@ -721,11 +721,9 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
             // spread already carries a className (`no-preview-key-nav`, which tells
             // the shortcut dispatcher to leave Space and the volume keys to us), so
             // the shell is joined onto it rather than replacing it.
-            className={`${MEDIA_SHORTCUT_ROOT_PROPS.className} vw-shell`}
+            className={`${MEDIA_SHORTCUT_ROOT_PROPS.className} vw-shell ${styles.shell}`}
             onKeyDown={handleShortcutKey}
             onPointerDown={(event) => focusMediaPlayerRootOnPress(rootRef.current, event.target)}
-            // no-outline: focusable only to receive media keys; the transport bar shows the state
-            style={{ outline: 'none' }}
         >
             {/* Shortcut feedback */}
             {!compact && shortcutHint && (
@@ -862,7 +860,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                                                     setEqGains(newGains);
                                                 }}
                                                 disabled={!eqEnabled}
-                                                style={{ width: 8, opacity: eqEnabled ? 1 : 0.5 }}
+                                                width={8}
                                             />
                                         </div>
                                         <div className={styles.eqBandReadout}>
@@ -902,10 +900,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                         onClick={togglePlay}
                         size={isSlimTransport ? 40 : 48}
                         iconSize={isSlimTransport ? 16 : 24}
-                        style={{
-                            flexShrink: 0,
-                            boxShadow: isSlimTransport ? '0 4px 16px var(--accent-border)' : undefined
-                        }}
+                        className={isSlimTransport ? styles.playToggleSlim : undefined}
                     />
 
                     {!isSlimTransport && (
@@ -996,18 +991,10 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                 compact={compact}
                 variant="audio"
                 placement="right"
-                subtitleStyle={{
-                    bottom: controlsBarHeight + 12,
-                    zIndex: 20,
-                }}
-                style={{
-                    position: 'absolute',
-                    top: isSlimTransport ? 12 : 72,
-                    right: 12,
-                    bottom: controlsBarHeight + 12,
-                    width: isSlimTransport ? 'min(320px, calc(100% - 24px))' : 'min(380px, calc(100% - 24px))',
-                    zIndex: 20,
-                }}
+                subtitleClassName={styles.subtitles}
+                subtitleStyle={{ bottom: controlsBarHeight + 12 }}
+                className={`${styles.transcriptPanel} ${isSlimTransport ? styles.transcriptPanelSlim : styles.transcriptPanelRegular}`}
+                style={{ bottom: controlsBarHeight + 12 }}
             />
         </div>
     );

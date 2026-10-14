@@ -324,10 +324,7 @@ const ThumbnailCell: React.FC<{
         <div
             ref={ref}
             onClick={onClick}
-            className={styles.thumbnailCell}
-            style={{
-                border: active ? '2px solid var(--accent-primary)' : '1px solid var(--border-color)',
-            }}
+            className={`${styles.thumbnailCell} ${active ? styles.thumbnailCellActive : styles.thumbnailCellIdle}`}
         >
             {url ? (
                 <img src={url} alt={`page ${index + 1}`} className={styles.thumbnailImage} loading="lazy" />

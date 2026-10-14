@@ -71,3 +71,31 @@
 .titleDefault {
   font-weight: var(--weight-semibold);
 }
+
+.card {
+  display: flex;
+  flex-direction: column;
+  overflow-x: hidden;
+}
+
+.cardScrolls {
+  overflow-y: auto;
+}
+
+.cardPinned {
+  overflow-y: hidden;
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-height: 0;
+}
+
+.bodyScrolls {
+  flex: 1;
+  overflow-y: auto;
+  padding-right: var(--space-1);
+  -webkit-overflow-scrolling: touch;
+}

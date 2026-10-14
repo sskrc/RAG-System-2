@@ -130,6 +130,23 @@
   flex-shrink: 0;
 }
 
+.backendTypeFs {
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+/* Google Drive keeps the violet identity of --accent-secondary, fill and label
+   in the same hue. */
+.backendTypeGdrive {
+  background: var(--accent-secondary-soft);
+  color: var(--accent-secondary);
+}
+
+.backendTypeObject {
+  background: var(--info-soft);
+  color: var(--info);
+}
+
 .mountPathField {
   flex: 1;
 }
@@ -653,4 +670,30 @@
 .submitButtonRuntime {
   padding: var(--space-5) var(--space-8);
   font-size: var(--text-4);
+}
+
+.mediaToggles {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.photoToggles {
+  margin-top: var(--space-6);
+  display: grid;
+  gap: var(--space-5);
+}
+
+.previewTuningCard {
+  margin-top: var(--space-6);
+  padding: var(--space-6);
+  border-radius: var(--radius-4);
+  background: var(--bar-sunken);
+  border: 1px solid var(--border-color);
+}
+
+/* A block of settings whose parent switch is off. */
+.dependentsOff {
+  opacity: 0.45;
+  pointer-events: none;
 }

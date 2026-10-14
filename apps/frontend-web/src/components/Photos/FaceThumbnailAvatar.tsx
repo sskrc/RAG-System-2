@@ -52,7 +52,7 @@ const FaceThumbnailAvatar: React.FC<{
           src={faceThumbnailUrlById(faceId, apiBasePath)}
           alt=""
           onError={() => setFailed(true)}
-          style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+          className={styles.faceImage}
         />
       )}
     </span>

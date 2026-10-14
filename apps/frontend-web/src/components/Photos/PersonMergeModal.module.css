@@ -165,10 +165,12 @@
 
 .candidateCardMerging {
   background: var(--info-soft);
+  border: 1px solid var(--info-border);
 }
 
 .candidateCardIdle {
   background: var(--surface-hover);
+  border: 1px solid var(--border-color);
 }
 
 .candidateCardLocked {

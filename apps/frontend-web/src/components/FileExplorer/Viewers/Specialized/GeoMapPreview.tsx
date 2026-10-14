@@ -1436,9 +1436,6 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                inherited value. */
             <div
                 className={`vw-code--pane scrollbar-hidden ${styles.rawPane} ${compact ? styles.rawPaneCompact : styles.rawPaneRegular}`}
-                style={{
-                    borderRadius: compact ? 'var(--radius-4)' : '0 0 var(--radius-4) var(--radius-4)',
-                }}
             >
                 <pre
                     className={`vw-code ${styles.rawListing} ${compact ? styles.rawListingCompact : styles.rawListingRegular}`}

@@ -129,6 +129,45 @@
   flex: 1;
 }
 
+.detailBodyWide {
+  flex-direction: row;
+}
+
+.detailBodyNarrow {
+  flex-direction: column;
+}
+
+/* The box around the hex dump: beside the tree on a wide pane, under it on a
+   narrow one. */
+.hexColumn {
+  min-height: 0;
+  display: flex;
+  background: var(--code-bg);
+}
+
+.hexColumnBeside {
+  border-left: 1px solid var(--border-color);
+  flex: 0 0 auto;
+  width: min(46%, 600px);
+}
+
+.hexColumnBelow {
+  border-top: 1px solid var(--border-color);
+  flex: 1;
+}
+
+/* The bytes of the field selected in the tree. */
+.byteHighlight {
+  background: var(--accent-soft);
+  color: var(--accent-on-soft);
+}
+
+/* A filter that does not parse: the message may be long, so it wraps. */
+.filterErrorNote {
+  color: var(--danger);
+  white-space: normal;
+}
+
 .filterBar {
   background: var(--bar-sunken);
 }
@@ -257,4 +296,49 @@
   text-align: right;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+/* One packet in the virtual list; its offset, height, columns and fill are
+   computed. */
+.packetRow {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: grid;
+  align-items: stretch;
+  cursor: default;
+}
+
+.packetRowSelected {
+  box-shadow: inset 0 0 0 1px var(--accent-border);
+}
+
+/* A column of the list. The line height is the virtual row height, which the
+   list sets as --pcap-row-h from the same number it scrolls by. */
+.cell {
+  padding: 0 var(--space-3);
+  line-height: var(--pcap-row-h);
+}
+
+.numberCell {
+  text-align: right;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.timeCell {
+  font-variant-numeric: tabular-nums;
+}
+
+.protoCell {
+  font-weight: var(--weight-semibold);
+}
+
+.lengthCell {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.numericHeader {
+  text-align: right;
 }

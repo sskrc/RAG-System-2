@@ -804,13 +804,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
         }}
         onDragStart={(event) => event.preventDefault()}
         onContextMenu={(event) => canEdit && event.preventDefault()}
-        className={`${styles.personTile} ${dropTarget ? styles.personTileDropTarget : styles.personTileUntargeted} ${canEdit ? styles.personTileEditable : styles.personTileReadOnly} ${dragging ? styles.personTileDragging : styles.personTileIdle}`}
-        style={{
-          border: dropTarget
-            ? '2px solid var(--accent-primary)'
-            : '2px solid transparent',
-          cursor: canEdit ? (dragging ? 'grabbing' : 'grab') : 'pointer',
-        }}
+        className={`${styles.personTile} ${dropTarget ? styles.personTileDropTarget : styles.personTileUntargeted} ${canEdit ? styles.personTileEditable : styles.personTileReadOnly} ${dragging ? styles.personTileDragging : styles.personTileIdle} ${canEdit ? (dragging ? styles.personTileGrabbing : styles.personTileGrabbable) : styles.personTileClickable}`}
       >
         {dropTarget && (
           <span className={styles.dropFolderBadge}>
@@ -850,18 +844,10 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
           if (!suppressClickRef.current) showGroup(group.id);
         }}
         className={`${styles.groupTile} ${dropTarget ? styles.groupTileDropTarget : styles.groupTileUntargeted}`}
-        style={{
-          border: dropTarget
-            ? '2px solid var(--accent-primary)'
-            : '2px solid transparent',
-        }}
       >
         <span className={`${styles.groupCover} ${dropTarget ? styles.groupCoverDropTarget : styles.groupCoverUntargeted}`} style={{
           width: cssAvatarSize,
           height: typeof avatarSize === 'number' ? cssAvatarSize : undefined,
-          border: dropTarget
-            ? '1px solid color-mix(in srgb, var(--accent-primary) 60%, var(--border-color))'
-            : '1px solid var(--border-color)',
         }}>
           {previewPeople.length > 0
             ? previewPeople.map((person) => (
@@ -953,13 +939,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
               title={canEdit
                 ? t('photos.peopleWorkspace.overview.personDragTitle')
                 : unknownFaceLabel}
-              className={`${styles.personTile} ${dropTarget ? styles.personTileDropTarget : styles.personTileUntargeted} ${canEdit ? styles.personTileEditable : styles.personTileReadOnly} ${dragging ? styles.personTileDragging : styles.personTileIdle}`}
-              style={{
-                border: dropTarget
-                  ? '2px solid var(--accent-primary)'
-                  : '2px solid transparent',
-                cursor: canEdit ? (dragging ? 'grabbing' : 'grab') : 'pointer',
-              }}
+              className={`${styles.personTile} ${dropTarget ? styles.personTileDropTarget : styles.personTileUntargeted} ${canEdit ? styles.personTileEditable : styles.personTileReadOnly} ${dragging ? styles.personTileDragging : styles.personTileIdle} ${canEdit ? (dragging ? styles.personTileGrabbing : styles.personTileGrabbable) : styles.personTileClickable}`}
             >
               {dropTarget && (
                 <span className={styles.dropFolderBadge}>
@@ -1437,9 +1417,6 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
               type="button"
               onClick={() => setSelectedGroupId(group.id)}
               className={`${styles.treeNodeButton} ${selected ? styles.treeNodeButtonSelected : styles.treeNodeButtonUnselected}`}
-              style={{
-                border: selected ? '1px solid var(--accent-border)' : '1px solid transparent',
-              }}
             >
               <span className={styles.treeNodeMarker} />
               <span className={styles.treeNodeText}>
@@ -1598,9 +1575,6 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
                       disabled={disabled || !canEdit}
                       aria-pressed={checked}
                       className={`${styles.parentChip} ${checked ? styles.parentChipChecked : styles.parentChipUnchecked} ${disabled ? styles.parentChipDisabled : styles.parentChipEnabled}`}
-                      style={{
-                        border: checked ? '1px solid var(--accent-border)' : '1px solid var(--border-color)',
-                      }}
                     >
                       {checked && <Check size={11} className={styles.parentChipCheck} />}
                       {group.name}
@@ -1624,9 +1598,6 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
                     <div
                       key={person.id}
                       className={`${styles.memberCard} ${member ? styles.memberCardIncluded : styles.memberCardExcluded}`}
-                      style={{
-                        border: member ? '1px solid var(--accent-border)' : '1px solid var(--border-color)',
-                      }}
                     >
                       <label className={`${styles.memberLabel} ${canEdit ? styles.memberLabelEditable : styles.memberLabelReadOnly}`}>
                         <input type="checkbox" checked={member} onChange={() => toggleMember(person.id)} disabled={!canEdit} />
@@ -1815,9 +1786,6 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
                 key={cluster.id}
                 type="button"
                 onClick={() => setActiveClusterId(cluster.id)}
-                style={{
-                  border: active ? '1px solid var(--accent-border)' : '1px solid var(--border-color)',
-                }}
               >
                 <img
                   src={cluster.representative_face_id
@@ -1887,10 +1855,7 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
                       onClick={() => toggleFace(item.face.id)}
                       aria-pressed={selected}
                       title={item.asset.filename}
-                      className={styles.faceTile}
-                      style={{
-                        border: selected ? '3px solid var(--accent-primary)' : '1px solid var(--border-color)',
-                      }}
+                      className={`${styles.faceTile} ${selected ? styles.faceTileSelected : styles.faceTileUnselected}`}
                     >
                       <img
                         src={`${apiBasePath}/faces/${item.face.id}/thumbnail`}

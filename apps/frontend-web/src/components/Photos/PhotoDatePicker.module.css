@@ -159,38 +159,71 @@
 
 .dayButtonDisabled {
   cursor: not-allowed;
+  color: var(--text-muted);
 }
 
-.dayButtonEnabled {
+.dayButtonInMonth {
   cursor: pointer;
+  color: var(--text-primary);
 }
 
+/* The leading and trailing days of the neighbouring months. */
+.dayButtonOutsideMonth {
+  cursor: pointer;
+  color: var(--text-muted);
+}
+
+/* Selected, today, any other day; the month and year cells below follow the
+   same three steps with the current month and year. */
 .dayButtonSelected {
   font-weight: var(--weight-bold);
+  border: 1px solid var(--accent-primary);
 }
 
-.dayButtonUnselected {
+.dayButtonToday {
   font-weight: var(--weight-semibold);
+  border: 1px solid var(--border-strong);
+}
+
+.dayButtonPlain {
+  font-weight: var(--weight-semibold);
+  border: 1px solid transparent;
 }
 
 .monthButtonSelected {
   background: var(--accent-soft);
   font-weight: var(--weight-bold);
+  border: 1px solid var(--accent-primary);
 }
 
-.monthButtonUnselected {
+.monthButtonCurrent {
   background: transparent;
   font-weight: var(--weight-semibold);
+  border: 1px solid var(--border-strong);
+}
+
+.monthButtonPlain {
+  background: transparent;
+  font-weight: var(--weight-semibold);
+  border: 1px solid transparent;
 }
 
 .yearButtonSelected {
   background: var(--accent-soft);
   font-weight: var(--weight-bold);
+  border: 1px solid var(--accent-primary);
 }
 
-.yearButtonUnselected {
+.yearButtonCurrent {
   background: transparent;
   font-weight: var(--weight-semibold);
+  border: 1px solid var(--border-strong);
+}
+
+.yearButtonPlain {
+  background: transparent;
+  font-weight: var(--weight-semibold);
+  border: 1px solid transparent;
 }
 
 .todayButtonDisabled {

@@ -161,6 +161,30 @@
   color: var(--text-primary);
 }
 
+.menuButton {
+  width: 100%;
+  min-height: 42px;
+  padding: var(--space-4) var(--space-5);
+  border: none;
+  border-radius: var(--radius-2);
+  background: transparent;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  text-align: left;
+  font-size: var(--text-3);
+  font-weight: var(--weight-bold);
+  cursor: pointer;
+}
+
+.menuButtonPlain {
+  color: var(--text-primary);
+}
+
+.menuButtonDanger {
+  color: var(--danger);
+}
+
 .setNameLabel {
   flex: 1;
 }
@@ -558,4 +582,31 @@
 
 .sheetBodyOverlay {
   padding: 0 var(--space-6) calc(16px + env(safe-area-inset-bottom));
+}
+
+.chipAvatarImage {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.faceMenuAvatarImage {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.personOptionAvatarImage {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.faceSheetReassign {
+  width: min(620px, 100%);
+}
+
+.faceSheetDefault {
+  width: min(420px, 100%);
 }

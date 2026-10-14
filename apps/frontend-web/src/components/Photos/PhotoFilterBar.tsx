@@ -162,8 +162,7 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
               引く (トグルは 2026-09-20 に撤去)。 */}
           <input
             {...queryField.input}
-            className="glass-input"
-            style={{ paddingLeft: 'var(--space-9)' }}
+            className={`glass-input ${styles.queryInput}`}
             placeholder={t('photos.searchPlaceholder')}
           />
         </div>
@@ -209,9 +208,6 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
                       onClick={() => onChange({ personMatch: mode })}
                       aria-pressed={personMatch === mode}
                       className={`${styles.matchModeButton} ${(personMatch === mode) ? styles.matchModeButtonSelected : styles.matchModeButtonUnselected}`}
-                      style={{
-                        border: personMatch === mode ? '1px solid var(--accent-primary)' : '1px solid var(--border-color)',
-                      }}
                     >
                       {mode === 'any'
                         ? t('photos.search.matchAny')

@@ -125,10 +125,12 @@
 
 .checkboxSelected {
   background: var(--accent-primary);
+  border: 2px solid var(--accent-primary);
 }
 
 .checkboxUnselected {
   background: transparent;
+  border: 2px solid var(--border-strong);
 }
 
 .sortHeaderActive {

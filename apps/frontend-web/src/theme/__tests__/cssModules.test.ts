@@ -206,7 +206,13 @@ const disjoint = (a: string, b: string): boolean => {
     if (a.startsWith('outline') && b.startsWith('outline') && (a === 'outline-offset') !== (b === 'outline-offset')) return true;
     // The grid shorthand does not place items.
     const place = /^grid-(row|column|area)/;
-    return (a === 'grid' && place.test(b)) || (b === 'grid' && place.test(a));
+    if ((a === 'grid' && place.test(b)) || (b === 'grid' && place.test(a))) return true;
+    // transform and perspective are not shorthands: their -origin/-style/-box are separate properties.
+    const lone = ['transform', 'perspective'];
+    if ((lone.includes(a) && b.startsWith(`${a}-`)) || (lone.includes(b) && a.startsWith(`${b}-`))) return true;
+    // The border shorthand does not set a table's collapse or spacing.
+    const table = ['border-collapse', 'border-spacing'];
+    return (a === 'border' && table.includes(b)) || (b === 'border' && table.includes(a));
 };
 const overlaps = (x: string, y: string): boolean => {
     const a = stripVendor(x);

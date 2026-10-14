@@ -350,7 +350,7 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                     <input
                         type="file"
                         ref={folderInputRef}
-                        style={{ display: 'none' }}
+                        className={styles.uploadFolderInput}
                         onChange={onUpload}
                         onClick={(event) => {
                             event.currentTarget.value = '';

@@ -156,9 +156,6 @@ const FileListRow = React.memo<FileListRowProps>(({
                         >
                             <div
                                 className={`${styles.checkbox} ${isSelected ? styles.checkboxSelected : styles.checkboxUnselected}`}
-                                style={{
-                                    border: isSelected ? '2px solid var(--accent-primary)' : '2px solid var(--border-strong)',
-                                }}
                             >
                                 {isSelected && <Check size={13} strokeWidth={3} />}
                             </div>

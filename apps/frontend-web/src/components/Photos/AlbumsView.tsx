@@ -86,7 +86,7 @@ const AlbumCover: React.FC<{
           src={galleryThumbnailUrl(album.cover_asset)}
           alt=""
           fallback={<ImageIcon size={30} color="var(--text-muted)" />}
-          style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+          className={styles.coverImage}
         />
         <VideoDurationBadge
           mediaType={album.cover_asset.media_type}
@@ -549,7 +549,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
                       src={galleryThumbnailUrl(asset)}
                       alt=""
                       fallback={<ImageIcon size={24} color="var(--text-muted)" />}
-                      style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                      className={styles.photoTileImage}
                     />
                     <VideoDurationBadge mediaType={asset.media_type} durationMs={asset.duration_ms} />
                     {/* Drawn on the thumbnail: plate, ring and glyph all come from

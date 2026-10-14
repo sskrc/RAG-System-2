@@ -61,8 +61,21 @@
 
 .checkboxSelected {
   background: var(--accent-primary);
+  border: 2px solid var(--accent-primary);
 }
 
 .checkboxUnselected {
   background: var(--panel-bg);
+  border: 2px solid var(--border-strong);
+}
+
+.cardFocused {
+  outline: 2px solid var(--border-strong);
+  box-shadow: inset 0 0 0 1px var(--focus-ring);
+}
+
+/* The card itself never takes focus (it has no outline to clear); the grid's
+   keyboard position is drawn as the outline in .cardFocused. */
+.cardUnfocused {
+  box-shadow: none;
 }

@@ -245,8 +245,6 @@ const PcapView: React.FC<ViewProps> = ({ session, headOnly, filename, compact })
         ? '4px minmax(0, 1fr)'
         : `4px 60px ${timeMode === 'abs' ? (session.nsPrecision ? '232px' : '208px') : (session.nsPrecision ? '118px' : '96px')} minmax(0, 1fr) minmax(0, 1fr) 76px 60px minmax(0, 2.6fr)`;
 
-    const cell: React.CSSProperties = { padding: '0 var(--space-3)', lineHeight: `${rowH}px` };
-
     const renderRow = (r: number) => {
         const pkt = visible ? visible[r] : r;
         const s = session.summary(pkt);
@@ -256,10 +254,9 @@ const PcapView: React.FC<ViewProps> = ({ session, headOnly, filename, compact })
         // still reads on top of a protocol tint in either theme.
         const selFill = 'color-mix(in srgb, var(--accent-solid) 28%, transparent)';
         const base = isSel ? selFill : colorize ? rowTint(color) : 'transparent';
+        const rowClass = `ui-state-row ${styles.packetRow} ${isSel ? styles.packetRowSelected : ''}`;
         const style = {
-            position: 'absolute', top: r * rowH, left: 0, right: 0, height: rowH,
-            display: 'grid', gridTemplateColumns: cols, alignItems: 'stretch', cursor: 'default',
-            boxShadow: isSel ? 'inset 0 0 0 1px var(--accent-border)' : undefined,
+            top: r * rowH, height: rowH, gridTemplateColumns: cols,
             '--row-base': base, '--row-hover': isSel ? selFill : 'var(--surface-active)',
         } as React.CSSProperties;
         const onClick = () => { select(pkt); if (narrow) setDetailOpen(true); };
@@ -267,7 +264,7 @@ const PcapView: React.FC<ViewProps> = ({ session, headOnly, filename, compact })
         const stripe = <span style={{ background: colorize ? color : 'transparent' }} />;
         if (narrow) {
             return (
-                <div key={pkt} className="ui-state-row" style={style} onClick={onClick} role="row" aria-selected={isSel}>
+                <div key={pkt} className={rowClass} style={style} onClick={onClick} role="row" aria-selected={isSel}>
                     {stripe}
                     <div className={styles.narrowRowBody}>
                         <div className={styles.narrowRowHead}>
@@ -281,15 +278,15 @@ const PcapView: React.FC<ViewProps> = ({ session, headOnly, filename, compact })
             );
         }
         return (
-            <div key={pkt} className="ui-state-row" style={style} onClick={onClick} role="row" aria-selected={isSel}>
+            <div key={pkt} className={rowClass} style={style} onClick={onClick} role="row" aria-selected={isSel}>
                 {stripe}
-                <span className="ui-text-ellipsis" style={{ ...cell, textAlign: 'right', color: 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>{pkt + 1}</span>
-                <span className="ui-text-ellipsis" style={{ ...cell, fontVariantNumeric: 'tabular-nums' }}>{session.timeText(pkt, timeMode)}</span>
-                <span className="ui-text-ellipsis" style={cell} title={s.src}>{s.src}</span>
-                <span className="ui-text-ellipsis" style={cell} title={s.dst}>{s.dst}</span>
-                <span className="ui-text-ellipsis" style={{ ...cell, fontWeight: 'var(--weight-semibold)' }}>{s.proto}</span>
-                <span className="ui-text-ellipsis" style={{ ...cell, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{cap.origlen[pkt]}</span>
-                <span className="ui-text-ellipsis" style={cell} title={s.info}>{s.info}</span>
+                <span className={`ui-text-ellipsis ${styles.cell} ${styles.numberCell}`}>{pkt + 1}</span>
+                <span className={`ui-text-ellipsis ${styles.cell} ${styles.timeCell}`}>{session.timeText(pkt, timeMode)}</span>
+                <span className={`ui-text-ellipsis ${styles.cell}`} title={s.src}>{s.src}</span>
+                <span className={`ui-text-ellipsis ${styles.cell}`} title={s.dst}>{s.dst}</span>
+                <span className={`ui-text-ellipsis ${styles.cell} ${styles.protoCell}`}>{s.proto}</span>
+                <span className={`ui-text-ellipsis ${styles.cell} ${styles.lengthCell}`}>{cap.origlen[pkt]}</span>
+                <span className={`ui-text-ellipsis ${styles.cell}`} title={s.info}>{s.info}</span>
             </div>
         );
     };
@@ -300,18 +297,18 @@ const PcapView: React.FC<ViewProps> = ({ session, headOnly, filename, compact })
     const header = !narrow && (
         <div className={styles.listHeader} style={{ gridTemplateColumns: cols }}>
             <span />
-            <span className="ui-text-ellipsis" style={{ ...cell, textAlign: 'right' }}>{t('preview.pcap.colNo')}</span>
-            <span className="ui-text-ellipsis" style={cell}>{t('preview.pcap.colTime')}</span>
-            <span className="ui-text-ellipsis" style={cell}>{t('preview.pcap.colSource')}</span>
-            <span className="ui-text-ellipsis" style={cell}>{t('preview.pcap.colDest')}</span>
-            <span className="ui-text-ellipsis" style={cell}>{t('preview.pcap.colProto')}</span>
-            <span className="ui-text-ellipsis" style={{ ...cell, textAlign: 'right' }}>{t('preview.pcap.colLength')}</span>
-            <span className="ui-text-ellipsis" style={cell}>{t('preview.pcap.colInfo')}</span>
+            <span className={`ui-text-ellipsis ${styles.cell} ${styles.numericHeader}`}>{t('preview.pcap.colNo')}</span>
+            <span className={`ui-text-ellipsis ${styles.cell}`}>{t('preview.pcap.colTime')}</span>
+            <span className={`ui-text-ellipsis ${styles.cell}`}>{t('preview.pcap.colSource')}</span>
+            <span className={`ui-text-ellipsis ${styles.cell}`}>{t('preview.pcap.colDest')}</span>
+            <span className={`ui-text-ellipsis ${styles.cell}`}>{t('preview.pcap.colProto')}</span>
+            <span className={`ui-text-ellipsis ${styles.cell} ${styles.numericHeader}`}>{t('preview.pcap.colLength')}</span>
+            <span className={`ui-text-ellipsis ${styles.cell}`}>{t('preview.pcap.colInfo')}</span>
         </div>
     );
 
     const list = (
-        <div className={styles.packetList}>
+        <div className={styles.packetList} style={{ '--pcap-row-h': `${rowH}px` } as React.CSSProperties}>
             {header}
             <div
                 ref={listRef}
@@ -419,7 +416,6 @@ const PcapView: React.FC<ViewProps> = ({ session, headOnly, filename, compact })
         const n = Math.min(d.length, HEX_LIMIT);
         const hl = selRange && selRange.len > 0 ? selRange : null;
         const inHl = (o: number) => hl !== null && o >= hl.off && o < hl.off + hl.len;
-        const hlStyle: React.CSSProperties = { background: 'var(--accent-soft)', color: 'var(--accent-on-soft)' };
         const lines: React.ReactNode[] = [];
         for (let r = 0; r * bytesPerRow < n; r++) {
             const hexCells: React.ReactNode[] = [];
@@ -430,8 +426,8 @@ const PcapView: React.FC<ViewProps> = ({ session, headOnly, filename, compact })
                 const b = d[o];
                 const on = inHl(o);
                 const sep = j === half ? '  ' : ' ';
-                hexCells.push(<React.Fragment key={j}>{sep}<span data-off={o} style={on ? hlStyle : undefined}>{hexDigits(b)}</span></React.Fragment>);
-                asciiCells.push(<span key={j} data-off={o} style={on ? hlStyle : undefined}>{b >= 0x20 && b < 0x7f ? String.fromCharCode(b) : '.'}</span>);
+                hexCells.push(<React.Fragment key={j}>{sep}<span data-off={o} className={on ? styles.byteHighlight : undefined}>{hexDigits(b)}</span></React.Fragment>);
+                asciiCells.push(<span key={j} data-off={o} className={on ? styles.byteHighlight : undefined}>{b >= 0x20 && b < 0x7f ? String.fromCharCode(b) : '.'}</span>);
             }
             lines.push(
                 <div key={r} data-row={r} className={styles.hexLine}>
@@ -456,9 +452,9 @@ const PcapView: React.FC<ViewProps> = ({ session, headOnly, filename, compact })
     })();
 
     const detailBody = detail ? (
-        <div className={styles.detailBody} style={{ flexDirection: wide ? 'row' : 'column' }}>
+        <div className={`${styles.detailBody} ${wide ? styles.detailBodyWide : styles.detailBodyNarrow}`}>
             {treePane}
-            <div style={{ [wide ? 'borderLeft' : 'borderTop']: '1px solid var(--border-color)', flex: wide ? '0 0 auto' : 1, width: wide ? 'min(46%, 600px)' : undefined, minHeight: 0, display: 'flex', background: 'var(--code-bg)' }}>
+            <div className={`${styles.hexColumn} ${wide ? styles.hexColumnBeside : styles.hexColumnBelow}`}>
                 {hexPane}
             </div>
         </div>
@@ -486,7 +482,7 @@ const PcapView: React.FC<ViewProps> = ({ session, headOnly, filename, compact })
                 {(applied || filterText) && (
                     <button className="ui-tab-btn" onClick={clearFilter} title={t('preview.pcap.filterClear')}><X size={13} /></button>
                 )}
-                <span className="vw-bar-note" style={filterError ? { color: 'var(--danger)', whiteSpace: 'normal' } : undefined}>
+                <span className={`vw-bar-note ${filterError ? styles.filterErrorNote : ''}`}>
                     {filterError
                         ? filterErrorText(filterError)
                         : filtering

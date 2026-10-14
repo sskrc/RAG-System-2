@@ -901,26 +901,14 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                     initial={{ opacity: 0, y: 12 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.28 }}
-                    style={{
-                        padding: isRoot ? 'var(--space-6) var(--space-7)' : node.important ? 'var(--space-5) var(--space-6)' : 'var(--space-5)',
-                        borderRadius: isRoot ? 'var(--radius-4)' : 'var(--radius-3)',
+                    className={`${isRoot ? styles.topologyCardRoot : node.important ? styles.topologyCardImportant : styles.topologyCardService} ${(depth > 0) ? styles.topologyCardNested : styles.topologyCardTopLevel}`} style={{
                         border: isRoot ? '1px solid var(--info-border)' : `1px solid ${palette.border}`,
-                        /* An important node is marked by its border and glow, not by
-                           carrying the status wash as a fill: the health chip inside
-                           it is already that wash, and the two stacked put the chip's
-                           label under AA in the light theme (4.10:1 measured). The
-                           benchmark cards beside this one were already built this way
-                           - surface + coloured border. */
-                        background: isRoot
-                            ? 'linear-gradient(180deg, var(--info-soft) 0%, var(--surface-color) 100%)'
-                            : 'var(--surface-color)',
                         boxShadow: isRoot
                             ? '0 18px 40px var(--info-soft)'
                             : node.important
                                 ? palette.glow
                                 : 'none',
                         opacity: node.state === 'not_monitored' ? 0.9 : 1,
-                        marginLeft: depth > 0 ? 'var(--space-5)' : 0,
                     }}
                 >
                     <div className={styles.nodeRow}>
@@ -1079,10 +1067,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                                 initial={{ width: 0 }}
                                                                 animate={{ width: `${usagePercent}%` }}
                                                                 transition={{ type: 'spring', stiffness: 50, damping: 15 }}
-                                                                className={styles.usageBarFill}
-                                                                style={{
-                                                                    background: usagePercent > 90 ? 'var(--danger-solid)' : usagePercent > 70 ? 'var(--warning-solid)' : 'var(--accent-primary)'
-                                                                }}
+                                                                className={`${styles.usageBarFill} ${usagePercent > 90 ? styles.usageBarFillCritical : usagePercent > 70 ? styles.usageBarFillHigh : styles.usageBarFillNormal}`}
                                                             />
                                                         </div>
 
@@ -1498,23 +1483,8 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                                     <span
                                                                         key={tierIdx}
                                                                         aria-hidden="true"
-                                                                        className={styles.performanceTier}
-                                                                        style={{
-                                                                            borderRadius: tierIdx === 0
-                                                                                ? 'var(--radius-pill) 0 0 var(--radius-pill)'
-                                                                                : tierIdx === BENCHMARK_PERFORMANCE_COLORS.length - 1
-                                                                                    ? '0 var(--radius-pill) var(--radius-pill) 0'
-                                                                                    : '0',
-                                                                            background: active
-                                                                                ? color
-                                                                                : 'var(--surface-active)',
-                                                                            // color-mix, not `${color}33`: the ramp is a token
-                                                                            // now, and a hex suffix on `var(--perf-n)` is not
-                                                                            // a colour.
-                                                                            boxShadow: active
-                                                                                ? `0 0 0 1px color-mix(in srgb, ${color} 20%, transparent), 0 0 10px color-mix(in srgb, ${color} 13%, transparent)`
-                                                                                : 'none',
-                                                                        }}
+                                                                        className={`${styles.performanceTier} ${tierIdx === 0 ? styles.performanceTierFirst : tierIdx === BENCHMARK_PERFORMANCE_COLORS.length - 1 ? styles.performanceTierLast : styles.performanceTierMiddle} ${active ? styles.performanceTierActive : styles.performanceTierIdle}`}
+                                                                        style={{ '--tier-color': color } as React.CSSProperties}
                                                                     />
                                                                 );
                                                             })}

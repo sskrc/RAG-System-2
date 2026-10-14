@@ -446,8 +446,8 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
             <Languages size={20} /> {t('settings.personal_lang')}
           </h3>
           <div className={`settings-lang-row ${styles.languageOptions}`}>
-            <button onClick={() => handleLanguageChange('ja')} className={`glass settings-lang-button ${styles.languageButton} ${(personalLang === 'ja') ? styles.languageButtonSelected : styles.languageButtonUnselected}`} style={{ border: personalLang === 'ja' ? '2px solid var(--accent-primary)' : '1px solid var(--border-color)' }}>{t('settings.languageOptions.ja')}</button>
-            <button onClick={() => handleLanguageChange('en')} className={`glass settings-lang-button ${styles.languageButton} ${(personalLang === 'en') ? styles.languageButtonSelected : styles.languageButtonUnselected}`} style={{ border: personalLang === 'en' ? '2px solid var(--accent-primary)' : '1px solid var(--border-color)' }}>{t('settings.languageOptions.en')}</button>
+            <button onClick={() => handleLanguageChange('ja')} className={`glass settings-lang-button ${styles.languageButton} ${(personalLang === 'ja') ? styles.languageButtonSelected : styles.languageButtonUnselected}`}>{t('settings.languageOptions.ja')}</button>
+            <button onClick={() => handleLanguageChange('en')} className={`glass settings-lang-button ${styles.languageButton} ${(personalLang === 'en') ? styles.languageButtonSelected : styles.languageButtonUnselected}`}>{t('settings.languageOptions.en')}</button>
           </div>
           <div className={`settings-theme-row ${styles.showHiddenRow}`}>
             <div className={styles.settingText}>
@@ -716,10 +716,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
                         <label
                           key={dir.path}
                           className={styles.directoryOption}
-                          style={{
-                            padding: 'var(--space-3) var(--space-4)',
-                            paddingLeft: `${10 + dir.depth * 18}px`,
-                          }}
+                          style={{ paddingLeft: `${10 + dir.depth * 18}px` }}
                         >
                           <PhotoRuleCheckbox
                             mode={photoSettings.mode}

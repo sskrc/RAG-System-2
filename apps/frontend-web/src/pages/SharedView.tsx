@@ -806,10 +806,7 @@ const SharedView: React.FC = () => {
                                     onClick={() => navigateToPage(index)}
                                     aria-selected={isActive}
                                     role="tab"
-                                    style={{
-                                        border: 'none',
-                                        borderBottom: `2px solid ${isActive ? 'var(--accent-primary)' : 'transparent'}`,
-                                    }}
+
                                 >
                                     {page.label}
                                 </button>

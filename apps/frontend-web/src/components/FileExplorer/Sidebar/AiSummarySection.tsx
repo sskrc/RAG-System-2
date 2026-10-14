@@ -2,7 +2,7 @@ import React from 'react';
 import { Database, Loader2, ChevronRight } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { AiIndexReport } from './aiIndexTypes';
-import { firstLines, getUnitPrimaryText, LINE_CLAMP_3_STYLE } from './aiIndexUtils';
+import { firstLines, getUnitPrimaryText, lineClamp3Class } from './aiIndexUtils';
 import styles from './AiSummarySection.module.css';
 
 interface AiSummarySectionProps {
@@ -73,17 +73,7 @@ const AiSummarySection: React.FC<AiSummarySectionProps> = ({ status, report, loa
                 <div
                     className={styles.previewPane}
                 >
-                    <div
-                        style={{
-                            color: hasPreviewText ? 'var(--text-primary)' : 'var(--text-muted)',
-                            fontSize: 'var(--text-2)',
-                            lineHeight: 'var(--leading-loose)',
-                            whiteSpace: 'pre-wrap',
-                            overflow: 'hidden',
-                            wordBreak: 'break-word',
-                            ...LINE_CLAMP_3_STYLE,
-                        }}
-                    >
+                    <div className={`${lineClamp3Class} ${styles.previewText} ${hasPreviewText ? styles.previewTextFilled : styles.previewTextEmpty}`}>
                         {loading
                             ? t('sidebar.analyzing')
                             : (status === 'queued'

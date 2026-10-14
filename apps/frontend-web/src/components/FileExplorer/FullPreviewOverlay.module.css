@@ -322,12 +322,26 @@
   padding: var(--space-5);
 }
 
-.saveButtonSaving {
+/* Saving, unsaved changes, everything saved. */
+.saveButtonBusy {
+  --action-bg: var(--surface-color);
   color: var(--text-muted);
+  cursor: not-allowed;
+  opacity: 1;
 }
 
-.saveButtonIdle {
+.saveButtonReady {
+  --action-bg: var(--accent-primary);
   color: var(--on-solid);
+  cursor: pointer;
+  opacity: 1;
+}
+
+.saveButtonDone {
+  --action-bg: var(--surface-active);
+  color: var(--on-solid);
+  cursor: default;
+  opacity: 0.78;
 }
 
 .saveButtonDirty {
@@ -336,14 +350,6 @@
 
 .saveButtonClean {
   box-shadow: none;
-}
-
-.saveButtonPending {
-  opacity: 1;
-}
-
-.saveButtonSettled {
-  opacity: 0.78;
 }
 
 .rotateButtonRotating {

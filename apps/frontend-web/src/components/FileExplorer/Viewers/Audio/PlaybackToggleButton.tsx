@@ -8,7 +8,7 @@ interface PlaybackToggleButtonProps {
     size?: number;
     iconSize?: number;
     disabled?: boolean;
-    style?: React.CSSProperties;
+    className?: string;
 }
 
 const PlaybackToggleButton: React.FC<PlaybackToggleButtonProps> = ({
@@ -17,15 +17,15 @@ const PlaybackToggleButton: React.FC<PlaybackToggleButtonProps> = ({
     size = 40,
     iconSize = 16,
     disabled = false,
-    style,
+    className,
 }) => {
     return (
         <button
             type="button"
             onClick={onClick}
             disabled={disabled}
-            className="ui-playback-toggle"
-            style={{ width: size, height: size, aspectRatio: 1, ...style }}
+            className={className ? `ui-playback-toggle ${className}` : 'ui-playback-toggle'}
+            style={{ width: size, height: size }}
         >
             {/* `fill="currentColor"` rather than a literal: `.ui-playback-toggle`
                 already sets `color: var(--text-on-accent)`, and a hardcoded white

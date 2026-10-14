@@ -29,7 +29,7 @@ import {
   ListTree,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import type { AiEndpointEntry, UnifiedConfig } from '../../types/config';
+import type { AiEndpointEntry, BackendType, UnifiedConfig } from '../../types/config';
 import { AI_ENDPOINT_SERVICES, isLlmService, parseAiEndpoints } from '../../types/config';
 import { randomUUID } from '../../utils/randomId';
 import { startGoogleDriveOAuth, uploadFavicon } from '../../services/configService';
@@ -39,6 +39,12 @@ import BackendAccessFields from './BackendAccessFields';
 import SelectMenu from '../common/SelectMenu';
 import type { SelectMenuOption } from '../common/SelectMenu';
 import styles from './UnifiedConfigForm.module.css';
+
+const backendTypeTint: Record<BackendType, string> = {
+  fs: styles.backendTypeFs,
+  gdrive: styles.backendTypeGdrive,
+  object: styles.backendTypeObject,
+};
 
 /**
  * Icon and English fallback for each service in `AI_ENDPOINT_SERVICES`.
@@ -426,9 +432,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
             <div key={index} className="glass config-card">
               <div className={`config-backend-head ${styles.backendHeader}`}>
                 <div className={`config-backend-title ${styles.backendTitle}`}>
-                  {/* Google Drive keeps the violet identity of --accent-secondary,
-                      fill and label in the same hue. */}
-                  <div className={styles.backendTypeIcon} style={{ background: backend.backend_type === 'fs' ? 'var(--success-soft)' : backend.backend_type === 'gdrive' ? 'var(--accent-secondary-soft)' : 'var(--info-soft)', color: backend.backend_type === 'fs' ? 'var(--success)' : backend.backend_type === 'gdrive' ? 'var(--accent-secondary)' : 'var(--info)' }}>
+                  <div className={`${styles.backendTypeIcon} ${backendTypeTint[backend.backend_type]}`}>
                     {backend.backend_type === 'fs' ? <Folder size={20} /> : backend.backend_type === 'gdrive' ? <Cloud size={20} /> : <Database size={20} />}
                   </div>
                   <div className={styles.mountPathField}>
@@ -570,7 +574,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                     </div>
                   </div>
                 </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)', ...(disableAiChildren ? { opacity: 0.45, pointerEvents: 'none' as const } : {}) }}>
+                <div className={`${styles.mediaToggles} ${disableAiChildren ? styles.dependentsOff : ''}`}>
                   <ToggleRow
                     name="image_ai_processing_enabled"
                     checked={config.image_ai_processing_enabled}
@@ -972,14 +976,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
               label={t('settings.ai.photoExplorerEnabled')}
               description={t('settings.ai.photoExplorerDescription')}
             />
-            <div className="config-indent config-grid-220"
-              style={{
-                marginTop: 'var(--space-6)',
-                display: 'grid',
-                gap: 'var(--space-5)',
-                ...(disablePhotoChildren ? { opacity: 0.45, pointerEvents: 'none' as const } : {}),
-              }}
-            >
+            <div className={`config-indent config-grid-220 ${styles.photoToggles} ${disablePhotoChildren ? styles.dependentsOff : ''}`}>
               <ToggleRow
                 name="photo_face_detection_enabled"
                 checked={config.photo_face_detection_enabled}
@@ -1023,16 +1020,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                 disabled={disablePhotoChildren}
               />
             </div>
-            <div
-              style={{
-                marginTop: 'var(--space-6)',
-                padding: 'var(--space-6)',
-                borderRadius: 'var(--radius-4)',
-                background: 'var(--bar-sunken)',
-                border: '1px solid var(--border-color)',
-                ...(disablePhotoChildren ? { opacity: 0.45, pointerEvents: 'none' as const } : {}),
-              }}
-            >
+            <div className={`${styles.previewTuningCard} ${disablePhotoChildren ? styles.dependentsOff : ''}`}>
               <div className={styles.groupHeader}>
                 <div className={styles.previewTuningIcon}>
                   <Settings size={16} />

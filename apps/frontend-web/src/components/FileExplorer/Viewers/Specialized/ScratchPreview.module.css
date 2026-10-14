@@ -6,6 +6,20 @@
   flex: 1 1 4em;
 }
 
+/* A save failure and unsaved work are states the app is reporting about
+   itself, so they follow the theme through the status tokens. */
+.saveStatusFailed {
+  color: var(--danger);
+}
+
+.saveStatusUnsaved {
+  color: var(--warning);
+}
+
+.saveStatusQuiet {
+  color: var(--text-muted);
+}
+
 .saveButton {
   font-size: var(--text-2);
   padding: var(--space-2) var(--space-5);
@@ -25,4 +39,24 @@
 .saveButtonUnsaved {
   --action-bg: var(--accent-primary);
   color: var(--text-on-accent);
+}
+
+.editorFrame {
+  position: absolute;
+  border: none;
+  display: block;
+}
+
+/* Laid out at the editor's own width and scaled down to the paper; the size
+   and the scale are computed. */
+.editorFrameScaled {
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+
+.editorFrameFit {
+  inset: 0;
+  width: 100%;
+  height: 100%;
 }

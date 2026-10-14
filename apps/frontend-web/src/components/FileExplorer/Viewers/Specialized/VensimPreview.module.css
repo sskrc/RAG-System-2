@@ -476,6 +476,18 @@
   border-radius: 50%;
 }
 
+/* On, the dot is filled with the variable's series colour, set inline as its
+   `color`. */
+.customToggleOn {
+  background: currentColor;
+  border: 1px solid currentColor;
+}
+
+.customToggleOff {
+  background: transparent;
+  border: 1px solid var(--border-strong);
+}
+
 .variablesHint {
   margin-top: var(--space-4);
 }
@@ -584,4 +596,78 @@
 
 .diagramLayerInactive {
   visibility: hidden;
+}
+
+/* A variable's role, its range, its value at the cursor. The ink is drawing
+   data (the same colour the diagram paints the shape in), set inline; the
+   frame follows it. */
+.badge {
+  display: inline-block;
+  padding: 0 var(--space-3);
+  border: 1px solid currentColor;
+  border-radius: var(--radius-1);
+  font-size: var(--text-1);
+  line-height: var(--leading-loose);
+  margin-left: var(--space-3);
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.rangeBadge {
+  color: var(--border-strong);
+}
+
+/* A block the viewer prints about the model: a compile error, a units
+   warning. Chrome -- the app reporting on itself -- so it takes the status
+   tokens rather than the diagram's palette. */
+.message {
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-1);
+  font-size: var(--text-2);
+  line-height: var(--leading-normal);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.messageError {
+  background: var(--danger-soft);
+  border: 1px solid var(--danger-border);
+  color: var(--danger);
+}
+
+.messageWarning {
+  background: var(--warning-soft);
+  border: 1px solid var(--warning-border);
+  color: var(--warning);
+}
+
+.panelMessage {
+  margin: var(--space-3) var(--space-2);
+}
+
+.equationError {
+  margin: var(--space-2) 0 0;
+}
+
+/* A variable to plot or tabulate. A plotted one's frame takes its series
+   colour (drawing data), set inline over the accent. */
+.chip {
+  padding: var(--space-1) var(--space-4);
+  border-radius: var(--radius-3);
+  cursor: pointer;
+  font-size: var(--text-2);
+  user-select: none;
+  white-space: nowrap;
+}
+
+.chipOn {
+  border: 1px solid var(--accent-primary);
+  color: var(--text-primary);
+  background: var(--accent-soft);
+}
+
+.chipOff {
+  border: 1px solid var(--border-color);
+  color: var(--text-muted);
+  background: transparent;
 }

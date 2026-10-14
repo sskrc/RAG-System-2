@@ -214,3 +214,27 @@
   background: transparent;
   color: var(--text-muted);
 }
+
+.assetImage {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  display: block;
+}
+
+.placeCoverImage {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  display: block;
+}
+
+.assetTileSelected {
+  border: 3px solid var(--accent-primary);
+}
+
+.assetTileUnselected {
+  border: none;
+}

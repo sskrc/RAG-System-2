@@ -433,8 +433,8 @@ const TouchstonePreview: React.FC<TouchstonePreviewProps> = ({ fileUuid, filenam
                     )}
                     {readout && !noTraces && (
                         <div
-                            className={`vw-plate vw-plate--block${readoutPos ? '' : ' vw-plate--top-left'}`}
-                            style={{ pointerEvents: 'none', zIndex: 2, ...(readoutPos ? { position: 'absolute', left: readoutPos.left, top: readoutPos.top, minWidth: '160px' } : {}) }}
+                            className={`vw-plate vw-plate--block${readoutPos ? '' : ' vw-plate--top-left'} ${styles.readout} ${readoutPos ? styles.readoutAtPointer : ''}`}
+                            style={readoutPos ? { left: readoutPos.left, top: readoutPos.top } : undefined}
                         >
                             {readout}
                         </div>

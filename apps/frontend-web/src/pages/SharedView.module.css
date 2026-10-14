@@ -487,11 +487,15 @@
 .pageTabActive {
   background: var(--accent-soft);
   color: var(--text-primary);
+  border: none;
+  border-bottom: 2px solid var(--accent-primary);
 }
 
 .pageTabInactive {
   background: transparent;
   color: var(--text-muted);
+  border: none;
+  border-bottom: 2px solid transparent;
 }
 
 .selectionActionAvailable {

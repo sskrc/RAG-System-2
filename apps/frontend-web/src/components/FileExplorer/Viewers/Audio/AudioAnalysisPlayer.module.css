@@ -1,3 +1,8 @@
+.shell {
+  /* no-outline: focusable only to receive media keys; the transport bar shows the state */
+  outline: none;
+}
+
 .seekSlider {
   width: 100%;
   height: 6px;
@@ -255,6 +260,10 @@
   gap: var(--space-6);
 }
 
+.playToggleSlim {
+  box-shadow: 0 4px 16px var(--accent-border);
+}
+
 .transcriptButtonOpen {
   background: var(--accent-soft);
   color: var(--accent-primary);
@@ -271,4 +280,26 @@
 .eqToggleButtonOpen {
   background: var(--accent-soft);
   color: var(--accent-primary);
+}
+
+/* The transcript and the captions sit 12px above the transport bar, whose
+   height is measured; the rest of their placement is fixed. */
+.subtitles {
+  z-index: 20;
+}
+
+.transcriptPanel {
+  position: absolute;
+  right: 12px;
+  z-index: 20;
+}
+
+.transcriptPanelSlim {
+  top: 12px;
+  width: min(320px, calc(100% - 24px));
+}
+
+.transcriptPanelRegular {
+  top: 72px;
+  width: min(380px, calc(100% - 24px));
 }

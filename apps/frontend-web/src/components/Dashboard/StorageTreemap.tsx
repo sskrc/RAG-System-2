@@ -275,7 +275,7 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
                                     onMouseEnter={() => setHoveredNode(rect)}
                                     onMouseLeave={() => setHoveredNode(null)}
                                     onClick={(e) => { if (isDir) { e.stopPropagation(); handleNavigateIn(rect.data); } }}
-                                    className={styles.rect}
+                                    className={`${styles.rect} ${isDir ? styles.rectDirectory : styles.rectFile}`}
                                     style={{
                                         left: `${rect.x}%`,
                                         top: `${rect.y}%`,
@@ -283,13 +283,8 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
                                         height: `${rect.h}%`,
                                         backgroundColor: baseColor,
                                         backgroundImage: cushion,
-                                        border: isDir ? `1px solid rgba(255,255,255,0.15)` : `1px solid rgba(0,0,0,0.4)`,
-                                        cursor: isDir ? 'pointer' : 'default',
-                                        boxShadow: isDir
-                                            ? `none`
-                                            : 'inset 0 1px 1px rgba(255,255,255,0.2), 0 1px 2px rgba(0,0,0,0.6)',
                                         zIndex: 10 + rect.depth,
-                                        opacity: isDir ? 0.4 + rect.depth * 0.05 : 0.95
+                                        opacity: isDir ? 0.4 + rect.depth * 0.05 : 0.95,
                                     }}
                                     whileHover={{
                                         filter: 'brightness(1.1) contrast(1.1)',

@@ -285,9 +285,6 @@ const UtaformatixModal: React.FC<UtaformatixModalProps> = ({ isOpen, onClose, fi
                                                 key={fmt.value}
                                                 onClick={() => setTargetFormat(fmt.value)}
                                                 className={`${styles.formatCard} ${(targetFormat === fmt.value) ? styles.formatCardSelected : styles.formatCardIdle}`}
-                                                style={{
-                                                    border: targetFormat === fmt.value ? '1px solid var(--accent-primary)' : '1px solid var(--border-color)',
-                                                }}
                                             >
                                                 <div className={styles.formatIcon}>
                                                     {fmt.icon ? <img src={fmt.icon} alt={t((fmt as any).labelKey)} className={styles.formatIconImage} /> : <Music size={24} color="var(--text-muted)" />}

@@ -65,22 +65,8 @@ export const TraceFlowPreview: React.FC<TraceFlowPreviewProps> = ({ value }) => 
                                     </div>
                                 )}
 
-                                {/* Event Node.
-                                    The three fills and two frames below encode the event's PHASE
-                                    (begin / complete, end, instant), so they are drawing data and
-                                    stay literals: the phase is what the trace file says, not a
-                                    status the app is reporting, and two people looking at the same
-                                    trace in different themes should not see different spans.
-
-                                    Because that ground is therefore fixed across themes, the ink on
-                                    it has to be fixed too, which is what the `--on-media-*` family
-                                    is: light-on-dark in every theme. `--text-primary` here would
-                                    invert to near-black on a slate card the moment the app goes
-                                    light - the exact bug that family exists to prevent. */}
-                                <div className={styles.eventNode} style={{
-                                    background: isBegin ? '#1e293b' : isEnd ? '#334155' : '#1e1b4b',
-                                    border: `1px solid ${isBegin ? '#3b82f6' : '#475569'}`
-                                }}>
+                                {/* Event Node, tinted by its phase (TraceFlowPreview.module.css). */}
+                                <div className={`${styles.eventNode} ${isBegin ? styles.eventNodeBegin : isEnd ? styles.eventNodeEnd : styles.eventNodeInstant}`}>
                                     <div className={styles.eventHeader}>
                                         <span className={styles.eventName}>{ev.name}</span>
                                         <span className={styles.phaseBadge}>

@@ -85,8 +85,7 @@ const JobMonitoringWidget: React.FC = () => {
             initial={{ y: 100, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 100, opacity: 0 }}
-            className={failedCount > 0 ? 'job-monitor-widget job-monitor-widget--failed' : 'job-monitor-widget'}
-            style={{ width: expanded ? '320px' : '240px' }}
+            className={`${failedCount > 0 ? 'job-monitor-widget job-monitor-widget--failed' : 'job-monitor-widget'} ${expanded ? styles.widgetExpanded : styles.widgetCollapsed}`}
         >
             <div className="job-monitor-header" onClick={() => setExpanded(!expanded)}>
                 <div className={styles.summary}>

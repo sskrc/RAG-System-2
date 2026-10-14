@@ -241,11 +241,8 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
             <div className={styles.inlineProgress}>
                 <div className="ai-tool-progress-track">
                     <div
-                        className={`${isRunning && trace.type === 'tool_start' && !imageUpscaleTool ? 'ai-tool-progress-bar is-indeterminate' : ''} ${styles.inlineProgressBar}`}
-                        style={{
-                            width: isRunning && !imageUpscaleTool ? '45%' : `${percent}%`,
-                            background: isError ? 'var(--danger-solid)' : isCompleted ? 'var(--success-solid)' : 'var(--info-solid)',
-                        }}
+                        className={`${isRunning && trace.type === 'tool_start' && !imageUpscaleTool ? 'ai-tool-progress-bar is-indeterminate' : ''} ${styles.inlineProgressBar} ${isError ? styles.progressFailed : isCompleted ? styles.progressDone : styles.progressRunning}`}
+                        style={{ width: isRunning && !imageUpscaleTool ? '45%' : `${percent}%` }}
                     />
                 </div>
                 <div className={styles.inlineProgressLabel}>
@@ -289,17 +286,8 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                             </div>
                             <div className="ai-tool-progress-track">
                                 <div
-                                    className={styles.ffmpegJobBar}
-                                    style={{
-                                        width: `${complete || row.kind === 'gone' ? 100 : progress}%`,
-                                        background: failed
-                                            ? 'var(--danger-solid)'
-                                            : complete
-                                                ? 'var(--success-solid)'
-                                                : row.kind === 'gone'
-                                                    ? 'var(--border-strong)'
-                                                    : 'var(--info-solid)',
-                                    }}
+                                    className={`${styles.ffmpegJobBar} ${failed ? styles.progressFailed : complete ? styles.progressDone : row.kind === 'gone' ? styles.progressGone : styles.progressRunning}`}
+                                    style={{ width: `${complete || row.kind === 'gone' ? 100 : progress}%` }}
                                 />
                             </div>
                         </div>

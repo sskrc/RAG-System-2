@@ -178,8 +178,7 @@ export const XpmPreview: React.FC<XpmPreviewProps> = ({ fileUuid, shareToken }) 
                 onWheel={handleWheel}
             >
                 <div className={styles.imageLayer} style={{
-                    transform: `translate(-50%, -50%) translate(${offset.x}px, ${offset.y}px) scale(${zoom})`,
-                    transformOrigin: 'center'
+                    transform: `translate(-50%, -50%) translate(${offset.x}px, ${offset.y}px) scale(${zoom})`
                 }}>
                     <canvas ref={canvasRef} className={styles.canvas} />
                 </div>

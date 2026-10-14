@@ -297,6 +297,19 @@
   border-radius: var(--radius-1);
 }
 
+/* Over 90%, over 70%, below. */
+.usageBarFillCritical {
+  background: var(--danger-solid);
+}
+
+.usageBarFillHigh {
+  background: var(--warning-solid);
+}
+
+.usageBarFillNormal {
+  background: var(--accent-primary);
+}
+
 .perfGrid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
@@ -930,6 +943,31 @@
   height: 8px;
 }
 
+/* One step of the performance meter. The step's colour is a token from the
+   ramp, handed in as --tier-color; color-mix rather than a hex suffix, because
+   a suffix on `var(--perf-n)` is not a colour. */
+.performanceTierFirst {
+  border-radius: var(--radius-pill) 0 0 var(--radius-pill);
+}
+
+.performanceTierLast {
+  border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
+}
+
+.performanceTierMiddle {
+  border-radius: 0;
+}
+
+.performanceTierActive {
+  background: var(--tier-color);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--tier-color) 20%, transparent), 0 0 10px color-mix(in srgb, var(--tier-color) 13%, transparent);
+}
+
+.performanceTierIdle {
+  background: var(--surface-active);
+  box-shadow: none;
+}
+
 .benchmarkEmpty {
   color: var(--text-muted);
   font-size: var(--text-3);
@@ -1219,4 +1257,35 @@
 .slotGroupActive {
   background: var(--success-soft);
   color: var(--success);
+}
+
+.topologyCardRoot {
+  border-radius: var(--radius-4);
+  background: linear-gradient(180deg, var(--info-soft) 0%, var(--surface-color) 100%);
+  padding: var(--space-6) var(--space-7);
+}
+
+/* An important node is marked by its border and glow, not by carrying the
+   status wash as a fill: the health chip inside it is already that wash, and
+   the two stacked put the chip's label under AA in the light theme (4.10:1
+   measured). The benchmark cards beside this one were already built this way
+   - surface + coloured border. */
+.topologyCardImportant {
+  border-radius: var(--radius-3);
+  background: var(--surface-color);
+  padding: var(--space-5) var(--space-6);
+}
+
+.topologyCardService {
+  border-radius: var(--radius-3);
+  background: var(--surface-color);
+  padding: var(--space-5);
+}
+
+.topologyCardNested {
+  margin-left: var(--space-5);
+}
+
+.topologyCardTopLevel {
+  margin-left: 0;
 }

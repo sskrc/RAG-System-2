@@ -1510,11 +1510,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                     <button
                                         onClick={handleSaveWrapper}
                                         disabled={saveLoading || !isDirty}
-                                        className={`ui-secondary-action ui-brighten-hover ${styles.saveButton} ${saveLoading ? styles.saveButtonSaving : styles.saveButtonIdle} ${isDirty ? styles.saveButtonDirty : styles.saveButtonClean} ${(saveLoading || isDirty) ? styles.saveButtonPending : styles.saveButtonSettled}`}
-                                        style={{
-                                            '--action-bg': saveLoading ? 'var(--surface-color)' : (isDirty ? 'var(--accent-primary)' : 'var(--surface-active)'),
-                                            cursor: saveLoading ? 'not-allowed' : (isDirty ? 'pointer' : 'default'),
-                                        }}
+                                        className={`ui-secondary-action ui-brighten-hover ${styles.saveButton} ${saveLoading ? styles.saveButtonBusy : isDirty ? styles.saveButtonReady : styles.saveButtonDone} ${isDirty ? styles.saveButtonDirty : styles.saveButtonClean}`}
                                     >
                                         {saveLoading ? <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 2, ease: "linear" }}><Clock size={16} /></motion.div> : <Save size={16} />}
                                         {saveLoading ? t('preview.saving') : (isDirty ? t('preview.saveChanges') : t('preview.saved'))}

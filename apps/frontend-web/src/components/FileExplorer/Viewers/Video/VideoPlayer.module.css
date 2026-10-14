@@ -1,3 +1,10 @@
+.stage {
+  width: 100%;
+  height: 100%;
+  /* no-outline: focusable only to receive media keys; the transport bar shows the state */
+  outline: none;
+}
+
 .gestureSurface {
   position: absolute;
   inset: 0;
@@ -62,6 +69,31 @@
   font-size: var(--text-3);
   font-weight: var(--weight-semibold);
   letter-spacing: 0.02em;
+}
+
+.skipFeedback {
+  position: absolute;
+  top: 50%;
+  /* framer-motion owns `transform` for the scale animation, so center via margin. */
+  margin-top: -36px;
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  padding: 0;
+  /* A plate stacked rather than laid out in a row: icon over caption. */
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--space-1);
+  pointer-events: none;
+  z-index: 12;
+}
+
+.skipFeedbackBack {
+  left: 18%;
+}
+
+.skipFeedbackForward {
+  right: 18%;
 }
 
 .skipCaption {
@@ -265,4 +297,15 @@
 
 .speedValueWide {
   min-width: 34px;
+}
+
+.subtitles {
+  transition: bottom var(--duration-slow) var(--ease-standard);
+  z-index: 15;
+}
+
+/* Its offsets follow `transcriptEdgeGap` and the measured controls, inline. */
+.transcriptPanel {
+  position: absolute;
+  z-index: 20;
 }

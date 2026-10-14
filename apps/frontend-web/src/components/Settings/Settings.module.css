@@ -393,6 +393,8 @@
 }
 
 .directoryOption {
+  /* The left padding indents by depth, inline. */
+  padding: var(--space-3) var(--space-4);
   min-height: 34px;
   display: flex;
   align-items: center;
@@ -444,10 +446,12 @@
 
 .languageButtonSelected {
   background: var(--accent-soft);
+  border: 2px solid var(--accent-primary);
 }
 
 .languageButtonUnselected {
   background: transparent;
+  border: 1px solid var(--border-color);
 }
 
 .retestButtonTesting {

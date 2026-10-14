@@ -303,7 +303,7 @@ const FeatureMap: React.FC<MapProps> = ({ length, features, selected, onSelect, 
                                     fillOpacity={isSel ? 1 : 0.8}
                                     stroke={isSel ? 'currentColor' : 'none'}
                                     strokeWidth={isSel ? 2 : 0}
-                                    style={isSel ? { color: 'var(--text-primary)' } : undefined}
+                                    className={isSel ? styles.featureSpanSelected : undefined}
                                 />
                             ))}
                             {arrowAt != null && x1 - x0 > 8 && (
@@ -810,7 +810,7 @@ const FeaturePanel: React.FC<{
                         {sel.qualifiers.map(([k, v], i) => (
                             <React.Fragment key={i}>
                                 <span className="vw-kv-key">/{k}</span>
-                                <span className="vw-kv-value" style={k === 'translation' ? { fontFamily: 'var(--font-mono)', wordBreak: 'break-all' } : undefined}>{v || '✓'}</span>
+                                <span className={`vw-kv-value ${k === 'translation' ? styles.translationValue : ''}`}>{v || '✓'}</span>
                             </React.Fragment>
                         ))}
                     </div>
@@ -831,7 +831,7 @@ const FeaturePanel: React.FC<{
                 </thead>
                 <tbody>
                     {rows.slice(0, limit).map(({ f, i }) => (
-                        <tr key={i} style={i === selected ? { background: 'var(--surface-active)' } : undefined}>
+                        <tr key={i} className={i === selected ? styles.featureRowSelected : undefined}>
                             <td className={styles.featureCell}>
                                 <button type="button" className={`vw-row${i === selected ? ' is-active' : ''}`} onClick={() => onSelect(i)}>
                                     <span className="vw-swatch" style={{ background: featureColor(f.type) }} />

@@ -25,6 +25,11 @@
   color: var(--text-muted);
 }
 
+/* Clears the search icon laid over its left edge. */
+.queryInput {
+  padding-left: var(--space-9);
+}
+
 .personPicker {
   position: relative;
   min-width: 0;
@@ -227,10 +232,12 @@
 
 .matchModeButtonSelected {
   background: var(--info-soft);
+  border: 1px solid var(--accent-primary);
 }
 
 .matchModeButtonUnselected {
   background: var(--surface-color);
+  border: 1px solid var(--border-color);
 }
 
 .mapButtonActive {

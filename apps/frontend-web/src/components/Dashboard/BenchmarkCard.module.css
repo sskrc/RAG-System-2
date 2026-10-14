@@ -189,6 +189,31 @@
   cursor: help;
 }
 
+/* One step of the performance meter. The step's colour is a token from the
+   ramp, handed in as --tier-color; color-mix rather than a hex suffix, because
+   a suffix on `var(--perf-n)` is not a colour. */
+.performanceTierFirst {
+  border-radius: var(--radius-pill) 0 0 var(--radius-pill);
+}
+
+.performanceTierLast {
+  border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
+}
+
+.performanceTierMiddle {
+  border-radius: 0;
+}
+
+.performanceTierActive {
+  background: var(--tier-color);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--tier-color) 20%, transparent), 0 0 10px color-mix(in srgb, var(--tier-color) 13%, transparent);
+}
+
+.performanceTierIdle {
+  background: var(--surface-active);
+  box-shadow: none;
+}
+
 .emptyNote {
   color: var(--text-muted);
   font-size: var(--text-3);

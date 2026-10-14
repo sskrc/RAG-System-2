@@ -36,27 +36,6 @@ type Tab = 'diagram' | 'graph' | 'table' | 'eq' | 'src';
  */
 const ROLE_COLORS: Record<VarRole, string> = { stock: C.stock, flow: '#bcc6d4', aux: C.dim, const: C.const, lookup: '#9085e9' };
 
-const badgeStyle = (color: string): React.CSSProperties => ({
-    display: 'inline-block', padding: '0 var(--space-3)', border: `1px solid ${color}`, borderRadius: 'var(--radius-1)', color, fontSize: 'var(--text-1)', lineHeight: 'var(--leading-loose)', marginLeft: 'var(--space-3)', verticalAlign: 'middle', whiteSpace: 'nowrap',
-});
-
-/**
- * A block the viewer prints about the model: a compile error, a units warning,
- * "simulation finished". Chrome — the app reporting on itself — so it takes the
- * status tokens rather than the diagram's palette.
- */
-const msgStyle = (kind: 'err' | 'warn' | 'ok'): React.CSSProperties => ({
-    margin: 'var(--space-3) var(--space-2)', padding: 'var(--space-3) var(--space-4)', borderRadius: 'var(--radius-1)', fontSize: 'var(--text-2)', lineHeight: 'var(--leading-normal)', whiteSpace: 'pre-wrap', wordBreak: 'break-word',
-    background: kind === 'err' ? 'var(--danger-soft)' : kind === 'warn' ? 'var(--warning-soft)' : 'var(--success-soft)',
-    border: `1px solid ${kind === 'err' ? 'var(--danger-border)' : kind === 'warn' ? 'var(--warning-border)' : 'var(--success-border)'}`,
-    color: kind === 'err' ? 'var(--danger)' : kind === 'warn' ? 'var(--warning)' : 'var(--success)',
-});
-/** `color` is a series colour (drawing data) when the chip is one of the plotted ones. */
-const chipStyle = (on: boolean, color?: string): React.CSSProperties => ({
-    padding: 'var(--space-1) var(--space-4)', borderRadius: 'var(--radius-3)', border: `1px solid ${on ? (color || 'var(--accent-primary)') : 'var(--border-color)'}`,
-    color: on ? 'var(--text-primary)' : 'var(--text-muted)', cursor: 'pointer', fontSize: 'var(--text-2)', userSelect: 'none', background: on ? 'var(--accent-soft)' : 'transparent', whiteSpace: 'nowrap',
-});
-
 const FUNCS = new Set(['integ', 'if then else', 'min', 'max', 'abs', 'exp', 'ln', 'log', 'sqrt', 'sin', 'cos', 'tan', 'integer', 'modulo', 'step', 'pulse', 'pulse train', 'ramp', 'zidz', 'xidz', 'smooth', 'smoothi', 'smooth3', 'smooth3i', 'delay1', 'delay1i', 'delay3', 'delay3i', 'delay fixed', 'initial', 'active initial', 'with lookup', 'random uniform', 'random normal', 'sample if true', 'power', 'lookup extrapolate', 'a function of']);
 
 /** Highlight an equation body: variables, functions and numbers. */
@@ -497,7 +476,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                         <b>{hover.o.name}</b>
                         {v ? (
                             <>
-                                <span style={badgeStyle(v.err ? C.neg : ROLE_COLORS[v.role])}>{roleLabel(v)}</span>
+                                <span className={styles.badge} style={{ color: v.err ? C.neg : ROLE_COLORS[v.role] }}>{roleLabel(v)}</span>
                                 {v.units && <span className={styles.hoverUnits}> {v.units}</span>}
                                 <div className={styles.hoverEquation}>{v.kind === 'stock' ? `INTEG(${exprText(v.eqText)})` : v.eqText}</div>
                                 {v.err && <div style={{ color: C.neg }}>{v.err}</div>}
@@ -568,7 +547,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                     >
                         <div className={styles.customChips}>
                             {candidates.map(v => (
-                                <span key={v.key} style={chipStyle(custom.includes(v.key), custom.includes(v.key) ? colorFor(v.key) : undefined)} onClick={() => toggleCustom(v.key)}>{v.name}</span>
+                                <span key={v.key} className={`${styles.chip} ${custom.includes(v.key) ? styles.chipOn : styles.chipOff}`} style={custom.includes(v.key) ? { borderColor: colorFor(v.key) } : undefined} onClick={() => toggleCustom(v.key)}>{v.name}</span>
                             ))}
                         </div>
                     </ChartCard>
@@ -614,7 +593,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                 <div className={styles.tableToolbar}>
                     <div className={styles.tableVarChips}>
                         {allVars.filter(v => !v.err && v.kind !== 'lookup' && !v.isControl && v.role !== 'const').map(v => (
-                            <span key={v.key} style={chipStyle(effectiveTableVars.includes(v.key))} onClick={() => {
+                            <span key={v.key} className={`${styles.chip} ${effectiveTableVars.includes(v.key) ? styles.chipOn : styles.chipOff}`} onClick={() => {
                                 const cur = effectiveTableVars;
                                 setTableVars(cur.includes(v.key) ? cur.filter(k => k !== v.key) : [...cur, v.key]);
                             }}>{v.name}</span>
@@ -676,15 +655,15 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                                     <div key={v.key} id={`vensim-eq-${v.key}`} className={`vw-card ${styles.equationCard}`} style={{ borderColor: v.key === sel ? C.sel : undefined }}>
                                         <div className={styles.equationHeader}>
                                             <span className={styles.equationName} onClick={() => { selectVar(v.key); setTab('diagram'); focusVar(v.key); }}>{v.name}</span>
-                                            <span style={badgeStyle(v.err ? C.neg : ROLE_COLORS[v.role])}>{roleLabel(v)}</span>
-                                            {v.range && <span style={badgeStyle('var(--border-strong)')}>[{v.range.min ?? ''}, {v.range.max ?? ''}{v.range.step != null ? `, ${v.range.step}` : ''}]</span>}
-                                            {sc && sc.has(v.key) && <span style={badgeStyle(C.sel)}>t={fmt(sc.times[cursor])}: {fmt(sc.valueAt(v.key, cursor))}</span>}
+                                            <span className={styles.badge} style={{ color: v.err ? C.neg : ROLE_COLORS[v.role] }}>{roleLabel(v)}</span>
+                                            {v.range && <span className={`${styles.badge} ${styles.rangeBadge}`}>[{v.range.min ?? ''}, {v.range.max ?? ''}{v.range.step != null ? `, ${v.range.step}` : ''}]</span>}
+                                            {sc && sc.has(v.key) && <span className={styles.badge} style={{ color: C.sel }}>t={fmt(sc.times[cursor])}: {fmt(sc.valueAt(v.key, cursor))}</span>}
                                             <span className={styles.equationUnits}>{v.units}</span>
                                         </div>
                                         <div className={`vw-code ${styles.equationBody}`}>
                                             = {v.kind === 'stock' ? <>INTEG( {highlightExpr(model, exprText(v.eqText))} )</> : highlightExpr(model, v.eqText)}
                                         </div>
-                                        {v.err && <div style={{ ...msgStyle('err'), margin: 'var(--space-2) 0 0' }}>{v.err}</div>}
+                                        {v.err && <div className={`${styles.message} ${styles.messageError} ${styles.equationError}`}>{v.err}</div>}
                                         {v.comment && <div className={styles.equationComment}>{v.comment}</div>}
                                         {(v.deps.size > 0 || v.usedBy.size > 0) && (
                                             <div className={styles.equationDeps}>
@@ -753,10 +732,10 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                     <label className="vw-row"><input type="checkbox" checked={showSpark} onChange={e => setShowSpark(e.target.checked)} className={styles.displayOptionCheckbox} />{t('preview.vensim.showSparklines')}</label>
                     <label className="vw-row"><input type="checkbox" checked={showVals} onChange={e => setShowVals(e.target.checked)} className={styles.displayOptionCheckbox} />{t('preview.vensim.showValues')}</label>
                 </div>
-                {errors.length > 0 && <div style={msgStyle('err')}>{t('preview.vensim.cannotSimulate')}:{'\n'}{errors.slice(0, 8).join('\n')}{errors.length > 8 ? `\n… +${errors.length - 8}` : ''}</div>}
-                {!errors.length && simError && <div style={msgStyle('warn')}>{simError}</div>}
-                {model.warnings.length > 0 && <div style={msgStyle('warn')}>{model.warnings.join('\n')}</div>}
-                {sim?.initFallback && <div style={msgStyle('warn')}>{t('preview.vensim.initFallback')}</div>}
+                {errors.length > 0 && <div className={`${styles.message} ${styles.messageError} ${styles.panelMessage}`}>{t('preview.vensim.cannotSimulate')}:{'\n'}{errors.slice(0, 8).join('\n')}{errors.length > 8 ? `\n… +${errors.length - 8}` : ''}</div>}
+                {!errors.length && simError && <div className={`${styles.message} ${styles.messageWarning} ${styles.panelMessage}`}>{simError}</div>}
+                {model.warnings.length > 0 && <div className={`${styles.message} ${styles.messageWarning} ${styles.panelMessage}`}>{model.warnings.join('\n')}</div>}
+                {sim?.initFallback && <div className={`${styles.message} ${styles.messageWarning} ${styles.panelMessage}`}>{t('preview.vensim.initFallback')}</div>}
 
                 {params.length > 0 && (
                     <>
@@ -802,10 +781,10 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                             {/* Filled with the colour this variable is plotted in
                                 once it is one of the custom series. */}
                             <span title={t('preview.vensim.toggleCustomHint')} onClick={e => { e.stopPropagation(); if (v.role !== 'const' && !v.err) toggleCustom(v.key); }}
-                                className={styles.customToggle}
-                                style={{ background: inC ? colorFor(v.key) : 'transparent', border: `1px solid ${inC ? colorFor(v.key) : 'var(--border-strong)'}` }} />
+                                className={`${styles.customToggle} ${inC ? styles.customToggleOn : styles.customToggleOff}`}
+                                style={inC ? { color: colorFor(v.key) } : undefined} />
                             <span className="vw-row-name">{v.name}</span>
-                            <span style={badgeStyle(v.err ? C.neg : ROLE_COLORS[v.role])}>{v.err ? '!' : roleLabel(v)}</span>
+                            <span className={styles.badge} style={{ color: v.err ? C.neg : ROLE_COLORS[v.role] }}>{v.err ? '!' : roleLabel(v)}</span>
                             <span className="vw-row-count">{sc && sc.has(v.key) ? fmt(sc.valueAt(v.key, cursor)) : ''}</span>
                         </div>
                     );

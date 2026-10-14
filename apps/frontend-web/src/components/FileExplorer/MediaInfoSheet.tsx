@@ -37,9 +37,9 @@ const SMART_THUMBNAIL_ROOT_MARGIN = '10% 0px';
 const DeferredThumbnailImage: React.FC<{
     src: string;
     alt?: string;
-    style?: React.CSSProperties;
+    className?: string;
     onError?: React.ReactEventHandler<HTMLImageElement>;
-}> = ({ src, alt = '', style, onError }) => {
+}> = ({ src, alt = '', className, onError }) => {
     const imgRef = useRef<HTMLImageElement | null>(null);
     const [shouldLoad, setShouldLoad] = useState(false);
 
@@ -79,8 +79,8 @@ const DeferredThumbnailImage: React.FC<{
             ref={imgRef}
             src={src && (shouldLoad || !lazyLoads) ? src : undefined}
             alt={alt}
+            className={className}
             onError={onError}
-            style={style}
         />
     );
 };
@@ -480,7 +480,7 @@ const PersonFaceChip: React.FC<{
                         src={thumbnailUrl}
                         alt=""
                         onError={() => setFailed(true)}
-                        style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                        className={styles.chipAvatarImage}
                     />
                 )}
             </span>
@@ -589,22 +589,8 @@ const FaceActionOverlay: React.FC<{
         }
     };
 
-    const menuButtonStyle = (danger = false): React.CSSProperties => ({
-        width: '100%',
-        minHeight: '42px',
-        padding: 'var(--space-4) var(--space-5)',
-        border: 'none',
-        borderRadius: 'var(--radius-2)',
-        background: 'transparent',
-        color: danger ? 'var(--danger)' : 'var(--text-primary)',
-        display: 'flex',
-        alignItems: 'center',
-        gap: 'var(--space-4)',
-        textAlign: 'left',
-        fontSize: 'var(--text-3)',
-        fontWeight: 'var(--weight-bold)',
-        cursor: 'pointer',
-    });
+    const menuButtonClass = (danger = false) =>
+        `${styles.menuButton} ${danger ? styles.menuButtonDanger : styles.menuButtonPlain}`;
 
     if (mode === 'menu') {
         const viewportMargin = 12;
@@ -663,7 +649,7 @@ const FaceActionOverlay: React.FC<{
                             <DeferredThumbnailImage
                                 src={thumbnailUrl}
                                 alt=""
-                                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                                className={styles.faceMenuAvatarImage}
                             />
                         </span>
                         <span className={`ui-text-ellipsis ${styles.faceMenuName}`}>
@@ -675,7 +661,7 @@ const FaceActionOverlay: React.FC<{
                         <button
                             type="button"
                             role="menuitem"
-                            style={menuButtonStyle()}
+                            className={menuButtonClass()}
                             onClick={() => {
                                 setError(null);
                                 setMode('name');
@@ -693,7 +679,7 @@ const FaceActionOverlay: React.FC<{
                         <button
                             type="button"
                             role="menuitem"
-                            style={menuButtonStyle()}
+                            className={menuButtonClass()}
                             onClick={() => {
                                 onClose();
                                 onJump?.(face);
@@ -708,7 +694,7 @@ const FaceActionOverlay: React.FC<{
                         <button
                             type="button"
                             role="menuitem"
-                            style={menuButtonStyle(true)}
+                            className={menuButtonClass(true)}
                             onClick={() => {
                                 setError(null);
                                 setMode('not-face');
@@ -723,7 +709,7 @@ const FaceActionOverlay: React.FC<{
                         <button
                             type="button"
                             role="menuitem"
-                            style={menuButtonStyle(true)}
+                            className={menuButtonClass(true)}
                             onClick={() => {
                                 setError(null);
                                 setMode('reassign');
@@ -782,9 +768,9 @@ const FaceActionOverlay: React.FC<{
                 aria-label={dialogTitle}
                 initial={{ opacity: 0, scale: 0.96, y: 14 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
-                className="modal-sheet modal-sheet--nested"
+                className={`modal-sheet modal-sheet--nested ${(mode === 'reassign') ? styles.faceSheetReassign : styles.faceSheetDefault}`}
                 onClick={(event) => event.stopPropagation()}
-                style={{ width: mode === 'reassign' ? 'min(620px, 100%)' : 'min(420px, 100%)', maxHeight: viewport.height > 0 ? `${Math.min(720, Math.max(0, viewport.height - ((viewport.width < BREAKPOINT.COMPACT ? 12 : 18) * 2)))}px` : 'min(720px, calc(var(--app-viewport-height) - 36px))' }}
+                style={{ maxHeight: viewport.height > 0 ? `${Math.min(720, Math.max(0, viewport.height - ((viewport.width < BREAKPOINT.COMPACT ? 12 : 18) * 2)))}px` : 'min(720px, calc(var(--app-viewport-height) - 36px))' }}
             >
                 <div className={styles.faceDialogHeader}>
                     <strong className={`ui-text-ellipsis ${styles.faceDialogTitle}`}>
@@ -896,11 +882,7 @@ const FaceActionOverlay: React.FC<{
                                                 <DeferredThumbnailImage
                                                     src={personThumbnailUrl(person.representative_face_id)}
                                                     alt=""
-                                                    style={{
-                                                        width: '100%',
-                                                        height: '100%',
-                                                        objectFit: 'cover',
-                                                    }}
+                                                    className={styles.personOptionAvatarImage}
                                                 />
                                             ) : <User size={18} />}
                                         </span>
@@ -1138,13 +1120,6 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
     const content = (
         <div
             className={isInline ? 'media-info-inline__content' : 'media-info-sheet__panel glass'}
-            style={isInline ? {
-                display: 'flex',
-                flexDirection: 'column',
-                width: '100%',
-                height: '100%',
-                minHeight: 0,
-            } : undefined}
         >
             {!isInline && (
                 <div className={styles.sheetHandleArea}>

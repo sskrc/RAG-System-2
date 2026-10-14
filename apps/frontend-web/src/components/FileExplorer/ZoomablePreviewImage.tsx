@@ -1215,15 +1215,11 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
             : (isMouseDragging ? 'grabbing' : (zoom > fitZoom + IMAGE_ZOOM_EPSILON ? 'grab' : 'default')))
         : 'default';
 
+    // The pan and zoom of the image and of the OCR boxes over it (`.imageLayer`).
     const imageLayerStyle: React.CSSProperties = {
-        position: 'absolute',
-        left: 0,
-        top: 0,
         width: `${effectiveNaturalSize?.width ?? 0}px`,
         height: `${effectiveNaturalSize?.height ?? 0}px`,
-        transformOrigin: 'top left',
         transform: `translate3d(${offset.x}px, ${offset.y}px, 0) scale(${zoom})`,
-        willChange: 'transform',
     };
 
     // Maps the unrotated decoded bitmap into the effective (rotated) layout box:
@@ -1288,7 +1284,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                     transformOrigin: 'center center',
                 }}
             >
-                <div style={imageLayerStyle}>
+                <div className={styles.imageLayer} style={imageLayerStyle}>
                     <img
                         ref={imageRef}
                         src={displaySrc ?? undefined}
@@ -1323,19 +1319,13 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                         style={{
                             width: `${naturalSize?.width ?? 0}px`,
                             height: `${naturalSize?.height ?? 0}px`,
-                            transformOrigin: 'top left',
                             transform: rotationAdjustTransform,
                         }}
                     />
                 </div>
             </motion.div>
             {showOcrOverlay && (
-                <div
-                    style={{
-                        ...imageLayerStyle,
-                        pointerEvents: 'none',
-                    }}
-                >
+                <div className={`${styles.imageLayer} ${styles.ocrLayer}`} style={imageLayerStyle}>
                     {ocrRegions.map((region) => {
                         const kindStyle = regionStyleByKind[region.kind] ?? regionStyleByKind.unknown;
                         const isSelected = region.id === selectedRegionId;

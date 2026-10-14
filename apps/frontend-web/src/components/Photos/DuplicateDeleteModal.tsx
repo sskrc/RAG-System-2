@@ -85,9 +85,6 @@ const DuplicateDeleteModal: React.FC<{
                         onClick={() => onToggleKeep(asset.id)}
                         disabled={deleting}
                         className={`${styles.itemCard} ${selected ? styles.itemCardKept : styles.itemCardDiscarded} ${deleting ? styles.itemCardDeleting : styles.itemCardIdle}`}
-                        style={{
-                          border: selected ? '1px solid var(--info-border)' : '1px solid var(--border-color)',
-                        }}
                         aria-pressed={selected}
                         title={asset.filename}
                       >
@@ -98,7 +95,7 @@ const DuplicateDeleteModal: React.FC<{
                             src={galleryThumbnailUrl(asset)}
                             alt=""
                             fallback={<ImageIcon size={24} className={styles.thumbFallbackIcon} />}
-                            style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
+                            className={styles.thumbImage}
                           />
                           <VideoDurationBadge
                             mediaType={asset.media_type}
@@ -107,9 +104,6 @@ const DuplicateDeleteModal: React.FC<{
                           />
                           <span
                             className={`${styles.keepCheck} ${selected ? styles.keepCheckChecked : styles.keepCheckUnchecked}`}
-                            style={{
-                              border: selected ? '1px solid var(--info)' : '1px solid var(--on-media-border)',
-                            }}
                           >
                             {selected && <Check size={14} color="var(--on-solid)" />}
                           </span>

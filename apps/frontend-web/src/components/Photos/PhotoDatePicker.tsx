@@ -173,18 +173,10 @@ const PhotoDatePicker: React.FC<{
                     <button
                       key={key}
                       type="button"
-                      className={`${selected ? 'photo-calendar-day is-selected' : 'photo-calendar-day'} ${styles.dayButton} ${disabled ? styles.dayButtonDisabled : styles.dayButtonEnabled} ${selected ? styles.dayButtonSelected : styles.dayButtonUnselected}`}
+                      className={`${selected ? 'photo-calendar-day is-selected' : 'photo-calendar-day'} ${styles.dayButton} ${disabled ? styles.dayButtonDisabled : inMonth ? styles.dayButtonInMonth : styles.dayButtonOutsideMonth} ${selected ? styles.dayButtonSelected : today ? styles.dayButtonToday : styles.dayButtonPlain}`}
                       disabled={disabled}
                       onClick={() => selectDate(key)}
                       aria-label={formatLocalizedDate(date, locale, { year: 'numeric', month: 'long', day: 'numeric' })}
-                      style={{
-                        border: selected
-                          ? '1px solid var(--accent-primary)'
-                          : today
-                            ? '1px solid var(--border-strong)'
-                            : '1px solid transparent',
-                        color: disabled ? 'var(--text-muted)' : inMonth ? 'var(--text-primary)' : 'var(--text-muted)',
-                      }}
                     >
                       {date.getDate()}
                     </button>
@@ -209,14 +201,7 @@ const PhotoDatePicker: React.FC<{
                       setViewDate((prev) => new Date(prev.getFullYear(), month, 1));
                       setViewMode('days');
                     }}
-                    className={`${styles.monthButton} ${selectedMonth ? styles.monthButtonSelected : styles.monthButtonUnselected}`}
-                    style={{
-                      border: selectedMonth
-                        ? '1px solid var(--accent-primary)'
-                        : current
-                          ? '1px solid var(--border-strong)'
-                          : '1px solid transparent',
-                    }}
+                    className={`${styles.monthButton} ${selectedMonth ? styles.monthButtonSelected : current ? styles.monthButtonCurrent : styles.monthButtonPlain}`}
                   >
                     {label}
                   </button>
@@ -238,14 +223,7 @@ const PhotoDatePicker: React.FC<{
                       setViewDate((prev) => new Date(year, prev.getMonth(), 1));
                       setViewMode('months');
                     }}
-                    className={`${styles.yearButton} ${selectedYear ? styles.yearButtonSelected : styles.yearButtonUnselected}`}
-                    style={{
-                      border: selectedYear
-                        ? '1px solid var(--accent-primary)'
-                        : current
-                          ? '1px solid var(--border-strong)'
-                          : '1px solid transparent',
-                    }}
+                    className={`${styles.yearButton} ${selectedYear ? styles.yearButtonSelected : current ? styles.yearButtonCurrent : styles.yearButtonPlain}`}
                   >
                     {year}
                   </button>

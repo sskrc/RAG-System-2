@@ -252,8 +252,7 @@ export const NetpbmPreview: React.FC<NetpbmPreviewProps> = ({ fileUuid, shareTok
                 onWheel={handleWheel}
             >
                 <div className={styles.bitmapTransform} style={{
-                    transform: `translate(-50%, -50%) translate(${offset.x}px, ${offset.y}px) scale(${zoom})`,
-                    transformOrigin: 'center'
+                    transform: `translate(-50%, -50%) translate(${offset.x}px, ${offset.y}px) scale(${zoom})`
                 }}>
                     <canvas ref={canvasRef} className={styles.bitmapCanvas} />
                 </div>

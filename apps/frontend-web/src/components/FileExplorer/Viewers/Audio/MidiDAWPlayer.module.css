@@ -56,6 +56,10 @@
   gap: var(--space-4);
 }
 
+.compactPlayToggle {
+  box-shadow: 0 4px 16px var(--accent-border);
+}
+
 .compactStopButton {
   width: 36px;
   height: 36px;

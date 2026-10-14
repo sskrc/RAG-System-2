@@ -132,3 +132,11 @@
   color: transparent;
   right: 0;
 }
+
+.thumbnailCellActive {
+  border: 2px solid var(--accent-primary);
+}
+
+.thumbnailCellIdle {
+  border: 1px solid var(--border-color);
+}

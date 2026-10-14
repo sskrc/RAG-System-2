@@ -33,6 +33,20 @@
   pointer-events: none;
 }
 
+/* Panned and zoomed from its top-left corner; the size and the transform are
+   computed. The OCR boxes ride a second layer with the same geometry. */
+.imageLayer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: top left;
+  will-change: transform;
+}
+
+.ocrLayer {
+  pointer-events: none;
+}
+
 .previewImage {
   position: absolute;
   left: 0;
@@ -40,6 +54,7 @@
   pointer-events: none;
   user-select: none;
   -webkit-user-select: none;
+  transform-origin: top left;
 }
 
 .ocrRegion {

@@ -466,29 +466,26 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                            overflows. */
                         <SvgMarkupBoard
                             markup={boardMarkup}
-                            className="pcb-board"
+                            className={`pcb-board ${styles.boardSvg}`}
                             viewBox={box.join(' ')}
                             {...svgSize}
                             preserveAspectRatio="xMidYMid meet"
-                            style={{ width: '100%', height: '100%', ...boardColorVars(mask, finish) }}
+                            style={boardColorVars(mask, finish)}
                         />
                     ) : (
                         <svg
                             viewBox={box.join(' ')}
                             {...svgSize}
                             preserveAspectRatio="xMidYMid meet"
-                            style={{ width: '100%', height: '100%' }}
+                            className={styles.boardSvg}
                         >
                             {visible.map((layer) => (
                                 <SvgMarkupGroup
                                     key={layer.filename}
                                     markup={layer.markup}
                                     transform={layer.transform || undefined}
-                                    style={{
-                                        mixBlendMode: 'screen',
-                                        opacity: 0.85,
-                                        color: roleColor(layer.roleKey),
-                                    }}
+                                    className={styles.layerGroup}
+                                    style={{ color: roleColor(layer.roleKey) }}
                                 />
                             ))}
                         </svg>

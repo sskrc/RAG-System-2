@@ -150,10 +150,12 @@
 
 .itemCardKept {
   background: var(--info-soft);
+  border: 1px solid var(--info-border);
 }
 
 .itemCardDiscarded {
   background: var(--surface-hover);
+  border: 1px solid var(--border-color);
 }
 
 .itemCardDeleting {
@@ -166,8 +168,17 @@
 
 .keepCheckChecked {
   background: var(--info-solid);
+  border: 1px solid var(--info);
 }
 
 .keepCheckUnchecked {
   background: var(--on-media-plate);
+  border: 1px solid var(--on-media-border);
+}
+
+.thumbImage {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
 }

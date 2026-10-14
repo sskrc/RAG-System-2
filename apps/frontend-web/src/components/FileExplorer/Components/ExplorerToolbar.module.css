@@ -134,6 +134,10 @@
   display: none;
 }
 
+.uploadFolderInput {
+  display: none;
+}
+
 .backButtonDisabled {
   color: var(--text-muted);
   cursor: not-allowed;
