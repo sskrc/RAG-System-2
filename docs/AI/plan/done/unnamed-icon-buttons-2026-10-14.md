@@ -1,6 +1,6 @@
 # 名前の無いアイコンボタンに名前を付ける (2026-10-14)
 
-調査: [unnamed-icon-buttons-2026-10-14.md](../../research/open/unnamed-icon-buttons-2026-10-14.md)。
+調査: [unnamed-icon-buttons-2026-10-14.md](../../research/done/unnamed-icon-buttons-2026-10-14.md)。記録: [prs/unnamed-icon-buttons-2026-10-14.md](../../prs/unnamed-icon-buttons-2026-10-14.md)。
 
 ## 方針
 
@@ -17,17 +17,17 @@
 | --- | --- | --- | --- |
 | 1 | エクスプローラの一覧と格子の切り替え。各ボタンが自分の表示を選び、`aria-pressed` を持つ。外側の `div` のクリックと `pointer-events: none` をやめる | 2 | ✅ |
 | 2 | スマホ幅のメニューのボタン → `DrawerMenuButton` (エクスプローラ・チャット・ダッシュボード・操作ログ・写真・設定) | 6 | ✅ |
-| 3 | 戻る (エクスプローラ・設定) | 2 |✅ |
-| 4 | 新しいフォルダの確定と取り消し (`FileGrid`・`FileList`) | 4 |✅ |
-| 5 | 詳細の面と選択中のツールバー (`FileDetailsSidebar`・`MobileActionToolbar`) | 5 |✅ |
-| 6 | プレビューの前後のファイル (`FullPreviewOverlay`) | 2 |✅ |
-| 7 | ダイアログの閉じる (ACL・動画の変換・高解像度化・UtaFormatix) | 4 |✅ |
-| 8 | 行の削除 (ストレージの設定のバックエンドとプール、UtaFormatix の規則) | 3 |✅ |
-| 9 | 再生の操作 (`PlaybackToggleButton`・停止・ミュート・再生と一時停止) | 11 |✅ |
-| 10 | VOCALOID のトラックの有効化 | 1 |✅ |
-| 11 | 拡大縮小 (Netpbm・XBM・DXF)。XBM の背景の切り替えの英語の名前も訳す | 9 |✅ |
-| 12 | 漫画のページ送り (右から左の本では左のボタンが次のページ) | 2 |✅ |
-| 13 | プレイリストの外部リンク | 1 |✅ |
-| 14 | 番人のテスト (文字も名前も無いボタン・リンクを拾う。見本で検出器を確かめる) | — | |
+| 3 | 戻る (エクスプローラ・設定) | 2 | ✅ |
+| 4 | 新しいフォルダの確定と取り消し (`FileGrid`・`FileList`) | 4 | ✅ |
+| 5 | 詳細の面と選択中のツールバー (`FileDetailsSidebar`・`MobileActionToolbar`) | 5 | ✅ |
+| 6 | プレビューの前後のファイル (`FullPreviewOverlay`) | 2 | ✅ |
+| 7 | ダイアログの閉じる (ACL・動画の変換・高解像度化・UtaFormatix) | 4 | ✅ |
+| 8 | 行の削除 (ストレージの設定のバックエンドとプール、UtaFormatix の規則) | 3 | ✅ |
+| 9 | 再生の操作 (`PlaybackToggleButton`・停止・ミュート・再生と一時停止) | 11 | ✅ |
+| 10 | VOCALOID のトラックの有効化 | 1 | ✅ |
+| 11 | 拡大縮小 (Netpbm・XBM・DXF)。XBM の背景の切り替えの英語の名前も訳す | 9 | ✅ |
+| 12 | 漫画のページ送り (右から左の本では左のボタンが次のページ) | 2 | ✅ |
+| 13 | プレイリストの外部リンク | 1 | ✅ |
+| 14 | 番人のテスト `controlNames.test.ts` (文字も名前も無いボタン・リンクを拾う。見本で検出器を確かめる) | — | ✅ |
 
 各項目の検証: tsc・eslint、構文木の走査でその項目のボタンが消えたこと、dev の実画面で開ける所は名前の無いボタンの数。

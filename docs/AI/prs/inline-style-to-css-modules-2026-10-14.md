@@ -74,4 +74,4 @@ dev は Vite の開発サーバーがリポジトリをそのまま配ってい�
 - console のエラーは移行と関係しないものだけだった: draw.io の外部の編集器 (`embed.diagrams.net`) が 403、NES のエミュレータの資材 (`emulatorjs/`) が dev に無い、文字起こしの無いファイルで `Failed to load transcript: Error: HTTP 200` (単位が 0 件のときに状態の番号で例外を投げる作りで、面には案内が出る。同じ日に直した: `transcript-empty-state-2026-10-14.md`)、通知の SSE が一度切れた。
 - 見られなかったもの: V86 の仮想マシンの画面 (dev にある VHD は可変長で v86 が起動せず、変換の案内が出る)。
 - 撮影の都合: sandbox の iframe (EPUB の本文など) は別プロセスで描かれ、headless の撮影に写らない。`--disable-features=IsolateOrigins,site-per-process` を付けると写り、EPUB の本文が正しく描かれていることを確かめた。
-- 移行と別に気づいたこと: エクスプローラの一覧と格子の切り替えボタンに名前 (`aria-label`・`title`) が無い。移行の前からである。
+- 移行と別に気づいたこと: エクスプローラの一覧と格子の切り替えボタンに名前 (`aria-label`・`title`) が無い。移行の前からである。同じ日に、ほかの名前の無いボタン 51 個と一緒に直した: `unnamed-icon-buttons-2026-10-14.md`。
