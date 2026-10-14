@@ -439,6 +439,8 @@ const PcapView: React.FC<ViewProps> = ({ session, headOnly, filename, compact })
             );
         }
         return (
+            // pointer-only: a click on a byte selects the field it belongs to;
+            // the field tree beside it does the same for the keyboard.
             <div
                 ref={hexRef}
                 className={`vw-scroll vw-code ${styles.hexPane}`}

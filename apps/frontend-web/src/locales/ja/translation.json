@@ -283,6 +283,7 @@
         "discardAndClose": "変更を破棄",
         "unsavedChangesWarning": "未保存の変更があります。本当に閉じますか？",
         "layers": "レイヤー",
+        "layerVisible": "{{name}} を表示",
         "sidePanel": "サイドパネル",
         "saveAsPng": "PNGとして保存",
         "psdToolCompliant": "PSDTool互換動作",
@@ -443,6 +444,7 @@
         "archive": {
             "title": "アーカイブ内容",
             "root": "ルート",
+            "up": "上のフォルダへ",
             "emptyArchive": "アーカイブ内にファイルが見つかりません。",
             "name": "名前",
             "size": "サイズ",

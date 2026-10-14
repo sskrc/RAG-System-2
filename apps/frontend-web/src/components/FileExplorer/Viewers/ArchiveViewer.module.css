@@ -133,3 +133,10 @@
   color: var(--text-primary);
   cursor: default;
 }
+
+/* A folder's name: the button that opens it (ArchiveViewer.tsx). */
+.nameButton {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}

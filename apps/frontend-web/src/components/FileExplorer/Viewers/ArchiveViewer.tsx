@@ -155,13 +155,17 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries }) => {
                             </thead>
                             <tbody>
                                 {currentPath !== '' && (
+                                    // pointer-only: the whole row goes up; the button in its
+                                    // first cell is the same click (it has none of its own).
                                     <tr
-                                        className={`ui-hover-soft ${styles.upRow}`} 
+                                        className={`ui-hover-soft ${styles.upRow}`}
                                         onClick={handleNavigateUp}
                                     >
                                         <td className={styles.nameCell}>
-                                            <CornerLeftUp size={16} />
-                                            ..
+                                            <button type="button" className={`ui-plain-button ${styles.nameButton}`} aria-label={t('preview.archive.up')}>
+                                                <CornerLeftUp size={16} />
+                                                ..
+                                            </button>
                                         </td>
                                         <td className={styles.sizeCell}>--</td>
                                         <td className={styles.modifiedCell}>--</td>
@@ -175,14 +179,25 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries }) => {
                                 )}
 
                                 {currentEntries.map((entry, idx) => (
-                                    <tr 
-                                        key={idx} 
+                                    // pointer-only: a folder's whole row opens it; its name is the
+                                    // button, and that click is this one. A file opens nothing.
+                                    <tr
+                                        key={idx}
                                         className={`ui-state-row${entry.is_dir ? '' : ' is-inert'} ${styles.entryRow} ${entry.is_dir ? styles.entryRowFolder : styles.entryRowFile}`}
                                         onClick={() => entry.is_dir && handleNavigate(entry.name)}
                                     >
                                         <td className={styles.nameCell}>
-                                            {entry.is_dir ? <Folder size={16} /> : <FileIconLucide size={16} />}
-                                            {entry.name}
+                                            {entry.is_dir ? (
+                                                <button type="button" className={`ui-plain-button ${styles.nameButton}`}>
+                                                    <Folder size={16} />
+                                                    {entry.name}
+                                                </button>
+                                            ) : (
+                                                <>
+                                                    <FileIconLucide size={16} />
+                                                    {entry.name}
+                                                </>
+                                            )}
                                             {entry.encrypted && (
                                                 <Lock size={14} aria-label={t('preview.archive.encrypted')} className={styles.encryptedIcon}>
                                                     <title>{t('preview.archive.encrypted')}</title>

@@ -171,15 +171,17 @@ const HarPreview: React.FC<HarPreviewProps> = ({ fileUuid, filename, shareToken 
                             const width = timeline ? Math.max(0.5, (Math.max(0, entry.time || 0) / timeline.span) * 100) : 0;
                             return (
                                 <React.Fragment key={index}>
+                                    // pointer-only: the whole row opens the entry; the path is
+                                    // its button, and that click is this one.
                                     <tr
                                         onClick={() => setExpandedIndex(expanded ? null : index)}
                                         className={`ui-state-row${expanded ? ' is-inert' : ''} ${styles.entryRow} ${expanded ? styles.entryRowExpanded : styles.entryRowCollapsed}`}
                                     >
                                         <td className={styles.nameCell}>
-                                            <div className={styles.pathLine}>
+                                            <button type="button" className={`ui-plain-button ${styles.pathLine}`} aria-expanded={expanded}>
                                                 {expanded ? <ChevronDown size={12} className={styles.chevron} /> : <ChevronRight size={12} className={styles.chevron} />}
                                                 <span className="ui-text-ellipsis" title={entry.request.url}>{path}</span>
-                                            </div>
+                                            </button>
                                             {host && <div className={`ui-text-ellipsis ${styles.hostLine}`}>{host}</div>}
                                         </td>
                                         <td className={styles.methodCell}>{entry.request.method}</td>

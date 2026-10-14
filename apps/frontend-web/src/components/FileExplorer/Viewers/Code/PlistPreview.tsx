@@ -89,9 +89,11 @@ const PlistNode: React.FC<{ data: PlistValue; label: string; isRoot?: boolean }>
     const isArray = Array.isArray(data);
     return (
         <div className={styles.branch}>
-            <div
+            <button
+                type="button"
                 onClick={() => setExpanded(!expanded)}
-                className={`vw-syn-keyword ${styles.branchToggle}`}
+                aria-expanded={expanded}
+                className={`ui-plain-button vw-syn-keyword ${styles.branchToggle}`}
             >
                 {/* The role here is the chevron's: both spans set their own, so
                     the only thing the row's color reaches is the disclosure
@@ -106,7 +108,7 @@ const PlistNode: React.FC<{ data: PlistValue; label: string; isRoot?: boolean }>
                 <span className={`vw-syn-comment ${styles.branchSummary}`}>
                     {isArray ? `Array(${(data as PlistValue[]).length})` : 'Dict'}
                 </span>
-            </div>
+            </button>
             {expanded && (
                 <div className="vw-tree-children">
                     {Object.entries(data as Record<string, PlistValue>).map(([key, value]) => (

@@ -284,6 +284,8 @@ const FeatureMap: React.FC<MapProps> = ({ length, features, selected, onSelect, 
                     const tip = f.location.strand === 1 ? x(f.location.end) : f.location.strand === -1 ? x(f.location.start - 1) : null;
                     const arrowAt = tip != null && tip >= pad - 1 && tip <= W - pad + 1 ? tip : null;
                     return (
+                        // pointer-only: a feature on the map selects it; the feature
+                        // table below has a button for each one.
                         <g
                             key={i}
                             className={styles.featureMark}

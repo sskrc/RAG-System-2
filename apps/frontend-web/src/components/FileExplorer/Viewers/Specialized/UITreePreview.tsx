@@ -21,29 +21,41 @@ const TreeNodeView: React.FC<{ node: TreeNode; depth: number }> = ({ node, depth
     const [expanded, setExpanded] = useState(depth < 2);
     const hasChildren = node.children.length > 0;
 
+    // An element name is the document's markup speaking, not the app, so it
+    // takes a syntax role rather than `--text-primary`: a tag is the keyword
+    // role, anything else the key/attribute one. `.vw-row` is declared before
+    // `.vw-syn-*` in viewers.css, so its `color: inherit` loses to whichever
+    // role lands here, which is what we want.
+    const rowClass = `vw-row ${node.type === 'tag' ? 'vw-syn-keyword' : 'vw-syn-key'} ${hasChildren ? styles.nodeRowExpandable : styles.nodeRowLeaf}`;
+    const label = (
+        <>
+            {/* Not `.vw-row-name`: the attribute list trails the name inside the
+                same row, and a name that grows to fill the row would shove it
+                against the trailing edge. */}
+            <span className={styles.nodeName}>{node.name}</span>
+            {Object.entries(node.attributes).map(([k, v]) => (
+                <span key={k} className={styles.attribute}>
+                    <span className="vw-syn-key">{k}</span>=
+                    <span className="vw-syn-string">"{v}"</span>
+                </span>
+            ))}
+        </>
+    );
+
     return (
         <div>
-            {/* An element name is the document's markup speaking, not the app, so it
-                takes a syntax role rather than `--text-primary`: a tag is the
-                keyword role, anything else the key/attribute one. `.vw-row` is
-                declared before `.vw-syn-*` in viewers.css, so its `color: inherit`
-                loses to whichever role lands here, which is what we want. */}
-            <div
-                onClick={() => hasChildren && setExpanded(!expanded)}
-                className={`vw-row ${node.type === 'tag' ? 'vw-syn-keyword' : 'vw-syn-key'} ${hasChildren ? styles.nodeRowExpandable : styles.nodeRowLeaf}`}
-            >
-                {hasChildren ? (expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />) : <div className={styles.chevronSpacer} />}
-                {/* Not `.vw-row-name`: the attribute list trails the name inside the
-                    same row, and a name that grows to fill the row would shove it
-                    against the trailing edge. */}
-                <span className={styles.nodeName}>{node.name}</span>
-                {Object.entries(node.attributes).map(([k, v]) => (
-                    <span key={k} className={styles.attribute}>
-                        <span className="vw-syn-key">{k}</span>=
-                        <span className="vw-syn-string">"{v}"</span>
-                    </span>
-                ))}
-            </div>
+            {/* Only an element with children opens; the rest is a line of text. */}
+            {hasChildren ? (
+                <button type="button" onClick={() => setExpanded(!expanded)} aria-expanded={expanded} className={rowClass}>
+                    {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                    {label}
+                </button>
+            ) : (
+                <div className={rowClass}>
+                    <span className={styles.chevronSpacer} />
+                    {label}
+                </div>
+            )}
             {expanded && hasChildren && (
                 <div className="vw-tree-children">
                     {node.children.map((child, i) => (

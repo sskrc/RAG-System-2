@@ -2,6 +2,7 @@ import React from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronDown, ChevronRight, Eye, EyeOff, Lock } from 'lucide-react';
 import styles from './LayerTree.module.css';
+import { useTranslation } from 'react-i18next';
 
 export interface LayerTreeNameMeta {
     label: string;
@@ -36,6 +37,7 @@ export function LayerTree<T>({
     canToggleVisibility,
     isLocked,
 }: LayerTreeProps<T>) {
+    const { t } = useTranslation();
     const renderLayerNode = (node: T, depth: number = 0): React.ReactNode => {
         const nodeId = getId(node);
         const children = getChildren(node) ?? [];
@@ -65,21 +67,42 @@ export function LayerTree<T>({
 
         return (
             <div key={nodeId} className="preview-layer-tree-node">
+                {/* pointer-only: a group's row opens it and a layer's row shows or
+                    hides it; the chevron and the eye are the buttons for the same. */}
                 <div
                     className="preview-layer-tree-row"
                     style={{ marginLeft: `${depth * 16}px` }}
                     onClick={handleRowClick}
                 >
-                    <div className="preview-layer-tree-chevron">
-                        {hasChildren && (isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />)}
-                    </div>
+                    {hasChildren ? (
+                        // No click of its own: it is the row's.
+                        <button
+                            type="button"
+                            className="ui-plain-button preview-layer-tree-chevron"
+                            aria-expanded={isExpanded}
+                            aria-label={meta.label}
+                        >
+                            {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                        </button>
+                    ) : (
+                        <div className="preview-layer-tree-chevron" />
+                    )}
 
-                    <div
-                        className={`preview-layer-tree-visibility ${hidden ? styles.visibilityToggleHidden : styles.visibilityToggleShown}`}
-                        onClick={handleVisibilityClick}
-                    >
-                        {locked ? <Lock size={14} /> : (hidden ? <EyeOff size={14} /> : <Eye size={14} />)}
-                    </div>
+                    {toggleAllowed && !locked ? (
+                        <button
+                            type="button"
+                            className={`ui-plain-button preview-layer-tree-visibility ${hidden ? styles.visibilityToggleHidden : styles.visibilityToggleShown}`}
+                            onClick={handleVisibilityClick}
+                            aria-pressed={!hidden}
+                            aria-label={t('preview.layerVisible', { name: meta.label })}
+                        >
+                            {hidden ? <EyeOff size={14} /> : <Eye size={14} />}
+                        </button>
+                    ) : (
+                        <div className={`preview-layer-tree-visibility ${hidden ? styles.visibilityToggleHidden : styles.visibilityToggleShown}`}>
+                            {locked ? <Lock size={14} /> : (hidden ? <EyeOff size={14} /> : <Eye size={14} />)}
+                        </div>
+                    )}
 
                     <span
                         className={`preview-layer-tree-name ${hidden ? styles.layerNameHidden : styles.layerNameShown}`}

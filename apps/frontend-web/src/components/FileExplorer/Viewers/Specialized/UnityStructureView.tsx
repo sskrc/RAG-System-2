@@ -174,14 +174,16 @@ export const UnityStructureView: React.FC<UnityStructureViewProps> = ({ value, f
                     <>
                         <div className="vw-section">{t('preview.specialized.objects')}</div>
                         {parsedData.map((obj: UnityObject) => (
-                            <div
+                            <button
+                                type="button"
                                 key={obj.id}
                                 onClick={() => setSelectedId(obj.id)}
+                                aria-current={selectedId === obj.id ? 'true' : undefined}
                                 className={`vw-row${selectedId === obj.id ? ' is-active' : ''}`}
                             >
                                 <span className="vw-row-name">{obj.name}</span>
                                 <span className="vw-row-count">({obj.classId})</span>
-                            </div>
+                            </button>
                         ))}
                     </>
                 )}
@@ -220,16 +222,27 @@ const HierarchyNode = ({ node, onSelect, selectedId, depth }: { node: any, onSel
 
     return (
         <div>
-            <div
-                onClick={() => onSelect(node.id)}
-                className={`vw-row${isSelected ? ' is-active' : ''}`}
-            >
+            {/* Opening a node and choosing it are two buttons, side by side. */}
+            <div className={`vw-row${isSelected ? ' is-active' : ''}`}>
                 {node.children.length > 0 && (
-                    <span onClick={(e) => { e.stopPropagation(); setExpanded(!expanded); }} className={`${styles.expandToggle} ${expanded ? styles.expandToggleExpanded : styles.expandToggleCollapsed}`}>▶</span>
+                    <button
+                        type="button"
+                        onClick={() => setExpanded(!expanded)}
+                        aria-expanded={expanded}
+                        aria-label={node.name}
+                        className={`ui-plain-button ${styles.expandToggle} ${expanded ? styles.expandToggleExpanded : styles.expandToggleCollapsed}`}
+                    >▶</button>
                 )}
                 {node.children.length === 0 && <span className={styles.expandSpacer} />}
-                <Boxes size={12} className={styles.nodeIcon} />
-                <span className="vw-row-name">{node.name}</span>
+                <button
+                    type="button"
+                    onClick={() => onSelect(node.id)}
+                    aria-current={isSelected ? 'true' : undefined}
+                    className={`ui-plain-button ${styles.nodeSelect}`}
+                >
+                    <Boxes size={12} className={styles.nodeIcon} />
+                    <span className="vw-row-name">{node.name}</span>
+                </button>
             </div>
             {/* The indent used to be a per-level `margin-left` on this wrapper;
                 `.vw-tree-children` carries both the step and the guide line the
@@ -280,9 +293,11 @@ const JsonNode: React.FC<{ data: any, label: string, isRoot?: boolean }> = ({ da
 
     return (
         <div className={styles.jsonBranch}>
-            <div
+            <button
+                type="button"
                 onClick={() => setExpanded(!expanded)}
-                className={styles.branchHeader}
+                aria-expanded={expanded}
+                className={`ui-plain-button ${styles.branchHeader}`}
             >
                 {/* The disclosure arrow and the "Object" / "Array(n)" annotation are
                     the viewer talking about the data, not part of it, so they take
@@ -292,7 +307,7 @@ const JsonNode: React.FC<{ data: any, label: string, isRoot?: boolean }> = ({ da
                 <span className={styles.branchType}>
                     {isArray ? `Array(${displayData.length})` : 'Object'}
                 </span>
-            </div>
+            </button>
             {expanded && (
                 <div className={`vw-tree-children ${styles.branchChildren}`}>
                     {Object.entries(displayData).map(([key, val]) => (

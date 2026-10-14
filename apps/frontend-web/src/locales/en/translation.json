@@ -283,6 +283,7 @@
         "discardAndClose": "Discard",
         "unsavedChangesWarning": "You have unsaved changes. Are you sure you want to close?",
         "layers": "Layers",
+        "layerVisible": "Show {{name}}",
         "sidePanel": "Side panel",
         "saveAsPng": "Save as PNG",
         "psdToolCompliant": "PSDTool Compatibility",
@@ -443,6 +444,7 @@
         "archive": {
             "title": "Archive contents",
             "root": "Root",
+            "up": "Up one folder",
             "emptyArchive": "No files were found in this archive.",
             "name": "Name",
             "size": "Size",

@@ -943,9 +943,11 @@ const JsonNode: React.FC<{ data: StructuredData | unknown, label: string, isRoot
             {/* The keyword color is on the row rather than on the chevron so
                 the icon picks it up through `currentColor`, which is how it
                 already worked. */}
-            <div
+            <button
+                type="button"
                 onClick={() => setExpanded(!expanded)}
-                className={`vw-syn-keyword ${styles.jsonBranchHeader}`}
+                aria-expanded={expanded}
+                className={`ui-plain-button vw-syn-keyword ${styles.jsonBranchHeader}`}
             >
                 {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                 <span className="vw-syn-key">{label}:</span>
@@ -958,7 +960,7 @@ const JsonNode: React.FC<{ data: StructuredData | unknown, label: string, isRoot
                 <span className={`vw-syn-comment ${styles.jsonContainerType}`}>
                     {isArray ? `Array(${data.length})` : 'Object'}
                 </span>
-            </div>
+            </button>
             {expanded && (
                 <div className="vw-tree-children">
                     {Object.entries(data as Record<string, unknown>).map(([key, val]) => (
