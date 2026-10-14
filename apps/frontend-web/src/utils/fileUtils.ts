@@ -267,13 +267,6 @@ export const isOfficeFile = (name: string) => hasKind(name, 'office');
 // than to Collabora, so they are deliberately not part of isOfficeFile().
 export const isPdfFile = (name: string) => hasKind(name, 'pdf');
 
-export const isSidebarPreviewSupported = (name: string) => {
-    return isImageFile(name) || is3DFile(name) || isGCodeFile(name) ||
-        isAudioFile(name) || isVideoFile(name) || isMidiFile(name) ||
-        isTextFile(name) || isGeoMapFile(name) || isDicomFile(name) || isWasmFile(name) || isOfficeFile(name) || isPdfFile(name) || isDrawioFile(name) || isXcfFile(name) || isFontFile(name) || isPmxFile(name) || isScratchFile(name) || isIpynbFile(name) || isBinaryFile(name) || isUrlFile(name) || isXbmFile(name) || isXpmFile(name) || isModelFile(name) || isNetpbmFile(name) || isUnityFile(name) || isEpsFile(name) || isTorrentFile(name) || isEpubFile(name) || isVirtualDiskFile(name) || isComicArchiveFile(name) || isEmbeddedPreviewFile(name)
-        || isMhtmlFile(name) || isMsgFile(name) || isGzipFile(name) || isEbookFile(name) || isExcalidrawFile(name) || isPlistFile(name) || isHarFile(name) || isDjvuFile(name);
-};
-
 export const isComicArchiveFile = (name: string) => hasKind(name, 'comicArchive');
 
 export const isSubtitleFile = (name: string) => hasKind(name, 'subtitle');

@@ -124,10 +124,6 @@ interface FullPreviewOverlayProps {
     editContent?: string;
     setEditContent?: (content: string) => void;
     archiveEntries?: ArchiveEntry[];
-    sidebarMediaPlaying?: boolean;
-    setSidebarMediaPlaying?: (playing: boolean) => void;
-    sidebarAudioRef?: React.RefObject<HTMLAudioElement>;
-    sidebarVideoRef?: React.RefObject<HTMLVideoElement>;
     photoDetail?: PreviewPhotoDetail | null;
     onPhotoFaceSelect?: (personId: number | null, clusterId: number | null) => void;
     photoApiBase?: string;
@@ -164,8 +160,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const {
         file, fileUuid, filename, onClose, onSave, saveLoading, previewLoading,
         editContent, setEditContent, archiveEntries = EMPTY_ARCHIVE_ENTRIES,
-        sidebarMediaPlaying, setSidebarMediaPlaying,
-        sidebarAudioRef, sidebarVideoRef,
         photoDetail, onPhotoFaceSelect, photoApiBase = api.fs('photos'), onPhotoFacesChanged,
         forceEmulatorActive = false,
         midiHandoff, setMidiHandoff,
@@ -184,9 +178,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const photoDerivativeGenerationEnabled = configContext?.config?.photo_derivative_generation_enabled ?? true;
     const photoHeicHighQualityEnabled = configContext?.config?.photo_heic_high_quality_enabled ?? true;
 
-    const fullscreenMediaContainerRef = useRef<HTMLDivElement>(null);
-    const legacyMediaContainerRef = useRef<HTMLDivElement>(null);
-    const sidebarMediaPlayingRef = useRef(sidebarMediaPlaying);
     const [localEditContent, setLocalEditContent] = useState<string | undefined>(undefined);
     // What the head read found for one file. It only counts while its key
     // matches, so switching files reads as "not loaded yet" without a reset.
@@ -324,9 +315,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         return () => controller.abort();
     }, [actualFileUuid, contentKey, resolveUrl, shareToken, sniffsVideo, videoSniff?.key]);
 
-    const getCurrentMediaEl = useCallback(() =>
-        sidebarAudioRef?.current || sidebarVideoRef?.current, [sidebarAudioRef, sidebarVideoRef]);
-
     const handleLoadOriginalPreview = useCallback(() => {
         setShowOriginalPreview(true);
     }, []);
@@ -439,10 +427,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         })();
     }, [actualFileUuid, localOcrMetadataStatus, resolveUrl]);
 
-    const handlePreviewVideoPlayStateChange = useCallback((playing: boolean) => {
-        setSidebarMediaPlaying?.(playing);
-    }, [setSidebarMediaPlaying]);
-
     useEffect(() => {
         let cancelled = false;
         if (archiveEntries.length > 0) {
@@ -505,62 +489,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         return () => { cancelled = true; };
     }, [actualFileUuid, isShareMode, resolveUrl, richMetadata, shareToken, shareSubPath]);
 
-    useEffect(() => {
-        sidebarMediaPlayingRef.current = sidebarMediaPlaying;
-    }, [sidebarMediaPlaying]);
-
-    useEffect(() => {
-        const mediaEl = sidebarAudioRef?.current || sidebarVideoRef?.current;
-        const timeoutId = window.setTimeout(() => {
-            const wasPlaying = sidebarMediaPlayingRef.current;
-            const container = hasInlineMediaPage ? fullscreenMediaContainerRef.current : legacyMediaContainerRef.current;
-            if (!container) return;
-            const el = mediaEl;
-            if (el) {
-                container.appendChild(el);
-                if (el instanceof HTMLVideoElement) {
-                    el.style.width = '100%';
-                    el.style.height = '100%';
-                    el.style.objectFit = 'contain';
-                    el.style.display = 'block';
-                    el.style.borderRadius = '0';
-                } else {
-                    el.style.width = '100%';
-                    el.style.maxWidth = '600px';
-                    el.style.display = 'block';
-                }
-                if (wasPlaying) {
-                    el.play().then(() => {
-                        if (!sidebarMediaPlayingRef.current) {
-                            setSidebarMediaPlaying?.(true);
-                        }
-                    }).catch(() => {
-                        if (sidebarMediaPlayingRef.current) {
-                            setSidebarMediaPlaying?.(false);
-                        }
-                    });
-                } else {
-                    const nextPlaying = !el.paused;
-                    if (nextPlaying !== sidebarMediaPlayingRef.current) {
-                        setSidebarMediaPlaying?.(nextPlaying);
-                    }
-                }
-            }
-        }, 50);
-
-        return () => {
-            window.clearTimeout(timeoutId);
-            const el = mediaEl;
-            if (el) {
-                el.style.width = '100%';
-                el.style.height = '';
-                el.style.maxWidth = '';
-                el.style.maxHeight = '';
-                el.style.borderRadius = '8px';
-                el.style.display = (el instanceof HTMLVideoElement) ? 'block' : 'none';
-            }
-        };
-    }, [hasInlineMediaPage, sidebarAudioRef, sidebarVideoRef, setSidebarMediaPlaying]);
 
     const shouldWarnOnUnsaved = isDirty && collabPeerCount <= 1;
 
@@ -683,18 +611,8 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
             if (actualFilename.toLowerCase().endsWith('.mid')) return false;
             if (isTextFile(actualFilename)) return false;
 
-            const el = getCurrentMediaEl();
-            // Still swallow the key with no media element: the page behind the
-            // preview must not scroll.
-            if (!el) return;
-
-            if (el.paused) {
-                el.play().catch(() => { });
-                setSidebarMediaPlaying?.(true);
-            } else {
-                el.pause();
-                setSidebarMediaPlaying?.(false);
-            }
+            // The players answer the key in their own scopes; here it is only
+            // swallowed, so the page behind the preview does not scroll.
         },
         'preview.save': () => {
             if (!onSave || isShareMode) return false;
@@ -950,7 +868,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         onOriginalLoadError: () => setShowOriginalPreview(false),
         loadOriginalRequested: showOriginalPreview,
         deferOriginalLoad: false,
-        onPlayStateChange: handlePreviewVideoPlayStateChange,
         seekRequest: videoSeekRequest,
     };
     const previewFile: Inode = file ?? {
@@ -1600,24 +1517,19 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                         ref={previewMediaSectionRef}
                                         className={`full-preview-scroll-section full-preview-scroll-section--media ${styles.mediaSection}`}
                                     >
-                                        <div
-                                            ref={fullscreenMediaContainerRef}
-                                            className={styles.mediaStage}
-                                        >
+                                        <div className={styles.mediaStage}>
                                             {isVideoFile(actualFilename) ? (
-                                                sidebarVideoRef?.current ? null : (
-                                                    <React.Suspense fallback={
-                                                        <div className="status-pane status-pane--filled">
-                                                            <Clock size={28} className="animate-spin" />
-                                                        </div>
-                                                    }>
-                                                        <VideoPlayer
-                                                            fileUuid={actualFileUuid}
-                                                            filename={actualFilename}
-                                                            {...previewVideoProps}
-                                                        />
-                                                    </React.Suspense>
-                                                )
+                                                <React.Suspense fallback={
+                                                    <div className="status-pane status-pane--filled">
+                                                        <Clock size={28} className="animate-spin" />
+                                                    </div>
+                                                }>
+                                                    <VideoPlayer
+                                                        fileUuid={actualFileUuid}
+                                                        filename={actualFilename}
+                                                        {...previewVideoProps}
+                                                    />
+                                                </React.Suspense>
                                             ) : (
                                                 <ZoomablePreviewImage
                                                     key={actualFileUuid}
@@ -1743,7 +1655,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                         resetKey={actualFileUuid || actualFilename}
                                         title={t('errors.boundary.viewerTitle')}
                                     >
-                                    <div ref={legacyMediaContainerRef} className={styles.viewerPane}>
+                                    <div className={styles.viewerPane}>
                                         {(() => {
                                             // 1. Registry (Dedicated Viewers) - Priority #1
                                             const viewer = registryViewer;
@@ -1886,10 +1798,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                             }
 
                                             if (showsAsVideo) {
-                                                if (sidebarVideoRef?.current) {
-                                                    return null;
-                                                }
-
                                                 if (!isBrowserPlayableVideo(actualFilename)) {
                                                     // Browser cannot decode this container/codec —
                                                     // show codec details (MediaInfo) instead of a black player.

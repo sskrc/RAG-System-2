@@ -345,7 +345,6 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
     const [selectedFiles, setSelectedFiles] = useState<Inode[]>([]);
     const [sidebarOpen, setSidebarOpen] = useState(false);
     const [fileClipboard, setFileClipboard] = useState<FileClipboardState | null>(null);
-    const [sidebarMediaPlaying, setSidebarMediaPlaying] = useState(false);
     const [previewLoading, setPreviewLoading] = useState(false);
     const [fullPreviewFile, setFullPreviewFile] = useState<Inode | null>(null);
     const [editContent, setEditContent] = useState("");
@@ -366,8 +365,6 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
     ));
     const midiMenuRef = useRef<HTMLDivElement>(null);
     const mediaHandoffTimeRef = useRef(0);
-    const sidebarAudioRef = useRef<HTMLAudioElement>(null);
-    const sidebarVideoRef = useRef<HTMLVideoElement>(null);
     const scrollContainerRef = React.useRef<HTMLDivElement>(null);
     const fileNavigatorRef = React.useRef<HTMLDivElement>(null);
     // Only one search box is mounted at a time (toolbar on desktop, inline on
@@ -522,7 +519,6 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
     }, [exitTouchSelectionState]);
 
     const resetFullPreviewState = React.useCallback(() => {
-        setSidebarMediaPlaying(false);
         setMidiHandoff({ tick: 0, isPlaying: false });
         setFullPreviewFile(null);
         setForceEmulatorActive(false);
@@ -1312,7 +1308,6 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
 
     const activateSingleFileSidebar = (file: Inode) => {
         setSidebarOpen(true);
-        setSidebarMediaPlaying(false);
 
         if (beginSidebarActivation(file)) {
             // A different file than the sidebar last loaded, so the MIDI
@@ -2610,10 +2605,6 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                                 editContent={editContent}
                                 setEditContent={setEditContent}
                                 archiveEntries={archiveEntries}
-                                sidebarMediaPlaying={sidebarMediaPlaying}
-                                setSidebarMediaPlaying={setSidebarMediaPlaying}
-                                sidebarAudioRef={sidebarAudioRef as React.RefObject<HTMLAudioElement>}
-                                sidebarVideoRef={sidebarVideoRef as React.RefObject<HTMLVideoElement>}
                                 forceEmulatorActive={forceEmulatorActive}
                                 setForceEmulatorActive={setForceEmulatorActive}
                                 midiHandoff={midiHandoff}

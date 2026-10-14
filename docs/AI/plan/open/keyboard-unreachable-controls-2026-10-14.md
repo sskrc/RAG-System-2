@@ -31,6 +31,6 @@
 | 9 | Vensim | ✅ |
 | 10 | MIDI・VOCALOID・プレイリスト・メール・漫画 | ✅ |
 | 11 | アーカイブ・HAR・plist・テキストエディタ・UI の木・Unity・PSD の層・pcap・配列 | ✅ |
-| 12 | `SidebarPreview` を消す | |
+| 12 | `SidebarPreview` を消す (それだけが使っていた `isSidebarPreviewSupported`、全体の CSS、エクスプローラとプレビューの器に残っていた再生の受け渡しも) | ✅ |
 | 13 | 番人のテスト | |
 | 14 | 前後のビルドの画面の比較と、dev の実画面でのキー操作の確認 | |

@@ -766,7 +766,7 @@ body {
     .full-preview-nav, .growi-md-code-copy, .is-inert, .job-monitor-btn-cancel,
     .job-monitor-btn-clear, .job-monitor-btn-clear--danger, .media-info-person-chip,
     .photo-calendar-day, .photo-picker-option, .preview-layer-tree-row,
-    .sidebar-media-play-btn, .text-editor-split-resizer, .ui-brighten-hover,
+    .text-editor-split-resizer, .ui-brighten-hover,
     .ui-danger-row, .ui-danger-soft, .ui-danger-solid, .ui-hover-soft,
     .ui-icon-button, .ui-icon-button--danger,
     .ui-icon-button--framed, .ui-icon-button--round, .ui-menu-row, .ui-neutral-action,
@@ -3062,22 +3062,6 @@ textarea::-webkit-scrollbar-thumb {
 
 textarea::-webkit-scrollbar-thumb:hover {
   background: var(--surface-active);
-}
-
-/* Sidebar media: the play/pause disc hides while playing and shows again under
-   the pointer. Playing is a class so the hover below can outrank it by order
-   (both are two classes deep); an inline `opacity` would have won regardless. */
-.sidebar-media-play-btn {
-  opacity: 1;
-  transition: opacity var(--duration-base);
-}
-
-.sidebar-media-play-btn.is-playing {
-  opacity: 0;
-}
-
-*:hover>*>.sidebar-media-play-btn {
-  opacity: 1;
 }
 
 .job-monitor-btn-cancel {
