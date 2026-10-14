@@ -16,6 +16,7 @@ import {
 } from './touchstone/plot';
 import { STABILITY, traceStyle } from './touchstone/palette';
 import styles from './TouchstonePreview.module.css';
+import ViewerPanel from '../Common/ViewerPanel';
 
 // Touchstone (.s1p … .s8p / .snp) network-parameter viewer: magnitude, phase,
 // Smith chart, group delay, 2-port stability and a table. The plots are data
@@ -404,7 +405,7 @@ const TouchstonePreview: React.FC<TouchstonePreviewProps> = ({ fileUuid, filenam
                             </button>
                         )}
                         {ts && (
-                            <button onClick={panel.toggle} title={t('preview.touchstone.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}>
+                            <button type="button" onClick={panel.toggle} aria-expanded={panel.open} title={t('preview.touchstone.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}>
                                 <PanelRight size={13} />
                             </button>
                         )}
@@ -574,8 +575,7 @@ const TouchstonePreview: React.FC<TouchstonePreviewProps> = ({ fileUuid, filenam
 
                 {panel.open && ts && (
                     <>
-                        {narrow && <div className="vw-scrim" onClick={panel.close} />}
-                        <aside className={narrow ? 'vw-panel vw-panel--drawer vw-scroll' : 'vw-panel vw-scroll'}>
+                        <ViewerPanel drawer={narrow} onClose={panel.close} className="vw-scroll">
                             <div className="vw-section">
                                 {t('preview.touchstone.params')}
                                 <span className={styles.spacer} />
@@ -678,7 +678,7 @@ const TouchstonePreview: React.FC<TouchstonePreviewProps> = ({ fileUuid, filenam
                                     </div>
                                 </>
                             )}
-                        </aside>
+                        </ViewerPanel>
                     </>
                 )}
             </div>

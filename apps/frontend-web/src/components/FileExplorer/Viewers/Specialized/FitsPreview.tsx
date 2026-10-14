@@ -19,6 +19,7 @@ import { parseTable, readRows } from './fits/fitsTable';
 import { COLORMAPS, colormapGradient, colormapLut, type ColormapId } from './fits/palette';
 import { arrayMax } from '../../../../utils/arrayExtent';
 import styles from './FitsPreview.module.css';
+import ViewerPanel from '../Common/ViewerPanel';
 
 // FITS viewer (astronomy images, cubes and tables).
 //
@@ -299,7 +300,7 @@ const FitsPreview: React.FC<FitsPreviewProps> = ({ fileUuid, filename, shareToke
                             </button>
                         )}
                         {fits && (
-                            <button onClick={panel.toggle} title={t('preview.fits.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}>
+                            <button type="button" onClick={panel.toggle} aria-expanded={panel.open} title={t('preview.fits.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}>
                                 <PanelRight size={13} />
                             </button>
                         )}
@@ -457,8 +458,7 @@ const FitsPreview: React.FC<FitsPreviewProps> = ({ fileUuid, filename, shareToke
 
                 {panel.open && fits && hdu && (
                     <>
-                        {narrow && <div className="vw-scrim" onClick={panel.close} />}
-                        <aside className={narrow ? 'vw-panel vw-panel--drawer vw-scroll' : 'vw-panel vw-scroll'}>
+                        <ViewerPanel drawer={narrow} onClose={panel.close} className="vw-scroll">
                             <div className="vw-section">HDU<span className={styles.sectionSpacer} /><span>{fits.hdus.length}</span></div>
                             {fits.hdus.map(h => (
                                 <button key={h.index} className={`vw-row${h.index === hduIndex ? ' is-active' : ''}`} onClick={() => selectHdu(h.index)}>
@@ -534,7 +534,7 @@ const FitsPreview: React.FC<FitsPreviewProps> = ({ fileUuid, filename, shareToke
                                     )}
                                 </>
                             )}
-                        </aside>
+                        </ViewerPanel>
                     </>
                 )}
             </div>

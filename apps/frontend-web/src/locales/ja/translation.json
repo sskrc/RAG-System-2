@@ -277,6 +277,7 @@
         "discardAndClose": "変更を破棄",
         "unsavedChangesWarning": "未保存の変更があります。本当に閉じますか？",
         "layers": "レイヤー",
+        "sidePanel": "サイドパネル",
         "saveAsPng": "PNGとして保存",
         "psdToolCompliant": "PSDTool互換動作",
         "psdToolCompliantDescription": "レイヤー名の特殊記号を解釈します：\n* : 同じ階層で1つだけ表示（ラジオボタン）\n! : 常に表示（非表示不可）",

@@ -13,6 +13,7 @@ import {
 import { formatTime, formatTimescale, formatValue, type Radix } from './vcd/vcdFormat';
 import { ROW_H, RULER_H, drawWaves, snapTime, type DrawRow } from './vcd/vcdDraw';
 import styles from './VcdPreview.module.css';
+import ViewerPanel from '../Common/ViewerPanel';
 
 // VCD waveform viewer (GTKWave-like): scope tree on the left, a names/values
 // column (chrome), and the waveform canvas on a media stage. Wheel / pinch
@@ -490,7 +491,7 @@ const VcdPreview: React.FC<VcdPreviewProps> = ({ fileUuid, filename, shareToken,
                         <button onClick={fitView} title={t('preview.fitToScreen')} className="ui-tab-btn">
                             <Maximize2 size={13} />{!narrow && <> {t('preview.fitToScreen')}</>}
                         </button>
-                        <button onClick={panel.toggle} title={t('preview.vcd.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}>
+                        <button type="button" onClick={panel.toggle} aria-expanded={panel.open} title={t('preview.vcd.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}>
                             <PanelLeft size={13} />
                         </button>
                     </div>
@@ -576,8 +577,7 @@ const VcdPreview: React.FC<VcdPreviewProps> = ({ fileUuid, filename, shareToken,
 
                 {panel.open && file && narrow && (
                     <>
-                        <div className="vw-scrim" onClick={panel.close} />
-                        <aside className="vw-panel vw-panel--drawer vw-scroll">{panelBody}</aside>
+                        <ViewerPanel drawer onClose={panel.close} className="vw-scroll">{panelBody}</ViewerPanel>
                     </>
                 )}
             </div>

@@ -17,6 +17,7 @@ import { drawLayout } from './ic/icDraw';
 import { buildLayerMeshes, defaultStack, disposeMeshes, type StackEntry } from './ic/gdsThree';
 import { apiFetch } from '../../../../lib/api';
 import styles from './IcLayoutPreview.module.css';
+import ViewerPanel from '../Common/ViewerPanel';
 
 // GDSII layout viewer: 2D layout tab (canvas) + 3D extrusion tab (three.js,
 // OrbitControls so the mouse mapping matches the other 3D previews:
@@ -456,7 +457,7 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
                     <button onClick={fitCurrent} title={t('preview.fitToScreen')} className="ui-tab-btn">
                         <Maximize2 size={13} />{!narrow && <> {t('preview.fitToScreen')}</>}
                     </button>
-                    <button onClick={panel.toggle} title={t('preview.ic.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}>
+                    <button type="button" onClick={panel.toggle} aria-expanded={panel.open} title={t('preview.ic.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}>
                         <PanelRight size={13} />
                     </button>
                     </div>
@@ -528,8 +529,7 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
 
                 {panel.open && gds && (
                     <>
-                    {narrow && <div className="vw-scrim" onClick={panel.close} />}
-                    <aside className={narrow ? 'vw-panel vw-panel--drawer vw-scroll' : 'vw-panel vw-scroll'}>
+                    <ViewerPanel drawer={narrow} onClose={panel.close} className="vw-scroll">
                         {tab === 'layout' ? (
                             <>
                                 <div className="vw-section">{t('preview.ic.cells')}<span className={styles.sectionSpacer} /><span>{gds.lib.cells.size}</span></div>
@@ -615,7 +615,7 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
                                 <div className={`vw-note ${styles.stackNote}`}>{t('preview.ic.stackNote')}</div>
                             </>
                         )}
-                    </aside>
+                    </ViewerPanel>
                     </>
                 )}
             </div>

@@ -22,6 +22,7 @@ import {
 } from './ic/kicadDraw';
 import { apiFetch, apiFetchOptional } from '../../../../lib/api';
 import styles from './EcadPreview.module.css';
+import ViewerPanel from '../Common/ViewerPanel';
 
 // Electronic CAD viewer.
 //
@@ -603,7 +604,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                     </button>
                 )}
                 {hasPanel && (
-                    <button onClick={panel.toggle} title={t('preview.ic.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}>
+                    <button type="button" onClick={panel.toggle} aria-expanded={panel.open} title={t('preview.ic.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}>
                         <PanelRight size={13} />
                     </button>
                 )}
@@ -645,8 +646,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
 
                 {hasPanel && panel.open && !loading && (
                     <>
-                        {narrow && <div className="vw-scrim" onClick={panel.close} />}
-                        <aside className={narrow ? 'vw-panel vw-panel--drawer vw-scroll' : 'vw-panel vw-scroll'}>
+                        <ViewerPanel drawer={narrow} onClose={panel.close} className="vw-scroll">
                             {sel && (
                                 <>
                                     <div className="vw-section">{t('preview.kicad.selection')}</div>
@@ -929,7 +929,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                                     />
                                 </>
                             )}
-                        </aside>
+                        </ViewerPanel>
                     </>
                 )}
             </div>

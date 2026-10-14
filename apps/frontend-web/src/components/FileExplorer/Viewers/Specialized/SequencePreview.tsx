@@ -19,6 +19,7 @@ import {
     FEATURE_UNDERLINE, MARK_BG, QUALITY_CHART, QUALITY_RAMP, featureColor, qualityLevel, residueKeys, residueLegend, residueSolid, residueTint,
 } from './sequence/palette';
 import styles from './SequencePreview.module.css';
+import ViewerPanel from '../Common/ViewerPanel';
 
 // FASTA / FASTQ / GenBank viewer: a record list, whole-file statistics, a
 // virtualised sequence grid (colour, reverse complement, translation, motif
@@ -1059,7 +1060,7 @@ const SequencePreview: React.FC<SequencePreviewProps> = ({ fileUuid, filename, s
                 </div>
                 {multi && (
                     <div className="vw-bar-actions">
-                        <button type="button" onClick={panel.toggle} title={t('preview.sequence.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}>
+                        <button type="button" onClick={panel.toggle} aria-expanded={panel.open} title={t('preview.sequence.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}>
                             <PanelRight size={13} />
                         </button>
                     </div>
@@ -1165,14 +1166,13 @@ const SequencePreview: React.FC<SequencePreviewProps> = ({ fileUuid, filename, s
 
                 {panelOpen && (
                     <>
-                        {narrow && <div className="vw-scrim" onClick={panel.close} />}
-                        <aside className={narrow ? 'vw-panel vw-panel--stack vw-panel--drawer' : 'vw-panel vw-panel--stack vw-panel--wide'}>
+                        <ViewerPanel drawer={narrow} onClose={panel.close} wide className="vw-panel--stack">
                             <RecordList
                                 records={file.records}
                                 selected={selIndex}
                                 onSelect={i => { setSel({ key: loadKey, index: i }); if (narrow) panel.close(); }}
                             />
-                        </aside>
+                        </ViewerPanel>
                     </>
                 )}
             </div>

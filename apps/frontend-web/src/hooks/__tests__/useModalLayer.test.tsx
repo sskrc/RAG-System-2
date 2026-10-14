@@ -161,6 +161,29 @@ describe('openModalLayer', () => {
         close();
     });
 
+    it('takes away only what a partial layer covers', () => {
+        const preview = el('div', document.body);
+        const closePreview = openModalLayer(preview);
+        const toolbar = el('div', preview);
+        const stage = el('div', preview);
+        const canvas = el('canvas', stage);
+        const scrim = el('div', stage, { 'data-modal-backdrop': '' });
+        const drawer = el('aside', stage);
+        const closeDrawer = openModalLayer(drawer, 'parent');
+        expect([inert(canvas), inert(scrim), inert(toolbar), inert(stage)]).toEqual([true, false, false, false]);
+        expect(document.activeElement).toBe(drawer);
+        // A full layer above it still takes everything else.
+        const confirm = el('div', document.body);
+        const closeConfirm = openModalLayer(confirm);
+        expect(inert(preview)).toBe(true);
+        confirm.remove();
+        closeConfirm();
+        expect(inert(preview)).toBe(false);
+        closeDrawer();
+        expect(inert(canvas)).toBe(false);
+        closePreview();
+    });
+
     it('gives focus back to the top dialog only, when two share a root', async () => {
         const preview = el('div', document.body);
         const closePreview = openModalLayer(preview);

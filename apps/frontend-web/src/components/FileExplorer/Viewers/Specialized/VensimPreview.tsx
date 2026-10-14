@@ -12,6 +12,7 @@ import { C, diagramBBox, drawDiagram, drawPanels, fmt, graphPanels, hitTest, nic
 import { apiFetch } from '../../../../lib/api';
 import { copyTextToClipboard } from '../../../../utils/clipboard';
 import styles from './VensimPreview.module.css';
+import ViewerPanel from '../Common/ViewerPanel';
 
 // Vensim .mdl viewer + in-browser simulator (SyntheSim style sliders).
 // Everything is parsed and integrated on the client; the backend only serves the file.
@@ -708,7 +709,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
     const renderPanel = () => {
         if (!model) return null;
         return (
-            <aside className={narrow ? 'vw-panel vw-panel--drawer vw-scroll' : 'vw-panel vw-scroll'}>
+            <ViewerPanel drawer={narrow} onClose={panel.close} className="vw-scroll">
                 <div className="vw-section">
                     {t('preview.vensim.simulation')}<span className={styles.sectionSpacer} />
                     {sc && <span className={styles.simTiming}>{t('preview.vensim.rows', { count: sc.results.nsave })} / {sc.results.ms.toFixed(1)} ms</span>}
@@ -790,7 +791,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                     );
                 })}
                 <div className={`vw-note ${styles.variablesHint}`}>{t('preview.vensim.variablesHint')}</div>
-            </aside>
+            </ViewerPanel>
         );
     };
 
@@ -814,7 +815,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                         className={`ui-tab-btn ${styles.runButton}`}>
                         <Play size={12} />{!narrow && <> {t('preview.vensim.run')}</>}
                     </button>
-                    <button onClick={panel.toggle} title={t('preview.ic.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}><PanelRight size={13} /></button>
+                    <button type="button" onClick={panel.toggle} aria-expanded={panel.open} title={t('preview.ic.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}><PanelRight size={13} /></button>
                     </div>
                 </div>
             )}
@@ -850,7 +851,6 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                 </div>
                 {panel.open && (
                     <>
-                        {narrow && <div className="vw-scrim" onClick={panel.close} />}
                         {renderPanel()}
                     </>
                 )}

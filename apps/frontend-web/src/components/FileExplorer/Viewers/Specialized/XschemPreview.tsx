@@ -10,6 +10,7 @@ import { drawSch, symDisplayName } from './ic/icDraw';
 import { baseName, bboxSch, looksLikeXschem, parseXschem, xcol, type SymbolLibrary, type XschemDoc } from './ic/xschemParser';
 import { apiFetch, apiFetchOptional } from '../../../../lib/api';
 import styles from './XschemPreview.module.css';
+import ViewerPanel from '../Common/ViewerPanel';
 
 // xschem schematic (.sch) / symbol (.sym) viewer. Symbols referenced by the
 // schematic are resolved from sibling files in the same directory when the
@@ -176,7 +177,7 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
                     <button onClick={fitNow} title={t('preview.fitToScreen')} className="ui-tab-btn">
                         <Maximize2 size={13} />{!narrow && <> {t('preview.fitToScreen')}</>}
                     </button>
-                    <button onClick={panel.toggle} title={t('preview.ic.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}>
+                    <button type="button" onClick={panel.toggle} aria-expanded={panel.open} title={t('preview.ic.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}>
                         <PanelRight size={13} />
                     </button>
                     </div>
@@ -209,8 +210,7 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
 
                 {panel.open && loaded && (
                     <>
-                    {narrow && <div className="vw-scrim" onClick={panel.close} />}
-                    <aside className={narrow ? 'vw-panel vw-panel--drawer vw-scroll' : 'vw-panel vw-scroll'}>
+                    <ViewerPanel drawer={narrow} onClose={panel.close} className="vw-scroll">
                         <div className="vw-section">{t('preview.ic.display')}</div>
                         <label className="vw-row">
                             <input type="checkbox" checked={showLabels} onChange={e => setShowLabels(e.target.checked)} className={styles.labelsCheckbox} />
@@ -255,7 +255,7 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
                                 </div>
                             </>
                         )}
-                    </aside>
+                    </ViewerPanel>
                     </>
                 )}
             </div>

@@ -22,6 +22,7 @@ import {
     type BuiltMolecule, type ColorScheme, type DrawStyle,
 } from './molecule/scene';
 import styles from './MoleculePreview.module.css';
+import ViewerPanel from '../Common/ViewerPanel';
 
 // Molecular structure viewer: PDB / PQR / mmCIF / CIF / MOL / SDF / MOL2 / GRO.
 // three.js with OrbitControls, so the mouse mapping matches the other 3D
@@ -436,7 +437,7 @@ const MoleculePreview: React.FC<MoleculePreviewProps> = ({ fileUuid, filename, s
                         <button onClick={fitCurrent} title={t('preview.fitToScreen')} className="ui-tab-btn">
                             <Maximize2 size={13} />{!narrow && <> {t('preview.fitToScreen')}</>}
                         </button>
-                        <button onClick={panel.toggle} title={t('preview.molecule.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}>
+                        <button type="button" onClick={panel.toggle} aria-expanded={panel.open} title={t('preview.molecule.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}>
                             <PanelRight size={13} />
                         </button>
                     </div>
@@ -508,8 +509,7 @@ const MoleculePreview: React.FC<MoleculePreviewProps> = ({ fileUuid, filename, s
 
                 {panel.open && file && (
                     <>
-                    {narrow && <div className="vw-scrim" onClick={panel.close} />}
-                    <aside className={narrow ? 'vw-panel vw-panel--drawer vw-scroll' : 'vw-panel vw-scroll'}>
+                    <ViewerPanel drawer={narrow} onClose={panel.close} className="vw-scroll">
                         {file.entries.length > 1 && (
                             <>
                                 <div className="vw-section">{kindLabel}<span className={styles.sectionSpacer} /><span>{entryIdx + 1} / {file.entries.length}</span></div>
@@ -670,7 +670,7 @@ const MoleculePreview: React.FC<MoleculePreviewProps> = ({ fileUuid, filename, s
                                 )}
                             </>
                         )}
-                    </aside>
+                    </ViewerPanel>
                     </>
                 )}
             </div>

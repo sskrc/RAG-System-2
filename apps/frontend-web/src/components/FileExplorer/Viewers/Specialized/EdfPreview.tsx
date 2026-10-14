@@ -20,6 +20,7 @@ import { decodeVisible, windowCost } from './edf/edfWindow';
 import { NO_FILTERS, filtersActive, type DisplayFilters } from './edf/filters';
 import { traceColor } from './edf/palette';
 import styles from './EdfPreview.module.css';
+import ViewerPanel from '../Common/ViewerPanel';
 
 // EDF / EDF+ / BDF biosignal viewer (EEG, ECG, PSG): stacked traces on a
 // canvas in the manner of EDFbrowser, a time window that pages through the
@@ -335,7 +336,7 @@ const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken,
                     )}
                     {tab === 'traces' && file && noData && file.annotations.length > 0 && (
                         <div className="vw-bar-actions">
-                            <button onClick={panel.toggle} title={t('preview.edf.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}>
+                            <button type="button" onClick={panel.toggle} aria-expanded={panel.open} title={t('preview.edf.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}>
                                 <PanelRight size={13} />
                             </button>
                         </div>
@@ -360,7 +361,7 @@ const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken,
                                     <Clock size={13} />{!narrow && <> {axis === 'clock' ? t('preview.edf.axisClock') : t('preview.edf.axisRelative')}</>}
                                 </button>
                             )}
-                            <button onClick={panel.toggle} title={t('preview.edf.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}>
+                            <button type="button" onClick={panel.toggle} aria-expanded={panel.open} title={t('preview.edf.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}>
                                 <PanelRight size={13} />
                             </button>
                         </div>
@@ -421,8 +422,7 @@ const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken,
 
                         {panel.open && file && (
                             <>
-                                {narrow && <div className="vw-scrim" onClick={panel.close} />}
-                                <aside className={narrow ? 'vw-panel vw-panel--drawer vw-scroll' : 'vw-panel vw-panel--wide vw-scroll'}>
+                                <ViewerPanel drawer={narrow} onClose={panel.close} wide className="vw-scroll">
                                     {!noData && <>
                                     <div className="vw-section">
                                         {t('preview.edf.channels')}<span className={styles.sectionSpacer} /><span>{file.dataSignals.filter(s => !hidden.has(s.index)).length} / {file.dataSignals.length}</span>
@@ -478,7 +478,7 @@ const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken,
                                     {(annotationList.length > MAX_LIST || file.annotationsCapped) && (
                                         <div className="vw-note">{t('preview.edf.listCapped', { count: Math.min(MAX_LIST, annotationList.length) })}</div>
                                     )}
-                                </aside>
+                                </ViewerPanel>
                             </>
                         )}
                     </div>

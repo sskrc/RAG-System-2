@@ -20,6 +20,7 @@ import {
 import { formatValue, renderColor, renderScalar, volumeStats } from './nifti/render';
 import { COLORMAPS, CROSSHAIR, LABEL_HALO, LABEL_INK, buildLut, lutGradient, type ColormapName } from './nifti/palette';
 import styles from './NiftiPreview.module.css';
+import ViewerPanel from '../Common/ViewerPanel';
 
 // NIfTI-1 / NIfTI-2 (.nii, .nii.gz) neuroimaging viewer: three orthogonal
 // slices in the standard orientation, linked crosshair, window/level, 4D.
@@ -481,7 +482,7 @@ const NiftiPreview: React.FC<NiftiPreviewProps> = ({ fileUuid, filename, shareTo
                         {loaded && !onlyOne && (
                             <ViewModeTabs active={layout} items={layoutItems} onChange={l => setLayoutPref({ narrow, layout: l })} />
                         )}
-                        <button onClick={panel.toggle} title={t('preview.nifti.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}>
+                        <button type="button" onClick={panel.toggle} aria-expanded={panel.open} title={t('preview.nifti.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}>
                             <PanelRight size={13} />
                         </button>
                     </div>
@@ -537,8 +538,7 @@ const NiftiPreview: React.FC<NiftiPreviewProps> = ({ fileUuid, filename, shareTo
 
                 {panel.open && loaded && h && (
                     <>
-                        {narrow && <div className="vw-scrim" onClick={panel.close} />}
-                        <aside className={narrow ? 'vw-panel vw-panel--drawer vw-scroll' : 'vw-panel vw-panel--wide vw-scroll'}>
+                        <ViewerPanel drawer={narrow} onClose={panel.close} wide className="vw-scroll">
                             <div className="vw-section">{t('preview.nifti.display')}</div>
                             {scalar ? (
                                 <>
@@ -658,7 +658,7 @@ const NiftiPreview: React.FC<NiftiPreviewProps> = ({ fileUuid, filename, shareTo
                                 {loaded.affine.flatMap((row, r) => row.map((x, c) => <span key={`${r}-${c}`}>{x.toFixed(3)}</span>))}
                                 {[0, 0, 0, 1].map((x, c) => <span key={`w-${c}`} className={styles.affineFixedCell}>{x.toFixed(3)}</span>)}
                             </div>
-                        </aside>
+                        </ViewerPanel>
                     </>
                 )}
             </div>

@@ -22,6 +22,12 @@ import { useCallback, useRef } from 'react';
  *    other children of body are what open dialogs put there themselves — a
  *    menu or a popover portalled out of a dialog — and they stay live.
  *
+ * A layer that covers only part of the screen says so (`covers: 'parent'`):
+ * a viewer's drawer lies over the viewer's content behind a scrim, while the
+ * viewer's toolbar and the preview's header above it stay visible and in use.
+ * Only the drawer's siblings — the content under the scrim — go inert, and
+ * the drawer is not `aria-modal`, since what is outside it is still there.
+ *
  * Layers can close in any order, so `inert` is counted per element and taken
  * off when the last layer that wanted it closes. An element that was inert
  * before any layer opened is left alone.
@@ -45,7 +51,10 @@ const bodyLevel = (element: Element): Element => {
 const BACKDROP = '.modal-backdrop, [data-modal-backdrop]';
 const MODAL = '[aria-modal="true"]';
 
-const underneath = (dialog: Element): Element[] => {
+/** How much of the screen a layer takes away: everything, or what shares its parent. */
+export type LayerCoverage = 'all' | 'parent';
+
+const underneath = (dialog: Element, covers: LayerCoverage): Element[] => {
     const found: Element[] = [];
     for (let current: Element = dialog; current.parentElement; current = current.parentElement) {
         const parent = current.parentElement;
@@ -58,17 +67,17 @@ const underneath = (dialog: Element): Element[] => {
             if (sibling.matches(BACKDROP) && !sibling.matches(MODAL) && !sibling.querySelector(MODAL)) continue;
             found.push(sibling);
         }
-        if (parent === document.body) break;
+        if (parent === document.body || covers === 'parent') break;
     }
     return found;
 };
 
 /** Opens a layer for `dialog`; the returned function closes it. */
-export const openModalLayer = (dialog: HTMLElement): (() => void) => {
+export const openModalLayer = (dialog: HTMLElement, covers: LayerCoverage = 'all'): (() => void) => {
     const returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const root = bodyLevel(dialog);
     const owned: Element[] = [];
-    for (const element of underneath(dialog)) {
+    for (const element of underneath(dialog, covers)) {
         const count = inertCounts.get(element) ?? 0;
         if (count === 0) {
             if (element.hasAttribute('inert')) continue;
@@ -77,7 +86,9 @@ export const openModalLayer = (dialog: HTMLElement): (() => void) => {
         inertCounts.set(element, count + 1);
         owned.push(element);
     }
-    layerRoots.push(root);
+    // A partial layer is no layer for the ones that open above it: they take
+    // the whole screen anyway.
+    if (covers === 'all') layerRoots.push(root);
     layerDialogs.push(dialog);
 
     // Into the dialog, unless something in it already took focus (an
@@ -110,7 +121,7 @@ export const openModalLayer = (dialog: HTMLElement): (() => void) => {
                 element.removeAttribute('inert');
             }
         }
-        const index = layerRoots.lastIndexOf(root);
+        const index = covers === 'all' ? layerRoots.lastIndexOf(root) : -1;
         if (index >= 0) layerRoots.splice(index, 1);
         const dialogIndex = layerDialogs.lastIndexOf(dialog);
         if (dialogIndex >= 0) layerDialogs.splice(dialogIndex, 1);
@@ -134,18 +145,18 @@ export const openModalLayer = (dialog: HTMLElement): (() => void) => {
  * It handles both ways a callback ref is let go: React 19 calls the returned
  * cleanup, and framer-motion's `motion.*` components call the ref with `null`.
  */
-export const useModalLayer = <T extends HTMLElement = HTMLElement>() => {
+export const useModalLayer = <T extends HTMLElement = HTMLElement>(covers: LayerCoverage = 'all') => {
     const close = useRef<(() => void) | null>(null);
     return useCallback((element: T | null) => {
         close.current?.();
         close.current = null;
         if (!element) return undefined;
-        const closeThis = openModalLayer(element);
+        const closeThis = openModalLayer(element, covers);
         close.current = closeThis;
         return () => {
             if (close.current !== closeThis) return;
             close.current = null;
             closeThis();
         };
-    }, []);
+    }, [covers]);
 };

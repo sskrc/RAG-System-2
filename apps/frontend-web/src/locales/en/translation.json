@@ -277,6 +277,7 @@
         "discardAndClose": "Discard",
         "unsavedChangesWarning": "You have unsaved changes. Are you sure you want to close?",
         "layers": "Layers",
+        "sidePanel": "Side panel",
         "saveAsPng": "Save as PNG",
         "psdToolCompliant": "PSDTool Compatibility",
         "psdToolCompliantDescription": "Interprets special characters in layer names:\n* : Show only one in group (Radio button)\n! : Always visible (Locked)",
