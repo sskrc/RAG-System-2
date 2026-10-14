@@ -161,3 +161,19 @@
 .busySpinner {
   color: var(--text-secondary);
 }
+
+.candidateCardMerging {
+  background: var(--info-soft);
+}
+
+.candidateCardIdle {
+  background: var(--surface-hover);
+}
+
+.candidateCardLocked {
+  cursor: wait;
+}
+
+.candidateCardReady {
+  cursor: pointer;
+}

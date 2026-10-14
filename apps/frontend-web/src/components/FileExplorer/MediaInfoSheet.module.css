@@ -503,3 +503,59 @@
   flex-wrap: wrap;
   gap: var(--space-5) var(--space-4);
 }
+
+.personChipSelectable {
+  cursor: pointer;
+}
+
+.personChipStatic {
+  cursor: default;
+}
+
+.notFaceButtonBusy {
+  cursor: wait;
+}
+
+.notFaceButtonIdle {
+  cursor: pointer;
+}
+
+.personOptionBusy {
+  cursor: wait;
+}
+
+.personOptionIdle {
+  cursor: pointer;
+}
+
+.unassignButtonBusy {
+  cursor: wait;
+}
+
+.unassignButtonIdle {
+  cursor: pointer;
+}
+
+.sheetHeaderInline {
+  padding: 0 0 var(--space-4);
+}
+
+.sheetHeaderOverlay {
+  padding: 0 var(--space-6) var(--space-4);
+}
+
+.badgeRowInline {
+  padding: 0 0 var(--space-5);
+}
+
+.badgeRowOverlay {
+  padding: 0 var(--space-6) var(--space-5);
+}
+
+.sheetBodyInline {
+  padding: 0;
+}
+
+.sheetBodyOverlay {
+  padding: 0 var(--space-6) calc(16px + env(safe-area-inset-bottom));
+}

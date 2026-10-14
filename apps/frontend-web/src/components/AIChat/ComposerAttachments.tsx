@@ -58,10 +58,7 @@ const ComposerAttachments: React.FC<ComposerAttachmentsProps> = ({ attachments, 
                     {attachments.map((attachment) => (
                         <div
                             key={attachment.id}
-                            className={styles.chip}
-                            style={{
-                                padding: attachment.kind === 'image' ? 'var(--space-3) var(--space-10) var(--space-3) var(--space-3)' : 'var(--space-4) var(--space-10) var(--space-4) var(--space-4)',
-                            }}
+                            className={`${styles.chip} ${(attachment.kind === 'image') ? styles.chipImage : styles.chipNonImage}`}
                         >
                             {attachment.kind === 'image' ? (
                                 <img

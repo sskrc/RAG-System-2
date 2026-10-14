@@ -1076,7 +1076,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
     );
 
     const renderLoading = () => (
-        <div className="status-pane status-pane--filled" style={{ minHeight: compact ? '220px' : '320px' }}>
+        <div className={`status-pane status-pane--filled ${compact ? styles.statusPaneCompact : styles.statusPaneRegular}`}>
             <div className={styles.loadingRow}>
                 <Loader2 size={compact ? 20 : 28} className="animate-spin" />
                 <span className={styles.loadingLabel}>
@@ -1087,10 +1087,10 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
     );
 
     const renderError = (title: string, details?: string | null) => (
-        <div className="status-pane status-pane--filled status-pane--padded status-pane--error" style={{ minHeight: compact ? '220px' : '320px' }}>
+        <div className={`status-pane status-pane--filled status-pane--padded status-pane--error ${compact ? styles.statusPaneCompact : styles.statusPaneRegular}`}>
             <div className={styles.errorBody}>
                 <AlertCircle size={compact ? 26 : 36} />
-                <strong style={{ fontSize: compact ? 'var(--text-3)' : 'var(--text-4)' }}>{title}</strong>
+                <strong className={`${compact ? styles.statusTitleCompact : styles.statusTitleRegular}`}>{title}</strong>
                 {details && (
                     /* The pane carries `.status-pane--error`, so the title above
                        inherits `--danger`; the detail steps DOWN to secondary text
@@ -1106,10 +1106,10 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
     );
 
     const renderNoData = () => (
-        <div className="status-pane status-pane--filled status-pane--padded" style={{ minHeight: compact ? '220px' : '320px' }}>
+        <div className={`status-pane status-pane--filled status-pane--padded ${compact ? styles.statusPaneCompact : styles.statusPaneRegular}`}>
             <div className={styles.noDataBody}>
                 <Route size={compact ? 24 : 34} />
-                <strong style={{ fontSize: compact ? 'var(--text-3)' : 'var(--text-4)' }}>
+                <strong className={`${compact ? styles.statusTitleCompact : styles.statusTitleRegular}`}>
                     {t('preview.geoMap.noCoordinates')}
                 </strong>
                 {rawText && !compact && (
@@ -1194,11 +1194,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                    `dragRef.current` read it replaces: writing to a ref does not
                    re-render, so that expression was evaluated against whatever the
                    previous paint happened to leave behind. */
-                className={`vw-stage vw-stage--grab ${styles.mapViewport}`}
-                style={{
-                    minHeight: compact ? '240px' : '320px',
-                    borderRadius: compact ? 'var(--radius-4)' : '0 0 var(--radius-4) var(--radius-4)',
-                }}
+                className={`vw-stage vw-stage--grab ${styles.mapViewport} ${compact ? styles.mapViewportCompact : styles.mapViewportRegular}`}
             >
                 {tiles.map((tile) => (
                     <img
@@ -1346,34 +1342,31 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                     >
                         <button
                             type="button"
-                            className={`vw-media-btn ${styles.controlButton}`}
+                            className={`vw-media-btn ${styles.controlButton} ${compact ? styles.controlButtonCompact : styles.controlButtonRegular}`}
                             onPointerDown={stopMapControlPointer}
                             onClick={fitToData}
                             disabled={!documentData?.bounds}
                             title={t('preview.geoMap.fit')}
-                            style={{ width: compact ? '34px' : '38px', height: compact ? '34px' : '38px' }}
                         >
                             <Crosshair size={16} />
                         </button>
                         <button
                             type="button"
-                            className={`vw-media-btn ${styles.controlButton}`}
+                            className={`vw-media-btn ${styles.controlButton} ${compact ? styles.controlButtonCompact : styles.controlButtonRegular}`}
                             onPointerDown={stopMapControlPointer}
                             onClick={() => zoomBy(-1)}
                             disabled={!documentData?.bounds}
                             title={t('preview.geoMap.zoomOut')}
-                            style={{ width: compact ? '34px' : '38px', height: compact ? '34px' : '38px' }}
                         >
                             <Minus size={16} />
                         </button>
                         <button
                             type="button"
-                            className={`vw-media-btn ${styles.controlButton}`}
+                            className={`vw-media-btn ${styles.controlButton} ${compact ? styles.controlButtonCompact : styles.controlButtonRegular}`}
                             onPointerDown={stopMapControlPointer}
                             onClick={() => zoomBy(1)}
                             disabled={!documentData?.bounds}
                             title={t('preview.geoMap.zoomIn')}
-                            style={{ width: compact ? '34px' : '38px', height: compact ? '34px' : '38px' }}
                         >
                             <Plus size={16} />
                         </button>
@@ -1382,16 +1375,12 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                                 href={mapLink}
                                 target="_blank"
                                 rel="noreferrer"
-                                className={`vw-media-btn ${styles.openMapLink}`}
+                                className={`vw-media-btn ${styles.openMapLink} ${compact ? styles.openMapLinkCompact : styles.openMapLinkRegular}`}
                                 onPointerDown={stopMapControlPointer}
                                 title={t('preview.geoMap.openMap')}
                                 /* `.vw-media-btn` already centres its glyph, so
                                    only the square footprint and the anchor's
                                    underline reset stay here. */
-                                style={{
-                                    width: compact ? '34px' : '38px',
-                                    height: compact ? '34px' : '38px',
-                                }}
                             >
                                 <ExternalLink size={15} />
                             </a>
@@ -1446,18 +1435,14 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                `pre` directly and a rule that matches the element beats an
                inherited value. */
             <div
-                className={`vw-code--pane scrollbar-hidden ${styles.rawPane}`}
+                className={`vw-code--pane scrollbar-hidden ${styles.rawPane} ${compact ? styles.rawPaneCompact : styles.rawPaneRegular}`}
                 style={{
-                    minHeight: compact ? '240px' : '320px',
                     borderRadius: compact ? 'var(--radius-4)' : '0 0 var(--radius-4) var(--radius-4)',
                     border: '1px solid var(--border-color)',
                 }}
             >
                 <pre
-                    className={`vw-code ${styles.rawListing}`}
-                    style={{
-                        padding: compact ? 'var(--space-5) var(--space-5) calc(12px + env(safe-area-inset-bottom))' : 'var(--space-6) var(--space-6) calc(16px + env(safe-area-inset-bottom))',
-                    }}
+                    className={`vw-code ${styles.rawListing} ${compact ? styles.rawListingCompact : styles.rawListingRegular}`}
                 >
                     {rawText}
                 </pre>
@@ -1480,11 +1465,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
 
     return (
         <div
-            className="vw-shell"
-            style={{
-                minHeight: compact ? '240px' : '320px',
-                borderRadius: compact ? 'var(--radius-4)' : '0 0 var(--radius-4) var(--radius-4)',
-            }}
+            className={`vw-shell ${compact ? styles.shellCompact : styles.shellRegular}`}
         >
             {/* The strip of format chips and the Map / Raw tabs is the viewer's own
                 header, which is what `--viewer-bar` - and so `.vw-bar` - exists
@@ -1497,10 +1478,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                 inside it distributes the chips against the tabs itself and would
                 otherwise shrink to its own content. */}
             <div
-                className={`vw-bar ${styles.header}`}
-                style={{
-                    padding: compact ? 'var(--space-5) var(--space-5) var(--space-4)' : 'var(--space-5) var(--space-6) var(--space-5)',
-                }}
+                className={`vw-bar ${styles.header} ${compact ? styles.headerCompact : styles.headerRegular}`}
             >
                 <div className={styles.headerRow}>
                     {headerChips}

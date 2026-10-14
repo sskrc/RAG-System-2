@@ -122,3 +122,51 @@
   width: 100%;
   height: 36px;
 }
+
+.contentCompact {
+  padding: var(--space-5);
+}
+
+.contentRegular {
+  padding: var(--space-8);
+}
+
+.trackRowFollowing {
+  border-top: 1px solid var(--border-hairline);
+}
+
+.trackRowFirst {
+  border-top: none;
+}
+
+.trackRowPlayable {
+  cursor: pointer;
+}
+
+.trackRowUnplayable {
+  cursor: default;
+}
+
+.trackRowActive {
+  --row-base: var(--surface-active);
+}
+
+.trackRowInactive {
+  --row-base: transparent;
+}
+
+.trackIconPlayable {
+  color: var(--accent-primary);
+}
+
+.trackIconUnplayable {
+  color: var(--text-muted);
+}
+
+.trackTitleActive {
+  color: var(--accent-primary);
+}
+
+.trackTitleInactive {
+  color: var(--text-primary);
+}

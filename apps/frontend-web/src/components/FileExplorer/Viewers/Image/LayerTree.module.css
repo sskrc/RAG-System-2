@@ -1,3 +1,19 @@
 .childNodes {
   overflow: hidden;
 }
+
+.visibilityToggleHidden {
+  color: var(--text-muted);
+}
+
+.visibilityToggleShown {
+  color: var(--accent-primary);
+}
+
+.layerNameHidden {
+  color: var(--text-muted);
+}
+
+.layerNameShown {
+  color: var(--text-primary);
+}

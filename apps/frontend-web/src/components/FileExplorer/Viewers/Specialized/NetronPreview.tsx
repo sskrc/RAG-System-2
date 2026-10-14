@@ -89,10 +89,7 @@ const NetronPreview: React.FC<NetronPreviewProps> = ({ fileUuid, filename, share
                     ref={iframeRef}
                     src={iframeSrc}
                     title={`Netron Preview - ${filename}`}
-                    className={styles.modelFrame}
-                    style={{
-                        opacity: loading ? 0 : 1
-                    }}
+                    className={`${styles.modelFrame} ${loading ? styles.modelFrameLoading : styles.modelFrameLoaded}`}
                     sandbox="allow-scripts allow-same-origin allow-popups allow-downloads"
                 />
             ) : (

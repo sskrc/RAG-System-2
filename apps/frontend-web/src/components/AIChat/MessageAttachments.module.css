@@ -83,3 +83,27 @@
   color: var(--text-muted);
   overflow-wrap: anywhere;
 }
+
+.attachmentListCompact {
+  margin-bottom: 0;
+}
+
+.attachmentListRegular {
+  margin-bottom: var(--space-5);
+}
+
+.imageCardCompact {
+  width: 104px;
+}
+
+.imageCardRegular {
+  width: min(360px, 100%);
+}
+
+.imagePlaceholderCompact {
+  height: 104px;
+}
+
+.imagePlaceholderRegular {
+  height: 180px;
+}

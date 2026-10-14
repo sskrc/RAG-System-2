@@ -116,7 +116,7 @@ const EbookPreview: React.FC<EbookPreviewProps> = ({ fileUuid, filename, shareTo
             {/* The strip over the reader is ordinary viewer chrome, so it follows
                 the theme; only the padding stays here, because a compact slot
                 needs the tighter gutter the bar was already written with. */}
-            <div className="vw-bar" style={{ padding: compact ? 'var(--space-4) var(--space-5)' : 'var(--space-4) var(--space-6)' }}>
+            <div className={`vw-bar ${compact ? styles.barCompact : styles.barFull}`}>
                 <BookOpen size={16} className={styles.barIcon} />
                 <span className="vw-bar-title">
                     {title || filename}

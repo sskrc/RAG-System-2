@@ -234,9 +234,7 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                     {log.path}
                                 </div>
                                 <div className={styles.statusCell}>
-                                    <span className={styles.statusIndicator} style={{
-                                        color: log.status === 0 ? 'var(--success)' : 'var(--danger)'
-                                    }}>
+                                    <span className={`${styles.statusIndicator} ${(log.status === 0) ? styles.statusIndicatorOk : styles.statusIndicatorError}`}>
                                         ● {log.status === 0 ? 'OK' : `ERR(${log.status})`}
                                     </span>
                                 </div>

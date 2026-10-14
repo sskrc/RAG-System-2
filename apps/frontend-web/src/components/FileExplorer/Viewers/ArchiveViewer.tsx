@@ -119,12 +119,7 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries }) => {
                     <div className={styles.breadcrumbs}>
                         <button 
                             onClick={() => handleNavigateToBreadcrumb(-1)}
-                            className={`ui-state-row${breadcrumbs.length === 0 ? ' is-inert' : ''} ${styles.crumbButton}`}
-                            style={{
-                                color: breadcrumbs.length === 0 ? 'var(--text-primary)' : 'var(--accent-primary)',
-                                cursor: breadcrumbs.length === 0 ? 'default' : 'pointer',
-                                fontWeight: breadcrumbs.length === 0 ? 'var(--weight-semibold)' : 'var(--weight-normal)',
-                            }}
+                            className={`ui-state-row${breadcrumbs.length === 0 ? ' is-inert' : ''} ${styles.crumbButton} ${(breadcrumbs.length === 0) ? styles.crumbButtonCurrent : styles.crumbButtonNavigable}`}
                         >
                             {t('preview.archive.root')}
                         </button>
@@ -136,12 +131,7 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries }) => {
                                     <ChevronRight size={16} color="var(--text-muted)" />
                                     <button 
                                         onClick={() => !isLast && handleNavigateToBreadcrumb(idx)}
-                                        className={`ui-state-row${isLast ? ' is-inert' : ''} ${styles.crumbButton}`}
-                                        style={{
-                                            color: isLast ? 'var(--text-primary)' : 'var(--accent-primary)',
-                                            cursor: isLast ? 'default' : 'pointer',
-                                            fontWeight: isLast ? 'var(--weight-semibold)' : 'var(--weight-normal)',
-                                        }}
+                                        className={`ui-state-row${isLast ? ' is-inert' : ''} ${styles.crumbButton} ${isLast ? styles.crumbButtonCurrent : styles.crumbButtonNavigable}`}
                                     >
                                         {crumb}
                                     </button>
@@ -187,12 +177,8 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries }) => {
                                 {currentEntries.map((entry, idx) => (
                                     <tr 
                                         key={idx} 
-                                        className={`ui-state-row${entry.is_dir ? '' : ' is-inert'} ${styles.entryRow}`}
+                                        className={`ui-state-row${entry.is_dir ? '' : ' is-inert'} ${styles.entryRow} ${entry.is_dir ? styles.entryRowFolder : styles.entryRowFile}`}
                                         onClick={() => entry.is_dir && handleNavigate(entry.name)}
-                                        style={{
-                                            color: entry.is_dir ? 'var(--accent-primary)' : 'var(--text-primary)',
-                                            cursor: entry.is_dir ? 'pointer' : 'default',
-                                        }}
                                     >
                                         <td className={styles.nameCell}>
                                             {entry.is_dir ? <Folder size={16} /> : <FileIconLucide size={16} />}

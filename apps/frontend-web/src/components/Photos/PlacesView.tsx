@@ -526,7 +526,7 @@ const PlacesView: React.FC<{
       {/* サムネイルの上に載るチェック。未選択時の下地・縁・ラベルは
           on-media 系(全テーマ同値)。選択時の塗りは単色なのでそのまま。 */}
       {selectionMode && (
-        <span className={styles.assetTileCheck} style={{ background: selected ? 'var(--info-solid)' : 'var(--on-media-plate)' }}>
+        <span className={`${styles.assetTileCheck} ${selected ? styles.assetTileCheckSelected : styles.assetTileCheckUnselected}`}>
           {selected && <Check size={15} strokeWidth={3} />}
         </span>
       )}
@@ -635,11 +635,7 @@ const PlacesView: React.FC<{
                         type="button"
                         onClick={() => changeGrouping(option)}
                         aria-pressed={active}
-                        className={styles.groupingOption}
-                        style={{
-                          background: active ? 'var(--accent-solid)' : 'transparent',
-                          color: active ? 'var(--on-solid)' : 'var(--text-muted)',
-                        }}
+                        className={`${styles.groupingOption} ${active ? styles.groupingOptionActive : styles.groupingOptionIdle}`}
                       >
                         {groupingLabels[option]}
                       </button>

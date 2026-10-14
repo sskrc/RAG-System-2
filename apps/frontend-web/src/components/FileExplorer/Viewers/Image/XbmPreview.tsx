@@ -185,15 +185,7 @@ export const XbmPreview: React.FC<XbmPreviewProps> = ({ fileUuid, shareToken }) 
         <div className="vw-shell">
             <div
                 ref={containerRef}
-                className={`vw-stage vw-stage--grab${whiteBg ? '' : ' vw-stage--checker'}`}
-                style={{
-                    // CONTENT, not chrome: an XBM is a 1-bit stencil drawn in
-                    // black, and the white toggle is the sheet it is judged
-                    // against. It stays white in the light theme too rather
-                    // than following --bg-elevated. Off, the checker class
-                    // shows the transparent half instead.
-                    background: whiteBg ? '#ffffff' : undefined
-                }}
+                className={`vw-stage vw-stage--grab${whiteBg ? '' : ' vw-stage--checker'} ${whiteBg ? styles.stageWhiteBackground : ''}`}
                 onMouseDown={handleMouseDown}
                 onMouseMove={handleMouseMove}
                 onMouseUp={handleMouseUp}

@@ -29,9 +29,8 @@ const TreeNodeView: React.FC<{ node: TreeNode; depth: number }> = ({ node, depth
                 declared before `.vw-syn-*` in viewers.css, so its `color: inherit`
                 loses to whichever role lands here, which is what we want. */}
             <div
-                style={{ cursor: hasChildren ? 'pointer' : 'default' }}
                 onClick={() => hasChildren && setExpanded(!expanded)}
-                className={`vw-row ${node.type === 'tag' ? 'vw-syn-keyword' : 'vw-syn-key'}`}
+                className={`vw-row ${node.type === 'tag' ? 'vw-syn-keyword' : 'vw-syn-key'} ${hasChildren ? styles.nodeRowExpandable : styles.nodeRowLeaf}`}
             >
                 {hasChildren ? (expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />) : <div className={styles.chevronSpacer} />}
                 {/* Not `.vw-row-name`: the attribute list trails the name inside the

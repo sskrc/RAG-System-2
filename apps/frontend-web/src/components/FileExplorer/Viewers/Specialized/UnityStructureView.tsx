@@ -225,7 +225,7 @@ const HierarchyNode = ({ node, onSelect, selectedId, depth }: { node: any, onSel
                 className={`vw-row${isSelected ? ' is-active' : ''}`}
             >
                 {node.children.length > 0 && (
-                    <span onClick={(e) => { e.stopPropagation(); setExpanded(!expanded); }} className={styles.expandToggle} style={{ transform: expanded ? 'rotate(90deg)' : 'none' }}>▶</span>
+                    <span onClick={(e) => { e.stopPropagation(); setExpanded(!expanded); }} className={`${styles.expandToggle} ${expanded ? styles.expandToggleExpanded : styles.expandToggleCollapsed}`}>▶</span>
                 )}
                 {node.children.length === 0 && <span className={styles.expandSpacer} />}
                 <Boxes size={12} className={styles.nodeIcon} />

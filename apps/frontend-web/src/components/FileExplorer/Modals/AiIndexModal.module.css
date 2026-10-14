@@ -272,3 +272,19 @@
   font-size: var(--text-3);
   line-height: var(--leading-normal);
 }
+
+.statPillAccented {
+  background: var(--surface-hover);
+}
+
+.statPillPlain {
+  background: var(--surface-color);
+}
+
+.detailsChevronExpanded {
+  transform: rotate(180deg);
+}
+
+.detailsChevronCollapsed {
+  transform: rotate(0deg);
+}

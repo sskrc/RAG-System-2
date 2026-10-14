@@ -944,18 +944,11 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
            cursor is inherited by the canvas from `.vw-stage--grab`, which also
            carries the `grabbing` it never had while dragging. */
         <div
-            className={`vw-stage vw-stage--grab ${styles.viewerStage}`}
-            style={{
-                minHeight: compact ? '250px' : '400px',
-                borderRadius: compact ? 'var(--radius-2)' : 'var(--radius-3)',
-            }}
+            className={`vw-stage vw-stage--grab ${styles.viewerStage} ${compact ? styles.viewerStageCompact : styles.viewerStageFull}`}
         >
             <div
                 ref={containerRef}
-                className={styles.sceneMount}
-                style={{
-                    borderRadius: compact ? 'var(--radius-2)' : 'var(--radius-3)',
-                }}
+                className={`${styles.sceneMount} ${compact ? styles.sceneMountCompact : styles.sceneMountFull}`}
             />
 
             {loading && <StatusPane tone="loading" overlay onMedia>{t('preview.specialized.loadingModel')}</StatusPane>}

@@ -43,3 +43,11 @@
   padding: var(--space-4);
   display: flex;
 }
+
+.submitButtonDisabled {
+  opacity: 0.6;
+}
+
+.submitButtonEnabled {
+  opacity: 1;
+}

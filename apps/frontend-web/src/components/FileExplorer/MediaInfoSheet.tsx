@@ -470,8 +470,7 @@ const PersonFaceChip: React.FC<{
             onClick={(event) => onSelect?.(event.currentTarget)}
             disabled={!onSelect}
             aria-label={selectLabel || name}
-            className="media-info-person-chip no-preview-zoom"
-            style={{ cursor: onSelect ? 'pointer' : 'default' }}
+            className={`media-info-person-chip no-preview-zoom ${onSelect ? styles.personChipSelectable : styles.personChipStatic}`}
         >
             <span className={styles.chipAvatar}>
                 {failed ? (
@@ -844,10 +843,7 @@ const FaceActionOverlay: React.FC<{
                                 onClick={() => {
                                     if (onMarkNotFace) void runAction(() => onMarkNotFace(face));
                                 }}
-                                className={styles.notFaceButton}
-                                style={{
-                                    cursor: busy ? 'wait' : 'pointer',
-                                }}
+                                className={`${styles.notFaceButton} ${busy ? styles.notFaceButtonBusy : styles.notFaceButtonIdle}`}
                             >
                                 {busy ? <Loader2 size={16} className="animate-spin" /> : <AlertTriangle size={16} />}
                                 {t('preview.mediaInfo.faceActions.notFace')}
@@ -893,10 +889,7 @@ const FaceActionOverlay: React.FC<{
                                                 void runAction(() => onMoveToPerson(face, person));
                                             }
                                         }}
-                                        className={styles.personOption}
-                                        style={{
-                                            cursor: busy ? 'wait' : 'pointer',
-                                        }}
+                                        className={`${styles.personOption} ${busy ? styles.personOptionBusy : styles.personOptionIdle}`}
                                     >
                                         <span className={styles.personOptionAvatar}>
                                             {person.representative_face_id ? (
@@ -924,10 +917,7 @@ const FaceActionOverlay: React.FC<{
                                 onClick={() => {
                                     if (onUnassign) void runAction(() => onUnassign(face));
                                 }}
-                                className={styles.unassignButton}
-                                style={{
-                                    cursor: busy ? 'wait' : 'pointer',
-                                }}
+                                className={`${styles.unassignButton} ${busy ? styles.unassignButtonBusy : styles.unassignButtonIdle}`}
                             >
                                 {busy ? <Loader2 size={16} className="animate-spin" /> : <UserRoundX size={16} />}
                                 {t('preview.mediaInfo.faceActions.unassign')}
@@ -1162,9 +1152,7 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
                 </div>
             )}
 
-            <div className={styles.sheetHeader} style={{
-                padding: isInline ? '0 0 var(--space-4)' : '0 var(--space-6) var(--space-4)',
-            }}>
+            <div className={`${styles.sheetHeader} ${isInline ? styles.sheetHeaderInline : styles.sheetHeaderOverlay}`}>
                 <div className={styles.headerText}>
                     {headerDate && (
                         <div className={styles.headerDate}>
@@ -1188,9 +1176,7 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
                 )}
             </div>
 
-            <div className={styles.badgeRow} style={{
-                padding: isInline ? '0 0 var(--space-5)' : '0 var(--space-6) var(--space-5)',
-            }}>
+            <div className={`${styles.badgeRow} ${isInline ? styles.badgeRowInline : styles.badgeRowOverlay}`}>
                 {formatBadge && (
                     <span className={styles.formatBadge}>
                         <Info size={13} />
@@ -1205,9 +1191,7 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
                 )}
             </div>
 
-            <div style={{
-                padding: isInline ? '0' : '0 var(--space-6) calc(16px + env(safe-area-inset-bottom))',
-            }} className={`scrollbar-hidden ${styles.sheetBody}`}>
+            <div className={`scrollbar-hidden ${styles.sheetBody} ${isInline ? styles.sheetBodyInline : styles.sheetBodyOverlay}`}>
                 {hasOverview && (
                     <section className={styles.infoSection}>
                         <div className={styles.overviewHeader}>

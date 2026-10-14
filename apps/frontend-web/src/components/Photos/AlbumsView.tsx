@@ -543,10 +543,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
                     )}
                     aria-pressed={selectionMode ? selected : undefined}
                     title={asset.filename}
-                    className={styles.photoTile}
-                    style={{
-                      border: selected ? '3px solid var(--accent-primary)' : 'none',
-                    }}
+                    className={`${styles.photoTile} ${selected ? styles.photoTileSelected : styles.photoTileUnselected}`}
                   >
                     <SmartThumbnailImage
                       src={galleryThumbnailUrl(asset)}
@@ -559,7 +556,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
                         the on-media family, which is identical in every theme.
                         The selected fill is a solid, so it stays as it is. */}
                     {selectionMode && (
-                      <span className={styles.selectionCheck} style={{ background: selected ? 'var(--info-solid)' : 'var(--on-media-plate)' }}>
+                      <span className={`${styles.selectionCheck} ${selected ? styles.selectionCheckSelected : styles.selectionCheckUnselected}`}>
                         {selected && <Check size={15} strokeWidth={3} />}
                       </span>
                     )}

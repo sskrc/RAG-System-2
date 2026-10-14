@@ -121,25 +121,18 @@ const NestedModalShell: React.FC<NestedModalShellProps> = ({
                             ...contentStyle,
                         }}
                     >
-                        <div className={styles.header} style={{
-                            alignItems: subtitle ? 'flex-start' : 'center',
-                        }}>
-                            <div className={styles.titleRow} style={{
-                                alignItems: subtitle ? 'flex-start' : 'center',
-                            }}>
+                        <div className={`${styles.header} ${subtitle ? styles.headerWithSubtitle : styles.headerTitleOnly}`}>
+                            <div className={`${styles.titleRow} ${subtitle ? styles.titleRowWithSubtitle : styles.titleRowTitleOnly}`}>
                                 {icon && (
-                                    <div className={styles.iconBadge} style={{
+                                    <div className={`${styles.iconBadge} ${(emphasis === 'large') ? styles.iconBadgeLarge : styles.iconBadgeDefault}`} style={{
                                         width: `${badgeSize}px`,
                                         height: `${badgeSize}px`,
-                                        borderRadius: emphasis === 'large' ? 'var(--radius-3)' : 'var(--radius-2)',
                                     }}>
                                         {icon}
                                     </div>
                                 )}
                                 <div className={styles.titleBlock}>
-                                    <h3 className={styles.title} style={{
-                                        fontWeight: emphasis === 'large' ? 'var(--weight-bold)' : 'var(--weight-semibold)',
-                                    }}>
+                                    <h3 className={`${styles.title} ${(emphasis === 'large') ? styles.titleLarge : styles.titleDefault}`}>
                                         {title}
                                     </h3>
                                     {subtitle}

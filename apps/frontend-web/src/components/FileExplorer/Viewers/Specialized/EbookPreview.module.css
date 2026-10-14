@@ -12,3 +12,11 @@
   position: absolute;
   inset: 0;
 }
+
+.barCompact {
+  padding: var(--space-4) var(--space-5);
+}
+
+.barFull {
+  padding: var(--space-4) var(--space-6);
+}

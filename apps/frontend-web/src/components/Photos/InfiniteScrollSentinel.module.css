@@ -5,3 +5,11 @@
   justify-content: center;
   color: var(--text-muted);
 }
+
+.sentinelLoading {
+  padding: var(--space-6) 0;
+}
+
+.sentinelIdle {
+  padding: 0;
+}

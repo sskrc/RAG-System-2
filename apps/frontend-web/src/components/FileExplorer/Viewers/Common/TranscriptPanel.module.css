@@ -87,3 +87,53 @@
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+.subtitleCaptionCompact {
+  padding: var(--space-3) var(--space-5);
+  font-size: var(--text-3);
+}
+
+.subtitleCaptionRegular {
+  padding: var(--space-4) var(--space-6);
+  font-size: var(--text-4);
+}
+
+.subtitleToggleOn {
+  color: var(--accent-primary);
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+
+.segmentRowActive {
+  --row-base: var(--accent-soft);
+}
+
+.segmentRowInactive {
+  --row-base: var(--surface-color);
+}
+
+.segmentRowSeekable {
+  cursor: pointer;
+}
+
+.segmentRowInert {
+  cursor: default;
+}
+
+.segmentTimeActive {
+  background: var(--accent-border);
+  color: var(--accent-on-soft);
+}
+
+.segmentTimeInactive {
+  background: var(--surface-hover);
+  color: var(--text-muted);
+}
+
+.segmentTextActive {
+  opacity: 1;
+}
+
+.segmentTextInactive {
+  opacity: 0.92;
+}

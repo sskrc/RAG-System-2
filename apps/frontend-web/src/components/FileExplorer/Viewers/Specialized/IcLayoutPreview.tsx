@@ -439,7 +439,7 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
     ];
 
     return (
-        <div ref={rootRef} className="vw-shell" style={{ minHeight: compact ? '250px' : '400px' }}>
+        <div ref={rootRef} className={`vw-shell ${compact ? styles.shellCompact : styles.shellRegular}`}>
             {!compact && (
                 <div className={narrow ? 'vw-bar vw-bar--wrap' : 'vw-bar'}>
                     <CircuitBoard size={15} />
@@ -470,13 +470,11 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
                 <div className="vw-stage">
                     <canvas
                         ref={canvasRef}
-                        className={styles.layoutCanvas}
-                        style={{ display: tab === 'layout' ? 'block' : 'none' }}
+                        className={`${styles.layoutCanvas} ${(tab === 'layout') ? styles.layoutCanvasActive : styles.layoutCanvasInactive}`}
                     />
                     <div
                         ref={threeHostRef}
-                        className={styles.threeHost}
-                        style={{ display: tab === '3d' ? 'block' : 'none' }}
+                        className={`${styles.threeHost} ${(tab === '3d') ? styles.threeHostActive : styles.threeHostInactive}`}
                     />
 
                     {loading && <StatusPane tone="loading" overlay onMedia>{t('preview.ic.parsingGds')}</StatusPane>}

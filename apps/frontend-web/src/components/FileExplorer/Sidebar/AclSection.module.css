@@ -97,3 +97,11 @@
   display: flex;
   justify-content: space-between;
 }
+
+.inheritValueYes {
+  color: var(--success);
+}
+
+.inheritValueNo {
+  color: var(--danger);
+}

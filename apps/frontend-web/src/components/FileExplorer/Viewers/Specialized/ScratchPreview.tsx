@@ -307,15 +307,7 @@ const ScratchPreview: React.FC<ScratchPreviewProps> = ({
                             onClick={() => { void save(); }}
                             disabled={saving || status !== 'ready' || !dirty}
                             title={t('preview.scratch.shortcutHint')}
-                            className={`ui-secondary-action ui-brighten-hover ${styles.saveButton}`}
-                            style={{
-                                // The fill states whether the project is dirty,
-                                // so it goes in as `--action-bg`: an inline
-                                // `background` would outrank the class's own
-                                // :hover and leave the button unresponsive.
-                                '--action-bg': dirty && !saving ? 'var(--accent-primary)' : undefined,
-                                color: dirty && !saving ? 'var(--text-on-accent)' : undefined,
-                            }}
+                            className={`ui-secondary-action ui-brighten-hover ${styles.saveButton} ${(dirty && !saving) ? styles.saveButtonUnsaved : ''}`}
                         >
                             {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
                             {t('preview.scratch.save')}

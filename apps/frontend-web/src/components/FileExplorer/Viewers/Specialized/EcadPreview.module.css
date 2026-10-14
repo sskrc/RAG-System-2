@@ -104,3 +104,35 @@
   gap: var(--space-6);
   max-width: 760px;
 }
+
+.shellCompact {
+  min-height: 250px;
+}
+
+.shellRegular {
+  min-height: 400px;
+}
+
+.viewportCanvas {
+  overflow: hidden;
+}
+
+.viewportTables {
+  overflow: auto;
+}
+
+.drawingCanvasActive {
+  display: block;
+}
+
+.drawingCanvasInactive {
+  display: none;
+}
+
+.tablesPaneNarrow {
+  padding: var(--space-4);
+}
+
+.tablesPaneWide {
+  padding: var(--space-6);
+}

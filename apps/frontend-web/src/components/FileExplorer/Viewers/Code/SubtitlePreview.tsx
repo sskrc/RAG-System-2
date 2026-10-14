@@ -161,10 +161,7 @@ const SubtitlePreview: React.FC<SubtitlePreviewProps> = ({ value, filename }) =>
                     {cues.map((cue, index) => (
                         <div
                             key={index}
-                            className={styles.cueRow}
-                            style={{
-                                background: index % 2 === 0 ? 'var(--row-stripe)' : 'transparent',
-                            }}
+                            className={`${styles.cueRow} ${(index % 2 === 0) ? styles.cueRowEven : styles.cueRowOdd}`}
                         >
                             <div className={styles.cueTime}>
                                 {cue.start != null ? formatMediaTime(cue.start) : '--'}

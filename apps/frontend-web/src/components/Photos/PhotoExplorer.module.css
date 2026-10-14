@@ -397,3 +397,11 @@
   font-size: var(--text-2);
   margin-left: var(--space-4);
 }
+
+.selectionCheckSelected {
+  background: var(--info-solid);
+}
+
+.selectionCheckUnselected {
+  background: var(--on-media-plate);
+}

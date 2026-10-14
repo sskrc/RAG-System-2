@@ -151,3 +151,19 @@
   padding: var(--space-10) 0;
   font-size: var(--text-2);
 }
+
+.noteRowMeasureEnd {
+  border-bottom: 1px solid var(--on-media-border);
+}
+
+.noteRowMidMeasure {
+  border-bottom: none;
+}
+
+.noteRowEmpty {
+  opacity: 0.3;
+}
+
+.noteRowHasArrows {
+  opacity: 1;
+}

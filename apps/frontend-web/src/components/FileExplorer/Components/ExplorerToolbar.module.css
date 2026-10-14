@@ -133,3 +133,23 @@
 .uploadFileInput {
   display: none;
 }
+
+.backButtonDisabled {
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+.backButtonEnabled {
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.viewModeButtonActive {
+  background: var(--surface-active);
+  color: var(--accent-primary);
+}
+
+.viewModeButtonIdle {
+  background: transparent;
+  color: var(--text-muted);
+}

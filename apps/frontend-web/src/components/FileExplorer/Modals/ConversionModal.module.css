@@ -111,3 +111,11 @@
 .saveButton {
   border-radius: var(--radius-1);
 }
+
+.formatButtonSelected {
+  background: var(--accent-soft);
+}
+
+.formatButtonIdle {
+  background: var(--surface-hover);
+}

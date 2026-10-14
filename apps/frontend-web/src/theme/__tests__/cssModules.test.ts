@@ -117,6 +117,33 @@ describe('CSS Modules', () => {
         expect(hovers).toEqual([]);
     });
 
+    it('names a shared @keyframes as global(), or CSS Modules renames it', () => {
+        // `animation: pulse 1s` in a module compiles to `_pulse_<hash>`, which no
+        // @keyframes defines: the animation silently stops. The shared sheet's
+        // keyframes have to be written `global(pulse)`.
+        const shared = new Set(
+            sourceFiles
+                .filter((f) => f.path.endsWith('.css') && !f.path.endsWith('.module.css'))
+                .flatMap((f) => [...f.text.matchAll(/@keyframes\s+([\w-]+)/g)].map((m) => m[1])),
+        );
+        expect(shared.size).toBeGreaterThan(3);
+        const bare = moduleSheets().flatMap((sheet) => {
+            const local = new Set([...sheet.text.matchAll(/@keyframes\s+([\w-]+)/g)].map((m) => m[1]));
+            return sheet.rules.flatMap((rule) =>
+                rule.decls
+                    .filter((d) => /^(-webkit-)?animation(-name)?$/.test(d.prop))
+                    .flatMap((d) =>
+                        d.value
+                            .replace(/global\([^()]*\)/g, '')
+                            .split(/[\s,]+/)
+                            .filter((word) => shared.has(word) && !local.has(word))
+                            .map((word) => `${sheet.rel}:${d.line} ${word}`),
+                    ),
+            );
+        });
+        expect(bare).toEqual([]);
+    });
+
     it('writes a media query the way the shared sheet does', () => {
         // The widths live in breakpoints.ts and, as literals, in index.css; a
         // module that spelled its own would be a third copy nobody checks.

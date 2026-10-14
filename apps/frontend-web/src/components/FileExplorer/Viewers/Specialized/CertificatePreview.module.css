@@ -57,3 +57,11 @@
 .fieldGrid {
   --kv-key: 130px;
 }
+
+.certificateStackCompact {
+  padding: var(--space-5);
+}
+
+.certificateStackFull {
+  padding: var(--space-8);
+}

@@ -75,17 +75,15 @@ export function LayerTree<T>({
                     </div>
 
                     <div
-                        className="preview-layer-tree-visibility"
+                        className={`preview-layer-tree-visibility ${hidden ? styles.visibilityToggleHidden : styles.visibilityToggleShown}`}
                         onClick={handleVisibilityClick}
-                        style={{ color: hidden ? 'var(--text-muted)' : 'var(--accent-primary)' }}
                     >
                         {locked ? <Lock size={14} /> : (hidden ? <EyeOff size={14} /> : <Eye size={14} />)}
                     </div>
 
                     <span
-                        className="preview-layer-tree-name"
+                        className={`preview-layer-tree-name ${hidden ? styles.layerNameHidden : styles.layerNameShown}`}
                         style={{
-                            color: hidden ? 'var(--text-muted)' : 'var(--text-primary)',
                             fontWeight: meta.fontWeight ?? 'var(--weight-normal)',
                             fontStyle: meta.fontStyle ?? 'normal',
                             opacity: meta.opacity ?? 1,

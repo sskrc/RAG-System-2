@@ -819,19 +819,13 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
         }}
         onDragStart={(event) => event.preventDefault()}
         onContextMenu={(event) => canEdit && event.preventDefault()}
-        className={styles.personTile}
+        className={`${styles.personTile} ${dropTarget ? styles.personTileDropTarget : styles.personTileUntargeted} ${canEdit ? styles.personTileEditable : styles.personTileReadOnly} ${dragging ? styles.personTileDragging : styles.personTileIdle}`}
         style={{
           borderRadius: 'var(--radius-3)',
           border: dropTarget
             ? '2px solid var(--accent-primary)'
             : '2px solid transparent',
-          background: dropTarget
-            ? 'color-mix(in srgb, var(--accent-primary) 18%, transparent)'
-            : 'transparent',
           cursor: canEdit ? (dragging ? 'grabbing' : 'grab') : 'pointer',
-          touchAction: canEdit ? 'pan-y' : 'manipulation',
-          opacity: dragging ? 0.35 : 1,
-          transform: dropTarget ? 'scale(1.06)' : 'scale(1)',
         }}
       >
         {dropTarget && (
@@ -871,25 +865,18 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
         onClick={() => {
           if (!suppressClickRef.current) showGroup(group.id);
         }}
-        className={styles.groupTile}
+        className={`${styles.groupTile} ${dropTarget ? styles.groupTileDropTarget : styles.groupTileUntargeted}`}
         style={{
           borderRadius: 'var(--radius-3)',
           border: dropTarget
             ? '2px solid var(--accent-primary)'
             : '2px solid transparent',
-          background: dropTarget
-            ? 'color-mix(in srgb, var(--accent-primary) 18%, transparent)'
-            : 'transparent',
-          transform: dropTarget ? 'scale(1.08)' : 'scale(1)',
         }}
       >
-        <span className={styles.groupCover} style={{
+        <span className={`${styles.groupCover} ${dropTarget ? styles.groupCoverDropTarget : styles.groupCoverUntargeted}`} style={{
           width: cssAvatarSize,
           height: typeof avatarSize === 'number' ? cssAvatarSize : undefined,
           borderRadius: 'var(--radius-4)',
-          background: dropTarget
-            ? 'color-mix(in srgb, var(--accent-primary) 22%, var(--surface-color))'
-            : 'var(--surface-active)',
           border: dropTarget
             ? '1px solid color-mix(in srgb, var(--accent-primary) 60%, var(--border-color))'
             : '1px solid var(--border-color)',
@@ -934,10 +921,9 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
         </div>
       )}
 
-      <div className={`people-grid-frame ${styles.overviewGrid}`}
+      <div className={`people-grid-frame ${styles.overviewGrid} ${busy ? styles.overviewGridBusy : styles.overviewGridReady}`}
         style={{
           gridTemplateColumns,
-          opacity: busy ? 0.72 : 1,
         }}
       >
         {rootGroups.map(renderGroupTile)}
@@ -985,19 +971,13 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
               title={canEdit
                 ? t('photos.peopleWorkspace.overview.personDragTitle')
                 : unknownFaceLabel}
-              className={styles.personTile}
+              className={`${styles.personTile} ${dropTarget ? styles.personTileDropTarget : styles.personTileUntargeted} ${canEdit ? styles.personTileEditable : styles.personTileReadOnly} ${dragging ? styles.personTileDragging : styles.personTileIdle}`}
               style={{
                 border: dropTarget
                   ? '2px solid var(--accent-primary)'
                   : '2px solid transparent',
                 borderRadius: 'var(--radius-3)',
-                background: dropTarget
-                  ? 'color-mix(in srgb, var(--accent-primary) 18%, transparent)'
-                  : 'transparent',
                 cursor: canEdit ? (dragging ? 'grabbing' : 'grab') : 'pointer',
-                touchAction: canEdit ? 'pan-y' : 'manipulation',
-                opacity: dragging ? 0.35 : 1,
-                transform: dropTarget ? 'scale(1.06)' : 'scale(1)',
               }}
             >
               {dropTarget && (
@@ -1055,8 +1035,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
         >
           <div
             ref={folderDialogRef}
-            className={`modal-sheet ${styles.folderSheet}`}
-            style={{ border: dragVisual?.outsideFolder ? '1px solid var(--accent-primary)' : '1px solid var(--border-color)', transform: dragVisual?.outsideFolder ? 'scale(0.99)' : 'scale(1)' }}
+            className={`modal-sheet ${styles.folderSheet} ${dragVisual?.outsideFolder ? styles.folderSheetDragOutside : styles.folderSheetIdle}`}
           >
             <div className={`people-sheet-header ${styles.folderHeader}`}>
               <div className={styles.folderHeaderMain}>
@@ -1066,11 +1045,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                   disabled={busy}
                   aria-label={t('photos.peopleWorkspace.groups.back')}
                   title={t('photos.peopleWorkspace.groups.back')}
-                  className={styles.backButton}
-                  style={{
-                    cursor: busy ? 'default' : 'pointer',
-                    opacity: busy ? 0.5 : 1,
-                  }}
+                  className={`${styles.backButton} ${busy ? styles.backButtonBusy : styles.backButtonReady}`}
                 >
                   <ArrowLeft size={18} />
                 </button>
@@ -1110,11 +1085,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                         disabled={busy || !groupNameDraft.trim()}
                         aria-label={t('common.save')}
                         title={t('common.save')}
-                        className={styles.renameSaveButton}
-                        style={{
-                          cursor: busy || !groupNameDraft.trim() ? 'default' : 'pointer',
-                          opacity: busy || !groupNameDraft.trim() ? 0.5 : 1,
-                        }}
+                        className={`${styles.renameSaveButton} ${(busy || !groupNameDraft.trim()) ? styles.renameSaveButtonDisabled : styles.renameSaveButtonEnabled}`}
                       >
                         <Check size={15} />
                       </button>
@@ -1124,10 +1095,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                         disabled={busy}
                         aria-label={t('common.cancel')}
                         title={t('common.cancel')}
-                        className={styles.renameCancelButton}
-                        style={{
-                          cursor: busy ? 'default' : 'pointer',
-                        }}
+                        className={`${styles.renameCancelButton} ${busy ? styles.renameCancelButtonBusy : styles.renameCancelButtonReady}`}
                       >
                         <X size={15} />
                       </button>
@@ -1144,10 +1112,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                           disabled={busy}
                           aria-label={t('common.rename')}
                           title={t('common.rename')}
-                          className={styles.renameButton}
-                          style={{
-                            cursor: busy ? 'default' : 'pointer',
-                          }}
+                          className={`${styles.renameButton} ${busy ? styles.renameButtonBusy : styles.renameButtonReady}`}
                         >
                           <Pencil size={14} />
                         </button>
@@ -1169,11 +1134,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                     disabled={busy}
                     aria-label={t('common.delete')}
                     title={t('common.delete')}
-                    className={styles.folderDeleteButton}
-                    style={{
-                      cursor: busy ? 'default' : 'pointer',
-                      opacity: busy ? 0.5 : 1,
-                    }}
+                    className={`${styles.folderDeleteButton} ${busy ? styles.folderDeleteButtonBusy : styles.folderDeleteButtonReady}`}
                   >
                     <Trash2 size={16} />
                     <span>{t('common.delete')}</span>
@@ -1185,11 +1146,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                   disabled={busy}
                   aria-label={t('common.close')}
                   title={t('common.close')}
-                  className={styles.closeButton}
-                  style={{
-                    cursor: busy ? 'default' : 'pointer',
-                    opacity: busy ? 0.5 : 1,
-                  }}
+                  className={`${styles.closeButton} ${busy ? styles.closeButtonBusy : styles.closeButtonReady}`}
                 >
                   <X size={20} />
                 </button>
@@ -1271,11 +1228,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                   type="button"
                   onClick={() => void deleteOpenGroup()}
                   disabled={busy}
-                  className={styles.deleteConfirmButton}
-                  style={{
-                    cursor: busy ? 'default' : 'pointer',
-                    opacity: busy ? 0.6 : 1,
-                  }}
+                  className={`${styles.deleteConfirmButton} ${busy ? styles.deleteConfirmButtonBusy : styles.deleteConfirmButtonReady}`}
                 >
                   {busy
                     ? <Loader2 size={16} className="animate-spin" />
@@ -1495,22 +1448,17 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
               onClick={() => children.length > 0 && toggleExpanded(group.id)}
               disabled={children.length === 0}
               aria-label={isExpanded ? 'Collapse' : 'Expand'}
-              className={styles.expandToggle}
-              style={{
-                color: children.length ? 'var(--text-muted)' : 'transparent',
-                cursor: children.length ? 'pointer' : 'default',
-              }}
+              className={`${styles.expandToggle} ${children.length ? styles.expandToggleExpandable : styles.expandToggleLeaf}`}
             >
               {isExpanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
             </button>
             <button
               type="button"
               onClick={() => setSelectedGroupId(group.id)}
-              className={styles.treeNodeButton}
+              className={`${styles.treeNodeButton} ${selected ? styles.treeNodeButtonSelected : styles.treeNodeButtonUnselected}`}
               style={{
                 borderRadius: 'var(--radius-2)',
                 border: selected ? '1px solid var(--accent-border)' : '1px solid transparent',
-                background: selected ? 'var(--accent-soft)' : 'var(--surface-hover)',
               }}
             >
               <span className={styles.treeNodeMarker} />
@@ -1571,10 +1519,7 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
           <button
             type="button"
             onClick={() => canEdit && void createGroup()}
-            className={styles.emptyTreeButton}
-            style={{
-              cursor: canEdit ? 'pointer' : 'default',
-            }}
+            className={`${styles.emptyTreeButton} ${canEdit ? styles.emptyTreeButtonEditable : styles.emptyTreeButtonReadOnly}`}
           >
             <span className={styles.emptyMessage}>
               <FolderTree size={32} />
@@ -1672,14 +1617,10 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
                       onClick={() => !disabled && canEdit && toggleParent(group.id)}
                       disabled={disabled || !canEdit}
                       aria-pressed={checked}
-                      className={styles.parentChip}
+                      className={`${styles.parentChip} ${checked ? styles.parentChipChecked : styles.parentChipUnchecked} ${disabled ? styles.parentChipDisabled : styles.parentChipEnabled}`}
                       style={{
                         borderRadius: 'var(--radius-pill)',
                         border: checked ? '1px solid var(--accent-border)' : '1px solid var(--border-color)',
-                        background: checked ? 'var(--accent-soft)' : 'var(--surface-hover)',
-                        color: disabled ? 'var(--text-muted)' : 'var(--text-primary)',
-                        cursor: disabled ? 'not-allowed' : 'pointer',
-                        opacity: disabled ? 0.45 : 1,
                       }}
                     >
                       {checked && <Check size={11} className={styles.parentChipCheck} />}
@@ -1703,14 +1644,13 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
                   return (
                     <div
                       key={person.id}
-                      className={styles.memberCard}
+                      className={`${styles.memberCard} ${member ? styles.memberCardIncluded : styles.memberCardExcluded}`}
                       style={{
                         borderRadius: 'var(--radius-2)',
                         border: member ? '1px solid var(--accent-border)' : '1px solid var(--border-color)',
-                        background: member ? 'var(--accent-soft)' : 'var(--surface-hover)',
                       }}
                     >
-                      <label className={styles.memberLabel} style={{ cursor: canEdit ? 'pointer' : 'default' }}>
+                      <label className={`${styles.memberLabel} ${canEdit ? styles.memberLabelEditable : styles.memberLabelReadOnly}`}>
                         <input type="checkbox" checked={member} onChange={() => toggleMember(person.id)} disabled={!canEdit} />
                         <span className={`ui-text-ellipsis ${styles.memberName}`}>
                           {person.is_unnamed ? '\u00a0' : person.display_name}
@@ -1893,14 +1833,13 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
           {clusters.map((cluster) => {
             const active = cluster.id === activeClusterId;
             return (
-              <button className={`people-cluster-item ${styles.clusterItem}`}
+              <button className={`people-cluster-item ${styles.clusterItem} ${active ? styles.clusterItemActive : styles.clusterItemInactive}`}
                 key={cluster.id}
                 type="button"
                 onClick={() => setActiveClusterId(cluster.id)}
                 style={{
                   borderRadius: 'var(--radius-3)',
                   border: active ? '1px solid var(--accent-border)' : '1px solid var(--border-color)',
-                  background: active ? 'var(--accent-soft)' : 'var(--surface-hover)',
                 }}
               >
                 <img
@@ -1983,11 +1922,7 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
                         loading="lazy"
                         className={styles.faceThumb}
                       />
-                      <span className={styles.faceCheck} style={{
-                        // 顔サムネの上に乗るので未選択側は --on-media-*
-                        // (--border-strong は light で暗い罫線になり、黒いプレートに沈む)。
-                        background: selected ? 'var(--accent-solid)' : 'var(--on-media-plate)',
-                      }}>
+                      <span className={`${styles.faceCheck} ${selected ? styles.faceCheckSelected : styles.faceCheckUnselected}`}>
                         {selected && <Check size={13} />}
                       </span>
                     </button>
@@ -2001,10 +1936,7 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
                 type="button"
                 onClick={() => void excludeSelected()}
                 disabled={selectedIds.length === 0 || busyAction !== null}
-                className={styles.excludeButton}
-                style={{
-                  cursor: selectedIds.length ? 'pointer' : 'not-allowed',
-                }}
+                className={`${styles.excludeButton} ${selectedIds.length ? styles.excludeButtonHasSelection : styles.excludeButtonNoSelection}`}
               >
                 {busyAction === 'exclude' ? <Loader2 size={16} className="animate-spin" /> : <ShieldX size={16} />}
                 {t('photos.peopleWorkspace.faces.exclude')}

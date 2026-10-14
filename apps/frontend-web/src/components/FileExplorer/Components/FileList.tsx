@@ -155,11 +155,10 @@ const FileListRow = React.memo<FileListRowProps>(({
                             className={styles.checkboxSlot}
                         >
                             <div
-                                className={styles.checkbox}
+                                className={`${styles.checkbox} ${isSelected ? styles.checkboxSelected : styles.checkboxUnselected}`}
                                 style={{
                                     borderRadius: '50%',
-                                    background: isSelected ? 'var(--accent-primary)' : 'transparent',
-                                    border: isSelected ? '2px solid var(--accent-primary)' : '2px solid var(--border-strong)'
+                                    border: isSelected ? '2px solid var(--accent-primary)' : '2px solid var(--border-strong)',
                                 }}
                             >
                                 {isSelected && <Check size={13} strokeWidth={3} />}
@@ -352,11 +351,8 @@ const FileListInner: React.FC<FileListProps> = ({
                 {SORT_KEYS.map((key) => (
                     <div
                         key={key}
-                        className={`file-list-header-column file-list-header-column-${key} ${styles.sortHeader}`}
+                        className={`file-list-header-column file-list-header-column-${key} ${styles.sortHeader} ${(sortConfig.key === key) ? styles.sortHeaderActive : styles.sortHeaderInactive}`}
                         onClick={() => onSort(key)}
-                        style={{
-                            color: sortConfig.key === key ? 'var(--accent-primary)' : 'inherit'
-                        }}
                     >
                         {key.charAt(0).toUpperCase() + key.slice(1)}
                         {sortConfig.key === key && (

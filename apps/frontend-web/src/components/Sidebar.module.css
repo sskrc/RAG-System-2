@@ -140,3 +140,19 @@
 .versionLabel {
   font-size: var(--text-2);
 }
+
+.avatarAdmin {
+  background: linear-gradient(135deg, #FFD700, #FFA500);
+}
+
+.avatarStandard {
+  background: linear-gradient(135deg, var(--accent-solid), var(--info-solid));
+}
+
+.userMenuChevronOpen {
+  transform: rotate(180deg);
+}
+
+.userMenuChevronClosed {
+  transform: rotate(0deg);
+}

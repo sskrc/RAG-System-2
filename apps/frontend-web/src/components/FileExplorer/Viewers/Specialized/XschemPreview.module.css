@@ -67,3 +67,11 @@
   color: var(--warning);
   margin-top: var(--space-2);
 }
+
+.shellCompact {
+  min-height: 250px;
+}
+
+.shellFull {
+  min-height: 400px;
+}

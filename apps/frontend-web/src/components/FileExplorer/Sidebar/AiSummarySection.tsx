@@ -46,11 +46,7 @@ const AiSummarySection: React.FC<AiSummarySectionProps> = ({ status, report, loa
                     type="button"
                     onClick={canOpenFullIndex ? onOpenFullIndex : undefined}
                     disabled={!canOpenFullIndex}
-                    className={styles.statusButton}
-                    style={{
-                        background: canOpenFullIndex ? 'var(--surface-hover)' : 'var(--surface-color)',
-                        cursor: canOpenFullIndex ? 'pointer' : 'default',
-                    }}
+                    className={`${styles.statusButton} ${canOpenFullIndex ? styles.statusButtonOpenable : styles.statusButtonInert}`}
                     title={canOpenFullIndex ? (t('sidebar.aiIndexOpenFull') || 'Open full index') : ''}
                 >
                     <div className={styles.statusText}>

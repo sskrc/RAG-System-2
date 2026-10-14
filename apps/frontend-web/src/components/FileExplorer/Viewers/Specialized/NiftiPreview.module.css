@@ -123,3 +123,11 @@
 .affineFixedCell {
   color: var(--text-muted);
 }
+
+.shellCompact {
+  min-height: 250px;
+}
+
+.shellFull {
+  min-height: 400px;
+}

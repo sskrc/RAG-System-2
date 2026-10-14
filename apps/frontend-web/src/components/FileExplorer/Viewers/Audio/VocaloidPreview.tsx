@@ -928,8 +928,7 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
                                 // Not `.ui-icon-button`: the colour here reports
                                 // whether the track is in play, and an inline
                                 // colour would outrank that class's hover.
-                                className={styles.trackToggle}
-                                style={{ color: trackEnabled[idx] ? 'var(--accent-primary)' : 'var(--text-muted)' }}
+                                className={`${styles.trackToggle} ${trackEnabled[idx] ? styles.trackToggleEnabled : styles.trackToggleDisabled}`}
                             >
                                 {trackEnabled[idx] ? <CheckCircle2 size={18} /> : <Circle size={18} />}
                             </button>
@@ -975,10 +974,8 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
                         }}
                     >
                         {pianoKeys.map(k => (
-                            <div key={k.pitch} className={styles.pianoKey} style={{
+                            <div key={k.pitch} className={`${styles.pianoKey} ${k.black ? styles.pianoKeyBlack : styles.pianoKeyWhite}`} style={{
                                 height: keyHeight,
-                                background: k.black ? '#0a0a0f' : '#cbd5e1',
-                                color: k.black ? '#475569' : '#1e293b',
                             }}>
                                 {!k.black && k.label.startsWith('C') ? k.label : ''}
                             </div>

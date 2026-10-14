@@ -223,3 +223,25 @@
   color: var(--text-primary);
   cursor: pointer;
 }
+
+.matchModeButtonSelected {
+  background: var(--info-soft);
+}
+
+.matchModeButtonUnselected {
+  background: var(--surface-color);
+}
+
+.mapButtonActive {
+  border: 1px solid var(--accent-primary);
+  background: var(--accent-soft);
+  color: var(--text-primary);
+}
+
+.mapButtonInactive {
+  color: var(--text-muted);
+}
+
+.mapButtonIconActive {
+  color: var(--accent-on-soft);
+}

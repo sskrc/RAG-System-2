@@ -121,3 +121,19 @@
 .emptyIcon {
   margin: 0 auto;
 }
+
+.checkboxSelected {
+  background: var(--accent-primary);
+}
+
+.checkboxUnselected {
+  background: transparent;
+}
+
+.sortHeaderActive {
+  color: var(--accent-primary);
+}
+
+.sortHeaderInactive {
+  color: inherit;
+}

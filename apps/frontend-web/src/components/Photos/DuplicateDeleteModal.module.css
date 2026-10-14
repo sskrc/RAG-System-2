@@ -137,3 +137,35 @@
   display: flex;
   gap: var(--space-4);
 }
+
+.closeButtonDeleting {
+  cursor: wait;
+}
+
+.closeButtonIdle {
+  cursor: pointer;
+}
+
+.itemCardKept {
+  background: var(--info-soft);
+}
+
+.itemCardDiscarded {
+  background: var(--surface-hover);
+}
+
+.itemCardDeleting {
+  cursor: wait;
+}
+
+.itemCardIdle {
+  cursor: pointer;
+}
+
+.keepCheckChecked {
+  background: var(--info-solid);
+}
+
+.keepCheckUnchecked {
+  background: var(--on-media-plate);
+}

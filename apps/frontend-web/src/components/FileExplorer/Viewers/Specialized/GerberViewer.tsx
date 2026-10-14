@@ -598,9 +598,7 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                                             boxShadow: `0 0 10px ${roleColor(layer.roleKey)}88`,
                                         }}
                                     />
-                                    <span className={`vw-row-name ${styles.layerName}`} style={{
-                                        fontWeight: shown ? 'var(--weight-medium)' : 'var(--weight-normal)',
-                                    }}>
+                                    <span className={`vw-row-name ${styles.layerName} ${shown ? styles.layerNameShown : styles.layerNameHidden}`}>
                                         {t(`preview.gerberLayer.${layer.roleKey}`, {
                                             defaultValue: layer.filename.split('/').pop() ?? layer.filename,
                                         })}

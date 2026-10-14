@@ -156,11 +156,10 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, file
                                                     <button
                                                         key={fmt}
                                                         onClick={() => setTargetFormat(fmt)}
-                                                        className={styles.formatButton}
+                                                        className={`${styles.formatButton} ${(targetFormat === fmt) ? styles.formatButtonSelected : styles.formatButtonIdle}`}
                                                         style={{
                                                             borderRadius: 'var(--radius-2)',
                                                             border: `1px solid ${targetFormat === fmt ? 'var(--accent-primary)' : 'var(--border-color)'}`,
-                                                            background: targetFormat === fmt ? 'var(--accent-soft)' : 'var(--surface-hover)'
                                                         }}
                                                     >
                                                         {fmt.toUpperCase()}

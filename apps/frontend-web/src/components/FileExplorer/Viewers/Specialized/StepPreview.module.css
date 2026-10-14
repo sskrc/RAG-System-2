@@ -16,3 +16,19 @@
 .statsPlate {
   flex-wrap: wrap;
 }
+
+.viewerStageCompact {
+  min-height: 250px;
+}
+
+.viewerStageRegular {
+  min-height: 400px;
+}
+
+.sceneMountCompact {
+  border-radius: var(--radius-2);
+}
+
+.sceneMountRegular {
+  border-radius: 0;
+}

@@ -1386,10 +1386,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
             and carries its own label color, so it stays. */}
         {photoSelectionMode && (
           <span
-            className={styles.selectionCheck}
-            style={{
-              background: selected ? 'var(--info-solid)' : 'var(--on-media-plate)',
-            }}
+            className={`${styles.selectionCheck} ${selected ? styles.selectionCheckSelected : styles.selectionCheckUnselected}`}
           >
             {selected && <Check size={15} strokeWidth={3} />}
           </span>

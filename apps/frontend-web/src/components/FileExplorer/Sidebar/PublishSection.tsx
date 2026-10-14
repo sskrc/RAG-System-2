@@ -172,11 +172,7 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                                 </span>
                                 <button
                                     onClick={() => void copyUrl(lastCreatedSlug)}
-                                    className={styles.copyButton}
-                                    style={{
-                                        background: copying === lastCreatedSlug ? 'var(--success-solid)' : 'var(--surface-hover)',
-                                        color: copying === lastCreatedSlug ? 'var(--on-solid)' : 'var(--text-primary)'
-                                    }}
+                                    className={`${styles.copyButton} ${(copying === lastCreatedSlug) ? styles.copyButtonCopied : styles.copyButtonIdle}`}
                                 >
                                     {copying === lastCreatedSlug ? <Check size={14} /> : <Copy size={14} />}
                                     <span className={styles.copyLabel}>
@@ -313,10 +309,7 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                         return (
                             <div
                                 key={p.slug}
-                                className={styles.publishedRow}
-                                style={{
-                                    borderTop: idx === 0 ? 'none' : '1px solid var(--border-color)'
-                                }}
+                                className={`${styles.publishedRow} ${(idx === 0) ? styles.publishedRowFirst : styles.publishedRowFollowing}`}
                             >
                                 <div className={styles.publishedInfo}>
                                     <div className={styles.slugLine}>

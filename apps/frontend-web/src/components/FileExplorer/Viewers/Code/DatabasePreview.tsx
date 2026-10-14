@@ -120,21 +120,9 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
                         <button
                             key={table}
                             onClick={() => handleTableSelect(table)}
-                            className={`vw-row${selectedTable === table ? ' is-active' : ''} ${styles.tableButton}`}
-                            style={{
-                                /* The selected table is the one being read, so it is
-                                   named in the accent; the rest inherit the panel's
-                                   ink and are distinguished by `.vw-row`'s hover
-                                   instead of by the two greys the handlers used to
-                                   swap between. */
-                                color: selectedTable === table ? 'var(--accent-primary)' : undefined,
-                                fontWeight: selectedTable === table ? 'var(--weight-semibold)' : undefined,
-                            }}
+                            className={`vw-row${selectedTable === table ? ' is-active' : ''} ${styles.tableButton} ${(selectedTable === table) ? styles.tableButtonSelected : ''}`}
                         >
-                            <Table size={16} className={styles.tableIcon} style={{
-                                opacity: selectedTable === table ? 1 : 0.4,
-                                transform: selectedTable === table ? 'scale(1.1)' : 'scale(1)'
-                            }} />
+                            <Table size={16} className={`${styles.tableIcon} ${(selectedTable === table) ? styles.tableIconSelected : styles.tableIconIdle}`} />
                             <span className="vw-row-name">{table}</span>
                         </button>
                     ))}

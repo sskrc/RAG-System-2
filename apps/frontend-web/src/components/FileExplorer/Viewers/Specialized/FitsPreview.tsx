@@ -265,7 +265,7 @@ const FitsPreview: React.FC<FitsPreviewProps> = ({ fileUuid, filename, shareToke
     const imageError = decoded?.error ? t('preview.fits.unsupportedBitpix', { bitpix: hdu?.bitpix }) : null;
 
     return (
-        <div ref={rootRef} className="vw-shell" style={{ minHeight: compact ? '250px' : '400px' }}>
+        <div ref={rootRef} className={`vw-shell ${compact ? styles.shellCompact : styles.shellRegular}`}>
             {!compact && (
                 <div className={narrow ? 'vw-bar vw-bar--wrap' : 'vw-bar'}>
                     <Telescope size={15} />
@@ -310,7 +310,7 @@ const FitsPreview: React.FC<FitsPreviewProps> = ({ fileUuid, filename, shareToke
             <div className={styles.body}>
                 {/* The image tab is a media stage (fixed ground, on-media plates);
                     the header and table tabs are ordinary themed content. */}
-                <div className="vw-stage" style={{ display: activeTab === 'image' || !fits ? undefined : 'none' }}>
+                <div className={`vw-stage ${(activeTab === 'image' || !fits) ? '' : styles.imageStageHidden}`}>
                     <canvas
                         ref={canvasRef}
                         className={styles.imageCanvas}
@@ -344,8 +344,7 @@ const FitsPreview: React.FC<FitsPreviewProps> = ({ fileUuid, filename, shareToke
                             <input
                                 type="range" min={0} max={shape.planes - 1} step={1} value={planeIndex}
                                 onChange={e => { setPlane(+e.target.value); setReadout(null); }}
-                                className={styles.planeSlider}
-                                style={{ width: narrow ? '120px' : '220px' }}
+                                className={`${styles.planeSlider} ${narrow ? styles.planeSliderNarrow : styles.planeSliderWide}`}
                                 aria-label={t('preview.fits.plane')}
                             />
                             <span>{planeIndex + 1} / {shape.planes}</span>
@@ -355,7 +354,7 @@ const FitsPreview: React.FC<FitsPreviewProps> = ({ fileUuid, filename, shareToke
                         <div className="vw-plate vw-plate--bottom-right vw-hint">{t('preview.fits.panZoomHint')}</div>
                     )}
                     {bitmap && !compact && (
-                        <div className={`vw-plate ${styles.zoomControls}`} style={{ bottom: shape && shape.planes > 1 ? '56px' : '40px' }}>
+                        <div className={`vw-plate ${styles.zoomControls} ${(shape && shape.planes > 1) ? styles.zoomControlsMultiPlane : styles.zoomControlsSinglePlane}`}>
                             <button onClick={() => zoomCenter(1.3)} title={t('preview.zoomIn')} className={`vw-media-btn ${styles.zoomButton}`}>+</button>
                             <button onClick={() => zoomCenter(1 / 1.3)} title={t('preview.zoomOut')} className={`vw-media-btn ${styles.zoomButton}`}>−</button>
                         </div>

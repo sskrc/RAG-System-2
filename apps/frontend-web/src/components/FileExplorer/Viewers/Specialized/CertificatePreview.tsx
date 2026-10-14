@@ -251,7 +251,7 @@ const CertificatePreview: React.FC<CertificatePreviewProps> = ({ fileUuid, filen
            ink that were inline here, and `.vw-scroll` skins the scrollbar of
            what is also the viewer's own scroll container. */
         <div className={`vw-ground vw-scroll ${styles.scrollArea}`}>
-            <div className={styles.certificateStack} style={{ padding: compact ? 'var(--space-5)' : 'var(--space-8)' }}>
+            <div className={`${styles.certificateStack} ${compact ? styles.certificateStackCompact : styles.certificateStackFull}`}>
                 {items.map((item, index) => {
                     const expired = item.notAfter ? item.notAfter < now : false;
                     const notYetValid = item.notBefore ? item.notBefore > now : false;

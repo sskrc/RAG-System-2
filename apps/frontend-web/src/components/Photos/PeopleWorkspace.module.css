@@ -898,3 +898,217 @@
   align-items: center;
   gap: var(--space-3);
 }
+
+.personTileDropTarget {
+  background: color-mix(in srgb, var(--accent-primary) 18%, transparent);
+  transform: scale(1.06);
+}
+
+.personTileUntargeted {
+  background: transparent;
+  transform: scale(1);
+}
+
+.personTileEditable {
+  touch-action: pan-y;
+}
+
+.personTileReadOnly {
+  touch-action: manipulation;
+}
+
+.personTileDragging {
+  opacity: 0.35;
+}
+
+.personTileIdle {
+  opacity: 1;
+}
+
+.groupTileDropTarget {
+  background: color-mix(in srgb, var(--accent-primary) 18%, transparent);
+  transform: scale(1.08);
+}
+
+.groupTileUntargeted {
+  background: transparent;
+  transform: scale(1);
+}
+
+.groupCoverDropTarget {
+  background: color-mix(in srgb, var(--accent-primary) 22%, var(--surface-color));
+}
+
+.groupCoverUntargeted {
+  background: var(--surface-active);
+}
+
+.overviewGridBusy {
+  opacity: 0.72;
+}
+
+.overviewGridReady {
+  opacity: 1;
+}
+
+.folderSheetDragOutside {
+  border: 1px solid var(--accent-primary);
+  transform: scale(0.99);
+}
+
+.folderSheetIdle {
+  border: 1px solid var(--border-color);
+  transform: scale(1);
+}
+
+.backButtonBusy {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.backButtonReady {
+  cursor: pointer;
+  opacity: 1;
+}
+
+.renameSaveButtonDisabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.renameSaveButtonEnabled {
+  cursor: pointer;
+  opacity: 1;
+}
+
+.renameCancelButtonBusy {
+  cursor: default;
+}
+
+.renameCancelButtonReady {
+  cursor: pointer;
+}
+
+.renameButtonBusy {
+  cursor: default;
+}
+
+.renameButtonReady {
+  cursor: pointer;
+}
+
+.folderDeleteButtonBusy {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.folderDeleteButtonReady {
+  cursor: pointer;
+  opacity: 1;
+}
+
+.closeButtonBusy {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.closeButtonReady {
+  cursor: pointer;
+  opacity: 1;
+}
+
+.deleteConfirmButtonBusy {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.deleteConfirmButtonReady {
+  cursor: pointer;
+  opacity: 1;
+}
+
+.expandToggleExpandable {
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.expandToggleLeaf {
+  color: transparent;
+  cursor: default;
+}
+
+.treeNodeButtonSelected {
+  background: var(--accent-soft);
+}
+
+.treeNodeButtonUnselected {
+  background: var(--surface-hover);
+}
+
+.emptyTreeButtonEditable {
+  cursor: pointer;
+}
+
+.emptyTreeButtonReadOnly {
+  cursor: default;
+}
+
+.parentChipChecked {
+  background: var(--accent-soft);
+}
+
+.parentChipUnchecked {
+  background: var(--surface-hover);
+}
+
+.parentChipDisabled {
+  color: var(--text-muted);
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.parentChipEnabled {
+  color: var(--text-primary);
+  cursor: pointer;
+  opacity: 1;
+}
+
+.memberCardIncluded {
+  background: var(--accent-soft);
+}
+
+.memberCardExcluded {
+  background: var(--surface-hover);
+}
+
+.memberLabelEditable {
+  cursor: pointer;
+}
+
+.memberLabelReadOnly {
+  cursor: default;
+}
+
+.clusterItemActive {
+  background: var(--accent-soft);
+}
+
+.clusterItemInactive {
+  background: var(--surface-hover);
+}
+
+.faceCheckSelected {
+  background: var(--accent-solid);
+}
+
+.faceCheckUnselected {
+  background: var(--on-media-plate);
+}
+
+.excludeButtonHasSelection {
+  cursor: pointer;
+}
+
+.excludeButtonNoSelection {
+  cursor: not-allowed;
+}

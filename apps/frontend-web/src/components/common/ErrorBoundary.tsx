@@ -51,7 +51,7 @@ const DefaultFallback: React.FC<FallbackProps> = ({ error, onRetry, staleBundle,
     return (
         <div
             role="alert"
-            className="status-pane status-pane--stacked status-pane--padded" style={{ minHeight: compact ? '120px' : '240px' }}
+            className={`status-pane status-pane--stacked status-pane--padded ${compact ? styles.statusPaneCompact : styles.statusPaneRegular}`}
         >
             <AlertTriangle size={compact ? 28 : 40} color="var(--warning)" />
             <div className={styles.heading}>{heading}</div>

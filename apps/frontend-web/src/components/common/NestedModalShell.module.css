@@ -39,3 +39,35 @@
   color: var(--text-primary);
   margin: 0;
 }
+
+.headerWithSubtitle {
+  align-items: flex-start;
+}
+
+.headerTitleOnly {
+  align-items: center;
+}
+
+.titleRowWithSubtitle {
+  align-items: flex-start;
+}
+
+.titleRowTitleOnly {
+  align-items: center;
+}
+
+.iconBadgeLarge {
+  border-radius: var(--radius-3);
+}
+
+.iconBadgeDefault {
+  border-radius: var(--radius-2);
+}
+
+.titleLarge {
+  font-weight: var(--weight-bold);
+}
+
+.titleDefault {
+  font-weight: var(--weight-semibold);
+}

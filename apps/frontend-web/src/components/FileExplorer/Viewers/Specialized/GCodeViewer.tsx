@@ -252,11 +252,10 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, compact =
     };
 
     return (
-        <div className="vw-shell" style={{ minHeight: compact ? '250px' : '400px' }}>
+        <div className={`vw-shell ${compact ? styles.shellCompact : styles.shellRegular}`}>
             <div
                 ref={containerRef}
-                className="vw-stage vw-stage--grab"
-                style={{ borderRadius: compact ? 'var(--radius-2)' : 'var(--radius-3)' }}
+                className={`vw-stage vw-stage--grab ${compact ? styles.stageCompact : styles.stageRegular}`}
             />
 
             {/* Loading */}
@@ -280,10 +279,7 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, compact =
                         layout and the roomier padding are the only things the
                         base pill cannot give a three-row control stack. */}
                     <div
-                        className={`vw-plate vw-plate--top-right ${styles.layerControls}`}
-                        style={{
-                            minWidth: compact ? '140px' : '180px',
-                        }}
+                        className={`vw-plate vw-plate--top-right ${styles.layerControls} ${compact ? styles.layerControlsCompact : styles.layerControlsRegular}`}
                     >
                         <div className={styles.layerLabel}>
                             <Layers size={14} />

@@ -63,7 +63,7 @@ const UrlPreview: React.FC<UrlPreviewProps> = ({ fileUuid, filename, compact = f
 
     if (loading) {
         return (
-            <div className="status-pane status-pane--filled" style={{ minHeight: compact ? '100px' : '200px' }}>
+            <div className={`status-pane status-pane--filled ${compact ? styles.statusPaneCompact : styles.statusPaneRegular}`}>
                 <Loader2 className="animate-spin" size={compact ? 20 : 32} />
                 {!compact && <span>{t('common.loading')}</span>}
             </div>
@@ -72,7 +72,7 @@ const UrlPreview: React.FC<UrlPreviewProps> = ({ fileUuid, filename, compact = f
 
     if (error) {
         return (
-            <div className="status-pane status-pane--filled status-pane--stacked status-pane--padded status-pane--error" style={{ minHeight: compact ? '100px' : '200px' }}>
+            <div className={`status-pane status-pane--filled status-pane--stacked status-pane--padded status-pane--error ${compact ? styles.statusPaneCompact : styles.statusPaneRegular}`}>
                 <AlertCircle size={compact ? 24 : 48} />
                 {!compact && <p>{error}</p>}
             </div>
@@ -84,19 +84,15 @@ const UrlPreview: React.FC<UrlPreviewProps> = ({ fileUuid, filename, compact = f
         // the sidebar, where whatever surface it was dropped onto has to show
         // through. `.vw-ground` / `.vw-shell` would paint `--viewer-canvas` over
         // it in both modes.
-        <div className={styles.urlPane} style={{
-            padding: compact ? 'var(--space-4)' : 'var(--space-7)'
-        }}>
+        <div className={`${styles.urlPane} ${compact ? styles.urlPaneCompact : styles.urlPaneRegular}`}>
             {/* `.glass` already declares this card's surface, border and
                 radius; all three were written out inline on top of it. */}
-            <div className={`glass ${styles.linkCard}`} style={{
-                padding: compact ? 'var(--space-6)' : 'var(--space-9)'
-            }}>
-                <div className={styles.iconArea} style={{ marginBottom: compact ? 'var(--space-5)' : 'var(--space-8)' }}>
+            <div className={`glass ${styles.linkCard} ${compact ? styles.linkCardCompact : styles.linkCardRegular}`}>
+                <div className={`${styles.iconArea} ${compact ? styles.iconAreaCompact : styles.iconAreaRegular}`}>
                     <ExternalLink size={compact ? 32 : 64} className={styles.linkIcon} />
                 </div>
 
-                <h3 className={styles.fileTitle} style={{ fontSize: compact ? 'var(--text-3)' : 'var(--text-5)' }}>
+                <h3 className={`${styles.fileTitle} ${compact ? styles.fileTitleCompact : styles.fileTitleRegular}`}>
                     {filename}
                 </h3>
 
@@ -120,11 +116,7 @@ const UrlPreview: React.FC<UrlPreviewProps> = ({ fileUuid, filename, compact = f
                             href={url}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className={`ui-primary-action ${styles.openLink}`}
-                            style={{
-                                padding: compact ? 'var(--space-3) var(--space-5)' : 'var(--space-5) var(--space-8)',
-                                fontSize: compact ? 'var(--text-2)' : 'var(--text-4)'
-                            }}
+                            className={`ui-primary-action ${styles.openLink} ${compact ? styles.openLinkCompact : styles.openLinkRegular}`}
                             onMouseOver={(e) => e.currentTarget.style.transform = 'translateY(-2px)'}
                             onMouseOut={(e) => e.currentTarget.style.transform = 'translateY(0)'}
                         >

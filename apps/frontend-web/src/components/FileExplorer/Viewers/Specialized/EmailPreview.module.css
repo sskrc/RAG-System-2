@@ -119,3 +119,27 @@
   font-family: inherit;
   box-sizing: border-box;
 }
+
+.messageRowFollowing {
+  border-top: 1px solid var(--border-hairline);
+}
+
+.messageRowFirst {
+  border-top: none;
+}
+
+.messageHeaderCompact {
+  padding: var(--space-5);
+}
+
+.messageHeaderRegular {
+  padding: var(--space-6) var(--space-8);
+}
+
+.subjectCompact {
+  font-size: var(--text-4);
+}
+
+.subjectRegular {
+  font-size: var(--text-5);
+}

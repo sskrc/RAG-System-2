@@ -469,7 +469,7 @@ const VcdPreview: React.FC<VcdPreviewProps> = ({ fileUuid, filename, shareToken,
     );
 
     return (
-        <div ref={rootRef} className="vw-shell" style={{ minHeight: compact ? '250px' : '400px' }}>
+        <div ref={rootRef} className={`vw-shell ${compact ? styles.shellCompact : styles.shellRegular}`}>
             {!compact && (
                 <div className={narrow ? 'vw-bar vw-bar--wrap' : 'vw-bar'}>
                     <Activity size={15} />

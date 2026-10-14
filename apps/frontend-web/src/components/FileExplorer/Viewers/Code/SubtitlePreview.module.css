@@ -62,3 +62,11 @@
   font-weight: var(--weight-semibold);
   margin-right: var(--space-4);
 }
+
+.cueRowEven {
+  background: var(--row-stripe);
+}
+
+.cueRowOdd {
+  background: transparent;
+}

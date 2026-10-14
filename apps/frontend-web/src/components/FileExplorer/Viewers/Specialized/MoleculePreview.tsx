@@ -416,7 +416,7 @@ const MoleculePreview: React.FC<MoleculePreviewProps> = ({ fileUuid, filename, s
     };
 
     return (
-        <div ref={rootRef} className="vw-shell" style={{ minHeight: compact ? '250px' : '400px' }}>
+        <div ref={rootRef} className={`vw-shell ${compact ? styles.shellCompact : styles.shellRegular}`}>
             {!compact && (
                 <div className={narrow ? 'vw-bar vw-bar--wrap' : 'vw-bar'}>
                     <AtomIcon size={15} />

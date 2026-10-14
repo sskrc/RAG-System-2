@@ -171,3 +171,21 @@
   pointer-events: none;
   z-index: 1;
 }
+
+.trackToggleEnabled {
+  color: var(--accent-primary);
+}
+
+.trackToggleDisabled {
+  color: var(--text-muted);
+}
+
+.pianoKeyBlack {
+  background: #0a0a0f;
+  color: #475569;
+}
+
+.pianoKeyWhite {
+  background: #cbd5e1;
+  color: #1e293b;
+}

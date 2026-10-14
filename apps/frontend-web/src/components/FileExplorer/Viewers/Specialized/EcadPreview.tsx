@@ -612,21 +612,18 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
     );
 
     return (
-        <div ref={rootRef} className="vw-shell" style={{ minHeight: compact ? '250px' : '400px' }}>
+        <div ref={rootRef} className={`vw-shell ${compact ? styles.shellCompact : styles.shellRegular}`}>
             {!compact && header}
             <div className={styles.workspace}>
-                <div className={styles.viewport} style={{ overflow: isCanvasKind ? 'hidden' : 'auto' }}>
+                <div className={`${styles.viewport} ${isCanvasKind ? styles.viewportCanvas : styles.viewportTables}`}>
                     {/* The canvas stays mounted whatever the file turns out to be: the
                         viewport hook binds its listeners once, on mount. */}
                     <canvas
                         ref={canvasRef}
-                        className={styles.drawingCanvas}
-                        style={{
-                            display: isCanvasKind ? 'block' : 'none',
-                        }}
+                        className={`${styles.drawingCanvas} ${isCanvasKind ? styles.drawingCanvasActive : styles.drawingCanvasInactive}`}
                     />
                     {!isCanvasKind && (
-                        <div style={{ padding: narrow ? 'var(--space-4)' : 'var(--space-6)' }}>
+                        <div className={`${narrow ? styles.tablesPaneNarrow : styles.tablesPaneWide}`}>
                             {netlist && <NetlistTables doc={netlist} tab={netTab} t={t} />}
                             {project && <ProjectInfo summary={project} t={t} />}
                         </div>

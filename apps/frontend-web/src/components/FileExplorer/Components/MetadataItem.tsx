@@ -74,13 +74,10 @@ const MetadataItem: React.FC<MetadataItemProps> = ({ icon, label, value, compact
     if (variant === 'row') {
         return (
             <div
-                className={styles.row}
-                style={{
-                    padding: compact ? 'var(--space-1) 0' : 'var(--space-2) 0'
-                }}
+                className={`${styles.row} ${compact ? styles.rowCompact : styles.rowRegular}`}
             >
                 <div className={styles.rowLabelGroup}>
-                    <span className={styles.rowIcon} style={{ width: compact ? 14 : 16, height: compact ? 14 : 16 }}>
+                    <span className={`${styles.rowIcon} ${compact ? styles.rowIconCompact : styles.rowIconRegular}`}>
                         {icon}
                     </span>
                     <span className={`ui-text-ellipsis ${styles.label}`}>{label}</span>
@@ -93,13 +90,9 @@ const MetadataItem: React.FC<MetadataItemProps> = ({ icon, label, value, compact
                         startHoverScroll();
                     }}
                     onMouseLeave={stopHoverScroll}
-                    className={styles.rowValue}
-                    style={{
-                        textOverflow: isHovering && canHoverScroll ? 'clip' : 'ellipsis',
-                        cursor: canHoverScroll ? 'ew-resize' : 'text'
-                    }}
+                    className={`${styles.rowValue} ${(isHovering && canHoverScroll) ? styles.rowValueScrolling : styles.rowValueTruncated} ${canHoverScroll ? styles.rowValueScrollable : styles.rowValueFits}`}
                 >
-                    <span ref={valueInnerRef} className={styles.rowValueText} style={{ paddingRight: canHoverScroll ? 'var(--space-4)' : 0 }}>
+                    <span ref={valueInnerRef} className={`${styles.rowValueText} ${canHoverScroll ? styles.rowValueTextScrollable : styles.rowValueTextFits}`}>
                         {normalizedValue}
                     </span>
                 </div>
@@ -109,11 +102,7 @@ const MetadataItem: React.FC<MetadataItemProps> = ({ icon, label, value, compact
 
     return (
         <div
-            className={`glass ${styles.card}`}
-            style={{
-                padding: compact ? 'var(--space-3) var(--space-4)' : 'var(--space-4)',
-                gap: compact ? 'var(--space-1)' : 'var(--space-2)'
-            }}
+            className={`glass ${styles.card} ${compact ? styles.cardCompact : styles.cardRegular}`}
         >
             <div className={styles.cardLabelGroup}>
                 {icon}

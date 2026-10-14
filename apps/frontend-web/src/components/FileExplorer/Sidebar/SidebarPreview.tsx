@@ -142,26 +142,16 @@ const SidebarPreview: React.FC<SidebarPreviewProps> = ({
                                 }}
                                 className={styles.videoCover}
                             >
-                                <div className={styles.posterLayer} style={{ opacity: hasStartedVideo ? 0 : 1 }}>
+                                <div className={`${styles.posterLayer} ${hasStartedVideo ? styles.posterLayerStarted : styles.posterLayerNotStarted}`}>
                                     {isPhysicalStorage ? (
                                         <div className={styles.posterBlank} />
                                     ) : (
                                         <Thumbnail file={file} size="100%" />
                                     )}
                                 </div>
-                                <div className={styles.playOverlay} style={{
-                                    background: sidebarMediaPlaying ? 'transparent' : 'var(--on-media-dim)',
-                                }}>
-                                    <div style={{
-                                        // Paused shows an accent disc, playing a plain dark plate. The
-                                        // accent stays translucent so the frame reads through it, and it
-                                        // is --accent-solid rather than --on-media-accent because the
-                                        // disc carries a white glyph instead of being an "on" tint.
-                                        background: sidebarMediaPlaying
-                                            ? 'var(--on-media-plate)'
-                                            : 'color-mix(in srgb, var(--accent-solid) 85%, transparent)',
-                                    }}
-                                        className={`${sidebarMediaPlaying ? 'sidebar-media-play-btn is-playing' : 'sidebar-media-play-btn'} ${styles.playButton}`}
+                                <div className={`${styles.playOverlay} ${sidebarMediaPlaying ? styles.playOverlayPlaying : styles.playOverlayPaused}`}>
+                                    <div
+                                        className={`${sidebarMediaPlaying ? 'sidebar-media-play-btn is-playing' : 'sidebar-media-play-btn'} ${styles.playButton} ${sidebarMediaPlaying ? styles.playButtonPlaying : styles.playButtonPaused}`}
                                     >
                                         {sidebarMediaPlaying
                                             ? <Pause size={20} fill="currentColor" />

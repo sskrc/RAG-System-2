@@ -37,11 +37,7 @@ const PresentedFiles: React.FC<PresentedFilesProps> = ({ items, onOpenPreview, o
                 disabled={!canOpen}
                 aria-label={t('chat.presentedFiles.openInExplorer')}
                 title={t('chat.presentedFiles.openInExplorer')}
-                className={styles.rowExplorerButton}
-                style={{
-                    color: canOpen ? 'var(--accent-primary)' : 'var(--text-muted)',
-                    cursor: canOpen ? 'pointer' : 'not-allowed',
-                }}
+                className={`${styles.rowExplorerButton} ${canOpen ? styles.rowExplorerButtonEnabled : styles.rowExplorerButtonDisabled}`}
             >
                 <ExternalLink size={13} />
             </button>
@@ -89,10 +85,7 @@ const PresentedFiles: React.FC<PresentedFilesProps> = ({ items, onOpenPreview, o
                     onClick={() => onOpenPreview(file, layout.ordered)}
                     disabled={!canPreview}
                     title={file.path}
-                    className={styles.rowPreviewButton}
-                    style={{
-                        cursor: canPreview ? 'pointer' : 'default',
-                    }}
+                    className={`${styles.rowPreviewButton} ${canPreview ? styles.rowPreviewButtonEnabled : styles.rowPreviewButtonDisabled}`}
                 >
                     <span
                         className={styles.rowThumbnail}

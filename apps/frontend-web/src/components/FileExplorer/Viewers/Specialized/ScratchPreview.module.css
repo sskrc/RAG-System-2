@@ -21,3 +21,8 @@
 .loadOverlay {
   z-index: 2;
 }
+
+.saveButtonUnsaved {
+  --action-bg: var(--accent-primary);
+  color: var(--text-on-accent);
+}

@@ -82,3 +82,8 @@
   align-items: center;
   gap: var(--space-4);
 }
+
+.nameInputInvalid {
+  border-color: var(--danger-border);
+  box-shadow: 0 0 0 1px var(--danger-soft);
+}

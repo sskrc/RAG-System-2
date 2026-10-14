@@ -70,11 +70,9 @@ const PhotoSelectionToolbar: React.FC<PhotoSelectionToolbarProps> = ({
               disabled={action.disabled}
               title={action.label}
               aria-label={action.label}
-              className={styles.actionButton}
+              className={`${styles.actionButton} ${action.disabled ? styles.actionButtonDisabled : styles.actionButtonEnabled}`}
               style={{
                 color: action.disabled ? 'var(--text-muted)' : actionColor(action.tone),
-                cursor: action.disabled ? 'not-allowed' : 'pointer',
-                opacity: action.disabled ? 0.5 : 1,
               }}
             >
               {action.icon}

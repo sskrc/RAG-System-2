@@ -511,10 +511,7 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                     and the plate is `white-space: nowrap`. The text shadow is
                     `--on-media-scrim` for the same reason the scrim exists --
                     light glyphs have to survive whatever the next frame is. */}
-                <div className={styles.subtitleCaption} style={{
-                    padding: compact ? 'var(--space-3) var(--space-5)' : 'var(--space-4) var(--space-6)',
-                    fontSize: compact ? 'var(--text-3)' : 'var(--text-4)',
-                }}>
+                <div className={`${styles.subtitleCaption} ${compact ? styles.subtitleCaptionCompact : styles.subtitleCaptionRegular}`}>
                     {subtitleSegment.text}
                 </div>
             </div>
@@ -562,16 +559,11 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                             aria-pressed={subtitles}
                             aria-label={subtitles ? t('preview.transcriptSubtitleHide') : t('preview.transcriptSubtitleShow')}
                             title={subtitles ? t('preview.transcriptSubtitleHide') : t('preview.transcriptSubtitleShow')}
-                            className="ui-icon-button ui-icon-button--round"
+                            className={`ui-icon-button ui-icon-button--round ${subtitles ? styles.subtitleToggleOn : ''}`}
                             // Only the "on" branch is written, so while the
                             // toggle is off React sets nothing and the class
                             // keeps its own hover; an unconditional fill here
                             // would outrank it and leave the button inert.
-                            style={{
-                                color: subtitles ? 'var(--accent-primary)' : undefined,
-                                borderColor: subtitles ? 'var(--accent-border)' : undefined,
-                                background: subtitles ? 'var(--accent-soft)' : undefined,
-                            }}
                         >
                             <Captions size={15} />
                         </button>
@@ -631,29 +623,18 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                             // keeps the hover the inline fill used to swallow.
                             // `is-inert` covers the no-seek case, where a
                             // hover would promise something that cannot happen.
-                            className={`ui-state-row${onSeek ? '' : ' is-inert'} ${styles.segmentRow}`}
+                            className={`ui-state-row${onSeek ? '' : ' is-inert'} ${styles.segmentRow} ${isActive ? styles.segmentRowActive : styles.segmentRowInactive} ${onSeek ? styles.segmentRowSeekable : styles.segmentRowInert}`}
                             style={{
-                                '--row-base': isActive ? 'var(--accent-soft)' : 'var(--surface-color)',
                                 border: '1px solid',
                                 borderColor: isActive ? 'var(--accent-border)' : 'var(--border-color)',
                                 borderRadius: 'var(--radius-3)',
-                                cursor: onSeek ? 'pointer' : 'default',
                             }}
                             title={onSeek ? `${formatTime(segment.start)} - ${formatTime(segment.end)}` : ''}
                         >
-                            <div className={styles.segmentTime} style={{
-                                // Stronger than the row's own `--accent-soft`
-                                // so the timestamp stays legible as a chip on
-                                // top of it; `--accent-on-soft` is the label
-                                // color that tint was measured against.
-                                background: isActive ? 'var(--accent-border)' : 'var(--surface-hover)',
-                                color: isActive ? 'var(--accent-on-soft)' : 'var(--text-muted)',
-                            }}>
+                            <div className={`${styles.segmentTime} ${isActive ? styles.segmentTimeActive : styles.segmentTimeInactive}`}>
                                 {formatTime(segment.start)}
                             </div>
-                            <div className={styles.segmentText} style={{
-                                opacity: isActive ? 1 : 0.92,
-                            }}>
+                            <div className={`${styles.segmentText} ${isActive ? styles.segmentTextActive : styles.segmentTextInactive}`}>
                                 {segment.text}
                             </div>
                         </button>

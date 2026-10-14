@@ -131,3 +131,11 @@
   max-height: 12em;
   overflow-y: auto;
 }
+
+.shellCompact {
+  min-height: 250px;
+}
+
+.shellRegular {
+  min-height: 400px;
+}

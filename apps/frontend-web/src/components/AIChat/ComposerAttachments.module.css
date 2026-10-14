@@ -84,3 +84,11 @@
   flex-shrink: 0;
   touch-action: manipulation;
 }
+
+.chipImage {
+  padding: var(--space-3) var(--space-10) var(--space-3) var(--space-3);
+}
+
+.chipNonImage {
+  padding: var(--space-4) var(--space-10) var(--space-4) var(--space-4);
+}

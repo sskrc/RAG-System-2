@@ -186,3 +186,83 @@
   height: 4px;
   cursor: pointer;
 }
+
+.sourceVideoActive {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.sourceVideoInactive {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.speedBoostBadgeActive {
+  opacity: 1;
+}
+
+.speedBoostBadgeIdle {
+  opacity: 0;
+}
+
+.controlsOverlayNarrow {
+  padding: var(--space-5);
+}
+
+.controlsOverlayWide {
+  padding: var(--space-7);
+}
+
+.controlsOverlayVisible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.controlsOverlayHidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.transportRowNarrow {
+  gap: var(--space-3);
+}
+
+.transportRowWide {
+  gap: var(--space-6);
+}
+
+.timeReadoutNarrow {
+  font-size: var(--text-2);
+  min-width: 0;
+}
+
+.timeReadoutWide {
+  font-size: var(--text-3);
+  min-width: 100px;
+}
+
+.transcriptButtonNarrow {
+  padding: var(--space-3);
+}
+
+.transcriptButtonWide {
+  padding: var(--space-4);
+}
+
+.speedButtonNarrow {
+  padding: var(--space-3);
+  gap: var(--space-2);
+}
+
+.speedButtonWide {
+  padding: var(--space-4);
+  gap: var(--space-3);
+}
+
+.speedValueNarrow {
+  min-width: 0;
+}
+
+.speedValueWide {
+  min-width: 34px;
+}

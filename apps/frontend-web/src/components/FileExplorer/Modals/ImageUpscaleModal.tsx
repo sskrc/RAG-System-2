@@ -227,15 +227,12 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                                         )}
                                                     </div>
                                                     <div className={styles.modelMeta}>
-                                                        <div className={styles.scaleChip} style={{
-                                                            background: selected ? 'var(--surface-active)' : 'var(--surface-hover)',
-                                                        }}>
+                                                        <div className={`${styles.scaleChip} ${selected ? styles.scaleChipSelected : styles.scaleChipUnselected}`}>
                                                             {t('upscale.scaleChip', { scale: model.scale })}
                                                         </div>
-                                                        <div className={styles.selectionRadio} style={{
+                                                        <div className={`${styles.selectionRadio} ${selected ? styles.selectionRadioSelected : styles.selectionRadioUnselected}`} style={{
                                                             borderRadius: 'var(--radius-pill)',
                                                             border: `2px solid ${selected ? 'var(--accent-primary)' : 'var(--border-strong)'}`,
-                                                            boxShadow: selected ? 'inset 0 0 0 3px var(--accent-primary)' : 'none',
                                                         }} />
                                                     </div>
                                                 </button>
@@ -263,10 +260,7 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                 <button
                                     onClick={() => void handleStart(false)}
                                     disabled={!canStart}
-                                    className={`ui-secondary-action upscale-action--wide ${styles.actionButton}`}
-                                    style={{
-                                        opacity: canStart ? 1 : 0.6,
-                                    }}
+                                    className={`ui-secondary-action upscale-action--wide ${styles.actionButton} ${canStart ? styles.actionButtonEnabled : styles.actionButtonDisabled}`}
                                 >
                                     {startingMode === 'download' ? <Loader2 size={16} className="animate-spin" /> : null}
                                     {t('conversion.buttons.download')}
@@ -274,10 +268,7 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                 <button
                                     onClick={() => void handleStart(true)}
                                     disabled={!canStart}
-                                    className={`ui-primary-action upscale-action--primary ${styles.actionButton}`}
-                                    style={{
-                                        opacity: canStart ? 1 : 0.6,
-                                    }}
+                                    className={`ui-primary-action upscale-action--primary ${styles.actionButton} ${canStart ? styles.actionButtonEnabled : styles.actionButtonDisabled}`}
                                 >
                                     {startingMode === 'save' ? <Loader2 size={16} className="animate-spin" /> : null}
                                     {t('conversion.buttons.save')}

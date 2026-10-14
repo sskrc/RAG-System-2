@@ -439,3 +439,19 @@
   gap: var(--space-4);
   color: var(--danger);
 }
+
+.languageButtonSelected {
+  background: var(--accent-soft);
+}
+
+.languageButtonUnselected {
+  background: transparent;
+}
+
+.retestButtonTesting {
+  opacity: 0.5;
+}
+
+.retestButtonIdle {
+  opacity: 1;
+}

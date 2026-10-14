@@ -174,7 +174,7 @@ const TrackerPlayer: React.FC<TrackerPlayerProps> = ({ fileUuid, filename, share
 
     return (
         <div className={styles.playerStage}>
-            <div className={styles.playerColumn} style={{ maxWidth: compact ? '100%' : '520px', padding: compact ? 'var(--space-5)' : 'var(--space-9)' }}>
+            <div className={`${styles.playerColumn} ${compact ? styles.playerColumnCompact : styles.playerColumnRegular}`}>
                 <div className={styles.trackHeader}>
                     {/* A stand-in cover: the module carries no artwork, so this is
                         decoration rather than anything the file said. The gradient
@@ -226,8 +226,7 @@ const TrackerPlayer: React.FC<TrackerPlayerProps> = ({ fileUuid, filename, share
                             <button
                                 onClick={handleStop}
                                 disabled={!started}
-                                className={`ui-icon-button ui-icon-button--round ${styles.stopButton}`}
-                                style={{ cursor: started ? 'pointer' : 'default', opacity: started ? 1 : 0.4 }}
+                                className={`ui-icon-button ui-icon-button--round ${styles.stopButton} ${started ? styles.stopButtonStarted : styles.stopButtonIdle}`}
                             >
                                 <Square size={16} />
                             </button>

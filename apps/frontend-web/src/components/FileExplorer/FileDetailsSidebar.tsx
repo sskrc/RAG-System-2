@@ -534,10 +534,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                                     return (
                                                         <div
                                                             key={p.slug}
-                                                            className={styles.publishedRow}
-                                                            style={{
-                                                                borderTop: idx === 0 ? 'none' : '1px solid var(--border-color)'
-                                                            }}
+                                                            className={`${styles.publishedRow} ${(idx === 0) ? styles.publishedRowFirst : styles.publishedRowFollowing}`}
                                                         >
                                                             <div className={styles.publishedInfo}>
                                                                 <div className={styles.publishedSlugLine}>

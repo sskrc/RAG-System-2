@@ -469,3 +469,34 @@
   width: 100%;
   min-width: 0;
 }
+
+.thinkingStreamExpanded {
+  max-height: 180px;
+  overflow: auto;
+  white-space: pre-wrap;
+  opacity: 0.94;
+}
+
+.thinkingStreamCollapsed {
+  height: calc(1.45em + 12px);
+  max-height: calc(1.45em + 12px);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  opacity: 0.72;
+}
+
+.traceThinkingExpanded {
+  max-height: 180px;
+  overflow: auto;
+  white-space: pre-wrap;
+  opacity: 0.94;
+}
+
+.traceThinkingCollapsed {
+  max-height: calc(1.45em + 12px);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  opacity: 0.72;
+}

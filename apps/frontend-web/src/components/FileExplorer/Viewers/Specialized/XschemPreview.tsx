@@ -166,7 +166,7 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
     }
 
     return (
-        <div ref={rootRef} className="vw-shell" style={{ minHeight: compact ? '250px' : '400px' }}>
+        <div ref={rootRef} className={`vw-shell ${compact ? styles.shellCompact : styles.shellFull}`}>
             {!compact && (
                 <div className={narrow ? 'vw-bar vw-bar--wrap' : 'vw-bar'}>
                     <CircuitBoard size={15} />

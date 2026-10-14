@@ -111,13 +111,10 @@ const PhotoDatePicker: React.FC<{
     <div ref={wrapperRef} className={styles.datePicker}>
       <button
         type="button"
-        className={`glass-input ${styles.trigger}`}
+        className={`glass-input ${styles.trigger} ${selectedDate ? styles.triggerFilled : styles.triggerEmpty}`}
         onClick={() => setOpen((prev) => !prev)}
         aria-label={ariaLabel}
         aria-expanded={open}
-        style={{
-          color: selectedDate ? 'var(--text-primary)' : 'var(--text-muted)',
-        }}
       >
         <span className={`ui-text-ellipsis ${styles.triggerValue}`}>{displayedValue}</span>
         <CalendarDays size={15} className={styles.triggerIcon} />
@@ -142,10 +139,7 @@ const PhotoDatePicker: React.FC<{
               disabled={viewMode === 'years'}
               aria-label={t('photos.calendar.zoomOut')}
               title={viewMode === 'years' ? undefined : t('photos.calendar.zoomOut')}
-              className={`ui-text-ellipsis ${styles.zoomOutButton}`}
-              style={{
-                cursor: viewMode === 'years' ? 'default' : 'pointer',
-              }}
+              className={`ui-text-ellipsis ${styles.zoomOutButton} ${(viewMode === 'years') ? styles.zoomOutButtonDisabled : styles.zoomOutButtonEnabled}`}
             >
               {headerLabel}
             </button>
@@ -179,7 +173,7 @@ const PhotoDatePicker: React.FC<{
                     <button
                       key={key}
                       type="button"
-                      className={`${selected ? 'photo-calendar-day is-selected' : 'photo-calendar-day'} ${styles.dayButton}`}
+                      className={`${selected ? 'photo-calendar-day is-selected' : 'photo-calendar-day'} ${styles.dayButton} ${disabled ? styles.dayButtonDisabled : styles.dayButtonEnabled} ${selected ? styles.dayButtonSelected : styles.dayButtonUnselected}`}
                       disabled={disabled}
                       onClick={() => selectDate(key)}
                       aria-label={formatLocalizedDate(date, locale, { year: 'numeric', month: 'long', day: 'numeric' })}
@@ -191,8 +185,6 @@ const PhotoDatePicker: React.FC<{
                             : '1px solid transparent',
                         borderRadius: 'var(--radius-2)',
                         color: disabled ? 'var(--text-muted)' : inMonth ? 'var(--text-primary)' : 'var(--text-muted)',
-                        cursor: disabled ? 'not-allowed' : 'pointer',
-                        fontWeight: selected ? 'var(--weight-bold)' : 'var(--weight-semibold)',
                       }}
                     >
                       {date.getDate()}
@@ -218,7 +210,7 @@ const PhotoDatePicker: React.FC<{
                       setViewDate((prev) => new Date(prev.getFullYear(), month, 1));
                       setViewMode('days');
                     }}
-                    className={styles.monthButton}
+                    className={`${styles.monthButton} ${selectedMonth ? styles.monthButtonSelected : styles.monthButtonUnselected}`}
                     style={{
                       border: selectedMonth
                         ? '1px solid var(--accent-primary)'
@@ -226,8 +218,6 @@ const PhotoDatePicker: React.FC<{
                           ? '1px solid var(--border-strong)'
                           : '1px solid transparent',
                       borderRadius: 'var(--radius-2)',
-                      background: selectedMonth ? 'var(--accent-soft)' : 'transparent',
-                      fontWeight: selectedMonth ? 'var(--weight-bold)' : 'var(--weight-semibold)',
                     }}
                   >
                     {label}
@@ -250,7 +240,7 @@ const PhotoDatePicker: React.FC<{
                       setViewDate((prev) => new Date(year, prev.getMonth(), 1));
                       setViewMode('months');
                     }}
-                    className={styles.yearButton}
+                    className={`${styles.yearButton} ${selectedYear ? styles.yearButtonSelected : styles.yearButtonUnselected}`}
                     style={{
                       border: selectedYear
                         ? '1px solid var(--accent-primary)'
@@ -258,8 +248,6 @@ const PhotoDatePicker: React.FC<{
                           ? '1px solid var(--border-strong)'
                           : '1px solid transparent',
                       borderRadius: 'var(--radius-2)',
-                      background: selectedYear ? 'var(--accent-soft)' : 'transparent',
-                      fontWeight: selectedYear ? 'var(--weight-bold)' : 'var(--weight-semibold)',
                     }}
                   >
                     {year}
@@ -274,8 +262,7 @@ const PhotoDatePicker: React.FC<{
               type="button"
               onClick={() => selectDate(todayKey)}
               disabled={todayDisabled}
-              className={`ui-secondary-action ${styles.todayButton}`}
-              style={{ opacity: todayDisabled ? 0.45 : 1 }}
+              className={`ui-secondary-action ${styles.todayButton} ${todayDisabled ? styles.todayButtonDisabled : styles.todayButtonEnabled}`}
             >
               {t('photos.calendar.today')}
             </button>

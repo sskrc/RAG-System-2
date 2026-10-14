@@ -171,3 +171,31 @@
   stroke: var(--accent-primary);
   stroke-width: 1.5;
 }
+
+.shellCompact {
+  min-height: 250px;
+}
+
+.shellRegular {
+  min-height: 400px;
+}
+
+.imageStageHidden {
+  display: none;
+}
+
+.planeSliderNarrow {
+  width: 120px;
+}
+
+.planeSliderWide {
+  width: 220px;
+}
+
+.zoomControlsMultiPlane {
+  bottom: 56px;
+}
+
+.zoomControlsSinglePlane {
+  bottom: 40px;
+}

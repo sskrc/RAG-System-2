@@ -138,12 +138,10 @@ const PersonMergeModal: React.FC<{
                           type="button"
                           onClick={() => void onMerge(person)}
                           disabled={busyTargetId !== null}
-                          className={styles.candidateCard}
+                          className={`${styles.candidateCard} ${busy ? styles.candidateCardMerging : styles.candidateCardIdle} ${(busyTargetId !== null) ? styles.candidateCardLocked : styles.candidateCardReady}`}
                           style={{
                             border: busy ? '1px solid var(--info-border)' : '1px solid var(--border-color)',
-                            background: busy ? 'var(--info-soft)' : 'var(--surface-hover)',
                             borderRadius: 'var(--radius-4)',
-                            cursor: busyTargetId !== null ? 'wait' : 'pointer',
                           }}
                           aria-label={accessibleName}
                           title={accessibleName}

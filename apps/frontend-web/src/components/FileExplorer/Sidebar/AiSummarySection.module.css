@@ -83,3 +83,13 @@
   white-space: pre-wrap;
   overflow: hidden;
 }
+
+.statusButtonOpenable {
+  background: var(--surface-hover);
+  cursor: pointer;
+}
+
+.statusButtonInert {
+  background: var(--surface-color);
+  cursor: default;
+}

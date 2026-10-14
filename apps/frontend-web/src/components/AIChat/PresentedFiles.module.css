@@ -137,3 +137,21 @@
   flex-direction: column;
   gap: var(--space-3);
 }
+
+.rowExplorerButtonEnabled {
+  color: var(--accent-primary);
+  cursor: pointer;
+}
+
+.rowExplorerButtonDisabled {
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+.rowPreviewButtonEnabled {
+  cursor: pointer;
+}
+
+.rowPreviewButtonDisabled {
+  cursor: default;
+}

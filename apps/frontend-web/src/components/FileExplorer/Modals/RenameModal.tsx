@@ -67,7 +67,7 @@ const RenameModal: React.FC<RenameModalProps> = ({ isOpen, onClose, onConfirm, i
             <form onSubmit={handleSubmit} className={styles.form}>
             <div className={styles.nameField}>
                 <input
-                    className={`glass-input ${styles.nameInput}`}
+                    className={`glass-input ${styles.nameInput} ${errorState ? styles.nameInputInvalid : ''}`}
                     autoFocus
                     type="text"
                     value={name}
@@ -79,10 +79,6 @@ const RenameModal: React.FC<RenameModalProps> = ({ isOpen, onClose, onConfirm, i
                         if (e.key === 'Escape' && !isSubmitting) onClose();
                     }}
                     aria-invalid={Boolean(errorState)}
-                    style={{
-                        borderColor: errorState ? 'var(--danger-border)' : undefined,
-                        boxShadow: errorState ? '0 0 0 1px var(--danger-soft)' : undefined,
-                    }}
                     onFocus={(e) => {
                         const value = e.currentTarget.value;
                         const lastDot = value.lastIndexOf('.');

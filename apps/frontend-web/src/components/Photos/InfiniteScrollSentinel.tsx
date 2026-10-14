@@ -52,10 +52,7 @@ const InfiniteScrollSentinel: React.FC<{
   return (
     <div
       ref={nodeRef}
-      className={styles.sentinel}
-      style={{
-        padding: loading ? 'var(--space-6) 0' : 0,
-      }}
+      className={`${styles.sentinel} ${loading ? styles.sentinelLoading : styles.sentinelIdle}`}
     >
       {loading && <Loader2 size={18} className="animate-spin" />}
     </div>

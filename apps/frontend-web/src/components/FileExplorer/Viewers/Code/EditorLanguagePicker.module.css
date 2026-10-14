@@ -68,3 +68,13 @@
 .emptyNote {
   font-size: var(--text-2);
 }
+
+.languageRowActive {
+  --row-base: var(--accent-soft);
+  color: var(--accent-on-soft);
+}
+
+.languageRowIdle {
+  --row-base: transparent;
+  color: var(--text-primary);
+}

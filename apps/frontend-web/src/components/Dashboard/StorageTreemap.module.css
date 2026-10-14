@@ -239,3 +239,51 @@
   font-size: var(--text-2);
   font-weight: var(--weight-semibold);
 }
+
+.crumbRowCurrent {
+  --row-base: var(--surface-hover);
+}
+
+.crumbRowAncestor {
+  --row-base: transparent;
+}
+
+.crumbRowHasNext {
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.crumbRowLast {
+  border-bottom: none;
+}
+
+.crumbNameCurrent {
+  font-weight: var(--weight-bold);
+}
+
+.crumbNameAncestor {
+  font-weight: var(--weight-normal);
+}
+
+.rectCaptionDirectory {
+  border-bottom: 1px solid rgba(255,255,255,0.03);
+}
+
+.rectCaptionFile {
+  border-bottom: none;
+}
+
+.rectNameDirectory {
+  font-weight: var(--weight-semibold);
+}
+
+.rectNameFile {
+  font-weight: var(--weight-bold);
+}
+
+.tooltipIconDirectory {
+  color: var(--on-media-warning);
+}
+
+.tooltipIconFile {
+  color: var(--on-media-accent);
+}

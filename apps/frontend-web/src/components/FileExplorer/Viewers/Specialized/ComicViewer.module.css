@@ -81,3 +81,27 @@
   border-radius: var(--radius-1);
   padding: 0 var(--space-2);
 }
+
+.pageImageSpread {
+  max-width: 50%;
+}
+
+.pageImageSingle {
+  max-width: 100%;
+}
+
+.pagePlaceholderSpread {
+  width: 40%;
+}
+
+.pagePlaceholderSingle {
+  width: 60%;
+}
+
+.pageSliderRightToLeft {
+  direction: rtl;
+}
+
+.pageSliderLeftToRight {
+  direction: ltr;
+}

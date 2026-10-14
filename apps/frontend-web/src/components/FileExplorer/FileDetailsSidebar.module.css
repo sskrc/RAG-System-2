@@ -340,3 +340,11 @@
   color: var(--text-muted);
   margin-top: var(--space-2);
 }
+
+.publishedRowFirst {
+  border-top: none;
+}
+
+.publishedRowFollowing {
+  border-top: 1px solid var(--border-color);
+}

@@ -66,3 +66,11 @@
 .filterRow {
   cursor: default;
 }
+
+.shellCompact {
+  min-height: 250px;
+}
+
+.shellRegular {
+  min-height: 400px;
+}

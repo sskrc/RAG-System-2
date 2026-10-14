@@ -28,11 +28,10 @@ interface AiIndexModalProps {
 
 const StatPill: React.FC<{ label: string; value: string; accent?: string }> = ({ label, value, accent }) => (
     <div
-        className={styles.statPill}
+        className={`${styles.statPill} ${accent ? styles.statPillAccented : styles.statPillPlain}`}
         style={{
             borderRadius: 'var(--radius-2)',
             border: `1px solid ${accent || 'var(--border-color)'}`,
-            background: accent ? 'var(--surface-hover)' : 'var(--surface-color)',
         }}
     >
         <span className={styles.statLabel}>
@@ -186,7 +185,7 @@ const UnitDetailsCard: React.FC<{ unit: AiIndexUnit; index: number }> = ({ unit,
                     className={styles.detailsToggleLabel}
                 >
                     {expanded ? (t('sidebar.aiIndexHideDetails') || 'Hide details') : (t('sidebar.aiIndexShowDetails') || 'Show details')}
-                    <ChevronDown size={12} className={styles.detailsChevron} style={{ transform: expanded ? 'rotate(180deg)' : 'rotate(0deg)' }} />
+                    <ChevronDown size={12} className={`${styles.detailsChevron} ${expanded ? styles.detailsChevronExpanded : styles.detailsChevronCollapsed}`} />
                 </div>
             </button>
 

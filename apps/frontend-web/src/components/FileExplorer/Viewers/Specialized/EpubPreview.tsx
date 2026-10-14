@@ -687,7 +687,7 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
             )}
 
             <div className={styles.readerColumn}>
-                <div className="vw-bar" style={{ padding: compact ? '0 var(--space-4)' : '0 var(--space-6)' }}>
+                <div className={`vw-bar ${compact ? styles.barCompact : styles.barFull}`}>
                     <div className={styles.chapterHeader}>
                         {!compact && (
                             <button
@@ -699,7 +699,7 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
                             </button>
                         )}
                         <div className={styles.chapterHeading}>
-                            <div className={`ui-text-ellipsis ${styles.chapterTitle}`} style={{ fontSize: compact ? 'var(--text-2)' : 'var(--text-3)' }}>
+                            <div className={`ui-text-ellipsis ${styles.chapterTitle} ${compact ? styles.chapterTitleCompact : styles.chapterTitleFull}`}>
                                 {activeChapter?.label || book.title || filename}
                             </div>
                             {!compact && (
@@ -717,8 +717,7 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
                         <button
                             onClick={() => goToChapter(chapterIndex - 1)}
                             disabled={!canGoPrev}
-                            className="ui-icon-button ui-icon-button--framed"
-                            style={{ cursor: canGoPrev ? 'pointer' : 'default', opacity: canGoPrev ? 1 : 0.4 }}
+                            className={`ui-icon-button ui-icon-button--framed ${canGoPrev ? styles.chapterNavButtonEnabled : styles.chapterNavButtonDisabled}`}
                             title={t('preview.epub.previous')}
                         >
                             <ChevronLeft size={18} />
@@ -726,8 +725,7 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
                         <button
                             onClick={() => goToChapter(chapterIndex + 1)}
                             disabled={!canGoNext}
-                            className="ui-icon-button ui-icon-button--framed"
-                            style={{ cursor: canGoNext ? 'pointer' : 'default', opacity: canGoNext ? 1 : 0.4 }}
+                            className={`ui-icon-button ui-icon-button--framed ${canGoNext ? styles.chapterNavButtonEnabled : styles.chapterNavButtonDisabled}`}
                             title={t('preview.epub.next')}
                         >
                             <ChevronRight size={18} />

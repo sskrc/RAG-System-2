@@ -514,3 +514,73 @@
   z-index: 7;
   box-shadow: var(--shadow-md);
 }
+
+.diagramCanvasHovering {
+  cursor: pointer;
+}
+
+.diagramCanvasIdle {
+  cursor: grab;
+}
+
+.modelStatsWithPlayback {
+  bottom: 56px;
+}
+
+.modelStatsNoPlayback {
+  bottom: 12px;
+}
+
+.panZoomHintWithPlayback {
+  bottom: 56px;
+}
+
+.panZoomHintNoPlayback {
+  bottom: 12px;
+}
+
+.zoomControlsMultiView {
+  top: 48px;
+}
+
+.zoomControlsSingleView {
+  top: 12px;
+}
+
+.legendItemHidden {
+  opacity: 0.4;
+}
+
+.legendItemShown {
+  opacity: 1;
+}
+
+.timeRowAtCursor {
+  background: var(--warning-soft);
+}
+
+.shellCompact {
+  min-height: 250px;
+}
+
+.shellFull {
+  min-height: 400px;
+}
+
+.fitButtonAvailable {
+  opacity: 1;
+  cursor: pointer;
+}
+
+.fitButtonUnavailable {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.diagramLayerActive {
+  visibility: visible;
+}
+
+.diagramLayerInactive {
+  visibility: hidden;
+}

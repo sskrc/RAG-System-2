@@ -82,7 +82,7 @@ const ScoreView: React.FC<ScoreViewProps> = ({ xmlContent, currentTick, ppq }) =
         // white, which also keeps the loading and error lines legible on it.
         <div data-theme="light" className={styles.scorePage}>
             {!isLoaded && (
-                <div className={styles.loadStatus} style={{ color: error ? 'var(--danger)' : 'var(--text-muted)' }}>
+                <div className={`${styles.loadStatus} ${error ? styles.loadStatusFailed : styles.loadStatusLoading}`}>
                     {error ? `楽譜を表示できませんでした: ${error}` : '楽譜を読み込み中...'}
                 </div>
             )}

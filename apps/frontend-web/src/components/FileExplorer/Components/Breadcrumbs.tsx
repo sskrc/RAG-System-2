@@ -77,12 +77,7 @@ const Breadcrumbs: React.FC<BreadcrumbsProps> = ({ pathStack, onNavigate, onDrop
                         onDragOver={(e) => handleDragOver(e, p)}
                         onDragLeave={handleDragLeave}
                         onDrop={(e) => handleDrop(e, p)}
-                        className={`ui-text-ellipsis explorer-crumb ${styles.crumb}`}
-                        style={{
-                            color: i === pathStack.length - 1 ? 'var(--text-secondary)' : 'var(--text-muted)',
-                            background: (dragOverIno === p.id || touchDropTargetIno === p.id) ? 'var(--accent-soft)' : 'transparent',
-                            outline: (dragOverIno === p.id || touchDropTargetIno === p.id) ? '1px dashed var(--accent-primary)' : 'none',
-                        }}
+                        className={`ui-text-ellipsis explorer-crumb ${styles.crumb} ${(i === pathStack.length - 1) ? styles.crumbCurrent : styles.crumbAncestor} ${((dragOverIno === p.id || touchDropTargetIno === p.id)) ? styles.crumbDropTarget : styles.crumbDropIdle}`}
                     >
                         {p.name === 'Root' ? t('explorer.root') : p.name}
                     </span>

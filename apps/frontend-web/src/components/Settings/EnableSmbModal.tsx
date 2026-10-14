@@ -99,9 +99,8 @@ const EnableSmbModal: React.FC<EnableSmbModalProps> = ({ isOpen, onClose, userna
                     </button>
                     <button
                         type="submit"
-                        className={`ui-primary-action ${styles.submitButton}`}
+                        className={`ui-primary-action ${styles.submitButton} ${(!password || submitting) ? styles.submitButtonDisabled : styles.submitButtonEnabled}`}
                         disabled={!password || submitting}
-                        style={{ opacity: !password || submitting ? 0.6 : 1 }}
                     >
                         {submitting && <Loader2 size={16} className="animate-spin" />}
                         {t('settings.smb.enable_confirm')}

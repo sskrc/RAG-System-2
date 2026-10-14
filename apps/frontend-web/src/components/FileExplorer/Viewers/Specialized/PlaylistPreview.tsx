@@ -395,7 +395,7 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
             // `--text-primary` on the ground and `--text-muted` on the caption
             // is the same split in tokens.
             <div className={`vw-ground vw-scroll ${styles.hlsPane}`}>
-                <div className={styles.content} style={{ padding: compact ? 'var(--space-5)' : 'var(--space-8)' }}>
+                <div className={`${styles.content} ${compact ? styles.contentCompact : styles.contentRegular}`}>
                     <div className={styles.header}>
                         <ListMusic size={18} />
                         <span className={`ui-text-ellipsis ${styles.title}`}>{filename}</span>
@@ -419,7 +419,7 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
     return (
         <div className="vw-shell">
             <div className={`vw-scroll ${styles.trackScroll}`}>
-                <div className={styles.content} style={{ padding: compact ? 'var(--space-5)' : 'var(--space-8)' }}>
+                <div className={`${styles.content} ${compact ? styles.contentCompact : styles.contentRegular}`}>
                     <div className={styles.header}>
                         <ListMusic size={18} />
                         <span className={`ui-text-ellipsis ${styles.title}`}>
@@ -446,19 +446,14 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
                                 <div
                                     key={index}
                                     onClick={() => playable && togglePlayback(index)}
-                                    className={`ui-state-row${playable ? '' : ' is-inert'} ${styles.trackRow}`}
-                                    style={{
-                                        borderTop: index > 0 ? '1px solid var(--border-hairline)' : 'none',
-                                        cursor: playable ? 'pointer' : 'default',
-                                        '--row-base': isActive ? 'var(--surface-active)' : 'transparent',
-                                    }}
+                                    className={`ui-state-row${playable ? '' : ' is-inert'} ${styles.trackRow} ${(index > 0) ? styles.trackRowFollowing : styles.trackRowFirst} ${playable ? styles.trackRowPlayable : styles.trackRowUnplayable} ${isActive ? styles.trackRowActive : styles.trackRowInactive}`}
 
                                 >
-                                    <div className={styles.trackIcon} style={{ color: playable ? 'var(--accent-primary)' : 'var(--text-muted)' }}>
+                                    <div className={`${styles.trackIcon} ${playable ? styles.trackIconPlayable : styles.trackIconUnplayable}`}>
                                         {isActive && playing ? <Pause size={16} /> : (playable ? <Play size={16} /> : <Music size={14} />)}
                                     </div>
                                     <div className={styles.trackText}>
-                                        <div className={`ui-text-ellipsis ${styles.trackTitle}`} style={{ color: isActive ? 'var(--accent-primary)' : 'var(--text-primary)' }}>
+                                        <div className={`ui-text-ellipsis ${styles.trackTitle} ${isActive ? styles.trackTitleActive : styles.trackTitleInactive}`}>
                                             {entry.title}
                                         </div>
                                         <div className={`ui-text-ellipsis ${styles.trackMeta}`}>

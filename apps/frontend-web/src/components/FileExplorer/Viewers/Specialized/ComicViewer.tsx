@@ -258,15 +258,14 @@ const ComicViewer: React.FC<ComicViewerProps> = ({ fileUuid, filename, shareToke
                                         key={i}
                                         src={pageUrls[i]}
                                         alt={`page ${i + 1}`}
-                                        className={styles.pageImage}
-                                        style={{ maxWidth: pagesPerView === 2 ? '50%' : '100%' }}
+                                        className={`${styles.pageImage} ${(pagesPerView === 2) ? styles.pageImageSpread : styles.pageImageSingle}`}
                                         draggable={false}
                                     />
                                 ) : (
                                     // On the stage, so on-media ink: `--text-muted`
                                     // inverts to near-black in the light theme, over a
                                     // ground that stays black either way.
-                                    <div key={i} className={styles.pagePlaceholder} style={{ width: pagesPerView === 2 ? '40%' : '60%' }}>
+                                    <div key={i} className={`${styles.pagePlaceholder} ${(pagesPerView === 2) ? styles.pagePlaceholderSpread : styles.pagePlaceholderSingle}`}>
                                         <Loader2 size={24} className="animate-spin" />
                                     </div>
                                 )
@@ -288,8 +287,7 @@ const ComicViewer: React.FC<ComicViewerProps> = ({ fileUuid, filename, shareToke
                                     max={Math.max(pages.length - 1, 0)}
                                     value={pageIndex}
                                     onChange={e => setPageIndex(clampIndex(Number(e.target.value)))}
-                                    className={styles.pageSlider}
-                                    style={{ direction: rightToLeft ? 'rtl' : 'ltr' }}
+                                    className={`${styles.pageSlider} ${rightToLeft ? styles.pageSliderRightToLeft : styles.pageSliderLeftToRight}`}
                                 />
                                 <button onClick={rightToLeft ? goBack : goForward} className="vw-media-btn">
                                     <ChevronRight size={18} />

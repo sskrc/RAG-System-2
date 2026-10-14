@@ -562,3 +562,95 @@
   border-radius: var(--radius-4);
   font-weight: var(--weight-bold);
 }
+
+.toggleRowDescribed {
+  align-items: flex-start;
+}
+
+.toggleRowPlain {
+  align-items: center;
+}
+
+.toggleRowDisabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.toggleRowEnabled {
+  cursor: pointer;
+  opacity: 1;
+}
+
+.toggleSwitchDescribed {
+  margin-top: var(--space-1);
+}
+
+.toggleSwitchPlain {
+  margin-top: 0;
+}
+
+.faviconButtonUploading {
+  cursor: wait;
+  opacity: 0.7;
+}
+
+.faviconButtonIdle {
+  cursor: pointer;
+  opacity: 1;
+}
+
+.backendTypeButtonObjectSelected {
+  background: var(--info-soft);
+  color: var(--info);
+}
+
+.backendTypeButtonUnselected {
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.backendTypeButtonFsSelected {
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.backendTypeButtonGdriveSelected {
+  background: var(--accent-secondary-soft);
+  color: var(--accent-secondary);
+}
+
+.authorizeGoogleButtonBusy {
+  cursor: wait;
+  opacity: 0.7;
+}
+
+.authorizeGoogleButtonIdle {
+  cursor: pointer;
+  opacity: 1;
+}
+
+.oauthStatusAuthorized {
+  color: var(--success);
+}
+
+.oauthStatusUnauthorized {
+  color: var(--text-muted);
+}
+
+.submitRowBootstrap {
+  justify-content: center;
+}
+
+.submitRowRuntime {
+  justify-content: flex-end;
+}
+
+.submitButtonBootstrap {
+  padding: var(--space-6) var(--space-12);
+  font-size: var(--text-5);
+}
+
+.submitButtonRuntime {
+  padding: var(--space-5) var(--space-8);
+  font-size: var(--text-4);
+}

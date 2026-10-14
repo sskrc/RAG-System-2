@@ -20,3 +20,11 @@
 .scoreMount {
   width: 100%;
 }
+
+.loadStatusFailed {
+  color: var(--danger);
+}
+
+.loadStatusLoading {
+  color: var(--text-muted);
+}

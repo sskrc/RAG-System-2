@@ -17,3 +17,11 @@
   padding: var(--space-7);
   overflow-y: auto;
 }
+
+.nodeRowExpandable {
+  cursor: pointer;
+}
+
+.nodeRowLeaf {
+  cursor: default;
+}

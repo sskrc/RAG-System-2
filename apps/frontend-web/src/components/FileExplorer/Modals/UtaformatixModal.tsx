@@ -46,18 +46,11 @@ const SectionToggle = React.memo(({ title, checked, onChange, children, warning 
 }) => (
     <div className={styles.sectionToggle}>
         <div
-            className={styles.sectionToggleHeader}
-            style={{
-                background: checked ? 'var(--accent-soft)' : 'transparent'
-            }}
+            className={`${styles.sectionToggleHeader} ${checked ? styles.sectionToggleHeaderOn : styles.sectionToggleHeaderOff}`}
             onClick={() => onChange(!checked)}
         >
-            <div className={styles.switchTrack} style={{
-                background: checked ? 'var(--accent-solid)' : 'var(--surface-active)'
-            }}>
-                <div className={styles.switchKnob} style={{
-                    left: checked ? '18px' : '2px'
-                }} />
+            <div className={`${styles.switchTrack} ${checked ? styles.switchTrackOn : styles.switchTrackOff}`}>
+                <div className={`${styles.switchKnob} ${checked ? styles.switchKnobOn : styles.switchKnobOff}`} />
             </div>
             <span className={styles.sectionToggleTitle}>{title}</span>
             {warning && <AlertTriangle size={16} color="var(--warning)" className={styles.sectionWarningIcon} />}
@@ -291,11 +284,10 @@ const UtaformatixModal: React.FC<UtaformatixModalProps> = ({ isOpen, onClose, fi
                                             <div
                                                 key={fmt.value}
                                                 onClick={() => setTargetFormat(fmt.value)}
-                                                className={styles.formatCard}
+                                                className={`${styles.formatCard} ${(targetFormat === fmt.value) ? styles.formatCardSelected : styles.formatCardIdle}`}
                                                 style={{
-                                                    background: targetFormat === fmt.value ? 'var(--accent-soft)' : 'var(--surface-color)',
                                                     border: targetFormat === fmt.value ? '1px solid var(--accent-primary)' : '1px solid var(--border-color)',
-                                                    borderRadius: 'var(--radius-3)'
+                                                    borderRadius: 'var(--radius-3)',
                                                 }}
                                             >
                                                 <div className={styles.formatIcon}>

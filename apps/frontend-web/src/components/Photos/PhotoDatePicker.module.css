@@ -137,3 +137,63 @@
   padding: var(--space-3) var(--space-4);
   font-size: var(--text-2);
 }
+
+.triggerFilled {
+  color: var(--text-primary);
+}
+
+.triggerEmpty {
+  color: var(--text-muted);
+}
+
+.zoomOutButtonDisabled {
+  cursor: default;
+}
+
+.zoomOutButtonEnabled {
+  cursor: pointer;
+}
+
+.dayButtonDisabled {
+  cursor: not-allowed;
+}
+
+.dayButtonEnabled {
+  cursor: pointer;
+}
+
+.dayButtonSelected {
+  font-weight: var(--weight-bold);
+}
+
+.dayButtonUnselected {
+  font-weight: var(--weight-semibold);
+}
+
+.monthButtonSelected {
+  background: var(--accent-soft);
+  font-weight: var(--weight-bold);
+}
+
+.monthButtonUnselected {
+  background: transparent;
+  font-weight: var(--weight-semibold);
+}
+
+.yearButtonSelected {
+  background: var(--accent-soft);
+  font-weight: var(--weight-bold);
+}
+
+.yearButtonUnselected {
+  background: transparent;
+  font-weight: var(--weight-semibold);
+}
+
+.todayButtonDisabled {
+  opacity: 0.45;
+}
+
+.todayButtonEnabled {
+  opacity: 1;
+}

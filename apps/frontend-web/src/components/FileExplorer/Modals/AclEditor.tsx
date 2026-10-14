@@ -221,10 +221,9 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
                             </div>
                             <div className={styles.permissionList}>
                                 {ALL_PERMISSIONS.map(perm => (
-                                    <label key={perm} className={styles.permissionToggle} style={{
-                                        background: entry.permissions.includes(perm) ? 'var(--accent-soft)' : 'transparent',
+                                    <label key={perm} className={`${styles.permissionToggle} ${entry.permissions.includes(perm) ? styles.permissionToggleChecked : styles.permissionToggleUnchecked}`} style={{
                                         borderRadius: 'var(--radius-1)',
-                                        border: entry.permissions.includes(perm) ? '1px solid var(--accent-border)' : '1px solid var(--border-color)'
+                                        border: entry.permissions.includes(perm) ? '1px solid var(--accent-border)' : '1px solid var(--border-color)',
                                     }}>
                                         <input
                                             type="checkbox"
@@ -274,10 +273,7 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
                     <button
                         onClick={handleSave}
                         disabled={loading}
-                        className={styles.saveButton}
-                        style={{
-                            cursor: loading ? 'not-allowed' : 'pointer'
-                        }}
+                        className={`${styles.saveButton} ${loading ? styles.saveButtonBusy : styles.saveButtonIdle}`}
                     >
                         {loading ? t('common.processing') : <><Save size={18} /> {t('acl.saveChanges')}</>}
                     </button>

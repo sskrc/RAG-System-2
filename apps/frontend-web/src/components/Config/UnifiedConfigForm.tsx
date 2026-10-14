@@ -68,15 +68,12 @@ const ToggleRow: React.FC<{
 }> = ({ name, checked, onChange, label, description, disabled = false, indent = 0 }) => {
   return (
     <label
-      className={styles.toggleRow}
+      className={`${styles.toggleRow} ${description ? styles.toggleRowDescribed : styles.toggleRowPlain} ${disabled ? styles.toggleRowDisabled : styles.toggleRowEnabled}`}
       style={{
-        alignItems: description ? 'flex-start' : 'center',
-        cursor: disabled ? 'not-allowed' : 'pointer',
-        opacity: disabled ? 0.55 : 1,
         paddingLeft: indent,
       }}
     >
-      <div className="switch" style={{ marginTop: description ? 'var(--space-1)' : 0 }}>
+      <div className={`switch ${description ? styles.toggleSwitchDescribed : styles.toggleSwitchPlain}`}>
         <input type="checkbox" name={name} checked={checked} onChange={onChange} disabled={disabled} />
         <span className="slider round"></span>
       </div>
@@ -375,11 +372,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
               type="button"
               onClick={() => faviconInputRef.current?.click()}
               disabled={faviconUploading}
-              className={`glass-input ${styles.faviconButton}`}
-              style={{
-                cursor: faviconUploading ? 'wait' : 'pointer',
-                opacity: faviconUploading ? 0.7 : 1,
-              }}
+              className={`glass-input ${styles.faviconButton} ${faviconUploading ? styles.faviconButtonUploading : styles.faviconButtonIdle}`}
             >
               {t('setup.fields.faviconButton')}
             </button>
@@ -458,9 +451,9 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                   </div>
                 </div>
                 <div className={`config-backend-actions config-backend-types ${styles.backendActions}`}>
-                  <button type="button" onClick={() => handleBackendTypeChange(index, 'object')} className={styles.backendTypeButton} style={{ background: backend.backend_type === 'object' ? 'var(--info-soft)' : 'transparent', color: backend.backend_type === 'object' ? 'var(--info)' : 'var(--text-muted)' }}>{t('setup.backend.typeObject')}</button>
-                  <button type="button" onClick={() => handleBackendTypeChange(index, 'fs')} className={styles.backendTypeButton} style={{ background: backend.backend_type === 'fs' ? 'var(--success-soft)' : 'transparent', color: backend.backend_type === 'fs' ? 'var(--success)' : 'var(--text-muted)' }}>{t('setup.backend.typeFileSystem')}</button>
-                  <button type="button" onClick={() => handleBackendTypeChange(index, 'gdrive')} className={styles.backendTypeButton} style={{ background: backend.backend_type === 'gdrive' ? 'var(--accent-secondary-soft)' : 'transparent', color: backend.backend_type === 'gdrive' ? 'var(--accent-secondary)' : 'var(--text-muted)' }}>{t('setup.backend.typeGoogleDrive')}</button>
+                  <button type="button" onClick={() => handleBackendTypeChange(index, 'object')} className={`${styles.backendTypeButton} ${(backend.backend_type === 'object') ? styles.backendTypeButtonObjectSelected : styles.backendTypeButtonUnselected}`}>{t('setup.backend.typeObject')}</button>
+                  <button type="button" onClick={() => handleBackendTypeChange(index, 'fs')} className={`${styles.backendTypeButton} ${(backend.backend_type === 'fs') ? styles.backendTypeButtonFsSelected : styles.backendTypeButtonUnselected}`}>{t('setup.backend.typeFileSystem')}</button>
+                  <button type="button" onClick={() => handleBackendTypeChange(index, 'gdrive')} className={`${styles.backendTypeButton} ${(backend.backend_type === 'gdrive') ? styles.backendTypeButtonGdriveSelected : styles.backendTypeButtonUnselected}`}>{t('setup.backend.typeGoogleDrive')}</button>
                   <button type="button" onClick={() => removeBackend(index)} className={styles.removeBackendButton}><Trash2 size={18} /></button>
                 </div>
               </div>
@@ -489,14 +482,10 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                     <div>
                       <div className={`config-token-row ${styles.refreshTokenHeader}`}>
                         <label className="ui-field-label ui-field-label--sub">{t('setup.backend.refreshToken')}</label>
-                        <button className={`config-token-button ${styles.authorizeGoogleButton}`}
+                        <button className={`config-token-button ${styles.authorizeGoogleButton} ${(googleOAuthBusyIndex === index) ? styles.authorizeGoogleButtonBusy : styles.authorizeGoogleButtonIdle}`}
                           type="button"
                           onClick={() => authorizeGoogleDrive(index)}
                           disabled={googleOAuthBusyIndex === index}
-                          style={{
-                            cursor: googleOAuthBusyIndex === index ? 'wait' : 'pointer',
-                            opacity: googleOAuthBusyIndex === index ? 0.7 : 1,
-                          }}
                         >
                           <ExternalLink size={13} />
                           {googleOAuthBusyIndex === index ? String(t('setup.backend.authorizingGoogleDrive')) : String(t('setup.backend.authorizeGoogleDrive'))}
@@ -504,7 +493,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                       </div>
                       <input type="password" value={backend.google_refresh_token || ''} onChange={(e) => handleBackendChange(index, 'google_refresh_token', e.target.value)} className="glass-input" placeholder={t('setup.placeholders.oauthRefreshToken')} />
                       {googleOAuthStatus[index] && (
-                        <div className={styles.oauthStatus} style={{ color: backend.google_refresh_token ? 'var(--success)' : 'var(--text-muted)' }}>
+                        <div className={`${styles.oauthStatus} ${backend.google_refresh_token ? styles.oauthStatusAuthorized : styles.oauthStatusUnauthorized}`}>
                           {googleOAuthStatus[index]}
                         </div>
                       )}
@@ -1190,8 +1179,8 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
         )}
       </div>
 
-      <div className={styles.submitRow} style={{ justifyContent: mode === 'bootstrap' ? 'center' : 'flex-end' }}>
-        <button type="submit" disabled={saving} className={`${mode === 'bootstrap' ? 'ui-primary-action' : 'ui-primary-action config-submit'} ${styles.submitButton}`} style={{ padding: mode === 'bootstrap' ? 'var(--space-6) var(--space-12)' : 'var(--space-5) var(--space-8)', fontSize: mode === 'bootstrap' ? 'var(--text-5)' : 'var(--text-4)' }}>
+      <div className={`${styles.submitRow} ${(mode === 'bootstrap') ? styles.submitRowBootstrap : styles.submitRowRuntime}`}>
+        <button type="submit" disabled={saving} className={`${mode === 'bootstrap' ? 'ui-primary-action' : 'ui-primary-action config-submit'} ${styles.submitButton} ${(mode === 'bootstrap') ? styles.submitButtonBootstrap : styles.submitButtonRuntime}`}>
           <Save size={mode === 'bootstrap' ? 26 : 18} />
           {submitLabel}
         </button>

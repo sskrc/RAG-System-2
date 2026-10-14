@@ -170,15 +170,7 @@ export const XpmPreview: React.FC<XpmPreviewProps> = ({ fileUuid, shareToken }) 
         <div className="vw-shell">
             <div
                 ref={containerRef}
-                className={`vw-stage vw-stage--grab${whiteBg ? '' : ' vw-stage--checker'}`}
-                style={{
-                    // CONTENT, not chrome: the white toggle is a judging surface
-                    // for the artwork (an icon drawn for a light desktop), so it
-                    // stays white in the light theme too rather than following
-                    // --bg-elevated. Off, the checker class shows the alpha
-                    // instead.
-                    background: whiteBg ? '#ffffff' : undefined
-                }}
+                className={`vw-stage vw-stage--grab${whiteBg ? '' : ' vw-stage--checker'} ${whiteBg ? styles.stageWhiteBackdrop : ''}`}
                 onMouseDown={handleMouseDown}
                 onMouseMove={handleMouseMove}
                 onMouseUp={handleMouseUp}

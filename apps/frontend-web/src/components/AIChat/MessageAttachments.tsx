@@ -22,7 +22,7 @@ const MessageAttachments: React.FC<MessageAttachmentsProps> = ({ items, compact 
     const { t } = useTranslation();
     if (items.length === 0) return null;
     return (
-        <div className={styles.attachmentList} style={{ marginBottom: compact ? 0 : 'var(--space-5)' }}>
+        <div className={`${styles.attachmentList} ${compact ? styles.attachmentListCompact : styles.attachmentListRegular}`}>
             {items.map((attachment) => {
                 const mediaKind = mediaKindOfAttachment(attachment);
                 if (mediaKind) {
@@ -53,10 +53,7 @@ const MessageAttachments: React.FC<MessageAttachmentsProps> = ({ items, compact 
                     return (
                         <div
                             key={attachment.id}
-                            className={styles.imageCard}
-                            style={{
-                                width: compact ? '104px' : 'min(360px, 100%)',
-                            }}
+                            className={`${styles.imageCard} ${compact ? styles.imageCardCompact : styles.imageCardRegular}`}
                         >
                             {previewSource && !compact ? (
                                 // In the message, a tap opens the picture full
@@ -75,10 +72,7 @@ const MessageAttachments: React.FC<MessageAttachmentsProps> = ({ items, compact 
                                 />
                             ) : (
                                 <div
-                                    className={styles.imagePlaceholder}
-                                    style={{
-                                        height: compact ? '104px' : '180px',
-                                    }}
+                                    className={`${styles.imagePlaceholder} ${compact ? styles.imagePlaceholderCompact : styles.imagePlaceholderRegular}`}
                                 >
                                     <ImageIcon size={20} />
                                     <span className={styles.imagePlaceholderName}>

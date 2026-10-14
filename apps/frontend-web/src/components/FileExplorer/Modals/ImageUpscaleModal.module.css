@@ -262,3 +262,27 @@
 .actionButton {
   padding: var(--space-4) var(--space-6);
 }
+
+.scaleChipSelected {
+  background: var(--surface-active);
+}
+
+.scaleChipUnselected {
+  background: var(--surface-hover);
+}
+
+.selectionRadioSelected {
+  box-shadow: inset 0 0 0 3px var(--accent-primary);
+}
+
+.selectionRadioUnselected {
+  box-shadow: none;
+}
+
+.actionButtonEnabled {
+  opacity: 1;
+}
+
+.actionButtonDisabled {
+  opacity: 0.6;
+}

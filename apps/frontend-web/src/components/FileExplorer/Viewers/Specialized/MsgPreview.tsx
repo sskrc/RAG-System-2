@@ -145,8 +145,8 @@ const MsgPreview: React.FC<MsgPreviewProps> = ({ fileUuid, shareToken, compact =
                 stacked block (subject, four header fields, the attachment row).
                 It borrows the bar's own ground token so it still reads as lifted
                 off the canvas in either theme. */}
-            <div className={styles.messageHeader} style={{ padding: compact ? 'var(--space-5)' : 'var(--space-6) var(--space-8)' }}>
-                <h2 className={styles.subject} style={{ fontSize: compact ? 'var(--text-4)' : 'var(--text-5)' }}>
+            <div className={`${styles.messageHeader} ${compact ? styles.messageHeaderCompact : styles.messageHeaderRegular}`}>
+                <h2 className={`${styles.subject} ${compact ? styles.subjectCompact : styles.subjectRegular}`}>
                     <Mail size={compact ? 15 : 18} className={styles.subjectIcon} />
                     {msg.subject || t('preview.email.noSubject')}
                 </h2>
@@ -171,10 +171,9 @@ const MsgPreview: React.FC<MsgPreviewProps> = ({ fileUuid, shareToken, compact =
                                footer, and `:disabled` does not reach an <a>. */
                             <a
                                 key={index}
-                                className={`ui-secondary-action ${styles.attachmentChip}`}
+                                className={`ui-secondary-action ${styles.attachmentChip} ${attachment.url ? styles.attachmentChipAvailable : styles.attachmentChipUnavailable}`}
                                 href={attachment.url || undefined}
                                 download={attachment.name}
-                                style={{ opacity: attachment.url ? 1 : 0.5 }}
                             >
                                 <Paperclip size={12} />
                                 {attachment.name}

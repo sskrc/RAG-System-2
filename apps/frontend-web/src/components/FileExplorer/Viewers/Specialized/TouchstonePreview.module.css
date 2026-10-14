@@ -96,3 +96,19 @@
   font-size: var(--text-2);
   color: var(--text-secondary);
 }
+
+.shellCompact {
+  min-height: 250px;
+}
+
+.shellRegular {
+  min-height: 400px;
+}
+
+.plotStageInactive {
+  display: none;
+}
+
+.paramGridButtonDense {
+  font-size: var(--text-1);
+}

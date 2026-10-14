@@ -247,3 +247,7 @@
 .convTopNote {
   padding: var(--space-3) 0 0;
 }
+
+.filterInputInvalid {
+  border-color: var(--danger);
+}

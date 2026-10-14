@@ -2332,10 +2332,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                         type="button"
                         onClick={() => setGuideOpen((value) => !value)}
                         aria-expanded={guideOpen}
-                        className={styles.guideButton}
-                        style={{
-                            background: guideOpen ? 'var(--accent-soft)' : 'var(--surface-color)',
-                        }}
+                        className={`${styles.guideButton} ${guideOpen ? styles.guideButtonOpen : styles.guideButtonClosed}`}
                         >
                         <Info size={14} />
                         {t('chat.capabilities.button')}
@@ -2397,9 +2394,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                 flexDirection: msg.role === 'assistant' ? 'row' : 'row-reverse'
                             }}
                         >
-                            <div className={`chat-avatar ${styles.messageAvatar}`} style={{
-                                background: msg.role === 'assistant' ? 'var(--surface-color)' : 'var(--accent-primary)'
-                            }}>
+                            <div className={`chat-avatar ${styles.messageAvatar} ${(msg.role === 'assistant') ? styles.messageAvatarAssistant : styles.messageAvatarUser}`}>
                                 {msg.role === 'assistant' ? (
                                     msg.isStreaming ? (
                                         <Loader2 size={16} className="animate-spin" />
@@ -2410,16 +2405,10 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                     <User size={isMobile ? 14 : 16} />
                                 )}
                             </div>
-                            <div className={`chat-bubble-wrap ${styles.bubbleColumn}`}
-                                style={{
-                                    alignItems: msg.role === 'user' ? 'flex-end' : 'flex-start',
-                                }}
+                            <div className={`chat-bubble-wrap ${styles.bubbleColumn} ${(msg.role === 'user') ? styles.bubbleColumnUser : styles.bubbleColumnAssistant}`}
                             >
                                 <div
-                                    className={`markdown-content chat-bubble ${styles.messageBubble}`}
-                                    style={{
-                                        background: msg.role === 'assistant' ? 'var(--surface-color)' : 'var(--accent-soft)',
-                                    }}
+                                    className={`markdown-content chat-bubble ${styles.messageBubble} ${(msg.role === 'assistant') ? styles.messageBubbleAssistant : styles.messageBubbleUser}`}
                                 >
                                     {attachmentsToShow(msg) && <MessageAttachments items={attachmentsToShow(msg)!} />}
                                     {!msg.attachments && msg.image && (

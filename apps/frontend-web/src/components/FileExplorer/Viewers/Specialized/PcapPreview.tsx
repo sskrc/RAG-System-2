@@ -472,7 +472,7 @@ const PcapView: React.FC<ViewProps> = ({ session, headOnly, filename, compact })
         <div className={`${narrow ? 'vw-bar vw-bar--wrap' : 'vw-bar'} ${styles.filterBar}`}>
             <Filter size={14} className={styles.filterIcon} />
             <input
-                className={`vw-field ${styles.filterInput}`}
+                className={`vw-field ${styles.filterInput} ${filterError ? styles.filterInputInvalid : ''}`}
                 value={filterText}
                 spellCheck={false}
                 placeholder={t('preview.pcap.filterPlaceholder')}
@@ -480,7 +480,6 @@ const PcapView: React.FC<ViewProps> = ({ session, headOnly, filename, compact })
                 aria-invalid={filterError !== null}
                 onChange={e => { setFilterText(e.target.value); if (filterError) setFilterError(null); }}
                 onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); applyFilter(); } else if (e.key === 'Escape' && filterText) { e.stopPropagation(); clearFilter(); } }}
-                style={{ borderColor: filterError ? 'var(--danger)' : undefined }}
             />
             <div className={`vw-bar-actions ${styles.filterActions}`}>
                 <button className="ui-tab-btn" onClick={applyFilter}>{t('preview.pcap.filterApply')}</button>

@@ -736,11 +736,7 @@ const SharedView: React.FC = () => {
                         <button
                             type="submit"
                             disabled={verifying}
-                            className={styles.unlockButton}
-                            style={{
-                                cursor: verifying ? 'default' : 'pointer',
-                                opacity: verifying ? 0.8 : 1
-                            }}
+                            className={`${styles.unlockButton} ${verifying ? styles.unlockButtonVerifying : styles.unlockButtonIdle}`}
                         >
                             {verifying ? text.verifying : text.unlock}
                         </button>
@@ -805,7 +801,7 @@ const SharedView: React.FC = () => {
                         {sharedPages.map((page, index) => {
                             const isActive = activePage === index;
                             return (
-                                <button className={`shared-tab ${styles.pageTab}`}
+                                <button className={`shared-tab ${styles.pageTab} ${isActive ? styles.pageTabActive : styles.pageTabInactive}`}
                                     key={page.key}
                                     onClick={() => navigateToPage(index)}
                                     aria-selected={isActive}
@@ -815,8 +811,6 @@ const SharedView: React.FC = () => {
                                         borderBottom: `2px solid ${isActive ? 'var(--accent-primary)' : 'transparent'}`,
                                         borderTopLeftRadius: 'var(--radius-3)',
                                         borderTopRightRadius: 'var(--radius-3)',
-                                        background: isActive ? 'var(--accent-soft)' : 'transparent',
-                                        color: isActive ? 'var(--text-primary)' : 'var(--text-muted)'
                                     }}
                                 >
                                     {page.label}
@@ -927,13 +921,8 @@ const SharedView: React.FC = () => {
                                         <button
                                             onClick={() => void handleDownloadSelected()}
                                             disabled={selectedFiles.length === 0}
-                                            className={`glass ${styles.selectionAction}`}
+                                            className={`glass ${styles.selectionAction} ${(selectedFiles.length > 0) ? styles.selectionActionAvailable : styles.selectionActionUnavailable}`}
                                             title={ui.actions.downloadSelected}
-                                            style={{
-                                                color: selectedFiles.length > 0 ? 'var(--text-primary)' : 'var(--text-muted)',
-                                                cursor: selectedFiles.length > 0 ? 'pointer' : 'not-allowed',
-                                                opacity: selectedFiles.length > 0 ? 1 : 0.55,
-                                            }}
                                         >
                                             <Download size={16} />
                                             {!isMobile && (
@@ -950,13 +939,8 @@ const SharedView: React.FC = () => {
                                                 <button
                                                     onClick={() => void handleRenameSelected()}
                                                     disabled={writeBusy || selectedFiles.length !== 1}
-                                                    className={`glass ${styles.selectionAction}`}
+                                                    className={`glass ${styles.selectionAction} ${(selectedFiles.length === 1) ? styles.selectionActionAvailable : styles.selectionActionUnavailable}`}
                                                     title={ui.actions.rename}
-                                                    style={{
-                                                        color: selectedFiles.length === 1 ? 'var(--text-primary)' : 'var(--text-muted)',
-                                                        cursor: selectedFiles.length === 1 ? 'pointer' : 'not-allowed',
-                                                        opacity: selectedFiles.length === 1 ? 1 : 0.55,
-                                                    }}
                                                 >
                                                     <Pencil size={16} />
                                                     {!isMobile && (
@@ -966,13 +950,8 @@ const SharedView: React.FC = () => {
                                                 <button
                                                     onClick={() => handleDeleteSelected()}
                                                     disabled={writeBusy || selectedFiles.length === 0}
-                                                    className={`glass ${styles.selectionAction}`}
+                                                    className={`glass ${styles.selectionAction} ${(selectedFiles.length > 0) ? styles.selectionActionAvailable : styles.selectionActionUnavailable}`}
                                                     title={ui.actions.delete}
-                                                    style={{
-                                                        color: selectedFiles.length > 0 ? 'var(--text-primary)' : 'var(--text-muted)',
-                                                        cursor: selectedFiles.length > 0 ? 'pointer' : 'not-allowed',
-                                                        opacity: selectedFiles.length > 0 ? 1 : 0.55,
-                                                    }}
                                                 >
                                                     <Trash2 size={16} />
                                                     {!isMobile && (

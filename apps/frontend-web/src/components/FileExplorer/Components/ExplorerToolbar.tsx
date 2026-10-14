@@ -105,11 +105,7 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                     type="button"
                     onClick={onBack}
                     disabled={!canBack}
-                    className={styles.backButton}
-                    style={{
-                        color: !canBack ? 'var(--text-muted)' : 'var(--text-primary)',
-                        cursor: !canBack ? 'not-allowed' : 'pointer'
-                    }}
+                    className={`${styles.backButton} ${!canBack ? styles.backButtonDisabled : styles.backButtonEnabled}`}
                 >
                     <ArrowLeft size={16} />
                 </button>
@@ -325,21 +321,13 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                     >
                         <button
                             type="button"
-                            className={styles.viewModeButton}
-                            style={{
-                                background: viewMode === 'list' ? 'var(--surface-active)' : 'transparent',
-                                color: viewMode === 'list' ? 'var(--accent-primary)' : 'var(--text-muted)'
-                            }}
+                            className={`${styles.viewModeButton} ${(viewMode === 'list') ? styles.viewModeButtonActive : styles.viewModeButtonIdle}`}
                         >
                             <List size={18} />
                         </button>
                         <button
                             type="button"
-                            className={styles.viewModeButton}
-                            style={{
-                                background: viewMode === 'grid' ? 'var(--surface-active)' : 'transparent',
-                                color: viewMode === 'grid' ? 'var(--accent-primary)' : 'var(--text-muted)'
-                            }}
+                            className={`${styles.viewModeButton} ${(viewMode === 'grid') ? styles.viewModeButtonActive : styles.viewModeButtonIdle}`}
                         >
                             <LayoutGrid size={18} />
                         </button>

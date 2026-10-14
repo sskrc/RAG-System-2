@@ -751,10 +751,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                     <canvas
                         ref={canvasRef}
                         width={800} height={300}
-                        className={styles.visualizerCanvas}
-                        style={{
-                            display: visType === 'artwork' ? 'none' : 'block'
-                        }}
+                        className={`${styles.visualizerCanvas} ${(visType === 'artwork') ? styles.visualizerCanvasArtwork : styles.visualizerCanvasGraph}`}
                     />
 
                     {visType === 'artwork' && hasArtwork && (
@@ -885,10 +882,8 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
             )}
 
             {/* CONTROLS BAR */}
-            <div className="vw-bar vw-bar--bottom" style={{
+            <div className={`vw-bar vw-bar--bottom ${isSlimTransport ? styles.transportBarSlim : styles.transportBarRegular}`} style={{
                 height: controlsBarHeight,
-                padding: isSlimTransport ? '0 var(--space-5)' : '0 var(--space-8)',
-                gap: isSlimTransport ? 'var(--space-5)' : 'var(--space-8)'
             }}>
                 {/* The meter is a little instrument screen: it draws its own
                     fixed red / amber / green ladder (see `drawMeterBar`), so its
@@ -898,15 +893,10 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                     ref={meterCanvasRef}
                     width={60}
                     height={isSlimTransport ? 40 : 50}
-                    className={styles.levelMeter}
-                    style={{
-                        display: isSlimTransport ? 'none' : 'block'
-                    }}
+                    className={`${styles.levelMeter} ${isSlimTransport ? styles.levelMeterSlim : styles.levelMeterRegular}`}
                 />
 
-                <div className={styles.playbackGroup} style={{
-                    gap: isSlimTransport ? 'var(--space-4)' : 'var(--space-6)'
-                }}>
+                <div className={`${styles.playbackGroup} ${isSlimTransport ? styles.playbackGroupSlim : styles.playbackGroupRegular}`}>
                     <PlaybackToggleButton
                         isPlaying={isPlaying}
                         onClick={togglePlay}
@@ -944,15 +934,10 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                         onClick={toggleTranscript}
                         aria-label={showTranscript ? t('preview.transcriptHide') : t('preview.transcriptShow')}
                         title={showTranscript ? t('preview.transcriptHide') : t('preview.transcriptShow')}
-                        className={`ui-icon-button ui-icon-button--bordered ${styles.transcriptButton}`}
+                        className={`ui-icon-button ui-icon-button--bordered ${styles.transcriptButton} ${showTranscript ? styles.transcriptButtonOpen : ''} ${isSlimTransport ? styles.transcriptButtonSlim : styles.transcriptButtonRegular}`}
                         // The "open" fill and tint are passed only in that branch
                         // and left `undefined` otherwise, so the class keeps its
                         // hover while the panel is closed.
-                        style={{
-                            background: showTranscript ? 'var(--accent-soft)' : undefined,
-                            color: showTranscript ? 'var(--accent-primary)' : undefined,
-                            padding: isSlimTransport ? 'var(--space-3)' : 'var(--space-4)'
-                        }}
                     >
                         <FileText size={16} />
                     </button>
@@ -989,11 +974,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                                 }
                                 setShowEq(!showEq);
                             }}
-                            className={`ui-icon-button ui-icon-button--bordered ${styles.eqToggleButton}`}
-                            style={{
-                                background: showEq ? 'var(--accent-soft)' : undefined,
-                                color: showEq ? 'var(--accent-primary)' : undefined
-                            }}
+                            className={`ui-icon-button ui-icon-button--bordered ${styles.eqToggleButton} ${showEq ? styles.eqToggleButtonOpen : ''}`}
                         >
                             <Settings size={16} />
                             <span className={styles.eqToggleLabel}>EQ</span>

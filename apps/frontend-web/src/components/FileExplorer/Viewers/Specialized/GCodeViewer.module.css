@@ -27,3 +27,27 @@
 .travelCheckbox {
   accent-color: var(--on-media-accent);
 }
+
+.shellCompact {
+  min-height: 250px;
+}
+
+.shellRegular {
+  min-height: 400px;
+}
+
+.stageCompact {
+  border-radius: var(--radius-2);
+}
+
+.stageRegular {
+  border-radius: var(--radius-3);
+}
+
+.layerControlsCompact {
+  min-width: 140px;
+}
+
+.layerControlsRegular {
+  min-width: 180px;
+}

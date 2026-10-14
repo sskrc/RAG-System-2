@@ -245,3 +245,35 @@
 .fileInput {
   display: none;
 }
+
+.guideButtonOpen {
+  background: var(--accent-soft);
+}
+
+.guideButtonClosed {
+  background: var(--surface-color);
+}
+
+.messageAvatarAssistant {
+  background: var(--surface-color);
+}
+
+.messageAvatarUser {
+  background: var(--accent-primary);
+}
+
+.bubbleColumnUser {
+  align-items: flex-end;
+}
+
+.bubbleColumnAssistant {
+  align-items: flex-start;
+}
+
+.messageBubbleAssistant {
+  background: var(--surface-color);
+}
+
+.messageBubbleUser {
+  background: var(--accent-soft);
+}

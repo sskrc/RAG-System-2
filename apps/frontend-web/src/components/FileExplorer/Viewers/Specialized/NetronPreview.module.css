@@ -37,3 +37,11 @@
   text-decoration: none;
   font-size: var(--text-3);
 }
+
+.modelFrameLoading {
+  opacity: 0;
+}
+
+.modelFrameLoaded {
+  opacity: 1;
+}

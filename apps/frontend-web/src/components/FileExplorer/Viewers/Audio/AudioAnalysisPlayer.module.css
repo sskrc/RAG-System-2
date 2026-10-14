@@ -220,3 +220,55 @@
   font-size: var(--text-2);
   font-weight: var(--weight-semibold);
 }
+
+.visualizerCanvasArtwork {
+  display: none;
+}
+
+.visualizerCanvasGraph {
+  display: block;
+}
+
+.transportBarSlim {
+  padding: 0 var(--space-5);
+  gap: var(--space-5);
+}
+
+.transportBarRegular {
+  padding: 0 var(--space-8);
+  gap: var(--space-8);
+}
+
+.levelMeterSlim {
+  display: none;
+}
+
+.levelMeterRegular {
+  display: block;
+}
+
+.playbackGroupSlim {
+  gap: var(--space-4);
+}
+
+.playbackGroupRegular {
+  gap: var(--space-6);
+}
+
+.transcriptButtonOpen {
+  background: var(--accent-soft);
+  color: var(--accent-primary);
+}
+
+.transcriptButtonSlim {
+  padding: var(--space-3);
+}
+
+.transcriptButtonRegular {
+  padding: var(--space-4);
+}
+
+.eqToggleButtonOpen {
+  background: var(--accent-soft);
+  color: var(--accent-primary);
+}

@@ -321,3 +321,37 @@
   min-height: 0;
   padding: var(--space-5);
 }
+
+.saveButtonSaving {
+  color: var(--text-muted);
+}
+
+.saveButtonIdle {
+  color: var(--on-solid);
+}
+
+.saveButtonDirty {
+  box-shadow: 0 0 15px var(--accent-border);
+}
+
+.saveButtonClean {
+  box-shadow: none;
+}
+
+.saveButtonPending {
+  opacity: 1;
+}
+
+.saveButtonSettled {
+  opacity: 0.78;
+}
+
+.rotateButtonRotating {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.rotateButtonReady {
+  opacity: 1;
+  cursor: pointer;
+}

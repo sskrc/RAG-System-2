@@ -326,3 +326,27 @@
   align-items: center;
   gap: var(--space-2);
 }
+
+.chartClickable {
+  cursor: crosshair;
+}
+
+.chartStatic {
+  cursor: default;
+}
+
+.histogramBarFilled {
+  min-height: 2px;
+}
+
+.histogramBarEmpty {
+  min-height: 0;
+}
+
+.motifInputNarrow {
+  width: 9em;
+}
+
+.motifInputWide {
+  width: 12em;
+}

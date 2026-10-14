@@ -110,3 +110,49 @@
   font-size: var(--text-2);
   min-height: 18px;
 }
+
+.previewImageLoaded {
+  opacity: 1;
+}
+
+.previewImageLoading {
+  opacity: 0;
+}
+
+.ocrRegionSelected {
+  background: var(--on-media-track);
+  transform: scale(1.01);
+}
+
+.ocrRegionUnselected {
+  background: transparent;
+  transform: scale(1);
+}
+
+.selectedRegionTextActive {
+  color: var(--on-media-text);
+}
+
+.selectedRegionTextHint {
+  color: var(--on-media-text-muted);
+}
+
+.copyRegionButtonEnabled {
+  background: var(--on-media-track);
+  color: var(--on-media-text);
+  cursor: pointer;
+}
+
+.copyRegionButtonDisabled {
+  background: transparent;
+  color: var(--on-media-text-muted);
+  cursor: not-allowed;
+}
+
+.copyStatusFailed {
+  color: var(--on-media-danger);
+}
+
+.copyStatusNormal {
+  color: var(--on-media-text-muted);
+}

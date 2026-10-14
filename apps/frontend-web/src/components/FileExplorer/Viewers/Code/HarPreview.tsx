@@ -173,21 +173,7 @@ const HarPreview: React.FC<HarPreviewProps> = ({ fileUuid, filename, shareToken 
                                 <React.Fragment key={index}>
                                     <tr
                                         onClick={() => setExpandedIndex(expanded ? null : index)}
-                                        className={`ui-state-row${expanded ? ' is-inert' : ''} ${styles.entryRow}`}
-                                        style={{
-                                            // A custom property, not `background`: an inline fill
-                                            // would outrank the class's own :hover. The expanded
-                                            // row rests one step below the hover tint so the two
-                                            // stay distinguishable.
-                                            //
-                                            // `.vw-table`'s zebra is the more specific selector,
-                                            // so on an even row the stripe shows instead of this
-                                            // resting fill. The expansion is still legible - the
-                                            // chevron turns and the detail row opens underneath -
-                                            // so it is left to the shared layer rather than
-                                            // fought with a local override.
-                                            '--row-base': expanded ? 'var(--surface-hover)' : 'transparent',
-                                        }}
+                                        className={`ui-state-row${expanded ? ' is-inert' : ''} ${styles.entryRow} ${expanded ? styles.entryRowExpanded : styles.entryRowCollapsed}`}
                                     >
                                         <td className={styles.nameCell}>
                                             <div className={styles.pathLine}>

@@ -98,7 +98,7 @@ const JobMonitoringWidget: React.FC = () => {
                         <Check size={16} color="var(--success)" />
                     )}
                     <div className={styles.summaryText}>
-                        <span className={styles.summaryTitle} style={{ color: activeCount === 0 && failedCount > 0 ? 'var(--warning)' : 'var(--text-primary)' }}>
+                        <span className={`${styles.summaryTitle} ${(activeCount === 0 && failedCount > 0) ? styles.summaryTitleFailed : styles.summaryTitleNormal}`}>
                             {activeCount > 0
                                 ? t('jobs.processingCount', { count: activeCount })
                                 : failedCount > 0
@@ -162,7 +162,7 @@ const JobMonitoringWidget: React.FC = () => {
                                                 ) : (
                                                     <FileVideo size={12} color="var(--accent-primary)" />
                                                 )}
-                                                <span className="ui-text-ellipsis" style={{ color: isCancelled ? 'var(--text-muted)' : 'var(--text-primary)' }}>
+                                                <span className={`ui-text-ellipsis ${isCancelled ? styles.jobNameCancelled : styles.jobNameActive}`}>
                                                     {job.name}
                                                 </span>
                                             </div>

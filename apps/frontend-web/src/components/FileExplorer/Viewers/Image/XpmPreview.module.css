@@ -20,3 +20,7 @@
 .dimensionsBadge {
   pointer-events: none;
 }
+
+.stageWhiteBackdrop {
+  background: #ffffff;
+}

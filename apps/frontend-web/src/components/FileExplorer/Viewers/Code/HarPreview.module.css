@@ -102,3 +102,11 @@
   word-break: break-all;
   margin-bottom: var(--space-2);
 }
+
+.entryRowExpanded {
+  --row-base: var(--surface-hover);
+}
+
+.entryRowCollapsed {
+  --row-base: transparent;
+}

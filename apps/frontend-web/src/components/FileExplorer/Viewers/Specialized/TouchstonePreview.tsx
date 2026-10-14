@@ -377,7 +377,7 @@ const TouchstonePreview: React.FC<TouchstonePreviewProps> = ({ fileUuid, filenam
     };
 
     return (
-        <div ref={rootRef} className="vw-shell" style={{ minHeight: compact ? '250px' : '400px' }}>
+        <div ref={rootRef} className={`vw-shell ${compact ? styles.shellCompact : styles.shellRegular}`}>
             {!compact && (
                 <div className={narrow ? 'vw-bar vw-bar--wrap' : 'vw-bar'}>
                     <Activity size={15} />
@@ -416,7 +416,7 @@ const TouchstonePreview: React.FC<TouchstonePreviewProps> = ({ fileUuid, filenam
             )}
 
             <div className={styles.workspace}>
-                <div ref={stageRef} className="vw-stage" style={{ display: activeTab === 'table' ? 'none' : undefined }}>
+                <div ref={stageRef} className={`vw-stage ${(activeTab === 'table') ? styles.plotStageInactive : ''}`}>
                     <canvas
                         ref={canvasRef}
                         className={styles.plotCanvas}
@@ -589,10 +589,9 @@ const TouchstonePreview: React.FC<TouchstonePreviewProps> = ({ fileUuid, filenam
                                         return (
                                             <button
                                                 key={q}
-                                                className={`vw-row${on ? ' is-active' : ' is-off'} ${styles.paramGridButton}`}
+                                                className={`vw-row${on ? ' is-active' : ' is-off'} ${styles.paramGridButton} ${(ts.nPorts > 4) ? styles.paramGridButtonDense : ''}`}
                                                 onClick={() => togglePair(i, j)}
                                                 title={paramName(pLabel, i, j, ts.nPorts)}
-                                                style={{ fontSize: ts.nPorts > 4 ? 'var(--text-1)' : undefined }}
                                             >
                                                 {/* The trace's own colour, as plotted. */}
                                                 {ts.nPorts <= 6 && <span className="vw-swatch" style={{ background: traceStyle(i, j, ts.nPorts).color }} />}

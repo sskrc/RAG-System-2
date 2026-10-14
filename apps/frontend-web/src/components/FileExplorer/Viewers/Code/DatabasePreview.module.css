@@ -131,3 +131,18 @@
   font-weight: var(--weight-semibold);
   letter-spacing: 0.05em;
 }
+
+.tableButtonSelected {
+  color: var(--accent-primary);
+  font-weight: var(--weight-semibold);
+}
+
+.tableIconSelected {
+  opacity: 1;
+  transform: scale(1.1);
+}
+
+.tableIconIdle {
+  opacity: 0.4;
+  transform: scale(1);
+}

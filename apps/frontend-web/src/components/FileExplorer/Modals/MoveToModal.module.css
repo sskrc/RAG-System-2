@@ -65,3 +65,36 @@
   gap: var(--space-5);
   padding-top: var(--space-4);
 }
+
+.statusRowError {
+  color: var(--danger);
+}
+
+.statusRowPending {
+  color: var(--text-muted);
+}
+
+.folderRowSelected {
+  background: var(--accent-soft);
+  color: var(--accent-primary);
+}
+
+.folderRowUnselected {
+  color: var(--text-primary);
+}
+
+.folderIconSelected {
+  color: var(--accent-primary);
+}
+
+.folderIconUnselected {
+  color: var(--text-muted);
+}
+
+.folderNameSelected {
+  font-weight: var(--weight-semibold);
+}
+
+.folderNameUnselected {
+  font-weight: var(--weight-normal);
+}

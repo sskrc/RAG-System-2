@@ -111,3 +111,25 @@
 .encryptedIcon {
   color: var(--text-muted);
 }
+
+.crumbButtonCurrent {
+  color: var(--text-primary);
+  cursor: default;
+  font-weight: var(--weight-semibold);
+}
+
+.crumbButtonNavigable {
+  color: var(--accent-primary);
+  cursor: pointer;
+  font-weight: var(--weight-normal);
+}
+
+.entryRowFolder {
+  color: var(--accent-primary);
+  cursor: pointer;
+}
+
+.entryRowFile {
+  color: var(--text-primary);
+  cursor: default;
+}

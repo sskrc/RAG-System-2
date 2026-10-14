@@ -247,8 +247,7 @@ const FeatureMap: React.FC<MapProps> = ({ length, features, selected, onSelect, 
             <svg
                 width={W}
                 height={H}
-                className={styles.chart}
-                style={{ cursor: onJump ? 'crosshair' : 'default' }}
+                className={`${styles.chart} ${onJump ? styles.chartClickable : styles.chartStatic}`}
                 onClick={onBackground}
                 role="img"
                 aria-label={t('preview.sequence.featureMap')}
@@ -646,8 +645,8 @@ const Overview: React.FC<{ file: ParsedFile; record: SeqRecord | null }> = ({ fi
                                     <div
                                         key={i}
                                         title={`${fmt(hist.edges[i])} – ${fmt(hist.edges[i + 1])} ${unit}: ${fmt(c)}`}
-                                        className={styles.histogramBar}
-                                        style={{ height: `${(c / maxCount) * 100}%`, minHeight: c ? 2 : 0 }}
+                                        className={`${styles.histogramBar} ${c ? styles.histogramBarFilled : styles.histogramBarEmpty}`}
+                                        style={{ height: `${(c / maxCount) * 100}%` }}
                                     />
                                 ))}
                             </div>
@@ -1112,8 +1111,7 @@ const SequencePreview: React.FC<SequencePreviewProps> = ({ fileUuid, filename, s
                                 <div className="vw-bar-actions">
                                     <Search size={13} />
                                     <input
-                                        className={`vw-field ${styles.motifInput}`}
-                                        style={{ width: narrow ? '9em' : '12em' }}
+                                        className={`vw-field ${styles.motifInput} ${narrow ? styles.motifInputNarrow : styles.motifInputWide}`}
                                         value={motif}
                                         onChange={e => setMotif(e.target.value)}
                                         onKeyDown={e => { if (e.key === 'Enter') stepMatch(e.shiftKey ? -1 : 1); }}

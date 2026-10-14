@@ -130,3 +130,27 @@
 .stackNote {
   margin-top: var(--space-4);
 }
+
+.shellCompact {
+  min-height: 250px;
+}
+
+.shellRegular {
+  min-height: 400px;
+}
+
+.layoutCanvasActive {
+  display: block;
+}
+
+.layoutCanvasInactive {
+  display: none;
+}
+
+.threeHostActive {
+  display: block;
+}
+
+.threeHostInactive {
+  display: none;
+}

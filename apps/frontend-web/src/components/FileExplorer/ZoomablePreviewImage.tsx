@@ -1319,13 +1319,12 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                             }
                             setImageLoaded(true);
                         }}
-                        className={styles.previewImage}
+                        className={`${styles.previewImage} ${imageLoaded ? styles.previewImageLoaded : styles.previewImageLoading}`}
                         style={{
                             width: `${naturalSize?.width ?? 0}px`,
                             height: `${naturalSize?.height ?? 0}px`,
                             transformOrigin: 'top left',
                             transform: rotationAdjustTransform,
-                            opacity: imageLoaded ? 1 : 0,
                         }}
                     />
                 </div>
@@ -1349,21 +1348,15 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                                     event.stopPropagation();
                                     void selectOrCopyRegion(region);
                                 }}
-                                className={styles.ocrRegion}
+                                className={`${styles.ocrRegion} ${isSelected ? styles.ocrRegionSelected : styles.ocrRegionUnselected}`}
                                 style={{
                                     left: `${region.box.left * 100}%`,
                                     top: `${region.box.top * 100}%`,
                                     width: `${Math.max(0, (region.box.right - region.box.left) * 100)}%`,
                                     height: `${Math.max(0, (region.box.bottom - region.box.top) * 100)}%`,
-                                    // The per-kind colors are content (they name what OCR found,
-                                    // see utils/ocrRegions.ts); the selected state is chrome drawn
-                                    // over the picture, so it takes the on-media family. A theme
-                                    // tint here darkens the region in light instead of lifting it.
                                     border: `1.5px solid ${isSelected ? 'var(--on-media-text)' : kindStyle.border}`,
-                                    background: isSelected ? 'var(--on-media-track)' : 'transparent',
                                     boxShadow: isSelected ? `0 0 0 1px ${kindStyle.border}, 0 0 0 3px color-mix(in srgb, var(--on-media-plate) 30%, transparent)` : 'none',
                                     borderRadius: 'var(--radius-2)',
-                                    transform: isSelected ? 'scale(1.01)' : 'scale(1)',
                                 }}
                                 aria-label={`${region.kind}: ${region.text || 'region'}`}
                             />
@@ -1376,9 +1369,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                     className={styles.ocrPanel}
                 >
                     <div className={styles.ocrPanelHeader}>
-                        <div className={styles.selectedRegionText} style={{
-                            color: selectedRegion?.kind === 'figure' || selectedRegionText ? 'var(--on-media-text)' : 'var(--on-media-text-muted)',
-                        }}>
+                        <div className={`${styles.selectedRegionText} ${(selectedRegion?.kind === 'figure' || selectedRegionText) ? styles.selectedRegionTextActive : styles.selectedRegionTextHint}`}>
                             {selectedRegionDisplayText}
                         </div>
                         <button
@@ -1404,19 +1395,12 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                                     event.stopPropagation();
                                     void copySelectedRegion();
                                 }}
-                                className={`no-preview-zoom ${styles.copyRegionButton}`}
-                                style={{
-                                    background: canCopySelectedRegion ? 'var(--on-media-track)' : 'transparent',
-                                    color: canCopySelectedRegion ? 'var(--on-media-text)' : 'var(--on-media-text-muted)',
-                                    cursor: canCopySelectedRegion ? 'pointer' : 'not-allowed',
-                                }}
+                                className={`no-preview-zoom ${styles.copyRegionButton} ${canCopySelectedRegion ? styles.copyRegionButtonEnabled : styles.copyRegionButtonDisabled}`}
                             >
                                 {selectedRegionActionLabel}
                             </button>
                         )}
-                        <div className={styles.copyStatus} style={{
-                            color: copyState === 'failed' ? 'var(--on-media-danger)' : 'var(--on-media-text-muted)',
-                        }}>
+                        <div className={`${styles.copyStatus} ${(copyState === 'failed') ? styles.copyStatusFailed : styles.copyStatusNormal}`}>
                             {copyState === 'copied' ? t('common.copied') : (copyState === 'failed' ? t('preview.ocrSelection.copyFailed') : '')}
                         </div>
                     </div>

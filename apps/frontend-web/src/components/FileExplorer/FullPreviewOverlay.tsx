@@ -1510,13 +1510,10 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                     <button
                                         onClick={handleSaveWrapper}
                                         disabled={saveLoading || !isDirty}
-                                        className={`ui-secondary-action ui-brighten-hover ${styles.saveButton}`}
+                                        className={`ui-secondary-action ui-brighten-hover ${styles.saveButton} ${saveLoading ? styles.saveButtonSaving : styles.saveButtonIdle} ${isDirty ? styles.saveButtonDirty : styles.saveButtonClean} ${(saveLoading || isDirty) ? styles.saveButtonPending : styles.saveButtonSettled}`}
                                         style={{
                                             '--action-bg': saveLoading ? 'var(--surface-color)' : (isDirty ? 'var(--accent-primary)' : 'var(--surface-active)'),
-                                            color: saveLoading ? 'var(--text-muted)' : 'var(--on-solid)',
                                             cursor: saveLoading ? 'not-allowed' : (isDirty ? 'pointer' : 'default'),
-                                            boxShadow: isDirty ? '0 0 15px var(--accent-border)' : 'none',
-                                            opacity: saveLoading || isDirty ? 1 : 0.78,
                                         }}
                                     >
                                         {saveLoading ? <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 2, ease: "linear" }}><Clock size={16} /></motion.div> : <Save size={16} />}
@@ -1656,11 +1653,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                         disabled={isRotating}
                                                         title={t('preview.rotate.left')}
                                                         aria-label={t('preview.rotate.left')}
-                                                        className={`ui-secondary-action ${styles.rotateButton}`}
-                                                        style={{
-                                                            opacity: isRotating ? 0.6 : 1,
-                                                            cursor: isRotating ? 'not-allowed' : 'pointer',
-                                                        }}
+                                                        className={`ui-secondary-action ${styles.rotateButton} ${isRotating ? styles.rotateButtonRotating : styles.rotateButtonReady}`}
                                                     >
                                                         {isRotating ? (
                                                             <motion.div animate={{ rotate: -360 }} transition={{ repeat: Infinity, duration: 0.9, ease: 'linear' }}>
@@ -1679,11 +1672,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                         disabled={isRotating}
                                                         title={t('preview.rotate.right')}
                                                         aria-label={t('preview.rotate.right')}
-                                                        className={`ui-secondary-action ${styles.rotateButton}`}
-                                                        style={{
-                                                            opacity: isRotating ? 0.6 : 1,
-                                                            cursor: isRotating ? 'not-allowed' : 'pointer',
-                                                        }}
+                                                        className={`ui-secondary-action ${styles.rotateButton} ${isRotating ? styles.rotateButtonRotating : styles.rotateButtonReady}`}
                                                     >
                                                         {isRotating ? (
                                                             <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 0.9, ease: 'linear' }}>

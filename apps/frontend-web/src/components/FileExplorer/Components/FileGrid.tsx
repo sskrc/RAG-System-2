@@ -84,11 +84,10 @@ const FileGridCard = React.memo<FileGridCardProps>(({
                         className={styles.checkHitArea}
                     >
                         <div
-                            className={styles.checkbox}
+                            className={`${styles.checkbox} ${isSelected ? styles.checkboxSelected : styles.checkboxUnselected}`}
                             style={{
                                 borderRadius: '50%',
-                                background: isSelected ? 'var(--accent-primary)' : 'var(--panel-bg)',
-                                border: isSelected ? '2px solid var(--accent-primary)' : '2px solid var(--border-strong)'
+                                border: isSelected ? '2px solid var(--accent-primary)' : '2px solid var(--border-strong)',
                             }}
                         >
                             {isSelected && <Check size={14} strokeWidth={3} />}

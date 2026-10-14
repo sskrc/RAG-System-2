@@ -126,11 +126,7 @@ const EditorLanguagePicker: React.FC<EditorLanguagePickerProps> = ({
                                     // wash because the pointer entering a row also makes
                                     // it the active one -- two different tints here would
                                     // read as two different kinds of selection.
-                                    className={`ui-state-row ${styles.languageRow}`}
-                                    style={{
-                                        '--row-base': index === activeIndex ? 'var(--accent-soft)' : 'transparent',
-                                        color: index === activeIndex ? 'var(--accent-on-soft)' : 'var(--text-primary)',
-                                    }}
+                                    className={`ui-state-row ${styles.languageRow} ${(index === activeIndex) ? styles.languageRowActive : styles.languageRowIdle}`}
                                 >
                                     <span className={styles.currentMark}>
                                         {language.id === currentLanguage && <Check size={14} color="var(--success)" />}

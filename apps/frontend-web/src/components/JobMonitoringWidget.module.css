@@ -80,3 +80,19 @@
 .footerAction {
   flex: 1;
 }
+
+.summaryTitleFailed {
+  color: var(--warning);
+}
+
+.summaryTitleNormal {
+  color: var(--text-primary);
+}
+
+.jobNameCancelled {
+  color: var(--text-muted);
+}
+
+.jobNameActive {
+  color: var(--text-primary);
+}

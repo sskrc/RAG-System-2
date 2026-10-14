@@ -447,8 +447,8 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
             <Languages size={20} /> {t('settings.personal_lang')}
           </h3>
           <div className={`settings-lang-row ${styles.languageOptions}`}>
-            <button onClick={() => handleLanguageChange('ja')} className={`glass settings-lang-button ${styles.languageButton}`} style={{ borderRadius: 'var(--radius-3)', border: personalLang === 'ja' ? '2px solid var(--accent-primary)' : '1px solid var(--border-color)', background: personalLang === 'ja' ? 'var(--accent-soft)' : 'transparent' }}>{t('settings.languageOptions.ja')}</button>
-            <button onClick={() => handleLanguageChange('en')} className={`glass settings-lang-button ${styles.languageButton}`} style={{ borderRadius: 'var(--radius-3)', border: personalLang === 'en' ? '2px solid var(--accent-primary)' : '1px solid var(--border-color)', background: personalLang === 'en' ? 'var(--accent-soft)' : 'transparent' }}>{t('settings.languageOptions.en')}</button>
+            <button onClick={() => handleLanguageChange('ja')} className={`glass settings-lang-button ${styles.languageButton} ${(personalLang === 'ja') ? styles.languageButtonSelected : styles.languageButtonUnselected}`} style={{ borderRadius: 'var(--radius-3)', border: personalLang === 'ja' ? '2px solid var(--accent-primary)' : '1px solid var(--border-color)' }}>{t('settings.languageOptions.ja')}</button>
+            <button onClick={() => handleLanguageChange('en')} className={`glass settings-lang-button ${styles.languageButton} ${(personalLang === 'en') ? styles.languageButtonSelected : styles.languageButtonUnselected}`} style={{ borderRadius: 'var(--radius-3)', border: personalLang === 'en' ? '2px solid var(--accent-primary)' : '1px solid var(--border-color)' }}>{t('settings.languageOptions.en')}</button>
           </div>
           <div className={`settings-theme-row ${styles.showHiddenRow}`}>
             <div className={styles.settingText}>
@@ -571,7 +571,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
                 <div className={styles.speedLabel}>{t('settings.download_speed')}</div>
                 <div className={styles.speedValue}>{networkSpeed !== null ? `${networkSpeed} Mbps` : t('common.testing')}</div>
               </div>
-              <button onClick={async () => { setTestingSpeed(true); await runSpeedTest(); setTestingSpeed(false); }} disabled={testingSpeed} className={`glass settings-speed-button ${styles.retestButton}`} style={{ opacity: testingSpeed ? 0.5 : 1 }}>
+              <button onClick={async () => { setTestingSpeed(true); await runSpeedTest(); setTestingSpeed(false); }} disabled={testingSpeed} className={`glass settings-speed-button ${styles.retestButton} ${testingSpeed ? styles.retestButtonTesting : styles.retestButtonIdle}`}>
                 <RefreshCw size={16} className={testingSpeed ? 'animate-spin' : ''} />
                 {testingSpeed ? t('common.testing') : t('settings.retest')}
               </button>

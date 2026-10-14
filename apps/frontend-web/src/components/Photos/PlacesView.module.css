@@ -195,3 +195,21 @@
   font-size: var(--text-2);
   color: var(--on-media-text-muted);
 }
+
+.assetTileCheckSelected {
+  background: var(--info-solid);
+}
+
+.assetTileCheckUnselected {
+  background: var(--on-media-plate);
+}
+
+.groupingOptionActive {
+  background: var(--accent-solid);
+  color: var(--on-solid);
+}
+
+.groupingOptionIdle {
+  background: transparent;
+  color: var(--text-muted);
+}

@@ -116,3 +116,23 @@
   margin: 0;
   white-space: pre-wrap;
 }
+
+.playerColumnCompact {
+  max-width: 100%;
+  padding: var(--space-5);
+}
+
+.playerColumnRegular {
+  max-width: 520px;
+  padding: var(--space-9);
+}
+
+.stopButtonStarted {
+  cursor: pointer;
+  opacity: 1;
+}
+
+.stopButtonIdle {
+  cursor: default;
+  opacity: 0.4;
+}

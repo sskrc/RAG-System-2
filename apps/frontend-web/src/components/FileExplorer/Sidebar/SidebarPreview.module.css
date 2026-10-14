@@ -209,3 +209,27 @@
   overflow: hidden;
   background: var(--media-ground);
 }
+
+.posterLayerStarted {
+  opacity: 0;
+}
+
+.posterLayerNotStarted {
+  opacity: 1;
+}
+
+.playOverlayPlaying {
+  background: transparent;
+}
+
+.playOverlayPaused {
+  background: var(--on-media-dim);
+}
+
+.playButtonPlaying {
+  background: var(--on-media-plate);
+}
+
+.playButtonPaused {
+  background: color-mix(in srgb, var(--accent-solid) 85%, transparent);
+}

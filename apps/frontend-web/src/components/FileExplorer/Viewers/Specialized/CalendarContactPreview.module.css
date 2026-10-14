@@ -165,3 +165,21 @@
 .noContacts {
   grid-column: 1 / -1;
 }
+
+.calendarBodyCompact {
+  padding: var(--space-5);
+}
+
+.calendarBodyRegular {
+  padding: var(--space-8);
+}
+
+.contactGridCompact {
+  padding: var(--space-5);
+  grid-template-columns: 1fr;
+}
+
+.contactGridRegular {
+  padding: var(--space-8);
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+}

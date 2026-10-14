@@ -65,10 +65,7 @@ const DuplicateDeleteModal: React.FC<{
                 <button
                   onClick={onClose}
                   disabled={deleting}
-                  className={styles.closeButton}
-                  style={{
-                    cursor: deleting ? 'wait' : 'pointer',
-                  }}
+                  className={`${styles.closeButton} ${deleting ? styles.closeButtonDeleting : styles.closeButtonIdle}`}
                   aria-label={t('common.close')}
                   title={t('common.close')}
                 >
@@ -87,12 +84,10 @@ const DuplicateDeleteModal: React.FC<{
                         type="button"
                         onClick={() => onToggleKeep(asset.id)}
                         disabled={deleting}
-                        className={styles.itemCard}
+                        className={`${styles.itemCard} ${selected ? styles.itemCardKept : styles.itemCardDiscarded} ${deleting ? styles.itemCardDeleting : styles.itemCardIdle}`}
                         style={{
                           border: selected ? '1px solid var(--info-border)' : '1px solid var(--border-color)',
-                          background: selected ? 'var(--info-soft)' : 'var(--surface-hover)',
                           borderRadius: 'var(--radius-2)',
-                          cursor: deleting ? 'wait' : 'pointer',
                         }}
                         aria-pressed={selected}
                         title={asset.filename}
@@ -112,14 +107,10 @@ const DuplicateDeleteModal: React.FC<{
                             label={t('preview.mediaInfo.video')}
                           />
                           <span
-                            className={styles.keepCheck}
+                            className={`${styles.keepCheck} ${selected ? styles.keepCheckChecked : styles.keepCheckUnchecked}`}
                             style={{
                               borderRadius: 'var(--radius-1)',
-                              // 写真の上のチェックなので未選択側は --on-media-*。
-                              // 選択側はベタ塗りなので、その上のリングとグリフは
-                              // --info / --on-solid とセットで両テーマ同じに読める。
                               border: selected ? '1px solid var(--info)' : '1px solid var(--on-media-border)',
-                              background: selected ? 'var(--info-solid)' : 'var(--on-media-plate)',
                             }}
                           >
                             {selected && <Check size={14} color="var(--on-solid)" />}

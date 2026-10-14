@@ -1603,10 +1603,8 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                     }}
                 >
                     {pianoKeys.map(k => (
-                        <div key={k.pitch} className={styles.pianoKey} style={{
+                        <div key={k.pitch} className={`${styles.pianoKey} ${k.black ? styles.pianoKeyBlack : styles.pianoKeyWhite}`} style={{
                             height: keyHeight,
-                            background: k.black ? '#0a0a0f' : '#cbd5e1',
-                            color: k.black ? '#475569' : '#1e293b',
                         }}>
                             {!k.black && k.label.startsWith('C') ? k.label : ''}
                         </div>
@@ -1716,13 +1714,12 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                             // note colour - drawing data, passed in as an inline
                             // fill the way `.vw-swatch` takes a layer's colour.
                             // Switched off it falls back to plain chrome.
-                            className={styles.trackChip}
+                            className={`${styles.trackChip} ${enabledTracks.has(track.id) ? styles.trackChipEnabled : styles.trackChipDisabled}`}
                             style={{
                                 background: enabledTracks.has(track.id) ? `${channelColor(track.index)}18` : 'var(--surface-color)',
                                 borderRadius: 'var(--radius-1)',
                                 border: enabledTracks.has(track.id) ? `1px solid ${channelColor(track.index)}40` : '1px solid var(--border-color)',
                                 color: enabledTracks.has(track.id) ? channelColor(track.index) : 'var(--text-muted)',
-                                opacity: enabledTracks.has(track.id) ? 1 : 0.5,
                             }}
                             title={t('preview.audio.trackTooltip', {
                                 number: displayIndex + 1,
@@ -1780,11 +1777,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                                                 // takes `--accent-solid` / `--on-solid`: black
                                                                 // ink on `--accent-primary` only reads while
                                                                 // the accent is the light theme's pale indigo.
-                                                                className={styles.waveOption}
-                                                                style={{
-                                                                    background: oscillatorType === t ? 'var(--accent-solid)' : 'var(--surface-color)',
-                                                                    color: oscillatorType === t ? 'var(--on-solid)' : 'var(--text-secondary)'
-                                                                }}
+                                                                className={`${styles.waveOption} ${(oscillatorType === t) ? styles.waveOptionSelected : styles.waveOptionUnselected}`}
                                                             >
                                                                 {t.replace(/^(fat|am|fm|pwm)/, '').toUpperCase() || t.toUpperCase()}
                                                             </button>
@@ -1833,11 +1826,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                 <div key={param} className={styles.adsrParam}>
                                     <button
                                         onClick={() => setEditingAdsrParam(editingAdsrParam === param ? null : param)}
-                                        className={styles.adsrButton}
-                                        style={{
-                                            background: editingAdsrParam === param ? 'var(--accent-solid)' : 'var(--surface-hover)',
-                                            color: editingAdsrParam === param ? 'var(--on-solid)' : 'var(--text-muted)'
-                                        }}
+                                        className={`${styles.adsrButton} ${(editingAdsrParam === param) ? styles.adsrButtonEditing : styles.adsrButtonIdle}`}
                                     >
                                         {param[0].toUpperCase()}
                                     </button>
@@ -1890,17 +1879,12 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                         <span className={styles.liteSwitchLabel}>{t('preview.audio.forceLite')}</span>
                         <div
                             onClick={() => setUserForcedLite(!userForcedLite)}
-                            className={styles.liteSwitchTrack}
-                            style={{
-                                background: userForcedLite ? 'var(--accent-primary)' : 'var(--surface-active)'
-                            }}
+                            className={`${styles.liteSwitchTrack} ${userForcedLite ? styles.liteSwitchTrackOn : styles.liteSwitchTrackOff}`}
                         >
                             {/* The knob stays white in both themes, the way a
                                 physical switch does; the border and the small
                                 shadow are what separate it from a light track. */}
-                            <div className={styles.liteSwitchKnob} style={{
-                                left: userForcedLite ? 12 : 2
-                            }} />
+                            <div className={`${styles.liteSwitchKnob} ${userForcedLite ? styles.liteSwitchKnobOn : styles.liteSwitchKnobOff}`} />
                         </div>
                         </div>
                     )}

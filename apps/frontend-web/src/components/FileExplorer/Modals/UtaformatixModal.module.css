@@ -387,3 +387,35 @@
   cursor: pointer;
   transition: all var(--duration-base);
 }
+
+.sectionToggleHeaderOn {
+  background: var(--accent-soft);
+}
+
+.sectionToggleHeaderOff {
+  background: transparent;
+}
+
+.switchTrackOn {
+  background: var(--accent-solid);
+}
+
+.switchTrackOff {
+  background: var(--surface-active);
+}
+
+.switchKnobOn {
+  left: 18px;
+}
+
+.switchKnobOff {
+  left: 2px;
+}
+
+.formatCardSelected {
+  background: var(--accent-soft);
+}
+
+.formatCardIdle {
+  background: var(--surface-color);
+}

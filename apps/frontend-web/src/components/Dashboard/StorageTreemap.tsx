@@ -219,18 +219,12 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
                         <div
                             key={i}
                             onClick={() => setViewStack(viewStack.slice(0, i))}
-                            className={`ui-state-row ${styles.crumbRow}`}
-                            style={{
-                                '--row-base': isLast ? 'var(--surface-hover)' : 'transparent',
-                                borderBottom: i < viewStack.length ? '1px solid var(--border-hairline)' : 'none'
-                            }}
+                            className={`ui-state-row ${styles.crumbRow} ${isLast ? styles.crumbRowCurrent : styles.crumbRowAncestor} ${(i < viewStack.length) ? styles.crumbRowHasNext : styles.crumbRowLast}`}
 
                         >
                             <div className={styles.crumbTitle}>
                                 <Folder size={14} className={styles.crumbIcon} />
-                                <span className="ui-text-ellipsis treemap-crumb" style={{
-                                    fontWeight: isLast ? 'var(--weight-bold)' : 'var(--weight-normal)',
-}}>{i === 0 ? "/" : node.name}</span>
+                                <span className={`ui-text-ellipsis treemap-crumb ${isLast ? styles.crumbNameCurrent : styles.crumbNameAncestor}`}>{i === 0 ? "/" : node.name}</span>
                             </div>
                             {/* --text-secondary, not --text-muted: the current level's
                                 row carries --surface-hover on top of --bg-inset, and
@@ -319,18 +313,11 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
                                            reads as chrome. The glyphs are 10px inside a ~14px strip, so
                                            the alpha is held past them and only the bottom edge fades -
                                            worst case under a glyph is 6.2:1. */
-                                        <div className={styles.rectCaption} style={{
-                                            /* Kept for directories only: it divides the label from the
-                                               child rectangles nested under it, which is a different
-                                               job from giving the text a ground. */
-                                            borderBottom: isDir ? '1px solid rgba(255,255,255,0.03)' : 'none'
-                                        }}>
+                                        <div className={`${styles.rectCaption} ${isDir ? styles.rectCaptionDirectory : styles.rectCaptionFile}`}>
                                             {/* Still white, and now that is measurable: the scrim above
                                                makes one ink correct on every fill. The shadow stays as
                                                cover for the fading bottom edge. */}
-                                            <div className={`ui-text-ellipsis ${styles.rectName}`} style={{
-                                                fontWeight: isDir ? 'var(--weight-semibold)' : 'var(--weight-bold)',
-}}>
+                                            <div className={`ui-text-ellipsis ${styles.rectName} ${isDir ? styles.rectNameDirectory : styles.rectNameFile}`}>
                                                 {rect.data.name.startsWith('__grouped:') ? t('dashboard.storageTreemap.groupedItems', { count: Number(rect.data.name.split(':')[1]) || 0 }) : rect.data.name} <span className={styles.rectSize}>({formatBytes(rect.data.size)})</span>
                                             </div>
                                         </div>
@@ -350,7 +337,7 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
                             className={styles.tooltip}
                         >
                             <div className={styles.tooltipHeader}>
-                                <div style={{ color: hoveredNode.data.kind === 'directory' ? 'var(--on-media-warning)' : 'var(--on-media-accent)' }}>
+                                <div className={`${(hoveredNode.data.kind === 'directory') ? styles.tooltipIconDirectory : styles.tooltipIconFile}`}>
                                     {hoveredNode.data.kind === 'directory' ? <Folder size={20} /> : <File size={20} />}
                                 </div>
                                 <div className={styles.tooltipBody}>

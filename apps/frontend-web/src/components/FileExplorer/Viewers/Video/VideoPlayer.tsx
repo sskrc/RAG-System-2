@@ -861,11 +861,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                         muted={volume === 0}
                         onError={handleVideoError}
                         title={filename}
-                        className={styles.sourceVideo}
-                        style={{
-                            opacity: activeSource === 'preview' ? 1 : 0,
-                            pointerEvents: activeSource === 'preview' ? 'auto' : 'none',
-                        }}
+                        className={`${styles.sourceVideo} ${(activeSource === 'preview') ? styles.sourceVideoActive : styles.sourceVideoInactive}`}
                     />
                 ) : null}
 
@@ -888,11 +884,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                             }
                         }}
                         title={filename}
-                        className={styles.sourceVideo}
-                        style={{
-                            opacity: activeSource === 'original' ? 1 : 0,
-                            pointerEvents: activeSource === 'original' ? 'auto' : 'none',
-                        }}
+                        className={`${styles.sourceVideo} ${(activeSource === 'original') ? styles.sourceVideoActive : styles.sourceVideoInactive}`}
                     />
                 )}
 
@@ -915,12 +907,11 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
             {/* Long-press speed badge */}
             <div
                 aria-live="polite"
-                className={`vw-plate ${styles.speedBoostBadge}`}
+                className={`vw-plate ${styles.speedBoostBadge} ${speedBoostActive ? styles.speedBoostBadgeActive : styles.speedBoostBadgeIdle}`}
                 // Placed inline rather than with a `.vw-plate--*` modifier: there is
                 // no top-centre variant, and the offset is animated here anyway.
                 style={{
                     transform: `translateX(-50%) translateY(${speedBoostActive ? 0 : -6}px)`,
-                    opacity: speedBoostActive ? 1 : 0,
                 }}
             >
                 <FastForward size={16} fill="currentColor" />
@@ -961,11 +952,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
             )}
 
             {/* Controls Overlay */}
-            <div ref={controlsRef} className={`vw-media-scrim ${styles.controlsOverlay}`} style={{
-                padding: isSlimTransport ? 'var(--space-5)' : 'var(--space-7)',
-                opacity: (controlsVisible || showTranscript || speedMenuOpen || volumeMenuOpen) ? 1 : 0,
-                pointerEvents: (controlsVisible || showTranscript || speedMenuOpen || volumeMenuOpen) ? 'auto' : 'none'
-            }}>
+            <div ref={controlsRef} className={`vw-media-scrim ${styles.controlsOverlay} ${isSlimTransport ? styles.controlsOverlayNarrow : styles.controlsOverlayWide} ${((controlsVisible || showTranscript || speedMenuOpen || volumeMenuOpen)) ? styles.controlsOverlayVisible : styles.controlsOverlayHidden}`}>
                 {/* Seek Bar */}
                 <input
                     type="range"
@@ -982,15 +969,12 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                     className={styles.seekBar}
                 />
 
-                <div className={styles.transportRow} style={{ gap: isSlimTransport ? 'var(--space-3)' : 'var(--space-6)' }}>
+                <div className={`${styles.transportRow} ${isSlimTransport ? styles.transportRowNarrow : styles.transportRowWide}`}>
                     <button onClick={togglePlay} className="vw-media-btn">
                         {playing ? <Pause size={24} /> : <Play size={24} fill="currentColor" />}
                     </button>
 
-                    <div className={styles.timeReadout} style={{
-                        fontSize: isSlimTransport ? 'var(--text-2)' : 'var(--text-3)',
-                        minWidth: isSlimTransport ? 0 : '100px',
-                    }}>
+                    <div className={`${styles.timeReadout} ${isSlimTransport ? styles.timeReadoutNarrow : styles.timeReadoutWide}`}>
                         {formatTime(currentTime)} / {formatTime(duration)}
                     </div>
 
@@ -1000,10 +984,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                         onClick={toggleTranscript}
                         aria-label={showTranscript ? t('preview.transcriptHide') : t('preview.transcriptShow')}
                         title={showTranscript ? t('preview.transcriptHide') : t('preview.transcriptShow')}
-                        className={`vw-media-btn${showTranscript ? ' is-active' : ''} ${styles.transcriptButton}`}
-                        style={{
-                            padding: isSlimTransport ? 'var(--space-3)' : 'var(--space-4)',
-                        }}
+                        className={`vw-media-btn${showTranscript ? ' is-active' : ''} ${styles.transcriptButton} ${isSlimTransport ? styles.transcriptButtonNarrow : styles.transcriptButtonWide}`}
                     >
                         <FileText size={18} />
                     </button>
@@ -1017,14 +998,10 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                             aria-expanded={speedMenuOpen}
                             aria-label={t('preview.playbackSpeed')}
                             title={t('preview.playbackSpeed')}
-                            className={`vw-media-btn${playbackRate !== 1 ? ' is-active' : ''} ${styles.speedButton}`}
-                            style={{
-                                padding: isSlimTransport ? 'var(--space-3)' : 'var(--space-4)',
-                                gap: isSlimTransport ? 'var(--space-2)' : 'var(--space-3)',
-                            }}
+                            className={`vw-media-btn${playbackRate !== 1 ? ' is-active' : ''} ${styles.speedButton} ${isSlimTransport ? styles.speedButtonNarrow : styles.speedButtonWide}`}
                         >
                             <Gauge size={18} />
-                            <span className={styles.speedValue} style={{ minWidth: isSlimTransport ? 0 : 34 }}>
+                            <span className={`${styles.speedValue} ${isSlimTransport ? styles.speedValueNarrow : styles.speedValueWide}`}>
                                 {formatPlaybackRate(playbackRate)}
                             </span>
                         </button>

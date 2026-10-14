@@ -343,15 +343,11 @@ const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, compact =
            render, so the ground stays fixed across themes and every control
            floating on it is on-media rather than chrome. */
         <div
-            className={`vw-stage vw-stage--grab ${styles.viewerStage}`}
-            style={{ minHeight: compact ? '250px' : '400px' }}
+            className={`vw-stage vw-stage--grab ${styles.viewerStage} ${compact ? styles.viewerStageCompact : styles.viewerStageRegular}`}
         >
             <div
                 ref={containerRef}
-                className={styles.sceneMount}
-                style={{
-                    borderRadius: compact ? 'var(--radius-2)' : '0',
-                }}
+                className={`${styles.sceneMount} ${compact ? styles.sceneMountCompact : styles.sceneMountRegular}`}
             />
 
             {loading && <StatusPane tone="loading" overlay onMedia>{status}</StatusPane>}

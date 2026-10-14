@@ -79,3 +79,11 @@
 .statusIndicator {
   font-size: var(--text-2);
 }
+
+.statusIndicatorOk {
+  color: var(--success);
+}
+
+.statusIndicatorError {
+  color: var(--danger);
+}

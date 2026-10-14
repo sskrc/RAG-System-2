@@ -30,3 +30,20 @@
 .crumbSeparator {
   flex: 0 0 auto;
 }
+
+.crumbCurrent {
+  color: var(--text-secondary);
+}
+
+.crumbAncestor {
+  color: var(--text-muted);
+}
+
+.crumbDropTarget {
+  background: var(--accent-soft);
+  outline: 1px dashed var(--accent-primary);
+}
+
+.crumbDropIdle {
+  background: transparent;
+}

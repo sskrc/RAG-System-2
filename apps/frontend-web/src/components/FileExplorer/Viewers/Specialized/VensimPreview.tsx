@@ -464,7 +464,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
         // media stage: its ground and everything floating on it stay fixed
         // across themes, because what is behind them is the file's picture.
         <div className={`vw-stage ${styles.diagramStage}`}>
-            <canvas ref={canvasRef} className={styles.diagramCanvas} style={{ cursor: hover ? 'pointer' : 'grab' }} />
+            <canvas ref={canvasRef} className={`${styles.diagramCanvas} ${hover ? styles.diagramCanvasHovering : styles.diagramCanvasIdle}`} />
             {model && model.views.length > 1 && (
                 <div className={`vw-plate ${styles.viewSwitcher}`}>
                     {model.views.map((v, i) => (
@@ -522,7 +522,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                 </div>
             )}
             {!compact && !narrow && model && (
-                <div className={`vw-plate vw-plate--bottom-left vw-plate-dim ${styles.modelStats}`} style={{ bottom: sc ? '56px' : '12px' }}>
+                <div className={`vw-plate vw-plate--bottom-left vw-plate-dim ${styles.modelStats} ${sc ? styles.modelStatsWithPlayback : styles.modelStatsNoPlayback}`}>
                     <span>{t('preview.vensim.stocks')} {stockCount}</span>
                     <span>{t('preview.vensim.flows')} {flowCount}</span>
                     <span>{t('preview.vensim.variables')} {model.vars.size}</span>
@@ -530,9 +530,9 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                     {status && <span>X {status.x.toFixed(0)} Y {status.y.toFixed(0)}</span>}
                 </div>
             )}
-            {!narrow && <div className="vw-plate vw-plate--bottom-right vw-hint" style={{ bottom: sc && !compact ? '56px' : '12px' }}>{t('preview.vensim.panZoomHint')}</div>}
+            {!narrow && <div className={`vw-plate vw-plate--bottom-right vw-hint ${(sc && !compact) ? styles.panZoomHintWithPlayback : styles.panZoomHintNoPlayback}`}>{t('preview.vensim.panZoomHint')}</div>}
             {!compact && (
-                <div className={`vw-plate ${styles.zoomControls}`} style={{ top: model && model.views.length > 1 ? '48px' : '12px' }}>
+                <div className={`vw-plate ${styles.zoomControls} ${(model && model.views.length > 1) ? styles.zoomControlsMultiView : styles.zoomControlsSingleView}`}>
                     <button onClick={() => zoomCenter(1.3)} title={t('preview.zoomIn')} className={`vw-media-btn ${styles.zoomButton}`}>+</button>
                     <button onClick={() => zoomCenter(1 / 1.3)} title={t('preview.zoomOut')} className={`vw-media-btn ${styles.zoomButton}`}>−</button>
                 </div>
@@ -583,8 +583,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                                     const off = graphOff.has(id);
                                     return (
                                         <span key={id} onClick={() => setGraphOff(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; })}
-                                            className={styles.legendItem}
-                                            style={{ opacity: off ? 0.4 : 1 }}>
+                                            className={`${styles.legendItem} ${off ? styles.legendItemHidden : styles.legendItemShown}`}>
                                             {/* The series' own colour, as plotted. */}
                                             <span className={styles.legendSwatch} style={{ background: col }} />
                                             {model.vars.get(gv.key)?.name ?? gv.name}
@@ -643,7 +642,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                                 // The cursor row marks the instant the charts draw
                                 // their amber cursor at, so it carries the warning
                                 // wash rather than a neutral selection tint.
-                                <tr key={i} onClick={() => setCursorManual(i)} className={styles.timeRow} style={{ background: i === cursor ? 'var(--warning-soft)' : undefined }}>
+                                <tr key={i} onClick={() => setCursorManual(i)} className={`${styles.timeRow} ${(i === cursor) ? styles.timeRowAtCursor : ''}`}>
                                     <td className={styles.timeCell}>{fmt(r.times[i])}</td>
                                     {effectiveTableVars.map(k => <td key={k} className={styles.valueCell}>{fmt(sc.valueAt(k, i))}</td>)}
                                 </tr>
@@ -817,7 +816,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
     };
 
     return (
-        <div ref={rootRef} className="vw-shell" style={{ minHeight: compact ? '250px' : '400px' }}>
+        <div ref={rootRef} className={`vw-shell ${compact ? styles.shellCompact : styles.shellFull}`}>
             {!compact && (
                 <div className={narrow ? 'vw-bar vw-bar--wrap' : 'vw-bar'}>
                     <Activity size={15} />
@@ -828,7 +827,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                     </div>
                     <div className="vw-bar-actions">
                     {/* Always rendered so the tab group keeps its position when switching modes. */}
-                    <button onClick={fitDiagram} disabled={tab !== 'diagram'} title={t('preview.fitToScreen')} className="ui-tab-btn" style={{ opacity: tab === 'diagram' ? 1 : 0.4, cursor: tab === 'diagram' ? 'pointer' : 'default' }}>
+                    <button onClick={fitDiagram} disabled={tab !== 'diagram'} title={t('preview.fitToScreen')} className={`ui-tab-btn ${(tab === 'diagram') ? styles.fitButtonAvailable : styles.fitButtonUnavailable}`}>
                         <Maximize2 size={13} />{!narrow && <> {t('preview.fitToScreen')}</>}
                     </button>
                     <button
@@ -843,7 +842,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
             <div className={styles.viewerBody}>
                 <div className={styles.contentPane}>
                     {/* The diagram canvas stays mounted so its viewport survives tab switches. */}
-                    <div className={styles.diagramLayer} style={{ visibility: tab === 'diagram' ? 'visible' : 'hidden' }}>{renderDiagram()}</div>
+                    <div className={`${styles.diagramLayer} ${(tab === 'diagram') ? styles.diagramLayerActive : styles.diagramLayerInactive}`}>{renderDiagram()}</div>
                     {tab === 'graph' && renderGraphs()}
                     {tab === 'table' && renderTable()}
                     {tab === 'eq' && renderEquations()}

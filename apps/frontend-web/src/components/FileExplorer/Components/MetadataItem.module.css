@@ -65,3 +65,55 @@
   color: var(--text-primary);
   user-select: text;
 }
+
+.rowCompact {
+  padding: var(--space-1) 0;
+}
+
+.rowRegular {
+  padding: var(--space-2) 0;
+}
+
+.rowIconCompact {
+  width: 14px;
+  height: 14px;
+}
+
+.rowIconRegular {
+  width: 16px;
+  height: 16px;
+}
+
+.rowValueScrolling {
+  text-overflow: clip;
+}
+
+.rowValueTruncated {
+  text-overflow: ellipsis;
+}
+
+.rowValueScrollable {
+  cursor: ew-resize;
+}
+
+.rowValueFits {
+  cursor: text;
+}
+
+.rowValueTextScrollable {
+  padding-right: var(--space-4);
+}
+
+.rowValueTextFits {
+  padding-right: 0;
+}
+
+.cardCompact {
+  padding: var(--space-3) var(--space-4);
+  gap: var(--space-1);
+}
+
+.cardRegular {
+  padding: var(--space-4);
+  gap: var(--space-2);
+}

@@ -24,3 +24,21 @@
 .resetPlate {
   padding: var(--space-2);
 }
+
+.viewerStageCompact {
+  min-height: 250px;
+  border-radius: var(--radius-2);
+}
+
+.viewerStageFull {
+  min-height: 400px;
+  border-radius: var(--radius-3);
+}
+
+.sceneMountCompact {
+  border-radius: var(--radius-2);
+}
+
+.sceneMountFull {
+  border-radius: var(--radius-3);
+}

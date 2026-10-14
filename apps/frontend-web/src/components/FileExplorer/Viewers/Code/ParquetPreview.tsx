@@ -123,19 +123,17 @@ const ParquetPreview: React.FC<ParquetPreviewProps> = ({ fileUuid, filename, fil
                            child rather than a flex filler plus a group. */
                         <div className="vw-bar-actions">
                             <button
-                                className="ui-icon-button"
+                                className={`ui-icon-button ${(page === 0) ? styles.pageButtonDisabled : styles.pageButtonEnabled}`}
                                 onClick={() => setPage(p => Math.max(0, p - 1))}
                                 disabled={page === 0}
-                                style={{ cursor: page === 0 ? 'default' : 'pointer', opacity: page === 0 ? 0.4 : 1 }}
                             >
                                 ←
                             </button>
                             <span className="vw-bar-note">{page + 1} / {totalPages}</span>
                             <button
-                                className="ui-icon-button"
+                                className={`ui-icon-button ${(page >= totalPages - 1) ? styles.pageButtonDisabled : styles.pageButtonEnabled}`}
                                 onClick={() => setPage(p => Math.min(totalPages - 1, p + 1))}
                                 disabled={page >= totalPages - 1}
-                                style={{ cursor: page >= totalPages - 1 ? 'default' : 'pointer', opacity: page >= totalPages - 1 ? 0.4 : 1 }}
                             >
                                 →
                             </button>

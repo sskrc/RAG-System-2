@@ -925,17 +925,13 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                 >
                     <div className={styles.nodeRow}>
                         <div className={styles.nodeMain}>
-                            <div className={styles.nodeIcon} style={{
+                            <div className={`${styles.nodeIcon} ${(depth > 0) ? styles.nodeIconNested : styles.nodeIconRoot}`} style={{
                                 color: iconColor,
-                                fontSize: depth > 0 ? 'var(--text-4)' : 'var(--text-5)',
-                                marginTop: depth > 0 ? 'var(--space-1)' : '0',
                             }}>
                                 {isRoot ? <Shield size={16} /> : node.dependency ? '┗' : '•'}
                             </div>
                             <div className={styles.nodeText}>
-                                <div className={styles.nodeTitle} style={{
-                                    fontSize: depth > 0 ? 'var(--text-2)' : 'var(--text-3)',
-                                }}>
+                                <div className={`${styles.nodeTitle} ${(depth > 0) ? styles.nodeTitleNested : styles.nodeTitleRoot}`}>
                                     <span>{node.name}</span>
                                     {node.label && (
                                         <span className={styles.nodeLabel}>
@@ -1242,9 +1238,8 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                         {t(`dashboard.queueMonitor.queueNames.${key}`, key)}
                                                     </div>
                                                     <span className={styles.queueState} style={{ color: stateColor }}>
-                                                        <span className={styles.queueStateDot} style={{
+                                                        <span className={`${styles.queueStateDot} ${(state === 'running') ? styles.queueStateDotRunning : ''}`} style={{
                                                             background: stateColor,
-                                                            animation: state === 'running' ? 'pulse 1.5s infinite' : undefined,
                                                         }}></span>
                                                         {t(`dashboard.queueMonitor.state.${state}`)}
                                                     </span>
@@ -1253,11 +1248,8 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                 {mySlots.length > 0 && (
                                                     <div className={styles.slotList}>
                                                         {mySlots.map((slot) => (
-                                                            <div key={slot.holder} className={styles.slotRow} style={{ color: slot.yielded ? 'var(--warning)' : 'var(--text-muted)' }}>
-                                                                <span className={styles.slotGroup} style={{
-                                                                    background: slot.yielded ? 'var(--warning-soft)' : 'var(--success-soft)',
-                                                                    color: slot.yielded ? 'var(--warning)' : 'var(--success)',
-                                                                }}>
+                                                            <div key={slot.holder} className={`${styles.slotRow} ${slot.yielded ? styles.slotRowYielded : styles.slotRowActive}`}>
+                                                                <span className={`${styles.slotGroup} ${slot.yielded ? styles.slotGroupYielded : styles.slotGroupActive}`}>
                                                                     {slot.group}
                                                                 </span>
                                                                 {slot.yielded && <span>{t('dashboard.queueMonitor.pausedForChat')}</span>}

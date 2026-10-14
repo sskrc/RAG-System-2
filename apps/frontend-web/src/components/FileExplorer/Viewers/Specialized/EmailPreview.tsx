@@ -187,10 +187,9 @@ const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareTo
                     <div className={`vw-card ${styles.messageList}`}>
                         {(mailboxItems || []).map((item, index) => (
                             <div
-                                className={`ui-hover-soft ${styles.messageRow}`}
+                                className={`ui-hover-soft ${styles.messageRow} ${(index > 0) ? styles.messageRowFollowing : styles.messageRowFirst}`}
                                 key={index}
                                 onClick={() => void openMailboxMessage(index)}
-                                style={{ borderTop: index > 0 ? '1px solid var(--border-hairline)' : 'none' }}
                             >
                                 <div className={styles.messageHeadline}>
                                     <span className={`ui-text-ellipsis ${styles.messageSubject}`}>{item.subject}</span>
@@ -236,7 +235,7 @@ const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareTo
                 stacked block (back link, subject, four header fields, the
                 attachment row). It borrows the bar's own ground token so it
                 still reads as lifted off the canvas in either theme. */}
-            <div className={styles.messageHeader} style={{ padding: compact ? 'var(--space-5)' : 'var(--space-6) var(--space-8)' }}>
+            <div className={`${styles.messageHeader} ${compact ? styles.messageHeaderCompact : styles.messageHeaderRegular}`}>
                 {isMbox && (
                     <button
                         onClick={() => { setSelectedIndex(null); setEmail(null); }}
@@ -246,7 +245,7 @@ const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareTo
                         {t('preview.email.backToList')}
                     </button>
                 )}
-                <h2 className={styles.subject} style={{ fontSize: compact ? 'var(--text-4)' : 'var(--text-5)' }}>
+                <h2 className={`${styles.subject} ${compact ? styles.subjectCompact : styles.subjectRegular}`}>
                     {email.subject || t('preview.email.noSubject')}
                 </h2>
                 {/* `--kv-key` pins the label column to the 64px this viewer has

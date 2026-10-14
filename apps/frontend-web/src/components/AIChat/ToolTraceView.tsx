@@ -47,7 +47,7 @@ export const ThinkingStream: React.FC<ThinkingStreamProps> = ({ message, index, 
     if (!text.trim()) return null;
     const displayText = expanded ? text.trimEnd() : latestThinkingLine(text);
     return (
-        <div className={`chat-panel ${styles.thinkingStream}`}
+        <div className={`chat-panel ${styles.thinkingStream} ${expanded ? styles.thinkingStreamExpanded : styles.thinkingStreamCollapsed}`}
             role="button"
             tabIndex={0}
             aria-expanded={expanded}
@@ -58,14 +58,6 @@ export const ThinkingStream: React.FC<ThinkingStreamProps> = ({ message, index, 
                     event.preventDefault();
                     onToggle(index);
                 }
-            }}
-            style={{
-                height: expanded ? undefined : 'calc(1.45em + 12px)',
-                maxHeight: expanded ? '180px' : 'calc(1.45em + 12px)',
-                overflow: expanded ? 'auto' : 'hidden',
-                whiteSpace: expanded ? 'pre-wrap' : 'nowrap',
-                textOverflow: expanded ? undefined : 'ellipsis',
-                opacity: expanded ? 0.94 : 0.72,
             }}
         >
             {displayText}
@@ -158,7 +150,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
         const expanded = expandedTraceThinking.has(key);
         const displayText = expanded ? text.trimEnd() : latestThinkingLine(text);
         return (
-            <div className={`chat-panel ${styles.traceThinking}`}
+            <div className={`chat-panel ${styles.traceThinking} ${expanded ? styles.traceThinkingExpanded : styles.traceThinkingCollapsed}`}
                 key={`thinking-${trace.step ?? 'x'}-${traceIndex}`}
                 role="button"
                 tabIndex={0}
@@ -170,13 +162,6 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                         event.preventDefault();
                         onToggleTraceThinking(key);
                     }
-                }}
-                style={{
-                    maxHeight: expanded ? '180px' : 'calc(1.45em + 12px)',
-                    overflow: expanded ? 'auto' : 'hidden',
-                    whiteSpace: expanded ? 'pre-wrap' : 'nowrap',
-                    textOverflow: expanded ? undefined : 'ellipsis',
-                    opacity: expanded ? 0.94 : 0.72,
                 }}
             >
                 <span className={styles.traceThinkingLabel}>

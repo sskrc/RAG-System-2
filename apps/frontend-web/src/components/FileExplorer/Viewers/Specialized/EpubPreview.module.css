@@ -81,3 +81,29 @@
 .chapterLoading {
   z-index: 1;
 }
+
+.barCompact {
+  padding: 0 var(--space-4);
+}
+
+.barFull {
+  padding: 0 var(--space-6);
+}
+
+.chapterTitleCompact {
+  font-size: var(--text-2);
+}
+
+.chapterTitleFull {
+  font-size: var(--text-3);
+}
+
+.chapterNavButtonEnabled {
+  cursor: pointer;
+  opacity: 1;
+}
+
+.chapterNavButtonDisabled {
+  cursor: default;
+  opacity: 0.4;
+}

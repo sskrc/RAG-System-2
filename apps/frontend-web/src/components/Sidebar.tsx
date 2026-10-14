@@ -110,13 +110,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                         aria-expanded={userMenuOpen}
                         onClick={() => setUserMenuOpen(open => !open)}
                     >
-                        <div className={styles.avatar} style={{
-                            // Decorative avatar gradients: the gold one is the admin marker and
-                            // stays gold in both themes. The ordinary one runs between
-                            // the two solid fills, which is what keeps the white glyph
-                            // legible on it once the theme flips.
-                            background: user?.is_admin ? 'linear-gradient(135deg, #FFD700, #FFA500)' : 'linear-gradient(135deg, var(--accent-solid), var(--info-solid))'
-                        }}>
+                        <div className={`${styles.avatar} ${user?.is_admin ? styles.avatarAdmin : styles.avatarStandard}`}>
                             {user?.is_admin ? <Crown size={16} /> : <UserIcon size={16} />}
                         </div>
                         <div className={styles.userInfo}>
@@ -129,10 +123,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                         </div>
                         <ChevronDown
                             size={16}
-                            className={styles.userMenuChevron}
-                            style={{
-                                transform: userMenuOpen ? 'rotate(180deg)' : 'rotate(0deg)'
-                            }}
+                            className={`${styles.userMenuChevron} ${userMenuOpen ? styles.userMenuChevronOpen : styles.userMenuChevronClosed}`}
                         />
                     </button>
                     <AnimatePresence>

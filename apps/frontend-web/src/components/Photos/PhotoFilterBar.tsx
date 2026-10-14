@@ -208,11 +208,10 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
                       type="button"
                       onClick={() => onChange({ personMatch: mode })}
                       aria-pressed={personMatch === mode}
-                      className={styles.matchModeButton}
+                      className={`${styles.matchModeButton} ${(personMatch === mode) ? styles.matchModeButtonSelected : styles.matchModeButtonUnselected}`}
                       style={{
                         border: personMatch === mode ? '1px solid var(--accent-primary)' : '1px solid var(--border-color)',
                         borderRadius: 'var(--radius-1)',
-                        background: personMatch === mode ? 'var(--info-soft)' : 'var(--surface-color)',
                       }}
                     >
                       {mode === 'any'
@@ -329,16 +328,11 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
           title={gpsBounds
             ? `${t('photos.mapFilter.active')} (${gpsBounds.min_lat.toFixed(2)}, ${gpsBounds.min_lon.toFixed(2)}) – (${gpsBounds.max_lat.toFixed(2)}, ${gpsBounds.max_lon.toFixed(2)})`
             : t('photos.mapFilter.button')}
-          className={`glass-input ${styles.mapButton}`}
-          style={{
-            border: gpsBounds ? '1px solid var(--accent-primary)' : undefined,
-            background: gpsBounds ? 'var(--accent-soft)' : undefined,
-            color: gpsBounds ? 'var(--text-primary)' : 'var(--text-muted)',
-          }}
+          className={`glass-input ${styles.mapButton} ${gpsBounds ? styles.mapButtonActive : styles.mapButtonInactive}`}
         >
           {/* 有効時はボタン自体が --accent-soft なので、その上に乗るラベル色を使う
               (--accent-primary は自分のティントの中では沈む)。無効時はボタンの色を継ぐ。 */}
-          <MapPin size={16} className={styles.mapButtonIcon} style={{ color: gpsBounds ? 'var(--accent-on-soft)' : undefined }} />
+          <MapPin size={16} className={`${styles.mapButtonIcon} ${gpsBounds ? styles.mapButtonIconActive : ''}`} />
           <span className={`ui-text-ellipsis ${styles.mapButtonLabel}`}>
             {gpsBounds
               ? t('photos.mapFilter.active')

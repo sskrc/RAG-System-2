@@ -669,3 +669,57 @@
   transition: left var(--duration-base) var(--ease-standard);
   box-shadow: var(--shadow-sm);
 }
+
+.pianoKeyBlack {
+  background: #0a0a0f;
+  color: #475569;
+}
+
+.pianoKeyWhite {
+  background: #cbd5e1;
+  color: #1e293b;
+}
+
+.trackChipEnabled {
+  opacity: 1;
+}
+
+.trackChipDisabled {
+  opacity: 0.5;
+}
+
+.waveOptionSelected {
+  background: var(--accent-solid);
+  color: var(--on-solid);
+}
+
+.waveOptionUnselected {
+  background: var(--surface-color);
+  color: var(--text-secondary);
+}
+
+.adsrButtonEditing {
+  background: var(--accent-solid);
+  color: var(--on-solid);
+}
+
+.adsrButtonIdle {
+  background: var(--surface-hover);
+  color: var(--text-muted);
+}
+
+.liteSwitchTrackOn {
+  background: var(--accent-primary);
+}
+
+.liteSwitchTrackOff {
+  background: var(--surface-active);
+}
+
+.liteSwitchKnobOn {
+  left: 12px;
+}
+
+.liteSwitchKnobOff {
+  left: 2px;
+}

@@ -59,12 +59,12 @@ const AclSection: React.FC<AclSectionProps> = ({ file, onEdit }) => {
                 <div className={styles.inheritSettings}>
                     <div className={styles.inheritRow}>
                         <span>{t('sidebar.inheritParents')}:</span>
-                        <span style={{ color: file.acl?.inherit ? 'var(--success)' : 'var(--danger)' }}>{file.acl?.inherit ? t('sidebar.yes') : t('sidebar.no')}</span>
+                        <span className={`${file.acl?.inherit ? styles.inheritValueYes : styles.inheritValueNo}`}>{file.acl?.inherit ? t('sidebar.yes') : t('sidebar.no')}</span>
                     </div>
                     {file.kind === 'Directory' && (
                         <div className={styles.inheritRow}>
                             <span>{t('sidebar.inheritOwner')}:</span>
-                            <span style={{ color: file.acl?.inherit_owner ? 'var(--success)' : 'var(--danger)' }}>{file.acl?.inherit_owner ? t('sidebar.yes') : t('sidebar.no')}</span>
+                            <span className={`${file.acl?.inherit_owner ? styles.inheritValueYes : styles.inheritValueNo}`}>{file.acl?.inherit_owner ? t('sidebar.yes') : t('sidebar.no')}</span>
                         </div>
                     )}
                 </div>

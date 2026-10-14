@@ -109,9 +109,8 @@ export const MoveToModal: React.FC<MoveToModalProps> = ({ isOpen, onClose, onMov
     };
 
     const statusRow = (key: string, level: number, text: string, isError = false) => (
-        <div key={key} className={styles.statusRow} style={{
+        <div key={key} className={`${styles.statusRow} ${isError ? styles.statusRowError : styles.statusRowPending}`} style={{
             marginLeft: `${level * 12}px`,
-            color: isError ? 'var(--danger)' : 'var(--text-muted)',
         }}>
             {!isError && <Loader2 size={12} className="animate-spin" />}
             <span className="ui-text-ellipsis">{text}</span>
@@ -133,12 +132,8 @@ export const MoveToModal: React.FC<MoveToModalProps> = ({ isOpen, onClose, onMov
         return children.map(dir => (
             <div key={dir.id} style={{ marginLeft: `${level * 12}px` }}>
                 <div
-                    className={`ui-selectable-row${selectedIno === dir.id ? ' is-selected' : ''} ${styles.folderRow}`}
+                    className={`ui-selectable-row${selectedIno === dir.id ? ' is-selected' : ''} ${styles.folderRow} ${(selectedIno === dir.id) ? styles.folderRowSelected : styles.folderRowUnselected}`}
                     onClick={() => toggleDirectory(dir.id)}
-                    style={{
-                        background: selectedIno === dir.id ? 'var(--accent-soft)' : undefined,
-                        color: selectedIno === dir.id ? 'var(--accent-primary)' : 'var(--text-primary)'
-                    }}
                 >
                     {/* Unopened folders get a chevron: whether they have
                         subfolders is only known once they are read. */}
@@ -149,8 +144,8 @@ export const MoveToModal: React.FC<MoveToModalProps> = ({ isOpen, onClose, onMov
                     ) : (
                         <div className={styles.chevronSpacer} />
                     )}
-                    <Folder size={16} style={{ color: selectedIno === dir.id ? 'var(--accent-primary)' : 'var(--text-muted)' }} />
-                    <span className={`ui-text-ellipsis ${styles.folderName}`} style={{ fontWeight: selectedIno === dir.id ? 'var(--weight-semibold)' : 'var(--weight-normal)' }}>
+                    <Folder size={16} className={`${(selectedIno === dir.id) ? styles.folderIconSelected : styles.folderIconUnselected}`} />
+                    <span className={`ui-text-ellipsis ${styles.folderName} ${(selectedIno === dir.id) ? styles.folderNameSelected : styles.folderNameUnselected}`}>
                         {dir.name}
                     </span>
                 </div>
@@ -176,18 +171,14 @@ export const MoveToModal: React.FC<MoveToModalProps> = ({ isOpen, onClose, onMov
                 ) : (
                     <>
                         <div
-                            className={`ui-selectable-row${selectedIno === 1 ? ' is-selected' : ''} ${styles.folderRow}`}
+                            className={`ui-selectable-row${selectedIno === 1 ? ' is-selected' : ''} ${styles.folderRow} ${(selectedIno === 1) ? styles.folderRowSelected : styles.folderRowUnselected}`}
                             onClick={() => {
                                 setSelectedIno(ROOT_INO);
                                 setExpanded(prev => ({ ...prev, [ROOT_INO]: true }));
                             }}
-                            style={{
-                                background: selectedIno === 1 ? 'var(--accent-soft)' : undefined,
-                                color: selectedIno === 1 ? 'var(--accent-primary)' : 'var(--text-primary)'
-                            }}
                         >
                             <ChevronDown size={14} className={styles.rootChevron} />
-                            <Folder size={16} style={{ color: selectedIno === 1 ? 'var(--accent-primary)' : 'var(--text-muted)' }} />
+                            <Folder size={16} className={`${(selectedIno === 1) ? styles.folderIconSelected : styles.folderIconUnselected}`} />
                             <span className={styles.rootName}>{t('moveModal.root')}</span>
                         </div>
                         {expanded[ROOT_INO] && renderLevel(ROOT_INO, 1)}

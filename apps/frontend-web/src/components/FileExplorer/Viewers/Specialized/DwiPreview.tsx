@@ -236,12 +236,7 @@ export const DwiPreview: React.FC<DwiPreviewProps> = ({ value }) => {
                                 </div>
                                 <div className={styles.chartNotes}>
                                     {parsedNotes.length > 0 ? parsedNotes.slice(0, 500).map((u, ni) => (
-                                        <div key={ni} className={styles.noteRow} style={{
-                                            // Every eighth row is a measure line, drawn on the
-                                            // lane rather than in the chrome.
-                                            borderBottom: ni % 8 === 7 ? '1px solid var(--on-media-border)' : 'none',
-                                            opacity: u === '0' ? 0.3 : 1
-                                        }}>
+                                        <div key={ni} className={`${styles.noteRow} ${(ni % 8 === 7) ? styles.noteRowMeasureEnd : styles.noteRowMidMeasure} ${(u === '0') ? styles.noteRowEmpty : styles.noteRowHasArrows}`}>
                                             <NoteSet chars={u} />
                                         </div>
                                     )) : (

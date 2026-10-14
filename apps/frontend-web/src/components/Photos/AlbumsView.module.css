@@ -322,3 +322,19 @@
 .noAlbumsIcon {
   margin-bottom: var(--space-5);
 }
+
+.photoTileSelected {
+  border: 3px solid var(--accent-primary);
+}
+
+.photoTileUnselected {
+  border: none;
+}
+
+.selectionCheckSelected {
+  background: var(--info-solid);
+}
+
+.selectionCheckUnselected {
+  background: var(--on-media-plate);
+}
