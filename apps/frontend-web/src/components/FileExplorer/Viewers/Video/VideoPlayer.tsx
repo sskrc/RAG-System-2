@@ -183,9 +183,17 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
         setActiveSource(nextSource);
         videoRef.current = nextSource === 'preview' ? previewVideoRef.current : originalVideoRef.current;
         originalActivationInProgressRef.current = false;
-        setPlaying(false);
-        setCurrentTime(0);
-        setDuration(0);
+        // A source URL can settle after the video already has its metadata (the
+        // original's URL arrives with the photo detail or the rich metadata), and
+        // no second durationchange would come to undo a reset to 0 — the readout
+        // used to stay at 0:00 / 0:00. So read the element instead: when the src
+        // really changed, React committed it before this effect ran, and the
+        // element is already back to HAVE_NOTHING with a NaN duration.
+        const element = videoRef.current;
+        const ready = !!element && element.readyState >= HTMLMediaElement.HAVE_METADATA;
+        setPlaying(ready ? !element.paused : false);
+        setCurrentTime(ready ? element.currentTime : 0);
+        setDuration(ready && Number.isFinite(element.duration) ? element.duration : 0);
     }, [fileUuid, previewContentUrl, resolvedOriginalContentUrl, shareToken]);
 
     useEffect(() => {
