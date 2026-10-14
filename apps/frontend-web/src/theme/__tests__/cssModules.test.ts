@@ -192,11 +192,28 @@ const FAMILY: Record<string, string[]> = {
     mask: ['mask-image', 'mask-size', 'mask-position', 'mask-repeat'],
 };
 const stripVendor = (p: string) => p.replace(/^-(webkit|moz|ms|o)-/, '');
+/** Pairs that share a name prefix where neither one sets the other. */
+const disjoint = (a: string, b: string): boolean => {
+    // Corner radii belong to no border shorthand: only radius properties reset radius properties.
+    if (a.includes('radius') !== b.includes('radius')) return true;
+    // `flex` is grow/shrink/basis; direction and wrap belong to `flex-flow`.
+    const flow = ['flex-direction', 'flex-wrap', 'flex-flow'];
+    const size = ['flex', 'flex-grow', 'flex-shrink', 'flex-basis'];
+    if ((flow.includes(a) && size.includes(b)) || (flow.includes(b) && size.includes(a))) return true;
+    // `overflow` is overflow-x/-y; overflow-wrap is a text property.
+    if (a.startsWith('overflow') && b.startsWith('overflow') && (a === 'overflow-wrap') !== (b === 'overflow-wrap')) return true;
+    // The outline shorthand does not set the offset.
+    if (a.startsWith('outline') && b.startsWith('outline') && (a === 'outline-offset') !== (b === 'outline-offset')) return true;
+    // The grid shorthand does not place items.
+    const place = /^grid-(row|column|area)/;
+    return (a === 'grid' && place.test(b)) || (b === 'grid' && place.test(a));
+};
 const overlaps = (x: string, y: string): boolean => {
     const a = stripVendor(x);
     const b = stripVendor(y);
     if (a.startsWith('--') || b.startsWith('--')) return a === b;
     if (a === b || a === 'all' || b === 'all') return true;
+    if (disjoint(a, b)) return false;
     if (a.startsWith(`${b}-`) || b.startsWith(`${a}-`)) return true;
     return (FAMILY[a] ?? []).includes(b) || (FAMILY[b] ?? []).includes(a);
 };

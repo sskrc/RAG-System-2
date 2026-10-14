@@ -211,7 +211,6 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
                       className={`${styles.matchModeButton} ${(personMatch === mode) ? styles.matchModeButtonSelected : styles.matchModeButtonUnselected}`}
                       style={{
                         border: personMatch === mode ? '1px solid var(--accent-primary)' : '1px solid var(--border-color)',
-                        borderRadius: 'var(--radius-1)',
                       }}
                     >
                       {mode === 'any'

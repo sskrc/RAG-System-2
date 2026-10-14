@@ -167,11 +167,6 @@ const ComicViewer: React.FC<ComicViewerProps> = ({ fileUuid, filename, shareToke
         );
     }
 
-    const navButtonStyle: React.CSSProperties = {
-        position: 'absolute', top: 0, bottom: 0, width: '25%', border: 'none',
-        background: 'transparent', cursor: 'pointer', zIndex: 2, color: 'transparent',
-    };
-
     return (
         <div className="vw-shell">
             {!compact && (
@@ -236,12 +231,12 @@ const ComicViewer: React.FC<ComicViewerProps> = ({ fileUuid, filename, shareToke
                     <>
                         <button
                             onClick={rightToLeft ? goForward : goBack}
-                            style={{ ...navButtonStyle, left: 0 }}
+                            className={styles.turnZoneLeft}
                             aria-label={rightToLeft ? t('preview.comic.nextPage') : t('preview.comic.prevPage')}
                         />
                         <button
                             onClick={rightToLeft ? goBack : goForward}
-                            style={{ ...navButtonStyle, right: 0 }}
+                            className={styles.turnZoneRight}
                             aria-label={rightToLeft ? t('preview.comic.prevPage') : t('preview.comic.nextPage')}
                         />
                         {/* The page is media: its ground is `--media-ground`, fixed in
@@ -331,7 +326,6 @@ const ThumbnailCell: React.FC<{
             onClick={onClick}
             className={styles.thumbnailCell}
             style={{
-                borderRadius: 'var(--radius-1)',
                 border: active ? '2px solid var(--accent-primary)' : '1px solid var(--border-color)',
             }}
         >

@@ -222,7 +222,6 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
                             <div className={styles.permissionList}>
                                 {ALL_PERMISSIONS.map(perm => (
                                     <label key={perm} className={`${styles.permissionToggle} ${entry.permissions.includes(perm) ? styles.permissionToggleChecked : styles.permissionToggleUnchecked}`} style={{
-                                        borderRadius: 'var(--radius-1)',
                                         border: entry.permissions.includes(perm) ? '1px solid var(--accent-border)' : '1px solid var(--border-color)',
                                     }}>
                                         <input

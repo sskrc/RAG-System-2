@@ -49,6 +49,7 @@
   gap: var(--space-3);
   position: relative;
   margin: var(--space-2) 0;
+  border-radius: var(--radius-2);
 }
 
 .eventHeader {

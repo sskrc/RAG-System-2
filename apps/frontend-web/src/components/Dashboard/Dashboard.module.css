@@ -77,6 +77,7 @@
   font-size: var(--text-2);
   font-weight: var(--weight-bold);
   white-space: nowrap;
+  border-radius: var(--radius-pill);
 }
 
 .nodeStateDot {
@@ -475,6 +476,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
+  border-radius: var(--radius-3);
 }
 
 .queueCardHeader {
@@ -812,6 +814,7 @@
 .benchmarkItem {
   padding: var(--space-5);
   background: var(--surface-color);
+  border-radius: var(--radius-3);
 }
 
 .benchmarkItemRow {
@@ -882,6 +885,7 @@
   font-size: var(--text-2);
   font-weight: var(--weight-bold);
   white-space: nowrap;
+  border-radius: var(--radius-pill);
 }
 
 .benchmarkStatusDot {

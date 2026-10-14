@@ -69,7 +69,6 @@ const FileGridCard = React.memo<FileGridCardProps>(({
             className={`${cardClassName} ${styles.card}`}
             style={{
                 outline: isFocused ? '2px solid var(--border-strong)' : 'none',
-                outlineOffset: '2px',
                 boxShadow: isFocused ? 'inset 0 0 0 1px var(--focus-ring)' : 'none'
             }}
         >
@@ -86,7 +85,6 @@ const FileGridCard = React.memo<FileGridCardProps>(({
                         <div
                             className={`${styles.checkbox} ${isSelected ? styles.checkboxSelected : styles.checkboxUnselected}`}
                             style={{
-                                borderRadius: '50%',
                                 border: isSelected ? '2px solid var(--accent-primary)' : '2px solid var(--border-strong)',
                             }}
                         >

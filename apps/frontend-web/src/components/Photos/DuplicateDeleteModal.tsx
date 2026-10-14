@@ -87,7 +87,6 @@ const DuplicateDeleteModal: React.FC<{
                         className={`${styles.itemCard} ${selected ? styles.itemCardKept : styles.itemCardDiscarded} ${deleting ? styles.itemCardDeleting : styles.itemCardIdle}`}
                         style={{
                           border: selected ? '1px solid var(--info-border)' : '1px solid var(--border-color)',
-                          borderRadius: 'var(--radius-2)',
                         }}
                         aria-pressed={selected}
                         title={asset.filename}
@@ -109,7 +108,6 @@ const DuplicateDeleteModal: React.FC<{
                           <span
                             className={`${styles.keepCheck} ${selected ? styles.keepCheckChecked : styles.keepCheckUnchecked}`}
                             style={{
-                              borderRadius: 'var(--radius-1)',
                               border: selected ? '1px solid var(--info)' : '1px solid var(--on-media-border)',
                             }}
                           >

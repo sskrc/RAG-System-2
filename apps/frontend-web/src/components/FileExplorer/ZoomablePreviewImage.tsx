@@ -1356,7 +1356,6 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                                     height: `${Math.max(0, (region.box.bottom - region.box.top) * 100)}%`,
                                     border: `1.5px solid ${isSelected ? 'var(--on-media-text)' : kindStyle.border}`,
                                     boxShadow: isSelected ? `0 0 0 1px ${kindStyle.border}, 0 0 0 3px color-mix(in srgb, var(--on-media-plate) 30%, transparent)` : 'none',
-                                    borderRadius: 'var(--radius-2)',
                                 }}
                                 aria-label={`${region.kind}: ${region.text || 'region'}`}
                             />

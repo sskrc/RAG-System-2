@@ -98,21 +98,6 @@ interface PeopleWorkspaceProps {
   onPeopleReload: () => Promise<void> | void;
 }
 
-const panelStyle: React.CSSProperties = {
-  borderRadius: 'var(--radius-3)',
-  border: '1px solid var(--border-color)',
-  background: 'color-mix(in srgb, var(--surface-color) 82%, transparent)',
-};
-
-const labelStyle: React.CSSProperties = {
-  display: 'block',
-  fontSize: 'var(--text-2)',
-  fontWeight: 'var(--weight-bold)',
-  color: 'var(--text-muted)',
-  marginBottom: 'var(--space-3)',
-  letterSpacing: '0.02em',
-};
-
 const PeopleWorkspace: React.FC<PeopleWorkspaceProps> = ({
   apiBasePath,
   people,
@@ -821,7 +806,6 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
         onContextMenu={(event) => canEdit && event.preventDefault()}
         className={`${styles.personTile} ${dropTarget ? styles.personTileDropTarget : styles.personTileUntargeted} ${canEdit ? styles.personTileEditable : styles.personTileReadOnly} ${dragging ? styles.personTileDragging : styles.personTileIdle}`}
         style={{
-          borderRadius: 'var(--radius-3)',
           border: dropTarget
             ? '2px solid var(--accent-primary)'
             : '2px solid transparent',
@@ -867,7 +851,6 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
         }}
         className={`${styles.groupTile} ${dropTarget ? styles.groupTileDropTarget : styles.groupTileUntargeted}`}
         style={{
-          borderRadius: 'var(--radius-3)',
           border: dropTarget
             ? '2px solid var(--accent-primary)'
             : '2px solid transparent',
@@ -876,7 +859,6 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
         <span className={`${styles.groupCover} ${dropTarget ? styles.groupCoverDropTarget : styles.groupCoverUntargeted}`} style={{
           width: cssAvatarSize,
           height: typeof avatarSize === 'number' ? cssAvatarSize : undefined,
-          borderRadius: 'var(--radius-4)',
           border: dropTarget
             ? '1px solid color-mix(in srgb, var(--accent-primary) 60%, var(--border-color))'
             : '1px solid var(--border-color)',
@@ -976,7 +958,6 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                 border: dropTarget
                   ? '2px solid var(--accent-primary)'
                   : '2px solid transparent',
-                borderRadius: 'var(--radius-3)',
                 cursor: canEdit ? (dragging ? 'grabbing' : 'grab') : 'pointer',
               }}
             >
@@ -1457,7 +1438,6 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
               onClick={() => setSelectedGroupId(group.id)}
               className={`${styles.treeNodeButton} ${selected ? styles.treeNodeButtonSelected : styles.treeNodeButtonUnselected}`}
               style={{
-                borderRadius: 'var(--radius-2)',
                 border: selected ? '1px solid var(--accent-border)' : '1px solid transparent',
               }}
             >
@@ -1483,7 +1463,7 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
 
   if (loading && groups.length === 0) {
     return (
-      <div className="people-groups-loading" style={{ ...panelStyle, minHeight: 260, display: 'grid', placeItems: 'center' }}>
+      <div className={`people-groups-loading ${styles.groupsLoading}`}>
         <Loader2 size={26} className="animate-spin" />
       </div>
     );
@@ -1492,7 +1472,7 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
   return (
     <div className={`people-groups-layout ${styles.relationshipsLayout}`}
     >
-      <section style={{ ...panelStyle, padding: 'var(--space-5)', minWidth: 0 }}>
+      <section className={styles.listPanel}>
         <div className={styles.structureHeader}>
           <div>
             <strong className={styles.structureTitle}>
@@ -1543,7 +1523,7 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
         )}
       </section>
 
-      <section style={{ ...panelStyle, padding: 'var(--pad-card)', minWidth: 0 }}>
+      <section className={styles.detailPanel}>
         {!selectedGroup ? (
           <div className={styles.detailPlaceholder}>
             <span className={styles.detailPlaceholderMessage}>
@@ -1589,12 +1569,12 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
             </div>
 
             <label>
-              <span style={labelStyle}>{t('photos.peopleWorkspace.groups.name')}</span>
+              <span className={styles.fieldLabel}>{t('photos.peopleWorkspace.groups.name')}</span>
               <input className="glass-input" value={name} onChange={(event) => setName(event.target.value)} disabled={!canEdit} />
             </label>
 
             <label>
-              <span style={labelStyle}>{t('photos.peopleWorkspace.groups.description')}</span>
+              <span className={styles.fieldLabel}>{t('photos.peopleWorkspace.groups.description')}</span>
               <textarea
                 className={`glass-input ${styles.descriptionInput}`}
                 rows={2}
@@ -1605,7 +1585,7 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
             </label>
 
             <div>
-              <span style={labelStyle}>{t('photos.peopleWorkspace.groups.parents')}</span>
+              <span className={styles.fieldLabel}>{t('photos.peopleWorkspace.groups.parents')}</span>
               <div className={styles.parentList}>
                 {groups.filter((group) => group.id !== selectedGroup.id).map((group) => {
                   const disabled = descendantIds.has(group.id);
@@ -1619,7 +1599,6 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
                       aria-pressed={checked}
                       className={`${styles.parentChip} ${checked ? styles.parentChipChecked : styles.parentChipUnchecked} ${disabled ? styles.parentChipDisabled : styles.parentChipEnabled}`}
                       style={{
-                        borderRadius: 'var(--radius-pill)',
                         border: checked ? '1px solid var(--accent-border)' : '1px solid var(--border-color)',
                       }}
                     >
@@ -1637,7 +1616,7 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
             </div>
 
             <div>
-              <span style={labelStyle}>{t('photos.peopleWorkspace.groups.members')}</span>
+              <span className={styles.fieldLabel}>{t('photos.peopleWorkspace.groups.members')}</span>
               <div className={`people-group-members-grid ${styles.memberList}`}>
                 {people.map((person) => {
                   const member = members.includes(person.id);
@@ -1646,7 +1625,6 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
                       key={person.id}
                       className={`${styles.memberCard} ${member ? styles.memberCardIncluded : styles.memberCardExcluded}`}
                       style={{
-                        borderRadius: 'var(--radius-2)',
                         border: member ? '1px solid var(--accent-border)' : '1px solid var(--border-color)',
                       }}
                     >
@@ -1822,7 +1800,7 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
   return (
     <div className={`people-faces-layout ${styles.faceOrganizerLayout}`}
     >
-      <section style={{ ...panelStyle, padding: 'var(--space-5)', minWidth: 0 }}>
+      <section className={styles.listPanel}>
         <strong className={styles.clustersTitle}>
           {t('photos.peopleWorkspace.faces.clusters')}
         </strong>
@@ -1838,7 +1816,6 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
                 type="button"
                 onClick={() => setActiveClusterId(cluster.id)}
                 style={{
-                  borderRadius: 'var(--radius-3)',
                   border: active ? '1px solid var(--accent-border)' : '1px solid var(--border-color)',
                 }}
               >
@@ -1866,7 +1843,7 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
         </div>
       </section>
 
-      <section style={{ ...panelStyle, padding: 'var(--pad-card)', minWidth: 0 }}>
+      <section className={styles.detailPanel}>
         {!activeCluster ? (
           <div className={styles.facesEmpty}>
             {t('photos.peopleWorkspace.faces.empty')}
@@ -1912,7 +1889,6 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
                       title={item.asset.filename}
                       className={styles.faceTile}
                       style={{
-                        borderRadius: 'var(--radius-3)',
                         border: selected ? '3px solid var(--accent-primary)' : '1px solid var(--border-color)',
                       }}
                     >
@@ -1943,7 +1919,7 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
               </button>
 
               <div>
-                <span style={labelStyle}>{t('photos.peopleWorkspace.faces.assignExisting')}</span>
+                <span className={styles.fieldLabel}>{t('photos.peopleWorkspace.faces.assignExisting')}</span>
                 <div className={styles.fieldRow}>
                   <select
                     className="glass-input"
@@ -1970,7 +1946,7 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
               </div>
 
               <div>
-                <span style={labelStyle}>{t('photos.peopleWorkspace.faces.createDifferent')}</span>
+                <span className={styles.fieldLabel}>{t('photos.peopleWorkspace.faces.createDifferent')}</span>
                 <div className={styles.fieldRow}>
                   <input
                     className="glass-input"

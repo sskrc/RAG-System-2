@@ -528,7 +528,7 @@ const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken,
             {tab === 'info' && file && h && (
                 <div className={`vw-scroll ${styles.infoScroll}`}>
                     <div className="vw-section">{t('preview.edf.recordingSection')}</div>
-                    <div className="vw-kv" style={KV_KEY}>
+                    <div className={`vw-kv ${styles.infoFields}`}>
                         <KV k={t('preview.edf.format')} v={`${kindLabel}${h.reserved && !h.plus ? ` (${h.reserved})` : ''}`} />
                         <KV k={t('preview.edf.version')} v={h.version} />
                         <KV k={t('preview.edf.startDate')} v={h.start ? `${formatDate(h.start)} ${formatClock(startClock ?? 0)}` : `${h.startDateRaw} ${h.startTimeRaw}`} />
@@ -540,7 +540,7 @@ const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken,
                     </div>
 
                     <div className="vw-section">{t('preview.edf.patientSection')}</div>
-                    <div className="vw-kv" style={KV_KEY}>
+                    <div className={`vw-kv ${styles.infoFields}`}>
                         {h.patient ? (
                             <>
                                 <KV k={t('preview.edf.patientCode')} v={h.patient.code} />
@@ -602,9 +602,6 @@ const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken,
         </div>
     );
 };
-
-/** One key column width for both key/value blocks, so they line up. */
-const KV_KEY = { '--kv-key': '128px' } as React.CSSProperties;
 
 const KV: React.FC<{ k: string; v: string }> = ({ k, v }) => (
     <>

@@ -231,7 +231,6 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                                             {t('upscale.scaleChip', { scale: model.scale })}
                                                         </div>
                                                         <div className={`${styles.selectionRadio} ${selected ? styles.selectionRadioSelected : styles.selectionRadioUnselected}`} style={{
-                                                            borderRadius: 'var(--radius-pill)',
                                                             border: `2px solid ${selected ? 'var(--accent-primary)' : 'var(--border-strong)'}`,
                                                         }} />
                                                     </div>

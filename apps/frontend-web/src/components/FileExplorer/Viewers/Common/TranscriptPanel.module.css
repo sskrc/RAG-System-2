@@ -66,6 +66,7 @@
   align-items: flex-start;
   gap: var(--space-5);
   min-width: 0;
+  border-radius: var(--radius-3);
 }
 
 .segmentTime {
@@ -136,4 +137,20 @@
 
 .segmentTextInactive {
   opacity: 0.92;
+}
+
+/* "Transcript unavailable" and "no transcript" are the same quiet card inside
+   the list. `.status-pane` owns the centring and the muted ink; `height: auto`
+   is here because that class fills its container, and a one-line notice
+   stretched down a 600px docked panel reads as a bug. */
+.notice {
+  min-height: 88px;
+  height: auto;
+  padding: var(--space-5);
+  border-radius: var(--radius-3);
+  background: var(--surface-color);
+  border: 1px solid var(--border-color);
+  font-size: var(--text-2);
+  line-height: var(--leading-normal);
+  text-align: center;
 }

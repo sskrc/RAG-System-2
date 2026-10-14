@@ -435,7 +435,6 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
      * so the board stretches to the shape of the stage.
      */
     const svgSize = { width: '100%', height: '100%' } as const;
-    const svgFit: React.CSSProperties = { width: '100%', height: '100%' };
 
     return (
         <div className="vw-shell vw-shell--row">
@@ -471,14 +470,14 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                             viewBox={box.join(' ')}
                             {...svgSize}
                             preserveAspectRatio="xMidYMid meet"
-                            style={{ ...svgFit, ...boardColorVars(mask, finish) }}
+                            style={{ width: '100%', height: '100%', ...boardColorVars(mask, finish) }}
                         />
                     ) : (
                         <svg
                             viewBox={box.join(' ')}
                             {...svgSize}
                             preserveAspectRatio="xMidYMid meet"
-                            style={svgFit}
+                            style={{ width: '100%', height: '100%' }}
                         >
                             {visible.map((layer) => (
                                 <SvgMarkupGroup

@@ -126,6 +126,7 @@
 .detailBody {
   min-height: 0;
   display: flex;
+  flex: 1;
 }
 
 .filterBar {
@@ -250,4 +251,10 @@
 
 .filterInputInvalid {
   border-color: var(--danger);
+}
+
+.numericCell {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }

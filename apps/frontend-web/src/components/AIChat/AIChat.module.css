@@ -277,3 +277,23 @@
 .messageBubbleUser {
   background: var(--accent-soft);
 }
+
+.userMessageActionButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  border: 1px solid var(--border-color);
+  background: var(--surface-color);
+  color: var(--text-muted);
+  border-radius: var(--radius-pill);
+  padding: 0;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  cursor: pointer;
+  font-size: var(--text-2);
+  line-height: var(--leading-none);
+  white-space: nowrap;
+  transition: color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard);
+}

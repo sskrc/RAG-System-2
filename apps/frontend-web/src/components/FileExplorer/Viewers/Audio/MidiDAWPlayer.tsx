@@ -1717,7 +1717,6 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                             className={`${styles.trackChip} ${enabledTracks.has(track.id) ? styles.trackChipEnabled : styles.trackChipDisabled}`}
                             style={{
                                 background: enabledTracks.has(track.id) ? `${channelColor(track.index)}18` : 'var(--surface-color)',
-                                borderRadius: 'var(--radius-1)',
                                 border: enabledTracks.has(track.id) ? `1px solid ${channelColor(track.index)}40` : '1px solid var(--border-color)',
                                 color: enabledTracks.has(track.id) ? channelColor(track.index) : 'var(--text-muted)',
                             }}

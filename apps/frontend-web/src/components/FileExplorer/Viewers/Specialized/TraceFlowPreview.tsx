@@ -79,8 +79,7 @@ export const TraceFlowPreview: React.FC<TraceFlowPreviewProps> = ({ value }) => 
                                     light - the exact bug that family exists to prevent. */}
                                 <div className={styles.eventNode} style={{
                                     background: isBegin ? '#1e293b' : isEnd ? '#334155' : '#1e1b4b',
-                                    border: `1px solid ${isBegin ? '#3b82f6' : '#475569'}`,
-                                    borderRadius: 'var(--radius-2)'
+                                    border: `1px solid ${isBegin ? '#3b82f6' : '#475569'}`
                                 }}>
                                     <div className={styles.eventHeader}>
                                         <span className={styles.eventName}>{ev.name}</span>

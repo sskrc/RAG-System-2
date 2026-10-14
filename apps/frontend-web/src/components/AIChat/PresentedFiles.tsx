@@ -27,7 +27,6 @@ const PresentedFiles: React.FC<PresentedFilesProps> = ({ items, onOpenPreview, o
     const { t } = useTranslation();
     if (items.length === 0) return null;
     const layout = presentedFileLayout(items);
-    const oneLine: React.CSSProperties = { minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' };
     const renderExplorerButton = (file: PresentedFileItem) => {
         const canOpen = Boolean(file.uuid?.trim());
         return (
@@ -67,7 +66,7 @@ const PresentedFiles: React.FC<PresentedFilesProps> = ({ items, onOpenPreview, o
                     <ExternalLink size={11} />
                 </button>
             </div>
-            <span title={file.path} style={{ ...oneLine, fontSize: 'var(--text-2)', color: 'var(--text-primary)' }}>
+            <span title={file.path} className={`ui-text-ellipsis ${styles.tileName}`}>
                 {file.filename || file.path}
             </span>
         </div>
@@ -93,9 +92,9 @@ const PresentedFiles: React.FC<PresentedFilesProps> = ({ items, onOpenPreview, o
                         <Thumbnail file={presentedFileToInode(file)} size={28} fallbackIconSize={20} />
                     </span>
                     <span className={styles.rowText}>
-                        <span style={{ ...oneLine, fontSize: 'var(--text-3)' }}>{file.filename || file.path}</span>
+                        <span className={`ui-text-ellipsis ${styles.rowName}`}>{file.filename || file.path}</span>
                         {folder && (
-                            <span style={{ ...oneLine, fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>{folder}</span>
+                            <span className={`ui-text-ellipsis ${styles.rowFolder}`}>{folder}</span>
                         )}
                     </span>
                 </button>
@@ -110,7 +109,7 @@ const PresentedFiles: React.FC<PresentedFilesProps> = ({ items, onOpenPreview, o
                     {t('chat.presentedFiles.titleWithCount', { count: items.length })}
                 </span>
                 {layout.folder && (
-                    <span title={layout.folder} style={oneLine}>{layout.folder}</span>
+                    <span title={layout.folder} className={`ui-text-ellipsis ${styles.sharedFolder}`}>{layout.folder}</span>
                 )}
             </div>
             {layout.groups.map((group, groupIndex) => (

@@ -2213,26 +2213,6 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
     const renderUserMessageActions = (message: Message, index: number) => {
         if (message.role !== 'user') return null;
 
-        const actionButtonStyle: React.CSSProperties = {
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '0',
-            border: '1px solid var(--border-color)',
-            background: 'var(--surface-color)',
-            color: 'var(--text-muted)',
-            borderRadius: 'var(--radius-pill)',
-            padding: '0',
-            width: '32px',
-            height: '32px',
-            minWidth: '32px',
-            cursor: 'pointer',
-            fontSize: 'var(--text-2)',
-            lineHeight: 'var(--leading-none)',
-            whiteSpace: 'nowrap',
-            transition: 'color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard)',
-        };
-
         return (
             <div className={styles.userMessageActions}>
                 <button
@@ -2240,7 +2220,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                     onClick={() => void handleCopyMessage(message)}
                     aria-label={t('chat.copyMessage')}
                     title={t('chat.copyMessage')}
-                    style={actionButtonStyle}
+                    className={styles.userMessageActionButton}
                     onMouseOver={(event) => {
                         event.currentTarget.style.color = 'var(--text-primary)';
                         event.currentTarget.style.borderColor = 'var(--border-strong)';
@@ -2259,7 +2239,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                     onClick={() => handleEditMessage(index, message)}
                     aria-label={t('chat.editMessage')}
                     title={t('chat.editMessage')}
-                    style={actionButtonStyle}
+                    className={styles.userMessageActionButton}
                     onMouseOver={(event) => {
                         event.currentTarget.style.color = 'var(--text-primary)';
                         event.currentTarget.style.borderColor = 'var(--border-strong)';

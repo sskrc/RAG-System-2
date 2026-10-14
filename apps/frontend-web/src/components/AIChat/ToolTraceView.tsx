@@ -180,7 +180,6 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                 key={`assistant-text-${trace.step ?? 'x'}-${traceIndex}`}
                 className={styles.assistantText}
                 style={{
-                    borderRadius: 'var(--radius-3)',
                     border: `1px ${trace.discarded ? 'dashed' : 'solid'} var(--border-color)`,
                 }}
             >
@@ -756,7 +755,6 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                         key={`${trace.tool}-${trace.type}-${traceIndex}`}
                         className={styles.toolCard}
                         style={{
-                            borderRadius: 'var(--radius-2)',
                             border: `1px solid ${tone.border}`,
                             background: tone.background,
                             color: tone.color,

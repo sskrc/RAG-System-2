@@ -521,23 +521,6 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
     if (!open) return subtitleOverlay;
 
     const panelStyle = transcriptPanelBaseStyle(variant, compact, placement);
-    /**
-     * "Transcript unavailable" and "no transcript" are the same quiet card
-     * inside the list. `.status-pane` owns the centring and the muted ink;
-     * `height: auto` is here because the class fills its container, and a
-     * one-line notice stretched down a 600px docked panel reads as a bug.
-     */
-    const noticeStyle: React.CSSProperties = {
-        minHeight: '88px',
-        height: 'auto',
-        padding: 'var(--space-5)',
-        borderRadius: 'var(--radius-3)',
-        background: 'var(--surface-color)',
-        border: '1px solid var(--border-color)',
-        fontSize: 'var(--text-2)',
-        lineHeight: 'var(--leading-normal)',
-        textAlign: 'center',
-    };
 
     return (
         <>
@@ -594,13 +577,13 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                 )}
 
                 {!loading && error && (
-                    <div className="status-pane" style={noticeStyle}>
+                    <div className={`status-pane ${styles.notice}`}>
                         {error}
                     </div>
                 )}
 
                 {!loading && !error && segments.length === 0 && (
-                    <div className="status-pane" style={noticeStyle}>
+                    <div className={`status-pane ${styles.notice}`}>
                         {t('preview.transcriptEmpty')}
                     </div>
                 )}
@@ -627,7 +610,6 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                             style={{
                                 border: '1px solid',
                                 borderColor: isActive ? 'var(--accent-border)' : 'var(--border-color)',
-                                borderRadius: 'var(--radius-3)',
                             }}
                             title={onSeek ? `${formatTime(segment.start)} - ${formatTime(segment.end)}` : ''}
                         >

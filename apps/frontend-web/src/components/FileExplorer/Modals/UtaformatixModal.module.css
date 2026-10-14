@@ -150,6 +150,7 @@
   gap: var(--space-4);
   transition: all var(--duration-base);
   text-align: center;
+  border-radius: var(--radius-3);
 }
 
 .formatIcon {

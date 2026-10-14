@@ -183,7 +183,6 @@ const PhotoDatePicker: React.FC<{
                           : today
                             ? '1px solid var(--border-strong)'
                             : '1px solid transparent',
-                        borderRadius: 'var(--radius-2)',
                         color: disabled ? 'var(--text-muted)' : inMonth ? 'var(--text-primary)' : 'var(--text-muted)',
                       }}
                     >
@@ -217,7 +216,6 @@ const PhotoDatePicker: React.FC<{
                         : current
                           ? '1px solid var(--border-strong)'
                           : '1px solid transparent',
-                      borderRadius: 'var(--radius-2)',
                     }}
                   >
                     {label}
@@ -247,7 +245,6 @@ const PhotoDatePicker: React.FC<{
                         : current
                           ? '1px solid var(--border-strong)'
                           : '1px solid transparent',
-                      borderRadius: 'var(--radius-2)',
                     }}
                   >
                     {year}

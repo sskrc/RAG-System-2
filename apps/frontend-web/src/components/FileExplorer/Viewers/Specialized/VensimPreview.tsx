@@ -803,7 +803,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                                 once it is one of the custom series. */}
                             <span title={t('preview.vensim.toggleCustomHint')} onClick={e => { e.stopPropagation(); if (v.role !== 'const' && !v.err) toggleCustom(v.key); }}
                                 className={styles.customToggle}
-                                style={{ borderRadius: '50%', background: inC ? colorFor(v.key) : 'transparent', border: `1px solid ${inC ? colorFor(v.key) : 'var(--border-strong)'}` }} />
+                                style={{ background: inC ? colorFor(v.key) : 'transparent', border: `1px solid ${inC ? colorFor(v.key) : 'var(--border-strong)'}` }} />
                             <span className="vw-row-name">{v.name}</span>
                             <span style={badgeStyle(v.err ? C.neg : ROLE_COLORS[v.role])}>{v.err ? '!' : roleLabel(v)}</span>
                             <span className="vw-row-count">{sc && sc.has(v.key) ? fmt(sc.valueAt(v.key, cursor)) : ''}</span>

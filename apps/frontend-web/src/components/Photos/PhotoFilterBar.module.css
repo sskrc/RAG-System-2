@@ -93,6 +93,7 @@
   cursor: pointer;
   font-size: var(--text-2);
   font-weight: var(--weight-bold);
+  border-radius: var(--radius-1);
 }
 
 .personOption {

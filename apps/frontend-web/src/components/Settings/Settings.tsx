@@ -95,7 +95,6 @@ const PhotoRuleCheckbox: React.FC<{
         aria-hidden="true"
         className={styles.ruleCheckboxBox}
         style={{
-          borderRadius: 'var(--radius-1)',
           border: `1px solid ${selected ? activeBorder : 'var(--border-color)'}`,
           background: selected ? activeBackground : 'var(--surface-color)',
           color: selected ? activeColor : 'transparent',
@@ -447,8 +446,8 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
             <Languages size={20} /> {t('settings.personal_lang')}
           </h3>
           <div className={`settings-lang-row ${styles.languageOptions}`}>
-            <button onClick={() => handleLanguageChange('ja')} className={`glass settings-lang-button ${styles.languageButton} ${(personalLang === 'ja') ? styles.languageButtonSelected : styles.languageButtonUnselected}`} style={{ borderRadius: 'var(--radius-3)', border: personalLang === 'ja' ? '2px solid var(--accent-primary)' : '1px solid var(--border-color)' }}>{t('settings.languageOptions.ja')}</button>
-            <button onClick={() => handleLanguageChange('en')} className={`glass settings-lang-button ${styles.languageButton} ${(personalLang === 'en') ? styles.languageButtonSelected : styles.languageButtonUnselected}`} style={{ borderRadius: 'var(--radius-3)', border: personalLang === 'en' ? '2px solid var(--accent-primary)' : '1px solid var(--border-color)' }}>{t('settings.languageOptions.en')}</button>
+            <button onClick={() => handleLanguageChange('ja')} className={`glass settings-lang-button ${styles.languageButton} ${(personalLang === 'ja') ? styles.languageButtonSelected : styles.languageButtonUnselected}`} style={{ border: personalLang === 'ja' ? '2px solid var(--accent-primary)' : '1px solid var(--border-color)' }}>{t('settings.languageOptions.ja')}</button>
+            <button onClick={() => handleLanguageChange('en')} className={`glass settings-lang-button ${styles.languageButton} ${(personalLang === 'en') ? styles.languageButtonSelected : styles.languageButtonUnselected}`} style={{ border: personalLang === 'en' ? '2px solid var(--accent-primary)' : '1px solid var(--border-color)' }}>{t('settings.languageOptions.en')}</button>
           </div>
           <div className={`settings-theme-row ${styles.showHiddenRow}`}>
             <div className={styles.settingText}>

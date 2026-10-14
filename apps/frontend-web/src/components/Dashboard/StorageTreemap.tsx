@@ -289,7 +289,6 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
                                             ? `none`
                                             : 'inset 0 1px 1px rgba(255,255,255,0.2), 0 1px 2px rgba(0,0,0,0.6)',
                                         zIndex: 10 + rect.depth,
-                                        borderRadius: 'var(--radius-1)',
                                         opacity: isDir ? 0.4 + rect.depth * 0.05 : 0.95
                                     }}
                                     whileHover={{

@@ -809,8 +809,6 @@ const SharedView: React.FC = () => {
                                     style={{
                                         border: 'none',
                                         borderBottom: `2px solid ${isActive ? 'var(--accent-primary)' : 'transparent'}`,
-                                        borderTopLeftRadius: 'var(--radius-3)',
-                                        borderTopRightRadius: 'var(--radius-3)',
                                     }}
                                 >
                                     {page.label}

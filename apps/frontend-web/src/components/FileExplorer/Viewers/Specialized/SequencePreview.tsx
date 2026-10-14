@@ -749,8 +749,6 @@ const QualityChart: React.FC<{ profile: QualityPosition[]; read: Uint8Array | nu
 // ───────────────────────── Feature table ─────────────────────────
 
 const FEATURE_PAGE = 200;
-/** The type cell holds a button, so the rest of the row centres on it rather than hanging from the top. */
-const MIDDLE: React.CSSProperties = { verticalAlign: 'middle' };
 
 const FeaturePanel: React.FC<{
     record: SeqRecord;
@@ -834,17 +832,17 @@ const FeaturePanel: React.FC<{
                 <tbody>
                     {rows.slice(0, limit).map(({ f, i }) => (
                         <tr key={i} style={i === selected ? { background: 'var(--surface-active)' } : undefined}>
-                            <td style={MIDDLE}>
+                            <td className={styles.featureCell}>
                                 <button type="button" className={`vw-row${i === selected ? ' is-active' : ''}`} onClick={() => onSelect(i)}>
                                     <span className="vw-swatch" style={{ background: featureColor(f.type) }} />
                                     <span className="vw-row-name">{f.type}</span>
                                 </button>
                             </td>
-                            <td className="ui-text-ellipsis" style={{ ...MIDDLE, fontFamily: 'var(--font-mono)', maxWidth: 260 }} title={f.location.text}>{f.location.text}</td>
-                            <td style={MIDDLE}>{strandMark(f.location.strand)}</td>
-                            <td style={MIDDLE}>{fmt(locationLength(f.location))}</td>
-                            <td style={MIDDLE}>{featureName(f)}</td>
-                            <td className="ui-text-ellipsis" style={{ ...MIDDLE, maxWidth: 360 }} title={featureSummary(f)}>{featureSummary(f)}</td>
+                            <td className={`ui-text-ellipsis ${styles.featureCell} ${styles.featureLocation}`} title={f.location.text}>{f.location.text}</td>
+                            <td className={styles.featureCell}>{strandMark(f.location.strand)}</td>
+                            <td className={styles.featureCell}>{fmt(locationLength(f.location))}</td>
+                            <td className={styles.featureCell}>{featureName(f)}</td>
+                            <td className={`ui-text-ellipsis ${styles.featureCell} ${styles.featureSummary}`} title={featureSummary(f)}>{featureSummary(f)}</td>
                         </tr>
                     ))}
                 </tbody>

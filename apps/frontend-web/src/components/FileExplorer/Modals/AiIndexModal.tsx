@@ -30,7 +30,6 @@ const StatPill: React.FC<{ label: string; value: string; accent?: string }> = ({
     <div
         className={`${styles.statPill} ${accent ? styles.statPillAccented : styles.statPillPlain}`}
         style={{
-            borderRadius: 'var(--radius-2)',
             border: `1px solid ${accent || 'var(--border-color)'}`,
         }}
     >
@@ -51,7 +50,6 @@ const FieldBlock: React.FC<{
     <div
         className={styles.fieldBlock}
         style={{
-            borderRadius: 'var(--radius-2)',
             border: `1px solid ${accent || 'var(--border-color)'}`,
         }}
     >
@@ -132,7 +130,6 @@ const UnitDetailsCard: React.FC<{ unit: AiIndexUnit; index: number }> = ({ unit,
         <div
             className={styles.unitCard}
             style={{
-                borderRadius: 'var(--radius-3)',
                 border: `1px solid ${theme.border}`,
                 background: `linear-gradient(180deg, ${theme.background}, var(--bar-sunken))`,
             }}
@@ -159,7 +156,6 @@ const UnitDetailsCard: React.FC<{ unit: AiIndexUnit; index: number }> = ({ unit,
                             <span
                                 className={styles.searchRoleBadge}
                                 style={{
-                                    borderRadius: 'var(--radius-pill)',
                                     background: theme.background,
                                     color: theme.color,
                                     border: `1px solid ${theme.border}`,

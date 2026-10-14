@@ -155,3 +155,24 @@
 .rowPreviewButtonDisabled {
   cursor: default;
 }
+
+.tileName {
+  min-width: 0;
+  font-size: var(--text-2);
+  color: var(--text-primary);
+}
+
+.rowName {
+  min-width: 0;
+  font-size: var(--text-3);
+}
+
+.rowFolder {
+  min-width: 0;
+  font-size: var(--text-2);
+  color: var(--text-muted);
+}
+
+.sharedFolder {
+  min-width: 0;
+}

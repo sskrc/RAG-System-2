@@ -287,7 +287,6 @@ const UtaformatixModal: React.FC<UtaformatixModalProps> = ({ isOpen, onClose, fi
                                                 className={`${styles.formatCard} ${(targetFormat === fmt.value) ? styles.formatCardSelected : styles.formatCardIdle}`}
                                                 style={{
                                                     border: targetFormat === fmt.value ? '1px solid var(--accent-primary)' : '1px solid var(--border-color)',
-                                                    borderRadius: 'var(--radius-3)',
                                                 }}
                                             >
                                                 <div className={styles.formatIcon}>

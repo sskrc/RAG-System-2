@@ -123,6 +123,7 @@
   padding: var(--space-2) var(--space-4);
   cursor: pointer;
   transition: all var(--duration-base);
+  border-radius: var(--radius-1);
 }
 
 .permissionCheckbox {

@@ -948,7 +948,6 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
 
                         <div className={styles.nodeStatus}>
                             <span className={styles.nodeStateChip} style={{
-                                borderRadius: 'var(--radius-pill)',
                                 background: palette.background,
                                 border: `1px solid ${palette.border}`,
                                 color: palette.accent,
@@ -1230,7 +1229,6 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                 className={styles.queueCard}
                                                 style={{
                                                     border: `1px solid ${state === 'running' ? 'var(--success-border)' : state === 'paused' || state === 'waitingGpu' ? 'var(--warning-border)' : 'var(--border-color)'}`,
-                                                    borderRadius: 'var(--radius-3)',
                                                 }}
                                             >
                                                 <div className={styles.queueCardHeader}>
@@ -1442,7 +1440,6 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                         transition={{ duration: 0.22, delay: idx * 0.03 }}
                                         className={styles.benchmarkItem}
                                         style={{
-                                            borderRadius: 'var(--radius-3)',
                                             border: `1px solid ${palette.border}`,
                                         }}
                                     >
@@ -1471,7 +1468,6 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                             </div>
                                             <div className={styles.benchmarkItemStatus}>
                                                 <span className={styles.benchmarkStatusChip} style={{
-                                                    borderRadius: 'var(--radius-pill)',
                                                     background: palette.background,
                                                     border: `1px solid ${palette.border}`,
                                                     color: palette.accent,

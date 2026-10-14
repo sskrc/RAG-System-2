@@ -79,6 +79,7 @@
   display: block;
   min-width: 0;
   backdrop-filter: none;
+  border-radius: 0;
 }
 
 .assetFrame {

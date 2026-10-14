@@ -6,23 +6,11 @@ import { SHORTCUT_DEFINITIONS, SHORTCUT_GROUPS } from './registry';
 import { formatStrokes } from './keys';
 import { useShortcutHelp } from './context';
 import ShortcutModalScope from './ShortcutModalScope';
+import KeyChip from './KeyChip';
 import styles from './ShortcutHelp.module.css';
 
 // The app-wide counterpart to EditorShortcutHelp, generated from the registry
 // so a new binding shows up here without anyone remembering to add a row.
-
-const keyChipStyle: React.CSSProperties = {
-    display: 'inline-block',
-    padding: 'var(--space-1) var(--space-3)',
-    borderRadius: 'var(--radius-1)',
-    background: 'var(--surface-hover)',
-    border: '1px solid var(--border-strong)',
-    borderBottomWidth: '2px',
-    color: 'var(--text-primary)',
-    fontFamily: 'var(--font-mono)',
-    fontSize: 'var(--text-2)',
-    whiteSpace: 'nowrap',
-};
 
 const ShortcutHelp: React.FC = () => {
     const { t } = useTranslation();
@@ -85,7 +73,7 @@ const ShortcutHelp: React.FC = () => {
                                                 className={styles.shortcutRow}
                                             >
                                                 <dt className={styles.shortcutKeys}>
-                                                    <kbd style={keyChipStyle}>{formatStrokes(row.helpKeys ?? row.keys)}</kbd>
+                                                    <KeyChip>{formatStrokes(row.helpKeys ?? row.keys)}</KeyChip>
                                                 </dt>
                                                 <dd className={styles.shortcutLabel}>
                                                     {t(row.labelKey, row.fallback)}

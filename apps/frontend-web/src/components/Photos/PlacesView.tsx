@@ -503,7 +503,6 @@ const PlacesView: React.FC<{
       className={styles.assetTile}
       style={{
         border: selected ? '3px solid var(--accent-primary)' : 'none',
-        borderRadius: 0,
       }}
       title={asset.filename}
       aria-label={asset.filename}

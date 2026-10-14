@@ -27,6 +27,7 @@
   -webkit-user-select: none;
   transition: transform var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
   position: relative;
+  border-radius: var(--radius-3);
 }
 
 .dropFolderBadge {
@@ -69,6 +70,7 @@
   align-items: center;
   gap: var(--space-3);
   transition: transform var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard);
+  border-radius: var(--radius-3);
 }
 
 .groupCover {
@@ -84,6 +86,7 @@
   overflow: hidden;
   box-shadow: var(--shadow-md);
   pointer-events: none;
+  border-radius: var(--radius-4);
 }
 
 .groupCoverFace {
@@ -521,6 +524,7 @@
   align-items: center;
   gap: var(--space-4);
   text-align: left;
+  border-radius: var(--radius-2);
 }
 
 .treeNodeMarker {
@@ -686,6 +690,7 @@
 .parentChip {
   padding: var(--space-3) var(--space-4);
   font-size: var(--text-2);
+  border-radius: var(--radius-pill);
 }
 
 .parentChipCheck {
@@ -708,6 +713,7 @@
 
 .memberCard {
   padding: var(--space-4);
+  border-radius: var(--radius-2);
 }
 
 .memberLabel {
@@ -758,6 +764,7 @@
   gap: var(--space-4);
   align-items: center;
   text-align: left;
+  border-radius: var(--radius-3);
 }
 
 .clusterThumb {
@@ -836,6 +843,7 @@
   overflow: hidden;
   background: var(--surface-active);
   cursor: pointer;
+  border-radius: var(--radius-3);
 }
 
 .faceThumb {
@@ -1111,4 +1119,38 @@
 
 .excludeButtonNoSelection {
   cursor: not-allowed;
+}
+
+.groupsLoading {
+  border-radius: var(--radius-3);
+  border: 1px solid var(--border-color);
+  background: color-mix(in srgb, var(--surface-color) 82%, transparent);
+  min-height: 260px;
+  display: grid;
+  place-items: center;
+}
+
+.listPanel {
+  border-radius: var(--radius-3);
+  border: 1px solid var(--border-color);
+  background: color-mix(in srgb, var(--surface-color) 82%, transparent);
+  padding: var(--space-5);
+  min-width: 0;
+}
+
+.detailPanel {
+  border-radius: var(--radius-3);
+  border: 1px solid var(--border-color);
+  background: color-mix(in srgb, var(--surface-color) 82%, transparent);
+  padding: var(--pad-card);
+  min-width: 0;
+}
+
+.fieldLabel {
+  display: block;
+  font-size: var(--text-2);
+  font-weight: var(--weight-bold);
+  color: var(--text-muted);
+  margin-bottom: var(--space-3);
+  letter-spacing: 0.02em;
 }

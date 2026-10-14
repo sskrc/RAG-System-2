@@ -223,7 +223,6 @@ const BenchmarkCard: React.FC<{
                             transition={{ duration: 0.22, delay: idx * 0.03 }}
                             className={styles.itemCard}
                             style={{
-                                borderRadius: 'var(--radius-3)',
                                 border: `1px solid ${palette.border}`,
                             }}
                         >
@@ -234,7 +233,6 @@ const BenchmarkCard: React.FC<{
                                     </span>
                                 </div>
                                 <span className={styles.statusPill} style={{
-                                    borderRadius: 'var(--radius-pill)',
                                     background: palette.background,
                                     border: `1px solid ${palette.border}`,
                                     color: palette.accent,
@@ -252,7 +250,6 @@ const BenchmarkCard: React.FC<{
                                         aria-label={item.backend}
                                         className={`ui-text-ellipsis bench-name ${styles.deviceBadge}`}
                                         style={{
-                                            borderRadius: 'var(--radius-pill)',
                                             background: devicePalette?.background,
                                             border: `1px solid ${devicePalette?.border}`,
                                             color: devicePalette?.accent,

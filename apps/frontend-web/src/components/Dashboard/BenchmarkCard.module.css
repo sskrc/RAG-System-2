@@ -65,6 +65,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
+  border-radius: var(--radius-3);
 }
 
 .itemHeader {
@@ -96,6 +97,7 @@
   font-weight: var(--weight-bold);
   white-space: nowrap;
   flex-shrink: 0;
+  border-radius: var(--radius-pill);
 }
 
 .statusDot {
@@ -117,6 +119,7 @@
   font-size: var(--text-2);
   font-weight: var(--weight-bold);
   letter-spacing: 0.04em;
+  border-radius: var(--radius-pill);
 }
 
 .deviceLabel {

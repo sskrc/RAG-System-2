@@ -139,6 +139,7 @@
   min-height: 162px;
   transition: all var(--duration-base) var(--ease-standard);
   text-align: center;
+  border-radius: var(--radius-4);
 }
 
 .candidateInfo {

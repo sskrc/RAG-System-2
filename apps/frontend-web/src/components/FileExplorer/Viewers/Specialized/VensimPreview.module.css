@@ -473,6 +473,7 @@
   width: 11px;
   height: 11px;
   flex: 0 0 auto;
+  border-radius: 50%;
 }
 
 .variablesHint {

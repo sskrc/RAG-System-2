@@ -50,6 +50,7 @@
   pointer-events: auto;
   appearance: none;
   transition: transform var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);
+  border-radius: var(--radius-2);
 }
 
 .ocrPanel {

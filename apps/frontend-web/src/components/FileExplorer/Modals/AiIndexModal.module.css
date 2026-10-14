@@ -4,6 +4,7 @@
   gap: var(--space-1);
   padding: var(--space-4);
   min-width: 0;
+  border-radius: var(--radius-2);
 }
 
 .statLabel {
@@ -24,6 +25,7 @@
   background: var(--bar-sunken);
   padding: var(--space-4);
   min-width: 0;
+  border-radius: var(--radius-2);
 }
 
 .fieldLabel {
@@ -39,6 +41,7 @@
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  border-radius: var(--radius-3);
 }
 
 .unitToggle {
@@ -95,6 +98,7 @@
   padding: var(--space-1) var(--space-4);
   font-size: var(--text-1);
   font-weight: var(--weight-bold);
+  border-radius: var(--radius-pill);
 }
 
 .modalityBadge {

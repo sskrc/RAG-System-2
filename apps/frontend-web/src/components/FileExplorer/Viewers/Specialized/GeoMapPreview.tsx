@@ -1438,7 +1438,6 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                 className={`vw-code--pane scrollbar-hidden ${styles.rawPane} ${compact ? styles.rawPaneCompact : styles.rawPaneRegular}`}
                 style={{
                     borderRadius: compact ? 'var(--radius-4)' : '0 0 var(--radius-4) var(--radius-4)',
-                    border: '1px solid var(--border-color)',
                 }}
             >
                 <pre

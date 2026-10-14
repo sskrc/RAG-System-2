@@ -59,6 +59,7 @@
   align-items: center;
   justify-content: center;
   position: relative;
+  border-radius: var(--radius-1);
 }
 
 .thumbnailImage {
@@ -104,4 +105,30 @@
 
 .pageSliderLeftToRight {
   direction: ltr;
+}
+
+.turnZoneLeft {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 25%;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  z-index: 2;
+  color: transparent;
+  left: 0;
+}
+
+.turnZoneRight {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 25%;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  z-index: 2;
+  color: transparent;
+  right: 0;
 }

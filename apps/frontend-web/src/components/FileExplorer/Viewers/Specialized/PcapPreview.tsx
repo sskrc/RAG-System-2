@@ -456,7 +456,7 @@ const PcapView: React.FC<ViewProps> = ({ session, headOnly, filename, compact })
     })();
 
     const detailBody = detail ? (
-        <div className={styles.detailBody} style={{ flex: 1, flexDirection: wide ? 'row' : 'column' }}>
+        <div className={styles.detailBody} style={{ flexDirection: wide ? 'row' : 'column' }}>
             {treePane}
             <div style={{ [wide ? 'borderLeft' : 'borderTop']: '1px solid var(--border-color)', flex: wide ? '0 0 auto' : 1, width: wide ? 'min(46%, 600px)' : undefined, minHeight: 0, display: 'flex', background: 'var(--code-bg)' }}>
                 {hexPane}
@@ -614,7 +614,6 @@ const StatsPane: React.FC<{ session: CaptureSession; stats: Stats | null; progre
 
     const convRows: ConvRow[] = stats ? topConversations(convTab === 'ip' ? stats.ipConvs : convTab === 'tcp' ? stats.tcpConvs : stats.udpConvs, 50) : [];
     const hier = stats ? flattenHierarchy(stats.hierarchy) : [];
-    const num: React.CSSProperties = { textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' };
 
     return (
         <div className={`vw-scroll ${styles.statsPane}`}>
@@ -645,7 +644,7 @@ const StatsPane: React.FC<{ session: CaptureSession; stats: Stats | null; progre
                 <div className={`vw-scroll ${styles.tableScroller}`}>
                     <table className="vw-table vw-table--numeric">
                         <thead><tr>
-                            <th>#</th><th>{t('preview.pcap.ifName')}</th><th>{t('preview.pcap.linkType')}</th><th style={num}>{t('preview.pcap.snaplen')}</th>
+                            <th>#</th><th>{t('preview.pcap.ifName')}</th><th>{t('preview.pcap.linkType')}</th><th className={styles.numericCell}>{t('preview.pcap.snaplen')}</th>
                         </tr></thead>
                         <tbody>
                             {cap.interfaces.map((itf, i) => (
@@ -653,7 +652,7 @@ const StatsPane: React.FC<{ session: CaptureSession; stats: Stats | null; progre
                                     <td>{i}</td>
                                     <td>{[itf.name, itf.description].filter(Boolean).join(' — ') || '—'}{itf.filter ? ` (${itf.filter})` : ''}</td>
                                     <td>{linktypeName(itf.linktype)} ({itf.linktype})</td>
-                                    <td style={num}>{itf.snaplen || '—'}</td>
+                                    <td className={styles.numericCell}>{itf.snaplen || '—'}</td>
                                 </tr>
                             ))}
                         </tbody>
@@ -671,8 +670,8 @@ const StatsPane: React.FC<{ session: CaptureSession; stats: Stats | null; progre
                     <div className={`vw-scroll ${styles.tableScroller}`}>
                         <table className="vw-table vw-table--numeric">
                             <thead><tr>
-                                <th>{t('preview.pcap.protocol')}</th><th style={num}>{t('preview.pcap.packets')}</th>
-                                <th style={num}>{t('preview.pcap.percentPackets')}</th><th style={num}>{t('preview.pcap.bytesCol')}</th>
+                                <th>{t('preview.pcap.protocol')}</th><th className={styles.numericCell}>{t('preview.pcap.packets')}</th>
+                                <th className={styles.numericCell}>{t('preview.pcap.percentPackets')}</th><th className={styles.numericCell}>{t('preview.pcap.bytesCol')}</th>
                                 <th className={styles.hierBarHeader} />
                             </tr></thead>
                             <tbody>
@@ -681,9 +680,9 @@ const StatsPane: React.FC<{ session: CaptureSession; stats: Stats | null; progre
                                     return (
                                         <tr key={i}>
                                             <td className={styles.hierProtocol} style={{ paddingLeft: `calc(${depth} * 16px + var(--space-4))` }}>{protocolLabel(node.key)}</td>
-                                            <td style={num}>{fmtInt(node.packets)}</td>
-                                            <td style={num}>{(share * 100).toFixed(1)}%</td>
-                                            <td style={num}>{fmtBytes(node.bytes)}</td>
+                                            <td className={styles.numericCell}>{fmtInt(node.packets)}</td>
+                                            <td className={styles.numericCell}>{(share * 100).toFixed(1)}%</td>
+                                            <td className={styles.numericCell}>{fmtBytes(node.bytes)}</td>
                                             <td>
                                                 <div className={styles.shareBarTrack}>
                                                     <div className={styles.shareBarFill} style={{ width: `${share * 100}%` }} />
@@ -719,20 +718,20 @@ const StatsPane: React.FC<{ session: CaptureSession; stats: Stats | null; progre
                             <table className="vw-table vw-table--numeric">
                                 <thead><tr>
                                     <th>{t('preview.pcap.addrA')}</th><th>{t('preview.pcap.addrB')}</th>
-                                    <th style={num}>{t('preview.pcap.packets')}</th><th style={num}>{t('preview.pcap.bytesCol')}</th>
-                                    <th style={num}>{t('preview.pcap.aToB')}</th><th style={num}>{t('preview.pcap.bToA')}</th>
-                                    <th style={num}>{t('preview.pcap.convDuration')}</th>
+                                    <th className={styles.numericCell}>{t('preview.pcap.packets')}</th><th className={styles.numericCell}>{t('preview.pcap.bytesCol')}</th>
+                                    <th className={styles.numericCell}>{t('preview.pcap.aToB')}</th><th className={styles.numericCell}>{t('preview.pcap.bToA')}</th>
+                                    <th className={styles.numericCell}>{t('preview.pcap.convDuration')}</th>
                                 </tr></thead>
                                 <tbody>
                                     {convRows.map(r => (
                                         <tr key={`${r.a}|${r.b}`}>
                                             <td className={styles.convAddress}>{r.a}</td>
                                             <td className={styles.convAddress}>{r.b}</td>
-                                            <td style={num}>{fmtInt(r.packets)}</td>
-                                            <td style={num}>{fmtBytes(r.bytes)}</td>
-                                            <td style={num}>{fmtInt(r.packetsAB)} / {fmtBytes(r.bytesAB)}</td>
-                                            <td style={num}>{fmtInt(r.packets - r.packetsAB)} / {fmtBytes(r.bytes - r.bytesAB)}</td>
-                                            <td style={num}>{Number.isFinite(r.last - r.first) ? (r.last - r.first).toFixed(3) : '—'}</td>
+                                            <td className={styles.numericCell}>{fmtInt(r.packets)}</td>
+                                            <td className={styles.numericCell}>{fmtBytes(r.bytes)}</td>
+                                            <td className={styles.numericCell}>{fmtInt(r.packetsAB)} / {fmtBytes(r.bytesAB)}</td>
+                                            <td className={styles.numericCell}>{fmtInt(r.packets - r.packetsAB)} / {fmtBytes(r.bytes - r.bytesAB)}</td>
+                                            <td className={styles.numericCell}>{Number.isFinite(r.last - r.first) ? (r.last - r.first).toFixed(3) : '—'}</td>
                                         </tr>
                                     ))}
                                 </tbody>

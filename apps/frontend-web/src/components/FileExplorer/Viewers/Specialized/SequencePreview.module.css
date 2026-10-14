@@ -350,3 +350,18 @@
 .motifInputWide {
   width: 12em;
 }
+
+.featureCell {
+  /* The type cell holds a button, so the rest of the row centres on it rather
+     than hanging from the top. */
+  vertical-align: middle;
+}
+
+.featureLocation {
+  font-family: var(--font-mono);
+  max-width: 260px;
+}
+
+.featureSummary {
+  max-width: 360px;
+}

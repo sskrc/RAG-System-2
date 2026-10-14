@@ -74,3 +74,8 @@
 .shellRegular {
   min-height: 400px;
 }
+
+.infoFields {
+  /* One key column width for both key/value blocks, so they line up. */
+  --kv-key: 128px;
+}
