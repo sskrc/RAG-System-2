@@ -83,7 +83,7 @@ describe('a drop from outside this document (SE-49)', () => {
         act(() => root?.render(
             <Breadcrumbs pathStack={[{ id: 5, name: 'docs' }]} onNavigate={() => {}} onDropToFolder={onDropToFolder} />,
         ));
-        const crumb = host.querySelector('button, span, a');
+        const crumb = host.querySelector('[data-touch-drop-ino]');
         expect(crumb).not.toBeNull();
         for (const types of [['application/json'], ['text/plain']]) {
             const drop = new Event('drop', { bubbles: true, cancelable: true });
@@ -162,7 +162,7 @@ describe('a row drag that started in this document (SE-49)', () => {
         beginRowDrag([8, 5, 9], dt);
         const drop = new Event('drop', { bubbles: true, cancelable: true });
         Object.defineProperty(drop, 'dataTransfer', { value: dt });
-        act(() => { host?.querySelector('span')?.dispatchEvent(drop); });
+        act(() => { host?.querySelector('[data-touch-drop-ino]')?.dispatchEvent(drop); });
         expect(onDropToFolder).toHaveBeenCalledWith([8, 9], 5);
     });
 });

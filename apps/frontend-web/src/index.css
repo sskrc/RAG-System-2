@@ -5829,6 +5829,29 @@ input:checked+.slider:before {
     background: transparent;
 }
 
+/**
+ * A `button` that looks like what it holds: no frame, no fill, no padding,
+ * the surrounding type. For controls that were clickable `div`s and `span`s -
+ * a sort header, a breadcrumb, a chip, a tree toggle - and had to become
+ * buttons to be reached from the keyboard (keyboard-unreachable-controls-2026-10-14.md).
+ * The component's own class then gives it its shape. `:where()` keeps this
+ * at zero specificity, so it loses to every other class - in a module, and
+ * in this layer too, where it comes late and would otherwise undo rules like
+ * the list header's column padding. No hover of its own: the element-level
+ * hover tint above reaches it like any other button.
+ */
+:where(.ui-plain-button) {
+    appearance: none;
+    margin: 0;
+    padding: 0;
+    border: none;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: inherit;
+    cursor: pointer;
+}
+
 /* ---------------------------------------------------------------------------
    Hover utilities.
 

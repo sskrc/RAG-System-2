@@ -70,17 +70,19 @@ const Breadcrumbs: React.FC<BreadcrumbsProps> = ({ pathStack, onNavigate, onDrop
         >
             {pathStack.map((p, i) => (
                 <React.Fragment key={p.id}>
-                    <span
+                    <button
+                        type="button"
                         title={p.name === 'Root' ? t('explorer.root') : p.name}
+                        aria-current={i === pathStack.length - 1 ? 'location' : undefined}
                         data-touch-drop-ino={p.id}
                         onClick={() => onNavigate(p.id, p.name)}
                         onDragOver={(e) => handleDragOver(e, p)}
                         onDragLeave={handleDragLeave}
                         onDrop={(e) => handleDrop(e, p)}
-                        className={`ui-text-ellipsis explorer-crumb ${styles.crumb} ${(i === pathStack.length - 1) ? styles.crumbCurrent : styles.crumbAncestor} ${((dragOverIno === p.id || touchDropTargetIno === p.id)) ? styles.crumbDropTarget : styles.crumbDropIdle}`}
+                        className={`ui-plain-button ui-text-ellipsis explorer-crumb ${styles.crumb} ${(i === pathStack.length - 1) ? styles.crumbCurrent : styles.crumbAncestor} ${((dragOverIno === p.id || touchDropTargetIno === p.id)) ? styles.crumbDropTarget : styles.crumbDropIdle}`}
                     >
                         {p.name === 'Root' ? t('explorer.root') : p.name}
-                    </span>
+                    </button>
                     {i < pathStack.length - 1 && <ChevronRight size={12} className={styles.crumbSeparator} />}
                 </React.Fragment>
             ))}

@@ -359,18 +359,28 @@ const FileListInner: React.FC<FileListProps> = ({
         >
             {/* Header */}
             <div className="file-list-header file-list-grid-header glass ui-list-header">
-                {SORT_KEYS.map((key) => (
-                    <div
-                        key={key}
-                        className={`file-list-header-column file-list-header-column-${key} ${styles.sortHeader} ${(sortConfig.key === key) ? styles.sortHeaderActive : styles.sortHeaderInactive}`}
-                        onClick={() => onSort(key)}
-                    >
-                        {key.charAt(0).toUpperCase() + key.slice(1)}
-                        {sortConfig.key === key && (
-                            sortConfig.direction === 'asc' ? <ChevronUp size={12} /> : <ChevronDown size={12} />
-                        )}
-                    </div>
-                ))}
+                {SORT_KEYS.map((key) => {
+                    const column = t(`explorer.sort.${key}`);
+                    // The order is the chevron's to show, and the name's to say.
+                    const name = sortConfig.key === key
+                        ? t('explorer.sort.columnState', { column, order: t(sortConfig.direction === 'asc' ? 'explorer.sort.ascending' : 'explorer.sort.descending') })
+                        : t('explorer.sort.byColumn', { column });
+                    return (
+                        <button
+                            type="button"
+                            key={key}
+                            className={`ui-plain-button file-list-header-column file-list-header-column-${key} ${styles.sortHeader} ${(sortConfig.key === key) ? styles.sortHeaderActive : styles.sortHeaderInactive}`}
+                            onClick={() => onSort(key)}
+                            aria-label={name}
+                            title={name}
+                        >
+                            {column}
+                            {sortConfig.key === key && (
+                                sortConfig.direction === 'asc' ? <ChevronUp size={12} /> : <ChevronDown size={12} />
+                            )}
+                        </button>
+                    );
+                })}
             </div>
 
             <div

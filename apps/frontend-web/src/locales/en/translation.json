@@ -79,7 +79,11 @@
             "name": "Name",
             "kind": "Kind",
             "size": "Size",
-            "mtime": "Modified"
+            "mtime": "Modified",
+            "byColumn": "Sort by {{column}}",
+            "ascending": "ascending",
+            "descending": "descending",
+            "columnState": "Sorted by {{column}} ({{order}})"
         },
         "searchPlaceholder": "Search in folder...",
         "file": "File",

@@ -131,24 +131,28 @@ export const MoveToModal: React.FC<MoveToModalProps> = ({ isOpen, onClose, onMov
 
         return children.map(dir => (
             <div key={dir.id} style={{ marginLeft: `${level * 12}px` }}>
-                <div
-                    className={`ui-selectable-row${selectedIno === dir.id ? ' is-selected' : ''} ${styles.folderRow} ${(selectedIno === dir.id) ? styles.folderRowSelected : styles.folderRowUnselected}`}
+                {/* Choosing a folder also opens it, so the one button says both. */}
+                <button
+                    type="button"
+                    className={`ui-plain-button ui-selectable-row${selectedIno === dir.id ? ' is-selected' : ''} ${styles.folderRow} ${(selectedIno === dir.id) ? styles.folderRowSelected : styles.folderRowUnselected}`}
                     onClick={() => toggleDirectory(dir.id)}
+                    aria-expanded={Boolean(expanded[dir.id])}
+                    aria-current={selectedIno === dir.id ? 'true' : undefined}
                 >
                     {/* Unopened folders get a chevron: whether they have
                         subfolders is only known once they are read. */}
                     {!childrenByParent.has(dir.id) || visibleChildren(dir.id).length > 0 ? (
-                        <div className={styles.chevron}>
+                        <span className={styles.chevron}>
                             {expanded[dir.id] ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                        </div>
+                        </span>
                     ) : (
-                        <div className={styles.chevronSpacer} />
+                        <span className={styles.chevronSpacer} />
                     )}
                     <Folder size={16} className={`${(selectedIno === dir.id) ? styles.folderIconSelected : styles.folderIconUnselected}`} />
                     <span className={`ui-text-ellipsis ${styles.folderName} ${(selectedIno === dir.id) ? styles.folderNameSelected : styles.folderNameUnselected}`}>
                         {dir.name}
                     </span>
-                </div>
+                </button>
                 {expanded[dir.id] && renderLevel(dir.id, level + 1)}
             </div>
         ));
@@ -170,17 +174,19 @@ export const MoveToModal: React.FC<MoveToModalProps> = ({ isOpen, onClose, onMov
                     </div>
                 ) : (
                     <>
-                        <div
-                            className={`ui-selectable-row${selectedIno === 1 ? ' is-selected' : ''} ${styles.folderRow} ${(selectedIno === 1) ? styles.folderRowSelected : styles.folderRowUnselected}`}
+                        <button
+                            type="button"
+                            className={`ui-plain-button ui-selectable-row${selectedIno === 1 ? ' is-selected' : ''} ${styles.folderRow} ${(selectedIno === 1) ? styles.folderRowSelected : styles.folderRowUnselected}`}
                             onClick={() => {
                                 setSelectedIno(ROOT_INO);
                                 setExpanded(prev => ({ ...prev, [ROOT_INO]: true }));
                             }}
+                            aria-current={selectedIno === 1 ? 'true' : undefined}
                         >
                             <ChevronDown size={14} className={styles.rootChevron} />
                             <Folder size={16} className={`${(selectedIno === 1) ? styles.folderIconSelected : styles.folderIconUnselected}`} />
                             <span className={styles.rootName}>{t('moveModal.root')}</span>
-                        </div>
+                        </button>
                         {expanded[ROOT_INO] && renderLevel(ROOT_INO, 1)}
                     </>
                 )}
