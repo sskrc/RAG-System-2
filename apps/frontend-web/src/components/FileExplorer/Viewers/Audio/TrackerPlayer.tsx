@@ -224,21 +224,30 @@ const TrackerPlayer: React.FC<TrackerPlayerProps> = ({ fileUuid, filename, share
 
                         <div className={styles.transport}>
                             <button
+                                type="button"
                                 onClick={handleStop}
                                 disabled={!started}
+                                aria-label={t('preview.stop')}
+                                title={t('preview.stop')}
                                 className={`ui-icon-button ui-icon-button--round ${styles.stopButton} ${started ? styles.stopButtonStarted : styles.stopButtonIdle}`}
                             >
                                 <Square size={16} />
                             </button>
                             <button
+                                type="button"
                                 onClick={handlePlayPause}
+                                aria-label={playing ? t('preview.pause') : t('preview.play')}
+                                title={playing ? t('preview.pause') : t('preview.play')}
                                 className={`ui-playback-toggle ${styles.playPauseButton}`}
                             >
                                 {playing ? <Pause size={24} /> : <Play size={24} className={styles.playIcon} />}
                             </button>
                             <div className={styles.volumeControl}>
                                 <button
+                                    type="button"
                                     onClick={() => applyVolume(volume, !muted)}
+                                    aria-label={muted || volume === 0 ? t('preview.unmute') : t('preview.mute')}
+                                    title={muted || volume === 0 ? t('preview.unmute') : t('preview.mute')}
                                     className="ui-icon-button"
                                 >
                                     {muted || volume === 0 ? <VolumeX size={18} /> : <Volume2 size={18} />}

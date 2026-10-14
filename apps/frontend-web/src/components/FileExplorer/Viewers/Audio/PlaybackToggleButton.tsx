@@ -1,5 +1,6 @@
 import React from 'react';
 import { Play, Pause } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import styles from './PlaybackToggleButton.module.css';
 
 interface PlaybackToggleButtonProps {
@@ -19,11 +20,15 @@ const PlaybackToggleButton: React.FC<PlaybackToggleButtonProps> = ({
     disabled = false,
     className,
 }) => {
+    const { t } = useTranslation();
+    const label = isPlaying ? t('preview.pause') : t('preview.play');
     return (
         <button
             type="button"
             onClick={onClick}
             disabled={disabled}
+            aria-label={label}
+            title={label}
             className={className ? `ui-playback-toggle ${className}` : 'ui-playback-toggle'}
             style={{ width: size, height: size }}
         >

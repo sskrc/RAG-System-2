@@ -1422,7 +1422,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                 iconSize={16}
                                 className={styles.compactPlayToggle}
                             />
-                            <button onClick={stopPlay} className={`ui-icon-button ui-icon-button--round ${styles.compactStopButton}`}>
+                            <button type="button" onClick={stopPlay} aria-label={t('preview.stop')} title={t('preview.stop')} className={`ui-icon-button ui-icon-button--round ${styles.compactStopButton}`}>
                                 <Square size={12} fill="currentColor" />
                             </button>
                         </div>
@@ -1532,7 +1532,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                         size={34}
                         iconSize={14}
                     />
-                    <button onClick={stopPlay} className={`ui-icon-button ui-icon-button--round ${styles.stopButton}`}>
+                    <button type="button" onClick={stopPlay} aria-label={t('preview.stop')} title={t('preview.stop')} className={`ui-icon-button ui-icon-button--round ${styles.stopButton}`}>
                         <Square size={12} fill="currentColor" />
                     </button>
 

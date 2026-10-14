@@ -502,10 +502,16 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, shareToken 
                                     ink and - new here - a hover these two never
                                     had. The icon fills follow that ink through
                                     `currentColor` instead of naming white. */}
-                                <button onClick={togglePlay} className="vw-media-btn">
+                                <button
+                                    type="button"
+                                    onClick={togglePlay}
+                                    aria-label={isPlaying ? t('preview.pause') : t('preview.play')}
+                                    title={isPlaying ? t('preview.pause') : t('preview.play')}
+                                    className="vw-media-btn"
+                                >
                                     {isPlaying ? <Pause size={24} /> : <Play size={24} fill="currentColor" />}
                                 </button>
-                                <button onClick={handleStop} className="vw-media-btn">
+                                <button type="button" onClick={handleStop} aria-label={t('preview.stop')} title={t('preview.stop')} className="vw-media-btn">
                                     <Square size={20} fill="currentColor" />
                                 </button>
                                 <span className={styles.timeReadout}>

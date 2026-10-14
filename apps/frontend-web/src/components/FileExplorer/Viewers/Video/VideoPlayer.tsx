@@ -959,7 +959,13 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                 />
 
                 <div className={`${styles.transportRow} ${isSlimTransport ? styles.transportRowNarrow : styles.transportRowWide}`}>
-                    <button onClick={togglePlay} className="vw-media-btn">
+                    <button
+                        type="button"
+                        onClick={togglePlay}
+                        aria-label={playing ? t('preview.pause') : t('preview.play')}
+                        title={playing ? t('preview.pause') : t('preview.play')}
+                        className="vw-media-btn"
+                    >
                         {playing ? <Pause size={24} /> : <Play size={24} fill="currentColor" />}
                     </button>
 

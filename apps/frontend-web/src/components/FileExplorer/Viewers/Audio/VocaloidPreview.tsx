@@ -857,7 +857,10 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
             {/* Toolbar */}
             <div className="vw-bar">
                 <button
+                    type="button"
                     onClick={isPlaying ? stopPlayback : () => startPlayback()}
+                    aria-label={isPlaying ? t('preview.pause') : t('preview.play')}
+                    title={isPlaying ? t('preview.pause') : t('preview.play')}
                     className="ui-icon-button"
                     disabled={synthError !== null}
                 >
@@ -928,6 +931,9 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
                                 // Not `.ui-icon-button`: the colour here reports
                                 // whether the track is in play, and an inline
                                 // colour would outrank that class's hover.
+                                aria-pressed={!!trackEnabled[idx]}
+                                aria-label={t('preview.audio.includeTrack', { name: track.name })}
+                                title={t('preview.audio.includeTrack', { name: track.name })}
                                 className={`${styles.trackToggle} ${trackEnabled[idx] ? styles.trackToggleEnabled : styles.trackToggleDisabled}`}
                             >
                                 {trackEnabled[idx] ? <CheckCircle2 size={18} /> : <Circle size={18} />}

@@ -941,7 +941,13 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                 {!isSlimTransport && (
                     <div className={styles.soundControls}>
                         <div className={styles.volumeControl}>
-                            <button onClick={toggleMute} className="ui-icon-button">
+                            <button
+                                type="button"
+                                onClick={toggleMute}
+                                aria-label={isMuted || volume === 0 ? t('preview.unmute') : t('preview.mute')}
+                                title={isMuted || volume === 0 ? t('preview.unmute') : t('preview.mute')}
+                                className="ui-icon-button"
+                            >
                                 {isMuted || volume === 0 ? <VolumeX size={18} /> : <Volume2 size={18} />}
                             </button>
                             <input
