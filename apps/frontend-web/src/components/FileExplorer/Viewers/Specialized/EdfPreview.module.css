@@ -79,3 +79,14 @@
   /* One key column width for both key/value blocks, so they line up. */
   --kv-key: 128px;
 }
+
+/* A channel's switch and its gain buttons (EdfPreview.tsx). */
+.channelRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.channelToggle {
+  flex: 1 1 auto;
+}

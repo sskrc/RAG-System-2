@@ -431,15 +431,25 @@ const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken,
                                         const on = !hidden.has(sig.index);
                                         const g = chanGain.get(sig.index) ?? 0;
                                         return (
-                                            <div key={sig.index} className={`vw-row${on ? '' : ' is-off'}`} onClick={() => toggleChan(sig.index)} title={t('preview.edf.toggleChannel')}>
-                                                {/* The trace's own colour, as it is drawn. */}
-                                                <span className="vw-swatch" style={{ background: traceColor(sig.label, sig.transducer) }} />
-                                                <span className="vw-row-name">{sig.label}</span>
-                                                <span className="vw-row-count">{g !== 0 ? `×${gainFactor(g).toFixed(g % 2 ? 2 : 0)} ` : ''}{formatFs(sig.fs)}</span>
-                                                <button className="ui-icon-button" title={t('preview.edf.gainDown')} onClick={e => { e.stopPropagation(); bumpChan(sig.index, -1); }}>
+                                            // The channel's switch and its two gain buttons side by
+                                            // side: buttons cannot nest, so the row is their frame.
+                                            <div key={sig.index} className={styles.channelRow}>
+                                                <button
+                                                    type="button"
+                                                    className={`vw-row${on ? '' : ' is-off'} ${styles.channelToggle}`}
+                                                    onClick={() => toggleChan(sig.index)}
+                                                    aria-pressed={on}
+                                                    title={t('preview.edf.toggleChannel')}
+                                                >
+                                                    {/* The trace's own colour, as it is drawn. */}
+                                                    <span className="vw-swatch" style={{ background: traceColor(sig.label, sig.transducer) }} />
+                                                    <span className="vw-row-name">{sig.label}</span>
+                                                    <span className="vw-row-count">{g !== 0 ? `×${gainFactor(g).toFixed(g % 2 ? 2 : 0)} ` : ''}{formatFs(sig.fs)}</span>
+                                                </button>
+                                                <button type="button" className="ui-icon-button" title={t('preview.edf.gainDown')} aria-label={t('preview.edf.gainDown')} onClick={() => bumpChan(sig.index, -1)}>
                                                     <Minus size={12} />
                                                 </button>
-                                                <button className="ui-icon-button" title={t('preview.edf.gainUp')} onClick={e => { e.stopPropagation(); bumpChan(sig.index, 1); }}>
+                                                <button type="button" className="ui-icon-button" title={t('preview.edf.gainUp')} aria-label={t('preview.edf.gainUp')} onClick={() => bumpChan(sig.index, 1)}>
                                                     <Plus size={12} />
                                                 </button>
                                             </div>
@@ -468,11 +478,11 @@ const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken,
                                     {annotationList.slice(0, MAX_LIST).map((a, i) => {
                                         const inView = a.onset < tView + span && a.onset + (a.duration ?? 0) >= tView;
                                         return (
-                                            <div key={i} className={`vw-row${inView ? ' is-active' : ''}`} onClick={() => jumpTo(a.onset)} title={a.text}>
+                                            <button type="button" aria-current={inView ? 'true' : undefined} key={i} className={`vw-row${inView ? ' is-active' : ''}`} onClick={() => jumpTo(a.onset)} title={a.text}>
                                                 <span className="vw-row-count">{clockText(a.onset)}</span>
                                                 <span className="vw-row-name">{a.text}</span>
                                                 {a.duration ? <span className="vw-row-count">{formatDur(a.duration)}</span> : null}
-                                            </div>
+                                            </button>
                                         );
                                     })}
                                     {(annotationList.length > MAX_LIST || file.annotationsCapped) && (

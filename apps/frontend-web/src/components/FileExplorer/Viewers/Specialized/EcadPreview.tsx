@@ -669,12 +669,12 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                                             // `.is-off` dims the whole row, which is
                                             // what the hand-written pair of opacities
                                             // on the swatch and the name was doing.
-                                            <div key={l.name} className={`vw-row${on ? '' : ' is-off'}`} onClick={() => toggleLayer(l.name)}>
+                                            <button type="button" aria-pressed={on} key={l.name} className={`vw-row${on ? '' : ' is-off'}`} onClick={() => toggleLayer(l.name)}>
                                                 {/* The layer's own colour, as the board is painted. */}
                                                 <span className="vw-swatch" style={{ background: l.color }} />
                                                 <span className="vw-row-name">{l.name}</span>
                                                 <span className="vw-row-count">{l.count}</span>
-                                            </div>
+                                            </button>
                                         );
                                     })}
                                 </>
@@ -715,14 +715,14 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                                         </button>
                                     )}
                                     {nets.map(([code, name]) => (
-                                        <div
+                                        <button type="button" aria-pressed={hlNet === code}
                                             key={code}
                                             className={`vw-row${hlNet === code ? ' is-active' : ''}`}
                                             onClick={() => setHlNet(hlNet === code ? 0 : code)}
                                         >
                                             <span className="vw-row-name">{name || t('preview.kicad.unnamedNet')}</span>
                                             <span className="vw-row-count">{pcb.netUse.get(code) || 0}</span>
-                                        </div>
+                                        </button>
                                     ))}
 
                                     <div className="vw-section">
@@ -735,12 +735,12 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                                         onChange={e => setFpQuery(e.target.value)}
                                     />
                                     {footprints.map(f => (
-                                        <div key={f.i} className="vw-row" onClick={() => showFootprint(f)} title={f.name}>
+                                        <button type="button" key={f.i} className="vw-row" onClick={() => showFootprint(f)} title={f.name}>
                                             <span className="vw-row-name">
                                                 {f.ref || '?'} <span className={styles.partValue}>{f.value}</span>
                                             </span>
                                             <span className="vw-row-count">{f.layer === 'B.Cu' ? 'B' : 'F'}</span>
-                                        </div>
+                                        </button>
                                     ))}
 
                                     <div className="vw-section">{t('preview.ic.info')}</div>
@@ -769,14 +769,14 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                                                 {t('preview.kicad.sheets')}<span className={styles.sectionSpacer} /><span>{eagle.sheets.length}</span>
                                             </div>
                                             {eagle.sheets.map((s2, i) => (
-                                                <div
+                                                <button type="button" aria-current={i === sheetIdx ? 'true' : undefined}
                                                     key={i}
                                                     className={`vw-row${i === sheetIdx ? ' is-active' : ''}`}
                                                     onClick={() => showEagleSheet(i)}
                                                 >
                                                     <span className="vw-row-name">{s2.title.title || t('preview.kicad.sheetNumber', { n: i + 1 })}</span>
                                                     <span className="vw-row-count">{s2.comps.length}</span>
-                                                </div>
+                                                </button>
                                             ))}
                                         </>
                                     )}
@@ -787,10 +787,10 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                                                 {t('preview.kicad.sheets')}<span className={styles.sectionSpacer} /><span>{sch.sheets.length}</span>
                                             </div>
                                             {sch.sheets.map(s => (
-                                                <div key={s.i} className="vw-row" onClick={() => void openSheet(s.file)} title={s.file}>
+                                                <button type="button" key={s.i} className="vw-row" onClick={() => void openSheet(s.file)} title={s.file}>
                                                     <span className="vw-row-name">{s.name || s.file}</span>
                                                     <span className="vw-row-count">{sheetBusy === baseName(s.file).toLowerCase() ? '…' : '→'}</span>
-                                                </div>
+                                                </button>
                                             ))}
                                             <div className="vw-note">{t('preview.kicad.sheetHint')}</div>
                                         </>
@@ -806,7 +806,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                                         onChange={e => setFpQuery(e.target.value)}
                                     />
                                     {schComps.map(c => (
-                                        <div
+                                        <button type="button"
                                             key={c.i}
                                             className="vw-row"
                                             title={c.lib}
@@ -825,7 +825,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                                             <span className="vw-row-name">
                                                 {c.ref || '?'} <span className={styles.partValue}>{c.val}</span>
                                             </span>
-                                        </div>
+                                        </button>
                                     ))}
 
                                     {missing.length > 0 && (
@@ -857,14 +857,14 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                                         onChange={e => setFpQuery(e.target.value)}
                                     />
                                     {symbolList.map(s => (
-                                        <div
+                                        <button type="button" aria-current={libSel?.name === s.name ? 'true' : undefined}
                                             key={s.name}
                                             className={`vw-row${libSel?.name === s.name ? ' is-active' : ''}`}
                                             onClick={() => selectSymbol(s)}
                                         >
                                             <span className="vw-row-name">{s.name}</span>
                                             <span className="vw-row-count">{s.pins.length}</span>
-                                        </div>
+                                        </button>
                                     ))}
                                     {libSel?.kind === 'sym' && libSel.sym.units > 1 && (
                                         <>
@@ -894,14 +894,14 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                                                 {t('preview.kicad.footprints')}<span className={styles.sectionSpacer} /><span>{eagle.packages.length}</span>
                                             </div>
                                             {eagle.packages.map(pkg => (
-                                                <div
+                                                <button type="button" aria-current={libSel?.kind === 'fp' && libSel.name === pkg.name ? 'true' : undefined}
                                                     key={pkg.name}
                                                     className={`vw-row${libSel?.kind === 'fp' && libSel.name === pkg.name ? ' is-active' : ''}`}
                                                     onClick={() => showPackage(pkg)}
                                                 >
                                                     <span className="vw-row-name">{pkg.name}</span>
                                                     <span className="vw-row-count">{pkg.pcb.pads.length}</span>
-                                                </div>
+                                                </button>
                                             ))}
                                         </>
                                     )}

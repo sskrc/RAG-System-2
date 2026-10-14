@@ -90,3 +90,10 @@
 .shellRegular {
   min-height: 400px;
 }
+
+/* The scope's open/close chevron: a button so the keyboard reaches it. */
+.scopeToggle {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+}

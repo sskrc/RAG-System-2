@@ -534,7 +534,7 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
                             <>
                                 <div className="vw-section">{t('preview.ic.cells')}<span className={styles.sectionSpacer} /><span>{gds.lib.cells.size}</span></div>
                                 {gds.lib.order.filter(n => !n.startsWith('$$$')).map(name => (
-                                    <div
+                                    <button type="button" aria-current={name === gds.top ? 'true' : undefined}
                                         key={name}
                                         className={`vw-row${name === gds.top ? ' is-active' : ''}`}
                                         onClick={() => applyTop(gds.lib, name, gds.layers)}
@@ -544,17 +544,17 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
                                             {tops.has(name) && <span className={styles.topCellBadge}>top</span>}
                                         </span>
                                         <span className="vw-row-count">{gds.lib.cells.get(name)?.elements.length ?? 0}</span>
-                                    </div>
+                                    </button>
                                 ))}
 
                                 <div className="vw-section">{t('preview.ic.layers')}<span className={styles.sectionSpacer} /><span>{gds.layers.size}</span></div>
                                 {[...gds.layers.values()].map(L => (
-                                    <div key={L.key} className={`vw-row${L.on ? '' : ' is-off'}`} onClick={() => toggleLayer(L.key)}>
+                                    <button type="button" aria-pressed={L.on} key={L.key} className={`vw-row${L.on ? '' : ' is-off'}`} onClick={() => toggleLayer(L.key)}>
                                         {/* The layer's own colour, as the layout is painted. */}
                                         <span className="vw-swatch" style={{ background: L.color }} />
                                         <span className="vw-row-name">{L.layer} / {L.dt}</span>
                                         <span className="vw-row-count">{L.n}</span>
-                                    </div>
+                                    </button>
                                 ))}
                                 <div className={styles.layerActions}>
                                     <button className="ui-tab-btn" onClick={() => setAllLayers(true)}>{t('preview.ic.showAll')}</button>
@@ -601,8 +601,16 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
                                     return (
                                         <div key={L.key} className={`vw-row${st.on ? '' : ' is-off'} ${styles.stackRow}`}>
                                             {/* The layer's own colour, as the model is extruded. */}
+                                            {/* pointer-only: the swatch is the same switch as the name beside it. */}
                                             <span className={`vw-swatch ${styles.stackSwatch}`} style={{ background: L.color }} onClick={() => updateStack(L.key, { on: !st.on })} />
-                                            <span className={`vw-row-name ${styles.stackLayerName}`} onClick={() => updateStack(L.key, { on: !st.on })}>{L.key}</span>
+                                            <button
+                                                type="button"
+                                                className={`ui-plain-button vw-row-name ${styles.stackLayerName}`}
+                                                onClick={() => updateStack(L.key, { on: !st.on })}
+                                                aria-pressed={st.on}
+                                            >
+                                                {L.key}
+                                            </button>
                                             <input type="number" step={0.05} value={st.z} className="vw-field vw-field--numeric" onChange={e => updateStack(L.key, { z: +e.target.value || 0 })} />
                                             <input type="number" step={0.05} min={0.01} value={st.t} className="vw-field vw-field--numeric" onChange={e => updateStack(L.key, { t: Math.max(0.01, +e.target.value || 0.01) })} />
                                         </div>

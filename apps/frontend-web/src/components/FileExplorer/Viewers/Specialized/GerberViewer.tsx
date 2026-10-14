@@ -577,7 +577,7 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                         stack.layers.map((layer) => {
                             const shown = !hidden.has(layer.filename);
                             return (
-                                <div
+                                <button type="button" aria-pressed={shown}
                                     key={layer.filename}
                                     onClick={() => toggleLayer(layer.filename)}
                                     className={`vw-row ${shown ? 'is-active' : 'is-off'} ${styles.layerRow}`}
@@ -587,7 +587,7 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                                         data - so they are passed in inline and
                                         `.vw-swatch` contributes only the
                                         theme-following frame. */}
-                                    <div
+                                    <span
                                         className="vw-swatch"
                                         style={{
                                             background: roleColor(layer.roleKey),
@@ -600,7 +600,7 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                                         })}
                                     </span>
                                     {shown ? <Eye size={16} /> : <EyeOff size={16} />}
-                                </div>
+                                </button>
                             );
                         })
                     )}

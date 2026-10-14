@@ -382,8 +382,17 @@ const VcdPreview: React.FC<VcdPreviewProps> = ({ fileUuid, filename, shareToken,
         const allOn = direct.length > 0 && direct.every(i => visibleSet.has(i));
         return (
             <div key={s.path}>
+                {/* pointer-only: anywhere on the row opens the scope; the chevron is
+                    its button, and its click is this one (it has none of its own). */}
                 <div className="vw-row" onClick={() => toggleExpand(s.path)} title={s.path}>
-                    {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                    <button
+                        type="button"
+                        className={`ui-plain-button ${styles.scopeToggle}`}
+                        aria-expanded={open}
+                        aria-label={s.name}
+                    >
+                        {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                    </button>
                     {direct.length > 0 && (
                         <input
                             type="checkbox"
@@ -532,7 +541,7 @@ const VcdPreview: React.FC<VcdPreviewProps> = ({ fileUuid, filename, shareToken,
                         </span>
                     </div>
                     {rows.map((r, i) => (
-                        <div
+                        <button type="button" aria-pressed={i === selected}
                             key={r.v.index}
                             className={`vw-row${i === selected ? ' is-active' : ''} ${styles.signalRow}`}
                             style={{ height: `${ROW_H}px` }}
@@ -543,7 +552,7 @@ const VcdPreview: React.FC<VcdPreviewProps> = ({ fileUuid, filename, shareToken,
                             <span className={`vw-row-count ui-text-ellipsis ${styles.signalValue}`}>
                                 {values[i]}
                             </span>
-                        </div>
+                        </button>
                     ))}
                     {/* Room for the last row to scroll above the canvas bottom edge. */}
                     <div style={{ height: `${ROW_H}px` }} />
