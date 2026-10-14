@@ -6,7 +6,12 @@
 }
 
 .sectionToggleHeader {
+  width: 100%;
   padding: var(--space-5) var(--space-6);
+  border: none;
+  font: inherit;
+  color: inherit;
+  text-align: start;
   display: flex;
   align-items: center;
   cursor: pointer;
@@ -142,6 +147,9 @@
 }
 
 .formatCard {
+  width: 100%;
+  font: inherit;
+  color: inherit;
   padding: var(--space-5);
   cursor: pointer;
   display: flex;

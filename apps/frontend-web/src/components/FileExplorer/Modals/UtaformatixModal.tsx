@@ -46,16 +46,21 @@ const SectionToggle = React.memo(({ title, checked, onChange, children, warning 
     title: string; checked: boolean; onChange: (v: boolean) => void; children: React.ReactNode; warning?: boolean;
 }) => (
     <div className={styles.sectionToggle}>
-        <div
+        {/* A switch: it turns the option on and shows its settings. It was a
+            div taking the click, which the keyboard could not reach. */}
+        <button
+            type="button"
+            role="switch"
+            aria-checked={checked}
             className={`${styles.sectionToggleHeader} ${checked ? styles.sectionToggleHeaderOn : styles.sectionToggleHeaderOff}`}
             onClick={() => onChange(!checked)}
         >
-            <div className={`${styles.switchTrack} ${checked ? styles.switchTrackOn : styles.switchTrackOff}`}>
-                <div className={`${styles.switchKnob} ${checked ? styles.switchKnobOn : styles.switchKnobOff}`} />
-            </div>
+            <span aria-hidden="true" className={`${styles.switchTrack} ${checked ? styles.switchTrackOn : styles.switchTrackOff}`}>
+                <span className={`${styles.switchKnob} ${checked ? styles.switchKnobOn : styles.switchKnobOff}`} />
+            </span>
             <span className={styles.sectionToggleTitle}>{title}</span>
             {warning && <AlertTriangle size={16} color="var(--warning)" className={styles.sectionWarningIcon} />}
-        </div>
+        </button>
         <div className={`section-toggle-content ${checked ? 'open' : ''}`}>
             <div>
                 <div className={styles.sectionToggleBody}>
@@ -70,6 +75,7 @@ const UtaformatixModal: React.FC<UtaformatixModalProps> = ({ isOpen, onClose, fi
     const { t } = useTranslation();
     const modalLayerRef = useModalLayer();
     const titleId = useId();
+    const formatLabelId = useId();
     const [targetFormat, setTargetFormat] = useState('vsqx');
     const [converting, setConverting] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -285,20 +291,23 @@ const UtaformatixModal: React.FC<UtaformatixModalProps> = ({ isOpen, onClose, fi
                             <div className={styles.body}>
                                 {/* Format Selection */}
                                 <div className={styles.formatSection}>
-                                    <label className={styles.formatLabel}>{t('utaformatix.selectOutput')}</label>
-                                    <div className={styles.formatGrid}>
+                                    <div id={formatLabelId} className={styles.formatLabel}>{t('utaformatix.selectOutput')}</div>
+                                    <div role="group" aria-labelledby={formatLabelId} className={styles.formatGrid}>
                                         {availableFormats.map(fmt => (
-                                            <div
+                                            <button
+                                                type="button"
                                                 key={fmt.value}
                                                 onClick={() => setTargetFormat(fmt.value)}
+                                                aria-pressed={targetFormat === fmt.value}
                                                 className={`${styles.formatCard} ${(targetFormat === fmt.value) ? styles.formatCardSelected : styles.formatCardIdle}`}
                                             >
-                                                <div className={styles.formatIcon}>
-                                                    {fmt.icon ? <img src={fmt.icon} alt={t((fmt as any).labelKey)} className={styles.formatIconImage} /> : <Music size={24} color="var(--text-muted)" />}
-                                                </div>
+                                                {/* The name is written right below, so the logo says nothing. */}
+                                                <span className={styles.formatIcon}>
+                                                    {fmt.icon ? <img src={fmt.icon} alt="" className={styles.formatIconImage} /> : <Music size={24} color="var(--text-muted)" />}
+                                                </span>
                                                 <span className={styles.formatName}>{t((fmt as any).labelKey)}</span>
                                                 <span className={styles.formatExt}>{fmt.ext}</span>
-                                            </div>
+                                            </button>
                                         ))}
                                     </div>
                                 </div>
