@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import { motion, AnimatePresence } from 'framer-motion';
 import styles from './ConflictModal.module.css';
+import { useModalLayer } from '../../../hooks/useModalLayer';
 
 interface ConflictModalProps {
     isOpen: boolean;
@@ -12,6 +13,8 @@ interface ConflictModalProps {
 
 const ConflictModal: React.FC<ConflictModalProps> = ({ isOpen, onClose, onResolve, itemName }) => {
     const { t } = useTranslation();
+    const modalLayerRef = useModalLayer();
+    const titleId = useId();
 
     return (
         <AnimatePresence>
@@ -31,6 +34,10 @@ const ConflictModal: React.FC<ConflictModalProps> = ({ isOpen, onClose, onResolv
                         initial={{ opacity: 0, scale: 0.95, y: 20 }}
                         animate={{ opacity: 1, scale: 1, y: 0 }}
                         exit={{ opacity: 0, scale: 0.95, y: 20 }}
+                        ref={modalLayerRef}
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby={titleId}
                         className={`modal-content modal-content--nested ${styles.dialog}`}
                         onClick={(e) => e.stopPropagation()}
                     >
@@ -38,7 +45,7 @@ const ConflictModal: React.FC<ConflictModalProps> = ({ isOpen, onClose, onResolv
                             <div className={styles.warningIcon}>
                                 ⚠️
                             </div>
-                            <h3 className={styles.title}>
+                            <h3 id={titleId} className={styles.title}>
                                 {t('common.conflict.title')}
                             </h3>
                         </div>

@@ -5,6 +5,7 @@ import { Keyboard, X } from 'lucide-react';
 import { KeyChip, ShortcutModalScope } from '../../../../shortcuts';
 import { EDITOR_SHORTCUT_GROUPS, formatShortcutKeys } from './editorShortcuts';
 import styles from './EditorShortcutHelp.module.css';
+import { useModalLayer } from '../../../../hooks/useModalLayer';
 
 interface EditorShortcutHelpProps {
     isOpen: boolean;
@@ -13,6 +14,7 @@ interface EditorShortcutHelpProps {
 
 const EditorShortcutHelp: React.FC<EditorShortcutHelpProps> = ({ isOpen, onClose }) => {
     const { t } = useTranslation();
+    const modalLayerRef = useModalLayer();
 
     if (!isOpen) return null;
 
@@ -23,6 +25,7 @@ const EditorShortcutHelp: React.FC<EditorShortcutHelpProps> = ({ isOpen, onClose
             <ShortcutModalScope onClose={onClose} />
             <div className="modal-backdrop" onClick={onClose} />
             <div
+                ref={modalLayerRef}
                 role="dialog"
                 aria-modal="true"
                 aria-label={t('editorShortcuts.title')}

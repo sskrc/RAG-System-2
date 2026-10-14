@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
+import { useModalLayer } from '../../hooks/useModalLayer';
 import styles from './ConfirmDialog.module.css';
 
 /**
@@ -63,6 +64,9 @@ const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
     width = '400px',
 }) => {
     const { t } = useTranslation();
+    const modalLayerRef = useModalLayer<HTMLDivElement>();
+    const titleId = useId();
+    const messageId = useId();
     const [busy, setBusy] = useState(false);
     // Each opening starts idle, even if the previous confirm is still settling.
     const [wasOpen, setWasOpen] = useState(isOpen);
@@ -93,8 +97,11 @@ const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
                         onClick={busy ? undefined : onClose}
                     />
                     <motion.div
-                        role="dialog"
+                        ref={modalLayerRef}
+                        role="alertdialog"
                         aria-modal="true"
+                        aria-labelledby={titleId}
+                        aria-describedby={messageId}
                         className="modal-content modal-content--fixed"
                         initial={{ opacity: 0, scale: 0.95, x: '-50%', y: '-40%' }}
                         animate={{ opacity: 1, scale: 1, x: '-50%', y: '-50%' }}
@@ -105,10 +112,10 @@ const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
                             <div className="confirm-dialog-badge">{icon}</div>
 
                             <div>
-                                <h3 className={styles.title}>
+                                <h3 id={titleId} className={styles.title}>
                                     {title}
                                 </h3>
-                                <p className={styles.message}>
+                                <p id={messageId} className={styles.message}>
                                     {message}
                                 </p>
                             </div>

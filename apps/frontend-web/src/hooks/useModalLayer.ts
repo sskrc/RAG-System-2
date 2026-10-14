@@ -11,12 +11,18 @@ import { useCallback, useRef } from 'react';
  *
  * What is underneath:
  *
- *  - Walking up from the dialog, every sibling on the way is behind it. For a
- *    dialog drawn inside the app, that is the rest of the app around it.
- *  - At `<body>`, only the app (`#root`) and the layers already open count.
- *    The other children of body are what open dialogs put there themselves —
- *    a menu or a popover portalled out of the dialog — and they must stay
- *    live.
+ *  - For a dialog portalled to `<body>`, the app (`#root`) and the layers
+ *    already open. Nothing inside the dialog's own portal is touched: its
+ *    backdrop sits there next to the card and still has to take the click
+ *    that closes it. The other children of body are what open dialogs put
+ *    there themselves — a menu or a popover portalled out of a dialog — and
+ *    they stay live too.
+ *  - For a dialog drawn inside the app, every sibling on the way up from it
+ *    to `#root`, except a backdrop (`.modal-backdrop`, `[data-modal-backdrop]`),
+ *    plus the layers already open. A backdrop that is itself a dialog, or
+ *    holds one, is a layer underneath and does go inert: the people page
+ *    draws its group dialog as the backdrop, and its delete confirmation
+ *    opens beside it.
  *
  * Layers can close in any order, so `inert` is counted per element and taken
  * off when the last layer that wanted it closes. An element that was inert
@@ -36,16 +42,25 @@ const bodyLevel = (element: Element): Element => {
     return current;
 };
 
-const underneath = (dialog: Element): Element[] => {
+const BACKDROP = '.modal-backdrop, [data-modal-backdrop]';
+const MODAL = '[aria-modal="true"]';
+
+const underneath = (dialog: Element, root: Element): Element[] => {
     const found: Element[] = [];
-    for (let current: Element = dialog; current.parentElement; current = current.parentElement) {
-        const parent = current.parentElement;
-        for (const sibling of Array.from(parent.children)) {
-            if (sibling === current || UNRENDERED.has(sibling.tagName)) continue;
-            if (parent === document.body && sibling.id !== 'root' && !layerRoots.includes(sibling)) continue;
-            found.push(sibling);
+    const app = document.getElementById('root');
+    if (root === app) {
+        for (let current: Element = dialog; current !== app && current.parentElement; current = current.parentElement) {
+            for (const sibling of Array.from(current.parentElement.children)) {
+                if (sibling === current || UNRENDERED.has(sibling.tagName)) continue;
+                if (sibling.matches(BACKDROP) && !sibling.matches(MODAL) && !sibling.querySelector(MODAL)) continue;
+                found.push(sibling);
+            }
         }
-        if (parent === document.body) break;
+    } else if (app) {
+        found.push(app);
+    }
+    for (const layer of layerRoots) {
+        if (layer !== root && layer !== app && !found.includes(layer)) found.push(layer);
     }
     return found;
 };
@@ -55,7 +70,7 @@ export const openModalLayer = (dialog: HTMLElement): (() => void) => {
     const returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const root = bodyLevel(dialog);
     const owned: Element[] = [];
-    for (const element of underneath(dialog)) {
+    for (const element of underneath(dialog, root)) {
         const count = inertCounts.get(element) ?? 0;
         if (count === 0) {
             if (element.hasAttribute('inert')) continue;

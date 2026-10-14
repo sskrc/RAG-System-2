@@ -23,6 +23,7 @@ import AlbumShareModal from './AlbumShareModal';
 import { photoAssetsPage, usePagedPhotoQuery } from './utils/usePagedPhotoQuery';
 import { isImeComposing } from '../../utils/ime';
 import styles from './AlbumsView.module.css';
+import { useModalLayer } from '../../hooks/useModalLayer';
 
 export interface PhotoAlbum {
   id: number;
@@ -109,6 +110,7 @@ export const AlbumPickerModal: React.FC<AlbumPickerModalProps> = ({
   onAdded,
 }) => {
   const { t } = useTranslation();
+  const modalLayerRef = useModalLayer();
   const [albums, setAlbums] = useState<PhotoAlbum[]>([]);
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState<number | 'new' | null>(null);
@@ -176,6 +178,7 @@ export const AlbumPickerModal: React.FC<AlbumPickerModalProps> = ({
 
   return (
     <div
+      ref={modalLayerRef}
       role="dialog"
       aria-modal="true"
       aria-label={t('photos.albums.addToAlbum')}

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useEffect, useId, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Play, AlertTriangle, FileVideo } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -8,6 +8,7 @@ import { isWebmAudioOnly } from '../../../utils/fileUtils';
 import { getCapabilities, type Capabilities } from '../../../services/ConversionService';
 import type { Inode } from '../../../types';
 import styles from './ConversionModal.module.css';
+import { useModalLayer } from '../../../hooks/useModalLayer';
 
 type ConversionTarget = Pick<Inode, 'id' | 'name' | 'file_uuid' | 'kind'>;
 
@@ -32,6 +33,8 @@ const getMetadataMediaType = (metadata?: any): string | null => {
 
 const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, files, richMetadata }) => {
     const { t } = useTranslation();
+    const modalLayerRef = useModalLayer();
+    const titleId = useId();
     const { addJob } = useConversion();
     const [targetFormat, setTargetFormat] = useState('mp4');
     const [quality, setQuality] = useState('medium');
@@ -123,11 +126,15 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, file
                             initial={{ opacity: 0, scale: 0.95, y: 20 }}
                             animate={{ opacity: 1, scale: 1, y: 0 }}
                             exit={{ opacity: 0, scale: 0.95, y: 20 }}
+                            ref={modalLayerRef}
+                            role="dialog"
+                            aria-modal="true"
+                            aria-labelledby={titleId}
                             className={`modal-sheet ${styles.dialog}`}
                             onClick={e => e.stopPropagation()}
                         >
                             <div className={styles.header}>
-                                <h3 className={styles.title}>{t('conversion.title')}</h3>
+                                <h3 id={titleId} className={styles.title}>{t('conversion.title')}</h3>
                                 <button type="button" onClick={onClose} aria-label={t('common.close')} title={t('common.close')} className={styles.closeButton}><X size={20} /></button>
                             </div>
 

@@ -1,10 +1,11 @@
-import React from 'react';
+import React, { useId } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useViewportMetrics } from '../../hooks/useViewportMetrics';
 import { BREAKPOINT } from '../../theme/breakpoints';
+import { useModalLayer } from '../../hooks/useModalLayer';
 import styles from './NestedModalShell.module.css';
 
 /**
@@ -66,6 +67,8 @@ const NestedModalShell: React.FC<NestedModalShellProps> = ({
 }) => {
     const { t } = useTranslation();
     const viewport = useViewportMetrics();
+    const modalLayerRef = useModalLayer<HTMLDivElement>();
+    const titleId = useId();
 
     if (!isOpen) return null;
 
@@ -99,8 +102,10 @@ const NestedModalShell: React.FC<NestedModalShellProps> = ({
                         style={backdropBlur ? ({ '--backdrop-blur': backdropBlur } as React.CSSProperties) : undefined}
                     />
                     <motion.div
+                        ref={modalLayerRef}
                         role="dialog"
                         aria-modal="true"
+                        aria-labelledby={titleId}
                         className={`modal-content modal-content--nested ${styles.card} ${scroll === 'content' ? styles.cardScrolls : styles.cardPinned}`}
                         initial={{ opacity: 0, scale: 0.95, y: 20 }}
                         animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -123,7 +128,7 @@ const NestedModalShell: React.FC<NestedModalShellProps> = ({
                                     </div>
                                 )}
                                 <div className={styles.titleBlock}>
-                                    <h3 className={`${styles.title} ${(emphasis === 'large') ? styles.titleLarge : styles.titleDefault}`}>
+                                    <h3 id={titleId} className={`${styles.title} ${(emphasis === 'large') ? styles.titleLarge : styles.titleDefault}`}>
                                         {title}
                                     </h3>
                                     {subtitle}

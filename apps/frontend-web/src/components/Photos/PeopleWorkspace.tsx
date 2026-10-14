@@ -29,6 +29,7 @@ import { readError } from './photoShared';
 import { getPersonGroupHistoryId, writePersonGroupHistoryId } from './photoUiHistory';
 import { isImeComposing } from '../../utils/ime';
 import styles from './PeopleWorkspace.module.css';
+import { useModalLayer } from '../../hooks/useModalLayer';
 
 export interface PeopleWorkspacePerson {
   id: number;
@@ -244,6 +245,8 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
   onError,
 }) => {
   const { t } = useTranslation();
+  const deleteConfirmLayerRef = useModalLayer();
+  const groupLayerRef = useModalLayer();
   // Opened from the history entry: Back out of a person opened from a folder
   // lands on the folder's entry, and this view is mounted afresh there. It
   // used to start closed while the entry still had the folder, so the next
@@ -985,6 +988,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
       {openGroup && (
         <div
           className={`modal-backdrop modal-backdrop--center ${styles.folderBackdrop}`}
+          ref={groupLayerRef}
           role="dialog"
           aria-modal="true"
           aria-label={openGroup.name}
@@ -1141,6 +1145,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
       {openGroup && deleteConfirmOpen && (
         <div
           className={`modal-backdrop modal-backdrop--center ${styles.deleteConfirmBackdrop}`}
+          ref={deleteConfirmLayerRef}
           role="alertdialog"
           aria-modal="true"
           aria-labelledby="people-group-delete-title"

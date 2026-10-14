@@ -8,12 +8,14 @@ import { useShortcutHelp } from './context';
 import ShortcutModalScope from './ShortcutModalScope';
 import KeyChip from './KeyChip';
 import styles from './ShortcutHelp.module.css';
+import { useModalLayer } from '../hooks/useModalLayer';
 
 // The app-wide counterpart to EditorShortcutHelp, generated from the registry
 // so a new binding shows up here without anyone remembering to add a row.
 
 const ShortcutHelp: React.FC = () => {
     const { t } = useTranslation();
+    const modalLayerRef = useModalLayer();
     const { isOpen, close } = useShortcutHelp();
 
     if (!isOpen) return null;
@@ -33,6 +35,7 @@ const ShortcutHelp: React.FC = () => {
                 className={styles.backdrop}
             />
             <div
+                ref={modalLayerRef}
                 role="dialog"
                 aria-modal="true"
                 aria-label={t('shortcuts.title')}

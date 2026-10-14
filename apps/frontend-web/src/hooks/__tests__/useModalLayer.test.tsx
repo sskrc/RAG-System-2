@@ -47,6 +47,17 @@ describe('openModalLayer', () => {
         expect(document.activeElement).toBe(appButton);
     });
 
+    it('leaves the backdrop in its own portal live', () => {
+        const portal = el('div', document.body);
+        const backdrop = el('div', portal, { class: 'modal-backdrop' });
+        const nav = el('button', portal);
+        const dialog = el('div', portal);
+        const close = openModalLayer(dialog);
+        expect(inert(app)).toBe(true);
+        expect([inert(backdrop), inert(nav)]).toEqual([false, false]);
+        close();
+    });
+
     it('puts the layer underneath out of reach too, and gives it back', () => {
         const preview = el('div', document.body);
         const closePreview = openModalLayer(preview);
@@ -85,12 +96,31 @@ describe('openModalLayer', () => {
         const sidebar = el('nav', main);
         const content = el('section', main);
         const list = el('ul', content);
+        const backdrop = el('div', content, { 'data-modal-backdrop': '' });
         const dialog = el('div', content);
         const close = openModalLayer(dialog);
         expect([inert(sidebar), inert(list)]).toEqual([true, true]);
+        expect(inert(backdrop)).toBe(false);
         expect([inert(app), inert(main), inert(content), inert(dialog)]).toEqual([false, false, false, false]);
         close();
         expect([inert(sidebar), inert(list)]).toEqual([false, false]);
+    });
+
+    it('takes a backdrop that is itself a dialog as a layer underneath', () => {
+        const page = el('div', app);
+        const grid = el('ul', page);
+        const group = el('div', page, { class: 'modal-backdrop', role: 'dialog', 'aria-modal': 'true' });
+        const closeGroup = openModalLayer(group);
+        expect(inert(grid)).toBe(true);
+        const confirm = el('div', page, { class: 'modal-backdrop', role: 'alertdialog', 'aria-modal': 'true' });
+        const closeConfirm = openModalLayer(confirm);
+        expect(inert(group)).toBe(true);
+        confirm.remove();
+        closeConfirm();
+        expect(inert(group)).toBe(false);
+        expect(inert(grid)).toBe(true);
+        closeGroup();
+        expect(inert(grid)).toBe(false);
     });
 
     it('leaves an element that was inert on its own alone', () => {

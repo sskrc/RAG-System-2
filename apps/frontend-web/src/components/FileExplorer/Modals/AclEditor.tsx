@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import { X, Plus, Trash2, Save } from 'lucide-react';
 import { api, apiClient } from '../../../lib/api';
 import { aclSaveFailureMessage } from './aclSaveFailure';
 import { motion } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import styles from './AclEditor.module.css';
+import { useModalLayer } from '../../../hooks/useModalLayer';
 
 interface AclEntry {
     uid: string;
@@ -28,6 +29,8 @@ interface AclEditorProps {
 
 const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, ownerGid, isDir, isAdmin, onClose, onSave }) => {
     const { t } = useTranslation();
+    const modalLayerRef = useModalLayer();
+    const titleId = useId();
     const [entries, setEntries] = useState<AclEntry[]>(
         Object.entries(initialAcl.entries).map(([uid, perms]) => ({ uid, permissions: perms }))
     );
@@ -104,10 +107,14 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
                 initial={{ scale: 0.9, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
                 exit={{ scale: 0.9, opacity: 0 }}
+                ref={modalLayerRef}
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby={titleId}
                 className={`modal-content ${styles.dialog}`}
             >
                 <div className={styles.header}>
-                    <h3 className={styles.title}>{t('acl.title')}</h3>
+                    <h3 id={titleId} className={styles.title}>{t('acl.title')}</h3>
                     <button type="button" onClick={onClose} aria-label={t('common.close')} title={t('common.close')} className={styles.closeButton}>
                         <X size={24} />
                     </button>

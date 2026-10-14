@@ -38,6 +38,7 @@ import { getRuntimeConfig, saveRuntimeConfig, validateUnifiedConfig } from '../.
 import { copyTextToClipboard } from '../../utils/clipboard';
 import styles from './Settings.module.css';
 import DrawerMenuButton from '../common/DrawerMenuButton';
+import { useModalLayer } from '../../hooks/useModalLayer';
 
 interface SettingsProps {
   onConfigChange?: () => void | Promise<void>;
@@ -109,6 +110,7 @@ const PhotoRuleCheckbox: React.FC<{
 
 const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuClick }) => {
   const { t } = useTranslation();
+  const modalLayerRef = useModalLayer();
   const { preference, theme, setPreference } = useTheme();
   const { user, showHidden, setShowHidden, networkSpeed, runSpeedTest, saveData, effectiveType, connectionType } = useUser();
   // GET /config carries secrets and is admin-only. Everyone else gets the
@@ -625,6 +627,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
         >
           <div
             className={`modal-sheet ${styles.photoModal}`}
+            ref={modalLayerRef}
             role="dialog"
             aria-modal="true"
             aria-label={t('settings.photo_index.title')}

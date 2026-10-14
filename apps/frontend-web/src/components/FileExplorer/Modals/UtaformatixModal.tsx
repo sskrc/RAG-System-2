@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useEffect, useId, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api, apiClient } from '../../../lib/api';
 import { X, Download, Music, AlertTriangle, Trash, Plus } from 'lucide-react';
@@ -10,6 +10,7 @@ import { UtaformatixProcessor, JapaneseLyricsType } from '../../../lib/utaformat
 import type { ReplacementRule } from '../../../lib/utaformatix-core/UtaformatixProcessor';
 import { PhonemeMappingPresets } from '../../../lib/utaformatix-core/PhonemeMappingPresets';
 import styles from './UtaformatixModal.module.css';
+import { useModalLayer } from '../../../hooks/useModalLayer';
 
 
 interface UtaformatixModalProps {
@@ -67,6 +68,8 @@ const SectionToggle = React.memo(({ title, checked, onChange, children, warning 
 
 const UtaformatixModal: React.FC<UtaformatixModalProps> = ({ isOpen, onClose, fileUuid, filename }) => {
     const { t } = useTranslation();
+    const modalLayerRef = useModalLayer();
+    const titleId = useId();
     const [targetFormat, setTargetFormat] = useState('vsqx');
     const [converting, setConverting] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -258,6 +261,10 @@ const UtaformatixModal: React.FC<UtaformatixModalProps> = ({ isOpen, onClose, fi
                             initial={{ opacity: 0, scale: 0.95, y: 20 }}
                             animate={{ opacity: 1, scale: 1, y: 0 }}
                             exit={{ opacity: 0, scale: 0.95, y: 20 }}
+                            ref={modalLayerRef}
+                            role="dialog"
+                            aria-modal="true"
+                            aria-labelledby={titleId}
                             className={`modal-sheet ${styles.dialog}`}
                         >
                             {/* Header */}
@@ -267,7 +274,7 @@ const UtaformatixModal: React.FC<UtaformatixModalProps> = ({ isOpen, onClose, fi
                                         <Music size={18} />
                                     </div>
                                     <div>
-                                        <h3 className={styles.title}>{t('utaformatix.title')}</h3>
+                                        <h3 id={titleId} className={styles.title}>{t('utaformatix.title')}</h3>
                                         <p className={styles.poweredBy}>{t('utaformatix.poweredBy')}</p>
                                     </div>
                                 </div>

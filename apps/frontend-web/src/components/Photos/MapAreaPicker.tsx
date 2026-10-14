@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { apiClient } from '../../lib/api';
 import { useTranslation } from 'react-i18next';
@@ -9,6 +9,7 @@ import './photoMap.skin.css';
 import { useExternalService, useExternalServices } from '../../config';
 import ExternalServiceUnavailable from '../common/ExternalServiceUnavailable';
 import styles from './MapAreaPicker.module.css';
+import { useModalLayer } from '../../hooks/useModalLayer';
 
 export interface GpsBoundsValue {
   min_lat: number;
@@ -49,6 +50,8 @@ const MapAreaPicker: React.FC<{
   onClose: () => void;
 }> = ({ isOpen, bounds, apiBasePath, onApply, onClear, onClose }) => {
   const { t } = useTranslation();
+  const modalLayerRef = useModalLayer();
+  const titleId = useId();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const geoPointsRef = useRef<GeoPoint[] | null>(null);
@@ -181,12 +184,16 @@ const MapAreaPicker: React.FC<{
         className={styles.dialogLayer}
       >
         <div
+          ref={modalLayerRef}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={titleId}
           className={styles.dialog}
         >
           <div className={`map-picker-header ${styles.header}`}
           >
             <div className={styles.headerText}>
-              <h3 className={styles.title}>
+              <h3 id={titleId} className={styles.title}>
                 <MapPin size={16} />
                 {t('photos.mapFilter.title')}
               </h3>

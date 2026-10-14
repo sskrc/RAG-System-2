@@ -19,6 +19,7 @@ import { isAlbumPhotoNotWritable, readError } from './photoShared';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import type { PhotoAlbum } from './AlbumsView';
 import styles from './AlbumShareModal.module.css';
+import { useModalLayer } from '../../hooks/useModalLayer';
 
 interface AlbumShare {
   token: string;
@@ -46,6 +47,7 @@ const AlbumShareModal: React.FC<AlbumShareModalProps> = ({
   onClose,
 }) => {
   const { t } = useTranslation();
+  const modalLayerRef = useModalLayer();
   const [shares, setShares] = useState<AlbumShare[]>([]);
   const [loading, setLoading] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -144,6 +146,7 @@ const AlbumShareModal: React.FC<AlbumShareModalProps> = ({
 
   const modal = (
     <div
+      ref={modalLayerRef}
       role="dialog"
       aria-modal="true"
       aria-label={t('photos.albums.shareTitle')}

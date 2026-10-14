@@ -31,6 +31,7 @@ import { useExternalService } from '../../config';
 import ExternalServiceUnavailable from '../common/ExternalServiceUnavailable';
 import { BREAKPOINT } from '../../theme/breakpoints';
 import styles from './MediaInfoSheet.module.css';
+import { useModalLayer } from '../../hooks/useModalLayer';
 
 const SMART_THUMBNAIL_ROOT_MARGIN = '10% 0px';
 
@@ -526,6 +527,7 @@ const FaceActionOverlay: React.FC<{
     personThumbnailUrl,
 }) => {
     const { t } = useTranslation();
+    const modalLayerRef = useModalLayer();
     const viewport = useViewportMetrics();
     const fallbackViewportWidth = typeof window !== 'undefined' ? window.innerWidth : 0;
     const fallbackViewportHeight = typeof window !== 'undefined' ? window.innerHeight : 0;
@@ -763,6 +765,7 @@ const FaceActionOverlay: React.FC<{
                 }}
             />
             <motion.div
+                ref={modalLayerRef}
                 role="dialog"
                 aria-modal="true"
                 aria-label={dialogTitle}
@@ -937,6 +940,7 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
     sessionRotationBaseOrientation = null,
 }) => {
     const { t } = useTranslation();
+    const modalLayerRef = useModalLayer();
     const [faceAction, setFaceAction] = useState<{
         face: PreviewPhotoFace;
         anchor: FaceMenuAnchor;
@@ -1329,6 +1333,7 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
                     <motion.aside
                         key="media-info-sheet"
                         className="media-info-sheet"
+                        ref={modalLayerRef}
                         role="dialog"
                         aria-modal="true"
                         aria-label={t('preview.mediaInfo.title')}

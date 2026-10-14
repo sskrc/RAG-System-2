@@ -5,6 +5,7 @@ import { Check } from 'lucide-react';
 import { ShortcutModalScope } from '../../../../shortcuts';
 import type { MonacoApi } from './editorShortcuts';
 import styles from './EditorLanguagePicker.module.css';
+import { useModalLayer } from '../../../../hooks/useModalLayer';
 
 // Monaco's own language metadata type is not reachable through the type
 // re-exports available here, so the shape is declared locally.
@@ -38,6 +39,7 @@ const EditorLanguagePicker: React.FC<EditorLanguagePickerProps> = ({
     onClose,
 }) => {
     const { t } = useTranslation();
+    const modalLayerRef = useModalLayer();
     const [query, setQuery] = useState('');
     const [activeIndex, setActiveIndex] = useState(0);
     const listRef = useRef<HTMLUListElement | null>(null);
@@ -91,6 +93,7 @@ const EditorLanguagePicker: React.FC<EditorLanguagePickerProps> = ({
             <ShortcutModalScope onClose={onClose} />
             <div className="modal-backdrop" onClick={onClose} />
             <div
+                ref={modalLayerRef}
                 role="dialog"
                 aria-modal="true"
                 aria-label={t('editorShortcuts.languagePickerTitle')}

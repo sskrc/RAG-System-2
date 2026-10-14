@@ -1,9 +1,10 @@
-import React from 'react';
+import React, { useId } from 'react';
 import { createPortal } from 'react-dom';
 import { Save, LogOut, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import styles from './CloseConfirmModal.module.css';
+import { useModalLayer } from '../../../hooks/useModalLayer';
 
 interface CloseConfirmModalProps {
     isOpen: boolean;
@@ -18,6 +19,8 @@ interface CloseConfirmModalProps {
 
 const CloseConfirmModal: React.FC<CloseConfirmModalProps> = ({ isOpen, onClose, onDiscard, onSaveAndClose, saving = false, saveFailed = false }) => {
     const { t } = useTranslation();
+    const modalLayerRef = useModalLayer();
+    const titleId = useId();
     if (!isOpen) return null;
 
     return createPortal(
@@ -31,6 +34,10 @@ const CloseConfirmModal: React.FC<CloseConfirmModalProps> = ({ isOpen, onClose, 
                     onClick={saving ? undefined : onClose}
                 >
                     <motion.div
+                        ref={modalLayerRef}
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby={titleId}
                         className={`modal-content ${styles.dialog}`}
                         initial={{ opacity: 0, scale: 0.95, y: 20 }}
                         animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -43,7 +50,7 @@ const CloseConfirmModal: React.FC<CloseConfirmModalProps> = ({ isOpen, onClose, 
                             </div>
 
                             <div>
-                                <h3 className={styles.title}>
+                                <h3 id={titleId} className={styles.title}>
                                     {t('preview.unsavedChangesTitle') || 'Unsaved Changes'}
                                 </h3>
                                 <p className={styles.message}>

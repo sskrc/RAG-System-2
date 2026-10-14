@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { ExternalLink, Maximize2, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { ShortcutModalScope } from '../../shortcuts';
 import { useStagePanZoom } from '../../hooks/useStagePanZoom';
+import { useModalLayer } from '../../hooks/useModalLayer';
 
 // A diagram or a picture laid over the whole screen, to be pinched, dragged
 // and zoomed: what a Mermaid chart or a plot in the AI chat is shrunk to fit
@@ -38,6 +39,7 @@ interface MediaLightboxProps {
 
 const MediaLightbox: React.FC<MediaLightboxProps> = ({ media, onClose }) => {
     const { t } = useTranslation();
+    const modalLayerRef = useModalLayer();
     const closeRef = useRef<HTMLButtonElement>(null);
     const vectorSize = useMemo(() => (media.kind === 'svg' ? svgSize(media.markup) : null), [media]);
     const [imageSize, setImageSize] = useState<{ width: number; height: number } | null>(null);
@@ -55,7 +57,7 @@ const MediaLightbox: React.FC<MediaLightboxProps> = ({ media, onClose }) => {
     }, []);
 
     return createPortal(
-        <div className="media-lightbox" role="dialog" aria-modal="true" aria-label={media.label}>
+        <div className="media-lightbox" ref={modalLayerRef} role="dialog" aria-modal="true" aria-label={media.label}>
             <ShortcutModalScope onClose={onClose} />
             <div ref={stageRef} className="media-lightbox-stage vw-stage--gesture">
                 <div ref={contentRef} className="vw-stage-content">

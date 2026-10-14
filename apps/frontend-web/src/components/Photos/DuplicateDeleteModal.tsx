@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useId, useMemo } from 'react';
 import { Check, ImageIcon, Loader2, Trash2, X } from 'lucide-react';
 import { galleryThumbnailUrl } from './photoShared';
 import { SmartThumbnailImage, VideoDurationBadge } from './PhotoThumbnails';
@@ -7,6 +7,7 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { motion, AnimatePresence } from 'framer-motion';
 import styles from './DuplicateDeleteModal.module.css';
+import { useModalLayer } from '../../hooks/useModalLayer';
 
 /** Confirmation for deleting the duplicates found in a similarity group. */
 const DuplicateDeleteModal: React.FC<{
@@ -19,6 +20,8 @@ const DuplicateDeleteModal: React.FC<{
   onConfirm: () => void;
 }> = ({ isOpen, group, keepIds, deleting, onToggleKeep, onClose, onConfirm }) => {
   const { t } = useTranslation();
+  const modalLayerRef = useModalLayer();
+  const titleId = useId();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -50,12 +53,16 @@ const DuplicateDeleteModal: React.FC<{
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.96, y: 18 }}
               transition={{ duration: 0.18, ease: 'easeOut' }}
+              ref={modalLayerRef}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby={titleId}
               className={styles.dialog}
             >
               <div className={`dup-modal-header ${styles.header}`}
               >
                 <div className={styles.titleText}>
-                  <h3 className={styles.title}>
+                  <h3 id={titleId} className={styles.title}>
                     {t('photos.duplicates.title')}
                   </h3>
                   <div className={styles.subtitle}>

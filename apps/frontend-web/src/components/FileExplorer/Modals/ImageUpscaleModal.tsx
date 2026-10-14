@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { AlertTriangle, Loader2, Play, Sparkles, X } from 'lucide-react';
@@ -11,6 +11,7 @@ import { getCapabilities, type ImageUpscaleCapabilities, type ImageUpscaleModelS
 import type { Inode } from '../../../types';
 import { errorMessage } from '../../../lib/api';
 import styles from './ImageUpscaleModal.module.css';
+import { useModalLayer } from '../../../hooks/useModalLayer';
 
 interface ImageUpscaleModalProps {
     isOpen: boolean;
@@ -20,6 +21,8 @@ interface ImageUpscaleModalProps {
 
 const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, file }) => {
     const { t } = useTranslation();
+    const modalLayerRef = useModalLayer();
+    const titleId = useId();
     const { addJob } = useImageUpscale();
     const isCompact = useIsMobile();
     const [capabilities, setCapabilities] = useState<ImageUpscaleCapabilities | null>(null);
@@ -127,7 +130,7 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                     className={`modal-backdrop modal-backdrop--center upscale-backdrop ${styles.backdrop}`}
                     onClick={onClose}
                 >
-                    <motion.div className={`upscale-dialog ${styles.dialog}`}
+                    <motion.div ref={modalLayerRef} role="dialog" aria-modal="true" aria-labelledby={titleId} className={`upscale-dialog ${styles.dialog}`}
                         initial={{ opacity: 0, scale: 0.96, y: 18 }}
                         animate={{ opacity: 1, scale: 1, y: 0 }}
                         exit={{ opacity: 0, scale: 0.96, y: 18 }}
@@ -140,7 +143,7 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                     <Sparkles size={isCompact ? 18 : 20} />
                                 </div>
                                 <div>
-                                    <h3 className={`upscale-title ${styles.title}`}>
+                                    <h3 id={titleId} className={`upscale-title ${styles.title}`}>
                                         {t('upscale.title')}
                                     </h3>
                                     <p className={`upscale-subtitle ${styles.subtitle}`}>

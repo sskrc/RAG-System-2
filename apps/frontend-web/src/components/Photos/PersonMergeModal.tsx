@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useId, useMemo } from 'react';
 import { GitMerge, Loader2, Search, Users, X } from 'lucide-react';
 import FaceThumbnailAvatar from './FaceThumbnailAvatar';
 import type { PhotoPerson } from './photoTypes';
@@ -7,6 +7,7 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { motion, AnimatePresence } from 'framer-motion';
 import styles from './PersonMergeModal.module.css';
+import { useModalLayer } from '../../hooks/useModalLayer';
 
 /** Picks another person to merge the current one into. */
 const PersonMergeModal: React.FC<{
@@ -33,6 +34,8 @@ const PersonMergeModal: React.FC<{
   apiBasePath,
 }) => {
   const { t } = useTranslation();
+  const modalLayerRef = useModalLayer();
+  const titleId = useId();
   const currentPersonName = currentPerson ? visiblePhotoPersonName(currentPerson) : '';
 
   useEffect(() => {
@@ -74,6 +77,10 @@ const PersonMergeModal: React.FC<{
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.96, y: 18 }}
               transition={{ duration: 0.18, ease: 'easeOut' }}
+              ref={modalLayerRef}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby={titleId}
               className={styles.dialog}
             >
               <div
@@ -86,7 +93,7 @@ const PersonMergeModal: React.FC<{
                     <GitMerge size={18} />
                   </div>
                   <div className={styles.titleText}>
-                    <h3 className={styles.title}>
+                    <h3 id={titleId} className={styles.title}>
                       {t('photos.personView.mergeWindowTitle')}
                     </h3>
                     <div className={`ui-text-ellipsis ${styles.subtitle}`}>
