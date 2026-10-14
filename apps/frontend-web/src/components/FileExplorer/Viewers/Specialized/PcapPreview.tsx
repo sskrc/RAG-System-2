@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, ChevronDown, ChevronRight, Clock, Filter, Network, Palette, X } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
@@ -131,6 +131,9 @@ const PcapView: React.FC<ViewProps> = ({ session, headOnly, filename, compact })
     const [stats, setStats] = useState<Stats | null>(null);
     const [statsProgress, setStatsProgress] = useState(0);
     const [selected, setSelected] = useState<number | null>(null);
+    // Rows' ids, so the list (which keeps the focus and the arrow keys) can
+    // name the selected one for assistive technology.
+    const rowIdPrefix = useId();
     const [selPath, setSelPath] = useState<TreePath | null>(null);
     const [collapsedLayers, setCollapsedLayers] = useState<Set<string>>(() => new Set(['frame']));
     const [openFields, setOpenFields] = useState<Set<string>>(() => new Set());
@@ -264,7 +267,7 @@ const PcapView: React.FC<ViewProps> = ({ session, headOnly, filename, compact })
         const stripe = <span style={{ background: colorize ? color : 'transparent' }} />;
         if (narrow) {
             return (
-                <div key={pkt} className={rowClass} style={style} onClick={onClick} role="row" aria-selected={isSel}>
+                <div key={pkt} className={rowClass} style={style} onClick={onClick} id={`${rowIdPrefix}-${pkt}`} role="option" aria-selected={isSel} aria-posinset={r + 1} aria-setsize={rows}>
                     {stripe}
                     <div className={styles.narrowRowBody}>
                         <div className={styles.narrowRowHead}>
@@ -278,7 +281,7 @@ const PcapView: React.FC<ViewProps> = ({ session, headOnly, filename, compact })
             );
         }
         return (
-            <div key={pkt} className={rowClass} style={style} onClick={onClick} role="row" aria-selected={isSel}>
+            <div key={pkt} className={rowClass} style={style} onClick={onClick} id={`${rowIdPrefix}-${pkt}`} role="option" aria-selected={isSel} aria-posinset={r + 1} aria-setsize={rows}>
                 {stripe}
                 <span className={`ui-text-ellipsis ${styles.cell} ${styles.numberCell}`}>{pkt + 1}</span>
                 <span className={`ui-text-ellipsis ${styles.cell} ${styles.timeCell}`}>{session.timeText(pkt, timeMode)}</span>
@@ -314,8 +317,9 @@ const PcapView: React.FC<ViewProps> = ({ session, headOnly, filename, compact })
                 ref={listRef}
                 className={`vw-scroll ${styles.listScroller}`}
                 tabIndex={0}
-                role="grid"
-                aria-rowcount={rows}
+                role="listbox"
+                aria-label={t('preview.pcap.packetList')}
+                aria-activedescendant={selected !== null ? `${rowIdPrefix}-${selected}` : undefined}
                 onKeyDown={onListKey}
                 onScroll={e => setScrollTop(e.currentTarget.scrollTop)}
             >

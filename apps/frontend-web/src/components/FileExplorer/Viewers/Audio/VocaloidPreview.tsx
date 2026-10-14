@@ -112,6 +112,8 @@ const TrackClipPreview: React.FC<{
         onSeek(Math.max(0, Math.min(duration, targetTime)));
     };
 
+    // pointer-only: a click seeks there; the toolbar's seek bar does it
+    // from the keyboard.
     return <canvas
         ref={canvasRef}
         onClick={handleClick}
@@ -878,6 +880,20 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
                     </div>
                 )}
                 <div className={styles.toolbarSpacer} />
+                {/* The piano roll and the clips seek on a click; this is the
+                    same for the keyboard, and says where playback is. */}
+                <input
+                    type="range"
+                    min={0}
+                    max={Math.max(duration, 0)}
+                    step={0.1}
+                    value={Math.min(currentTime, Math.max(duration, 0))}
+                    onChange={(e) => handleSeek(Number(e.target.value))}
+                    disabled={duration <= 0}
+                    aria-label={t('preview.playbackPosition')}
+                    aria-valuetext={`${formatMediaTime(currentTime)} / ${formatMediaTime(duration)}`}
+                    className={styles.seekSlider}
+                />
                 <div className={styles.timeReadout}>
                     {formatMediaTime(currentTime)} / {formatMediaTime(duration)}
                 </div>

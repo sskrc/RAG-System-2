@@ -245,6 +245,9 @@ const FeatureMap: React.FC<MapProps> = ({ length, features, selected, onSelect, 
 
     return (
         <div ref={wrapRef} className={styles.chartFrame}>
+            {/* pointer-only: a click scrolls the sequence there; the sequence
+                itself scrolls from the keyboard, and each feature has a button
+                in the table. */}
             <svg
                 width={W}
                 height={H}

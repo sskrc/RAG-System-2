@@ -41,6 +41,13 @@
   flex-grow: 1;
 }
 
+.seekSlider {
+  flex: 0 1 auto;
+  width: 30%;
+  min-width: 0;
+  accent-color: var(--accent-solid);
+}
+
 .timeReadout {
   font-size: var(--text-2);
   font-family: var(--font-mono);

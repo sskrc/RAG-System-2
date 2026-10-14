@@ -137,6 +137,8 @@ const ChartCard: React.FC<ChartCardProps> = ({ title, subtitle, legend, children
             </div>
             {children}
             <div ref={wrapRef} className={styles.plotWrap}>
+                {/* pointer-only: a click puts the time cursor there; the time
+                    slider and the table rows move it from the keyboard. */}
                 <canvas
                     ref={canvasRef}
                     className={styles.chartCanvas}

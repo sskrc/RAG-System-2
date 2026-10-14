@@ -1377,7 +1377,9 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         {/* A dialog over the app, except on a shared file's page, where the
             preview is the page itself and cannot be closed. Named by the file
             directly: while one file slides out and the next slides in, two
-            cards (and two titles) are on screen. */}
+            cards (and two titles) are on screen.
+            pointer-only: a click outside the card closes it, as Escape and the
+            close button do. */}
         <div className="full-preview-overlay"
             ref={isPersistent ? undefined : modalLayerRef}
             role={isPersistent ? undefined : 'dialog'}
