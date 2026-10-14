@@ -47,15 +47,31 @@ describe('openModalLayer', () => {
         expect(document.activeElement).toBe(appButton);
     });
 
-    it('leaves the backdrop in its own portal live', () => {
+    it('leaves the backdrop in its own portal live, and nothing else there', () => {
         const portal = el('div', document.body);
         const backdrop = el('div', portal, { class: 'modal-backdrop' });
-        const nav = el('button', portal);
+        const other = el('button', portal);
         const dialog = el('div', portal);
         const close = openModalLayer(dialog);
         expect(inert(app)).toBe(true);
-        expect([inert(backdrop), inert(nav)]).toEqual([false, false]);
+        expect([inert(backdrop), inert(other)]).toEqual([false, true]);
         close();
+    });
+
+    it('puts the rest of a dialog out of reach under a drawer drawn inside it', () => {
+        const preview = el('div', document.body);
+        const closePreview = openModalLayer(preview);
+        const canvas = el('canvas', preview);
+        const scrim = el('div', preview, { 'data-modal-backdrop': '' });
+        const drawer = el('aside', preview);
+        const closeDrawer = openModalLayer(drawer);
+        expect([inert(canvas), inert(scrim), inert(preview), inert(app)]).toEqual([true, false, false, true]);
+        expect(document.activeElement).toBe(drawer);
+        drawer.remove();
+        closeDrawer();
+        expect([inert(canvas), inert(app)]).toEqual([false, true]);
+        closePreview();
+        expect(inert(app)).toBe(false);
     });
 
     it('puts the layer underneath out of reach too, and gives it back', () => {
@@ -143,6 +159,20 @@ describe('openModalLayer', () => {
         await Promise.resolve();
         expect(document.activeElement).toBe(dialog);
         close();
+    });
+
+    it('gives focus back to the top dialog only, when two share a root', async () => {
+        const preview = el('div', document.body);
+        const closePreview = openModalLayer(preview);
+        const drawer = el('aside', preview);
+        const row = el('button', drawer);
+        const closeDrawer = openModalLayer(drawer);
+        row.focus();
+        row.remove();
+        await Promise.resolve();
+        expect(document.activeElement).toBe(drawer);
+        closeDrawer();
+        closePreview();
     });
 
     it('keeps focus that a field in the dialog already took', () => {

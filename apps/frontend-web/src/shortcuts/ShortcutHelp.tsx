@@ -32,6 +32,7 @@ const ShortcutHelp: React.FC = () => {
             <ShortcutModalScope onClose={close} />
             <div
                 onClick={close}
+                data-modal-backdrop
                 className={styles.backdrop}
             />
             <div
