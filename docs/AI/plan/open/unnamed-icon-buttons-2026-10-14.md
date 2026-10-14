@@ -17,9 +17,9 @@
 | --- | --- | --- | --- |
 | 1 | エクスプローラの一覧と格子の切り替え。各ボタンが自分の表示を選び、`aria-pressed` を持つ。外側の `div` のクリックと `pointer-events: none` をやめる | 2 | ✅ |
 | 2 | スマホ幅のメニューのボタン → `DrawerMenuButton` (エクスプローラ・チャット・ダッシュボード・操作ログ・写真・設定) | 6 | ✅ |
-| 3 | 戻る (エクスプローラ・設定) | 2 | |
-| 4 | 新しいフォルダの確定と取り消し (`FileGrid`・`FileList`) | 4 | |
-| 5 | 詳細の面と選択中のツールバー (`FileDetailsSidebar`・`MobileActionToolbar`) | 5 | |
+| 3 | 戻る (エクスプローラ・設定) | 2 |✅ |
+| 4 | 新しいフォルダの確定と取り消し (`FileGrid`・`FileList`) | 4 |✅ |
+| 5 | 詳細の面と選択中のツールバー (`FileDetailsSidebar`・`MobileActionToolbar`) | 5 |✅ |
 | 6 | プレビューの前後のファイル (`FullPreviewOverlay`) | 2 | |
 | 7 | ダイアログの閉じる (ACL・動画の変換・高解像度化・UtaFormatix) | 4 | |
 | 8 | 行の削除 (ストレージの設定のバックエンドとプール、UtaFormatix の規則) | 3 | |

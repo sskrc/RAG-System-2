@@ -391,7 +391,13 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
             <DrawerMenuButton onClick={onMenuClick} />
           )}
           {onNavigate && !isMobile && (
-            <button onClick={() => onNavigate('explorer')} className={`glass ${styles.backButton}`}>
+            <button
+              type="button"
+              onClick={() => onNavigate('explorer')}
+              aria-label={t('settings.backToExplorer')}
+              title={t('settings.backToExplorer')}
+              className={`glass ${styles.backButton}`}
+            >
               <ArrowLeft size={20} />
             </button>
           )}

@@ -107,6 +107,8 @@ const MobileActionToolbar: React.FC<MobileActionToolbarProps> = ({
                         <div className={styles.closeSection}>
                             <button
                                 onClick={onClose}
+                                aria-label={t('explorer.clearSelection')}
+                                title={t('explorer.clearSelection')}
                                 className={styles.closeButton}
                             >
                                 <X size={14} />

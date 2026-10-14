@@ -100,6 +100,8 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                     type="button"
                     onClick={onBack}
                     disabled={!canBack}
+                    aria-label={t('common.back')}
+                    title={t('common.back')}
                     className={`${styles.backButton} ${!canBack ? styles.backButtonDisabled : styles.backButtonEnabled}`}
                 >
                     <ArrowLeft size={16} />

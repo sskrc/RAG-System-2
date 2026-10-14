@@ -280,10 +280,22 @@ const FileGridInner: React.FC<FileGridProps> = ({
                             className={`glass-input ${styles.draftNameInput}`}
                         />
                         <div className={styles.draftActions}>
-                            <button onClick={() => onConfirmCreateFolder?.()} className={`glass ${styles.draftConfirmButton}`}>
+                            <button
+                                type="button"
+                                onClick={() => onConfirmCreateFolder?.()}
+                                aria-label={t('explorer.newFolderCreate')}
+                                title={t('explorer.newFolderCreate')}
+                                className={`glass ${styles.draftConfirmButton}`}
+                            >
                                 <Check size={14} />
                             </button>
-                            <button onClick={() => onCancelCreateFolder?.()} className={`glass ${styles.draftCancelButton}`}>
+                            <button
+                                type="button"
+                                onClick={() => onCancelCreateFolder?.()}
+                                aria-label={t('common.cancel')}
+                                title={t('common.cancel')}
+                                className={`glass ${styles.draftCancelButton}`}
+                            >
                                 <X size={14} />
                             </button>
                         </div>

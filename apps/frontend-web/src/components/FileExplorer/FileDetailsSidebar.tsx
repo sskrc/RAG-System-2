@@ -125,6 +125,8 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                             {selectedFiles.length === 1 && (
                                 <button
                                     onClick={() => onStartRename(selectedFiles[0])}
+                                    aria-label={t('common.rename')}
+                                    title={t('common.rename')}
                                     className={styles.mobileRenameButton}
                                 >
                                     <Edit2 size={18} />
@@ -133,12 +135,16 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                             <button
                                 className="ui-icon-button ui-icon-button--danger"
                                 onClick={() => onDelete(selectedFiles)}
+                                aria-label={t('sidebar.deleteSelected')}
+                                title={t('sidebar.deleteSelected')}
                             >
                                 <Trash2 size={18} />
                             </button>
                             <button
                                 className="ui-icon-button"
                                 onClick={onCloseMobile}
+                                aria-label={t('common.close')}
+                                title={t('common.close')}
                             >
                                 <X size={18} />
                             </button>
@@ -177,7 +183,12 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                             >
                                 <Trash2 size={18} />
                             </button>
-                            <button className="ui-icon-button" onClick={() => setSelectedFiles([])}>
+                            <button
+                                className="ui-icon-button"
+                                onClick={() => setSelectedFiles([])}
+                                aria-label={t('explorer.clearSelection')}
+                                title={t('explorer.clearSelection')}
+                            >
                                 <X size={18} />
                             </button>
                         </>
