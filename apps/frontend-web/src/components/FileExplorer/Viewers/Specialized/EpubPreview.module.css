@@ -1,0 +1,83 @@
+.errorDetail {
+  color: var(--text-muted);
+  max-width: 520px;
+}
+
+.tocPanel {
+  min-height: 0;
+}
+
+.bookHeader {
+  padding: var(--space-6) var(--space-6) var(--space-5);
+  border-bottom: 1px solid var(--border-color);
+}
+
+.bookEyebrow {
+  display: flex;
+  gap: var(--space-4);
+  align-items: center;
+  color: var(--accent-primary);
+  margin-bottom: var(--space-4);
+}
+
+.bookLabel {
+  font-size: var(--text-3);
+  font-weight: var(--weight-bold);
+}
+
+.bookTitle {
+  margin: 0;
+  font-size: var(--text-4);
+  line-height: var(--leading-tight);
+  word-break: break-word;
+}
+
+.bookCreator {
+  margin: var(--space-4) 0 0;
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}
+
+.tocList {
+  overflow-y: auto;
+  padding: var(--space-4);
+  flex: 1;
+}
+
+.tocItem {
+  margin-bottom: var(--space-1);
+  font-size: var(--text-3);
+  line-height: var(--leading-tight);
+}
+
+.readerColumn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.chapterHeader {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.chapterHeading {
+  min-width: 0;
+}
+
+.chapterTitle {
+  font-weight: var(--weight-semibold);
+}
+
+.readingArea {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.chapterLoading {
+  z-index: 1;
+}

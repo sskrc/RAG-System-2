@@ -2,6 +2,7 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Download, ExternalLink } from 'lucide-react';
 import { useFileUrls } from '../Common/ShareContext';
+import styles from './PdfPreview.module.css';
 
 // PDF preview backed by the browser's built-in PDF viewer. The backend serves
 // the raw file as `application/pdf` with no Content-Disposition header, so an
@@ -35,12 +36,12 @@ const PdfPreview: React.FC<PdfPreviewProps> = ({ fileUuid, filename, shareToken 
         return (
             <div className="status-pane status-pane--filled status-pane--stacked status-pane--padded">
                 <span>{t('preview.pdf.noBuiltInViewer')}</span>
-                <div style={{ display: 'flex', gap: 'var(--space-6)' }}>
+                <div className={styles.fallbackLinks}>
                     <a
                         href={url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        style={{ color: 'var(--accent-primary)', display: 'flex', alignItems: 'center', gap: 'var(--space-3)', textDecoration: 'none' }}
+                        className={styles.fallbackLink}
                     >
                         <ExternalLink size={14} />
                         {t('preview.openInNewTab')}
@@ -48,7 +49,7 @@ const PdfPreview: React.FC<PdfPreviewProps> = ({ fileUuid, filename, shareToken 
                     <a
                         href={url}
                         download={filename}
-                        style={{ color: 'var(--accent-primary)', display: 'flex', alignItems: 'center', gap: 'var(--space-3)', textDecoration: 'none' }}
+                        className={styles.fallbackLink}
                     >
                         <Download size={14} />
                         {t('preview.downloadFile')}

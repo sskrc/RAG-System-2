@@ -19,6 +19,7 @@ import {
 import { decodeVisible, windowCost } from './edf/edfWindow';
 import { NO_FILTERS, filtersActive, type DisplayFilters } from './edf/filters';
 import { traceColor } from './edf/palette';
+import styles from './EdfPreview.module.css';
 
 // EDF / EDF+ / BDF biosignal viewer (EEG, ECG, PSG): stacked traces on a
 // canvas in the manner of EDFbrowser, a time window that pages through the
@@ -369,21 +370,21 @@ const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken,
 
             {tab === 'traces' && (
                 <>
-                    <div style={{ flex: 1, display: 'flex', minHeight: 0, position: 'relative' }}>
+                    <div className={styles.tracesArea}>
                         {/* The traces are drawn in their signal-type colours on
                             the fixed media ground, so this is a stage and what
                             floats on it uses the on-media plates. */}
                         <div className="vw-stage">
                             <div
                                 ref={hostRef}
-                                style={{ position: 'absolute', inset: 0, cursor: 'grab', touchAction: 'none' }}
+                                className={styles.panSurface}
                                 onPointerDown={onPointerDown}
                                 onPointerMove={onPointerMove}
                                 onPointerUp={onPointerUp}
                                 onPointerCancel={onPointerUp}
                                 onPointerLeave={() => { if (!dragRef.current) setHover(null); }}
                             >
-                                <canvas ref={canvasRef} style={{ display: 'block', width: `${size.w}px`, height: `${size.h}px` }} />
+                                <canvas ref={canvasRef} className={styles.traceCanvas} style={{ width: `${size.w}px`, height: `${size.h}px` }} />
                             </div>
 
                             {loading && <StatusPane tone="loading" overlay onMedia>{t('preview.edf.parsing')}</StatusPane>}
@@ -398,7 +399,7 @@ const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken,
                             )}
 
                             {file && !noData && hoverT !== null && (
-                                <div className="vw-plate vw-plate--block vw-plate--top-right" style={{ pointerEvents: 'none', marginTop: 'var(--space-6)' }}>
+                                <div className={`vw-plate vw-plate--block vw-plate--top-right ${styles.hoverReadout}`}>
                                     <div>
                                         {startClock !== null && <span>{formatClock(startClock + hoverT, 2)} </span>}
                                         <span className="vw-plate-dim">{formatRelative(hoverT, 2)}</span>
@@ -412,7 +413,7 @@ const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken,
                                 </div>
                             )}
                             {file && !noData && !narrow && !compact && hover === null && (
-                                <div className="vw-plate vw-plate--bottom-right vw-hint" style={{ bottom: 'var(--space-8)' }}>
+                                <div className={`vw-plate vw-plate--bottom-right vw-hint ${styles.panHint}`}>
                                     {t('preview.edf.panHint')}
                                 </div>
                             )}
@@ -424,7 +425,7 @@ const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken,
                                 <aside className={narrow ? 'vw-panel vw-panel--drawer vw-scroll' : 'vw-panel vw-panel--wide vw-scroll'}>
                                     {!noData && <>
                                     <div className="vw-section">
-                                        {t('preview.edf.channels')}<span style={{ flex: 1 }} /><span>{file.dataSignals.filter(s => !hidden.has(s.index)).length} / {file.dataSignals.length}</span>
+                                        {t('preview.edf.channels')}<span className={styles.sectionSpacer} /><span>{file.dataSignals.filter(s => !hidden.has(s.index)).length} / {file.dataSignals.length}</span>
                                     </div>
                                     {file.dataSignals.map(sig => {
                                         const on = !hidden.has(sig.index);
@@ -444,7 +445,7 @@ const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken,
                                             </div>
                                         );
                                     })}
-                                    <div style={{ display: 'flex', gap: 'var(--space-3)', marginTop: 'var(--space-4)', padding: '0 var(--space-2)' }}>
+                                    <div className={styles.channelBulkActions}>
                                         <button className="ui-tab-btn" onClick={() => setHidden(new Set())}>{t('preview.edf.showAll')}</button>
                                         <button className="ui-tab-btn" onClick={() => setHidden(new Set(file.dataSignals.map(s => s.index)))}>{t('preview.edf.hideAll')}</button>
                                     </div>
@@ -461,7 +462,7 @@ const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken,
                                     </>}
 
                                     <div className="vw-section">
-                                        {t('preview.edf.annotations')}<span style={{ flex: 1 }} /><span>{annotationList.length}</span>
+                                        {t('preview.edf.annotations')}<span className={styles.sectionSpacer} /><span>{annotationList.length}</span>
                                     </div>
                                     {annotationList.length === 0 && <div className="vw-note">{t('preview.edf.noAnnotations')}</div>}
                                     {annotationList.slice(0, MAX_LIST).map((a, i) => {
@@ -499,7 +500,7 @@ const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken,
                                 disabled={maxT0 <= 0}
                                 onChange={e => setT0(clampT(+e.target.value))}
                                 aria-label={t('preview.edf.position')}
-                                style={{ flex: '1 1 160px', minWidth: 0, accentColor: 'var(--accent-primary)' }}
+                                className={styles.positionSlider}
                             />
                             <button className="ui-icon-button" onClick={() => page(1)} disabled={tView >= maxT0} title={t('preview.edf.nextPage')}>
                                 <ChevronRight size={15} />
@@ -525,7 +526,7 @@ const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken,
             )}
 
             {tab === 'info' && file && h && (
-                <div className="vw-scroll" style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: 'var(--space-5)' }}>
+                <div className={`vw-scroll ${styles.infoScroll}`}>
                     <div className="vw-section">{t('preview.edf.recordingSection')}</div>
                     <div className="vw-kv" style={KV_KEY}>
                         <KV k={t('preview.edf.format')} v={`${kindLabel}${h.reserved && !h.plus ? ` (${h.reserved})` : ''}`} />
@@ -560,8 +561,8 @@ const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken,
                     </div>
 
                     <div className="vw-section">{t('preview.edf.signalsSection')}</div>
-                    <div className="vw-scroll" style={{ overflowX: 'auto' }}>
-                        <table className="vw-table vw-table--numeric" style={{ whiteSpace: 'nowrap' }}>
+                    <div className={`vw-scroll ${styles.signalTableScroll}`}>
+                        <table className={`vw-table vw-table--numeric ${styles.signalTable}`}>
                             <thead>
                                 <tr>
                                     <th>#</th>
@@ -593,7 +594,7 @@ const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken,
                 </div>
             )}
             {tab === 'info' && !file && (
-                <div style={{ flex: 1, position: 'relative', minHeight: 0 }}>
+                <div className={styles.infoStatusArea}>
                     {loading && <StatusPane tone="loading" overlay>{t('preview.edf.parsing')}</StatusPane>}
                     {error && <StatusPane tone="error" overlay>{errorText}</StatusPane>}
                 </div>
@@ -615,7 +616,7 @@ const KV: React.FC<{ k: string; v: string }> = ({ k, v }) => (
 const FilterRow: React.FC<{ label: string; value: number; options: number[]; off: string; onChange: (v: number) => void }> = ({
     label, value, options, off, onChange,
 }) => (
-    <div className="vw-row" style={{ cursor: 'default' }}>
+    <div className={`vw-row ${styles.filterRow}`}>
         <span className="vw-row-name">{label}</span>
         <ViewModeTabs
             active={String(value)}

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
+import styles from './DjvuPreview.module.css';
 
 // DjVu document viewer backed by djvujs (https://djvu.js.org), vendored under
 // public/libs/djvu/ (djvu.js = decoding library, djvu_viewer.js = viewer UI).
@@ -107,8 +108,8 @@ const DjvuPreview: React.FC<DjvuPreviewProps> = ({ fileUuid, filename, shareToke
     }, [fileUuid, shareToken, filename]);
 
     return (
-        <div style={{ width: '100%', height: '100%', position: 'relative', background: 'var(--viewer-canvas)' }}>
-            <div ref={containerRef} style={{ position: 'absolute', inset: 0 }} />
+        <div className={styles.viewerArea}>
+            <div ref={containerRef} className={styles.viewerMount} />
             {loading && !error && (
                 <StatusPane tone="loading" overlay>{t('preview.loadingPreview')}</StatusPane>
             )}

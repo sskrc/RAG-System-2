@@ -5,6 +5,7 @@ import type { AiIndexReport, AiIndexUnit } from '../../Sidebar/aiIndexTypes';
 import { buildTranscriptUrl } from './fileUrls';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
+import styles from './TranscriptPanel.module.css';
 
 type TranscriptChunk = {
     text: string;
@@ -510,19 +511,9 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                     and the plate is `white-space: nowrap`. The text shadow is
                     `--on-media-scrim` for the same reason the scrim exists --
                     light glyphs have to survive whatever the next frame is. */}
-                <div style={{
-                    maxWidth: 'min(760px, 100%)',
+                <div className={styles.subtitleCaption} style={{
                     padding: compact ? 'var(--space-3) var(--space-5)' : 'var(--space-4) var(--space-6)',
-                    borderRadius: 'var(--radius-2)',
-                    background: 'var(--on-media-plate)',
-                    color: 'var(--on-media-text)',
                     fontSize: compact ? 'var(--text-3)' : 'var(--text-4)',
-                    fontWeight: 'var(--weight-semibold)',
-                    lineHeight: 'var(--leading-normal)',
-                    textAlign: 'center',
-                    textShadow: '0 1px 2px var(--on-media-scrim)',
-                    whiteSpace: 'pre-wrap',
-                    wordBreak: 'break-word',
                 }}>
                     {subtitleSegment.text}
                 </div>
@@ -555,36 +546,13 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
         <>
         {subtitleOverlay}
         <div style={{ ...panelStyle, ...style }}>
-            <div style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 'var(--space-5)',
-            }}>
-                <div style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 'var(--space-4)',
-                    minWidth: 0,
-                    color: 'var(--text-primary)',
-                    fontSize: 'var(--text-3)',
-                    fontWeight: 'var(--weight-bold)',
-                }}>
+            <div className={styles.header}>
+                <div className={styles.title}>
                     <FileText size={14} />
                     <span>{t('preview.transcript')}</span>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', flexShrink: 0 }}>
-                    <div style={{
-                        padding: 'var(--space-2) var(--space-4)',
-                        borderRadius: 'var(--radius-pill)',
-                        background: 'var(--surface-color)',
-                        border: '1px solid var(--border-color)',
-                        color: 'var(--text-muted)',
-                        fontSize: 'var(--text-1)',
-                        fontWeight: 'var(--weight-bold)',
-                        whiteSpace: 'nowrap',
-                        flexShrink: 0,
-                    }}>
+                <div className={styles.headerActions}>
+                    <div className={styles.lineCount}>
                         {t('preview.transcriptLineCount', { count: segments.length })}
                     </div>
                     {onSubtitlesChange && (
@@ -622,15 +590,8 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                 </div>
             </div>
 
-            <div style={{
-                flex: 1,
-                minHeight: 0,
+            <div className={styles.segmentList} style={{
                 maxHeight: placement === 'right' ? 'none' : (variant === 'video' ? '40vh' : (compact ? '160px' : '220px')),
-                overflowY: 'auto',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 'var(--space-4)',
-                paddingRight: 'var(--space-1)',
             }} ref={transcriptScrollRef}>
                 {loading && (
                     // `filled={false}`: the panel already paints its own
@@ -670,49 +631,27 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                             // keeps the hover the inline fill used to swallow.
                             // `is-inert` covers the no-seek case, where a
                             // hover would promise something that cannot happen.
-                            className={`ui-state-row${onSeek ? '' : ' is-inert'}`}
+                            className={`ui-state-row${onSeek ? '' : ' is-inert'} ${styles.segmentRow}`}
                             style={{
-                                appearance: 'none',
                                 '--row-base': isActive ? 'var(--accent-soft)' : 'var(--surface-color)',
                                 border: '1px solid',
                                 borderColor: isActive ? 'var(--accent-border)' : 'var(--border-color)',
-                                color: 'inherit',
                                 borderRadius: 'var(--radius-3)',
-                                padding: 'var(--space-4) var(--space-5)',
-                                textAlign: 'left',
                                 cursor: onSeek ? 'pointer' : 'default',
-                                display: 'flex',
-                                alignItems: 'flex-start',
-                                gap: 'var(--space-5)',
-                                minWidth: 0,
                             }}
                             title={onSeek ? `${formatTime(segment.start)} - ${formatTime(segment.end)}` : ''}
                         >
-                            <div style={{
-                                minWidth: '54px',
-                                padding: 'var(--space-2) var(--space-4)',
-                                borderRadius: 'var(--radius-pill)',
+                            <div className={styles.segmentTime} style={{
                                 // Stronger than the row's own `--accent-soft`
                                 // so the timestamp stays legible as a chip on
                                 // top of it; `--accent-on-soft` is the label
                                 // color that tint was measured against.
                                 background: isActive ? 'var(--accent-border)' : 'var(--surface-hover)',
-                                border: '1px solid var(--border-color)',
                                 color: isActive ? 'var(--accent-on-soft)' : 'var(--text-muted)',
-                                fontSize: 'var(--text-2)',
-                                fontWeight: 'var(--weight-bold)',
-                                textAlign: 'center',
-                                flexShrink: 0,
                             }}>
                                 {formatTime(segment.start)}
                             </div>
-                            <div style={{
-                                minWidth: 0,
-                                color: 'var(--text-primary)',
-                                fontSize: 'var(--text-2)',
-                                lineHeight: 'var(--leading-loose)',
-                                whiteSpace: 'pre-wrap',
-                                wordBreak: 'break-word',
+                            <div className={styles.segmentText} style={{
                                 opacity: isActive ? 1 : 0.92,
                             }}>
                                 {segment.text}

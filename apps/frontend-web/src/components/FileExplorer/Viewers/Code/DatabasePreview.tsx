@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { apiClient, errorMessage } from '../../../../lib/api';
 import { Database, Table, AlertCircle, Loader2, RefreshCw } from 'lucide-react';
 import { useFileUrls } from '../Common/ShareContext';
+import styles from './DatabasePreview.module.css';
 
 interface DatabasePreviewProps {
     uuid: string;
@@ -60,8 +61,8 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
     if (loading) {
         return (
             <div className="status-pane status-pane--stacked">
-                <Loader2 className="animate-spin" size={32} style={{ color: 'var(--info)' }} />
-                <span style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)', letterSpacing: '0.02em' }}>{t('preview.database.reading')}</span>
+                <Loader2 className={`animate-spin ${styles.loadingSpinner}`} size={32} />
+                <span className={styles.readingMessage}>{t('preview.database.reading')}</span>
             </div>
         );
     }
@@ -69,20 +70,19 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
     if (error) {
         return (
             <div className="status-pane status-pane--stacked status-pane--padded status-pane--error">
-                <div style={{ width: '64px', height: '64px', borderRadius: '50%', background: 'var(--danger-soft)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <div className={styles.errorIconBadge}>
                     <AlertCircle size={32} />
                 </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+                <div className={styles.errorText}>
                     {/* No colour of its own: `.status-pane--error` already paints the
                         whole pane `--danger`, and the heading used to restate it as a
                         second, lighter red that only worked on a dark ground. */}
-                    <span style={{ fontWeight: 'var(--weight-semibold)', fontSize: 'var(--text-5)' }}>{t('preview.database.error')}</span>
-                    <span style={{ fontSize: 'var(--text-3)', opacity: 0.8, maxWidth: '400px', lineHeight: 'var(--leading-normal)' }}>{error}</span>
+                    <span className={styles.errorTitle}>{t('preview.database.error')}</span>
+                    <span className={styles.errorDetail}>{error}</span>
                 </div>
                 <button
                     onClick={fetchTables}
-                    className="ui-primary-action"
-                    style={{ marginTop: 'var(--space-4)' }}
+                    className={`ui-primary-action ${styles.retryButton}`}
                 >
                     <RefreshCw size={14} />
                     {t('preview.database.retry')}
@@ -95,7 +95,7 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
         <div className="vw-shell vw-shell--row">
             {/* Sidebar (Tables) */}
             <div
-                className="vw-panel vw-panel--left vw-panel--stack"
+                className={`vw-panel vw-panel--left vw-panel--stack ${styles.tablesPanel}`}
                 /* `--stack` because the "TABLES (n)" header stays pinned while only
                    the list under it travels, so the scroll and the padding move one
                    level in.
@@ -110,20 +110,18 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
 
                    `zIndex` keeps the panel over the content column, which is
                    positioned for the sake of its own loading overlay. */
-                style={{ background: 'var(--bg-elevated)', zIndex: 2 }}
             >
-                <div className="vw-section" style={{ margin: 0, padding: 'var(--space-7) var(--space-8)', borderBottom: '1px solid var(--border-hairline)' }}>
+                <div className={`vw-section ${styles.tablesHeader}`}>
                     <Database size={14} />
                     {t('preview.database.tables', { count: tables.length })}
                 </div>
-                <div className="vw-scroll" style={{ flex: 1, overflowY: 'auto', padding: 'var(--space-4)' }}>
+                <div className={`vw-scroll ${styles.tableList}`}>
                     {tables.map(table => (
                         <button
                             key={table}
                             onClick={() => handleTableSelect(table)}
-                            className={`vw-row${selectedTable === table ? ' is-active' : ''}`}
+                            className={`vw-row${selectedTable === table ? ' is-active' : ''} ${styles.tableButton}`}
                             style={{
-                                marginBottom: 'var(--space-2)',
                                 /* The selected table is the one being read, so it is
                                    named in the accent; the rest inherit the panel's
                                    ink and are distinguished by `.vw-row`'s hover
@@ -133,10 +131,9 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
                                 fontWeight: selectedTable === table ? 'var(--weight-semibold)' : undefined,
                             }}
                         >
-                            <Table size={16} style={{
+                            <Table size={16} className={styles.tableIcon} style={{
                                 opacity: selectedTable === table ? 1 : 0.4,
-                                transform: selectedTable === table ? 'scale(1.1)' : 'scale(1)',
-                                transition: 'transform var(--duration-base)'
+                                transform: selectedTable === table ? 'scale(1.1)' : 'scale(1)'
                             }} />
                             <span className="vw-row-name">{table}</span>
                         </button>
@@ -151,30 +148,24 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
             </div>
 
             {/* Content area */}
-            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', position: 'relative' }}>
+            <div className={styles.contentArea}>
                 {dataLoading && (
                     <div
-                        className="status-pane status-pane--overlay"
+                        className={`status-pane status-pane--overlay ${styles.loadingOverlay}`}
                         /* A scrim over the grid that is already on screen rather than
                            `--filled`, which would hide it: the point is that the
                            previous table is still there, greyed, while the next one
                            loads. `--overlay-scrim` is app chrome dimming app chrome,
                            not a plate over the file's pixels. */
-                        style={{
-                            background: 'var(--overlay-scrim)',
-                            backdropFilter: 'blur(4px)',
-                            zIndex: 10,
-                            transition: 'opacity var(--duration-base)'
-                        }}
                     >
-                        <Loader2 className="animate-spin" size={32} style={{ color: 'var(--info)' }} />
+                        <Loader2 className={`animate-spin ${styles.loadingSpinner}`} size={32} />
                     </div>
                 )}
 
                 {data && (
-                    <div className="vw-scroll" style={{ flex: 1, overflow: 'auto' }}>
+                    <div className={`vw-scroll ${styles.gridScroll}`}>
                         <table className="vw-table vw-table--grid">
-                            <thead style={{ position: 'sticky', top: 0, zIndex: 5 }}>
+                            <thead className={styles.gridHead}>
                                 <tr>
                                     {data.columns.map(col => (
                                         <th key={col}>{col}</th>
@@ -190,28 +181,20 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
                                        a pair of JS handlers in the first place. */
                                     <tr key={i} className="ui-state-row">
                                         {row.map((cell, j) => (
-                                            <td key={j} className="ui-text-ellipsis" style={{ maxWidth: '450px' }}>
-                                                {cell === null ? <span style={{ color: 'var(--danger)', fontStyle: 'italic', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-medium)' }}>NULL</span> : String(cell)}
+                                            <td key={j} className={`ui-text-ellipsis ${styles.gridCell}`}>
+                                                {cell === null ? <span className={styles.nullValue}>NULL</span> : String(cell)}
                                             </td>
                                         ))}
                                     </tr>
                                 ))}
                                 {data.rows.length === 0 && (
                                     <tr>
-                                        <td colSpan={data.columns.length} style={{ padding: 'var(--space-12) var(--space-10)' }}>
+                                        <td colSpan={data.columns.length} className={styles.emptyTableCell}>
                                             <div className="status-pane status-pane--stacked">
-                                                <div style={{
-                                                    width: '80px',
-                                                    height: '80px',
-                                                    borderRadius: '50%',
-                                                    background: 'var(--surface-color)',
-                                                    display: 'flex',
-                                                    alignItems: 'center',
-                                                    justifyContent: 'center'
-                                                }}>
+                                                <div className={styles.emptyTableIconBadge}>
                                                     <Table size={40} opacity={0.1} />
                                                 </div>
-                                                <span style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)', letterSpacing: '0.02em' }}>{t('preview.database.emptyTable')}</span>
+                                                <span className={styles.emptyTableMessage}>{t('preview.database.emptyTable')}</span>
                                             </div>
                                         </td>
                                     </tr>
@@ -222,7 +205,7 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
                             /* The viewer apologising for its own row cap, which is what
                                `.vw-note` is for. `--ruled-top` because the note trails
                                the grid instead of heading it. */
-                            <div className="vw-note vw-note--ruled-top" style={{ textAlign: 'center' }}>
+                            <div className={`vw-note vw-note--ruled-top ${styles.rowCapNote}`}>
                                 {t('preview.database.firstRows')}
                             </div>
                         )}
@@ -231,7 +214,7 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
                 {!selectedTable && !dataLoading && !error && (
                     <div className="status-pane status-pane--stacked">
                         <Database size={64} opacity={0.05} />
-                        <span style={{ fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)', letterSpacing: '0.05em' }}>{t('preview.database.selectTable')}</span>
+                        <span className={styles.selectTablePrompt}>{t('preview.database.selectTable')}</span>
                     </div>
                 )}
             </div>

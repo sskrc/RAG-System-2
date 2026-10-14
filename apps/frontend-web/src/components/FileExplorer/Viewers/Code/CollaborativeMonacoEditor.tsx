@@ -16,6 +16,7 @@ import {
     type EditorCursorSnapshot,
 } from './collabSession';
 import { createNameTag, fillNameTag, peerName, remoteCursorCss } from './collabCursors';
+import styles from './CollaborativeMonacoEditor.module.css';
 
 export type TextChangeSource = 'local' | 'remote' | 'initial' | 'reset';
 
@@ -632,7 +633,7 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
                 : t('preview.collabReconnecting'));
 
     return (
-        <div style={{ position: 'relative', width: '100%', height: '100%' }}>
+        <div className={styles.editorFrame}>
             <Editor
                 height="100%"
                 language={language}
@@ -643,16 +644,7 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
                 options={editorOptions}
             />
             {(statusLabel || errorMessage || bindRefused) && (
-                <div style={{
-                    position: 'absolute',
-                    right: 14,
-                    bottom: 14,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'flex-end',
-                    gap: 'var(--space-3)',
-                    pointerEvents: 'none',
-                }}>
+                <div className={styles.statusStack}>
                     {/* These two are the app reporting on its own connection,
                         not a badge over the user's pixels, so they are chrome
                         and follow the theme: `--panel-strong` is the opaque
@@ -664,38 +656,17 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
                         inventing the two reds by hand is what this pass is
                         removing. */}
                     {bindRefused && (
-                        <div style={{
-                            padding: 'var(--space-3) var(--space-4)',
-                            borderRadius: 'var(--radius-1)',
-                            background: 'var(--panel-strong)',
-                            border: '1px solid var(--warning-border)',
-                            color: 'var(--warning)',
-                            fontSize: 'var(--text-2)',
-                        }}>
+                        <div className={styles.bindRefusedNotice}>
                             {t('preview.collabBindRefused')}
                         </div>
                     )}
                     {statusLabel && (
-                        <div style={{
-                            padding: 'var(--space-3) var(--space-4)',
-                            borderRadius: 'var(--radius-1)',
-                            background: 'var(--panel-strong)',
-                            border: '1px solid var(--warning-border)',
-                            color: 'var(--warning)',
-                            fontSize: 'var(--text-2)',
-                        }}>
+                        <div className={styles.connectionNotice}>
                             {statusLabel}
                         </div>
                     )}
                     {errorMessage && (
-                        <div style={{
-                            padding: 'var(--space-3) var(--space-4)',
-                            borderRadius: 'var(--radius-1)',
-                            background: 'var(--panel-strong)',
-                            border: '1px solid var(--danger-border)',
-                            color: 'var(--danger)',
-                            fontSize: 'var(--text-2)',
-                        }}>
+                        <div className={styles.errorNotice}>
                             {errorMessage}
                         </div>
                     )}

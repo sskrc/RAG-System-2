@@ -1,0 +1,25 @@
+.viewerStage {
+  width: 100%;
+  height: 100%;
+}
+
+.sceneMount {
+  width: 100%;
+  height: 100%;
+}
+
+.filenameChip {
+  max-width: calc(100% - var(--space-8));
+}
+
+.filenameIcon {
+  flex-shrink: 0;
+}
+
+.filenameLabel {
+  min-width: 0;
+}
+
+.cadNote {
+  max-width: 200px;
+}

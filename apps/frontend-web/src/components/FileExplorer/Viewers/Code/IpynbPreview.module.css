@@ -1,0 +1,65 @@
+.markdownCell {
+  margin-bottom: var(--space-8);
+  padding: var(--space-4) var(--space-11);
+}
+
+.codeCell {
+  margin-bottom: var(--space-8);
+}
+
+.codeInput {
+  gap: var(--space-4);
+}
+
+.executionCount {
+  width: 40px;
+  font-size: var(--text-2);
+  text-align: right;
+  padding-top: var(--space-4);
+  font-family: monospace;
+}
+
+.editorFrame {
+  flex: 1;
+  border-radius: var(--radius-1);
+  overflow: hidden;
+  border: 1px solid var(--border-color);
+  background: var(--code-bg);
+}
+
+.outputs {
+  margin-left: var(--space-11);
+  margin-top: var(--space-4);
+}
+
+.htmlOutput {
+  margin: var(--space-4) 0;
+}
+
+.streamOutput {
+  margin: 0;
+  padding: var(--space-4);
+  background: var(--bg-inset);
+  white-space: pre-wrap;
+  border-left: 3px solid var(--border-color);
+}
+
+.imageOutput {
+  max-width: 100%;
+  margin: var(--space-4) 0;
+}
+
+.textOutput {
+  margin: 0;
+  padding: var(--space-4);
+  white-space: pre-wrap;
+}
+
+.errorOutput {
+  margin: 0;
+  padding: var(--space-4);
+  background: var(--danger-soft);
+  color: var(--danger);
+  white-space: pre-wrap;
+  border-left: 3px solid var(--danger-border);
+}

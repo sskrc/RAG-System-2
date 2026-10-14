@@ -10,6 +10,7 @@ import { useFileUrls } from '../Common/ShareContext';
 import { PAPER } from '../Common/viewerPalette';
 import { apiFetch } from '../../../../lib/api';
 import { withOfflinePolicy } from '../../../../utils/offlineSrcDoc';
+import styles from './IpynbPreview.module.css';
 
 interface IpynbCell {
     cell_type: 'markdown' | 'code' | 'raw';
@@ -99,7 +100,7 @@ const NotebookCell: React.FC<{
 
     if (cell.cell_type === 'markdown') {
         return (
-            <div style={{ marginBottom: 'var(--space-8)', padding: 'var(--space-4) var(--space-11)' }}>
+            <div className={styles.markdownCell}>
                 <GrowiMarkdownPreview content={source} variant="light" resolveAssetUrl={resolveAssetUrl} />
             </div>
         );
@@ -107,17 +108,17 @@ const NotebookCell: React.FC<{
 
     if (cell.cell_type === 'code') {
         return (
-            <div style={{ marginBottom: 'var(--space-8)' }}>
-                <div className="flex" style={{ gap: 'var(--space-4)' }}>
+            <div className={styles.codeCell}>
+                <div className={`flex ${styles.codeInput}`}>
                     {/* The execution-count gutter is chrome rather than part of the
                         page, so it takes `--text-muted` and not a literal. It still
                         resolves to the light value, because it sits inside the page's
                         light island - which is what it should be doing standing next
                         to white paper. */}
-                    <div className="text-muted" style={{ width: '40px', fontSize: 'var(--text-2)', textAlign: 'right', paddingTop: 'var(--space-4)', fontFamily: 'monospace' }}>
+                    <div className={`text-muted ${styles.executionCount}`}>
                         In [{cell.execution_count || ' '}]
                     </div>
-                    <div style={{ flex: 1, borderRadius: 'var(--radius-1)', overflow: 'hidden', border: '1px solid var(--border-color)', background: 'var(--code-bg)' }}>
+                    <div className={styles.editorFrame}>
                         <Editor
                             height={`${Math.max(1, source.split('\n').length) * 20 + 20}px`}
                             language="python"
@@ -144,7 +145,7 @@ const NotebookCell: React.FC<{
                     </div>
                 </div>
                 {cell.outputs && cell.outputs.length > 0 && (
-                    <div style={{ marginLeft: 'var(--space-11)', marginTop: 'var(--space-4)' }}>
+                    <div className={styles.outputs}>
                         {cell.outputs.map((output, oidx) => (
                             <NotebookOutput key={oidx} output={output} />
                         ))}
@@ -187,12 +188,12 @@ const SafeHtmlOutput: React.FC<{ html: string }> = ({ html }) => {
     return (
         <iframe
             ref={iframeRef}
-            className="vw-paper-frame"
+            className={`vw-paper-frame ${styles.htmlOutput}`}
             title="notebook-output"
             sandbox="allow-same-origin"
             srcDoc={srcDoc}
             onLoad={handleLoad}
-            style={{ height: height ? `${height + 4}px` : '60px', margin: 'var(--space-4) 0' }}
+            style={{ height: height ? `${height + 4}px` : '60px' }}
         />
     );
 };
@@ -203,7 +204,7 @@ const NotebookOutput: React.FC<{ output: any }> = ({ output }) => {
     if (outputType === 'stream') {
         const text = Array.isArray(output.text) ? output.text.join('') : output.text;
         return (
-            <pre className="vw-code" style={{ margin: 0, padding: 'var(--space-4)', background: 'var(--bg-inset)', whiteSpace: 'pre-wrap', borderLeft: '3px solid var(--border-color)' }}>
+            <pre className={`vw-code ${styles.streamOutput}`}>
                 {text}
             </pre>
         );
@@ -219,18 +220,18 @@ const NotebookOutput: React.FC<{ output: any }> = ({ output }) => {
 
         if (data['image/png']) {
             const src = `data:image/png;base64,${data['image/png']}`;
-            return <img src={src} style={{ maxWidth: '100%', margin: 'var(--space-4) 0' }} alt="output" />;
+            return <img src={src} className={styles.imageOutput} alt="output" />;
         }
 
         if (data['image/jpeg']) {
             const src = `data:image/jpeg;base64,${data['image/jpeg']}`;
-            return <img src={src} style={{ maxWidth: '100%', margin: 'var(--space-4) 0' }} alt="output" />;
+            return <img src={src} className={styles.imageOutput} alt="output" />;
         }
 
         if (data['text/plain']) {
             const text = Array.isArray(data['text/plain']) ? data['text/plain'].join('') : data['text/plain'];
             return (
-                <pre className="vw-code" style={{ margin: 0, padding: 'var(--space-4)', whiteSpace: 'pre-wrap' }}>
+                <pre className={`vw-code ${styles.textOutput}`}>
                     {text}
                 </pre>
             );
@@ -244,7 +245,7 @@ const NotebookOutput: React.FC<{ output: any }> = ({ output }) => {
         // viewer reporting a failure and takes the danger tokens. The inline
         // colour deliberately outranks `.vw-code`'s `--syntax-plain` ink.
         return (
-            <pre className="vw-code" style={{ margin: 0, padding: 'var(--space-4)', background: 'var(--danger-soft)', color: 'var(--danger)', whiteSpace: 'pre-wrap', borderLeft: '3px solid var(--danger-border)' }}>
+            <pre className={`vw-code ${styles.errorOutput}`}>
                 {traceback}
             </pre>
         );

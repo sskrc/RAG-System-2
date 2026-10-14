@@ -9,6 +9,7 @@ import StatusPane from '../../../common/StatusPane';
 import { drawSch, symDisplayName } from './ic/icDraw';
 import { baseName, bboxSch, looksLikeXschem, parseXschem, xcol, type SymbolLibrary, type XschemDoc } from './ic/xschemParser';
 import { apiFetch, apiFetchOptional } from '../../../../lib/api';
+import styles from './XschemPreview.module.css';
 
 // xschem schematic (.sch) / symbol (.sym) viewer. Symbols referenced by the
 // schematic are resolved from sibling files in the same directory when the
@@ -156,10 +157,10 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
         return (
             <div className="vw-shell">
                 {/* The viewer apologising for the file rather than titling it. */}
-                <div className="vw-bar" style={{ color: 'var(--warning)' }}>
+                <div className={`vw-bar ${styles.notXschemBar}`}>
                     <AlertCircle size={15} /> {t('preview.ic.notXschem')}
                 </div>
-                <pre className="vw-code vw-scroll" style={{ flex: 1, margin: 0, padding: 'var(--space-5) var(--space-6)', overflow: 'auto', lineHeight: 'var(--leading-normal)', whiteSpace: 'pre' }}>{notXschem}</pre>
+                <pre className={`vw-code vw-scroll ${styles.rawSource}`}>{notXschem}</pre>
             </div>
         );
     }
@@ -181,16 +182,16 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
                     </div>
                 </div>
             )}
-            <div style={{ flex: 1, display: 'flex', minHeight: 0, position: 'relative' }}>
+            <div className={styles.mainArea}>
                 {/* The schematic is drawn in xschem's own colours, so the
                     rectangle it occupies is a media stage: its ground and
                     everything floating on it stay fixed across themes. */}
                 <div className="vw-stage">
-                    <canvas ref={canvasRef} style={{ width: '100%', height: '100%', display: 'block', cursor: 'grab', touchAction: 'none' }} />
+                    <canvas ref={canvasRef} className={styles.schematicCanvas} />
                     {loading && <StatusPane tone="loading" overlay onMedia>{t('preview.loadingPreview')}</StatusPane>}
                     {error && <StatusPane tone="error" overlay onMedia>{error}</StatusPane>}
                     {!loading && !error && loaded && !compact && !narrow && (
-                        <div className="vw-plate vw-plate--bottom-left vw-plate-dim" style={{ pointerEvents: 'none' }}>
+                        <div className={`vw-plate vw-plate--bottom-left vw-plate-dim ${styles.statsPlate}`}>
                             <span>{t('preview.ic.wires', { count: loaded.doc.wires.length })}</span>
                             <span>{t('preview.ic.components', { count: loaded.doc.comps.length })}</span>
                             {status && <span>X {status.x.toFixed(1)}</span>}
@@ -199,9 +200,9 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
                     )}
                     {!loading && !error && !narrow && <div className="vw-plate vw-plate--bottom-right vw-hint">{t('preview.ic.panZoomHint')}</div>}
                     {!compact && !loading && !error && (
-                        <div className="vw-plate" style={{ position: 'absolute', bottom: '40px', right: '12px', flexDirection: 'column', padding: 'var(--space-2)' }}>
-                            <button onClick={() => zoomCenter(1.3)} title={t('preview.zoomIn')} className="vw-media-btn" style={{ width: '30px', height: '30px' }}>+</button>
-                            <button onClick={() => zoomCenter(1 / 1.3)} title={t('preview.zoomOut')} className="vw-media-btn" style={{ width: '30px', height: '30px' }}>−</button>
+                        <div className={`vw-plate ${styles.zoomPlate}`}>
+                            <button onClick={() => zoomCenter(1.3)} title={t('preview.zoomIn')} className={`vw-media-btn ${styles.zoomButton}`}>+</button>
+                            <button onClick={() => zoomCenter(1 / 1.3)} title={t('preview.zoomOut')} className={`vw-media-btn ${styles.zoomButton}`}>−</button>
                         </div>
                     )}
                 </div>
@@ -212,15 +213,15 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
                     <aside className={narrow ? 'vw-panel vw-panel--drawer vw-scroll' : 'vw-panel vw-scroll'}>
                         <div className="vw-section">{t('preview.ic.display')}</div>
                         <label className="vw-row">
-                            <input type="checkbox" checked={showLabels} onChange={e => setShowLabels(e.target.checked)} style={{ accentColor: 'var(--accent-primary)' }} />
+                            <input type="checkbox" checked={showLabels} onChange={e => setShowLabels(e.target.checked)} className={styles.labelsCheckbox} />
                             {t('preview.ic.showNetLabels')}
                         </label>
 
-                        <div className="vw-section">{t('preview.ic.instances')}<span style={{ flex: 1 }} /><span>{loaded.doc.comps.length}</span></div>
+                        <div className="vw-section">{t('preview.ic.instances')}<span className={styles.sectionSpacer} /><span>{loaded.doc.comps.length}</span></div>
                         {loaded.doc.comps.map((c, i) => (
-                            <div key={i} className="vw-row" style={{ cursor: 'default' }}>
+                            <div key={i} className={`vw-row ${styles.instanceRow}`}>
                                 <span className="vw-row-name">
-                                    {c.p.name || '?'} <span style={{ color: 'var(--text-muted)' }}>{symDisplayName(c.sym)}</span>
+                                    {c.p.name || '?'} <span className={styles.symbolName}>{symDisplayName(c.sym)}</span>
                                 </span>
                                 <span className="vw-row-count">{c.p.w ? `W=${c.p.w}` : (c.p.lab || '')}</span>
                             </div>
@@ -228,9 +229,9 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
 
                         {nets.length > 0 && (
                             <>
-                                <div className="vw-section">{t('preview.ic.nets')}<span style={{ flex: 1 }} /><span>{nets.length}</span></div>
+                                <div className="vw-section">{t('preview.ic.nets')}<span className={styles.sectionSpacer} /><span>{nets.length}</span></div>
                                 {nets.map(([n, ct]) => (
-                                    <div key={n} className="vw-row" style={{ cursor: 'default' }}>
+                                    <div key={n} className={`vw-row ${styles.netRow}`}>
                                         {/* Drawing data: xschem colour 11 is the
                                             one the canvas paints net labels in,
                                             so the chip has to say the same thing
@@ -248,7 +249,7 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
                                 <div className="vw-section">{t('preview.ic.missingSymbols')}</div>
                                 <div className="vw-note">
                                     {t('preview.ic.missingSymbolsNote')}
-                                    <div style={{ color: 'var(--warning)', marginTop: 'var(--space-2)' }}>
+                                    <div className={styles.missingList}>
                                         {missing.map(m => <div key={m}>{m}</div>)}
                                     </div>
                                 </div>

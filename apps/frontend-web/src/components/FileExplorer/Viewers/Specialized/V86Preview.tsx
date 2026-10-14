@@ -9,6 +9,7 @@ import {
     sniffDiskImage,
     type DiskImageFormat,
 } from './v86/diskImageSniff';
+import styles from './V86Preview.module.css';
 
 interface V86PreviewProps {
     fileUuid: string;
@@ -140,7 +141,7 @@ const V86Preview: React.FC<V86PreviewProps> = ({
         return (
             <div className="vw-shell">
                 <div className="vw-bar vw-bar--wrap">
-                    <div className="vw-bar-title" style={{ fontWeight: 'var(--weight-semibold)' }}>
+                    <div className={`vw-bar-title ${styles.notRawFilename}`}>
                         {filename}
                     </div>
                     <div className="vw-bar-note">{formatLabel}</div>
@@ -148,19 +149,18 @@ const V86Preview: React.FC<V86PreviewProps> = ({
                 {/* Same panel as the dedicated-tab hint below: nothing runs,
                     so this stands in for the machine. */}
                 <div
-                    className="status-pane status-pane--stacked status-pane--padded"
-                    style={{ flex: 1, gap: 'var(--space-6)', maxWidth: '560px', margin: '0 auto' }}
+                    className={`status-pane status-pane--stacked status-pane--padded ${styles.notRawPane}`}
                 >
-                    <p style={{ fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)', margin: 0, color: 'var(--text-primary)' }}>
+                    <p className={styles.notRawTitle}>
                         {t('preview.v86.notRawTitle', { format: formatLabel })}
                     </p>
-                    <p style={{ fontSize: 'var(--text-3)', lineHeight: 'var(--leading-normal)', margin: 0 }}>
+                    <p className={styles.notRawBody}>
                         {t('preview.v86.notRawBody')}
                     </p>
-                    <p style={{ fontSize: 'var(--text-2)', lineHeight: 'var(--leading-normal)', margin: 0 }}>
+                    <p className={styles.convertHint}>
                         {t('preview.v86.convertHint')}
                     </p>
-                    <code className="vw-code vw-code--pane" style={{ padding: 'var(--space-4) var(--space-5)', borderRadius: 'var(--radius-2)', wordBreak: 'break-all' }}>
+                    <code className={`vw-code vw-code--pane ${styles.convertCommand}`}>
                         qemu-img convert -O raw &quot;{filename}&quot; disk.img
                     </code>
                 </div>
@@ -175,14 +175,10 @@ const V86Preview: React.FC<V86PreviewProps> = ({
                 and follows the theme. `--wrap` because a VM is often opened in
                 a narrow pane and the two buttons must not be squeezed to
                 nothing; the z-index is what keeps it over the iframe. */}
-            <div className="vw-bar vw-bar--wrap" style={{ zIndex: 10 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)', minWidth: 0 }}>
+            <div className={`vw-bar vw-bar--wrap ${styles.machineBar}`}>
+                <div className={styles.machineIdentity}>
                     <div
-                        className="vw-bar-title"
-                        style={{
-                            fontWeight: 'var(--weight-semibold)',
-                            letterSpacing: '0.02em',
-                        }}
+                        className={`vw-bar-title ${styles.machineFilename}`}
                     >
                         {filename}
                     </div>
@@ -191,7 +187,7 @@ const V86Preview: React.FC<V86PreviewProps> = ({
                         `rgba(255,255,255,0.3)` on a `--border-hairline` fill it
                         was two washes deep and unreadable the moment either
                         one inverted. */}
-                    <div className="vw-bar-note" style={{ textTransform: 'uppercase' }}>
+                    <div className={`vw-bar-note ${styles.machineFormat}`}>
                         v86 • {imageType.toUpperCase()}
                     </div>
                 </div>
@@ -200,11 +196,7 @@ const V86Preview: React.FC<V86PreviewProps> = ({
                         <button
                             type="button"
                             onClick={openDedicatedTab}
-                            className="ui-primary-action"
-                            style={{
-                                padding: 'var(--space-3) var(--space-5)',
-                                fontSize: 'var(--text-2)',
-                            }}
+                            className={`ui-primary-action ${styles.dedicatedTabButton}`}
                         >
                             {t('preview.v86.openDedicatedTab')}
                         </button>
@@ -224,30 +216,21 @@ const V86Preview: React.FC<V86PreviewProps> = ({
                    ink is the level the two RAM hints were already at. Only the
                    reading measure and the wider gap are still local. */
                 <div
-                    className="status-pane status-pane--stacked status-pane--padded"
-                    style={{
-                        flex: 1,
-                        gap: 'var(--space-7)',
-                        maxWidth: '520px',
-                        margin: '0 auto',
-                    }}
+                    className={`status-pane status-pane--stacked status-pane--padded ${styles.dedicatedPane}`}
                 >
-                    <p style={{ fontSize: 'var(--text-3)', lineHeight: 'var(--leading-normal)', margin: 0, color: 'var(--text-primary)' }}>
+                    <p className={styles.dedicatedHint}>
                         {t('preview.v86.dedicatedHint')}
                     </p>
-                    <p style={{ fontSize: 'var(--text-2)', margin: 0 }}>
+                    <p className={styles.ramHint}>
                         {t('preview.v86.dedicatedRamHint', { max: 512 })}
                     </p>
-                    <p style={{ fontSize: 'var(--text-2)', margin: 0 }}>
+                    <p className={styles.ramHint}>
                         {t('preview.v86.guestRamHint', { mb: standaloneMemMb })}
                     </p>
                     <button
                         type="button"
                         onClick={openDedicatedTab}
-                        className="ui-primary-action"
-                        style={{
-                            padding: 'var(--space-5) var(--space-8)',
-                        }}
+                        className={`ui-primary-action ${styles.dedicatedPaneButton}`}
                     >
                         {t('preview.v86.openDedicatedTab')}
                     </button>
@@ -257,13 +240,7 @@ const V86Preview: React.FC<V86PreviewProps> = ({
                     <button
                         type="button"
                         onClick={() => setInline(true)}
-                        className="ui-quiet-action"
-                        style={{
-                            background: 'transparent',
-                            border: 'none',
-                            fontSize: 'var(--text-2)',
-                            textDecoration: 'underline',
-                        }}
+                        className={`ui-quiet-action ${styles.tryInlineButton}`}
                     >
                         {t('preview.v86.tryInline')}
                     </button>
@@ -278,11 +255,7 @@ const V86Preview: React.FC<V86PreviewProps> = ({
                     <iframe
                         src={inlineSrc}
                         title={`Virtual Machine - ${filename}`}
-                        style={{
-                            width: '100%',
-                            height: '100%',
-                            border: 'none',
-                        }}
+                        className={styles.machineFrame}
                         sandbox="allow-scripts allow-same-origin allow-popups allow-downloads"
                         allow="autoplay; fullscreen"
                     />

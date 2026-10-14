@@ -1,0 +1,32 @@
+.progressTrack {
+  position: relative;
+  width: 280px;
+  height: 4px;
+  background: var(--border-hairline);
+  border-radius: var(--radius-1);
+  overflow: hidden;
+}
+
+.progressFill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent-primary), var(--accent-secondary));
+  /* The glow was the dark theme's --accent-primary written out at 0.5; */
+  /* --accent-border is that same halo strength in both themes. */
+  box-shadow: 0 0 10px var(--accent-border);
+}
+
+.loadingStatus {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+}
+
+.loadingIcon {
+  color: var(--accent-primary);
+}
+
+.loadingLabel {
+  font-size: var(--text-3);
+  font-weight: var(--weight-medium);
+  letter-spacing: 0.05em;
+}

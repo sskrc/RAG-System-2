@@ -9,6 +9,7 @@ import { disposeThreeScene } from '../Common/disposeThreeScene';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import { parseGCode, type GCodeLayer } from './gcode/parseGCode';
+import styles from './GCodeViewer.module.css';
 
 interface GCodeViewerProps {
     fileUuid: string;
@@ -279,16 +280,12 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, compact =
                         layout and the roomier padding are the only things the
                         base pill cannot give a three-row control stack. */}
                     <div
-                        className="vw-plate vw-plate--top-right"
+                        className={`vw-plate vw-plate--top-right ${styles.layerControls}`}
                         style={{
-                            flexDirection: 'column',
-                            alignItems: 'stretch',
-                            padding: 'var(--space-5)',
-                            whiteSpace: 'normal',
                             minWidth: compact ? '140px' : '180px',
                         }}
                     >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
+                        <div className={styles.layerLabel}>
                             <Layers size={14} />
                             <span>{t('preview.specialized.layer')} {visibleLayer + 1} / {totalLayers}</span>
                         </div>
@@ -299,26 +296,18 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, compact =
                             max={totalLayers - 1}
                             value={visibleLayer}
                             onChange={handleLayerChange}
-                            style={{
-                                width: '100%',
-                                accentColor: 'var(--on-media-accent)',
-                                cursor: 'pointer',
-                            }}
+                            className={styles.layerSlider}
                         />
 
                         {/* Travel toggle */}
                         <label
-                            className="vw-plate-dim"
-                            style={{
-                                display: 'flex', alignItems: 'center', gap: 'var(--space-3)',
-                                cursor: 'pointer',
-                            }}
+                            className={`vw-plate-dim ${styles.travelToggle}`}
                         >
                             <input
                                 type="checkbox"
                                 checked={showTravel}
                                 onChange={e => setShowTravel(e.target.checked)}
-                                style={{ accentColor: 'var(--on-media-accent)' }}
+                                className={styles.travelCheckbox}
                             />
                             {t('preview.specialized.showTravelMoves')}
                         </label>

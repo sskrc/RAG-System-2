@@ -17,6 +17,7 @@ import {
 import { toggleFullscreenFor, useIsFullscreen } from '../Common/fullscreen';
 import { buildContentUrl, buildThumbnailUrl } from '../Common/fileUrls';
 import { NARROW_BREAKPOINT } from '../Common/useElementWidth';
+import styles from './VideoPlayer.module.css';
 
 interface VideoPlayerProps {
     fileUuid: string;
@@ -848,16 +849,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                 ref={surfaceRef}
                 onPointerDown={handleSurfacePointerDown}
                 onContextMenu={handleSurfaceContextMenu}
-                style={{
-                    position: 'absolute',
-                    inset: 0,
-                    overflow: 'hidden',
-                    // `manipulation` disables browser double-tap zoom so our double tap wins.
-                    touchAction: 'manipulation',
-                    userSelect: 'none',
-                    WebkitUserSelect: 'none',
-                    WebkitTouchCallout: 'none',
-                }}
+                className={styles.gestureSurface}
             >
                 {previewContentUrl ? (
                     <video
@@ -869,14 +861,9 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                         muted={volume === 0}
                         onError={handleVideoError}
                         title={filename}
+                        className={styles.sourceVideo}
                         style={{
-                            position: 'absolute',
-                            inset: 0,
-                            width: '100%',
-                            height: '100%',
-                            objectFit: 'contain',
                             opacity: activeSource === 'preview' ? 1 : 0,
-                            transition: 'opacity var(--duration-base) var(--ease-standard)',
                             pointerEvents: activeSource === 'preview' ? 'auto' : 'none',
                         }}
                     />
@@ -901,14 +888,9 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                             }
                         }}
                         title={filename}
+                        className={styles.sourceVideo}
                         style={{
-                            position: 'absolute',
-                            inset: 0,
-                            width: '100%',
-                            height: '100%',
-                            objectFit: 'contain',
                             opacity: activeSource === 'original' ? 1 : 0,
-                            transition: 'opacity var(--duration-base) var(--ease-standard)',
                             pointerEvents: activeSource === 'original' ? 'auto' : 'none',
                         }}
                     />
@@ -916,28 +898,13 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
                 {isOriginalSourceRequested && activeSource !== 'original' && (
                     <div
-                        style={{
-                            position: 'absolute',
-                            inset: 0,
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            // Deliberately not a `.status-pane`: `--filled` is chrome and
-                            // `--on-media` is opaque, and this one has to stay translucent -
-                            // its whole job is to say "still loading" while the frame that IS
-                            // already there reads through it. `--on-media-dim` is the token for
-                            // that wash, fixed in every theme because the picture behind it is.
-                            background: 'var(--on-media-dim)',
-                            backdropFilter: 'blur(2px)',
-                            pointerEvents: 'none',
-                            zIndex: 2,
-                        }}
+                        className={styles.originalLoadingVeil}
                         >
-                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-5)', color: 'var(--on-media-text)' }}>
+                        <div className={styles.originalLoadingStack}>
                             <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 1.1, ease: 'linear' }}>
                                 <Loader2 size={28} />
                             </motion.div>
-                            <span style={{ fontSize: 'var(--text-2)', letterSpacing: '0.02em', color: 'var(--on-media-text-muted)' }}>
+                            <span className={styles.originalLoadingCaption}>
                                 {t('preview.loadingOriginal')}
                             </span>
                         </div>
@@ -948,24 +915,12 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
             {/* Long-press speed badge */}
             <div
                 aria-live="polite"
-                className="vw-plate"
+                className={`vw-plate ${styles.speedBoostBadge}`}
                 // Placed inline rather than with a `.vw-plate--*` modifier: there is
                 // no top-centre variant, and the offset is animated here anyway.
                 style={{
-                    position: 'absolute',
-                    top: 16,
-                    left: '50%',
                     transform: `translateX(-50%) translateY(${speedBoostActive ? 0 : -6}px)`,
                     opacity: speedBoostActive ? 1 : 0,
-                    transition: 'opacity var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard)',
-                    pointerEvents: 'none',
-                    zIndex: 12,
-                    gap: 'var(--space-3)',
-                    padding: 'var(--space-3) var(--space-5)',
-                    borderRadius: 'var(--radius-pill)',
-                    fontSize: 'var(--text-3)',
-                    fontWeight: 'var(--weight-semibold)',
-                    letterSpacing: '0.02em',
                 }}
             >
                 <FastForward size={16} fill="currentColor" />
@@ -999,20 +954,17 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                     }}
                 >
                     {skipFeedback.direction === 'back' ? <RotateCcw size={22} /> : <RotateCw size={22} />}
-                    <span style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)' }}>
+                    <span className={styles.skipCaption}>
                         {skipFeedback.direction === 'back' ? `-${skipFeedback.seconds}s` : `+${skipFeedback.seconds}s`}
                     </span>
                 </motion.div>
             )}
 
             {/* Controls Overlay */}
-            <div ref={controlsRef} className="vw-media-scrim" style={{
-                position: 'absolute', bottom: 0, left: 0, right: 0,
+            <div ref={controlsRef} className={`vw-media-scrim ${styles.controlsOverlay}`} style={{
                 padding: isSlimTransport ? 'var(--space-5)' : 'var(--space-7)',
                 opacity: (controlsVisible || showTranscript || speedMenuOpen || volumeMenuOpen) ? 1 : 0,
-                transition: 'opacity var(--duration-slow) var(--ease-standard)',
-                pointerEvents: (controlsVisible || showTranscript || speedMenuOpen || volumeMenuOpen) ? 'auto' : 'none',
-                display: 'flex', flexDirection: 'column', gap: 'var(--space-4)'
+                pointerEvents: (controlsVisible || showTranscript || speedMenuOpen || volumeMenuOpen) ? 'auto' : 'none'
             }}>
                 {/* Seek Bar */}
                 <input
@@ -1027,41 +979,29 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                     // On the scrim, over the frame: `--accent-primary` inverts to a dark
                     // indigo in the light theme, which is what `--on-media-accent` exists
                     // for. The unfilled half is the browser's own.
-                    style={{ width: '100%', accentColor: 'var(--on-media-accent)', height: '4px', cursor: 'pointer' }}
+                    className={styles.seekBar}
                 />
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: isSlimTransport ? 'var(--space-3)' : 'var(--space-6)', minWidth: 0 }}>
+                <div className={styles.transportRow} style={{ gap: isSlimTransport ? 'var(--space-3)' : 'var(--space-6)' }}>
                     <button onClick={togglePlay} className="vw-media-btn">
                         {playing ? <Pause size={24} /> : <Play size={24} fill="currentColor" />}
                     </button>
 
-                    <div style={{
+                    <div className={styles.timeReadout} style={{
                         fontSize: isSlimTransport ? 'var(--text-2)' : 'var(--text-3)',
-                        color: 'var(--on-media-text)',
-                        fontFamily: 'monospace',
                         minWidth: isSlimTransport ? 0 : '100px',
-                        whiteSpace: 'nowrap',
-                        overflow: 'hidden',
                     }}>
                         {formatTime(currentTime)} / {formatTime(duration)}
                     </div>
 
-                    <div style={{ flex: 1 }} />
+                    <div className={styles.transportSpacer} />
 
                     <button
                         onClick={toggleTranscript}
                         aria-label={showTranscript ? t('preview.transcriptHide') : t('preview.transcriptShow')}
                         title={showTranscript ? t('preview.transcriptHide') : t('preview.transcriptShow')}
-                        className={`vw-media-btn${showTranscript ? ' is-active' : ''}`}
+                        className={`vw-media-btn${showTranscript ? ' is-active' : ''} ${styles.transcriptButton}`}
                         style={{
-                            // Framed, unlike the transport's bare glyph buttons, so the two
-                            // toggles that hold a state read as a pair. `.vw-media-btn` is
-                            // borderless by default because most of its call sites already sit
-                            // inside a plate; the "on" state is the class's accent colour, the
-                            // fill this used to carry cannot be inlined without making the
-                            // class's own hover inert.
-                            border: '1px solid var(--on-media-border)',
-                            borderRadius: 'var(--radius-2)',
                             padding: isSlimTransport ? 'var(--space-3)' : 'var(--space-4)',
                         }}
                     >
@@ -1069,7 +1009,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                     </button>
 
                     {/* Playback speed */}
-                    <div ref={speedMenuRef} style={{ position: 'relative', flexShrink: 0 }}>
+                    <div ref={speedMenuRef} className={styles.speedControl}>
                         <button
                             type="button"
                             onClick={toggleSpeedMenu}
@@ -1077,16 +1017,14 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                             aria-expanded={speedMenuOpen}
                             aria-label={t('preview.playbackSpeed')}
                             title={t('preview.playbackSpeed')}
-                            className={`vw-media-btn${playbackRate !== 1 ? ' is-active' : ''}`}
+                            className={`vw-media-btn${playbackRate !== 1 ? ' is-active' : ''} ${styles.speedButton}`}
                             style={{
-                                border: '1px solid var(--on-media-border)',
-                                borderRadius: 'var(--radius-2)',
                                 padding: isSlimTransport ? 'var(--space-3)' : 'var(--space-4)',
                                 gap: isSlimTransport ? 'var(--space-2)' : 'var(--space-3)',
                             }}
                         >
                             <Gauge size={18} />
-                            <span style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', fontVariantNumeric: 'tabular-nums', minWidth: isSlimTransport ? 0 : 34 }}>
+                            <span className={styles.speedValue} style={{ minWidth: isSlimTransport ? 0 : 34 }}>
                                 {formatPlaybackRate(playbackRate)}
                             </span>
                         </button>
@@ -1096,38 +1034,21 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                             <div
                                 role="menu"
                                 aria-label={t('preview.playbackSpeed')}
-                                className="vw-plate vw-plate--menu"
-                                style={{
-                                    position: 'absolute',
-                                    bottom: 'calc(100% + 8px)',
-                                    right: 0,
-                                    // A plate is a row by default; a menu is a stack of rows,
-                                    // each of which brings its own padding.
-                                    flexDirection: 'column',
-                                    alignItems: 'stretch',
-                                    gap: 0,
-                                    minWidth: '160px',
-                                    padding: 'var(--space-3)',
-                                    zIndex: 30,
-                                }}
+                                className={`vw-plate vw-plate--menu ${styles.speedMenu}`}
                             >
-                                <div className="vw-plate-dim" style={{ padding: 'var(--space-3) var(--space-5) var(--space-4)', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', letterSpacing: '0.04em', textTransform: 'uppercase' }}>
+                                <div className={`vw-plate-dim ${styles.speedMenuTitle}`}>
                                     {t('preview.playbackSpeed')}
                                 </div>
                                 {PLAYBACK_RATE_OPTIONS.map((rate) => {
                                     const selected = rate === playbackRate;
                                     return (
                                         <button
-                                            className={`vw-media-menu-row${selected ? ' is-selected' : ''}`}
+                                            className={`vw-media-menu-row${selected ? ' is-selected' : ''} ${styles.speedOption}`}
                                             key={rate}
                                             type="button"
                                             role="menuitemradio"
                                             aria-checked={selected}
                                             onClick={() => selectPlaybackRate(rate)}
-                                            style={{
-                                                justifyContent: 'space-between',
-                                                fontVariantNumeric: 'tabular-nums',
-                                            }}
                                         >
                                             <span>{rate === 1 ? t('preview.playbackSpeedNormal') : formatPlaybackRate(rate)}</span>
                                             {selected && <Check size={16} />}
@@ -1141,7 +1062,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                     {/* Volume */}
                     <div
                         ref={volumeMenuRef}
-                        style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: 'var(--space-4)', flexShrink: 0 }}
+                        className={styles.volumeControl}
                     >
                         <button
                             type="button"
@@ -1171,7 +1092,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                                 value={volume}
                                 aria-label={t('preview.volume')}
                                 onChange={(e) => applyVolume(parseFloat(e.target.value))}
-                                style={{ width: '80px', accentColor: 'var(--on-media-text)', height: '4px', cursor: 'pointer' }}
+                                className={styles.volumeSlider}
                             />
                         )}
 
@@ -1180,13 +1101,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                             <div
                                 role="dialog"
                                 aria-label={t('preview.volume')}
-                                className="vw-plate vw-plate--menu"
-                                style={{
-                                    position: 'absolute',
-                                    bottom: 'calc(100% + 8px)',
-                                    right: 0,
-                                    zIndex: 30,
-                                }}
+                                className={`vw-plate vw-plate--menu ${styles.volumePopover}`}
                             >
                                 <button
                                     type="button"
@@ -1206,7 +1121,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                                     aria-label={t('preview.volume')}
                                     autoFocus
                                     onChange={(e) => applyVolume(parseFloat(e.target.value))}
-                                    style={{ width: '120px', accentColor: 'var(--on-media-text)', height: '4px', cursor: 'pointer' }}
+                                    className={styles.popoverVolumeSlider}
                                 />
                             </div>
                         )}

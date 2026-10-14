@@ -5,6 +5,7 @@ import { buildContentUrl } from './fileUrls';
 import { formatSize } from '../../../../utils/fileUtils';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
+import styles from './MediaInfoPanel.module.css';
 
 // Codec/track details for media the browser cannot play, via MediaInfoLib
 // (WASM). Only the head of the file is fetched; that is enough for most
@@ -173,28 +174,28 @@ const MediaInfoPanel: React.FC<MediaInfoPanelProps> = ({ fileUuid, shareToken, f
     }
 
     return (
-        <div style={{ width: '100%', textAlign: 'left' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', color: 'var(--text-primary)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-4)' }}>
+        <div className={styles.infoPanel}>
+            <div className={styles.heading}>
                 <Info size={14} />
                 {t('preview.mediaInfoPanel.title2')}
                 {typeof fileSizeBytes === 'number' && fileSizeBytes > 0 && (
-                    <span style={{ color: 'var(--text-muted)', fontWeight: 'var(--weight-normal)' }}>({formatSize(fileSizeBytes)})</span>
+                    <span className={styles.fileSize}>({formatSize(fileSizeBytes)})</span>
                 )}
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+            <div className={styles.trackList}>
                 {tracks.map((track, index) => (
                     <div key={index} className="vw-card">
                         {/* The track kind keeps the accent rather than
                             `.vw-card-label`'s muted grey: it is the only thing
                             distinguishing one of these cards from the next when
                             a file carries three audio streams. */}
-                        <div className="vw-card-label" style={{ color: 'var(--accent-primary)' }}>
+                        <div className={`vw-card-label ${styles.trackType}`}>
                             {track.type}
                         </div>
                         {/* The label column is pinned so the same field lines up
                             across the track cards below each other; `.vw-kv` shrinks
                             to fit by default, which is right for a lone card. */}
-                        <div className="vw-kv" style={{ '--kv-key': '110px' }}>
+                        <div className={`vw-kv ${styles.trackFields}`}>
                             {track.rows.map(([label, value], rowIndex) => (
                                 <React.Fragment key={rowIndex}>
                                     <span className="vw-kv-key">{label}</span>

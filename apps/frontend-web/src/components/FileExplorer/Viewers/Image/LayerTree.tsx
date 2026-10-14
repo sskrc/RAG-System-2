@@ -1,6 +1,7 @@
 import React from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronDown, ChevronRight, Eye, EyeOff, Lock } from 'lucide-react';
+import styles from './LayerTree.module.css';
 
 export interface LayerTreeNameMeta {
     label: string;
@@ -101,7 +102,7 @@ export function LayerTree<T>({
                             initial={{ height: 0, opacity: 0 }}
                             animate={{ height: 'auto', opacity: 1 }}
                             exit={{ height: 0, opacity: 0 }}
-                            style={{ overflow: 'hidden' }}
+                            className={styles.childNodes}
                         >
                             {children.map((child) => renderLayerNode(child, depth + 1))}
                         </motion.div>

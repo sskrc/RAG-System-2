@@ -1,0 +1,97 @@
+.emptyState {
+  flex: 1;
+}
+
+.emptyText {
+  text-align: center;
+}
+
+.emptyTitle {
+  font-weight: var(--weight-semibold);
+}
+
+.emptyHint {
+  font-size: var(--text-2);
+}
+
+.hierarchyList {
+  padding-left: var(--space-4);
+}
+
+.inspector {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--space-8);
+}
+
+.inspectorHeader {
+  margin-bottom: var(--space-6);
+  border-bottom: 1px solid var(--border-color);
+  padding-bottom: var(--space-5);
+}
+
+.objectName {
+  font-size: var(--text-5);
+  font-weight: var(--weight-semibold);
+}
+
+.objectMeta {
+  font-size: var(--text-2);
+  color: var(--text-muted);
+}
+
+.propertyBlock {
+  font-size: var(--text-2);
+  background: var(--bar-sunken);
+}
+
+.expandToggle {
+  width: 12px;
+  font-size: var(--text-1);
+  transition: transform var(--duration-base);
+  display: inline-block;
+}
+
+.expandSpacer {
+  width: 12px;
+}
+
+.nodeIcon {
+  opacity: 0.6;
+}
+
+.jsonLeaf {
+  display: flex;
+  gap: var(--space-4);
+  padding-left: var(--space-6);
+  margin: var(--space-1) 0;
+}
+
+.leafValue {
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.jsonBranch {
+  margin: var(--space-1) 0;
+}
+
+.branchHeader {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  cursor: pointer;
+}
+
+.disclosureIcon {
+  color: var(--text-muted);
+}
+
+.branchType {
+  color: var(--text-muted);
+  font-size: var(--text-1);
+}
+
+.branchChildren {
+  margin-top: var(--space-1);
+}

@@ -9,6 +9,7 @@ import ExternalServiceUnavailable from '../../../common/ExternalServiceUnavailab
 import { apiFetch } from '../../../../lib/api';
 import { importFit } from './fitImport';
 import { MAX_ZOOM, MIN_ZOOM, TILE_SIZE, getFitView, project, unproject, visibleTiles } from './geomap/mercator';
+import styles from './GeoMapPreview.module.css';
 
 interface GeoMapPreviewProps {
     fileUuid?: string;
@@ -1052,67 +1053,21 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
     // `--success-soft` for the distance (the two that state something), plain
     // `--surface-hover` for the two neutral counters. Reported as a gap.
     const headerChips = (
-        <div style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 'var(--space-4)',
-            flexWrap: 'wrap',
-        }}>
-            <span style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 'var(--space-3)',
-                padding: 'var(--space-3) var(--space-4)',
-                borderRadius: 'var(--radius-pill)',
-                background: 'var(--info-soft)',
-                color: 'var(--info)',
-                fontSize: 'var(--text-2)',
-                fontWeight: 'var(--weight-bold)',
-                letterSpacing: '0.04em',
-            }}>
+        <div className={styles.chipRow}>
+            <span className={styles.formatChip}>
                 <Map size={13} />
                 {sourceLabel}
             </span>
-            <span style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 'var(--space-3)',
-                padding: 'var(--space-3) var(--space-4)',
-                borderRadius: 'var(--radius-pill)',
-                background: 'var(--surface-hover)',
-                color: 'var(--text-primary)',
-                fontSize: 'var(--text-2)',
-                fontWeight: 'var(--weight-semibold)',
-            }}>
+            <span className={styles.countChip}>
                 <Route size={13} />
                 {formatCount(documentData?.features.length || 0, t('preview.geoMap.feature'), t('preview.geoMap.features'))}
             </span>
-            <span style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 'var(--space-3)',
-                padding: 'var(--space-3) var(--space-4)',
-                borderRadius: 'var(--radius-pill)',
-                background: 'var(--surface-hover)',
-                color: 'var(--text-primary)',
-                fontSize: 'var(--text-2)',
-                fontWeight: 'var(--weight-semibold)',
-            }}>
+            <span className={styles.countChip}>
                 <MapPin size={13} />
                 {formatCount(documentData?.pointCount || 0, t('preview.geoMap.point'), t('preview.geoMap.points'))}
             </span>
             {documentData && formatDistance(documentData.distanceMeters) && (
-                <span style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 'var(--space-3)',
-                    padding: 'var(--space-3) var(--space-4)',
-                    borderRadius: 'var(--radius-pill)',
-                    background: 'var(--success-soft)',
-                    color: 'var(--success)',
-                    fontSize: 'var(--text-2)',
-                    fontWeight: 'var(--weight-semibold)',
-                }}>
+                <span className={styles.distanceChip}>
                     <Route size={13} />
                     {formatDistance(documentData.distanceMeters)}
                 </span>
@@ -1122,9 +1077,9 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
 
     const renderLoading = () => (
         <div className="status-pane status-pane--filled" style={{ minHeight: compact ? '220px' : '320px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)' }}>
+            <div className={styles.loadingRow}>
                 <Loader2 size={compact ? 20 : 28} className="animate-spin" />
-                <span style={{ fontSize: 'var(--text-3)' }}>
+                <span className={styles.loadingLabel}>
                     {t('preview.geoMap.loading')}
                 </span>
             </div>
@@ -1133,7 +1088,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
 
     const renderError = (title: string, details?: string | null) => (
         <div className="status-pane status-pane--filled status-pane--padded status-pane--error" style={{ minHeight: compact ? '220px' : '320px' }}>
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-4)', maxWidth: '480px' }}>
+            <div className={styles.errorBody}>
                 <AlertCircle size={compact ? 26 : 36} />
                 <strong style={{ fontSize: compact ? 'var(--text-3)' : 'var(--text-4)' }}>{title}</strong>
                 {details && (
@@ -1142,7 +1097,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                        rather than to a second, paler red, which the token layer has
                        no name for and which would invert to a dark smudge on the
                        light theme's pale canvas. */
-                    <span style={{ fontSize: 'var(--text-2)', color: 'var(--text-secondary)', lineHeight: 'var(--leading-normal)' }}>
+                    <span className={styles.errorDetails}>
                         {details}
                     </span>
                 )}
@@ -1152,13 +1107,13 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
 
     const renderNoData = () => (
         <div className="status-pane status-pane--filled status-pane--padded" style={{ minHeight: compact ? '220px' : '320px' }}>
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-4)', maxWidth: '420px' }}>
+            <div className={styles.noDataBody}>
                 <Route size={compact ? 24 : 34} />
                 <strong style={{ fontSize: compact ? 'var(--text-3)' : 'var(--text-4)' }}>
                     {t('preview.geoMap.noCoordinates')}
                 </strong>
                 {rawText && !compact && (
-                    <span style={{ fontSize: 'var(--text-2)', color: 'var(--text-secondary)', lineHeight: 'var(--leading-normal)' }}>
+                    <span className={styles.noDataHint}>
                         {t('preview.geoMap.noDataHint')}
                     </span>
                 )}
@@ -1239,13 +1194,10 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                    `dragRef.current` read it replaces: writing to a ref does not
                    re-render, so that expression was evaluated against whatever the
                    previous paint happened to leave behind. */
-                className="vw-stage vw-stage--grab"
+                className={`vw-stage vw-stage--grab ${styles.mapViewport}`}
                 style={{
-                    width: '100%',
-                    height: '100%',
                     minHeight: compact ? '240px' : '320px',
                     borderRadius: compact ? 'var(--radius-4)' : '0 0 var(--radius-4) var(--radius-4)',
-                    touchAction: 'none',
                 }}
             >
                 {tiles.map((tile) => (
@@ -1254,17 +1206,12 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                         src={tile.src}
                         alt=""
                         loading="lazy"
+                        className={styles.tile}
                         style={{
-                            position: 'absolute',
                             left: `${tile.left}px`,
                             top: `${tile.top}px`,
                             width: `${displayTileSize}px`,
                             height: `${displayTileSize}px`,
-                            objectFit: 'cover',
-                            userSelect: 'none',
-                            pointerEvents: 'none',
-                            opacity: 0.98,
-                            transition: 'left var(--duration-fast) linear, top var(--duration-fast) linear, width var(--duration-fast) linear, height var(--duration-fast) linear',
                         }}
                     />
                 ))}
@@ -1273,11 +1220,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                     width={width}
                     height={height}
                     viewBox={`0 0 ${Math.max(width, 1)} ${Math.max(height, 1)}`}
-                    style={{
-                        position: 'absolute',
-                        inset: 0,
-                        pointerEvents: 'none',
-                    }}
+                    className={styles.featureLayer}
                 >
                     {documentData.features.map((feature, index) => {
                         const points = feature.kind === 'polygon' ? closeRing(feature.points) : feature.points;
@@ -1327,26 +1270,14 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                         <div
                             key={feature.id}
                             title={label}
+                            className={styles.marker}
                             style={{
-                                position: 'absolute',
                                 left: `${screen.x}px`,
                                 top: `${screen.y}px`,
-                                transform: 'translate(-50%, -100%)',
-                                display: 'flex',
-                                flexDirection: 'column',
-                                alignItems: 'center',
-                                gap: 'var(--space-2)',
-                                pointerEvents: 'none',
-                                transition: 'left var(--duration-fast) linear, top var(--duration-fast) linear',
                             }}
                         >
-                            <div style={{
-                                width: '14px',
-                                height: '14px',
-                                borderRadius: 'var(--radius-pill)',
-                                border: '2px solid rgba(255,255,255,0.9)',
+                            <div className={styles.featureDot} style={{
                                 background: color,
-                                boxShadow: '0 0 0 6px rgba(0,0,0,0.12), 0 6px 14px rgba(0,0,0,0.25)',
                             }} />
                         </div>
                     );
@@ -1355,26 +1286,14 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                 {primaryStart && (
                     <div
                         title={t('preview.geoMap.start')}
+                        className={styles.marker}
                         style={{
-                            position: 'absolute',
                             left: `${pointToScreen(primaryStart).x}px`,
                             top: `${pointToScreen(primaryStart).y}px`,
-                            transform: 'translate(-50%, -100%)',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            alignItems: 'center',
-                            gap: 'var(--space-2)',
-                            pointerEvents: 'none',
-                            transition: 'left var(--duration-fast) linear, top var(--duration-fast) linear',
                         }}
                     >
-                        <div style={{
-                            width: '18px',
-                            height: '18px',
-                            borderRadius: 'var(--radius-pill)',
+                        <div className={styles.startDot} style={{
                             background: START_COLOR,
-                            border: '2px solid rgba(255,255,255,0.9)',
-                            boxShadow: '0 0 0 6px rgba(34,197,94,0.14), 0 6px 16px rgba(0,0,0,0.3)',
                         }} />
                         {/* The letter is a LABEL drawn on the map rather than part
                             of the marker, so it takes `.vw-plate` and the
@@ -1386,13 +1305,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                             inline - the base plate is sized for a coordinate
                             readout, not for one glyph. */}
                         <span
-                            className="vw-plate"
-                            style={{
-                                fontSize: 'var(--text-1)',
-                                fontWeight: 'var(--weight-bold)',
-                                padding: 'var(--space-1) var(--space-3)',
-                                borderRadius: 'var(--radius-pill)',
-                            }}
+                            className={`vw-plate ${styles.endpointLabel}`}
                         >
                             S
                         </span>
@@ -1402,51 +1315,24 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                 {primaryEnd && (!primaryStart || !pointsEqual(primaryStart, primaryEnd)) && (
                     <div
                         title={t('preview.geoMap.end')}
+                        className={styles.marker}
                         style={{
-                            position: 'absolute',
                             left: `${pointToScreen(primaryEnd).x}px`,
                             top: `${pointToScreen(primaryEnd).y}px`,
-                            transform: 'translate(-50%, -100%)',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            alignItems: 'center',
-                            gap: 'var(--space-2)',
-                            pointerEvents: 'none',
-                            transition: 'left var(--duration-fast) linear, top var(--duration-fast) linear',
                         }}
                     >
-                        <div style={{
-                            width: '18px',
-                            height: '18px',
-                            borderRadius: 'var(--radius-pill)',
+                        <div className={styles.endDot} style={{
                             background: END_COLOR,
-                            border: '2px solid rgba(255,255,255,0.9)',
-                            boxShadow: '0 0 0 6px rgba(239,68,68,0.14), 0 6px 16px rgba(0,0,0,0.3)',
                         }} />
                         <span
-                            className="vw-plate"
-                            style={{
-                                fontSize: 'var(--text-1)',
-                                fontWeight: 'var(--weight-bold)',
-                                padding: 'var(--space-1) var(--space-3)',
-                                borderRadius: 'var(--radius-pill)',
-                            }}
+                            className={`vw-plate ${styles.endpointLabel}`}
                         >
                             E
                         </span>
                     </div>
                 )}
 
-                <div style={{
-                    position: 'absolute',
-                    top: '12px',
-                    right: '12px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'flex-end',
-                    gap: 'var(--space-4)',
-                    pointerEvents: 'none',
-                }}>
+                <div className={styles.mapControls}>
                     {/* The fit / zoom / open-externally cluster sits ON the map,
                         so it becomes a plate holding `.vw-media-btn` controls
                         rather than four of the app's `.ui-secondary-action`
@@ -1456,43 +1342,38 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                         cluster one dark translucent ground, which is what keeps
                         light glyphs legible over a basemap that is mostly pale. */}
                     <div
-                        className="vw-plate"
-                        style={{
-                            pointerEvents: 'auto',
-                            position: 'relative',
-                            zIndex: 4,
-                        }}
+                        className={`vw-plate ${styles.controlPlate}`}
                     >
                         <button
                             type="button"
-                            className="vw-media-btn"
+                            className={`vw-media-btn ${styles.controlButton}`}
                             onPointerDown={stopMapControlPointer}
                             onClick={fitToData}
                             disabled={!documentData?.bounds}
                             title={t('preview.geoMap.fit')}
-                            style={{ width: compact ? '34px' : '38px', height: compact ? '34px' : '38px', padding: 0 }}
+                            style={{ width: compact ? '34px' : '38px', height: compact ? '34px' : '38px' }}
                         >
                             <Crosshair size={16} />
                         </button>
                         <button
                             type="button"
-                            className="vw-media-btn"
+                            className={`vw-media-btn ${styles.controlButton}`}
                             onPointerDown={stopMapControlPointer}
                             onClick={() => zoomBy(-1)}
                             disabled={!documentData?.bounds}
                             title={t('preview.geoMap.zoomOut')}
-                            style={{ width: compact ? '34px' : '38px', height: compact ? '34px' : '38px', padding: 0 }}
+                            style={{ width: compact ? '34px' : '38px', height: compact ? '34px' : '38px' }}
                         >
                             <Minus size={16} />
                         </button>
                         <button
                             type="button"
-                            className="vw-media-btn"
+                            className={`vw-media-btn ${styles.controlButton}`}
                             onPointerDown={stopMapControlPointer}
                             onClick={() => zoomBy(1)}
                             disabled={!documentData?.bounds}
                             title={t('preview.geoMap.zoomIn')}
-                            style={{ width: compact ? '34px' : '38px', height: compact ? '34px' : '38px', padding: 0 }}
+                            style={{ width: compact ? '34px' : '38px', height: compact ? '34px' : '38px' }}
                         >
                             <Plus size={16} />
                         </button>
@@ -1501,7 +1382,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                                 href={mapLink}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="vw-media-btn"
+                                className={`vw-media-btn ${styles.openMapLink}`}
                                 onPointerDown={stopMapControlPointer}
                                 title={t('preview.geoMap.openMap')}
                                 /* `.vw-media-btn` already centres its glyph, so
@@ -1510,8 +1391,6 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                                 style={{
                                     width: compact ? '34px' : '38px',
                                     height: compact ? '34px' : '38px',
-                                    padding: 0,
-                                    textDecoration: 'none',
                                 }}
                             >
                                 <ExternalLink size={15} />
@@ -1522,15 +1401,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
 
                 {/* Nothing to attribute when no tiles were drawn. */}
                 {tileService.available && (
-                    <div style={{
-                        position: 'absolute',
-                        left: '12px',
-                        bottom: '12px',
-                        pointerEvents: 'none',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 'var(--space-3)',
-                    }}>
+                    <div className={styles.attribution}>
                         {/* Attribution is printed over the tiles it credits, so it
                             is a plate. `.vw-plate` already carries every one of
                             the ten declarations this block spelled out: the
@@ -1550,12 +1421,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                 )}
 
                 {compact && documentData.features.length > 1 && (
-                    <div style={{
-                        position: 'absolute',
-                        right: '12px',
-                        bottom: '12px',
-                        pointerEvents: 'none',
-                    }}>
+                    <div className={styles.segmentCount}>
                         <div className="vw-plate">
                             {formatCount(documentData.features.length, t('preview.geoMap.segment'), t('preview.geoMap.segments'))}
                         </div>
@@ -1580,24 +1446,17 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                `pre` directly and a rule that matches the element beats an
                inherited value. */
             <div
-                className="vw-code--pane scrollbar-hidden"
+                className={`vw-code--pane scrollbar-hidden ${styles.rawPane}`}
                 style={{
-                    width: '100%',
-                    height: '100%',
                     minHeight: compact ? '240px' : '320px',
-                    overflow: 'auto',
                     borderRadius: compact ? 'var(--radius-4)' : '0 0 var(--radius-4) var(--radius-4)',
                     border: '1px solid var(--border-color)',
                 }}
             >
                 <pre
-                    className="vw-code"
+                    className={`vw-code ${styles.rawListing}`}
                     style={{
-                        margin: 0,
                         padding: compact ? 'var(--space-5) var(--space-5) calc(12px + env(safe-area-inset-bottom))' : 'var(--space-6) var(--space-6) calc(16px + env(safe-area-inset-bottom))',
-                        lineHeight: 'var(--leading-normal)',
-                        whiteSpace: 'pre-wrap',
-                        wordBreak: 'break-word',
                     }}
                 >
                     {rawText}
@@ -1638,21 +1497,12 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                 inside it distributes the chips against the tabs itself and would
                 otherwise shrink to its own content. */}
             <div
-                className="vw-bar"
+                className={`vw-bar ${styles.header}`}
                 style={{
-                    flexDirection: 'column',
-                    alignItems: 'stretch',
                     padding: compact ? 'var(--space-5) var(--space-5) var(--space-4)' : 'var(--space-5) var(--space-6) var(--space-5)',
-                    gap: 'var(--space-4)',
                 }}
             >
-                <div style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 'var(--space-5)',
-                    flexWrap: 'wrap',
-                }}>
+                <div className={styles.headerRow}>
                     {headerChips}
                     {!compact && documentData && (
                         <ViewModeTabs
@@ -1667,7 +1517,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                 </div>
             </div>
 
-            <div style={{ flex: 1, minHeight: 0 }}>
+            <div className={styles.body}>
                 {body}
             </div>
         </div>

@@ -5,6 +5,7 @@ import type { App as DwvApp } from 'dwv';
 import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
+import styles from './DicomPreview.module.css';
 
 interface DicomPreviewProps {
     fileUuid: string;
@@ -184,13 +185,12 @@ const DicomPreview: React.FC<DicomPreviewProps> = ({ fileUuid, filename, shareTo
            grey ramp DWV draws is windowing - the image's data - which nothing
            here re-tints. */
         <div
-            className="vw-stage"
-            style={{ width: '100%', height: '100%' }}
+            className={`vw-stage ${styles.stage}`}
             onContextMenu={(event) => event.preventDefault()}
         >
             <div
                 ref={rootRef}
-                style={{ width: '100%', height: '100%', overflow: 'hidden' }}
+                className={styles.dwvRoot}
             />
 
             {/* Both states are the app speaking, not the study, so they take

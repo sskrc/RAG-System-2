@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Activity, ArrowRight, Clock, Box } from 'lucide-react';
+import styles from './TraceFlowPreview.module.css';
 
 interface TraceFlowPreviewProps {
     value: string;
@@ -40,14 +41,14 @@ export const TraceFlowPreview: React.FC<TraceFlowPreviewProps> = ({ value }) => 
     }, [value]);
 
     return (
-        <div className="vw-shell" style={{ fontFamily: 'var(--font-mono)' }}>
+        <div className={`vw-shell ${styles.viewer}`}>
             <div className="vw-bar">
-                <Activity size={16} style={{ color: 'var(--info)' }} /> {t('preview.specialized.traceFlowTitle')}
-                <span className="vw-bar-note" style={{ marginLeft: 'var(--space-4)' }}>{events.length} events</span>
+                <Activity size={16} className={styles.titleIcon} /> {t('preview.specialized.traceFlowTitle')}
+                <span className={`vw-bar-note ${styles.eventCount}`}>{events.length} events</span>
             </div>
 
-            <div className="vw-scroll" style={{ flex: 1, overflowY: 'auto', padding: 'var(--space-10)' }}>
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0' }}>
+            <div className={`vw-scroll ${styles.flowScroll}`}>
+                <div className={styles.flowColumn}>
                     {events.slice(0, 100).map((ev, i) => {
                         const isBegin = ev.ph === 'B' || ev.ph === 'X';
                         const isEnd = ev.ph === 'E';
@@ -59,8 +60,8 @@ export const TraceFlowPreview: React.FC<TraceFlowPreviewProps> = ({ value }) => 
                                     theme: it fades from the ordinary rule colour into the strong
                                     one so the arrowhead still reads as the end of the line. */}
                                 {i > 0 && (
-                                    <div style={{ width: '2px', height: '30px', background: 'linear-gradient(to bottom, var(--border-color), var(--border-strong))', position: 'relative' }}>
-                                        <div style={{ position: 'absolute', bottom: -4, left: -4, borderLeft: '5px solid transparent', borderRight: '5px solid transparent', borderTop: '8px solid var(--border-strong)' }} />
+                                    <div className={styles.connector}>
+                                        <div className={styles.connectorArrow} />
                                     </div>
                                 )}
 
@@ -76,43 +77,34 @@ export const TraceFlowPreview: React.FC<TraceFlowPreviewProps> = ({ value }) => 
                                     is: light-on-dark in every theme. `--text-primary` here would
                                     invert to near-black on a slate card the moment the app goes
                                     light - the exact bug that family exists to prevent. */}
-                                <div style={{
-                                    minWidth: '280px',
+                                <div className={styles.eventNode} style={{
                                     background: isBegin ? '#1e293b' : isEnd ? '#334155' : '#1e1b4b',
                                     border: `1px solid ${isBegin ? '#3b82f6' : '#475569'}`,
-                                    borderRadius: 'var(--radius-2)',
-                                    padding: 'var(--space-5) var(--space-6)',
-                                    boxShadow: 'var(--shadow-sm)',
-                                    color: 'var(--on-media-text)',
-                                    display: 'flex',
-                                    flexDirection: 'column',
-                                    gap: 'var(--space-3)',
-                                    position: 'relative',
-                                    margin: 'var(--space-2) 0'
+                                    borderRadius: 'var(--radius-2)'
                                 }}>
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                                        <span style={{ fontWeight: 'var(--weight-semibold)', fontSize: 'var(--text-3)' }}>{ev.name}</span>
-                                        <span style={{ fontSize: 'var(--text-1)', color: 'var(--on-media-text-muted)', background: 'var(--on-media-plate)', padding: 'var(--space-1) var(--space-3)', borderRadius: 'var(--radius-1)' }}>
+                                    <div className={styles.eventHeader}>
+                                        <span className={styles.eventName}>{ev.name}</span>
+                                        <span className={styles.phaseBadge}>
                                             {ev.ph}
                                         </span>
                                     </div>
 
-                                    <div style={{ display: 'flex', gap: 'var(--space-5)', fontSize: 'var(--text-2)', color: 'var(--on-media-text-muted)' }}>
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+                                    <div className={styles.eventMeta}>
+                                        <div className={styles.metaTimestamp}>
                                             <Clock size={12} /> {ev.ts.toLocaleString()}µs
                                         </div>
                                         {ev.dur && (
-                                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', color: 'var(--on-media-accent)' }}>
+                                            <div className={styles.metaDuration}>
                                                 <ArrowRight size={12} /> {ev.dur.toLocaleString()}µs
                                             </div>
                                         )}
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+                                        <div className={styles.metaThread}>
                                             <Box size={12} /> T:{ev.tid}
                                         </div>
                                     </div>
 
                                     {ev.args && Object.keys(ev.args).length > 0 && (
-                                        <div style={{ marginTop: 'var(--space-2)', padding: 'var(--space-2)', background: 'var(--on-media-plate)', borderRadius: 'var(--radius-1)', fontSize: 'var(--text-1)', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                        <div className={styles.eventArgs}>
                                             {JSON.stringify(ev.args)}
                                         </div>
                                     )}

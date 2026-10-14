@@ -1,0 +1,85 @@
+.urlPane {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  overflow: auto;
+}
+
+.linkCard {
+  max-width: 600px;
+  width: 100%;
+}
+
+.iconArea {
+  color: var(--accent-primary);
+}
+
+.linkIcon {
+  margin: 0 auto;
+}
+
+.fileTitle {
+  font-weight: var(--weight-semibold);
+  margin-bottom: var(--space-4);
+  word-break: break-all;
+}
+
+.urlText {
+  font-size: var(--text-3);
+  color: var(--text-muted);
+  word-break: break-all;
+  margin-bottom: var(--space-8);
+  padding: var(--space-5);
+  /* A well cut into the card, which is what the */
+  /* hand-written black wash was in the dark */
+  /* theme; in light it was a black smear over a */
+  /* white card with light-grey text on it. */
+  background: var(--bar-sunken);
+  border-radius: var(--radius-2);
+}
+
+.openLink {
+  text-decoration: none;
+}
+
+.missingUrl {
+  text-align: left;
+  margin-top: var(--space-6);
+}
+
+.missingUrlNote {
+  font-size: var(--text-3);
+  color: var(--text-muted);
+  margin-bottom: var(--space-4);
+}
+
+.rawSection {
+  margin-top: var(--space-8);
+  text-align: left;
+  width: 100%;
+  max-width: 600px;
+}
+
+.rawHeader {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  color: var(--text-muted);
+  margin-bottom: var(--space-4);
+}
+
+.rawLabel {
+  font-size: var(--text-2);
+}
+
+.rawContent {
+  background: var(--bar-sunken);
+  padding: var(--space-5);
+  border-radius: var(--radius-2);
+  overflow: auto;
+  max-height: 200px;
+}

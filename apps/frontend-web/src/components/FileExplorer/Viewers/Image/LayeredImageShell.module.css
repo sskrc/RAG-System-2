@@ -1,0 +1,56 @@
+.compositeCanvas {
+  display: block;
+  box-shadow: var(--shadow-ambient);
+  max-width: none;
+}
+
+.zoomPill {
+  z-index: 10;
+}
+
+.pillFilename {
+  display: flex;
+  align-items: center;
+  padding: 0 var(--space-4);
+  border-left: 1px solid var(--on-media-border);
+}
+
+.layerPanel {
+  z-index: 20;
+}
+
+.panelHeader {
+  justify-content: space-between;
+  position: relative;
+}
+
+.panelHeading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+.layersIcon {
+  color: var(--accent-primary);
+  flex-shrink: 0;
+}
+
+.layersTitle {
+  font-weight: var(--weight-bold);
+  letter-spacing: 0.05em;
+  font-size: var(--text-3);
+  text-transform: uppercase;
+}
+
+.headerActions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.layerTree {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--space-5);
+}

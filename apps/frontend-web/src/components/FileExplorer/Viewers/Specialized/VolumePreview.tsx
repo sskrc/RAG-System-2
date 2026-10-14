@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import StatusPane from '../../../common/StatusPane';
 import { parseCubeHeader } from './cubeHeader';
+import styles from './VolumePreview.module.css';
 
 interface VolumePreviewProps {
     value: string;
@@ -25,20 +26,19 @@ export const VolumePreview: React.FC<VolumePreviewProps> = ({ value, filename })
     return (
         <div className="vw-shell">
             <div
-                className="vw-scroll"
-                style={{ flex: 1, overflowY: 'auto', padding: 'var(--space-7)', display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}
+                className={`vw-scroll ${styles.headerScroll}`}
             >
                 <div>
-                    <div style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-2)' }}>{header.title}</div>
+                    <div className={styles.cubeTitle}>{header.title}</div>
                     {/* `--text-muted` rather than the opacity this had: fading
                         dark ink on a light panel costs far more legibility than
                         fading light ink on a dark one. */}
-                    <div style={{ fontSize: 'var(--text-1)', color: 'var(--text-muted)' }}>{header.comment}</div>
+                    <div className={styles.cubeComment}>{header.comment}</div>
                 </div>
 
-                <div className="vw-card" style={{ maxWidth: '360px' }}>
+                <div className={`vw-card ${styles.gridCard}`}>
                     <div className="vw-card-label">{t('preview.specialized.gridInfo')}</div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', fontSize: 'var(--text-2)' }}>
+                    <div className={styles.gridFacts}>
                         <div>{t('preview.specialized.grid')}: {nx} × {ny} × {nz}</div>
                         <div>{t('preview.specialized.atoms')}: {header.natoms}</div>
                         <div>{t('preview.specialized.file')}: {filename}</div>

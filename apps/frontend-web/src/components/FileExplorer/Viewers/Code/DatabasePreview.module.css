@@ -1,0 +1,133 @@
+.loadingSpinner {
+  color: var(--info);
+}
+
+.readingMessage {
+  font-size: var(--text-3);
+  font-weight: var(--weight-medium);
+  letter-spacing: 0.02em;
+}
+
+.errorIconBadge {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: var(--danger-soft);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.errorText {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.errorTitle {
+  font-weight: var(--weight-semibold);
+  font-size: var(--text-5);
+}
+
+.errorDetail {
+  font-size: var(--text-3);
+  opacity: 0.8;
+  max-width: 400px;
+  line-height: var(--leading-normal);
+}
+
+.retryButton {
+  margin-top: var(--space-4);
+}
+
+.tablesPanel {
+  background: var(--bg-elevated);
+  z-index: 2;
+}
+
+.tablesHeader {
+  margin: 0;
+  padding: var(--space-7) var(--space-8);
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.tableList {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--space-4);
+}
+
+.tableButton {
+  margin-bottom: var(--space-2);
+}
+
+.tableIcon {
+  transition: transform var(--duration-base);
+}
+
+.contentArea {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  position: relative;
+}
+
+.loadingOverlay {
+  background: var(--overlay-scrim);
+  backdrop-filter: blur(4px);
+  z-index: 10;
+  transition: opacity var(--duration-base);
+}
+
+.gridScroll {
+  flex: 1;
+  overflow: auto;
+}
+
+.gridHead {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+}
+
+.gridCell {
+  max-width: 450px;
+}
+
+.nullValue {
+  color: var(--danger);
+  font-style: italic;
+  font-size: var(--text-2);
+  font-weight: var(--weight-medium);
+}
+
+.emptyTableCell {
+  padding: var(--space-12) var(--space-10);
+}
+
+.emptyTableIconBadge {
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  background: var(--surface-color);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.emptyTableMessage {
+  font-size: var(--text-3);
+  font-weight: var(--weight-medium);
+  letter-spacing: 0.02em;
+}
+
+.rowCapNote {
+  text-align: center;
+}
+
+.selectTablePrompt {
+  font-size: var(--text-4);
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.05em;
+}

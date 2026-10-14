@@ -12,6 +12,7 @@ import { useFileUrls } from '../Common/ShareContext';
 import { ASSET_REFERENCE_BASE, createAssetResolver } from '../Common/siblings';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
 import { disposeThreeScene } from '../Common/disposeThreeScene';
+import styles from './MMDPreview.module.css';
 
 let ammoPromise: Promise<void> | null = null;
 
@@ -444,37 +445,36 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, shareToken 
            ground is fixed across themes and everything floating on it - the
            transport, the drop hint - is on-media rather than chrome. */
         <div
-            className="vw-stage"
-            style={{ width: '100%', height: '100%' }}
+            className={`vw-stage ${styles.stage}`}
             onDragOver={(e) => e.preventDefault()}
             onDrop={handleDrop}
         >
-            <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
+            <div ref={containerRef} className={styles.canvasHost} />
 
             {/* `.status-pane` rather than the <StatusPane> component for these
                 two: the drop hint at the bottom of this file is a later sibling
                 and would otherwise paint over the pane, which is what the
                 z-index the hand-written version carried was preventing. */}
             {loading && (
-                <div className="status-pane status-pane--on-media status-pane--overlay status-pane--stacked" style={{ zIndex: 10 }}>
+                <div className={`status-pane status-pane--on-media status-pane--overlay status-pane--stacked ${styles.loadingPane}`}>
                     <Loader2 size={48} className="animate-spin" />
                     <p>{t('preview.specialized.loadingMmd')} {loadingProgress}%</p>
                 </div>
             )}
 
             {error && (
-                <div className="status-pane status-pane--on-media status-pane--overlay status-pane--stacked status-pane--padded status-pane--error" style={{ zIndex: 10 }}>
-                    <p style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)' }}>{t('common.error')}</p>
+                <div className={`status-pane status-pane--on-media status-pane--overlay status-pane--stacked status-pane--padded status-pane--error ${styles.errorPane}`}>
+                    <p className={styles.errorTitle}>{t('common.error')}</p>
                     <p>{error}</p>
                     <button onClick={() => window.location.reload()} className="ui-secondary-action">{t('preview.specialized.retry')}</button>
                 </div>
             )}
 
             {!loading && !error && (
-                <div className="vw-media-scrim" style={{ position: 'absolute', bottom: 0, left: 0, right: 0, padding: 'var(--space-7)', pointerEvents: 'none' }}>
-                    <div style={{ maxWidth: '800px', margin: '0 auto', pointerEvents: 'auto' }}>
+                <div className={`vw-media-scrim ${styles.transport}`}>
+                    <div className={styles.transportColumn}>
                         {/* Progress Bar (Seek Bar) */}
-                        <div style={{ marginBottom: 'var(--space-6)', position: 'relative' }}>
+                        <div className={styles.seekRow}>
                             <input
                                 type="range"
                                 min="0"
@@ -482,10 +482,8 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, shareToken 
                                 step="0.01"
                                 value={currentTime}
                                 onChange={handleSeek}
+                                className={styles.seekBar}
                                 style={{
-                                    width: '100%',
-                                    height: '4px',
-                                    appearance: 'none',
                                     // The two halves of the track are painted by
                                     // hand here rather than left to `accentColor`,
                                     // so both take on-media tokens: the fill is
@@ -493,14 +491,12 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, shareToken 
                                     // inverts to a dark indigo the scrim swallows,
                                     // and the remainder is `--on-media-track`.
                                     background: `linear-gradient(to right, var(--on-media-accent) ${(currentTime / (duration || 1)) * 100}%, var(--on-media-track) ${(currentTime / (duration || 1)) * 100}%)`,
-                                    borderRadius: 'var(--radius-1)',
-                                    cursor: 'pointer',
                                 }}
                             />
                         </div>
 
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-6)' }}>
+                        <div className={styles.controlsRow}>
+                            <div className={styles.playbackControls}>
                                 {/* `.vw-media-btn` is the transport glyph: it
                                     carries the transparent ground, the on-media
                                     ink and - new here - a hover these two never
@@ -512,13 +508,13 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, shareToken 
                                 <button onClick={handleStop} className="vw-media-btn">
                                     <Square size={20} fill="currentColor" />
                                 </button>
-                                <span style={{ color: 'var(--on-media-text)', fontSize: 'var(--text-3)', fontFamily: 'monospace' }}>
+                                <span className={styles.timeReadout}>
                                     {formatMediaTime(currentTime)} / {formatMediaTime(duration)}
                                 </span>
                             </div>
 
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)' }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', color: 'var(--on-media-text)' }}>
+                            <div className={styles.optionControls}>
+                                <div className={styles.volumeControl}>
                                     {/* Muted keeps its dimmer glyph - that was
                                         the state signal, and `--on-media-text-muted`
                                         is the same relationship in a token. The
@@ -529,7 +525,7 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, shareToken 
                                         min="0" max="1" step="0.01"
                                         value={volume}
                                         onChange={handleVolumeChange}
-                                        style={{ width: '80px', accentColor: 'var(--on-media-accent)' }}
+                                        className={styles.volumeSlider}
                                     />
                                 </div>
 
@@ -542,16 +538,14 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, shareToken 
                                     the render behind the scrim. */}
                                 <button
                                     onClick={() => setPhysicsEnabled(!physicsEnabled)}
-                                    className={`vw-media-btn vw-media-btn--framed${physicsEnabled ? ' is-active' : ''}`}
-                                    style={{ padding: 'var(--space-2) var(--space-5)', fontSize: 'var(--text-2)' }}
+                                    className={`vw-media-btn vw-media-btn--framed${physicsEnabled ? ' is-active' : ''} ${styles.optionToggle}`}
                                 >
                                     {t('preview.specialized.physics')}: {physicsEnabled ? 'ON' : 'OFF'}
                                 </button>
 
                                 <button
                                     onClick={() => setLoop(!loop)}
-                                    className={`vw-media-btn vw-media-btn--framed${loop ? ' is-active' : ''}`}
-                                    style={{ padding: 'var(--space-2) var(--space-5)', fontSize: 'var(--text-2)' }}
+                                    className={`vw-media-btn vw-media-btn--framed${loop ? ' is-active' : ''} ${styles.optionToggle}`}
                                 >
                                     {t('preview.specialized.loop')}: {loop ? 'ON' : 'OFF'}
                                 </button>

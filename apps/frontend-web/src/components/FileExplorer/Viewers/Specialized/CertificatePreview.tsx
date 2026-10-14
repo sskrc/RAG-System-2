@@ -4,6 +4,7 @@ import { KeyRound, ShieldCheck, ShieldX } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
+import styles from './CertificatePreview.module.css';
 
 // X.509 certificate / CSR viewer (.pem .crt .cer .der .csr) built on pkijs.
 // PEM files may contain multiple blocks; each block is decoded separately.
@@ -239,7 +240,7 @@ const CertificatePreview: React.FC<CertificatePreviewProps> = ({ fileUuid, filen
     const infoRow = (label: string, content: React.ReactNode) => content ? (
         <>
             <span className="vw-kv-key">{label}</span>
-            <span className="vw-kv-value" style={{ fontFamily: 'var(--font-mono)' }}>{content}</span>
+            <span className={`vw-kv-value ${styles.fieldValue}`}>{content}</span>
         </>
     ) : null;
 
@@ -249,15 +250,15 @@ const CertificatePreview: React.FC<CertificatePreviewProps> = ({ fileUuid, filen
            semantic tokens throughout. `.vw-ground` gives the canvas and the base
            ink that were inline here, and `.vw-scroll` skins the scrollbar of
            what is also the viewer's own scroll container. */
-        <div className="vw-ground vw-scroll" style={{ height: '100%', overflowY: 'auto' }}>
-            <div style={{ maxWidth: '760px', margin: '0 auto', padding: compact ? 'var(--space-5)' : 'var(--space-8)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+        <div className={`vw-ground vw-scroll ${styles.scrollArea}`}>
+            <div className={styles.certificateStack} style={{ padding: compact ? 'var(--space-5)' : 'var(--space-8)' }}>
                 {items.map((item, index) => {
                     const expired = item.notAfter ? item.notAfter < now : false;
                     const notYetValid = item.notBefore ? item.notBefore > now : false;
                     const valid = item.kind === 'certificate' ? !expired && !notYetValid : null;
                     return (
                         <div key={index} className="vw-card">
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginBottom: 'var(--space-5)' }}>
+                            <div className={styles.cardHeader}>
                                 {/* The mark is a verdict the app is reporting, so
                                     it takes the chrome status trio and not the
                                     --on-media-* one: nothing in this viewer sits
@@ -267,21 +268,21 @@ const CertificatePreview: React.FC<CertificatePreviewProps> = ({ fileUuid, filen
                                     --success, because "present but unread" is
                                     what the amber key glyph already said. */}
                                 {item.kind === 'other'
-                                    ? <KeyRound size={20} style={{ color: 'var(--warning)' }} />
+                                    ? <KeyRound size={20} className={styles.undecodedIcon} />
                                     : valid === false
-                                        ? <ShieldX size={20} style={{ color: 'var(--danger)' }} />
-                                        : <ShieldCheck size={20} style={{ color: 'var(--success)' }} />}
-                                <span style={{ fontWeight: 'var(--weight-semibold)' }}>{item.label}</span>
+                                        ? <ShieldX size={20} className={styles.invalidIcon} />
+                                        : <ShieldCheck size={20} className={styles.validIcon} />}
+                                <span className={styles.itemLabel}>{item.label}</span>
                                 {item.isCa && (
                                     /* CA is a capability, not a verdict, so it
                                        keeps its violet by way of the nearest role
                                        to the #a78bfa it was - --accent-secondary -
                                        rather than joining the trio above and
                                        reading as a third status. */
-                                    <span style={{ fontSize: 'var(--text-2)', color: 'var(--accent-secondary)', border: '1px solid var(--accent-secondary)', borderRadius: 'var(--radius-2)', padding: '0 var(--space-4)' }}>CA</span>
+                                    <span className={styles.caBadge}>CA</span>
                                 )}
                                 {valid === false && (
-                                    <span style={{ fontSize: 'var(--text-2)', color: 'var(--danger)', border: '1px solid var(--danger)', borderRadius: 'var(--radius-2)', padding: '0 var(--space-4)' }}>
+                                    <span className={styles.validityBadge}>
                                         {expired ? t('preview.certificate.expired') : t('preview.certificate.notYetValid')}
                                     </span>
                                 )}
@@ -292,7 +293,7 @@ const CertificatePreview: React.FC<CertificatePreviewProps> = ({ fileUuid, filen
                                    the certificates of a chain stacked below each
                                    other; `.vw-kv` shrinks to fit by default,
                                    which is right for a lone card and wrong here. */
-                                <div className="vw-kv" style={{ '--kv-key': '130px' }}>
+                                <div className={`vw-kv ${styles.fieldGrid}`}>
                                     {infoRow(t('preview.certificate.subject'), item.subject.join(', '))}
                                     {infoRow(t('preview.certificate.issuer'), item.issuer.join(', '))}
                                     {infoRow(t('preview.certificate.serial'), item.serialNumber)}

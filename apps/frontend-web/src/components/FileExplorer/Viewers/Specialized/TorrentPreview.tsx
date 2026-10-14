@@ -22,6 +22,7 @@ import { apiFetch } from '../../../../lib/api';
 import { useExternalService } from '../../../../config';
 import ExternalServiceUnavailable from '../../../common/ExternalServiceUnavailable';
 import { summarizeTorrent, type TorrentSummary } from './torrentSummary';
+import styles from './TorrentPreview.module.css';
 
 // What the preview uses of the prebuilt browser bundle, which has no declarations.
 interface TorrentHandle {
@@ -224,18 +225,18 @@ const TorrentPreview: React.FC<TorrentPreviewProps> = ({ fileUuid, shareToken })
         // canvas and follows the theme. `.vw-ground` rather than `.vw-shell`:
         // this element is both the ground and its own scroll container, which
         // the shell's `overflow: hidden` would break.
-        <div className="vw-ground vw-scroll" style={{ width: '100%', height: '100%', overflowY: 'auto', padding: 'var(--space-10)' }}>
-            <div style={{ maxWidth: '900px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 'var(--space-9)' }}>
+        <div className={`vw-ground vw-scroll ${styles.dashboard}`}>
+            <div className={styles.cardColumn}>
                 {/* Header Card */}
-                <div className="glass" style={{ padding: 'var(--space-9)', borderRadius: 'var(--radius-5)', position: 'relative', overflow: 'hidden' }}>
-                    <div style={{ position: 'absolute', top: 0, right: 0, padding: 'var(--space-8)', opacity: 0.1 }}>
+                <div className={`glass ${styles.headerCard}`}>
+                    <div className={styles.headerWatermark}>
                         <MagnetIcon size={80} />
                     </div>
 
-                    <h2 style={{ fontSize: 'var(--text-7)', fontWeight: 'var(--weight-bold)', marginBottom: 'var(--space-4)' }}>{metadata.name}</h2>
-                    <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)', marginBottom: 'var(--space-8)', fontFamily: 'monospace' }}>HASH: {metadata.infoHash}</p>
+                    <h2 className={styles.torrentName}>{metadata.name}</h2>
+                    <p className={styles.infoHash}>HASH: {metadata.infoHash}</p>
 
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 'var(--space-6)' }}>
+                    <div className={styles.statsGrid}>
                         <StatItem icon={<Files size={16} />} label={t('torrent.totalSize')} value={formatSize(metadata.length)} />
                         <StatItem icon={<Server size={16} />} label={t('torrent.peers')} value={status.numPeers.toString()} />
                         <StatItem icon={<Activity size={16} />} label={t('torrent.downloaded')} value={formatSize(status.downloaded)} />
@@ -244,55 +245,54 @@ const TorrentPreview: React.FC<TorrentPreviewProps> = ({ fileUuid, shareToken })
                 </div>
 
                 {/* Progress Card */}
-                <div className="glass" style={{ padding: 'var(--space-9)', borderRadius: 'var(--radius-5)' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-6)' }}>
-                        <span style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)' }}>
+                <div className={`glass ${styles.progressCard}`}>
+                    <div className={styles.progressHeader}>
+                        <span className={styles.progressStatus}>
                             {status.progress === 1 ? t('torrent.completed') : (isDownloading ? t('torrent.downloading') : t('torrent.ready'))}
                         </span>
-                        <span style={{ fontSize: 'var(--text-6)', fontWeight: 'var(--weight-bold)', color: 'var(--accent-primary)' }}>{(status.progress * 100).toFixed(1)}%</span>
+                        <span className={styles.progressPercent}>{(status.progress * 100).toFixed(1)}%</span>
                     </div>
 
-                    <div style={{ height: '12px', background: 'var(--border-hairline)', borderRadius: 'var(--radius-1)', overflow: 'hidden', marginBottom: 'var(--space-9)' }}>
+                    <div className={styles.progressTrack}>
                         {/* The accent pair, which is what the two indigo /
                             violet literals here were: this bar reports the
                             app's own progress, not anything the file says. */}
                         <motion.div
                             initial={{ width: 0 }}
                             animate={{ width: `${status.progress * 100}%` }}
-                            style={{ height: '100%', background: 'linear-gradient(90deg, var(--accent-primary), var(--accent-secondary))', borderRadius: 'var(--radius-1)' }}
+                            className={styles.progressFill}
                         />
                     </div>
 
                     {/* Where pressing start connects to: the file names it. Until then
                         nothing has left the page (SD-81). */}
                     {!torrent && (service.available ? (
-                        <div style={{ marginBottom: 'var(--space-6)', fontSize: 'var(--text-2)', color: 'var(--text-muted)', lineHeight: 'var(--leading-normal)' }}>
-                            <div style={{ fontWeight: 'var(--weight-semibold)' }}>{t('torrent.trackers')}</div>
-                            <div style={{ fontFamily: 'monospace', wordBreak: 'break-all' }}>
+                        <div className={styles.trackerInfo}>
+                            <div className={styles.trackerLabel}>{t('torrent.trackers')}</div>
+                            <div className={styles.trackerHosts}>
                                 {metadata.announce.length ? metadata.announce.slice(0, 8).map(trackerHost).join(', ') + (metadata.announce.length > 8 ? ` (+${metadata.announce.length - 8})` : '') : t('torrent.noTrackers')}
                             </div>
                             <div>{t('torrent.trackersNote')}</div>
                         </div>
                     ) : (
-                        <div style={{ marginBottom: 'var(--space-6)' }}>
+                        <div className={styles.serviceNotice}>
                             <ExternalServiceUnavailable service="torrent" state={service} compact />
                         </div>
                     ))}
 
-                    <div style={{ display: 'flex', gap: 'var(--space-6)' }}>
+                    <div className={styles.actions}>
                         <button
                             onClick={toggleDownload}
                             disabled={status.progress === 1 || (!service.available && !torrent)}
-                            className={isDownloading ? "ui-secondary-action" : "ui-primary-action"}
-                            style={{ flex: 1, padding: 'var(--space-6)', borderRadius: 'var(--radius-3)', fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)' }}
+                            className={`${isDownloading ? "ui-secondary-action" : "ui-primary-action"} ${styles.toggleButton}`}
                         >
                             {status.progress === 1 ? (
-                                <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-4)' }}><CheckCircle2 size={20} /> {t('torrent.completed')}</span>
+                                <span className={styles.buttonLabel}><CheckCircle2 size={20} /> {t('torrent.completed')}</span>
                             ) : (
                                 isDownloading ? (
-                                    <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-4)' }}><Pause size={20} /> {t('torrent.pause')}</span>
+                                    <span className={styles.buttonLabel}><Pause size={20} /> {t('torrent.pause')}</span>
                                 ) : (
-                                    <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-4)' }}><Play size={20} /> {t('torrent.start')}</span>
+                                    <span className={styles.buttonLabel}><Play size={20} /> {t('torrent.start')}</span>
                                 )
                             )}
                         </button>
@@ -300,21 +300,20 @@ const TorrentPreview: React.FC<TorrentPreviewProps> = ({ fileUuid, shareToken })
                         {status.progress === 1 && (
                             <button
                                 onClick={handleSaveAll}
-                                className="ui-primary-action"
-                                style={{ flex: 1, padding: 'var(--space-6)', borderRadius: 'var(--radius-3)', fontSize: 'var(--text-4)' }}
+                                className={`ui-primary-action ${styles.saveAllButton}`}
                             >
-                                <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-4)' }}><Download size={20} /> {t('torrent.downloadToPC')}</span>
+                                <span className={styles.buttonLabel}><Download size={20} /> {t('torrent.downloadToPC')}</span>
                             </button>
                         )}
                     </div>
                 </div>
 
                 {/* File List */}
-                <div className="glass" style={{ padding: 'var(--space-9)', borderRadius: 'var(--radius-5)' }}>
-                    <h3 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-7)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
+                <div className={`glass ${styles.fileListCard}`}>
+                    <h3 className={styles.fileListTitle}>
                         <Files size={20} /> {t('torrent.files')}
                     </h3>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1)', background: 'var(--border-hairline)', borderRadius: 'var(--radius-3)', overflow: 'hidden' }}>
+                    <div className={styles.fileList}>
                         {metadata.files.map((f, i) => (
                             /* `--viewer-bar`, not `--viewer-canvas`: these rows
                                were LIGHTER than the card behind them, and the
@@ -325,13 +324,13 @@ const TorrentPreview: React.FC<TorrentPreviewProps> = ({ fileUuid, shareToken })
                                into a well. `--viewer-bar` is the token for one
                                step up off the canvas, which is the relationship
                                this list was drawn with. */
-                            <div key={i} style={{ padding: 'var(--space-6) var(--space-7)', background: 'var(--viewer-bar)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)' }}>
-                                    <Files size={16} style={{ color: 'var(--text-muted)' }} />
-                                    <span style={{ fontSize: 'var(--text-3)' }}>{f.name}</span>
+                            <div key={i} className={styles.fileRow}>
+                                <div className={styles.fileInfo}>
+                                    <Files size={16} className={styles.fileIcon} />
+                                    <span className={styles.fileName}>{f.name}</span>
                                 </div>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-7)' }}>
-                                    <span style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>{formatSize(f.length)}</span>
+                                <div className={styles.fileActions}>
+                                    <span className={styles.fileSize}>{formatSize(f.length)}</span>
                                     {status.progress === 1 && (
                                         <button
                                             onClick={() => { const live = torrent?.files[i]; if (live) handleSaveFile(live); }}
@@ -352,11 +351,11 @@ const TorrentPreview: React.FC<TorrentPreviewProps> = ({ fileUuid, shareToken })
 };
 
 const StatItem: React.FC<{ icon: React.ReactNode, label: string, value: string }> = ({ icon, label, value }) => (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>
+    <div className={styles.statItem}>
+        <div className={styles.statLabel}>
             {icon} {label}
         </div>
-        <div style={{ fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)' }}>{value}</div>
+        <div className={styles.statValue}>{value}</div>
     </div>
 );
 

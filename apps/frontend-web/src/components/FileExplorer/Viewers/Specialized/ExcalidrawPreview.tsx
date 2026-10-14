@@ -6,6 +6,7 @@ import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import { sanitizeExcalidrawScene, type ExcalidrawScene } from './excalidrawScene';
+import styles from './ExcalidrawPreview.module.css';
 
 // Read-only viewer for .excalidraw scene files, rendered with the official
 // component. Fonts are vendored under public/libs/excalidraw/ so nothing is
@@ -73,7 +74,7 @@ const ExcalidrawPreview: React.FC<ExcalidrawPreviewProps> = ({ fileUuid, filenam
     }
 
     return (
-        <div style={{ width: '100%', height: '100%' }} title={filename}>
+        <div className={styles.canvasFrame} title={filename}>
             <Excalidraw
                 initialData={{
                     elements: (scene.elements || []) as never[],

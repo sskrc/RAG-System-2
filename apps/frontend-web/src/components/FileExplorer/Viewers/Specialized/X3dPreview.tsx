@@ -6,6 +6,7 @@ import { createAssetResolver, isResolvedAssetUrl } from '../Common/siblings';
 import { apiFetch, apiFetchOptional } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import { STAGE } from '../Common/viewerPalette';
+import styles from './X3dPreview.module.css';
 
 interface X3dPreviewProps {
     fileUuid: string;
@@ -146,7 +147,7 @@ const X3dPreview: React.FC<X3dPreviewProps> = ({ fileUuid, compact = false, shar
         // render. `.vw-shell` supplies only the "fill the slot" box that
         // `.vw-stage` does not carry on its own.
         <div className="vw-shell vw-stage">
-            <div ref={hostRef} style={{ width: '100%', height: '100%' }} />
+            <div ref={hostRef} className={styles.sceneHost} />
             {renderError && <StatusPane tone="error" overlay onMedia>{renderError}</StatusPane>}
             {!compact && (
                 <div className="vw-plate vw-plate--bottom-left vw-hint">

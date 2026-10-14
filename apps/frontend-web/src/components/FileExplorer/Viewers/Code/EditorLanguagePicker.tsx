@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Check } from 'lucide-react';
 import { ShortcutModalScope } from '../../../../shortcuts';
 import type { MonacoApi } from './editorShortcuts';
+import styles from './EditorLanguagePicker.module.css';
 
 // Monaco's own language metadata type is not reachable through the type
 // re-exports available here, so the shape is declared locally.
@@ -94,20 +95,13 @@ const EditorLanguagePicker: React.FC<EditorLanguagePickerProps> = ({
                 aria-modal="true"
                 aria-label={t('editorShortcuts.languagePickerTitle')}
                 onKeyDown={handleKeyDown}
-                style={{
-                    position: 'fixed', inset: 0, zIndex: 'var(--z-overlay)', display: 'flex',
-                    alignItems: 'flex-start', justifyContent: 'center', padding: '12vh var(--space-6) var(--space-6)', pointerEvents: 'none',
-                }}
+                className={styles.dialogLayer}
             >
                 {/* A command palette is application chrome -- it names Monaco's
                     language modes, not anything in the file -- so it takes the
                     app's dialog shape and follows the theme even while the
                     editor behind it is still pinned dark. */}
-                <div className="modal-sheet" style={{
-                    pointerEvents: 'auto',
-                    width: '100%',
-                    maxWidth: '520px',
-                }}>
+                <div className={`modal-sheet ${styles.paletteSheet}`}>
                     <input
                         autoFocus
                         value={query}
@@ -116,18 +110,9 @@ const EditorLanguagePicker: React.FC<EditorLanguagePickerProps> = ({
                             setActiveIndex(0);
                         }}
                         placeholder={t('editorShortcuts.languagePickerPlaceholder')}
-                        style={{
-                            padding: 'var(--space-5)',
-                            background: 'transparent',
-                            border: 'none',
-                            borderBottom: '1px solid var(--border-color)',
-                            color: 'var(--text-primary)',
-                            fontSize: 'var(--text-3)',
-                            // no-outline: autoFocus filter inside an open menu; the menu itself is the focus context
-                            outline: 'none',
-                        }}
+                        className={styles.filterInput}
                     />
-                    <ul ref={listRef} style={{ margin: 0, padding: 'var(--space-3)', listStyle: 'none', maxHeight: '46vh', overflowY: 'auto' }}>
+                    <ul ref={listRef} className={styles.languageList}>
                         {matches.map((language, index) => (
                             <li key={language.id}>
                                 <button
@@ -141,31 +126,26 @@ const EditorLanguagePicker: React.FC<EditorLanguagePickerProps> = ({
                                     // wash because the pointer entering a row also makes
                                     // it the active one -- two different tints here would
                                     // read as two different kinds of selection.
-                                    className="ui-state-row"
+                                    className={`ui-state-row ${styles.languageRow}`}
                                     style={{
-                                        display: 'flex', alignItems: 'center', gap: 'var(--space-4)', width: '100%',
-                                        padding: 'var(--space-3) var(--space-4)', borderRadius: 'var(--radius-2)', cursor: 'pointer', textAlign: 'left',
-                                        border: 'none',
                                         '--row-base': index === activeIndex ? 'var(--accent-soft)' : 'transparent',
-                                        '--row-hover': 'var(--accent-soft)',
                                         color: index === activeIndex ? 'var(--accent-on-soft)' : 'var(--text-primary)',
-                                        fontSize: 'var(--text-3)',
                                     }}
                                 >
-                                    <span style={{ width: '14px', flex: '0 0 auto' }}>
+                                    <span className={styles.currentMark}>
                                         {language.id === currentLanguage && <Check size={14} color="var(--success)" />}
                                     </span>
-                                    <span className="ui-text-ellipsis" style={{ flex: 1, minWidth: 0 }}>
+                                    <span className={`ui-text-ellipsis ${styles.languageLabel}`}>
                                         {language.label}
                                     </span>
-                                    <span style={{ color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', fontSize: 'var(--text-2)', whiteSpace: 'nowrap' }}>
+                                    <span className={styles.languageExtensions}>
                                         {language.extensions}
                                     </span>
                                 </button>
                             </li>
                         ))}
                         {matches.length === 0 && (
-                            <li className="status-pane status-pane--padded" style={{ fontSize: 'var(--text-2)' }}>
+                            <li className={`status-pane status-pane--padded ${styles.emptyNote}`}>
                                 {t('editorShortcuts.languagePickerEmpty')}
                             </li>
                         )}

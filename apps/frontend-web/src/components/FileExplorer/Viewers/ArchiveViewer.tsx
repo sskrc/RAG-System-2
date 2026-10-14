@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Folder, File as FileIconLucide, ChevronRight, CornerLeftUp, Lock } from 'lucide-react';
 import { formatSize } from '../../../utils/fileUtils';
 import StatusPane from '../../common/StatusPane';
+import styles from './ArchiveViewer.module.css';
 
 export interface ArchiveEntry {
     name: string;
@@ -108,20 +109,20 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries }) => {
            flex column, and the 1000px column inside centres itself with
            `margin: 0 auto`, which in a flex container stops it stretching and
            leaves the table hugging its widest filename. */
-        <div className="vw-ground vw-scroll" style={{ width: '100%', height: '100%', overflowY: 'auto', padding: 'var(--space-9)', borderRadius: 'var(--radius-3)' }}>
-            <div style={{ paddingBottom: 'var(--space-10)', maxWidth: '1000px', margin: '0 auto' }}>
-                <div style={{ display: 'flex', alignItems: 'center', marginBottom: 'var(--space-8)', gap: 'var(--space-4)' }}>
-                    <h2 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', margin: 0 }}>{t('preview.archive.title')}</h2>
-                    <span style={{ color: 'var(--text-muted)' }}>|</span>
+        <div className={`vw-ground vw-scroll ${styles.viewer}`}>
+            <div className={styles.listingColumn}>
+                <div className={styles.header}>
+                    <h2 className={styles.title}>{t('preview.archive.title')}</h2>
+                    <span className={styles.titleDivider}>|</span>
                     
                     {/* Breadcrumbs */}
-                    <div style={{ display: 'flex', alignItems: 'center', fontSize: 'var(--text-3)', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
+                    <div className={styles.breadcrumbs}>
                         <button 
                             onClick={() => handleNavigateToBreadcrumb(-1)}
-                            className={`ui-state-row${breadcrumbs.length === 0 ? ' is-inert' : ''}`}
-                            style={{ 
-                                border: 'none', color: breadcrumbs.length === 0 ? 'var(--text-primary)' : 'var(--accent-primary)', 
-                                cursor: breadcrumbs.length === 0 ? 'default' : 'pointer', padding: 'var(--space-2) var(--space-4)', borderRadius: 'var(--radius-1)',
+                            className={`ui-state-row${breadcrumbs.length === 0 ? ' is-inert' : ''} ${styles.crumbButton}`}
+                            style={{
+                                color: breadcrumbs.length === 0 ? 'var(--text-primary)' : 'var(--accent-primary)',
+                                cursor: breadcrumbs.length === 0 ? 'default' : 'pointer',
                                 fontWeight: breadcrumbs.length === 0 ? 'var(--weight-semibold)' : 'var(--weight-normal)',
                             }}
                         >
@@ -135,10 +136,10 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries }) => {
                                     <ChevronRight size={16} color="var(--text-muted)" />
                                     <button 
                                         onClick={() => !isLast && handleNavigateToBreadcrumb(idx)}
-                                        className={`ui-state-row${isLast ? ' is-inert' : ''}`}
-                                        style={{ 
-                                            border: 'none', color: isLast ? 'var(--text-primary)' : 'var(--accent-primary)', 
-                                            cursor: isLast ? 'default' : 'pointer', padding: 'var(--space-2) var(--space-4)', borderRadius: 'var(--radius-1)',
+                                        className={`ui-state-row${isLast ? ' is-inert' : ''} ${styles.crumbButton}`}
+                                        style={{
+                                            color: isLast ? 'var(--text-primary)' : 'var(--accent-primary)',
+                                            cursor: isLast ? 'default' : 'pointer',
                                             fontWeight: isLast ? 'var(--weight-semibold)' : 'var(--weight-normal)',
                                         }}
                                     >
@@ -150,63 +151,60 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries }) => {
                     </div>
                 </div>
 
-                <div style={{ background: 'var(--surface-color)', borderRadius: 'var(--radius-3)', overflow: 'hidden', border: '1px solid var(--border-color)' }}>
+                <div className={styles.listingCard}>
                     {entries.length === 0 ? (
                         <StatusPane tone="info" filled={false} padded>{t('preview.archive.emptyArchive')}</StatusPane>
                     ) : (
-                        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 'var(--text-3)' }}>
+                        <table className={styles.entryTable}>
                             <thead>
-                                <tr style={{ background: 'var(--bar-sunken)', color: 'var(--text-muted)' }}>
-                                    <th style={{ padding: 'var(--space-5) var(--space-6)', fontWeight: 'var(--weight-medium)' }}>{t('preview.archive.name')}</th>
-                                    <th style={{ padding: 'var(--space-5) var(--space-6)', fontWeight: 'var(--weight-medium)', textAlign: 'right' }}>{t('preview.archive.size')}</th>
-                                    <th style={{ padding: 'var(--space-5) var(--space-6)', fontWeight: 'var(--weight-medium)', textAlign: 'right' }}>{t('preview.archive.modified')}</th>
+                                <tr className={styles.headRow}>
+                                    <th className={styles.nameHeader}>{t('preview.archive.name')}</th>
+                                    <th className={styles.numericHeader}>{t('preview.archive.size')}</th>
+                                    <th className={styles.numericHeader}>{t('preview.archive.modified')}</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 {currentPath !== '' && (
                                     <tr
-                                        className="ui-hover-soft" 
+                                        className={`ui-hover-soft ${styles.upRow}`} 
                                         onClick={handleNavigateUp}
-                                        style={{ borderTop: '1px solid var(--border-hairline)', color: 'var(--accent-primary)', cursor: 'pointer' }}
                                     >
-                                        <td style={{ padding: 'var(--space-5) var(--space-6)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
+                                        <td className={styles.nameCell}>
                                             <CornerLeftUp size={16} />
                                             ..
                                         </td>
-                                        <td style={{ padding: 'var(--space-5) var(--space-6)', textAlign: 'right' }}>--</td>
-                                        <td style={{ padding: 'var(--space-5) var(--space-6)', textAlign: 'right', color: 'var(--text-muted)' }}>--</td>
+                                        <td className={styles.sizeCell}>--</td>
+                                        <td className={styles.modifiedCell}>--</td>
                                     </tr>
                                 )}
 
                                 {currentEntries.length === 0 && currentPath !== '' && (
                                     <tr>
-                                        <td colSpan={3} style={{ padding: 'var(--space-9)', textAlign: 'center', color: 'var(--text-muted)' }}>{t('preview.archive.emptyFolder')}</td>
+                                        <td colSpan={3} className={styles.emptyFolderCell}>{t('preview.archive.emptyFolder')}</td>
                                     </tr>
                                 )}
 
                                 {currentEntries.map((entry, idx) => (
                                     <tr 
                                         key={idx} 
-                                        className={`ui-state-row${entry.is_dir ? '' : ' is-inert'}`}
+                                        className={`ui-state-row${entry.is_dir ? '' : ' is-inert'} ${styles.entryRow}`}
                                         onClick={() => entry.is_dir && handleNavigate(entry.name)}
-                                        style={{ 
-                                            borderTop: '1px solid var(--border-hairline)', 
+                                        style={{
                                             color: entry.is_dir ? 'var(--accent-primary)' : 'var(--text-primary)',
                                             cursor: entry.is_dir ? 'pointer' : 'default',
-                                            '--row-hover': 'var(--surface-hover)',
                                         }}
                                     >
-                                        <td style={{ padding: 'var(--space-5) var(--space-6)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
+                                        <td className={styles.nameCell}>
                                             {entry.is_dir ? <Folder size={16} /> : <FileIconLucide size={16} />}
                                             {entry.name}
                                             {entry.encrypted && (
-                                                <Lock size={14} aria-label={t('preview.archive.encrypted')} style={{ color: 'var(--text-muted)' }}>
+                                                <Lock size={14} aria-label={t('preview.archive.encrypted')} className={styles.encryptedIcon}>
                                                     <title>{t('preview.archive.encrypted')}</title>
                                                 </Lock>
                                             )}
                                         </td>
-                                        <td style={{ padding: 'var(--space-5) var(--space-6)', textAlign: 'right' }}>{entry.is_dir ? '--' : formatSize(entry.size)}</td>
-                                        <td style={{ padding: 'var(--space-5) var(--space-6)', textAlign: 'right', color: 'var(--text-muted)' }}>{entry.last_modified}</td>
+                                        <td className={styles.sizeCell}>{entry.is_dir ? '--' : formatSize(entry.size)}</td>
+                                        <td className={styles.modifiedCell}>{entry.last_modified}</td>
                                     </tr>
                                 ))}
                             </tbody>

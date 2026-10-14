@@ -3,6 +3,7 @@ import { ExternalLink, Loader2, AlertCircle, FileText } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useFileUrls } from '../Common/ShareContext';
 import { apiFetch } from '../../../../lib/api';
+import styles from './UrlPreview.module.css';
 
 interface UrlPreviewProps {
     fileUuid: string;
@@ -83,48 +84,26 @@ const UrlPreview: React.FC<UrlPreviewProps> = ({ fileUuid, filename, compact = f
         // the sidebar, where whatever surface it was dropped onto has to show
         // through. `.vw-ground` / `.vw-shell` would paint `--viewer-canvas` over
         // it in both modes.
-        <div style={{
-            width: '100%',
-            height: '100%',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: compact ? 'var(--space-4)' : 'var(--space-7)',
-            textAlign: 'center',
-            overflow: 'auto'
+        <div className={styles.urlPane} style={{
+            padding: compact ? 'var(--space-4)' : 'var(--space-7)'
         }}>
             {/* `.glass` already declares this card's surface, border and
                 radius; all three were written out inline on top of it. */}
-            <div className="glass" style={{
-                padding: compact ? 'var(--space-6)' : 'var(--space-9)',
-                maxWidth: '600px',
-                width: '100%'
+            <div className={`glass ${styles.linkCard}`} style={{
+                padding: compact ? 'var(--space-6)' : 'var(--space-9)'
             }}>
-                <div style={{ marginBottom: compact ? 'var(--space-5)' : 'var(--space-8)', color: 'var(--accent-primary)' }}>
-                    <ExternalLink size={compact ? 32 : 64} style={{ margin: '0 auto' }} />
+                <div className={styles.iconArea} style={{ marginBottom: compact ? 'var(--space-5)' : 'var(--space-8)' }}>
+                    <ExternalLink size={compact ? 32 : 64} className={styles.linkIcon} />
                 </div>
 
-                <h3 style={{ fontSize: compact ? 'var(--text-3)' : 'var(--text-5)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-4)', wordBreak: 'break-all' }}>
+                <h3 className={styles.fileTitle} style={{ fontSize: compact ? 'var(--text-3)' : 'var(--text-5)' }}>
                     {filename}
                 </h3>
 
                 {url ? (
                     <>
                         {!compact && (
-                            <p style={{
-                                fontSize: 'var(--text-3)',
-                                color: 'var(--text-muted)',
-                                wordBreak: 'break-all',
-                                marginBottom: 'var(--space-8)',
-                                padding: 'var(--space-5)',
-                                // A well cut into the card, which is what the
-                                // hand-written black wash was in the dark
-                                // theme; in light it was a black smear over a
-                                // white card with light-grey text on it.
-                                background: 'var(--bar-sunken)',
-                                borderRadius: 'var(--radius-2)'
-                            }}>
+                            <p className={styles.urlText}>
                                 {url}
                             </p>
                         )}
@@ -141,11 +120,10 @@ const UrlPreview: React.FC<UrlPreviewProps> = ({ fileUuid, filename, compact = f
                             href={url}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="ui-primary-action"
+                            className={`ui-primary-action ${styles.openLink}`}
                             style={{
                                 padding: compact ? 'var(--space-3) var(--space-5)' : 'var(--space-5) var(--space-8)',
-                                fontSize: compact ? 'var(--text-2)' : 'var(--text-4)',
-                                textDecoration: 'none'
+                                fontSize: compact ? 'var(--text-2)' : 'var(--text-4)'
                             }}
                             onMouseOver={(e) => e.currentTarget.style.transform = 'translateY(-2px)'}
                             onMouseOut={(e) => e.currentTarget.style.transform = 'translateY(0)'}
@@ -155,8 +133,8 @@ const UrlPreview: React.FC<UrlPreviewProps> = ({ fileUuid, filename, compact = f
                         </a>
                     </>
                 ) : (
-                    <div style={{ textAlign: 'left', marginTop: 'var(--space-6)' }}>
-                        <p style={{ fontSize: 'var(--text-3)', color: 'var(--text-muted)', marginBottom: 'var(--space-4)' }}>
+                    <div className={styles.missingUrl}>
+                        <p className={styles.missingUrlNote}>
                             {t('preview.urlNotFound') || 'URLが見つかりませんでした。'}
                         </p>
                     </div>
@@ -164,10 +142,10 @@ const UrlPreview: React.FC<UrlPreviewProps> = ({ fileUuid, filename, compact = f
             </div>
 
             {!compact && rawContent && (
-                <div style={{ marginTop: 'var(--space-8)', textAlign: 'left', width: '100%', maxWidth: '600px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', color: 'var(--text-muted)', marginBottom: 'var(--space-4)' }}>
+                <div className={styles.rawSection}>
+                    <div className={styles.rawHeader}>
                         <FileText size={14} />
-                        <span style={{ fontSize: 'var(--text-2)' }}>{t('preview.rawContent') || 'ファイルの内容'}</span>
+                        <span className={styles.rawLabel}>{t('preview.rawContent') || 'ファイルの内容'}</span>
                     </div>
                     {/* The raw bytes of the .url file: the file speaking, not
                         the app, so it is the shared code listing - `.vw-code`
@@ -181,13 +159,7 @@ const UrlPreview: React.FC<UrlPreviewProps> = ({ fileUuid, filename, compact = f
                         wash stays a sunken tint, matching the URL block above -
                         `--bar-sunken` rather than the hand-written black, which
                         was a smear on a light card. */}
-                    <pre className="vw-code vw-scroll" style={{
-                        background: 'var(--bar-sunken)',
-                        padding: 'var(--space-5)',
-                        borderRadius: 'var(--radius-2)',
-                        overflow: 'auto',
-                        maxHeight: '200px'
-                    }}>
+                    <pre className={`vw-code vw-scroll ${styles.rawContent}`}>
                         {rawContent}
                     </pre>
                 </div>

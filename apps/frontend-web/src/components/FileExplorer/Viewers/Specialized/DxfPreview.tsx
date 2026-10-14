@@ -6,6 +6,7 @@ import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import { STAGE } from '../Common/viewerPalette';
 import { walkDxfEntities } from './dxfWalk';
+import styles from './DxfPreview.module.css';
 
 // 2D DXF viewer: dxf-parser + a small canvas renderer supporting the common
 // entity types (LINE, LWPOLYLINE, POLYLINE, CIRCLE, ARC, ELLIPSE, SPLINE,
@@ -426,18 +427,16 @@ const DxfPreview: React.FC<DxfPreviewProps> = ({ fileUuid, filename, shareToken,
                 </div>
             )}
             {!compact && (
-                <div className="vw-plate vw-plate--bottom-right" style={{ flexDirection: 'column', padding: 'var(--space-2)' }}>
+                <div className={`vw-plate vw-plate--bottom-right ${styles.zoomControls}`}>
                     <button
                         onClick={() => { const c = canvasRef.current; if (c) { const r = c.getBoundingClientRect(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, 1.3); } }}
-                        className="vw-media-btn"
-                        style={{ width: '32px', height: '32px' }}
+                        className={`vw-media-btn ${styles.zoomButton}`}
                     >
                         <Plus size={16} />
                     </button>
                     <button
                         onClick={() => { const c = canvasRef.current; if (c) { const r = c.getBoundingClientRect(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, 1 / 1.3); } }}
-                        className="vw-media-btn"
-                        style={{ width: '32px', height: '32px' }}
+                        className={`vw-media-btn ${styles.zoomButton}`}
                     >
                         <Minus size={16} />
                     </button>
@@ -449,7 +448,7 @@ const DxfPreview: React.FC<DxfPreviewProps> = ({ fileUuid, filename, shareToken,
                 onPointerMove={handlePointerMove}
                 onPointerUp={handlePointerUp}
                 onPointerCancel={handlePointerUp}
-                style={{ width: '100%', height: '100%', touchAction: 'none' }}
+                className={styles.drawingCanvas}
             />
         </div>
     );

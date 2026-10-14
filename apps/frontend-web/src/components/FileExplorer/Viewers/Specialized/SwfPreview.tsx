@@ -4,6 +4,7 @@ import { AlertCircle, Loader2 } from 'lucide-react';
 import { apiFetch } from '../../../../lib/api';
 import { useFileUrls } from '../Common/ShareContext';
 import { STAGE } from '../Common/viewerPalette';
+import styles from './SwfPreview.module.css';
 
 // Flash player via Ruffle (WebAssembly), in a sandboxed frame of its own
 // (public/swf-frame.html). In the app's document a movie's requests went out
@@ -83,7 +84,7 @@ const SwfStage: React.FC<{ url: string; filename: string }> = ({ url, filename }
         // for - a Flash frame is judged against a constant, not against the
         // chrome of the week. Only the width and height stay inline: `.vw-stage`
         // is written to be a flex item and carries no size of its own.
-        <div className="vw-stage" style={{ width: '100%', height: '100%' }}>
+        <div className={`vw-stage ${styles.stage}`}>
             {/* Both states use `.status-pane` directly rather than <StatusPane>
                 because they need the z-index: the frame comes later in tree
                 order and would otherwise paint over a sibling overlay that
@@ -92,13 +93,13 @@ const SwfStage: React.FC<{ url: string; filename: string }> = ({ url, filename }
                 dark-on-dark once the theme is light, and the stage is empty in
                 both states anyway. */}
             {loading && !error && (
-                <div className="status-pane status-pane--on-media status-pane--overlay" style={{ zIndex: 1 }}>
+                <div className={`status-pane status-pane--on-media status-pane--overlay ${styles.loadingPane}`}>
                     <Loader2 size={24} className="animate-spin" />
                     <span>{t('preview.loadingPreview')}</span>
                 </div>
             )}
             {error && (
-                <div className="status-pane status-pane--on-media status-pane--overlay status-pane--stacked status-pane--padded status-pane--error" style={{ zIndex: 1 }}>
+                <div className={`status-pane status-pane--on-media status-pane--overlay status-pane--stacked status-pane--padded status-pane--error ${styles.errorPane}`}>
                     <AlertCircle size={32} />
                     <span>{error}</span>
                 </div>
@@ -110,7 +111,8 @@ const SwfStage: React.FC<{ url: string; filename: string }> = ({ url, filename }
                 title={filename}
                 sandbox="allow-scripts"
                 src="/swf-frame.html"
-                style={{ width: '100%', height: '100%', border: 'none', display: 'block', background: STAGE.ground }}
+                className={styles.playerFrame}
+                style={{ background: STAGE.ground }}
             />
         </div>
     );

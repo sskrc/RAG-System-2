@@ -1,0 +1,69 @@
+.viewer {
+  text-align: left;
+}
+
+.previewScroll {
+  flex: 1;
+  overflow: auto;
+  padding: var(--space-8);
+}
+
+.hexDump {
+  min-width: 720px;
+}
+
+.hexRows {
+  position: relative;
+}
+
+.hexRow {
+  position: absolute;
+  left: 0;
+  display: flex;
+  gap: var(--space-8);
+  white-space: pre;
+}
+
+.hexLoadedRange {
+  margin-top: var(--space-4);
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.hexLoadingMore {
+  margin-top: var(--space-5);
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  color: var(--text-muted);
+}
+
+.disasmListing {
+  line-height: var(--leading-normal);
+  text-align: left;
+}
+
+.disasmText {
+  white-space: pre-wrap;
+  text-align: left;
+}
+
+.disasmLoadedRange {
+  margin-top: var(--space-6);
+  color: var(--text-muted);
+  font-style: italic;
+  text-align: center;
+}
+
+.disasmLimitNotice {
+  margin-top: var(--space-8);
+  padding: var(--space-6);
+  border-top: 1px solid var(--border-color);
+  text-align: center;
+}
+
+.disasmLimitMessage {
+  color: var(--text-muted);
+  margin-bottom: var(--space-6);
+  font-style: italic;
+}

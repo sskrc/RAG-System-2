@@ -1,0 +1,69 @@
+.notXschemBar {
+  color: var(--warning);
+}
+
+.rawSource {
+  flex: 1;
+  margin: 0;
+  padding: var(--space-5) var(--space-6);
+  overflow: auto;
+  line-height: var(--leading-normal);
+  white-space: pre;
+}
+
+.mainArea {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  position: relative;
+}
+
+.schematicCanvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: grab;
+  touch-action: none;
+}
+
+.statsPlate {
+  pointer-events: none;
+}
+
+.zoomPlate {
+  position: absolute;
+  bottom: 40px;
+  right: 12px;
+  flex-direction: column;
+  padding: var(--space-2);
+}
+
+.zoomButton {
+  width: 30px;
+  height: 30px;
+}
+
+.labelsCheckbox {
+  accent-color: var(--accent-primary);
+}
+
+.sectionSpacer {
+  flex: 1;
+}
+
+.instanceRow {
+  cursor: default;
+}
+
+.symbolName {
+  color: var(--text-muted);
+}
+
+.netRow {
+  cursor: default;
+}
+
+.missingList {
+  color: var(--warning);
+  margin-top: var(--space-2);
+}

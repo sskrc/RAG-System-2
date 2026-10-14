@@ -58,7 +58,7 @@
 | 5 | 写真 (`Photos/`) | 16 ファイル | ✅ 2026-10-13 |
 | 6 | チャット (`AIChat/`) | 5 ファイル | ✅ 2026-10-13 |
 | 7 | エクスプローラ本体 (`FileExplorer/` のビューア以外: `Sidebar/`・`Modals/`・`Components/`・`MediaInfoSheet`・`FullPreviewOverlay` など) | 29 ファイル | ✅ 2026-10-13 |
-| 8 | ビューア (`FileExplorer/Viewers/`) | 約 70 ファイル | |
+| 8 | ビューア (`FileExplorer/Viewers/`) | 94 ファイル | ✅ 2026-10-14 |
 | 9 | 残り (`common/`・`shortcuts/`・共有ページ・アプリの枠など) | 10 ファイル | ✅ 2026-10-14 |
 | 10 | 文字列 2 つの三項 (477) を状態のクラスに | 約 100 ファイル | |
 | 11 | 道具が扱わないもの: 部品への `style` (17)、展開のある要素 (5)、`style={x}` (116)、`motion.*` の残り、重なりで残した宣言 (58) | 手作業 | |
@@ -176,6 +176,26 @@
   - プレビューのメディア情報・OCR
   - スマホの複数選択・並べ替え・詳細・スワイプ・ドラッグ
 - 撮影の台本を作る途中で、`Sidebar/SidebarPreview.tsx` がどこからも読まれていないことを確かめた (前から分かっていたこと)。サイドバーの外の `PublishSection` も、公開のモーダルからしか描かれない。
+
+### 段 8. ビューア
+
+**✅ 2026-10-14**。
+
+- `FileExplorer/Viewers/` の 94 ファイルを移した。1,341 要素・4,100 宣言を 1,234 クラスにした。名前の例: `pianoKey`・`transportBar`・`residueLine`・`stabilityLegend`・`boardStage`・`viewerStage`。3D の 3 つのビューアは、同じ部分に同じ名前 (`viewerStage`・`sceneMount`・`resetPlate`) を使っている。
+- 道具は、`className` が文字列の表を引く形 (`className={lineClass[kind]}`、`Record<…, string>` の定数) も足し込めるようにした。
+- PcapPreview で、`off-scale:` の注記が `style` の 1 行上にあって CSS に運ばれていなかった 1 か所を、手で宣言の上に移した。
+- `verify.cjs` の差は 0 だった。`pnpm test`・`tsc`・`eslint` も通った。
+- 実画面は、ビューアの見本ファイルを作って開く 148 画面で比べた。どれも 2 テーマで差は 0 だった。
+  - A 組 29 画面 (`snap/mocks/viewers-a.mjs`): MIDI・音声・トラッカー・VOCALOID・動画・字幕パネル・PSD/XCF・各種画像形式・エミュレータの枠
+  - B 組 50 画面 (`viewers-b.mjs`): 書庫・テキストの表示の各ペイン・エディタの部品・SQLite・バイナリ・HAR・ノートブック・Parquet・plist・メール・予定と連絡先・証明書・電子書籍・プレイリスト・Torrent・gzip・フォント・PDF・DjVu・Office の枠
+  - C 組 69 画面 (`viewers-c.mjs`): Vensim・配列・地図・pcap・FITS・NIfTI・GDS・分子・Touchstone・KiCad/EAGLE・xschem・エディタに載る各種のビュー・V86・MMD・漫画・VCD・Gerber・EDF・3D と CAD
+  - 撮影の揺れで差が出た漫画ビューアの 1 枚は、ホバーの位置によるものだった。撮り直すと 4 回とも差は 0 だった。
+- iframe・shadow DOM の中 (PDF の中身、EPUB の章、メールの本文など) は撮れない。外側の枠だけを比べた。
+- 撮影の台本を作る途中で、移行とは別の不具合が 3 つ分かった。
+  - MpegtsPlayer は、worker に相対 URL を渡していて、.flv/.m2ts/.mts が必ず失敗する
+  - PlaylistPreview の手元の HLS は、blob の目録の中のルート相対 URL を hls.js が解決できず、再生できない
+  - VideoPlayer は、源の URL があとから解決されると再生時間を 0 に戻し、「0:00」のまま残ることがある
+  - あわせて、`Sidebar/SidebarPreview.tsx` がどこからも読まれていないことと、`.csv` が Office のビューアで開くことも確かめた
 
 ### 段 9. 残り (共有ページ・アプリの枠・共通の部品)
 

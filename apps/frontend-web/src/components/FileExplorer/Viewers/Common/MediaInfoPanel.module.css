@@ -1,0 +1,33 @@
+.infoPanel {
+  width: 100%;
+  text-align: left;
+}
+
+.heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--text-primary);
+  font-size: var(--text-3);
+  font-weight: var(--weight-semibold);
+  margin-bottom: var(--space-4);
+}
+
+.fileSize {
+  color: var(--text-muted);
+  font-weight: var(--weight-normal);
+}
+
+.trackList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.trackType {
+  color: var(--accent-primary);
+}
+
+.trackFields {
+  --kv-key: 110px;
+}

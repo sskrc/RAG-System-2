@@ -1,0 +1,32 @@
+.diffListing {
+  height: 100%;
+  overflow: auto;
+  background: var(--viewer-canvas);
+}
+
+.diffLine {
+  display: grid;
+  grid-template-columns: 34px 1fr;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.lineMarker {
+  text-align: center;
+  /* The marker gutter is the viewer's own furniture, */
+  /* not part of the patch: it repeats the +/-/@ the */
+  /* line already starts with so the text column can */
+  /* be read straight. So it takes a chrome text token */
+  /* instead of the line's diff ink, and stays legible */
+  /* on all four washes in both themes. */
+  color: var(--text-secondary);
+  border-right: 1px solid var(--border-hairline);
+  user-select: none;
+  padding: var(--space-1) 0;
+}
+
+.lineText {
+  margin: 0;
+  padding: var(--space-1) var(--space-4);
+  white-space: pre-wrap;
+  word-break: break-word;
+}

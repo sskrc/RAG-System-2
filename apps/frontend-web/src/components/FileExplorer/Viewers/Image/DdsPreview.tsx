@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useFileUrls } from '../Common/ShareContext';
+import styles from './DdsPreview.module.css';
 
 interface DdsPreviewProps {
     fileUuid: string;
@@ -17,7 +18,7 @@ const DdsPreview: React.FC<DdsPreviewProps> = ({ fileUuid, filename, storageMode
 
     if (isPhysicalStorage) {
         return (
-            <div className="status-pane status-pane--filled" style={{ minHeight: 220, fontSize: 'var(--text-3)' }}>
+            <div className={`status-pane status-pane--filled ${styles.unavailableNote}`}>
                 {t('preview.image.ddsPhysicalUnavailable')}
             </div>
         );
@@ -25,7 +26,7 @@ const DdsPreview: React.FC<DdsPreviewProps> = ({ fileUuid, filename, storageMode
 
     if (failed) {
         return (
-            <div className="status-pane status-pane--filled" style={{ minHeight: 220, fontSize: 'var(--text-3)' }}>
+            <div className={`status-pane status-pane--filled ${styles.unavailableNote}`}>
                 {t('preview.image.ddsUnavailable')}
             </div>
         );
@@ -36,7 +37,7 @@ const DdsPreview: React.FC<DdsPreviewProps> = ({ fileUuid, filename, storageMode
             src={thumbnailUrl(fileUuid)}
             alt={filename || t('preview.image.ddsAlt')}
             onError={() => setFailed(true)}
-            style={{ maxWidth: '100%', maxHeight: '100%', width: '100%', height: '100%', objectFit: 'contain' }}
+            className={styles.ddsImage}
         />
     );
 };

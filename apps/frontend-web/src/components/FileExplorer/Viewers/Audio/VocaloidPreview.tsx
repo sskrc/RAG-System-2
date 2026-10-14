@@ -15,6 +15,7 @@ import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import { useOwnedAudioContext } from '../Common/useOwnedAudioContext';
+import styles from './VocaloidPreview.module.css';
 
 interface VocaloidPreviewProps {
     fileUuid: string;
@@ -114,7 +115,7 @@ const TrackClipPreview: React.FC<{
     return <canvas
         ref={canvasRef}
         onClick={handleClick}
-        style={{ width: '100%', height: '100%', display: 'block', imageRendering: 'crisp-edges', cursor: 'pointer' }}
+        className={styles.clipCanvas}
     />;
 };
 
@@ -835,8 +836,8 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
     if (isLoading) {
         return (
             <div className="status-pane status-pane--filled status-pane--stacked">
-                <div className="animate-spin" style={{ width: 40, height: 40, border: '4px solid var(--surface-active)', borderTopColor: 'var(--accent-primary)', borderRadius: '50%' }} />
-                <p style={{ marginTop: 'var(--space-6)' }}>{t('preview.audio.vocaloidLoading')}</p>
+                <div className={`animate-spin ${styles.loadingSpinner}`} />
+                <p className={styles.loadingText}>{t('preview.audio.vocaloidLoading')}</p>
             </div>
         );
     }
@@ -852,9 +853,7 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
     const synthError = loadError?.stage === 'synth' ? loadError.message : null;
 
     return (
-        <div className="vw-shell" style={{
-            fontFamily: 'sans-serif', borderRadius: 'var(--radius-3)', border: '1px solid var(--border-color)'
-        }}>
+        <div className={`vw-shell ${styles.player}`}>
             {/* Toolbar */}
             <div className="vw-bar">
                 <button
@@ -865,33 +864,30 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
                     {isPlaying ? <Pause size={20} /> : <Play size={20} fill="currentColor" />}
                 </button>
                 {synthError !== null && (
-                    <div className="vw-bar-note" style={{ color: 'var(--danger)' }} title={synthError}>
+                    <div className={`vw-bar-note ${styles.synthError}`} title={synthError}>
                         {t('preview.audio.vocaloidSynthError')}
                     </div>
                 )}
                 {isBuffering && (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', color: 'var(--warning)', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)' }}>
+                    <div className={styles.bufferingNote}>
                         <Loader2 size={14} className="animate-spin" />
                         {t('preview.audio.synthesizing')}
                     </div>
                 )}
-                <div style={{ flexGrow: 1 }} />
-                <div style={{ fontSize: 'var(--text-2)', fontFamily: 'var(--font-mono)', minWidth: 100, color: 'var(--accent-primary)', fontWeight: 'var(--weight-bold)' }}>
+                <div className={styles.toolbarSpacer} />
+                <div className={styles.timeReadout}>
                     {formatMediaTime(currentTime)} / {formatMediaTime(duration)}
                 </div>
             </div>
 
             {/* Main Area */}
-            <div style={{ flexGrow: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+            <div className={styles.mainArea}>
                 {/* Tracks Pane Header */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', padding: 'var(--space-2) var(--space-4)' }}>
+                <div className={styles.tracksHeader}>
                     <Music size={14} color="var(--accent-primary)" />
-                    <span style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)', color: 'var(--text-primary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{t('preview.audio.tracks')}</span>
+                    <span className={styles.tracksTitle}>{t('preview.audio.tracks')}</span>
                 </div>
-                <div style={{
-                    height: '180px', overflowY: 'auto', borderBottom: '2px solid var(--border-color)',
-                    padding: 'var(--space-4)', background: 'var(--bar-sunken)'
-                }} className="scrollbar-hidden">
+                <div className={`scrollbar-hidden ${styles.trackList}`}>
                     {/* Pre-existing: `times` below reads noteTimesRef during render.
                         The synthesis loop fills that ref and also sets the note-status
                         state this list re-renders on, so it works — but the times
@@ -904,11 +900,7 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
                             // `.vw-row` owns the resting fill, the selected fill
                             // and - new here - the hover: the hand-written row had
                             // none, because every one of its colours was inline.
-                            className={`vw-row${selectedTrackIndex === idx ? ' is-active' : ''}`}
-                            style={{
-                                marginBottom: 'var(--space-3)', height: 44,
-                                borderRadius: 'var(--radius-2)', padding: '0 var(--space-5)', position: 'relative'
-                            }}
+                            className={`vw-row${selectedTrackIndex === idx ? ' is-active' : ''} ${styles.trackRow}`}
                         >
                             <button
                                 onClick={(e) => {
@@ -936,25 +928,22 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
                                 // Not `.ui-icon-button`: the colour here reports
                                 // whether the track is in play, and an inline
                                 // colour would outrank that class's hover.
-                                style={{ background: 'none', border: 'none', color: trackEnabled[idx] ? 'var(--accent-primary)' : 'var(--text-muted)', cursor: 'pointer', padding: 0 }}
+                                className={styles.trackToggle}
+                                style={{ color: trackEnabled[idx] ? 'var(--accent-primary)' : 'var(--text-muted)' }}
                             >
                                 {trackEnabled[idx] ? <CheckCircle2 size={18} /> : <Circle size={18} />}
                             </button>
 
-                            <div style={{ display: 'flex', flexDirection: 'column', width: 120 }}>
-                                <span className="ui-text-ellipsis" style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)' }}>{track.name}</span>
-                                <span style={{ fontSize: 'var(--text-1)', opacity: 0.5 }}>{t('preview.audio.noteCount', { count: track.notes.length })}</span>
+                            <div className={styles.trackInfo}>
+                                <span className={`ui-text-ellipsis ${styles.trackName}`}>{track.name}</span>
+                                <span className={styles.trackNoteCount}>{t('preview.audio.noteCount', { count: track.notes.length })}</span>
                             </div>
 
                             {/* Clip Preview */}
                             {/* A miniature stage: the clip canvas draws the track's
                                 own notes on it, so the ground and the frame come
                                 from the media family and stay put in both themes. */}
-                            <div style={{
-                                flexGrow: 1, height: '32px', background: 'var(--media-ground)',
-                                borderRadius: 'var(--radius-1)', overflow: 'hidden', position: 'relative',
-                                border: '1px solid var(--on-media-border)'
-                            }}>
+                            <div className={styles.clipFrame}>
                                 <TrackClipPreview
                                     notes={track.notes}
                                     times={noteTimesRef.current[idx] || []}
@@ -970,7 +959,7 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
                 </div>
 
                 {/* Piano Roll Area */}
-                <div style={{ flex: 1, display: 'flex', overflow: 'hidden', position: 'relative' }}>
+                <div className={styles.pianoRoll}>
                     {/* Piano Keys Sidebar.
 
                         Left as literals on purpose: this column is a drawing of a
@@ -980,22 +969,15 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
                         note colours the canvas paints. */}
                     <div
                         ref={pianoRef}
-                        className="scrollbar-hidden"
-                        style={{
-                            width: 50, flexShrink: 0, background: '#151520',
-                            borderRight: '1px solid #000', overflowY: 'auto'
-                        }}
+                        className={`scrollbar-hidden ${styles.pianoKeys}`}
                         onScroll={(e) => {
                             if (scrollRef.current) scrollRef.current.scrollTop = e.currentTarget.scrollTop;
                         }}
                     >
                         {pianoKeys.map(k => (
-                            <div key={k.pitch} style={{
-                                height: keyHeight, width: '100%',
+                            <div key={k.pitch} className={styles.pianoKey} style={{
+                                height: keyHeight,
                                 background: k.black ? '#0a0a0f' : '#cbd5e1',
-                                borderBottom: '1px solid rgba(0,0,0,0.08)',
-                                display: 'flex', alignItems: 'center', justifyContent: 'flex-end',
-                                paddingRight: 'var(--space-2)', fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)',
                                 color: k.black ? '#475569' : '#1e293b',
                             }}>
                                 {!k.black && k.label.startsWith('C') ? k.label : ''}
@@ -1007,11 +989,10 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
                         the video stage uses it: the notes and the playhead drawn
                         over it are the file speaking, so the floor they are judged
                         against is a constant. */}
-                    <div style={{ flex: 1, position: 'relative', background: 'var(--media-ground)', overflow: 'hidden' }}>
+                    <div className={styles.rollViewport}>
                         <div
                             ref={scrollRef}
-                            className="vw-scroll"
-                            style={{ position: 'absolute', inset: 0, overflow: 'auto' }}
+                            className={`vw-scroll ${styles.rollScroller}`}
                             onScroll={() => {
                                 if (pianoRef.current && scrollRef.current) {
                                     pianoRef.current.scrollTop = scrollRef.current.scrollTop;
@@ -1020,18 +1001,14 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
                             onMouseDown={handlePianoRollMouseDown}
                             onMouseUp={() => { setTimeout(() => { autoScrollRef.current = true; }, 500); }}
                         >
-                            <div ref={ghostRef} style={{
+                            <div ref={ghostRef} className={styles.scrollGhost} style={{
                                 width: `${duration * tickWidth * 1000}px`,
-                                height: `${128 * keyHeight}px`,
-                                pointerEvents: 'none'
+                                height: `${128 * keyHeight}px`
                             }} />
                         </div>
                         <canvas
                             ref={canvasRef}
-                            style={{
-                                position: 'absolute', inset: 0, width: '100%', height: '100%',
-                                pointerEvents: 'none', zIndex: 1
-                            }}
+                            className={styles.rollCanvas}
                         />
                     </div>
                 </div>

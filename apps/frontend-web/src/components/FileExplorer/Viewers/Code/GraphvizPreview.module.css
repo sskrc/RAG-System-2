@@ -1,0 +1,25 @@
+.graphPane {
+  height: 100%;
+  overflow: auto;
+  background: var(--viewer-canvas);
+  position: relative;
+}
+
+.loadingOverlay {
+  z-index: 1;
+}
+
+.errorMessage {
+  font-size: var(--text-3);
+  white-space: pre-wrap;
+  font-family: var(--font-mono);
+}
+
+.graphHost {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-8);
+  min-height: 100%;
+  box-sizing: border-box;
+  align-items: flex-start;
+}

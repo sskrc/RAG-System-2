@@ -4,6 +4,7 @@ import { AlertCircle, Download } from 'lucide-react';
 import { buildArchiveExtractUrl, buildArchiveListUrl, buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
+import styles from './EmbeddedImagePreview.module.css';
 
 // Shows the flattened preview image embedded in design/painting app formats.
 // ZIP-based containers (kra, ora, sketch, xd, procreate, iWork) are read via
@@ -172,15 +173,15 @@ const EmbeddedImagePreview: React.FC<EmbeddedImagePreviewProps> = ({ fileUuid, f
                     <a
                         href={previewUrl}
                         download={`${filename}.png`}
-                        style={{ color: 'var(--accent-primary)', display: 'flex', alignItems: 'center', gap: 'var(--space-2)', textDecoration: 'none' }}
+                        className={styles.downloadLink}
                     >
                         <Download size={14} />
                         PNG
                     </a>
                 </div>
             )}
-            <div className="vw-stage vw-stage--checker" style={{ padding: 'var(--space-6)' }}>
-                <img src={previewUrl} alt={filename} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
+            <div className={`vw-stage vw-stage--checker ${styles.imageStage}`}>
+                <img src={previewUrl} alt={filename} className={styles.previewImage} />
             </div>
         </div>
     );

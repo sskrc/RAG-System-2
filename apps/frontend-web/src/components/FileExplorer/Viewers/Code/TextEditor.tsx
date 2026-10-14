@@ -46,6 +46,7 @@ import { apiFetchOptional } from '../../../../lib/api';
 import { schemeOfTheme, useTheme } from '../../../../theme';
 import StatusPane from '../../../common/StatusPane';
 import { below } from '../../../../theme/breakpoints';
+import styles from './TextEditor.module.css';
 
 const MARKDOWN_EXTENSIONS = new Set(['md', 'markdown', 'mdown', 'mkd', 'mkdn']);
 
@@ -708,16 +709,10 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
         // because it cannot see a `data-theme` attribute at all - dropping the
         // prop would leave a dark diagram on a white page.
         <div
-            className="vw-paper"
+            className={`vw-paper ${styles.markdownPage}`}
             data-theme="light"
-            style={{
-                height: '100%',
-                overflowY: 'auto',
-                padding: 'clamp(16px, 4vw, 32px)',
-                lineHeight: 'var(--leading-normal)'
-            }}
         >
-            <div style={{ maxWidth: '800px', margin: '0 auto' }}>
+            <div className={styles.markdownColumn}>
                 <GrowiMarkdownPreview content={value} variant="light" resolveAssetUrl={resolveAssetUrl} />
             </div>
         </div>
@@ -747,11 +742,10 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
         // page as the markdown pane above, so the same light island and the
         // same reason for keeping `variant="light"`.
         <div
-            className="vw-paper"
+            className={`vw-paper ${styles.diagramPage}`}
             data-theme="light"
-            style={{ height: '100%', overflowY: 'auto', padding: 'clamp(16px, 4vw, 32px)' }}
         >
-            <div style={{ maxWidth: '900px', margin: '0 auto' }}>
+            <div className={styles.diagramColumn}>
                 <GrowiMarkdownPreview
                     content={'```' + (isMermaid ? 'mermaid' : 'plantuml') + '\n' + value.replace(/```/g, '') + '\n```'}
                     variant="light"
@@ -765,13 +759,13 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
         // before, which is the mismatch this is fixing - in dark it now reads
         // as a dark table, and that is the intended change. `.vw-table` is the
         // same grid the parquet, database and HAR viewers use.
-        <div style={{ height: '100%', overflow: 'auto', color: 'var(--text-primary)', padding: 'var(--space-6)' }}>
-            <table className="vw-table vw-table--grid" style={{ minWidth: '100%' }}>
+        <div className={styles.csvPane}>
+            <table className={`vw-table vw-table--grid ${styles.csvTable}`}>
                 <tbody>
                     {csvData.map((row, i) => (
                         <tr key={i}>
                             {row.map((cell, j) => (
-                                <td key={j} style={{ minWidth: '100px', whiteSpace: 'nowrap' }}>
+                                <td key={j} className={styles.csvCell}>
                                     {cell}
                                 </td>
                             ))}
@@ -811,7 +805,7 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
         // the mono face and `--syntax-plain` as its ink, and the ground is
         // `--code-bg` - the same ground the editor beside it sits on - rather
         // than the near-black this had written out by hand.
-        <div className="vw-code" style={{ height: '100%', overflowY: 'auto', background: 'var(--code-bg)', padding: 'var(--space-6)' }}>
+        <div className={`vw-code ${styles.structurePane}`}>
             <JsonNode data={structuredData} label="root" isRoot={true} />
         </div>
     ) : (
@@ -935,7 +929,7 @@ const JsonNode: React.FC<{ data: StructuredData | unknown, label: string, isRoot
     // on anything but a near-black ground.
     if (!isObject) {
         return (
-            <div style={{ display: 'flex', gap: 'var(--space-4)', paddingLeft: 'var(--space-6)', margin: 'var(--space-1) 0' }}>
+            <div className={styles.jsonLeaf}>
                 <span className="vw-syn-key">{label}:</span>
                 <span className={typeof data === 'string' ? 'vw-syn-string' : 'vw-syn-number'}>
                     {typeof data === 'string' ? `"${data}"` : String(data)}
@@ -945,14 +939,13 @@ const JsonNode: React.FC<{ data: StructuredData | unknown, label: string, isRoot
     }
 
     return (
-        <div style={{ margin: 'var(--space-1) 0' }}>
+        <div className={styles.jsonBranch}>
             {/* The keyword color is on the row rather than on the chevron so
                 the icon picks it up through `currentColor`, which is how it
                 already worked. */}
             <div
                 onClick={() => setExpanded(!expanded)}
-                className="vw-syn-keyword"
-                style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', cursor: 'pointer' }}
+                className={`vw-syn-keyword ${styles.jsonBranchHeader}`}
             >
                 {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                 <span className="vw-syn-key">{label}:</span>
@@ -962,7 +955,7 @@ const JsonNode: React.FC<{ data: StructuredData | unknown, label: string, isRoot
                     takes the syntax family's dim role instead because it sits
                     inside ink that family owns, and an app grey dropped into a
                     code listing is the mixture this pass is undoing. */}
-                <span className="vw-syn-comment" style={{ fontSize: 'var(--text-2)' }}>
+                <span className={`vw-syn-comment ${styles.jsonContainerType}`}>
                     {isArray ? `Array(${data.length})` : 'Object'}
                 </span>
             </div>

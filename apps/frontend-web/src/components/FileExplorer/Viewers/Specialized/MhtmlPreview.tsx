@@ -5,6 +5,7 @@ import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import { withOfflinePolicy } from '../../../../utils/offlineSrcDoc';
+import styles from './MhtmlPreview.module.css';
 
 // Viewer for MHTML web archives (.mht / .mhtml). The multipart/related
 // container is parsed by hand: postal-mime does not expose Content-Location,
@@ -216,12 +217,11 @@ const MhtmlPreview: React.FC<MhtmlPreviewProps> = ({ fileUuid, filename, shareTo
             {/* A reference the archive does not carry stays as it was in
                 the page, and is not fetched (SC-67). */}
             <iframe
-                className="vw-paper-frame"
+                className={`vw-paper-frame ${styles.pageFrame}`}
                 data-theme="light"
                 title={filename}
                 sandbox=""
                 srcDoc={withOfflinePolicy(html)}
-                style={{ flex: 1 }}
             />
         </div>
     );

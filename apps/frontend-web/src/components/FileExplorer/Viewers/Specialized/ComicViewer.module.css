@@ -1,0 +1,83 @@
+.directionToggle {
+  font-size: var(--text-2);
+  font-weight: var(--weight-semibold);
+}
+
+.readingArea {
+  flex: 1;
+  position: relative;
+  overflow: hidden;
+  min-height: 0;
+}
+
+.thumbnailGrid {
+  height: 100%;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: var(--space-4);
+  padding: var(--space-5);
+}
+
+.pageStage {
+  width: 100%;
+  height: 100%;
+}
+
+.pageImage {
+  max-height: 100%;
+  object-fit: contain;
+  user-select: none;
+}
+
+.pagePlaceholder {
+  height: 80%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--on-media-text-muted);
+}
+
+.pageControls {
+  z-index: 3;
+}
+
+.pageSlider {
+  width: 160px;
+  accent-color: var(--on-media-accent);
+}
+
+.thumbnailCell {
+  cursor: pointer;
+  overflow: hidden;
+  aspect-ratio: 3/4;
+  /* A tile in the chrome strip, not a stage: `--surface-color` keeps it */
+  /* one step LIGHTER than the ground it sits on in both themes, which is */
+  /* the raised-tile relationship the hand-written #1a1a1a on #111 had. */
+  background: var(--surface-color);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+
+.thumbnailImage {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.thumbnailSpinner {
+  color: var(--text-muted);
+}
+
+.pageNumber {
+  position: absolute;
+  bottom: 2px;
+  right: 4px;
+  font-size: var(--text-2);
+  color: var(--on-media-text);
+  background: var(--on-media-plate);
+  border-radius: var(--radius-1);
+  padding: 0 var(--space-2);
+}

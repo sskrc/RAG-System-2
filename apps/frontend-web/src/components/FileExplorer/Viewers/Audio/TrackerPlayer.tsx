@@ -5,6 +5,7 @@ import { buildContentUrl } from '../Common/fileUrls';
 import { formatMediaTime } from '../../../../utils/fileUtils';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
+import styles from './TrackerPlayer.module.css';
 
 // Tracker/module playback (MOD, XM, S3M, IT, …) via libopenmpt compiled to
 // WebAssembly (chiptune3). The runtime is vendored under /libs/chiptune3/
@@ -172,32 +173,32 @@ const TrackerPlayer: React.FC<TrackerPlayerProps> = ({ fileUuid, filename, share
     }
 
     return (
-        <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--viewer-canvas)', overflowY: 'auto' }}>
-            <div style={{ width: '100%', maxWidth: compact ? '100%' : '520px', padding: compact ? 'var(--space-5)' : 'var(--space-9)', display: 'flex', flexDirection: 'column', gap: 'var(--space-7)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-6)' }}>
+        <div className={styles.playerStage}>
+            <div className={styles.playerColumn} style={{ maxWidth: compact ? '100%' : '520px', padding: compact ? 'var(--space-5)' : 'var(--space-9)' }}>
+                <div className={styles.trackHeader}>
                     {/* A stand-in cover: the module carries no artwork, so this is
                         decoration rather than anything the file said. The gradient
                         stays a literal in both themes because it is a picture, and
                         the glyph on it takes the label colour of a solid fill. */}
-                    <div style={{ width: '64px', height: '64px', borderRadius: 'var(--radius-3)', background: 'linear-gradient(135deg, #7c3aed, #db2777)', color: 'var(--on-solid)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                    <div className={styles.coverArt}>
                         <Music2 size={28} />
                     </div>
-                    <div style={{ minWidth: 0 }}>
-                        <div className="ui-text-ellipsis" style={{ color: 'var(--text-primary)', fontWeight: 'var(--weight-semibold)', fontSize: 'var(--text-4)' }}>{title}</div>
-                        <div style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)', marginTop: 'var(--space-2)' }}>
+                    <div className={styles.trackInfo}>
+                        <div className={`ui-text-ellipsis ${styles.trackTitle}`}>{title}</div>
+                        <div className={styles.trackMeta}>
                             {[meta?.type_long || meta?.type, meta?.tracker, meta?.artist].filter(Boolean).join(' · ') || t('preview.tracker.moduleFile')}
                         </div>
                     </div>
                 </div>
 
                 {loading ? (
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-4)', color: 'var(--text-muted)', padding: 'var(--space-7)' }}>
+                    <div className={styles.loadingState}>
                         <Loader2 size={20} className="animate-spin" />
                         <span>{t('preview.loadingPreview')}</span>
                     </div>
                 ) : (
                     <>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+                        <div className={styles.progress}>
                             <input
                                 type="range"
                                 min={0}
@@ -207,10 +208,10 @@ const TrackerPlayer: React.FC<TrackerPlayerProps> = ({ fileUuid, filename, share
                                 onPointerDown={() => { seekingRef.current = true; }}
                                 onPointerUp={() => { seekingRef.current = false; }}
                                 onChange={e => handleSeek(Number(e.target.value))}
-                                style={{ width: '100%' }}
+                                className={styles.seekSlider}
                                 disabled={!started}
                             />
-                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--text-2)', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
+                            <div className={styles.timeReadout}>
                                 <span>{formatMediaTime(position)}</span>
                                 {patternPos && (
                                     <span>
@@ -221,23 +222,22 @@ const TrackerPlayer: React.FC<TrackerPlayerProps> = ({ fileUuid, filename, share
                             </div>
                         </div>
 
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-6)', justifyContent: 'center' }}>
+                        <div className={styles.transport}>
                             <button
                                 onClick={handleStop}
                                 disabled={!started}
-                                className="ui-icon-button ui-icon-button--round"
-                                style={{ width: '40px', height: '40px', cursor: started ? 'pointer' : 'default', opacity: started ? 1 : 0.4 }}
+                                className={`ui-icon-button ui-icon-button--round ${styles.stopButton}`}
+                                style={{ cursor: started ? 'pointer' : 'default', opacity: started ? 1 : 0.4 }}
                             >
                                 <Square size={16} />
                             </button>
                             <button
                                 onClick={handlePlayPause}
-                                className="ui-playback-toggle"
-                                style={{ width: '56px', height: '56px' }}
+                                className={`ui-playback-toggle ${styles.playPauseButton}`}
                             >
-                                {playing ? <Pause size={24} /> : <Play size={24} style={{ marginLeft: 'var(--space-1)' }} />}
+                                {playing ? <Pause size={24} /> : <Play size={24} className={styles.playIcon} />}
                             </button>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
+                            <div className={styles.volumeControl}>
                                 <button
                                     onClick={() => applyVolume(volume, !muted)}
                                     className="ui-icon-button"
@@ -251,13 +251,13 @@ const TrackerPlayer: React.FC<TrackerPlayerProps> = ({ fileUuid, filename, share
                                     step={0.01}
                                     value={muted ? 0 : volume}
                                     onChange={e => applyVolume(Number(e.target.value), false)}
-                                    style={{ width: '80px' }}
+                                    className={styles.volumeSlider}
                                 />
                             </div>
                         </div>
 
                         {!compact && meta?.message?.trim() && (
-                            <div className="vw-card vw-scroll" style={{ maxHeight: '180px', overflowY: 'auto' }}>
+                            <div className={`vw-card vw-scroll ${styles.songMessage}`}>
                                 <div className="vw-card-label">
                                     {t('preview.tracker.songMessage')}
                                 </div>
@@ -265,7 +265,7 @@ const TrackerPlayer: React.FC<TrackerPlayerProps> = ({ fileUuid, filename, share
                                     talking, often as ASCII art, so it wants the
                                     monospaced plain ink a listing gets rather than
                                     the app's body colour. */}
-                                <pre className="vw-code" style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{meta.message}</pre>
+                                <pre className={`vw-code ${styles.songMessageText}`}>{meta.message}</pre>
                             </div>
                         )}
                     </>

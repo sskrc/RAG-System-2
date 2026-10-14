@@ -11,6 +11,7 @@ import type { ViewerProps } from '../Registry';
 import { buildContentUrl } from '../Common/fileUrls';
 import { api, apiClient, apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
+import styles from './MusicXmlViewer.module.css';
 
 const MidiDAWPlayer = React.lazy(() => import('../Audio/MidiDAWPlayer'));
 
@@ -190,7 +191,7 @@ const MusicXmlViewer: React.FC<MusicXmlViewerProps> = ({
             <div className="status-pane status-pane--filled status-pane--stacked status-pane--padded status-pane--error">
                 <AlertCircle size={36} />
                 <strong>{t('preview.musicXmlLoadFailed')}</strong>
-                <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>{error}</span>
+                <span className={styles.errorDetail}>{error}</span>
             </div>
         );
     }
@@ -213,7 +214,7 @@ const MusicXmlViewer: React.FC<MusicXmlViewerProps> = ({
             </div>
 
             {/* Content Area */}
-            <div style={{ flex: 1, position: 'relative', overflow: 'hidden' }}>
+            <div className={styles.contentArea}>
                 {/* Nothing here paints the score. A score is PAPER - black ink on a
                     white page, whatever the app chrome is doing - and the page is
                     drawn by `ScoreView`, which owns its own ground and is therefore

@@ -1,0 +1,118 @@
+.playerStage {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--viewer-canvas);
+  overflow-y: auto;
+}
+
+.playerColumn {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-7);
+}
+
+.trackHeader {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+}
+
+.coverArt {
+  width: 64px;
+  height: 64px;
+  border-radius: var(--radius-3);
+  background: linear-gradient(135deg, #7c3aed, #db2777);
+  color: var(--on-solid);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.trackInfo {
+  min-width: 0;
+}
+
+.trackTitle {
+  color: var(--text-primary);
+  font-weight: var(--weight-semibold);
+  font-size: var(--text-4);
+}
+
+.trackMeta {
+  color: var(--text-muted);
+  font-size: var(--text-2);
+  margin-top: var(--space-2);
+}
+
+.loadingState {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  color: var(--text-muted);
+  padding: var(--space-7);
+}
+
+.progress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.seekSlider {
+  width: 100%;
+}
+
+.timeReadout {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--text-2);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+}
+
+.transport {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  justify-content: center;
+}
+
+.stopButton {
+  width: 40px;
+  height: 40px;
+}
+
+.playPauseButton {
+  width: 56px;
+  height: 56px;
+}
+
+.playIcon {
+  margin-left: var(--space-1);
+}
+
+.volumeControl {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.volumeSlider {
+  width: 80px;
+}
+
+.songMessage {
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.songMessageText {
+  margin: 0;
+  white-space: pre-wrap;
+}

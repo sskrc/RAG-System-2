@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Music, User, Info, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, CornerDownLeft, CornerDownRight, CornerUpLeft, CornerUpRight, MoveVertical, MoveHorizontal } from 'lucide-react';
+import styles from './DwiPreview.module.css';
 
 interface DwiPreviewProps {
     value: string;
@@ -99,10 +100,10 @@ const NoteSet: React.FC<{ chars: string }> = ({ chars }) => {
     // An empty beat: the cell keeps the lane's rhythm without drawing a step.
     // It sits on the fixed lane, so the frame is --on-media-border rather than
     // a chrome line; the 0.1 is the "nothing here" signal and stays.
-    if (dirs.length === 0) return <div style={{ width: 24, height: 24, opacity: 0.1, border: '1px solid var(--on-media-border)', borderRadius: 'var(--radius-1)' }} />;
+    if (dirs.length === 0) return <div className={styles.emptyBeat} />;
 
     return (
-        <div style={{ display: 'flex', gap: 'var(--space-1)', justifyContent: 'center', minWidth: '24px' }}>
+        <div className={styles.beatArrows}>
             {dirs.map((d, i) => <Arrow key={i} dir={d} color={colors[d] || 'var(--on-media-text)'} />)}
         </div>
     );
@@ -175,45 +176,45 @@ export const DwiPreview: React.FC<DwiPreviewProps> = ({ value }) => {
            column on the right is where the chart itself is drawn, in the
            direction colours above, so that region keeps a fixed near-black
            ground and everything on it comes from the --on-media family. */
-        <div className="vw-shell" style={{ fontFamily: 'var(--font-mono)' }}>
-            <div className="vw-bar" style={{ padding: 'var(--space-6) var(--space-8)', gap: 'var(--space-7)' }}>
+        <div className={`vw-shell ${styles.preview}`}>
+            <div className={`vw-bar ${styles.songHeader}`}>
                 {/* The pink was this viewer's own decoration rather than
                     anything the file states, so it becomes the app's second
                     accent and follows the theme with the rest of the bar. */}
-                <Music size={28} style={{ color: 'var(--accent-secondary)' }} />
-                <div style={{ flex: 1 }}>
-                    <div style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-bold)', letterSpacing: '-0.02em' }}>{metadata.title || 'Unknown Title'}</div>
-                    <div style={{ fontSize: 'var(--text-3)', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 'var(--space-3)', marginTop: 'var(--space-1)' }}>
+                <Music size={28} className={styles.songIcon} />
+                <div className={styles.songInfo}>
+                    <div className={styles.songTitle}>{metadata.title || 'Unknown Title'}</div>
+                    <div className={styles.songArtist}>
                         <User size={14} /> {metadata.artist || 'Unknown Artist'}
                     </div>
                 </div>
-                <div style={{ textAlign: 'right' }}>
+                <div className={styles.timing}>
                     {/* The tempo is the one number a player looks for first,
                         and the yellow it was picked out in is the app's
                         --warning, the only token that carries that emphasis. */}
-                    <div style={{ fontSize: 'var(--text-4)', fontWeight: 'var(--weight-bold)', color: 'var(--warning)' }}>BPM: {metadata.bpm || '???'}</div>
-                    <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>GAP: {metadata.gap || '0'}ms</div>
+                    <div className={styles.bpm}>BPM: {metadata.bpm || '???'}</div>
+                    <div className={styles.gap}>GAP: {metadata.gap || '0'}ms</div>
                 </div>
             </div>
 
-            <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
+            <div className={styles.body}>
                 {/* `.vw-panel` is a scrolling well, which is what this list of
                     difficulties wants; the column layout and the roomier
                     padding stay because the footer note is pinned to the
                     bottom of it with `margin-top: auto`. */}
-                <div className="vw-panel vw-panel--left" style={{ display: 'flex', flexDirection: 'column', padding: 'var(--space-8)' }}>
+                <div className={`vw-panel vw-panel--left ${styles.difficultyPanel}`}>
                     <div className="vw-section">{t('preview.dwi.difficulties')}</div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+                    <div className={styles.difficultyList}>
                         {charts.map((c, i) => (
-                            <div key={i} className="vw-card" style={{ borderLeft: '4px solid var(--accent-secondary)', fontSize: 'var(--text-3)' }}>
+                            <div key={i} className={`vw-card ${styles.difficultyCard}`}>
                                 <div className="vw-card-label">{c.type}</div>
-                                <div style={{ fontWeight: 'var(--weight-semibold)' }}>{c.difficulty}</div>
+                                <div className={styles.difficultyName}>{c.difficulty}</div>
                             </div>
                         ))}
                     </div>
 
-                    <div className="vw-card" style={{ marginTop: 'auto', fontSize: 'var(--text-2)', lineHeight: 'var(--leading-normal)', color: 'var(--text-muted)' }}>
-                        <Info size={16} style={{ marginBottom: 'var(--space-4)', color: 'var(--accent-secondary)' }} />
+                    <div className={`vw-card ${styles.descriptionCard}`}>
+                        <Info size={16} className={styles.descriptionIcon} />
                         {t('preview.dwi.description')}
                     </div>
                 </div>
@@ -222,24 +223,20 @@ export const DwiPreview: React.FC<DwiPreviewProps> = ({ value }) => {
                     horizontal scroll this region is built on, so it takes the
                     stage's ground directly and `.vw-scroll` for the thin
                     scrollbar it was asking for inline. */}
-                <div className="vw-scroll" style={{ flex: 1, display: 'flex', gap: 'var(--space-2)', padding: 'var(--space-8)', overflowX: 'auto', background: 'var(--media-ground)' }}>
+                <div className={`vw-scroll ${styles.lanes}`}>
                     {charts.map((chart, i) => {
                         const parsedNotes = parseNotes(chart.notes);
                         return (
                             /* One chart, raised off the lane ground the way the
                                hand-written column was - opaque and a shade
                                lighter, not sunk into it. */
-                            <div key={i} style={{ minWidth: '200px', height: '100%', border: '1px solid var(--on-media-border)', borderRadius: 'var(--radius-3)', background: 'var(--on-media-plate-strong)', color: 'var(--on-media-text)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-                                <div style={{ padding: 'var(--space-4)', textAlign: 'center', background: 'var(--on-media-track)', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)', borderBottom: '1px solid var(--on-media-border)', color: 'var(--on-media-accent)' }}>
+                            <div key={i} className={styles.chartColumn}>
+                                <div className={styles.chartHeader}>
                                     {chart.difficulty}
                                 </div>
-                                <div style={{ flex: 1, padding: 'var(--space-7) var(--space-4)', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', alignItems: 'center' }}>
+                                <div className={styles.chartNotes}>
                                     {parsedNotes.length > 0 ? parsedNotes.slice(0, 500).map((u, ni) => (
-                                        <div key={ni} style={{
-                                            width: '100%',
-                                            display: 'flex',
-                                            justifyContent: 'center',
-                                            padding: 'var(--space-2) 0',
+                                        <div key={ni} className={styles.noteRow} style={{
                                             // Every eighth row is a measure line, drawn on the
                                             // lane rather than in the chrome.
                                             borderBottom: ni % 8 === 7 ? '1px solid var(--on-media-border)' : 'none',
@@ -248,7 +245,7 @@ export const DwiPreview: React.FC<DwiPreviewProps> = ({ value }) => {
                                             <NoteSet chars={u} />
                                         </div>
                                     )) : (
-                                        <div className="vw-plate-dim" style={{ padding: 'var(--space-10) 0', fontSize: 'var(--text-2)' }}>{t('preview.dwi.noNotes')}</div>
+                                        <div className={`vw-plate-dim ${styles.noNotes}`}>{t('preview.dwi.noNotes')}</div>
                                     )}
                                 </div>
                             </div>

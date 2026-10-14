@@ -5,6 +5,7 @@ import { buildContentUrl } from '../Common/fileUrls';
 import { formatSize } from '../../../../utils/fileUtils';
 import StatusPane from '../../../common/StatusPane';
 import type { ParquetSource } from './parquetSource';
+import styles from './ParquetPreview.module.css';
 
 // Apache Parquet table preview via hyparquet (pure JS). The file is read by
 // Range requests (parquetSource.ts): the footer, then the column chunks of the
@@ -142,16 +143,16 @@ const ParquetPreview: React.FC<ParquetPreviewProps> = ({ fileUuid, filename, fil
                     )}
                 </div>
             )}
-            <div className="vw-scroll" style={{ flex: 1, overflow: 'auto', minHeight: 0, position: 'relative' }}>
+            <div className={`vw-scroll ${styles.tableScroll}`}>
                 {loading && <StatusPane tone="loading" overlay />}
                 {/* `.vw-table` brings the sticky head, the zebra and the cell
                     rules, so the only thing left per cell is what is specific to
                     this grid: the right-aligned row-number column and the cap on
                     how wide one value may grow. */}
-                <table className="vw-table vw-table--numeric" style={{ minWidth: '100%' }}>
+                <table className={`vw-table vw-table--numeric ${styles.dataTable}`}>
                     <thead>
                         <tr>
-                            <th style={{ textAlign: 'right' }}>#</th>
+                            <th className={styles.rowNumberHeader}>#</th>
                             {columns.map(col => (
                                 <th key={col}>{col}</th>
                             ))}
@@ -160,11 +161,11 @@ const ParquetPreview: React.FC<ParquetPreviewProps> = ({ fileUuid, filename, fil
                     <tbody>
                         {rows.map((row, i) => (
                             <tr key={i}>
-                                <td style={{ textAlign: 'right', color: 'var(--text-muted)' }}>
+                                <td className={styles.rowNumberCell}>
                                     {page * PAGE_SIZE + i + 1}
                                 </td>
                                 {row.map((cell, j) => (
-                                    <td key={j} className="ui-text-ellipsis" style={{ maxWidth: '400px' }}>
+                                    <td key={j} className={`ui-text-ellipsis ${styles.valueCell}`}>
                                         {formatCell(cell)}
                                     </td>
                                 ))}

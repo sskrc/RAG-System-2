@@ -15,6 +15,7 @@ import {
     type SmithGeometry, type SmithTrace, type XYGeometry, type XYSeries,
 } from './touchstone/plot';
 import { STABILITY, traceStyle } from './touchstone/palette';
+import styles from './TouchstonePreview.module.css';
 
 // Touchstone (.s1p … .s8p / .snp) network-parameter viewer: magnitude, phase,
 // Smith chart, group delay, 2-port stability and a table. The plots are data
@@ -290,9 +291,9 @@ const TouchstonePreview: React.FC<TouchstonePreviewProps> = ({ fileUuid, filenam
             return (
                 <>
                     <div className="vw-plate-dim">{fmtFreq(ts.freqs[k])}</div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
+                    <div className={styles.readoutRow}>
                         {/* The trace's own colour, as plotted. */}
-                        <span style={{ width: '8px', height: '8px', borderRadius: 'var(--radius-1)', background: tr.color, flex: 'none' }} />
+                        <span className={styles.readoutSwatch} style={{ background: tr.color }} />
                         <b>{paramName('S', tr.port, tr.port, ts.nPorts)}</b>
                         <span>{fmtNum(m, 4)} ∠ {fmtNum((Math.atan2(g[1], g[0]) * 180) / Math.PI, 4)}°</span>
                     </div>
@@ -314,10 +315,10 @@ const TouchstonePreview: React.FC<TouchstonePreviewProps> = ({ fileUuid, filenam
                     let extra: string | null = null;
                     if (activeTab === 'mag' && i === j && i >= 0 && ts.s) extra = `VSWR ${fmtNum(vswr(10 ** (v / 20)), 4)}`;
                     return (
-                        <div key={s.id} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
+                        <div key={s.id} className={styles.readoutRow}>
                             {/* The trace's own colour, as plotted. */}
-                            <span style={{ width: '8px', height: '8px', borderRadius: 'var(--radius-1)', background: s.color, flex: 'none' }} />
-                            <span style={{ flex: 1 }} className="vw-plate-dim">{label}</span>
+                            <span className={styles.readoutSwatch} style={{ background: s.color }} />
+                            <span className={`vw-plate-dim ${styles.readoutLabel}`}>{label}</span>
                             <b>{fmtNum(v, 5)}{unit}</b>
                             {extra && <span className="vw-plate-dim">{extra}</span>}
                         </div>
@@ -414,11 +415,11 @@ const TouchstonePreview: React.FC<TouchstonePreviewProps> = ({ fileUuid, filenam
                 <div className="vw-note vw-note--ruled">{t('preview.touchstone.truncated', { count: nf })}</div>
             )}
 
-            <div style={{ flex: 1, display: 'flex', minHeight: 0, position: 'relative' }}>
+            <div className={styles.workspace}>
                 <div ref={stageRef} className="vw-stage" style={{ display: activeTab === 'table' ? 'none' : undefined }}>
                     <canvas
                         ref={canvasRef}
-                        style={{ width: '100%', height: '100%', display: 'block', touchAction: 'none', cursor: 'crosshair' }}
+                        className={styles.plotCanvas}
                         onPointerMove={onPointer}
                         onPointerDown={onPointer}
                         onPointerLeave={() => setHover(null)}
@@ -439,22 +440,22 @@ const TouchstonePreview: React.FC<TouchstonePreviewProps> = ({ fileUuid, filenam
                         </div>
                     )}
                     {ts && !compact && !narrow && !noTraces && isXY && activeTab !== 'stability' && selPairs.length > 0 && selPairs.length <= 16 && (
-                        <div className="vw-plate vw-plate--top-right" style={{ pointerEvents: 'none', flexWrap: 'wrap', maxWidth: '50%', justifyContent: 'flex-end' }}>
+                        <div className={`vw-plate vw-plate--top-right ${styles.traceLegend}`}>
                             {selPairs.map(([i, j]) => (
-                                <span key={pairKey(i, j)} style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+                                <span key={pairKey(i, j)} className={styles.legendItem}>
                                     {/* The trace's own colour, as plotted. */}
-                                    <span style={{ width: '10px', height: '3px', background: traceStyle(i, j, ts.nPorts).color }} />
+                                    <span className={styles.legendSwatch} style={{ background: traceStyle(i, j, ts.nPorts).color }} />
                                     {paramName(pLabel, i, j, ts.nPorts)}
                                 </span>
                             ))}
                         </div>
                     )}
                     {ts && !compact && !narrow && activeTab === 'stability' && (
-                        <div className="vw-plate vw-plate--top-right" style={{ pointerEvents: 'none' }}>
+                        <div className={`vw-plate vw-plate--top-right ${styles.stabilityLegend}`}>
                             {(['k', 'delta', 'mu'] as const).map(k => (
-                                <span key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+                                <span key={k} className={styles.legendItem}>
                                     {/* The stability trace's own colour, as plotted. */}
-                                    <span style={{ width: '10px', height: '3px', background: STABILITY[k] }} />
+                                    <span className={styles.legendSwatch} style={{ background: STABILITY[k] }} />
                                     {k === 'k' ? 'K' : k === 'delta' ? '|Δ|' : 'μ'}
                                 </span>
                             ))}
@@ -468,7 +469,7 @@ const TouchstonePreview: React.FC<TouchstonePreviewProps> = ({ fileUuid, filenam
                 </div>
 
                 {activeTab === 'table' && ts && tableRows && (
-                    <div className="vw-ground" style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+                    <div className={`vw-ground ${styles.tablePane}`}>
                         <div className="vw-bar vw-bar--wrap">
                             {ts.noise.length > 0 && (
                                 <ViewModeTabs
@@ -487,7 +488,7 @@ const TouchstonePreview: React.FC<TouchstonePreviewProps> = ({ fileUuid, filenam
                                     onChange={setTableFmt}
                                 />
                             )}
-                            <span style={{ flex: 1 }} />
+                            <span className={styles.spacer} />
                             <span className="vw-bar-note">
                                 {t('preview.touchstone.pageRange', { from: tableRows.from + 1, to: tableRows.to, total: tableRows.total })}
                             </span>
@@ -498,7 +499,7 @@ const TouchstonePreview: React.FC<TouchstonePreviewProps> = ({ fileUuid, filenam
                                 <ChevronRight size={13} />
                             </button>
                         </div>
-                        <div className="vw-scroll" style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
+                        <div className={`vw-scroll ${styles.tableScroll}`}>
                             {tableView === 'net' ? (
                                 selPairs.length === 0 ? (
                                     <StatusPane tone="info" filled={false}>{t('preview.touchstone.noSelection')}</StatusPane>
@@ -577,21 +578,21 @@ const TouchstonePreview: React.FC<TouchstonePreviewProps> = ({ fileUuid, filenam
                         <aside className={narrow ? 'vw-panel vw-panel--drawer vw-scroll' : 'vw-panel vw-scroll'}>
                             <div className="vw-section">
                                 {t('preview.touchstone.params')}
-                                <span style={{ flex: 1 }} />
+                                <span className={styles.spacer} />
                                 <span>{selPairs.length}/{ts.nPorts * ts.nPorts}</span>
                             </div>
                             {ts.nPorts <= GRID_MAX ? (
-                                <div style={{ display: 'grid', gridTemplateColumns: `repeat(${ts.nPorts}, minmax(0, 1fr))`, gap: 'var(--space-2)' }}>
+                                <div className={styles.paramGrid} style={{ gridTemplateColumns: `repeat(${ts.nPorts}, minmax(0, 1fr))` }}>
                                     {Array.from({ length: ts.nPorts * ts.nPorts }, (_, q) => {
                                         const i = Math.floor(q / ts.nPorts), j = q % ts.nPorts;
                                         const on = selected.has(pairKey(i, j));
                                         return (
                                             <button
                                                 key={q}
-                                                className={`vw-row${on ? ' is-active' : ' is-off'}`}
+                                                className={`vw-row${on ? ' is-active' : ' is-off'} ${styles.paramGridButton}`}
                                                 onClick={() => togglePair(i, j)}
                                                 title={paramName(pLabel, i, j, ts.nPorts)}
-                                                style={{ justifyContent: 'center', padding: 'var(--space-2) 0', fontSize: ts.nPorts > 4 ? 'var(--text-1)' : undefined }}
+                                                style={{ fontSize: ts.nPorts > 4 ? 'var(--text-1)' : undefined }}
                                             >
                                                 {/* The trace's own colour, as plotted. */}
                                                 {ts.nPorts <= 6 && <span className="vw-swatch" style={{ background: traceStyle(i, j, ts.nPorts).color }} />}
@@ -615,7 +616,7 @@ const TouchstonePreview: React.FC<TouchstonePreviewProps> = ({ fileUuid, filenam
                                     })}
                                 </div>
                             )}
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', marginTop: 'var(--space-4)' }}>
+                            <div className={styles.selectPresets}>
                                 <button className="ui-tab-btn" onClick={() => selectWhere(() => true)}>{t('preview.touchstone.selectAll')}</button>
                                 <button className="ui-tab-btn" onClick={() => selectWhere((i, j) => i === j)}>{t('preview.touchstone.selectReflection')}</button>
                                 <button className="ui-tab-btn" onClick={() => selectWhere((i, j) => i !== j)}>{t('preview.touchstone.selectTransmission')}</button>
@@ -651,7 +652,7 @@ const TouchstonePreview: React.FC<TouchstonePreviewProps> = ({ fileUuid, filenam
                                     </>
                                 )}
                                 <span className="vw-kv-key">{t('preview.touchstone.optionLine')}</span>
-                                <span className="vw-kv-value" style={{ fontFamily: 'var(--font-mono)' }}>{ts.optionLine && ts.optionLine !== '#' ? ts.optionLine : `${ts.optionLine ?? ''} ${t('preview.touchstone.optionDefault')}`.trim()}</span>
+                                <span className={`vw-kv-value ${styles.optionLineValue}`}>{ts.optionLine && ts.optionLine !== '#' ? ts.optionLine : `${ts.optionLine ?? ''} ${t('preview.touchstone.optionDefault')}`.trim()}</span>
                             </div>
                             {(ts.param === 'Y' || ts.param === 'Z') && ts.s && (
                                 <div className="vw-note">{t('preview.touchstone.converted', { from: ts.param })}</div>
@@ -673,7 +674,7 @@ const TouchstonePreview: React.FC<TouchstonePreviewProps> = ({ fileUuid, filenam
                             {ts.comments.length > 0 && (
                                 <>
                                     <div className="vw-section">{t('preview.touchstone.comments')}</div>
-                                    <div className="vw-code" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: 'var(--text-2)', color: 'var(--text-secondary)' }}>
+                                    <div className={`vw-code ${styles.comments}`}>
                                         {ts.comments.slice(0, 200).join('\n')}
                                     </div>
                                 </>

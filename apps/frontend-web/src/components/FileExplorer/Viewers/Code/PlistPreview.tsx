@@ -5,6 +5,7 @@ import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import { parseBinaryPlist, type PlistValue } from './binaryPlist';
+import styles from './PlistPreview.module.css';
 
 // Viewer for Apple property lists (.plist), both XML and binary (bplist00).
 // The binary parser lives in binaryPlist.ts, where it can be tested against
@@ -76,9 +77,9 @@ const PlistNode: React.FC<{ data: PlistValue; label: string; isRoot?: boolean }>
 
     if (!isObject) {
         return (
-            <div style={{ display: 'flex', gap: 'var(--space-4)', paddingLeft: 'var(--space-6)', margin: 'var(--space-1) 0' }}>
+            <div className={styles.leafRow}>
                 <span className="vw-syn-key">{label}:</span>
-                <span className={typeof data === 'string' ? 'vw-syn-string' : 'vw-syn-number'} style={{ wordBreak: 'break-all' }}>
+                <span className={`${typeof data === 'string' ? 'vw-syn-string' : 'vw-syn-number'} ${styles.leafValue}`}>
                     {typeof data === 'string' ? `"${data}"` : String(data)}
                 </span>
             </div>
@@ -87,11 +88,10 @@ const PlistNode: React.FC<{ data: PlistValue; label: string; isRoot?: boolean }>
 
     const isArray = Array.isArray(data);
     return (
-        <div style={{ margin: 'var(--space-1) 0' }}>
+        <div className={styles.branch}>
             <div
                 onClick={() => setExpanded(!expanded)}
-                className="vw-syn-keyword"
-                style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', cursor: 'pointer' }}
+                className={`vw-syn-keyword ${styles.branchToggle}`}
             >
                 {/* The role here is the chevron's: both spans set their own, so
                     the only thing the row's color reaches is the disclosure
@@ -103,7 +103,7 @@ const PlistNode: React.FC<{ data: PlistValue; label: string; isRoot?: boolean }>
                     comment role instead of one of the value roles. A later
                     reader could just as well argue for `--text-muted`; the two
                     sit within a shade of each other in both themes. */}
-                <span className="vw-syn-comment" style={{ fontSize: 'var(--text-2)' }}>
+                <span className={`vw-syn-comment ${styles.branchSummary}`}>
                     {isArray ? `Array(${(data as PlistValue[]).length})` : 'Dict'}
                 </span>
             </div>
@@ -182,7 +182,7 @@ const PlistPreview: React.FC<PlistPreviewProps> = ({ fileUuid, filename, shareTo
                 roles sit in; the size stays at the reading step this viewer
                 chose rather than the denser one the class defaults to, because
                 the tree is the whole content here and not a listing beside it. */}
-            <div className="vw-code vw-scroll" style={{ flex: 1, overflowY: 'auto', padding: 'var(--space-6)' }}>
+            <div className={`vw-code vw-scroll ${styles.tree}`}>
                 <PlistNode data={data} label="root" isRoot />
             </div>
         </div>

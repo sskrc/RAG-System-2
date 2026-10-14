@@ -1,0 +1,29 @@
+.imageStage {
+  height: 100%;
+  padding: var(--space-6);
+}
+
+.innerImage {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.innerName {
+  color: var(--text-primary);
+  font-weight: var(--weight-semibold);
+}
+
+.binaryNote {
+  font-size: var(--text-3);
+}
+
+.downloadLink {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  color: var(--accent-primary);
+  font-size: var(--text-3);
+  font-weight: var(--weight-medium);
+  text-decoration: none;
+}

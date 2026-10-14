@@ -5,6 +5,7 @@ import { Compass } from 'lucide-react';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
 import { disposeThreeScene } from '../Common/disposeThreeScene';
 import StatusPane from '../../../common/StatusPane';
+import styles from './CadPreview.module.css';
 
 interface CadPreviewProps {
     value: string;
@@ -108,16 +109,16 @@ export const CadPreview: React.FC<CadPreviewProps> = ({ value, filename }) => {
         /* The viewer is one media stage - the rectangle the render occupies - so
            the ground is fixed across themes and the filename chip and the note
            below it are on-media rather than app chrome. */
-        <div className="vw-stage" style={{ width: '100%', height: '100%' }}>
+        <div className={`vw-stage ${styles.viewerStage}`}>
             {loading && <StatusPane tone="loading" overlay onMedia />}
-            <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
+            <div ref={containerRef} className={styles.sceneMount} />
 
             {/* `.vw-plate` is a single-line pill, where the hand-written chip
                 let a long filename wrap, so the label ellipsises and the plate
                 is capped instead - the stage clips anything wider. */}
-            <div className="vw-plate vw-plate--top-left" style={{ maxWidth: 'calc(100% - var(--space-8))' }}>
-                <Compass size={14} style={{ flexShrink: 0 }} />
-                <span className="ui-text-ellipsis" style={{ minWidth: 0 }}>
+            <div className={`vw-plate vw-plate--top-left ${styles.filenameChip}`}>
+                <Compass size={14} className={styles.filenameIcon} />
+                <span className={`ui-text-ellipsis ${styles.filenameLabel}`}>
                     {t('preview.specialized.cadView')}: {filename}
                 </span>
             </div>
@@ -125,7 +126,7 @@ export const CadPreview: React.FC<CadPreviewProps> = ({ value, filename }) => {
             {/* `--block` because this one wraps inside its 200px: the base plate
                 is a single-line pill, which is right for the chip above and
                 wrong here. */}
-            <div className="vw-plate vw-plate--block vw-plate--bottom-left vw-hint" style={{ maxWidth: '200px' }}>
+            <div className={`vw-plate vw-plate--block vw-plate--bottom-left vw-hint ${styles.cadNote}`}>
                 {t('preview.specialized.cadNote')}
             </div>
         </div>

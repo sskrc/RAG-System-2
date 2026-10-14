@@ -18,6 +18,7 @@ import { arrayMax } from '../../../../utils/arrayExtent';
 import {
     FEATURE_UNDERLINE, MARK_BG, QUALITY_CHART, QUALITY_RAMP, featureColor, qualityLevel, residueKeys, residueLegend, residueSolid, residueTint,
 } from './sequence/palette';
+import styles from './SequencePreview.module.css';
 
 // FASTA / FASTQ / GenBank viewer: a record list, whole-file statistics, a
 // virtualised sequence grid (colour, reverse complement, translation, motif
@@ -126,8 +127,8 @@ const RecordList: React.FC<{
             <button
                 key={i}
                 type="button"
-                className={`vw-row${i === selected ? ' is-active' : ''}`}
-                style={{ position: 'absolute', left: 0, right: 0, top: v.y(k), height: LIST_ROW_H - 2 }}
+                className={`vw-row${i === selected ? ' is-active' : ''} ${styles.recordRow}`}
+                style={{ top: v.y(k), height: LIST_ROW_H - 2 }}
                 onClick={() => onSelect(i)}
                 title={r.description ? `${r.id} ${r.description}` : r.id}
             >
@@ -141,15 +142,14 @@ const RecordList: React.FC<{
     }
     return (
         <>
-            <div style={{ padding: 'var(--space-4)', borderBottom: '1px solid var(--border-hairline)' }}>
+            <div className={styles.recordListHeader}>
                 <div className="vw-section">
                     {t('preview.sequence.records')}
-                    <span style={{ flex: 1 }} />
+                    <span className={styles.spacer} />
                     <span>{shown.length === records.length ? fmt(records.length) : `${fmt(shown.length)} / ${fmt(records.length)}`}</span>
                 </div>
                 <input
-                    className="vw-field"
-                    style={{ width: '100%' }}
+                    className={`vw-field ${styles.recordSearch}`}
                     value={query}
                     onChange={e => setQuery(e.target.value)}
                     placeholder={t('preview.sequence.searchRecords')}
@@ -158,11 +158,10 @@ const RecordList: React.FC<{
             </div>
             <div
                 ref={bodyRef}
-                className="vw-scroll"
-                style={{ flex: 1, minHeight: 0, overflowY: 'auto', position: 'relative', padding: '0 var(--space-3)' }}
+                className={`vw-scroll ${styles.recordListBody}`}
                 onScroll={e => setScrollTop(e.currentTarget.scrollTop)}
             >
-                <div style={{ height: v.height, position: 'relative' }}>{rows}</div>
+                <div className={styles.virtualRows} style={{ height: v.height }}>{rows}</div>
                 {!shown.length && <div className="vw-note">{t('preview.sequence.noMatchRecords')}</div>}
             </div>
         </>
@@ -244,11 +243,12 @@ const FeatureMap: React.FC<MapProps> = ({ length, features, selected, onSelect, 
     };
 
     return (
-        <div ref={wrapRef} style={{ width: '100%', minWidth: 0 }}>
+        <div ref={wrapRef} className={styles.chartFrame}>
             <svg
                 width={W}
                 height={H}
-                style={{ display: 'block', color: 'var(--text-muted)', cursor: onJump ? 'crosshair' : 'default' }}
+                className={styles.chart}
+                style={{ cursor: onJump ? 'crosshair' : 'default' }}
                 onClick={onBackground}
                 role="img"
                 aria-label={t('preview.sequence.featureMap')}
@@ -257,7 +257,7 @@ const FeatureMap: React.FC<MapProps> = ({ length, features, selected, onSelect, 
                 {ticks.map(p => (
                     <g key={p}>
                         <line x1={x(p)} x2={x(p)} y1={RULER_H - 9} y2={RULER_H - 3} stroke="currentColor" strokeOpacity={0.6} />
-                        <text x={Math.min(x(p) + 2, W - 30)} y={RULER_H - 10} fill="currentColor" style={{ fontSize: 'var(--text-1)' }}>{shortLen(p || 1)}</text>
+                        <text x={Math.min(x(p) + 2, W - 30)} y={RULER_H - 10} fill="currentColor" className={styles.tickLabel}>{shortLen(p || 1)}</text>
                     </g>
                 ))}
                 {win && (
@@ -286,7 +286,7 @@ const FeatureMap: React.FC<MapProps> = ({ length, features, selected, onSelect, 
                     return (
                         <g
                             key={i}
-                            style={{ cursor: 'pointer' }}
+                            className={styles.featureMark}
                             onClick={e => { e.stopPropagation(); onSelect(i); onJump?.(f.location.start - 1); }}
                         >
                             <title>{`${f.type}${name ? ` ${name}` : ''} ${f.location.text}`}</title>
@@ -319,7 +319,7 @@ const FeatureMap: React.FC<MapProps> = ({ length, features, selected, onSelect, 
                     );
                 })}
             </svg>
-            {layout.hidden > 0 && !quiet && <div className="vw-note" style={{ padding: 'var(--space-1) 0' }}>{t('preview.sequence.featuresHidden', { count: layout.hidden })}</div>}
+            {layout.hidden > 0 && !quiet && <div className={`vw-note ${styles.hiddenFeaturesNote}`}>{t('preview.sequence.featuresHidden', { count: layout.hidden })}</div>}
         </div>
     );
 };
@@ -425,9 +425,9 @@ const SequenceGrid: React.FC<GridProps> = ({ record, seq, qual, alphabet, colour
         const to = Math.min(n, from + lineLen);
         const segs = buildRowSegments({ seq, from, to, key: keyOf, feature: featureSpans, matches: matchInput });
         rows.push(
-            <div key={r} style={{ position: 'absolute', left: 0, right: 0, top: v.y(r), height: rowH, whiteSpace: 'pre' }}>
-                <div style={{ height: BASE_H, display: 'flex', alignItems: 'center' }}>
-                    <span style={{ display: 'inline-block', width: `${gutter}ch`, color: 'var(--text-muted)', textAlign: 'right', paddingRight: '1ch', flex: 'none' }}>
+            <div key={r} className={styles.seqRow} style={{ top: v.y(r), height: rowH }}>
+                <div className={styles.residueLine} style={{ height: BASE_H }}>
+                    <span className={styles.positionLabel} style={{ width: `${gutter}ch` }}>
                         {from + 1}
                     </span>
                     <span>
@@ -442,25 +442,24 @@ const SequenceGrid: React.FC<GridProps> = ({ record, seq, qual, alphabet, colour
                     </span>
                 </div>
                 {qual && (
-                    <div style={{ height: QUAL_H, display: 'flex', alignItems: 'flex-end' }} aria-hidden>
-                        <span style={{ display: 'inline-block', width: `${gutter}ch`, flex: 'none' }} />
+                    <div className={styles.qualityLine} style={{ height: QUAL_H }} aria-hidden>
+                        <span className={styles.qualityGutter} style={{ width: `${gutter}ch` }} />
                         {qualityRuns(qual, from, to, qualityLevel).map((q, k) => (
                             <span
                                 key={k}
+                                className={styles.qualityBar}
                                 style={{
-                                    display: 'inline-block',
                                     width: `${q.width}ch`,
                                     height: q.level < 0 ? 0 : 2 + q.level,
                                     background: q.level < 0 ? undefined : QUALITY_RAMP[q.level],
-                                    flex: 'none',
                                 }}
                             />
                         ))}
                     </div>
                 )}
                 {track && (
-                    <div style={{ height: TRANS_H, display: 'flex', alignItems: 'center' }}>
-                        <span style={{ display: 'inline-block', width: `${gutter}ch`, color: 'var(--text-muted)', textAlign: 'right', paddingRight: '1ch', flex: 'none' }}>
+                    <div className={styles.translationLine} style={{ height: TRANS_H }}>
+                        <span className={styles.frameLabel} style={{ width: `${gutter}ch` }}>
                             {frameLabel}
                         </span>
                         <span className="vw-syn-type">{blockedText(track, from, to)}</span>
@@ -481,7 +480,7 @@ const SequenceGrid: React.FC<GridProps> = ({ record, seq, qual, alphabet, colour
     };
 
     return (
-        <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+        <div className={styles.sequencePane}>
             {map && !compact && (() => {
                 const [fa, fb] = map.toForward(winFrom, winTo);
                 const total = record.seq.length;
@@ -491,7 +490,7 @@ const SequenceGrid: React.FC<GridProps> = ({ record, seq, qual, alphabet, colour
                 const pad = Math.max(0, Math.round((fb - fa) * 0.1));
                 const onJump = (pos: number) => jumpTo(map.toForward(pos, pos + 1)[0]);
                 return (
-                    <div style={{ padding: 'var(--space-3) var(--space-5) 0', borderBottom: '1px solid var(--border-hairline)' }}>
+                    <div className={styles.featureMapStrip}>
                         {!(narrow && local) && (
                             <FeatureMap
                                 length={total}
@@ -521,13 +520,12 @@ const SequenceGrid: React.FC<GridProps> = ({ record, seq, qual, alphabet, colour
             })()}
             <div
                 ref={scrollRef}
-                className="vw-scroll vw-code"
-                style={{ flex: 1, minHeight: 0, overflow: 'auto', position: 'relative', padding: '0 var(--space-4)' }}
+                className={`vw-scroll vw-code ${styles.gridScroll}`}
                 onScroll={e => setScrollTop(e.currentTarget.scrollTop)}
                 aria-label={t('preview.sequence.sequenceGrid')}
             >
-                <span ref={measureRef} aria-hidden style={{ position: 'absolute', visibility: 'hidden', whiteSpace: 'pre' }}>0000000000</span>
-                <div style={{ height: v.height + 8, position: 'relative' }}>{rows}</div>
+                <span ref={measureRef} aria-hidden className={styles.charMeasure}>0000000000</span>
+                <div className={styles.virtualRows} style={{ height: v.height + 8 }}>{rows}</div>
                 {!n && <div className="vw-note">{record.length ? t('preview.sequence.notHeld') : t('preview.sequence.emptyRecord')}</div>}
             </div>
         </div>
@@ -588,8 +586,8 @@ const Overview: React.FC<{ file: ParsedFile; record: SeqRecord | null }> = ({ fi
     );
 
     return (
-        <div className="vw-scroll" style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: 'var(--space-6)' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 300px), 1fr))', gap: 'var(--space-5)', alignItems: 'start' }}>
+        <div className={`vw-scroll ${styles.tabBody}`}>
+            <div className={styles.cardGrid}>
                 <div className="vw-card">
                     <div className="vw-card-label">{t('preview.sequence.fileStats')}</div>
                     <div className="vw-kv">
@@ -640,19 +638,20 @@ const Overview: React.FC<{ file: ParsedFile; record: SeqRecord | null }> = ({ fi
                 <div className="vw-card">
                     <div className="vw-card-label">{t('preview.sequence.lengthHistogram')}</div>
                     {hist.counts.length <= 1 ? (
-                        <div className="vw-note" style={{ padding: 0 }}>{t('preview.sequence.singleLength', { length: fmt(summary.min), unit })}</div>
+                        <div className={`vw-note ${styles.singleLengthNote}`}>{t('preview.sequence.singleLength', { length: fmt(summary.min), unit })}</div>
                     ) : (
                         <>
-                            <div style={{ display: 'flex', alignItems: 'flex-end', gap: 'var(--space-1)', height: 120 }}>
+                            <div className={styles.histogram}>
                                 {hist.counts.map((c, i) => (
                                     <div
                                         key={i}
                                         title={`${fmt(hist.edges[i])} – ${fmt(hist.edges[i + 1])} ${unit}: ${fmt(c)}`}
-                                        style={{ flex: 1, minWidth: 0, height: `${(c / maxCount) * 100}%`, minHeight: c ? 2 : 0, background: 'var(--accent-solid)', borderRadius: 'var(--radius-1) var(--radius-1) 0 0' }}
+                                        className={styles.histogramBar}
+                                        style={{ height: `${(c / maxCount) * 100}%`, minHeight: c ? 2 : 0 }}
                                     />
                                 ))}
                             </div>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-muted)', fontSize: 'var(--text-1)', marginTop: 'var(--space-2)' }}>
+                            <div className={styles.histogramAxis}>
                                 <span>{fmt(hist.edges[0])} {unit}</span>
                                 <span>{fmt(hist.edges[hist.edges.length - 1])} {unit}</span>
                             </div>
@@ -662,18 +661,18 @@ const Overview: React.FC<{ file: ParsedFile; record: SeqRecord | null }> = ({ fi
 
                 <div className="vw-card">
                     <div className="vw-card-label">{t('preview.sequence.composition')}</div>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr auto', gap: 'var(--space-2) var(--space-4)', alignItems: 'center', fontSize: 'var(--text-2)' }}>
+                    <div className={styles.compositionGrid}>
                         {topComp.map(c => (
                             <React.Fragment key={c.residue}>
-                                <span style={{ fontFamily: 'var(--font-mono)' }}>{c.residue}</span>
-                                <span style={{ height: 8, borderRadius: 'var(--radius-1)', background: 'var(--bar-sunken)', overflow: 'hidden' }}>
-                                    <span style={{ display: 'block', height: '100%', width: `${(c.fraction / maxFrac) * 100}%`, background: residueSolid(file.alphabet, c.residue) }} />
+                                <span className={styles.residueName}>{c.residue}</span>
+                                <span className={styles.compositionTrack}>
+                                    <span className={styles.compositionFill} style={{ width: `${(c.fraction / maxFrac) * 100}%`, background: residueSolid(file.alphabet, c.residue) }} />
                                 </span>
-                                <span style={{ color: 'var(--text-muted)', fontVariantNumeric: 'tabular-nums', textAlign: 'right' }}>{pct(c.fraction)}</span>
+                                <span className={styles.compositionPercent}>{pct(c.fraction)}</span>
                             </React.Fragment>
                         ))}
                     </div>
-                    {comp.length > topComp.length && <div className="vw-note" style={{ padding: 'var(--space-3) 0 0' }}>{t('preview.sequence.moreResidues', { count: comp.length - topComp.length })}</div>}
+                    {comp.length > topComp.length && <div className={`vw-note ${styles.cardFootnote}`}>{t('preview.sequence.moreResidues', { count: comp.length - topComp.length })}</div>}
                 </div>
             </div>
         </div>
@@ -705,18 +704,18 @@ const QualityChart: React.FC<{ profile: QualityPosition[]; read: Uint8Array | nu
     const readLine = read ? Array.from(read.subarray(0, P), (q, i) => `${px(i + 1).toFixed(1)},${py(q).toFixed(1)}`).join(' ') : '';
 
     return (
-        <div className="vw-scroll" style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: 'var(--space-6)' }}>
+        <div className={`vw-scroll ${styles.tabBody}`}>
             <div className="vw-card">
                 <div className="vw-card-label">{t('preview.sequence.qualityByPosition')}</div>
-                <div ref={wrapRef} style={{ width: '100%', minWidth: 0 }}>
-                    <svg width={W} height={H} style={{ display: 'block', color: 'var(--text-muted)' }} role="img" aria-label={t('preview.sequence.qualityByPosition')}>
+                <div ref={wrapRef} className={styles.chartFrame}>
+                    <svg width={W} height={H} className={styles.chart} role="img" aria-label={t('preview.sequence.qualityByPosition')}>
                         <rect x={m.l} width={W - m.l - m.r} y={py(maxQ)} height={py(30) - py(maxQ)} fill={QUALITY_CHART.good} />
                         <rect x={m.l} width={W - m.l - m.r} y={py(30)} height={py(20) - py(30)} fill={QUALITY_CHART.fair} />
                         <rect x={m.l} width={W - m.l - m.r} y={py(20)} height={py(0) - py(20)} fill={QUALITY_CHART.poor} />
                         {[0, 10, 20, 30, 40].filter(q => q <= maxQ).map(q => (
                             <g key={q}>
                                 <line x1={m.l} x2={W - m.r} y1={py(q)} y2={py(q)} stroke="currentColor" strokeOpacity={q === 20 || q === 30 ? 0.5 : 0.18} strokeDasharray={q === 20 || q === 30 ? '4 3' : undefined} />
-                                <text x={m.l - 6} y={py(q) + 3} textAnchor="end" fill="currentColor" style={{ fontSize: 'var(--text-1)' }}>{q}</text>
+                                <text x={m.l - 6} y={py(q) + 3} textAnchor="end" fill="currentColor" className={styles.tickLabel}>{q}</text>
                             </g>
                         ))}
                         {profile.map(p => (
@@ -730,19 +729,19 @@ const QualityChart: React.FC<{ profile: QualityPosition[]; read: Uint8Array | nu
                         {readLine && <polyline points={readLine} fill="none" stroke={QUALITY_CHART.read} strokeWidth={1} strokeOpacity={0.9} />}
                         <line x1={m.l} x2={W - m.r} y1={H - m.b} y2={H - m.b} stroke="currentColor" strokeOpacity={0.5} />
                         {xTicks.map(p => (
-                            <text key={p} x={px(p)} y={H - m.b + 14} textAnchor="middle" fill="currentColor" style={{ fontSize: 'var(--text-1)' }}>{p}</text>
+                            <text key={p} x={px(p)} y={H - m.b + 14} textAnchor="middle" fill="currentColor" className={styles.tickLabel}>{p}</text>
                         ))}
-                        <text x={(m.l + W - m.r) / 2} y={H - 2} textAnchor="middle" fill="currentColor" style={{ fontSize: 'var(--text-1)' }}>{t('preview.sequence.positionAxis')}</text>
+                        <text x={(m.l + W - m.r) / 2} y={H - 2} textAnchor="middle" fill="currentColor" className={styles.axisTitle}>{t('preview.sequence.positionAxis')}</text>
                     </svg>
                 </div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-3) var(--space-6)', marginTop: 'var(--space-4)', fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-3)' }}><span className="vw-swatch" style={{ background: QUALITY_CHART.box }} />{t('preview.sequence.legendIqr')}</span>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-3)' }}><span className="vw-swatch" style={{ background: QUALITY_CHART.whisker }} />{t('preview.sequence.legendP10P90')}</span>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-3)' }}><span className="vw-swatch" style={{ background: QUALITY_CHART.median }} />{t('preview.sequence.legendMedian')}</span>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-3)' }}><span className="vw-swatch" style={{ background: QUALITY_CHART.mean }} />{t('preview.sequence.legendMean')}</span>
-                    {read && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-3)' }}><span className="vw-swatch" style={{ background: QUALITY_CHART.read }} />{t('preview.sequence.legendRead')}</span>}
+                <div className={styles.qualityLegend}>
+                    <span className={styles.qualityLegendItem}><span className="vw-swatch" style={{ background: QUALITY_CHART.box }} />{t('preview.sequence.legendIqr')}</span>
+                    <span className={styles.qualityLegendItem}><span className="vw-swatch" style={{ background: QUALITY_CHART.whisker }} />{t('preview.sequence.legendP10P90')}</span>
+                    <span className={styles.qualityLegendItem}><span className="vw-swatch" style={{ background: QUALITY_CHART.median }} />{t('preview.sequence.legendMedian')}</span>
+                    <span className={styles.qualityLegendItem}><span className="vw-swatch" style={{ background: QUALITY_CHART.mean }} />{t('preview.sequence.legendMean')}</span>
+                    {read && <span className={styles.qualityLegendItem}><span className="vw-swatch" style={{ background: QUALITY_CHART.read }} />{t('preview.sequence.legendRead')}</span>}
                 </div>
-                <div className="vw-note" style={{ padding: 'var(--space-3) 0 0' }}>{t('preview.sequence.qualitySampled', { count: sampled })}</div>
+                <div className={`vw-note ${styles.cardFootnote}`}>{t('preview.sequence.qualitySampled', { count: sampled })}</div>
             </div>
         </div>
     );
@@ -775,11 +774,11 @@ const FeaturePanel: React.FC<{
     const sel = selected >= 0 ? features[selected] : null;
 
     return (
-        <div className="vw-scroll" style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
-            <div style={{ padding: 'var(--space-5) var(--space-6) var(--space-3)' }}>
+        <div className={`vw-scroll ${styles.featurePanel}`}>
+            <div className={styles.featureMapSection}>
                 <FeatureMap length={record.seq.length || record.length} features={features} selected={selected} onSelect={onSelect} />
             </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', padding: '0 var(--space-6) var(--space-4)' }}>
+            <div className={styles.typeFilters}>
                 <button type="button" className={`ui-tab-btn${typeFilter === null ? ' is-active' : ''}`} onClick={() => { setTypeFilter(null); setLimit(FEATURE_PAGE); }}>
                     {t('preview.sequence.allTypes')} {fmt(features.length)}
                 </button>
@@ -791,12 +790,12 @@ const FeaturePanel: React.FC<{
             </div>
 
             {sel && (
-                <div className="vw-card" style={{ margin: '0 var(--space-6) var(--space-5)' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', flexWrap: 'wrap', marginBottom: 'var(--space-4)' }}>
+                <div className={`vw-card ${styles.selectedFeatureCard}`}>
+                    <div className={styles.selectedFeatureHeader}>
                         <span className="vw-swatch" style={{ background: featureColor(sel.type) }} />
                         <strong>{sel.type}</strong>
-                        <span style={{ color: 'var(--text-muted)' }}>{featureName(sel)}</span>
-                        <span style={{ flex: 1 }} />
+                        <span className={styles.selectedFeatureName}>{featureName(sel)}</span>
+                        <span className={styles.spacer} />
                         <button type="button" className="ui-tab-btn" onClick={() => onShow(selected)}>{t('preview.sequence.showInSequence')}</button>
                         {record.seq.length > 0 && (
                             <button type="button" className="ui-tab-btn" onClick={() => onCopy(selected)}>
@@ -806,7 +805,7 @@ const FeaturePanel: React.FC<{
                     </div>
                     <div className="vw-kv">
                         <span className="vw-kv-key">{t('preview.sequence.location')}</span>
-                        <span className="vw-kv-value" style={{ fontFamily: 'var(--font-mono)' }}>{sel.location.text}</span>
+                        <span className={`vw-kv-value ${styles.locationValue}`}>{sel.location.text}</span>
                         <span className="vw-kv-key">{t('preview.sequence.strand')}</span>
                         <span className="vw-kv-value">{strandMark(sel.location.strand)}</span>
                         <span className="vw-kv-key">{t('preview.sequence.length')}</span>
@@ -818,7 +817,7 @@ const FeaturePanel: React.FC<{
                             </React.Fragment>
                         ))}
                     </div>
-                    {sel.location.error && <div className="vw-note" style={{ padding: 'var(--space-3) 0 0' }}>{t('preview.sequence.locationError')}</div>}
+                    {sel.location.error && <div className={`vw-note ${styles.cardFootnote}`}>{t('preview.sequence.locationError')}</div>}
                 </div>
             )}
 
@@ -852,7 +851,7 @@ const FeaturePanel: React.FC<{
                 </tbody>
             </table>
             {rows.length > limit && (
-                <div style={{ padding: 'var(--space-4) var(--space-6)' }}>
+                <div className={styles.showMoreRow}>
                     <button type="button" className="ui-tab-btn" onClick={() => setLimit(l => l + FEATURE_PAGE)}>
                         {t('preview.sequence.showMore', { count: Math.min(FEATURE_PAGE, rows.length - limit), rest: rows.length - limit })}
                     </button>
@@ -1042,14 +1041,14 @@ const SequencePreview: React.FC<SequencePreviewProps> = ({ fileUuid, filename, s
     );
 
     if (compact) {
-        return <div ref={rootRef} className="vw-shell" style={{ minHeight: '250px' }}>{grid}</div>;
+        return <div ref={rootRef} className={`vw-shell ${styles.compactViewer}`}>{grid}</div>;
     }
 
     const multi = file.records.length > 1;
     const panelOpen = panel.open && multi;
 
     return (
-        <div ref={rootRef} className="vw-shell" style={{ minHeight: '400px' }}>
+        <div ref={rootRef} className={`vw-shell ${styles.viewer}`}>
             <div className={narrow ? 'vw-bar vw-bar--wrap' : 'vw-bar'}>
                 <Dna size={15} />
                 <span className="vw-bar-title">{filename}</span>
@@ -1071,8 +1070,8 @@ const SequencePreview: React.FC<SequencePreviewProps> = ({ fileUuid, filename, s
             </div>
             {notes.length > 0 && <div className="vw-note vw-note--ruled">{notes.join(' · ')}</div>}
 
-            <div style={{ flex: 1, display: 'flex', minHeight: 0, position: 'relative' }}>
-                <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+            <div className={styles.workspace}>
+                <div className={styles.mainColumn}>
                     {tab === 'overview' && <Overview file={file} record={record} />}
 
                     {tab === 'sequence' && record && (
@@ -1080,7 +1079,7 @@ const SequencePreview: React.FC<SequencePreviewProps> = ({ fileUuid, filename, s
                             <div className={narrow ? 'vw-bar vw-bar--wrap' : 'vw-bar'}>
                                 <span className="vw-bar-title" title={record.description}>
                                     {record.id || t('preview.sequence.unnamed')}
-                                    {!narrow && record.description && <span style={{ color: 'var(--text-muted)' }}> {record.description}</span>}
+                                    {!narrow && record.description && <span className={styles.recordDescription}> {record.description}</span>}
                                 </span>
                                 <span className="vw-bar-note">
                                     {fmt(record.length)} {unitOf(alphabet)}
@@ -1089,7 +1088,7 @@ const SequencePreview: React.FC<SequencePreviewProps> = ({ fileUuid, filename, s
                                 </span>
                             </div>
                             <div className={narrow ? 'vw-bar vw-bar--wrap' : 'vw-bar'}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap', minWidth: 0 }}>
+                                <div className={styles.sequenceTools}>
                                     <button type="button" className={`ui-tab-btn${colour ? ' is-active' : ''}`} onClick={() => setColour(c => !c)} title={t('preview.sequence.colour')}>
                                         <Palette size={13} /> {t('preview.sequence.colour')}
                                     </button>
@@ -1099,7 +1098,7 @@ const SequencePreview: React.FC<SequencePreviewProps> = ({ fileUuid, filename, s
                                         </button>
                                     )}
                                     {nuc && (
-                                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)', color: 'var(--text-muted)' }}>
+                                        <label className={styles.translateControl}>
                                             {t('preview.sequence.translate')}
                                             <select className="vw-field" value={frame} onChange={e => setFrame(Number(e.target.value) as Frame | 0)}>
                                                 {FRAMES.map(f => <option key={f} value={f}>{f === 0 ? t('preview.sequence.translateOff') : frameText(f)}</option>)}
@@ -1113,8 +1112,8 @@ const SequencePreview: React.FC<SequencePreviewProps> = ({ fileUuid, filename, s
                                 <div className="vw-bar-actions">
                                     <Search size={13} />
                                     <input
-                                        className="vw-field"
-                                        style={{ width: narrow ? '9em' : '12em', fontFamily: 'var(--font-mono)' }}
+                                        className={`vw-field ${styles.motifInput}`}
+                                        style={{ width: narrow ? '9em' : '12em' }}
                                         value={motif}
                                         onChange={e => setMotif(e.target.value)}
                                         onKeyDown={e => { if (e.key === 'Enter') stepMatch(e.shiftKey ? -1 : 1); }}
@@ -1122,8 +1121,8 @@ const SequencePreview: React.FC<SequencePreviewProps> = ({ fileUuid, filename, s
                                         aria-label={t('preview.sequence.motif')}
                                     />
                                     {nuc && (
-                                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)', color: 'var(--text-muted)' }} title={t('preview.sequence.iupacHint')}>
-                                            <input type="checkbox" checked={iupac} onChange={e => setIupac(e.target.checked)} style={{ accentColor: 'var(--accent-primary)' }} />
+                                        <label className={styles.iupacToggle} title={t('preview.sequence.iupacHint')}>
+                                            <input type="checkbox" checked={iupac} onChange={e => setIupac(e.target.checked)} className={styles.iupacCheckbox} />
                                             IUPAC
                                         </label>
                                     )}
@@ -1137,9 +1136,9 @@ const SequencePreview: React.FC<SequencePreviewProps> = ({ fileUuid, filename, s
                                 </div>
                             </div>
                             {colour && !narrow && (
-                                <div className="vw-note vw-note--ruled" style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2) var(--space-5)' }}>
+                                <div className={`vw-note vw-note--ruled ${styles.residueLegend}`}>
                                     {legend.map(([k, c]) => (
-                                        <span key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+                                        <span key={k} className={styles.residueLegendItem}>
                                             <span className="vw-swatch" style={{ background: c }} />
                                             {alphabet === 'protein' ? aaClassLabel(t, k) : k}
                                         </span>

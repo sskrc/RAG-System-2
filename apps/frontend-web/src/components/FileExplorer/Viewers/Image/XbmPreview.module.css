@@ -1,0 +1,25 @@
+.imageTransform {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  image-rendering: pixelated;
+}
+
+.bitmapCanvas {
+  box-shadow: var(--shadow-ambient);
+}
+
+.controls {
+  z-index: 10;
+}
+
+.backgroundToggle {
+  font-weight: var(--weight-semibold);
+}
+
+.dimensions {
+  display: flex;
+  align-items: center;
+  padding: 0 var(--space-4);
+  border-left: 1px solid var(--on-media-border);
+}

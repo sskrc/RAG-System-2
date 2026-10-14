@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, Loader2 } from 'lucide-react';
 import { sanitizeSvgElement } from '../../../../utils/svgSanitize';
+import styles from './GraphvizPreview.module.css';
 
 // Graphviz DOT rendering via @viz-js/viz (Graphviz compiled to WebAssembly).
 
@@ -59,7 +60,7 @@ const GraphvizPreview: React.FC<GraphvizPreviewProps> = ({ value }) => {
         // `bgcolor`), and every stroke and label in it is the layout engine's
         // choice, i.e. content this viewer must not re-tint. So the SVG stays
         // exactly as rendered and `--viewer-canvas` is only the mat it sits on.
-        <div style={{ height: '100%', overflow: 'auto', background: 'var(--viewer-canvas)', position: 'relative' }}>
+        <div className={styles.graphPane}>
             {loading && (
                 // A LIGHT wash, deliberately not `--overlay-scrim` and not
                 // `.status-pane--filled`: this covers the white SVG above while
@@ -68,19 +69,19 @@ const GraphvizPreview: React.FC<GraphvizPreviewProps> = ({ value }) => {
                 // it. No token names "a wash over somebody else's paper" - the
                 // `--on-media-*` family is the opposite case, light ink on a
                 // darkening plate - so the value is written out here.
-                <div className="status-pane status-pane--overlay vw-paper-dim" style={{ zIndex: 1 }}>
+                <div className={`status-pane status-pane--overlay vw-paper-dim ${styles.loadingOverlay}`}>
                     <Loader2 size={24} className="animate-spin" />
                 </div>
             )}
             {error ? (
                 <div className="status-pane status-pane--filled status-pane--stacked status-pane--padded status-pane--error">
                     <AlertCircle size={28} />
-                    <span style={{ fontSize: 'var(--text-3)', whiteSpace: 'pre-wrap', fontFamily: 'var(--font-mono)' }}>
+                    <span className={styles.errorMessage}>
                         {t('preview.graphviz.renderError')}: {error}
                     </span>
                 </div>
             ) : (
-                <div ref={containerRef} style={{ display: 'flex', justifyContent: 'center', padding: 'var(--space-8)', minHeight: '100%', boxSizing: 'border-box', alignItems: 'flex-start' }} />
+                <div ref={containerRef} className={styles.graphHost} />
             )}
         </div>
     );

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
+import styles from './MpegtsPlayer.module.css';
 
 // MPEG-TS (.m2ts/.mts, AVCHD camcorder clips) and FLV playback via
 // mpegts.js, which remuxes the stream into MSE-friendly fMP4.
@@ -66,7 +67,7 @@ const MpegtsPlayer: React.FC<MpegtsPlayerProps> = ({ fileUuid, filename, shareTo
             <div className="status-pane status-pane--filled status-pane--stacked status-pane--padded">
                 <AlertCircle size={32} />
                 <span>{error}</span>
-                <a href={buildContentUrl(fileUuid, shareToken)} download={filename} style={{ color: 'var(--accent-primary)', fontSize: 'var(--text-3)' }}>
+                <a href={buildContentUrl(fileUuid, shareToken)} download={filename} className={styles.downloadLink}>
                     {t('preview.downloadFile')}
                 </a>
             </div>
@@ -76,13 +77,13 @@ const MpegtsPlayer: React.FC<MpegtsPlayerProps> = ({ fileUuid, filename, shareTo
     return (
         // `.vw-stage` for the ground and the centring: the native <video> controls
         // are the browser's, so this viewer has nothing of its own on the frame.
-        <div className="vw-stage" style={{ width: '100%', height: '100%' }}>
+        <div className={`vw-stage ${styles.videoStage}`}>
             <video
                 ref={videoRef}
                 controls
                 playsInline
                 title={filename}
-                style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                className={styles.video}
             />
         </div>
     );

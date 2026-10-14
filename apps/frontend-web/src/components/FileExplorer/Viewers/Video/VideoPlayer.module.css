@@ -1,0 +1,188 @@
+.gestureSurface {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  /* `manipulation` disables browser double-tap zoom so our double tap wins. */
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.sourceVideo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  transition: opacity var(--duration-base) var(--ease-standard);
+}
+
+.originalLoadingVeil {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* Deliberately not a `.status-pane`: `--filled` is chrome and */
+  /* `--on-media` is opaque, and this one has to stay translucent - */
+  /* its whole job is to say "still loading" while the frame that IS */
+  /* already there reads through it. `--on-media-dim` is the token for */
+  /* that wash, fixed in every theme because the picture behind it is. */
+  background: var(--on-media-dim);
+  backdrop-filter: blur(2px);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.originalLoadingStack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-5);
+  color: var(--on-media-text);
+}
+
+.originalLoadingCaption {
+  font-size: var(--text-2);
+  letter-spacing: 0.02em;
+  color: var(--on-media-text-muted);
+}
+
+.speedBoostBadge {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  transition: opacity var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
+  pointer-events: none;
+  z-index: 12;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-5);
+  border-radius: var(--radius-pill);
+  font-size: var(--text-3);
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.02em;
+}
+
+.skipCaption {
+  font-size: var(--text-2);
+  font-weight: var(--weight-semibold);
+}
+
+.controlsOverlay {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  transition: opacity var(--duration-slow) var(--ease-standard);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.seekBar {
+  width: 100%;
+  accent-color: var(--on-media-accent);
+  height: 4px;
+  cursor: pointer;
+}
+
+.transportRow {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.timeReadout {
+  color: var(--on-media-text);
+  font-family: monospace;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.transportSpacer {
+  flex: 1;
+}
+
+.transcriptButton {
+  /* Framed, unlike the transport's bare glyph buttons, so the two */
+  /* toggles that hold a state read as a pair. `.vw-media-btn` is */
+  /* borderless by default because most of its call sites already sit */
+  /* inside a plate; the "on" state is the class's accent colour, the */
+  /* fill this used to carry cannot be inlined without making the */
+  /* class's own hover inert. */
+  border: 1px solid var(--on-media-border);
+  border-radius: var(--radius-2);
+}
+
+.speedControl {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.speedButton {
+  border: 1px solid var(--on-media-border);
+  border-radius: var(--radius-2);
+}
+
+.speedValue {
+  font-size: var(--text-2);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+.speedMenu {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  right: 0;
+  /* A plate is a row by default; a menu is a stack of rows, */
+  /* each of which brings its own padding. */
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  min-width: 160px;
+  padding: var(--space-3);
+  z-index: 30;
+}
+
+.speedMenuTitle {
+  padding: var(--space-3) var(--space-5) var(--space-4);
+  font-size: var(--text-2);
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.speedOption {
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+
+.volumeControl {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex-shrink: 0;
+}
+
+.volumeSlider {
+  width: 80px;
+  accent-color: var(--on-media-text);
+  height: 4px;
+  cursor: pointer;
+}
+
+.volumePopover {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  right: 0;
+  z-index: 30;
+}
+
+.popoverVolumeSlider {
+  width: 120px;
+  accent-color: var(--on-media-text);
+  height: 4px;
+  cursor: pointer;
+}

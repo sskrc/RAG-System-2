@@ -5,6 +5,7 @@ import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import { sanitizeBookSections } from '../../../../utils/bookSanitize';
+import styles from './EbookPreview.module.css';
 
 // E-book reader for MOBI / AZW / AZW3 / FB2 via foliate-js.
 // EPUB keeps its dedicated viewer; this covers the remaining formats
@@ -116,7 +117,7 @@ const EbookPreview: React.FC<EbookPreviewProps> = ({ fileUuid, filename, shareTo
                 the theme; only the padding stays here, because a compact slot
                 needs the tighter gutter the bar was already written with. */}
             <div className="vw-bar" style={{ padding: compact ? 'var(--space-4) var(--space-5)' : 'var(--space-4) var(--space-6)' }}>
-                <BookOpen size={16} style={{ flexShrink: 0 }} />
+                <BookOpen size={16} className={styles.barIcon} />
                 <span className="vw-bar-title">
                     {title || filename}
                 </span>
@@ -134,8 +135,8 @@ const EbookPreview: React.FC<EbookPreviewProps> = ({ fileUuid, filename, shareTo
                 resolves against) rather than the hand-written #fff it replaces.
                 The status panes inside it then cover the page in the same light
                 values instead of a near-black one. */}
-            <div className="vw-paper" data-theme="light" style={{ flex: 1, minHeight: 0, position: 'relative' }}>
-                <div ref={containerRef} style={{ position: 'absolute', inset: 0 }} />
+            <div className={`vw-paper ${styles.readerArea}`} data-theme="light">
+                <div ref={containerRef} className={styles.bookMount} />
                 {loading && (
                     <StatusPane tone="loading" overlay>{t('preview.loadingPreview')}</StatusPane>
                 )}

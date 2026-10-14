@@ -1,0 +1,89 @@
+.subtitleCaption {
+  max-width: min(760px, 100%);
+  border-radius: var(--radius-2);
+  background: var(--on-media-plate);
+  color: var(--on-media-text);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-normal);
+  text-align: center;
+  text-shadow: 0 1px 2px var(--on-media-scrim);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-5);
+}
+
+.title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+  color: var(--text-primary);
+  font-size: var(--text-3);
+  font-weight: var(--weight-bold);
+}
+
+.headerActions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex-shrink: 0;
+}
+
+.lineCount {
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-pill);
+  background: var(--surface-color);
+  border: 1px solid var(--border-color);
+  color: var(--text-muted);
+  font-size: var(--text-1);
+  font-weight: var(--weight-bold);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.segmentList {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding-right: var(--space-1);
+}
+
+.segmentRow {
+  appearance: none;
+  color: inherit;
+  padding: var(--space-4) var(--space-5);
+  text-align: left;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+.segmentTime {
+  min-width: 54px;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-color);
+  font-size: var(--text-2);
+  font-weight: var(--weight-bold);
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.segmentText {
+  min-width: 0;
+  color: var(--text-primary);
+  font-size: var(--text-2);
+  line-height: var(--leading-loose);
+  white-space: pre-wrap;
+  word-break: break-word;
+}

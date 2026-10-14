@@ -7,6 +7,7 @@ import { formatMediaTime, isBrowserPlayableAudio } from '../../../../utils/fileU
 import { apiFetch, apiFetchOptional } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import { isExternalUrl, rewriteManifest, withLocalOnlyLoader } from './hlsManifest';
+import styles from './PlaylistPreview.module.css';
 
 // Playlist viewer for M3U / M3U8 / PLS / CUE. Entries pointing at files in
 // the same folder are resolved through the sibling listing (same mechanism
@@ -107,8 +108,8 @@ const HlsPlayer: React.FC<HlsPlayerProps> = ({ manifestText, resolveLocation, fe
         // place of the player, rather than covering a pane, so it takes the
         // bordered block `.vw-card` already is.
         return (
-            <div className="vw-card" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>
-                <AlertCircle size={16} style={{ flexShrink: 0 }} />
+            <div className={`vw-card ${styles.hlsError}`}>
+                <AlertCircle size={16} className={styles.hlsErrorIcon} />
                 <span>{error}</span>
             </div>
         );
@@ -122,7 +123,7 @@ const HlsPlayer: React.FC<HlsPlayerProps> = ({ manifestText, resolveLocation, fe
             ref={videoRef}
             controls
             playsInline
-            style={{ width: '100%', aspectRatio: '16/9', background: 'var(--media-ground)', borderRadius: 'var(--radius-3)' }}
+            className={styles.hlsVideo}
         />
     );
 };
@@ -393,12 +394,12 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
             // to set was a dim-body / bright-heading split written by hand;
             // `--text-primary` on the ground and `--text-muted` on the caption
             // is the same split in tokens.
-            <div className="vw-ground vw-scroll" style={{ height: '100%', overflowY: 'auto' }}>
-                <div style={{ maxWidth: '820px', margin: '0 auto', padding: compact ? 'var(--space-5)' : 'var(--space-8)' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginBottom: 'var(--space-6)' }}>
+            <div className={`vw-ground vw-scroll ${styles.hlsPane}`}>
+                <div className={styles.content} style={{ padding: compact ? 'var(--space-5)' : 'var(--space-8)' }}>
+                    <div className={styles.header}>
                         <ListMusic size={18} />
-                        <span className="ui-text-ellipsis" style={{ fontWeight: 'var(--weight-semibold)' }}>{filename}</span>
-                        <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)', flexShrink: 0 }}>
+                        <span className={`ui-text-ellipsis ${styles.title}`}>{filename}</span>
+                        <span className={styles.headerMeta}>
                             {t('preview.playlist.hlsStream')}
                         </span>
                     </div>
@@ -407,7 +408,7 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
                         resolveLocation={resolveLocation}
                         fetchLocationText={fetchLocationText}
                     />
-                    <div style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)', marginTop: 'var(--space-5)' }}>
+                    <div className={styles.segmentCount}>
                         {t('preview.playlist.hlsSegments', { count: playlist.entries.length })}
                     </div>
                 </div>
@@ -417,18 +418,18 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
 
     return (
         <div className="vw-shell">
-            <div className="vw-scroll" style={{ flex: 1, overflowY: 'auto', minHeight: 0 }}>
-                <div style={{ maxWidth: '820px', margin: '0 auto', padding: compact ? 'var(--space-5)' : 'var(--space-8)' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginBottom: 'var(--space-6)' }}>
+            <div className={`vw-scroll ${styles.trackScroll}`}>
+                <div className={styles.content} style={{ padding: compact ? 'var(--space-5)' : 'var(--space-8)' }}>
+                    <div className={styles.header}>
                         <ListMusic size={18} />
-                        <span className="ui-text-ellipsis" style={{ fontWeight: 'var(--weight-semibold)' }}>
+                        <span className={`ui-text-ellipsis ${styles.title}`}>
                             {playlist.cueTitle || filename}
                         </span>
-                        <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)', flexShrink: 0 }}>
+                        <span className={styles.headerMeta}>
                             {t('preview.playlist.stats', { count: playlist.entries.length, playable: playableCount })}
                         </span>
                     </div>
-                    <div style={{ background: 'var(--surface-color)', borderRadius: 'var(--radius-3)', border: '1px solid var(--border-color)', overflow: 'hidden' }}>
+                    <div className={styles.trackList}>
                         {playlist.entries.map((entry, index) => {
                             const playable = isPlayable(index);
                             const isActive = activeIndex === index;
@@ -445,34 +446,32 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
                                 <div
                                     key={index}
                                     onClick={() => playable && togglePlayback(index)}
-                                    className={`ui-state-row${playable ? '' : ' is-inert'}`}
+                                    className={`ui-state-row${playable ? '' : ' is-inert'} ${styles.trackRow}`}
                                     style={{
-                                        display: 'flex', alignItems: 'center', gap: 'var(--space-5)', padding: 'var(--space-4) var(--space-6)',
                                         borderTop: index > 0 ? '1px solid var(--border-hairline)' : 'none',
                                         cursor: playable ? 'pointer' : 'default',
                                         '--row-base': isActive ? 'var(--surface-active)' : 'transparent',
-                                        '--row-hover': 'var(--surface-hover)',
                                     }}
 
                                 >
-                                    <div style={{ width: '28px', height: '28px', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: playable ? 'var(--accent-primary)' : 'var(--text-muted)' }}>
+                                    <div className={styles.trackIcon} style={{ color: playable ? 'var(--accent-primary)' : 'var(--text-muted)' }}>
                                         {isActive && playing ? <Pause size={16} /> : (playable ? <Play size={16} /> : <Music size={14} />)}
                                     </div>
-                                    <div style={{ flex: 1, minWidth: 0 }}>
-                                        <div className="ui-text-ellipsis" style={{ color: isActive ? 'var(--accent-primary)' : 'var(--text-primary)', fontSize: 'var(--text-3)' }}>
+                                    <div className={styles.trackText}>
+                                        <div className={`ui-text-ellipsis ${styles.trackTitle}`} style={{ color: isActive ? 'var(--accent-primary)' : 'var(--text-primary)' }}>
                                             {entry.title}
                                         </div>
-                                        <div className="ui-text-ellipsis" style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>
+                                        <div className={`ui-text-ellipsis ${styles.trackMeta}`}>
                                             {[entry.performer, entry.location].filter(Boolean).join(' · ')}
                                         </div>
                                     </div>
                                     {entry.startSeconds != null && (
-                                        <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)', fontFamily: 'var(--font-mono)', flexShrink: 0 }}>
+                                        <span className={styles.trackStart}>
                                             {formatMediaTime(entry.startSeconds)}
                                         </span>
                                     )}
                                     {entry.duration != null && (
-                                        <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)', fontFamily: 'var(--font-mono)', flexShrink: 0 }}>
+                                        <span className={styles.trackDuration}>
                                             {formatMediaTime(entry.duration)}
                                         </span>
                                     )}
@@ -482,7 +481,7 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
                                             target="_blank"
                                             rel="noreferrer noopener"
                                             onClick={e => e.stopPropagation()}
-                                            style={{ color: 'var(--accent-primary)', flexShrink: 0, display: 'flex' }}
+                                            className={styles.externalLink}
                                         >
                                             <ExternalLink size={14} />
                                         </a>
@@ -504,11 +503,11 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
                 under the content is exactly `.vw-bar--bottom`. The padding
                 stays inline: the class's `0 var(--space-5)` would leave the
                 36px audio element in a 40px bar with 2px of air. */}
-            <div className="vw-bar vw-bar--bottom" style={{ padding: 'var(--space-4) var(--space-6)' }}>
+            <div className={`vw-bar vw-bar--bottom ${styles.playerBar}`}>
                 <audio
                     ref={audioRef}
                     controls
-                    style={{ width: '100%', height: '36px' }}
+                    className={styles.audioPlayer}
                     onPlay={() => setPlaying(true)}
                     onPause={() => setPlaying(false)}
                     onError={() => {

@@ -1,0 +1,22 @@
+.imageLayer {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  image-rendering: pixelated;
+}
+
+.canvas {
+  display: block;
+}
+
+.zoomControls {
+  z-index: 10;
+}
+
+.backgroundToggle {
+  font-weight: var(--weight-semibold);
+}
+
+.dimensionsBadge {
+  pointer-events: none;
+}

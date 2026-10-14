@@ -10,6 +10,7 @@ import LayeredImageShell from './LayeredImageShell';
 import { useFileUrls } from '../Common/ShareContext';
 import StatusPane from '../../../common/StatusPane';
 import { buildPsdLayerTree, composePsd, type PsdLayerNode as LayerNode } from './psdComposite';
+import styles from './PsdPreview.module.css';
 
 interface PsdPreviewProps {
     fileUuid: string;
@@ -185,22 +186,16 @@ export const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shar
 
     if (loading) return (
         <div className="status-pane status-pane--filled status-pane--stacked">
-            <div style={{ position: 'relative', width: '280px', height: '4px', background: 'var(--border-hairline)', borderRadius: 'var(--radius-1)', overflow: 'hidden' }}>
+            <div className={styles.progressTrack}>
                 <motion.div
                     initial={{ width: 0 }}
                     animate={{ width: `${loadProgress}%` }}
-                    style={{
-                        height: '100%',
-                        background: 'linear-gradient(90deg, var(--accent-primary), var(--accent-secondary))',
-                        // The glow was the dark theme's --accent-primary written out at 0.5;
-                        // --accent-border is that same halo strength in both themes.
-                        boxShadow: '0 0 10px var(--accent-border)'
-                    }}
+                    className={styles.progressFill}
                 />
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)' }}>
-                <RefreshCw size={18} className="animate-spin" style={{ color: 'var(--accent-primary)' }} />
-                <span style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)', letterSpacing: '0.05em' }}>
+            <div className={styles.loadingStatus}>
+                <RefreshCw size={18} className={`animate-spin ${styles.loadingIcon}`} />
+                <span className={styles.loadingText}>
                     {t('preview.loadingPreview')} ({loadProgress}%)
                 </span>
             </div>
@@ -218,7 +213,7 @@ export const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shar
                     src={thumbnailUrl(fileUuid)}
                     alt={filename}
                     onError={() => setError(t('preview.contentLoadFailed'))}
-                    style={{ flex: 1, minHeight: 0, width: '100%', objectFit: 'contain' }}
+                    className={styles.flatImage}
                 />
             </div>
         );
@@ -265,26 +260,12 @@ export const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shar
                         animate={{ opacity: 1, y: 0, scale: 1 }}
                         exit={{ opacity: 0, y: -2, scale: 0.98 }}
                         role="note"
-                        style={{
-                            position: 'absolute',
-                            top: 'calc(100% + var(--space-2))',
-                            right: 'var(--space-4)',
-                            width: 'min(260px, calc(100% - var(--space-8)))',
-                            padding: 'var(--space-5)',
-                            background: 'var(--panel-strong)',
-                            backdropFilter: 'blur(12px)',
-                            border: '1px solid var(--border-color)',
-                            borderRadius: 'var(--radius-2)',
-                            boxShadow: 'var(--shadow-md)',
-                            zIndex: 100,
-                            pointerEvents: 'none',
-                            textAlign: 'left'
-                        }}
+                        className={styles.infoPopover}
                     >
-                        <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', marginBottom: 'var(--space-2)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                        <div className={styles.infoTitle}>
                             {t('preview.psdToolCompliant')}
                         </div>
-                        <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-primary)', lineHeight: 'var(--leading-normal)', whiteSpace: 'pre-line' }}>
+                        <div className={styles.infoDescription}>
                             {t('preview.psdToolCompliantDescription')}
                         </div>
                     </motion.div>

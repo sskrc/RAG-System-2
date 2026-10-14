@@ -6,6 +6,7 @@ import { formatSize } from '../../../../utils/fileUtils';
 import { arrayMax, arrayMin } from '../../../../utils/arrayExtent';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
+import styles from './HarPreview.module.css';
 
 // Viewer for HTTP Archive (.har) captures: request table with a timing
 // waterfall, expandable to headers per entry.
@@ -119,13 +120,13 @@ const HarPreview: React.FC<HarPreviewProps> = ({ fileUuid, filename, shareToken 
     // `.vw-code` already supplies. The grid geometry stays inline because the
     // 140px minimum on the name column is not something `.vw-kv` expresses.
     const headerBlock = (title: string, headers?: HarHeader[]) => headers && headers.length > 0 ? (
-        <div style={{ marginTop: 'var(--space-4)' }}>
-            <div style={{ color: 'var(--text-primary)', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-2)' }}>{title}</div>
-            <div className="vw-code" style={{ display: 'grid', gridTemplateColumns: 'minmax(140px, auto) 1fr', gap: 'var(--space-1) var(--space-5)' }}>
+        <div className={styles.headerBlock}>
+            <div className={styles.headerBlockTitle}>{title}</div>
+            <div className={`vw-code ${styles.headerGrid}`}>
                 {headers.map((header, i) => (
                     <React.Fragment key={i}>
-                        <span className="vw-syn-key" style={{ wordBreak: 'break-all' }}>{header.name}</span>
-                        <span style={{ wordBreak: 'break-all' }}>{header.value}</span>
+                        <span className={`vw-syn-key ${styles.headerName}`}>{header.name}</span>
+                        <span className={styles.headerValue}>{header.value}</span>
                     </React.Fragment>
                 ))}
             </div>
@@ -141,7 +142,7 @@ const HarPreview: React.FC<HarPreviewProps> = ({ fileUuid, filename, shareToken 
                     {t('preview.har.requestCount', { count: entries.length })}
                 </span>
             </div>
-            <div className="vw-scroll" style={{ flex: 1, overflowY: 'auto', minHeight: 0 }}>
+            <div className={`vw-scroll ${styles.tableScroll}`}>
                 {/* `.vw-table` is the shared grid for exactly this kind of
                     capture: it owns the sticky head, the cell rules and the
                     zebra, so the head row no longer sticks itself. */}
@@ -172,9 +173,8 @@ const HarPreview: React.FC<HarPreviewProps> = ({ fileUuid, filename, shareToken 
                                 <React.Fragment key={index}>
                                     <tr
                                         onClick={() => setExpandedIndex(expanded ? null : index)}
-                                        className={`ui-state-row${expanded ? ' is-inert' : ''}`}
+                                        className={`ui-state-row${expanded ? ' is-inert' : ''} ${styles.entryRow}`}
                                         style={{
-                                            cursor: 'pointer',
                                             // A custom property, not `background`: an inline fill
                                             // would outrank the class's own :hover. The expanded
                                             // row rests one step below the hover tint so the two
@@ -189,23 +189,23 @@ const HarPreview: React.FC<HarPreviewProps> = ({ fileUuid, filename, shareToken 
                                             '--row-base': expanded ? 'var(--surface-hover)' : 'transparent',
                                         }}
                                     >
-                                        <td style={{ maxWidth: '340px' }}>
-                                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-                                                {expanded ? <ChevronDown size={12} style={{ flexShrink: 0 }} /> : <ChevronRight size={12} style={{ flexShrink: 0 }} />}
+                                        <td className={styles.nameCell}>
+                                            <div className={styles.pathLine}>
+                                                {expanded ? <ChevronDown size={12} className={styles.chevron} /> : <ChevronRight size={12} className={styles.chevron} />}
                                                 <span className="ui-text-ellipsis" title={entry.request.url}>{path}</span>
                                             </div>
-                                            {host && <div className="ui-text-ellipsis" style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)', paddingLeft: 'var(--space-6)' }}>{host}</div>}
+                                            {host && <div className={`ui-text-ellipsis ${styles.hostLine}`}>{host}</div>}
                                         </td>
-                                        <td style={{ fontFamily: 'var(--font-mono)' }}>{entry.request.method}</td>
-                                        <td style={{ color: statusColor(entry.response.status), fontFamily: 'var(--font-mono)' }}>
+                                        <td className={styles.methodCell}>{entry.request.method}</td>
+                                        <td className={styles.statusCell} style={{ color: statusColor(entry.response.status) }}>
                                             {entry.response.status || '—'}
                                         </td>
-                                        <td style={{ color: 'var(--text-muted)' }}>{mimeBadge(entry.response?.content?.mimeType)}</td>
-                                        <td style={{ whiteSpace: 'nowrap' }}>{size > 0 ? formatSize(size) : '—'}</td>
-                                        <td style={{ whiteSpace: 'nowrap' }}>{Math.round(entry.time || 0)} ms</td>
-                                        <td style={{ minWidth: '160px' }}>
-                                            <div style={{ position: 'relative', height: '8px', background: 'var(--border-hairline)', borderRadius: 'var(--radius-1)', overflow: 'hidden' }}>
-                                                <div style={{ position: 'absolute', left: `${left}%`, width: `${width}%`, top: 0, bottom: 0, background: statusColor(entry.response.status), borderRadius: 'var(--radius-1)', opacity: 0.85 }} />
+                                        <td className={styles.typeCell}>{mimeBadge(entry.response?.content?.mimeType)}</td>
+                                        <td className={styles.sizeCell}>{size > 0 ? formatSize(size) : '—'}</td>
+                                        <td className={styles.timeCell}>{Math.round(entry.time || 0)} ms</td>
+                                        <td className={styles.waterfallCell}>
+                                            <div className={styles.waterfallTrack}>
+                                                <div className={styles.waterfallBar} style={{ left: `${left}%`, width: `${width}%`, background: statusColor(entry.response.status) }} />
                                             </div>
                                         </td>
                                     </tr>
@@ -214,8 +214,8 @@ const HarPreview: React.FC<HarPreviewProps> = ({ fileUuid, filename, shareToken 
                                             {/* The detail well is sunken rather than lifted: it is
                                                 a block opened inside the table, which is what
                                                 --bg-inset names in either theme. */}
-                                            <td colSpan={7} style={{ padding: 'var(--space-4) var(--space-8) var(--space-6)', background: 'var(--bg-inset)' }}>
-                                                <div className="vw-code" style={{ wordBreak: 'break-all', marginBottom: 'var(--space-2)' }}>
+                                            <td colSpan={7} className={styles.detailCell}>
+                                                <div className={`vw-code ${styles.detailUrl}`}>
                                                     {entry.request.url}
                                                 </div>
                                                 {headerBlock(t('preview.har.requestHeaders'), entry.request.headers)}

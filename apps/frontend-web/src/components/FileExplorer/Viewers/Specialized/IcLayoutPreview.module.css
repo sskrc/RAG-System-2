@@ -1,0 +1,132 @@
+.workspace {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  position: relative;
+}
+
+.layoutCanvas {
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+
+.threeHost {
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  overflow: hidden;
+}
+
+.statusPlate {
+  pointer-events: none;
+}
+
+.zoomControls {
+  position: absolute;
+  bottom: 40px;
+  right: 12px;
+  flex-direction: column;
+  padding: var(--space-2);
+}
+
+.zoomButton {
+  width: 30px;
+  height: 30px;
+}
+
+.fitPlate {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  padding: var(--space-2);
+}
+
+.sectionSpacer {
+  flex: 1;
+}
+
+.topCellBadge {
+  margin-left: var(--space-3);
+  font-size: var(--text-1);
+  color: var(--text-muted);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-1);
+  padding: 0 var(--space-2);
+}
+
+.layerActions {
+  display: flex;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+  padding: 0 var(--space-2);
+}
+
+.libraryName {
+  color: var(--text-primary);
+}
+
+.viewpointButtons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: 0 var(--space-2);
+}
+
+.optionCheckbox {
+  accent-color: var(--accent-primary);
+}
+
+.exaggerationField {
+  padding: 0 var(--space-3);
+}
+
+.exaggerationSlider {
+  width: 100%;
+  accent-color: var(--accent-primary);
+}
+
+.stackUnit {
+  text-transform: none;
+}
+
+.stackHeader {
+  display: flex;
+  gap: var(--space-3);
+  padding: 0 var(--space-3) var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--text-1);
+}
+
+.stackNameHeading {
+  flex: 1;
+}
+
+.stackValueHeading {
+  width: 54px;
+  text-align: right;
+}
+
+.stackRow {
+  cursor: default;
+}
+
+.stackSwatch {
+  cursor: pointer;
+}
+
+.stackLayerName {
+  cursor: pointer;
+}
+
+.stackActions {
+  display: flex;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+  padding: 0 var(--space-2);
+}
+
+.stackNote {
+  margin-top: var(--space-4);
+}

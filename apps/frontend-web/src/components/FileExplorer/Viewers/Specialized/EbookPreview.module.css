@@ -1,0 +1,14 @@
+.barIcon {
+  flex-shrink: 0;
+}
+
+.readerArea {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+
+.bookMount {
+  position: absolute;
+  inset: 0;
+}

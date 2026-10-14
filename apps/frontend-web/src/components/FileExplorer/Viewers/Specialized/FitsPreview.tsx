@@ -18,6 +18,7 @@ import { formatDegrees, formatHours, parseTanWcs, pixToWorld, type TanWcs } from
 import { parseTable, readRows } from './fits/fitsTable';
 import { COLORMAPS, colormapGradient, colormapLut, type ColormapId } from './fits/palette';
 import { arrayMax } from '../../../../utils/arrayExtent';
+import styles from './FitsPreview.module.css';
 
 // FITS viewer (astronomy images, cubes and tables).
 //
@@ -306,20 +307,20 @@ const FitsPreview: React.FC<FitsPreviewProps> = ({ fileUuid, filename, shareToke
                 </div>
             )}
 
-            <div style={{ flex: 1, display: 'flex', minHeight: 0, position: 'relative' }}>
+            <div className={styles.body}>
                 {/* The image tab is a media stage (fixed ground, on-media plates);
                     the header and table tabs are ordinary themed content. */}
                 <div className="vw-stage" style={{ display: activeTab === 'image' || !fits ? undefined : 'none' }}>
                     <canvas
                         ref={canvasRef}
-                        style={{ width: '100%', height: '100%', display: 'block', cursor: 'grab', touchAction: 'none' }}
+                        className={styles.imageCanvas}
                     />
                     {loading && <StatusPane tone="loading" overlay onMedia>{t('preview.fits.parsing')}</StatusPane>}
                     {errorMsg && <StatusPane tone="error" overlay onMedia>{errorMsg}</StatusPane>}
                     {imageError && <StatusPane tone="error" overlay onMedia>{imageError}</StatusPane>}
 
                     {readout && !compact && (
-                        <div className="vw-plate vw-plate--top-left vw-plate--block" style={{ pointerEvents: 'none' }}>
+                        <div className={`vw-plate vw-plate--top-left vw-plate--block ${styles.pixelReadout}`}>
                             <div>
                                 <span className="vw-plate-dim">{t('preview.fits.pixel')} </span>
                                 {readout.x + 1}, {readout.y + 1}
@@ -343,7 +344,8 @@ const FitsPreview: React.FC<FitsPreviewProps> = ({ fileUuid, filename, shareToke
                             <input
                                 type="range" min={0} max={shape.planes - 1} step={1} value={planeIndex}
                                 onChange={e => { setPlane(+e.target.value); setReadout(null); }}
-                                style={{ width: narrow ? '120px' : '220px', accentColor: 'var(--on-media-accent)' }}
+                                className={styles.planeSlider}
+                                style={{ width: narrow ? '120px' : '220px' }}
                                 aria-label={t('preview.fits.plane')}
                             />
                             <span>{planeIndex + 1} / {shape.planes}</span>
@@ -353,13 +355,13 @@ const FitsPreview: React.FC<FitsPreviewProps> = ({ fileUuid, filename, shareToke
                         <div className="vw-plate vw-plate--bottom-right vw-hint">{t('preview.fits.panZoomHint')}</div>
                     )}
                     {bitmap && !compact && (
-                        <div className="vw-plate" style={{ position: 'absolute', bottom: shape && shape.planes > 1 ? '56px' : '40px', right: '12px', flexDirection: 'column', padding: 'var(--space-2)' }}>
-                            <button onClick={() => zoomCenter(1.3)} title={t('preview.zoomIn')} className="vw-media-btn" style={{ width: '30px', height: '30px' }}>+</button>
-                            <button onClick={() => zoomCenter(1 / 1.3)} title={t('preview.zoomOut')} className="vw-media-btn" style={{ width: '30px', height: '30px' }}>−</button>
+                        <div className={`vw-plate ${styles.zoomControls}`} style={{ bottom: shape && shape.planes > 1 ? '56px' : '40px' }}>
+                            <button onClick={() => zoomCenter(1.3)} title={t('preview.zoomIn')} className={`vw-media-btn ${styles.zoomButton}`}>+</button>
+                            <button onClick={() => zoomCenter(1 / 1.3)} title={t('preview.zoomOut')} className={`vw-media-btn ${styles.zoomButton}`}>−</button>
                         </div>
                     )}
                     {bitmap && compact && (
-                        <div className="vw-plate" style={{ position: 'absolute', top: '10px', right: '10px', padding: 'var(--space-2)' }}>
+                        <div className={`vw-plate ${styles.compactFitControl}`}>
                             <button onClick={fitImage} title={t('preview.fitToScreen')} className="vw-media-btn">
                                 <RotateCcw size={13} />
                             </button>
@@ -368,18 +370,18 @@ const FitsPreview: React.FC<FitsPreviewProps> = ({ fileUuid, filename, shareToke
                 </div>
 
                 {fits && hdu && activeTab === 'header' && (
-                    <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-                        <div className="vw-note vw-note--ruled" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', flexWrap: 'wrap' }}>
+                    <div className={styles.headerPane}>
+                        <div className={`vw-note vw-note--ruled ${styles.headerToolbar}`}>
                             <input
                                 type="search" value={query} onChange={e => setQuery(e.target.value)}
-                                placeholder={t('preview.fits.search')} className="vw-field" style={{ flex: '1 1 200px', minWidth: 0, maxWidth: '360px' }}
+                                placeholder={t('preview.fits.search')} className={`vw-field ${styles.headerSearch}`}
                                 aria-label={t('preview.fits.search')}
                             />
                             <span>{t('preview.fits.cardCount', { count: cards.length })}</span>
                         </div>
                         {hdu.compressedImage && <div className="vw-note vw-note--ruled">{t('preview.fits.compressedNote')}</div>}
                         {hdu.randomGroups && <div className="vw-note vw-note--ruled">{t('preview.fits.randomGroupsNote')}</div>}
-                        <div className="vw-scroll" style={{ flex: 1, overflow: 'auto', minHeight: 0 }}>
+                        <div className={`vw-scroll ${styles.headerScroll}`}>
                             {cards.length === 0 ? (
                                 <StatusPane filled={false}>{t('preview.fits.noMatch')}</StatusPane>
                             ) : (
@@ -394,11 +396,11 @@ const FitsPreview: React.FC<FitsPreviewProps> = ({ fileUuid, filename, shareToke
                                     <tbody>
                                         {cards.slice(0, MAX_HEADER_ROWS).map((c, i) => (
                                             <tr key={i}>
-                                                <td className="vw-code vw-syn-key" style={{ whiteSpace: 'nowrap' }}>{c.key}</td>
-                                                <td className={`vw-code ${c.isString ? 'vw-syn-string' : 'vw-syn-number'}`} style={{ overflowWrap: 'anywhere' }}>
+                                                <td className={`vw-code vw-syn-key ${styles.cardKey}`}>{c.key}</td>
+                                                <td className={`vw-code ${c.isString ? 'vw-syn-string' : 'vw-syn-number'} ${styles.cardValue}`}>
                                                     {c.value === null ? '' : c.isString ? `'${c.value}'` : c.raw}
                                                 </td>
-                                                <td style={{ color: 'var(--text-muted)', overflowWrap: 'anywhere' }}>{c.comment}</td>
+                                                <td className={styles.cardComment}>{c.comment}</td>
                                             </tr>
                                         ))}
                                     </tbody>
@@ -412,7 +414,7 @@ const FitsPreview: React.FC<FitsPreviewProps> = ({ fileUuid, filename, shareToke
                 )}
 
                 {fits && hdu && tableInfo && activeTab === 'table' && (
-                    <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+                    <div className={styles.tablePane}>
                         <div className="vw-note vw-note--ruled">
                             {t('preview.fits.rowsRange', {
                                 from: tableInfo.rows ? pageIndex * PAGE_ROWS + 1 : 0,
@@ -423,15 +425,15 @@ const FitsPreview: React.FC<FitsPreviewProps> = ({ fileUuid, filename, shareToke
                             {tableInfo.columns.length > MAX_COLUMNS && <> · {t('preview.fits.columnsCapped', { count: MAX_COLUMNS })}</>}
                             {hdu.truncated && <> · {t('preview.fits.truncated')}</>}
                         </div>
-                        <div className="vw-scroll" style={{ flex: 1, overflow: 'auto', minHeight: 0 }}>
-                            <table className="vw-table vw-table--numeric vw-table--grid" style={{ width: 'auto', minWidth: '100%' }}>
+                        <div className={`vw-scroll ${styles.tableScroll}`}>
+                            <table className={`vw-table vw-table--numeric vw-table--grid ${styles.dataTable}`}>
                                 <thead>
                                     <tr>
-                                        <th style={{ textAlign: 'right' }}>#</th>
+                                        <th className={styles.rowNumberHeader}>#</th>
                                         {tableInfo.columns.slice(0, MAX_COLUMNS).map((c, i) => (
                                             <th key={i} title={c.tform}>
                                                 {c.name}
-                                                {c.unit && <span style={{ color: 'var(--text-muted)', fontWeight: 'normal' }}> [{c.unit}]</span>}
+                                                {c.unit && <span className={styles.columnUnit}> [{c.unit}]</span>}
                                             </th>
                                         ))}
                                     </tr>
@@ -439,9 +441,9 @@ const FitsPreview: React.FC<FitsPreviewProps> = ({ fileUuid, filename, shareToke
                                 <tbody>
                                     {rows.map((row, r) => (
                                         <tr key={r}>
-                                            <td style={{ textAlign: 'right', color: 'var(--text-muted)' }}>{pageIndex * PAGE_ROWS + r + 1}</td>
+                                            <td className={styles.rowNumber}>{pageIndex * PAGE_ROWS + r + 1}</td>
                                             {row.slice(0, MAX_COLUMNS).map((cell, j) => (
-                                                <td key={j} className="ui-text-ellipsis" style={{ maxWidth: '360px' }} title={cell.length > 40 ? cell : undefined}>{cell}</td>
+                                                <td key={j} className={`ui-text-ellipsis ${styles.dataCell}`} title={cell.length > 40 ? cell : undefined}>{cell}</td>
                                             ))}
                                         </tr>
                                     ))}
@@ -458,13 +460,13 @@ const FitsPreview: React.FC<FitsPreviewProps> = ({ fileUuid, filename, shareToke
                     <>
                         {narrow && <div className="vw-scrim" onClick={panel.close} />}
                         <aside className={narrow ? 'vw-panel vw-panel--drawer vw-scroll' : 'vw-panel vw-scroll'}>
-                            <div className="vw-section">HDU<span style={{ flex: 1 }} /><span>{fits.hdus.length}</span></div>
+                            <div className="vw-section">HDU<span className={styles.sectionSpacer} /><span>{fits.hdus.length}</span></div>
                             {fits.hdus.map(h => (
                                 <button key={h.index} className={`vw-row${h.index === hduIndex ? ' is-active' : ''}`} onClick={() => selectHdu(h.index)}>
                                     <span className="vw-row-count">{h.index}</span>
                                     <span className="vw-row-name" title={`${h.xtension} ${h.name}`}>
                                         {h.name || h.xtension}
-                                        {h.name && h.name !== h.xtension && <span style={{ color: 'var(--text-muted)' }}> {h.xtension}</span>}
+                                        {h.name && h.name !== h.xtension && <span className={styles.hduExtension}> {h.xtension}</span>}
                                     </span>
                                     <span className="vw-row-count">{hduLabel(h)}</span>
                                 </button>
@@ -474,13 +476,13 @@ const FitsPreview: React.FC<FitsPreviewProps> = ({ fileUuid, filename, shareToke
                             {activeTab === 'image' && dp && range && (
                                 <>
                                     <div className="vw-section">{t('preview.fits.clip')}</div>
-                                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', padding: '0 var(--space-2)' }}>
+                                    <div className={styles.clipModes}>
                                         {CLIP_MODES.map(m => (
                                             <button key={m} className={`ui-tab-btn${clip === m ? ' is-active' : ''}`} onClick={() => setClip(m)}>{t(`preview.fits.clip_${m}`)}</button>
                                         ))}
                                     </div>
                                     <div className="vw-section">{t('preview.fits.stretch')}</div>
-                                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', padding: '0 var(--space-2)' }}>
+                                    <div className={styles.stretchModes}>
                                         {STRETCH_MODES.map(m => (
                                             <button key={m} className={`ui-tab-btn${stretch === m ? ' is-active' : ''}`} onClick={() => setStretch(m)}>{t(`preview.fits.stretch_${m}`)}</button>
                                         ))}
@@ -489,12 +491,12 @@ const FitsPreview: React.FC<FitsPreviewProps> = ({ fileUuid, filename, shareToke
                                     {COLORMAPS.map(id => (
                                         <button key={id} className={`vw-row${cmap === id ? ' is-active' : ''}`} onClick={() => setCmap(id)}>
                                             {/* The colormap's own ramp, as the image is painted. */}
-                                            <span className="vw-swatch" style={{ width: '56px', background: colormapGradient(id, invert) }} />
+                                            <span className={`vw-swatch ${styles.colormapSwatch}`} style={{ background: colormapGradient(id, invert) }} />
                                             <span className="vw-row-name">{t(`preview.fits.cmap_${id}`)}</span>
                                         </button>
                                     ))}
                                     <label className="vw-row">
-                                        <input type="checkbox" checked={invert} onChange={e => setInvert(e.target.checked)} style={{ accentColor: 'var(--accent-primary)' }} />
+                                        <input type="checkbox" checked={invert} onChange={e => setInvert(e.target.checked)} className={styles.invertCheckbox} />
                                         {t('preview.fits.invert')}
                                     </label>
 
@@ -506,7 +508,7 @@ const FitsPreview: React.FC<FitsPreviewProps> = ({ fileUuid, filename, shareToke
                                     )}
 
                                     <div className="vw-section">{t('preview.fits.info')}</div>
-                                    <div className="vw-kv" style={{ padding: '0 var(--space-3)' }}>
+                                    <div className={`vw-kv ${styles.infoList}`}>
                                         <span className="vw-kv-key">{t('preview.fits.size')}</span>
                                         <span className="vw-kv-value">{hduLabel(hdu)}</span>
                                         <span className="vw-kv-key">BITPIX</span>
@@ -563,12 +565,12 @@ const Histogram: React.FC<{ counts: Float64Array; min: number; max: number; lo: 
     });
     const xOf = (v: number) => Math.max(0, Math.min(W, ((v - min) / (max - min)) * W));
     return (
-        <div className="vw-card" style={{ margin: '0 var(--space-2)', padding: 'var(--space-3)' }}>
-            <svg viewBox={`0 0 ${W} ${H}`} width="100%" height={H} preserveAspectRatio="none" style={{ display: 'block' }}>
-                <path d={d} style={{ fill: 'var(--text-muted)', opacity: 0.6 }} />
-                <rect x={xOf(lo)} y={0} width={Math.max(0.5, xOf(hi) - xOf(lo))} height={H} style={{ fill: 'var(--accent-soft)' }} />
-                <line x1={xOf(lo)} x2={xOf(lo)} y1={0} y2={H} style={{ stroke: 'var(--accent-primary)', strokeWidth: 1.5 }} vectorEffect="non-scaling-stroke" />
-                <line x1={xOf(hi)} x2={xOf(hi)} y1={0} y2={H} style={{ stroke: 'var(--accent-primary)', strokeWidth: 1.5 }} vectorEffect="non-scaling-stroke" />
+        <div className={`vw-card ${styles.histogram}`}>
+            <svg viewBox={`0 0 ${W} ${H}`} width="100%" height={H} preserveAspectRatio="none" className={styles.histogramChart}>
+                <path d={d} className={styles.histogramBars} />
+                <rect x={xOf(lo)} y={0} width={Math.max(0.5, xOf(hi) - xOf(lo))} height={H} className={styles.displayRangeBand} />
+                <line x1={xOf(lo)} x2={xOf(lo)} y1={0} y2={H} className={styles.displayRangeEdge} vectorEffect="non-scaling-stroke" />
+                <line x1={xOf(hi)} x2={xOf(hi)} y1={0} y2={H} className={styles.displayRangeEdge} vectorEffect="non-scaling-stroke" />
             </svg>
         </div>
     );

@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronRight, ChevronDown, Layout, Code } from 'lucide-react';
+import styles from './UITreePreview.module.css';
 
 interface UITreePreviewProps {
     value: string;
@@ -32,13 +33,13 @@ const TreeNodeView: React.FC<{ node: TreeNode; depth: number }> = ({ node, depth
                 onClick={() => hasChildren && setExpanded(!expanded)}
                 className={`vw-row ${node.type === 'tag' ? 'vw-syn-keyword' : 'vw-syn-key'}`}
             >
-                {hasChildren ? (expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />) : <div style={{ width: 14 }} />}
+                {hasChildren ? (expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />) : <div className={styles.chevronSpacer} />}
                 {/* Not `.vw-row-name`: the attribute list trails the name inside the
                     same row, and a name that grows to fill the row would shove it
                     against the trailing edge. */}
-                <span style={{ fontWeight: 'var(--weight-semibold)' }}>{node.name}</span>
+                <span className={styles.nodeName}>{node.name}</span>
                 {Object.entries(node.attributes).map(([k, v]) => (
-                    <span key={k} style={{ fontSize: 'var(--text-2)', opacity: 0.7, marginLeft: 'var(--space-4)' }}>
+                    <span key={k} className={styles.attribute}>
                         <span className="vw-syn-key">{k}</span>=
                         <span className="vw-syn-string">"{v}"</span>
                     </span>
@@ -135,7 +136,7 @@ export const UITreePreview: React.FC<UITreePreviewProps> = ({ value, filename })
             {/* The tree is the file's own markup laid out as code, which is exactly
                 what `.vw-code` names: the mono face and the plain syntax ink the
                 `.vw-syn-*` roles below sit in. */}
-            <div className="vw-code vw-scroll" style={{ flex: 1, padding: 'var(--space-7)', overflowY: 'auto' }}>
+            <div className={`vw-code vw-scroll ${styles.tree}`}>
                 {treeData ? treeData.map((node, i) => (
                     <TreeNodeView key={i} node={node} depth={0} />
                 )) : (

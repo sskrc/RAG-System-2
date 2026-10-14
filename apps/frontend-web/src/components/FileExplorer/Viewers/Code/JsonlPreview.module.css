@@ -1,0 +1,21 @@
+.viewerRoot {
+  height: 100%;
+  overflow: auto;
+}
+
+.rowTable {
+  min-width: 100%;
+}
+
+.rowNumberHeader {
+  text-align: right;
+}
+
+.rowNumber {
+  text-align: right;
+  color: var(--text-muted);
+}
+
+.valueCell {
+  max-width: 400px;
+}

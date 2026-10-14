@@ -1,6 +1,7 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { buildContentUrl } from '../Common/fileUrls';
+import styles from './NetronPreview.module.css';
 
 interface NetronPreviewProps {
     fileUuid: string;
@@ -77,15 +78,9 @@ const NetronPreview: React.FC<NetronPreviewProps> = ({ fileUuid, filename, share
                    iframe under it is held at `opacity: 0` until it loads, so
                    there is nothing to see through, and the blur was doing no
                    work over a flat ground. */
-                <div className="status-pane status-pane--filled status-pane--overlay status-pane--stacked" style={{ zIndex: 10 }}>
-                    <div className="animate-spin" style={{
-                        width: '40px',
-                        height: '40px',
-                        border: '3px solid var(--border-hairline)',
-                        borderTopColor: 'var(--accent-primary)',
-                        borderRadius: '50%'
-                    }} />
-                    <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)' }}>{t('preview.specialized.netronLoading')}</div>
+                <div className={`status-pane status-pane--filled status-pane--overlay status-pane--stacked ${styles.loadingOverlay}`}>
+                    <div className={`animate-spin ${styles.spinner}`} />
+                    <div className={styles.loadingText}>{t('preview.specialized.netronLoading')}</div>
                 </div>
             )}
 
@@ -94,25 +89,22 @@ const NetronPreview: React.FC<NetronPreviewProps> = ({ fileUuid, filename, share
                     ref={iframeRef}
                     src={iframeSrc}
                     title={`Netron Preview - ${filename}`}
+                    className={styles.modelFrame}
                     style={{
-                        width: '100%',
-                        height: '100%',
-                        border: 'none',
-                        opacity: loading ? 0 : 1,
-                        transition: 'opacity var(--duration-slow) var(--ease-standard)'
+                        opacity: loading ? 0 : 1
                     }}
                     sandbox="allow-scripts allow-same-origin allow-popups allow-downloads"
                 />
             ) : (
                 <div className="status-pane status-pane--filled status-pane--stacked status-pane--padded">
-                    <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)', color: 'var(--text-primary)' }}>{t('preview.specialized.netronTooLarge')}</div>
-                    <div style={{ fontSize: 'var(--text-2)' }}>
+                    <div className={styles.tooLargeTitle}>{t('preview.specialized.netronTooLarge')}</div>
+                    <div className={styles.tooLargeSize}>
                         {t('preview.specialized.fileSize')}: {formatBytes(fileSizeBytes || 0)} ({t('preview.specialized.limit')}: {formatBytes(MAX_BROWSER_NETRON_BYTES)})
                     </div>
                     <a
                         href={modelUrl}
                         download={resolvedIdentifier}
-                        style={{ color: 'var(--accent-primary)', textDecoration: 'none', fontSize: 'var(--text-3)' }}
+                        className={styles.downloadLink}
                     >
                         {t('preview.specialized.downloadModel')}
                     </a>

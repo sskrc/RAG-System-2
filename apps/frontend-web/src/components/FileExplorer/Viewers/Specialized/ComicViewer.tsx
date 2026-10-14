@@ -5,6 +5,7 @@ import { buildArchiveExtractUrl, buildArchiveListUrl } from '../Common/fileUrls'
 import { apiFetch, apiFetchOptional } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import { useShortcutScope, useShortcuts } from '../../../../shortcuts';
+import styles from './ComicViewer.module.css';
 
 interface ComicViewerProps {
     fileUuid: string;
@@ -195,8 +196,7 @@ const ComicViewer: React.FC<ComicViewerProps> = ({ fileUuid, filename, shareToke
                         <button
                             onClick={() => setRightToLeft(v => !v)}
                             title={t('preview.comic.readingDirection')}
-                            className="ui-icon-button"
-                            style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)' }}
+                            className={`ui-icon-button ${styles.directionToggle}`}
                         >
                             {rightToLeft ? '←' : '→'}
                         </button>
@@ -211,12 +211,12 @@ const ComicViewer: React.FC<ComicViewerProps> = ({ fileUuid, filename, shareToke
                 </div>
             )}
 
-            <div style={{ flex: 1, position: 'relative', overflow: 'hidden', minHeight: 0 }}>
+            <div className={styles.readingArea}>
                 {showThumbnails && !compact ? (
                     // The strip is chrome - a list the application draws about the
                     // file - so it takes the viewer ground and follows the theme,
                     // unlike the reading stage below it.
-                    <div className="vw-ground vw-scroll" style={{ height: '100%', overflowY: 'auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))', gap: 'var(--space-4)', padding: 'var(--space-5)' }}>
+                    <div className={`vw-ground vw-scroll ${styles.thumbnailGrid}`}>
                         {pages.map((name, i) => (
                             <ThumbnailCell
                                 key={name}
@@ -251,28 +251,29 @@ const ComicViewer: React.FC<ComicViewerProps> = ({ fileUuid, filename, shareToke
                             rather than chrome. `.status-pane--filled` was painting it
                             `--viewer-canvas`, which follows the app instead. The two
                             lengths are the fill a non-flex parent needs. */}
-                        <div className="vw-stage" style={{ width: '100%', height: '100%' }}>
+                        <div className={`vw-stage ${styles.pageStage}`}>
                             {visibleIndices.map(i => (
                                 pageUrls[i] ? (
                                     <img
                                         key={i}
                                         src={pageUrls[i]}
                                         alt={`page ${i + 1}`}
-                                        style={{ maxWidth: pagesPerView === 2 ? '50%' : '100%', maxHeight: '100%', objectFit: 'contain', userSelect: 'none' }}
+                                        className={styles.pageImage}
+                                        style={{ maxWidth: pagesPerView === 2 ? '50%' : '100%' }}
                                         draggable={false}
                                     />
                                 ) : (
                                     // On the stage, so on-media ink: `--text-muted`
                                     // inverts to near-black in the light theme, over a
                                     // ground that stays black either way.
-                                    <div key={i} style={{ width: pagesPerView === 2 ? '40%' : '60%', height: '80%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--on-media-text-muted)' }}>
+                                    <div key={i} className={styles.pagePlaceholder} style={{ width: pagesPerView === 2 ? '40%' : '60%' }}>
                                         <Loader2 size={24} className="animate-spin" />
                                     </div>
                                 )
                             ))}
                         </div>
                         {!compact && pages.length > 1 && (
-                            <div className="vw-plate vw-plate--bottom" style={{ zIndex: 3 }}>
+                            <div className={`vw-plate vw-plate--bottom ${styles.pageControls}`}>
                                 <button onClick={rightToLeft ? goForward : goBack} className="vw-media-btn">
                                     <ChevronLeft size={18} />
                                 </button>
@@ -287,7 +288,8 @@ const ComicViewer: React.FC<ComicViewerProps> = ({ fileUuid, filename, shareToke
                                     max={Math.max(pages.length - 1, 0)}
                                     value={pageIndex}
                                     onChange={e => setPageIndex(clampIndex(Number(e.target.value)))}
-                                    style={{ width: '160px', direction: rightToLeft ? 'rtl' : 'ltr', accentColor: 'var(--on-media-accent)' }}
+                                    className={styles.pageSlider}
+                                    style={{ direction: rightToLeft ? 'rtl' : 'ltr' }}
                                 />
                                 <button onClick={rightToLeft ? goBack : goForward} className="vw-media-btn">
                                     <ChevronRight size={18} />
@@ -329,26 +331,23 @@ const ThumbnailCell: React.FC<{
         <div
             ref={ref}
             onClick={onClick}
+            className={styles.thumbnailCell}
             style={{
-                cursor: 'pointer', borderRadius: 'var(--radius-1)', overflow: 'hidden', aspectRatio: '3/4',
+                borderRadius: 'var(--radius-1)',
                 border: active ? '2px solid var(--accent-primary)' : '1px solid var(--border-color)',
-                // A tile in the chrome strip, not a stage: `--surface-color` keeps it
-                // one step LIGHTER than the ground it sits on in both themes, which is
-                // the raised-tile relationship the hand-written #1a1a1a on #111 had.
-                background: 'var(--surface-color)', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative',
             }}
         >
             {url ? (
-                <img src={url} alt={`page ${index + 1}`} style={{ width: '100%', height: '100%', objectFit: 'cover' }} loading="lazy" />
+                <img src={url} alt={`page ${index + 1}`} className={styles.thumbnailImage} loading="lazy" />
             ) : (
-                <Loader2 size={16} className="animate-spin" style={{ color: 'var(--text-muted)' }} />
+                <Loader2 size={16} className={`animate-spin ${styles.thumbnailSpinner}`} />
             )}
             {/* The chip is drawn ON the page's own pixels even though the strip
                 around it is chrome, so it takes the on-media plate and ink rather
                 than `--text-primary`, which would invert to near-black over a dark
                 panel of artwork. Too small for `.vw-plate`'s padding, gap and
                 blur, so it names the tokens directly. */}
-            <span style={{ position: 'absolute', bottom: '2px', right: '4px', fontSize: 'var(--text-2)', color: 'var(--on-media-text)', background: 'var(--on-media-plate)', borderRadius: 'var(--radius-1)', padding: '0 var(--space-2)' }}>
+            <span className={styles.pageNumber}>
                 {index + 1}
             </span>
         </div>

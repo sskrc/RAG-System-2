@@ -1,0 +1,153 @@
+.emptyBeat {
+  width: 24px;
+  height: 24px;
+  opacity: 0.1;
+  border: 1px solid var(--on-media-border);
+  border-radius: var(--radius-1);
+}
+
+.beatArrows {
+  display: flex;
+  gap: var(--space-1);
+  justify-content: center;
+  min-width: 24px;
+}
+
+.preview {
+  font-family: var(--font-mono);
+}
+
+.songHeader {
+  padding: var(--space-6) var(--space-8);
+  gap: var(--space-7);
+}
+
+.songIcon {
+  color: var(--accent-secondary);
+}
+
+.songInfo {
+  flex: 1;
+}
+
+.songTitle {
+  font-size: var(--text-5);
+  font-weight: var(--weight-bold);
+  letter-spacing: -0.02em;
+}
+
+.songArtist {
+  font-size: var(--text-3);
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-1);
+}
+
+.timing {
+  text-align: right;
+}
+
+.bpm {
+  font-size: var(--text-4);
+  font-weight: var(--weight-bold);
+  color: var(--warning);
+}
+
+.gap {
+  font-size: var(--text-2);
+  color: var(--text-muted);
+}
+
+.body {
+  flex: 1;
+  display: flex;
+  overflow: hidden;
+}
+
+.difficultyPanel {
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-8);
+}
+
+.difficultyList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.difficultyCard {
+  border-left: 4px solid var(--accent-secondary);
+  font-size: var(--text-3);
+}
+
+.difficultyName {
+  font-weight: var(--weight-semibold);
+}
+
+.descriptionCard {
+  margin-top: auto;
+  font-size: var(--text-2);
+  line-height: var(--leading-normal);
+  color: var(--text-muted);
+}
+
+.descriptionIcon {
+  margin-bottom: var(--space-4);
+  color: var(--accent-secondary);
+}
+
+.lanes {
+  flex: 1;
+  display: flex;
+  gap: var(--space-2);
+  padding: var(--space-8);
+  overflow-x: auto;
+  background: var(--media-ground);
+}
+
+.chartColumn {
+  min-width: 200px;
+  height: 100%;
+  border: 1px solid var(--on-media-border);
+  border-radius: var(--radius-3);
+  background: var(--on-media-plate-strong);
+  color: var(--on-media-text);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.chartHeader {
+  padding: var(--space-4);
+  text-align: center;
+  background: var(--on-media-track);
+  font-size: var(--text-2);
+  font-weight: var(--weight-bold);
+  border-bottom: 1px solid var(--on-media-border);
+  color: var(--on-media-accent);
+}
+
+.chartNotes {
+  flex: 1;
+  padding: var(--space-7) var(--space-4);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  align-items: center;
+}
+
+.noteRow {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  padding: var(--space-2) 0;
+}
+
+.noNotes {
+  padding: var(--space-10) 0;
+  font-size: var(--text-2);
+}

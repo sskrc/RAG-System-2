@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Download, Layers, Maximize2, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { NARROW_BREAKPOINT, useElementSize, usePanelOpen } from '../Common/useElementWidth';
 import { useStagePanZoom } from '../../../../hooks/useStagePanZoom';
+import styles from './LayeredImageShell.module.css';
 
 // The frame the layered-image viewers (PSD, XCF) share: the composite on a
 // stage the reader can drag and pinch, a pill of zoom controls floating on it,
@@ -54,10 +55,10 @@ const LayeredImageShell: React.FC<LayeredImageShellProps> = ({ filename, canvasR
         <div ref={rootRef} className={stacked ? 'vw-shell' : 'vw-shell vw-shell--row'}>
             <div ref={stageRef} className="vw-stage vw-stage--checker vw-stage--grab vw-stage--gesture no-preview-swipe">
                 <div ref={contentRef} className="vw-stage-content">
-                    <canvas ref={canvasRef} style={{ display: 'block', boxShadow: 'var(--shadow-ambient)', maxWidth: 'none' }} />
+                    <canvas ref={canvasRef} className={styles.compositeCanvas} />
                 </div>
 
-                <div className="vw-plate vw-plate--bottom" style={{ zIndex: 10 }}>
+                <div className={`vw-plate vw-plate--bottom ${styles.zoomPill}`}>
                     <button type="button" onClick={() => zoomBy(1.2)} className="vw-media-btn" title={t('preview.zoomIn')} aria-label={t('preview.zoomIn')}>
                         <ZoomIn size={18} />
                     </button>
@@ -83,8 +84,7 @@ const LayeredImageShell: React.FC<LayeredImageShellProps> = ({ filename, canvasR
                         // The overlay's header names the file too; on a narrow
                         // viewer the pill has no room to repeat it.
                         <span
-                            className="vw-plate-dim"
-                            style={{ display: 'flex', alignItems: 'center', padding: '0 var(--space-4)', borderLeft: '1px solid var(--on-media-border)' }}
+                            className={`vw-plate-dim ${styles.pillFilename}`}
                         >
                             {filename}
                         </span>
@@ -97,13 +97,13 @@ const LayeredImageShell: React.FC<LayeredImageShellProps> = ({ filename, canvasR
                 stage next to it does not. A three-band column (header,
                 scrolling tree, footer) whose middle band scrolls. */}
             {panel.open && (
-                <div className={panelClass} style={{ zIndex: 20 }}>
-                    <div className="vw-bar" style={{ justifyContent: 'space-between', position: 'relative' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)', minWidth: 0 }}>
-                            <Layers size={18} style={{ color: 'var(--accent-primary)', flexShrink: 0 }} />
-                            <span style={{ fontWeight: 'var(--weight-bold)', letterSpacing: '0.05em', fontSize: 'var(--text-3)', textTransform: 'uppercase' }}>{t('preview.layers')}</span>
+                <div className={`${panelClass} ${styles.layerPanel}`}>
+                    <div className={`vw-bar ${styles.panelHeader}`}>
+                        <div className={styles.panelHeading}>
+                            <Layers size={18} className={styles.layersIcon} />
+                            <span className={styles.layersTitle}>{t('preview.layers')}</span>
                         </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
+                        <div className={styles.headerActions}>
                             {headerExtra}
                             {narrow && (
                                 <button type="button" className="ui-icon-button" onClick={panel.close} title={t('common.close')} aria-label={t('common.close')}>
@@ -113,7 +113,7 @@ const LayeredImageShell: React.FC<LayeredImageShellProps> = ({ filename, canvasR
                         </div>
                     </div>
 
-                    <div className="vw-scroll" style={{ flex: 1, overflowY: 'auto', padding: 'var(--space-5)' }}>
+                    <div className={`vw-scroll ${styles.layerTree}`}>
                         {children}
                     </div>
 

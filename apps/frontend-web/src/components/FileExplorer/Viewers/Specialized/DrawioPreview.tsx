@@ -5,6 +5,7 @@ import { buildContentUrl } from '../Common/fileUrls';
 import { externalServiceOrigin, useExternalService } from '../../../../config';
 import ExternalServiceUnavailable from '../../../common/ExternalServiceUnavailable';
 import StatusPane from '../../../common/StatusPane';
+import styles from './DrawioPreview.module.css';
 
 interface DrawioPreviewProps {
     fileUuid: string;
@@ -134,9 +135,8 @@ const DrawioPreview: React.FC<DrawioPreviewProps> = ({ fileUuid, filename, onDir
         // value, which is what the hand-written #fff was reaching for, and the
         // wash and the text over it then agree with the page they cover.
         <div
-            className="vw-paper"
+            className={`vw-paper ${styles.editorHost}`}
             data-theme="light"
-            style={{ width: '100%', height: '100%', position: 'relative' }}
         >
             {isLoading && (
                 // A wash over the editor's own white page, so `.vw-paper-dim`
@@ -145,7 +145,7 @@ const DrawioPreview: React.FC<DrawioPreviewProps> = ({ fileUuid, filename, onDir
                 // covering a pane that has already rendered; the z-index orders
                 // it against the frame below and nothing else, so it stays
                 // inline rather than becoming a token.
-                <div className="status-pane status-pane--overlay vw-paper-dim" style={{ zIndex: 10 }}>
+                <div className={`status-pane status-pane--overlay vw-paper-dim ${styles.loadingOverlay}`}>
                     {t('preview.specialized.drawioLoading')}
                 </div>
             )}

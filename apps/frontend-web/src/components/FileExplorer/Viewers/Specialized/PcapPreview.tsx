@@ -15,6 +15,7 @@ import {
     CaptureSession, deepestAt, fmtBytes, fmtInt, nodeAt, pathKey, scanChunked, type TreePath,
 } from './pcap/session';
 import { addPacket, flattenHierarchy, newStats, protocolLabel, topConversations, type ConvRow, type Stats } from './pcap/stats';
+import styles from './PcapPreview.module.css';
 
 // Packet-capture viewer (.pcap / .pcapng / .cap): a Wireshark-style packet
 // list (virtualised — only the rows on screen are dissected), a display
@@ -268,13 +269,13 @@ const PcapView: React.FC<ViewProps> = ({ session, headOnly, filename, compact })
             return (
                 <div key={pkt} className="ui-state-row" style={style} onClick={onClick} role="row" aria-selected={isSel}>
                     {stripe}
-                    <div style={{ minWidth: 0, padding: 'var(--space-1) var(--space-3)', display: 'flex', flexDirection: 'column', justifyContent: 'center', borderBottom: '1px solid var(--border-hairline)' }}>
-                        <div style={{ display: 'flex', gap: 'var(--space-3)', minWidth: 0, fontSize: 'var(--text-2)' }}>
-                            <span style={{ color: 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>{pkt + 1}</span>
-                            <span className="ui-text-ellipsis" style={{ flex: 1 }}>{s.src || '—'} → {s.dst || '—'}</span>
-                            <span style={{ fontWeight: 'var(--weight-semibold)' }}>{s.proto}</span>
+                    <div className={styles.narrowRowBody}>
+                        <div className={styles.narrowRowHead}>
+                            <span className={styles.narrowRowNumber}>{pkt + 1}</span>
+                            <span className={`ui-text-ellipsis ${styles.narrowRowEndpoints}`}>{s.src || '—'} → {s.dst || '—'}</span>
+                            <span className={styles.narrowRowProto}>{s.proto}</span>
                         </div>
-                        <div className="ui-text-ellipsis" style={{ color: 'var(--text-secondary)', fontSize: 'var(--text-1)' }}>{s.info}</div>
+                        <div className={`ui-text-ellipsis ${styles.narrowRowInfo}`}>{s.info}</div>
                     </div>
                 </div>
             );
@@ -297,8 +298,7 @@ const PcapView: React.FC<ViewProps> = ({ session, headOnly, filename, compact })
     for (let r = first; r < last; r++) listRows.push(renderRow(r));
 
     const header = !narrow && (
-        // off-scale: the trailing pad matches `.vw-scroll`'s 10px scrollbar so the head's columns line up with the rows'.
-        <div style={{ display: 'grid', gridTemplateColumns: cols, flex: '0 0 auto', background: 'var(--bar-sunken)', borderBottom: '1px solid var(--border-color)', color: 'var(--text-muted)', fontSize: 'var(--text-1)', fontWeight: 'var(--weight-semibold)', paddingRight: '10px' }}>
+        <div className={styles.listHeader} style={{ gridTemplateColumns: cols }}>
             <span />
             <span className="ui-text-ellipsis" style={{ ...cell, textAlign: 'right' }}>{t('preview.pcap.colNo')}</span>
             <span className="ui-text-ellipsis" style={cell}>{t('preview.pcap.colTime')}</span>
@@ -311,19 +311,18 @@ const PcapView: React.FC<ViewProps> = ({ session, headOnly, filename, compact })
     );
 
     const list = (
-        <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', fontSize: 'var(--text-2)' }}>
+        <div className={styles.packetList}>
             {header}
             <div
                 ref={listRef}
-                className="vw-scroll"
+                className={`vw-scroll ${styles.listScroller}`}
                 tabIndex={0}
                 role="grid"
                 aria-rowcount={rows}
                 onKeyDown={onListKey}
                 onScroll={e => setScrollTop(e.currentTarget.scrollTop)}
-                style={{ flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', position: 'relative' }}
             >
-                <div style={{ height: rows * rowH, position: 'relative' }}>{listRows}</div>
+                <div className={styles.virtualRows} style={{ height: rows * rowH }}>{listRows}</div>
                 {rows === 0 && !filtering && (
                     <StatusPane tone="info" filled={false} overlay>{applied ? t('preview.pcap.noMatch') : t('preview.pcap.noPackets')}</StatusPane>
                 )}
@@ -342,17 +341,17 @@ const PcapView: React.FC<ViewProps> = ({ session, headOnly, filename, compact })
                 <React.Fragment key={k}>
                     <button
                         type="button"
-                        className={`vw-row${isSel ? ' is-active' : ''}`}
-                        style={{ paddingLeft: `calc(${depth} * 14px + var(--space-3))`, alignItems: 'flex-start' }}
+                        className={`vw-row${isSel ? ' is-active' : ''} ${styles.fieldRow}`}
+                        style={{ paddingLeft: `calc(${depth} * 14px + var(--space-3))` }}
                         onClick={() => {
                             selectPath(p);
                             if (f.children?.length) setOpenFields(prev => { const n = new Set(prev); if (n.has(k)) n.delete(k); else n.add(k); return n; });
                         }}
                     >
-                        <span style={{ width: 12, flex: '0 0 12px', display: 'inline-flex', paddingTop: 'var(--space-1)' }}>
+                        <span className={styles.treeChevron}>
                             {f.children?.length ? (open ? <ChevronDown size={12} /> : <ChevronRight size={12} />) : null}
                         </span>
-                        <span style={{ flex: 1, minWidth: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{f.label}</span>
+                        <span className={styles.treeLabel}>{f.label}</span>
                     </button>
                     {open && f.children && renderFields(f.children, p, depth + 1)}
                 </React.Fragment>
@@ -366,15 +365,14 @@ const PcapView: React.FC<ViewProps> = ({ session, headOnly, filename, compact })
             <React.Fragment key={`${li}-${l.key}`}>
                 <button
                     type="button"
-                    className={`vw-row${isSel ? ' is-active' : ''}`}
-                    style={{ fontWeight: 'var(--weight-semibold)', alignItems: 'flex-start' }}
+                    className={`vw-row${isSel ? ' is-active' : ''} ${styles.layerRow}`}
                     onClick={() => {
                         setSelPath([li]);
                         setCollapsedLayers(prev => { const n = new Set(prev); if (n.has(l.key)) n.delete(l.key); else n.add(l.key); return n; });
                     }}
                 >
-                    <span style={{ width: 12, flex: '0 0 12px', display: 'inline-flex', paddingTop: 'var(--space-1)' }}>{open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}</span>
-                    <span style={{ flex: 1, minWidth: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{l.title}</span>
+                    <span className={styles.treeChevron}>{open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}</span>
+                    <span className={styles.treeLabel}>{l.title}</span>
                 </button>
                 {open && renderFields(l.fields, [li], 1)}
             </React.Fragment>
@@ -389,9 +387,9 @@ const PcapView: React.FC<ViewProps> = ({ session, headOnly, filename, compact })
 
     const comments = selected !== null ? cap.comments.get(selected) : undefined;
     const treePane = detail && (
-        <div ref={treeRef} className="vw-scroll" style={{ flex: 1, minHeight: 0, minWidth: 0, overflow: 'auto', padding: 'var(--space-3)', fontSize: 'var(--text-2)' }} aria-label={t('preview.pcap.tree')}>
+        <div ref={treeRef} className={`vw-scroll ${styles.treePane}`} aria-label={t('preview.pcap.tree')}>
             {comments?.map((c, i) => (
-                <div key={i} className="vw-note" style={{ padding: 'var(--space-2) var(--space-3)' }}>{t('preview.pcap.comment')}: {c}</div>
+                <div key={i} className={`vw-note ${styles.packetComment}`}>{t('preview.pcap.comment')}: {c}</div>
             ))}
             {detail.layers.map(renderLayer)}
         </div>
@@ -436,8 +434,8 @@ const PcapView: React.FC<ViewProps> = ({ session, headOnly, filename, compact })
                 asciiCells.push(<span key={j} data-off={o} style={on ? hlStyle : undefined}>{b >= 0x20 && b < 0x7f ? String.fromCharCode(b) : '.'}</span>);
             }
             lines.push(
-                <div key={r} data-row={r} style={{ whiteSpace: 'pre' }}>
-                    <span style={{ color: 'var(--text-muted)' }}>{(r * bytesPerRow).toString(16).padStart(5, '0')}</span>
+                <div key={r} data-row={r} className={styles.hexLine}>
+                    <span className={styles.hexOffset}>{(r * bytesPerRow).toString(16).padStart(5, '0')}</span>
                     {hexCells}
                     <span>{'   '}</span>
                     {asciiCells}
@@ -447,19 +445,18 @@ const PcapView: React.FC<ViewProps> = ({ session, headOnly, filename, compact })
         return (
             <div
                 ref={hexRef}
-                className="vw-scroll vw-code"
+                className={`vw-scroll vw-code ${styles.hexPane}`}
                 onClick={onHexClick}
-                style={{ flex: 1, minHeight: 0, minWidth: 0, overflow: 'auto', padding: 'var(--space-3) var(--space-4)', fontSize: 'var(--text-2)', lineHeight: 'var(--leading-normal)', cursor: 'default' }}
                 aria-label={t('preview.pcap.bytes')}
             >
                 {lines}
-                {d.length > HEX_LIMIT && <div className="vw-note" style={{ padding: 'var(--space-3) 0' }}>{t('preview.pcap.bytesTruncated', { shown: fmtInt(HEX_LIMIT), total: fmtInt(d.length) })}</div>}
+                {d.length > HEX_LIMIT && <div className={`vw-note ${styles.hexTruncatedNote}`}>{t('preview.pcap.bytesTruncated', { shown: fmtInt(HEX_LIMIT), total: fmtInt(d.length) })}</div>}
             </div>
         );
     })();
 
     const detailBody = detail ? (
-        <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: wide ? 'row' : 'column' }}>
+        <div className={styles.detailBody} style={{ flex: 1, flexDirection: wide ? 'row' : 'column' }}>
             {treePane}
             <div style={{ [wide ? 'borderLeft' : 'borderTop']: '1px solid var(--border-color)', flex: wide ? '0 0 auto' : 1, width: wide ? 'min(46%, 600px)' : undefined, minHeight: 0, display: 'flex', background: 'var(--code-bg)' }}>
                 {hexPane}
@@ -472,10 +469,10 @@ const PcapView: React.FC<ViewProps> = ({ session, headOnly, filename, compact })
     // ── bar / filter row ──
     const pct = (x: number) => Math.floor(x * 100);
     const filterRow = (
-        <div className={narrow ? 'vw-bar vw-bar--wrap' : 'vw-bar'} style={{ background: 'var(--bar-sunken)' }}>
-            <Filter size={14} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+        <div className={`${narrow ? 'vw-bar vw-bar--wrap' : 'vw-bar'} ${styles.filterBar}`}>
+            <Filter size={14} className={styles.filterIcon} />
             <input
-                className="vw-field"
+                className={`vw-field ${styles.filterInput}`}
                 value={filterText}
                 spellCheck={false}
                 placeholder={t('preview.pcap.filterPlaceholder')}
@@ -483,9 +480,9 @@ const PcapView: React.FC<ViewProps> = ({ session, headOnly, filename, compact })
                 aria-invalid={filterError !== null}
                 onChange={e => { setFilterText(e.target.value); if (filterError) setFilterError(null); }}
                 onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); applyFilter(); } else if (e.key === 'Escape' && filterText) { e.stopPropagation(); clearFilter(); } }}
-                style={{ flex: '1 1 200px', minWidth: 0, fontFamily: 'var(--font-mono)', padding: 'var(--space-2) var(--space-3)', borderColor: filterError ? 'var(--danger)' : undefined }}
+                style={{ borderColor: filterError ? 'var(--danger)' : undefined }}
             />
-            <div className="vw-bar-actions" style={{ marginLeft: 0 }}>
+            <div className={`vw-bar-actions ${styles.filterActions}`}>
                 <button className="ui-tab-btn" onClick={applyFilter}>{t('preview.pcap.filterApply')}</button>
                 {(applied || filterText) && (
                     <button className="ui-tab-btn" onClick={clearFilter} title={t('preview.pcap.filterClear')}><X size={13} /></button>
@@ -515,7 +512,7 @@ const PcapView: React.FC<ViewProps> = ({ session, headOnly, filename, compact })
 
     if (compact) {
         return (
-            <div ref={rootRef} className="vw-shell" style={{ minHeight: '250px' }}>
+            <div ref={rootRef} className={`vw-shell ${styles.compactRoot}`}>
                 {list}
             </div>
         );
@@ -524,7 +521,7 @@ const PcapView: React.FC<ViewProps> = ({ session, headOnly, filename, compact })
     const showDetailOnly = narrow && detailOpen && detail !== null;
 
     return (
-        <div ref={rootRef} className="vw-shell" style={{ minHeight: '400px' }}>
+        <div ref={rootRef} className={`vw-shell ${styles.viewRoot}`}>
             <div className={narrow ? 'vw-bar vw-bar--wrap' : 'vw-bar'}>
                 <Network size={15} />
                 <span className="vw-bar-title">{filename}</span>
@@ -560,12 +557,12 @@ const PcapView: React.FC<ViewProps> = ({ session, headOnly, filename, compact })
 
             {tab === 'packets' ? (
                 showDetailOnly ? (
-                    <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-                        <div className="vw-bar" style={{ background: 'var(--bar-sunken)' }}>
+                    <div className={styles.detailScreen}>
+                        <div className={`vw-bar ${styles.detailBar}`}>
                             <button className="ui-tab-btn" onClick={() => setDetailOpen(false)}>
                                 <ArrowLeft size={13} /> {t('preview.pcap.back')}
                             </button>
-                            <span className="vw-bar-note ui-text-ellipsis" style={{ flex: 1, minWidth: 0 }}>
+                            <span className={`vw-bar-note ui-text-ellipsis ${styles.detailSummary}`}>
                                 #{(selected ?? 0) + 1} · {detail.summary.proto} · {detail.summary.info}
                             </span>
                         </div>
@@ -575,9 +572,9 @@ const PcapView: React.FC<ViewProps> = ({ session, headOnly, filename, compact })
                     <>
                         {filterRow}
                         {narrow ? list : (
-                            <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-                                <div style={{ flex: '1 1 52%', minHeight: 120, display: 'flex' }}>{list}</div>
-                                <div style={{ flex: '1 1 48%', minHeight: 140, display: 'flex', borderTop: '1px solid var(--border-color)' }}>
+                            <div className={styles.packetsSplit}>
+                                <div className={styles.listPane}>{list}</div>
+                                <div className={styles.detailPane}>
                                     {detailBody}
                                 </div>
                             </div>
@@ -621,7 +618,7 @@ const StatsPane: React.FC<{ session: CaptureSession; stats: Stats | null; progre
     const num: React.CSSProperties = { textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' };
 
     return (
-        <div className="vw-scroll" style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: 'var(--space-5)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+        <div className={`vw-scroll ${styles.statsPane}`}>
             <div className="vw-card">
                 <div className="vw-card-label">{t('preview.pcap.captureInfo')}</div>
                 <div className="vw-kv">
@@ -646,7 +643,7 @@ const StatsPane: React.FC<{ session: CaptureSession; stats: Stats | null; progre
 
             <div className="vw-card">
                 <div className="vw-card-label">{t('preview.pcap.interfaces')} ({cap.interfaces.length})</div>
-                <div style={{ overflowX: 'auto' }} className="vw-scroll">
+                <div className={`vw-scroll ${styles.tableScroller}`}>
                     <table className="vw-table vw-table--numeric">
                         <thead><tr>
                             <th>#</th><th>{t('preview.pcap.ifName')}</th><th>{t('preview.pcap.linkType')}</th><th style={num}>{t('preview.pcap.snaplen')}</th>
@@ -672,25 +669,25 @@ const StatsPane: React.FC<{ session: CaptureSession; stats: Stats | null; progre
             {stats && (
                 <div className="vw-card">
                     <div className="vw-card-label">{t('preview.pcap.hierarchy')}</div>
-                    <div style={{ overflowX: 'auto' }} className="vw-scroll">
+                    <div className={`vw-scroll ${styles.tableScroller}`}>
                         <table className="vw-table vw-table--numeric">
                             <thead><tr>
                                 <th>{t('preview.pcap.protocol')}</th><th style={num}>{t('preview.pcap.packets')}</th>
                                 <th style={num}>{t('preview.pcap.percentPackets')}</th><th style={num}>{t('preview.pcap.bytesCol')}</th>
-                                <th style={{ width: '30%' }} />
+                                <th className={styles.hierBarHeader} />
                             </tr></thead>
                             <tbody>
                                 {hier.map(({ node, depth }, i) => {
                                     const share = stats.packets ? node.packets / stats.packets : 0;
                                     return (
                                         <tr key={i}>
-                                            <td style={{ paddingLeft: `calc(${depth} * 16px + var(--space-4))`, whiteSpace: 'nowrap' }}>{protocolLabel(node.key)}</td>
+                                            <td className={styles.hierProtocol} style={{ paddingLeft: `calc(${depth} * 16px + var(--space-4))` }}>{protocolLabel(node.key)}</td>
                                             <td style={num}>{fmtInt(node.packets)}</td>
                                             <td style={num}>{(share * 100).toFixed(1)}%</td>
                                             <td style={num}>{fmtBytes(node.bytes)}</td>
                                             <td>
-                                                <div style={{ height: 6, marginTop: 'var(--space-3)', background: 'var(--border-hairline)', borderRadius: 'var(--radius-1)', overflow: 'hidden' }}>
-                                                    <div style={{ width: `${share * 100}%`, height: '100%', background: 'var(--accent-solid)' }} />
+                                                <div className={styles.shareBarTrack}>
+                                                    <div className={styles.shareBarFill} style={{ width: `${share * 100}%` }} />
                                                 </div>
                                             </td>
                                         </tr>
@@ -704,8 +701,8 @@ const StatsPane: React.FC<{ session: CaptureSession; stats: Stats | null; progre
 
             {stats && (
                 <div className="vw-card">
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', flexWrap: 'wrap', marginBottom: 'var(--space-3)' }}>
-                        <div className="vw-card-label" style={{ marginBottom: 0 }}>{t('preview.pcap.conversations')}</div>
+                    <div className={styles.convHeader}>
+                        <div className={`vw-card-label ${styles.convTitle}`}>{t('preview.pcap.conversations')}</div>
                         <ViewModeTabs
                             active={convTab}
                             onChange={setConvTab}
@@ -719,7 +716,7 @@ const StatsPane: React.FC<{ session: CaptureSession; stats: Stats | null; progre
                     {convRows.length === 0 ? (
                         <div className="vw-note">{t('preview.pcap.convNone')}</div>
                     ) : (
-                        <div style={{ overflowX: 'auto' }} className="vw-scroll">
+                        <div className={`vw-scroll ${styles.tableScroller}`}>
                             <table className="vw-table vw-table--numeric">
                                 <thead><tr>
                                     <th>{t('preview.pcap.addrA')}</th><th>{t('preview.pcap.addrB')}</th>
@@ -730,8 +727,8 @@ const StatsPane: React.FC<{ session: CaptureSession; stats: Stats | null; progre
                                 <tbody>
                                     {convRows.map(r => (
                                         <tr key={`${r.a}|${r.b}`}>
-                                            <td style={{ fontFamily: 'var(--font-mono)', whiteSpace: 'nowrap' }}>{r.a}</td>
-                                            <td style={{ fontFamily: 'var(--font-mono)', whiteSpace: 'nowrap' }}>{r.b}</td>
+                                            <td className={styles.convAddress}>{r.a}</td>
+                                            <td className={styles.convAddress}>{r.b}</td>
                                             <td style={num}>{fmtInt(r.packets)}</td>
                                             <td style={num}>{fmtBytes(r.bytes)}</td>
                                             <td style={num}>{fmtInt(r.packetsAB)} / {fmtBytes(r.bytesAB)}</td>
@@ -743,7 +740,7 @@ const StatsPane: React.FC<{ session: CaptureSession; stats: Stats | null; progre
                             </table>
                         </div>
                     )}
-                    <div className="vw-note" style={{ padding: 'var(--space-3) 0 0' }}>{t('preview.pcap.convTop', { n: 50 })}</div>
+                    <div className={`vw-note ${styles.convTopNote}`}>{t('preview.pcap.convTop', { n: 50 })}</div>
                 </div>
             )}
         </div>

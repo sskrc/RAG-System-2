@@ -1,5 +1,6 @@
 import React from 'react';
 import { Play, Pause } from 'lucide-react';
+import styles from './PlaybackToggleButton.module.css';
 
 interface PlaybackToggleButtonProps {
     isPlaying: boolean;
@@ -31,7 +32,7 @@ const PlaybackToggleButton: React.FC<PlaybackToggleButtonProps> = ({
                 would be the one thing in the button that could not follow it. */}
             {isPlaying
                 ? <Pause size={iconSize} fill="currentColor" />
-                : <Play size={iconSize} fill="currentColor" style={{ marginLeft: 'var(--space-1)' }} />}
+                : <Play size={iconSize} fill="currentColor" className={styles.playIcon} />}
         </button>
     );
 };

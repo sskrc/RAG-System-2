@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useFileUrls } from '../Common/ShareContext';
+import styles from './FontPreview.module.css';
 
 interface FontPreviewProps {
     fileUuid: string;
@@ -32,7 +33,7 @@ const FontPreview: React.FC<FontPreviewProps> = ({ fileUuid, filename, shareToke
         // `.vw-ground` rather than `.vw-shell`: this element is both the
         // ground and its own scroll container, which the shell's
         // `overflow: hidden` would break.
-        <div className="vw-ground vw-scroll" style={{ padding: 'var(--space-10)', width: '100%', height: '100%', overflowY: 'auto' }}>
+        <div className={`vw-ground vw-scroll ${styles.specimenSheet}`}>
             {/* In the global layer like every non-module stylesheet (global.css). */}
             <style>
                 {`
@@ -45,16 +46,16 @@ const FontPreview: React.FC<FontPreviewProps> = ({ fileUuid, filename, shareToke
                 `}
             </style>
 
-            <div style={{ maxWidth: '800px', margin: '0 auto' }}>
-                <div style={{ borderBottom: '1px solid var(--border-color)', paddingBottom: 'var(--space-7)', marginBottom: 'var(--space-10)' }}>
-                    <h2 style={{ fontSize: 'var(--text-6)', fontWeight: 'var(--weight-semibold)' }}>{t('preview.specialized.fontPreview')}: {filename}</h2>
-                    <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>{t('preview.specialized.fontFamilyId')}: {fontFamily}</p>
+            <div className={styles.sheetColumn}>
+                <div className={styles.header}>
+                    <h2 className={styles.title}>{t('preview.specialized.fontPreview')}: {filename}</h2>
+                    <p className={styles.familyId}>{t('preview.specialized.fontFamilyId')}: {fontFamily}</p>
                 </div>
 
-                <div style={{ display: 'grid', gap: 'var(--space-9)' }}>
+                <div className={styles.sections}>
                     <section>
                         <h3 className="vw-section">{t('preview.specialized.lowercaseUppercase')}</h3>
-                        <div className="vw-card" style={{ fontFamily, fontSize: 'var(--text-7)', lineHeight: 'var(--leading-normal)' }}>
+                        <div className={`vw-card ${styles.specimenCard}`} style={{ fontFamily }}>
                             <p>{sampleText.toLowerCase()}</p>
                             <p>{sampleText.toUpperCase()}</p>
                         </div>
@@ -62,14 +63,14 @@ const FontPreview: React.FC<FontPreviewProps> = ({ fileUuid, filename, shareToke
 
                     <section>
                         <h3 className="vw-section">{t('preview.specialized.numbersSymbols')}</h3>
-                        <div className="vw-card" style={{ fontFamily, fontSize: 'var(--text-7)', lineHeight: 'var(--leading-normal)' }}>
+                        <div className={`vw-card ${styles.specimenCard}`} style={{ fontFamily }}>
                             <p>{sampleNumbers}</p>
                         </div>
                     </section>
 
                     <section>
                         <h3 className="vw-section">{t('preview.specialized.japaneseHiragana')}</h3>
-                        <div className="vw-card" style={{ fontFamily, fontSize: 'var(--text-7)', lineHeight: 'var(--leading-normal)' }}>
+                        <div className={`vw-card ${styles.specimenCard}`} style={{ fontFamily }}>
                             <p>{sampleJapanese}</p>
                             <p>{sampleJapaneseFull}</p>
                         </div>
@@ -77,7 +78,7 @@ const FontPreview: React.FC<FontPreviewProps> = ({ fileUuid, filename, shareToke
 
                     <section>
                         <h3 className="vw-section">{t('preview.specialized.sizes')}</h3>
-                        <div className="vw-card" style={{ fontFamily, display: 'grid', gap: 'var(--space-6)' }}>
+                        <div className={`vw-card ${styles.sizeSpecimens}`} style={{ fontFamily }}>
                             {/* The specimen is drawn at the size each row names. The
                                 rows used the type scale, which tops out at 32px, so
                                 "36px" and "48px" both showed 32px (PA-322). */}

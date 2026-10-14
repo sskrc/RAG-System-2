@@ -6,6 +6,7 @@ import StatusPane from '../../../common/StatusPane';
 import { looksLikeXschem } from './ic/xschemParser';
 import { looksBinary, looksLikeEagle, looksLikeEagleBin, sniffKicad } from './ic/ecadSniff';
 import { apiFetch } from '../../../../lib/api';
+import styles from './EdaSchematicPreview.module.css';
 
 // `.sch`, `.sym`, `.lib`, `.net` and `.brd` are claimed by several EDA tools at
 // once — xschem, KiCad (both the legacy EESchema text format and the
@@ -91,14 +92,11 @@ const EdaSchematicPreview: React.FC<EdaSchematicPreviewProps> = (props) => {
             <div className="vw-shell">
                 {/* The bar is the viewer apologising for the file, not a title:
                     `--warning` rather than the bar's ordinary ink. */}
-                <div className="vw-bar" style={{ color: 'var(--warning)' }}>
+                <div className={`vw-bar ${styles.warningBar}`}>
                     <AlertCircle size={15} /> {verdict.binary ? t('preview.kicad.notEdaBinary') : t('preview.kicad.notEda')}
                 </div>
                 {!verdict.binary && (
-                    <pre className="vw-code vw-scroll" style={{
-                        flex: 1, margin: 0, padding: 'var(--space-5) var(--space-6)', overflow: 'auto',
-                        lineHeight: 'var(--leading-normal)', whiteSpace: 'pre',
-                    }}>{verdict.text}</pre>
+                    <pre className={`vw-code vw-scroll ${styles.rawText}`}>{verdict.text}</pre>
                 )}
             </div>
         );

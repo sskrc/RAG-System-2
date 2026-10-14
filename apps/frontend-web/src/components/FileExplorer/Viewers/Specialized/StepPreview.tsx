@@ -7,6 +7,7 @@ import { buildContentUrl } from '../Common/fileUrls';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
 import StatusPane from '../../../common/StatusPane';
 import { apiFetch } from '../../../../lib/api';
+import styles from './StepPreview.module.css';
 
 interface StepPreviewProps {
     fileUuid: string;
@@ -342,16 +343,14 @@ const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, compact =
            render, so the ground stays fixed across themes and every control
            floating on it is on-media rather than chrome. */
         <div
-            className="vw-stage vw-stage--grab"
-            style={{ width: '100%', height: '100%', minHeight: compact ? '250px' : '400px' }}
+            className={`vw-stage vw-stage--grab ${styles.viewerStage}`}
+            style={{ minHeight: compact ? '250px' : '400px' }}
         >
             <div
                 ref={containerRef}
+                className={styles.sceneMount}
                 style={{
-                    width: '100%',
-                    height: '100%',
                     borderRadius: compact ? 'var(--radius-2)' : '0',
-                    overflow: 'hidden',
                 }}
             />
 
@@ -367,7 +366,7 @@ const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, compact =
                     {/* A plate around the button rather than the button alone: an
                         unfilled control disappears against an arbitrarily lit
                         render, which is the fill the hand-written version had. */}
-                    <div className="vw-plate vw-plate--top-right" style={{ padding: 'var(--space-2)' }}>
+                    <div className={`vw-plate vw-plate--top-right ${styles.resetPlate}`}>
                         <button
                             onClick={handleResetView}
                             title={t('preview.specialized.resetView')}
@@ -378,7 +377,7 @@ const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, compact =
                     </div>
 
                     {stats && !compact && (
-                        <div className="vw-plate vw-plate--bottom-left vw-plate-dim" style={{ flexWrap: 'wrap' }}>
+                        <div className={`vw-plate vw-plate--bottom-left vw-plate-dim ${styles.statsPlate}`}>
                             <span>{stats.meshes.toLocaleString()} meshes</span>
                             <span>{stats.vertices.toLocaleString()} vertices</span>
                             <span>{stats.faces.toLocaleString()} faces</span>

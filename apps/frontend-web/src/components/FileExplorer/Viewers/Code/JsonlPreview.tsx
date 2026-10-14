@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle } from 'lucide-react';
 import StatusPane from '../../../common/StatusPane';
+import styles from './JsonlPreview.module.css';
 
 // Table preview for JSON Lines (.jsonl / .ndjson): one JSON object per line.
 
@@ -54,7 +55,7 @@ const JsonlPreview: React.FC<JsonlPreviewProps> = ({ value }) => {
         /* This viewer scrolls at its outermost element, which is also the one
            that owns the ground - so `.vw-ground`, which is the ground and ink
            without `.vw-shell`'s flex column and `overflow: hidden`. */
-        <div className="vw-ground vw-scroll" style={{ height: '100%', overflow: 'auto' }}>
+        <div className={`vw-ground vw-scroll ${styles.viewerRoot}`}>
             {/* The viewer apologising for its own limits, not the file speaking,
                 so this is `.vw-note` rather than anything in the syntax family. */}
             {(totalLines > MAX_ROWS || invalidLines > 0) && (
@@ -66,10 +67,10 @@ const JsonlPreview: React.FC<JsonlPreviewProps> = ({ value }) => {
             {/* Same grid as the parquet viewer: `.vw-table` owns the sticky
                 head, the zebra and the cell padding, and only the row-number
                 column and the per-value width cap stay here. */}
-            <table className="vw-table vw-table--numeric" style={{ minWidth: '100%' }}>
+            <table className={`vw-table vw-table--numeric ${styles.rowTable}`}>
                 <thead>
                     <tr>
-                        <th style={{ textAlign: 'right' }}>#</th>
+                        <th className={styles.rowNumberHeader}>#</th>
                         {columns.map(col => (
                             <th key={col}>{col}</th>
                         ))}
@@ -78,9 +79,9 @@ const JsonlPreview: React.FC<JsonlPreviewProps> = ({ value }) => {
                 <tbody>
                     {rows.map((row, i) => (
                         <tr key={i}>
-                            <td style={{ textAlign: 'right', color: 'var(--text-muted)' }}>{i + 1}</td>
+                            <td className={styles.rowNumber}>{i + 1}</td>
                             {columns.map(col => (
-                                <td key={col} className="ui-text-ellipsis" style={{ maxWidth: '400px' }}>
+                                <td key={col} className={`ui-text-ellipsis ${styles.valueCell}`}>
                                     {formatCell(row[col])}
                                 </td>
                             ))}

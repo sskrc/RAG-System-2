@@ -19,6 +19,7 @@ import {
 } from './nifti/orientation';
 import { formatValue, renderColor, renderScalar, volumeStats } from './nifti/render';
 import { COLORMAPS, CROSSHAIR, LABEL_HALO, LABEL_INK, buildLut, lutGradient, type ColormapName } from './nifti/palette';
+import styles from './NiftiPreview.module.css';
 
 // NIfTI-1 / NIfTI-2 (.nii, .nii.gz) neuroimaging viewer: three orthogonal
 // slices in the standard orientation, linked crosshair, window/level, 4D.
@@ -224,26 +225,26 @@ const SlicePane: React.FC<PaneProps> = ({
         // Stretched: inside the single-pane stage (a centring flex box) the
         // pane would otherwise collapse to its content, and the canvas is
         // absolutely positioned.
-        <div ref={hostRef} className="vw-stage" style={{ alignSelf: 'stretch' }}>
+        <div ref={hostRef} className={`vw-stage ${styles.slicePane}`}>
             <canvas
                 ref={canvasRef}
-                style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', touchAction: 'none', cursor: 'crosshair' }}
+                className={styles.sliceCanvas}
                 onPointerDown={onPointerDown}
                 onPointerMove={onPointerMove}
                 onPointerUp={onPointerUp}
                 onPointerCancel={onPointerUp}
                 onContextMenu={e => e.preventDefault()}
             />
-            <div className="vw-plate vw-plate--top-left" style={{ pointerEvents: 'none' }}>
+            <div className={`vw-plate vw-plate--top-left ${styles.sliceLabel}`}>
                 <span>{title}</span>
                 <span className="vw-plate-dim">{fixed + 1} / {n}</span>
             </div>
             {showSlider && n > 1 && (
-                <div className="vw-plate vw-plate--bottom" style={{ width: 'min(70%, 320px)' }}>
+                <div className={`vw-plate vw-plate--bottom ${styles.sliceSliderPlate}`}>
                     <input
                         type="range" min={0} max={n - 1} step={1} value={sliderValue}
                         onChange={e => { const v = +e.target.value; onSliceSet(geom, geom.fixedFlip ? n - 1 - v : v); }}
-                        style={{ width: '100%', accentColor: 'var(--on-media-accent)' }}
+                        className={styles.sliceSlider}
                         aria-label={title}
                     />
                 </div>
@@ -443,7 +444,7 @@ const NiftiPreview: React.FC<NiftiPreviewProps> = ({ fileUuid, filename, shareTo
         </div>
     );
     const readoutPlate = readoutRows && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'auto auto', gap: 'var(--space-1) var(--space-4)' }}>
+        <div className={styles.readoutGrid}>
             {readoutRows.map(([k, v]) => (
                 <React.Fragment key={k}><span className="vw-plate-dim">{k}</span><span>{v}</span></React.Fragment>
             ))}
@@ -487,10 +488,10 @@ const NiftiPreview: React.FC<NiftiPreviewProps> = ({ fileUuid, filename, shareTo
                 </div>
             )}
 
-            <div style={{ flex: 1, display: 'flex', minHeight: 0, position: 'relative' }}>
-                <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+            <div className={styles.body}>
+                <div className={styles.mainColumn}>
                     {loaded && layout === 'grid' ? (
-                        <div className="vw-ground" style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: '1fr 1fr', gridTemplateRows: '1fr 1fr', gap: 'var(--space-1)' }}>
+                        <div className={`vw-ground ${styles.paneGrid}`}>
                             {renderPane('axial')}
                             {renderPane('coronal')}
                             {renderPane('sagittal')}
@@ -498,14 +499,14 @@ const NiftiPreview: React.FC<NiftiPreviewProps> = ({ fileUuid, filename, shareTo
                                 <div className="vw-plate vw-plate--block">
                                     {readoutPlate}
                                 </div>
-                                <div className="vw-plate vw-plate--bottom-right vw-plate--block vw-hint" style={{ maxWidth: 'calc(100% - var(--space-8))' }}>{t('preview.nifti.hint')}</div>
+                                <div className={`vw-plate vw-plate--bottom-right vw-plate--block vw-hint ${styles.gridHint}`}>{t('preview.nifti.hint')}</div>
                             </div>
                         </div>
                     ) : (
                         <div className="vw-stage">
                             {loaded && renderPane(activeView)}
                             {loaded && readout && !narrow && (
-                                <div className="vw-plate vw-plate--top-right vw-plate--block" style={{ pointerEvents: 'none' }}>
+                                <div className={`vw-plate vw-plate--top-right vw-plate--block ${styles.readoutCorner}`}>
                                     {readoutPlate}
                                 </div>
                             )}
@@ -526,7 +527,7 @@ const NiftiPreview: React.FC<NiftiPreviewProps> = ({ fileUuid, filename, shareTo
                             <input
                                 type="range" min={0} max={vol.nvol - 1} step={1} value={time}
                                 onChange={e => setTime(+e.target.value)}
-                                style={{ flex: 1, minWidth: 0, accentColor: 'var(--accent-primary)' }}
+                                className={styles.volumeSlider}
                                 aria-label={t('preview.nifti.volume')}
                             />
                             <span className="vw-bar-note">{time + 1} / {vol.nvol}</span>
@@ -541,7 +542,7 @@ const NiftiPreview: React.FC<NiftiPreviewProps> = ({ fileUuid, filename, shareTo
                             <div className="vw-section">{t('preview.nifti.display')}</div>
                             {scalar ? (
                                 <>
-                                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
+                                    <div className={styles.colormapButtons}>
                                         {COLORMAPS.map(c => (
                                             <button key={c} className={`ui-tab-btn${cmap === c ? ' is-active' : ''}`} onClick={() => setCmap(c)}>
                                                 {c === 'grayscale' ? t('preview.nifti.cmapGray') : c === 'hot' ? t('preview.nifti.cmapHot') : t('preview.nifti.cmapViridis')}
@@ -549,14 +550,14 @@ const NiftiPreview: React.FC<NiftiPreviewProps> = ({ fileUuid, filename, shareTo
                                         ))}
                                     </div>
                                     {/* The colormap itself, as the slices are painted. */}
-                                    <div style={{ height: '8px', marginTop: 'var(--space-3)', borderRadius: 'var(--radius-1)', background: lutGradient(cmap) }} />
+                                    <div className={styles.colormapBar} style={{ background: lutGradient(cmap) }} />
                                 </>
                             ) : (
                                 <div className="vw-note">{t('preview.nifti.colorData')}</div>
                             )}
 
                             <div className="vw-section">{t('preview.nifti.convention')}</div>
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
+                            <div className={styles.conventionButtons}>
                                 <button className={`ui-tab-btn${convention === 'radiological' ? ' is-active' : ''}`} onClick={() => setConvention('radiological')}>{t('preview.nifti.radiological')}</button>
                                 <button className={`ui-tab-btn${convention === 'neurological' ? ' is-active' : ''}`} onClick={() => setConvention('neurological')}>{t('preview.nifti.neurological')}</button>
                             </div>
@@ -564,28 +565,28 @@ const NiftiPreview: React.FC<NiftiPreviewProps> = ({ fileUuid, filename, shareTo
                             {scalar && stats && (
                                 <>
                                     <div className="vw-section">{t('preview.nifti.window')}</div>
-                                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
+                                    <div className={styles.windowPresets}>
                                         <button className={`ui-tab-btn${preset === 'auto' ? ' is-active' : ''}`} onClick={() => setPreset('auto')}>{t('preview.nifti.presetAuto')}</button>
                                         <button className={`ui-tab-btn${preset === 'full' ? ' is-active' : ''}`} onClick={() => setPreset('full')}>{t('preview.nifti.presetFull')}</button>
                                         {h.calMax > h.calMin && (
                                             <button className={`ui-tab-btn${preset === 'header' ? ' is-active' : ''}`} onClick={() => setPreset('header')}>{t('preview.nifti.presetHeader')}</button>
                                         )}
                                     </div>
-                                    <label className="vw-row" style={{ cursor: 'default', marginTop: 'var(--space-3)' }}>
-                                        <span style={{ width: '48px' }}>{t('preview.nifti.level')}</span>
+                                    <label className={`vw-row ${styles.levelRow}`}>
+                                        <span className={styles.windowLabel}>{t('preview.nifti.level')}</span>
                                         <input
                                             type="range" min={stats.min} max={stats.max} step={sliderStep} value={level}
                                             onChange={e => setLevelWidth(+e.target.value, winWidth)}
-                                            style={{ flex: 1, minWidth: 0, accentColor: 'var(--accent-primary)' }}
+                                            className={styles.windowSlider}
                                         />
                                         <span className="vw-row-count">{formatValue(level)}</span>
                                     </label>
-                                    <label className="vw-row" style={{ cursor: 'default' }}>
-                                        <span style={{ width: '48px' }}>{t('preview.nifti.width')}</span>
+                                    <label className={`vw-row ${styles.widthRow}`}>
+                                        <span className={styles.windowLabel}>{t('preview.nifti.width')}</span>
                                         <input
                                             type="range" min={sliderStep} max={range * 2} step={sliderStep} value={Math.max(sliderStep, winWidth)}
                                             onChange={e => setLevelWidth(level, +e.target.value)}
-                                            style={{ flex: 1, minWidth: 0, accentColor: 'var(--accent-primary)' }}
+                                            className={styles.windowSlider}
                                         />
                                         <span className="vw-row-count">{formatValue(winWidth)}</span>
                                     </label>
@@ -653,9 +654,9 @@ const NiftiPreview: React.FC<NiftiPreviewProps> = ({ fileUuid, filename, shareTo
                             )}
 
                             <div className="vw-section">{t('preview.nifti.affine')}</div>
-                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 'var(--space-1) var(--space-3)', fontFamily: 'var(--font-mono)', fontSize: 'var(--text-1)', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+                            <div className={styles.affineMatrix}>
                                 {loaded.affine.flatMap((row, r) => row.map((x, c) => <span key={`${r}-${c}`}>{x.toFixed(3)}</span>))}
-                                {[0, 0, 0, 1].map((x, c) => <span key={`w-${c}`} style={{ color: 'var(--text-muted)' }}>{x.toFixed(3)}</span>)}
+                                {[0, 0, 0, 1].map((x, c) => <span key={`w-${c}`} className={styles.affineFixedCell}>{x.toFixed(3)}</span>)}
                             </div>
                         </aside>
                     </>

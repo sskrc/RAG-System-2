@@ -1,0 +1,142 @@
+.taikoIcon {
+  color: #ef4444;
+}
+
+.catchIcon {
+  color: #22c55e;
+}
+
+.maniaIcon {
+  color: #a855f7;
+}
+
+.standardIcon {
+  color: #ec4899;
+}
+
+.viewRoot {
+  font-family: var(--font-mono);
+}
+
+.header {
+  padding: var(--space-7) var(--space-8);
+  gap: var(--space-7);
+}
+
+.titleBlock {
+  flex: 1;
+}
+
+.title {
+  font-size: var(--text-5);
+  font-weight: var(--weight-bold);
+}
+
+.artistLine {
+  font-size: var(--text-3);
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin-top: var(--space-2);
+}
+
+.versionBlock {
+  text-align: right;
+}
+
+.versionName {
+  font-size: var(--text-3);
+  font-weight: var(--weight-semibold);
+  color: var(--warning);
+}
+
+.modeNote {
+  font-size: var(--text-2);
+}
+
+.body {
+  flex: 1;
+  display: flex;
+  overflow: hidden;
+}
+
+.statsSidebar {
+  background: var(--bg-elevated);
+  padding: var(--space-8);
+}
+
+.sectionTitle {
+  margin-bottom: var(--space-6);
+}
+
+.statList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.statCard {
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-2);
+  border-left: 3px solid var(--accent-primary);
+}
+
+.statLabel {
+  margin-bottom: var(--space-1);
+}
+
+.statValue {
+  font-weight: var(--weight-semibold);
+  font-size: var(--text-3);
+}
+
+.modeDescription {
+  margin-top: auto;
+  display: flex;
+  gap: var(--space-4);
+  font-size: var(--text-2);
+  color: var(--text-muted);
+}
+
+.descriptionIcon {
+  flex-shrink: 0;
+}
+
+.objectsPane {
+  flex: 1;
+  padding: var(--space-8);
+  overflow-y: auto;
+}
+
+.objectList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.objectRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  padding: var(--space-4) var(--space-6);
+  border-radius: var(--radius-1);
+  font-size: var(--text-2);
+}
+
+.objectTime {
+  width: 60px;
+  color: var(--text-secondary);
+}
+
+.objectType {
+  font-weight: var(--weight-semibold);
+}
+
+.objectPosition {
+  color: var(--text-muted);
+}
+
+.moreObjectsNote {
+  text-align: center;
+}

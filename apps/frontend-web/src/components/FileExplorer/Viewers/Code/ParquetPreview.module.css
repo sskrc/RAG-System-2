@@ -1,0 +1,23 @@
+.tableScroll {
+  flex: 1;
+  overflow: auto;
+  min-height: 0;
+  position: relative;
+}
+
+.dataTable {
+  min-width: 100%;
+}
+
+.rowNumberHeader {
+  text-align: right;
+}
+
+.rowNumberCell {
+  text-align: right;
+  color: var(--text-muted);
+}
+
+.valueCell {
+  max-width: 400px;
+}

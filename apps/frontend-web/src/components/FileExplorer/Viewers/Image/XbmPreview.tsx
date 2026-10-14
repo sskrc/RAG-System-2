@@ -4,6 +4,7 @@ import { ZoomIn, ZoomOut, Maximize2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useFileUrls } from '../Common/ShareContext';
 import StatusPane from '../../../common/StatusPane';
+import styles from './XbmPreview.module.css';
 
 interface XbmPreviewProps {
     fileUuid: string;
@@ -198,23 +199,18 @@ export const XbmPreview: React.FC<XbmPreviewProps> = ({ fileUuid, shareToken }) 
                 onMouseUp={handleMouseUp}
                 onMouseLeave={handleMouseUp}
             >
-                <div style={{
-                    position: 'absolute',
-                    left: '50%',
-                    top: '50%',
-                    transform: `translate(calc(-50% + ${viewState.pan.x}px), calc(-50% + ${viewState.pan.y}px)) scale(${viewState.zoom})`,
-                    imageRendering: 'pixelated'
+                <div className={styles.imageTransform} style={{
+                    transform: `translate(calc(-50% + ${viewState.pan.x}px), calc(-50% + ${viewState.pan.y}px)) scale(${viewState.zoom})`
                 }}>
-                    <canvas ref={canvasRef} style={{ boxShadow: 'var(--shadow-ambient)' }} />
+                    <canvas ref={canvasRef} className={styles.bitmapCanvas} />
                 </div>
 
-                <div className="vw-plate vw-plate--bottom" style={{ zIndex: 10 }}>
+                <div className={`vw-plate vw-plate--bottom ${styles.controls}`}>
                     <button onClick={() => handleZoomAction(1.2)} className="vw-media-btn"><ZoomIn size={18} /></button>
                     <button onClick={() => handleZoomAction(1 / 1.2)} className="vw-media-btn"><ZoomOut size={18} /></button>
                     <button
                         onClick={() => setWhiteBg(v => !v)}
-                        className={`vw-media-btn${whiteBg ? ' is-active' : ''}`}
-                        style={{ fontWeight: 'var(--weight-semibold)' }}
+                        className={`vw-media-btn${whiteBg ? ' is-active' : ''} ${styles.backgroundToggle}`}
                         title={whiteBg ? 'Use checker background' : 'Use white background'}
                     >
                         BG
@@ -228,8 +224,7 @@ export const XbmPreview: React.FC<XbmPreviewProps> = ({ fileUuid, shareToken }) 
                         }
                     }} className="vw-media-btn"><Maximize2 size={18} /></button>
                     <span
-                        className="vw-plate-dim"
-                        style={{ display: 'flex', alignItems: 'center', padding: '0 var(--space-4)', borderLeft: '1px solid var(--on-media-border)' }}
+                        className={`vw-plate-dim ${styles.dimensions}`}
                     >
                         {dimensions.width} x {dimensions.height}
                     </span>

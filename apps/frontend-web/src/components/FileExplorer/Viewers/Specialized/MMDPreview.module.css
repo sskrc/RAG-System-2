@@ -1,0 +1,91 @@
+.stage {
+  width: 100%;
+  height: 100%;
+}
+
+.canvasHost {
+  width: 100%;
+  height: 100%;
+}
+
+.loadingPane {
+  z-index: 10;
+}
+
+.errorPane {
+  z-index: 10;
+}
+
+.errorTitle {
+  font-size: var(--text-5);
+  font-weight: var(--weight-semibold);
+}
+
+.transport {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  padding: var(--space-7);
+  pointer-events: none;
+}
+
+.transportColumn {
+  max-width: 800px;
+  margin: 0 auto;
+  pointer-events: auto;
+}
+
+.seekRow {
+  margin-bottom: var(--space-6);
+  position: relative;
+}
+
+.seekBar {
+  width: 100%;
+  height: 4px;
+  appearance: none;
+  border-radius: var(--radius-1);
+  cursor: pointer;
+}
+
+.controlsRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.playbackControls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+}
+
+.timeReadout {
+  color: var(--on-media-text);
+  font-size: var(--text-3);
+  font-family: monospace;
+}
+
+.optionControls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.volumeControl {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  color: var(--on-media-text);
+}
+
+.volumeSlider {
+  width: 80px;
+  accent-color: var(--on-media-accent);
+}
+
+.optionToggle {
+  padding: var(--space-2) var(--space-5);
+  font-size: var(--text-2);
+}

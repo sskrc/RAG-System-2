@@ -21,6 +21,7 @@ import {
     type LibSelection, type PcbOptions, type SchOptions,
 } from './ic/kicadDraw';
 import { apiFetch, apiFetchOptional } from '../../../../lib/api';
+import styles from './EcadPreview.module.css';
 
 // Electronic CAD viewer.
 //
@@ -556,14 +557,11 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
         return (
             <div className="vw-shell">
                 {/* The viewer apologising for the file rather than titling it. */}
-                <div className="vw-bar" style={{ color: 'var(--warning)' }}>
+                <div className={`vw-bar ${styles.fallbackNotice}`}>
                     <AlertCircle size={15} /> {fallback.binary ? t('preview.kicad.notKicadBinary') : t('preview.kicad.notKicad')}
                 </div>
                 {!fallback.binary && (
-                    <pre className="vw-code vw-scroll" style={{
-                        flex: 1, margin: 0, padding: 'var(--space-5) var(--space-6)', overflow: 'auto',
-                        lineHeight: 'var(--leading-normal)', whiteSpace: 'pre',
-                    }}>{fallback.text}</pre>
+                    <pre className={`vw-code vw-scroll ${styles.fallbackSource}`}>{fallback.text}</pre>
                 )}
             </div>
         );
@@ -616,14 +614,14 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
     return (
         <div ref={rootRef} className="vw-shell" style={{ minHeight: compact ? '250px' : '400px' }}>
             {!compact && header}
-            <div style={{ flex: 1, display: 'flex', minHeight: 0, position: 'relative' }}>
-                <div style={{ flex: 1, position: 'relative', minWidth: 0, overflow: isCanvasKind ? 'hidden' : 'auto' }}>
+            <div className={styles.workspace}>
+                <div className={styles.viewport} style={{ overflow: isCanvasKind ? 'hidden' : 'auto' }}>
                     {/* The canvas stays mounted whatever the file turns out to be: the
                         viewport hook binds its listeners once, on mount. */}
                     <canvas
                         ref={canvasRef}
+                        className={styles.drawingCanvas}
                         style={{
-                            width: '100%', height: '100%', cursor: 'grab', touchAction: 'none',
                             display: isCanvasKind ? 'block' : 'none',
                         }}
                     />
@@ -638,7 +636,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                     {error && !loading && <StatusPane tone="error" overlay>{error}</StatusPane>}
 
                     {isCanvasKind && !loading && !error && !compact && !narrow && (badges.length > 0 || clipped || !!pcb?.clipped) && (
-                        <div className="vw-plate vw-plate--bottom-left vw-plate-dim" style={{ pointerEvents: 'none' }}>
+                        <div className={`vw-plate vw-plate--bottom-left vw-plate-dim ${styles.statusBadges}`}>
                             {badges.map((b, i) => <span key={i}>{b}</span>)}
                             {(clipped || !!pcb?.clipped) && <span className="vw-plate-warning">{t('preview.kicad.clipped')}</span>}
                             {status && <span>X {fmt(status.x, 2)}</span>}
@@ -655,7 +653,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                             {sel && (
                                 <>
                                     <div className="vw-section">{t('preview.kicad.selection')}</div>
-                                    <div style={{ padding: '0 var(--space-3)', fontWeight: 'var(--weight-semibold)' }}>{sel.title}</div>
+                                    <div className={styles.selectionTitle}>{sel.title}</div>
                                     <KV rows={sel.rows} />
                                 </>
                             )}
@@ -664,9 +662,9 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                                 <>
                                     <div className="vw-section">
                                         {t('preview.kicad.layers')}
-                                        <span style={{ flex: 1 }} />
-                                        <button onClick={() => setAllLayers(true)} className="ui-tab-btn" style={{ padding: 'var(--space-1) var(--space-3)', fontSize: 'var(--text-1)' }}>{t('preview.ic.showAll')}</button>
-                                        <button onClick={() => setAllLayers(false)} className="ui-tab-btn" style={{ padding: 'var(--space-1) var(--space-3)', fontSize: 'var(--text-1)' }}>{t('preview.ic.hideAll')}</button>
+                                        <span className={styles.sectionSpacer} />
+                                        <button onClick={() => setAllLayers(true)} className={`ui-tab-btn ${styles.layerBulkButton}`}>{t('preview.ic.showAll')}</button>
+                                        <button onClick={() => setAllLayers(false)} className={`ui-tab-btn ${styles.layerBulkButton}`}>{t('preview.ic.hideAll')}</button>
                                     </div>
                                     {layers.map(l => {
                                         const on = visRef.current.get(l.name) !== false;
@@ -694,7 +692,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                                                 type="checkbox"
                                                 checked={pcbOpt[key]}
                                                 onChange={e => setPcbOpt(o => ({ ...o, [key]: e.target.checked }))}
-                                                style={{ accentColor: 'var(--accent-primary)' }}
+                                                className={styles.displayCheckbox}
                                             />
                                             {t(`preview.kicad.show_${key}`)}
                                         </label>
@@ -706,17 +704,16 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                             {kind === 'pcb' && pcb && !libSel && (
                                 <>
                                     <div className="vw-section">
-                                        {t('preview.kicad.nets')}<span style={{ flex: 1 }} /><span>{pcb.nets.size}</span>
+                                        {t('preview.kicad.nets')}<span className={styles.sectionSpacer} /><span>{pcb.nets.size}</span>
                                     </div>
                                     <input
-                                        className="glass-input"
-                                        style={{ marginBottom: 'var(--space-2)' }}
+                                        className={`glass-input ${styles.listSearch}`}
                                         value={netQuery}
                                         placeholder={t('preview.kicad.searchNet')}
                                         onChange={e => setNetQuery(e.target.value)}
                                     />
                                     {hlNet > 0 && (
-                                        <button onClick={() => setHlNet(0)} className="ui-tab-btn" style={{ margin: 'var(--space-1) 0 var(--space-2)' }}>
+                                        <button onClick={() => setHlNet(0)} className={`ui-tab-btn ${styles.clearHighlightButton}`}>
                                             {t('preview.kicad.clearHighlight')}
                                         </button>
                                     )}
@@ -732,11 +729,10 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                                     ))}
 
                                     <div className="vw-section">
-                                        {t('preview.kicad.footprints')}<span style={{ flex: 1 }} /><span>{pcb.fps.length}</span>
+                                        {t('preview.kicad.footprints')}<span className={styles.sectionSpacer} /><span>{pcb.fps.length}</span>
                                     </div>
                                     <input
-                                        className="glass-input"
-                                        style={{ marginBottom: 'var(--space-2)' }}
+                                        className={`glass-input ${styles.listSearch}`}
                                         value={fpQuery}
                                         placeholder={t('preview.kicad.searchPart')}
                                         onChange={e => setFpQuery(e.target.value)}
@@ -744,7 +740,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                                     {footprints.map(f => (
                                         <div key={f.i} className="vw-row" onClick={() => showFootprint(f)} title={f.name}>
                                             <span className="vw-row-name">
-                                                {f.ref || '?'} <span style={{ color: 'var(--text-muted)' }}>{f.value}</span>
+                                                {f.ref || '?'} <span className={styles.partValue}>{f.value}</span>
                                             </span>
                                             <span className="vw-row-count">{f.layer === 'B.Cu' ? 'B' : 'F'}</span>
                                         </div>
@@ -764,7 +760,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                                                 type="checkbox"
                                                 checked={schOpt[key]}
                                                 onChange={e => setSchOpt(o => ({ ...o, [key]: e.target.checked }))}
-                                                style={{ accentColor: 'var(--accent-primary)' }}
+                                                className={styles.displayCheckbox}
                                             />
                                             {t(`preview.kicad.sch_${key}`)}
                                         </label>
@@ -773,7 +769,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                                     {eagle && eagle.sheets.length > 1 && (
                                         <>
                                             <div className="vw-section">
-                                                {t('preview.kicad.sheets')}<span style={{ flex: 1 }} /><span>{eagle.sheets.length}</span>
+                                                {t('preview.kicad.sheets')}<span className={styles.sectionSpacer} /><span>{eagle.sheets.length}</span>
                                             </div>
                                             {eagle.sheets.map((s2, i) => (
                                                 <div
@@ -791,7 +787,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                                     {!eagle && sch.sheets.length > 0 && (
                                         <>
                                             <div className="vw-section">
-                                                {t('preview.kicad.sheets')}<span style={{ flex: 1 }} /><span>{sch.sheets.length}</span>
+                                                {t('preview.kicad.sheets')}<span className={styles.sectionSpacer} /><span>{sch.sheets.length}</span>
                                             </div>
                                             {sch.sheets.map(s => (
                                                 <div key={s.i} className="vw-row" onClick={() => void openSheet(s.file)} title={s.file}>
@@ -804,11 +800,10 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                                     )}
 
                                     <div className="vw-section">
-                                        {t('preview.kicad.components')}<span style={{ flex: 1 }} /><span>{sch.comps.length}</span>
+                                        {t('preview.kicad.components')}<span className={styles.sectionSpacer} /><span>{sch.comps.length}</span>
                                     </div>
                                     <input
-                                        className="glass-input"
-                                        style={{ marginBottom: 'var(--space-2)' }}
+                                        className={`glass-input ${styles.listSearch}`}
                                         value={fpQuery}
                                         placeholder={t('preview.kicad.searchPart')}
                                         onChange={e => setFpQuery(e.target.value)}
@@ -831,7 +826,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                                             }}
                                         >
                                             <span className="vw-row-name">
-                                                {c.ref || '?'} <span style={{ color: 'var(--text-muted)' }}>{c.val}</span>
+                                                {c.ref || '?'} <span className={styles.partValue}>{c.val}</span>
                                             </span>
                                         </div>
                                     ))}
@@ -841,7 +836,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                                             <div className="vw-section">{t('preview.kicad.missingSymbols')}</div>
                                             <div className="vw-note">
                                                 {t('preview.kicad.missingSymbolsNote')}
-                                                <div style={{ color: 'var(--warning)', marginTop: 'var(--space-2)' }}>
+                                                <div className={styles.missingSymbolList}>
                                                     {missing.slice(0, 40).map(m => <div key={m}>{m}</div>)}
                                                 </div>
                                             </div>
@@ -856,11 +851,10 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                             {kind === 'symlib' && (
                                 <>
                                     <div className="vw-section">
-                                        {t('preview.kicad.symbols')}<span style={{ flex: 1 }} /><span>{symbols.length}</span>
+                                        {t('preview.kicad.symbols')}<span className={styles.sectionSpacer} /><span>{symbols.length}</span>
                                     </div>
                                     <input
-                                        className="glass-input"
-                                        style={{ marginBottom: 'var(--space-2)' }}
+                                        className={`glass-input ${styles.listSearch}`}
                                         value={fpQuery}
                                         placeholder={t('preview.kicad.searchPart')}
                                         onChange={e => setFpQuery(e.target.value)}
@@ -878,7 +872,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                                     {libSel?.kind === 'sym' && libSel.sym.units > 1 && (
                                         <>
                                             <div className="vw-section">{t('preview.kicad.unit')}</div>
-                                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', padding: '0 var(--space-2)' }}>
+                                            <div className={styles.unitPicker}>
                                                 {Array.from({ length: libSel.sym.units }, (_, i) => i + 1).map(u => (
                                                     <button
                                                         key={u}
@@ -900,7 +894,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                                     {eagle && eagle.packages.length > 0 && (
                                         <>
                                             <div className="vw-section">
-                                                {t('preview.kicad.footprints')}<span style={{ flex: 1 }} /><span>{eagle.packages.length}</span>
+                                                {t('preview.kicad.footprints')}<span className={styles.sectionSpacer} /><span>{eagle.packages.length}</span>
                                             </div>
                                             {eagle.packages.map(pkg => (
                                                 <div
@@ -949,7 +943,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
 /* -------------------------------------------------------------- panel fragments */
 
 const KV: React.FC<{ rows: Array<[string, string]> }> = ({ rows }) => (
-    <div className="vw-kv" style={{ padding: 'var(--space-1) var(--space-3)' }}>
+    <div className={`vw-kv ${styles.infoList}`}>
         {rows.filter(r => r[1] !== '' && r[1] != null).map(([k, v], i) => (
             <React.Fragment key={`${k}-${i}`}>
                 <div className="vw-kv-key">{k}</div>
@@ -1098,7 +1092,7 @@ function symbolInfoRows(s: KiSymbol, t: TFn): Array<[string, string]> {
 const NetlistTables: React.FC<{ doc: NetlistDoc; tab: 'nets' | 'comps'; t: TFn }> = ({ doc, tab, t }) => {
     if (tab === 'comps') {
         return (
-            <div style={{ overflowX: 'auto' }}>
+            <div className={styles.tableScroll}>
                 <table className="vw-table">
                     <thead>
                         <tr>
@@ -1112,7 +1106,7 @@ const NetlistTables: React.FC<{ doc: NetlistDoc; tab: 'nets' | 'comps'; t: TFn }
                     <tbody>
                         {doc.comps.map(c => (
                             <tr key={c.tstamp || c.ref}>
-                                <td className="vw-syn-type" style={{ whiteSpace: 'nowrap' }}>{c.ref}</td>
+                                <td className={`vw-syn-type ${styles.refCell}`}>{c.ref}</td>
                                 <td>{c.value}</td>
                                 <td>{c.fp}</td>
                                 <td>{c.lib}</td>
@@ -1125,7 +1119,7 @@ const NetlistTables: React.FC<{ doc: NetlistDoc; tab: 'nets' | 'comps'; t: TFn }
         );
     }
     return (
-        <div style={{ overflowX: 'auto' }}>
+        <div className={styles.tableScroll}>
             <table className="vw-table">
                 <thead>
                     <tr>
@@ -1137,8 +1131,8 @@ const NetlistTables: React.FC<{ doc: NetlistDoc; tab: 'nets' | 'comps'; t: TFn }
                 <tbody>
                     {doc.nets.map(n => (
                         <tr key={n.code}>
-                            <td style={{ color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{n.code}</td>
-                            <td className="vw-syn-function" style={{ whiteSpace: 'nowrap' }}>{n.name}</td>
+                            <td className={styles.netCodeCell}>{n.code}</td>
+                            <td className={`vw-syn-function ${styles.netNameCell}`}>{n.name}</td>
                             <td>
                                 {n.nodes.map(nd => `${nd.ref}.${nd.pin}${nd.fn ? ` (${nd.fn})` : ''}`).join('   ')}
                             </td>
@@ -1151,7 +1145,7 @@ const NetlistTables: React.FC<{ doc: NetlistDoc; tab: 'nets' | 'comps'; t: TFn }
 };
 
 const ProjectInfo: React.FC<{ summary: ProjectSummary; t: TFn }> = ({ summary, t }) => (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)', maxWidth: '760px' }}>
+    <div className={styles.projectInfo}>
         {Object.keys(summary.meta).length > 0 && (
             <section>
                 <div className="vw-section">{t('preview.ic.info')}</div>
@@ -1167,7 +1161,7 @@ const ProjectInfo: React.FC<{ summary: ProjectSummary; t: TFn }> = ({ summary, t
         {summary.netClasses.length > 0 && (
             <section>
                 <div className="vw-section">{t('preview.kicad.netClasses')}</div>
-                <div style={{ overflowX: 'auto' }}>
+                <div className={styles.tableScroll}>
                     <table className="vw-table vw-table--numeric">
                         <thead>
                             <tr>

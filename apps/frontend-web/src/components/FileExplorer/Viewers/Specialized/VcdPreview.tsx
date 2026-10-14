@@ -12,6 +12,7 @@ import {
 } from './vcd/vcdParser';
 import { formatTime, formatTimescale, formatValue, type Radix } from './vcd/vcdFormat';
 import { ROW_H, RULER_H, drawWaves, snapTime, type DrawRow } from './vcd/vcdDraw';
+import styles from './VcdPreview.module.css';
 
 // VCD waveform viewer (GTKWave-like): scope tree on the left, a names/values
 // column (chrome), and the waveform canvas on a media stage. Wheel / pinch
@@ -368,7 +369,7 @@ const VcdPreview: React.FC<VcdPreviewProps> = ({ fileUuid, filename, shareToken,
 
     const varRow = (v: VcdVar, showPath: boolean) => (
         <label key={v.index} className={`vw-row${visibleSet.has(v.index) ? '' : ' is-off'}`} title={varPath(v)}>
-            <input type="checkbox" checked={visibleSet.has(v.index)} onChange={() => toggleVar(v.index)} style={{ accentColor: 'var(--accent-primary)' }} />
+            <input type="checkbox" checked={visibleSet.has(v.index)} onChange={() => toggleVar(v.index)} className={styles.varCheckbox} />
             <span className="vw-row-name">{showPath ? varPath(v) : v.name + v.range}</span>
             <span className="vw-row-count">{v.width > 1 ? v.width : v.type === 'real' ? 'real' : ''}</span>
         </label>
@@ -388,7 +389,7 @@ const VcdPreview: React.FC<VcdPreviewProps> = ({ fileUuid, filename, shareToken,
                             checked={allOn}
                             onClick={e => e.stopPropagation()}
                             onChange={() => toggleScopeVars(s)}
-                            style={{ accentColor: 'var(--accent-primary)' }}
+                            className={styles.scopeCheckbox}
                         />
                     )}
                     <span className="vw-row-name">{s.name} <span className="vw-row-count">{s.type}</span></span>
@@ -427,16 +428,15 @@ const VcdPreview: React.FC<VcdPreviewProps> = ({ fileUuid, filename, shareToken,
     const panelBody = file && (
         <>
             <input
-                className="vw-field"
+                className={`vw-field ${styles.signalSearch}`}
                 type="search"
                 value={filter}
                 onChange={e => setFilter(e.target.value)}
                 placeholder={t('preview.vcd.search')}
-                style={{ width: '100%', marginBottom: 'var(--space-3)' }}
             />
             {matches ? (
                 <>
-                    <div className="vw-section">{t('preview.vcd.matches')}<span style={{ flex: 1 }} /><span>{matches.total}</span></div>
+                    <div className="vw-section">{t('preview.vcd.matches')}<span className={styles.sectionSpacer} /><span>{matches.total}</span></div>
                     {matches.list.map(v => varRow(v, true))}
                     {matches.total > matches.list.length && (
                         <div className="vw-note">{t('preview.vcd.moreMatches', { count: matches.total - matches.list.length })}</div>
@@ -444,12 +444,12 @@ const VcdPreview: React.FC<VcdPreviewProps> = ({ fileUuid, filename, shareToken,
                 </>
             ) : (
                 <>
-                    <div className="vw-section">{t('preview.vcd.scopes')}<span style={{ flex: 1 }} /><span>{file.vars.length}</span></div>
+                    <div className="vw-section">{t('preview.vcd.scopes')}<span className={styles.sectionSpacer} /><span>{file.vars.length}</span></div>
                     {file.root.vars.slice(0, MAX_TREE_VARS).map(v => varRow(v, false))}
                     {file.root.scopes.map(renderScope)}
                 </>
             )}
-            <div style={{ display: 'flex', gap: 'var(--space-3)', marginTop: 'var(--space-4)', flexWrap: 'wrap' }}>
+            <div className={styles.panelActions}>
                 <button className="ui-tab-btn" onClick={() => setVisible([])}>{t('preview.vcd.hideAll')}</button>
                 <button className="ui-tab-btn" onClick={() => setVisible(file.vars.slice(0, DEFAULT_SIGNALS).map(v => v.index))}>
                     <RotateCcw size={12} /> {t('preview.vcd.resetSignals')}
@@ -504,7 +504,7 @@ const VcdPreview: React.FC<VcdPreviewProps> = ({ fileUuid, filename, shareToken,
                 </div>
             )}
 
-            <div style={{ flex: 1, display: 'flex', minHeight: 0, position: 'relative' }}>
+            <div className={styles.workspace}>
                 {panel.open && file && !narrow && (
                     <aside className="vw-panel vw-panel--left vw-scroll">{panelBody}</aside>
                 )}
@@ -512,35 +512,34 @@ const VcdPreview: React.FC<VcdPreviewProps> = ({ fileUuid, filename, shareToken,
                 {/* Signal names and the values under the cursor: app chrome. */}
                 <div
                     ref={namesRef}
-                    className="vw-scroll"
+                    className={`vw-scroll ${styles.namesColumn}`}
                     onScroll={e => { scrollRef.current = e.currentTarget.scrollTop; requestDraw(); }}
                     style={{
-                        flex: `0 0 ${namesWidth}px`, width: `${namesWidth}px`, overflowY: 'auto', overflowX: 'hidden',
-                        background: 'var(--bar-sunken)', borderRight: '1px solid var(--border-color)', fontSize: 'var(--text-2)',
+                        flex: `0 0 ${namesWidth}px`,
+                        width: `${namesWidth}px`,
                     }}
                 >
                     <div
+                        className={styles.namesHeader}
                         style={{
-                            position: 'sticky', top: 0, zIndex: 1, height: `${RULER_H}px`, display: 'flex', alignItems: 'center',
-                            gap: 'var(--space-3)', padding: '0 var(--space-3)', background: 'var(--viewer-bar)',
-                            borderBottom: '1px solid var(--border-color)', color: 'var(--text-muted)',
+                            height: `${RULER_H}px`,
                         }}
                     >
-                        <span style={{ flex: 1 }}>{t('preview.vcd.signal')}</span>
-                        <span className="ui-text-ellipsis" style={{ fontVariantNumeric: 'tabular-nums' }} title={t('preview.vcd.cursor')}>
+                        <span className={styles.namesHeaderLabel}>{t('preview.vcd.signal')}</span>
+                        <span className={`ui-text-ellipsis ${styles.cursorTime}`} title={t('preview.vcd.cursor')}>
                             {cursor !== null ? formatTime(cursor, ts) : '—'}
                         </span>
                     </div>
                     {rows.map((r, i) => (
                         <div
                             key={r.v.index}
-                            className={`vw-row${i === selected ? ' is-active' : ''}`}
-                            style={{ height: `${ROW_H}px`, borderRadius: 0 }}
+                            className={`vw-row${i === selected ? ' is-active' : ''} ${styles.signalRow}`}
+                            style={{ height: `${ROW_H}px` }}
                             onClick={() => setSelected(i === selected ? -1 : i)}
                             title={varPath(r.v)}
                         >
                             <span className="vw-row-name">{r.v.name}{r.v.range}</span>
-                            <span className="vw-row-count ui-text-ellipsis" style={{ fontFamily: 'var(--font-mono)', maxWidth: '50%' }}>
+                            <span className={`vw-row-count ui-text-ellipsis ${styles.signalValue}`}>
                                 {values[i]}
                             </span>
                         </div>
@@ -552,9 +551,9 @@ const VcdPreview: React.FC<VcdPreviewProps> = ({ fileUuid, filename, shareToken,
                 {/* The waveform is drawn in the signal-state colours on a fixed
                     ground, so this is a media stage in every theme. */}
                 <div className="vw-stage">
-                    <canvas ref={canvasRef} style={{ width: '100%', height: '100%', display: 'block', cursor: 'crosshair', touchAction: 'none' }} />
+                    <canvas ref={canvasRef} className={styles.waveCanvas} />
                     {file && rows.length === 0 && !loading && (
-                        <div className="vw-plate vw-plate--block" style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', pointerEvents: 'none' }}>
+                        <div className={`vw-plate vw-plate--block ${styles.noneShownPlate}`}>
                             {t('preview.vcd.noneShown')}
                         </div>
                     )}

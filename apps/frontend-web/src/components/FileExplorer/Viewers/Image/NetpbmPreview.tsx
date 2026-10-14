@@ -4,6 +4,7 @@ import { ZoomIn, ZoomOut, Maximize, RotateCcw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useFileUrls } from '../Common/ShareContext';
 import StatusPane from '../../../common/StatusPane';
+import styles from './NetpbmPreview.module.css';
 
 interface NetpbmPreviewProps {
     fileUuid: string;
@@ -250,19 +251,15 @@ export const NetpbmPreview: React.FC<NetpbmPreviewProps> = ({ fileUuid, shareTok
                 onMouseLeave={handleMouseUp}
                 onWheel={handleWheel}
             >
-                <div style={{
-                    position: 'absolute',
-                    top: '50%',
-                    left: '50%',
+                <div className={styles.bitmapTransform} style={{
                     transform: `translate(-50%, -50%) translate(${offset.x}px, ${offset.y}px) scale(${zoom})`,
-                    imageRendering: 'pixelated',
                     transformOrigin: 'center'
                 }}>
-                    <canvas ref={canvasRef} style={{ display: 'block', boxShadow: 'var(--shadow-ambient)' }} />
+                    <canvas ref={canvasRef} className={styles.bitmapCanvas} />
                 </div>
             </div>
 
-            <div className="vw-plate vw-plate--bottom" style={{ zIndex: 10 }}>
+            <div className={`vw-plate vw-plate--bottom ${styles.zoomControls}`}>
                 <button onClick={() => setZoom(z => Math.min(z * 1.2, 100))} className="vw-media-btn"><ZoomIn size={18} /></button>
                 <button onClick={() => setZoom(z => Math.max(z / 1.2, 0.1))} className="vw-media-btn"><ZoomOut size={18} /></button>
                 <button onClick={() => {
@@ -277,7 +274,7 @@ export const NetpbmPreview: React.FC<NetpbmPreviewProps> = ({ fileUuid, shareTok
                 <button onClick={() => { setZoom(1); setOffset({ x: 0, y: 0 }); }} className="vw-media-btn"><RotateCcw size={18} /></button>
             </div>
 
-            <div className="vw-plate vw-plate--top-right" style={{ pointerEvents: 'none' }}>
+            <div className={`vw-plate vw-plate--top-right ${styles.imageInfo}`}>
                 {headerInfo} • {dimensions.width} × {dimensions.height} ({Math.round(zoom * 100)}%)
             </div>
         </div>

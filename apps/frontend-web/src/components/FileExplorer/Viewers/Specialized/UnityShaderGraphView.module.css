@@ -1,0 +1,56 @@
+.graphView {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  position: relative;
+}
+
+.titleBar {
+  padding: var(--space-6);
+}
+
+.graphScroll {
+  width: 100%;
+  height: calc(100% - 48px);
+  overflow: auto;
+  padding: var(--space-10);
+}
+
+.graphCanvas {
+  position: relative;
+  width: 1200px;
+  height: 800px;
+}
+
+.edgeLayer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.nodeCard {
+  position: absolute;
+  width: 180px;
+  box-shadow: var(--shadow-md);
+  user-select: none;
+}
+
+.nodeHeader {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  border-bottom: 1px solid var(--border-color);
+  padding-bottom: var(--space-3);
+}
+
+.nodeType {
+  font-weight: var(--weight-semibold);
+}
+
+.nodeLabel {
+  font-size: var(--text-3);
+  word-break: break-all;
+}

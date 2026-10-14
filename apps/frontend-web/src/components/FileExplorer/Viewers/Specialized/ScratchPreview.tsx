@@ -7,6 +7,7 @@ import { NARROW_BREAKPOINT, useElementSize, useElementWidth } from '../Common/us
 import { toggleFullscreenFor, useIsFullscreen } from '../Common/fullscreen';
 import { EDITOR_LAYOUT_WIDTH, editorScale } from './scratchLayout';
 import { api, apiFetch } from '../../../../lib/api';
+import styles from './ScratchPreview.module.css';
 
 // Scratch 3 projects (.sb3 / .sb2 / .sb) opened in the official editor.
 //
@@ -272,17 +273,12 @@ const ScratchPreview: React.FC<ScratchPreviewProps> = ({
                 {statusText && (
                     <span
                         title={statusText}
-                        className="ui-text-ellipsis"
+                        className={`ui-text-ellipsis ${styles.saveStatus}`}
                         style={{
                             // A save failure and unsaved work are states the app
                             // is reporting about itself, so they follow the
                             // theme through the status tokens.
                             color: saveError ? 'var(--danger)' : (dirty && !saving ? 'var(--warning)' : 'var(--text-muted)'),
-                            minWidth: 0,
-                            // A short basis, like the bar's title: on a phone
-                            // the status ellipsises (its full text is the
-                            // tooltip) rather than pushing the bar to two rows.
-                            flex: '1 1 4em',
                         }}
                     >
                         {statusText}
@@ -311,7 +307,7 @@ const ScratchPreview: React.FC<ScratchPreviewProps> = ({
                             onClick={() => { void save(); }}
                             disabled={saving || status !== 'ready' || !dirty}
                             title={t('preview.scratch.shortcutHint')}
-                            className="ui-secondary-action ui-brighten-hover"
+                            className={`ui-secondary-action ui-brighten-hover ${styles.saveButton}`}
                             style={{
                                 // The fill states whether the project is dirty,
                                 // so it goes in as `--action-bg`: an inline
@@ -319,8 +315,6 @@ const ScratchPreview: React.FC<ScratchPreviewProps> = ({
                                 // :hover and leave the button unresponsive.
                                 '--action-bg': dirty && !saving ? 'var(--accent-primary)' : undefined,
                                 color: dirty && !saving ? 'var(--text-on-accent)' : undefined,
-                                fontSize: 'var(--text-2)',
-                                padding: 'var(--space-2) var(--space-5)',
                             }}
                         >
                             {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
@@ -338,7 +332,7 @@ const ScratchPreview: React.FC<ScratchPreviewProps> = ({
                 status pane below legible over it in either app theme. */}
             {/* `overflow: hidden`: a scaled iframe keeps its unscaled layout box,
                 which would otherwise make this area scroll. */}
-            <div ref={paperRef} data-theme="light" className="vw-paper" style={{ flex: 1, position: 'relative', minHeight: 0, overflow: 'hidden' }}>
+            <div ref={paperRef} data-theme="light" className={`vw-paper ${styles.editorPaper}`}>
                 {iframeSrc && (
                     // no-sandbox: the bundled scratch-gui (same origin) needs storage, fullscreen, popups and downloads; it is the editor, not untrusted content.
                     <iframe
@@ -355,8 +349,7 @@ const ScratchPreview: React.FC<ScratchPreviewProps> = ({
                     // carries its own two-branch content and needs to clear the
                     // iframe, which a class cannot express.
                     <div
-                        className={`status-pane status-pane--filled status-pane--overlay status-pane--stacked status-pane--padded${status === 'error' ? ' status-pane--error' : ''}`}
-                        style={{ zIndex: 2 }}
+                        className={`status-pane status-pane--filled status-pane--overlay status-pane--stacked status-pane--padded${status === 'error' ? ' status-pane--error' : ''} ${styles.loadOverlay}`}
                     >
                         {status === 'error' ? (
                             <>

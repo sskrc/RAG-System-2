@@ -4,6 +4,7 @@ import { useFileUrls } from '../Common/ShareContext';
 // @ts-expect-error local JS loader has no bundled d.ts
 import { TGALoader } from '../../../../libs/mmd/loaders/TGALoader.js';
 import { apiFetch } from '../../../../lib/api';
+import styles from './TgaPreview.module.css';
 
 interface TgaPreviewProps {
     fileUuid: string;
@@ -73,30 +74,22 @@ const TgaPreview: React.FC<TgaPreviewProps> = ({ fileUuid, filename, storageMode
             <img
                 src={thumbnailUrl}
                 alt={filename || t('preview.image.tgaAlt')}
-                style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }}
+                className={styles.fallbackThumbnail}
             />
         );
     }
 
     return (
-        <div style={{ width: '100%', height: '100%', minHeight: 220, position: 'relative' }}>
+        <div className={styles.imageStage}>
             {imageUrl && (
                 <img
                     src={imageUrl}
                     alt={filename || t('preview.image.tgaAlt')}
-                    style={{ maxWidth: '100%', maxHeight: '100%', width: '100%', height: '100%', objectFit: 'contain' }}
+                    className={styles.decodedImage}
                 />
             )}
             {loading && (
-                <div style={{
-                    position: 'absolute',
-                    inset: 0,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    color: 'var(--text-muted)',
-                    fontSize: 'var(--text-3)'
-                }}>
+                <div className={styles.loadingOverlay}>
                     {t('preview.image.tgaLoading')}
                 </div>
             )}

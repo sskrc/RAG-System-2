@@ -36,6 +36,7 @@ import {
     maskSwatch,
     roleColor,
 } from './gerber/pcbColors';
+import styles from './GerberViewer.module.css';
 
 interface GerberViewerProps {
     fileUuid: string;
@@ -369,11 +370,11 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
     if (loading) {
         return (
             <div className="status-pane status-pane--filled">
-                <div style={{ textAlign: 'center' }}>
+                <div className={styles.loadingBody}>
                     <motion.div
                         animate={{ rotate: 360 }}
                         transition={{ repeat: Infinity, duration: 2, ease: 'linear' }}
-                        style={{ marginBottom: 'var(--space-5)' }}
+                        className={styles.loadingSpinner}
                     >
                         <CircuitBoard size={32} color="var(--accent-primary)" />
                     </motion.div>
@@ -385,7 +386,7 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
 
     if (error || !stack || !box) {
         return (
-            <div className="status-pane status-pane--filled status-pane--error" style={{ padding: 'var(--space-7)' }}>
+            <div className={`status-pane status-pane--filled status-pane--error ${styles.errorPane}`}>
                 <p>{error ?? t('preview.gerberLoadError')}</p>
             </div>
         );
@@ -402,20 +403,19 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
      * concluding the export is broken.
      */
     const colorSilkscreenRows = stack.colorSilkscreen.length > 0 && (
-        <div style={{ marginTop: 'var(--space-5)' }}>
-            <p className="vw-note" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
+        <div className={styles.colorSilkscreenSection}>
+            <p className={`vw-note ${styles.colorSilkscreenHeading}`}>
                 <Lock size={12} />
                 {t('preview.gerberColorSilkscreen')}
             </p>
             {stack.colorSilkscreen.map((layer) => (
                 <div
                     key={layer.filename}
-                    className="vw-row is-off"
-                    style={{ marginBottom: 'var(--space-3)', cursor: 'default' }}
+                    className={`vw-row is-off ${styles.colorLayerRow}`}
                     title={layer.filename}
                 >
                     <Lock size={14} />
-                    <span className="vw-row-name" style={{ fontSize: 'var(--text-3)' }}>
+                    <span className={`vw-row-name ${styles.colorLayerName}`}>
                         {t(`preview.gerberColorLayer.${layer.role}`)}
                     </span>
                 </div>
@@ -451,27 +451,14 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                 both themes, which is exactly what both modes want. */}
             <div
                 ref={stageRef}
-                className="vw-stage vw-stage--grab"
-                style={{ padding: 'var(--space-10)', touchAction: 'none' }}
+                className={`vw-stage vw-stage--grab ${styles.boardStage}`}
                 onPointerDown={onPointerDown}
                 onPointerMove={onPointerMove}
                 onPointerUp={endDrag}
                 onPointerCancel={endDrag}
                 onDoubleClick={resetView}
             >
-                <div style={{
-                    width: '100%',
-                    height: '100%',
-                    position: 'relative',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    /* Kept as a literal black: this shadow lies ON the stage,
-                       whose ground never lightens, whereas `--shadow-ambient`
-                       softens to a faint slate tint for the light theme and
-                       would be invisible here. */
-                    filter: 'drop-shadow(0 0 30px rgba(0,0,0,0.6))',
-                }}>
+                <div className={styles.boardFrame}>
                     {mode === 'board' ? (
                         /* `preserveAspectRatio` and the real-world width and
                            height are not decoration: an SVG carrying only a
@@ -521,14 +508,13 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                 <div className="vw-bar">
                     <Layers size={20} color="var(--accent-primary)" />
                     <h4
-                        className="vw-bar-title"
-                        style={{ margin: 0, fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)' }}
+                        className={`vw-bar-title ${styles.panelTitle}`}
                     >
                         {t('preview.gerberBoard')}
                     </h4>
                 </div>
 
-                <div className="vw-scroll" style={{ flex: 1, overflowY: 'auto', padding: 'var(--space-5)' }}>
+                <div className={`vw-scroll ${styles.panelScroll}`}>
                     <ViewModeTabs<Mode>
                         active={mode}
                         stretch
@@ -539,7 +525,7 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                         ]}
                     />
 
-                    <div style={{ height: 'var(--space-5)' }} />
+                    <div className={styles.modeTabsSpacer} />
 
                     {mode === 'board' ? (
                         <>
@@ -554,7 +540,7 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                             />
 
                             <p className="vw-note">{t('preview.gerberMaskColor')}</p>
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-3)' }}>
+                            <div className={styles.maskSwatches}>
                                 {PCB_MASK_COLORS.map((color) => (
                                     <button
                                         key={color}
@@ -572,18 +558,17 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                             </div>
 
                             <p className="vw-note">{t('preview.gerberFinish')}</p>
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-3)', alignItems: 'center' }}>
+                            <div className={styles.finishOptions}>
                                 {PCB_FINISHES.map((f) => (
                                     <button
                                         key={f}
                                         type="button"
                                         aria-pressed={finish === f}
                                         onClick={() => setFinish(f)}
-                                        className={`vw-row ${finish === f ? 'is-active' : ''}`}
-                                        style={{ flex: '1 1 0' }}
+                                        className={`vw-row ${finish === f ? 'is-active' : ''} ${styles.finishButton}`}
                                     >
                                         <div className="vw-swatch" style={{ background: finishSwatch(f) }} />
-                                        <span className="vw-row-name" style={{ fontSize: 'var(--text-3)' }}>
+                                        <span className={`vw-row-name ${styles.finishName}`}>
                                             {t(`preview.gerberFinishName.${f}`)}
                                         </span>
                                     </button>
@@ -599,8 +584,7 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                                 <div
                                     key={layer.filename}
                                     onClick={() => toggleLayer(layer.filename)}
-                                    className={`vw-row ${shown ? 'is-active' : 'is-off'}`}
-                                    style={{ marginBottom: 'var(--space-3)' }}
+                                    className={`vw-row ${shown ? 'is-active' : 'is-off'} ${styles.layerRow}`}
                                 >
                                     {/* The chip's fill and the glow around it
                                         are the layer's own colour - drawing
@@ -614,8 +598,7 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                                             boxShadow: `0 0 10px ${roleColor(layer.roleKey)}88`,
                                         }}
                                     />
-                                    <span className="vw-row-name" style={{
-                                        fontSize: 'var(--text-3)',
+                                    <span className={`vw-row-name ${styles.layerName}`} style={{
                                         fontWeight: shown ? 'var(--weight-medium)' : 'var(--weight-normal)',
                                     }}>
                                         {t(`preview.gerberLayer.${layer.roleKey}`, {
@@ -633,7 +616,7 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                     {/* Named rather than folded into the skipped count: the
                         file is a real layer the viewer chose not to draw. */}
                     {stack.tooManyRepeats.length > 0 && (
-                        <p className="vw-note" style={{ marginTop: 'var(--space-5)' }}>
+                        <p className={`vw-note ${styles.tooManyRepeatsNote}`}>
                             {t('preview.gerberTooManyRepeats', { files: stack.tooManyRepeats.map(baseName).join(', ') })}
                         </p>
                     )}
@@ -641,7 +624,7 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
 
                 {/* 描画エンジンと寸法: the viewer talking about itself, which is
                     what `.vw-note` is for. */}
-                <div className="vw-note vw-note--ruled-top" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
+                <div className={`vw-note vw-note--ruled-top ${styles.panelFooter}`}>
                     <Settings2 size={12} />
                     <span>
                         {(box[2] / 1000).toFixed(1)} x {(box[3] / 1000).toFixed(1)} {stack.units}
@@ -651,8 +634,7 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                         <button
                             type="button"
                             onClick={resetView}
-                            className="ui-tab-btn"
-                            style={{ marginLeft: 'auto', padding: 'var(--space-1) var(--space-3)' }}
+                            className={`ui-tab-btn ${styles.resetViewButton}`}
                             title={t('preview.gerberResetView')}
                         >
                             <RotateCcw size={12} />

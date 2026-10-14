@@ -1,0 +1,10 @@
+.errorDetail {
+  color: var(--text-muted);
+  font-size: var(--text-3);
+}
+
+.contentArea {
+  flex: 1;
+  position: relative;
+  overflow: hidden;
+}

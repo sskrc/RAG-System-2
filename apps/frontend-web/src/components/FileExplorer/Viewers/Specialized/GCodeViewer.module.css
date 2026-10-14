@@ -1,0 +1,29 @@
+.layerControls {
+  flex-direction: column;
+  align-items: stretch;
+  padding: var(--space-5);
+  white-space: normal;
+}
+
+.layerLabel {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.layerSlider {
+  width: 100%;
+  accent-color: var(--on-media-accent);
+  cursor: pointer;
+}
+
+.travelToggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  cursor: pointer;
+}
+
+.travelCheckbox {
+  accent-color: var(--on-media-accent);
+}

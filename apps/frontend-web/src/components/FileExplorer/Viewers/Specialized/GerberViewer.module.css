@@ -1,0 +1,106 @@
+.loadingBody {
+  text-align: center;
+}
+
+.loadingSpinner {
+  margin-bottom: var(--space-5);
+}
+
+.errorPane {
+  padding: var(--space-7);
+}
+
+.colorSilkscreenSection {
+  margin-top: var(--space-5);
+}
+
+.colorSilkscreenHeading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.colorLayerRow {
+  margin-bottom: var(--space-3);
+  cursor: default;
+}
+
+.colorLayerName {
+  font-size: var(--text-3);
+}
+
+.boardStage {
+  padding: var(--space-10);
+  touch-action: none;
+}
+
+.boardFrame {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* Kept as a literal black: this shadow lies ON the stage, whose ground never lightens, whereas `--shadow-ambient` softens to a faint slate tint for the light theme and would be invisible here. */
+  filter: drop-shadow(0 0 30px rgba(0,0,0,0.6));
+}
+
+.panelTitle {
+  margin: 0;
+  font-size: var(--text-4);
+  font-weight: var(--weight-semibold);
+}
+
+.panelScroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--space-5);
+}
+
+.modeTabsSpacer {
+  height: var(--space-5);
+}
+
+.maskSwatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.finishOptions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+}
+
+.finishButton {
+  flex: 1 1 0;
+}
+
+.finishName {
+  font-size: var(--text-3);
+}
+
+.layerRow {
+  margin-bottom: var(--space-3);
+}
+
+.layerName {
+  font-size: var(--text-3);
+}
+
+.tooManyRepeatsNote {
+  margin-top: var(--space-5);
+}
+
+.panelFooter {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.resetViewButton {
+  margin-left: auto;
+  padding: var(--space-1) var(--space-3);
+}

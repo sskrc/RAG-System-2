@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Box, Code, Settings, Share2, Layers } from 'lucide-react';
+import styles from './UnityShaderGraphView.module.css';
 
 interface ShaderNode {
     id: string;
@@ -125,17 +126,17 @@ export const UnityShaderGraphView: React.FC<UnityShaderGraphViewProps> = ({ valu
         // sizes itself with `calc(100% - 48px)` against this element's height.
         // As a shrinkable flex item that height stops being what it asks for, so
         // only the ground and the ink are taken from the vocabulary here.
-        <div className="vw-ground" style={{ width: '100%', height: '100%', overflow: 'hidden', position: 'relative' }}>
+        <div className={`vw-ground ${styles.graphView}`}>
             {/* The bar keeps its own `var(--space-6)` padding instead of the class's
                 narrower one, because the 48px the pane below subtracts is this
                 element's rendered height. */}
-            <div className="vw-bar" style={{ padding: 'var(--space-6)' }}>
+            <div className={`vw-bar ${styles.titleBar}`}>
                 <Share2 size={14} />
                 <span className="vw-bar-title">{t('preview.specialized.structuralGraphView')}</span>
             </div>
-            <div className="vw-scroll" style={{ width: '100%', height: 'calc(100% - 48px)', overflow: 'auto', padding: 'var(--space-10)' }}>
-                <div style={{ position: 'relative', width: '1200px', height: '800px' }}>
-                    <svg style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', pointerEvents: 'none' }}>
+            <div className={`vw-scroll ${styles.graphScroll}`}>
+                <div className={styles.graphCanvas}>
+                    <svg className={styles.edgeLayer}>
                         <defs>
                             {/* The edges and their arrowheads are chrome, not data: the
                                 shader file says nothing about them, they are how this
@@ -160,17 +161,13 @@ export const UnityShaderGraphView: React.FC<UnityShaderGraphViewProps> = ({ valu
                     {nodes.map(node => (
                         <div
                             key={node.id}
-                            className="vw-card"
+                            className={`vw-card ${styles.nodeCard}`}
                             style={{
-                                position: 'absolute',
                                 left: node.x,
-                                top: node.y,
-                                width: '180px',
-                                boxShadow: 'var(--shadow-md)',
-                                userSelect: 'none'
+                                top: node.y
                             }}
                         >
-                            <div className="vw-card-label" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', borderBottom: '1px solid var(--border-color)', paddingBottom: 'var(--space-3)' }}>
+                            <div className={`vw-card-label ${styles.nodeHeader}`}>
                                 {/* One colour per node type, and they are the graph's own
                                     data rather than app chrome - the same convention a
                                     shader graph editor uses - so they stay literal and
@@ -179,9 +176,9 @@ export const UnityShaderGraphView: React.FC<UnityShaderGraphViewProps> = ({ valu
                                 {node.type === 'properties' && <Settings size={14} color="#d4d4d4" />}
                                 {node.type === 'subshader' && <Layers size={14} color="#4ec9b0" />}
                                 {node.type === 'pass' && <Code size={14} color="#ce9178" />}
-                                <span style={{ fontWeight: 'var(--weight-semibold)' }}>{node.type}</span>
+                                <span className={styles.nodeType}>{node.type}</span>
                             </div>
-                            <div style={{ fontSize: 'var(--text-3)', wordBreak: 'break-all' }}>{node.label}</div>
+                            <div className={styles.nodeLabel}>{node.label}</div>
                         </div>
                     ))}
                 </div>

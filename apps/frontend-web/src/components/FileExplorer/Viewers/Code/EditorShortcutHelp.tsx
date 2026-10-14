@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Keyboard, X } from 'lucide-react';
 import { ShortcutModalScope } from '../../../../shortcuts';
 import { EDITOR_SHORTCUT_GROUPS, formatShortcutKeys } from './editorShortcuts';
+import styles from './EditorShortcutHelp.module.css';
 
 interface EditorShortcutHelpProps {
     isOpen: boolean;
@@ -43,30 +44,19 @@ const EditorShortcutHelp: React.FC<EditorShortcutHelpProps> = ({ isOpen, onClose
                 role="dialog"
                 aria-modal="true"
                 aria-label={t('editorShortcuts.title')}
-                style={{
-                    position: 'fixed', inset: 0, zIndex: 'var(--z-overlay)', display: 'flex',
-                    alignItems: 'center', justifyContent: 'center', padding: 'var(--space-6)', pointerEvents: 'none',
-                }}
+                className={styles.dialogLayer}
             >
                 {/* This sheet is application chrome, not a view of the file, so
                     it takes the app's dialog shape and follows the theme even
                     though the editor behind it is still pinned dark. */}
-                <div className="modal-sheet" style={{
-                    pointerEvents: 'auto',
-                    width: '100%',
-                    maxWidth: '900px',
-                    maxHeight: '86vh',
-                }}>
-                    <div style={{
-                        display: 'flex', alignItems: 'center', gap: 'var(--space-4)',
-                        padding: 'var(--space-6) var(--space-7)', borderBottom: '1px solid var(--border-color)',
-                    }}>
+                <div className={`modal-sheet ${styles.sheet}`}>
+                    <div className={styles.header}>
                         <Keyboard size={18} color="var(--info)" />
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                            <div style={{ color: 'var(--text-primary)', fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)' }}>
+                        <div className={styles.headerText}>
+                            <div className={styles.title}>
                                 {t('editorShortcuts.title')}
                             </div>
-                            <div style={{ color: 'var(--text-secondary)', fontSize: 'var(--text-2)', marginTop: 'var(--space-1)' }}>
+                            <div className={styles.subtitle}>
                                 {t('editorShortcuts.subtitle')}
                             </div>
                         </div>
@@ -80,30 +70,24 @@ const EditorShortcutHelp: React.FC<EditorShortcutHelpProps> = ({ isOpen, onClose
                         </button>
                     </div>
 
-                    <div style={{ overflowY: 'auto', padding: 'var(--space-6) var(--space-7) var(--space-7)' }}>
-                        <div style={{ columnWidth: '380px', columnGap: 'var(--space-8)' }}>
+                    <div className={styles.body}>
+                        <div className={styles.groupColumns}>
                             {EDITOR_SHORTCUT_GROUPS.map((group) => (
-                                <section key={group.titleKey} style={{ breakInside: 'avoid', marginBottom: 'var(--space-7)' }}>
-                                    <h3 style={{
-                                        margin: '0 0 var(--space-4)', color: 'var(--info)', fontSize: 'var(--text-2)',
-                                        fontWeight: 'var(--weight-semibold)', letterSpacing: '0.04em', textTransform: 'uppercase',
-                                    }}>
+                                <section key={group.titleKey} className={styles.group}>
+                                    <h3 className={styles.groupTitle}>
                                         {t(group.titleKey, group.fallback)}
                                     </h3>
-                                    <dl style={{ margin: 0 }}>
+                                    <dl className={styles.shortcutList}>
                                         {group.rows.map((row) => (
                                             <div
                                                 key={row.keys + row.labelKey}
-                                                style={{
-                                                    display: 'flex', alignItems: 'baseline', gap: 'var(--space-5)',
-                                                    padding: 'var(--space-2) 0', borderBottom: '1px solid var(--border-hairline)',
-                                                }}
+                                                className={styles.shortcutRow}
                                             >
-                                                <dt style={{ flex: '0 0 auto' }}>
+                                                <dt className={styles.shortcutKeys}>
                                                     <kbd style={keyChipStyle}>{formatShortcutKeys(row.keys)}</kbd>
                                                 </dt>
-                                                <dd style={{ margin: 0, flex: 1, color: 'var(--text-secondary)', fontSize: 'var(--text-2)', lineHeight: 'var(--leading-normal)' }}>
-                                                    {row.custom && <span style={{ color: 'var(--warning)', marginRight: 'var(--space-2)' }}>★</span>}
+                                                <dd className={styles.shortcutLabel}>
+                                                    {row.custom && <span className={styles.customMark}>★</span>}
                                                     {t(row.labelKey, row.fallback)}
                                                 </dd>
                                             </div>
@@ -112,7 +96,7 @@ const EditorShortcutHelp: React.FC<EditorShortcutHelpProps> = ({ isOpen, onClose
                                 </section>
                             ))}
                         </div>
-                        <p style={{ margin: 'var(--space-2) 0 0', color: 'var(--text-muted)', fontSize: 'var(--text-2)', lineHeight: 'var(--leading-normal)' }}>
+                        <p className={styles.browserNote}>
                             {t('editorShortcuts.browserNote')}
                         </p>
                     </div>

@@ -43,6 +43,7 @@ import {
     clampTickWidth,
     pinchView,
 } from './midiZoom';
+import styles from './MidiDAWPlayer.module.css';
 
 declare global {
     interface Window {
@@ -1394,42 +1395,26 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
        ═══════════════════════════════════════════════════════ */
     if (compact) {
         return (
-            <div className="vw-card" style={{
-                width: '100%',
-                display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-5)',
-            }}>
+            <div className={`vw-card ${styles.compactCard}`}>
                 {/* Icon + Filename */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
+                <div className={styles.compactTitle}>
                     <Music size={20} color="var(--accent-primary)" />
-                    <span className="ui-text-ellipsis" style={{
-                        fontSize: 'var(--text-3)',
- fontWeight: 'var(--weight-bold)',
- color: 'var(--text-primary)',
-                        maxWidth: '180px',
-}}>{filename}</span>
+                    <span className={`ui-text-ellipsis ${styles.compactFilename}`}>{filename}</span>
                 </div>
 
                 {loadError ? (
-                    <div style={{ color: 'var(--danger)', fontSize: 'var(--text-2)', lineHeight: 'var(--leading-normal)', textAlign: 'center', padding: 'var(--space-4) 0' }}>
+                    <div className={styles.compactError}>
                         {t('preview.audio.scorePlaybackFailed')}: {loadError}
                     </div>
                 ) : loading ? (
-                    <div style={{
-                        display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-4)',
-                        padding: 'var(--space-4) 0',
-                    }}>
-                        <div className="animate-spin" style={{
-                            width: 24, height: 24,
-                            border: '2px solid var(--accent-soft)',
-                            borderTopColor: 'var(--accent-primary)',
-                            borderRadius: '50%',
-                        }} />
-                        <div style={{ fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)', color: 'var(--text-secondary)', letterSpacing: '0.05em' }}>{t('preview.audio.bootingSynth')}</div>
+                    <div className={styles.compactLoading}>
+                        <div className={`animate-spin ${styles.compactSpinner}`} />
+                        <div className={styles.compactLoadingLabel}>{t('preview.audio.bootingSynth')}</div>
                     </div>
                 ) : (
                     <>
                         {/* Controls row */}
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
+                        <div className={styles.compactControls}>
                             <PlaybackToggleButton
                                 isPlaying={isPlaying}
                                 onClick={togglePlay}
@@ -1437,38 +1422,29 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                 iconSize={16}
                                 style={{ boxShadow: '0 4px 16px var(--accent-border)' }}
                             />
-                            <button onClick={stopPlay} className="ui-icon-button ui-icon-button--round" style={{
-                                width: 36, height: 36,
-                            }}>
+                            <button onClick={stopPlay} className={`ui-icon-button ui-icon-button--round ${styles.compactStopButton}`}>
                                 <Square size={12} fill="currentColor" />
                             </button>
                         </div>
 
                         {/* Timer */}
-                        <div ref={timerRef} style={{
-                            fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)', fontFamily: 'var(--font-mono)',
-                            color: 'var(--accent-primary)',
-                        }}>0:00 / 0:00</div>
+                        <div ref={timerRef} className={styles.compactTimer}>0:00 / 0:00</div>
 
                         {/* BPM + Volume */}
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)' }}>
-                            <div style={{ position: 'relative' }}>
+                        <div className={styles.compactTempoVolume}>
+                            <div className={styles.tempoAnchor}>
                                 <div
                                     onClick={handleBpmClick}
-                                    style={{
-                                        fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)', fontFamily: 'var(--font-mono)',
-                                        color: 'var(--warning)', display: 'flex', alignItems: 'center', gap: 'var(--space-2)',
-                                        cursor: 'pointer'
-                                    }}
+                                    className={styles.compactTempo}
                                 >
-                                    <span style={{ opacity: 0.6 }}>BPM</span>
+                                    <span className={styles.tempoLabel}>BPM</span>
                                     <span ref={tempoRef}>---</span>
                                 </div>
                                 {isEditingBpm && (
                                     <>
                                         <div
                                             onClick={() => setIsEditingBpm(false)}
-                                            style={{ position: 'fixed', inset: 0, zIndex: 90, cursor: 'default' }}
+                                            className={styles.tempoBackdrop}
                                         />
                                         {/* `.glass` dropped rather than overridden: the
                                             three declarations below were already
@@ -1478,14 +1454,8 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                             `.ui-outline-action`). A tempo field over the
                                             piano roll has to be opaque, so it takes
                                             `--panel-strong` outright. */}
-                                        <div style={{
-                                            position: 'absolute', top: 'calc(100% + 12px)', left: '50%', transform: 'translateX(-50%)',
-                                            padding: 'var(--space-5)', zIndex: 100, display: 'flex', flexDirection: 'column', alignItems: 'center',
-                                            gap: 'var(--space-4)', minWidth: 80, border: '1px solid var(--border-color)',
-                                            background: 'var(--panel-strong)', backdropFilter: 'var(--glass-blur)',
-                                            boxShadow: 'var(--shadow-lg)', borderRadius: 'var(--radius-3)'
-                                        }}>
-                                            <span style={{ fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)', color: 'var(--text-muted)', textTransform: 'uppercase' }}>{t('preview.audio.setTempo')}</span>
+                                        <div className={styles.tempoPopover}>
+                                            <span className={styles.tempoPopoverTitle}>{t('preview.audio.setTempo')}</span>
                                             <input
                                                 type="text"
                                                 value={bpmInput}
@@ -1498,43 +1468,25 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                                     }
                                                 }}
                                                 autoFocus
-                                                style={{
-                                                    background: 'var(--bar-sunken)',
-                                                    border: '1px solid var(--border-color)',
-                                                    borderRadius: 'var(--radius-1)',
-                                                    color: 'var(--warning)',
-                                                    fontSize: 'var(--text-4)',
-                                                    fontWeight: 'var(--weight-bold)',
-                                                    fontFamily: 'var(--font-mono)',
-                                                    width: '70px',
-                                                    textAlign: 'center',
-                                                    padding: 'var(--space-3)',
-                                                    // no-outline: autoFocus edit field that exists only while editing; the caret is the mark
-                                                    outline: 'none',
-                                                }}
+                                                className={styles.tempoInput}
                                             />
                                         </div>
                                     </>
                                 )}
                             </div>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
+                            <div className={styles.compactVolume}>
                                 <Volume2 size={13} color="var(--text-secondary)" />
                                 <input type="range" min="0" max="1" step="0.01" value={volume}
                                     onChange={e => setVolume(parseFloat(e.target.value))}
                                     onDoubleClick={() => setVolume(0.6)}
-                                    style={{ width: 70, accentColor: 'var(--accent-primary)', height: 4, cursor: 'pointer' }}
+                                    className={styles.compactVolumeSlider}
                                 />
                             </div>
                         </div>
 
                         {/* Progress bar */}
-                        <div style={{
-                            width: '100%', height: 4, background: 'var(--surface-hover)', borderRadius: 'var(--radius-1)',
-                        }}>
-                            <div ref={progressRef} style={{
-                                width: '0%', height: '100%', borderRadius: 'var(--radius-1)',
-                                background: 'var(--accent-primary)',
-                            }} />
+                        <div className={styles.compactProgress}>
+                            <div ref={progressRef} className={styles.compactProgressFill} />
                         </div>
                     </>
                 )}
@@ -1546,12 +1498,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
        FULL RENDER
        ═══════════════════════════════════════════════════════ */
     return (
-        <div className="vw-shell" style={{
-            minHeight: '400px',
-            borderRadius: 'var(--radius-4)',
-            border: '1px solid var(--border-color)',
-            boxShadow: 'var(--shadow-lg)',
-        }}>
+        <div className={`vw-shell ${styles.player}`}>
             {/* Playback still works without the soundfont host, on synth
                 voices — but it sounds different enough that silently
                 substituting them is the wrong answer. */}
@@ -1570,68 +1517,45 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                 `.vw-bar--wrap` because this bar carries eight controls and the
                 player is often 300px wide in a sidebar: it wraps rather than
                 squeezing them to nothing. */}
-            <div className="vw-bar vw-bar--wrap" style={{ zIndex: 50 }}>
+            <div className={`vw-bar vw-bar--wrap ${styles.transportBar}`}>
                 {/* Title */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', flex: '1 0 auto' }}>
-                    <Music size={16} color="var(--accent-primary)" style={{ opacity: 0.8 }} />
-                    <span className="ui-text-ellipsis" style={{
-                        fontSize: 'var(--text-3)',
- fontWeight: 'var(--weight-bold)',
- maxWidth: '160px',
-}}>{filename}</span>
+                <div className={styles.transportTitle}>
+                    <Music size={16} color="var(--accent-primary)" className={styles.titleIcon} />
+                    <span className={`ui-text-ellipsis ${styles.filename}`}>{filename}</span>
                 </div>
 
                 {/* Controls */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', flexWrap: 'wrap' }}>
+                <div className={styles.transportControls}>
                     <PlaybackToggleButton
                         isPlaying={isPlaying}
                         onClick={togglePlay}
                         size={34}
                         iconSize={14}
                     />
-                    <button onClick={stopPlay} className="ui-icon-button ui-icon-button--round" style={{
-                        width: 34, height: 34,
-                    }}>
+                    <button onClick={stopPlay} className={`ui-icon-button ui-icon-button--round ${styles.stopButton}`}>
                         <Square size={12} fill="currentColor" />
                     </button>
 
                     {/* Timer */}
-                    <div ref={timerRef} style={{
-                        background: 'var(--bar-sunken)', padding: 'var(--space-2) var(--space-4)', borderRadius: 'var(--radius-1)',
-                        fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)', fontFamily: 'var(--font-mono)',
-                        color: 'var(--accent-primary)', border: '1px solid var(--border-hairline)',
-                        minWidth: 120, textAlign: 'center',
-                    }}>0:00 / 0:00</div>
+                    <div ref={timerRef} className={styles.timer}>0:00 / 0:00</div>
 
                     {/* BPM */}
-                    <div style={{ position: 'relative' }}>
+                    <div className={styles.tempoAnchor}>
                         <div
                             onClick={handleBpmClick}
-                            style={{
-                                background: 'var(--warning-soft)', padding: 'var(--space-2) var(--space-4)', borderRadius: 'var(--radius-1)',
-                                fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)', fontFamily: 'var(--font-mono)',
-                                color: 'var(--warning)', border: '1px solid var(--warning-border)',
-                                display: 'flex', alignItems: 'center', gap: 'var(--space-2)',
-                                cursor: 'pointer'
-                            }}
+                            className={styles.tempoBadge}
                         >
-                            <span style={{ opacity: 0.6 }}>BPM</span>
+                            <span className={styles.tempoLabel}>BPM</span>
                             <span ref={tempoRef}>---</span>
                         </div>
                         {isEditingBpm && (
                             <>
                                 <div
                                     onClick={() => setIsEditingBpm(false)}
-                                    style={{ position: 'fixed', inset: 0, zIndex: 90, cursor: 'default' }}
+                                    className={styles.tempoBackdrop}
                                 />
-                                <div style={{
-                                    position: 'absolute', top: 'calc(100% + 12px)', left: '50%', transform: 'translateX(-50%)',
-                                    padding: 'var(--space-5)', zIndex: 100, display: 'flex', flexDirection: 'column', alignItems: 'center',
-                                    gap: 'var(--space-4)', minWidth: 80, border: '1px solid var(--border-color)',
-                                    background: 'var(--panel-strong)', backdropFilter: 'var(--glass-blur)',
-                                    boxShadow: 'var(--shadow-lg)', borderRadius: 'var(--radius-3)'
-                                }}>
-                                    <span style={{ fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)', color: 'var(--text-muted)', textTransform: 'uppercase' }}>{t('preview.audio.setTempo')}</span>
+                                <div className={styles.tempoPopover}>
+                                    <span className={styles.tempoPopoverTitle}>{t('preview.audio.setTempo')}</span>
                                     <input
                                         type="text"
                                         value={bpmInput}
@@ -1644,20 +1568,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                             }
                                         }}
                                         autoFocus
-                                        style={{
-                                            background: 'var(--bar-sunken)',
-                                            border: '1px solid var(--border-color)',
-                                            borderRadius: 'var(--radius-1)',
-                                            color: 'var(--warning)',
-                                            fontSize: 'var(--text-4)',
-                                            fontWeight: 'var(--weight-bold)',
-                                            fontFamily: 'var(--font-mono)',
-                                            width: '70px',
-                                            textAlign: 'center',
-                                            padding: 'var(--space-3)',
-                                            // no-outline: autoFocus edit field that exists only while editing; the caret is the mark
-                                            outline: 'none',
-                                        }}
+                                        className={styles.tempoInput}
                                     />
                                 </div>
                             </>
@@ -1665,19 +1576,19 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                     </div>
 
                     {/* Volume */}
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', width: 140, marginLeft: 'auto' }}>
-                        <Volume2 size={14} color="var(--text-secondary)" style={{ flexShrink: 0 }} />
+                    <div className={styles.volumeControl}>
+                        <Volume2 size={14} color="var(--text-secondary)" className={styles.volumeIcon} />
                         <input type="range" min="0" max="1" step="0.01" value={volume}
                             onChange={e => setVolume(parseFloat(e.target.value))}
                             onDoubleClick={() => setVolume(0.6)}
-                            style={{ flex: 1, accentColor: 'var(--accent-primary)', height: 4, cursor: 'pointer' }}
+                            className={styles.volumeSlider}
                         />
                     </div>
                 </div>
             </div>
 
             {/* ── PIANO ROLL ── */}
-            <div style={{ flex: 1, display: 'flex', overflow: 'hidden', minHeight: 300, position: 'relative' }}>
+            <div className={styles.pianoRoll}>
 
                 {/* Piano keys column.
 
@@ -1686,22 +1597,15 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                     room. It is furniture of the roll beside it rather than
                     chrome, so it does not follow the theme - the same judgement
                     as the note colours the canvas paints. */}
-                <div ref={pianoRef} className="scrollbar-hidden" style={{
-                    width: 52, flexShrink: 0, background: '#151520',
-                    borderRight: '1px solid #000', overflowY: 'auto', zIndex: 20,
-                    touchAction: 'pan-y',
-                }}
+                <div ref={pianoRef} className={`scrollbar-hidden ${styles.pianoKeys}`}
                     onScroll={e => {
                         if (scrollRef.current) scrollRef.current.scrollTop = e.currentTarget.scrollTop;
                     }}
                 >
                     {pianoKeys.map(k => (
-                        <div key={k.pitch} style={{
-                            height: keyHeight, width: '100%',
+                        <div key={k.pitch} className={styles.pianoKey} style={{
+                            height: keyHeight,
                             background: k.black ? '#0a0a0f' : '#cbd5e1',
-                            borderBottom: '1px solid rgba(0,0,0,0.08)',
-                            display: 'flex', alignItems: 'center', justifyContent: 'flex-end',
-                            paddingRight: 'var(--space-2)', fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)',
                             color: k.black ? '#475569' : '#1e293b',
                         }}>
                             {!k.black && k.label.startsWith('C') ? k.label : ''}
@@ -1714,13 +1618,12 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                     `--media-ground` for the same reason the video stage uses it:
                     what is drawn on this floor is the file speaking, and it is
                     judged against a constant rather than against the chrome. */}
-                <div style={{ flex: 1, position: 'relative', background: 'var(--media-ground)', overflow: 'hidden' }}>
+                <div className={styles.rollGrid}>
 
                     {/* Scroll layer – only ghost box inside */}
                     <div
                         ref={scrollRef}
-                        className="vw-scroll"
-                        style={{ position: 'absolute', inset: 0, overflow: 'auto', zIndex: 1, touchAction: 'pan-x pan-y' }}
+                        className={`vw-scroll ${styles.rollScroll}`}
                         onScroll={() => {
                             if (pianoRef.current && scrollRef.current) {
                                 pianoRef.current.scrollTop = scrollRef.current.scrollTop;
@@ -1751,20 +1654,13 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                         }}
                         onMouseUp={() => { setTimeout(() => { autoScrollRef.current = true; }, 500); }}
                     >
-                        <div ref={ghostRef} style={{
-                            width: '2000px',
+                        <div ref={ghostRef} className={styles.scrollGhost} style={{
                             height: `${TOTAL_KEYS * keyHeight}px`,
-                            pointerEvents: 'none',
                         }} />
                     </div>
 
                     {/* Canvas overlay – sized to the scroll viewport by draw() */}
-                    <canvas ref={canvasRef} style={{
-                        position: 'absolute', top: 0, left: 0,
-                        pointerEvents: 'none', zIndex: 2,
-                        imageRendering: 'crisp-edges',
-                        display: 'block'
-                    }} />
+                    <canvas ref={canvasRef} className={styles.rollCanvas} />
 
 
                 </div>
@@ -1774,64 +1670,43 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                     the piano keys column beside them is raised, so a pane left at
                     `z-index: auto` would be painted under it. */}
                 {loading && (
-                    <div className="status-pane status-pane--filled status-pane--stacked status-pane--overlay" style={{ zIndex: 100 }}>
-                        <div className="pulse" style={{ color: 'var(--accent-primary)' }}>
+                    <div className={`status-pane status-pane--filled status-pane--stacked status-pane--overlay ${styles.loadingOverlay}`}>
+                        <div className={`pulse ${styles.loadingIcon}`}>
                             <Music size={28} />
                         </div>
-                        <div style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', letterSpacing: '0.05em' }}>
+                        <div className={styles.loadingLabel}>
                             {t('preview.audio.bootingMidi')}
                         </div>
                     </div>
                 )}
                 {!loading && loadError && (
-                    <div className="status-pane status-pane--filled status-pane--stacked status-pane--padded status-pane--overlay status-pane--error" style={{ zIndex: 100 }}>
+                    <div className={`status-pane status-pane--filled status-pane--stacked status-pane--padded status-pane--overlay status-pane--error ${styles.errorOverlay}`}>
                         <Music size={28} />
-                        <div style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)' }}>{t('preview.audio.scorePlaybackFailed')}</div>
-                        <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', maxWidth: 460 }}>{loadError}</div>
+                        <div className={styles.errorTitle}>{t('preview.audio.scorePlaybackFailed')}</div>
+                        <div className={styles.errorDetail}>{loadError}</div>
                     </div>
                 )}
             </div>
 
             {/* ── PROGRESS BAR ── */}
-            <div style={{
-                height: 5, background: 'var(--surface-color)', width: '100%',
-                position: 'relative', cursor: 'pointer',
-            }}>
-                <div ref={progressRef} style={{
-                    width: '0%', height: '100%',
-                    background: 'var(--accent-primary)',
-                    boxShadow: '0 0 8px var(--accent-primary)',
-                }} />
+            <div className={styles.progressBar}>
+                <div ref={progressRef} className={styles.progressFill} />
             </div>
 
             {/* ── TRACK INFO BAR ── */}
-            <div style={{
-                height: 34, flexShrink: 0, borderTop: '1px solid var(--border-hairline)',
-                background: 'var(--bar-sunken)', backdropFilter: 'blur(10px)',
-                display: 'flex', alignItems: 'stretch',
-                position: 'relative', zIndex: 10, overflow: 'visible' // Make sure this bar is above the piano roll
-            }}>
-                <div className="vw-scroll" style={{
-                    flex: 1,
-                    minWidth: 0,
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 'var(--space-4)',
-                    overflowX: 'auto',
-                    overflowY: 'hidden',
-                    padding: '0 var(--space-4) 0 var(--space-6)',
-                }}>
+            <div className={styles.trackBar}>
+                <div className={`vw-scroll ${styles.trackList}`}>
                     <div
                         onClick={() => {
                             const newSet = new Set(activeTracks.map(track => track.id));
                             setEnabledTracks(newSet);
                             enabledTracksRef.current = newSet;
                         }}
-                        style={{ height: 22, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 'var(--space-3)', opacity: 0.6, cursor: 'pointer', userSelect: 'none' }}
+                        className={styles.allTracksToggle}
                         title={t('preview.audio.enableAllTracks')}
                     >
                         <Layers size={12} color="var(--accent-primary)" />
-                        <span style={{ fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)', textTransform: 'uppercase' }}>{t('preview.audio.mixed')}</span>
+                        <span className={styles.allTracksLabel}>{t('preview.audio.mixed')}</span>
                     </div>
                     {activeTracks.map((track, displayIndex) => (
                         <div
@@ -1841,22 +1716,13 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                             // note colour - drawing data, passed in as an inline
                             // fill the way `.vw-swatch` takes a layer's colour.
                             // Switched off it falls back to plain chrome.
+                            className={styles.trackChip}
                             style={{
-                                flexShrink: 0,
-                                width: 28,
-                                height: 22,
                                 background: enabledTracks.has(track.id) ? `${channelColor(track.index)}18` : 'var(--surface-color)',
                                 borderRadius: 'var(--radius-1)',
                                 border: enabledTracks.has(track.id) ? `1px solid ${channelColor(track.index)}40` : '1px solid var(--border-color)',
-                                fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)',
                                 color: enabledTracks.has(track.id) ? channelColor(track.index) : 'var(--text-muted)',
-                                cursor: 'pointer',
                                 opacity: enabledTracks.has(track.id) ? 1 : 0.5,
-                                transition: 'all var(--duration-fast) var(--ease-standard)',
-                                userSelect: 'none',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
                             }}
                             title={t('preview.audio.trackTooltip', {
                                 number: displayIndex + 1,
@@ -1874,48 +1740,18 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                     ))}
                 </div>
 
-                <div style={{
-                    flexShrink: 0,
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 'var(--space-4)',
-                    padding: '0 var(--space-6) 0 var(--space-4)',
-                    borderLeft: '1px solid var(--border-color)',
-                    background: 'var(--panel-strong)',
-                    // Not one of the `--shadow-*` tokens: this one is cast
-                    // sideways, to lift a pinned column over the track chips
-                    // scrolling underneath it, and none of the three describe
-                    // that geometry.
-                    boxShadow: '-12px 0 18px rgba(0,0,0,0.2)',
-                    zIndex: 1001,
-                }}>
+                <div className={styles.liteControls}>
 
                     {/* ── LITE CUSTOMIZATION PANEL ── */}
                     {(userForcedLite || (activeTracks.length > 0 && liteTracks.size > 0)) && (
-                        <div style={{
-                            display: 'flex', alignItems: 'center', gap: 'var(--space-5)',
-                            flexShrink: 0,
-                            zIndex: 1002 // Ensure customization panel is above everything else
-                        }}>
+                        <div className={styles.liteCustomization}>
                         {/* Oscillator Categorized Selection */}
-                        <div style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
+                        <div className={styles.waveSelector}>
                             <button
                                 onClick={() => setShowWaveSelector(!showWaveSelector)}
-                                style={{
-                                    background: 'var(--border-hairline)',
-                                    color: 'var(--accent-primary)',
-                                    border: '1px solid var(--border-color)',
-                                    borderRadius: 'var(--radius-1)',
-                                    fontSize: 'var(--text-1)',
-                                    fontWeight: 'var(--weight-bold)',
-                                    padding: 'var(--space-1) var(--space-4)',
-                                    cursor: 'pointer',
-                                    display: 'flex', alignItems: 'center', gap: 'var(--space-2)',
-                                    transition: 'all var(--duration-base)',
-                                    textTransform: 'uppercase'
-                                }}
+                                className={styles.waveButton}
                             >
-                                <span style={{ opacity: 0.6 }}>{t('preview.audio.wave')}</span>
+                                <span className={styles.waveLabel}>{t('preview.audio.wave')}</span>
                                 {oscillatorType.replace(/^(fat|am|fm|pwm)/, '').toUpperCase() || oscillatorType.toUpperCase()}
                             </button>
 
@@ -1923,22 +1759,16 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                 <>
                                     <div
                                         onClick={() => setShowWaveSelector(false)}
-                                        style={{ position: 'fixed', inset: 0, zIndex: 1003 }}
+                                        className={styles.waveBackdrop}
                                     />
-                                    <div style={{
-                                        position: 'absolute', bottom: '100%', right: 0, marginBottom: 'var(--space-4)',
-                                        background: 'var(--panel-strong)', border: '1px solid var(--border-color)',
-                                        borderRadius: 'var(--radius-3)', padding: 'var(--space-5)', zIndex: 1004,
-                                        boxShadow: 'var(--shadow-lg)',
-                                        minWidth: 260, backdropFilter: 'var(--glass-blur)'
-                                    }}>
-                                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 'var(--space-6)' }}>
+                                    <div className={styles.wavePopover}>
+                                        <div className={styles.waveCategories}>
                                             {Object.entries(OSCILLATOR_CATEGORIES).map(([category, types]) => (
-                                                <div key={category} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-                                                    <span style={{ fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)', color: 'var(--accent-primary)', opacity: 0.5, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                                                <div key={category} className={styles.waveCategory}>
+                                                    <span className={styles.waveCategoryName}>
                                                         {category}
                                                     </span>
-                                                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
+                                                    <div className={styles.waveOptions}>
                                                         {types.map(t => (
                                                             <button
                                                                 key={t}
@@ -1950,12 +1780,10 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                                                 // takes `--accent-solid` / `--on-solid`: black
                                                                 // ink on `--accent-primary` only reads while
                                                                 // the accent is the light theme's pale indigo.
+                                                                className={styles.waveOption}
                                                                 style={{
-                                                                    padding: 'var(--space-2) var(--space-3)', borderRadius: 'var(--radius-1)', border: 'none',
                                                                     background: oscillatorType === t ? 'var(--accent-solid)' : 'var(--surface-color)',
-                                                                    color: oscillatorType === t ? 'var(--on-solid)' : 'var(--text-secondary)',
-                                                                    fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)', cursor: 'pointer',
-                                                                    transition: 'all var(--duration-fast)', whiteSpace: 'nowrap'
+                                                                    color: oscillatorType === t ? 'var(--on-solid)' : 'var(--text-secondary)'
                                                                 }}
                                                             >
                                                                 {t.replace(/^(fat|am|fm|pwm)/, '').toUpperCase() || t.toUpperCase()}
@@ -1972,8 +1800,8 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
 
                         {/* Partials Slider */}
                         {!['pwm', 'pulse'].includes(oscillatorType) && (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', paddingRight: 'var(--space-4)', borderRight: '1px solid var(--border-color)' }}>
-                                <span style={{ fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)', opacity: 0.4 }}>P</span>
+                            <div className={styles.partials}>
+                                <span className={styles.partialsLabel}>P</span>
                                 <input
                                     type="range"
                                     min={1}
@@ -1982,18 +1810,15 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                     value={partials}
                                     onChange={(e) => setPartials(parseInt(e.target.value))}
                                     onDoubleClick={() => setPartials(1)}
-                                    style={{
-                                        width: 40, height: 2, background: 'var(--surface-active)',
-                                        appearance: 'none', cursor: 'pointer'
-                                    }}
+                                    className={styles.partialsSlider}
                                     title={t('preview.audio.partialsValue', { count: partials })}
                                 />
-                                <span style={{ fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)', color: 'var(--accent-primary)', width: 12 }}>{partials}</span>
+                                <span className={styles.partialsValue}>{partials}</span>
                             </div>
                         )}
 
                         {/* Waveform Visual Icon */}
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--accent-primary)" strokeWidth="2" style={{ opacity: 0.8 }}>
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--accent-primary)" strokeWidth="2" className={styles.waveformIcon}>
                             {oscillatorType.includes('sine') && <path d="M2,12 C4,12 6,4 12,12 C18,20 20,12 22,12" />}
                             {oscillatorType.includes('square') && <path d="M2,12 L2,4 L12,4 L12,20 L22,20 L22,12" />}
                             {oscillatorType.includes('triangle') && <path d="M2,12 L7,4 L17,20 L22,12" />}
@@ -2003,18 +1828,15 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                         </svg>
 
                         {/* ADSR Controls */}
-                        <div style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'center' }}>
+                        <div className={styles.adsrControls}>
                             {(['attack', 'decay', 'sustain', 'release'] as const).map(param => (
-                                <div key={param} style={{ position: 'relative' }}>
+                                <div key={param} className={styles.adsrParam}>
                                     <button
                                         onClick={() => setEditingAdsrParam(editingAdsrParam === param ? null : param)}
+                                        className={styles.adsrButton}
                                         style={{
-                                            width: 18, height: 18, borderRadius: '50%', border: 'none',
                                             background: editingAdsrParam === param ? 'var(--accent-solid)' : 'var(--surface-hover)',
-                                            color: editingAdsrParam === param ? 'var(--on-solid)' : 'var(--text-muted)',
-                                            fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)', cursor: 'pointer',
-                                            display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                            transition: 'all var(--duration-base)'
+                                            color: editingAdsrParam === param ? 'var(--on-solid)' : 'var(--text-muted)'
                                         }}
                                     >
                                         {param[0].toUpperCase()}
@@ -2024,21 +1846,13 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                         <>
                                             <div
                                                 onClick={() => setEditingAdsrParam(null)}
-                                                style={{ position: 'fixed', inset: 0, zIndex: 1003 }}
+                                                className={styles.adsrBackdrop}
                                             />
-                                            <div style={{
-                                                position: 'absolute', bottom: '100%', left: '50%',
-                                                transform: 'translateX(-50%)', marginBottom: 'var(--space-4)',
-                                                background: 'var(--panel-strong)', border: '1px solid var(--border-color)',
-                                                borderRadius: 'var(--radius-2)', padding: 'var(--space-5) var(--space-4)', zIndex: 1004,
-                                                boxShadow: 'var(--shadow-md)',
-                                                display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-4)',
-                                                backdropFilter: 'var(--glass-blur)'
-                                            }}>
-                                                <span style={{ fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)', color: 'var(--accent-primary)', textTransform: 'uppercase' }}>
+                                            <div className={styles.adsrPopover}>
+                                                <span className={styles.adsrPopoverTitle}>
                                                     {param}
                                                 </span>
-                                                <div style={{ height: 100, width: 20, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                                <div className={styles.adsrSlider}>
                                                     <VerticalResetSlider
                                                         min={0}
                                                         max={param === 'sustain' ? 1 : 2}
@@ -2048,7 +1862,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                                         onChange={(next) => setAdsr(prev => ({ ...prev, [param]: next }))}
                                                     />
                                                 </div>
-                                                <span style={{ fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)', opacity: 0.9, color: 'var(--accent-primary)' }}>
+                                                <span className={styles.adsrValue}>
                                                     {adsr[param].toFixed(2)}
                                                 </span>
                                             </div>
@@ -2058,7 +1872,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                             ))}
 
                             {/* ADSR Visual Graph */}
-                            <svg width="24" height="20" viewBox="0 0 40 20" style={{ opacity: 0.6, marginLeft: 'var(--space-2)' }}>
+                            <svg width="24" height="20" viewBox="0 0 40 20" className={styles.adsrGraph}>
                                 <path
                                     d={`M 0 20 L ${Math.min(10, adsr.attack * 5)} 0 L ${Math.min(20, 10 + adsr.decay * 5)} ${20 * (1 - adsr.sustain)} L 30 ${20 * (1 - adsr.sustain)} L ${Math.min(40, 30 + adsr.release * 5)} 20`}
                                     fill="none"
@@ -2072,26 +1886,20 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
 
                     {/* ── LITE MODE SWITCH ── */}
                     {activeTracks.length > 0 && liteTracks.size < activeTracks.length && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', flexShrink: 0 }}>
-                        <span style={{ fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)', opacity: 0.6, textTransform: 'uppercase', whiteSpace: 'nowrap' }}>{t('preview.audio.forceLite')}</span>
+                        <div className={styles.liteSwitch}>
+                        <span className={styles.liteSwitchLabel}>{t('preview.audio.forceLite')}</span>
                         <div
                             onClick={() => setUserForcedLite(!userForcedLite)}
+                            className={styles.liteSwitchTrack}
                             style={{
-                                width: 22, height: 12, borderRadius: 'var(--radius-1)',
-                                background: userForcedLite ? 'var(--accent-primary)' : 'var(--surface-active)',
-                                position: 'relative', cursor: 'pointer', transition: 'background var(--duration-base)',
-                                border: '1px solid var(--border-hairline)'
+                                background: userForcedLite ? 'var(--accent-primary)' : 'var(--surface-active)'
                             }}
                         >
                             {/* The knob stays white in both themes, the way a
                                 physical switch does; the border and the small
                                 shadow are what separate it from a light track. */}
-                            <div style={{
-                                width: 8, height: 8, borderRadius: '50%', background: 'var(--text-on-accent)',
-                                position: 'absolute', top: 1,
-                                left: userForcedLite ? 12 : 2,
-                                transition: 'left var(--duration-base) var(--ease-standard)',
-                                boxShadow: 'var(--shadow-sm)'
+                            <div className={styles.liteSwitchKnob} style={{
+                                left: userForcedLite ? 12 : 2
                             }} />
                         </div>
                         </div>

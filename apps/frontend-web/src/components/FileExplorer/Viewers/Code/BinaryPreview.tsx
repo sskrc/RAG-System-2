@@ -7,6 +7,7 @@ import { formatSize } from '../../../../utils/fileUtils';
 import { buildContentUrl } from '../Common/fileUrls';
 import StatusPane from '../../../common/StatusPane';
 import { disassembleX86, makeCapstone, parsePeDisasmTarget, readU32, type CapstoneModuleShape } from './peDisasm';
+import styles from './BinaryPreview.module.css';
 
 interface BinaryPreviewProps {
     fileUuid: string;
@@ -326,7 +327,7 @@ const BinaryPreview: React.FC<BinaryPreviewProps> = ({ fileUuid, filename, share
         : null;
 
     return (
-        <div className="vw-shell" style={{ textAlign: 'left' }}>
+        <div className={`vw-shell ${styles.viewer}`}>
             <div className="vw-bar">
                 <ViewModeTabs
                     active={viewMode}
@@ -338,7 +339,7 @@ const BinaryPreview: React.FC<BinaryPreviewProps> = ({ fileUuid, filename, share
                 />
             </div>
 
-            <div className="vw-scroll" onScroll={handlePreviewScroll} style={{ flex: 1, overflow: 'auto', padding: 'var(--space-8)' }}>
+            <div className={`vw-scroll ${styles.previewScroll}`} onScroll={handlePreviewScroll}>
                 {loading ? (
                     <StatusPane tone="loading">{t('preview.binary.processing')}</StatusPane>
                 ) : error ? (
@@ -351,19 +352,15 @@ const BinaryPreview: React.FC<BinaryPreviewProps> = ({ fileUuid, filename, share
                        gutter is the dim one. The font size stays at --text-3 rather
                        than the class's --text-2 because HEX_ROW_HEIGHT and the 720px
                        minimum are measured against it. */
-                    <div className="vw-code" style={{ lineHeight: `${HEX_ROW_HEIGHT}px`, minWidth: '720px' }}>
-                        <div style={{ position: 'relative', height: `${hexTotalRows * HEX_ROW_HEIGHT}px` }}>
+                    <div className={`vw-code ${styles.hexDump}`} style={{ lineHeight: `${HEX_ROW_HEIGHT}px` }}>
+                        <div className={styles.hexRows} style={{ height: `${hexTotalRows * HEX_ROW_HEIGHT}px` }}>
                             {hexDumpRows.map((row) => (
                                 <div
                                     key={row.rowIndex}
+                                    className={styles.hexRow}
                                     style={{
-                                        position: 'absolute',
                                         top: `${row.rowIndex * HEX_ROW_HEIGHT}px`,
-                                        left: 0,
                                         height: `${HEX_ROW_HEIGHT}px`,
-                                        display: 'flex',
-                                        gap: 'var(--space-8)',
-                                        whiteSpace: 'pre',
                                     }}
                                 >
                                     <span className="vw-syn-key">{row.address}</span>
@@ -373,30 +370,30 @@ const BinaryPreview: React.FC<BinaryPreviewProps> = ({ fileUuid, filename, share
                             ))}
                         </div>
                         {partialLoadText && (
-                            <div style={{ marginTop: 'var(--space-4)', color: 'var(--text-muted)', fontStyle: 'italic' }}>
+                            <div className={styles.hexLoadedRange}>
                                 {partialLoadText}
                             </div>
                         )}
                         {loadingMore && (
-                            <div style={{ marginTop: 'var(--space-5)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)', color: 'var(--text-muted)' }}>
+                            <div className={styles.hexLoadingMore}>
                                 <Loader2 size={16} className="animate-spin" />
                                 <span>{t('preview.binary.loadingNextRange')}</span>
                             </div>
                         )}
                     </div>
                 ) : (
-                    <div className="vw-code" style={{ lineHeight: 'var(--leading-normal)', textAlign: 'left' }}>
-                        <div style={{ whiteSpace: 'pre-wrap', textAlign: 'left' }}>
+                    <div className={`vw-code ${styles.disasmListing}`}>
+                        <div className={styles.disasmText}>
                             {disasmText}
                         </div>
                         {partialLoadText && (
-                            <div style={{ marginTop: 'var(--space-6)', color: 'var(--text-muted)', fontStyle: 'italic', textAlign: 'center' }}>
+                            <div className={styles.disasmLoadedRange}>
                                 {partialLoadText}
                             </div>
                         )}
                         {truncated && (
-                            <div style={{ marginTop: 'var(--space-8)', padding: 'var(--space-6)', borderTop: '1px solid var(--border-color)', textAlign: 'center' }}>
-                                <div style={{ color: 'var(--text-muted)', marginBottom: 'var(--space-6)', fontStyle: 'italic' }}>
+                            <div className={styles.disasmLimitNotice}>
+                                <div className={styles.disasmLimitMessage}>
                                     {t('preview.binary.performanceLimit', { count: maxInsns })}
                                 </div>
                                 <button

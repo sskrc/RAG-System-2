@@ -7,6 +7,7 @@ import { PAPER } from '../Common/viewerPalette';
 import { apiFetch } from '../../../../lib/api';
 import { withOfflinePolicy } from '../../../../utils/offlineSrcDoc';
 import { sanitizeBookDocument } from '../../../../utils/bookSanitize';
+import styles from './EpubPreview.module.css';
 
 interface EpubPreviewProps {
     fileUuid: string;
@@ -625,7 +626,7 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
             <div className="status-pane status-pane--filled status-pane--stacked status-pane--padded status-pane--error">
                 <AlertCircle size={compact ? 28 : 48} />
                 <strong>{t('preview.epub.errorTitle')}</strong>
-                {!compact && <p style={{ color: 'var(--text-muted)', maxWidth: '520px' }}>{error || t('preview.epub.invalid')}</p>}
+                {!compact && <p className={styles.errorDetail}>{error || t('preview.epub.invalid')}</p>}
             </div>
         );
     }
@@ -637,16 +638,16 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
         // readout) is application chrome and follows the user's theme.
         <div className="vw-shell vw-shell--row">
             {!compact && tocOpen && (
-                <aside className="vw-panel vw-panel--left vw-panel--wide vw-panel--stack" style={{ minHeight: 0 }}>
-                    <div style={{ padding: 'var(--space-6) var(--space-6) var(--space-5)', borderBottom: '1px solid var(--border-color)' }}>
-                        <div style={{ display: 'flex', gap: 'var(--space-4)', alignItems: 'center', color: 'var(--accent-primary)', marginBottom: 'var(--space-4)' }}>
+                <aside className={`vw-panel vw-panel--left vw-panel--wide vw-panel--stack ${styles.tocPanel}`}>
+                    <div className={styles.bookHeader}>
+                        <div className={styles.bookEyebrow}>
                             <BookOpen size={18} />
-                            <span style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)' }}>{t('preview.epub.book')}</span>
+                            <span className={styles.bookLabel}>{t('preview.epub.book')}</span>
                         </div>
-                        <h3 style={{ margin: 0, fontSize: 'var(--text-4)', lineHeight: 'var(--leading-tight)', wordBreak: 'break-word' }}>{book.title || filename}</h3>
-                        {book.creator && <p style={{ margin: 'var(--space-4) 0 0', color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>{book.creator}</p>}
+                        <h3 className={styles.bookTitle}>{book.title || filename}</h3>
+                        {book.creator && <p className={styles.bookCreator}>{book.creator}</p>}
                     </div>
-                    <div className="vw-scroll" style={{ overflowY: 'auto', padding: 'var(--space-4)', flex: 1 }}>
+                    <div className={`vw-scroll ${styles.tocList}`}>
                         {(book.toc.length ? book.toc : book.chapters.map((chapter, index) => ({
                             label: chapter.label,
                             href: chapter.href,
@@ -668,16 +669,13 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
                                 // fill.
                                 <button
                                     key={`${item.fullPath}-${item.hash}-${index}`}
-                                    className={active ? 'vw-row is-active' : 'vw-row'}
+                                    className={`${active ? 'vw-row is-active' : 'vw-row'} ${styles.tocItem}`}
                                     onClick={() => {
                                         setPendingHash(item.hash || null);
                                         goToChapter(item.chapterIndex);
                                     }}
                                     style={{
-                                        padding: `9px 10px 9px ${10 + item.depth * 16}px`,
-                                        marginBottom: 'var(--space-1)',
-                                        fontSize: 'var(--text-3)',
-                                        lineHeight: 'var(--leading-tight)'
+                                        padding: `9px 10px 9px ${10 + item.depth * 16}px`
                                     }}
                                 >
                                     {item.label}
@@ -688,9 +686,9 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
                 </aside>
             )}
 
-            <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+            <div className={styles.readerColumn}>
                 <div className="vw-bar" style={{ padding: compact ? '0 var(--space-4)' : '0 var(--space-6)' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', minWidth: 0 }}>
+                    <div className={styles.chapterHeader}>
                         {!compact && (
                             <button
                                 onClick={() => setTocOpen((open) => !open)}
@@ -700,8 +698,8 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
                                 <List size={16} />
                             </button>
                         )}
-                        <div style={{ minWidth: 0 }}>
-                            <div className="ui-text-ellipsis" style={{ fontSize: compact ? 'var(--text-2)' : 'var(--text-3)', fontWeight: 'var(--weight-semibold)' }}>
+                        <div className={styles.chapterHeading}>
+                            <div className={`ui-text-ellipsis ${styles.chapterTitle}`} style={{ fontSize: compact ? 'var(--text-2)' : 'var(--text-3)' }}>
                                 {activeChapter?.label || book.title || filename}
                             </div>
                             {!compact && (
@@ -742,7 +740,7 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
                     under it resolve to its light value, which is what the
                     hand-written greys were reaching for, and it is the same set of
                     values the sandboxed page above is built from. */}
-                <div className="vw-paper" data-theme="light" style={{ position: 'relative', flex: 1, minHeight: 0 }}>
+                <div className={`vw-paper ${styles.readingArea}`} data-theme="light">
                     {chapterLoading && (
                         // A wash over the book's white page, not a scrim over the
                         // app: `--overlay-scrim` would black the page out, so this
@@ -750,7 +748,7 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
                         // "covering a pane that has already rendered" shape. The
                         // z-index orders it against the frame below and nothing
                         // else, so it stays inline.
-                        <div className="status-pane status-pane--overlay vw-paper-dim" style={{ zIndex: 1 }}>
+                        <div className={`status-pane status-pane--overlay vw-paper-dim ${styles.chapterLoading}`}>
                             <Loader2 className="animate-spin" size={22} />
                             {!compact && <span>{t('preview.loadingPreview')}</span>}
                         </div>

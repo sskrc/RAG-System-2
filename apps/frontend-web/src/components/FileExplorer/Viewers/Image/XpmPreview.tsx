@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useFileUrls } from '../Common/ShareContext';
 import StatusPane from '../../../common/StatusPane';
 import { parseXpm } from './xpmParse';
+import styles from './XpmPreview.module.css';
 
 interface XpmPreviewProps {
     fileUuid: string;
@@ -184,25 +185,20 @@ export const XpmPreview: React.FC<XpmPreviewProps> = ({ fileUuid, shareToken }) 
                 onMouseLeave={handleMouseUp}
                 onWheel={handleWheel}
             >
-                <div style={{
-                    position: 'absolute',
-                    top: '50%',
-                    left: '50%',
+                <div className={styles.imageLayer} style={{
                     transform: `translate(-50%, -50%) translate(${offset.x}px, ${offset.y}px) scale(${zoom})`,
-                    imageRendering: 'pixelated',
                     transformOrigin: 'center'
                 }}>
-                    <canvas ref={canvasRef} style={{ display: 'block' }} />
+                    <canvas ref={canvasRef} className={styles.canvas} />
                 </div>
             </div>
 
-            <div className="vw-plate vw-plate--bottom" style={{ zIndex: 10 }}>
+            <div className={`vw-plate vw-plate--bottom ${styles.zoomControls}`}>
                 <button onClick={() => handleZoomAction(1.2)} className="vw-media-btn" title={t('preview.zoomIn')}><ZoomIn size={18} /></button>
                 <button onClick={() => handleZoomAction(1 / 1.2)} className="vw-media-btn" title={t('preview.zoomOut')}><ZoomOut size={18} /></button>
                 <button
                     onClick={() => setWhiteBg(v => !v)}
-                    className={`vw-media-btn${whiteBg ? ' is-active' : ''}`}
-                    style={{ fontWeight: 'var(--weight-semibold)' }}
+                    className={`vw-media-btn${whiteBg ? ' is-active' : ''} ${styles.backgroundToggle}`}
                     title={whiteBg ? 'Use checker background' : 'Use white background'}
                 >
                     BG
@@ -219,7 +215,7 @@ export const XpmPreview: React.FC<XpmPreviewProps> = ({ fileUuid, shareToken }) 
                 <button onClick={() => { setZoom(1); setOffset({ x: 0, y: 0 }); }} className="vw-media-btn" title={t('preview.reset')}><RotateCcw size={18} /></button>
             </div>
 
-            <div className="vw-plate vw-plate--top-right" style={{ pointerEvents: 'none' }}>
+            <div className={`vw-plate vw-plate--top-right ${styles.dimensionsBadge}`}>
                 {dimensions.width} × {dimensions.height} ({Math.round(zoom * 100)}%)
             </div>
         </div>

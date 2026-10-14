@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import styles from './DiffPreview.module.css';
 
 interface DiffPreviewProps {
     value: string;
@@ -50,12 +51,7 @@ const DiffPreview: React.FC<DiffPreviewProps> = ({ value }) => {
 
     return (
         <div
-            className="vw-code vw-diff"
-            style={{
-                height: '100%',
-                overflow: 'auto',
-                background: 'var(--viewer-canvas)',
-            }}
+            className={`vw-code vw-diff ${styles.diffListing}`}
         >
             {lines.map((line, i) => {
                 const kind = classifyLine(line);
@@ -63,37 +59,15 @@ const DiffPreview: React.FC<DiffPreviewProps> = ({ value }) => {
                 return (
                     <div
                         key={i}
-                        className={lineClass[kind]}
-                        style={{
-                            display: 'grid',
-                            gridTemplateColumns: '34px 1fr',
-                            borderBottom: '1px solid var(--border-hairline)',
-                        }}
+                        className={`${lineClass[kind]} ${styles.diffLine}`}
                     >
                         <div
-                            style={{
-                                textAlign: 'center',
-                                // The marker gutter is the viewer's own furniture,
-                                // not part of the patch: it repeats the +/-/@ the
-                                // line already starts with so the text column can
-                                // be read straight. So it takes a chrome text token
-                                // instead of the line's diff ink, and stays legible
-                                // on all four washes in both themes.
-                                color: 'var(--text-secondary)',
-                                borderRight: '1px solid var(--border-hairline)',
-                                userSelect: 'none',
-                                padding: 'var(--space-1) 0',
-                            }}
+                            className={styles.lineMarker}
                         >
                             {marker}
                         </div>
                         <pre
-                            style={{
-                                margin: 0,
-                                padding: 'var(--space-1) var(--space-4)',
-                                whiteSpace: 'pre-wrap',
-                                wordBreak: 'break-word',
-                            }}
+                            className={styles.lineText}
                         >
                             {line || ' '}
                         </pre>

@@ -1,0 +1,70 @@
+.dialogLayer {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-overlay);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 12vh var(--space-6) var(--space-6);
+  pointer-events: none;
+}
+
+.paletteSheet {
+  pointer-events: auto;
+  width: 100%;
+  max-width: 520px;
+}
+
+.filterInput {
+  padding: var(--space-5);
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--border-color);
+  color: var(--text-primary);
+  font-size: var(--text-3);
+  /* no-outline: autoFocus filter inside an open menu; the menu itself is the focus context */
+  outline: none;
+}
+
+.languageList {
+  margin: 0;
+  padding: var(--space-3);
+  list-style: none;
+  max-height: 46vh;
+  overflow-y: auto;
+}
+
+.languageRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  width: 100%;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-2);
+  cursor: pointer;
+  text-align: left;
+  border: none;
+  --row-hover: var(--accent-soft);
+  font-size: var(--text-3);
+}
+
+.currentMark {
+  width: 14px;
+  flex: 0 0 auto;
+}
+
+.languageLabel {
+  flex: 1;
+  min-width: 0;
+}
+
+.languageExtensions {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-2);
+  white-space: nowrap;
+}
+
+.emptyNote {
+  font-size: var(--text-2);
+}

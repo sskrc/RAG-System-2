@@ -4,6 +4,7 @@ import { AlertCircle, Download } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
+import styles from './AiPdfPreview.module.css';
 
 // Adobe Illustrator (.ai) preview. Modern .ai files embed a full PDF
 // representation, so the file is served to the browser's PDF viewer via a
@@ -82,7 +83,7 @@ const AiPdfPreview: React.FC<AiPdfPreviewProps> = ({ fileUuid, filename, shareTo
                 <a
                     href={buildContentUrl(fileUuid, shareToken)}
                     download={filename}
-                    style={{ color: 'var(--accent-primary)', display: 'flex', alignItems: 'center', gap: 'var(--space-3)', textDecoration: 'none', marginTop: 'var(--space-4)' }}
+                    className={styles.downloadLink}
                 >
                     <Download size={14} />
                     {t('preview.downloadFile')}

@@ -2,6 +2,7 @@ import React, { useEffect, useEffectEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, apiFetch, isApiError } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
+import styles from './DocumentPreview.module.css';
 
 interface DocumentPreviewProps {
     fileUuid: string;
@@ -146,9 +147,8 @@ const DocumentPreview: React.FC<DocumentPreviewProps> = ({ fileUuid, filename, o
         // #f3f4f6 / #fff pair was approximating, and it stays that way when the
         // app chrome around the viewer goes dark.
         <div
-            className="vw-paper"
+            className={`vw-paper ${styles.officeIsland}`}
             data-theme="light"
-            style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column' }}
         >
             {/* `.vw-paper-frame--fill` is the shared frame for somebody else's
                 document filling a viewer: width, height, no border, and the

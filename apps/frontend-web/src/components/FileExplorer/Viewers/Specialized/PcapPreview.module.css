@@ -1,0 +1,249 @@
+.narrowRowBody {
+  min-width: 0;
+  padding: var(--space-1) var(--space-3);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.narrowRowHead {
+  display: flex;
+  gap: var(--space-3);
+  min-width: 0;
+  font-size: var(--text-2);
+}
+
+.narrowRowNumber {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.narrowRowEndpoints {
+  flex: 1;
+}
+
+.narrowRowProto {
+  font-weight: var(--weight-semibold);
+}
+
+.narrowRowInfo {
+  color: var(--text-secondary);
+  font-size: var(--text-1);
+}
+
+.listHeader {
+  display: grid;
+  flex: 0 0 auto;
+  background: var(--bar-sunken);
+  border-bottom: 1px solid var(--border-color);
+  color: var(--text-muted);
+  font-size: var(--text-1);
+  font-weight: var(--weight-semibold);
+  /* off-scale: the trailing pad matches `.vw-scroll`'s 10px scrollbar so the head's columns line up with the rows'. */
+  padding-right: 10px;
+}
+
+.packetList {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  font-size: var(--text-2);
+}
+
+.listScroller {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  position: relative;
+}
+
+.virtualRows {
+  position: relative;
+}
+
+.fieldRow {
+  align-items: flex-start;
+}
+
+.treeChevron {
+  width: 12px;
+  flex: 0 0 12px;
+  display: inline-flex;
+  padding-top: var(--space-1);
+}
+
+.treeLabel {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.layerRow {
+  font-weight: var(--weight-semibold);
+  align-items: flex-start;
+}
+
+.treePane {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  padding: var(--space-3);
+  font-size: var(--text-2);
+}
+
+.packetComment {
+  padding: var(--space-2) var(--space-3);
+}
+
+.hexLine {
+  white-space: pre;
+}
+
+.hexOffset {
+  color: var(--text-muted);
+}
+
+.hexPane {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--text-2);
+  line-height: var(--leading-normal);
+  cursor: default;
+}
+
+.hexTruncatedNote {
+  padding: var(--space-3) 0;
+}
+
+.detailBody {
+  min-height: 0;
+  display: flex;
+}
+
+.filterBar {
+  background: var(--bar-sunken);
+}
+
+.filterIcon {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.filterInput {
+  flex: 1 1 200px;
+  min-width: 0;
+  font-family: var(--font-mono);
+  padding: var(--space-2) var(--space-3);
+}
+
+.filterActions {
+  margin-left: 0;
+}
+
+.compactRoot {
+  min-height: 250px;
+}
+
+.viewRoot {
+  min-height: 400px;
+}
+
+.detailScreen {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.detailBar {
+  background: var(--bar-sunken);
+}
+
+.detailSummary {
+  flex: 1;
+  min-width: 0;
+}
+
+.packetsSplit {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.listPane {
+  flex: 1 1 52%;
+  min-height: 120px;
+  display: flex;
+}
+
+.detailPane {
+  flex: 1 1 48%;
+  min-height: 140px;
+  display: flex;
+  border-top: 1px solid var(--border-color);
+}
+
+.statsPane {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.tableScroller {
+  overflow-x: auto;
+}
+
+.hierBarHeader {
+  width: 30%;
+}
+
+.hierProtocol {
+  white-space: nowrap;
+}
+
+.shareBarTrack {
+  height: 6px;
+  margin-top: var(--space-3);
+  background: var(--border-hairline);
+  border-radius: var(--radius-1);
+  overflow: hidden;
+}
+
+.shareBarFill {
+  height: 100%;
+  background: var(--accent-solid);
+}
+
+.convHeader {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+  margin-bottom: var(--space-3);
+}
+
+.convTitle {
+  margin-bottom: 0;
+}
+
+.convAddress {
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+
+.convTopNote {
+  padding: var(--space-3) 0 0;
+}

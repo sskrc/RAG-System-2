@@ -5,6 +5,7 @@ import { Activity, Info, Box } from 'lucide-react';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
 import { disposeThreeScene } from '../Common/disposeThreeScene';
 import { arrayMax, arrayMin } from '../../../../utils/arrayExtent';
+import styles from './VectorPlotPreview.module.css';
 
 interface VectorPlotPreviewProps {
     value: string;
@@ -167,12 +168,12 @@ export const VectorPlotPreview: React.FC<VectorPlotPreviewProps> = ({ value, fil
             <div className="vw-bar">
                 <Activity size={16} /> {t('preview.vector.title', { ext: ext?.toUpperCase() })}
             </div>
-            <div style={{ flex: 1, padding: 'var(--space-8)', overflow: 'hidden', display: 'flex', gap: 'var(--space-8)' }}>
+            <div className={styles.content}>
                 {/* Data Stats. Left as a bare column of cards on the viewer ground
                     rather than `.vw-panel`: that class is a sunken well beside the
                     content, and here the cards are lifted OFF the ground, which is
                     the relationship the plot wells further right depend on. */}
-                <div style={{ width: '280px', display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
+                <div className={styles.statsColumn}>
                     <div className="vw-card">
                         <div className="vw-card-label">{t('preview.vector.statistics')}</div>
                         <div className="vw-kv">
@@ -187,32 +188,32 @@ export const VectorPlotPreview: React.FC<VectorPlotPreviewProps> = ({ value, fil
 
                     {vectors.length > 0 && (
                         <div className="vw-card">
-                            <div className="vw-card-label" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}><Box size={14} /> {t('preview.vector.spatialView')}</div>
-                            <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', lineHeight: 'var(--leading-normal)' }}>
+                            <div className={`vw-card-label ${styles.spatialViewLabel}`}><Box size={14} /> {t('preview.vector.spatialView')}</div>
+                            <div className={styles.colorLegend}>
                                 {t('preview.vector.colorsHint')}
                                 {/* Legend swatches, not chrome: the three bullets are the
                                     rgb(|x|, |y|, |z|) colouring the scene above paints each
                                     vector in, so pure red / green / blue name the X / Y / Z
                                     axes and stay literals. The label around them follows
                                     the theme; the key to the drawing cannot. */}
-                                <div style={{ color: '#ff4444', marginTop: 'var(--space-2)' }}>• {t('preview.vector.redDirection')}</div>
-                                <div style={{ color: '#44ff44' }}>• {t('preview.vector.greenDirection')}</div>
-                                <div style={{ color: '#4444ff' }}>• {t('preview.vector.blueDirection')}</div>
+                                <div className={styles.legendX}>• {t('preview.vector.redDirection')}</div>
+                                <div className={styles.legendY}>• {t('preview.vector.greenDirection')}</div>
+                                <div className={styles.legendZ}>• {t('preview.vector.blueDirection')}</div>
                             </div>
                         </div>
                     )}
 
-                    <div style={{ marginTop: 'auto', fontSize: 'var(--text-2)', color: 'var(--text-muted)', lineHeight: 'var(--leading-normal)', display: 'flex', gap: 'var(--space-3)' }}>
+                    <div className={styles.description}>
                         <Info size={12} />
                         {t('preview.vector.description')}
                     </div>
                 </div>
 
                 {/* Main Content Area */}
-                <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 'var(--space-8)', overflowY: 'auto' }}>
+                <div className={styles.mainColumn}>
                     {/* 3D Visualization */}
                     {vectors.length > 0 && (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+                        <div className={styles.sphereSection}>
                             <div className="vw-section">{t('preview.vector.gradientSphere')}</div>
                             {/* The render is a media stage, so its ground is the fixed
                                 `--media-ground` that `STAGE.ground` mirrors in the scene
@@ -222,10 +223,10 @@ export const VectorPlotPreview: React.FC<VectorPlotPreviewProps> = ({ value, fil
                                 because `.vw-stage` normally fills its slot and this one is
                                 a fixed-height figure inside a scrolling column. The frame
                                 and the corner radius around it are chrome and stay. */}
-                            <div ref={canvasRef} className="vw-stage" style={{ flex: 'none', width: '100%', height: '450px', borderRadius: 'var(--radius-3)', border: '1px solid var(--border-color)' }}>
+                            <div ref={canvasRef} className={`vw-stage ${styles.sphereStage}`}>
                                 {/* zIndex stays: three.js appends its canvas after this
                                     element, so without it the render paints over the hint. */}
-                                <div className="vw-plate vw-plate--top-left vw-hint" style={{ zIndex: 10 }}>{t('preview.vector.dragHint')}</div>
+                                <div className={`vw-plate vw-plate--top-left vw-hint ${styles.dragHint}`}>{t('preview.vector.dragHint')}</div>
                             </div>
                         </div>
                     )}
@@ -237,9 +238,9 @@ export const VectorPlotPreview: React.FC<VectorPlotPreviewProps> = ({ value, fil
                         stand in, not a surface lifted off the page. `.vw-card` fills
                         with the raised `--surface-color`, which would flip that around,
                         so they take the class's frame and `--bar-sunken` for the fill. */}
-                    <div className="vw-card" style={{ background: 'var(--bar-sunken)' }}>
+                    <div className={`vw-card ${styles.magnitudesCard}`}>
                         <div className="vw-card-label">{t('preview.vector.magnitudes')}</div>
-                        <div style={{ width: '100%', height: '120px', display: 'flex', alignItems: 'flex-end', gap: 'var(--space-1)' }}>
+                        <div className={styles.magnitudeChart}>
                             {magnitudes.slice(0, 500).map((v, i) => {
                                 const max = magMax || 1;
                                 const h = (v / max) * 100;
@@ -247,13 +248,9 @@ export const VectorPlotPreview: React.FC<VectorPlotPreviewProps> = ({ value, fil
                                     // The bar's hue is the magnitude itself, a 200-260deg
                                     // ramp over the range, so the fill is drawing data and
                                     // does not move with the theme.
-                                    <div key={i} title={t('preview.vector.indexValue', { index: i, value: v })} style={{
-                                        flex: 1,
+                                    <div key={i} title={t('preview.vector.indexValue', { index: i, value: v })} className={styles.magnitudeBar} style={{
                                         height: `${Math.max(2, h)}%`,
-                                        background: `hsl(${200 + (v / max) * 60}, 70%, 50%)`,
-                                        minWidth: '2px',
-                                        borderRadius: 'var(--radius-1) var(--radius-1) 0 0',
-                                        opacity: 0.8
+                                        background: `hsl(${200 + (v / max) * 60}, 70%, 50%)`
                                     }} />
                                 );
                             })}
@@ -261,11 +258,11 @@ export const VectorPlotPreview: React.FC<VectorPlotPreviewProps> = ({ value, fil
                     </div>
 
                     {/* Matrix View */}
-                    <div className="vw-card" style={{ background: 'var(--bar-sunken)' }}>
+                    <div className={`vw-card ${styles.samplesCard}`}>
                         <div className="vw-card-label">{t('preview.vector.samplesFirst')}</div>
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(80px, 1fr))', gap: 'var(--space-2)', fontSize: 'var(--text-2)' }}>
+                        <div className={styles.samplesGrid}>
                             {magnitudes.slice(0, 100).map((v, i) => (
-                                <div key={i} style={{ padding: 'var(--space-3)', background: 'var(--surface-color)', borderRadius: 'var(--radius-1)', textAlign: 'center' }}>{v.toFixed(4)}</div>
+                                <div key={i} className={styles.sampleCell}>{v.toFixed(4)}</div>
                             ))}
                         </div>
                     </div>

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ShortcutModalScope } from '../../../../shortcuts';
+import styles from './PreviewSourceMenu.module.css';
 
 interface PreviewSourceMenuProps {
     visible: boolean;
@@ -56,12 +57,7 @@ const PreviewSourceMenu: React.FC<PreviewSourceMenuProps> = ({
     return (
         <div
             ref={menuRef}
-            style={{
-                position: 'absolute',
-                top: '12px',
-                left: '12px',
-                zIndex: 5,
-            }}
+            className={styles.menuAnchor}
         >
             {/* The badge and its menu float on the photo itself, so both draw
                 from the `--on-media-*` family through `.vw-plate`: the pixels
@@ -70,7 +66,7 @@ const PreviewSourceMenu: React.FC<PreviewSourceMenuProps> = ({
                 is square-cornered by default and this one reads as a chip. */}
             <button
                 type="button"
-                className="vw-plate"
+                className={`vw-plate ${styles.previewBadge}`}
                 aria-haspopup="menu"
                 aria-expanded={open}
                 title={badgeTooltip}
@@ -78,15 +74,6 @@ const PreviewSourceMenu: React.FC<PreviewSourceMenuProps> = ({
                 onClick={(event) => {
                     event.stopPropagation();
                     setOpen((current) => !current);
-                }}
-                style={{
-                    borderRadius: 'var(--radius-pill)',
-                    fontWeight: 'var(--weight-semibold)',
-                    lineHeight: 'var(--leading-none)',
-                    letterSpacing: '0.02em',
-                    userSelect: 'none',
-                    pointerEvents: 'auto',
-                    cursor: 'pointer',
                 }}
             >
                 {t('preview.media.previewBadge')}
@@ -96,14 +83,7 @@ const PreviewSourceMenu: React.FC<PreviewSourceMenuProps> = ({
             {open && (
                 <div
                     role="menu"
-                    className="vw-plate vw-plate--menu"
-                    style={{
-                        position: 'absolute',
-                        top: 'calc(100% + 8px)',
-                        left: 0,
-                        minWidth: '176px',
-                        padding: 'var(--space-3)',
-                    }}
+                    className={`vw-plate vw-plate--menu ${styles.sourceMenu}`}
                 >
                     <button
                         className="vw-media-menu-row"

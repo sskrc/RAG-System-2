@@ -14,6 +14,7 @@ import { apiFetch } from '../../../../lib/api';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
 import { disposeObject3D, disposeThreeScene } from '../Common/disposeThreeScene';
 import StatusPane from '../../../common/StatusPane';
+import styles from './ThreeDPreview.module.css';
 
 interface ThreeDPreviewProps {
     fileUuid: string;
@@ -943,21 +944,17 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
            cursor is inherited by the canvas from `.vw-stage--grab`, which also
            carries the `grabbing` it never had while dragging. */
         <div
-            className="vw-stage vw-stage--grab"
+            className={`vw-stage vw-stage--grab ${styles.viewerStage}`}
             style={{
-                width: '100%',
-                height: '100%',
                 minHeight: compact ? '250px' : '400px',
                 borderRadius: compact ? 'var(--radius-2)' : 'var(--radius-3)',
             }}
         >
             <div
                 ref={containerRef}
+                className={styles.sceneMount}
                 style={{
-                    width: '100%',
-                    height: '100%',
                     borderRadius: compact ? 'var(--radius-2)' : 'var(--radius-3)',
-                    overflow: 'hidden',
                 }}
             />
 
@@ -978,21 +975,14 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                            half-lit canvas behind the thumbnail recede, and no
                            class in the vocabulary carries it. */
                         <div
-                            className="status-pane status-pane--overlay status-pane--stacked vw-media-dim"
-                            style={{ backdropFilter: 'blur(4px)' }}
+                            className={`status-pane status-pane--overlay status-pane--stacked vw-media-dim ${styles.fallbackOverlay}`}
                         >
                             <img
                                 src={shareToken || !isPhysicalStorage
                                     ? buildThumbnailUrl(fileUuid, shareToken)
                                     : ''}
                                 alt={filename}
-                                style={{
-                                    maxWidth: '92%',
-                                    maxHeight: '82%',
-                                    objectFit: 'contain',
-                                    borderRadius: 'var(--radius-2)',
-                                    boxShadow: 'var(--shadow-md)',
-                                }}
+                                className={styles.fallbackThumbnail}
                             />
                             {/* The block plate, not the single-line pill: this
                                 message is a sentence about why the model could
@@ -1008,7 +998,7 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                         lit render, which is the fill the hand-written version
                         carried inline - and an inline fill would now outrank
                         `.vw-media-btn`'s own hover. */}
-                    <div className="vw-plate vw-plate--top-right" style={{ padding: 'var(--space-2)' }}>
+                    <div className={`vw-plate vw-plate--top-right ${styles.resetPlate}`}>
                         <button
                             onClick={handleResetView}
                             title={t('preview.specialized.resetView')}

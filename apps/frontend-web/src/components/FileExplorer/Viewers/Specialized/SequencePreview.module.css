@@ -1,0 +1,328 @@
+.recordRow {
+  position: absolute;
+  left: 0;
+  right: 0;
+}
+
+.recordListHeader {
+  padding: var(--space-4);
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.spacer {
+  flex: 1;
+}
+
+.recordSearch {
+  width: 100%;
+}
+
+.recordListBody {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  position: relative;
+  padding: 0 var(--space-3);
+}
+
+.virtualRows {
+  position: relative;
+}
+
+.chartFrame {
+  width: 100%;
+  min-width: 0;
+}
+
+.chart {
+  display: block;
+  color: var(--text-muted);
+}
+
+.tickLabel {
+  font-size: var(--text-1);
+}
+
+.featureMark {
+  cursor: pointer;
+}
+
+.hiddenFeaturesNote {
+  padding: var(--space-1) 0;
+}
+
+.seqRow {
+  position: absolute;
+  left: 0;
+  right: 0;
+  white-space: pre;
+}
+
+.residueLine {
+  display: flex;
+  align-items: center;
+}
+
+.positionLabel {
+  display: inline-block;
+  color: var(--text-muted);
+  text-align: right;
+  padding-right: 1ch;
+  flex: none;
+}
+
+.qualityLine {
+  display: flex;
+  align-items: flex-end;
+}
+
+.qualityGutter {
+  display: inline-block;
+  flex: none;
+}
+
+.qualityBar {
+  display: inline-block;
+  flex: none;
+}
+
+.translationLine {
+  display: flex;
+  align-items: center;
+}
+
+.frameLabel {
+  display: inline-block;
+  color: var(--text-muted);
+  text-align: right;
+  padding-right: 1ch;
+  flex: none;
+}
+
+.sequencePane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.featureMapStrip {
+  padding: var(--space-3) var(--space-5) 0;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.gridScroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  position: relative;
+  padding: 0 var(--space-4);
+}
+
+.charMeasure {
+  position: absolute;
+  visibility: hidden;
+  white-space: pre;
+}
+
+.tabBody {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-6);
+}
+
+.cardGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: var(--space-5);
+  align-items: start;
+}
+
+.singleLengthNote {
+  padding: 0;
+}
+
+.histogram {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-1);
+  height: 120px;
+}
+
+.histogramBar {
+  flex: 1;
+  min-width: 0;
+  background: var(--accent-solid);
+  border-radius: var(--radius-1) var(--radius-1) 0 0;
+}
+
+.histogramAxis {
+  display: flex;
+  justify-content: space-between;
+  color: var(--text-muted);
+  font-size: var(--text-1);
+  margin-top: var(--space-2);
+}
+
+.compositionGrid {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: var(--space-2) var(--space-4);
+  align-items: center;
+  font-size: var(--text-2);
+}
+
+.residueName {
+  font-family: var(--font-mono);
+}
+
+.compositionTrack {
+  height: 8px;
+  border-radius: var(--radius-1);
+  background: var(--bar-sunken);
+  overflow: hidden;
+}
+
+.compositionFill {
+  display: block;
+  height: 100%;
+}
+
+.compositionPercent {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.cardFootnote {
+  padding: var(--space-3) 0 0;
+}
+
+.axisTitle {
+  font-size: var(--text-1);
+}
+
+.qualityLegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-6);
+  margin-top: var(--space-4);
+  font-size: var(--text-2);
+  color: var(--text-muted);
+}
+
+.qualityLegendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.featurePanel {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.featureMapSection {
+  padding: var(--space-5) var(--space-6) var(--space-3);
+}
+
+.typeFilters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: 0 var(--space-6) var(--space-4);
+}
+
+.selectedFeatureCard {
+  margin: 0 var(--space-6) var(--space-5);
+}
+
+.selectedFeatureHeader {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+  margin-bottom: var(--space-4);
+}
+
+.selectedFeatureName {
+  color: var(--text-muted);
+}
+
+.locationValue {
+  font-family: var(--font-mono);
+}
+
+.showMoreRow {
+  padding: var(--space-4) var(--space-6);
+}
+
+.compactViewer {
+  min-height: 250px;
+}
+
+.viewer {
+  min-height: 400px;
+}
+
+.workspace {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  position: relative;
+}
+
+.mainColumn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.recordDescription {
+  color: var(--text-muted);
+}
+
+.sequenceTools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.translateControl {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-muted);
+}
+
+.motifInput {
+  font-family: var(--font-mono);
+}
+
+.iupacToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-muted);
+}
+
+.iupacCheckbox {
+  accent-color: var(--accent-primary);
+}
+
+.residueLegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+}
+
+.residueLegendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}

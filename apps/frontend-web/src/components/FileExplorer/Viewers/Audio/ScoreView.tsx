@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { OpenSheetMusicDisplay } from 'opensheetmusicdisplay';
+import styles from './ScoreView.module.css';
 
 interface ScoreViewProps {
     xmlContent: string;
@@ -79,21 +80,13 @@ const ScoreView: React.FC<ScoreViewProps> = ({ xmlContent, currentTick, ppq }) =
         // idea a theme exists, so the page has to stay a page. `data-theme="light"`
         // re-points every token inside the island rather than pinning a literal
         // white, which also keeps the loading and error lines legible on it.
-        <div data-theme="light" style={{
-            width: '100%',
-            height: '100%',
-            overflowY: 'auto',
-            background: 'var(--bg-elevated)',
-            borderRadius: 'var(--radius-2)',
-            padding: 'var(--space-7)',
-            boxSizing: 'border-box'
-        }}>
+        <div data-theme="light" className={styles.scorePage}>
             {!isLoaded && (
-                <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '240px', color: error ? 'var(--danger)' : 'var(--text-muted)', textAlign: 'center', padding: 'var(--space-8)' }}>
+                <div className={styles.loadStatus} style={{ color: error ? 'var(--danger)' : 'var(--text-muted)' }}>
                     {error ? `楽譜を表示できませんでした: ${error}` : '楽譜を読み込み中...'}
                 </div>
             )}
-            <div ref={containerRef} style={{ width: '100%' }} />
+            <div ref={containerRef} className={styles.scoreMount} />
         </div>
     );
 };

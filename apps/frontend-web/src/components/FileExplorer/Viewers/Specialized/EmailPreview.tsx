@@ -8,6 +8,7 @@ import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import { buildMailSrcDoc } from '../../../../utils/mailSrcDoc';
 import { OPAQUE_BLOB_TYPE } from '../../../../utils/blobType';
+import styles from './EmailPreview.module.css';
 
 // Email viewer for .eml (single message) and .mbox (mailbox) files.
 
@@ -170,12 +171,12 @@ const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareTo
     // scroll.
     if (isMbox && (selectedIndex === null || !email)) {
         return (
-            <div className="vw-ground vw-scroll" style={{ height: '100%', overflowY: 'auto' }}>
-                <div style={{ maxWidth: '900px', margin: '0 auto', padding: 'var(--space-7)' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginBottom: 'var(--space-6)' }}>
+            <div className={`vw-ground vw-scroll ${styles.mailboxScroll}`}>
+                <div className={styles.mailboxColumn}>
+                    <div className={styles.mailboxHeader}>
                         <Mail size={18} />
-                        <span style={{ fontWeight: 'var(--weight-semibold)' }}>{filename}</span>
-                        <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>
+                        <span className={styles.mailboxName}>{filename}</span>
+                        <span className={styles.messageCount}>
                             {t('preview.email.messageCount', { count: mailboxItems?.length || 0 })}
                         </span>
                     </div>
@@ -183,19 +184,19 @@ const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareTo
                         padding is taken back to zero because the message rows run
                         edge to edge: their separators and their hover fill have to
                         reach the card's own border, which a gutter would break. */}
-                    <div className="vw-card" style={{ padding: 0, overflow: 'hidden' }}>
+                    <div className={`vw-card ${styles.messageList}`}>
                         {(mailboxItems || []).map((item, index) => (
                             <div
-                                className="ui-hover-soft"
+                                className={`ui-hover-soft ${styles.messageRow}`}
                                 key={index}
                                 onClick={() => void openMailboxMessage(index)}
-                                style={{ padding: 'var(--space-5) var(--space-6)', borderTop: index > 0 ? '1px solid var(--border-hairline)' : 'none', cursor: 'pointer' }}
+                                style={{ borderTop: index > 0 ? '1px solid var(--border-hairline)' : 'none' }}
                             >
-                                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--space-5)' }}>
-                                    <span className="ui-text-ellipsis" style={{ fontWeight: 'var(--weight-semibold)' }}>{item.subject}</span>
-                                    {item.date && <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)', flexShrink: 0 }}>{new Date(item.date).toLocaleString()}</span>}
+                                <div className={styles.messageHeadline}>
+                                    <span className={`ui-text-ellipsis ${styles.messageSubject}`}>{item.subject}</span>
+                                    {item.date && <span className={styles.messageDate}>{new Date(item.date).toLocaleString()}</span>}
                                 </div>
-                                <div style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)', marginTop: 'var(--space-1)' }}>{item.from}</div>
+                                <div className={styles.messageFrom}>{item.from}</div>
                             </div>
                         ))}
                         {(mailboxItems || []).length === 0 && (
@@ -235,30 +236,30 @@ const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareTo
                 stacked block (back link, subject, four header fields, the
                 attachment row). It borrows the bar's own ground token so it
                 still reads as lifted off the canvas in either theme. */}
-            <div style={{ flexShrink: 0, padding: compact ? 'var(--space-5)' : 'var(--space-6) var(--space-8)', borderBottom: '1px solid var(--border-color)', background: 'var(--viewer-bar)' }}>
+            <div className={styles.messageHeader} style={{ padding: compact ? 'var(--space-5)' : 'var(--space-6) var(--space-8)' }}>
                 {isMbox && (
                     <button
                         onClick={() => { setSelectedIndex(null); setEmail(null); }}
-                        style={{ background: 'transparent', border: 'none', color: 'var(--accent-primary)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 'var(--space-2)', padding: 0, marginBottom: 'var(--space-4)', fontSize: 'var(--text-3)' }}
+                        className={styles.backButton}
                     >
                         <ChevronLeft size={14} />
                         {t('preview.email.backToList')}
                     </button>
                 )}
-                <h2 style={{ margin: '0 0 var(--space-4)', fontSize: compact ? 'var(--text-4)' : 'var(--text-5)' }}>
+                <h2 className={styles.subject} style={{ fontSize: compact ? 'var(--text-4)' : 'var(--text-5)' }}>
                     {email.subject || t('preview.email.noSubject')}
                 </h2>
                 {/* `--kv-key` pins the label column to the 64px this viewer has
                     always used, so From / To / CC / Date line up under the
                     subject instead of shrinking to each label's own width. */}
-                <div className="vw-kv" style={{ '--kv-key': '64px' }}>
+                <div className={`vw-kv ${styles.headerFields}`}>
                     {headerRow(t('preview.email.from'), addressToString(email.from))}
                     {headerRow(t('preview.email.to'), addressListToString(email.to))}
                     {headerRow(t('preview.email.cc'), addressListToString(email.cc))}
                     {headerRow(t('preview.email.date'), email.date ? new Date(email.date).toLocaleString() : null)}
                 </div>
                 {email.attachments.length > 0 && (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-4)', marginTop: 'var(--space-4)' }}>
+                    <div className={styles.attachmentList}>
                         {email.attachments.map((attachment, index) => (
                             /* An attachment chip is a button in all but name, so it
                                wears the app's secondary action: that class owns the
@@ -268,20 +269,19 @@ const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareTo
                                and these sit in a wrapping row under the headers. */
                             <a
                                 key={index}
-                                className="ui-secondary-action"
+                                className={`ui-secondary-action ${styles.attachmentChip}`}
                                 href={attachmentUrls[index]}
                                 download={attachment.filename || `attachment-${index}`}
-                                style={{ gap: 'var(--space-3)', borderRadius: 'var(--radius-4)', padding: 'var(--space-2) var(--space-5)', fontSize: 'var(--text-2)', textDecoration: 'none' }}
                             >
                                 <Paperclip size={12} />
                                 {attachment.filename || `attachment-${index}`}
-                                <span style={{ color: 'var(--text-muted)' }}>({formatSize(typeof attachment.content === 'string' ? attachment.content.length : attachment.content.byteLength)})</span>
+                                <span className={styles.attachmentSize}>({formatSize(typeof attachment.content === 'string' ? attachment.content.length : attachment.content.byteLength)})</span>
                             </a>
                         ))}
                     </div>
                 )}
             </div>
-            <div style={{ flex: 1, minHeight: 0 }}>
+            <div className={styles.bodyPane}>
                 {sanitizedHtml ? (
                     /* An HTML mail body is somebody else's page: paper, so the
                        frame carries `data-theme="light"` rather than a hardcoded
@@ -302,7 +302,7 @@ const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareTo
                        to preserve, only text we typeset ourselves, so it is chrome
                        and follows the theme. Pinning it light would leave a
                        text-only mail glaring white inside a dark app. */
-                    <pre className="vw-scroll" style={{ margin: 0, height: '100%', overflowY: 'auto', padding: 'var(--space-8)', whiteSpace: 'pre-wrap', fontSize: 'var(--text-3)', lineHeight: 'var(--leading-normal)', fontFamily: 'inherit', boxSizing: 'border-box' }}>
+                    <pre className={`vw-scroll ${styles.plainBody}`}>
                         {email.text || t('preview.email.emptyBody')}
                     </pre>
                 )}

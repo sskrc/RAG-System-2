@@ -1,0 +1,167 @@
+.scrollRoot {
+  height: 100%;
+  overflow-y: auto;
+}
+
+.calendarBody {
+  max-width: 820px;
+  margin: 0 auto;
+}
+
+.calendarHeader {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin-bottom: var(--space-6);
+}
+
+.calendarFilename {
+  font-weight: var(--weight-semibold);
+}
+
+.eventCount {
+  color: var(--text-muted);
+  font-size: var(--text-3);
+}
+
+.eventList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.eventCard {
+  border-left: 3px solid var(--accent-primary);
+}
+
+.eventSummary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  font-weight: var(--weight-semibold);
+}
+
+.recurringBadge {
+  font-size: var(--text-2);
+  font-weight: var(--weight-normal);
+  color: var(--accent-primary);
+  border: 1px solid var(--accent-primary);
+  border-radius: var(--radius-2);
+  padding: 0 var(--space-4);
+}
+
+.eventTime {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--text-3);
+  margin-top: var(--space-3);
+}
+
+.eventDetail {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--text-3);
+  margin-top: var(--space-2);
+}
+
+.eventDescription {
+  color: var(--text-secondary);
+  font-size: var(--text-3);
+  margin-top: var(--space-4);
+  white-space: pre-wrap;
+  line-height: var(--leading-normal);
+}
+
+.contactGrid {
+  max-width: 820px;
+  margin: 0 auto;
+  display: grid;
+  gap: var(--space-5);
+}
+
+.contactHeader {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  margin-bottom: var(--space-5);
+}
+
+.contactAvatar {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.contactIdentity {
+  min-width: 0;
+}
+
+.contactName {
+  font-weight: var(--weight-semibold);
+}
+
+.contactAffiliation {
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}
+
+.contactDetails {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  font-size: var(--text-3);
+}
+
+.detailRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.detailIcon {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.phoneLink {
+  color: var(--accent-primary);
+  text-decoration: none;
+}
+
+.emailLink {
+  color: var(--accent-primary);
+  text-decoration: none;
+  word-break: break-all;
+}
+
+.addressRow {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+
+.addressIcon {
+  color: var(--text-muted);
+  flex-shrink: 0;
+  margin-top: var(--space-1);
+}
+
+.contactNote {
+  color: var(--text-secondary);
+  margin-top: var(--space-3);
+  white-space: pre-wrap;
+  line-height: var(--leading-normal);
+}
+
+.noContacts {
+  grid-column: 1 / -1;
+}

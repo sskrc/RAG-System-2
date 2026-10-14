@@ -1,0 +1,68 @@
+.tracesArea {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  position: relative;
+}
+
+.panSurface {
+  position: absolute;
+  inset: 0;
+  cursor: grab;
+  touch-action: none;
+}
+
+.traceCanvas {
+  display: block;
+}
+
+.hoverReadout {
+  pointer-events: none;
+  margin-top: var(--space-6);
+}
+
+.panHint {
+  bottom: var(--space-8);
+}
+
+.sectionSpacer {
+  flex: 1;
+}
+
+.channelBulkActions {
+  display: flex;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+  padding: 0 var(--space-2);
+}
+
+.positionSlider {
+  flex: 1 1 160px;
+  min-width: 0;
+  accent-color: var(--accent-primary);
+}
+
+.infoScroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-5);
+}
+
+.signalTableScroll {
+  overflow-x: auto;
+}
+
+.signalTable {
+  white-space: nowrap;
+}
+
+.infoStatusArea {
+  flex: 1;
+  position: relative;
+  min-height: 0;
+}
+
+.filterRow {
+  cursor: default;
+}

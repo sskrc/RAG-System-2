@@ -1,0 +1,23 @@
+.saveStatus {
+  min-width: 0;
+  /* A short basis, like the bar's title: on a phone */
+  /* the status ellipsises (its full text is the */
+  /* tooltip) rather than pushing the bar to two rows. */
+  flex: 1 1 4em;
+}
+
+.saveButton {
+  font-size: var(--text-2);
+  padding: var(--space-2) var(--space-5);
+}
+
+.editorPaper {
+  flex: 1;
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.loadOverlay {
+  z-index: 2;
+}

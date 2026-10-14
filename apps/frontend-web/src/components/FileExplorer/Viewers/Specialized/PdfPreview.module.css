@@ -1,0 +1,12 @@
+.fallbackLinks {
+  display: flex;
+  gap: var(--space-6);
+}
+
+.fallbackLink {
+  color: var(--accent-primary);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  text-decoration: none;
+}

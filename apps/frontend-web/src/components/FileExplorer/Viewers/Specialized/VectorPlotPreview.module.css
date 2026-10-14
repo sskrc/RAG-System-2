@@ -1,0 +1,111 @@
+.content {
+  flex: 1;
+  padding: var(--space-8);
+  overflow: hidden;
+  display: flex;
+  gap: var(--space-8);
+}
+
+.statsColumn {
+  width: 280px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.spatialViewLabel {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.colorLegend {
+  font-size: var(--text-2);
+  color: var(--text-muted);
+  line-height: var(--leading-normal);
+}
+
+.legendX {
+  color: #ff4444;
+  margin-top: var(--space-2);
+}
+
+.legendY {
+  color: #44ff44;
+}
+
+.legendZ {
+  color: #4444ff;
+}
+
+.description {
+  margin-top: auto;
+  font-size: var(--text-2);
+  color: var(--text-muted);
+  line-height: var(--leading-normal);
+  display: flex;
+  gap: var(--space-3);
+}
+
+.mainColumn {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  overflow-y: auto;
+}
+
+.sphereSection {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.sphereStage {
+  flex: none;
+  width: 100%;
+  height: 450px;
+  border-radius: var(--radius-3);
+  border: 1px solid var(--border-color);
+}
+
+.dragHint {
+  z-index: 10;
+}
+
+.magnitudesCard {
+  background: var(--bar-sunken);
+}
+
+.magnitudeChart {
+  width: 100%;
+  height: 120px;
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-1);
+}
+
+.magnitudeBar {
+  flex: 1;
+  min-width: 2px;
+  border-radius: var(--radius-1) var(--radius-1) 0 0;
+  opacity: 0.8;
+}
+
+.samplesCard {
+  background: var(--bar-sunken);
+}
+
+.samplesGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
+  gap: var(--space-2);
+  font-size: var(--text-2);
+}
+
+.sampleCell {
+  padding: var(--space-3);
+  background: var(--surface-color);
+  border-radius: var(--radius-1);
+  text-align: center;
+}

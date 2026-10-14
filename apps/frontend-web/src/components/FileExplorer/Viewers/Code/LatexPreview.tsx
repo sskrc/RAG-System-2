@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useMemo } from 'react';
 import '../../../../vendor/katex.css';
 import renderMathInElement from 'katex/dist/contrib/auto-render.mjs';
 import { LATEX_MATH_DELIMITERS, latexToHtml } from './latexToHtml';
+import styles from './LatexPreview.module.css';
 
 interface LatexPreviewProps {
     value: string;
@@ -29,21 +30,10 @@ const LatexPreview: React.FC<LatexPreviewProps> = ({ value }) => {
     // value. A LaTeX source is a white page with dark ink whatever the app
     // chrome around it is doing.
     return (
-        <div className="vw-paper vw-scroll" data-theme="light" style={{
-            height: '100%',
-            overflowY: 'auto',
-            padding: 'var(--space-9) var(--space-12)',
-            lineHeight: 'var(--leading-normal)',
-            fontSize: 'var(--text-4)'
-        }}>
+        <div className={`vw-paper vw-scroll ${styles.page}`} data-theme="light">
             <div
                 ref={containerRef}
-                style={{
-                    maxWidth: '800px',
-                    margin: '0 auto',
-                    whiteSpace: 'pre-wrap',
-                    fontFamily: 'serif'
-                }}
+                className={styles.documentBody}
             />
         </div>
     );

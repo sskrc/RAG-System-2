@@ -1,0 +1,121 @@
+.mailboxScroll {
+  height: 100%;
+  overflow-y: auto;
+}
+
+.mailboxColumn {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: var(--space-7);
+}
+
+.mailboxHeader {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin-bottom: var(--space-6);
+}
+
+.mailboxName {
+  font-weight: var(--weight-semibold);
+}
+
+.messageCount {
+  color: var(--text-muted);
+  font-size: var(--text-3);
+}
+
+.messageList {
+  padding: 0;
+  overflow: hidden;
+}
+
+.messageRow {
+  padding: var(--space-5) var(--space-6);
+  cursor: pointer;
+}
+
+.messageHeadline {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-5);
+}
+
+.messageSubject {
+  font-weight: var(--weight-semibold);
+}
+
+.messageDate {
+  color: var(--text-muted);
+  font-size: var(--text-2);
+  flex-shrink: 0;
+}
+
+.messageFrom {
+  color: var(--text-muted);
+  font-size: var(--text-3);
+  margin-top: var(--space-1);
+}
+
+.messageHeader {
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--border-color);
+  background: var(--viewer-bar);
+}
+
+.backButton {
+  background: transparent;
+  border: none;
+  color: var(--accent-primary);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0;
+  margin-bottom: var(--space-4);
+  font-size: var(--text-3);
+}
+
+.subject {
+  margin: 0 0 var(--space-4);
+}
+
+.headerFields {
+  --kv-key: 64px;
+}
+
+.attachmentList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+}
+
+.attachmentChip {
+  gap: var(--space-3);
+  border-radius: var(--radius-4);
+  padding: var(--space-2) var(--space-5);
+  font-size: var(--text-2);
+  text-decoration: none;
+}
+
+.attachmentSize {
+  color: var(--text-muted);
+}
+
+.bodyPane {
+  flex: 1;
+  min-height: 0;
+}
+
+.plainBody {
+  margin: 0;
+  height: 100%;
+  overflow-y: auto;
+  padding: var(--space-8);
+  white-space: pre-wrap;
+  font-size: var(--text-3);
+  line-height: var(--leading-normal);
+  font-family: inherit;
+  box-sizing: border-box;
+}

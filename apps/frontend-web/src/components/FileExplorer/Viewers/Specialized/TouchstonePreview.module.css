@@ -1,0 +1,98 @@
+.readoutRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.readoutSwatch {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-1);
+  flex: none;
+}
+
+.readoutLabel {
+  flex: 1;
+}
+
+.workspace {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  position: relative;
+}
+
+.plotCanvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.traceLegend {
+  pointer-events: none;
+  flex-wrap: wrap;
+  max-width: 50%;
+  justify-content: flex-end;
+}
+
+.legendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.legendSwatch {
+  width: 10px;
+  height: 3px;
+}
+
+.stabilityLegend {
+  pointer-events: none;
+}
+
+.tablePane {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.tableScroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.paramGrid {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.paramGridButton {
+  justify-content: center;
+  padding: var(--space-2) 0;
+}
+
+.selectPresets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+.optionLineValue {
+  font-family: var(--font-mono);
+}
+
+.comments {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--text-2);
+  color: var(--text-secondary);
+}

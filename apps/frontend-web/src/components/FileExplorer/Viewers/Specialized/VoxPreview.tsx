@@ -6,6 +6,7 @@ import StatusPane from '../../../common/StatusPane';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
 import { disposeThreeScene } from '../Common/disposeThreeScene';
 import { parseVox, voxGridFor, voxPlacements } from './voxParser';
+import styles from './VoxPreview.module.css';
 
 // MagicaVoxel (.vox) viewer: minimal parser for the RIFF-style VOX format
 // (SIZE / XYZI / RGBA chunks, multiple models), rendered as instanced cubes
@@ -184,7 +185,7 @@ const VoxPreview: React.FC<VoxPreviewProps> = ({ fileUuid, filename, shareToken,
                     {stats.truncated && <span className="vw-plate-warning"> · {t('preview.vox.clipped')}</span>}
                 </div>
             )}
-            <div ref={mountRef} style={{ width: '100%', height: '100%' }} />
+            <div ref={mountRef} className={styles.sceneMount} />
         </div>
     );
 };

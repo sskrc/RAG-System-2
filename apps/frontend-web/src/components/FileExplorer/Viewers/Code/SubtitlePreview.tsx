@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { AlertCircle, Captions } from 'lucide-react';
 import { formatMediaTime } from '../../../../utils/fileUtils';
 import StatusPane from '../../../common/StatusPane';
+import styles from './SubtitlePreview.module.css';
 
 interface SubtitlePreviewProps {
     value: string;
@@ -144,37 +145,37 @@ const SubtitlePreview: React.FC<SubtitlePreviewProps> = ({ value, filename }) =>
         // the reading column below centres itself with `margin: 0 auto`, which in
         // a flex container stops it stretching and leaves it hugging its text
         // instead of filling the 820px measure.
-        <div className="vw-ground vw-scroll" style={{ height: '100%', overflowY: 'auto' }}>
-            <div style={{ maxWidth: '820px', margin: '0 auto', padding: 'var(--space-7)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginBottom: 'var(--space-6)' }}>
+        <div className={`vw-ground vw-scroll ${styles.cuePane}`}>
+            <div className={styles.readingColumn}>
+                <div className={styles.header}>
                     <Captions size={18} />
-                    <span style={{ fontWeight: 'var(--weight-semibold)' }}>{t('preview.subtitle.title')}</span>
-                    <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>
+                    <span className={styles.title}>{t('preview.subtitle.title')}</span>
+                    <span className={styles.stats}>
                         {t('preview.subtitle.stats', {
                             count: cues.length,
                             duration: formatMediaTime(totalDuration),
                         })}
                     </span>
                 </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                <div className={styles.cueList}>
                     {cues.map((cue, index) => (
                         <div
                             key={index}
+                            className={styles.cueRow}
                             style={{
-                                display: 'flex', gap: 'var(--space-6)', padding: 'var(--space-4) var(--space-5)', borderRadius: 'var(--radius-2)',
                                 background: index % 2 === 0 ? 'var(--row-stripe)' : 'transparent',
                             }}
                         >
-                            <div style={{ flexShrink: 0, width: '110px', color: 'var(--accent-primary)', fontFamily: 'var(--font-mono)', fontSize: 'var(--text-2)', paddingTop: 'var(--space-1)' }}>
+                            <div className={styles.cueTime}>
                                 {cue.start != null ? formatMediaTime(cue.start) : '--'}
-                                {cue.end != null && <span style={{ color: 'var(--text-muted)' }}> → {formatMediaTime(cue.end)}</span>}
+                                {cue.end != null && <span className={styles.cueEnd}> → {formatMediaTime(cue.end)}</span>}
                             </div>
-                            <div style={{ whiteSpace: 'pre-wrap', fontSize: 'var(--text-3)', lineHeight: 'var(--leading-normal)' }}>
+                            <div className={styles.cueText}>
                                 {/* The amber this used to be was our own highlight, not the
                                     cue's: an ASS speaker name carries no color once the style
                                     override tags are stripped. So it becomes the app's second
                                     accent, which keeps it distinct from the timecode's. */}
-                                {cue.speaker && <span style={{ color: 'var(--accent-secondary)', fontWeight: 'var(--weight-semibold)', marginRight: 'var(--space-4)' }}>{cue.speaker}:</span>}
+                                {cue.speaker && <span className={styles.speaker}>{cue.speaker}:</span>}
                                 {cue.text}
                             </div>
                         </div>

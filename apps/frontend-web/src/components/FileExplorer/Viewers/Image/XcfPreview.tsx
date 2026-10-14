@@ -9,6 +9,7 @@ import LayeredImageShell from './LayeredImageShell';
 import { useFileUrls } from '../Common/ShareContext';
 import StatusPane from '../../../common/StatusPane';
 import { renderXcfLayers } from './xcfRender';
+import styles from './XcfPreview.module.css';
 
 // xcfreader decodes every string with TextDecoder('utf-8'). An XCF written by an
 // older GIMP on Windows can carry Shift-JIS strings, which that decoder mangles
@@ -214,22 +215,16 @@ export const XcfPreview: React.FC<XcfPreviewProps> = ({ fileUuid, filename, shar
 
     if (loading) return (
         <div className="status-pane status-pane--filled status-pane--stacked">
-            <div style={{ position: 'relative', width: '280px', height: '4px', background: 'var(--border-hairline)', borderRadius: 'var(--radius-1)', overflow: 'hidden' }}>
+            <div className={styles.progressTrack}>
                 <motion.div
                     initial={{ width: 0 }}
                     animate={{ width: `${loadProgress}%` }}
-                    style={{
-                        height: '100%',
-                        background: 'linear-gradient(90deg, var(--accent-primary), var(--accent-secondary))',
-                        // The glow was the dark theme's --accent-primary written out at 0.5;
-                        // --accent-border is that same halo strength in both themes.
-                        boxShadow: '0 0 10px var(--accent-border)'
-                    }}
+                    className={styles.progressFill}
                 />
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)' }}>
-                <RefreshCw size={18} className="animate-spin" style={{ color: 'var(--accent-primary)' }} />
-                <span style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)', letterSpacing: '0.05em' }}>
+            <div className={styles.loadingStatus}>
+                <RefreshCw size={18} className={`animate-spin ${styles.loadingIcon}`} />
+                <span className={styles.loadingLabel}>
                     {t('preview.loadingPreview')} ({loadProgress}%)
                 </span>
             </div>

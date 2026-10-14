@@ -21,6 +21,7 @@ import {
     LARGE_STRUCTURE, atomColors, boundsOf, buildCell, buildMolecule, displayRadius, pickAtom, visibleMask,
     type BuiltMolecule, type ColorScheme, type DrawStyle,
 } from './molecule/scene';
+import styles from './MoleculePreview.module.css';
 
 // Molecular structure viewer: PDB / PQR / mmCIF / CIF / MOL / SDF / MOL2 / GRO.
 // three.js with OrbitControls, so the mouse mapping matches the other 3D
@@ -443,11 +444,11 @@ const MoleculePreview: React.FC<MoleculePreviewProps> = ({ fileUuid, filename, s
                 </div>
             )}
 
-            <div style={{ flex: 1, display: 'flex', minHeight: 0, position: 'relative' }}>
+            <div className={styles.mainArea}>
                 {/* Atoms are painted in their element colours on a fixed ground,
                     so this is a media stage in every theme. */}
                 <div className="vw-stage">
-                    <div ref={hostRef} style={{ width: '100%', height: '100%', cursor: 'grab', overflow: 'hidden' }} />
+                    <div ref={hostRef} className={styles.canvasHost} />
 
                     {loading && <StatusPane tone="loading" overlay onMedia>{t('preview.molecule.parsing')}</StatusPane>}
                     {!loading && shownError && <StatusPane tone="error" overlay onMedia>{errorText(shownError)}</StatusPane>}
@@ -457,12 +458,12 @@ const MoleculePreview: React.FC<MoleculePreviewProps> = ({ fileUuid, filename, s
 
                     {pickedAtom && (
                         <div className="vw-plate vw-plate--block vw-plate--top-left">
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
+                            <div className={styles.pickHeader}>
                                 {/* The atom's own element colour. */}
                                 <span className="vw-swatch" style={{ background: elementColor(pickedAtom.el) }} />
                                 <strong>{pickedAtom.el}</strong>
                                 <span>{pickedAtom.name}</span>
-                                <span style={{ flex: 1 }} />
+                                <span className={styles.pickSpacer} />
                                 <button className="vw-media-btn" onClick={() => setPicked(-1)} title={t('preview.molecule.clearPick')}>
                                     <X size={12} />
                                 </button>
@@ -487,7 +488,7 @@ const MoleculePreview: React.FC<MoleculePreviewProps> = ({ fileUuid, filename, s
                     )}
 
                     {mol && !compact && !narrow && (
-                        <div className="vw-plate vw-plate--bottom-left vw-plate-dim" style={{ pointerEvents: 'none' }}>
+                        <div className={`vw-plate vw-plate--bottom-left vw-plate-dim ${styles.statsPlate}`}>
                             <span>{t('preview.molecule.atomsCount', { count: mol.atoms.length })}</span>
                             <span>{t('preview.molecule.bondsCount', { count: current?.bonds.length ?? 0 })}</span>
                             {file?.truncated && <span className="vw-plate-warning">{t('preview.molecule.truncated')}</span>}
@@ -497,7 +498,7 @@ const MoleculePreview: React.FC<MoleculePreviewProps> = ({ fileUuid, filename, s
                         <div className="vw-plate vw-plate--bottom-right vw-hint">{t('preview.molecule.orbitHint')}</div>
                     )}
                     {compact && mol && (
-                        <div className="vw-plate vw-plate--top-right" style={{ padding: 'var(--space-2)' }}>
+                        <div className={`vw-plate vw-plate--top-right ${styles.fitPlate}`}>
                             <button onClick={fitCurrent} title={t('preview.fitToScreen')} className="vw-media-btn">
                                 <RotateCcw size={13} />
                             </button>
@@ -511,20 +512,20 @@ const MoleculePreview: React.FC<MoleculePreviewProps> = ({ fileUuid, filename, s
                     <aside className={narrow ? 'vw-panel vw-panel--drawer vw-scroll' : 'vw-panel vw-scroll'}>
                         {file.entries.length > 1 && (
                             <>
-                                <div className="vw-section">{kindLabel}<span style={{ flex: 1 }} /><span>{entryIdx + 1} / {file.entries.length}</span></div>
-                                <div style={{ display: 'flex', gap: 'var(--space-2)', alignItems: 'center', padding: '0 var(--space-2)' }}>
+                                <div className="vw-section">{kindLabel}<span className={styles.sectionSpacer} /><span>{entryIdx + 1} / {file.entries.length}</span></div>
+                                <div className={styles.entryNav}>
                                     <button className="ui-tab-btn" onClick={() => selectEntry(entryIdx - 1)} disabled={entryIdx === 0} title={t('preview.molecule.prev')}>
                                         <ChevronLeft size={13} />
                                     </button>
                                     {file.entries.length <= SELECT_CAP ? (
-                                        <select value={entryIdx} onChange={e => selectEntry(+e.target.value)} className="vw-field" style={{ flex: 1, minWidth: 0, textAlign: 'left' }}>
+                                        <select value={entryIdx} onChange={e => selectEntry(+e.target.value)} className={`vw-field ${styles.entrySelect}`}>
                                             {file.entries.map((_, i) => <option key={i} value={i}>{i + 1}. {entryLabel(i)}</option>)}
                                         </select>
                                     ) : (
                                         <input
                                             type="number" min={1} max={file.entries.length} value={entryIdx + 1}
                                             onChange={e => selectEntry((Number.parseInt(e.target.value, 10) || 1) - 1)}
-                                            className="vw-field" style={{ flex: 1, minWidth: 0 }}
+                                            className={`vw-field ${styles.entryNumber}`}
                                         />
                                     )}
                                     <button className="ui-tab-btn" onClick={() => selectEntry(entryIdx + 1)} disabled={entryIdx >= file.entries.length - 1} title={t('preview.molecule.next')}>
@@ -536,7 +537,7 @@ const MoleculePreview: React.FC<MoleculePreviewProps> = ({ fileUuid, filename, s
                         )}
 
                         <div className="vw-section">{t('preview.molecule.info')}</div>
-                        <div className="vw-kv" style={{ padding: '0 var(--space-2)' }}>
+                        <div className={`vw-kv ${styles.infoList}`}>
                             {(mol?.title || file.title) && (
                                 <><span className="vw-kv-key">{t('preview.molecule.fTitle')}</span><span className="vw-kv-value">{mol?.title || file.title}</span></>
                             )}
@@ -548,7 +549,7 @@ const MoleculePreview: React.FC<MoleculePreviewProps> = ({ fileUuid, filename, s
                                     <span className="vw-kv-key">{t('preview.molecule.fBonds')}</span>
                                     <span className="vw-kv-value">
                                         {current!.bonds.length.toLocaleString()}
-                                        {current!.perceived && <span style={{ color: 'var(--text-muted)' }}> ({t('preview.molecule.bondsPerceived')})</span>}
+                                        {current!.perceived && <span className={styles.perceivedNote}> ({t('preview.molecule.bondsPerceived')})</span>}
                                     </span>
                                     {summary.residues > 0 && (
                                         <><span className="vw-kv-key">{t('preview.molecule.fResidues')}</span><span className="vw-kv-value">{summary.residues.toLocaleString()}</span></>
@@ -575,18 +576,18 @@ const MoleculePreview: React.FC<MoleculePreviewProps> = ({ fileUuid, filename, s
                                     </button>
                                 ))}
                                 {effScheme === 'element' && (
-                                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2) var(--space-4)', padding: 'var(--space-3) var(--space-3) 0' }}>
+                                    <div className={styles.elementLegend}>
                                         {formula.map(([el, n]) => (
-                                            <span key={el} style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+                                            <span key={el} className={styles.elementLegendItem}>
                                                 {/* CPK colour of the element, as the model is painted. */}
                                                 <span className="vw-swatch" style={{ background: elementColor(el) }} />
-                                                {el}<span style={{ color: 'var(--text-muted)' }}>{n}</span>
+                                                {el}<span className={styles.elementCount}>{n}</span>
                                             </span>
                                         ))}
                                     </div>
                                 )}
                                 {effScheme === 'residue' && RESIDUE_ORDER.filter(c => residueCounts.has(c)).map(c => (
-                                    <div key={c} className="vw-row" style={{ cursor: 'default' }}>
+                                    <div key={c} className={`vw-row ${styles.residueRow}`}>
                                         <span className="vw-swatch" style={{ background: RESIDUE_COLORS[c] }} />
                                         <span className="vw-row-name">{t(`preview.molecule.res_${c}`)}</span>
                                         <span className="vw-row-count">{residueCounts.get(c)}</span>
@@ -597,9 +598,9 @@ const MoleculePreview: React.FC<MoleculePreviewProps> = ({ fileUuid, filename, s
                                     const m = Math.max(Math.abs(range[0]), Math.abs(range[1]));
                                     const [lo, hi] = effScheme === 'bfactor' ? range : [-m, m];
                                     return (
-                                        <div style={{ padding: 'var(--space-3) var(--space-3) 0' }}>
-                                            <div style={{ height: '10px', borderRadius: 'var(--radius-1)', border: '1px solid var(--border-strong)', background: effScheme === 'bfactor' ? RAMP_CSS : CHARGE_CSS }} />
-                                            <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-muted)', fontSize: 'var(--text-1)', marginTop: 'var(--space-1)' }}>
+                                        <div className={styles.rampLegend}>
+                                            <div className={styles.rampBar} style={{ background: effScheme === 'bfactor' ? RAMP_CSS : CHARGE_CSS }} />
+                                            <div className={styles.rampLabels}>
                                                 <span>{fmt(lo, 2)}</span><span>{fmt(hi, 2)}</span>
                                             </div>
                                         </div>
@@ -611,40 +612,40 @@ const MoleculePreview: React.FC<MoleculePreviewProps> = ({ fileUuid, filename, s
                                 )}
                                 {summary.waters > 0 && (
                                     <label className="vw-row">
-                                        <input type="checkbox" checked={hideWater} onChange={e => setHideWater(e.target.checked)} style={{ accentColor: 'var(--accent-primary)' }} />
+                                        <input type="checkbox" checked={hideWater} onChange={e => setHideWater(e.target.checked)} className={styles.displayCheckbox} />
                                         <span className="vw-row-name">{t('preview.molecule.hideWater')}</span>
                                         <span className="vw-row-count">{summary.waters}</span>
                                     </label>
                                 )}
                                 {summary.hydrogens > 0 && (
                                     <label className="vw-row">
-                                        <input type="checkbox" checked={hideH} onChange={e => setHideH(e.target.checked)} style={{ accentColor: 'var(--accent-primary)' }} />
+                                        <input type="checkbox" checked={hideH} onChange={e => setHideH(e.target.checked)} className={styles.displayCheckbox} />
                                         <span className="vw-row-name">{t('preview.molecule.hideHydrogens')}</span>
                                         <span className="vw-row-count">{summary.hydrogens}</span>
                                     </label>
                                 )}
                                 {mol.cell && (
                                     <label className="vw-row">
-                                        <input type="checkbox" checked={showCell} onChange={e => setShowCell(e.target.checked)} style={{ accentColor: 'var(--accent-primary)' }} />
+                                        <input type="checkbox" checked={showCell} onChange={e => setShowCell(e.target.checked)} className={styles.displayCheckbox} />
                                         <span className="vw-row-name">{t(file.format === 'gro' ? 'preview.molecule.showBox' : 'preview.molecule.showCell')}</span>
                                     </label>
                                 )}
 
                                 {summary.chains.length > 1 && (
                                     <>
-                                        <div className="vw-section">{t('preview.molecule.chains')}<span style={{ flex: 1 }} /><span>{summary.chains.length}</span></div>
+                                        <div className="vw-section">{t('preview.molecule.chains')}<span className={styles.sectionSpacer} /><span>{summary.chains.length}</span></div>
                                         {summary.chains.slice(0, LIST_CAP).map((c, i) => (
                                             <button key={c.id || '\u0000'} className={`vw-row${hiddenChains.has(c.id) ? ' is-off' : ''}`} onClick={() => toggleChain(c.id)}>
                                                 {/* The chain's colour in the chain scheme. */}
                                                 <span className="vw-swatch" style={{ background: chainColor(i) }} />
-                                                <span className="vw-row-name">{c.id || t('preview.molecule.noChain')}{c.hetOnly && <span style={{ color: 'var(--text-muted)' }}> · {t('preview.molecule.hetOnly')}</span>}</span>
+                                                <span className="vw-row-name">{c.id || t('preview.molecule.noChain')}{c.hetOnly && <span className={styles.hetOnlyNote}> · {t('preview.molecule.hetOnly')}</span>}</span>
                                                 <span className="vw-row-count">{c.residues || c.atoms}</span>
                                             </button>
                                         ))}
                                         {summary.chains.length > LIST_CAP && (
                                             <div className="vw-note">{t('preview.molecule.moreRows', { count: summary.chains.length - LIST_CAP })}</div>
                                         )}
-                                        <div style={{ display: 'flex', gap: 'var(--space-3)', marginTop: 'var(--space-3)', padding: '0 var(--space-2)' }}>
+                                        <div className={styles.chainActions}>
                                             <button className="ui-tab-btn" onClick={() => setHiddenChains(new Set())}>{t('preview.molecule.showAll')}</button>
                                             <button className="ui-tab-btn" onClick={() => setHiddenChains(new Set(summary.chains.map(c => c.id)))}>{t('preview.molecule.hideAll')}</button>
                                         </div>
@@ -653,14 +654,14 @@ const MoleculePreview: React.FC<MoleculePreviewProps> = ({ fileUuid, filename, s
 
                                 {mol.props.length > 0 && (
                                     <>
-                                        <div className="vw-section">{t('preview.molecule.properties')}<span style={{ flex: 1 }} /><span>{mol.props.length}</span></div>
+                                        <div className="vw-section">{t('preview.molecule.properties')}<span className={styles.sectionSpacer} /><span>{mol.props.length}</span></div>
                                         {/* Stacked rather than `.vw-kv`: SDF names are long
                                             (PUBCHEM_MMFF94_PARTIAL_CHARGES) and values are
                                             multi-line, so two columns leave neither room. */}
                                         {mol.props.slice(0, LIST_CAP).map(([k, v], i) => (
-                                            <div key={`${k}-${i}`} style={{ padding: 'var(--space-1) var(--space-2) var(--space-2)', minWidth: 0 }}>
-                                                <div style={{ color: 'var(--text-muted)', fontSize: 'var(--text-1)', overflowWrap: 'anywhere' }}>{k}</div>
-                                                <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '12em', overflowY: 'auto' }}>
+                                            <div key={`${k}-${i}`} className={styles.propItem}>
+                                                <div className={styles.propName}>{k}</div>
+                                                <div className={styles.propValue}>
                                                     {v.length > 2000 ? `${v.slice(0, 2000)}…` : v}
                                                 </div>
                                             </div>

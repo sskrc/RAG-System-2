@@ -1,0 +1,19 @@
+.bitmapTransform {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  image-rendering: pixelated;
+}
+
+.bitmapCanvas {
+  display: block;
+  box-shadow: var(--shadow-ambient);
+}
+
+.zoomControls {
+  z-index: 10;
+}
+
+.imageInfo {
+  pointer-events: none;
+}

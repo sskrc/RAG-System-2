@@ -8,6 +8,7 @@ import { OPAQUE_BLOB_TYPE, rasterImageBlobType, svgDataUrl } from '../../../../u
 import TextEditor from '../Code/TextEditor';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
+import styles from './GzipPreview.module.css';
 
 // Viewer for single-file gzip payloads (.gz, .svgz): decompress in the
 // browser and hand the payload to the matching inline preview.
@@ -117,8 +118,8 @@ const GzipPreview: React.FC<GzipPreviewProps> = ({ fileUuid, filename, shareToke
             // judged against a constant. Height stays inline - the stage
             // carries no size of its own, and there is no `.vw-shell` above it
             // here to give it one.
-            <div className="vw-stage" style={{ height: '100%', padding: 'var(--space-6)' }}>
-                <img src={inner.url} alt={innerName} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
+            <div className={`vw-stage ${styles.imageStage}`}>
+                <img src={inner.url} alt={innerName} className={styles.innerImage} />
             </div>
         );
     }
@@ -141,14 +142,14 @@ const GzipPreview: React.FC<GzipPreviewProps> = ({ fileUuid, filename, shareToke
     return (
         <div className="status-pane status-pane--filled status-pane--stacked status-pane--padded">
             <FileArchive size={40} />
-            <div style={{ color: 'var(--text-primary)', fontWeight: 'var(--weight-semibold)' }}>{innerName}</div>
-            <div style={{ fontSize: 'var(--text-3)' }}>
+            <div className={styles.innerName}>{innerName}</div>
+            <div className={styles.binaryNote}>
                 {t('preview.gzip.binaryInner', { size: formatSize(inner.size) })}
             </div>
             <a
                 href={inner.url}
                 download={innerName}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-4)', color: 'var(--accent-primary)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)', textDecoration: 'none' }}
+                className={styles.downloadLink}
             >
                 <Download size={16} />
                 {t('preview.gzip.downloadDecompressed')}
