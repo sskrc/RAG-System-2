@@ -622,6 +622,7 @@
         },
         "tracker": {
             "decodeError": "モジュールのデコードに失敗しました ({{type}})",
+            "needsSecureContext": "トラッカーの形式を再生するには、HTTPS (または localhost) で接続してください。この接続 (HTTP) では、ブラウザが再生の部品 (AudioWorklet) を使わせません。",
             "moduleFile": "トラッカーモジュール",
             "position": "Order {{order}} / Pattern {{pattern}} / Row {{row}}",
             "songMessage": "ソングメッセージ"

@@ -11,6 +11,8 @@ dev は DEV_MODE で、Vite の開発サーバーがリポジトリをそのま�
 - そのため、dev で `.mod` などのトラッカーの形式を開くと、ビューアのエラー境界に落ちる。模擬の API の上で dev の開発サーバーに `chip.mod` を開かせて確かめた。
 - 本番のビルドでは起きない。同じ場面を本番のビルドで開くと、再生・一時停止・停止まで通った。
 - `/libs` のランタイムを `import()` で読むのはトラッカーだけである。MMD (`ammo.wasm.js`) と DjVu (`djvu.js`) は `<script>` で読むので、開発サーバーでも通る。
+- `?import` は、Vite の開発サーバーのクライアントが `import()` の URL に付ける (`injectQuery`)。`/` か `.` で始まる URL にだけ付け、オリジン付きの URL には付けない。
+- `?import` を避けても、dev ではトラッカーは鳴らない。libopenmpt は AudioWorklet で動き、ブラウザは AudioWorklet を安全なコンテキスト (HTTPS か localhost) でしか出さない。dev は平文 HTTP なので `audioContext.audioWorklet` が `undefined` で、`Cannot read properties of undefined (reading 'addModule')` で止まる。本番のビルドを 127.0.0.1 で開いたときに鳴ったのは、127.0.0.1 が安全なコンテキストだからである。AudioWorklet を使うのはトラッカーだけである。
 
 ## 2. 詳細の面がサムネイルの無い形式のサムネイルを取りに行く
 

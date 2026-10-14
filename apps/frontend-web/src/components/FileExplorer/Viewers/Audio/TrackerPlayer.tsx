@@ -72,10 +72,23 @@ const TrackerPlayer: React.FC<TrackerPlayerProps> = ({ fileUuid, filename, share
         setPlaying(false);
         setStarted(false);
 
+        // libopenmpt runs in an AudioWorklet, which the browser offers only in
+        // a secure context (HTTPS or localhost). Over plain HTTP there is
+        // nothing to play it with, so say so instead of failing on
+        // `audioWorklet` being undefined.
+        if (!window.isSecureContext || typeof AudioWorkletNode === 'undefined') {
+            setError(t('preview.tracker.needsSecureContext'));
+            setLoading(false);
+            return undefined;
+        }
+
         (async () => {
             try {
-                // Vendored runtime (public/libs/chiptune3); resolved at runtime, not bundled
-                const chiptuneModuleUrl = '/libs/chiptune3/chiptune3.js';
+                // Vendored runtime (public/libs/chiptune3); resolved at runtime, not bundled.
+                // With the origin on it: Vite's dev server appends `?import` to
+                // a dynamic import of a URL that starts with `/` and then
+                // refuses a file in public/ (dev-live-check-findings-2026-10-14.md).
+                const chiptuneModuleUrl = new URL('/libs/chiptune3/chiptune3.js', window.location.origin).href;
                 const [module, response] = await Promise.all([
                     import(/* @vite-ignore */ chiptuneModuleUrl),
                     apiFetch(buildContentUrl(fileUuid, shareToken)),

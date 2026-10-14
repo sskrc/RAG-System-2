@@ -622,6 +622,7 @@
         },
         "tracker": {
             "decodeError": "Failed to decode the module ({{type}})",
+            "needsSecureContext": "To play tracker modules, connect over HTTPS (or localhost). Over this HTTP connection the browser does not provide the audio component it needs (AudioWorklet).",
             "moduleFile": "Tracker module",
             "position": "Order {{order}} / Pattern {{pattern}} / Row {{row}}",
             "songMessage": "Song message"
