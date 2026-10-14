@@ -90,6 +90,7 @@
         "uploadFiles": "Upload Files",
         "uploadFolder": "Upload Folder",
         "listView": "List View",
+        "viewMode": "View",
         "gridView": "Grid View",
         "root": "Root",
         "noFiles": "No files in this directory.",

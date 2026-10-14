@@ -119,7 +119,6 @@
   gap: var(--space-2);
   padding: var(--space-2);
   border-radius: var(--radius-2);
-  cursor: pointer;
 }
 
 .viewModeButton {
@@ -127,7 +126,6 @@
   padding: var(--space-3);
   border-radius: var(--radius-1);
   cursor: pointer;
-  pointer-events: none;
 }
 
 .uploadFileInput {

@@ -315,18 +315,26 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                             className={`glass-input ${styles.searchInput}`}
                         />
                     </div>
-                    <div
-                        className={`glass ${styles.viewModeToggle}`}
-                        onClick={() => onViewModeChange(viewMode === 'list' ? 'grid' : 'list')}
-                    >
+                    {/* Each button picks its own view. The wrapper used to take
+                        the click and flip the view, so pressing the view that
+                        was already showing switched away from it. */}
+                    <div role="group" aria-label={t('explorer.viewMode')} className={`glass ${styles.viewModeToggle}`}>
                         <button
                             type="button"
+                            onClick={() => onViewModeChange('list')}
+                            aria-pressed={viewMode === 'list'}
+                            aria-label={t('explorer.listView')}
+                            title={t('explorer.listView')}
                             className={`${styles.viewModeButton} ${(viewMode === 'list') ? styles.viewModeButtonActive : styles.viewModeButtonIdle}`}
                         >
                             <List size={18} />
                         </button>
                         <button
                             type="button"
+                            onClick={() => onViewModeChange('grid')}
+                            aria-pressed={viewMode === 'grid'}
+                            aria-label={t('explorer.gridView')}
+                            title={t('explorer.gridView')}
                             className={`${styles.viewModeButton} ${(viewMode === 'grid') ? styles.viewModeButtonActive : styles.viewModeButtonIdle}`}
                         >
                             <LayoutGrid size={18} />

@@ -90,6 +90,7 @@
         "uploadFiles": "ファイルをアップロード",
         "uploadFolder": "フォルダをアップロード",
         "listView": "リスト表示",
+        "viewMode": "表示の切り替え",
         "gridView": "グリッド表示",
         "root": "ルート",
         "noFiles": "このフォルダにはファイルがありません。",
