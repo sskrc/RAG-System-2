@@ -26,8 +26,7 @@ AI エージェントとの作業記録。運用規約はリポジトリ直下�
 | [sqlite-writer-hold-leftovers-remaining-2026-10-13.md](research/open/sqlite-writer-hold-leftovers-remaining-2026-10-13.md) | 共有 writer を長く握る書き込みの残り: ディスクの待ち (顔のクラスタの照合は外へ出した。旧 4。VFS の回帰確認の手順は [元の文書](research/done/sqlite-writer-hold-leftovers-2026-10-13.md)) |
 | [frontend-structure-leftovers-remaining-2026-10-14.md](research/open/frontend-structure-leftovers-remaining-2026-10-14.md) | 巨大コンポーネントの残り (旧 28)。140 桁超の行 (旧 10・33) はインラインスタイルの移行で閉じた ([元の文書](research/done/frontend-structure-leftovers-2026-10-13.md)) |
 | [device-verification-pending-2026-10-13.md](research/open/device-verification-pending-2026-10-13.md) | 修正は入っているが、実機で見ていないもの |
-| [unnamed-icon-buttons-remaining-2026-10-14.md](research/open/unnamed-icon-buttons-remaining-2026-10-14.md) | 操作要素の残り: プレビューの器が後ろを操作の外に出していない、クリックだけで動く `div` の切り替え。名前の無いボタン 52 個は直した ([元の文書](research/done/unnamed-icon-buttons-2026-10-14.md)) |
-| [dev-live-check-findings-2026-10-14.md](research/open/dev-live-check-findings-2026-10-14.md) | dev の実画面で気づいたこと: dev の開発サーバーではトラッカーが開けない、詳細の面がサムネイルの無い形式のサムネイルを取りに行く |
+| [keyboard-unreachable-controls-2026-10-14.md](research/open/keyboard-unreachable-controls-2026-10-14.md) | キーボードで届かない操作要素: クリックだけで動く素の要素 61 個、幕を持つ引き出しがダイアログとして扱われていない。名前の無いボタンとダイアログは直した ([元の文書](research/done/unnamed-icon-buttons-remaining-2026-10-14.md)) |
 | [project-audit-2026-09-25.md](research/done/project-audit-2026-09-25.md) | プロジェクト全体の監査。未修正の 1 件 (PA-n)。直したものは本文から消す |
 
 ### plan/open

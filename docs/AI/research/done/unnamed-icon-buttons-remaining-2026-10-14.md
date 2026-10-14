@@ -1,6 +1,6 @@
 # 名前の無いアイコンボタン: 残り (2026-10-14)
 
-[unnamed-icon-buttons-2026-10-14.md](../done/unnamed-icon-buttons-2026-10-14.md) の調査の途中で見た、名前とは別の操作要素の問題。名前の無いボタンは全部直したので、元の文書は done へ移し、扱わなかったこの 2 つを分けた。
+[unnamed-icon-buttons-2026-10-14.md](unnamed-icon-buttons-2026-10-14.md) の調査の途中で見た、名前とは別の操作要素の問題。名前の無いボタンは全部直したので、元の文書は done へ移し、扱わなかったこの 2 つを分けた。
 
 ## 1. プレビューの器が、後ろの画面を操作の外に出していない
 
@@ -37,3 +37,12 @@ UtaFormatix のダイアログの節の切り替え (`UtaformatixModal.tsx` の 
   - エクスプローラ: 一覧の行と格子のカード (エクスプローラのキー操作で動く)、並べ替えの見出し、パンくず、移動先のフォルダの木
   - ビューア: 層・トラック・信号・チャンネルの一覧の行と切り替え (ECAD・Gerber・IC レイアウト・EDF・VCD・Vensim・MIDI・VOCALOID・PSD の層・Unity・UI の木・plist・HAR・アーカイブ・メール・pcap・プレイリスト)、漫画のページの領域、テキストエディタの折りたたみ
   - ほか: ダッシュボードの容量の図、ジョブの一覧の開閉、Markdown の図の拡大、使われていない `SidebarPreview`
+
+## 済んだこと
+
+2026-10-14 に、1・2 とダイアログ全体を直した。計画は [dev-check-followups-2026-10-14.md](../../plan/done/dev-check-followups-2026-10-14.md)、記録は [prs/dev-check-followups-2026-10-14.md](../../prs/dev-check-followups-2026-10-14.md)。
+
+- 1 とダイアログ全体: 共有のフック `useModalLayer` で、モーダルのダイアログが開いている間は後ろを `inert` にし、焦点を出し入れする。役割と名前の無かったダイアログには付けた。
+- 2: 節の切り替えは `role="switch"` の button、出力形式のカードは `aria-pressed` の button にした。
+
+扱わなかったもの (残りのクリックだけで動く要素 61 個と、スマホ幅の引き出し) は [keyboard-unreachable-controls-2026-10-14.md](../open/keyboard-unreachable-controls-2026-10-14.md) に分けた。

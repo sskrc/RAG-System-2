@@ -2,7 +2,7 @@
 
 調査: [unnamed-icon-buttons-2026-10-14.md](../research/done/unnamed-icon-buttons-2026-10-14.md)。
 方針: [unnamed-icon-buttons-2026-10-14.md](../plan/done/unnamed-icon-buttons-2026-10-14.md)。
-残り (名前と別の操作要素の問題): [unnamed-icon-buttons-remaining-2026-10-14.md](../research/open/unnamed-icon-buttons-remaining-2026-10-14.md)。
+残り (名前と別の操作要素の問題): [unnamed-icon-buttons-remaining-2026-10-14.md](../research/done/unnamed-icon-buttons-remaining-2026-10-14.md)。
 
 ## 何が変わったか
 

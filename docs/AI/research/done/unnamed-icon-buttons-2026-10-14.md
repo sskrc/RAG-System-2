@@ -45,7 +45,7 @@ CSS Modules への移行を dev の実画面で確かめたとき、エクスプ
 ## そのほか
 
 - XBM のプレビューの背景の切り替えボタンは、名前が英語のまま (`'Use checker background'`・`'Use white background'`) で、翻訳を通っていない。
-- 名前と別の、操作要素の問題を 2 つ見た。[unnamed-icon-buttons-remaining-2026-10-14.md](../open/unnamed-icon-buttons-remaining-2026-10-14.md) に分けた。
+- 名前と別の、操作要素の問題を 2 つ見た。[unnamed-icon-buttons-remaining-2026-10-14.md](unnamed-icon-buttons-remaining-2026-10-14.md) に分けた。
 
 ## 済んだこと
 

@@ -1,12 +1,14 @@
 # dev の確認で見つけた 4 つを直す (2026-10-14)
 
 調査:
-- [dev-live-check-findings-2026-10-14.md](../../research/open/dev-live-check-findings-2026-10-14.md) (1・2)
-- [unnamed-icon-buttons-remaining-2026-10-14.md](../../research/open/unnamed-icon-buttons-remaining-2026-10-14.md) (3〜6、追加の調査を含む)
+- [dev-live-check-findings-2026-10-14.md](../../research/done/dev-live-check-findings-2026-10-14.md) (1・2)
+- [unnamed-icon-buttons-remaining-2026-10-14.md](../../research/done/unnamed-icon-buttons-remaining-2026-10-14.md) (3〜6、追加の調査を含む)
+
+記録: [prs/dev-check-followups-2026-10-14.md](../../prs/dev-check-followups-2026-10-14.md)。扱わなかったもの: [keyboard-unreachable-controls-2026-10-14.md](../../research/open/keyboard-unreachable-controls-2026-10-14.md)。
 
 ## 方針
 
-- **トラッカー**: ランタイムの URL をオリジン付きの絶対 URL にする。Vite の開発サーバーは、`/` か `.` で始まる `import()` の URL にだけ `?import` を付けて public のファイルを拒む。オリジン付きなら付けず、本番のビルドの動きも変わらない。
+- **トラッカー**: ランタイムの URL をオリジン付きの絶対 URL にする。Vite の開発サーバーは、`/` か `.` で始まる `import()` の URL にだけ `?import` を付けて public のファイルを拒む。オリジン付きなら付けず、本番のビルドの動きも変わらない。それでも平文 HTTP では AudioWorklet が無いので、そのときは HTTPS で接続するよう案内する。
 - **サムネイル**: サーバーがサムネイルを作る拡張子 (`common/media_types.rs` の `is_thumbnail_supported_extension`、7 つの表の和) を `fileExtensions.ts` に写し、サムネイルの部品は表に無い形式とフォルダを取りに行かない。写しが Rust の表とずれないことはテストが Rust のソースを読んで確かめる。画面の側に表を持つのは、一覧の描画を待たせないためと、共有ページでも同じに効くためである。
 - **ダイアログ**: 共有のフック `useModalLayer` を作り、モーダルのダイアログは全部これを使う。
   - 開いている間、後ろの画面を `inert` にする。`inert` にするのは、アプリ本体 (`#root`) と、下に重なっているダイアログだけ。portal でなくアプリの中に描くダイアログは、祖先をたどって兄弟を `inert` にする。body の子を全部ではないのは、ダイアログの中の部品が body に描くもの (メニューなど) を巻き込まないためである。
@@ -26,4 +28,4 @@
 | 3 | `useModalLayer` を作り、プレビューの器を `role="dialog"`・`aria-modal`・名前付きにする | ✅ |
 | 4 | ほかのモーダルのダイアログ全部に `useModalLayer` と名前 (`role` の無いものは足す) | ✅ |
 | 5 | UtaFormatix の節の切り替えと出力形式のカードを button に | ✅ |
-| 6 | 番人のテスト (ダイアログ) | |
+| 6 | 番人のテスト `src/__tests__/modalDialogs.test.ts` (ダイアログ) | ✅ |

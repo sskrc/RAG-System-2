@@ -21,3 +21,10 @@ dev は DEV_MODE で、Vite の開発サーバーがリポジトリをそのま�
 - dev の実画面で、詳細の面にフォルダ (`5.5Test`) と MIDI (`candy_candy.mid`) を出すと、サーバーが 415 (Unsupported Media Type) を返した。ブラウザは失敗した要求を console に `Failed to load resource` と記録する。
 - 画面にはアイコンが出るので、見た目は正しい。console に毎回エラーが残ることと、無駄な要求が 1 回出ることだけが問題である。
 - 部品のコメントは、本 (サーバーにサムネイルの無い形式) を選んだときもこの筋を通ると書いている。サムネイルの有無を画面の側で知る手段 (一覧の項目の欄や、形式の表) は無い。
+
+## 済んだこと
+
+2026-10-14 に 2 つとも直した。計画は [dev-check-followups-2026-10-14.md](../../plan/done/dev-check-followups-2026-10-14.md)、記録は [prs/dev-check-followups-2026-10-14.md](../../prs/dev-check-followups-2026-10-14.md)。
+
+- 1: ランタイムをオリジン付きの URL で読む。平文 HTTP (AudioWorklet が無い) では、英語の例外の代わりに HTTPS で接続するよう案内する。dev で鳴らすことはできない。
+- 2: サーバーの判定を `fileExtensions.ts` に写し、サムネイルの部品は表に無い形式とフォルダを要求しない。写しはテストが Rust のソースと突き合わせる。
