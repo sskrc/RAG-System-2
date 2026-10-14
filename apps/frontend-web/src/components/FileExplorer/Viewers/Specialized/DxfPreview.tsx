@@ -429,13 +429,19 @@ const DxfPreview: React.FC<DxfPreviewProps> = ({ fileUuid, filename, shareToken,
             {!compact && (
                 <div className={`vw-plate vw-plate--bottom-right ${styles.zoomControls}`}>
                     <button
+                        type="button"
                         onClick={() => { const c = canvasRef.current; if (c) { const r = c.getBoundingClientRect(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, 1.3); } }}
+                        aria-label={t('preview.zoomIn')}
+                        title={t('preview.zoomIn')}
                         className={`vw-media-btn ${styles.zoomButton}`}
                     >
                         <Plus size={16} />
                     </button>
                     <button
+                        type="button"
                         onClick={() => { const c = canvasRef.current; if (c) { const r = c.getBoundingClientRect(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, 1 / 1.3); } }}
+                        aria-label={t('preview.zoomOut')}
+                        title={t('preview.zoomOut')}
                         className={`vw-media-btn ${styles.zoomButton}`}
                     >
                         <Minus size={16} />

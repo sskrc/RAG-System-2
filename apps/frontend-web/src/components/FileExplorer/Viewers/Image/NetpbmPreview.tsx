@@ -259,9 +259,9 @@ export const NetpbmPreview: React.FC<NetpbmPreviewProps> = ({ fileUuid, shareTok
             </div>
 
             <div className={`vw-plate vw-plate--bottom ${styles.zoomControls}`}>
-                <button onClick={() => setZoom(z => Math.min(z * 1.2, 100))} className="vw-media-btn"><ZoomIn size={18} /></button>
-                <button onClick={() => setZoom(z => Math.max(z / 1.2, 0.1))} className="vw-media-btn"><ZoomOut size={18} /></button>
-                <button onClick={() => {
+                <button type="button" onClick={() => setZoom(z => Math.min(z * 1.2, 100))} aria-label={t('preview.zoomIn')} title={t('preview.zoomIn')} className="vw-media-btn"><ZoomIn size={18} /></button>
+                <button type="button" onClick={() => setZoom(z => Math.max(z / 1.2, 0.1))} aria-label={t('preview.zoomOut')} title={t('preview.zoomOut')} className="vw-media-btn"><ZoomOut size={18} /></button>
+                <button type="button" onClick={() => {
                     if (containerRef.current) {
                         const cw = containerRef.current.clientWidth;
                         const ch = containerRef.current.clientHeight;
@@ -269,8 +269,8 @@ export const NetpbmPreview: React.FC<NetpbmPreviewProps> = ({ fileUuid, shareTok
                         setZoom(scale > 0 ? scale : 1);
                         setOffset({ x: 0, y: 0 });
                     }
-                }} className="vw-media-btn"><Maximize size={18} /></button>
-                <button onClick={() => { setZoom(1); setOffset({ x: 0, y: 0 }); }} className="vw-media-btn"><RotateCcw size={18} /></button>
+                }} aria-label={t('preview.fitToScreen')} title={t('preview.fitToScreen')} className="vw-media-btn"><Maximize size={18} /></button>
+                <button type="button" onClick={() => { setZoom(1); setOffset({ x: 0, y: 0 }); }} aria-label={t('preview.specialized.resetView')} title={t('preview.specialized.resetView')} className="vw-media-btn"><RotateCcw size={18} /></button>
             </div>
 
             <div className={`vw-plate vw-plate--top-right ${styles.imageInfo}`}>

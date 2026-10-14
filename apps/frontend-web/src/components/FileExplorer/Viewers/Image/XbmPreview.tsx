@@ -198,23 +198,26 @@ export const XbmPreview: React.FC<XbmPreviewProps> = ({ fileUuid, shareToken }) 
                 </div>
 
                 <div className={`vw-plate vw-plate--bottom ${styles.controls}`}>
-                    <button onClick={() => handleZoomAction(1.2)} className="vw-media-btn"><ZoomIn size={18} /></button>
-                    <button onClick={() => handleZoomAction(1 / 1.2)} className="vw-media-btn"><ZoomOut size={18} /></button>
+                    <button type="button" onClick={() => handleZoomAction(1.2)} aria-label={t('preview.zoomIn')} title={t('preview.zoomIn')} className="vw-media-btn"><ZoomIn size={18} /></button>
+                    <button type="button" onClick={() => handleZoomAction(1 / 1.2)} aria-label={t('preview.zoomOut')} title={t('preview.zoomOut')} className="vw-media-btn"><ZoomOut size={18} /></button>
                     <button
+                        type="button"
                         onClick={() => setWhiteBg(v => !v)}
+                        aria-pressed={whiteBg}
+                        aria-label={t('preview.whiteBackground')}
+                        title={t('preview.whiteBackground')}
                         className={`vw-media-btn${whiteBg ? ' is-active' : ''} ${styles.backgroundToggle}`}
-                        title={whiteBg ? 'Use checker background' : 'Use white background'}
                     >
                         BG
                     </button>
-                    <button onClick={() => {
+                    <button type="button" onClick={() => {
                         if (containerRef.current) {
                             const cw = containerRef.current.clientWidth;
                             const ch = containerRef.current.clientHeight;
                             const scale = computeAutoZoom(cw, ch, dimensions.width, dimensions.height);
                             setViewState({ zoom: scale, pan: { x: 0, y: 0 } });
                         }
-                    }} className="vw-media-btn"><Maximize2 size={18} /></button>
+                    }} aria-label={t('preview.fitToScreen')} title={t('preview.fitToScreen')} className="vw-media-btn"><Maximize2 size={18} /></button>
                     <span
                         className={`vw-plate-dim ${styles.dimensions}`}
                     >

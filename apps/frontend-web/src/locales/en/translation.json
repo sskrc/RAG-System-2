@@ -412,6 +412,7 @@
         "daw": "DAW",
         "discardChangesConfirm": "Discard unsaved changes?",
         "fitToScreen": "Fit to screen",
+        "whiteBackground": "White background",
         "gerberLoadError": "Failed to load Gerber layers.",
         "gerberNoLayers": "No Gerber layers found.",
         "gerberNoMetadata": "No Gerber metadata available.",

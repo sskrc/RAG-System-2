@@ -412,6 +412,7 @@
         "daw": "DAW",
         "discardChangesConfirm": "未保存の変更を破棄しますか？",
         "fitToScreen": "画面に合わせる",
+        "whiteBackground": "白い背景",
         "gerberLoadError": "ガーバーレイヤーの読み込みに失敗しました。",
         "gerberNoLayers": "ガーバーレイヤーが見つかりません。",
         "gerberNoMetadata": "ガーバーのメタデータがありません。",

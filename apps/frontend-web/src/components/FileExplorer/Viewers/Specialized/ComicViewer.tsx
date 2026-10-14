@@ -268,7 +268,13 @@ const ComicViewer: React.FC<ComicViewerProps> = ({ fileUuid, filename, shareToke
                         </div>
                         {!compact && pages.length > 1 && (
                             <div className={`vw-plate vw-plate--bottom ${styles.pageControls}`}>
-                                <button onClick={rightToLeft ? goForward : goBack} className="vw-media-btn">
+                                <button
+                                    type="button"
+                                    onClick={rightToLeft ? goForward : goBack}
+                                    aria-label={rightToLeft ? t('preview.comic.nextPage') : t('preview.comic.prevPage')}
+                                    title={rightToLeft ? t('preview.comic.nextPage') : t('preview.comic.prevPage')}
+                                    className="vw-media-btn"
+                                >
                                     <ChevronLeft size={18} />
                                 </button>
                                 {/* On a plate over the page, so the filled half of the
@@ -284,7 +290,13 @@ const ComicViewer: React.FC<ComicViewerProps> = ({ fileUuid, filename, shareToke
                                     onChange={e => setPageIndex(clampIndex(Number(e.target.value)))}
                                     className={`${styles.pageSlider} ${rightToLeft ? styles.pageSliderRightToLeft : styles.pageSliderLeftToRight}`}
                                 />
-                                <button onClick={rightToLeft ? goBack : goForward} className="vw-media-btn">
+                                <button
+                                    type="button"
+                                    onClick={rightToLeft ? goBack : goForward}
+                                    aria-label={rightToLeft ? t('preview.comic.prevPage') : t('preview.comic.nextPage')}
+                                    title={rightToLeft ? t('preview.comic.prevPage') : t('preview.comic.nextPage')}
+                                    className="vw-media-btn"
+                                >
                                     <ChevronRight size={18} />
                                 </button>
                             </div>

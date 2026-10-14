@@ -480,6 +480,8 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
                                             target="_blank"
                                             rel="noreferrer noopener"
                                             onClick={e => e.stopPropagation()}
+                                            aria-label={t('preview.openInNewTab')}
+                                            title={t('preview.openInNewTab')}
                                             className={styles.externalLink}
                                         >
                                             <ExternalLink size={14} />
