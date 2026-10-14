@@ -40,7 +40,10 @@ const MpegtsPlayer: React.FC<MpegtsPlayerProps> = ({ fileUuid, filename, shareTo
                 const instance = mpegts.createPlayer({
                     type,
                     isLive: false,
-                    url: buildContentUrl(fileUuid, shareToken),
+                    // Absolute on purpose: with enableWorker the loader runs in a blob:
+                    // worker, where a root-relative `/api/fs/files/…` has no base and
+                    // every load failed with "Failed to parse URL".
+                    url: new URL(buildContentUrl(fileUuid, shareToken), window.location.href).href,
                 }, {
                     lazyLoad: true,
                     enableWorker: true,
