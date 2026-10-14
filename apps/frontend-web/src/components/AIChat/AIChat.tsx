@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { api, apiClient, apiFetch, isAbortLike, isApiError } from '../../lib/api';
 import { useTranslation } from 'react-i18next';
-import { ArrowUp, Square, Bot, User, Sparkles, Loader2, Menu, Code2, ChevronDown, ChevronUp, Info, Plus, Check, Copy, Pencil, ShieldCheck, ShieldAlert, MessageSquarePlus } from 'lucide-react';
+import { ArrowUp, Square, Bot, User, Sparkles, Loader2, Code2, ChevronDown, ChevronUp, Info, Plus, Check, Copy, Pencil, ShieldCheck, ShieldAlert, MessageSquarePlus } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useIsCompact } from '../../hooks/useIsCompact';
 import OverlayScrollbar from '../common/OverlayScrollbar';
@@ -97,6 +97,7 @@ import { conversionJobIdsIn, useConversionJobRows } from './useConversionJobRows
 import type { ChatTurn, ViewStamp } from './turnController';
 import { dropRowScopedKeys, type OperationFollowUp } from './operationFollowUp';
 import styles from './AIChat.module.css';
+import DrawerMenuButton from '../common/DrawerMenuButton';
 
 /**
  * How long a message waits for the server to finish with a turn this screen
@@ -2275,12 +2276,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         >
             <header className="chat-header">
                 {onMenuClick && (
-                    <button
-                        onClick={onMenuClick}
-                        className="mobile-only-flex glass ui-drawer-button"
-                    >
-                        <Menu size={20} />
-                    </button>
+                    <DrawerMenuButton onClick={onMenuClick} />
                 )}
                 <div className="chat-header-heading">
                     {/* Below COMPACT this replaces the page name: the title of

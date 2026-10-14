@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useEffectEvent, useMemo, useRef, useStat
 import { api, apiClient, isApiError } from '../../lib/api';
 import { useTranslation } from 'react-i18next';
 
-import { CalendarDays, Check, FolderOpen, Image as ImageIcon, GitMerge, Layers, Loader2, MapPin, Menu, Play, RefreshCw, Search, Trash2, Users } from 'lucide-react';
+import { CalendarDays, Check, FolderOpen, Image as ImageIcon, GitMerge, Layers, Loader2, MapPin, Play, RefreshCw, Search, Trash2, Users } from 'lucide-react';
 import FullPreviewOverlay from '../FileExplorer/FullPreviewOverlay';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useIsCompact } from '../../hooks/useIsCompact';
@@ -55,6 +55,7 @@ import { visiblePhotoPersonName } from './photoTypes';
 import { BREAKPOINT } from '../../theme/breakpoints';
 import { isImeComposing } from '../../utils/ime';
 import styles from './PhotoExplorer.module.css';
+import DrawerMenuButton from '../common/DrawerMenuButton';
 
 type PhotoTab = 'timeline' | 'albums' | 'people' | 'search' | 'similar' | 'places';
 const PHOTO_TABS: readonly PhotoTab[] = ['timeline', 'albums', 'people', 'search', 'similar', 'places'];
@@ -1297,9 +1298,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
           way back to the nav with it. */}
       <div className="photo-tab-bar">
         {onMenuClick && (
-          <button onClick={onMenuClick} className="mobile-only-flex glass ui-drawer-button">
-            <Menu size={20} />
-          </button>
+          <DrawerMenuButton onClick={onMenuClick} />
         )}
         <div
           className="photo-tabs"

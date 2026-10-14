@@ -1,6 +1,6 @@
 import React, { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { api, apiClient, isApiError } from '../../lib/api';
-import { AlertCircle, ArrowLeft, Check, CheckCircle, Copy, FileType, FolderTree, HardDrive, Image as ImageIcon, Keyboard, Languages, Link2, Loader2, Menu, Monitor, Moon, Palette, Save, SlidersHorizontal, RefreshCw, Sun, Wifi, X } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Check, CheckCircle, Copy, FileType, FolderTree, HardDrive, Image as ImageIcon, Keyboard, Languages, Link2, Loader2, Monitor, Moon, Palette, Save, SlidersHorizontal, RefreshCw, Sun, Wifi, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useUser } from '../UserContext';
 import { useIsMobile } from '../../hooks/useIsMobile';
@@ -37,6 +37,7 @@ const themeLabel = (option: ThemePreference): string =>
 import { getRuntimeConfig, saveRuntimeConfig, validateUnifiedConfig } from '../../services/configService';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import styles from './Settings.module.css';
+import DrawerMenuButton from '../common/DrawerMenuButton';
 
 interface SettingsProps {
   onConfigChange?: () => void | Promise<void>;
@@ -387,9 +388,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
       <div className="settings-header">
         <div className={styles.headerNav}>
           {onMenuClick && (
-            <button onClick={onMenuClick} className="mobile-only-flex glass ui-drawer-button">
-              <Menu size={20} />
-            </button>
+            <DrawerMenuButton onClick={onMenuClick} />
           )}
           {onNavigate && !isMobile && (
             <button onClick={() => onNavigate('explorer')} className={`glass ${styles.backButton}`}>

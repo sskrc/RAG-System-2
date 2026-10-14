@@ -1,8 +1,9 @@
 import React from 'react';
-import { Menu, ArrowLeft, FolderPlus, UploadCloud, Search, List, LayoutGrid, Plus, FileText } from 'lucide-react';
+import { ArrowLeft, FolderPlus, UploadCloud, Search, List, LayoutGrid, Plus, FileText } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import Breadcrumbs from './Breadcrumbs';
 import styles from './ExplorerToolbar.module.css';
+import DrawerMenuButton from '../../common/DrawerMenuButton';
 
 interface ExplorerToolbarProps {
     onMenuClick?: () => void;
@@ -93,13 +94,7 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
         <header className="explorer-header">
             <div className="explorer-toolbar-left">
                 {onMenuClick && (
-                    <button
-                        type="button"
-                        onClick={onMenuClick}
-                        className={`mobile-only-flex glass ui-drawer-button ${styles.menuButton}`}
-                    >
-                        <Menu size={20} />
-                    </button>
+                    <DrawerMenuButton onClick={onMenuClick} className={styles.menuButton} />
                 )}
                 <button
                     type="button"

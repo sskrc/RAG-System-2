@@ -1,11 +1,12 @@
 import React, { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, apiClient } from '../../lib/api';
-import { RefreshCw, Clock, User, Menu } from 'lucide-react';
+import { RefreshCw, Clock, User } from 'lucide-react';
 import { motion } from 'framer-motion';
 import OverlayScrollbar from '../common/OverlayScrollbar';
 import { useReconnectingEventSource } from '../../hooks/useReconnectingEventSource';
 import styles from './LogViewer.module.css';
+import DrawerMenuButton from '../common/DrawerMenuButton';
 
 interface AuditEntry {
     id: number;
@@ -155,12 +156,7 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
             <header className="ui-toolbar">
                 <div className="ui-toolbar-group">
                     {onMenuClick && (
-                        <button
-                            onClick={onMenuClick}
-                            className="mobile-only-flex glass ui-drawer-button"
-                        >
-                            <Menu size={20} />
-                        </button>
+                        <DrawerMenuButton onClick={onMenuClick} />
                     )}
                     <div>
                         <h2 className={styles.pageTitle}>{t('logs.title')}</h2>

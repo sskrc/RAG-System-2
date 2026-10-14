@@ -13,7 +13,6 @@ import {
     Shield,
     Server,
     Database,
-    Menu,
     Trash2,
     Zap
 } from 'lucide-react';
@@ -174,6 +173,7 @@ const getServicePalette = (state: ServiceState) => {
 
 import StorageTreemap from './StorageTreemap';
 import OverlayScrollbar from '../common/OverlayScrollbar';
+import DrawerMenuButton from '../common/DrawerMenuButton';
 import styles from './Dashboard.module.css';
 
 interface PublishedPage {
@@ -977,12 +977,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                 <div className="flex justify-between items-center">
                     <div className={`flex items-center ${styles.titleGroup}`}>
                         {onMenuClick && (
-                            <button
-                                onClick={onMenuClick}
-                                className="mobile-only-flex glass ui-drawer-button"
-                            >
-                                <Menu size={20} />
-                            </button>
+                            <DrawerMenuButton onClick={onMenuClick} />
                         )}
                         <div>
                             <h2 className={styles.pageTitle}>{t('dashboard.title')}</h2>
