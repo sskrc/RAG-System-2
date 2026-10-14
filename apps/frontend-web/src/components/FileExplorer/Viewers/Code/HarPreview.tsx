@@ -171,8 +171,8 @@ const HarPreview: React.FC<HarPreviewProps> = ({ fileUuid, filename, shareToken 
                             const width = timeline ? Math.max(0.5, (Math.max(0, entry.time || 0) / timeline.span) * 100) : 0;
                             return (
                                 <React.Fragment key={index}>
-                                    // pointer-only: the whole row opens the entry; the path is
-                                    // its button, and that click is this one.
+                                    {/* pointer-only: the whole row opens the entry; the path is
+                                        its button, and that click is this one. */}
                                     <tr
                                         onClick={() => setExpandedIndex(expanded ? null : index)}
                                         className={`ui-state-row${expanded ? ' is-inert' : ''} ${styles.entryRow} ${expanded ? styles.entryRowExpanded : styles.entryRowCollapsed}`}

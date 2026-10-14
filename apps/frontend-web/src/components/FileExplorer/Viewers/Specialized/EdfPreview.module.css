@@ -80,13 +80,11 @@
   --kv-key: 128px;
 }
 
-/* A channel's switch and its gain buttons (EdfPreview.tsx). */
-.channelRow {
+/* A channel's switch: swatch, name and rate, laid out as the row around it (EdfPreview.tsx). */
+.channelToggle {
   display: flex;
   align-items: center;
-  gap: var(--space-1);
-}
-
-.channelToggle {
+  gap: var(--space-3);
   flex: 1 1 auto;
+  min-width: 0;
 }

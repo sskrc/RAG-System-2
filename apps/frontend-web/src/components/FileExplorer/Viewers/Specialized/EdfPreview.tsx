@@ -432,11 +432,12 @@ const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken,
                                         const g = chanGain.get(sig.index) ?? 0;
                                         return (
                                             // The channel's switch and its two gain buttons side by
-                                            // side: buttons cannot nest, so the row is their frame.
-                                            <div key={sig.index} className={styles.channelRow}>
+                                            // side: buttons cannot nest, so the row is their frame and
+                                            // keeps the row's look; the switch inside is a plain button.
+                                            <div key={sig.index} className={`vw-row${on ? '' : ' is-off'}`}>
                                                 <button
                                                     type="button"
-                                                    className={`vw-row${on ? '' : ' is-off'} ${styles.channelToggle}`}
+                                                    className={`ui-plain-button ${styles.channelToggle}`}
                                                     onClick={() => toggleChan(sig.index)}
                                                     aria-pressed={on}
                                                     title={t('preview.edf.toggleChannel')}

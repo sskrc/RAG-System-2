@@ -827,6 +827,17 @@ input[type='range']:focus-visible::-moz-range-thumb {
   outline-offset: 2px;
 }
 
+/**
+ * A dialog's own container takes focus only so that focus is inside the
+ * dialog when it opens (useModalLayer gives it `tabindex="-1"`). It is not a
+ * control, and the rule above already leaves it alone; this takes away the
+ * browser's own ring too, which after a key press framed the whole screen
+ * around the preview.
+ */
+:where([role='dialog'], [role='alertdialog'])[tabindex='-1']:focus {
+  outline: none;
+}
+
 .glass {
   background: var(--surface-color);
   backdrop-filter: var(--glass-blur);
