@@ -44,6 +44,7 @@ import type { MidiHandoff } from './Viewers/Registry';
 import { useEventCallback } from '../../hooks/useEventCallback';
 import { BREAKPOINT } from '../../theme/breakpoints';
 import styles from './FileExplorer.module.css';
+import { fileOptionId } from './Components/fileOptionId';
 
 const UtaformatixModal = React.lazy(() => import('./Modals/UtaformatixModal'));
 const AclEditor = React.lazy(() => import('./Modals/AclEditor'));
@@ -408,6 +409,9 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
     const pendingRevealSelectionIdRef = React.useRef<number | null>(null);
     const pendingUploadRevealIdsRef = React.useRef<number[] | null>(null);
     const [keyboardFocusFileId, setKeyboardFocusFileId] = useState<number | null>(null);
+    // The rows' ids, so the key-handling container can name the one under
+    // the keyboard cursor for assistive technology (aria-activedescendant).
+    const fileOptionPrefix = React.useId();
     const [midiHandoff, setMidiHandoff] = useState<MidiHandoff>({ tick: 0, isPlaying: false });
     const [forceEmulatorActive, setForceEmulatorActive] = useState(false);
     const [mobileInfoOpen, setMobileInfoOpen] = useState(false);
@@ -2391,6 +2395,9 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                     <div
                         ref={fileNavigatorRef}
                         tabIndex={0}
+                        role="group"
+                        aria-label={t('explorer.fileList')}
+                        aria-activedescendant={keyboardFocusFileId != null ? fileOptionId(fileOptionPrefix, keyboardFocusFileId) : undefined}
                         onMouseDownCapture={handleFileNavigatorMouseDownCapture}
                         onKeyDown={handleFileNavigatorKeyDown}
                         className={styles.fileNavigator}
@@ -2400,6 +2407,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                                 files={sortedFiles}
                                 selectedFiles={selectedFiles}
                                 focusedFileId={keyboardFocusFileId}
+                                optionIdPrefix={fileOptionPrefix}
                                 sortConfig={sortConfig}
                                 onSort={stableSort}
                                 onFileClick={stableFileClick}
@@ -2430,6 +2438,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                                 files={sortedFiles}
                                 selectedFiles={selectedFiles}
                                 focusedFileId={keyboardFocusFileId}
+                                optionIdPrefix={fileOptionPrefix}
                                 loading={loading}
                                 onFileClick={stableFileClick}
                                 onFileDoubleClick={stableFileDoubleClick}

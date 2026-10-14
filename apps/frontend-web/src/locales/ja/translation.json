@@ -73,6 +73,7 @@
     },
     "explorer": {
         "title": "ファイルエクスプローラー",
+        "fileList": "ファイルの一覧",
         "sort": {
             "label": "並べ替え",
             "name": "名前",

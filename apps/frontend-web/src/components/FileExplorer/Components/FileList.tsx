@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useId } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Folder, Check, X, ChevronUp, ChevronDown, Play, HardDrive, FileText, Trash2 } from 'lucide-react';
 import type { Inode } from '../../../types';
@@ -14,6 +14,7 @@ import { useRowMetrics } from '../utils/useRowWindow';
 import { WINDOWING_MIN_ITEMS, computeWindow } from '../utils/windowing';
 import OverlayScrollbar from '../../common/OverlayScrollbar';
 import styles from './FileList.module.css';
+import { fileOptionId } from './fileOptionId';
 
 export interface SortConfig {
     key: string;
@@ -34,6 +35,8 @@ interface FileListRowProps {
     isSelected: boolean;
     isFocused: boolean;
     isDropTarget: boolean;
+    /** The row's `id`, which the explorer names with `aria-activedescendant`. */
+    optionId: string;
     /** Pixels the row is pulled out by (iOS-style swipe reveal). */
     reveal: number;
     isSwiped?: boolean;
@@ -63,6 +66,7 @@ const FileListRow = React.memo<FileListRowProps>(({
     isSelected,
     isFocused,
     isDropTarget,
+    optionId,
     reveal,
     isSwiped,
     swipeOpen,
@@ -86,6 +90,7 @@ const FileListRow = React.memo<FileListRowProps>(({
 
     return (
         <motion.div
+            role="none"
             className="file-list-swipe-wrap"
             data-swipe-open={swipeOpen ? 'true' : undefined}
             initial={{ opacity: 0, y: 5 }}
@@ -114,7 +119,12 @@ const FileListRow = React.memo<FileListRowProps>(({
                     </button>
                 </motion.div>
             )}
+            {/* An option of the list: the explorer's container keeps the
+                keyboard and points at the row under its cursor. */}
             <motion.div
+                id={optionId}
+                role="option"
+                aria-selected={isSelected}
                 data-file-id={file.id}
                 animate={{ x: -reveal }}
                 transition={{ x: swipeTransition }}
@@ -226,6 +236,8 @@ interface FileListProps {
     /** Folder currently hovered by a touch drag-move (highlight only). */
     touchDropTargetIno?: number | null;
     focusedFileId?: React.Key | null;
+    /** Prefix of the rows' `id`s (fileOptionId); the explorer passes the one it points at. */
+    optionIdPrefix?: string;
     /** Row currently pulled open by a swipe (iOS-style reveal), if any. */
     swipe?: RowSwipeState;
     /** Slide the swiped row home again. */
@@ -247,11 +259,14 @@ const FileListInner: React.FC<FileListProps> = ({
     selectionActive,
     touchDropTargetIno,
     focusedFileId,
+    optionIdPrefix,
     swipe,
     onSwipeClose,
     onSwipeDelete
 }) => {
     const { t } = useTranslation();
+    const ownPrefix = useId();
+    const idPrefix = optionIdPrefix ?? ownPrefix;
     const scrollRef = React.useRef<HTMLDivElement | null>(null);
     const lastTapRef = React.useRef<{ id: any, time: number } | null>(null);
     // `selectedFiles.some(...)` per row is O(files x selection); a set makes
@@ -361,6 +376,9 @@ const FileListInner: React.FC<FileListProps> = ({
             <div
                 ref={scrollRef}
                 className="ui-list-scroll ui-oscroll"
+                role="listbox"
+                aria-multiselectable="true"
+                aria-label={t('explorer.fileList')}
                 data-file-scroll-region="true"
                 // A tap anywhere in the list closes an open swipe panel
                 // instead of acting on the row (taps outside the list are
@@ -434,6 +452,7 @@ const FileListInner: React.FC<FileListProps> = ({
                             isSelected={selectedIds.has(file.id)}
                             isFocused={focusedFileId === file.id}
                             isDropTarget={dragOverIno === file.id || touchDropTargetIno === file.id}
+                            optionId={fileOptionId(idPrefix, file.id)}
                             reveal={swipe?.fileId === file.id ? swipe.reveal : 0}
                             swipeOpen={swipe?.fileId === file.id && Boolean(swipe?.open)}
                             swipeDragging={Boolean(swipe?.dragging)}

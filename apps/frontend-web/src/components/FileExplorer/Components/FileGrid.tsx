@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useId } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { HardDrive, Play, Image as ImageIcon, Music, FolderPlus, Check, X, FileText } from 'lucide-react';
 import type { Inode } from '../../../types';
@@ -12,12 +12,15 @@ import { beginRowDrag } from '../utils/internalRowDrag';
 import { useRowMetrics } from '../utils/useRowWindow';
 import { WINDOWING_MIN_ITEMS, computeWindow } from '../utils/windowing';
 import styles from './FileGrid.module.css';
+import { fileOptionId } from './fileOptionId';
 
 interface FileGridCardProps {
     file: Inode;
     isSelected: boolean;
     isDragOver: boolean;
     isFocused: boolean;
+    /** The tile's `id`, which the explorer names with `aria-activedescendant`. */
+    optionId: string;
     selectionActive?: boolean;
     isMobile?: boolean;
     onTap: (e: React.MouseEvent, file: Inode) => void;
@@ -41,6 +44,7 @@ const FileGridCard = React.memo<FileGridCardProps>(({
     isSelected,
     isDragOver,
     isFocused,
+    optionId,
     selectionActive,
     isMobile,
     onTap,
@@ -55,6 +59,9 @@ const FileGridCard = React.memo<FileGridCardProps>(({
 
     return (
         <motion.div
+            id={optionId}
+            role="option"
+            aria-selected={isSelected}
             data-file-id={file.id}
             initial={{ opacity: 0, scale: 0.9 }}
             animate={{ opacity: 1, scale: 1 }}
@@ -134,6 +141,8 @@ interface FileGridProps {
     /** Folder currently hovered by a touch drag-move (highlight only). */
     touchDropTargetIno?: number | null;
     focusedFileId?: React.Key | null;
+    /** Prefix of the tiles' `id`s (fileOptionId); the explorer passes the one it points at. */
+    optionIdPrefix?: string;
     isCreatingFolder?: boolean;
     createItemKind?: 'folder' | 'file';
     newFolderName?: string;
@@ -165,6 +174,7 @@ const FileGridInner: React.FC<FileGridProps> = ({
     selectionActive,
     touchDropTargetIno,
     focusedFileId,
+    optionIdPrefix,
     isCreatingFolder,
     createItemKind = 'folder',
     newFolderName,
@@ -175,6 +185,8 @@ const FileGridInner: React.FC<FileGridProps> = ({
     scrollContainerRef,
 }) => {
     const { t } = useTranslation();
+    const ownPrefix = useId();
+    const idPrefix = optionIdPrefix ?? ownPrefix;
     const gridRef = React.useRef<HTMLDivElement | null>(null);
     const lastTapRef = React.useRef<{ id: any, time: number } | null>(null);
     // `selectedFiles.some(...)` per tile is O(files x selection); a set makes
@@ -253,6 +265,9 @@ const FileGridInner: React.FC<FileGridProps> = ({
         <div
             ref={gridRef}
             className="file-grid file-grid-container"
+            role="listbox"
+            aria-multiselectable="true"
+            aria-label={t('explorer.fileList')}
             onDragOver={handleContainerDragOver}
             onDrop={handleContainerDrop}
         >
@@ -314,6 +329,7 @@ const FileGridInner: React.FC<FileGridProps> = ({
                     isSelected={selectedIds.has(file.id)}
                     isDragOver={dragOverIno === file.id || touchDropTargetIno === file.id}
                     isFocused={focusedFileId === file.id}
+                    optionId={fileOptionId(idPrefix, file.id)}
                     selectionActive={selectionActive}
                     isMobile={isMobile}
                     onTap={handleFileTap}

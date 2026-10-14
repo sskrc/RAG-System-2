@@ -73,6 +73,7 @@
     },
     "explorer": {
         "title": "File Explorer",
+        "fileList": "Files",
         "sort": {
             "label": "Sort",
             "name": "Name",
