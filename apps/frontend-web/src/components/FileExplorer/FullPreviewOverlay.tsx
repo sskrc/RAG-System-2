@@ -43,6 +43,7 @@ import {
 import type { Inode } from '../../types';
 import { api, apiFetch } from '../../lib/api';
 import { below } from '../../theme/breakpoints';
+import { useModalLayer } from '../../hooks/useModalLayer';
 import styles from './FullPreviewOverlay.module.css';
 
 interface PreviewRichStream {
@@ -158,6 +159,7 @@ type TextEditorChangeMeta = {
 
 const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const { t } = useTranslation();
+    const modalLayerRef = useModalLayer<HTMLDivElement>();
     const configContext = useOptionalConfig();
     const {
         file, fileUuid, filename, onClose, onSave, saveLoading, previewLoading,
@@ -1455,7 +1457,15 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         // via useFileUrls() instead of every propsMapper remembering to thread
         // the token through (13 of them did not, and 401'd on share links).
         <ShareProvider shareToken={shareToken} shareSubPath={shareSubPath} shareParentUuid={shareParentUuid}>
+        {/* A dialog over the app, except on a shared file's page, where the
+            preview is the page itself and cannot be closed. Named by the file
+            directly: while one file slides out and the next slides in, two
+            cards (and two titles) are on screen. */}
         <div className="full-preview-overlay"
+            ref={isPersistent ? undefined : modalLayerRef}
+            role={isPersistent ? undefined : 'dialog'}
+            aria-modal={isPersistent ? undefined : true}
+            aria-label={isPersistent ? undefined : actualFilename}
             onClick={isPersistent ? undefined : () => {
                 handleClose();
             }}>

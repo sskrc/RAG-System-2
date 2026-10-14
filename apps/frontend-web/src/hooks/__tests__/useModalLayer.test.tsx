@@ -1,0 +1,165 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { motion } from 'framer-motion';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { openModalLayer, useModalLayer } from '../useModalLayer';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const el = (tag: string, parent: Element, attrs: Record<string, string> = {}) => {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+    parent.appendChild(node);
+    return node;
+};
+const inert = (node: Element) => node.hasAttribute('inert');
+
+let app: HTMLElement;
+let appButton: HTMLElement;
+
+beforeEach(() => {
+    document.body.innerHTML = '';
+    app = el('div', document.body, { id: 'root' });
+    appButton = el('button', app);
+    appButton.focus();
+});
+
+afterEach(() => {
+    document.body.innerHTML = '';
+});
+
+describe('openModalLayer', () => {
+    it('makes the app inert, leaves other body children live, and returns focus', () => {
+        // A menu some open dialog portalled to body: not part of the app.
+        const menu = el('div', document.body);
+        const dialog = el('div', document.body, { role: 'dialog' });
+        const close = openModalLayer(dialog);
+        expect(inert(app)).toBe(true);
+        expect(inert(menu)).toBe(false);
+        expect(inert(dialog)).toBe(false);
+        expect(document.activeElement).toBe(dialog);
+        expect(dialog.getAttribute('tabindex')).toBe('-1');
+
+        dialog.remove();
+        close();
+        expect(inert(app)).toBe(false);
+        expect(document.activeElement).toBe(appButton);
+    });
+
+    it('puts the layer underneath out of reach too, and gives it back', () => {
+        const preview = el('div', document.body);
+        const closePreview = openModalLayer(preview);
+        const confirm = el('div', document.body);
+        const closeConfirm = openModalLayer(confirm);
+        expect(inert(preview)).toBe(true);
+        expect(inert(app)).toBe(true);
+
+        confirm.remove();
+        closeConfirm();
+        expect(inert(preview)).toBe(false);
+        expect(inert(app)).toBe(true);
+
+        preview.remove();
+        closePreview();
+        expect(inert(app)).toBe(false);
+    });
+
+    it('survives layers closing out of order', () => {
+        const first = el('div', document.body);
+        const closeFirst = openModalLayer(first);
+        const second = el('div', document.body);
+        const closeSecond = openModalLayer(second);
+
+        first.remove();
+        closeFirst();
+        expect(inert(app)).toBe(true);
+
+        second.remove();
+        closeSecond();
+        expect(inert(app)).toBe(false);
+    });
+
+    it('walks up from a dialog drawn inside the app', () => {
+        const main = el('main', app);
+        const sidebar = el('nav', main);
+        const content = el('section', main);
+        const list = el('ul', content);
+        const dialog = el('div', content);
+        const close = openModalLayer(dialog);
+        expect([inert(sidebar), inert(list)]).toEqual([true, true]);
+        expect([inert(app), inert(main), inert(content), inert(dialog)]).toEqual([false, false, false, false]);
+        close();
+        expect([inert(sidebar), inert(list)]).toEqual([false, false]);
+    });
+
+    it('leaves an element that was inert on its own alone', () => {
+        const parked = el('div', app);
+        const main = el('div', app);
+        parked.setAttribute('inert', '');
+        const dialog = el('div', main);
+        const close = openModalLayer(dialog);
+        close();
+        expect(inert(parked)).toBe(true);
+    });
+
+    it('puts focus back on the dialog when its content takes the focused element away', async () => {
+        const dialog = el('div', document.body);
+        const card = el('div', dialog);
+        const button = el('button', card);
+        const close = openModalLayer(dialog);
+        button.focus();
+        card.remove();
+        await Promise.resolve();
+        expect(document.activeElement).toBe(dialog);
+        close();
+    });
+
+    it('keeps focus that a field in the dialog already took', () => {
+        const dialog = el('div', document.body);
+        const field = el('input', dialog);
+        field.focus();
+        const close = openModalLayer(dialog);
+        expect(document.activeElement).toBe(field);
+        expect(dialog.hasAttribute('tabindex')).toBe(false);
+        close();
+    });
+});
+
+describe('useModalLayer', () => {
+    let host: HTMLElement;
+    let root: Root;
+
+    beforeEach(() => {
+        host = el('div', document.body);
+        root = createRoot(host);
+    });
+
+    afterEach(() => {
+        act(() => root.unmount());
+    });
+
+    const Plain = ({ open }: { open: boolean }) => {
+        const ref = useModalLayer<HTMLDivElement>();
+        return open ? <div ref={ref} role="dialog" aria-modal="true" /> : null;
+    };
+
+    const Animated = ({ open }: { open: boolean }) => {
+        const ref = useModalLayer<HTMLDivElement>();
+        return open ? <motion.div ref={ref} role="dialog" aria-modal="true" /> : null;
+    };
+
+    for (const [name, Dialog] of [['a plain element', Plain], ['a motion element', Animated]] as const) {
+        it(`opens while ${name} is mounted and closes with it`, () => {
+            // `host` is a body child the test made, like a portal: the app is `#root`.
+            act(() => root.render(<Dialog open />));
+            expect(inert(app)).toBe(true);
+            act(() => root.render(<Dialog open={false} />));
+            expect(inert(app)).toBe(false);
+            act(() => root.render(<Dialog open />));
+            expect(inert(app)).toBe(true);
+            act(() => root.render(<Dialog open={false} />));
+            expect(inert(app)).toBe(false);
+        });
+    }
+});
