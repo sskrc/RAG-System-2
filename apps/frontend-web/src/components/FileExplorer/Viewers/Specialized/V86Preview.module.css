@@ -94,3 +94,10 @@
   height: 100%;
   border: none;
 }
+
+/* This rule used to be a global `iframe:focus` in a <style> element, which took
+   the ring off every iframe in the app while a machine was open. */
+.machineFrame:focus {
+  /* no-outline: the emulator takes the keyboard while it has focus; the machine's own screen shows where input goes */
+  outline: none;
+}

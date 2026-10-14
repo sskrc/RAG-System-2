@@ -1,6 +1,10 @@
 /* Every stylesheet that is not a component's CSS Module sits in the `global`
    layer: index.css with everything it @imports, the libraries' own CSS
-   (src/vendor/*.css) and the few <style> blocks components still render.
+   (src/vendor/*.css), and the skins a component keeps next to it for the DOM a
+   library builds inside it (Foo.skin.css: the Leaflet maps, dwv). A skin is
+   read right after the library's own sheet, so inside the layer the two meet
+   on specificity and then on order, as before. A CSS Module cannot hold a
+   skin: its rules may only style the module's own elements.
 
    CSS Modules stay outside any layer, and unlayered rules beat layered ones
    whatever their specificity. A component's `.metaRow` therefore wins over
@@ -18,6 +22,10 @@
    in this layer targets the editor's DOM (no `.monaco` selector, no element
    rule under the editor's wrappers), and the editor's computed styles came
    out identical before and after the layer went in. The same holds for the
-   <style> elements Monaco and react-remove-scroll add at run time. */
+   <style> elements Monaco and react-remove-scroll add at run time, and for the
+   one the collaborative editor writes for its peers' carets (a colour per
+   peer, on y-monaco's per-client classes, next to Monaco's own CSS).
+
+   No component renders a <style> element of its own. */
 @layer global;
 @import "./index.css" layer(global);

@@ -31,6 +31,8 @@ const rel = (path: string) => relative(srcDir, path);
 const stripComments = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, '');
 
 const isVendorSheet = (path: string) => /^vendor\/[\w-]+\.css$/.test(rel(path));
+/** A skin: a component's sheet for the DOM a library builds inside it (global.css). */
+const isSkinSheet = (path: string) => /\.skin\.css$/.test(path);
 
 describe('the global layer', () => {
     it('is declared first and holds index.css', () => {
@@ -55,6 +57,8 @@ describe('the global layer', () => {
                 const target = spec.startsWith('.') ? resolve(dirname(file), spec) : spec;
                 if (target === join(srcDir, 'global.css') && rel(file) === 'main.tsx') continue;
                 if (spec.startsWith('.') && isVendorSheet(target)) continue;
+                // A skin sits next to the component that reads it.
+                if (/^\.\/[\w-]+\.skin\.css$/.test(spec)) continue;
                 stray.push(`${rel(file)} imports ${spec}`);
             }
         }
@@ -77,40 +81,42 @@ describe('the global layer', () => {
         expect(wrong).toEqual([]);
     });
 
-    it('also holds the CSS a component renders in a <style> element', () => {
-        const outside: string[] = [];
-        let seen = 0;
+    it('holds each skin whole, next to the component that reads it', () => {
+        const skins = files.filter(isSkinSheet);
+        expect(skins.length).toBeGreaterThan(1);
+        const wrong = skins.flatMap((file) => {
+            const text = stripComments(readFileSync(file, 'utf8')).trim();
+            // One block, nothing outside it: `@layer global { ... }`.
+            const whole = /^@layer global \{[\s\S]*\}$/.test(text) && text.indexOf('@layer', 1) < 0;
+            const readers = files.filter((f) => f.endsWith('.tsx') && dirname(f) === dirname(file)
+                && readFileSync(f, 'utf8').includes(`'./${file.slice(dirname(file).length + 1)}'`));
+            return [
+                ...(whole ? [] : [`${rel(file)} is not one @layer global block`]),
+                ...(readers.length ? [] : [`${rel(file)} is read by no component beside it`]),
+            ];
+        });
+        expect(wrong).toEqual([]);
+    });
+
+    it('is not bypassed by a <style> element in a component', () => {
+        // The last six went into skins, a module rule and the FontFace API
+        // (inline-style-to-css-modules-2026-10-13.md, stage 12).
+        const found: string[] = [];
+        let parsed = 0;
         for (const file of files.filter((f) => f.endsWith('.tsx'))) {
             const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-            const templates = new Map<string, string>();
-            const collect = (node: ts.Node): void => {
-                if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
-                    const init = node.initializer;
-                    if (ts.isNoSubstitutionTemplateLiteral(init)) templates.set(node.name.text, init.text);
-                    else if (ts.isTemplateExpression(init)) templates.set(node.name.text, init.head.text);
-                }
-                ts.forEachChild(node, collect);
-            };
-            collect(source);
+            parsed += 1;
             const visit = (node: ts.Node): void => {
-                if (ts.isJsxElement(node) && node.openingElement.tagName.getText(source) === 'style') {
-                    seen += 1;
-                    const child = node.children.find(ts.isJsxExpression)?.expression;
-                    let text: string | undefined;
-                    if (child && ts.isNoSubstitutionTemplateLiteral(child)) text = child.text;
-                    else if (child && ts.isTemplateExpression(child)) text = child.head.text;
-                    else if (child && ts.isIdentifier(child)) text = templates.get(child.text);
-                    if (!text || !/^\s*@layer global \{/.test(stripComments(text))) {
-                        const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
-                        outside.push(`${rel(file)}:${line}`);
-                    }
+                if ((ts.isJsxElement(node) && node.openingElement.tagName.getText(source) === 'style')
+                    || (ts.isJsxSelfClosingElement(node) && node.tagName.getText(source) === 'style')) {
+                    found.push(`${rel(file)}:${source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1}`);
                 }
                 ts.forEachChild(node, visit);
             };
             visit(source);
         }
-        expect(seen).toBeGreaterThan(0);
-        expect(outside).toEqual([]);
+        expect(parsed).toBeGreaterThan(100);
+        expect(found).toEqual([]);
     });
 
     it('leaves CSS Modules outside it, with nothing pulled in', () => {

@@ -124,6 +124,7 @@ describe('focus visibility', () => {
             'components/FileExplorer/Viewers/Audio/AudioAnalysisPlayer.tsx',
             'components/FileExplorer/Viewers/Audio/MidiDAWPlayer.tsx',
             'components/FileExplorer/Viewers/Code/EditorLanguagePicker.tsx',
+            'components/FileExplorer/Viewers/Specialized/V86Preview.tsx',
             'components/FileExplorer/Viewers/Video/VideoPlayer.tsx',
             'components/Photos/PeopleWorkspace.tsx',
             'pages/SharedView.tsx',

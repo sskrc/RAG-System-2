@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useFileUrls } from '../Common/ShareContext';
 import styles from './FontPreview.module.css';
@@ -18,6 +18,19 @@ const FontPreview: React.FC<FontPreviewProps> = ({ fileUuid, filename, shareToke
     const fontUrl = contentUrl(fileUuid);
     const fontFamily = useMemo(() => `font-preview-${fileUuid}`, [fileUuid]);
 
+    // The file's glyphs, registered under a family of their own for the rows
+    // below. The source is the file's URL, so the face is added at run time
+    // through the FontFace API rather than written into a stylesheet. A font
+    // that does not load leaves the rows in the fallback face.
+    useEffect(() => {
+        const face = new FontFace(fontFamily, `url("${fontUrl}")`);
+        document.fonts.add(face);
+        face.load().catch(() => {});
+        return () => {
+            document.fonts.delete(face);
+        };
+    }, [fontFamily, fontUrl]);
+
     const sampleText = "The quick brown fox jumps over the lazy dog.";
     const sampleNumbers = "0123456789 !@#$%^&*()_+";
     const sampleJapanese = "いろはにほへと ちりぬるを わかよたれそ つねならむ";
@@ -34,18 +47,6 @@ const FontPreview: React.FC<FontPreviewProps> = ({ fileUuid, filename, shareToke
         // ground and its own scroll container, which the shell's
         // `overflow: hidden` would break.
         <div className={`vw-ground vw-scroll ${styles.specimenSheet}`}>
-            {/* In the global layer like every non-module stylesheet (global.css). */}
-            <style>
-                {`
-                @layer global {
-                  @font-face {
-                      font-family: '${fontFamily}';
-                      src: url('${fontUrl}');
-                  }
-                }
-                `}
-            </style>
-
             <div className={styles.sheetColumn}>
                 <div className={styles.header}>
                     <h2 className={styles.title}>{t('preview.specialized.fontPreview')}: {filename}</h2>

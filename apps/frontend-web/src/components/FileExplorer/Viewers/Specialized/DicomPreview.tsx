@@ -5,6 +5,7 @@ import type { App as DwvApp } from 'dwv';
 import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
+import './DicomPreview.skin.css';
 import styles from './DicomPreview.module.css';
 
 interface DicomPreviewProps {
@@ -203,44 +204,6 @@ const DicomPreview: React.FC<DicomPreviewProps> = ({ fileUuid, filename, shareTo
             {loading && <StatusPane tone="loading" overlay onMedia>{t('preview.loadingPreview')}</StatusPane>}
 
             {error && <StatusPane tone="error" overlay onMedia>{error}</StatusPane>}
-
-            {/* In the global layer like every non-module stylesheet (global.css). */}
-            <style>{`
-              @layer global {
-                .dwv-dicom-layerGroup {
-                    width: 100%;
-                    height: 100%;
-                    min-height: 220px;
-                    position: relative;
-                    background: var(--media-ground);
-                    overflow: hidden;
-                }
-
-                .dwv-dicom-layerGroup .layer {
-                    position: absolute;
-                    inset: 0;
-                    width: 100%;
-                    height: 100%;
-                    overflow: hidden;
-                }
-
-                .dwv-dicom-layerGroup canvas {
-                    display: block;
-                    vertical-align: middle;
-                }
-
-                .dwv-dicom-layerGroup span {
-                    display: none;
-                }
-
-                .dwv-dicom-layerGroup hr {
-                    pointer-events: none;
-                    border: none;
-                    position: absolute;
-                    margin: 0;
-                }
-              }
-            `}</style>
         </div>
     );
 };

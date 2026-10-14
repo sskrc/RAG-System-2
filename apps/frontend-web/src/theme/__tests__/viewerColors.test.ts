@@ -112,8 +112,8 @@ const DRAWS_ITS_OWN_DATA: Readonly<Record<string, string>> = {
     // Colors that sit ON a user's pixels or ON a saturated fill of their own,
     // so the theme must not move them.
     'components/Dashboard/StorageTreemap.tsx': 'labels over rectangles this file saturates itself',
-    'components/Photos/PhotoMap.tsx': 'the leaflet tile skin and marker colors over map tiles',
-    'components/Photos/MapAreaPicker.tsx': 'the leaflet tile skin over map tiles',
+    'components/Photos/photoMap.skin.css': 'the leaflet tile skin and marker colors over map tiles',
+    'components/Photos/MapAreaPicker.tsx': 'the area count pill floating over map tiles',
     'components/FileExplorer/utils/ocrRegions.ts': 'the OCR category palette drawn over a scan',
 
     // Identity, not decoration: the same thing keeps the same hue in every
@@ -131,7 +131,8 @@ const walk = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
         const path = join(dir, entry.name);
         if (entry.isDirectory()) return entry.name === '__tests__' ? [] : walk(path);
-        return /\.tsx?$/.test(entry.name) ? [path] : [];
+        // A component's skin (`Foo.skin.css`, global.css) is read as a file of its own.
+        return /\.tsx?$|\.skin\.css$/.test(entry.name) ? [path] : [];
     });
 
 /**
@@ -173,7 +174,11 @@ const files = walk(srcDir).map((path) => {
     return {
         rel,
         text,
-        literals: [...[...stripComments(text).matchAll(COLOR)].map((m) => m[0]), ...(moduleLiterals.get(rel) ?? [])],
+        literals: [
+            ...[...stripComments(text).matchAll(COLOR)].map((m) => m[0]),
+            ...(rel.endsWith('.css') ? [...stripComments(text).matchAll(CSS_COLOR_NAME)].map((m) => m[1]) : []),
+            ...(moduleLiterals.get(rel) ?? []),
+        ],
     };
 });
 

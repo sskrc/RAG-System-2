@@ -1,0 +1,39 @@
+/* The layer group DicomPreview hands to dwv, and the DOM dwv builds inside it
+   (a layer per view, its canvas, its text and rule overlays). A CSS Module
+   cannot hold this: its rules may only style the module's own elements, and
+   dwv's are not. In the global layer like every non-module stylesheet
+   (global.css). */
+@layer global {
+  .dwv-dicom-layerGroup {
+    width: 100%;
+    height: 100%;
+    min-height: 220px;
+    position: relative;
+    background: var(--media-ground);
+    overflow: hidden;
+  }
+
+  .dwv-dicom-layerGroup .layer {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+  }
+
+  .dwv-dicom-layerGroup canvas {
+    display: block;
+    vertical-align: middle;
+  }
+
+  .dwv-dicom-layerGroup span {
+    display: none;
+  }
+
+  .dwv-dicom-layerGroup hr {
+    pointer-events: none;
+    border: none;
+    position: absolute;
+    margin: 0;
+  }
+}

@@ -704,8 +704,12 @@ describe('inline styles do not defeat responsive rules', () => {
  * scope but never the names inside it. It colours them from custom
  * properties because the library's own `<style>` element does not survive the
  * SVG sanitizer -- see the block in viewers.css.
+ *
+ * `photo-map-skin` and `dwv-dicom-layerGroup` are the containers the two
+ * Leaflet maps and the DICOM viewer hand to their libraries; the skins beside
+ * those components (`*.skin.css`) style what Leaflet and dwv build inside.
  */
-const EXTERNAL_SCOPES = ['growi-markdown', 'pcb-board'];
+const EXTERNAL_SCOPES = ['growi-markdown', 'pcb-board', 'photo-map-skin', 'dwv-dicom-layerGroup'];
 
 /** Functional pseudo-classes hold filters, not the thing being styled. */
 const withoutFunctionalPseudos = (selector: string): string =>
