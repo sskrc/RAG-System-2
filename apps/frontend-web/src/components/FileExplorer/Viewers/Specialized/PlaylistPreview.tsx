@@ -302,7 +302,11 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
         // A playlist writes paths, not basenames: `../Album/01.flac` is normal,
         // and so is `segments/0001.ts` in an HLS manifest.
         const url = resolveAsset(location);
-        return url === location ? null : url;
+        if (url === location) return null;
+        // Absolute, because the HLS player reads these out of a blob: manifest: hls.js
+        // resolved a root-relative `/api/fs/…` against it to `blob:http:/api/fs/…`,
+        // which the local-only loader then refused, so local segments never played.
+        return new URL(url, window.location.href).href;
     }, [resolveAsset]);
 
     const fetchLocationText = useCallback(async (location: string): Promise<string | null> => {
