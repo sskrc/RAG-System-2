@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import {
     LayoutDashboard, FolderTree, ScrollText, MessageSquare,
     Terminal, Settings, User as UserIcon, Crown, ChevronDown, LogOut, Images
@@ -8,6 +8,10 @@ import { useUser } from './UserContext';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { useConfig } from '../contexts/ConfigContext';
+import { useIsMobile } from '../hooks/useIsMobile';
+import { useModalLayer } from '../hooks/useModalLayer';
+import { BREAKPOINT } from '../theme/breakpoints';
+import { ShortcutModalScope } from '../shortcuts';
 import styles from './Sidebar.module.css';
 
 interface SidebarProps {
@@ -28,6 +32,17 @@ interface MenuItem {
 
 const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setIsOpen }) => {
     const { t } = useTranslation();
+    // Below WIDE the sidebar is a drawer (index.css, `.sidebar-drawer`): off
+    // the screen until the menu button opens it, then over everything behind
+    // a scrim - a modal dialog. Above it, a column of the page.
+    const isDrawerWidth = useIsMobile(BREAKPOINT.WIDE);
+    const drawerOpen = isDrawerWidth && isOpen;
+    const drawerLayerRef = useModalLayer();
+    // Widened with the drawer open: there is no drawer to be open any more,
+    // and the scrim would otherwise stay over the desktop layout.
+    useEffect(() => {
+        if (isOpen && !isDrawerWidth) setIsOpen(false);
+    }, [isDrawerWidth, isOpen, setIsOpen]);
     const { user, logout } = useUser();
     const { config } = useConfig();
     const aiEnabled = config?.ai_processing_enabled !== false;
@@ -81,18 +96,29 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
         <>
             {/* Backdrop for mobile */}
             <AnimatePresence>
-                {isOpen && (
+                {drawerOpen && (
                     <motion.div
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0 }}
                         onClick={() => setIsOpen(false)}
+                        data-modal-backdrop
                         className={styles.backdrop}
                     />
                 )}
             </AnimatePresence>
+            {drawerOpen && <ShortcutModalScope onClose={() => setIsOpen(false)} />}
 
-            <div className={`glass sidebar-drawer ${isOpen ? 'open' : ''}`}>
+            {/* A closed drawer is only moved off the screen, so it is inert:
+                Tab used to walk through every button in it. */}
+            <div
+                ref={drawerOpen ? drawerLayerRef : undefined}
+                role={drawerOpen ? 'dialog' : 'navigation'}
+                aria-modal={drawerOpen ? true : undefined}
+                aria-label={t('sidebar.navigation')}
+                inert={isDrawerWidth && !isOpen}
+                className={`glass sidebar-drawer ${isOpen ? 'open' : ''}`}
+            >
                 <div className={styles.brand}>
                     <h1 className={`gradient-text ${styles.instanceName}`}>
                         {instanceName}

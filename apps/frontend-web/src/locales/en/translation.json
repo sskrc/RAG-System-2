@@ -232,7 +232,8 @@
             "focalLength": "Focal Length",
             "location": "Location",
             "software": "Software"
-        }
+        },
+        "navigation": "Navigation"
     },
     "preview": {
         "saveChanges": "Save Changes",

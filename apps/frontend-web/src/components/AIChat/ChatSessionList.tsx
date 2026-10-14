@@ -11,6 +11,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Check, MessageSquare, Pencil, Pin, PinOff, Plus, Search, Trash2, X } from 'lucide-react';
 import ConfirmDialog from '../common/ConfirmDialog';
+import { useIsMobile } from '../../hooks/useIsMobile';
+import { useModalLayer } from '../../hooks/useModalLayer';
+import { ShortcutModalScope } from '../../shortcuts';
 import { searchChatSessions } from './chatSessionsApi';
 import type { ChatSearchHit, ChatSessionSummary } from './chatSessionsApi';
 
@@ -44,6 +47,15 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
     onDelete,
 }) => {
     const { t } = useTranslation();
+    // Below COMPACT the list is a drawer over the thread (index.css,
+    // `.chat-sessions`): a modal dialog while open, inert while closed, since
+    // closed it is only moved off the screen. Above it, a column of the page.
+    const isDrawerWidth = useIsMobile();
+    const drawerOpen = isDrawerWidth && open;
+    const drawerLayerRef = useModalLayer();
+    useEffect(() => {
+        if (open && !isDrawerWidth) onClose();
+    }, [isDrawerWidth, open, onClose]);
     const [renamingId, setRenamingId] = useState<string | null>(null);
     const [draftTitle, setDraftTitle] = useState('');
     const renameInputRef = useRef<HTMLInputElement | null>(null);
@@ -101,10 +113,16 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
                 className={`chat-sessions-scrim${open ? ' is-open' : ''}`}
                 onClick={onClose}
                 aria-hidden="true"
+                data-modal-backdrop
             />
+            {drawerOpen && <ShortcutModalScope onClose={onClose} />}
             <aside
+                ref={drawerOpen ? drawerLayerRef : undefined}
+                role={drawerOpen ? 'dialog' : undefined}
+                aria-modal={drawerOpen ? true : undefined}
                 className={`chat-sessions glass${open ? ' is-open' : ''}`}
                 aria-label={t('chat.sessions.title')}
+                inert={isDrawerWidth && !open}
             >
                 <div className="chat-sessions-header">
                     <button type="button" className="chat-sessions-new" onClick={onNew}>

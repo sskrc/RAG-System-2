@@ -232,7 +232,8 @@
             "focalLength": "焦点距離",
             "location": "位置情報",
             "software": "ソフトウェア"
-        }
+        },
+        "navigation": "ナビゲーション"
     },
     "preview": {
         "saveChanges": "変更を保存",
