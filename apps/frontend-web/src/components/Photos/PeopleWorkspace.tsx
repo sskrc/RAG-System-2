@@ -31,7 +31,7 @@ import {
   type RenderFaceAvatar,
 } from './peopleTypes';
 import { personFaceIdLookup } from './photoTypes';
-import { resolveDropTarget } from './utils/peopleDropTarget';
+import { usePersonDrag } from './utils/usePersonDrag';
 
 interface PeopleWorkspaceProps {
   apiBasePath: string;
@@ -128,29 +128,6 @@ const PeopleWorkspace: React.FC<PeopleWorkspaceProps> = ({
   );
 };
 
-interface PersonDragSession {
-  pointerId: number;
-  pointerType: string;
-  person: PeopleWorkspacePerson;
-  sourceGroupId: number | null;
-  sourceClusterId: number | null;
-  element: HTMLButtonElement;
-  startX: number;
-  startY: number;
-  started: boolean;
-  target: PeopleDropTarget | null;
-  outsideFolder: boolean;
-  activationTimer: number | null;
-}
-
-interface PersonDragVisual {
-  person: PeopleWorkspacePerson;
-  x: number;
-  y: number;
-  target: PeopleDropTarget | null;
-  outsideFolder: boolean;
-}
-
 interface PeopleOverviewProps {
   apiBasePath: string;
   people: PeopleWorkspacePerson[];
@@ -199,12 +176,9 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
   const [openGroupId, setOpenGroupId] = useState<number | null>(() => getPersonGroupHistoryId());
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const [dragVisual, setDragVisual] = useState<PersonDragVisual | null>(null);
   const [renamingGroupId, setRenamingGroupId] = useState<number | null>(null);
   const [groupNameDraft, setGroupNameDraft] = useState('');
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
-  const dragSessionRef = useRef<PersonDragSession | null>(null);
-  const suppressClickRef = useRef(false);
   const folderDialogRef = useRef<HTMLDivElement | null>(null);
 
   const groupById = useMemo(
@@ -376,115 +350,6 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
     }
   };
 
-  const dragSource = (session: PersonDragSession) => ({
-    personId: session.person.id,
-    sourceGroupId: session.sourceGroupId,
-    sourceClusterId: session.sourceClusterId,
-  });
-
-  const startPersonDrag = (
-    event: React.PointerEvent<HTMLButtonElement>,
-    person: PeopleWorkspacePerson,
-    sourceGroupId: number | null,
-    sourceClusterId: number | null = null,
-  ) => {
-    if (!canEdit || busy || loading) return;
-    if (event.pointerType === 'mouse' && event.button !== 0) return;
-    const session: PersonDragSession = {
-      pointerId: event.pointerId,
-      pointerType: event.pointerType,
-      person,
-      sourceGroupId,
-      sourceClusterId,
-      element: event.currentTarget,
-      startX: event.clientX,
-      startY: event.clientY,
-      started: false,
-      target: null,
-      outsideFolder: false,
-      activationTimer: null,
-    };
-    dragSessionRef.current = session;
-    if (event.pointerType === 'mouse') {
-      event.currentTarget.setPointerCapture(event.pointerId);
-      return;
-    }
-    session.activationTimer = window.setTimeout(() => {
-      if (dragSessionRef.current !== session) return;
-      session.started = true;
-      suppressClickRef.current = true;
-      try {
-        session.element.setPointerCapture(session.pointerId);
-      } catch {
-        dragSessionRef.current = null;
-        suppressClickRef.current = false;
-        return;
-      }
-      setDragVisual({
-        person: session.person,
-        x: session.startX,
-        y: session.startY,
-        target: null,
-        outsideFolder: false,
-      });
-    }, 260);
-  };
-
-  const movePersonDrag = (event: React.PointerEvent<HTMLButtonElement>) => {
-    const session = dragSessionRef.current;
-    if (!session || session.pointerId !== event.pointerId) return;
-    const distance = Math.hypot(
-      event.clientX - session.startX,
-      event.clientY - session.startY,
-    );
-    if (!session.started) {
-      if (session.pointerType !== 'mouse') {
-        if (distance > 10) cancelPersonDrag(event.pointerId);
-        return;
-      }
-      if (distance < 7) return;
-      session.started = true;
-      suppressClickRef.current = true;
-    }
-    event.preventDefault();
-    session.target = resolveDropTarget(dragSource(session), session.element, event.clientX, event.clientY);
-    const folderBounds = session.sourceGroupId != null
-      ? folderDialogRef.current?.getBoundingClientRect()
-      : null;
-    session.outsideFolder = Boolean(
-      folderBounds
-      && (
-        event.clientX < folderBounds.left
-        || event.clientX > folderBounds.right
-        || event.clientY < folderBounds.top
-        || event.clientY > folderBounds.bottom
-      ),
-    );
-    setDragVisual({
-      person: session.person,
-      x: event.clientX,
-      y: event.clientY,
-      target: session.target,
-      outsideFolder: session.outsideFolder,
-    });
-  };
-
-  const cancelPersonDrag = (pointerId: number) => {
-    const session = dragSessionRef.current;
-    if (!session || session.pointerId !== pointerId) return;
-    if (session.activationTimer != null) {
-      window.clearTimeout(session.activationTimer);
-    }
-    if (session.element.hasPointerCapture(pointerId)) {
-      session.element.releasePointerCapture(pointerId);
-    }
-    dragSessionRef.current = null;
-    setDragVisual(null);
-    window.setTimeout(() => {
-      suppressClickRef.current = false;
-    }, 0);
-  };
-
   const materializeClusterAsPerson = async (clusterId: number) => {
     const cluster = clusterById.get(clusterId);
     if (!cluster) throw new Error('Face cluster not found');
@@ -601,32 +466,12 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
     }
   };
 
-  const finishPersonDrag = (event: React.PointerEvent<HTMLButtonElement>) => {
-    const session = dragSessionRef.current;
-    if (!session || session.pointerId !== event.pointerId) return;
-    const releaseTarget = session.started
-      ? resolveDropTarget(dragSource(session), session.element, event.clientX, event.clientY)
-      : null;
-    if (session.activationTimer != null) {
-      window.clearTimeout(session.activationTimer);
-    }
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-    dragSessionRef.current = null;
-    setDragVisual(null);
-    if (session.started) {
-      event.preventDefault();
-      if (releaseTarget) {
-        void dropPerson(session.person, session.sourceClusterId, releaseTarget);
-      } else if (session.sourceGroupId != null && session.outsideFolder) {
-        void movePersonOutsideFolder(session.person);
-      }
-    }
-    window.setTimeout(() => {
-      suppressClickRef.current = false;
-    }, 0);
-  };
+  const { dragVisual, start: startDrag, move: moveDrag, finish: finishDrag, cancel: cancelDrag, clickSuppressed } = usePersonDrag({
+    enabled: canEdit && !busy && !loading,
+    folderSheetRef: folderDialogRef,
+    onDrop: (person, sourceClusterId, target) => void dropPerson(person, sourceClusterId, target),
+    onDropOutsideFolder: (person) => void movePersonOutsideFolder(person),
+  });
 
   const targetMatches = (kind: PeopleDropTarget['kind'], id: number) => (
     dragVisual?.target?.kind === kind && dragVisual.target.id === id
@@ -652,19 +497,16 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
           ? t('photos.peopleWorkspace.overview.personDragTitle')
           : personLabel}
         onClick={(event) => {
-          if (suppressClickRef.current) {
+          if (clickSuppressed()) {
             event.preventDefault();
             return;
           }
           onPersonOpen(person.id);
         }}
-        onPointerDown={(event) => startPersonDrag(event, person, sourceGroupId)}
-        onPointerMove={movePersonDrag}
-        onPointerUp={finishPersonDrag}
-        onPointerCancel={(event) => cancelPersonDrag(event.pointerId)}
-        onTouchMove={(event) => {
-          if (dragSessionRef.current?.started) event.preventDefault();
-        }}
+        onPointerDown={(event) => startDrag(event, person, sourceGroupId)}
+        onPointerMove={moveDrag}
+        onPointerUp={finishDrag}
+        onPointerCancel={cancelDrag}
         onDragStart={(event) => event.preventDefault()}
         onContextMenu={(event) => canEdit && event.preventDefault()}
         className={`${styles.personTile} ${dropTarget ? styles.personTileDropTarget : styles.personTileUntargeted} ${canEdit ? styles.personTileEditable : styles.personTileReadOnly} ${dragging ? styles.personTileDragging : styles.personTileIdle} ${canEdit ? (dragging ? styles.personTileGrabbing : styles.personTileGrabbable) : styles.personTileClickable}`}
@@ -704,7 +546,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
           { name: group.name },
         )}
         onClick={() => {
-          if (!suppressClickRef.current) showGroup(group.id);
+          if (!clickSuppressed()) showGroup(group.id);
         }}
         className={`${styles.groupTile} ${dropTarget ? styles.groupTileDropTarget : styles.groupTileUntargeted}`}
       >
@@ -774,19 +616,16 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
               data-people-drop-id={cluster.id}
               type="button"
               onClick={(event) => {
-                if (suppressClickRef.current) {
+                if (clickSuppressed()) {
                   event.preventDefault();
                   return;
                 }
                 onClusterOpen(cluster.id);
               }}
-              onPointerDown={(event) => startPersonDrag(event, dragPerson, null, cluster.id)}
-              onPointerMove={movePersonDrag}
-              onPointerUp={finishPersonDrag}
-              onPointerCancel={(event) => cancelPersonDrag(event.pointerId)}
-              onTouchMove={(event) => {
-                if (dragSessionRef.current?.started) event.preventDefault();
-              }}
+              onPointerDown={(event) => startDrag(event, dragPerson, null, cluster.id)}
+              onPointerMove={moveDrag}
+              onPointerUp={finishDrag}
+              onPointerCancel={cancelDrag}
               onDragStart={(event) => event.preventDefault()}
               onContextMenu={(event) => canEdit && event.preventDefault()}
               aria-label={unknownFaceLabel}
