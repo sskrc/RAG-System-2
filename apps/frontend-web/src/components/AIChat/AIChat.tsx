@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { api, apiClient, apiFetch, isAbortLike, isApiError } from '../../lib/api';
 import { useTranslation } from 'react-i18next';
-import { ArrowUp, Square, Bot, User, Sparkles, Loader2, Code2, ChevronDown, ChevronUp, Info, Plus, Check, Copy, Pencil, ShieldCheck, ShieldAlert, MessageSquarePlus } from 'lucide-react';
+import { ArrowUp, Square, Bot, User, Loader2, Code2, ChevronDown, ChevronUp, Plus, Copy, Pencil, ShieldCheck, ShieldAlert } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useIsCompact } from '../../hooks/useIsCompact';
 import OverlayScrollbar from '../common/OverlayScrollbar';
@@ -20,6 +20,7 @@ import { readChatPreference, writeChatPreference } from './chatPreferences';
 
 import type {
     ChatAttachment,
+    ChatModelOption,
     ChatAttachmentPayload,
     ContextUsage,
     Message,
@@ -50,6 +51,8 @@ import {
     revokeAttachmentPreviewUrl,
 } from './chatAttachments';
 import ChatSessionList from './ChatSessionList';
+import ChatHeader from './ChatHeader';
+import ChatModelMenu from './ChatModelMenu';
 import { readChatEvents } from './chatStream';
 import {
     fetchAttachmentDataUrl,
@@ -107,7 +110,6 @@ import { useChatJobs } from './useChatJobs';
 import type { ChatTurn, ViewStamp } from './turnController';
 import { dropRowScopedKeys, type OperationFollowUp } from './operationFollowUp';
 import styles from './AIChat.module.css';
-import DrawerMenuButton from '../common/DrawerMenuButton';
 
 /**
  * How long a message waits for the server to finish with a turn this screen
@@ -118,20 +120,6 @@ import DrawerMenuButton from '../common/DrawerMenuButton';
 const SEND_SETTLE_WAIT_MS = 15_000;
 /** How long the screen follows a stopped turn to see it end. */
 const STOPPED_TURN_WAIT_MS = 120_000;
-
-/** One row of `/ai/status` `models.chat.available` (an endpoint-table LLM row). */
-interface ChatModelOption {
-    id: string;
-    label: string;
-    service: string;
-    provider: string;
-    model: string;
-    /** Only an admin is told where the row's server is (SR-51). */
-    url?: string;
-    group: string;
-    caption: boolean;
-    chat_default: boolean;
-}
 
 interface ChatInterfaceProps {
     onMenuClick?: () => void;
@@ -174,7 +162,6 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
     const uploadPollsRef = useRef(new Map<string, number>());
     const [attachmentNotice, setAttachmentNotice] = useState<string | null>(null);
     const [dragActive, setDragActive] = useState(false);
-    const [guideOpen, setGuideOpen] = useState(false);
     const [aiStatus, setAiStatus] = useState<any>(null);
     // How full the model's window was on the latest agent step, for the
     // composer's gauge (chat-context-gauge-2026-09-22.md). It outlives the
@@ -259,66 +246,6 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
     /** `run_code` sources, collapsed until asked for. */
     const [expandedCode, setExpandedCode] = useState<Set<string>>(new Set());
     const [expandedSubagents, setExpandedSubagents] = useState<Set<string>>(new Set());
-    // The model switcher is a listbox that opens upward from the composer
-    // (the composer sits at the bottom edge, so a native <select> would open
-    // off-screen or over the bar). Click / tap outside closes it; keys are
-    // handled on the anchor itself so the global shortcut layer is not touched.
-    const [modelMenuOpen, setModelMenuOpen] = useState(false);
-    const modelMenuRef = useRef<HTMLDivElement>(null);
-    const modelChipRef = useRef<HTMLButtonElement>(null);
-    useEffect(() => {
-        if (!modelMenuOpen) return;
-        const closeIfOutside = (event: MouseEvent | TouchEvent) => {
-            if (modelMenuRef.current && !modelMenuRef.current.contains(event.target as Node)) {
-                setModelMenuOpen(false);
-            }
-        };
-        document.addEventListener('mousedown', closeIfOutside);
-        document.addEventListener('touchstart', closeIfOutside);
-        return () => {
-            document.removeEventListener('mousedown', closeIfOutside);
-            document.removeEventListener('touchstart', closeIfOutside);
-        };
-    }, [modelMenuOpen]);
-    const modelOptionElements = () => Array.from(
-        modelMenuRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]') ?? [],
-    );
-    const openModelMenu = () => {
-        setModelMenuOpen(true);
-        window.requestAnimationFrame(() => {
-            const options = modelOptionElements();
-            (options.find((option) => option.getAttribute('aria-selected') === 'true') ?? options[0])?.focus();
-        });
-    };
-    const handleModelMenuKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-        if (!modelMenuOpen) {
-            if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
-                event.preventDefault();
-                openModelMenu();
-            }
-            return;
-        }
-        if (event.key === 'Escape') {
-            event.preventDefault();
-            event.stopPropagation();
-            setModelMenuOpen(false);
-            modelChipRef.current?.focus();
-            return;
-        }
-        if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown' && event.key !== 'Home' && event.key !== 'End') return;
-        const options = modelOptionElements();
-        if (options.length === 0) return;
-        event.preventDefault();
-        const current = options.findIndex((option) => option === document.activeElement);
-        const next = event.key === 'Home'
-            ? 0
-            : event.key === 'End'
-                ? options.length - 1
-                : event.key === 'ArrowDown'
-                    ? (current + 1) % options.length
-                    : (current - 1 + options.length) % options.length;
-        options[next].focus();
-    };
     const scrollRef = useRef<HTMLDivElement>(null);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     // Any edit in the chat box puts the GPU queues on standby so the answer
@@ -1798,43 +1725,6 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         };
     };
 
-    const renderCapabilityGuide = () => {
-        if (!guideOpen) return null;
-        const sections = t('chat.capabilities.sections', { returnObjects: true }) as Array<{ title: string; body: string }>;
-        const visibility = [
-            true,
-            true,
-            true,
-            true,
-            shellConfig?.media_conversion_enabled !== false,
-            shellConfig?.image_upscale_enabled !== false,
-            true,
-            availableChatModels.length >= 2,
-        ];
-        const visibleSections = Array.isArray(sections)
-            ? sections.filter((_, index) => visibility[index] ?? true)
-            : [];
-        if (visibleSections.length === 0) return null;
-        return (
-            <div className={`chat-result-grid ${styles.capabilityGuide}`}
-            >
-                {visibleSections.map((section) => (
-                    <div key={section.title} className={styles.guideSection}>
-                        <Sparkles size={14} className={styles.guideSectionIcon} />
-                        <div className={styles.guideSectionText}>
-                            <div className={styles.guideSectionTitle}>
-                                {section.title}
-                            </div>
-                            <div className={styles.guideSectionBody}>
-                                {section.body}
-                            </div>
-                        </div>
-                    </div>
-                ))}
-            </div>
-        );
-    };
-
     const renderMessageDetails = (message: Message, index: number) => {
         if (message.role !== 'assistant') return null;
         const expanded = expandedDetails.has(index);
@@ -1924,58 +1814,20 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             }}
             onDrop={handleDrop}
         >
-            <header className="chat-header">
-                {onMenuClick && (
-                    <DrawerMenuButton onClick={onMenuClick} />
-                )}
-                <div className="chat-header-heading">
-                    {/* Below COMPACT this replaces the page name: the title of
-                        the conversation you are in, and the way back to the
-                        list. It replaced a second `ui-drawer-button` that sat
-                        next to the nav drawer's and looked identical to it. */}
-                    <button
-                        type="button"
-                        className="chat-header-session"
-                        onClick={() => setSessionsDrawerOpen(true)}
-                        aria-label={t('chat.sessions.open')}
-                    >
-                        <span className="ui-text-ellipsis">{activeSessionTitle}</span>
-                        <ChevronDown size={14} className={styles.sessionChevron} />
-                    </button>
-                    <h2 className="chat-header-title">
-                        <Sparkles size={20} className={`gradient-text chat-header-spark ${styles.titleIcon}`} />
-                        <span className="chat-header-name">{t('chat.title')}</span>
-                        <span
-                            className="ui-text-ellipsis chat-header-model"
-                            title={activeChatModel ? [activeChatModel.provider, activeChatModel.model, activeChatModel.url].filter(Boolean).join(' · ') : undefined}
-                        >
-                            {subtitle}
-                        </span>
-                    </h2>
-                </div>
-                <div className={styles.headerActions}>
-                    <button
-                        type="button"
-                        onClick={() => setGuideOpen((value) => !value)}
-                        aria-expanded={guideOpen}
-                        className={`${styles.guideButton} ${guideOpen ? styles.guideButtonOpen : styles.guideButtonClosed}`}
-                        >
-                        <Info size={14} />
-                        {t('chat.capabilities.button')}
-                    </button>
-                    <button
-                        type="button"
-                        onClick={handleNewConversation}
-                        aria-label={t('chat.sessions.new')}
-                        title={t('chat.sessions.new')}
-                        className={styles.newConversationButton}
-                    >
-                        <MessageSquarePlus size={14} />
-                        {!isMobile && <span>{t('chat.sessions.new')}</span>}
-                    </button>
-                </div>
-            </header>
-            {renderCapabilityGuide()}
+            <ChatHeader
+                onMenuClick={onMenuClick}
+                sessionTitle={activeSessionTitle}
+                onOpenSessions={() => setSessionsDrawerOpen(true)}
+                activeModel={activeChatModel}
+                subtitle={subtitle}
+                onNewConversation={handleNewConversation}
+                compact={isMobile}
+                guide={{
+                    mediaConversion: shellConfig?.media_conversion_enabled !== false,
+                    imageUpscale: shellConfig?.image_upscale_enabled !== false,
+                    modelChoice: availableChatModels.length >= 2,
+                }}
+            />
 
             <div className="chat-with-sessions">
             <ChatSessionList
@@ -2164,60 +2016,12 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                             </button>
                             <div className="chat-composer-spacer" />
                             <ContextGauge usage={contextUsage} />
-                            {availableChatModels.length > 0 && (
-                                <div className="chat-model-menu-anchor" ref={modelMenuRef} onKeyDown={handleModelMenuKeyDown}>
-                                    <button
-                                        ref={modelChipRef}
-                                        type="button"
-                                        className={`chat-model-chip${modelMenuOpen ? ' is-open' : ''}`}
-                                        onClick={() => (modelMenuOpen ? setModelMenuOpen(false) : openModelMenu())}
-                                        disabled={loading}
-                                        aria-haspopup="listbox"
-                                        aria-expanded={modelMenuOpen}
-                                        aria-label={t('chat.modelSwitcher')}
-                                        title={activeChatModel ? [activeChatModel.provider, activeChatModel.model, activeChatModel.url].filter(Boolean).join(' · ') : undefined}
-                                    >
-                                        <span className="ui-text-ellipsis">{activeChatModel?.label}</span>
-                                        <ChevronDown size={14} className="chat-model-chevron" />
-                                    </button>
-                                    {modelMenuOpen && (
-                                        <motion.div
-                                            className="chat-model-menu"
-                                            role="listbox"
-                                            aria-label={t('chat.modelSwitcher')}
-                                            initial={{ opacity: 0, scale: 0.97, y: 6 }}
-                                            animate={{ opacity: 1, scale: 1, y: 0 }}
-                                            transition={{ duration: 0.12, ease: 'easeOut' }}
-                                        >
-                                            {availableChatModels.map((model) => {
-                                                const selected = model.id === activeChatModel?.id;
-                                                return (
-                                                    <button
-                                                        key={model.id}
-                                                        type="button"
-                                                        role="option"
-                                                        aria-selected={selected}
-                                                        className={`file-context-menu-item chat-model-option${selected ? ' is-selected' : ''}`}
-                                                        onClick={() => {
-                                                            selectChatModel(model.id);
-                                                            setModelMenuOpen(false);
-                                                            modelChipRef.current?.focus();
-                                                        }}
-                                                    >
-                                                        <span className="chat-model-option-text">
-                                                            <span className="chat-model-option-label">{model.label}</span>
-                                                            <span className="chat-model-option-meta">
-                                                                {[model.provider, model.model, model.group].filter(Boolean).join(' · ')}
-                                                            </span>
-                                                        </span>
-                                                        {selected && <Check size={14} className="chat-model-option-check" />}
-                                                    </button>
-                                                );
-                                            })}
-                                        </motion.div>
-                                    )}
-                                </div>
-                            )}
+                            <ChatModelMenu
+                                models={availableChatModels}
+                                active={activeChatModel}
+                                disabled={loading}
+                                onSelect={selectChatModel}
+                            />
                             <button
                                 type="button"
                                 className={`chat-send-button${loading ? ' is-stop' : ''}`}

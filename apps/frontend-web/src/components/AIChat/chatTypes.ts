@@ -117,6 +117,20 @@ export interface Message {
  */
 export type PermissionMode = 'ask' | 'full';
 
+/** One row of `/ai/status` `models.chat.available` (an endpoint-table LLM row). */
+export interface ChatModelOption {
+    id: string;
+    label: string;
+    service: string;
+    provider: string;
+    model: string;
+    /** Only an admin is told where the row's server is (SR-51). */
+    url?: string;
+    group: string;
+    caption: boolean;
+    chat_default: boolean;
+}
+
 export type TodoStatus = 'pending' | 'in_progress' | 'completed' | 'cancelled';
 
 export interface TodoItem {
