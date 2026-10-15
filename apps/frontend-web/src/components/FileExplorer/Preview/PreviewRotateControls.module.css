@@ -1,0 +1,25 @@
+.rotateControls {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 5;
+  display: flex;
+  gap: var(--space-4);
+}
+
+.rotateButton {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  flex-shrink: 0;
+}
+
+.rotateButtonRotating {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.rotateButtonReady {
+  opacity: 1;
+  cursor: pointer;
+}

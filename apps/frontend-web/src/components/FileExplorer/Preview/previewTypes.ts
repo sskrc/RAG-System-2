@@ -1,3 +1,6 @@
+import type { Inode } from '../../../types';
+import type { MidiHandoff } from '../Viewers/Registry';
+
 /**
  * What the file preview reads about a file besides its bytes. Shared by the
  * overlay and the hooks it is built from.
@@ -40,3 +43,39 @@ export type TextEditorChangeMeta = {
   isDirty?: boolean;
   savedContent?: string;
 };
+
+/**
+ * What the preview hands every registry viewer; each registry row picks the
+ * props its viewer takes from it (`resolveViewerProps`).
+ */
+export interface PreviewViewerContext {
+  actualFileUuid: string;
+  actualFilename: string;
+  file?: Inode;
+  shareToken?: string;
+  shareSubPath?: string;
+  shareParentUuid?: string;
+  midiHandoff?: MidiHandoff;
+  setMidiHandoff?: (state: MidiHandoff) => void;
+  metadata: {
+    name: string;
+    size: number;
+    mime: string;
+    width: number | null;
+    height: number | null;
+    durationMs: number | null;
+    mediaType: string | null;
+  };
+  isShareMode: boolean;
+  setIsDirty: (dirty: boolean) => void;
+  registerSaveHandler: (handler: (() => Promise<boolean>) | null) => void;
+  richMetadata: PreviewRichMetadata | null;
+  photoPreviewUrl: string | null;
+  photoPreviewPosterUrl: string | null;
+  isPreview: boolean;
+  onLoadOriginalPreview: () => void;
+  loadOriginalRequested: boolean;
+  originalSourceUrl: string;
+  onOriginalLoadError: () => void;
+  deferOriginalLoad: boolean;
+}

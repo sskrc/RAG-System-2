@@ -58,7 +58,7 @@ export const useInlineMediaPage = (enabled: boolean, fileKey: string) => {
   const dragRef = useRef<{ pointerId: number; startY: number; startScrollTop: number } | null>(null);
   const [scrollRef, bindScroll] = useLatestElement<HTMLDivElement>();
   const [mediaRef, bindMedia] = useLatestElement<HTMLElement>();
-  const [infoRef, bindInfo] = useLatestElement<HTMLDivElement>();
+  const [infoRef, bindInfo] = useLatestElement<HTMLElement>();
 
   useEffect(() => () => {
     if (settleTimerRef.current !== null) window.clearTimeout(settleTimerRef.current);

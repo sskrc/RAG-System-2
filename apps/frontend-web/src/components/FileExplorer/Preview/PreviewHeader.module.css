@@ -1,0 +1,102 @@
+.fileHeading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+
+.fileIcon {
+  color: var(--accent-primary);
+}
+
+.fileInfo {
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+
+.fileMeta {
+  font-size: var(--text-2);
+  color: var(--text-muted);
+}
+
+.headerActions {
+  display: flex;
+  gap: var(--space-5);
+  flex-shrink: 0;
+  align-items: center;
+  margin-left: auto;
+}
+
+.saveButton {
+  padding: var(--space-4) var(--space-6);
+  flex-shrink: 0;
+}
+
+.unsavedDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--danger);
+  margin-left: var(--space-2);
+}
+
+.mediaInfoToggle {
+  padding: var(--space-4);
+  flex-shrink: 0;
+}
+
+.shareDownloadButton {
+  padding: var(--space-4) var(--space-7);
+  display: flex;
+  text-decoration: none;
+  flex-shrink: 0;
+}
+
+.downloadButton {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  text-decoration: none;
+  box-shadow: none;
+  flex-shrink: 0;
+}
+
+.closeButton {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+/* Saving, unsaved changes, everything saved. */
+.saveButtonBusy {
+  --action-bg: var(--surface-color);
+  color: var(--text-muted);
+  cursor: not-allowed;
+  opacity: 1;
+}
+
+.saveButtonReady {
+  --action-bg: var(--accent-primary);
+  color: var(--on-solid);
+  cursor: pointer;
+  opacity: 1;
+}
+
+.saveButtonDone {
+  --action-bg: var(--surface-active);
+  color: var(--on-solid);
+  cursor: default;
+  opacity: 0.78;
+}
+
+.saveButtonDirty {
+  box-shadow: 0 0 15px var(--accent-border);
+}
+
+.saveButtonClean {
+  box-shadow: none;
+}

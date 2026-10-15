@@ -1,10 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Save, Clock, Globe, Download, ChevronLeft, ChevronRight, Layers, Play, Info, Image as ImageIcon, RotateCcw, RotateCw } from 'lucide-react';
+import { Clock, Globe } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { FileIcon } from './Components/FileIcon';
-import { Thumbnail } from './Components/Thumbnail';
 import PreviewSourceMenu from './Viewers/Common/PreviewSourceMenu';
 import MediaInfoSheet, {
     type PreviewPhotoDetail,
@@ -12,7 +10,7 @@ import MediaInfoSheet, {
 } from './MediaInfoSheet';
 import CloseConfirmModal from './Modals/CloseConfirmModal';
 import type { ArchiveEntry } from './Viewers/ArchiveViewer';
-import { findViewer, resolveViewerProps, type MidiHandoff } from './Viewers/Registry';
+import { findViewer, type MidiHandoff } from './Viewers/Registry';
 import { EmulatorFrame } from './Viewers/Common/EmulatorFrame';
 import { toFiniteNumber } from './utils/ocrRegions';
 import ErrorBoundary from '../common/ErrorBoundary';
@@ -21,20 +19,13 @@ import { ShareProvider } from './Viewers/Common/ShareProvider';
 import { needsPreviewText } from './utils/previewText';
 import { MPEG_TS_SNIFF_BYTES, isMpegTsHead } from './utils/mpegTsSniff';
 import { fetchHead } from '../../lib/rangeBuffer';
-import ViewModeTabs from './Viewers/Common/ViewModeTabs';
 import { useShortcutScope, useShortcuts } from '../../shortcuts';
 import { useOptionalConfig } from '../../contexts/ConfigContext';
-const GerberViewer = React.lazy(() => import('./Viewers/Specialized/GerberViewer'));
-const VideoPlayer = React.lazy(() => import('./Viewers/Video/VideoPlayer'));
-const ArchiveViewer = React.lazy(() => import('./Viewers/ArchiveViewer').then((module) => ({ default: module.ArchiveViewer })));
-const MediaInfoPanel = React.lazy(() => import('./Viewers/Common/MediaInfoPanel'));
-
 import {
-    formatSize, isTextFile, isImageFile, isAudioFile,
+    formatSize, isTextFile, isImageFile,
     isRomFile, isPotentiallyRom,
-    isVideoFile, isArchiveFile, is3DFile, isBinaryFile, isSpecializedImageFile,
-    getRomSystem, isLikelyBinary, isEpsFile,
-    isBrowserPlayableVideo, isExifRotatableImage
+    isVideoFile, isArchiveFile, isSpecializedImageFile,
+    getRomSystem, isLikelyBinary, isExifRotatableImage,
 } from '../../utils/fileUtils';
 import type { Inode } from '../../types';
 import { api } from '../../lib/api';
@@ -49,8 +40,22 @@ import { usePreviewText } from './Preview/usePreviewText';
 import { useUnsavedCloseGuard } from './Preview/useUnsavedCloseGuard';
 import { useInlineMediaPage } from './Preview/useInlineMediaPage';
 import { useSwipeNavigation } from './Preview/useSwipeNavigation';
-import type { PreviewRichMetadata } from './Preview/previewTypes';
+import { planPreviewBody } from './Preview/planPreviewBody';
+import PreviewHeader from './Preview/PreviewHeader';
+import PreviewNavButton from './Preview/PreviewNavButton';
+import PreviewRotateControls from './Preview/PreviewRotateControls';
+import PreviewAiChatPanel from './Preview/PreviewAiChatPanel';
+import PreviewTextEditor from './Preview/PreviewTextEditor';
+import InlineMediaPage from './Preview/InlineMediaPage';
+import RegistryViewerHost from './Preview/RegistryViewerHost';
+import GerberArchiveView from './Preview/GerberArchiveView';
+import UnplayableAudioFallback from './Preview/UnplayableAudioFallback';
+import type { PreviewRichMetadata, PreviewViewerContext } from './Preview/previewTypes';
 import styles from './FullPreviewOverlay.module.css';
+
+const VideoPlayer = React.lazy(() => import('./Viewers/Video/VideoPlayer'));
+const ArchiveViewer = React.lazy(() => import('./Viewers/ArchiveViewer').then((module) => ({ default: module.ArchiveViewer })));
+const BinaryPreview = React.lazy(() => import('./Viewers/Code/BinaryPreview'));
 
 const EMPTY_ARCHIVE_ENTRIES: ArchiveEntry[] = [];
 const EMPTY_FACES: PreviewPhotoFace[] = [];
@@ -58,11 +63,6 @@ const EMPTY_FACES: PreviewPhotoFace[] = [];
 const isRecord = (value: unknown): value is Record<string, unknown> => (
     typeof value === 'object' && value !== null && !Array.isArray(value)
 );
-
-// Core Fallback Components
-const TextEditor = React.lazy(() => import('./Viewers/Code/TextEditor'));
-const BinaryPreview = React.lazy(() => import('./Viewers/Code/BinaryPreview'));
-const AIChat = React.lazy(() => import('../AIChat/AIChat'));
 
 interface FullPreviewOverlayProps {
     file?: Inode;
@@ -446,7 +446,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         mode: 0,
         storage_mode: previewStorageMode,
     };
-    const canShowMediaInfo = hasInlineMediaPage;
 
     const currentEditContent = text.content;
     const rawTextResult = text.result;
@@ -458,11 +457,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     // was (`.dat` and the final fallback).
     const headIsBinary = rawTextResult?.kind === 'binary';
     const contentIsBinary = headIsBinary || isLikelyBinary(currentEditContent || '');
-    // Past PREVIEW_TEXT_MAX_BYTES only the head is loaded. It is shown
-    // read-only: saving it would cut the file there, and a read-only editor
-    // opens no collaborative session (which would read the whole file on the
-    // server and send it back).
-    const textCut = rawTextResult?.kind === 'text' && rawTextResult.truncated ? rawTextResult : null;
     // A viewer that also has to see the text (`acceptsText`, PA-190): a `.xml`
     // that is not a score goes to the text editor instead of the MusicXML
     // viewer. Until the text is in, the overlay shows its loading state anyway.
@@ -471,47 +465,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         && !matchedViewer.acceptsText(rawTextResult.text, actualFilename)
         ? null
         : matchedViewer;
-    // Not UTF-8 (PA-34): shown decoded for the screen and read-only. Saving
-    // would write that decoding back as UTF-8 and lose the original bytes, and
-    // the collaborative session refuses the file for the same reason.
-    const textNotUtf8 = rawTextResult?.kind === 'text' ? rawTextResult.notUtf8 ?? null : null;
-    const renderTextEditor = () => {
-        const editor = (
-            <TextEditor
-                value={currentEditContent || ''}
-                onChange={text.onEditorChange}
-                filename={actualFilename}
-                fileUuid={actualFileUuid}
-                fileSizeBytes={metadata.size}
-                readOnly={isShareMode || !onSave || Boolean(textCut) || Boolean(textNotUtf8)}
-                shareToken={shareToken}
-                shareSubPath={shareSubPath}
-                onPeerCountChange={text.setPeerCount}
-            />
-        );
-        if (!textCut && !textNotUtf8) return editor;
-        return (
-            <div className="vw-shell">
-                {textNotUtf8 && (
-                    <div className="vw-note vw-note--ruled" role="status">
-                        {t(textNotUtf8.shownAs === 'utf-8' ? 'preview.textNotUtf8Unknown' : 'preview.textNotUtf8', {
-                            encoding: textNotUtf8.shownAs === 'shift_jis' ? 'Shift_JIS' : 'EUC-JP',
-                        })}
-                    </div>
-                )}
-                {textCut && (
-                    <div className="vw-note vw-note--ruled" role="status">
-                        {t('preview.textTruncated', {
-                            loaded: formatSize(textCut.loadedBytes),
-                            total: formatSize(textCut.totalBytes ?? metadata.size),
-                        })}
-                    </div>
-                )}
-                {editor}
-            </div>
-        );
-    };
-
     const isStandardRom = isRomFile(actualFilename);
     const isZipFile = actualFilename.toLowerCase().endsWith('.zip');
     const isGerberArchive = isArchiveFile(actualFilename) && finalRichMetadata?.archive_type === 'gerber';
@@ -537,8 +490,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         onDetailRefreshed: (detailFileUuid, detail) => setActionPhotoDetail({ fileUuid: detailFileUuid, detail }),
     });
 
-    const downloadLabel = t('common.download') || 'Download';
-
     // The toolbar offers this as a plain `<a download>`; the `d` shortcut needs
     // the same navigation without a link to click.
     const triggerDownload = () => {
@@ -552,6 +503,152 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         link.remove();
         return true;
     };
+
+    const viewerContext: PreviewViewerContext = {
+        actualFileUuid, actualFilename, file, shareToken, shareSubPath, shareParentUuid,
+        midiHandoff, setMidiHandoff, metadata, isShareMode,
+        setIsDirty: text.setIsDirty,
+        registerSaveHandler: text.registerSaveHandler,
+        richMetadata: finalRichMetadata,
+        photoPreviewUrl,
+        photoPreviewPosterUrl,
+        isPreview: previewSourceVisible,
+        onLoadOriginalPreview: handleLoadOriginalPreview,
+        loadOriginalRequested: showOriginalPreview,
+        originalSourceUrl: resolveUrl('content'),
+        onOriginalLoadError: () => setOriginalRequestedFor(null),
+        deferOriginalLoad: false,
+    };
+    const plan = planPreviewBody({
+        filename: actualFilename,
+        loading: currentPreviewLoading,
+        inlineMedia: hasInlineMediaPage,
+        viewer: registryViewer,
+        archiveListed: localArchiveEntries.length > 0,
+        richMetadataKnown: Boolean(finalRichMetadata),
+        canRead: Boolean(actualFileUuid || isShareMode),
+        gerberArchive: isGerberArchive,
+        emulator: Boolean(shouldUseEmulator),
+        headIsBinary,
+        contentIsBinary,
+    });
+    const spinner = (icon: React.ReactNode) => (
+        <div className="status-pane status-pane--filled status-pane--stacked">
+            <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 2, ease: 'linear' }}>{icon}</motion.div>
+            <p>{t('preview.loadingPreview')}</p>
+        </div>
+    );
+    const binaryPreview = <BinaryPreview fileUuid={actualFileUuid} filename={actualFilename} shareToken={shareToken} shareSubPath={shareSubPath} />;
+    const archiveList = (
+        <React.Suspense fallback={<div className="status-pane status-pane--filled"><Clock size={28} className="animate-spin" /></div>}>
+            <ArchiveViewer entries={localArchiveEntries} />
+        </React.Suspense>
+    );
+    const renderBody = (): React.ReactNode => {
+        switch (plan.kind) {
+            case 'loading':
+            case 'inline-media':
+                return null;
+            case 'viewer':
+                return <RegistryViewerHost viewer={plan.viewer} context={viewerContext} fileKey={actualFileUuid || actualFilename} />;
+            case 'archive-loading':
+                return spinner(<Clock size={48} />);
+            case 'gerber-archive':
+                return (
+                    <GerberArchiveView
+                        mode={previewMode}
+                        onModeChange={(mode) => setGerberTabChoice({ contentKey, mode })}
+                        entries={localArchiveEntries}
+                        fileUuid={actualFileUuid}
+                        filename={actualFilename}
+                        richMetadata={finalRichMetadata}
+                        shareToken={shareToken}
+                        shareSubPath={shareSubPath}
+                    />
+                );
+            case 'emulator':
+                return <EmulatorFrame romUrl={romUrlPath} system={emulatorSystem} />;
+            case 'archive':
+                return archiveList;
+            case 'text':
+                return (
+                    <PreviewTextEditor
+                        value={currentEditContent || ''}
+                        onChange={text.onEditorChange}
+                        filename={actualFilename}
+                        fileUuid={actualFileUuid}
+                        sizeBytes={metadata.size}
+                        editable={!isShareMode && Boolean(onSave)}
+                        loaded={rawTextResult?.kind === 'text' ? rawTextResult : null}
+                        shareToken={shareToken}
+                        shareSubPath={shareSubPath}
+                        onPeerCountChange={text.setPeerCount}
+                    />
+                );
+            case 'binary':
+                return binaryPreview;
+            case 'audio-unplayable':
+                return (
+                    <UnplayableAudioFallback
+                        file={previewFile}
+                        filename={actualFilename}
+                        fileUuid={actualFileUuid}
+                        contentUrl={resolveUrl('content')}
+                        shareToken={shareToken}
+                        sizeBytes={metadata.size}
+                    />
+                );
+        }
+    };
+    const inlineStage = isVideoFile(actualFilename) ? (
+        <React.Suspense fallback={<div className="status-pane status-pane--filled"><Clock size={28} className="animate-spin" /></div>}>
+            <VideoPlayer fileUuid={actualFileUuid} filename={actualFilename} {...previewVideoProps} />
+        </React.Suspense>
+    ) : (
+        <>
+            <ZoomablePreviewImage
+                key={actualFileUuid}
+                sourceKey={actualFileUuid}
+                previewSrc={imagePreviewUrl}
+                originalSrc={imageHighResolutionUrl}
+                deferOriginalLoad={shouldDeferOriginalImageLoad}
+                loadOriginalRequested={showOriginalPreview}
+                alt={actualFilename}
+                onLoadOriginal={handleLoadOriginalPreview}
+                onOriginalLoadError={() => setOriginalRequestedFor(null)}
+                ocrMetadata={ocr.metadata}
+                ocrMetadataStatus={ocr.status}
+                onRequestOcrMetadata={ocr.request}
+                rotationEnabled={rotationEnabled}
+                onRotateCommit={rotateBy}
+                rotationDegrees={rotationDegrees}
+            />
+            {showPreviewSourceMenu && (
+                <PreviewSourceMenu
+                    visible={showPreviewSourceMenu}
+                    onLoadOriginal={handleLoadOriginalPreview}
+                    loadHighQuality={canLoadHeicHighQuality}
+                />
+            )}
+        </>
+    );
+    const inlineInfo = (
+        <>
+            {rotationEnabled && <PreviewRotateControls isRotating={isRotating} onRotate={rotateBy} />}
+            <MediaInfoSheet
+                layout="inline"
+                open
+                onClose={() => {}}
+                metadata={metadata}
+                richMetadata={finalRichMetadata || undefined}
+                photoDetail={finalPhotoDetail}
+                faceThumbnailUrl={mediaInfoFaceThumbnailUrl}
+                {...faceActions}
+                sessionRotationDegrees={rotationDegrees}
+                sessionRotationBaseOrientation={rotation.baseOrientation}
+            />
+        </>
+    );
 
     return createPortal(
         // Share credentials are provided once here so viewers can build URLs
@@ -573,17 +670,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                 handleClose();
             }}>
             <CloseConfirmModal {...guard.modalProps} />
-            {hasPrev ? (
-                <button
-                    type="button"
-                    className="full-preview-nav"
-                    onClick={(e) => { e.stopPropagation(); handlePrev(); }}
-                    aria-label={t('preview.previousFile')}
-                    title={t('preview.previousFile')}
-                >
-                    <ChevronLeft size={32} />
-                </button>
-            ) : <div className={`full-preview-nav-placeholder ${styles.navPlaceholder}`} />}
+            <PreviewNavButton direction="prev" onClick={hasPrev ? handlePrev : null} />
             <div
                 className="full-preview-shell"
                 onTouchStart={hasInlineMediaPage ? undefined : swipe.onTouchStart}
@@ -604,449 +691,53 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                         className={`glass full-preview-card ${hasInlineMediaPage ? 'full-preview-card--inline-media' : ''} ${styles.previewCard}`}
                         onClick={(e) => e.stopPropagation()}
                     >
-                        <div className="full-preview-header">
-                            <div className={styles.fileHeading}>
-                                <div className={styles.fileIcon}>
-                                    <FileIcon file={previewFile} size={24} />
-                                </div>
-                                <div className={`full-preview-file-info ${styles.fileInfo}`}>
-                                    <h3 className="full-preview-title ui-text-ellipsis" title={actualFilename}>{actualFilename}</h3>
-                                    <p className={`full-preview-meta ui-text-ellipsis ${styles.fileMeta}`}>{formatSize(metadata.size)} • {metadata.mime}</p>
-                                </div>
-                            </div>
-                            <div className={styles.headerActions}>
-                                {(isTextFile(actualFilename) || actualFilename.toLowerCase().endsWith('.drawio')) && !isShareMode && onSave && (
-                                    <button
-                                        onClick={handleSaveWrapper}
-                                        disabled={saveLoading || !isDirty}
-                                        className={`ui-secondary-action ui-brighten-hover ${styles.saveButton} ${saveLoading ? styles.saveButtonBusy : isDirty ? styles.saveButtonReady : styles.saveButtonDone} ${isDirty ? styles.saveButtonDirty : styles.saveButtonClean}`}
-                                    >
-                                        {saveLoading ? <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 2, ease: "linear" }}><Clock size={16} /></motion.div> : <Save size={16} />}
-                                        {saveLoading ? t('preview.saving') : (isDirty ? t('preview.saveChanges') : t('preview.saved'))}
-                                        {isDirty && <div className={styles.unsavedDot} />}
-                                    </button>
-                                )}
-                                {hasInlineMediaPage && canShowMediaInfo && (
-                                    <button
-                                        type="button"
-                                        onClick={(e) => {
-                                            e.stopPropagation();
-                                            mediaPage.toggle();
-                                        }}
-                                        title={mediaPage.section === 'info'
-                                            ? t('preview.mediaInfo.backToImage')
-                                            : t('preview.mediaInfo.title')}
-                                        aria-label={mediaPage.section === 'info'
-                                            ? t('preview.mediaInfo.backToImage')
-                                            : t('preview.mediaInfo.title')}
-                                        className={`ui-secondary-action ${styles.mediaInfoToggle}`}
-                                    >
-                                        {mediaPage.section === 'info' ? <ImageIcon size={18} /> : <Info size={18} />}
-                                    </button>
-                                )}
-                                {canDownloadContent && (
-                                    isShareMode ? (
-                                        <a href={resolveUrl('content')} download={actualFilename} className={`ui-primary-action ${styles.shareDownloadButton}`}>
-                                            <Download size={18} />
-                                            {downloadLabel}
-                                        </a>
-                                    ) : (
-                                        <a
-                                            href={resolveUrl('content')}
-                                            download={actualFilename}
-                                            className={`ui-secondary-action ${styles.downloadButton}`}
-                                            title={downloadLabel}
-                                            aria-label={downloadLabel}
-                                        >
-                                            <Download size={18} />
-                                        </a>
-                                    )
-                                )}
-                                {!hideCloseButton && (
-                                    <button type="button" onClick={handleClose} aria-label={t('common.close') || 'Close'} title={t('common.close') || 'Close'} className={styles.closeButton}>
-                                        <X size={24} />
-                                    </button>
-                                )}
-                            </div>
-                        </div>
+                        <PreviewHeader
+                            file={previewFile}
+                            filename={actualFilename}
+                            meta={`${formatSize(metadata.size)} • ${metadata.mime}`}
+                            save={(isTextFile(actualFilename) || actualFilename.toLowerCase().endsWith('.drawio')) && !isShareMode && onSave
+                                ? { loading: Boolean(saveLoading), dirty: isDirty, onSave: handleSaveWrapper }
+                                : null}
+                            info={hasInlineMediaPage ? { showing: mediaPage.section, onToggle: mediaPage.toggle } : null}
+                            download={canDownloadContent ? { url: resolveUrl('content'), prominent: isShareMode } : null}
+                            onClose={hideCloseButton ? null : handleClose}
+                        />
                         <div className={styles.previewBody}>
-                            {currentPreviewLoading ? (
+                            {plan.kind === 'loading' ? (
                                 <div className="status-pane status-pane--filled">{t('preview.loadingPreview')}</div>
-                            ) : hasInlineMediaPage ? (
-                                <div
-                                    ref={scrollPageRef}
-                                    className={`full-preview-scroll-page scrollbar-hidden ${styles.mediaScrollPage}`}
-                                    {...mediaPage.pageHandlers}
-                                    onTouchStart={swipe.onTouchStart}
-                                    onTouchEnd={swipe.onTouchEnd}
-                                    onTouchCancel={() => { swipe.onTouchCancel(); mediaPage.cancelDrag(); }}
-                                >
-                                    {/* The photo/video stage. It still keeps a fixed neutral
-                                        ground in both themes - an image is judged against a
-                                        constant, the way a light box is - but that is now the
-                                        section's own `--media-ground`, not a `data-theme="dark"`
-                                        island re-pointing every token inside it. The controls
-                                        that float here take the `--on-media-*` family, which is
-                                        fixed for the same reason. */}
-                                    <section
-                                        ref={mediaSectionRef}
-                                        className={`full-preview-scroll-section full-preview-scroll-section--media ${styles.mediaSection}`}
-                                    >
-                                        <div className={styles.mediaStage}>
-                                            {isVideoFile(actualFilename) ? (
-                                                <React.Suspense fallback={
-                                                    <div className="status-pane status-pane--filled">
-                                                        <Clock size={28} className="animate-spin" />
-                                                    </div>
-                                                }>
-                                                    <VideoPlayer
-                                                        fileUuid={actualFileUuid}
-                                                        filename={actualFilename}
-                                                        {...previewVideoProps}
-                                                    />
-                                                </React.Suspense>
-                                            ) : (
-                                                <ZoomablePreviewImage
-                                                    key={actualFileUuid}
-                                                    sourceKey={actualFileUuid}
-                                                    previewSrc={imagePreviewUrl}
-                                                    originalSrc={imageHighResolutionUrl}
-                                                    deferOriginalLoad={shouldDeferOriginalImageLoad}
-                                                    loadOriginalRequested={showOriginalPreview}
-                                                    alt={actualFilename}
-                                                    onLoadOriginal={handleLoadOriginalPreview}
-                                                    onOriginalLoadError={() => setOriginalRequestedFor(null)}
-                                                    ocrMetadata={ocr.metadata}
-                                                    ocrMetadataStatus={ocr.status}
-                                                    onRequestOcrMetadata={ocr.request}
-                                                    rotationEnabled={rotationEnabled}
-                                                    onRotateCommit={rotateBy}
-                                                    rotationDegrees={rotationDegrees}
-                                                />
-                                            )}
-                                            {!isVideoFile(actualFilename) && showPreviewSourceMenu && (
-                                                <PreviewSourceMenu
-                                                    visible={showPreviewSourceMenu}
-                                                    onLoadOriginal={handleLoadOriginalPreview}
-                                                    loadHighQuality={canLoadHeicHighQuality}
-                                                />
-                                            )}
-                                        </div>
-                                    </section>
-                                    {canShowMediaInfo && (
-                                        <section
-                                            ref={infoSectionRef}
-                                            className={`full-preview-scroll-section full-preview-scroll-section--info ${styles.infoSection}`}
-                                        >
-                                            {rotationEnabled && (
-                                                <div className={styles.rotateControls}>
-                                                    <button
-                                                        type="button"
-                                                        onClick={(e) => {
-                                                            e.stopPropagation();
-                                                            rotateBy(-90);
-                                                        }}
-                                                        disabled={isRotating}
-                                                        title={t('preview.rotate.left')}
-                                                        aria-label={t('preview.rotate.left')}
-                                                        className={`ui-secondary-action ${styles.rotateButton} ${isRotating ? styles.rotateButtonRotating : styles.rotateButtonReady}`}
-                                                    >
-                                                        {isRotating ? (
-                                                            <motion.div animate={{ rotate: -360 }} transition={{ repeat: Infinity, duration: 0.9, ease: 'linear' }}>
-                                                                <RotateCcw size={18} />
-                                                            </motion.div>
-                                                        ) : (
-                                                            <RotateCcw size={18} />
-                                                        )}
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={(e) => {
-                                                            e.stopPropagation();
-                                                            rotateBy(90);
-                                                        }}
-                                                        disabled={isRotating}
-                                                        title={t('preview.rotate.right')}
-                                                        aria-label={t('preview.rotate.right')}
-                                                        className={`ui-secondary-action ${styles.rotateButton} ${isRotating ? styles.rotateButtonRotating : styles.rotateButtonReady}`}
-                                                    >
-                                                        {isRotating ? (
-                                                            <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 0.9, ease: 'linear' }}>
-                                                                <RotateCw size={18} />
-                                                            </motion.div>
-                                                        ) : (
-                                                            <RotateCw size={18} />
-                                                        )}
-                                                    </button>
-                                                </div>
-                                            )}
-                                            <MediaInfoSheet
-                                                layout="inline"
-                                                open
-                                                onClose={() => {}}
-                                                metadata={metadata}
-                                                richMetadata={finalRichMetadata || undefined}
-                                                photoDetail={finalPhotoDetail}
-                                                faceThumbnailUrl={mediaInfoFaceThumbnailUrl}
-                                                {...faceActions}
-                                                sessionRotationDegrees={rotationDegrees}
-                                                sessionRotationBaseOrientation={rotation.baseOrientation}
-                                            />
-                                        </section>
-                                    )}
-                                </div>
+                            ) : plan.kind === 'inline-media' ? (
+                                <InlineMediaPage
+                                    scrollPageRef={scrollPageRef}
+                                    mediaSectionRef={mediaSectionRef}
+                                    infoSectionRef={infoSectionRef}
+                                    pageHandlers={mediaPage.pageHandlers}
+                                    touchHandlers={{
+                                        onTouchStart: swipe.onTouchStart,
+                                        onTouchEnd: swipe.onTouchEnd,
+                                        onTouchCancel: () => { swipe.onTouchCancel(); mediaPage.cancelDrag(); },
+                                    }}
+                                    stage={inlineStage}
+                                    info={inlineInfo}
+                                />
                             ) : (
-                                <React.Suspense fallback={
-                                    <div className="status-pane status-pane--filled status-pane--stacked">
-                                        <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 2, ease: "linear" }}><Globe size={48} /></motion.div>
-                                        <p>{t('preview.loadingPreview')}</p>
-                                    </div>
-                                }>
-                                    {/* This container carried `data-theme="dark"` for the whole
-                                        of the token migration, because all 89 viewers below
-                                        painted their own hardcoded dark palettes and there was
-                                        nothing to re-point. They are on the shared vocabulary
-                                        now, so the attribute is gone and the preview follows the
-                                        user's theme.
-
-                                        What stays fixed does so locally and for a stated reason:
-                                        a viewer whose root is `.vw-stage` keeps `--media-ground`
-                                        under its pixels, anything floating on that stage takes
-                                        `--on-media-*`, and a viewer that renders somebody else's
-                                        document puts `data-theme="light"` on the page itself.
-                                        The container has no opinion about any of it. */}
-                                    {/* The built-in viewers rendered below the registry branch
-                                        (TextEditor, VideoPlayer, ArchiveViewer, GerberViewer,
-                                        MediaInfoPanel) parse user files too. Without this the
-                                        nearest boundary was the app root, so one throw replaced
-                                        the entire app instead of just the preview pane. */}
+                                <React.Suspense fallback={spinner(<Globe size={48} />)}>
+                                    {/* What stays fixed in the preview does so locally and for
+                                        a stated reason: a viewer whose root is `.vw-stage` keeps
+                                        `--media-ground` under its pixels, anything floating on
+                                        that stage takes `--on-media-*`, and a viewer that renders
+                                        somebody else's document puts `data-theme="light"` on the
+                                        page itself. The container has no opinion about any of it.
+                                        The built-in viewers below the registry parse user files
+                                        too; without this boundary one throw replaced the entire
+                                        app instead of just the preview pane. */}
                                     <ErrorBoundary
                                         label={`preview:${actualFilename}`}
                                         resetKey={actualFileUuid || actualFilename}
                                         title={t('errors.boundary.viewerTitle')}
                                     >
-                                    <div className={styles.viewerPane}>
-                                        {(() => {
-                                            // 1. Registry (Dedicated Viewers) - Priority #1
-                                            const viewer = registryViewer;
-                                            if (viewer) {
-                                                const ViewerComp = viewer.component;
-                                                const vProps = resolveViewerProps(viewer, {
-                                                    actualFileUuid, actualFilename, file, shareToken, shareSubPath, shareParentUuid,
-                                                    midiHandoff, setMidiHandoff, metadata, isShareMode,
-                                                    setIsDirty: text.setIsDirty,
-                                                    registerSaveHandler: text.registerSaveHandler,
-                                                    richMetadata: finalRichMetadata,
-                                                    photoPreviewUrl,
-                                                    photoPreviewPosterUrl,
-                                                    isPreview: previewSourceVisible,
-                                                    onLoadOriginalPreview: handleLoadOriginalPreview,
-                                                    loadOriginalRequested: showOriginalPreview,
-                                                    originalSourceUrl: resolveUrl('content'),
-                                                    onOriginalLoadError: () => setOriginalRequestedFor(null),
-                                                    deferOriginalLoad: false,
-                                                });
-                                                return (
-                                                    <div className={styles.registryViewer}>
-                                                        {/* Viewers parse arbitrary binaries; a throw here must not
-                                                            take down the overlay or the explorer behind it. */}
-                                                        <ErrorBoundary
-                                                            label={`viewer:${viewer.id}`}
-                                                            resetKey={`${viewer.id}:${actualFileUuid || actualFilename}`}
-                                                            title={t('errors.boundary.viewerTitle')}
-                                                        >
-                                                            <ViewerComp {...vProps} />
-                                                        </ErrorBoundary>
-                                                    </div>
-                                                );
-                                            }
-
-                                            // 2. Specific complex built-in viewers
-                                            if (isArchiveFile(actualFilename)) {
-                                                // Wait for either metadata (to check if it's a Gerber archive) or archive contents.
-                                                // If we have archive contents, we can at least show the basic list while waiting for metadata.
-                                                if (localArchiveEntries.length === 0 && !finalRichMetadata && (actualFileUuid || isShareMode)) {
-                                                    return (
-                                                        <div className="status-pane status-pane--filled status-pane--stacked">
-                                                            <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 2, ease: "linear" }}><Clock size={48} /></motion.div>
-                                                            <p>{t('preview.loadingPreview')}</p>
-                                                        </div>
-                                                    );
-                                                }
-
-                                                if (isGerberArchive) {
-
-                                                    return (
-                                                        <div className={styles.gerberArchiveView}>
-                                                            <div className={styles.gerberTabBar}>
-                                                                <ViewModeTabs
-                                                                    active={previewMode}
-                                                                    onChange={(key) => setGerberTabChoice({ contentKey, mode: key })}
-                                                                    items={[
-                                                                        { key: 'default', label: <><Layers size={14} />{t('preview.archiveList')}</> },
-                                                                        { key: 'gerber', label: <><Play size={14} />{t('preview.preview')}</> },
-                                                                    ]}
-                                                                />
-                                                            </div>
-                                                            <div className={styles.gerberContent}>
-                                                                {previewMode === 'gerber' ? (
-                                                                    <GerberViewer
-                                                                        fileUuid={actualFileUuid}
-                                                                        filename={actualFilename}
-                                                                        richMetadata={finalRichMetadata}
-                                                                        shareToken={shareToken}
-                                                                        shareSubPath={shareSubPath}
-                                                                    />
-                                                                ) : (
-                                                                    <React.Suspense fallback={<div className="status-pane status-pane--filled">
-                                                                        <Clock size={28} className="animate-spin" />
-                                                                    </div>}>
-                                                                        <ArchiveViewer entries={localArchiveEntries} />
-                                                                    </React.Suspense>
-                                                                )}
-                                                            </div>
-                                                        </div>
-                                                    );
-                                                }
-
-                                                if (shouldUseEmulator) {
-                                                    return <EmulatorFrame romUrl={romUrlPath} system={emulatorSystem} />;
-                                                }
-
-                                                return (
-                                                    <React.Suspense fallback={<div className="status-pane status-pane--filled">
-                                                        <Clock size={28} className="animate-spin" />
-                                                    </div>}>
-                                                        <ArchiveViewer entries={localArchiveEntries} />
-                                                    </React.Suspense>
-                                                );
-                                            }
-
-                                            if (shouldUseEmulator) {
-                                                return <EmulatorFrame romUrl={romUrlPath} system={emulatorSystem} />;
-                                            }
-
-                                            // 3. Fallbacks
-                                            // A text extension whose head is binary (a UTF-16 or
-                                            // corrupt `.txt`) has no text to edit: the final
-                                            // fallback below shows it as binary.
-                                            if (isTextFile(actualFilename) && !headIsBinary && !(actualFilename.toLowerCase().endsWith('.dat') && contentIsBinary)) {
-                                                return renderTextEditor();
-                                            }
-
-                                            if ((actualFilename.toLowerCase().endsWith('.dat') && contentIsBinary) || (isBinaryFile(actualFilename) && !is3DFile(actualFilename))) {
-                                                return <BinaryPreview fileUuid={actualFileUuid} filename={actualFilename} shareToken={shareToken} shareSubPath={shareSubPath} />;
-                                            }
-
-                                            if (isImageFile(actualFilename) || isEpsFile(actualFilename)) {
-                                                return (
-                                                    <div className={styles.imageStage}>
-                                                        <ZoomablePreviewImage
-                                                            key={actualFileUuid}
-                                                            sourceKey={actualFileUuid}
-                                                            previewSrc={imagePreviewUrl}
-                                                            originalSrc={imageHighResolutionUrl}
-                                                            deferOriginalLoad={shouldDeferOriginalImageLoad}
-                                                            loadOriginalRequested={showOriginalPreview}
-                                                            alt={actualFilename}
-                                                            onLoadOriginal={handleLoadOriginalPreview}
-                                                            onOriginalLoadError={() => setOriginalRequestedFor(null)}
-                                                            ocrMetadata={ocr.metadata}
-                                                            ocrMetadataStatus={ocr.status}
-                                                            onRequestOcrMetadata={ocr.request}
-                                                            rotationEnabled={rotationEnabled}
-                                                            onRotateCommit={rotateBy}
-                                                            rotationDegrees={rotationDegrees}
-                                                        />
-                                                        {showPreviewSourceMenu && (
-                                                            <PreviewSourceMenu
-                                                                visible={showPreviewSourceMenu}
-                                                                onLoadOriginal={handleLoadOriginalPreview}
-                                                                loadHighQuality={canLoadHeicHighQuality}
-                                                            />
-                                                        )}
-                                                    </div>
-                                                );
-                                            }
-
-                                            if (showsAsVideo) {
-                                                if (!isBrowserPlayableVideo(actualFilename)) {
-                                                    // Browser cannot decode this container/codec —
-                                                    // show codec details (MediaInfo) instead of a black player.
-                                                    return (
-                                                        <div className={styles.fallbackScroll}>
-                                                            <div className={styles.videoFallbackColumn}>
-                                                                <div className={styles.videoFallbackThumbnail}>
-                                                                    <Thumbnail file={previewFile} size="100%" />
-                                                                </div>
-                                                                <div className={styles.fallbackCard}>
-                                                                    <h3 className={styles.fallbackTitle}>{actualFilename}</h3>
-                                                                    <p className={styles.fallbackNote}>{t('sidebar.previewNotAvailable')} ({t('sidebar.convertMedia')})</p>
-                                                                    <a href={resolveUrl('content')} download={actualFilename} className={styles.videoFallbackDownload}>{t('preview.downloadFile')}</a>
-                                                                    <div className={styles.fallbackMediaInfo}>
-                                                                        <React.Suspense fallback={null}>
-                                                                            <MediaInfoPanel
-                                                                                fileUuid={actualFileUuid}
-                                                                                filename={actualFilename}
-                                                                                shareToken={shareToken}
-                                                                                fileSizeBytes={metadata.size}
-                                                                            />
-                                                                        </React.Suspense>
-                                                                    </div>
-                                                                </div>
-                                                            </div>
-                                                        </div>
-                                                    );
-                                                }
-
-                                                return (
-                                                    <React.Suspense fallback={
-                                                        <div className="status-pane status-pane--filled">
-                                                            <Clock size={28} className="animate-spin" />
-                                                        </div>
-                                                    }>
-                                                        <VideoPlayer
-                                                            fileUuid={actualFileUuid}
-                                                            filename={actualFilename}
-                                                            {...previewVideoProps}
-                                                        />
-                                                    </React.Suspense>
-                                                );
-                                            }
-
-                                            if (isAudioFile(actualFilename)) {
-                                                return (
-                                                    <div className={styles.fallbackScroll}>
-                                                        <div className={styles.audioFallbackColumn}>
-                                                            <div className={styles.audioFallbackCover}>
-                                                                <Thumbnail file={previewFile} size="100%" />
-                                                            </div>
-                                                            <div className={styles.fallbackCard}>
-                                                                <h3 className={styles.fallbackTitle}>{actualFilename}</h3>
-                                                                <p className={styles.fallbackNote}>{t('sidebar.previewNotAvailable')} ({t('sidebar.convertMedia')})</p>
-                                                                <a href={resolveUrl('content')} download={actualFilename} className={styles.audioFallbackDownload}>{t('preview.downloadFile')}</a>
-                                                                <div className={styles.fallbackMediaInfo}>
-                                                                    <React.Suspense fallback={null}>
-                                                                        <MediaInfoPanel
-                                                                            fileUuid={actualFileUuid}
-                                                                            filename={actualFilename}
-                                                                            shareToken={shareToken}
-                                                                            fileSizeBytes={metadata.size}
-                                                                        />
-                                                                    </React.Suspense>
-                                                                </div>
-                                                            </div>
-                                                        </div>
-                                                    </div>
-                                                );
-                                            }
-
-                                            // Final Text/Binary (double safety)
-                                            return contentIsBinary ? (
-                                                <BinaryPreview fileUuid={actualFileUuid} filename={actualFilename} shareToken={shareToken} shareSubPath={shareSubPath} />
-                                            ) : renderTextEditor();
-                                        })()}
-                                    </div>
+                                        <div className={styles.viewerPane}>
+                                            {renderBody()}
+                                        </div>
                                     </ErrorBoundary>
                                 </React.Suspense>
                             )}
@@ -1054,46 +745,8 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                     </motion.div>
                 </AnimatePresence>
             </div>
-            <AnimatePresence>
-                {isAiChatOpen && (
-                    <motion.aside
-                        initial={{ opacity: 0, x: 28, scale: 0.985 }}
-                        animate={{ opacity: 1, x: 0, scale: 1 }}
-                        exit={{ opacity: 0, x: 28, scale: 0.985 }}
-                        transition={{ type: 'spring', stiffness: 280, damping: 28 }}
-                        onClick={(e) => e.stopPropagation()}
-                        className={styles.aiChatPanel}
-                    >
-                        <button
-                            type="button"
-                            onClick={(e) => {
-                                e.stopPropagation();
-                                setIsAiChatOpen(false);
-                            }}
-                            aria-label={t('common.close') || 'Close'}
-                            className={`ui-icon-button ui-icon-button--round ${styles.aiChatCloseButton}`}
-                        >
-                            <X size={16} />
-                        </button>
-                        <div className={styles.aiChatBody}>
-                            <React.Suspense fallback={<div className="status-pane status-pane--filled">{t('preview.loadingPreview')}</div>}>
-                                <AIChat selectedFileUuid={aiChatFileUuid} autoFocus />
-                            </React.Suspense>
-                        </div>
-                    </motion.aside>
-                )}
-            </AnimatePresence>
-            {hasNext ? (
-                <button
-                    type="button"
-                    className="full-preview-nav"
-                    onClick={(e) => { e.stopPropagation(); handleNext(); }}
-                    aria-label={t('preview.nextFile')}
-                    title={t('preview.nextFile')}
-                >
-                    <ChevronRight size={32} />
-                </button>
-            ) : <div className={`full-preview-nav-placeholder ${styles.navPlaceholder}`} />}
+            <PreviewAiChatPanel open={isAiChatOpen} fileUuid={aiChatFileUuid} onClose={() => setIsAiChatOpen(false)} />
+            <PreviewNavButton direction="next" onClick={hasNext ? handleNext : null} />
         </div>
         </ShareProvider>,
         document.body

@@ -1,0 +1,61 @@
+.fallbackScroll {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+}
+
+.fallbackCard {
+  text-align: center;
+  background: var(--surface-color);
+  padding: var(--space-8);
+  border-radius: var(--radius-4);
+  width: 100%;
+  border: 1px solid var(--border-color);
+  box-sizing: border-box;
+}
+
+.fallbackTitle {
+  font-size: var(--text-5);
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+  margin-bottom: var(--space-4);
+  word-break: break-all;
+}
+
+.fallbackNote {
+  color: var(--text-muted);
+  font-size: var(--text-3);
+}
+
+.fallbackMediaInfo {
+  margin-top: var(--space-7);
+}
+
+.audioFallbackColumn {
+  width: 100%;
+  max-width: 500px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-9);
+  align-items: center;
+  padding: var(--space-9) var(--space-6);
+}
+
+.audioFallbackCover {
+  width: 100%;
+  aspect-ratio: 1/1;
+  border-radius: var(--radius-4);
+  overflow: hidden;
+  box-shadow: var(--shadow-lg);
+  border: 1px solid var(--border-color);
+}
+
+.audioFallbackDownload {
+  color: var(--accent-primary);
+  margin-top: var(--space-7);
+  display: inline-block;
+  font-size: var(--text-3);
+  font-weight: var(--weight-medium);
+}

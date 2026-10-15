@@ -1,0 +1,22 @@
+.gerberArchiveView {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--viewer-canvas);
+}
+
+.gerberTabBar {
+  height: 40px;
+  border-bottom: 1px solid var(--border-color);
+  display: flex;
+  align-items: center;
+  padding: 0 var(--space-6);
+  gap: var(--space-4);
+  background: var(--viewer-bar);
+}
+
+.gerberContent {
+  flex: 1;
+  overflow: hidden;
+}
