@@ -1,0 +1,28 @@
+.similarGroups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.similarGroup {
+  border-radius: var(--radius-2);
+  padding: var(--space-5);
+}
+
+.similarGroupHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.similarScore {
+  color: var(--text-muted);
+  font-size: var(--text-2);
+  margin-left: var(--space-4);
+}
+
+.photoGrid {
+  display: grid;
+}

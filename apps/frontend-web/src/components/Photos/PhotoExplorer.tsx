@@ -2,14 +2,13 @@ import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { api, apiClient } from '../../lib/api';
 import { useTranslation } from 'react-i18next';
 
-import { CalendarDays, FolderOpen, Layers, Loader2, Trash2 } from 'lucide-react';
+import { CalendarDays, FolderOpen, Loader2 } from 'lucide-react';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useIsCompact } from '../../hooks/useIsCompact';
 import OverlayScrollbar from '../common/OverlayScrollbar';
 import { useOptionalConfig } from '../../contexts/ConfigContext';
 import { readError } from './photoShared';
 import type { PhotoAsset } from './photoShared';
-import DuplicateDeleteModal from './DuplicateDeleteModal';
 import EmptyState from './EmptyState';
 import FaceThumbnailAvatar from './FaceThumbnailAvatar';
 import InfiniteScrollSentinel from './InfiniteScrollSentinel';
@@ -23,7 +22,7 @@ import PhotoSelectionToolbar from './PhotoSelectionToolbar';
 import type { PhotoSelectionToolbarAction } from './PhotoSelectionToolbar';
 import PeopleWorkspace from './PeopleWorkspace';
 import { useGalleryZoom } from './utils/useGalleryZoom';
-import { useDuplicateDelete } from './utils/useDuplicateDelete';
+import SimilarGroupsView from './SimilarGroupsView';
 import { photoAssetsPage, usePagedPhotoQuery } from './utils/usePagedPhotoQuery';
 
 import { PHOTO_PAGE_SIZE, buildGalleryColumns, buildPhotoSearchPayload, dateLabel, matchFrameMs, sortPhotoAssets, upsertPhotoAsset } from './photoGallery';
@@ -179,7 +178,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
   const [selectedPhotoIds, setSelectedPhotoIds] = useState<Set<number>>(() => new Set());
   const [albumPickerOpen, setAlbumPickerOpen] = useState(false);
   const galleryScrollRef = useRef<HTMLElement | null>(null);
-  const translateSimilarityReason = (reason: string) => t(`photos.reasons.${reason}`, reason.replace(/_/g, ' '));
 
   // 検索タブの条件一式。他のタブ (タイムライン) は絞り込みを持たないので
   // null を渡し、ページだけのペイロードになる。
@@ -252,13 +250,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     reloadSimilarGroups();
     await loadPeopleAndClusters();
   }, [reloadGallery, reloadSimilarGroups, loadPeopleAndClusters]);
-
-  const duplicateDelete = useDuplicateDelete({
-    onGroupsChange: setSimilarGroups,
-    onDeleted: reloadAfterDuplicateDelete,
-    onError: setError,
-    t,
-  });
 
   // The selection belongs to the tab it was made on.
   const [selectionTab, setSelectionTab] = useState(tab);
@@ -666,32 +657,15 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
             )}
 
             {tab === 'similar' && (
-              <div className={styles.similarGroups}>
-                {similarGroups.map((group) => {
-                  const groupAssets = group.items.map((item) => item.asset);
-                  return (
-                    <section key={group.id} className={`glass ${styles.similarGroup}`}>
-                      <div className={styles.similarGroupHeader}>
-                        <div>
-                          <strong>{translateSimilarityReason(group.reason)}</strong>
-                          <span className={styles.similarScore}>
-                            {typeof group.score === 'number' ? `${Math.round(group.score * 100)}%` : ''}
-                          </span>
-                        </div>
-                        {!shareToken && (
-                          <button onClick={() => duplicateDelete.open(group)} className="ui-secondary-action">
-                            <Trash2 size={15} /> {t('photos.buttons.deleteDuplicates')}
-                          </button>
-                        )}
-                      </div>
-                      <div className={styles.photoGrid} style={{ gridTemplateColumns: photoGridColumns, gap: photoGridGap }}>
-                        {group.items.map((item) => <PhotoAssetTile key={item.asset.id} asset={item.asset} items={groupAssets} />)}
-                      </div>
-                    </section>
-                  );
-                })}
-                {similarGroups.length === 0 && <EmptyState icon={<Layers size={42} />} label={t('photos.empty.noSimilar')} />}
-              </div>
+              <SimilarGroupsView
+                groups={similarGroups}
+                onGroupsChange={setSimilarGroups}
+                canDelete={!shareToken}
+                gridColumns={photoGridColumns}
+                gridGap={photoGridGap}
+                onDeleted={reloadAfterDuplicateDelete}
+                onError={setError}
+              />
             )}
 
             {tab === 'places' && !isSharedGallery && (
@@ -739,17 +713,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
           {header}
           {body}
           {photoSelectionToolbar}
-          {!showPerson && (
-            <DuplicateDeleteModal
-              isOpen={!!duplicateDelete.group}
-              group={duplicateDelete.group}
-              keepIds={duplicateDelete.keepIds}
-              deleting={duplicateDelete.deleting}
-              onToggleKeep={duplicateDelete.toggleKeep}
-              onClose={duplicateDelete.close}
-              onConfirm={duplicateDelete.confirm}
-            />
-          )}
           {albumPicker}
           <PhotoLightbox
             lightbox={lightbox}
