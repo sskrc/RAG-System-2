@@ -1,0 +1,96 @@
+.personTile {
+  width: 100%;
+  min-width: 0;
+  padding: var(--space-3) var(--space-2) var(--space-4);
+  color: var(--text-primary);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  user-select: none;
+  -webkit-user-select: none;
+  transition: transform var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
+  position: relative;
+  border-radius: var(--radius-3);
+}
+
+.dropFolderBadge {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-3);
+  display: grid;
+  place-items: center;
+  color: var(--text-on-accent);
+  background: var(--accent-solid);
+  border: 3px solid var(--surface-color);
+  box-shadow: var(--shadow-md);
+  transform: translate(-50%, -65%);
+  z-index: 2;
+  pointer-events: none;
+}
+
+.personName {
+  width: 100%;
+  min-height: 15px;
+  color: var(--text-primary);
+  font-size: var(--text-2);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-tight);
+  pointer-events: none;
+}
+
+.clusterNameSpacer {
+  width: 100%;
+  min-height: 15px;
+  color: var(--text-primary);
+  font-size: var(--text-2);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-tight);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.personTileDropTarget {
+  background: color-mix(in srgb, var(--accent-primary) 18%, transparent);
+  transform: scale(1.06);
+  border: 2px solid var(--accent-primary);
+}
+
+.personTileUntargeted {
+  background: transparent;
+  transform: scale(1);
+  border: 2px solid transparent;
+}
+
+.personTileEditable {
+  touch-action: pan-y;
+}
+
+.personTileReadOnly {
+  touch-action: manipulation;
+}
+
+.personTileDragging {
+  opacity: 0.35;
+}
+
+.personTileIdle {
+  opacity: 1;
+}
+
+/* Editable tiles are dragged into groups; read-only ones only open. */
+.personTileGrabbable {
+  cursor: grab;
+}
+
+.personTileGrabbing {
+  cursor: grabbing;
+}
+
+.personTileClickable {
+  cursor: pointer;
+}

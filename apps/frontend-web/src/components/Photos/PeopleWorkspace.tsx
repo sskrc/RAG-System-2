@@ -32,6 +32,9 @@ import {
 } from './peopleTypes';
 import { personFaceIdLookup } from './photoTypes';
 import { usePersonDrag } from './utils/usePersonDrag';
+import PersonTile from './PersonTile';
+import GroupTile from './GroupTile';
+import useEventCallback from '../../hooks/useEventCallback';
 
 interface PeopleWorkspaceProps {
   apiBasePath: string;
@@ -203,7 +206,16 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
     [groups],
   );
   const visiblePeople = people.filter((person) => !groupedAtRoot.has(person.id));
-  const unnamedClusters = clusters.filter((cluster) => !cluster.person_name);
+  const unnamedClusters = useMemo(
+    () => clusters.filter((cluster) => !cluster.person_name),
+    [clusters],
+  );
+  // One object per cluster for as long as the list stands, so a memoized tile
+  // is not handed a new "person" on every drag move.
+  const clusterDragPeople = useMemo(
+    () => new Map(unnamedClusters.map((cluster) => [cluster.id, clusterAsDragPerson(cluster)])),
+    [unnamedClusters],
+  );
   const openGroupMembers = openGroup
     ? openGroup.members
       .map((personId) => personById.get(personId))
@@ -271,7 +283,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
 
   const getPersonFaceId = useMemo(() => personFaceIdLookup(clusters), [clusters]);
 
-  const showGroup = (groupId: number) => {
+  const showGroup = useEventCallback((groupId: number) => {
     writePersonGroupHistoryId(
       getPersonGroupHistoryId() == null ? 'pushState' : 'replaceState',
       groupId,
@@ -281,7 +293,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
     setRenamingGroupId(null);
     setGroupNameDraft('');
     setDeleteConfirmOpen(false);
-  };
+  });
 
   const startGroupRename = () => {
     if (!openGroup || !canEdit || busy) return;
@@ -480,111 +492,28 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
   const renderPersonTile = (
     person: PeopleWorkspacePerson,
     sourceGroupId: number | null = null,
-  ) => {
-    const dragging = dragVisual?.person.id === person.id;
-    const dropTarget = targetMatches('person', person.id);
-    const personLabel = visiblePersonName(person);
-    return (
-      <button
-        key={`person-${person.id}`}
-        type="button"
-        data-photo-gallery-item={person.id}
-        data-people-drop-kind="person"
-        data-people-drop-id={person.id}
-        aria-label={personLabel}
-        aria-grabbed={dragging}
-        title={canEdit
-          ? t('photos.peopleWorkspace.overview.personDragTitle')
-          : personLabel}
-        onClick={(event) => {
-          if (clickSuppressed()) {
-            event.preventDefault();
-            return;
-          }
-          onPersonOpen(person.id);
-        }}
-        onPointerDown={(event) => startDrag(event, person, sourceGroupId)}
-        onPointerMove={moveDrag}
-        onPointerUp={finishDrag}
-        onPointerCancel={cancelDrag}
-        onDragStart={(event) => event.preventDefault()}
-        onContextMenu={(event) => canEdit && event.preventDefault()}
-        className={`${styles.personTile} ${dropTarget ? styles.personTileDropTarget : styles.personTileUntargeted} ${canEdit ? styles.personTileEditable : styles.personTileReadOnly} ${dragging ? styles.personTileDragging : styles.personTileIdle} ${canEdit ? (dragging ? styles.personTileGrabbing : styles.personTileGrabbable) : styles.personTileClickable}`}
-      >
-        {dropTarget && (
-          <span className={styles.dropFolderBadge}>
-            <Folder size={20} />
-          </span>
-        )}
-        {renderFaceAvatar(
-          getPersonFaceId(person),
-          personLabel,
-          avatarSize,
-        )}
-        <span className={`ui-text-ellipsis ${styles.personName}`}>
-          {person.is_unnamed ? '\u00a0' : person.display_name}
-        </span>
-      </button>
-    );
-  };
-
-  const renderGroupTile = (group: PersonGroup) => {
-    const previewPeople = group.members
-      .map((personId) => personById.get(personId))
-      .filter((person): person is PeopleWorkspacePerson => Boolean(person))
-      .slice(0, 4);
-    const dropTarget = targetMatches('group', group.id);
-    const cssAvatarSize = typeof avatarSize === 'number' ? `${avatarSize}px` : avatarSize;
-    return (
-      <button
-        key={`group-${group.id}`}
-        type="button"
-        data-people-drop-kind="group"
-        data-people-drop-id={group.id}
-        aria-label={t(
-          'photos.peopleWorkspace.overview.openFolder',
-          { name: group.name },
-        )}
-        onClick={() => {
-          if (!clickSuppressed()) showGroup(group.id);
-        }}
-        className={`${styles.groupTile} ${dropTarget ? styles.groupTileDropTarget : styles.groupTileUntargeted}`}
-      >
-        <span className={`${styles.groupCover} ${dropTarget ? styles.groupCoverDropTarget : styles.groupCoverUntargeted}`} style={{
-          width: cssAvatarSize,
-          height: typeof avatarSize === 'number' ? cssAvatarSize : undefined,
-        }}>
-          {previewPeople.length > 0
-            ? previewPeople.map((person) => (
-              <span
-                key={person.id}
-                className={styles.groupCoverFace}
-              >
-                {renderFaceAvatar(
-                  getPersonFaceId(person),
-                  visiblePersonName(person),
-                  '100%',
-                )}
-              </span>
-            ))
-            : (
-              <Folder
-                size={isMobile ? 34 : 44}
-                className={styles.groupCoverIcon}
-              />
-            )}
-        </span>
-        <span className={`ui-text-ellipsis ${styles.groupName}`}>
-          {group.name}
-        </span>
-        <span className={styles.groupMemberCount}>
-          {t('photos.peopleWorkspace.groups.memberCount', {
-            count: group.members.length,
-          })}
-        </span>
-      </button>
-    );
-  };
+  ) => (
+    <PersonTile
+      key={`person-${person.id}`}
+      kind="person"
+      id={person.id}
+      person={person}
+      sourceGroupId={sourceGroupId}
+      label={visiblePersonName(person)}
+      faceId={getPersonFaceId(person)}
+      avatarSize={avatarSize}
+      renderFaceAvatar={renderFaceAvatar}
+      canEdit={canEdit}
+      dragging={dragVisual?.person.id === person.id}
+      dropTarget={targetMatches('person', person.id)}
+      onOpen={onPersonOpen}
+      onDragStart={startDrag}
+      onDragMove={moveDrag}
+      onDragEnd={finishDrag}
+      onDragCancel={cancelDrag}
+      clickSuppressed={clickSuppressed}
+    />
+  );
 
   return (
     <section className={`people-section ${styles.overview}`}>
@@ -599,59 +528,46 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
           gridTemplateColumns,
         }}
       >
-        {rootGroups.map(renderGroupTile)}
+        {rootGroups.map((group) => (
+          <GroupTile
+            key={`group-${group.id}`}
+            group={group}
+            personById={personById}
+            faceIdOf={getPersonFaceId}
+            avatarSize={avatarSize}
+            isMobile={isMobile}
+            renderFaceAvatar={renderFaceAvatar}
+            dropTarget={targetMatches('group', group.id)}
+            onOpen={showGroup}
+            clickSuppressed={clickSuppressed}
+          />
+        ))}
         {/* Not `.map(renderPersonTile)`: map would pass its index as `sourceGroupId`,
             and a person outside every folder would drag as if leaving folder 0, 1, 2… */}
         {visiblePeople.map((person) => renderPersonTile(person))}
         {unnamedClusters.map((cluster) => {
-          const unknownFaceLabel = t('photos.unknown.face');
-          const dragPerson = clusterAsDragPerson(cluster);
-          const dragging = dragVisual?.person.id === dragPerson.id;
-          const dropTarget = targetMatches('cluster', cluster.id);
+          const dragPerson = clusterDragPeople.get(cluster.id) ?? clusterAsDragPerson(cluster);
           return (
-            <button
+            <PersonTile
               key={`cluster-${cluster.id}`}
-              data-photo-gallery-item={-cluster.id}
-              data-people-drop-kind="cluster"
-              data-people-drop-id={cluster.id}
-              type="button"
-              onClick={(event) => {
-                if (clickSuppressed()) {
-                  event.preventDefault();
-                  return;
-                }
-                onClusterOpen(cluster.id);
-              }}
-              onPointerDown={(event) => startDrag(event, dragPerson, null, cluster.id)}
-              onPointerMove={moveDrag}
-              onPointerUp={finishDrag}
-              onPointerCancel={cancelDrag}
-              onDragStart={(event) => event.preventDefault()}
-              onContextMenu={(event) => canEdit && event.preventDefault()}
-              aria-label={unknownFaceLabel}
-              aria-grabbed={dragging}
-              title={canEdit
-                ? t('photos.peopleWorkspace.overview.personDragTitle')
-                : unknownFaceLabel}
-              className={`${styles.personTile} ${dropTarget ? styles.personTileDropTarget : styles.personTileUntargeted} ${canEdit ? styles.personTileEditable : styles.personTileReadOnly} ${dragging ? styles.personTileDragging : styles.personTileIdle} ${canEdit ? (dragging ? styles.personTileGrabbing : styles.personTileGrabbable) : styles.personTileClickable}`}
-            >
-              {dropTarget && (
-                <span className={styles.dropFolderBadge}>
-                  <Folder size={20} />
-                </span>
-              )}
-              {renderFaceAvatar(
-                cluster.representative_face_id,
-                unknownFaceLabel,
-                avatarSize,
-              )}
-              <span
-                aria-hidden="true"
-                className={styles.clusterNameSpacer}
-              >
-                {'\u00a0'}
-              </span>
-            </button>
+              kind="cluster"
+              id={cluster.id}
+              person={dragPerson}
+              sourceGroupId={null}
+              label={t('photos.unknown.face')}
+              faceId={cluster.representative_face_id}
+              avatarSize={avatarSize}
+              renderFaceAvatar={renderFaceAvatar}
+              canEdit={canEdit}
+              dragging={dragVisual?.person.id === dragPerson.id}
+              dropTarget={targetMatches('cluster', cluster.id)}
+              onOpen={onClusterOpen}
+              onDragStart={startDrag}
+              onDragMove={moveDrag}
+              onDragEnd={finishDrag}
+              onDragCancel={cancelDrag}
+              clickSuppressed={clickSuppressed}
+            />
           );
         })}
         {rootGroups.length === 0

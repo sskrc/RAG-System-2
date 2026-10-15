@@ -13,109 +13,6 @@
   border: 1px solid var(--danger-border);
 }
 
-.personTile {
-  width: 100%;
-  min-width: 0;
-  padding: var(--space-3) var(--space-2) var(--space-4);
-  color: var(--text-primary);
-  text-align: center;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-3);
-  user-select: none;
-  -webkit-user-select: none;
-  transition: transform var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
-  position: relative;
-  border-radius: var(--radius-3);
-}
-
-.dropFolderBadge {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 38px;
-  height: 38px;
-  border-radius: var(--radius-3);
-  display: grid;
-  place-items: center;
-  color: var(--text-on-accent);
-  background: var(--accent-solid);
-  border: 3px solid var(--surface-color);
-  box-shadow: var(--shadow-md);
-  transform: translate(-50%, -65%);
-  z-index: 2;
-  pointer-events: none;
-}
-
-.personName {
-  width: 100%;
-  min-height: 15px;
-  color: var(--text-primary);
-  font-size: var(--text-2);
-  font-weight: var(--weight-bold);
-  line-height: var(--leading-tight);
-  pointer-events: none;
-}
-
-.groupTile {
-  width: 100%;
-  min-width: 0;
-  padding: var(--space-3) var(--space-2) var(--space-4);
-  color: var(--text-primary);
-  text-align: center;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-3);
-  transition: transform var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard);
-  border-radius: var(--radius-3);
-}
-
-.groupCover {
-  aspect-ratio: 1 / 1;
-  padding: 11%;
-  box-sizing: border-box;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-template-rows: repeat(2, minmax(0, 1fr));
-  gap: 5%;
-  align-items: center;
-  justify-items: center;
-  overflow: hidden;
-  box-shadow: var(--shadow-md);
-  pointer-events: none;
-  border-radius: var(--radius-4);
-}
-
-.groupCoverFace {
-  width: 100%;
-  min-width: 0;
-  aspect-ratio: 1 / 1;
-}
-
-.groupCoverIcon {
-  grid-column: 1 / -1;
-  grid-row: 1 / -1;
-}
-
-.groupName {
-  width: 100%;
-  color: var(--text-primary);
-  font-size: var(--text-2);
-  font-weight: var(--weight-bold);
-  line-height: var(--leading-tight);
-  pointer-events: none;
-}
-
-.groupMemberCount {
-  margin-top: -4px;
-  color: var(--text-muted);
-  font-size: var(--text-1);
-  pointer-events: none;
-}
-
 .overview {
   min-width: 0;
   position: relative;
@@ -140,17 +37,6 @@
   gap: var(--space-5) var(--space-4);
   align-items: start;
   transition: opacity var(--duration-fast) var(--ease-standard);
-}
-
-.clusterNameSpacer {
-  width: 100%;
-  min-height: 15px;
-  color: var(--text-primary);
-  font-size: var(--text-2);
-  font-weight: var(--weight-bold);
-  line-height: var(--leading-tight);
-  overflow: hidden;
-  white-space: nowrap;
 }
 
 .overviewEmpty {
@@ -484,69 +370,6 @@
   font-size: var(--text-1);
   font-weight: var(--weight-bold);
   text-align: center;
-}
-
-.personTileDropTarget {
-  background: color-mix(in srgb, var(--accent-primary) 18%, transparent);
-  transform: scale(1.06);
-  border: 2px solid var(--accent-primary);
-}
-
-.personTileUntargeted {
-  background: transparent;
-  transform: scale(1);
-  border: 2px solid transparent;
-}
-
-.personTileEditable {
-  touch-action: pan-y;
-}
-
-.personTileReadOnly {
-  touch-action: manipulation;
-}
-
-.personTileDragging {
-  opacity: 0.35;
-}
-
-.personTileIdle {
-  opacity: 1;
-}
-
-/* Editable tiles are dragged into groups; read-only ones only open. */
-.personTileGrabbable {
-  cursor: grab;
-}
-
-.personTileGrabbing {
-  cursor: grabbing;
-}
-
-.personTileClickable {
-  cursor: pointer;
-}
-
-.groupTileDropTarget {
-  background: color-mix(in srgb, var(--accent-primary) 18%, transparent);
-  transform: scale(1.08);
-  border: 2px solid var(--accent-primary);
-}
-
-.groupTileUntargeted {
-  background: transparent;
-  transform: scale(1);
-  border: 2px solid transparent;
-}
-
-.groupCoverDropTarget {
-  background: color-mix(in srgb, var(--accent-primary) 22%, var(--surface-color));
-  border: 1px solid color-mix(in srgb, var(--accent-primary) 60%, var(--border-color));
-}
-
-.groupCoverUntargeted {
-  background: var(--surface-active);
-  border: 1px solid var(--border-color);
 }
 
 .overviewGridBusy {
