@@ -1,6 +1,5 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { FolderOpen } from 'lucide-react';
 import { api } from '../../lib/api';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useIsCompact } from '../../hooks/useIsCompact';
@@ -12,10 +11,9 @@ import type { PhotoAsset } from './photoShared';
 import FaceThumbnailAvatar from './FaceThumbnailAvatar';
 import PlacesView from './PlacesView';
 import type { PhotoFilterValues } from './PhotoFilterBar';
-import AlbumsView, { AlbumPickerModal } from './AlbumsView';
-import { usePhotoMultiSelect, type PhotoSelectionActivationEvent } from './usePhotoMultiSelect';
-import PhotoSelectionToolbar from './PhotoSelectionToolbar';
-import type { PhotoSelectionToolbarAction } from './PhotoSelectionToolbar';
+import AlbumsView from './AlbumsView';
+import type { PhotoSelectionActivationEvent } from './usePhotoMultiSelect';
+import PhotoSelectionLayer from './PhotoSelectionLayer';
 import PeopleWorkspace from './PeopleWorkspace';
 import SimilarGroupsView from './SimilarGroupsView';
 import PersonDetailView from './PersonDetailView';
@@ -26,7 +24,7 @@ import { buildGalleryColumns } from './photoGallery';
 import { subjectTarget, type PhotoSubject, type PhotoTab } from './photoRoute';
 import { clusterAsPhotoPerson, personFaceIdLookup, type PhotoPerson } from './photoTypes';
 import { PhotoGridContext, type PhotoGridContextValue } from './photoGridContext';
-import { PhotoEventsContext } from './photoEvents';
+import { PhotoEventsContext, photoEventScope } from './photoEvents';
 import { useGalleryZoom } from './utils/useGalleryZoom';
 import { LIVE_RELOAD } from './utils/usePagedPhotoQuery';
 import { usePhotoEventStream } from './utils/usePhotoEventStream';
@@ -37,6 +35,7 @@ import { usePhotoPeople } from './utils/usePhotoPeople';
 import { usePhotoSummary } from './utils/usePhotoSummary';
 import { useSimilarGroups } from './utils/useSimilarGroups';
 import { usePreviewRegeneration } from './utils/usePreviewRegeneration';
+import { usePhotoSelection } from './utils/usePhotoSelection';
 import styles from './PhotoExplorer.module.css';
 
 interface PhotoExplorerProps {
@@ -57,8 +56,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
   const canEditPeople = !isSharedGallery;
   const route = usePhotoRoute(isSharedGallery);
   const { tab, subject, navigationResetToken } = route;
-  const activePersonId = subject?.kind === 'person' ? subject.id : null;
-  const activeClusterId = subject?.kind === 'cluster' ? subject.id : null;
   // 絞り込みの UI は <PhotoFilterBar> に出してあるが、値はここが持つ:
   // ペイロード生成 / SSE 差分の再判定 / イベント購読スコープが同じ値を読む。
   // 検索の入口は 1 本 (`POST {apiBase}/search`) で、共有ギャラリーにも同名の
@@ -79,16 +76,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
   }, []);
   const { selectedPersonIds, selectedClusterId } = filterValues;
   const [error, setError] = useState<string | null>(null);
-  const photoEventQuery = useMemo(() => {
-    const params = new URLSearchParams();
-    const inFocusedPeopleView = activePersonId !== null || activeClusterId !== null;
-    params.set('tab', inFocusedPeopleView ? 'people' : tab);
-    const personScope = activePersonId ?? (tab === 'search' && selectedPersonIds.length === 1 ? selectedPersonIds[0] : null);
-    const clusterScope = activeClusterId ?? (tab === 'search' ? (selectedClusterId || null) : null);
-    if (personScope !== null) params.set('person_id', String(personScope));
-    if (clusterScope !== null) params.set('cluster_id', String(clusterScope));
-    return params.toString();
-  }, [activeClusterId, activePersonId, selectedClusterId, selectedPersonIds, tab]);
+  const photoEventQuery = photoEventScope(tab, subject, selectedPersonIds, selectedClusterId);
 
   const photoEvents = usePhotoEventStream(apiBasePath, photoEventQuery);
   const { people, clusters, loaded: peopleLoaded, reload: loadPeopleAndClusters } = usePhotoPeople(
@@ -121,9 +109,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
   // is not "busy", so the badge below must not say so.
   const configContext = useOptionalConfig();
   const photoDerivativeGenerationEnabled = configContext?.config?.photo_derivative_generation_enabled ?? true;
-  const [photoSelectionMode, setPhotoSelectionMode] = useState(false);
-  const [selectedPhotoIds, setSelectedPhotoIds] = useState<Set<number>>(() => new Set());
-  const [albumPickerOpen, setAlbumPickerOpen] = useState(false);
   const galleryScrollRef = useRef<HTMLElement | null>(null);
 
   const gallery = usePhotoGalleryList({
@@ -149,15 +134,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     await loadPeopleAndClusters();
   }, [reloadGallery, reloadSimilarGroups, loadPeopleAndClusters]);
 
-  // The selection belongs to the tab it was made on.
-  const [selectionTab, setSelectionTab] = useState(tab);
-  if (selectionTab !== tab) {
-    setSelectionTab(tab);
-    setPhotoSelectionMode(false);
-    setSelectedPhotoIds(new Set());
-    setAlbumPickerOpen(false);
-  }
-
   const openPhotoSubjectFromPreview = (personId: number | null, clusterId: number | null) => {
     const next: PhotoSubject | null = personId != null
       ? { kind: 'person', id: personId }
@@ -167,11 +143,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     route.openSubject(next, { replace: true });
   };
 
-  const openPersonSubject = (next: PhotoSubject) => {
-    setPhotoSelectionMode(false);
-    setSelectedPhotoIds(new Set());
-    route.openSubject(next);
-  };
+  const openPersonSubject = (next: PhotoSubject) => route.openSubject(next);
 
   const openPersonView = (person: PhotoPerson) => {
     openPersonSubject({ kind: 'person', id: person.id });
@@ -230,40 +202,16 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     || tab === 'places'
     || (tab === 'people' && showPerson)
   );
-  const photoSelection = usePhotoMultiSelect({
+  // Picked photos belong to the tab and the person they were picked on.
+  const selection = usePhotoSelection({
     enabled: canSelectPhotos,
-    containerRef: galleryScrollRef,
     scrollRef: galleryScrollRef,
-    selectionMode: photoSelectionMode,
-    selectedIds: selectedPhotoIds,
-    setSelectionMode: setPhotoSelectionMode,
-    setSelectedIds: setSelectedPhotoIds,
+    scopeKey: `${tab} ${subject ? subjectTarget(subject) : ''}`,
   });
 
-  const photoSelectionActions: PhotoSelectionToolbarAction[] = [{
-    key: 'add-to-album',
-    label: t('photos.albums.addSelected', {
-      count: selectedPhotoIds.size,
-    }),
-    icon: <FolderOpen size={18} />,
-    onClick: () => setAlbumPickerOpen(true),
-    tone: 'accent',
-  }];
-
-  const photoSelectionToolbar = (
-    <PhotoSelectionToolbar
-      open={canSelectPhotos && photoSelectionMode}
-      selectedCount={selectedPhotoIds.size}
-      alignRight={selectionToolbarAlignRight}
-      closeLabel={t('common.cancel')}
-      onClose={photoSelection.clearSelection}
-      actions={photoSelectionActions}
-    />
-  );
-
   const handleTabNavigation = (nextTab: PhotoTab) => {
-    photoSelection.clearSelection();
-    setAlbumPickerOpen(false);
+    selection.clearSelection();
+    selection.setPickerOpen(false);
     route.openTab(nextTab);
     window.requestAnimationFrame(() => {
       galleryScrollRef.current?.scrollTo({ top: 0, left: 0 });
@@ -277,15 +225,15 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     asset: PhotoAsset,
     items: PhotoAsset[],
     startMs: number | null = null,
-  ) => photoSelection.activateAsset(event, asset.id, () => lightbox.open(asset, items, startMs)));
+  ) => selection.activateAsset(event, asset.id, () => lightbox.open(asset, items, startMs)));
   const photoGrid = useMemo<PhotoGridContextValue>(() => ({
-    selectionMode: photoSelectionMode,
-    selectedIds: selectedPhotoIds,
+    selectionMode: selection.mode,
+    selectedIds: selection.selectedIds,
     activate: activateTile,
     derivativeGenerationEnabled: photoDerivativeGenerationEnabled,
     regeneratingIds: previewRegeneration.regeneratingIds,
     regenerate: previewRegeneration.regenerate,
-  }), [activateTile, photoDerivativeGenerationEnabled, photoSelectionMode, previewRegeneration.regenerate, previewRegeneration.regeneratingIds, selectedPhotoIds]);
+  }), [activateTile, photoDerivativeGenerationEnabled, previewRegeneration.regenerate, previewRegeneration.regeneratingIds, selection.mode, selection.selectedIds]);
 
   const header = (
     <PhotoNavigationHeader
@@ -295,20 +243,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
       onTab={handleTabNavigation}
       onMenuClick={onMenuClick}
       error={error}
-    />
-  );
-
-  const albumPicker = (
-    <AlbumPickerModal
-      open={albumPickerOpen}
-      apiBasePath={apiBasePath}
-      assetIds={Array.from(selectedPhotoIds)}
-      onClose={() => setAlbumPickerOpen(false)}
-      onAdded={(album) => {
-        setAlbumPickerOpen(false);
-        photoSelection.clearSelection();
-        route.openAlbum(album.id);
-      }}
     />
   );
 
@@ -411,9 +345,9 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
                 gridColumns={photoGridColumns}
                 gridGap={photoGridGap}
                 onOpenAsset={openFullPreview}
-                selectionMode={photoSelectionMode}
-                selectedAssetIds={selectedPhotoIds}
-                onActivateAsset={(event, asset, items) => photoSelection.activateAsset(
+                selectionMode={selection.mode}
+                selectedAssetIds={selection.selectedIds}
+                onActivateAsset={(event, asset, items) => selection.activateAsset(
                   event,
                   asset.id,
                   () => openFullPreview(asset, items),
@@ -433,8 +367,12 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
         <div className={styles.view}>
           {header}
           {body}
-          {photoSelectionToolbar}
-          {albumPicker}
+          <PhotoSelectionLayer
+            selection={selection}
+            apiBasePath={apiBasePath}
+            alignRight={selectionToolbarAlignRight}
+            onAdded={route.openAlbum}
+          />
           <PhotoLightbox
             lightbox={lightbox}
             apiBasePath={apiBasePath}

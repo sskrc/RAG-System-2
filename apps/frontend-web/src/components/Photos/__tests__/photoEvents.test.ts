@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createPhotoEventBatch, PhotoEventHub, type PhotoEvent } from '../photoEvents';
+import { createPhotoEventBatch, PhotoEventHub, photoEventScope, type PhotoEvent } from '../photoEvents';
 import type { PhotoAssetDetail } from '../photoTypes';
 
 const changed = (assetId: number): PhotoEvent => ({
@@ -78,5 +78,23 @@ describe('PhotoEventHub', () => {
         stopA();
         hub.publish(batch);
         expect(seen).toEqual(['a', 'b', 'b']);
+    });
+});
+
+describe('photoEventScope', () => {
+    it("names the tab, and a person's page as people", () => {
+        expect(photoEventScope('timeline', null, [], '')).toBe('tab=timeline');
+        expect(photoEventScope('people', { kind: 'person', id: 4 }, [], '')).toBe('tab=people&person_id=4');
+        expect(photoEventScope('people', { kind: 'cluster', id: 9 }, [], '')).toBe('tab=people&cluster_id=9');
+    });
+
+    it("narrows the search to its one person or its cluster", () => {
+        expect(photoEventScope('search', null, [3], '')).toBe('tab=search&person_id=3');
+        expect(photoEventScope('search', null, [3, 5], '')).toBe('tab=search');
+        expect(photoEventScope('search', null, [], 12)).toBe('tab=search&cluster_id=12');
+    });
+
+    it('does not carry the search filters onto another tab', () => {
+        expect(photoEventScope('timeline', null, [3], 12)).toBe('tab=timeline');
     });
 });

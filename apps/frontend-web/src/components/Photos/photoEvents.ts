@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useEffectEvent } from 'react';
 import type { PhotoAsset } from './photoShared';
 import type { PhotoAssetDetail } from './photoTypes';
+import type { PhotoSubject, PhotoTab } from './photoRoute';
 
 /** What `GET {apiBase}/events` sends. */
 export type PhotoEvent =
@@ -58,6 +59,30 @@ export type PhotoEvent =
       count: number;
       reason: string;
     };
+
+/**
+ * What the view shows, for the server to leave out events about the rest:
+ * the tab (a person's page counts as people), and the one person or face
+ * cluster in focus — the open subject, or the search's single person filter.
+ */
+export const photoEventScope = (
+  tab: PhotoTab,
+  subject: PhotoSubject | null,
+  selectedPersonIds: readonly number[],
+  selectedClusterId: number | '',
+): string => {
+  const params = new URLSearchParams();
+  params.set('tab', subject ? 'people' : tab);
+  const personScope = subject?.kind === 'person'
+    ? subject.id
+    : !subject && tab === 'search' && selectedPersonIds.length === 1 ? selectedPersonIds[0] : null;
+  const clusterScope = subject?.kind === 'cluster'
+    ? subject.id
+    : !subject && tab === 'search' ? (selectedClusterId || null) : null;
+  if (personScope !== null) params.set('person_id', String(personScope));
+  if (clusterScope !== null) params.set('cluster_id', String(clusterScope));
+  return params.toString();
+};
 
 /** A changed asset read back: its detail, or `'gone'` when the server no longer has it (404). */
 export type ChangedAssetDetail = PhotoAssetDetail | 'gone';
