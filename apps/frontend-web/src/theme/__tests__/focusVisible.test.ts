@@ -126,7 +126,7 @@ describe('focus visibility', () => {
             'components/FileExplorer/Viewers/Code/EditorLanguagePicker.tsx',
             'components/FileExplorer/Viewers/Specialized/V86Preview.tsx',
             'components/FileExplorer/Viewers/Video/VideoPlayer.tsx',
-            'components/Photos/PeopleWorkspace.tsx',
+            'components/Photos/PersonFolderDialog.tsx',
             'pages/SharedView.tsx',
         ]);
     });

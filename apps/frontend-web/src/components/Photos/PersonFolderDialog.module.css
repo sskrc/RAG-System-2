@@ -1,0 +1,371 @@
+.folderBackdrop {
+  padding: var(--space-6);
+  --backdrop-blur: 10px;
+}
+
+.folderSheet {
+  width: 100%;
+  max-width: 720px;
+  max-height: 90vh;
+  background: linear-gradient(180deg, var(--sheet-top), var(--sheet-bottom));
+  transition: border var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
+}
+
+.folderHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-5);
+  border-bottom: 1px solid var(--border-color);
+  background: var(--surface-color);
+  color: var(--text-primary);
+}
+
+.folderHeaderMain {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.backButton {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: var(--radius-2);
+  border: 1px solid var(--border-color);
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  background: var(--surface-hover);
+  color: var(--text-secondary);
+}
+
+.folderIcon {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-2);
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  color: var(--text-on-accent);
+  background: var(--accent-solid);
+}
+
+.folderTitleBlock {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.renameRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  max-width: 420px;
+}
+
+.renameInput {
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-2);
+  border: 1px solid var(--accent-primary);
+  /* no-outline: autoFocus edit field that exists only while editing; the caret is the mark */
+  outline: none;
+  color: var(--text-primary);
+  background: var(--surface-active);
+  font-size: var(--text-4);
+  font-weight: var(--weight-bold);
+}
+
+.renameSaveButton {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: var(--radius-2);
+  border: 1px solid var(--border-color);
+  display: grid;
+  place-items: center;
+  color: var(--text-on-accent);
+  background: var(--accent-solid);
+  flex: 0 0 auto;
+}
+
+.renameCancelButton {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: var(--radius-2);
+  border: 1px solid var(--border-color);
+  display: grid;
+  place-items: center;
+  color: var(--text-secondary);
+  background: var(--surface-hover);
+  flex: 0 0 auto;
+}
+
+.folderTitleRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.folderTitle {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--text-4);
+  font-weight: var(--weight-bold);
+}
+
+.renameButton {
+  width: 27px;
+  height: 27px;
+  padding: 0;
+  border-radius: var(--radius-2);
+  border: none;
+  display: grid;
+  place-items: center;
+  color: var(--text-secondary);
+  background: transparent;
+  flex: 0 0 auto;
+}
+
+.folderMemberCount {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--text-secondary);
+  font-size: var(--text-2);
+}
+
+.folderActions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex: 0 0 auto;
+}
+
+.folderDeleteButton {
+  height: 32px;
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-2);
+  border: 1px solid var(--danger-border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: var(--text-2);
+  font-weight: var(--weight-bold);
+}
+
+.closeButton {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.folderBody {
+  overflow-y: auto;
+}
+
+.folderMemberGrid {
+  display: grid;
+  align-items: start;
+}
+
+.folderEmpty {
+  display: grid;
+  place-items: center;
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+.releaseOutsideHint {
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  transform: translateX(-50%);
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-2);
+  color: var(--on-solid);
+  background: var(--accent-solid);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-lg);
+  font-size: var(--text-2);
+  font-weight: var(--weight-bold);
+  pointer-events: none;
+}
+
+.deleteConfirmBackdrop {
+  z-index: var(--z-overlay-stacked);
+  padding: var(--space-7);
+  --backdrop-blur: 8px;
+}
+
+.deleteConfirmCard {
+  width: 100%;
+  max-width: 420px;
+}
+
+.deleteConfirmBody {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-6);
+  text-align: center;
+}
+
+.deleteConfirmIcon {
+  width: 52px;
+  height: 52px;
+  border-radius: var(--radius-4);
+  display: grid;
+  place-items: center;
+  color: var(--danger);
+  background: var(--danger-soft);
+  border: 1px solid var(--danger-border);
+}
+
+.deleteConfirmTitle {
+  margin: 0;
+  font-size: var(--text-5);
+  font-weight: var(--weight-bold);
+}
+
+.deleteConfirmText {
+  margin: var(--space-4) 0 0;
+  color: var(--text-secondary);
+  font-size: var(--text-3);
+  line-height: var(--leading-loose);
+}
+
+.deleteConfirmActions {
+  display: flex;
+  gap: var(--space-4);
+  width: 100%;
+  margin-top: var(--space-2);
+}
+
+.deleteConfirmCancel {
+  flex: 1;
+  padding: var(--space-4) var(--space-5);
+}
+
+.deleteConfirmButton {
+  flex: 1;
+  min-height: 40px;
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-2);
+  border: 1px solid var(--danger-border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  color: var(--on-solid);
+  background: var(--danger-solid);
+  box-shadow: 0 6px 18px var(--danger-border);
+  font-size: var(--text-3);
+  font-weight: var(--weight-bold);
+}
+
+.folderSheetDragOutside {
+  border: 1px solid var(--accent-primary);
+  transform: scale(0.99);
+}
+
+.folderSheetIdle {
+  border: 1px solid var(--border-color);
+  transform: scale(1);
+}
+
+.backButtonBusy {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.backButtonReady {
+  cursor: pointer;
+  opacity: 1;
+}
+
+.renameSaveButtonDisabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.renameSaveButtonEnabled {
+  cursor: pointer;
+  opacity: 1;
+}
+
+.renameCancelButtonBusy {
+  cursor: default;
+}
+
+.renameCancelButtonReady {
+  cursor: pointer;
+}
+
+.renameButtonBusy {
+  cursor: default;
+}
+
+.renameButtonReady {
+  cursor: pointer;
+}
+
+.folderDeleteButtonBusy {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.folderDeleteButtonReady {
+  cursor: pointer;
+  opacity: 1;
+}
+
+.closeButtonBusy {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.closeButtonReady {
+  cursor: pointer;
+  opacity: 1;
+}
+
+.deleteConfirmButtonBusy {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.deleteConfirmButtonReady {
+  cursor: pointer;
+  opacity: 1;
+}
+
+.emptyMessage {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-4);
+}
+
+/* The page's own error line is under the backdrop while a folder is open. */
+.folderError {
+  margin: var(--space-5) var(--space-6) 0;
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-2);
+  color: var(--danger);
+  background: var(--danger-soft);
+  border: 1px solid var(--danger-border);
+  font-size: var(--text-2);
+}

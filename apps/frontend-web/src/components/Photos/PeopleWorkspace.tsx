@@ -1,27 +1,10 @@
-import React, {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
-import { apiClient } from '../../lib/api';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  ArrowLeft,
-  Check,
-  Folder,
-  Loader2,
-  Pencil,
-  Trash2,
-  Users,
-  X,
-} from 'lucide-react';
+import { Loader2, Users } from 'lucide-react';
+import { apiClient } from '../../lib/api';
+import useEventCallback from '../../hooks/useEventCallback';
 import { readError } from './photoShared';
-import { getPersonGroupHistoryId, writePersonGroupHistoryId } from './photoUiHistory';
-import { isImeComposing } from '../../utils/ime';
-import styles from './PeopleWorkspace.module.css';
-import { useModalLayer } from '../../hooks/useModalLayer';
+import { personFaceIdLookup } from './photoTypes';
 import {
   clusterAsDragPerson,
   type PeopleDropTarget,
@@ -30,11 +13,13 @@ import {
   type PersonGroup,
   type RenderFaceAvatar,
 } from './peopleTypes';
-import { personFaceIdLookup } from './photoTypes';
 import { usePersonDrag } from './utils/usePersonDrag';
+import { usePersonGroups } from './utils/usePersonGroups';
+import { usePersonGroupHistory } from './utils/usePersonGroupHistory';
 import PersonTile from './PersonTile';
 import GroupTile from './GroupTile';
-import useEventCallback from '../../hooks/useEventCallback';
+import PersonFolderDialog from './PersonFolderDialog';
+import styles from './PeopleWorkspace.module.css';
 
 interface PeopleWorkspaceProps {
   apiBasePath: string;
@@ -56,6 +41,11 @@ interface PeopleWorkspaceProps {
   onPeopleReload: () => Promise<void> | void;
 }
 
+/**
+ * The people tab: people, unnamed face clusters and person folders in one
+ * grid. Dragging a face onto another makes a folder of the two; onto a
+ * folder adds it; out of an open folder takes it out.
+ */
 const PeopleWorkspace: React.FC<PeopleWorkspaceProps> = ({
   apiBasePath,
   people,
@@ -71,145 +61,29 @@ const PeopleWorkspace: React.FC<PeopleWorkspaceProps> = ({
   onPeopleReload,
 }) => {
   const { t } = useTranslation();
-  const [groups, setGroups] = useState<PersonGroup[]>([]);
-  const [groupsLoading, setGroupsLoading] = useState(false);
-  const [groupsLoaded, setGroupsLoaded] = useState(false);
-  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
-
-  const loadGroups = useCallback(async () => {
-    setGroupsLoading(true);
-    setWorkspaceError(null);
-    try {
-      const { data } = await apiClient.get<PersonGroup[]>(`${apiBasePath}/person-groups`);
-      setGroups(Array.isArray(data) ? data : []);
-      setGroupsLoaded(true);
-    } catch (error: unknown) {
-      setWorkspaceError(readError(
-        error,
-        t('photos.peopleWorkspace.errors.loadGroups'),
-      ));
-    } finally {
-      setGroupsLoading(false);
-    }
-  }, [apiBasePath, t]);
-
-  useEffect(() => {
-    if (groupsAvailable && !groupsLoaded) {
-      void loadGroups();
-    }
-  }, [groupsAvailable, groupsLoaded, loadGroups]);
-
-  return (
-    <div className={styles.workspace}>
-      {workspaceError && (
-        <div className={`people-error ${styles.workspaceError}`}>
-          {workspaceError}
-        </div>
-      )}
-
-      <PeopleOverview
-        apiBasePath={apiBasePath}
-        people={people}
-        clusters={clusters}
-        groups={groups}
-        // Without groups there is nothing to wait for: a folder id in the
-        // history closes at once.
-        groupsLoaded={groupsLoaded || !groupsAvailable}
-        loading={groupsLoading}
-        isMobile={isMobile}
-        canEdit={canEdit}
-        gridTemplateColumns={gridTemplateColumns}
-        avatarSize={avatarSize}
-        renderFaceAvatar={renderFaceAvatar}
-        onPersonOpen={onPersonOpen}
-        onClusterOpen={onClusterOpen}
-        onReload={groupsAvailable ? loadGroups : () => undefined}
-        onPeopleReload={onPeopleReload}
-        onError={setWorkspaceError}
-      />
-    </div>
-  );
-};
-
-interface PeopleOverviewProps {
-  apiBasePath: string;
-  people: PeopleWorkspacePerson[];
-  clusters: PeopleWorkspaceCluster[];
-  groups: PersonGroup[];
-  /** The groups have been read once; before that an unknown open group is not yet a stale one. */
-  groupsLoaded: boolean;
-  loading: boolean;
-  isMobile: boolean;
-  canEdit: boolean;
-  gridTemplateColumns: string;
-  avatarSize: number | string;
-  renderFaceAvatar: RenderFaceAvatar;
-  onPersonOpen: (personId: number) => void;
-  onClusterOpen: (clusterId: number) => void;
-  onReload: () => Promise<void> | void;
-  onPeopleReload: () => Promise<void> | void;
-  onError: (message: string | null) => void;
-}
-
-const PeopleOverview: React.FC<PeopleOverviewProps> = ({
-  apiBasePath,
-  people,
-  clusters,
-  groups,
-  groupsLoaded,
-  loading,
-  isMobile,
-  canEdit,
-  gridTemplateColumns,
-  avatarSize,
-  renderFaceAvatar,
-  onPersonOpen,
-  onClusterOpen,
-  onReload,
-  onPeopleReload,
-  onError,
-}) => {
-  const { t } = useTranslation();
-  const deleteConfirmLayerRef = useModalLayer();
-  const groupLayerRef = useModalLayer();
-  // Opened from the history entry: Back out of a person opened from a folder
-  // lands on the folder's entry, and this view is mounted afresh there. It
-  // used to start closed while the entry still had the folder, so the next
-  // Back only closed a folder that was not showing (PA-283).
-  const [openGroupId, setOpenGroupId] = useState<number | null>(() => getPersonGroupHistoryId());
+  const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const [renamingGroupId, setRenamingGroupId] = useState<number | null>(null);
-  const [groupNameDraft, setGroupNameDraft] = useState('');
-  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
-  const folderDialogRef = useRef<HTMLDivElement | null>(null);
+  const folderSheetRef = useRef<HTMLDivElement | null>(null);
+  const { groups, loading, loaded: groupsLoaded, reload: reloadGroups } = usePersonGroups(
+    apiBasePath,
+    groupsAvailable,
+    setError,
+  );
+  const folder = usePersonGroupHistory();
 
-  const groupById = useMemo(
-    () => new Map(groups.map((group) => [group.id, group])),
-    [groups],
-  );
-  const personById = useMemo(
-    () => new Map(people.map((person) => [person.id, person])),
-    [people],
-  );
-  const clusterById = useMemo(
-    () => new Map(clusters.map((cluster) => [cluster.id, cluster])),
-    [clusters],
-  );
-  const openGroup = openGroupId != null ? groupById.get(openGroupId) ?? null : null;
-  const rootGroups = useMemo(
-    () => groups.filter((group) => group.parent_group_ids.length === 0),
-    [groups],
-  );
-  const groupedAtRoot = useMemo(
-    () => new Set(groups.flatMap((group) => group.members)),
-    [groups],
-  );
+  const groupById = useMemo(() => new Map(groups.map((group) => [group.id, group])), [groups]);
+  const personById = useMemo(() => new Map(people.map((person) => [person.id, person])), [people]);
+  const clusterById = useMemo(() => new Map(clusters.map((cluster) => [cluster.id, cluster])), [clusters]);
+  const getPersonFaceId = useMemo(() => personFaceIdLookup(clusters), [clusters]);
+  // A folder id that is not among the groups read is a deleted folder: shown closed.
+  const openGroup = groupsLoaded && folder.openGroupId != null
+    ? groupById.get(folder.openGroupId) ?? null
+    : null;
+  const rootGroups = useMemo(() => groups.filter((group) => group.parent_group_ids.length === 0), [groups]);
+  const groupedAtRoot = useMemo(() => new Set(groups.flatMap((group) => group.members)), [groups]);
   const visiblePeople = people.filter((person) => !groupedAtRoot.has(person.id));
-  const unnamedClusters = useMemo(
-    () => clusters.filter((cluster) => !cluster.person_name),
-    [clusters],
-  );
+  const unnamedClusters = useMemo(() => clusters.filter((cluster) => !cluster.person_name), [clusters]);
   // One object per cluster for as long as the list stands, so a memoized tile
   // is not handed a new "person" on every drag move.
   const clusterDragPeople = useMemo(
@@ -223,140 +97,46 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
     : [];
 
   useEffect(() => {
-    if (groupsLoaded && openGroupId != null && !groupById.has(openGroupId)) {
-      setOpenGroupId(null);
-      setRenamingGroupId(null);
-      setGroupNameDraft('');
-      setDeleteConfirmOpen(false);
-    }
-  }, [groupById, groupsLoaded, openGroupId]);
-
-  const returnToPeopleList = useCallback(() => {
-    setOpenGroupId(null);
-    setRenamingGroupId(null);
-    setGroupNameDraft('');
-    setDeleteConfirmOpen(false);
-    if (getPersonGroupHistoryId() != null) {
-      window.history.back();
-    }
-  }, []);
-
-  useEffect(() => {
-    const handlePopState = (event: PopStateEvent) => {
-      setOpenGroupId(getPersonGroupHistoryId(event.state));
-      setRenamingGroupId(null);
-      setGroupNameDraft('');
-      setDeleteConfirmOpen(false);
-    };
-    window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
-
-  useEffect(() => {
-    if (!openGroup) return undefined;
-    const previousOverflow = document.body.style.overflow;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      // Escape that cancels a conversion in the name field is not "close".
-      if (event.key !== 'Escape' || busy || isImeComposing(event)) return;
-      if (deleteConfirmOpen) {
-        setDeleteConfirmOpen(false);
-      } else if (renamingGroupId != null) {
-        setRenamingGroupId(null);
-        setGroupNameDraft('');
-      } else {
-        returnToPeopleList();
-      }
-    };
-    document.body.style.overflow = 'hidden';
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [busy, deleteConfirmOpen, openGroup, renamingGroupId, returnToPeopleList]);
-
-  useEffect(() => {
     if (!notice) return undefined;
     const timeoutId = window.setTimeout(() => setNotice(null), 3200);
     return () => window.clearTimeout(timeoutId);
   }, [notice]);
 
-  const getPersonFaceId = useMemo(() => personFaceIdLookup(clusters), [clusters]);
+  const visiblePersonName = (person: PeopleWorkspacePerson) => (
+    person.is_unnamed ? t('photos.unknown.face') : person.display_name
+  );
 
   const showGroup = useEventCallback((groupId: number) => {
-    writePersonGroupHistoryId(
-      getPersonGroupHistoryId() == null ? 'pushState' : 'replaceState',
-      groupId,
-    );
-    setOpenGroupId(groupId);
+    folder.show(groupId);
     setNotice(null);
-    setRenamingGroupId(null);
-    setGroupNameDraft('');
-    setDeleteConfirmOpen(false);
   });
 
-  const startGroupRename = () => {
-    if (!openGroup || !canEdit || busy) return;
-    setGroupNameDraft(openGroup.name);
-    setRenamingGroupId(openGroup.id);
-  };
-
-  const cancelGroupRename = () => {
-    if (busy) return;
-    setRenamingGroupId(null);
-    setGroupNameDraft('');
-  };
-
-  const saveGroupName = async () => {
-    if (!openGroup || renamingGroupId !== openGroup.id || busy) return;
-    const nextName = groupNameDraft.trim();
-    if (!nextName) return;
-    if (nextName === openGroup.name) {
-      cancelGroupRename();
-      return;
-    }
+  /**
+   * Runs one change to the folders, one at a time, with the error line
+   * cleared first. Resolves whether it worked.
+   */
+  const runChange = async (
+    failedKey: string,
+    change: () => Promise<void>,
+    reloadAfterFailure = false,
+  ) => {
     setBusy(true);
-    onError(null);
+    setNotice(null);
+    setError(null);
     try {
-      await apiClient.patch(`${apiBasePath}/person-groups/${openGroup.id}`, {
-        name: nextName,
-      });
-      await onReload();
-      setRenamingGroupId(null);
-      setGroupNameDraft('');
-      setNotice(t(
-        'photos.peopleWorkspace.overview.renamed',
-        { name: nextName },
-      ));
-    } catch (error: unknown) {
-      onError(readError(
-        error,
-        t('photos.peopleWorkspace.errors.saveGroup'),
-      ));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const deleteOpenGroup = async () => {
-    if (!openGroup || !canEdit || busy) return;
-    const deletedGroupName = openGroup.name;
-    setBusy(true);
-    onError(null);
-    try {
-      await apiClient.delete(`${apiBasePath}/person-groups/${openGroup.id}`);
-      setDeleteConfirmOpen(false);
-      returnToPeopleList();
-      await onReload();
-      setNotice(t(
-        'photos.peopleWorkspace.overview.deleted',
-        { name: deletedGroupName },
-      ));
-    } catch (error: unknown) {
-      onError(readError(
-        error,
-        t('photos.peopleWorkspace.errors.deleteGroup'),
-      ));
+      await change();
+      return true;
+    } catch (failure: unknown) {
+      if (reloadAfterFailure) {
+        try {
+          await Promise.all([reloadGroups(), onPeopleReload()]);
+        } catch {
+          // Keep the original error visible if refreshing the partial result also fails.
+        }
+      }
+      // After the reload: a read clears the error line when it starts.
+      setError(readError(failure, t(failedKey)));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -375,124 +155,94 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
     return data.id;
   };
 
-  const resolveDraggedPersonId = (
-    person: PeopleWorkspacePerson,
-    clusterId: number | null,
-  ) => (clusterId == null ? Promise.resolve(person.id) : materializeClusterAsPerson(clusterId));
-
-  const visiblePersonName = (person: PeopleWorkspacePerson) => (
-    person.is_unnamed
-      ? t('photos.unknown.face')
-      : person.display_name
+  const resolveDraggedPersonId = (person: PeopleWorkspacePerson, clusterId: number | null) => (
+    clusterId == null ? Promise.resolve(person.id) : materializeClusterAsPerson(clusterId)
   );
 
-  const dropPerson = async (
-    person: PeopleWorkspacePerson,
-    sourceClusterId: number | null,
-    target: PeopleDropTarget,
-  ) => {
-    setBusy(true);
-    setNotice(null);
-    onError(null);
-    try {
-      if (target.kind === 'person' || target.kind === 'cluster') {
-        const targetPerson = target.kind === 'person' ? personById.get(target.id) : null;
-        const targetCluster = target.kind === 'cluster' ? clusterById.get(target.id) : null;
-        if (target.kind === 'person' && !targetPerson) return;
-        if (target.kind === 'cluster' && !targetCluster) return;
-        const [sourcePersonId, targetPersonId] = await Promise.all([
-          resolveDraggedPersonId(person, sourceClusterId),
-          target.kind === 'person'
-            ? Promise.resolve(target.id)
-            : materializeClusterAsPerson(target.id),
-        ]);
-        const { data } = await apiClient.post<PersonGroup>(`${apiBasePath}/person-groups`, {
-          name: t('photos.peopleWorkspace.overview.newFolderName'),
-          parent_group_ids: [],
-          members: [sourcePersonId, targetPersonId],
-          exclusive_members: true,
-        });
-        await Promise.all([onReload(), onPeopleReload()]);
-        showGroup(data.id);
-        setNotice(t(
-          'photos.peopleWorkspace.overview.created',
-          {
-            first: visiblePersonName(person),
-            second: targetPerson
-              ? visiblePersonName(targetPerson)
-              : t('photos.unknown.face'),
-          },
-        ));
-      } else {
-        const targetGroup = groupById.get(target.id);
-        if (!targetGroup) return;
+  // The folders are read again before one is opened: opened first, the new
+  // folder would not be among the groups yet and would show closed.
+  const dropPerson = (person: PeopleWorkspacePerson, sourceClusterId: number | null, target: PeopleDropTarget) => {
+    if (target.kind === 'group') {
+      const targetGroup = groupById.get(target.id);
+      if (!targetGroup) return;
+      void runChange('photos.peopleWorkspace.errors.saveGroup', async () => {
         const sourcePersonId = await resolveDraggedPersonId(person, sourceClusterId);
         await apiClient.post(`${apiBasePath}/person-groups/${targetGroup.id}/members/move`, {
           person_ids: [sourcePersonId],
         });
-        await Promise.all([onReload(), onPeopleReload()]);
+        await Promise.all([reloadGroups(), onPeopleReload()]);
         showGroup(targetGroup.id);
-        setNotice(t(
-          'photos.peopleWorkspace.overview.added',
-          { person: visiblePersonName(person), group: targetGroup.name },
-        ));
-      }
-    } catch (error: unknown) {
-      try {
-        await Promise.all([onReload(), onPeopleReload()]);
-      } catch {
-        // Keep the original drop error visible if refreshing the partial result also fails.
-      }
-      onError(readError(
-        error,
-        target.kind !== 'group'
-          ? t('photos.peopleWorkspace.errors.createGroup')
-          : t('photos.peopleWorkspace.errors.saveGroup'),
-      ));
-    } finally {
-      setBusy(false);
+        setNotice(t('photos.peopleWorkspace.overview.added', {
+          person: visiblePersonName(person),
+          group: targetGroup.name,
+        }));
+      }, true);
+      return;
     }
+    const targetPerson = target.kind === 'person' ? personById.get(target.id) : null;
+    if (target.kind === 'person' ? !targetPerson : !clusterById.has(target.id)) return;
+    void runChange('photos.peopleWorkspace.errors.createGroup', async () => {
+      const [sourcePersonId, targetPersonId] = await Promise.all([
+        resolveDraggedPersonId(person, sourceClusterId),
+        target.kind === 'person' ? Promise.resolve(target.id) : materializeClusterAsPerson(target.id),
+      ]);
+      const { data } = await apiClient.post<PersonGroup>(`${apiBasePath}/person-groups`, {
+        name: t('photos.peopleWorkspace.overview.newFolderName'),
+        parent_group_ids: [],
+        members: [sourcePersonId, targetPersonId],
+        exclusive_members: true,
+      });
+      await Promise.all([reloadGroups(), onPeopleReload()]);
+      showGroup(data.id);
+      setNotice(t('photos.peopleWorkspace.overview.created', {
+        first: visiblePersonName(person),
+        second: targetPerson ? visiblePersonName(targetPerson) : t('photos.unknown.face'),
+      }));
+    }, true);
   };
 
-  const movePersonOutsideFolder = async (person: PeopleWorkspacePerson) => {
-    setBusy(true);
-    setNotice(null);
-    onError(null);
-    try {
-      await apiClient.post(`${apiBasePath}/person-groups/members/unassign`, {
-        person_ids: [person.id],
-      });
-      await onReload();
-      returnToPeopleList();
-      setNotice(t(
-        'photos.peopleWorkspace.overview.movedOutside',
-        { person: visiblePersonName(person) },
-      ));
-    } catch (error: unknown) {
-      onError(readError(
-        error,
-        t('photos.peopleWorkspace.errors.saveGroup'),
-      ));
-    } finally {
-      setBusy(false);
-    }
+  const movePersonOutsideFolder = (person: PeopleWorkspacePerson) => {
+    void runChange('photos.peopleWorkspace.errors.saveGroup', async () => {
+      await apiClient.post(`${apiBasePath}/person-groups/members/unassign`, { person_ids: [person.id] });
+      await reloadGroups();
+      folder.close();
+      setNotice(t('photos.peopleWorkspace.overview.movedOutside', { person: visiblePersonName(person) }));
+    });
+  };
+
+  const renameOpenGroup = (name: string) => {
+    const group = openGroup;
+    if (!group || busy) return Promise.resolve(false);
+    return runChange('photos.peopleWorkspace.errors.saveGroup', async () => {
+      await apiClient.patch(`${apiBasePath}/person-groups/${group.id}`, { name });
+      await reloadGroups();
+      setNotice(t('photos.peopleWorkspace.overview.renamed', { name }));
+    });
+  };
+
+  const deleteOpenGroup = () => {
+    const group = openGroup;
+    if (!group || !canEdit || busy) return;
+    void runChange('photos.peopleWorkspace.errors.deleteGroup', async () => {
+      await apiClient.delete(`${apiBasePath}/person-groups/${group.id}`);
+      folder.close();
+      await reloadGroups();
+      setNotice(t('photos.peopleWorkspace.overview.deleted', { name: group.name }));
+    });
   };
 
   const { dragVisual, start: startDrag, move: moveDrag, finish: finishDrag, cancel: cancelDrag, clickSuppressed } = usePersonDrag({
     enabled: canEdit && !busy && !loading,
-    folderSheetRef: folderDialogRef,
-    onDrop: (person, sourceClusterId, target) => void dropPerson(person, sourceClusterId, target),
-    onDropOutsideFolder: (person) => void movePersonOutsideFolder(person),
+    folderSheetRef,
+    onDrop: dropPerson,
+    onDropOutsideFolder: movePersonOutsideFolder,
   });
 
   const targetMatches = (kind: PeopleDropTarget['kind'], id: number) => (
     dragVisual?.target?.kind === kind && dragVisual.target.id === id
   );
 
-  const renderPersonTile = (
-    person: PeopleWorkspacePerson,
-    sourceGroupId: number | null = null,
-  ) => (
+  const renderPersonTile = (person: PeopleWorkspacePerson, sourceGroupId: number | null = null) => (
     <PersonTile
       key={`person-${person.id}`}
       kind="person"
@@ -516,323 +266,124 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
   );
 
   return (
-    <section className={`people-section ${styles.overview}`}>
-      {notice && (
-        <div className={styles.notice}>
-          {notice}
+    <div className={styles.workspace}>
+      {error && (
+        <div className={`people-error ${styles.workspaceError}`}>
+          {error}
         </div>
       )}
 
-      <div className={`people-grid-frame ${styles.overviewGrid} ${busy ? styles.overviewGridBusy : styles.overviewGridReady}`}
-        style={{
-          gridTemplateColumns,
-        }}
-      >
-        {rootGroups.map((group) => (
-          <GroupTile
-            key={`group-${group.id}`}
-            group={group}
-            personById={personById}
-            faceIdOf={getPersonFaceId}
-            avatarSize={avatarSize}
-            isMobile={isMobile}
-            renderFaceAvatar={renderFaceAvatar}
-            dropTarget={targetMatches('group', group.id)}
-            onOpen={showGroup}
-            clickSuppressed={clickSuppressed}
-          />
-        ))}
-        {/* Not `.map(renderPersonTile)`: map would pass its index as `sourceGroupId`,
-            and a person outside every folder would drag as if leaving folder 0, 1, 2… */}
-        {visiblePeople.map((person) => renderPersonTile(person))}
-        {unnamedClusters.map((cluster) => {
-          const dragPerson = clusterDragPeople.get(cluster.id) ?? clusterAsDragPerson(cluster);
-          return (
-            <PersonTile
-              key={`cluster-${cluster.id}`}
-              kind="cluster"
-              id={cluster.id}
-              person={dragPerson}
-              sourceGroupId={null}
-              label={t('photos.unknown.face')}
-              faceId={cluster.representative_face_id}
+      <section className={`people-section ${styles.overview}`}>
+        {notice && (
+          <div className={styles.notice}>
+            {notice}
+          </div>
+        )}
+
+        <div
+          className={`people-grid-frame ${styles.overviewGrid} ${busy ? styles.overviewGridBusy : styles.overviewGridReady}`}
+          style={{ gridTemplateColumns }}
+        >
+          {rootGroups.map((group) => (
+            <GroupTile
+              key={`group-${group.id}`}
+              group={group}
+              personById={personById}
+              faceIdOf={getPersonFaceId}
               avatarSize={avatarSize}
+              isMobile={isMobile}
               renderFaceAvatar={renderFaceAvatar}
-              canEdit={canEdit}
-              dragging={dragVisual?.person.id === dragPerson.id}
-              dropTarget={targetMatches('cluster', cluster.id)}
-              onOpen={onClusterOpen}
-              onDragStart={startDrag}
-              onDragMove={moveDrag}
-              onDragEnd={finishDrag}
-              onDragCancel={cancelDrag}
+              dropTarget={targetMatches('group', group.id)}
+              onOpen={showGroup}
               clickSuppressed={clickSuppressed}
             />
-          );
-        })}
-        {rootGroups.length === 0
-          && visiblePeople.length === 0
-          && unnamedClusters.length === 0 && (
-          <div className={`people-empty ${styles.overviewEmpty}`}>
-            <span className={styles.emptyMessage}>
-              <Users size={34} />
-              {t('photos.empty.noPeople')}
+          ))}
+          {/* Not `.map(renderPersonTile)`: map would pass its index as `sourceGroupId`,
+              and a person outside every folder would drag as if leaving folder 0, 1, 2… */}
+          {visiblePeople.map((person) => renderPersonTile(person))}
+          {unnamedClusters.map((cluster) => {
+            const dragPerson = clusterDragPeople.get(cluster.id) ?? clusterAsDragPerson(cluster);
+            return (
+              <PersonTile
+                key={`cluster-${cluster.id}`}
+                kind="cluster"
+                id={cluster.id}
+                person={dragPerson}
+                sourceGroupId={null}
+                label={t('photos.unknown.face')}
+                faceId={cluster.representative_face_id}
+                avatarSize={avatarSize}
+                renderFaceAvatar={renderFaceAvatar}
+                canEdit={canEdit}
+                dragging={dragVisual?.person.id === dragPerson.id}
+                dropTarget={targetMatches('cluster', cluster.id)}
+                onOpen={onClusterOpen}
+                onDragStart={startDrag}
+                onDragMove={moveDrag}
+                onDragEnd={finishDrag}
+                onDragCancel={cancelDrag}
+                clickSuppressed={clickSuppressed}
+              />
+            );
+          })}
+          {rootGroups.length === 0
+            && visiblePeople.length === 0
+            && unnamedClusters.length === 0 && (
+            <div className={`people-empty ${styles.overviewEmpty}`}>
+              <span className={styles.emptyMessage}>
+                <Users size={34} />
+                {t('photos.empty.noPeople')}
+              </span>
+            </div>
+          )}
+        </div>
+
+        {(loading || busy) && (
+          <span
+            className={`people-busy-badge ${styles.busyIndicator}`}
+            aria-label={busy ? t('photos.peopleWorkspace.overview.moving') : t('common.loading')}
+          >
+            <Loader2 size={15} className="animate-spin" />
+          </span>
+        )}
+
+        {openGroup && (
+          <PersonFolderDialog
+            key={openGroup.id}
+            group={openGroup}
+            memberCount={openGroupMembers.length}
+            canEdit={canEdit}
+            busy={busy}
+            dragging={dragVisual !== null}
+            dragOutside={Boolean(dragVisual?.outsideFolder)}
+            sheetRef={folderSheetRef}
+            error={error}
+            onClose={folder.close}
+            onRename={renameOpenGroup}
+            onDelete={deleteOpenGroup}
+          >
+            {openGroupMembers.map((person) => renderPersonTile(person, openGroup.id))}
+          </PersonFolderDialog>
+        )}
+
+        {dragVisual && (
+          <div
+            className={`people-drag-ghost ${styles.dragGhost}`}
+            aria-hidden="true"
+            style={{ left: dragVisual.x, top: dragVisual.y }}
+          >
+            {renderFaceAvatar(
+              getPersonFaceId(dragVisual.person),
+              visiblePersonName(dragVisual.person),
+              isMobile ? 48 : 58,
+            )}
+            <span className={`ui-text-ellipsis ${styles.dragGhostName}`}>
+              {dragVisual.person.is_unnamed ? ' ' : dragVisual.person.display_name}
             </span>
           </div>
         )}
-      </div>
-
-      {(loading || busy) && (
-        <span className={`people-busy-badge ${styles.busyIndicator}`}
-          aria-label={busy
-            ? t('photos.peopleWorkspace.overview.moving')
-            : t('common.loading')}
-        >
-          <Loader2 size={15} className="animate-spin" />
-        </span>
-      )}
-
-      {openGroup && (
-        <div
-          className={`modal-backdrop modal-backdrop--center ${styles.folderBackdrop}`}
-          ref={groupLayerRef}
-          role="dialog"
-          aria-modal="true"
-          aria-label={openGroup.name}
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget && !dragVisual && !busy) {
-              returnToPeopleList();
-            }
-          }}
-        >
-          <div
-            ref={folderDialogRef}
-            className={`modal-sheet ${styles.folderSheet} ${dragVisual?.outsideFolder ? styles.folderSheetDragOutside : styles.folderSheetIdle}`}
-          >
-            <div className={`people-sheet-header ${styles.folderHeader}`}>
-              <div className={styles.folderHeaderMain}>
-                <button
-                  type="button"
-                  onClick={() => !busy && returnToPeopleList()}
-                  disabled={busy}
-                  aria-label={t('photos.peopleWorkspace.groups.back')}
-                  title={t('photos.peopleWorkspace.groups.back')}
-                  className={`${styles.backButton} ${busy ? styles.backButtonBusy : styles.backButtonReady}`}
-                >
-                  <ArrowLeft size={18} />
-                </button>
-                <span className={styles.folderIcon}>
-                  <Folder size={18} />
-                </span>
-                <div className={styles.folderTitleBlock}>
-                  {renamingGroupId === openGroup.id ? (
-                    <div className={styles.renameRow}>
-                      <input
-                        type="text"
-                        value={groupNameDraft}
-                        autoFocus
-                        maxLength={100}
-                        aria-label={t('photos.peopleWorkspace.groups.name')}
-                        onFocus={(event) => event.currentTarget.select()}
-                        onChange={(event) => setGroupNameDraft(event.target.value)}
-                        onKeyDown={(event) => {
-                          // Enter / Escape that confirm or cancel a
-                          // conversion are the IME's, not "save" / "cancel" (PA-282).
-                          if (isImeComposing(event)) return;
-                          if (event.key === 'Enter') {
-                            event.preventDefault();
-                            void saveGroupName();
-                          } else if (event.key === 'Escape') {
-                            event.preventDefault();
-                            event.stopPropagation();
-                            cancelGroupRename();
-                          }
-                        }}
-                        disabled={busy}
-                        className={styles.renameInput}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => void saveGroupName()}
-                        disabled={busy || !groupNameDraft.trim()}
-                        aria-label={t('common.save')}
-                        title={t('common.save')}
-                        className={`${styles.renameSaveButton} ${(busy || !groupNameDraft.trim()) ? styles.renameSaveButtonDisabled : styles.renameSaveButtonEnabled}`}
-                      >
-                        <Check size={15} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={cancelGroupRename}
-                        disabled={busy}
-                        aria-label={t('common.cancel')}
-                        title={t('common.cancel')}
-                        className={`${styles.renameCancelButton} ${busy ? styles.renameCancelButtonBusy : styles.renameCancelButtonReady}`}
-                      >
-                        <X size={15} />
-                      </button>
-                    </div>
-                  ) : (
-                    <div className={styles.folderTitleRow}>
-                      <h3 className={`ui-text-ellipsis ${styles.folderTitle}`}>
-                        {openGroup.name}
-                      </h3>
-                      {canEdit && (
-                        <button
-                          type="button"
-                          onClick={startGroupRename}
-                          disabled={busy}
-                          aria-label={t('common.rename')}
-                          title={t('common.rename')}
-                          className={`${styles.renameButton} ${busy ? styles.renameButtonBusy : styles.renameButtonReady}`}
-                        >
-                          <Pencil size={14} />
-                        </button>
-                      )}
-                    </div>
-                  )}
-                  <span className={styles.folderMemberCount}>
-                    {t('photos.peopleWorkspace.groups.memberCount', {
-                      count: openGroupMembers.length,
-                    })}
-                  </span>
-                </div>
-              </div>
-              <div className={styles.folderActions}>
-                {canEdit && (
-                  <button
-                    type="button"
-                    onClick={() => setDeleteConfirmOpen(true)}
-                    disabled={busy}
-                    aria-label={t('common.delete')}
-                    title={t('common.delete')}
-                    className={`${styles.folderDeleteButton} ${busy ? styles.folderDeleteButtonBusy : styles.folderDeleteButtonReady}`}
-                  >
-                    <Trash2 size={16} />
-                    <span>{t('common.delete')}</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => !busy && returnToPeopleList()}
-                  disabled={busy}
-                  aria-label={t('common.close')}
-                  title={t('common.close')}
-                  className={`${styles.closeButton} ${busy ? styles.closeButtonBusy : styles.closeButtonReady}`}
-                >
-                  <X size={20} />
-                </button>
-              </div>
-            </div>
-
-            <div className={`people-group-body ${styles.folderBody}`}
-            >
-              {openGroupMembers.length > 0 ? (
-                <div className={`people-member-grid ${styles.folderMemberGrid}`}>
-                  {openGroupMembers.map((person) => renderPersonTile(person, openGroup.id))}
-                </div>
-              ) : (
-                <div className={`people-member-empty ${styles.folderEmpty}`}>
-                  <span className={styles.emptyMessage}>
-                    <Folder size={42} />
-                    {t('photos.peopleWorkspace.overview.emptyFolder')}
-                  </span>
-                </div>
-              )}
-            </div>
-          </div>
-          {dragVisual?.outsideFolder && (
-            <div className={styles.releaseOutsideHint}>
-              {t('photos.peopleWorkspace.overview.releaseOutside')}
-            </div>
-          )}
-        </div>
-      )}
-
-      {openGroup && deleteConfirmOpen && (
-        <div
-          className={`modal-backdrop modal-backdrop--center ${styles.deleteConfirmBackdrop}`}
-          ref={deleteConfirmLayerRef}
-          role="alertdialog"
-          aria-modal="true"
-          aria-labelledby="people-group-delete-title"
-          aria-describedby="people-group-delete-description"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget && !busy) {
-              setDeleteConfirmOpen(false);
-            }
-          }}
-        >
-          <div
-            className={`modal-content people-dialog-card ${styles.deleteConfirmCard}`}
-          >
-            <div className={styles.deleteConfirmBody}>
-              <span className={styles.deleteConfirmIcon}>
-                <Trash2 size={24} />
-              </span>
-              <div>
-                <h3
-                  id="people-group-delete-title"
-                  className={styles.deleteConfirmTitle}
-                >
-                  {t('photos.peopleWorkspace.groups.deleteTitle')}
-                </h3>
-                <p
-                  id="people-group-delete-description"
-                  className={styles.deleteConfirmText}
-                >
-                  {t(
-                    'photos.peopleWorkspace.groups.deleteConfirm',
-                    { name: openGroup.name },
-                  )}
-                </p>
-              </div>
-              <div className={styles.deleteConfirmActions}>
-                <button
-                  type="button"
-                  className={`ui-secondary-action ${styles.deleteConfirmCancel}`}
-                  autoFocus
-                  onClick={() => setDeleteConfirmOpen(false)}
-                  disabled={busy}
-                >
-                  {t('common.cancel')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void deleteOpenGroup()}
-                  disabled={busy}
-                  className={`${styles.deleteConfirmButton} ${busy ? styles.deleteConfirmButtonBusy : styles.deleteConfirmButtonReady}`}
-                >
-                  {busy
-                    ? <Loader2 size={16} className="animate-spin" />
-                    : <Trash2 size={16} />}
-                  {t('common.delete')}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {dragVisual && (
-        <div className={`people-drag-ghost ${styles.dragGhost}`}
-          aria-hidden="true"
-          style={{
-            left: dragVisual.x,
-            top: dragVisual.y,
-          }}
-        >
-          {renderFaceAvatar(
-            getPersonFaceId(dragVisual.person),
-            visiblePersonName(dragVisual.person),
-            isMobile ? 48 : 58,
-          )}
-          <span className={`ui-text-ellipsis ${styles.dragGhostName}`}>
-            {dragVisual.person.is_unnamed ? '\u00a0' : dragVisual.person.display_name}
-          </span>
-        </div>
-      )}
-    </section>
+      </section>
+    </div>
   );
 };
 
