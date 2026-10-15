@@ -2,15 +2,14 @@ import React, { useCallback, useEffect, useEffectEvent, useMemo, useRef, useStat
 import { api, apiClient, isApiError } from '../../lib/api';
 import { useTranslation } from 'react-i18next';
 
-import { CalendarDays, Check, FolderOpen, Image as ImageIcon, GitMerge, Layers, Loader2, MapPin, Play, RefreshCw, Search, Trash2, Users } from 'lucide-react';
+import { CalendarDays, Check, FolderOpen, Image as ImageIcon, GitMerge, Layers, Loader2, Trash2 } from 'lucide-react';
 import FullPreviewOverlay from '../FileExplorer/FullPreviewOverlay';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useIsCompact } from '../../hooks/useIsCompact';
 import OverlayScrollbar from '../common/OverlayScrollbar';
 import { useOptionalConfig } from '../../contexts/ConfigContext';
 import type { Inode } from '../../types';
-import { galleryThumbnailUrl, photoListPage, readAllPages, readError } from './photoShared';
-import { SmartThumbnailImage, VideoDurationBadge } from './PhotoThumbnails';
+import { photoListPage, readAllPages, readError } from './photoShared';
 import type { PhotoAsset } from './photoShared';
 import DuplicateDeleteModal from './DuplicateDeleteModal';
 import EmptyState from './EmptyState';
@@ -24,7 +23,7 @@ import PhotoFilterBar from './PhotoFilterBar';
 import type { PhotoCameraOption, PhotoFilterValues } from './PhotoFilterBar';
 import AlbumsView, { AlbumPickerModal } from './AlbumsView';
 import { getAlbumIdFromUrl, setAlbumIdInUrl } from './albumShared';
-import { usePhotoMultiSelect } from './usePhotoMultiSelect';
+import { usePhotoMultiSelect, type PhotoSelectionActivationEvent } from './usePhotoMultiSelect';
 import PhotoSelectionToolbar from './PhotoSelectionToolbar';
 import type { PhotoSelectionToolbarAction } from './PhotoSelectionToolbar';
 import PeopleWorkspace from './PeopleWorkspace';
@@ -32,7 +31,7 @@ import { useGalleryZoom } from './utils/useGalleryZoom';
 import { useDuplicateDelete } from './utils/useDuplicateDelete';
 import { photoAssetsPage, usePagedPhotoQuery } from './utils/usePagedPhotoQuery';
 
-import { PHOTO_PAGE_SIZE, buildGalleryColumns, buildPhotoSearchPayload, dateLabel, matchFrameMs, previewPosterUrl, sortPhotoAssets, timecodeLabel, upsertPhotoAsset } from './photoGallery';
+import { PHOTO_PAGE_SIZE, buildGalleryColumns, buildPhotoSearchPayload, dateLabel, matchFrameMs, previewPosterUrl, sortPhotoAssets, upsertPhotoAsset } from './photoGallery';
 import type { AssetFilterSnapshot, PhotoSearchFilters } from './photoGallery';
 import type { PhotoUiHistoryEntry } from './photoUiHistory';
 import {
@@ -61,7 +60,10 @@ import { personFaceIdLookup, visiblePhotoPersonName } from './photoTypes';
 import { BREAKPOINT } from '../../theme/breakpoints';
 import { isImeComposing } from '../../utils/ime';
 import styles from './PhotoExplorer.module.css';
-import DrawerMenuButton from '../common/DrawerMenuButton';
+import useEventCallback from '../../hooks/useEventCallback';
+import PhotoAssetTile from './PhotoAssetTile';
+import PhotoNavigationHeader from './PhotoNavigationHeader';
+import { PhotoGridContext, type PhotoGridContextValue } from './photoGridContext';
 
 interface PhotoSearchResponse {
   assets?: PhotoAsset[];
@@ -643,44 +645,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     }
   }, [apiBasePath, isSharedGallery, replaceVisibleAsset, t]);
 
-  const previewDerivativeOverlay = (asset: PhotoAsset) => {
-    if (!photoDerivativeGenerationEnabled) return null;
-    const status = asset.derivative_status || '';
-    // The schema knows three states: `pending` (ingested or queued for
-    // (re)generation — the worker's preview run takes seconds), `ready` and
-    // `error` (with the message; a missing original is one of those). The
-    // old "generating" / "missing" values never passed the column's CHECK,
-    // so this badge never actually showed until now.
-    const busy = regeneratingPreviewIds.has(asset.id) || status === 'pending';
-    // A share-link visitor cannot regenerate (no public route; PA-255), so a
-    // failed preview gets no retry button there. The thumbnail's own
-    // fallback already shows that there is no picture.
-    const failed = status === 'error' && !isSharedGallery;
-    if (!busy && !failed) return null;
-
-    if (busy) {
-      return (
-        <span
-          title={t('photos.preview.generating')}
-          className={styles.previewBusyBadge}
-        >
-          <Loader2 size={15} className="animate-spin" />
-        </span>
-      );
-    }
-
-    return (
-      <button
-        type="button"
-        onClick={(event) => void regeneratePreview(asset, event)}
-        title={asset.derivative_error || t('photos.preview.retry')}
-        className={styles.previewRetryButton}
-      >
-        <RefreshCw size={14} />
-      </button>
-    );
-  };
-
   const previewIndex = useMemo(() => {
     if (!previewAsset) return -1;
     return previewItems.findIndex((asset) => asset.id === previewAsset.id);
@@ -1193,138 +1157,22 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     });
   };
 
-  // Below COMPACT only the selected tab keeps its label (`.photo-tab-label`
-  // is hidden there for the rest), so six tabs fit a phone without the strip
-  // scrolling. `title`/`aria-label` carry the name the icon-only ones drop.
-  const tabButton = (id: PhotoTab, icon: React.ReactNode, label: string) => (
-    <button
-      key={id}
-      onClick={() => handleTabNavigation(id)}
-      title={label}
-      aria-label={label}
-      className={tab === id ? 'ui-primary-action photo-tab is-active' : 'ui-secondary-action photo-tab'}
-    >
-      {icon}
-      <span className="photo-tab-label">{label}</span>
-    </button>
-  );
-
-  const photoNavigationHeader = (
-    <div className="photo-nav-header">
-      {/* The page name and the counts. Hidden below COMPACT: "写真" is the
-          string the sidebar's nav item already shows, and the summary wrapped
-          to two lines at 360px, growing the header rather than informing. */}
-      <div className="photo-title-row">
-        <div className={styles.titleGroup}>
-          <div>
-            <h2 className={styles.pageTitle}>
-              <ImageIcon size={24} /> {t('sidebar.menu.photos')}
-            </h2>
-            <div className={styles.summary}>
-              {summaryText}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* The drawer button rides with the tabs rather than the title, so the
-          row above can go away entirely on a phone without taking the only
-          way back to the nav with it. */}
-      <div className="photo-tab-bar">
-        {onMenuClick && (
-          <DrawerMenuButton onClick={onMenuClick} />
-        )}
-        <div
-          className="photo-tabs"
-          style={{ gridTemplateColumns: `repeat(${isSharedGallery ? 4 : 6}, minmax(100px, 1fr))` }}
-        >
-          {tabButton('timeline', <CalendarDays size={16} />, t('photos.tabs.timeline'))}
-          {!isSharedGallery && tabButton('albums', <FolderOpen size={16} />, t('photos.tabs.albums'))}
-          {tabButton('people', <Users size={16} />, t('photos.tabs.people'))}
-          {!isSharedGallery && tabButton('places', <MapPin size={16} />, t('photos.tabs.places'))}
-          {tabButton('search', <Search size={16} />, t('photos.tabs.search'))}
-          {tabButton('similar', <Layers size={16} />, t('photos.tabs.similar'))}
-        </div>
-      </div>
-
-      {error && (
-        <div className={styles.errorBanner}>
-          {error}
-        </div>
-      )}
-    </div>
-  );
-
-  const assetTile = (asset: PhotoAsset, items: PhotoAsset[]) => {
-    const selected = selectedPhotoIds.has(asset.id);
-    // 当たった時刻は検索タブにしか無い (他のタブは同じ型を別の経路で埋めている)。
-    const matchMs = tab === 'search' ? matchFrameMs(asset) : null;
-    return (
-    <div
-      key={asset.id}
-      data-photo-gallery-item={asset.id}
-      data-file-id={asset.id}
-      data-file-check={photoSelectionMode ? 'true' : undefined}
-      onClick={(event) => photoSelection.activateAsset(
-        event,
-        asset.id,
-        () => openFullPreview(asset, items),
-      )}
-      role="button"
-      tabIndex={0}
-      aria-pressed={photoSelectionMode ? selected : undefined}
-      onKeyDown={(event) => {
-        if (event.target !== event.currentTarget) return;
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          photoSelection.activateAsset(event, asset.id, () => openFullPreview(asset, items));
-        }
-      }}
-      className={`${styles.assetTile} ${selected ? styles.assetTileSelected : styles.assetTileUnselected}`}
-      title={asset.filename}
-      aria-label={asset.filename}
-    >
-      <div className={styles.assetFrame}>
-        <SmartThumbnailImage
-          src={galleryThumbnailUrl(asset)}
-          alt=""
-          fallback={
-            <span className="status-pane">
-              <ImageIcon size={24} />
-            </span>
-          }
-          className={styles.assetImage}
-        />
-        <VideoDurationBadge
-          mediaType={asset.media_type}
-          durationMs={asset.duration_ms}
-          label={t('preview.mediaInfo.video')}
-        />
-        {matchMs !== null && (
-          <span
-            className="photo-match-badge"
-            title={t('photos.search.matchedAt', { time: timecodeLabel(matchMs) })}
-            aria-label={t('photos.search.matchedAt', { time: timecodeLabel(matchMs) })}
-          >
-            <Play size={10} fill="currentColor" strokeWidth={0} aria-hidden />
-            {timecodeLabel(matchMs)}
-          </span>
-        )}
-        {/* On the thumbnail: the unselected plate, its ring and the glyph are
-            on-media (identical in every theme). The selected fill is a solid
-            and carries its own label color, so it stays. */}
-        {photoSelectionMode && (
-          <span
-            className={`${styles.selectionCheck} ${selected ? styles.selectionCheckSelected : styles.selectionCheckUnselected}`}
-          >
-            {selected && <Check size={15} strokeWidth={3} />}
-          </span>
-        )}
-        {previewDerivativeOverlay(asset)}
-      </div>
-    </div>
-    );
-  };
+  // Every tile reads these; the handlers keep one identity so a memoized tile
+  // re-renders only when its own state does.
+  const activateTile = useEventCallback((event: PhotoSelectionActivationEvent, asset: PhotoAsset, items: PhotoAsset[]) => (
+    photoSelection.activateAsset(event, asset.id, () => openFullPreview(asset, items))
+  ));
+  const regenerateTile = useEventCallback((asset: PhotoAsset, event?: React.MouseEvent) => {
+    void regeneratePreview(asset, event);
+  });
+  const photoGrid = useMemo<PhotoGridContextValue>(() => ({
+    selectionMode: photoSelectionMode,
+    selectedIds: selectedPhotoIds,
+    activate: activateTile,
+    derivativeGenerationEnabled: photoDerivativeGenerationEnabled,
+    regeneratingIds: regeneratingPreviewIds,
+    regenerate: isSharedGallery ? null : regenerateTile,
+  }), [activateTile, isSharedGallery, photoDerivativeGenerationEnabled, photoSelectionMode, regenerateTile, regeneratingPreviewIds, selectedPhotoIds]);
 
   const searchPersonCandidateTile = (person: PhotoPerson) => {
     const faceId = getPersonAvatarFaceId(person);
@@ -1352,18 +1200,45 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     );
   };
 
+  const header = (
+    <PhotoNavigationHeader
+      summary={summaryText}
+      tab={tab}
+      isShared={isSharedGallery}
+      onTab={handleTabNavigation}
+      onMenuClick={onMenuClick}
+      error={error}
+    />
+  );
+
+  const albumPicker = (
+    <AlbumPickerModal
+      open={albumPickerOpen}
+      apiBasePath={apiBasePath}
+      assetIds={Array.from(selectedPhotoIds)}
+      onClose={() => setAlbumPickerOpen(false)}
+      onAdded={(album) => {
+        setAlbumPickerOpen(false);
+        photoSelection.clearSelection();
+        setSubject(null);
+        replaceUrlSearch(searchWithSubject(window.location.search, null));
+        setAlbumIdInUrl(album.id);
+        setTab('albums');
+      }}
+    />
+  );
+
+  let body: React.ReactNode;
   if (activeFocusPerson) {
     const activePerson = activeFocusPerson;
     const activePersonName = visiblePhotoPersonName(activePerson);
     const activePersonAccessibleName = activePersonName || t('photos.unknown.face');
     const isClusterView = activeFocusType === 'cluster';
     const activeSubjectId = isClusterView ? activeCluster?.id : activePerson.id;
-    return (
-      <div className={styles.personView}>
-        {photoNavigationHeader}
-
-        <div className={`photo-view-body ${styles.personViewBody}`}>
-          <main className={`photo-view-scroll ui-oscroll ${styles.personViewScroll}`}
+    body = (
+      <>
+        <div key="person" className={`photo-view-body ${styles.viewBody}`}>
+          <main className={`photo-view-scroll ui-oscroll ${styles.viewScroll}`}
             ref={galleryScrollRef}
           >
             <section className={`glass ${styles.personCard}`}>
@@ -1460,7 +1335,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
               ) : (
                 <>
                   <div className={`photo-person-grid ${styles.photoGrid}`} style={{ gridTemplateColumns: personGridColumns }}>
-                    {personAssets.map((asset) => assetTile(asset, personAssets))}
+                    {personAssets.map((asset) => <PhotoAssetTile key={asset.id} asset={asset} items={personAssets} />)}
                   </div>
                   <InfiniteScrollSentinel
                     active={personQuery.hasMore && !personQuery.loading}
@@ -1490,128 +1365,75 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
             apiBasePath={apiBasePath}
           />
         )}
-        {photoSelectionToolbar}
-        <AlbumPickerModal
-          open={albumPickerOpen}
-          apiBasePath={apiBasePath}
-          assetIds={Array.from(selectedPhotoIds)}
-          onClose={() => setAlbumPickerOpen(false)}
-          onAdded={(album) => {
-            setAlbumPickerOpen(false);
-            photoSelection.clearSelection();
-            setSubject(null);
-            replaceUrlSearch(searchWithSubject(window.location.search, null));
-            setAlbumIdInUrl(album.id);
-            setTab('albums');
-          }}
-        />
-        {previewOverlay}
-      </div>
+      </>
     );
-  }
-
-  return (
-    <div className={styles.galleryView}>
-      {photoNavigationHeader}
-
-      <div className={`photo-gallery-body ${styles.galleryBody}`}>
-        <main className={`photo-gallery-scroll ui-oscroll ${styles.galleryScroll}`}
-          ref={galleryScrollRef}
-        >
-          {tab === 'search' && (
-            <>
-              <PhotoFilterBar
-                values={filterValues}
-                onChange={updateFilterValues}
-                people={people}
-                cameraOptions={cameraOptions}
-                getAvatarFaceId={getPersonAvatarFaceId}
-                apiBasePath={apiBasePath}
-                onOpenMapPicker={() => setMapPickerOpen(true)}
-              />
-              {/* CLIP 側だけが落ちた回は、語彙・テキストの結果は出ている。
-                  「何も出ない」ではなく「意味検索が今は効いていない」と言う。 */}
-              {searchDegraded.includes('clip') && (
-                <div
-                  role="status"
-                  className={styles.degradedNotice}
-                >
-                  {t('photos.search.degradedClip')}
-                </div>
-              )}
-            </>
-          )}
-
-          {tab === 'albums' && !isSharedGallery && (
-            <AlbumsView
-              key={`albums-${navigationResetToken}`}
-              apiBasePath={apiBasePath}
-              isMobile={isMobile}
-              gridColumns={photoGridColumns}
-              gridGap={photoGridGap}
-              onOpenAsset={openFullPreview}
-              selectionScrollRef={galleryScrollRef}
-              selectionToolbarAlignRight={selectionToolbarAlignRight}
-            />
-          )}
-
-          {tab === 'timeline' && (
-            gallery.loading && assets.length === 0 ? (
-              <EmptyState icon={<Loader2 size={22} className="animate-spin" />} label={t('photos.loading.photos')} />
-            ) : groupedAssets.length === 0 && !gallery.hasMore ? (
-              <EmptyState icon={<CalendarDays size={42} />} label={t('photos.empty.noPhotos')} />
-            ) : (
-              <div className={styles.timeline}>
-                {groupedAssets.map(([label, items]) => (
-                  <section key={label}>
-                    <div className={`photo-gallery-bar ${styles.dateBar}`}
-                    >
-                      <span className={styles.dateLabel}>{label}</span>
-                      <span className={styles.dateCount}>
-                        {t('photos.counts.items', { count: items.length })}
-                      </span>
-                    </div>
-                    <div className={styles.photoGrid} style={{ gridTemplateColumns: photoGridColumns, gap: photoGridGap }}>
-                      {items.map((asset) => assetTile(asset, timelineAssets))}
-                    </div>
-                  </section>
-                ))}
-                {/* Kept while `has_more` even with nothing loaded: the server
-                    can answer a page it filtered to nothing (PA-240). */}
-                <InfiniteScrollSentinel
-                  active={gallery.hasMore && !gallery.loading}
-                  loading={gallery.loadingMore}
-                  observeKey={gallery.requestCount}
-                  rootRef={galleryScrollRef}
-                  onLoadMore={gallery.loadMore}
+  } else {
+    body = (
+      <>
+        <div key="gallery" className={`photo-gallery-body ${styles.viewBody}`}>
+          <main className={`photo-gallery-scroll ui-oscroll ${styles.viewScroll}`}
+            ref={galleryScrollRef}
+          >
+            {tab === 'search' && (
+              <>
+                <PhotoFilterBar
+                  values={filterValues}
+                  onChange={updateFilterValues}
+                  people={people}
+                  cameraOptions={cameraOptions}
+                  getAvatarFaceId={getPersonAvatarFaceId}
+                  apiBasePath={apiBasePath}
+                  onOpenMapPicker={() => setMapPickerOpen(true)}
                 />
-              </div>
-            )
-          )}
-
-          {tab === 'search' && (
-            <div className={styles.searchResults}>
-              {searchPeopleCandidates.length > 0 && (
-                <section className={`glass ${styles.candidatesSection}`}>
-                  <div className={styles.candidatesHeader}>
-                    <strong className={styles.candidatesTitle}>{t('photos.search.peopleCandidates')}</strong>
-                    <span className={styles.candidatesCount}>
-                      {t('photos.counts.items', { count: searchPeopleCandidates.length })}
-                    </span>
-                  </div>
-                  <div className={`photo-candidate-grid ${styles.candidateGrid}`}
+                {/* CLIP 側だけが落ちた回は、語彙・テキストの結果は出ている。
+                    「何も出ない」ではなく「意味検索が今は効いていない」と言う。 */}
+                {searchDegraded.includes('clip') && (
+                  <div
+                    role="status"
+                    className={styles.degradedNotice}
                   >
-                    {searchPeopleCandidates.map(searchPersonCandidateTile)}
+                    {t('photos.search.degradedClip')}
                   </div>
-                </section>
-              )}
-              {gallery.loading && assets.length === 0 ? (
+                )}
+              </>
+            )}
+
+            {tab === 'albums' && !isSharedGallery && (
+              <AlbumsView
+                key={`albums-${navigationResetToken}`}
+                apiBasePath={apiBasePath}
+                isMobile={isMobile}
+                gridColumns={photoGridColumns}
+                gridGap={photoGridGap}
+                onOpenAsset={openFullPreview}
+                selectionScrollRef={galleryScrollRef}
+                selectionToolbarAlignRight={selectionToolbarAlignRight}
+              />
+            )}
+
+            {tab === 'timeline' && (
+              gallery.loading && assets.length === 0 ? (
                 <EmptyState icon={<Loader2 size={22} className="animate-spin" />} label={t('photos.loading.photos')} />
+              ) : groupedAssets.length === 0 && !gallery.hasMore ? (
+                <EmptyState icon={<CalendarDays size={42} />} label={t('photos.empty.noPhotos')} />
               ) : (
-                <>
-                  <div className={styles.photoGrid} style={{ gridTemplateColumns: photoGridColumns, gap: photoGridGap }}>
-                    {assets.map((asset) => assetTile(asset, assets))}
-                  </div>
+                <div className={styles.timeline}>
+                  {groupedAssets.map(([label, items]) => (
+                    <section key={label}>
+                      <div className={`photo-gallery-bar ${styles.dateBar}`}
+                      >
+                        <span className={styles.dateLabel}>{label}</span>
+                        <span className={styles.dateCount}>
+                          {t('photos.counts.items', { count: items.length })}
+                        </span>
+                      </div>
+                      <div className={styles.photoGrid} style={{ gridTemplateColumns: photoGridColumns, gap: photoGridGap }}>
+                        {items.map((asset) => <PhotoAssetTile key={asset.id} asset={asset} items={timelineAssets} />)}
+                      </div>
+                    </section>
+                  ))}
+                  {/* Kept while `has_more` even with nothing loaded: the server
+                      can answer a page it filtered to nothing (PA-240). */}
                   <InfiniteScrollSentinel
                     active={gallery.hasMore && !gallery.loading}
                     loading={gallery.loadingMore}
@@ -1619,130 +1441,158 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
                     rootRef={galleryScrollRef}
                     onLoadMore={gallery.loadMore}
                   />
-                </>
-              )}
-            </div>
-          )}
+                </div>
+              )
+            )}
 
-          {tab === 'people' && (
-            <PeopleWorkspace
-              key={`people-${navigationResetToken}`}
-              apiBasePath={apiBasePath}
-              people={people}
-              clusters={clusters}
-              isMobile={isMobile}
-              canEdit={canEditPeople}
-              groupsAvailable={!isSharedGallery}
-              gridTemplateColumns={peopleListGridColumns}
-              avatarSize={peopleAvatarSize}
-              renderFaceAvatar={(faceId, label, size) => (
-                <FaceThumbnailAvatar
-                  faceId={faceId}
-                  label={label}
-                  size={size}
-                  apiBasePath={apiBasePath}
-                />
-              )}
-              onPersonOpen={(personId) => openPersonSubject({ kind: 'person', id: personId })}
-              onClusterOpen={openClusterAssets}
-              onPeopleReload={loadPeopleAndClusters}
-            />
-          )}
-
-          {tab === 'similar' && (
-            <div className={styles.similarGroups}>
-              {similarGroups.map((group) => {
-                const groupAssets = group.items.map((item) => item.asset);
-                return (
-                  <section key={group.id} className={`glass ${styles.similarGroup}`}>
-                    <div className={styles.similarGroupHeader}>
-                      <div>
-                        <strong>{translateSimilarityReason(group.reason)}</strong>
-                        <span className={styles.similarScore}>
-                          {typeof group.score === 'number' ? `${Math.round(group.score * 100)}%` : ''}
-                        </span>
-                      </div>
-                      {!shareToken && (
-                        <button onClick={() => duplicateDelete.open(group)} className="ui-secondary-action">
-                          <Trash2 size={15} /> {t('photos.buttons.deleteDuplicates')}
-                        </button>
-                      )}
+            {tab === 'search' && (
+              <div className={styles.searchResults}>
+                {searchPeopleCandidates.length > 0 && (
+                  <section className={`glass ${styles.candidatesSection}`}>
+                    <div className={styles.candidatesHeader}>
+                      <strong className={styles.candidatesTitle}>{t('photos.search.peopleCandidates')}</strong>
+                      <span className={styles.candidatesCount}>
+                        {t('photos.counts.items', { count: searchPeopleCandidates.length })}
+                      </span>
                     </div>
-                    <div className={styles.photoGrid} style={{ gridTemplateColumns: photoGridColumns, gap: photoGridGap }}>
-                      {group.items.map((item) => assetTile(item.asset, groupAssets))}
+                    <div className={`photo-candidate-grid ${styles.candidateGrid}`}
+                    >
+                      {searchPeopleCandidates.map(searchPersonCandidateTile)}
                     </div>
                   </section>
-                );
-              })}
-              {similarGroups.length === 0 && <EmptyState icon={<Layers size={42} />} label={t('photos.empty.noSimilar')} />}
-            </div>
-          )}
+                )}
+                {gallery.loading && assets.length === 0 ? (
+                  <EmptyState icon={<Loader2 size={22} className="animate-spin" />} label={t('photos.loading.photos')} />
+                ) : (
+                  <>
+                    <div className={styles.photoGrid} style={{ gridTemplateColumns: photoGridColumns, gap: photoGridGap }}>
+                      {assets.map((asset) => <PhotoAssetTile key={asset.id} asset={asset} items={assets} showMatch />)}
+                    </div>
+                    <InfiniteScrollSentinel
+                      active={gallery.hasMore && !gallery.loading}
+                      loading={gallery.loadingMore}
+                      observeKey={gallery.requestCount}
+                      rootRef={galleryScrollRef}
+                      onLoadMore={gallery.loadMore}
+                    />
+                  </>
+                )}
+              </div>
+            )}
 
-          {tab === 'places' && !isSharedGallery && (
-            <PlacesView
-              key={`places-${navigationResetToken}`}
-              apiBasePath={apiBasePath}
-              gridColumns={photoGridColumns}
-              gridGap={photoGridGap}
-              onOpenAsset={openFullPreview}
-              selectionMode={photoSelectionMode}
-              selectedAssetIds={selectedPhotoIds}
-              onActivateAsset={(event, asset, items) => photoSelection.activateAsset(
-                event,
-                asset.id,
-                () => openFullPreview(asset, items),
-              )}
-            />
-          )}
-        </main>
-        <OverlayScrollbar targetRef={galleryScrollRef} />
+            {tab === 'people' && (
+              <PeopleWorkspace
+                key={`people-${navigationResetToken}`}
+                apiBasePath={apiBasePath}
+                people={people}
+                clusters={clusters}
+                isMobile={isMobile}
+                canEdit={canEditPeople}
+                groupsAvailable={!isSharedGallery}
+                gridTemplateColumns={peopleListGridColumns}
+                avatarSize={peopleAvatarSize}
+                renderFaceAvatar={(faceId, label, size) => (
+                  <FaceThumbnailAvatar
+                    faceId={faceId}
+                    label={label}
+                    size={size}
+                    apiBasePath={apiBasePath}
+                  />
+                )}
+                onPersonOpen={(personId) => openPersonSubject({ kind: 'person', id: personId })}
+                onClusterOpen={openClusterAssets}
+                onPeopleReload={loadPeopleAndClusters}
+              />
+            )}
 
+            {tab === 'similar' && (
+              <div className={styles.similarGroups}>
+                {similarGroups.map((group) => {
+                  const groupAssets = group.items.map((item) => item.asset);
+                  return (
+                    <section key={group.id} className={`glass ${styles.similarGroup}`}>
+                      <div className={styles.similarGroupHeader}>
+                        <div>
+                          <strong>{translateSimilarityReason(group.reason)}</strong>
+                          <span className={styles.similarScore}>
+                            {typeof group.score === 'number' ? `${Math.round(group.score * 100)}%` : ''}
+                          </span>
+                        </div>
+                        {!shareToken && (
+                          <button onClick={() => duplicateDelete.open(group)} className="ui-secondary-action">
+                            <Trash2 size={15} /> {t('photos.buttons.deleteDuplicates')}
+                          </button>
+                        )}
+                      </div>
+                      <div className={styles.photoGrid} style={{ gridTemplateColumns: photoGridColumns, gap: photoGridGap }}>
+                        {group.items.map((item) => <PhotoAssetTile key={item.asset.id} asset={item.asset} items={groupAssets} />)}
+                      </div>
+                    </section>
+                  );
+                })}
+                {similarGroups.length === 0 && <EmptyState icon={<Layers size={42} />} label={t('photos.empty.noSimilar')} />}
+              </div>
+            )}
+
+            {tab === 'places' && !isSharedGallery && (
+              <PlacesView
+                key={`places-${navigationResetToken}`}
+                apiBasePath={apiBasePath}
+                gridColumns={photoGridColumns}
+                gridGap={photoGridGap}
+                onOpenAsset={openFullPreview}
+                selectionMode={photoSelectionMode}
+                selectedAssetIds={selectedPhotoIds}
+                onActivateAsset={(event, asset, items) => photoSelection.activateAsset(
+                  event,
+                  asset.id,
+                  () => openFullPreview(asset, items),
+                )}
+              />
+            )}
+          </main>
+          <OverlayScrollbar targetRef={galleryScrollRef} />
+        </div>
+
+        <MapAreaPicker
+          isOpen={mapPickerOpen}
+          bounds={gpsBounds}
+          apiBasePath={apiBasePath}
+          onApply={(next) => {
+            updateFilterValues({ gpsBounds: next });
+            setMapPickerOpen(false);
+          }}
+          onClear={() => {
+            updateFilterValues({ gpsBounds: null });
+            setMapPickerOpen(false);
+          }}
+          onClose={() => setMapPickerOpen(false)}
+        />
+      </>
+    );
+  }
+
+  return (
+    <PhotoGridContext.Provider value={photoGrid}>
+      <div className={styles.view}>
+        {header}
+        {body}
+        {photoSelectionToolbar}
+        {!activeFocusPerson && (
+          <DuplicateDeleteModal
+            isOpen={!!duplicateDelete.group}
+            group={duplicateDelete.group}
+            keepIds={duplicateDelete.keepIds}
+            deleting={duplicateDelete.deleting}
+            onToggleKeep={duplicateDelete.toggleKeep}
+            onClose={duplicateDelete.close}
+            onConfirm={duplicateDelete.confirm}
+          />
+        )}
+        {albumPicker}
+        {previewOverlay}
       </div>
-
-      <MapAreaPicker
-        isOpen={mapPickerOpen}
-        bounds={gpsBounds}
-        apiBasePath={apiBasePath}
-        onApply={(next) => {
-          updateFilterValues({ gpsBounds: next });
-          setMapPickerOpen(false);
-        }}
-        onClear={() => {
-          updateFilterValues({ gpsBounds: null });
-          setMapPickerOpen(false);
-        }}
-        onClose={() => setMapPickerOpen(false)}
-      />
-
-      {photoSelectionToolbar}
-
-      <DuplicateDeleteModal
-        isOpen={!!duplicateDelete.group}
-        group={duplicateDelete.group}
-        keepIds={duplicateDelete.keepIds}
-        deleting={duplicateDelete.deleting}
-        onToggleKeep={duplicateDelete.toggleKeep}
-        onClose={duplicateDelete.close}
-        onConfirm={duplicateDelete.confirm}
-      />
-
-      <AlbumPickerModal
-        open={albumPickerOpen}
-        apiBasePath={apiBasePath}
-        assetIds={Array.from(selectedPhotoIds)}
-        onClose={() => setAlbumPickerOpen(false)}
-        onAdded={(album) => {
-          setAlbumPickerOpen(false);
-          photoSelection.clearSelection();
-          setSubject(null);
-          replaceUrlSearch(searchWithSubject(window.location.search, null));
-          setAlbumIdInUrl(album.id);
-          setTab('albums');
-        }}
-      />
-
-      {previewOverlay}
-    </div>
+    </PhotoGridContext.Provider>
   );
 };
 

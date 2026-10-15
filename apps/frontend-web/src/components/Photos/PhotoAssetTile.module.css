@@ -1,0 +1,100 @@
+.previewBusyBadge {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-1);
+  /* Both badges below sit on the thumbnail, so their plate, hairline */
+  /* and glyph come from the on-media family: --border-strong reads as */
+  /* a dark line on a near-black plate once the chrome goes light. */
+  background: var(--on-media-plate);
+  border: 1px solid var(--on-media-border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--on-media-text);
+}
+
+.previewRetryButton {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-1);
+  /* A destructive plate over media. There is no on-media danger *fill*, */
+  /* so this takes the solid, which carries --on-solid in both themes; */
+  /* the ring stays on-media because the plate is red either way. */
+  background: var(--danger-solid);
+  border: 1px solid var(--on-media-border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--on-solid);
+  cursor: pointer;
+}
+
+.assetTile {
+  padding: 0;
+  overflow: hidden;
+  cursor: pointer;
+  /* The floor the photo sits on, and the label color anything drawn over */
+  /* it inherits; neither follows the theme. */
+  background: var(--media-ground);
+  color: var(--on-media-text);
+  text-align: left;
+  aspect-ratio: 1 / 1;
+  display: block;
+  min-width: 0;
+  backdrop-filter: none;
+  border-radius: 0;
+}
+
+.assetFrame {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: var(--media-ground);
+  overflow: hidden;
+  border-radius: 0;
+}
+
+.selectionCheck {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  z-index: 5;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid var(--on-media-border);
+  color: var(--on-media-text);
+}
+
+.selectionCheckSelected {
+  background: var(--info-solid);
+}
+
+.selectionCheckUnselected {
+  background: var(--on-media-plate);
+}
+
+.assetImage {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  display: block;
+}
+
+.assetTileSelected {
+  border: 3px solid var(--accent-primary);
+}
+
+.assetTileUnselected {
+  border: none;
+}

@@ -1,0 +1,30 @@
+.titleGroup {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.pageTitle {
+  font-size: var(--text-page-title);
+  font-weight: var(--weight-bold);
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.summary {
+  font-size: var(--text-2);
+  color: var(--text-muted);
+  margin-top: var(--space-2);
+}
+
+.errorBanner {
+  margin-bottom: var(--space-5);
+  padding: var(--space-5);
+  border-radius: var(--radius-2);
+  color: var(--danger);
+  background: var(--danger-soft);
+  border: 1px solid var(--danger-border);
+}
