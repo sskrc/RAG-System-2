@@ -120,9 +120,16 @@ export const createPhotoEventBatch = (
 
 type PhotoEventSubscriber = (batch: PhotoEventBatch) => void;
 
-/** Hands each batch to every part of the view that is mounted when it arrives. */
+type PhotoAssetPatchSubscriber = (asset: PhotoAsset) => void;
+
+/**
+ * Hands each batch to every part of the view that is mounted when it
+ * arrives. Also carries the changes the view makes itself (a preview asked
+ * for again), so every list showing that photo can put the new state in.
+ */
 export class PhotoEventHub {
   private subscribers = new Set<PhotoEventSubscriber>();
+  private patchSubscribers = new Set<PhotoAssetPatchSubscriber>();
 
   subscribe(subscriber: PhotoEventSubscriber) {
     this.subscribers.add(subscriber);
@@ -134,7 +141,26 @@ export class PhotoEventHub {
   publish(batch: PhotoEventBatch) {
     for (const subscriber of this.subscribers) subscriber(batch);
   }
+
+  subscribePatches(subscriber: PhotoAssetPatchSubscriber) {
+    this.patchSubscribers.add(subscriber);
+    return () => {
+      this.patchSubscribers.delete(subscriber);
+    };
+  }
+
+  /** The view changed this asset: lists merge it into the row they have. */
+  publishPatch(asset: PhotoAsset) {
+    for (const subscriber of this.patchSubscribers) subscriber(asset);
+  }
 }
+
+/** Merges a patch into a list, leaving rows for other assets as they are. */
+export const patchAssetIn = (items: PhotoAsset[], patch: PhotoAsset) => (
+  items.some((item) => item.id === patch.id)
+    ? items.map((item) => (item.id === patch.id ? { ...item, ...patch } : item))
+    : items
+);
 
 export const PhotoEventsContext = createContext<PhotoEventHub | null>(null);
 
@@ -152,4 +178,13 @@ export const usePhotoEvents = (handler: PhotoEventSubscriber, from?: PhotoEventH
   if (!hub) throw new Error('usePhotoEvents is used outside the photos view');
   const onBatch = useEffectEvent(handler);
   useEffect(() => hub.subscribe((batch) => onBatch(batch)), [hub]);
+};
+
+/** Receive the changes the view makes to an asset itself (see `PhotoEventHub.publishPatch`). */
+export const usePhotoAssetPatches = (handler: PhotoAssetPatchSubscriber, from?: PhotoEventHub) => {
+  const fromContext = useContext(PhotoEventsContext);
+  const hub = from ?? fromContext;
+  if (!hub) throw new Error('usePhotoAssetPatches is used outside the photos view');
+  const onPatch = useEffectEvent(handler);
+  useEffect(() => hub.subscribePatches((asset) => onPatch(asset)), [hub]);
 };

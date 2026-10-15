@@ -1,14 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, apiClient, isApiError } from '../../lib/api';
+import { api, apiClient } from '../../lib/api';
 import { useTranslation } from 'react-i18next';
 
 import { CalendarDays, Check, FolderOpen, Image as ImageIcon, GitMerge, Layers, Loader2, Trash2 } from 'lucide-react';
-import FullPreviewOverlay from '../FileExplorer/FullPreviewOverlay';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useIsCompact } from '../../hooks/useIsCompact';
 import OverlayScrollbar from '../common/OverlayScrollbar';
 import { useOptionalConfig } from '../../contexts/ConfigContext';
-import type { Inode } from '../../types';
 import { photoListPage, readAllPages, readError } from './photoShared';
 import type { PhotoAsset } from './photoShared';
 import DuplicateDeleteModal from './DuplicateDeleteModal';
@@ -31,22 +29,19 @@ import { useGalleryZoom } from './utils/useGalleryZoom';
 import { useDuplicateDelete } from './utils/useDuplicateDelete';
 import { photoAssetsPage, usePagedPhotoQuery } from './utils/usePagedPhotoQuery';
 
-import { PHOTO_PAGE_SIZE, buildGalleryColumns, buildPhotoSearchPayload, dateLabel, matchFrameMs, previewPosterUrl, sortPhotoAssets, upsertPhotoAsset } from './photoGallery';
+import { PHOTO_PAGE_SIZE, buildGalleryColumns, buildPhotoSearchPayload, dateLabel, matchFrameMs, sortPhotoAssets, upsertPhotoAsset } from './photoGallery';
 import type { AssetFilterSnapshot, PhotoSearchFilters } from './photoGallery';
 import type { PhotoUiHistoryEntry } from './photoUiHistory';
 import {
-  PHOTO_QUERY_PARAM,
   clearPersonGroupHistory,
   clearPhotoUiHistoryEntry,
   getPhotoUiHistoryEntry,
   replaceUrlSearch,
-  setPhotoIdInUrl,
   updatePhotoUiHistoryTarget,
   writePhotoUiHistoryEntry,
 } from './photoUiHistory';
 import {
   isPhotoTab,
-  previewAssetIdFromLocation,
   searchWithSubject,
   subjectFromLocation,
   subjectTarget,
@@ -55,7 +50,7 @@ import {
   type PhotoTab,
 } from './photoRoute';
 
-import type { PhotoAssetDetail, PhotoPerson, SimilarityGroup, FaceCluster } from './photoTypes';
+import type { PhotoPerson, SimilarityGroup, FaceCluster } from './photoTypes';
 import { personFaceIdLookup, visiblePhotoPersonName } from './photoTypes';
 import { BREAKPOINT } from '../../theme/breakpoints';
 import { isImeComposing } from '../../utils/ime';
@@ -66,6 +61,9 @@ import PhotoNavigationHeader from './PhotoNavigationHeader';
 import { PhotoGridContext, type PhotoGridContextValue } from './photoGridContext';
 import { PhotoEventsContext, usePhotoEvents } from './photoEvents';
 import { usePhotoEventStream } from './utils/usePhotoEventStream';
+import { usePhotoLightbox } from './utils/usePhotoLightbox';
+import { usePreviewRegeneration } from './utils/usePreviewRegeneration';
+import PhotoLightbox from './PhotoLightbox';
 
 interface PhotoSearchResponse {
   assets?: PhotoAsset[];
@@ -170,24 +168,19 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
   const [personMergeTargetId, setPersonMergeTargetId] = useState<number | null>(null);
   const [personMergeSearch, setPersonMergeSearch] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [detail, setDetail] = useState<PhotoAssetDetail | null>(null);
-  const [previewAsset, setPreviewAsset] = useState<PhotoAsset | null>(null);
   // With generation switched off every asset stays `pending` for good; that
   // is not "busy", so the badge below must not say so.
   const configContext = useOptionalConfig();
   const photoDerivativeGenerationEnabled = configContext?.config?.photo_derivative_generation_enabled ?? true;
-  const [previewItems, setPreviewItems] = useState<PhotoAsset[]>([]);
-  // 検索でその動画を当てたキーフレームの時刻。プレビューを**その位置から**開く
-  // ためだけの値で、資産ごとに 1 回しか意味を持たない (次の資産へ送ったら消す)。
-  const [previewStartMs, setPreviewStartMs] = useState<number | null>(null);
-  const [regeneratingPreviewIds, setRegeneratingPreviewIds] = useState<Set<number>>(() => new Set());
   const [photoSelectionMode, setPhotoSelectionMode] = useState(false);
   const [selectedPhotoIds, setSelectedPhotoIds] = useState<Set<number>>(() => new Set());
   const [albumPickerOpen, setAlbumPickerOpen] = useState(false);
   const cameraOptionsRequestIdRef = useRef(0);
   const galleryScrollRef = useRef<HTMLElement | null>(null);
-  const previewHistoryEntryRef = useRef<PhotoUiHistoryEntry | null>(null);
-  const personHistoryEntryRef = useRef<PhotoUiHistoryEntry | null>(null);
+  // The person entry the view is on: Back out of it returns to the tab it was opened from.
+  const personHistoryEntryRef = useRef<PhotoUiHistoryEntry | null>(
+    getPhotoUiHistoryEntry()?.kind === 'person' ? getPhotoUiHistoryEntry() : null,
+  );
 
   const translateSimilarityReason = (reason: string) => t(`photos.reasons.${reason}`, reason.replace(/_/g, ' '));
 
@@ -330,6 +323,39 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
   const personAssets = personQuery.items;
   const { reload: reloadPersonAssets, setItems: setPersonAssets } = personQuery;
 
+  const photoEventQuery = useMemo(() => {
+    const params = new URLSearchParams();
+    const inFocusedPeopleView = activePersonId !== null || activeClusterId !== null;
+    params.set('tab', inFocusedPeopleView ? 'people' : tab);
+    const personScope = activePersonId ?? (tab === 'search' && selectedPersonIds.length === 1 ? selectedPersonIds[0] : null);
+    const clusterScope = activeClusterId ?? (tab === 'search' ? (selectedClusterId || null) : null);
+    if (personScope !== null) params.set('person_id', String(personScope));
+    if (clusterScope !== null) params.set('cluster_id', String(clusterScope));
+    return params.toString();
+  }, [activeClusterId, activePersonId, selectedClusterId, selectedPersonIds, tab]);
+
+  const photoEvents = usePhotoEventStream(apiBasePath, photoEventQuery);
+
+  const lightbox = usePhotoLightbox({
+    apiBasePath,
+    isShared: isSharedGallery,
+    subject,
+    hub: photoEvents,
+    onError: setError,
+  });
+  const previewRegeneration = usePreviewRegeneration({
+    apiBasePath,
+    enabled: !isSharedGallery,
+    hub: photoEvents,
+    onError: setError,
+  });
+  /** Albums, places and the grids: a video found by the search starts where it matched. */
+  const openFullPreview = (asset: PhotoAsset, items: PhotoAsset[] = [asset]) => {
+    // 検索タブだけ。他のタブの資産は同じ型を使い回しているだけで、
+    // サーバーは `match_frame_ms` を載せていない。
+    lightbox.open(asset, items, tab === 'search' ? matchFrameMs(asset) : null);
+  };
+
   const reloadAfterDuplicateDelete = useCallback(async () => {
     reloadGallery(LIVE_RELOAD);
     await Promise.all([loadSimilarity(), loadPeopleAndClusters()]);
@@ -341,17 +367,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     onError: setError,
     t,
   });
-
-  const blurActiveElement = useCallback(() => {
-    const activeElement = document.activeElement;
-    if (
-      activeElement instanceof HTMLElement
-      && activeElement !== document.body
-      && activeElement !== document.documentElement
-    ) {
-      activeElement.blur();
-    }
-  }, []);
 
   useEffect(() => {
     loadPeopleAndClusters();
@@ -366,74 +381,12 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     setAlbumPickerOpen(false);
   }, [tab]);
 
-  const openDetail = useCallback(async (asset: PhotoAsset): Promise<PhotoAssetDetail | null> => {
-    setError(null);
-    try {
-      const { data } = await apiClient.get(`${apiBasePath}/assets/${asset.id}`);
-      setDetail(data);
-      return data;
-    } catch (e: unknown) {
-      setError(readError(e, t('photos.errors.loadDetail')));
-      return null;
-    }
-  }, [apiBasePath, t]);
-
-  const openFullPreview = (asset: PhotoAsset, items: PhotoAsset[] = [asset]) => {
-    blurActiveElement();
-    const currentEntry = getPhotoUiHistoryEntry();
-    if (currentEntry?.kind === 'preview' && currentEntry.pathname === window.location.pathname) {
-      previewHistoryEntryRef.current = currentEntry;
-    }
-    const alreadyHasPreviewHistory = currentEntry?.kind === 'preview'
-      && currentEntry.pathname === window.location.pathname
-      && currentEntry.id === previewHistoryEntryRef.current?.id;
-    if (!alreadyHasPreviewHistory) {
-      const previewUrl = new URL(window.location.href);
-      if (!isSharedGallery) {
-        previewUrl.searchParams.set(PHOTO_QUERY_PARAM, String(asset.id));
-      }
-      previewHistoryEntryRef.current = writePhotoUiHistoryEntry(
-        'pushState',
-        'preview',
-        String(asset.id),
-        previewUrl,
-        { subject: subject ? subjectTarget(subject) : undefined },
-      );
-    }
-    setDetail(null);
-    setPreviewItems(items.length > 0 ? items : [asset]);
-    setPreviewAsset(asset);
-    // 検索タブだけ。他のタブの資産は同じ型を使い回しているだけで、
-    // サーバーは `match_frame_ms` を載せていない。
-    setPreviewStartMs(tab === 'search' ? matchFrameMs(asset) : null);
-    void openDetail(asset);
-  };
-
-  const closeFullPreview = useCallback(() => {
-    setPreviewAsset(null);
-    setPreviewItems([]);
-    setPreviewStartMs(null);
-    setDetail(null);
-  }, []);
-
-  const requestCloseFullPreview = useCallback(() => {
-    const historyEntry = previewHistoryEntryRef.current;
-    const currentEntry = getPhotoUiHistoryEntry();
-    if (historyEntry && currentEntry?.id === historyEntry.id) {
-      window.history.back();
-      return;
-    }
-    previewHistoryEntryRef.current = null;
-    closeFullPreview();
-    if (!isSharedGallery) setPhotoIdInUrl(null);
-  }, [closeFullPreview, isSharedGallery]);
-
   const openPhotoSubjectFromPreview = useCallback((personId: number | null, clusterId: number | null) => {
     const next: PhotoSubject | null = personId != null
       ? { kind: 'person', id: personId }
       : clusterId != null ? { kind: 'cluster', id: clusterId } : null;
     if (!next) return;
-    previewHistoryEntryRef.current = null;
+    lightbox.dismiss();
     personHistoryEntryRef.current = writePhotoUiHistoryEntry(
       'replaceState',
       'person',
@@ -441,33 +394,10 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
       subjectUrl(window.location.href, next, isSharedGallery),
       { returnTab: tab },
     );
-    closeFullPreview();
     setSubject(next);
-    setDetail(null);
     setPersonMergeOpen(false);
     setTab('people');
-  }, [closeFullPreview, isSharedGallery, tab]);
-
-  // URL の ?photo= からの復元 (マウント時/popstate 時) に使う
-  const openPhotoById = useCallback(async (assetId: number) => {
-    try {
-      const { data } = await apiClient.get<PhotoAssetDetail>(`${apiBasePath}/assets/${assetId}`);
-      blurActiveElement();
-      setDetail(data);
-      setPreviewItems([data.asset]);
-      setPreviewAsset(data.asset);
-      // URL 復元は検索結果を経由していないので、当たった時刻は無い。
-      setPreviewStartMs(null);
-      return true;
-    } catch {
-      return false;
-    }
-  }, [apiBasePath, blurActiveElement]);
-
-  // ?photo= の URL 同期。復元が終わるまでは書き込みを止めて、
-  // マウント直後に previewAsset=null でパラメータを消してしまわないようにする。
-  const photoUrlSyncReady = useRef(isSharedGallery);
-  const previewAssetIdRef = useRef<number | null>(null);
+  }, [isSharedGallery, lightbox, tab]);
 
   useEffect(() => {
     const target = subject ? subjectTarget(subject) : null;
@@ -482,181 +412,31 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     if (!isSharedGallery) replaceUrlSearch(searchWithSubject(window.location.search, subject));
   }, [subject, isSharedGallery]);
 
+  // Back and Forward: the person or face cluster (and so the tab) the entry
+  // names. The photo open over it is the lightbox's own listener.
   useEffect(() => {
-    previewAssetIdRef.current = previewAsset?.id ?? null;
-    const currentEntry = getPhotoUiHistoryEntry();
-    if (
-      previewAsset
-      && currentEntry?.kind === 'preview'
-      && currentEntry.id === previewHistoryEntryRef.current?.id
-    ) {
-      updatePhotoUiHistoryTarget('preview', String(previewAsset.id));
-    }
-    if (isSharedGallery || !photoUrlSyncReady.current) return;
-    setPhotoIdInUrl(previewAsset?.id ?? null);
-  }, [previewAsset, isSharedGallery]);
-
-  useEffect(() => {
-    const restore = async () => {
-      const initialEntry = getPhotoUiHistoryEntry();
-      if (initialEntry?.kind === 'preview') previewHistoryEntryRef.current = initialEntry;
-      if (initialEntry?.kind === 'person') personHistoryEntryRef.current = initialEntry;
-
-      const assetId = previewAssetIdFromLocation(initialEntry, window.location.search, isSharedGallery);
-      if (assetId != null && !(await openPhotoById(assetId))) {
-        if (!isSharedGallery) setPhotoIdInUrl(null);
-      }
-      photoUrlSyncReady.current = true;
-    };
-    void restore();
-
     const onPopState = () => {
       const currentEntry = getPhotoUiHistoryEntry();
       const currentPhotoEntry = currentEntry?.pathname === window.location.pathname ? currentEntry : null;
       // Leaving a person for an entry that is not one: go back to the tab
       // the person was opened from.
       const returnTab = personHistoryEntryRef.current?.returnTab;
-      const restoreTab = () => {
-        if (isPhotoTab(returnTab)) setTab(returnTab);
-      };
-
       const nextSubject = subjectFromLocation(currentPhotoEntry, window.location.search, isSharedGallery);
       setSubject(nextSubject);
-      setDetail(null);
       setPersonMergeOpen(false);
       if (nextSubject) setTab('people');
-      else restoreTab();
+      else if (isPhotoTab(returnTab)) setTab(returnTab);
 
       if (currentPhotoEntry?.kind === 'person') {
         personHistoryEntryRef.current = currentPhotoEntry;
       } else if (currentPhotoEntry?.kind !== 'preview') {
         personHistoryEntryRef.current = null;
       }
-
-      const assetId = previewAssetIdFromLocation(currentPhotoEntry, window.location.search, isSharedGallery);
-      if (currentPhotoEntry?.kind === 'preview') {
-        previewHistoryEntryRef.current = currentPhotoEntry;
-      } else {
-        previewHistoryEntryRef.current = null;
-      }
-      if (assetId == null) {
-        if (previewAssetIdRef.current != null) closeFullPreview();
-      } else if (previewAssetIdRef.current !== assetId) {
-        void openPhotoById(assetId);
-      }
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, [isSharedGallery, openPhotoById, closeFullPreview]);
+  }, [isSharedGallery]);
 
-  const replaceVisibleAsset = useCallback((updated: PhotoAsset) => {
-    const replace = (items: PhotoAsset[]) => items.map((item) => (
-      item.id === updated.id ? { ...item, ...updated } : item
-    ));
-    setAssets(replace);
-    setPersonAssets(replace);
-    setPreviewItems(replace);
-    setPreviewAsset((current) => current?.id === updated.id ? { ...current, ...updated } : current);
-    setDetail((current) => current?.asset.id === updated.id
-      ? { ...current, asset: { ...current.asset, ...updated } }
-      : current);
-  }, [setAssets, setPersonAssets]);
-
-  const regeneratePreview = useCallback(async (asset: PhotoAsset, event?: React.MouseEvent) => {
-    event?.preventDefault();
-    event?.stopPropagation();
-    // The shared gallery has no public route for it (PA-255).
-    if (isSharedGallery) return;
-    setError(null);
-    setRegeneratingPreviewIds((prev) => new Set(prev).add(asset.id));
-    replaceVisibleAsset({ ...asset, derivative_status: 'pending', derivative_error: null });
-    try {
-      const { data } = await apiClient.post<PhotoAsset>(`${apiBasePath}/assets/${asset.id}/preview/regenerate`);
-      replaceVisibleAsset(data);
-    } catch (e: unknown) {
-      const message = readError(e, t('photos.errors.regeneratePreview'));
-      // 403: a photo shared read-only. Nothing was thrown away, so the
-      // preview is still what it was (PA-204); only say why.
-      const refused = isApiError(e) && e.status === 403;
-      replaceVisibleAsset(refused ? asset : { ...asset, derivative_status: 'error', derivative_error: message });
-      setError(message);
-    } finally {
-      setRegeneratingPreviewIds((prev) => {
-        const next = new Set(prev);
-        next.delete(asset.id);
-        return next;
-      });
-    }
-  }, [apiBasePath, isSharedGallery, replaceVisibleAsset, t]);
-
-  const previewIndex = useMemo(() => {
-    if (!previewAsset) return -1;
-    return previewItems.findIndex((asset) => asset.id === previewAsset.id);
-  }, [previewAsset, previewItems]);
-
-  const hasPreviewPrev = previewIndex > 0;
-  const hasPreviewNext = previewIndex !== -1 && previewIndex < previewItems.length - 1;
-
-  const movePreview = useCallback((offset: -1 | 1) => {
-    if (previewIndex === -1) return;
-    const nextIndex = previewIndex + offset;
-    const nextAsset = previewItems[nextIndex];
-    if (!nextAsset) return;
-    setDetail(null);
-    setPreviewAsset(nextAsset);
-    // 前の資産の時刻は持ち越さない。送った先が自分のヒット時刻を持っているなら
-    // そこから始める — サムネイルに出ている時刻とプレイヤーの開始位置が食い違うと、
-    // バッジが何を指しているのか分からなくなる。この項は検索の応答にしか付かないので、
-    // 他のタブから開いたプレビューでは常に null になる。
-    setPreviewStartMs(matchFrameMs(nextAsset));
-    void openDetail(nextAsset);
-  }, [openDetail, previewIndex, previewItems]);
-
-  const previewInode = useMemo<Inode | undefined>(() => {
-    if (!previewAsset) return undefined;
-    return {
-      id: previewAsset.ino as any,
-      parent_id: 0,
-      name: previewAsset.filename,
-      kind: 'File',
-      size: previewAsset.size || 0,
-      mtime: previewAsset.modified_at
-        ? new Date(previewAsset.modified_at * 1000).toISOString()
-        : (previewAsset.captured_at || ''),
-      file_uuid: previewAsset.file_uuid,
-      acl: { entries: {}, inherit: true, inherit_owner: true },
-      owner_uid: 0,
-      owner_gid: 0,
-      mode: 0,
-      mime: previewAsset.mime,
-      mime_type: previewAsset.mime,
-      thumbnail_url: previewPosterUrl(previewAsset),
-      content_url: previewAsset.content_url,
-      preview_url: previewAsset.preview_url,
-    };
-  }, [previewAsset]);
-
-  const previewOverlay = previewAsset ? (
-    <FullPreviewOverlay
-      file={previewInode}
-      fileUuid={previewAsset.file_uuid}
-      filename={previewAsset.filename}
-      photoDetail={detail?.asset.id === previewAsset.id
-        ? detail
-        : { asset: previewAsset, faces: [] }}
-      onClose={requestCloseFullPreview}
-      onPhotoFaceSelect={openPhotoSubjectFromPreview}
-      photoApiBase={apiBasePath}
-      onPhotoFacesChanged={loadPeopleAndClusters}
-      videoStartMs={previewStartMs}
-      onPrev={hasPreviewPrev ? () => movePreview(-1) : undefined}
-      onNext={hasPreviewNext ? () => movePreview(1) : undefined}
-      hasPrev={hasPreviewPrev}
-      hasNext={hasPreviewNext}
-      shareToken={shareToken}
-      shareSubPath={previewAsset.share_path || previewAsset.virtual_path.replace(/^\/+/, '')}
-    />
-  ) : null;
 
   const openPersonSubject = (next: PhotoSubject) => {
     setPhotoSelectionMode(false);
@@ -675,7 +455,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
       );
     }
     setSubject(next);
-    setDetail(null);
     setPersonMergeOpen(false);
     setTab('people');
   };
@@ -748,18 +527,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     mediaType: tab === 'search' ? mediaType : '',
   }), [camera, dateFrom, dateTo, gpsBounds, mediaType, query, selectedClusterId, tab]);
 
-  const photoEventQuery = useMemo(() => {
-    const params = new URLSearchParams();
-    const inFocusedPeopleView = activePersonId !== null || activeClusterId !== null;
-    params.set('tab', inFocusedPeopleView ? 'people' : tab);
-    const personScope = activePersonId ?? (tab === 'search' && selectedPersonIds.length === 1 ? selectedPersonIds[0] : null);
-    const clusterScope = activeClusterId ?? (tab === 'search' ? (selectedClusterId || null) : null);
-    if (personScope !== null) params.set('person_id', String(personScope));
-    if (clusterScope !== null) params.set('cluster_id', String(clusterScope));
-    return params.toString();
-  }, [activeClusterId, activePersonId, selectedClusterId, selectedPersonIds, tab]);
-
-  const photoEvents = usePhotoEventStream(apiBasePath, photoEventQuery);
 
   // The timeline and the search results. While hidden (a person is open,
   // another tab) a reload only marks them to be read again when they show.
@@ -815,24 +582,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
       }
       return next;
     }));
-  }, photoEvents);
-
-  // The open preview: closed when its photo goes, brought up to date when it changes.
-  usePhotoEvents((batch) => {
-    if (batch.anyDeleted) {
-      setDetail((prev) => (prev && !batch.isDeleted(prev.asset) ? prev : null));
-      setPreviewAsset((prev) => (prev && !batch.isDeleted(prev) ? prev : null));
-      setPreviewItems((prev) => prev.filter((asset) => !batch.isDeleted(asset)));
-    }
-    const openId = previewAssetIdRef.current;
-    if (openId === null || !batch.changedAssetIds.has(openId)) return;
-    void batch.details().then((details) => {
-      const detail = details.get(openId);
-      if (!detail || detail === 'gone') return;
-      setDetail((prev) => (prev?.asset.id === openId ? detail : prev));
-      setPreviewAsset((prev) => (prev?.id === openId ? detail.asset : prev));
-      setPreviewItems((prev) => prev.map((asset) => (asset.id === openId ? detail.asset : asset)));
-    });
   }, photoEvents);
 
   usePhotoEvents((batch) => {
@@ -1017,7 +766,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     photoSelection.clearSelection();
     setAlbumPickerOpen(false);
     setSubject(null);
-    setDetail(null);
     setPersonMergeOpen(false);
     personHistoryEntryRef.current = null;
     if (!isSharedGallery) {
@@ -1039,17 +787,14 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
   const activateTile = useEventCallback((event: PhotoSelectionActivationEvent, asset: PhotoAsset, items: PhotoAsset[]) => (
     photoSelection.activateAsset(event, asset.id, () => openFullPreview(asset, items))
   ));
-  const regenerateTile = useEventCallback((asset: PhotoAsset, event?: React.MouseEvent) => {
-    void regeneratePreview(asset, event);
-  });
   const photoGrid = useMemo<PhotoGridContextValue>(() => ({
     selectionMode: photoSelectionMode,
     selectedIds: selectedPhotoIds,
     activate: activateTile,
     derivativeGenerationEnabled: photoDerivativeGenerationEnabled,
-    regeneratingIds: regeneratingPreviewIds,
-    regenerate: isSharedGallery ? null : regenerateTile,
-  }), [activateTile, isSharedGallery, photoDerivativeGenerationEnabled, photoSelectionMode, regenerateTile, regeneratingPreviewIds, selectedPhotoIds]);
+    regeneratingIds: previewRegeneration.regeneratingIds,
+    regenerate: previewRegeneration.regenerate,
+  }), [activateTile, photoDerivativeGenerationEnabled, photoSelectionMode, previewRegeneration.regenerate, previewRegeneration.regeneratingIds, selectedPhotoIds]);
 
   const searchPersonCandidateTile = (person: PhotoPerson) => {
     const faceId = getPersonAvatarFaceId(person);
@@ -1468,7 +1213,13 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
             />
           )}
           {albumPicker}
-          {previewOverlay}
+          <PhotoLightbox
+            lightbox={lightbox}
+            apiBasePath={apiBasePath}
+            shareToken={shareToken}
+            onFaceSelect={openPhotoSubjectFromPreview}
+            onFacesChanged={loadPeopleAndClusters}
+          />
         </div>
       </PhotoGridContext.Provider>
     </PhotoEventsContext.Provider>
