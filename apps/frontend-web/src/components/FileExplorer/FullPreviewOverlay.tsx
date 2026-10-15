@@ -43,16 +43,19 @@ import type { Inode } from '../../types';
 import { api, apiFetch } from '../../lib/api';
 import { below } from '../../theme/breakpoints';
 import { useModalLayer } from '../../hooks/useModalLayer';
+import { useApiResource } from '../../hooks/useApiResource';
 import { usePreviewFaceActions } from './Preview/usePreviewFaceActions';
 import { previewEndpoint, type PreviewEndpointKind } from './Preview/previewEndpoint';
 import { previewMediaSources } from './Preview/previewMediaSources';
 import type { PreviewRichMetadata, TextEditorChangeMeta } from './Preview/previewTypes';
 import styles from './FullPreviewOverlay.module.css';
 
-type PhotoDetailLoadStatus = 'idle' | 'loading' | 'ready' | 'error';
-
 const EMPTY_ARCHIVE_ENTRIES: ArchiveEntry[] = [];
 const EMPTY_FACES: PreviewPhotoFace[] = [];
+
+const isRecord = (value: unknown): value is Record<string, unknown> => (
+    typeof value === 'object' && value !== null && !Array.isArray(value)
+);
 
 const SWIPE_NAV_MEDIA_QUERY = below('COMPACT');
 const SWIPE_IGNORED_SELECTOR = [
@@ -139,7 +142,18 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     // What the head read found for one file. It only counts while its key
     // matches, so switching files reads as "not loaded yet" without a reset.
     const [rawText, setRawText] = useState<{ key: string; result: PreviewText | { kind: 'error' } } | null>(null);
-    const [localRichMetadata, setLocalRichMetadata] = useState<PreviewRichMetadata | null>(null);
+    const isShareMode = !!shareToken;
+    const isPhysicalStorage = file?.storage_mode === 'FileSystem' || (!file && actualFileUuid && /^\d+$/.test(actualFileUuid));
+    const resolveUrl = useCallback((kind: PreviewEndpointKind = 'content') => previewEndpoint(kind, {
+        fileUuid: actualFileUuid,
+        shareToken,
+        physicalStorage: Boolean(isPhysicalStorage),
+    }), [actualFileUuid, isPhysicalStorage, shareToken]);
+    // What the server probed about the file (the media streams, the archive
+    // type), when the caller did not pass it. Keyed by its URL: another file's
+    // answer is never shown for this one.
+    const richMetadataResource = useApiResource<PreviewRichMetadata>(richMetadata ? null : resolveUrl('metadata'));
+    const localRichMetadata = isRecord(richMetadataResource.data) ? richMetadataResource.data : null;
     const finalRichMetadata = richMetadata || localRichMetadata;
     // findViewer indexes by extension, but the memo still matters: it also
     // keeps the returned object identity stable across renders.
@@ -163,13 +177,27 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         || (showsAsVideo && !hasDedicatedViewer);
     const [localOcrMetadata, setLocalOcrMetadata] = useState<PreviewOcrMetadata | null>(null);
     const [localOcrMetadataStatus, setLocalOcrMetadataStatus] = useState<OcrMetadataStatus>('idle');
-    const [localPhotoDetail, setLocalPhotoDetail] = useState<PreviewPhotoDetail | null>(null);
     const [actionPhotoDetail, setActionPhotoDetail] = useState<{
         fileUuid: string;
         detail: PreviewPhotoDetail;
     } | null>(null);
-    const [localPhotoDetailStatus, setLocalPhotoDetailStatus] = useState<PhotoDetailLoadStatus>('idle');
-    const [localArchiveEntries, setLocalArchiveEntries] = useState<ArchiveEntry[]>(EMPTY_ARCHIVE_ENTRIES);
+    // The photo library's record of an image or video opened from the file
+    // list (the photos view passes its own). Optional: a file outside the
+    // library has none.
+    const fetchesPhotoDetail = photoDetail === undefined && Boolean(lookupPhotoFileUuid && hasInlineMediaPage);
+    const photoDetailResource = useApiResource<PreviewPhotoDetail>(fetchesPhotoDetail && lookupPhotoFileUuid
+        ? (shareToken
+            ? api.public(`shares/${shareToken}/photos/assets/by-file/${encodeURIComponent(lookupPhotoFileUuid)}`)
+            : api.fs(`photos/assets/by-file/${encodeURIComponent(lookupPhotoFileUuid)}`))
+        : null);
+    const localPhotoDetail = photoDetailResource.data ?? null;
+    // The listing of an archive, when the caller did not pass one.
+    const archiveResource = useApiResource<ArchiveEntry[]>(
+        archiveEntries.length === 0 && isArchiveFile(actualFilename) ? resolveUrl('archive') : null,
+    );
+    const localArchiveEntries = archiveEntries.length > 0
+        ? archiveEntries
+        : (Array.isArray(archiveResource.data) ? archiveResource.data : EMPTY_ARCHIVE_ENTRIES);
     const [isDirty, setIsDirty] = useState(false);
     // Viewers that persist their own (non-text) document register a save
     // callback here so the unsaved-changes close dialog can save through them.
@@ -183,7 +211,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     // "Save and close" (PA-40): closes only once the save went through. A
     // failed save used to close the preview anyway and throw the edit away.
     const [closeSave, setCloseSave] = useState<'idle' | 'saving' | 'failed'>('idle');
-    const [zipRomSystem, setZipRomSystem] = useState<string | null>(null);
     const [direction, setDirection] = useState(0);
     const [previewSection, setPreviewSection] = useState<'media' | 'info'>('media');
     const [isRotating, setIsRotating] = useState(false);
@@ -196,7 +223,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const [rotationBaseOrientation, setRotationBaseOrientation] = useState<string | null>(null);
     const neutralPreviewUrlRef = useRef<string | null>(null);
     const sessionRotatedRef = useRef(false);
-    const photoDetailLoadKeyRef = useRef<string | null>(null);
     const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
     const previewSectionRef = useRef<'media' | 'info'>('media');
     const previewSectionSyncTimerRef = useRef<number | null>(null);
@@ -217,19 +243,11 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const ocrMetadataRequestIdRef = useRef(0);
     const activeOcrMetadataUuidRef = useRef<string | null>(null);
     
-    const isShareMode = !!shareToken;
     const aiChatFileUuid = actualFileUuid && actualFileUuid !== 'root' ? actualFileUuid : undefined;
     const canOpenAiChat = !isShareMode && Boolean(aiChatFileUuid);
 
 
-    const isPhysicalStorage = file?.storage_mode === 'FileSystem' || (!file && actualFileUuid && /^\d+$/.test(actualFileUuid));
     const canDownloadContent = actualFileUuid !== 'root';
-
-    const resolveUrl = useCallback((kind: PreviewEndpointKind = 'content') => previewEndpoint(kind, {
-        fileUuid: actualFileUuid,
-        shareToken,
-        physicalStorage: Boolean(isPhysicalStorage),
-    }), [actualFileUuid, isPhysicalStorage, shareToken]);
 
     // A `.ts`: read its first packets once per file (PA-319).
     useEffect(() => {
@@ -358,30 +376,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     }, [actualFileUuid, localOcrMetadataStatus, resolveUrl]);
 
     useEffect(() => {
-        let cancelled = false;
-        if (archiveEntries.length > 0) {
-            setLocalArchiveEntries(archiveEntries);
-            return;
-        }
-
-        if (isArchiveFile(actualFilename) && (actualFileUuid || isShareMode)) {
-            (async () => {
-                try {
-                    const res = await apiFetch(resolveUrl('archive'));
-                    if (res.ok) {
-                        const data = await res.json();
-                        if (!cancelled) setLocalArchiveEntries(data);
-                    }
-                } catch (e) {
-                    console.error('Failed to fetch archive contents:', e);
-                }
-            })();
-        }
-
-        return () => { cancelled = true; };
-    }, [actualFileUuid, actualFilename, archiveEntries, isShareMode, resolveUrl, shareToken, shareSubPath]);
-
-    useEffect(() => {
         setShowOriginalPreview(false);
         setRotationDegrees(0);
         setIsRotating(false);
@@ -390,35 +384,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         sessionRotatedRef.current = false;
         neutralPreviewUrlRef.current = null;
     }, [actualFileUuid]);
-
-    useEffect(() => {
-        let cancelled = false;
-        if (richMetadata) return;
-
-        if (actualFileUuid || isShareMode) {
-            (async () => {
-                try {
-                    const res = await apiFetch(resolveUrl('metadata'));
-                    if (res.ok) {
-                        const text = await res.text();
-                        if (text && !cancelled) {
-                            try {
-                                const data = JSON.parse(text);
-                                setLocalRichMetadata(data);
-                            } catch (e) {
-                                console.warn('Invalid rich metadata JSON:', e);
-                            }
-                        }
-                    }
-                } catch (e) {
-                    console.error('Failed to fetch rich metadata:', e);
-                }
-            })();
-        }
-
-        return () => { cancelled = true; };
-    }, [actualFileUuid, isShareMode, resolveUrl, richMetadata, shareToken, shareSubPath]);
-
 
     const shouldWarnOnUnsaved = isDirty && collabPeerCount <= 1;
 
@@ -570,47 +535,20 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         setIsDirty(false);
         setCollabPeerCount(1);
         setLocalEditContent(undefined);
-        setLocalRichMetadata(null);
         setLocalOcrMetadata(null);
         setLocalOcrMetadataStatus('idle');
         ocrMetadataRequestIdRef.current += 1;
         activeOcrMetadataUuidRef.current = null;
-        setLocalPhotoDetail(null);
-        setLocalPhotoDetailStatus('idle');
-        photoDetailLoadKeyRef.current = null;
-        setLocalArchiveEntries(archiveEntries.length > 0 ? archiveEntries : []);
-        setZipRomSystem(null);
         savedEditContentRef.current = null;
         latestEditContentRef.current = undefined;
-    }, [actualFileUuid, archiveEntries, shareSubPath]);
+    }, [actualFileUuid, shareSubPath]);
 
-    useEffect(() => {
-        let cancelled = false;
-        const lower = actualFilename.toLowerCase();
-        if (!actualFileUuid || !lower.endsWith('.zip')) {
-            setZipRomSystem(null);
-            return;
-        }
-
-        (async () => {
-            try {
-                const res = await apiFetch(resolveUrl('rom-detect'));
-                const data = await res.json();
-                if (!cancelled) {
-                    const detectedSystem = typeof data?.system === 'string' && data.system.trim()
-                        ? data.system.trim()
-                        : null;
-                    setZipRomSystem(!data?.is_mame_rom && detectedSystem ? detectedSystem : null);
-                }
-            } catch {
-                if (!cancelled) setZipRomSystem(null);
-            }
-        })();
-
-        return () => {
-            cancelled = true;
-        };
-    }, [actualFileUuid, actualFilename, resolveUrl]);
+    // A `.zip` may be a ROM set: the server looks inside and names the system.
+    const romDetect = useApiResource<{ system?: unknown; is_mame_rom?: unknown }>(
+        actualFilename.toLowerCase().endsWith('.zip') ? resolveUrl('rom-detect') : null,
+    );
+    const detectedRomSystem = typeof romDetect.data?.system === 'string' ? romDetect.data.system.trim() : '';
+    const zipRomSystem = !romDetect.data?.is_mame_rom && detectedRomSystem ? detectedRomSystem : null;
 
     const handleDiscardAndClose = () => {
         setIsDirty(false);
@@ -734,9 +672,9 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         thumbnailUrl: resolveUrl('thumbnail'),
     });
     const previewSourceUrl = readyPreviewUrl || undefined;
-    const shouldDeferOriginalImageLoad = photoDetail === undefined
-        && Boolean(lookupPhotoFileUuid && hasInlineMediaPage)
-        && (photoDetailLoadKeyRef.current !== lookupPhotoFileUuid || localPhotoDetailStatus === 'loading');
+    // Wait for the library's record before loading the full-size original:
+    // it may carry a lighter preview.
+    const shouldDeferOriginalImageLoad = fetchesPhotoDetail && photoDetailResource.loading;
     // Once the user rotates, freeze the preview URL the viewer is showing for the
     // rest of this file's session. Rotation regenerates the server derivative, and
     // SSE/asset updates deliver a new versioned preview_url; loading those
@@ -809,56 +747,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         storage_mode: previewStorageMode,
     };
     const canShowMediaInfo = hasInlineMediaPage;
-
-    useEffect(() => {
-        let cancelled = false;
-        const shouldFetchLocalPhotoDetail = photoDetail === undefined && Boolean(lookupPhotoFileUuid && hasInlineMediaPage);
-
-        if (!shouldFetchLocalPhotoDetail) {
-            photoDetailLoadKeyRef.current = lookupPhotoFileUuid;
-            setLocalPhotoDetailStatus(photoDetail ? 'ready' : 'idle');
-            return () => { cancelled = true; };
-        }
-
-        setLocalPhotoDetail(null);
-        setLocalPhotoDetailStatus('loading');
-        photoDetailLoadKeyRef.current = lookupPhotoFileUuid;
-
-        (async () => {
-            try {
-                const detailFileUuid = lookupPhotoFileUuid;
-                if (!detailFileUuid) {
-                    if (!cancelled) {
-                        setLocalPhotoDetailStatus('error');
-                    }
-                    return;
-                }
-
-                const detailUrl = shareToken
-                    ? api.public(`shares/${shareToken}/photos/assets/by-file/${encodeURIComponent(detailFileUuid)}`)
-                    : api.fs(`photos/assets/by-file/${encodeURIComponent(detailFileUuid)}`);
-                const res = await apiFetch(detailUrl, { credentials: 'include' });
-                if (!res.ok) {
-                    if (!cancelled) {
-                        setLocalPhotoDetailStatus('error');
-                    }
-                    return;
-                }
-                const data = await res.json();
-                if (!cancelled) {
-                    setLocalPhotoDetail(data);
-                    setLocalPhotoDetailStatus('ready');
-                }
-            } catch {
-                // Photo library details are optional for regular file preview.
-                if (!cancelled) {
-                    setLocalPhotoDetailStatus('error');
-                }
-            }
-        })();
-
-        return () => { cancelled = true; };
-    }, [actualFilename, hasInlineMediaPage, lookupPhotoFileUuid, photoDetail, shareToken]);
 
     useEffect(() => {
         previewSectionRef.current = 'media';
