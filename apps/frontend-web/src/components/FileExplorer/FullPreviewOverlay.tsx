@@ -9,7 +9,6 @@ import PreviewSourceMenu from './Viewers/Common/PreviewSourceMenu';
 import MediaInfoSheet, {
     type PreviewPhotoDetail,
     type PreviewPhotoFace,
-    type PreviewPhotoPerson,
 } from './MediaInfoSheet';
 import CloseConfirmModal from './Modals/CloseConfirmModal';
 import type { ArchiveEntry } from './Viewers/ArchiveViewer';
@@ -44,6 +43,7 @@ import type { Inode } from '../../types';
 import { api, apiFetch } from '../../lib/api';
 import { below } from '../../theme/breakpoints';
 import { useModalLayer } from '../../hooks/useModalLayer';
+import { usePreviewFaceActions } from './Preview/usePreviewFaceActions';
 import styles from './FullPreviewOverlay.module.css';
 
 interface PreviewRichStream {
@@ -79,6 +79,7 @@ interface PreviewRichMetadata {
 type PhotoDetailLoadStatus = 'idle' | 'loading' | 'ready' | 'error';
 
 const EMPTY_ARCHIVE_ENTRIES: ArchiveEntry[] = [];
+const EMPTY_FACES: PreviewPhotoFace[] = [];
 
 const SWIPE_NAV_MEDIA_QUERY = below('COMPACT');
 const SWIPE_IGNORED_SELECTOR = [
@@ -96,17 +97,6 @@ const SWIPE_IGNORED_SELECTOR = [
     '.no-preview-swipe',
 ].join(',');
 
-
-// Same grouping as the People chips in MediaInfoSheet: videos carry one face
-// record per sampled frame, so face actions must target every record that
-// resolves to the same person/cluster, not just the representative one.
-const faceIdentityKey = (face: PreviewPhotoFace): string => (
-    face.person_id != null
-        ? `person:${face.person_id}`
-        : face.effective_cluster_id != null
-            ? `cluster:${face.effective_cluster_id}`
-            : `face:${face.id}`
-);
 
 // Core Fallback Components
 const TextEditor = React.lazy(() => import('./Viewers/Code/TextEditor'));
@@ -1095,199 +1085,15 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         });
     }, []);
 
-    const handleFaceSelect = useCallback((face: PreviewPhotoFace) => {
-        if (isShareMode) return;
-
-        const rawPersonId = toFiniteNumber(face.person_id);
-        const rawClusterId = toFiniteNumber(face.effective_cluster_id);
-        const personId = rawPersonId != null && Number.isSafeInteger(rawPersonId) && rawPersonId > 0
-            ? rawPersonId
-            : null;
-        const clusterId = rawClusterId != null && Number.isSafeInteger(rawClusterId) && rawClusterId > 0
-            ? rawClusterId
-            : null;
-        if (personId == null && clusterId == null) return;
-        if (onPhotoFaceSelect) {
-            onPhotoFaceSelect(personId, personId == null ? clusterId : null);
-            return;
-        }
-
-        const url = new URL(window.location.href);
-        url.pathname = '/photos';
-        url.search = '';
-        url.hash = '';
-        if (personId != null) {
-            url.searchParams.set('person', String(personId));
-        } else if (clusterId != null) {
-            url.searchParams.set('cluster', String(clusterId));
-        }
-
-        const next = `${url.pathname}${url.search}`;
-        const current = `${window.location.pathname}${window.location.search}`;
-        if (next !== current) {
-            window.history.pushState(window.history.state, '', next);
-        }
-        window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
-    }, [isShareMode, onPhotoFaceSelect]);
-
-    const requestPhotoApi = useCallback(async (
-        path: string,
-        init?: RequestInit,
-    ): Promise<unknown> => {
-        const headers = new Headers(init?.headers);
-        if (init?.body && !headers.has('Content-Type')) {
-            headers.set('Content-Type', 'application/json');
-        }
-        const response = await apiFetch(`${photoApiBasePath}${path}`, {
-            ...init,
-            credentials: 'include',
-            headers,
-        });
-        if (!response.ok) {
-            const message = (await response.text()).trim();
-            throw new Error(message || t('preview.mediaInfo.faceActions.actionFailed'));
-        }
-        if (response.status === 204) return null;
-        return response.json();
-    }, [photoApiBasePath, t]);
-
-    const refreshAfterFaceAction = useCallback(async () => {
-        const detailFileUuid = lookupPhotoFileUuid;
-        if (detailFileUuid) {
-            const detail = await requestPhotoApi(
-                `/assets/by-file/${encodeURIComponent(detailFileUuid)}`,
-            ) as PreviewPhotoDetail;
-            setActionPhotoDetail({ fileUuid: detailFileUuid, detail });
-        }
-        if (onPhotoFacesChanged) {
-            try {
-                await onPhotoFacesChanged();
-            } catch {
-                // The preview detail is already refreshed; background consumers may catch up via SSE.
-            }
-        }
-    }, [lookupPhotoFileUuid, onPhotoFacesChanged, requestPhotoApi]);
-
-    const loadFacePeople = useCallback(async (): Promise<PreviewPhotoPerson[]> => {
-        const data = await requestPhotoApi('/people');
-        return Array.isArray(data) ? data as PreviewPhotoPerson[] : [];
-    }, [requestPhotoApi]);
-
-    const handleFaceSetName = useCallback(async (
-        face: PreviewPhotoFace,
-        name: string,
-    ) => {
-        if (face.person_id != null) {
-            await requestPhotoApi(`/people/${face.person_id}`, {
-                method: 'PATCH',
-                body: JSON.stringify({ display_name: name }),
-            });
-        } else {
-            if (face.effective_cluster_id == null) {
-                throw new Error(t('preview.mediaInfo.faceActions.noCluster'));
-            }
-            await requestPhotoApi('/people', {
-                method: 'POST',
-                body: JSON.stringify({
-                    display_name: name,
-                    aliases: [],
-                    cluster_ids: [face.effective_cluster_id],
-                }),
-            });
-        }
-        await refreshAfterFaceAction();
-    }, [refreshAfterFaceAction, requestPhotoApi, t]);
-
-    const listIdentitySiblingFaces = useCallback((face: PreviewPhotoFace): PreviewPhotoFace[] => {
-        const targetKey = faceIdentityKey(face);
-        const siblings = (finalPhotoDetail?.faces ?? []).filter((candidate) => (
-            candidate.manual_status !== 'not_a_face'
-            && candidate.manual_status !== 'ignored'
-            && faceIdentityKey(candidate) === targetKey
-        ));
-        return siblings.some((candidate) => candidate.id === face.id)
-            ? siblings
-            : [face, ...siblings];
-    }, [finalPhotoDetail?.faces]);
-
-    const handleFaceMarkNotFace = useCallback(async (face: PreviewPhotoFace) => {
-        for (const target of listIdentitySiblingFaces(face)) {
-            await requestPhotoApi(`/faces/${target.id}/not-a-face`, {
-                method: 'POST',
-                body: JSON.stringify({ note: 'full_preview_not_a_face' }),
-            });
-        }
-        await refreshAfterFaceAction();
-    }, [listIdentitySiblingFaces, refreshAfterFaceAction, requestPhotoApi]);
-
-    const handleFaceMoveToPerson = useCallback(async (
-        face: PreviewPhotoFace,
-        person: PreviewPhotoPerson,
-    ) => {
-        const [firstFace, ...restFaces] = listIdentitySiblingFaces(face);
-        let targetClusterId: number | null = (
-            person.primary_cluster_id ?? person.cluster_ids[0] ?? null
-        );
-        if (targetClusterId == null) {
-            const moved = await requestPhotoApi(`/faces/${firstFace.id}/move`, {
-                method: 'POST',
-                body: JSON.stringify({
-                    target_cluster_id: null,
-                    note: 'full_preview_reassigned',
-                }),
-            }) as PreviewPhotoFace;
-            targetClusterId = moved.effective_cluster_id ?? null;
-            if (targetClusterId == null) {
-                throw new Error(t('preview.mediaInfo.faceActions.noCluster'));
-            }
-            await requestPhotoApi(`/face-clusters/${targetClusterId}/person`, {
-                method: 'POST',
-                body: JSON.stringify({ person_id: person.id, relation: 'confirmed' }),
-            });
-        } else {
-            await requestPhotoApi(`/faces/${firstFace.id}/move`, {
-                method: 'POST',
-                body: JSON.stringify({
-                    target_cluster_id: targetClusterId,
-                    note: 'full_preview_reassigned',
-                }),
-            });
-        }
-        for (const target of restFaces) {
-            await requestPhotoApi(`/faces/${target.id}/move`, {
-                method: 'POST',
-                body: JSON.stringify({
-                    target_cluster_id: targetClusterId,
-                    note: 'full_preview_reassigned',
-                }),
-            });
-        }
-        await refreshAfterFaceAction();
-    }, [listIdentitySiblingFaces, refreshAfterFaceAction, requestPhotoApi, t]);
-
-    const handleFaceUnassign = useCallback(async (face: PreviewPhotoFace) => {
-        const [firstFace, ...restFaces] = listIdentitySiblingFaces(face);
-        const moved = await requestPhotoApi(`/faces/${firstFace.id}/move`, {
-            method: 'POST',
-            body: JSON.stringify({
-                target_cluster_id: null,
-                note: 'full_preview_unassigned',
-            }),
-        }) as PreviewPhotoFace;
-        // Keep the sibling frame records together in the newly created cluster
-        // instead of scattering them into one singleton cluster each.
-        const newClusterId = moved.effective_cluster_id ?? null;
-        for (const target of restFaces) {
-            await requestPhotoApi(`/faces/${target.id}/move`, {
-                method: 'POST',
-                body: JSON.stringify({
-                    target_cluster_id: newClusterId,
-                    note: 'full_preview_unassigned',
-                }),
-            });
-        }
-        await refreshAfterFaceAction();
-    }, [listIdentitySiblingFaces, refreshAfterFaceAction, requestPhotoApi]);
+    const faceActions = usePreviewFaceActions({
+        photoApiBase: photoApiBasePath,
+        fileUuid: lookupPhotoFileUuid,
+        faces: finalPhotoDetail?.faces ?? EMPTY_FACES,
+        enabled: !isShareMode,
+        onSelectSubject: onPhotoFaceSelect,
+        onFacesChanged: onPhotoFacesChanged,
+        onDetailRefreshed: (detailFileUuid, detail) => setActionPhotoDetail({ fileUuid: detailFileUuid, detail }),
+    });
 
     const getInlinePreviewSection = useCallback((container: HTMLDivElement) => (
         container.scrollTop >= container.clientHeight * 0.5 ? 'info' : 'media'
@@ -1615,12 +1421,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                 richMetadata={finalRichMetadata || undefined}
                                                 photoDetail={finalPhotoDetail}
                                                 faceThumbnailUrl={mediaInfoFaceThumbnailUrl}
-                                                onFaceSelect={isShareMode ? undefined : handleFaceSelect}
-                                                onFaceSetName={isShareMode ? undefined : handleFaceSetName}
-                                                onFaceMarkNotFace={isShareMode ? undefined : handleFaceMarkNotFace}
-                                                onFaceMoveToPerson={isShareMode ? undefined : handleFaceMoveToPerson}
-                                                onFaceUnassign={isShareMode ? undefined : handleFaceUnassign}
-                                                loadFacePeople={isShareMode ? undefined : loadFacePeople}
+                                                {...faceActions}
                                                 sessionRotationDegrees={rotationDegrees}
                                                 sessionRotationBaseOrientation={rotationBaseOrientation}
                                             />
