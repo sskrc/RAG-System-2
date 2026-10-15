@@ -3428,43 +3428,6 @@ input:checked+.slider:before {
   width: 92px;
 }
 
-.people-groups-loading {
-  margin: 0;
-}
-
-.people-groups-layout {
-  grid-template-columns: minmax(270px, 0.8fr) minmax(420px, 1.45fr);
-  padding: 0;
-}
-
-.people-group-members-grid {
-  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
-}
-
-.people-faces-layout {
-  grid-template-columns: minmax(230px, 0.62fr) minmax(520px, 1.5fr);
-  padding: 0;
-}
-
-.people-cluster-list {
-  flex-direction: column;
-  overflow-x: visible;
-  max-height: 68vh;
-  overflow-y: auto;
-}
-
-.people-cluster-item {
-  flex: 0 0 auto;
-}
-
-.people-face-grid {
-  max-height: 52vh;
-}
-
-.people-face-actions {
-  grid-template-columns: auto minmax(220px, 1fr) minmax(220px, 1fr);
-}
-
 /* Tab strip above the gallery: a grid on the desktop (columns set inline, they
    depend on which tabs a shared gallery gets), a scrolling row on a phone. */
 /* The page name and the counts. `display` lives here rather than inline
@@ -3505,10 +3468,6 @@ input:checked+.slider:before {
 
 .merge-card-grid {
   grid-template-columns: repeat(auto-fill, minmax(164px, 1fr));
-}
-
-.people-face-grid {
-  grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
 }
 
 @media (max-width: 768px) {
@@ -3636,57 +3595,12 @@ input:checked+.slider:before {
     width: 74px;
   }
 
-  .people-groups-loading {
-    margin: 0 var(--space-5);
-  }
-
-  .people-groups-layout {
-    grid-template-columns: 1fr;
-    padding: 0 var(--space-5);
-  }
-
-  .people-group-members-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .people-faces-layout {
-    grid-template-columns: 1fr;
-    padding: 0 var(--space-5);
-  }
-
-  .people-cluster-list {
-    flex-direction: row;
-    overflow-x: auto;
-    overflow-y: hidden;
-  }
-
-  .people-cluster-item {
-    flex: 0 0 210px;
-  }
-
-  .people-face-grid {
-    max-height: 44vh;
-  }
-
-  .people-face-actions {
-    grid-template-columns: 1fr;
-  }
-
   .dup-modal-grid {
     grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
   }
 
   .merge-card-grid {
     grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
-  }
-
-  .people-face-grid {
-    grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
-  }
-
-  /* The wide side caps the column; the row has no cap (it scrolls sideways). */
-  .people-cluster-list {
-    max-height: none;
   }
 }
 
