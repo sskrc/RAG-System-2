@@ -1,0 +1,8 @@
+.composer {
+  border-top: 1px solid var(--border-color);
+  flex-shrink: 0;
+}
+
+.fileInput {
+  display: none;
+}

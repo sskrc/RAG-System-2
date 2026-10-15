@@ -86,8 +86,8 @@
 | **C3** | AIChat: `ChatModelMenu` (Escape を単一のディスパッチャで受ける)・`ChatHeader` | ✅ bb33ff8b。全画面のプレビューの Ctrl+L の面で、メニューの Escape がプレビューごと閉じていたのを直した (着手前の版で再現) |
 | **C4** | AIChat: ファイルのプレビューを `useChatFilePreview` に | ✅ ba4a0658 |
 | **C5** | AIChat: `ChatMessage` (メモ化、開閉は行が持つ、ホバーは CSS)・`ChatThreadView` (スクロールを持つ) | ✅ 開閉は行が持つ (`ToolTraceView`・`ThinkingStream`・`ChatMessage` の局所の状態)。行の `key` はメッセージの `rowKey` (保存済みはサーバーの id、送ったものは新しい id)。位置の番号で持っていた 6 つの Set は、会話を切り替えても `run_code` のコードが開いたまま残り、編集のあとも差分・コード・サブエージェントが次の答えで開いていた (着手前の版で再現)。コピーと編集のボタンのホバーはインラインの onMouseOver/out から全体の `.chat-message-action` へ。AIChat.tsx 2,605 → 1,672 行 (C1〜C5) |
-| **C6** | AIChat: 通知 (`useTimedNotice`) とモデル・権限 (`useChatAgentSettings`) | |
-| **C7** | AIChat: 入力欄を `useChatComposer`・`ChatComposer` に | |
+| **C6** | AIChat: 通知 (`useTimedNotice`) とモデル・権限 (`useChatAgentSettings`) | ✅ b1ef4ddf。送るときの値は `current()` で読む (描画中に ref を書かない)。`/ai/status` の `any` を型に |
+| **C7** | AIChat: 入力欄を `useChatComposer`・`ChatComposer` に | ✅ 添付の読み取り (`readAttachmentFiles`)・送る形 (`attachmentPayloads`・`sentAttachments`)・モデルが読む文 (`requestTextWithAttachments`) は `chatAttachments.ts` の関数 (テスト 6 件)。録音のアップロードと文字起こしの見張り、ドロップ・貼り付け・ファイルの選択、断られた送信を入力欄へ戻す処理は `useChatComposer`。AIChat.tsx 1,672 → 1,054 行 (C6 と合わせて) |
 | **C8** | AIChat: 会話とターンを `useChatThread` に、承認を `useOperationApprovals` に | |
 | **F1** | FileExplorer: 書くだけの ref・重複した URL の effect・アーカイブの先読み・`midiHandoff` の名残を消し、MIDI のメニューを横の面へ | |
 | **F2** | FileExplorer: 履歴の補助とフォルダの読み取りの補助を純関数のモジュールに、テスト | |

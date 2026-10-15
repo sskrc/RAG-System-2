@@ -33,12 +33,3 @@
   font-size: var(--text-3);
   pointer-events: none;
 }
-
-.composer {
-  border-top: 1px solid var(--border-color);
-  flex-shrink: 0;
-}
-
-.fileInput {
-  display: none;
-}

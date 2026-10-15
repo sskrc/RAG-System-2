@@ -1,8 +1,6 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { api, apiClient, apiFetch, isAbortLike, isApiError } from '../../lib/api';
 import { useTranslation } from 'react-i18next';
-import { ArrowUp, Square, Plus, ShieldCheck, ShieldAlert } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
 import { useIsCompact } from '../../hooks/useIsCompact';
 import useTimedNotice from '../../hooks/useTimedNotice';
 import useEventCallback from '../../hooks/useEventCallback';
@@ -10,7 +8,6 @@ import { useImageUpscale } from '../../contexts/ImageUpscaleContext';
 import { useConfig } from '../../contexts/ConfigContext';
 import FullPreviewOverlay from '../FileExplorer/FullPreviewOverlay';
 import { copyTextToClipboard } from '../../utils/clipboard';
-import { isImeComposing } from '../../utils/ime';
 import { randomUUID } from '../../utils/randomId';
 import { discardLegacyChatHistory } from '../../utils/chatHistoryStorage';
 import type {
@@ -21,49 +18,29 @@ import type {
     ToolTraceItem,
 } from './chatTypes';
 import {
-    DOCUMENT_ATTACHMENT_EXTENSIONS,
-    IMAGE_ATTACHMENT_EXTENSIONS,
-    MAX_BINARY_ATTACHMENT_BYTES,
-    MAX_IMAGE_ATTACHMENTS,
-    MAX_MEDIA_ATTACHMENT_BYTES,
-    MAX_TEXT_ATTACHMENT_BYTES,
-    MAX_TOTAL_BINARY_ATTACHMENT_BYTES,
-    MAX_TOTAL_TEXT_ATTACHMENT_BYTES,
-    TEXT_ATTACHMENT_EXTENSIONS,
-    attachmentIdForFile,
-    attachmentsBackInComposer,
-    fileExtension,
-    formatBytes,
-    looksLikeText,
-    mediaKindForFile,
+    attachmentPayloads,
     mediaKindOfAttachment,
-    mimeForFile,
-    readAsDataUrl,
+    requestTextWithAttachments,
     restoreAttachmentsForEditing,
-    revokeAttachmentPreviewUrl,
+    sentAttachments,
 } from './chatAttachments';
 import ChatSessionList from './ChatSessionList';
 import ChatHeader from './ChatHeader';
-import ChatModelMenu from './ChatModelMenu';
 import { readChatEvents } from './chatStream';
 import {
     fetchAttachmentDataUrl,
     fetchAttachmentText,
     fetchChatSession,
-    fetchChatUploadStatus,
     fetchUserMessageSeq,
     hasRunningTurn,
     hydrateStoredMessages,
     isTurnInProgress,
     stopChatTurn,
     truncateChatSession,
-    uploadChatMedia,
     waitForTurnToEnd,
 } from './chatSessionsApi';
 import type { ChatSessionDetail } from './chatSessionsApi';
 import { useChatSessions } from './useChatSessions';
-import ContextGauge from './ContextGauge';
-import ComposerAttachments from './ComposerAttachments';
 import ChatMessage from './ChatMessage';
 import ChatThreadView from './ChatThreadView';
 import {
@@ -94,6 +71,8 @@ import { conversionJobIdsIn, useConversionJobRows } from './useConversionJobRows
 import { useChatJobs } from './useChatJobs';
 import { useChatFilePreview } from './useChatFilePreview';
 import { useChatAgentSettings } from './useChatAgentSettings';
+import { useChatComposer } from './useChatComposer';
+import ChatComposer from './ChatComposer';
 import type { ChatTurn, ViewStamp } from './turnController';
 import type { OperationFollowUp } from './operationFollowUp';
 import styles from './AIChat.module.css';
@@ -129,42 +108,19 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
     // than one hidden global one (ai-chat-session-storage-2026-09-23.md).
     const sessions = useChatSessions(true);
     const [sessionsDrawerOpen, setSessionsDrawerOpen] = useState(false);
-    const [input, setInput] = useState('');
     const [loading, setLoading] = useState(false);
     const filePreview = useChatFilePreview(onNavigate);
-    const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
-    // Recordings on their way to `/ai/chat/uploads`, and the polls that watch
-    // the transcription each upload started, by composer attachment id.
-    const mediaUploadsRef = useRef(new Map<string, AbortController>());
-    const uploadPollsRef = useRef(new Map<string, number>());
-    const attachmentNotice = useTimedNotice(4200);
     const composerNotice = useTimedNotice(7000);
-    const [dragActive, setDragActive] = useState(false);
     // How full the model's window was on the latest agent step, for the
     // composer's gauge (chat-context-gauge-2026-09-22.md). It outlives the
     // turn on purpose: the last reading is what the next turn starts from.
     const [contextUsage, setContextUsage] = useState<ContextUsage | null>(null);
     const agent = useChatAgentSettings(sessions.activeId, sessions.setModel);
+    const composer = useChatComposer(() => agent.current().modelId);
     const togglePermissionMode = () => {
         if (agent.togglePermissionMode()) composerNotice.clear();
         else composerNotice.show(t('chat.permission.disabled'));
     };
-    const textareaRef = useRef<HTMLTextAreaElement>(null);
-    // Any edit in the chat box puts the GPU queues on standby so the answer
-    // starts immediately; the claim expires by itself after ~15s of silence.
-    const lastTypingPingRef = useRef(0);
-    const notifyChatActivity = () => {
-        const now = Date.now();
-        if (now - lastTypingPingRef.current < 4000) return;
-        lastTypingPingRef.current = now;
-        void apiFetch(api.fs('ai/chat/activity'), {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ model_id: agent.current().modelId }),
-        }).catch(() => {});
-    };
-    const fileInputRef = useRef<HTMLInputElement>(null);
-    const attachmentsRef = useRef<ChatAttachment[]>([]);
     const messagesRef = useRef<Message[]>([]);
     // Which conversation this mount is showing, and the turn it reads (one
     // it sent, or one it joined). Each mount — the tab and the preview
@@ -172,16 +128,6 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
     // draws (PA-195).
     const [turns] = useState(createTurnController);
     const stoppedTextRef = useRef(t('chat.stopped'));
-
-    const focusComposer = useCallback(() => {
-        const textarea = textareaRef.current;
-        if (!textarea) return;
-        try {
-            textarea.focus({ preventScroll: true });
-        } catch {
-            textarea.focus();
-        }
-    }, []);
 
     // Icon sizes and the labels that drop off the session buttons. Same
     // condition the stylesheet uses, so a short screen gets the compact
@@ -191,18 +137,6 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
     useEffect(() => {
         stoppedTextRef.current = t('chat.stopped');
     }, [t]);
-
-    useEffect(() => {
-        if (!autoFocus) return;
-        const timer = window.setTimeout(() => {
-            focusComposer();
-        }, 0);
-        return () => window.clearTimeout(timer);
-    }, [autoFocus, focusComposer]);
-
-    useEffect(() => {
-        attachmentsRef.current = attachments;
-    }, [attachments]);
 
     useEffect(() => {
         messagesRef.current = messages;
@@ -342,82 +276,9 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         discardLegacyChatHistory();
     }, []);
 
-    useEffect(() => {
-        const uploads = mediaUploadsRef.current;
-        const polls = uploadPollsRef.current;
-        return () => {
-            // Only the reading stops: the turn answers on the server, and
-            // opening the chat again joins it (chat-turn-stop-2026-09-30.md).
-            turns.leave();
-            attachmentsRef.current.forEach((attachment) => {
-                if (attachment.previewUrl) URL.revokeObjectURL(attachment.previewUrl);
-            });
-            uploads.forEach((controller) => controller.abort());
-            polls.forEach((timer) => window.clearTimeout(timer));
-        };
-    }, [turns]);
-
-    const patchAttachment = useCallback((id: string, update: Partial<ChatAttachment>) => {
-        setAttachments((prev) => prev.map((attachment) => (
-            attachment.id === id ? { ...attachment, ...update } : attachment
-        )));
-    }, []);
-
-    const stopMediaUpload = useCallback((id: string) => {
-        mediaUploadsRef.current.get(id)?.abort();
-        mediaUploadsRef.current.delete(id);
-        const poll = uploadPollsRef.current.get(id);
-        if (poll !== undefined) window.clearTimeout(poll);
-        uploadPollsRef.current.delete(id);
-    }, []);
-
-    // The transcription an upload starts runs on the server while the user
-    // types; the chip says when the words are ready. The poll ends when the
-    // attachment leaves the composer (sent or removed): from then on the
-    // turn itself reports on it (chat-media-input-2026-09-25.md 3-C).
-    const pollUploadTranscript = useCallback((id: string, uploadId: string) => {
-        const tick = async () => {
-            uploadPollsRef.current.delete(id);
-            if (!attachmentsRef.current.some((attachment) => attachment.id === id)) return;
-            const status = await fetchChatUploadStatus(uploadId);
-            if (!attachmentsRef.current.some((attachment) => attachment.id === id)) return;
-            if (status) {
-                patchAttachment(id, { transcriptState: status.transcript, transcriptDetail: status.detail });
-                if (status.transcript === 'ready' || status.transcript === 'failed' || status.transcript === 'none') return;
-            }
-            uploadPollsRef.current.set(id, window.setTimeout(() => { void tick(); }, 3000));
-        };
-        uploadPollsRef.current.set(id, window.setTimeout(() => { void tick(); }, 1500));
-    }, [patchAttachment]);
-
-    // A recording is streamed ahead of the message: it is too big for the
-    // chat request's base64, and the upload is what starts its transcription.
-    const startMediaUpload = useCallback((id: string, file: File) => {
-        const controller = new AbortController();
-        mediaUploadsRef.current.set(id, controller);
-        void uploadChatMedia(file, (fraction) => patchAttachment(id, { uploadProgress: fraction }), controller.signal)
-            .then((uploaded) => {
-                mediaUploadsRef.current.delete(id);
-                patchAttachment(id, {
-                    uploadId: uploaded.upload_id,
-                    uploadState: 'uploaded',
-                    uploadProgress: 1,
-                    mime: uploaded.mime || file.type,
-                    duration: typeof uploaded.duration === 'number' ? uploaded.duration : undefined,
-                    transcriptState: 'running',
-                });
-                pollUploadTranscript(id, uploaded.upload_id);
-            })
-            .catch((error: unknown) => {
-                mediaUploadsRef.current.delete(id);
-                if (isApiError(error) && error.kind === 'canceled') return;
-                setAttachments((prev) => prev.filter((attachment) => attachment.id !== id));
-                attachmentNotice.show(t('chat.attachments.uploadFailed', {
-                    name: file.name,
-                    error: isApiError(error) ? error.message : String(error),
-                }));
-            });
-    }, [attachmentNotice, patchAttachment, pollUploadTranscript, t]);
+    // Only the reading stops: the turn answers on the server, and opening
+    // the chat again joins it (chat-turn-stop-2026-09-30.md).
+    useEffect(() => () => { turns.leave(); }, [turns]);
 
     const updateLastAssistantMessage = (updater: (message: Message) => Message) => {
         setMessages((prev) => {
@@ -743,277 +604,6 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         }
     };
 
-    // Auto-expand textarea height
-    useEffect(() => {
-        const textarea = textareaRef.current;
-        if (textarea) {
-            textarea.style.height = 'auto';
-            const maxHeight = 140; // approx 6 lines
-            const newHeight = Math.min(textarea.scrollHeight, maxHeight);
-            textarea.style.height = `${newHeight}px`;
-            textarea.style.overflowY = textarea.scrollHeight > maxHeight ? 'auto' : 'hidden';
-        }
-    }, [input]);
-
-    const processFiles = useCallback(async (fileList: FileList | File[]) => {
-        const files = Array.from(fileList);
-        if (files.length === 0) return;
-
-        const nextAttachments: ChatAttachment[] = [];
-        const notices: string[] = [];
-        const current = attachmentsRef.current;
-        let imageCount = current.filter((attachment) => attachment.kind === 'image').length;
-        let totalTextBytes = current
-            .filter((attachment) => attachment.kind === 'text')
-            .reduce((sum, attachment) => sum + attachment.size, 0);
-        let totalBinaryBytes = current
-            .filter((attachment) => attachment.kind === 'image' || attachment.kind === 'document')
-            .reduce((sum, attachment) => sum + attachment.size, 0);
-
-        const mediaFiles: Array<{ id: string; file: File }> = [];
-        for (const file of files) {
-            const ext = fileExtension(file.name);
-            const mime = mimeForFile(file, ext);
-            const mimeLower = mime.toLowerCase();
-            const mediaKind = mediaKindForFile(mime, ext);
-            if (mediaKind) {
-                if (file.size > MAX_MEDIA_ATTACHMENT_BYTES) {
-                    notices.push(t('chat.attachments.tooLarge', { name: file.name }));
-                    continue;
-                }
-                const id = attachmentIdForFile(file);
-                nextAttachments.push({
-                    id,
-                    kind: mediaKind,
-                    name: file.name,
-                    mime,
-                    size: file.size,
-                    uploadState: 'uploading',
-                    uploadProgress: 0,
-                });
-                mediaFiles.push({ id, file });
-                continue;
-            }
-            const isImage = mime.startsWith('image/') || IMAGE_ATTACHMENT_EXTENSIONS.has(ext);
-            const isDocument = DOCUMENT_ATTACHMENT_EXTENSIONS.has(ext)
-                || mimeLower === 'application/pdf'
-                || mimeLower === 'application/msword'
-                || mimeLower === 'application/rtf'
-                || mimeLower === 'text/rtf'
-                || mimeLower.includes('officedocument')
-                || mimeLower.startsWith('application/vnd.oasis.opendocument')
-                || mimeLower.startsWith('application/vnd.ms-');
-            if (isImage) {
-                if (imageCount >= MAX_IMAGE_ATTACHMENTS) {
-                    notices.push(t('chat.attachments.extraImageIgnored', { name: file.name }));
-                    continue;
-                }
-                if (file.size > MAX_BINARY_ATTACHMENT_BYTES || totalBinaryBytes + file.size > MAX_TOTAL_BINARY_ATTACHMENT_BYTES) {
-                    notices.push(t('chat.attachments.tooLarge', { name: file.name }));
-                    continue;
-                }
-                try {
-                    const dataUrl = await readAsDataUrl(file, mime);
-                    let previewUrl = dataUrl;
-                    try {
-                        previewUrl = URL.createObjectURL(file);
-                    } catch {
-                        previewUrl = dataUrl;
-                    }
-                    nextAttachments.push({
-                        id: attachmentIdForFile(file),
-                        kind: 'image',
-                        name: file.name,
-                        mime,
-                        size: file.size,
-                        dataUrl,
-                        previewUrl,
-                    });
-                    imageCount += 1;
-                    totalBinaryBytes += file.size;
-                } catch {
-                    notices.push(t('chat.attachments.readFailed', { name: file.name }));
-                }
-                continue;
-            }
-
-            if (isDocument) {
-                if (file.size > MAX_BINARY_ATTACHMENT_BYTES || totalBinaryBytes + file.size > MAX_TOTAL_BINARY_ATTACHMENT_BYTES) {
-                    notices.push(t('chat.attachments.tooLarge', { name: file.name }));
-                    continue;
-                }
-                try {
-                    const dataUrl = await readAsDataUrl(file, mime);
-                    nextAttachments.push({
-                        id: attachmentIdForFile(file),
-                        kind: 'document',
-                        name: file.name,
-                        mime,
-                        size: file.size,
-                        dataUrl,
-                    });
-                    totalBinaryBytes += file.size;
-                } catch {
-                    notices.push(t('chat.attachments.readFailed', { name: file.name }));
-                }
-                continue;
-            }
-
-            const isKnownText = mime.startsWith('text/') || TEXT_ATTACHMENT_EXTENSIONS.has(ext);
-            const remainingBytes = Math.max(0, MAX_TOTAL_TEXT_ATTACHMENT_BYTES - totalTextBytes);
-            if (remainingBytes <= 0) {
-                notices.push(t('chat.attachments.tooLarge', { name: file.name }));
-                continue;
-            }
-            if (!isKnownText && file.size > MAX_TEXT_ATTACHMENT_BYTES) {
-                notices.push(t('chat.attachments.unsupported', { name: file.name }));
-                continue;
-            }
-
-            const readBytes = Math.min(file.size, MAX_TEXT_ATTACHMENT_BYTES, remainingBytes);
-            try {
-                const text = await file.slice(0, readBytes).text();
-                if (!looksLikeText(text)) {
-                    notices.push(t('chat.attachments.unsupported', { name: file.name }));
-                    continue;
-                }
-                const truncated = readBytes < file.size;
-                nextAttachments.push({
-                    id: attachmentIdForFile(file),
-                    kind: 'text',
-                    name: file.name,
-                    mime,
-                    size: file.size,
-                    content: text,
-                    truncated,
-                });
-                totalTextBytes += readBytes;
-            } catch {
-                notices.push(t('chat.attachments.readFailed', { name: file.name }));
-            }
-        }
-
-        if (nextAttachments.length > 0) {
-            setAttachments((prev) => [...prev, ...nextAttachments]);
-        }
-        mediaFiles.forEach(({ id, file }) => startMediaUpload(id, file));
-        if (notices.length > 0) {
-            attachmentNotice.show(notices.slice(0, 2).join(' '));
-        }
-    }, [attachmentNotice, startMediaUpload, t]);
-
-    const handleFileInput = (e: React.ChangeEvent<HTMLInputElement>) => {
-        if (e.target.files) {
-            processFiles(e.target.files);
-        }
-        e.target.value = '';
-    };
-
-    const removeAttachment = (id: string) => {
-        stopMediaUpload(id);
-        setAttachments((prev) => {
-            const target = prev.find((attachment) => attachment.id === id);
-            revokeAttachmentPreviewUrl(target?.previewUrl);
-            return prev.filter((attachment) => attachment.id !== id);
-        });
-    };
-
-    const clearAttachments = () => {
-        attachmentsRef.current.forEach((attachment) => {
-            revokeAttachmentPreviewUrl(attachment.previewUrl);
-            stopMediaUpload(attachment.id);
-        });
-        setAttachments([]);
-        if (fileInputRef.current) fileInputRef.current.value = '';
-    };
-
-    const buildRequestText = (messageText: string, currentAttachments: ChatAttachment[]) => {
-        const trimmed = messageText.trim();
-        if (currentAttachments.length === 0) return messageText;
-        const attachmentLines = currentAttachments.map((attachment, index) => {
-            const kind = mediaKindOfAttachment(attachment) ?? (attachment.kind === 'image'
-                ? 'image'
-                : attachment.kind === 'document'
-                    ? 'document'
-                    : 'text');
-            return `${index + 1}. ${attachment.name} (${kind}, ${attachment.mime || 'unknown'}, ${formatBytes(attachment.size)})`;
-        });
-        return [
-            t('chat.prompts.attachmentsPreamble'),
-            attachmentLines.join('\n'),
-            "",
-            t('chat.prompts.userRequest', { text: trimmed || t('chat.prompts.attachmentFallbackRequest') }),
-        ].join('\n');
-    };
-
-    const buildAttachmentPayloads = (currentAttachments: ChatAttachment[]): ChatAttachmentPayload[] => {
-        return currentAttachments.flatMap<ChatAttachmentPayload>((attachment) => {
-            // The bytes are already on the server; the request names them.
-            const mediaKind = mediaKindOfAttachment(attachment);
-            if (mediaKind) {
-                if (!attachment.uploadId) return [];
-                return [{
-                    kind: mediaKind,
-                    name: attachment.name,
-                    mime: attachment.mime,
-                    size: attachment.size,
-                    upload_id: attachment.uploadId,
-                }];
-            }
-            if (attachment.kind === 'image' || attachment.kind === 'document') {
-                if (!attachment.dataUrl) return [];
-                return [{
-                    kind: attachment.kind,
-                    name: attachment.name,
-                    mime: attachment.mime,
-                    size: attachment.size,
-                    data: attachment.dataUrl,
-                }];
-            }
-            return [{
-                kind: 'text',
-                name: attachment.name,
-                mime: attachment.mime,
-                size: attachment.size,
-                content: attachment.content || '',
-                truncated: Boolean(attachment.truncated),
-            }];
-        });
-    };
-
-    const buildDisplayAttachments = (currentAttachments: ChatAttachment[]) => currentAttachments.map((attachment) => {
-        // A recording is filed under its upload id once the turn starts, so
-        // the bubble plays it from there.
-        if (mediaKindOfAttachment(attachment) && attachment.uploadId) {
-            return {
-                ...attachment,
-                id: attachment.uploadId,
-                previewUrl: api.chatAttachment(attachment.uploadId),
-            };
-        }
-        return {
-            ...attachment,
-            previewUrl: attachment.kind === 'image'
-                ? attachment.dataUrl || attachment.previewUrl
-                : attachment.previewUrl,
-        };
-    });
-
-    const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
-        const files = Array.from(e.clipboardData.files || []);
-        if (files.length === 0) return;
-        e.preventDefault();
-        processFiles(files);
-    };
-
-    const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
-        const files = Array.from(e.dataTransfer.files || []);
-        if (files.length === 0) return;
-        e.preventDefault();
-        setDragActive(false);
-        processFiles(files);
-    };
-
     /**
      * Stop the turn on the server. Aborting only the reading left it running
      * there, holding the conversation (the next message got 409) and writing
@@ -1048,13 +638,10 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         turns.show(null);
         jobs.reset();
 
-        clearAttachments();
+        composer.reset();
         setMessages([]);
-        setInput('');
         setLoading(false);
-        attachmentNotice.clear();
         filePreview.reset();
-        setDragActive(false);
         setContextUsage(null);
     };
 
@@ -1105,19 +692,19 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             setLoading(false);
         }
 
-        clearAttachments();
+        composer.clearAttachments();
         // An attachment that came back with the conversation has a URL but no
         // bytes; the composer needs the bytes, so they are fetched back —
         // before the truncate below, which deletes them on the server.
         const media = (message.attachments || []).filter((attachment) => mediaKindOfAttachment(attachment));
         if (media.length > 0) {
-            attachmentNotice.show(t('chat.attachments.mediaNotRestored', { name: media.map((item) => item.name).join(', ') }));
+            composer.showAttachmentNotice(t('chat.attachments.mediaNotRestored', { name: media.map((item) => item.name).join(', ') }));
         }
         const restoring = restoreAttachmentsForEditing(message.attachments || [], {
             text: fetchAttachmentText,
             dataUrl: fetchAttachmentDataUrl,
         }).then((usable) => {
-            if (usable.length > 0 && turns.isShowing(view)) setAttachments(usable);
+            if (usable.length > 0 && turns.isShowing(view)) composer.setAttachments(usable);
         });
 
         setMessages((prev) => prev.slice(0, messageIndex));
@@ -1144,14 +731,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                 });
             })());
         }
-        setInput(message.content || '');
-        window.requestAnimationFrame(() => {
-            const textarea = textareaRef.current;
-            if (!textarea) return;
-            focusComposer();
-            const end = textarea.value.length;
-            textarea.setSelectionRange(end, end);
-        });
+        composer.editText(message.content || '');
     };
 
     /** The body of `POST /ai/chat`. */
@@ -1204,8 +784,8 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             return;
         }
 
-        const currentInput = options?.content ?? input;
-        const currentAttachments = options?.attachments ?? attachments;
+        const currentInput = options?.content ?? composer.input;
+        const currentAttachments = options?.attachments ?? composer.attachments;
         const operationFollowUp = options?.operationFollowUp;
         if (!currentInput.trim() && currentAttachments.length === 0 && !operationFollowUp) return;
         if (currentAttachments.some((attachment) => attachment.uploadState === 'uploading')) {
@@ -1229,9 +809,9 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         const sessionId = view.sessionId as string;
 
         const currentImage = currentAttachments.find((attachment) => attachment.kind === 'image')?.dataUrl || null;
-        const attachmentPayloads = buildAttachmentPayloads(currentAttachments);
-        const displayAttachments = buildDisplayAttachments(currentAttachments);
-        const requestText = options?.requestText ?? buildRequestText(currentInput, currentAttachments);
+        const payloads = attachmentPayloads(currentAttachments);
+        const displayAttachments = sentAttachments(currentAttachments);
+        const requestText = options?.requestText ?? requestTextWithAttachments(currentInput, currentAttachments, t);
         const clearComposer = options?.clearComposer ?? true;
         const suppressUserBubble = options?.suppressUserBubble ?? false;
         const baseMessages = messagesRef.current;
@@ -1253,8 +833,8 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         const initialAssistantMsg: Message = { role: 'assistant', rowKey: randomUUID(), content: '', sources: [], presentedFiles: [], toolTrace: [], isStreaming: true };
 
         if (clearComposer) {
-            setInput('');
-            clearAttachments();
+            composer.clearText();
+            composer.clearAttachments();
         }
         if (suppressUserBubble) {
             setMessages((prev) => {
@@ -1287,14 +867,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                 setMessages((prev) => prev.filter((message) => message !== userMsg && message !== initialAssistantMsg));
             }
             if (clearComposer) {
-                setInput((current) => (current.trim() ? `${currentInput}\n${current}` : currentInput));
-                setAttachments((current) => attachmentsBackInComposer(currentAttachments, current));
-                // Sending stopped the polls of transcriptions still running.
-                currentAttachments.forEach((attachment) => {
-                    if (attachment.uploadId && attachment.transcriptState === 'running') {
-                        pollUploadTranscript(attachment.id, attachment.uploadId);
-                    }
-                });
+                composer.giveBack(currentInput, currentAttachments);
                 composerNotice.show(t('chat.errors.turnInProgress'));
             }
             // An operation's follow-up says nothing here: its sender waits for
@@ -1320,7 +893,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                 body: chatRequestBody({
                     text: requestText,
                     image: currentImage,
-                    attachments: attachmentPayloads,
+                    attachments: payloads,
                     sessionId,
                     operationFollowUp,
                     hidden: suppressUserBubble,
@@ -1387,18 +960,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
     return (
         <div
             className={`animate-fade ${styles.chatPage}`}
-            onDragOver={(e) => {
-                if (Array.from(e.dataTransfer.types).includes('Files')) {
-                    e.preventDefault();
-                    setDragActive(true);
-                }
-            }}
-            onDragLeave={(e) => {
-                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-                    setDragActive(false);
-                }
-            }}
-            onDrop={handleDrop}
+            {...composer.dropHandlers}
         >
             <ChatHeader
                 onMenuClick={onMenuClick}
@@ -1428,7 +990,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                 onDelete={handleDeleteConversation}
             />
             <div className={`glass ${styles.conversationPanel}`}>
-                {dragActive && (
+                {composer.dragActive && (
                     <div
                         className={styles.dropOverlay}
                     >
@@ -1456,96 +1018,20 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                     ))}
                 </ChatThreadView>
 
-                <div className={`chat-composer ${styles.composer}`}>
-                    <AnimatePresence>
-                        {(attachments.length > 0 || attachmentNotice.notice) && (
-                            <motion.div
-                                initial={{ opacity: 0, y: 8 }}
-                                animate={{ opacity: 1, y: 0 }}
-                                exit={{ opacity: 0, y: 8 }}
-                            >
-                                <ComposerAttachments
-                                    attachments={attachments}
-                                    attachmentNotice={attachmentNotice.notice}
-                                    onRemove={removeAttachment}
-                                />
-                            </motion.div>
-                        )}
-                    </AnimatePresence>
-
-                    <div className={`chat-composer-shell${agent.permissionMode === 'full' ? ' is-full' : ''}`}>
-                        <input
-                            type="file"
-                            ref={fileInputRef}
-                            onChange={handleFileInput}
-                            accept="image/*,text/*,audio/*,video/*,.png,.jpg,.jpeg,.webp,.gif,.bmp,.tif,.tiff,.heic,.heif,.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.odt,.ods,.odp,.rtf,.txt,.md,.json,.jsonl,.csv,.tsv,.yaml,.yml,.toml,.ini,.cfg,.conf,.log,.xml,.html,.css,.js,.jsx,.ts,.tsx,.py,.rs,.go,.java,.c,.cpp,.h,.hpp,.cs,.rb,.php,.sh,.sql,.diff,.patch,.tex,.svg"
-                            multiple
-                            className={styles.fileInput}
-                        />
-                        <textarea
-                            className="chat-composer-input"
-                            ref={textareaRef}
-                            value={input}
-                            onChange={(e) => { setInput(e.target.value); notifyChatActivity(); }}
-                            onKeyDown={(e) => {
-                                // The Enter that confirms a conversion is not a send (PA-282).
-                                if (e.key === 'Enter' && !e.shiftKey && !isImeComposing(e)) {
-                                    e.preventDefault();
-                                    if (!loading) handleSend();
-                                }
-                            }}
-                            onPaste={handlePaste}
-                            placeholder={attachments.some((attachment) => attachment.kind === 'image') ? t('chat.placeholderImage') : attachments.length > 0 ? t('chat.placeholderAttachment') : t('chat.placeholder')}
-                            rows={1}
-                        />
-                        <div className="chat-composer-bar">
-                            <button
-                                type="button"
-                                className="chat-composer-icon"
-                                onClick={() => fileInputRef.current?.click()}
-                                aria-label={t('chat.attach')}
-                                title={t('chat.attach')}
-                            >
-                                <Plus size={20} />
-                            </button>
-                            <button
-                                type="button"
-                                className={`chat-mode-chip${agent.permissionMode === 'full' ? ' is-full' : ''}`}
-                                onClick={togglePermissionMode}
-                                aria-pressed={agent.permissionMode === 'full'}
-                                aria-disabled={!agent.fullAccessAllowed}
-                                title={!agent.fullAccessAllowed
-                                    ? t('chat.permission.disabled')
-                                    : agent.permissionMode === 'full'
-                                        ? t('chat.permission.fullHint')
-                                        : t('chat.permission.askHint')}
-                            >
-                                {agent.permissionMode === 'full' ? <ShieldAlert size={14} /> : <ShieldCheck size={14} />}
-                                <span>{agent.permissionMode === 'full' ? t('chat.permission.full') : t('chat.permission.ask')}</span>
-                            </button>
-                            <div className="chat-composer-spacer" />
-                            <ContextGauge usage={contextUsage} />
-                            <ChatModelMenu
-                                models={agent.models}
-                                active={agent.activeModel}
-                                disabled={loading}
-                                onSelect={agent.selectModel}
-                            />
-                            <button
-                                type="button"
-                                className={`chat-send-button${loading ? ' is-stop' : ''}`}
-                                onClick={() => void handleSend()}
-                                disabled={!loading && (!input.trim() && attachments.length === 0)}
-                                aria-label={loading ? t('chat.stop') : t('chat.send')}
-                            >
-                                {loading ? <Square size={16} fill="currentColor" /> : <ArrowUp size={18} />}
-                            </button>
-                        </div>
-                    </div>
-                    {composerNotice.notice && (
-                        <div className="chat-composer-notice" role="status">{composerNotice.notice}</div>
-                    )}
-                </div>
+                <ChatComposer
+                    composer={composer}
+                    loading={loading}
+                    onSend={() => void handleSend()}
+                    permissionMode={agent.permissionMode}
+                    fullAccessAllowed={agent.fullAccessAllowed}
+                    onTogglePermission={togglePermissionMode}
+                    contextUsage={contextUsage}
+                    models={agent.models}
+                    activeModel={agent.activeModel}
+                    onSelectModel={agent.selectModel}
+                    notice={composerNotice.notice}
+                    autoFocus={autoFocus}
+                />
             </div>
             </div>
             {filePreview.target && (

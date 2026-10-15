@@ -1,4 +1,6 @@
-import type { ChatAttachment } from './chatTypes';
+import type { TFunction } from 'i18next';
+import type { ChatAttachment, ChatAttachmentPayload } from './chatTypes';
+import { api } from '../../lib/api';
 import { randomUUID } from '../../utils/randomId';
 
 /**
@@ -269,4 +271,175 @@ export const restoreAttachmentsForEditing = async (
         return dataUrl ? restoreAttachmentForEditing({ ...attachment, dataUrl }) : null;
     }));
     return restored.filter((attachment): attachment is ChatAttachment => Boolean(attachment));
+};
+
+/** A file the composer did not take: the reason's translation key under `chat.attachments`, and the file. */
+export interface AttachmentRefusal {
+    reason: 'tooLarge' | 'extraImageIgnored' | 'readFailed' | 'unsupported';
+    name: string;
+}
+
+const isDocumentFile = (mime: string, ext: string) => {
+    const lower = mime.toLowerCase();
+    return DOCUMENT_ATTACHMENT_EXTENSIONS.has(ext)
+        || lower === 'application/pdf'
+        || lower === 'application/msword'
+        || lower === 'application/rtf'
+        || lower === 'text/rtf'
+        || lower.includes('officedocument')
+        || lower.startsWith('application/vnd.oasis.opendocument')
+        || lower.startsWith('application/vnd.ms-');
+};
+
+/**
+ * Files dropped, pasted or picked, as composer attachments after the ones
+ * already there (`current`), within the count and size ceilings. A
+ * recording is not read: it comes back with the file to upload ahead of the
+ * message. What did not fit or could not be read comes back as a refusal.
+ */
+export const readAttachmentFiles = async (files: File[], current: ChatAttachment[]) => {
+    const attachments: ChatAttachment[] = [];
+    const uploads: Array<{ id: string; file: File }> = [];
+    const refusals: AttachmentRefusal[] = [];
+    let imageCount = current.filter((attachment) => attachment.kind === 'image').length;
+    let totalTextBytes = current
+        .filter((attachment) => attachment.kind === 'text')
+        .reduce((sum, attachment) => sum + attachment.size, 0);
+    let totalBinaryBytes = current
+        .filter((attachment) => attachment.kind === 'image' || attachment.kind === 'document')
+        .reduce((sum, attachment) => sum + attachment.size, 0);
+    const refuse = (reason: AttachmentRefusal['reason'], file: File) => refusals.push({ reason, name: file.name });
+
+    for (const file of files) {
+        const ext = fileExtension(file.name);
+        const mime = mimeForFile(file, ext);
+        const mediaKind = mediaKindForFile(mime, ext);
+        if (mediaKind) {
+            if (file.size > MAX_MEDIA_ATTACHMENT_BYTES) {
+                refuse('tooLarge', file);
+                continue;
+            }
+            const id = attachmentIdForFile(file);
+            attachments.push({ id, kind: mediaKind, name: file.name, mime, size: file.size, uploadState: 'uploading', uploadProgress: 0 });
+            uploads.push({ id, file });
+            continue;
+        }
+        const isImage = mime.startsWith('image/') || IMAGE_ATTACHMENT_EXTENSIONS.has(ext);
+        if (isImage || isDocumentFile(mime, ext)) {
+            if (isImage && imageCount >= MAX_IMAGE_ATTACHMENTS) {
+                refuse('extraImageIgnored', file);
+                continue;
+            }
+            if (file.size > MAX_BINARY_ATTACHMENT_BYTES || totalBinaryBytes + file.size > MAX_TOTAL_BINARY_ATTACHMENT_BYTES) {
+                refuse('tooLarge', file);
+                continue;
+            }
+            try {
+                const dataUrl = await readAsDataUrl(file, mime);
+                const base = { id: attachmentIdForFile(file), name: file.name, mime, size: file.size, dataUrl };
+                if (isImage) {
+                    let previewUrl = dataUrl;
+                    try {
+                        previewUrl = URL.createObjectURL(file);
+                    } catch {
+                        previewUrl = dataUrl;
+                    }
+                    attachments.push({ ...base, kind: 'image', previewUrl });
+                    imageCount += 1;
+                } else {
+                    attachments.push({ ...base, kind: 'document' });
+                }
+                totalBinaryBytes += file.size;
+            } catch {
+                refuse('readFailed', file);
+            }
+            continue;
+        }
+
+        const isKnownText = mime.startsWith('text/') || TEXT_ATTACHMENT_EXTENSIONS.has(ext);
+        const remainingBytes = Math.max(0, MAX_TOTAL_TEXT_ATTACHMENT_BYTES - totalTextBytes);
+        if (remainingBytes <= 0) {
+            refuse('tooLarge', file);
+            continue;
+        }
+        if (!isKnownText && file.size > MAX_TEXT_ATTACHMENT_BYTES) {
+            refuse('unsupported', file);
+            continue;
+        }
+        const readBytes = Math.min(file.size, MAX_TEXT_ATTACHMENT_BYTES, remainingBytes);
+        try {
+            const text = await file.slice(0, readBytes).text();
+            if (!looksLikeText(text)) {
+                refuse('unsupported', file);
+                continue;
+            }
+            attachments.push({
+                id: attachmentIdForFile(file),
+                kind: 'text',
+                name: file.name,
+                mime,
+                size: file.size,
+                content: text,
+                truncated: readBytes < file.size,
+            });
+            totalTextBytes += readBytes;
+        } catch {
+            refuse('readFailed', file);
+        }
+    }
+    return { attachments, uploads, refusals };
+};
+
+/** The attachments as `POST /ai/chat` carries them; a recording is named by its upload, which has the bytes. */
+export const attachmentPayloads = (attachments: ChatAttachment[]): ChatAttachmentPayload[] => (
+    attachments.flatMap<ChatAttachmentPayload>((attachment) => {
+        const mediaKind = mediaKindOfAttachment(attachment);
+        if (mediaKind) {
+            if (!attachment.uploadId) return [];
+            return [{ kind: mediaKind, name: attachment.name, mime: attachment.mime, size: attachment.size, upload_id: attachment.uploadId }];
+        }
+        if (attachment.kind === 'image' || attachment.kind === 'document') {
+            if (!attachment.dataUrl) return [];
+            return [{ kind: attachment.kind, name: attachment.name, mime: attachment.mime, size: attachment.size, data: attachment.dataUrl }];
+        }
+        return [{
+            kind: 'text',
+            name: attachment.name,
+            mime: attachment.mime,
+            size: attachment.size,
+            content: attachment.content || '',
+            truncated: Boolean(attachment.truncated),
+        }];
+    })
+);
+
+/**
+ * The attachments as the sent message's bubble shows them. A recording is
+ * filed under its upload id once the turn starts, so the bubble plays it
+ * from there; a picture shows its bytes.
+ */
+export const sentAttachments = (attachments: ChatAttachment[]): ChatAttachment[] => attachments.map((attachment) => {
+    if (mediaKindOfAttachment(attachment) && attachment.uploadId) {
+        return { ...attachment, id: attachment.uploadId, previewUrl: api.chatAttachment(attachment.uploadId) };
+    }
+    return {
+        ...attachment,
+        previewUrl: attachment.kind === 'image' ? attachment.dataUrl || attachment.previewUrl : attachment.previewUrl,
+    };
+});
+
+/** The message the model reads: the list of attachments, then the user's words (or a stand-in when there are none). */
+export const requestTextWithAttachments = (messageText: string, attachments: ChatAttachment[], t: TFunction): string => {
+    if (attachments.length === 0) return messageText;
+    const trimmed = messageText.trim();
+    const lines = attachments.map((attachment, index) => {
+        const kind = mediaKindOfAttachment(attachment) ?? attachment.kind;
+        return `${index + 1}. ${attachment.name} (${kind}, ${attachment.mime || 'unknown'}, ${formatBytes(attachment.size)})`;
+    });
+    return [
+        t('chat.prompts.attachmentsPreamble'),
+        lines.join('\n'),
+        '',
+        t('chat.prompts.userRequest', { text: trimmed || t('chat.prompts.attachmentFallbackRequest') }),
+    ].join('\n');
 };
