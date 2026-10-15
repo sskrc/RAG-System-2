@@ -1,0 +1,133 @@
+import { describe, expect, it } from 'vitest';
+import type { Message } from '../chatTypes';
+import {
+    appendChildTrace,
+    appendThinkingChunk,
+    applyMetadata,
+    downloadStageLabel,
+    markStopped,
+    numberTurnRows,
+    traceItemFromEvent,
+    upsertSubagent,
+    withEventFilesAndSources,
+    withStatus,
+    withToolProgress,
+} from '../chatStreamEvents';
+
+const answering = (over: Partial<Message> = {}): Message => ({ role: 'assistant', content: '', toolTrace: [], isStreaming: true, ...over });
+
+describe('traceItemFromEvent', () => {
+    it('keeps the typed fields and drops the wrong types', () => {
+        const trace = traceItemFromEvent({ type: 'tool_result', tool: 'search', call_id: 'c1', step: 2, duration_ms: '5', label: 7 });
+        expect(trace).toMatchObject({ type: 'tool_result', tool: 'search', call_id: 'c1', step: 2 });
+        expect(trace.duration_ms).toBeUndefined();
+        expect(trace.label).toBeUndefined();
+    });
+
+    it('marks a card pending while an operation waits, executed once it ran', () => {
+        expect(traceItemFromEvent({ type: 'tool_result', pending_operation: { operation_id: 'o' } }).operation_status).toBe('pending');
+        expect(traceItemFromEvent({ type: 'tool_result', operation_result: { ok: true } }).operation_status).toBe('executed');
+        expect(traceItemFromEvent({ type: 'tool_result' }).operation_status).toBeUndefined();
+    });
+
+    it("reads web images under either engine's names and drops empty ones", () => {
+        const trace = traceItemFromEvent({ type: 'tool_result', images: [
+            { img_src: 'https://i/a.jpg', thumbnail: 'https://i/a_t.jpg', label: 'A', url: 'https://p/a' },
+            { title: 'none' },
+            'junk',
+        ] });
+        expect(trace.images).toEqual([{ title: 'A', image_url: 'https://i/a.jpg', thumbnail_url: 'https://i/a_t.jpg', page_url: 'https://p/a', engine: undefined, category: undefined }]);
+    });
+
+    it('keeps figures that name their stored file', () => {
+        const trace = traceItemFromEvent({ type: 'tool_result', figures: [{ id: 'f1', name: 'a.png' }, { name: 'no id' }, null] });
+        expect(trace.figures?.map((figure) => figure.id)).toEqual(['f1']);
+    });
+});
+
+describe('sub-agents', () => {
+    it('creates the card on start and settles it on done', () => {
+        const started = upsertSubagent(answering(), { type: 'subagent_start', agent_id: 'a1', description: 'look', agent: 'explore' });
+        expect(started.toolTrace?.[0].subagent?.status).toBe('running');
+        const done = upsertSubagent(started, { type: 'subagent_done', agent_id: 'a1', report: 'found', steps: 3 });
+        expect(done.toolTrace).toHaveLength(1);
+        expect(done.toolTrace?.[0].subagent).toMatchObject({ status: 'done', report: 'found', steps: 3, description: 'look' });
+        expect(upsertSubagent(started, { type: 'subagent_done', agent_id: 'a1', error: 'x' }).toolTrace?.[0].subagent?.status).toBe('error');
+    });
+
+    it('files a tool event under its card, making the card when the start has not come', () => {
+        const child = traceItemFromEvent({ type: 'tool_start', tool: 'read', agent_id: 'a2' });
+        const message = appendChildTrace(answering(), 'a2', 'reader', child);
+        expect(message.toolTrace?.[0]).toMatchObject({ type: 'subagent', agent_id: 'a2', label: 'reader' });
+        expect(message.toolTrace?.[0].children).toEqual([child]);
+    });
+});
+
+describe('thinking', () => {
+    it("grows the step's card and starts a new one for the next step", () => {
+        let message = appendThinkingChunk(answering(), 'ab', 1, '考え中');
+        message = appendThinkingChunk(message, 'cd', 1, '考え中');
+        message = appendThinkingChunk(message, 'ef', 2, '考え中');
+        expect(message.toolTrace?.map((trace) => trace.content)).toEqual(['abcd', 'ef']);
+        expect((message.rawDetails as Record<string, unknown>).thinking).toBe('abcdef');
+    });
+});
+
+describe('the closing metadata', () => {
+    it('merges sources and files and keeps the raw details', () => {
+        const message = applyMetadata(answering({ sources: [] }), {
+            type: 'metadata',
+            sources: [{ path: '/a.txt' }],
+            presented_files: [{ uuid: 'u', filename: 'a.txt' }],
+            context: 'ctx',
+            mode: 'agent',
+        });
+        expect(message.context).toBe('ctx');
+        expect(message.presentedFiles?.[0].uuid).toBe('u');
+        expect(message.rawDetails).toMatchObject({ context: 'ctx', mode: 'agent' });
+    });
+});
+
+describe('progress lines', () => {
+    it('puts the latest line on the running card of that call', () => {
+        const message = answering({ toolTrace: [{ type: 'tool_start', tool: 'transcribe', call_id: 'c' }, { type: 'tool_start', tool: 'x', call_id: 'd' }] });
+        expect(withToolProgress(message, 'c', '30%').toolTrace?.map((trace) => trace.progress)).toEqual(['30%', undefined]);
+    });
+
+    it("says what the turn waits on, with a download's bytes", () => {
+        expect(withStatus(answering(), { stage: 'model_downloading', completed: 5, total: 10 })).toMatchObject({ statusStage: 'model_downloading', statusProgress: { completed: 5, total: 10 } });
+        expect(withStatus(answering(), { stage: 'queue_wait', total: 0 }).statusProgress).toBeUndefined();
+        expect(downloadStageLabel({ completed: 5, total: 10 }, 'DL', (n) => `${n}B`)).toBe('DL 50% (5B / 10B)');
+        expect(downloadStageLabel(undefined, 'DL', String)).toBe('DL');
+    });
+
+    it('adds the files a download made without a click', () => {
+        const message = withEventFilesAndSources(answering(), {
+            type: 'tool_result',
+            auto_approved: 'always',
+            uploaded: [{ uuid: 'u1', path: '/got.pdf' }],
+        });
+        expect(message.presentedFiles?.map((file) => file.uuid)).toEqual(['u1']);
+    });
+});
+
+describe('numberTurnRows', () => {
+    it('numbers the newest unnumbered answer and its question', () => {
+        const rows: Message[] = [
+            { role: 'user', content: 'old', seq: 1 },
+            { role: 'assistant', content: 'old', seq: 2 },
+            { role: 'user', content: 'q' },
+            { role: 'assistant', content: 'a' },
+        ];
+        expect(numberTurnRows(rows, 3, 4).map((row) => row.seq)).toEqual([1, 2, 3, 4]);
+    });
+});
+
+describe('markStopped', () => {
+    it('keeps what streamed, or says it stopped when nothing did', () => {
+        expect(markStopped(answering({ content: 'half' }), '停止').content).toBe('half');
+        expect(markStopped(answering(), '停止')).toMatchObject({ content: '停止', isStreaming: false, rawDetails: { stopped: true } });
+        // A turn that did work but wrote no answer: the trace says it.
+        expect(markStopped(answering({ toolTrace: [{ type: 'tool_start', tool: 'x' }] }), '停止').content).toBe('');
+    });
+});

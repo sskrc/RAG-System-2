@@ -28,7 +28,6 @@ import type {
     Message,
     PermissionMode,
     PresentedFileItem,
-    SearchImageItem,
     ToolTraceItem,
 } from './chatTypes';
 import {
@@ -93,6 +92,19 @@ import {
 } from './chatMessages';
 import type { StreamedAnswer } from './chatMessages';
 import { createTurnController } from './turnController';
+import {
+    appendChildTrace,
+    appendThinkingChunk,
+    applyMetadata,
+    downloadStageLabel,
+    markStopped,
+    numberTurnRows,
+    traceItemFromEvent,
+    upsertSubagent,
+    withEventFilesAndSources,
+    withStatus,
+    withToolProgress,
+} from './chatStreamEvents';
 import { conversionJobIdsIn, useConversionJobRows } from './useConversionJobRows';
 import type { ChatTurn, ViewStamp } from './turnController';
 import { dropRowScopedKeys, type OperationFollowUp } from './operationFollowUp';
@@ -713,106 +725,6 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         }));
     };
 
-    const appendThinkingTraceChunk = (chunk: string, step?: number) => {
-        updateLastAssistantMessage((message) => {
-            const toolTrace = [...(message.toolTrace || [])];
-            const lastIndex = toolTrace.length - 1;
-            const lastTrace = lastIndex >= 0 ? toolTrace[lastIndex] : undefined;
-            if (lastTrace?.type === 'thinking' && lastTrace.step === step) {
-                toolTrace[lastIndex] = {
-                    ...lastTrace,
-                    content: `${lastTrace.content || ''}${chunk}`,
-                };
-            } else {
-                toolTrace.push({
-                    type: 'thinking',
-                    tool: 'thinking',
-                    label: t('chat.thinking'),
-                    step,
-                    content: chunk,
-                });
-            }
-            return {
-                ...message,
-                toolTrace,
-                rawDetails: {
-                    ...(message.rawDetails || {}),
-                    thinking: `${String((message.rawDetails as Record<string, unknown> | undefined)?.thinking || '')}${chunk}`,
-                },
-            };
-        });
-    };
-
-    // A `task` sub-agent's own card, created on `subagent_start` (or on its
-    // first tool event, if that arrives first) and settled on `subagent_done`.
-    const upsertSubagentTrace = (payload: Record<string, unknown>) => {
-        const agentId = String(payload.agent_id || '');
-        if (!agentId) return;
-        updateLastAssistantMessage((message) => {
-            const toolTrace = [...(message.toolTrace || [])];
-            const index = toolTrace.findIndex((trace) => trace.type === 'subagent' && trace.agent_id === agentId);
-            const existing = index >= 0 ? toolTrace[index] : undefined;
-            const done = payload.type === 'subagent_done';
-            const next: ToolTraceItem = {
-                type: 'subagent',
-                tool: 'task',
-                agent_id: agentId,
-                label: String(payload.description || existing?.label || 'task'),
-                step: typeof payload.step === 'number' ? payload.step : existing?.step,
-                call_id: typeof payload.call_id === 'string' ? payload.call_id : existing?.call_id,
-                children: existing?.children || [],
-                duration_ms: typeof payload.duration_ms === 'number' ? payload.duration_ms : existing?.duration_ms,
-                subagent: {
-                    description: String(payload.description || existing?.subagent?.description || ''),
-                    agent: String(payload.agent || existing?.subagent?.agent || 'explore'),
-                    model_id: String(payload.model_id || existing?.subagent?.model_id || ''),
-                    model_label: String(payload.model_label || existing?.subagent?.model_label || ''),
-                    status: done ? (payload.error ? 'error' : 'done') : 'running',
-                    report: typeof payload.report === 'string' ? payload.report : existing?.subagent?.report,
-                    steps: typeof payload.steps === 'number' ? payload.steps : existing?.subagent?.steps,
-                    tool_calls: typeof payload.tool_calls === 'number' ? payload.tool_calls : existing?.subagent?.tool_calls,
-                    error: typeof payload.error === 'string' ? payload.error : existing?.subagent?.error,
-                    pending: payload.pending === true || existing?.subagent?.pending === true,
-                },
-            };
-            if (index >= 0) {
-                toolTrace[index] = next;
-            } else {
-                toolTrace.push(next);
-            }
-            return { ...message, toolTrace };
-        });
-    };
-
-    const appendChildTrace = (agentId: string, agentLabel: string, child: ToolTraceItem) => {
-        updateLastAssistantMessage((message) => {
-            const toolTrace = [...(message.toolTrace || [])];
-            let index = toolTrace.findIndex((trace) => trace.type === 'subagent' && trace.agent_id === agentId);
-            if (index < 0) {
-                toolTrace.push({
-                    type: 'subagent',
-                    tool: 'task',
-                    agent_id: agentId,
-                    label: agentLabel || 'task',
-                    children: [],
-                    subagent: { description: agentLabel, agent: 'explore', model_id: '', model_label: '', status: 'running' },
-                });
-                index = toolTrace.length - 1;
-            }
-            const parent = toolTrace[index];
-            toolTrace[index] = { ...parent, children: [...(parent.children || []), child] };
-            return { ...message, toolTrace };
-        });
-    };
-
-    /** "Downloading the model... 42% (1.1 GB / 2.6 GB)"; bytes are per blob, as `ollama pull` shows them. */
-    const formatDownloadStage = (progress: Message['statusProgress']) => {
-        const label = t('chat.stageModelDownloading');
-        if (!progress) return label;
-        const percent = Math.min(100, Math.floor((progress.completed / progress.total) * 100));
-        return `${label} ${percent}% (${formatSize(progress.completed)} / ${formatSize(progress.total)})`;
-    };
-
     const applyStreamPayload = (parsed: any, answerRef: { current: StreamedAnswer }) => {
         if (!parsed || typeof parsed !== 'object') return;
 
@@ -823,7 +735,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         }
 
         if (parsed.type === 'subagent_start' || parsed.type === 'subagent_done') {
-            upsertSubagentTrace(parsed);
+            updateLastAssistantMessage((message) => upsertSubagent(message, parsed));
             return;
         }
 
@@ -833,20 +745,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             // the conversation (ai-chat-session-storage-2026-09-23.md).
             const userSeq = typeof parsed.user_seq === 'number' ? parsed.user_seq : undefined;
             const assistantSeq = typeof parsed.assistant_seq === 'number' ? parsed.assistant_seq : undefined;
-            setMessages((prev) => {
-                const next = [...prev];
-                for (let index = next.length - 1; index >= 0; index -= 1) {
-                    if (next[index].role === 'assistant' && next[index].seq === undefined) {
-                        next[index] = { ...next[index], seq: assistantSeq };
-                        continue;
-                    }
-                    if (next[index].role === 'user' && next[index].seq === undefined) {
-                        next[index] = { ...next[index], seq: userSeq };
-                        break;
-                    }
-                }
-                return next;
-            });
+            setMessages((prev) => numberTurnRows(prev, userSeq, assistantSeq));
             if (typeof parsed.session_id === 'string' && typeof parsed.title === 'string') {
                 sessions.noteTitle(parsed.session_id, parsed.title);
             }
@@ -862,15 +761,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         }
 
         if (parsed.type === 'status') {
-            const stage = typeof parsed.stage === 'string' ? parsed.stage : '';
-            const total = typeof parsed.total === 'number' && parsed.total > 0 ? parsed.total : null;
-            const completed = typeof parsed.completed === 'number' ? parsed.completed : 0;
-            updateLastAssistantMessage((message) => ({
-                ...message,
-                statusStage: stage,
-                statusDetail: typeof parsed.detail === 'string' ? parsed.detail : undefined,
-                statusProgress: total === null ? undefined : { completed, total },
-            }));
+            updateLastAssistantMessage((message) => withStatus(message, parsed));
             return;
         }
 
@@ -880,36 +771,14 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             const callId = typeof parsed.call_id === 'string' ? parsed.call_id : '';
             const line = typeof parsed.message === 'string' ? parsed.message : '';
             if (!callId) return;
-            updateLastAssistantMessage((message) => ({
-                ...message,
-                toolTrace: (message.toolTrace || []).map((trace) => (
-                    trace.type === 'tool_start' && trace.call_id === callId ? { ...trace, progress: line } : trace
-                )),
-            }));
+            updateLastAssistantMessage((message) => withToolProgress(message, callId, line));
             return;
         }
 
         if (parsed.type === 'metadata') {
             const finalUsage = contextUsageFromPayload(parsed.context_usage);
             if (finalUsage) setContextUsage(finalUsage);
-            const incomingPresentedFiles = Array.isArray(parsed.presented_files) ? parsed.presented_files : [];
-            updateLastAssistantMessage((message) => ({
-                ...message,
-                sources: mergeSources(message.sources, parsed.sources || []),
-                presentedFiles: mergePresentedFiles(message.presentedFiles, incomingPresentedFiles),
-                context: typeof parsed.context === 'string' ? parsed.context : message.context,
-                rawDetails: {
-                    ...(message.rawDetails || {}),
-                    raw_outputs: parsed.raw_outputs ?? (message.rawDetails as Record<string, unknown> | undefined)?.raw_outputs,
-                    tool_plan: parsed.tool_plan ?? (message.rawDetails as Record<string, unknown> | undefined)?.tool_plan,
-                    query_profile: parsed.query_profile ?? (message.rawDetails as Record<string, unknown> | undefined)?.query_profile,
-                    tool_trace: parsed.tool_trace ?? (message.rawDetails as Record<string, unknown> | undefined)?.tool_trace,
-                    context: typeof parsed.context === 'string' ? parsed.context : message.context,
-                    sources: parsed.sources || message.sources || [],
-                    presented_files: incomingPresentedFiles.length > 0 ? incomingPresentedFiles : message.presentedFiles || [],
-                    mode: parsed.mode ?? (message.rawDetails as Record<string, unknown> | undefined)?.mode,
-                },
-            }));
+            updateLastAssistantMessage((message) => applyMetadata(message, parsed));
             return;
         }
 
@@ -943,101 +812,15 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         }
 
         if (parsed.type === 'tool_start' || parsed.type === 'tool_result' || parsed.type === 'tool_error') {
-            const traceItem: ToolTraceItem = {
-                type: parsed.type,
-                tool: String(parsed.tool || 'tool'),
-                call_id: parsed.call_id,
-                step: typeof parsed.step === 'number' ? parsed.step : undefined,
-                agent_id: typeof parsed.agent_id === 'string' && parsed.agent_id ? parsed.agent_id : undefined,
-                auto_approved: typeof parsed.auto_approved === 'string' && parsed.auto_approved ? parsed.auto_approved : undefined,
-                label: parsed.label,
-                detail: parsed.detail,
-                content: parsed.content,
-                summary: parsed.summary,
-                error: parsed.error,
-                duration_ms: typeof parsed.duration_ms === 'number' ? parsed.duration_ms : undefined,
-                source_count: typeof parsed.source_count === 'number' ? parsed.source_count : undefined,
-                file_count: typeof parsed.file_count === 'number' ? parsed.file_count : undefined,
-                unit_count: typeof parsed.unit_count === 'number' ? parsed.unit_count : undefined,
-                mode: parsed.mode,
-                job_id: parsed.job_id,
-                source_uuid: parsed.source_uuid,
-                source_path: parsed.source_path,
-                source_label: parsed.source_label,
-                model_id: parsed.model_id,
-                scale: typeof parsed.scale === 'number' ? parsed.scale : undefined,
-                output_filename: parsed.output_filename,
-                target_format: parsed.target_format,
-                save_to_storage: typeof parsed.save_to_storage === 'boolean' ? parsed.save_to_storage : undefined,
-                status_url: parsed.status_url,
-                download_url: parsed.download_url,
-                download_ready: typeof parsed.download_ready === 'boolean' ? parsed.download_ready : undefined,
-                jobs: Array.isArray(parsed.jobs) ? parsed.jobs : undefined,
-                uploaded: Array.isArray(parsed.uploaded) ? parsed.uploaded : undefined,
-                uploaded_count: typeof parsed.uploaded_count === 'number' ? parsed.uploaded_count : undefined,
-                pending_operation: parsed.pending_operation && typeof parsed.pending_operation === 'object' ? parsed.pending_operation : undefined,
-                operation_result: parsed.operation_result && typeof parsed.operation_result === 'object' ? parsed.operation_result : undefined,
-                operation_status: parsed.pending_operation ? 'pending' : (parsed.operation_result ? 'executed' : undefined),
-                code: typeof parsed.code === 'string' ? parsed.code : undefined,
-                figures: Array.isArray(parsed.figures)
-                    ? parsed.figures.filter(
-                        (figure: any) => figure && typeof figure === 'object' && typeof figure.id === 'string',
-                    )
-                    : undefined,
-                images: Array.isArray(parsed.images)
-                    ? parsed.images
-                        .map((image: any): SearchImageItem | null => {
-                            if (!image || typeof image !== 'object') return null;
-                            const typed = image as Record<string, any>;
-                            const imageUrl = typeof typed.image_url === 'string'
-                                ? typed.image_url
-                                : typeof typed.img_src === 'string'
-                                    ? typed.img_src
-                                    : '';
-                            const thumbnailUrl = typeof typed.thumbnail_url === 'string'
-                                ? typed.thumbnail_url
-                                : typeof typed.thumbnail === 'string'
-                                    ? typed.thumbnail
-                                    : imageUrl;
-                            if (!imageUrl && !thumbnailUrl) return null;
-                            return {
-                                title: typeof typed.title === 'string'
-                                    ? typed.title
-                                    : typeof typed.label === 'string'
-                                        ? typed.label
-                                        : undefined,
-                                image_url: imageUrl || thumbnailUrl,
-                                thumbnail_url: thumbnailUrl || imageUrl,
-                                page_url: typeof typed.page_url === 'string'
-                                    ? typed.page_url
-                                    : typeof typed.url === 'string'
-                                        ? typed.url
-                                        : undefined,
-                                engine: typeof typed.engine === 'string' ? typed.engine : undefined,
-                                category: typeof typed.category === 'string' ? typed.category : undefined,
-                            } as SearchImageItem;
-                        })
-                        .filter((image: SearchImageItem | null): image is SearchImageItem => Boolean(image))
-                    : undefined,
-            };
+            const traceItem = traceItemFromEvent(parsed);
             if (traceItem.agent_id) {
-                appendChildTrace(traceItem.agent_id, String(parsed.agent_label || ''), traceItem);
+                const agentId = traceItem.agent_id;
+                updateLastAssistantMessage((message) => appendChildTrace(message, agentId, String(parsed.agent_label || ''), traceItem));
             } else {
                 appendToolTrace(traceItem);
             }
             if (parsed.type === 'tool_result' && parsed.tool === 'ffmpeg_convert' && Array.isArray(parsed.jobs)) {
                 registerFfmpegJobs(parsed.jobs);
-            }
-            // A download that ran without a click reports its files on the
-            // event; the click path builds the same cards in executePendingOperation.
-            if (parsed.type === 'tool_result' && parsed.auto_approved && Array.isArray(parsed.uploaded)) {
-                const uploadedFiles = presentedFilesFromUploaded(parsed.uploaded);
-                if (uploadedFiles.length > 0) {
-                    updateLastAssistantMessage((message) => ({
-                        ...message,
-                        presentedFiles: mergePresentedFiles(message.presentedFiles, uploadedFiles),
-                    }));
-                }
             }
             if (parsed.type === 'tool_result' && parsed.tool === 'image_upscale' && parsed.job_id) {
                 const imageUpscaleJobId = String(parsed.job_id || '').trim();
@@ -1067,25 +850,16 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                     });
                 }
             }
-            if (Array.isArray(parsed.presented_files) && parsed.presented_files.length > 0) {
-                updateLastAssistantMessage((message) => ({
-                    ...message,
-                    presentedFiles: mergePresentedFiles(message.presentedFiles, parsed.presented_files),
-                }));
-            }
-            if (Array.isArray(parsed.sources) && parsed.sources.length > 0) {
-                updateLastAssistantMessage((message) => ({
-                    ...message,
-                    sources: mergeSources(message.sources, parsed.sources || []),
-                }));
-            }
+            updateLastAssistantMessage((message) => withEventFilesAndSources(message, parsed));
             return;
         }
 
         if (parsed.type === 'thinking') {
             const chunk = String(parsed.content || '');
             if (!chunk) return;
-            appendThinkingTraceChunk(chunk, typeof parsed.step === 'number' ? parsed.step : undefined);
+            const step = typeof parsed.step === 'number' ? parsed.step : undefined;
+            const label = t('chat.thinking');
+            updateLastAssistantMessage((message) => appendThinkingChunk(message, chunk, step, label));
             return;
         }
 
@@ -1594,15 +1368,8 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         void stopServerTurn(running.sessionId);
         turns.leave();
         setLoading(false);
-        updateLastAssistantMessage((message) => ({
-            ...message,
-            content: message.content || (messageHasTimelineActivity(message) ? '' : t('chat.stopped')),
-            isStreaming: false,
-            rawDetails: {
-                ...(message.rawDetails || {}),
-                stopped: true,
-            },
-        }));
+        const stoppedText = t('chat.stopped');
+        updateLastAssistantMessage((message) => markStopped(message, stoppedText));
     };
 
     /** Everything this mount holds about the conversation it is leaving. */
@@ -1932,15 +1699,8 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             // going out read as a failed connection, and the edit wrote that
             // over the previous answer (PA-284).
             if (isAbortLike(err)) {
-                updateLastAssistantMessage((message) => ({
-                    ...message,
-                    content: message.content || (messageHasTimelineActivity(message) ? '' : t('chat.stopped')),
-                    isStreaming: false,
-                    rawDetails: {
-                        ...(message.rawDetails || {}),
-                        stopped: true,
-                    },
-                }));
+                const stoppedText = t('chat.stopped');
+                updateLastAssistantMessage((message) => markStopped(message, stoppedText));
                 return;
             }
             console.error('Chat error:', err);
@@ -2429,7 +2189,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                                 : msg.statusStage === 'queue_wait'
                                                 ? t('chat.stageQueueWait')
                                                 : msg.statusStage === 'model_downloading'
-                                                    ? formatDownloadStage(msg.statusProgress)
+                                                    ? downloadStageLabel(msg.statusProgress, t('chat.stageModelDownloading'), formatSize)
                                                     : msg.statusStage === 'model_loading'
                                                         ? t('chat.stageModelLoading')
                                                         : t('chat.thinking')}
