@@ -10,7 +10,6 @@ import { useConfig } from '../../contexts/ConfigContext';
 import GrowiMarkdownPreview from '../Markdown/GrowiMarkdownPreview';
 import { isChatImageSrc } from './chatImagePolicy';
 import FullPreviewOverlay from '../FileExplorer/FullPreviewOverlay';
-import type { Inode } from '../../types';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import { isImeComposing } from '../../utils/ime';
 import { formatSize } from '../../utils/fileUtils';
@@ -25,7 +24,6 @@ import type {
     ContextUsage,
     Message,
     PermissionMode,
-    PresentedFileItem,
     ToolTraceItem,
 } from './chatTypes';
 import {
@@ -84,8 +82,6 @@ import {
     messageHasTimelineActivity,
     messageHasTimelineThinking,
     presentedFilesFromUploaded,
-    previewablePresentedFiles,
-    resolvePresentedFileInode,
     takeBackDraft,
     todoItemsFromPayload,
     updateOperationCard,
@@ -107,6 +103,7 @@ import {
 } from './chatStreamEvents';
 import { conversionJobIdsIn, useConversionJobRows } from './useConversionJobRows';
 import { useChatJobs } from './useChatJobs';
+import { useChatFilePreview } from './useChatFilePreview';
 import type { ChatTurn, ViewStamp } from './turnController';
 import { dropRowScopedKeys, type OperationFollowUp } from './operationFollowUp';
 import styles from './AIChat.module.css';
@@ -144,17 +141,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
     const [sessionsDrawerOpen, setSessionsDrawerOpen] = useState(false);
     const [input, setInput] = useState('');
     const [loading, setLoading] = useState(false);
-    // `siblings` are the openable cards of the same message, so the overlay can
-    // page through them with prev/next like the explorer does.
-    const [previewTarget, setPreviewTarget] = useState<{
-        uuid: string;
-        filename: string;
-        inode?: Inode;
-        siblings: PresentedFileItem[];
-        index: number;
-        /** Open a video at this moment (a `video_frames` still was clicked). */
-        videoStartMs?: number;
-    } | null>(null);
+    const filePreview = useChatFilePreview(onNavigate);
     const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
     // Recordings on their way to `/ai/chat/uploads`, and the polls that watch
     // the transcription each upload started, by composer attachment id.
@@ -270,8 +257,6 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
     // panel — has its own; anything that awaits checks its stamp before it
     // draws (PA-195).
     const [turns] = useState(createTurnController);
-    const previewRequestSeqRef = useRef(0);
-    const previewHistoryActiveRef = useRef(false);
     const stoppedTextRef = useRef(t('chat.stopped'));
     const stickToBottomRef = useRef(true);
 
@@ -1207,7 +1192,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         setInput('');
         setLoading(false);
         setAttachmentNotice(null);
-        setPreviewTarget(null);
+        filePreview.reset();
         setExpandedDetails(new Set());
         setExpandedThinking(new Set());
         setExpandedTraceThinking(new Set());
@@ -1545,88 +1530,6 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         sessions.sessions.find((session) => session.id === sessions.activeId)?.title?.trim()
         || t('chat.sessions.untitled');
 
-    const openPresentedFilePreview = (file: PresentedFileItem, items: PresentedFileItem[] = [file]) => {
-        const uuid = file.uuid?.trim();
-        if (!uuid || file.is_dir) return;
-        const filename = file.filename || file.path || 'File';
-        const siblings = previewablePresentedFiles(items);
-        const index = Math.max(0, siblings.indexOf(file));
-        const requestSeq = ++previewRequestSeqRef.current;
-        void (async () => {
-            // Resolve the full inode so the overlay takes the same path as the
-            // regular explorer preview (storage_mode, size, mime, preview URLs).
-            const inode = await resolvePresentedFileInode(uuid);
-            if (previewRequestSeqRef.current !== requestSeq) return;
-            setPreviewTarget({ uuid, filename, inode, siblings, index });
-        })();
-    };
-
-    // A `video_frames` still opens its video at the moment it was taken.
-    const openVideoAt = (uuid: string, seconds: number) => {
-        const requestSeq = ++previewRequestSeqRef.current;
-        void (async () => {
-            const inode = await resolvePresentedFileInode(uuid);
-            if (previewRequestSeqRef.current !== requestSeq) return;
-            setPreviewTarget({
-                uuid,
-                filename: inode?.name || 'Video',
-                inode,
-                siblings: [],
-                index: 0,
-                videoStartMs: Math.max(0, Math.round(seconds * 1000)),
-            });
-        })();
-    };
-
-    // Paging keeps the overlay mounted (previewOpen stays true), so the history
-    // entry pushed on open is reused and Back still closes the preview.
-    const movePreview = (delta: number) => {
-        if (!previewTarget) return;
-        const next = previewTarget.siblings[previewTarget.index + delta];
-        if (next) openPresentedFilePreview(next, previewTarget.siblings);
-    };
-    const hasPreviewPrev = Boolean(previewTarget && previewTarget.index > 0);
-    const hasPreviewNext = Boolean(previewTarget && previewTarget.index < previewTarget.siblings.length - 1);
-
-    const closePreview = useCallback(() => {
-        if (previewHistoryActiveRef.current) {
-            // Consume the history entry we pushed; the popstate handler closes the preview.
-            window.history.back();
-        } else {
-            setPreviewTarget(null);
-        }
-    }, []);
-
-    const previewOpen = Boolean(previewTarget);
-    useEffect(() => {
-        if (!previewOpen) return;
-        window.history.pushState({ ...(window.history.state ?? {}), aiChatPreview: true }, '', window.location.href);
-        previewHistoryActiveRef.current = true;
-        const handlePopState = () => {
-            previewHistoryActiveRef.current = false;
-            setPreviewTarget(null);
-        };
-        window.addEventListener('popstate', handlePopState);
-        return () => {
-            window.removeEventListener('popstate', handlePopState);
-            if (previewHistoryActiveRef.current) {
-                // Preview closed without a popstate (cleared programmatically or
-                // component unmounted): drop the stray history entry.
-                previewHistoryActiveRef.current = false;
-                window.history.back();
-            }
-        };
-    }, [previewOpen]);
-
-    const openPresentedFileInExplorer = (file: PresentedFileItem) => {
-        if (!file.uuid?.trim()) return;
-        const url = new URL(window.location.href);
-        url.searchParams.set(file.is_dir ? 'dir' : 'file', file.uuid);
-        url.searchParams.delete(file.is_dir ? 'file' : 'dir');
-        window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
-        onNavigate?.('explorer');
-    };
-
     const toggleDetails = (index: number) => {
         setExpandedDetails((prev) => {
             const next = new Set(prev);
@@ -1913,15 +1816,15 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                             onExecuteOperation={executePendingOperation}
                                             onRejectOperation={rejectPendingOperation}
                                             onAllowKindAlways={allowKindAlways}
-                                            onOpenVideoAt={openVideoAt}
+                                            onOpenVideoAt={filePreview.openVideoAt}
                                         />
                                     )}
                                     <GrowiMarkdownPreview content={msg.content} normalizeMathDelimiters zoomableMedia allowImageSrc={isChatImageSrc} />
                                     {msg.role === 'assistant' && (
                                         <PresentedFiles
                                             items={msg.presentedFiles || []}
-                                            onOpenPreview={openPresentedFilePreview}
-                                            onOpenInExplorer={openPresentedFileInExplorer}
+                                            onOpenPreview={filePreview.open}
+                                            onOpenInExplorer={filePreview.openInExplorer}
                                         />
                                     )}
                                     {msg.role === 'assistant' && msg.isStreaming && !messageHasTimelineActivity(msg) && (
@@ -2039,17 +1942,17 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                 </div>
             </div>
             </div>
-            {previewTarget && (
+            {filePreview.target && (
                 <FullPreviewOverlay
-                    file={previewTarget.inode}
-                    fileUuid={previewTarget.uuid}
-                    filename={previewTarget.filename}
-                    videoStartMs={previewTarget.videoStartMs}
-                    onClose={closePreview}
-                    onPrev={hasPreviewPrev ? () => movePreview(-1) : undefined}
-                    onNext={hasPreviewNext ? () => movePreview(1) : undefined}
-                    hasPrev={hasPreviewPrev}
-                    hasNext={hasPreviewNext}
+                    file={filePreview.target.inode}
+                    fileUuid={filePreview.target.uuid}
+                    filename={filePreview.target.filename}
+                    videoStartMs={filePreview.target.videoStartMs}
+                    onClose={filePreview.close}
+                    onPrev={filePreview.hasPrev ? () => filePreview.move(-1) : undefined}
+                    onNext={filePreview.hasNext ? () => filePreview.move(1) : undefined}
+                    hasPrev={filePreview.hasPrev}
+                    hasNext={filePreview.hasNext}
                 />
             )}
         </div>
