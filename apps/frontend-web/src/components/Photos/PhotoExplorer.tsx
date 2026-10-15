@@ -59,7 +59,7 @@ import useEventCallback from '../../hooks/useEventCallback';
 import PhotoAssetTile from './PhotoAssetTile';
 import PhotoNavigationHeader from './PhotoNavigationHeader';
 import { PhotoGridContext, type PhotoGridContextValue } from './photoGridContext';
-import { PhotoEventsContext, usePhotoEvents } from './photoEvents';
+import { PhotoEventsContext, patchAssetIn, usePhotoAssetPatches, usePhotoEvents } from './photoEvents';
 import { usePhotoEventStream } from './utils/usePhotoEventStream';
 import { usePhotoLightbox } from './utils/usePhotoLightbox';
 import { usePreviewRegeneration } from './utils/usePreviewRegeneration';
@@ -582,6 +582,12 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
       }
       return next;
     }));
+  }, photoEvents);
+
+  // A preview made again: the lists put the photo's new state in their row.
+  usePhotoAssetPatches((patch) => {
+    setAssets((prev) => patchAssetIn(prev, patch));
+    setPersonAssets((prev) => patchAssetIn(prev, patch));
   }, photoEvents);
 
   usePhotoEvents((batch) => {
