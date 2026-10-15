@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { ArrowUp, Square, Plus, ShieldCheck, ShieldAlert } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useIsCompact } from '../../hooks/useIsCompact';
+import useTimedNotice from '../../hooks/useTimedNotice';
 import useEventCallback from '../../hooks/useEventCallback';
 import { useImageUpscale } from '../../contexts/ImageUpscaleContext';
 import { useConfig } from '../../contexts/ConfigContext';
@@ -12,16 +13,11 @@ import { copyTextToClipboard } from '../../utils/clipboard';
 import { isImeComposing } from '../../utils/ime';
 import { randomUUID } from '../../utils/randomId';
 import { discardLegacyChatHistory } from '../../utils/chatHistoryStorage';
-import { useUser } from '../UserContext';
-import { readChatPreference, writeChatPreference } from './chatPreferences';
-
 import type {
     ChatAttachment,
-    ChatModelOption,
     ChatAttachmentPayload,
     ContextUsage,
     Message,
-    PermissionMode,
     ToolTraceItem,
 } from './chatTypes';
 import {
@@ -97,8 +93,9 @@ import {
 import { conversionJobIdsIn, useConversionJobRows } from './useConversionJobRows';
 import { useChatJobs } from './useChatJobs';
 import { useChatFilePreview } from './useChatFilePreview';
+import { useChatAgentSettings } from './useChatAgentSettings';
 import type { ChatTurn, ViewStamp } from './turnController';
-import { dropRowScopedKeys, type OperationFollowUp } from './operationFollowUp';
+import type { OperationFollowUp } from './operationFollowUp';
 import styles from './AIChat.module.css';
 
 /**
@@ -140,84 +137,17 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
     // the transcription each upload started, by composer attachment id.
     const mediaUploadsRef = useRef(new Map<string, AbortController>());
     const uploadPollsRef = useRef(new Map<string, number>());
-    const [attachmentNotice, setAttachmentNotice] = useState<string | null>(null);
+    const attachmentNotice = useTimedNotice(4200);
+    const composerNotice = useTimedNotice(7000);
     const [dragActive, setDragActive] = useState(false);
-    const [aiStatus, setAiStatus] = useState<any>(null);
     // How full the model's window was on the latest agent step, for the
     // composer's gauge (chat-context-gauge-2026-09-22.md). It outlives the
     // turn on purpose: the last reading is what the next turn starts from.
     const [contextUsage, setContextUsage] = useState<ContextUsage | null>(null);
-    // Which endpoint-table row answers this chat. The choice lives in the
-    // browser; the backend falls back to the `chat_default` row when the id
-    // is absent or no longer in the table (llm-model-rows-2026-09-20.md).
-    // Kept per user (chatPreferences.ts, SC-70).
-    const { user } = useUser();
-    const uid = user?.uid;
-    const [chatModelId, setChatModelId] = useState<string>(() => readChatPreference('modelId', uid) || '');
-    const chatModelIdRef = useRef(chatModelId);
-    chatModelIdRef.current = chatModelId;
-    const availableChatModels: ChatModelOption[] = Array.isArray(aiStatus?.models?.chat?.available)
-        ? aiStatus.models.chat.available
-        : [];
-    const activeChatModel = availableChatModels.find((model) => model.id === chatModelId)
-        || availableChatModels.find((model) => model.chat_default)
-        || availableChatModels[0];
-    const selectChatModel = (id: string) => {
-        setChatModelId(id);
-        writeChatPreference('modelId', uid, id || null);
-        // A conversation stays on the model it was answered with, so the
-        // switch moves *this* conversation. The browser's copy is only the
-        // default a new one starts from.
-        if (sessions.activeId) void sessions.setModel(sessions.activeId, id || null);
-    };
-    // Two-step permission (chat-agent-upgrade-2026-09-20.md): `ask` stops
-    // destructive tools for a click, `full` lets them run inside the turn.
-    // The admin can take `full` away (`ai_chat_full_access_enabled`).
-    const [permissionMode, setPermissionMode] = useState<PermissionMode>(
-        () => (readChatPreference('permissionMode', uid) === 'full' ? 'full' : 'ask'),
-    );
-    // Another user (or the user arriving after the first render): their own
-    // choices, not the ones on screen. Adjusted while rendering, before
-    // anything is sent with the old ones.
-    const [preferencesUid, setPreferencesUid] = useState(uid);
-    if (preferencesUid !== uid) {
-        setPreferencesUid(uid);
-        setChatModelId(readChatPreference('modelId', uid) || '');
-        setPermissionMode(readChatPreference('permissionMode', uid) === 'full' ? 'full' : 'ask');
-    }
-    const fullAccessAllowed = shellConfig?.ai_chat_full_access_enabled !== false;
-    const effectivePermissionMode: PermissionMode = fullAccessAllowed ? permissionMode : 'ask';
-    const permissionModeRef = useRef<PermissionMode>(effectivePermissionMode);
-    permissionModeRef.current = effectivePermissionMode;
-    // "Always allow" answers, per operation kind, for this page session only.
-    const autoApproveKindsRef = useRef<Set<string>>(new Set());
-    const [composerNotice, setComposerNotice] = useState<string | null>(null);
-    const composerNoticeTimerRef = useRef<number | null>(null);
-    const showComposerNotice = (text: string) => {
-        setComposerNotice(text);
-        if (composerNoticeTimerRef.current) window.clearTimeout(composerNoticeTimerRef.current);
-        composerNoticeTimerRef.current = window.setTimeout(() => setComposerNotice(null), 7000);
-    };
+    const agent = useChatAgentSettings(sessions.activeId, sessions.setModel);
     const togglePermissionMode = () => {
-        if (!fullAccessAllowed) {
-            showComposerNotice(t('chat.permission.disabled'));
-            return;
-        }
-        const next: PermissionMode = permissionMode === 'full' ? 'ask' : 'full';
-        setPermissionMode(next);
-        writeChatPreference('permissionMode', uid, next);
-        setComposerNotice(null);
-    };
-    // A read, a search or a delegation allowed for one model row is not
-    // allowed for the next: the keys that name a row go when the
-    // conversation or its model changes (SD-73).
-    const activeSessionId = sessions.activeId;
-    useEffect(() => {
-        dropRowScopedKeys(autoApproveKindsRef.current);
-    }, [activeSessionId, chatModelId]);
-    const allowKindAlways = (kind: string) => {
-        const trimmed = kind.trim();
-        if (trimmed) autoApproveKindsRef.current.add(trimmed);
+        if (agent.togglePermissionMode()) composerNotice.clear();
+        else composerNotice.show(t('chat.permission.disabled'));
     };
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     // Any edit in the chat box puts the GPU queues on standby so the answer
@@ -230,11 +160,10 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         void apiFetch(api.fs('ai/chat/activity'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ model_id: chatModelIdRef.current || null }),
+            body: JSON.stringify({ model_id: agent.current().modelId }),
         }).catch(() => {});
     };
     const fileInputRef = useRef<HTMLInputElement>(null);
-    const noticeTimerRef = useRef<number | null>(null);
     const attachmentsRef = useRef<ChatAttachment[]>([]);
     const messagesRef = useRef<Message[]>([]);
     // Which conversation this mount is showing, and the turn it reads (one
@@ -304,7 +233,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         );
         // The conversation carries its own model; the browser's
         // last choice only seeds a new one.
-        if (detail.model_id) setChatModelId(detail.model_id);
+        agent.adoptConversationModel(detail.model_id);
     };
 
     /**
@@ -398,11 +327,11 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                 if (!turns.isShowing(stamp)) return;
                 console.warn('Failed to load the conversation:', error);
                 setMessages([]);
-                showComposerNotice(t('chat.sessions.loadFailed'));
+                composerNotice.show(t('chat.sessions.loadFailed'));
             }
         };
         void load();
-        // `showComposerNotice` and `t` are stable enough for a load keyed on
+        // `composerNotice` and `t` are stable enough for a load keyed on
         // the session id; re-running this on every render would refetch the
         // thread mid-turn.
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -423,17 +352,10 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             attachmentsRef.current.forEach((attachment) => {
                 if (attachment.previewUrl) URL.revokeObjectURL(attachment.previewUrl);
             });
-            if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
             uploads.forEach((controller) => controller.abort());
             polls.forEach((timer) => window.clearTimeout(timer));
         };
     }, [turns]);
-
-    const showAttachmentNotice = useCallback((message: string) => {
-        setAttachmentNotice(message);
-        if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
-        noticeTimerRef.current = window.setTimeout(() => setAttachmentNotice(null), 4200);
-    }, []);
 
     const patchAttachment = useCallback((id: string, update: Partial<ChatAttachment>) => {
         setAttachments((prev) => prev.map((attachment) => (
@@ -490,12 +412,12 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                 mediaUploadsRef.current.delete(id);
                 if (isApiError(error) && error.kind === 'canceled') return;
                 setAttachments((prev) => prev.filter((attachment) => attachment.id !== id));
-                showAttachmentNotice(t('chat.attachments.uploadFailed', {
+                attachmentNotice.show(t('chat.attachments.uploadFailed', {
                     name: file.name,
                     error: isApiError(error) ? error.message : String(error),
                 }));
             });
-    }, [patchAttachment, pollUploadTranscript, showAttachmentNotice, t]);
+    }, [attachmentNotice, patchAttachment, pollUploadTranscript, t]);
 
     const updateLastAssistantMessage = (updater: (message: Message) => Message) => {
         setMessages((prev) => {
@@ -641,24 +563,6 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         }
     };
 
-    useEffect(() => {
-        let mounted = true;
-        const fetchAiStatus = async () => {
-            try {
-                const resp = await apiClient.get(api.fs('ai/status'), { timeout: 2000 });
-                if (mounted) setAiStatus(resp.data);
-            } catch {
-                if (mounted) setAiStatus(null);
-            }
-        };
-
-        fetchAiStatus();
-        const timer = window.setInterval(fetchAiStatus, 30000);
-        return () => {
-            mounted = false;
-            window.clearInterval(timer);
-        };
-    }, []);
 
     /**
      * Settle the approval card of `operationId` (and the message holding it),
@@ -679,7 +583,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
 
     /** Where an approval was clicked: the view, and the model that conversation answers with. */
     type OperationOrigin = ViewStamp & { modelId: string | null };
-    const operationOrigin = (): OperationOrigin => ({ ...turns.view(), modelId: chatModelIdRef.current || null });
+    const operationOrigin = (): OperationOrigin => ({ ...turns.view(), modelId: agent.current().modelId });
 
     /**
      * Tell the model how an approval went, in the conversation the card was
@@ -994,9 +898,9 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         }
         mediaFiles.forEach(({ id, file }) => startMediaUpload(id, file));
         if (notices.length > 0) {
-            showAttachmentNotice(notices.slice(0, 2).join(' '));
+            attachmentNotice.show(notices.slice(0, 2).join(' '));
         }
-    }, [showAttachmentNotice, startMediaUpload, t]);
+    }, [attachmentNotice, startMediaUpload, t]);
 
     const handleFileInput = (e: React.ChangeEvent<HTMLInputElement>) => {
         if (e.target.files) {
@@ -1144,16 +1048,11 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         turns.show(null);
         jobs.reset();
 
-        if (noticeTimerRef.current) {
-            window.clearTimeout(noticeTimerRef.current);
-            noticeTimerRef.current = null;
-        }
-
         clearAttachments();
         setMessages([]);
         setInput('');
         setLoading(false);
-        setAttachmentNotice(null);
+        attachmentNotice.clear();
         filePreview.reset();
         setDragActive(false);
         setContextUsage(null);
@@ -1166,7 +1065,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
     const handleNewConversation = () => {
         resetConversationView();
         setSessionsDrawerOpen(false);
-        void sessions.startNew(chatModelIdRef.current || null);
+        void sessions.startNew(agent.current().modelId);
     };
 
     /** Throw away a conversation; the list has already asked the user. */
@@ -1212,7 +1111,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         // before the truncate below, which deletes them on the server.
         const media = (message.attachments || []).filter((attachment) => mediaKindOfAttachment(attachment));
         if (media.length > 0) {
-            showAttachmentNotice(t('chat.attachments.mediaNotRestored', { name: media.map((item) => item.name).join(', ') }));
+            attachmentNotice.show(t('chat.attachments.mediaNotRestored', { name: media.map((item) => item.name).join(', ') }));
         }
         const restoring = restoreAttachmentsForEditing(message.attachments || [], {
             text: fetchAttachmentText,
@@ -1274,9 +1173,9 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         hidden_user_message: fields.hidden,
         selected_file_uuid: fields.selectedFileUuid,
         language: i18n.language,
-        model_id: fields.modelId !== undefined ? fields.modelId : chatModelIdRef.current || null,
-        permission_mode: permissionModeRef.current,
-        auto_approve_kinds: Array.from(autoApproveKindsRef.current),
+        model_id: fields.modelId !== undefined ? fields.modelId : agent.current().modelId,
+        permission_mode: agent.current().permissionMode,
+        auto_approve_kinds: agent.current().autoApproveKinds,
     });
 
     const handleSend = async (options?: {
@@ -1310,7 +1209,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         const operationFollowUp = options?.operationFollowUp;
         if (!currentInput.trim() && currentAttachments.length === 0 && !operationFollowUp) return;
         if (currentAttachments.some((attachment) => attachment.uploadState === 'uploading')) {
-            showComposerNotice(t('chat.attachments.uploadPending'));
+            composerNotice.show(t('chat.attachments.uploadPending'));
             return;
         }
         // Every turn belongs to a conversation; without one the server would
@@ -1318,9 +1217,9 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         let view = options?.origin ?? turns.view();
         if (!turns.isShowing(view)) return;
         if (!view.sessionId) {
-            const created = await sessions.startNew(chatModelIdRef.current || null);
+            const created = await sessions.startNew(agent.current().modelId);
             if (!created || !turns.isShowing(view)) {
-                if (!created) showComposerNotice(t('chat.sessions.loadFailed'));
+                if (!created) composerNotice.show(t('chat.sessions.loadFailed'));
                 return;
             }
             // The screen moves to the conversation just made, said out loud
@@ -1396,7 +1295,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                         pollUploadTranscript(attachment.id, attachment.uploadId);
                     }
                 });
-                showComposerNotice(t('chat.errors.turnInProgress'));
+                composerNotice.show(t('chat.errors.turnInProgress'));
             }
             // An operation's follow-up says nothing here: its sender waits for
             // the turn and tries again.
@@ -1469,11 +1368,9 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         }
     };
 
-    const subtitle = activeChatModel
-        ? `${activeChatModel.provider}/${activeChatModel.model}`
-        : aiStatus?.models?.chat?.model && aiStatus.models.chat.model !== 'none'
-            ? `${aiStatus.models.chat.provider}/${aiStatus.models.chat.model}`
-            : t('chat.subtitle');
+    const subtitle = agent.activeModel
+        ? `${agent.activeModel.provider}/${agent.activeModel.model}`
+        : agent.statusModelLabel ?? t('chat.subtitle');
 
     // The header shows this instead of the page name below COMPACT. Same
     // fallback the session list uses for a conversation with no title yet.
@@ -1484,7 +1381,6 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
     // Stable for the rows: a row is drawn again only when its own message changes.
     const executeOperation = useEventCallback(executePendingOperation);
     const rejectOperation = useEventCallback(rejectPendingOperation);
-    const allowKind = useEventCallback(allowKindAlways);
     const copyMessage = useEventCallback((message: Message) => void handleCopyMessage(message));
     const editMessage = useEventCallback(handleEditMessage);
 
@@ -1508,14 +1404,14 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                 onMenuClick={onMenuClick}
                 sessionTitle={activeSessionTitle}
                 onOpenSessions={() => setSessionsDrawerOpen(true)}
-                activeModel={activeChatModel}
+                activeModel={agent.activeModel}
                 subtitle={subtitle}
                 onNewConversation={handleNewConversation}
                 compact={isMobile}
                 guide={{
                     mediaConversion: shellConfig?.media_conversion_enabled !== false,
                     imageUpscale: shellConfig?.image_upscale_enabled !== false,
-                    modelChoice: availableChatModels.length >= 2,
+                    modelChoice: agent.models.length >= 2,
                 }}
             />
 
@@ -1550,7 +1446,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                             conversionRows={conversionRows}
                             onExecuteOperation={executeOperation}
                             onRejectOperation={rejectOperation}
-                            onAllowKindAlways={allowKind}
+                            onAllowKindAlways={agent.allowKindAlways}
                             onOpenVideoAt={filePreview.openVideoAt}
                             onOpenPreview={filePreview.open}
                             onOpenInExplorer={filePreview.openInExplorer}
@@ -1562,7 +1458,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
 
                 <div className={`chat-composer ${styles.composer}`}>
                     <AnimatePresence>
-                        {(attachments.length > 0 || attachmentNotice) && (
+                        {(attachments.length > 0 || attachmentNotice.notice) && (
                             <motion.div
                                 initial={{ opacity: 0, y: 8 }}
                                 animate={{ opacity: 1, y: 0 }}
@@ -1570,14 +1466,14 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                             >
                                 <ComposerAttachments
                                     attachments={attachments}
-                                    attachmentNotice={attachmentNotice}
+                                    attachmentNotice={attachmentNotice.notice}
                                     onRemove={removeAttachment}
                                 />
                             </motion.div>
                         )}
                     </AnimatePresence>
 
-                    <div className={`chat-composer-shell${effectivePermissionMode === 'full' ? ' is-full' : ''}`}>
+                    <div className={`chat-composer-shell${agent.permissionMode === 'full' ? ' is-full' : ''}`}>
                         <input
                             type="file"
                             ref={fileInputRef}
@@ -1614,26 +1510,26 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                             </button>
                             <button
                                 type="button"
-                                className={`chat-mode-chip${effectivePermissionMode === 'full' ? ' is-full' : ''}`}
+                                className={`chat-mode-chip${agent.permissionMode === 'full' ? ' is-full' : ''}`}
                                 onClick={togglePermissionMode}
-                                aria-pressed={effectivePermissionMode === 'full'}
-                                aria-disabled={!fullAccessAllowed}
-                                title={!fullAccessAllowed
+                                aria-pressed={agent.permissionMode === 'full'}
+                                aria-disabled={!agent.fullAccessAllowed}
+                                title={!agent.fullAccessAllowed
                                     ? t('chat.permission.disabled')
-                                    : effectivePermissionMode === 'full'
+                                    : agent.permissionMode === 'full'
                                         ? t('chat.permission.fullHint')
                                         : t('chat.permission.askHint')}
                             >
-                                {effectivePermissionMode === 'full' ? <ShieldAlert size={14} /> : <ShieldCheck size={14} />}
-                                <span>{effectivePermissionMode === 'full' ? t('chat.permission.full') : t('chat.permission.ask')}</span>
+                                {agent.permissionMode === 'full' ? <ShieldAlert size={14} /> : <ShieldCheck size={14} />}
+                                <span>{agent.permissionMode === 'full' ? t('chat.permission.full') : t('chat.permission.ask')}</span>
                             </button>
                             <div className="chat-composer-spacer" />
                             <ContextGauge usage={contextUsage} />
                             <ChatModelMenu
-                                models={availableChatModels}
-                                active={activeChatModel}
+                                models={agent.models}
+                                active={agent.activeModel}
                                 disabled={loading}
-                                onSelect={selectChatModel}
+                                onSelect={agent.selectModel}
                             />
                             <button
                                 type="button"
@@ -1646,8 +1542,8 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                             </button>
                         </div>
                     </div>
-                    {composerNotice && (
-                        <div className="chat-composer-notice" role="status">{composerNotice}</div>
+                    {composerNotice.notice && (
+                        <div className="chat-composer-notice" role="status">{composerNotice.notice}</div>
                     )}
                 </div>
             </div>

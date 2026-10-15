@@ -1,0 +1,140 @@
+import { useEffect, useRef, useState } from 'react';
+import { apiClient, api } from '../../lib/api';
+import useEventCallback from '../../hooks/useEventCallback';
+import { useConfig } from '../../contexts/ConfigContext';
+import { useUser } from '../UserContext';
+import { readChatPreference, writeChatPreference } from './chatPreferences';
+import { dropRowScopedKeys } from './operationFollowUp';
+import type { ChatModelOption, PermissionMode } from './chatTypes';
+
+/** The part of `/ai/status` the chat reads. */
+interface AiStatus {
+    models?: {
+        chat?: {
+            provider?: string;
+            model?: string;
+            /** The endpoint-table LLM rows a conversation can run on. */
+            available?: ChatModelOption[];
+        };
+    };
+}
+
+const savedPermissionMode = (uid: number | undefined): PermissionMode => (
+    readChatPreference('permissionMode', uid) === 'full' ? 'full' : 'ask'
+);
+
+/**
+ * What a turn runs with: the model row, the permission mode and the
+ * operation kinds the user said to always allow.
+ *
+ * The model row lives in the browser as the default a new conversation
+ * starts on; the backend falls back to the `chat_default` row when the id is
+ * absent or no longer in the table (llm-model-rows-2026-09-20.md). A
+ * conversation keeps the model it was answered with, so picking one moves the
+ * conversation on screen. Both choices are kept per user (chatPreferences.ts,
+ * SC-70). `full` lets destructive tools run inside the turn, and the admin
+ * can take it away (`ai_chat_full_access_enabled`; chat-agent-upgrade-2026-09-20.md).
+ */
+export const useChatAgentSettings = (
+    activeSessionId: string | null,
+    setSessionModel: (id: string, modelId: string | null) => Promise<void>,
+) => {
+    const { config: shellConfig } = useConfig();
+    const { user } = useUser();
+    const uid = user?.uid;
+    const [status, setStatus] = useState<AiStatus | null>(null);
+    const [modelId, setModelId] = useState<string>(() => readChatPreference('modelId', uid) || '');
+    const [permissionMode, setPermissionMode] = useState<PermissionMode>(() => savedPermissionMode(uid));
+    // Another user (or the user arriving after the first render): their own
+    // choices, not the ones on screen. Adjusted while rendering, before
+    // anything is sent with the old ones.
+    const [preferencesUid, setPreferencesUid] = useState(uid);
+    if (preferencesUid !== uid) {
+        setPreferencesUid(uid);
+        setModelId(readChatPreference('modelId', uid) || '');
+        setPermissionMode(savedPermissionMode(uid));
+    }
+    // "Always allow" answers, per operation kind, for this page session only.
+    const autoApproveKindsRef = useRef<Set<string>>(new Set());
+
+    useEffect(() => {
+        let mounted = true;
+        const fetchStatus = async () => {
+            try {
+                const resp = await apiClient.get<AiStatus>(api.fs('ai/status'), { timeout: 2000 });
+                if (mounted) setStatus(resp.data);
+            } catch {
+                if (mounted) setStatus(null);
+            }
+        };
+        void fetchStatus();
+        const timer = window.setInterval(fetchStatus, 30000);
+        return () => {
+            mounted = false;
+            window.clearInterval(timer);
+        };
+    }, []);
+
+    // A read, a search or a delegation allowed for one model row is not
+    // allowed for the next: the keys that name a row go when the
+    // conversation or its model changes (SD-73).
+    useEffect(() => {
+        dropRowScopedKeys(autoApproveKindsRef.current);
+    }, [activeSessionId, modelId]);
+
+    const chat = status?.models?.chat;
+    const models: ChatModelOption[] = Array.isArray(chat?.available) ? chat.available : [];
+    const activeModel = models.find((model) => model.id === modelId)
+        || models.find((model) => model.chat_default)
+        || models[0];
+    // The header's line when the table has no rows: the service's own model.
+    const statusModelLabel = chat?.model && chat.model !== 'none' ? `${chat.provider}/${chat.model}` : null;
+
+    const fullAccessAllowed = shellConfig?.ai_chat_full_access_enabled !== false;
+    const effectivePermissionMode: PermissionMode = fullAccessAllowed ? permissionMode : 'ask';
+
+    const selectModel = useEventCallback((id: string) => {
+        setModelId(id);
+        writeChatPreference('modelId', uid, id || null);
+        if (activeSessionId) void setSessionModel(activeSessionId, id || null);
+    });
+
+    /** A conversation opened with the model it was answered on. */
+    const adoptConversationModel = useEventCallback((id: string | null | undefined) => {
+        if (id) setModelId(id);
+    });
+
+    /** False when the admin has taken full access away: nothing changes. */
+    const togglePermissionMode = useEventCallback((): boolean => {
+        if (!fullAccessAllowed) return false;
+        const next: PermissionMode = permissionMode === 'full' ? 'ask' : 'full';
+        setPermissionMode(next);
+        writeChatPreference('permissionMode', uid, next);
+        return true;
+    });
+
+    const allowKindAlways = useEventCallback((kind: string) => {
+        const trimmed = kind.trim();
+        if (trimmed) autoApproveKindsRef.current.add(trimmed);
+    });
+
+    /** What a request sent now carries. */
+    const current = useEventCallback(() => ({
+        modelId: modelId || null,
+        permissionMode: effectivePermissionMode,
+        autoApproveKinds: Array.from(autoApproveKindsRef.current),
+    }));
+
+    return {
+        models,
+        activeModel,
+        statusModelLabel,
+        selectModel,
+        adoptConversationModel,
+        permissionMode: effectivePermissionMode,
+        fullAccessAllowed,
+        togglePermissionMode,
+        allowKindAlways,
+        current,
+    };
+};
