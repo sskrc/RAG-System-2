@@ -71,10 +71,8 @@ interface FullPreviewOverlayProps {
     onClose: () => void;
     onSave?: () => boolean | void | Promise<boolean | void>;
     saveLoading?: boolean;
-    previewLoading?: boolean;
     editContent?: string;
     setEditContent?: (content: string) => void;
-    archiveEntries?: ArchiveEntry[];
     photoDetail?: PreviewPhotoDetail | null;
     onPhotoFaceSelect?: (personId: number | null, clusterId: number | null) => void;
     photoApiBase?: string;
@@ -103,8 +101,8 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const modalLayerRef = useModalLayer<HTMLDivElement>();
     const configContext = useOptionalConfig();
     const {
-        file, fileUuid, filename, onClose, onSave, saveLoading, previewLoading,
-        editContent, setEditContent, archiveEntries = EMPTY_ARCHIVE_ENTRIES,
+        file, fileUuid, filename, onClose, onSave, saveLoading,
+        editContent, setEditContent,
         photoDetail, onPhotoFaceSelect, photoApiBase = api.fs('photos'), onPhotoFacesChanged,
         forceEmulatorActive = false,
         midiHandoff, setMidiHandoff,
@@ -170,13 +168,10 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
             : api.fs(`photos/assets/by-file/${encodeURIComponent(lookupPhotoFileUuid)}`))
         : null);
     const localPhotoDetail = photoDetailResource.data ?? null;
-    // The listing of an archive, when the caller did not pass one.
-    const archiveResource = useApiResource<ArchiveEntry[]>(
-        archiveEntries.length === 0 && isArchiveFile(actualFilename) ? resolveUrl('archive') : null,
-    );
-    const localArchiveEntries = archiveEntries.length > 0
-        ? archiveEntries
-        : (Array.isArray(archiveResource.data) ? archiveResource.data : EMPTY_ARCHIVE_ENTRIES);
+    // The listing of an archive; the preview shows its loading state until it is in.
+    const archiveResource = useApiResource<ArchiveEntry[]>(isArchiveFile(actualFilename) ? resolveUrl('archive') : null);
+    const localArchiveEntries = Array.isArray(archiveResource.data) ? archiveResource.data : EMPTY_ARCHIVE_ENTRIES;
+    const archivePending = archiveResource.loading;
     const [isAiChatOpen, setIsAiChatOpen] = useState(false);
     const [direction, setDirection] = useState(0);
     // The Gerber archive's tab, as picked on this file; until then a Gerber
@@ -232,7 +227,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         editContent,
         setEditContent,
         onSave,
-        otherLoading: Boolean(previewLoading) || videoSniffPending,
+        otherLoading: archivePending || videoSniffPending,
     });
     const { isDirty } = text;
     const guard = useUnsavedCloseGuard({
@@ -450,7 +445,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const currentEditContent = text.content;
     const rawTextResult = text.result;
     const rawTextPending = text.pending;
-    const currentPreviewLoading = Boolean(previewLoading) || rawTextPending || videoSniffPending;
+    const currentPreviewLoading = archivePending || rawTextPending || videoSniffPending;
     // The head decided binary: there is no text, and BinaryPreview reads its
     // own head. It is decided once per file, so an edit can never flip an
     // open editor into the hex view; the live-content test stays where it

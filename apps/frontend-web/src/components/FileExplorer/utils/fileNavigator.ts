@@ -1,6 +1,7 @@
 import React from 'react';
 import type { Inode } from '../../../types';
 import { KEYBOARD_INTERACTIVE_SELECTOR, isKeyboardEditableTarget } from '../../../shortcuts/editableTarget';
+import useEventCallback from '../../../hooks/useEventCallback';
 
 // The check itself lives in `shortcuts/editableTarget.ts` so the dispatcher and
 // the navigator can never disagree about who owns a key. Re-exported here for
@@ -129,232 +130,235 @@ export const getGridNavigationTarget = (
     return nextRow[Math.min(colIndex, nextRow.length - 1)].file;
 };
 
+/** How a selection change came about; a host decides from it what else to do (open details now, or after the double-click window). */
+export type SelectionReason =
+    /** A plain click: this file only. */
+    | 'click'
+    /** Ctrl/Cmd-click (or a tap in touch selection mode): in or out. */
+    | 'toggle'
+    /** Shift with a click, an arrow, Home or End: anchor to here. */
+    | 'range'
+    /** An arrow, Home or End: this file only. */
+    | 'keyboard'
+    /** Space: the file under the cursor joins. */
+    | 'add'
+    /** Ctrl+A. */
+    | 'all'
+    /** A click on empty space. */
+    | 'clear';
+
+type ArrowKey = 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight';
+const ARROW_KEYS: readonly string[] = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
+
 interface UseFileNavigatorSelectionProps {
+    /** The listing as shown. */
     files: Inode[];
     selectedFiles: Inode[];
-    setSelectedFiles: React.Dispatch<React.SetStateAction<Inode[]>>;
+    /** Applies a change: the host sets its selection, and does what else the reason calls for. */
+    onSelect: (next: Inode[], reason: SelectionReason) => void;
     viewMode: FileNavigatorViewMode;
     fileNavigatorRef: React.RefObject<HTMLDivElement | null>;
     disabled?: boolean;
-    onOpenFile: (file: Inode) => void;
-    onDeleteFiles?: (files: Inode[]) => void;
+    /** Enter (a host that handles Enter itself leaves it out). */
+    onOpenFile?: (file: Inode) => void;
+    /** Delete; `permanent` with Shift. */
+    onDeleteFiles?: (files: Inode[], permanent: boolean) => void;
+    /** Whether a plain click toggles, as a Ctrl-click does (touch selection mode). */
+    clickToggles?: () => boolean;
 }
 
+/**
+ * The keyboard and mouse selection of a file list or grid, shared by the
+ * explorer and shared folders: the selection anchor, the keyboard cursor
+ * (`cursorId`, the row aria-activedescendant names), clicks with and without
+ * modifiers, arrows / Home / End (with Shift for a range, Ctrl to move the
+ * cursor alone), Space, Enter, Delete and Ctrl+A. The host owns the
+ * selection itself and applies each change through `onSelect`.
+ */
 export const useFileNavigatorSelection = ({
     files,
     selectedFiles,
-    setSelectedFiles,
+    onSelect,
     viewMode,
     fileNavigatorRef,
     disabled = false,
     onOpenFile,
     onDeleteFiles,
+    clickToggles,
 }: UseFileNavigatorSelectionProps) => {
-    const selectionAnchorKeyRef = React.useRef<string | null>(null);
-    const [focusedFileKey, setFocusedFileKey] = React.useState<string | null>(null);
+    const anchorIdRef = React.useRef<number | null>(null);
+    const [cursorId, setCursorId] = React.useState<number | null>(null);
 
-    const getFileByKey = React.useCallback((key: string | null | undefined) => {
-        if (key == null) return null;
-        return files.find(file => fileKey(file) === key) ?? null;
-    }, [files]);
+    const fileById = (id: number | null) => (id == null ? null : files.find((file) => file.id === id) ?? null);
+    const cursorFile = useEventCallback(() => fileById(cursorId) ?? (selectedFiles.length > 0 ? selectedFiles[selectedFiles.length - 1] : null));
+    const anchorFile = () => fileById(anchorIdRef.current) ?? cursorFile() ?? (selectedFiles.length > 0 ? selectedFiles[0] : null);
 
-    const scrollFileIntoView = React.useCallback((file: Inode) => {
+    const scrollIntoView = (file: Inode) => {
         window.requestAnimationFrame(() => {
             findFileElement(fileNavigatorRef.current, file)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
         });
-    }, [fileNavigatorRef]);
+    };
 
-    const clearSelection = React.useCallback(() => {
-        setSelectedFiles([]);
-        selectionAnchorKeyRef.current = null;
-        setFocusedFileKey(null);
-    }, [setSelectedFiles]);
+    /** The host put `file` under the cursor (and the anchor, unless given): a selection it made itself. Null clears both. */
+    const place = useEventCallback((file: Inode | null, anchor: Inode | null = file) => {
+        anchorIdRef.current = anchor?.id ?? null;
+        setCursorId(file?.id ?? null);
+    });
 
-    const revealFileSelection = React.useCallback((file: Inode) => {
-        selectionAnchorKeyRef.current = fileKey(file);
-        setFocusedFileKey(fileKey(file));
-        setSelectedFiles([file]);
-        scrollFileIntoView(file);
-    }, [scrollFileIntoView, setSelectedFiles]);
+    /** No range anchor: the selection emptied. */
+    const clearAnchor = useEventCallback(() => {
+        anchorIdRef.current = null;
+    });
 
-    const focusFileWithoutSelection = React.useCallback((file: Inode) => {
-        setFocusedFileKey(fileKey(file));
-        scrollFileIntoView(file);
-    }, [scrollFileIntoView]);
+    /** The anchor, if there is none yet (a touch selection starting). */
+    const anchorIfUnset = useEventCallback((file: Inode) => {
+        if (anchorIdRef.current == null) anchorIdRef.current = file.id;
+    });
 
-    const getKeyboardCursorFile = React.useCallback(() => {
-        return getFileByKey(focusedFileKey) ?? (selectedFiles.length > 0 ? selectedFiles[selectedFiles.length - 1] : null);
-    }, [focusedFileKey, getFileByKey, selectedFiles]);
+    /** A file is gone: the cursor and the anchor let go of it. */
+    const forget = useEventCallback((id: number) => {
+        if (anchorIdRef.current === id) anchorIdRef.current = null;
+        setCursorId((current) => (current === id ? null : current));
+    });
 
-    const getSelectionAnchorFile = React.useCallback(() => {
-        return getFileByKey(selectionAnchorKeyRef.current) ?? getKeyboardCursorFile() ?? (selectedFiles.length > 0 ? selectedFiles[0] : null);
-    }, [getFileByKey, getKeyboardCursorFile, selectedFiles]);
+    /** The cursor alone moves (Ctrl+arrow, a row taking focus). */
+    const focusFile = useEventCallback((file: Inode) => {
+        setCursorId(file.id);
+    });
 
-    const selectRangeToFile = React.useCallback((targetFile: Inode, anchorFile = getSelectionAnchorFile()) => {
-        if (!anchorFile) {
-            revealFileSelection(targetFile);
+    const only = (file: Inode, reason: 'click' | 'keyboard') => {
+        anchorIdRef.current = file.id;
+        setCursorId(file.id);
+        onSelect([file], reason);
+    };
+
+    const range = (target: Inode, anchor: Inode | null) => {
+        if (!anchor) {
+            only(target, 'keyboard');
             return;
         }
-
-        selectionAnchorKeyRef.current = fileKey(anchorFile);
-
-        const startIndex = files.findIndex(file => fileKey(file) === fileKey(anchorFile));
-        const endIndex = files.findIndex(file => fileKey(file) === fileKey(targetFile));
-
+        anchorIdRef.current = anchor.id;
+        const startIndex = files.findIndex((file) => file.id === anchor.id);
+        const endIndex = files.findIndex((file) => file.id === target.id);
         if (startIndex === -1 || endIndex === -1) {
-            revealFileSelection(targetFile);
+            only(target, 'keyboard');
             return;
         }
+        setCursorId(target.id);
+        onSelect(files.slice(Math.min(startIndex, endIndex), Math.max(startIndex, endIndex) + 1), 'range');
+    };
 
-        const start = Math.min(startIndex, endIndex);
-        const end = Math.max(startIndex, endIndex);
-        const range = files.slice(start, end + 1);
-
-        setFocusedFileKey(fileKey(targetFile));
-        setSelectedFiles(range);
-        scrollFileIntoView(targetFile);
-    }, [files, getSelectionAnchorFile, revealFileSelection, scrollFileIntoView, setSelectedFiles]);
-
-    const handleFileClick = React.useCallback((e: React.MouseEvent, file: Inode) => {
+    const handleFileClick = useEventCallback((e: React.MouseEvent, file: Inode) => {
         if (disabled) return;
-        const key = fileKey(file);
-        const isSelected = selectedFiles.some(selected => fileKey(selected) === key);
-
         if (e.shiftKey) {
-            const anchorFile =
-                getFileByKey(selectionAnchorKeyRef.current) ||
-                getFileByKey(focusedFileKey) ||
-                (selectedFiles.length > 0 ? selectedFiles[0] : null) ||
-                file;
-            selectRangeToFile(file, anchorFile);
+            const anchor = fileById(anchorIdRef.current) ?? fileById(cursorId) ?? selectedFiles[0] ?? file;
+            range(file, anchor);
             return;
         }
-
-        if (e.ctrlKey || e.metaKey) {
-            let nextSelection: Inode[];
-            if (isSelected) {
-                nextSelection = selectedFiles.filter(selected => fileKey(selected) !== key);
-                if (selectedFiles.length === 1) {
-                    selectionAnchorKeyRef.current = null;
-                }
-            } else {
-                nextSelection = [...selectedFiles, file];
-                if (selectionAnchorKeyRef.current == null) {
-                    selectionAnchorKeyRef.current = selectedFiles[0] ? fileKey(selectedFiles[0]) : key;
-                }
-            }
-
-            setFocusedFileKey(key);
-            if (nextSelection.length === 0) {
-                clearSelection();
+        if (e.ctrlKey || e.metaKey || clickToggles?.()) {
+            const isSelected = selectedFiles.some((selected) => selected.id === file.id);
+            const next = isSelected
+                ? selectedFiles.filter((selected) => selected.id !== file.id)
+                : [...selectedFiles, file];
+            if (next.length === 0) {
+                anchorIdRef.current = null;
+                setCursorId(null);
+                onSelect([], 'clear');
                 return;
             }
-            setSelectedFiles(nextSelection);
+            if (!isSelected && (selectedFiles.length === 0 || anchorIdRef.current == null)) anchorIdRef.current = selectedFiles[0]?.id ?? file.id;
+            setCursorId(file.id);
+            onSelect(next, 'toggle');
             return;
         }
+        only(file, 'click');
+    });
 
-        revealFileSelection(file);
-    }, [clearSelection, disabled, focusedFileKey, getFileByKey, revealFileSelection, selectRangeToFile, selectedFiles, setSelectedFiles]);
-
-    const handleMouseDownCapture = React.useCallback((e: React.MouseEvent<HTMLDivElement>) => {
+    const handleMouseDownCapture = useEventCallback((e: React.MouseEvent<HTMLDivElement>) => {
         if (disabled) return;
-        if (!isKeyboardEditableTarget(e.target)) {
-            fileNavigatorRef.current?.focus({ preventScroll: true });
-        }
-
+        if (!isKeyboardEditableTarget(e.target)) fileNavigatorRef.current?.focus({ preventScroll: true });
         if (e.button !== 0 || e.shiftKey || e.ctrlKey || e.metaKey) return;
         if (!isFileNavigatorEmptyTarget(fileNavigatorRef.current, e.target)) return;
+        anchorIdRef.current = null;
+        setCursorId(null);
+        onSelect([], 'clear');
+    });
 
-        clearSelection();
-    }, [clearSelection, disabled, fileNavigatorRef]);
-
-    const handleKeyDown = React.useCallback((e: React.KeyboardEvent<HTMLDivElement>) => {
+    const handleKeyDown = useEventCallback((e: React.KeyboardEvent<HTMLDivElement>) => {
         if (disabled || e.defaultPrevented) return;
         if (isKeyboardEditableTarget(e.target)) return;
 
-        const isModifierShortcut = (e.ctrlKey || e.metaKey) && !e.altKey;
-        if (isModifierShortcut && !e.shiftKey) {
-            const key = e.key.toLowerCase();
-            if (key === 'a') {
-                e.preventDefault();
-                setSelectedFiles(files);
-                const anchorFile = files[0] ?? null;
-                const focusFile = files[files.length - 1] ?? null;
-                selectionAnchorKeyRef.current = anchorFile ? fileKey(anchorFile) : null;
-                setFocusedFileKey(focusFile ? fileKey(focusFile) : null);
-                if (focusFile) {
-                    scrollFileIntoView(focusFile);
-                }
-                return;
-            }
+        if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'a') {
+            e.preventDefault();
+            anchorIdRef.current = files[0]?.id ?? null;
+            setCursorId(files[files.length - 1]?.id ?? null);
+            onSelect(files, 'all');
+            return;
         }
 
         if (e.key === 'Delete' && selectedFiles.length > 0 && onDeleteFiles) {
             e.preventDefault();
-            onDeleteFiles(selectedFiles);
+            onDeleteFiles(selectedFiles, e.shiftKey);
             return;
         }
 
-        if (e.key === 'Enter') {
-            const currentFile = getKeyboardCursorFile();
-            if (!currentFile) return;
-
+        // Alt+Enter is the properties shortcut, the host's to handle.
+        if (e.key === 'Enter' && !e.altKey && onOpenFile) {
+            const current = cursorFile();
+            if (!current) return;
             e.preventDefault();
-            onOpenFile(currentFile);
+            onOpenFile(current);
             return;
         }
 
         if (e.code === 'Space') {
-            const currentFile = getKeyboardCursorFile();
-            if (!currentFile) return;
-
+            const current = cursorFile();
+            if (!current) return;
             e.preventDefault();
-            if (selectedFiles.some(file => fileKey(file) === fileKey(currentFile))) {
-                return;
-            }
-
+            if (selectedFiles.some((file) => file.id === current.id)) return;
             if (selectedFiles.length === 0) {
-                revealFileSelection(currentFile);
+                only(current, 'keyboard');
                 return;
             }
-
-            setFocusedFileKey(fileKey(currentFile));
-            setSelectedFiles(prev => (prev.some(file => fileKey(file) === fileKey(currentFile)) ? prev : [...prev, currentFile]));
-            if (selectionAnchorKeyRef.current == null) {
-                selectionAnchorKeyRef.current = selectedFiles[0] ? fileKey(selectedFiles[0]) : fileKey(currentFile);
-            }
-            scrollFileIntoView(currentFile);
+            setCursorId(current.id);
+            if (anchorIdRef.current == null) anchorIdRef.current = selectedFiles[0]?.id ?? current.id;
+            onSelect([...selectedFiles, current], 'add');
+            scrollIntoView(current);
             return;
         }
 
-        if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
-
+        let target: Inode | null = null;
+        if (e.key === 'Home' || e.key === 'End') {
+            target = (e.key === 'Home' ? files[0] : files[files.length - 1]) ?? null;
+        } else if (ARROW_KEYS.includes(e.key)) {
+            // Alt+arrow is history and parent navigation, not a selection move.
+            if (e.altKey) return;
+            const current = cursorFile();
+            target = viewMode === 'list'
+                ? getSequentialNavigationTarget(files, e.key as ArrowKey, current)
+                : getGridNavigationTarget(files, fileNavigatorRef.current, e.key as ArrowKey, current);
+        } else {
+            return;
+        }
         e.preventDefault();
+        if (!target) return;
 
-        const currentFile = getKeyboardCursorFile();
-        const nextFile = viewMode === 'list'
-            ? getSequentialNavigationTarget(files, e.key as 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight', currentFile)
-            : getGridNavigationTarget(files, fileNavigatorRef.current, e.key as 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight', currentFile);
-
-        if (!nextFile) return;
-
-        if (e.shiftKey) {
-            selectRangeToFile(nextFile, getSelectionAnchorFile() ?? currentFile ?? nextFile);
-            return;
-        }
-
-        if (e.ctrlKey || e.metaKey) {
-            focusFileWithoutSelection(nextFile);
-            return;
-        }
-
-        revealFileSelection(nextFile);
-    }, [disabled, fileNavigatorRef, files, focusFileWithoutSelection, getKeyboardCursorFile, getSelectionAnchorFile, onDeleteFiles, onOpenFile, revealFileSelection, scrollFileIntoView, selectRangeToFile, selectedFiles, setSelectedFiles, viewMode]);
+        if (e.shiftKey) range(target, anchorFile() ?? target);
+        else if (e.ctrlKey || e.metaKey) focusFile(target);
+        else only(target, 'keyboard');
+        // Jumping to either end of a long listing is useless unless the
+        // scroll position follows; an arrow step keeps the row in view.
+        scrollIntoView(target);
+    });
 
     return {
-        clearSelection,
-        focusedFileId: focusedFileKey,
-        focusFileWithoutSelection,
+        cursorId,
+        cursorFile,
+        place,
+        clearAnchor,
+        anchorIfUnset,
+        forget,
+        focusFile,
         handleFileClick,
         handleKeyDown,
         handleMouseDownCapture,

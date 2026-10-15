@@ -661,15 +661,15 @@ const SharedView: React.FC = () => {
     }, [currentDirectoryUuid, info?.file_uuid, previewFile?.parentUuid, previewIndex, previewableInodes]);
 
     const {
-        focusedFileId,
-        focusFileWithoutSelection,
+        cursorId: focusedFileId,
+        focusFile: focusFileWithoutSelection,
         handleFileClick,
         handleKeyDown: handleFileNavigatorKeyDown,
         handleMouseDownCapture: handleFileNavigatorMouseDownCapture,
     } = useFileNavigatorSelection({
         files: filteredInodes,
         selectedFiles,
-        setSelectedFiles,
+        onSelect: setSelectedFiles,
         viewMode,
         fileNavigatorRef,
         disabled: !info?.is_dir || activePageKey !== 'files' || !!previewFile,

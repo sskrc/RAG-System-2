@@ -10,16 +10,17 @@ let host: HTMLElement;
 let root: Root;
 let notice: ReturnType<typeof useTimedNotice>;
 
-const Probe = () => {
-    notice = useTimedNotice(1000);
-    return <span>{notice.notice ?? ''}</span>;
+const Probe = ({ out }: { out: (value: ReturnType<typeof useTimedNotice>) => void }) => {
+    const value = useTimedNotice(1000);
+    out(value);
+    return <span>{value.notice ?? ''}</span>;
 };
 
 beforeEach(() => {
     vi.useFakeTimers();
     host = document.createElement('div');
     root = createRoot(host);
-    act(() => root.render(<Probe />));
+    act(() => root.render(<Probe out={(value) => { notice = value; }} />));
 });
 
 afterEach(() => {

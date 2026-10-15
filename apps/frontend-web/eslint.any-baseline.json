@@ -6,7 +6,6 @@
   "src/components/FileExplorer/Components/FileGrid.tsx",
   "src/components/FileExplorer/Components/FileList.tsx",
   "src/components/FileExplorer/FileDetailsSidebar.tsx",
-  "src/components/FileExplorer/FileExplorer.tsx",
   "src/components/FileExplorer/Modals/ConversionModal.tsx",
   "src/components/FileExplorer/Modals/UtaformatixModal.tsx",
   "src/components/FileExplorer/Sidebar/ShareSection.tsx",

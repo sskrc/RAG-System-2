@@ -1,0 +1,41 @@
+.dropOverlay {
+  position: absolute;
+  inset: 0;
+  background: var(--info-soft);
+  border: 2px dashed var(--accent-primary);
+  border-radius: var(--radius-4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+  pointer-events: none;
+  backdrop-filter: blur(4px);
+}
+
+.dropCard {
+  background: var(--surface-color);
+  padding: var(--space-8) var(--space-10);
+  border-radius: var(--radius-4);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-6);
+  border: 1px solid var(--border-color);
+}
+
+.dropIcon {
+  width: 64px;
+  height: 64px;
+  border-radius: var(--radius-5);
+  background: var(--info-soft);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent-primary);
+}
+
+.dropLabel {
+  font-size: var(--text-5);
+  font-weight: var(--weight-semibold);
+}

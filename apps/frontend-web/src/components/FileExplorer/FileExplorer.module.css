@@ -5,85 +5,12 @@
   overflow: hidden;
 }
 
-.dropOverlay {
-  position: absolute;
-  inset: 0;
-  background: var(--info-soft);
-  border: 2px dashed var(--accent-primary);
-  border-radius: var(--radius-4);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 100;
-  pointer-events: none;
-  backdrop-filter: blur(4px);
-}
-
-.dropCard {
-  background: var(--surface-color);
-  padding: var(--space-8) var(--space-10);
-  border-radius: var(--radius-4);
-  box-shadow: var(--shadow-lg);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-6);
-  border: 1px solid var(--border-color);
-}
-
-.dropIcon {
-  width: 64px;
-  height: 64px;
-  border-radius: var(--radius-5);
-  background: var(--info-soft);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--accent-primary);
-}
-
-.dropLabel {
-  font-size: var(--text-5);
-  font-weight: var(--weight-semibold);
-}
-
 .contentArea {
   min-height: 0;
 }
 
 .scrollContainer {
   min-height: 0;
-}
-
-.searchRow {
-  border-bottom: 1px solid var(--border-color);
-  flex-shrink: 0;
-  background: var(--bar-sunken);
-}
-
-.searchField {
-  position: relative;
-}
-
-.searchIcon {
-  position: absolute;
-  left: 12px;
-  top: 50%;
-  transform: translateY(-50%);
-  color: var(--text-muted);
-}
-
-.searchInput {
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-2);
-  padding: var(--space-4) var(--space-5) var(--space-4) var(--space-10);
-  color: var(--text-primary);
-  font-size: var(--text-3);
-}
-
-.sortMenuAnchor {
-  position: relative;
-  flex-shrink: 0;
 }
 
 .fileNavigator {
@@ -93,38 +20,4 @@
   flex-direction: column;
   /* no-outline: focus target for the list's key handling, not a control the user aims at */
   outline: none;
-}
-
-.touchDragGhost {
-  position: fixed;
-  left: 0;
-  top: 0;
-  z-index: 1200;
-  pointer-events: none;
-}
-
-.dragGhostBadge {
-  transform: translate(-50%, -130%);
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-4) var(--space-5);
-  border-radius: var(--radius-2);
-  background: var(--panel-strong);
-  border: 1px solid var(--accent-primary);
-  color: var(--on-solid);
-  font-size: var(--text-3);
-  font-weight: var(--weight-semibold);
-  max-width: 200px;
-  white-space: nowrap;
-}
-
-.dragGhostIcon {
-  flex-shrink: 0;
-  color: var(--accent-primary);
-}
-
-.dragGhostLabel {
-  overflow: hidden;
-  text-overflow: ellipsis;
 }

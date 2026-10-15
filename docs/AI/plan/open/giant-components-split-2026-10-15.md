@@ -66,6 +66,24 @@
   - 走っているターンのある会話を開くと、再生された出来事で吹き出しが埋まり、終わると止まる。
   - コピーのボタンのホバーの色は着手前と同じ。
 
+## 確かめたこと (F)
+
+- 着手前 (430bef6b) と F6 の後・F11 の後を本番ビルドし、エクスプローラと共有と全体の 53 場面 (一覧・作成と取り込みのメニュー・格子・空のフォルダ・文脈のメニュー・横の面・名前の衝突・移動・共有と公開・ACL・変換・高解像度化・AI のインデックス・UtaFormatix・閉じる確認と保存の失敗・情報と OCR・スマホの複数選択と並べ替えと詳細とスワイプとドラッグ、共有の各画面、削除の確認・ジョブ・ショートカット・オフライン・エラーの境界) を撮って比べた。差は回転する読み込みの印、入力欄のカーソル、URL のポート番号、ジョブの一覧の字の縁 (着手前どうしでも出る) だけだった。
+- プレビューを開く道筋と保存が変わったので、プレビューの 15 場面 (画像・コード・Markdown・音声・動画・エミュレータ・アーカイブ (2)・共同編集・PDF・Office・Gerber (2)・gzip の画像・MIDI) も前後で撮った。15 場面とも同じ。
+- 模擬の API で操作を流した (`run-x-explorer.mjs`、15 件)。後の版は全部通った。前の版で落ちたのは直したもの 2 つ (イベントの流れが切れると戻らない、共有フォルダで End が効かない)。
+  - クリックですぐ選び、詳細は 300 ms 後に出る。ダブルクリックでプレビューが開き、URL に `?file=…&preview=1` が出る。Escape で閉じて URL が戻る。
+  - Ctrl のクリックで足し引き、Shift で範囲、詳細は複数のまとめになる。
+  - 矢印・Shift+矢印・Home・End・Ctrl+A、Delete で削除の確認、Enter でフォルダに入る。F2 で名前の変更、Alt+Enter で詳細、Ctrl+F で検索、Alt+↑ で親のフォルダ。
+  - フォルダに入ると `?dir=`、Back で戻り、Forward でまた入る。
+  - `?file=` で親のフォルダが開いてファイルが選ばれ、Back で上のフォルダへ。`&preview=1` でプレビューが開き、Back で閉じる。`?dir=` でフォルダが開く。
+  - プレビューの → ← で前後のファイル (フォルダは飛ばす)。
+  - イベントで行が消え (選択も外れる)、名前の変更で行が読み直される。流れが切れても戻り、一覧を読み直す。
+  - OS のファイルをドロップすると重ねの表示が出て、開いているフォルダに入り、選ばれる。
+  - Ctrl+C のあとフォルダを移って貼り付けると、そのフォルダへ複製する。
+  - 右クリックのメニューから名前の変更。
+  - スマホで長押しすると選択モード、タップで足す、Back で抜ける。選択モードで押さえてフォルダの上へ動かすと、フォルダが光り、離すとそこへ移る。
+- プレビューの操作 (`run-x-preview.mjs`、4 件) とチャットのプレビューのモデルのメニュー (`run-x-chat.mjs`) も後の版で通った。
+
 ## 進捗
 
 | 段 | 内容 | 状態 |
@@ -102,14 +120,14 @@
 | **C6** | AIChat: 通知 (`useTimedNotice`) とモデル・権限 (`useChatAgentSettings`) | ✅ b1ef4ddf。送るときの値は `current()` で読む (描画中に ref を書かない)。`/ai/status` の `any` を型に |
 | **C7** | AIChat: 入力欄を `useChatComposer`・`ChatComposer` に | ✅ 添付の読み取り (`readAttachmentFiles`)・送る形 (`attachmentPayloads`・`sentAttachments`)・モデルが読む文 (`requestTextWithAttachments`) は `chatAttachments.ts` の関数 (テスト 6 件)。録音のアップロードと文字起こしの見張り、ドロップ・貼り付け・ファイルの選択、断られた送信を入力欄へ戻す処理は `useChatComposer`。AIChat.tsx 1,672 → 1,054 行 (C6 と合わせて) |
 | **C8** | AIChat: 会話とターンを `useChatThread` に、承認を `useOperationApprovals` に | ✅ 読み込みの effect は `useEventCallback` の関数を呼ぶ形にし、eslint-disable を消した。`send` を固定の関数にしたので、承認の続きが前のターンを待ったあとでも、その時の値で送る (選んでいるファイル・言語を古い描画から読んでいた)。ストリームの出来事と承認の結果は `any` をやめて読み分けた。承認の操作・結果・変換のジョブに型を付け、`AIChat.tsx`・`chatTypes.ts` (と、もう無い `chatHistoryPersistence.ts`) を `eslint.any-baseline.json` から外した。AIChat.tsx 1,054 → 258 行 |
-| **F1** | FileExplorer: 書くだけの ref・重複した URL の effect・アーカイブの先読み・`midiHandoff` の名残を消し、MIDI のメニューを横の面へ | |
-| **F2** | FileExplorer: 履歴の補助とフォルダの読み取りの補助を純関数のモジュールに、テスト | |
-| **F3** | FileExplorer: `ExplorerSearchRow`・`UploadDropOverlay`・`TouchDragGhost`・`useExplorerView` (並べ替えを純関数に) | |
-| **F4** | FileExplorer: タッチのドラッグ移動を `useTouchDragMove` に | |
-| **F5** | FileExplorer: SSE の 1 件ごとの反映を `useLiveInodeSync` に | |
-| **F6** | FileExplorer: アップロードとクリップボードを `useExplorerUpload`・`useExplorerClipboard` に | |
-| **F7** | FileExplorer: 全画面のプレビューを `useFullPreview` に | |
-| **F8** | FileExplorer: 選択を `useFileNavigatorSelection` に寄せる (AR-84)。タッチの選択モードと作ったファイルを見せる処理も同じ持ち主に | |
-| **F9** | FileExplorer: フォルダの移動・一覧の読み込み・画面の表示状態を分け、`preserveSelectionForInoRef` を無くす | |
-| **F10** | FileExplorer: 履歴と URL を 1 つの popstate にまとめる (`useExplorerUrlSync`) | |
-| **F11** | FileExplorer: ダイアログを 1 つの共用体に (`useExplorerDialog`) | |
+| **F1** | FileExplorer: 書くだけの ref・重複した URL の effect・アーカイブの先読み・`midiHandoff` の名残を消し、MIDI のメニューを横の面へ | ✅ 書くだけの ref・重複した URL の effect・`SidebarPreview` の名残を消した。アーカイブの一覧の先読みを消し、プレビューが自分で読む (前のアーカイブの一覧が一瞬出ることも無くなった)。読み込み中はプレビューの読み込み中の表示を出す。MIDI の「ほかの操作」のメニューは横の面のもの (別のファイルを選ぶと閉じる) |
+| **F2** | FileExplorer: 履歴の補助とフォルダの読み取りの補助を純関数のモジュールに、テスト | ✅ `utils/explorerUrl.ts` (URL と履歴の印、テスト 7 件)・`utils/directoryHandles.ts` (フォルダの取り込みと貼り付け、テスト 4 件) |
+| **F3** | FileExplorer: `ExplorerSearchRow`・`UploadDropOverlay`・`TouchDragGhost`・`useExplorerView` (並べ替えを純関数に) | ✅ `useExplorerView` と純関数 `sortExplorerFiles` (テスト 3 件)。並べ替えのメニューの外のクリックは `ExplorerSearchRow` が持つ |
+| **F4** | FileExplorer: タッチのドラッグ移動を `useTouchDragMove` に | ✅ `useTouchDragMove`。毎回の描画で ref を書き直す effect を無くした |
+| **F5** | FileExplorer: SSE の 1 件ごとの反映を `useLiveInodeSync` に | ✅ `useLiveInodeSync` と純関数 `fsEventTargets` (テスト 2 件)。消えたファイル・変わったファイルは、選択とプレビューがそれぞれ受ける。`useFsWatcher` は `useReconnectingEventSource` に載せ、切れて戻ったら一覧を読み直す (AR-91 のエクスプローラの分、テスト 2 件) |
+| **F6** | FileExplorer: アップロードとクリップボードを `useExplorerUpload`・`useExplorerClipboard` に | ✅ `useExplorerUpload`・`useExplorerClipboard` |
+| **F7** | FileExplorer: 全画面のプレビューを `useFullPreview` に | ✅ `useFullPreview`。開く・閉じる・保存・前後・履歴の印をこのフックが持つ。前後のファイルは `neighbour` で答え、開くのは親 |
+| **F8** | FileExplorer: 選択を `useFileNavigatorSelection` に寄せる (AR-84)。タッチの選択モードと作ったファイルを見せる処理も同じ持ち主に | ✅ 選択の状態機械は `useFileNavigatorSelection` の 1 つ (AR-84 の選択の分)。変化を理由付きで `onSelect` に渡し、エクスプローラは `useExplorerSelection` (クリックの詳細の 300 ms の待ち・タッチの選択モードとその履歴・なぞり・作ったファイルとアップロードしたファイルを見せる) をその上に置く。共有フォルダにも Home・End が付き、Alt+矢印を選択に取らなくなった。テスト 8 件 |
+| **F9** | FileExplorer: フォルダの移動・一覧の読み込み・画面の表示状態を分け、`preserveSelectionForInoRef` を無くす | ✅ `useFolderNavigation`・`usePageVisibility`。フォルダを移ると、移した側が選択を消す。`preserveSelectionForInoRef` と「フォルダが変わったら選択を戻す effect」を無くした |
+| **F10** | FileExplorer: 履歴と URL を 1 つの popstate にまとめる (`useExplorerUrlSync`) | ✅ `useExplorerUrlSync`。popstate の listener は 1 つ (プレビュー・タッチの選択モード・復元の順)。復元は固定の関数で、依存が `[]` の effect と eslint-disable を無くした |
+| **F11** | FileExplorer: ダイアログを 1 つの共用体に (`useExplorerDialog`) | ✅ `useExplorerDialog`。設定で切られた変換と高解像度化は、ダイアログの状態ではなく描く条件で閉じる。FileExplorer.tsx 2,724 → 771 行、useState 37 → 6、useRef 38 → 3、effect 22 → 6。`any` が無くなったので `eslint.any-baseline.json` から外した |

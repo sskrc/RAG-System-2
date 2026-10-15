@@ -1,50 +1,44 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { api, apiClient, isApiError } from '../../lib/api';
-import { motion, AnimatePresence } from 'framer-motion';
-import {
-    UploadCloud, Search, Move, ArrowUpDown, ChevronUp, ChevronDown
-} from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { useFileOperations } from '../../hooks/useFileOperations';
-import { useFileUploadGlobal, type FileWithOrWithoutPath } from '../../contexts/FileUploadContext';
 import { useImageUpscale } from '../../contexts/ImageUpscaleContext';
-import { useFsWatcher, type FsEvent } from '../../hooks/useFsWatcher';
-import { bumpThumbnailNonce } from '../../hooks/useThumbnailNonce';
 import { useConversion } from '../../contexts/ConversionContext';
 import { useConfig } from '../../contexts/ConfigContext';
 import { useUser } from '../UserContext';
 import { useIsMobile } from '../../hooks/useIsMobile';
-import { saveCollabDocument } from './Viewers/Code/collabSession';
-import { copyTextToClipboard } from '../../utils/clipboard';
-import { collectDroppedFiles, isOsFileDrag, readDroppedEntries } from './utils/droppedFiles';
+import { useEventCallback } from '../../hooks/useEventCallback';
+import { useShortcutScope, useShortcuts } from '../../shortcuts';
+import { BREAKPOINT } from '../../theme/breakpoints';
+import type { Inode } from '../../types';
 
-import FileList, { SORT_KEYS } from './Components/FileList';
+import FileList from './Components/FileList';
 import FileGrid from './Components/FileGrid';
 import FileContextMenu from './Components/FileContextMenu';
-
 import ExplorerToolbar from './Components/ExplorerToolbar';
+import ExplorerSearchRow from './Components/ExplorerSearchRow';
+import UploadDropOverlay from './Components/UploadDropOverlay';
+import TouchDragGhost from './Components/TouchDragGhost';
 import MobileActionToolbar from './Components/MobileActionToolbar';
-import {
-    findFileElement,
-    getGridNavigationTarget as getSharedGridNavigationTarget,
-    getSequentialNavigationTarget as getSharedSequentialNavigationTarget,
-    isFileNavigatorEmptyTarget,
-    isKeyboardEditableTarget,
-} from './utils/fileNavigator';
-import { useShortcutScope, useShortcuts } from '../../shortcuts';
-import { useTouchMultiSelect, type TouchSweepAction, type TouchDragTarget } from './utils/useTouchMultiSelect';
+import { fileOptionId } from './Components/fileOptionId';
+import { isKeyboardEditableTarget } from './utils/fileNavigator';
+import { getDirectoryTokenForUrl } from './utils/explorerUrl';
+import { useExplorerView } from './utils/useExplorerView';
+import { useFolderNavigation, type FolderNavigateOptions } from './utils/useFolderNavigation';
+import { usePageVisibility } from './utils/usePageVisibility';
+import { useExplorerSelection } from './utils/useExplorerSelection';
+import { useSidebarFileDetails } from './utils/useSidebarFileDetails';
+import { useFullPreview } from './utils/useFullPreview';
+import { useLiveInodeSync } from './utils/useLiveInodeSync';
+import { useExplorerUpload } from './utils/useExplorerUpload';
+import { useExplorerClipboard } from './utils/useExplorerClipboard';
+import { useExplorerUrlSync } from './utils/useExplorerUrlSync';
+import { useExplorerDialog } from './utils/useExplorerDialog';
+import { useTouchDragMove } from './utils/useTouchDragMove';
+import { useTouchMultiSelect } from './utils/useTouchMultiSelect';
 import { useRowSwipeActions } from './utils/useRowSwipeActions';
 import { useFileDragAutoScroll } from './utils/useFileDragAutoScroll';
-import { useSidebarFileDetails } from './utils/useSidebarFileDetails';
-
-import { isArchiveFile } from '../../utils/fileUtils';
-import type { Inode } from '../../types';
-// Type only: the registry itself loads with the lazy preview overlay.
-import type { MidiHandoff } from './Viewers/Registry';
-import { useEventCallback } from '../../hooks/useEventCallback';
-import { BREAKPOINT } from '../../theme/breakpoints';
 import styles from './FileExplorer.module.css';
-import { fileOptionId } from './Components/fileOptionId';
 
 const UtaformatixModal = React.lazy(() => import('./Modals/UtaformatixModal'));
 const AclEditor = React.lazy(() => import('./Modals/AclEditor'));
@@ -63,659 +57,69 @@ interface FileExplorerProps {
     onMenuClick?: () => void;
 }
 
-const FILE_QUERY_PARAM = 'file';
-const DIR_QUERY_PARAM = 'dir';
-const PREVIEW_QUERY_PARAM = 'preview';
-const SINGLE_CLICK_ACTIVATION_DELAY_MS = 300;
-const EXPLORER_UI_HISTORY_KEY = '__ragExplorerUi';
-const EXPLORER_FOLDER_HISTORY_KEY = '__ragExplorerFolder';
-
-type ExplorerUiHistoryKind = 'preview' | 'selection';
-
-interface ExplorerUiHistoryEntry {
-    kind: ExplorerUiHistoryKind;
-    id: string;
-    routeKey: string;
-}
-
-interface ExplorerFolderHistoryEntry {
-    ino: number;
-}
-
-interface FolderNavigateOptions {
-    dirToken?: string | null;
-    history?: 'push' | 'none';
-}
-
-let explorerUiHistorySequence = 0;
-
-const getExplorerRouteKey = (url = new URL(window.location.href)) => (
-    `${url.pathname}|${url.searchParams.get(DIR_QUERY_PARAM) ?? ''}`
-);
-
-const getExplorerUiHistoryEntry = (): ExplorerUiHistoryEntry | null => {
-    const state = window.history.state;
-    if (!state || typeof state !== 'object') return null;
-    const candidate = (state as Record<string, unknown>)[EXPLORER_UI_HISTORY_KEY];
-    if (!candidate || typeof candidate !== 'object') return null;
-
-    const entry = candidate as Partial<ExplorerUiHistoryEntry>;
-    if (
-        (entry.kind !== 'preview' && entry.kind !== 'selection')
-        || typeof entry.id !== 'string'
-        || typeof entry.routeKey !== 'string'
-    ) {
-        return null;
-    }
-    return entry as ExplorerUiHistoryEntry;
-};
-
-const pushExplorerUiHistoryEntry = (
-    kind: ExplorerUiHistoryKind,
-    url = new URL(window.location.href),
-): ExplorerUiHistoryEntry => {
-    const entry = {
-        kind,
-        id: `${kind}-${Date.now()}-${++explorerUiHistorySequence}`,
-        routeKey: getExplorerRouteKey(url),
-    };
-    const currentState = window.history.state;
-    const nextState = currentState && typeof currentState === 'object'
-        ? { ...currentState, [EXPLORER_UI_HISTORY_KEY]: entry }
-        : { [EXPLORER_UI_HISTORY_KEY]: entry };
-    window.history.pushState(nextState, '', `${url.pathname}${url.search}${url.hash}`);
-    return entry;
-};
-
-const removeExplorerUiHistoryMarker = () => {
-    const currentState = window.history.state;
-    if (!currentState || typeof currentState !== 'object') return;
-    const nextState = { ...currentState } as Record<string, unknown>;
-    delete nextState[EXPLORER_UI_HISTORY_KEY];
-    window.history.replaceState(
-        nextState,
-        '',
-        `${window.location.pathname}${window.location.search}${window.location.hash}`,
-    );
-};
-
-const getExplorerFolderHistoryEntry = (): ExplorerFolderHistoryEntry | null => {
-    const state = window.history.state;
-    if (!state || typeof state !== 'object') return null;
-    const candidate = (state as Record<string, unknown>)[EXPLORER_FOLDER_HISTORY_KEY];
-    if (!candidate || typeof candidate !== 'object') return null;
-
-    const ino = (candidate as Partial<ExplorerFolderHistoryEntry>).ino;
-    return typeof ino === 'number' && Number.isFinite(ino) ? { ino } : null;
-};
-
-const getFolderHistoryState = (ino: number) => {
-    const currentState = window.history.state;
-    const nextState = currentState && typeof currentState === 'object'
-        ? { ...currentState }
-        : {};
-    delete (nextState as Record<string, unknown>)[EXPLORER_UI_HISTORY_KEY];
-    return {
-        ...nextState,
-        [EXPLORER_FOLDER_HISTORY_KEY]: { ino },
-    };
-};
-
-const getDirectoryUrl = (
-    dirToken: string | null,
-    source = new URL(window.location.href),
-) => {
-    const url = new URL(source);
-    url.searchParams.delete(FILE_QUERY_PARAM);
-    url.searchParams.delete(PREVIEW_QUERY_PARAM);
-    if (dirToken) {
-        url.searchParams.set(DIR_QUERY_PARAM, dirToken);
-    } else {
-        url.searchParams.delete(DIR_QUERY_PARAM);
-    }
-    return url;
-};
-
-const setHistoryUrl = (
-    method: 'pushState' | 'replaceState',
-    state: unknown,
-    url: URL,
-) => {
-    window.history[method](state, '', `${url.pathname}${url.search}${url.hash}`);
-};
-
-const seedInitialFolderHistory = (
-    path: { id: number; name: string }[],
-    finalUrl: URL,
-) => {
-    const finalFolder = path[path.length - 1];
-    if (!finalFolder || finalFolder.id <= 1 || getExplorerFolderHistoryEntry()?.ino === finalFolder.id) {
-        return;
-    }
-
-    path.forEach((folder, index) => {
-        const isFinal = index === path.length - 1;
-        const url = isFinal
-            ? new URL(finalUrl)
-            : getDirectoryUrl(folder.id <= 1 ? null : String(folder.id), finalUrl);
-        setHistoryUrl(
-            index === 0 ? 'replaceState' : 'pushState',
-            getFolderHistoryState(folder.id),
-            url,
-        );
-    });
-};
-
-const getQueryParamFromUrl = (param: string) => new URLSearchParams(window.location.search).get(param);
-
-const setQueryParamInUrl = (param: string, value: string | null) => {
-    const url = new URL(window.location.href);
-    if (value) {
-        url.searchParams.set(param, value);
-    } else {
-        url.searchParams.delete(param);
-    }
-
-    const next = `${url.pathname}${url.search}${url.hash}`;
-    const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-    if (next !== current) {
-        window.history.replaceState(window.history.state, '', next);
-    }
-};
-
-const getFileUuidFromUrl = () => getQueryParamFromUrl(FILE_QUERY_PARAM);
-const getDirTokenFromUrl = () => getQueryParamFromUrl(DIR_QUERY_PARAM);
-const getPreviewOpenFromUrl = () => {
-    const value = getQueryParamFromUrl(PREVIEW_QUERY_PARAM)?.toLowerCase();
-    return value === '1' || value === 'true' || value === 'full';
-};
-
-const setFileUuidInUrl = (fileUuid: string | null) => {
-    setQueryParamInUrl(FILE_QUERY_PARAM, fileUuid);
-};
-
-const setDirTokenInUrl = (dirToken: string | null) => {
-    setQueryParamInUrl(DIR_QUERY_PARAM, dirToken);
-};
-
-const setPreviewOpenInUrl = (isOpen: boolean) => {
-    setQueryParamInUrl(PREVIEW_QUERY_PARAM, isOpen ? '1' : null);
-};
-
-const isNumericToken = (value: string) => /^\d+$/.test(value);
-
-const resolveInodeFromToken = async (token: string): Promise<Inode> => {
-    try {
-        const resp = await apiClient.get(api.fs(`metadata/uuid/${encodeURIComponent(token)}`));
-        return resp.data as Inode;
-    } catch (uuidErr) {
-        if (!isNumericToken(token)) {
-            throw uuidErr;
-        }
-
-        const resp = await apiClient.get(api.fs(`metadata/${token}`));
-        return resp.data as Inode;
-    }
-};
-
-const getDirectoryTokenForUrl = (inode: Pick<Inode, 'file_uuid'>) => inode.file_uuid?.trim() || null;
-
-type FileClipboardMode = 'copy' | 'cut';
-
-interface FileClipboardState {
-    mode: FileClipboardMode;
-    items: Inode[];
-}
-
-interface FileSystemHandleLike {
-    kind: 'file' | 'directory';
-    name: string;
-    getFile: () => Promise<File>;
-    values: () => AsyncIterable<FileSystemHandleLike>;
-}
-
-// A directory that holds a file is created as a side effect of uploading that
-// file, since the server builds the parent chain out of the file's relative
-// path. A directory with nothing under it has no such file, so the empty ones
-// are collected separately and created explicitly (mkdir -p, so recording the
-// empty leaf is enough to bring its ancestors along).
-const scanDirectoryHandle = async (
-    dir: FileSystemHandleLike,
-    path: string,
-    out: { file: File; path?: string }[],
-    emptyDirs: string[]
-) => {
-    let isEmpty = true;
-    for await (const child of dir.values()) {
-        isEmpty = false;
-        if (child.kind === 'file') {
-            const file = await child.getFile().catch(() => null);
-            if (file) out.push({ file, path: path + file.name });
-        } else {
-            await scanDirectoryHandle(child, `${path}${child.name}/`, out, emptyDirs);
-        }
-    }
-    if (isEmpty) emptyDirs.push(path.replace(/\/$/, ''));
-};
-
-// Collects uploadable entries from a paste. Directories only come through
-// getAsFileSystemHandle() (Chromium, secure context) — getAsFile() yields null
-// for them. Handles/files must be grabbed synchronously inside the paste event,
-// before any await, because the DataTransferItems are neutered afterwards.
-const collectClipboardUploads = (clipboardData: DataTransfer | null) => {
-    if (!clipboardData) return null;
-
-    const fileItems = Array.from(clipboardData.items || []).filter(item => item.kind === 'file');
-    if (fileItems.length === 0) return null;
-
-    const captured = fileItems.map(item => ({
-        file: item.getAsFile(),
-        handlePromise: 'getAsFileSystemHandle' in item
-            ? (item as DataTransferItem & { getAsFileSystemHandle: () => Promise<FileSystemHandleLike | null> })
-                .getAsFileSystemHandle().catch(() => null)
-            : null,
-    }));
-
-    return (async () => {
-        const uploads: { file: File; path?: string }[] = [];
-        const emptyDirs: string[] = [];
-        for (const { file, handlePromise } of captured) {
-            const handle = handlePromise ? await handlePromise : null;
-            if (handle?.kind === 'directory') {
-                await scanDirectoryHandle(handle, `${handle.name}/`, uploads, emptyDirs);
-            } else if (file) {
-                uploads.push({ file });
-            } else if (handle?.kind === 'file') {
-                const handleFile = await handle.getFile().catch(() => null);
-                if (handleFile) uploads.push({ file: handleFile });
-            }
-        }
-        return { uploads, emptyDirs };
-    })();
-};
-
-// FileExplorer component
+/**
+ * The file explorer: one folder's listing (list or grid), the toolbar and
+ * breadcrumbs, the details panel, the full-screen preview and the dialogs.
+ * Each concern is its own hook — the folder and its history, the selection,
+ * the preview, the URL, uploads, the clipboard, live updates, touch drags —
+ * and this component wires them to each other and to the screen.
+ */
 const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
     const { t } = useTranslation();
-    const [currentIno, setCurrentIno] = useState<number>(1);
-    const [pathStack, setPathStack] = useState<{ id: number, name: string }[]>([{ id: 1, name: t('explorer.root') }]);
-    const [files, setFiles] = useState<Inode[]>([]);
-    const [loading, setLoading] = useState(true);
-    const [search, setSearch] = useState('');
-    const [selectedFiles, setSelectedFiles] = useState<Inode[]>([]);
-    const [sidebarOpen, setSidebarOpen] = useState(false);
-    const [fileClipboard, setFileClipboard] = useState<FileClipboardState | null>(null);
-    const [previewLoading, setPreviewLoading] = useState(false);
-    const [fullPreviewFile, setFullPreviewFile] = useState<Inode | null>(null);
-    const [editContent, setEditContent] = useState("");
-    const [saveLoading, setSaveLoading] = useState(false);
-    const [sortConfig, setSortConfig] = useState<{ key: string; direction: 'asc' | 'desc' }>({ key: 'name', direction: 'asc' });
-    // Below WIDE the column header is hidden -- 43px to say "Name" and "Size",
-    // which the rows underneath already say -- so the sort control it carried
-    // moves into the search row as this menu.
-    const [sortMenuOpen, setSortMenuOpen] = useState(false);
-    const sortMenuRef = useRef<HTMLDivElement>(null);
-    const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
     const isMobile = useIsMobile(BREAKPOINT.WIDE);
-    // downloadLoading managed by useFileOperations
-    const [midiOptionsOpen, setMidiOptionsOpen] = useState(false);
-    const [splitLoading, setSplitLoading] = useState(false);
-    const [isPageVisible, setIsPageVisible] = useState(() => (
-        typeof document === 'undefined' ? true : document.visibilityState !== 'hidden'
-    ));
-    const midiMenuRef = useRef<HTMLDivElement>(null);
-    const mediaHandoffTimeRef = useRef(0);
-    const scrollContainerRef = React.useRef<HTMLDivElement>(null);
-    const fileNavigatorRef = React.useRef<HTMLDivElement>(null);
-    // Only one search box is mounted at a time (toolbar on desktop, inline on
-    // mobile), so a single ref is enough for Ctrl+F.
-    const searchInputRef = React.useRef<HTMLInputElement>(null);
-    const selectionAnchorIdRef = React.useRef<number | null>(null);
-    // Touch (long-press) selection mode: while active, plain taps toggle
-    // membership like ctrl-click does on desktop. Ref-only — every consumer
-    // reads it inside event handlers, and visible feedback already comes from
-    // tile highlights plus the mobile action toolbar.
-    const touchSelectionModeRef = React.useRef(false);
-    const selectionHistoryEntryRef = React.useRef<ExplorerUiHistoryEntry | null>(null);
-    const previewHistoryEntryRef = React.useRef<ExplorerUiHistoryEntry | null>(null);
-    const skipNextExplorerUrlRestoreRef = React.useRef(false);
-    const selectedFilesRef = React.useRef<Inode[]>([]);
-    const sortedFilesRef = React.useRef<Inode[]>([]);
-    // A sweep is an anchor-based range: the selection is recomputed from the
-    // pre-sweep selection plus/minus the span between the long-pressed tile
-    // and the finger, so backtracking un-applies tiles the finger left.
-    const touchSweepBaseRef = React.useRef<Inode[]>([]);
-    const touchSweepAnchorIdRef = React.useRef<number | null>(null);
-    // touchSelectionActive mirrors touchSelectionModeRef for rendering: it
-    // shows the per-tile checkboxes that selection gestures are scoped to.
-    const [touchSelectionActive, setTouchSelectionActive] = useState(false);
-    const [touchDragGhost, setTouchDragGhost] = useState<{ count: number; label: string; x: number; y: number } | null>(null);
-    const [touchDropTargetIno, setTouchDropTargetIno] = useState<number | null>(null);
-    const touchDragPayloadRef = React.useRef<Inode[]>([]);
-    const touchDragGhostRef = React.useRef<HTMLDivElement>(null);
-    const touchDropTargetRef = React.useRef<{ ino: number; kind: 'tile' | 'crumb'; name: string } | null>(null);
-    const touchSpringTimerRef = React.useRef<number | null>(null);
-    const touchDragPosRef = React.useRef({ x: 0, y: 0 });
-    // Set when spring-loading navigates mid-drag: the drag stays dormant (no
-    // tile targets) until the finger moves away from where it was holding, so
-    // releasing right after entering a folder drops into that folder instead
-    // of whatever tile happens to sit under the finger in the new listing.
-    const touchDragHoldRef = React.useRef<{ x: number; y: number } | null>(null);
-    const pathStackRef = React.useRef<{ id: number, name: string }[]>([]);
-    const touchDragNavigateRef = React.useRef<(target: { ino: number; kind: 'tile' | 'crumb'; name: string }) => void>(() => {});
-    const pendingRevealSelectionIdRef = React.useRef<number | null>(null);
-    const pendingUploadRevealIdsRef = React.useRef<number[] | null>(null);
-    const [keyboardFocusFileId, setKeyboardFocusFileId] = useState<number | null>(null);
-    // The rows' ids, so the key-handling container can name the one under
-    // the keyboard cursor for assistive technology (aria-activedescendant).
-    const fileOptionPrefix = React.useId();
-    const [midiHandoff, setMidiHandoff] = useState<MidiHandoff>({ tick: 0, isPlaying: false });
-    const [forceEmulatorActive, setForceEmulatorActive] = useState(false);
-    const [mobileInfoOpen, setMobileInfoOpen] = useState(false);
-    const [archiveEntries, setArchiveEntries] = useState<any[]>([]);
-    const fileInputRef = useRef<HTMLInputElement>(null);
-    const folderInputRef = useRef<HTMLInputElement>(null);
-    const selectedPreviewableFile = selectedFiles.length === 1 && selectedFiles[0].kind !== 'Directory'
-        ? selectedFiles[0]
-        : null;
-    const sidebarHasSelection = selectedFiles.length > 0;
-    const sidebarDetailsVisible = Boolean(sidebarHasSelection && (!isMobile ? sidebarOpen : mobileInfoOpen));
     const { user, showHidden } = useUser();
     const { config } = useConfig();
     const allowSharing = config?.allow_sharing !== false;
     const mediaConversionEnabled = config?.media_conversion_enabled !== false;
     const imageUpscaleEnabled = config?.image_upscale_enabled !== false;
-    const [aclDialogOpen, setAclDialogOpen] = useState(false);
-    const [utaformatixModalOpen, setUtaformatixModalOpen] = useState(false);
-    const [utaformatixModalMounted, setUtaformatixModalMounted] = useState(false);
-    const [conversionModalOpen, setConversionModalOpen] = useState(false);
-    const [imageUpscaleModalOpen, setImageUpscaleModalOpen] = useState(false);
-    const [isDragging, setIsDragging] = useState(false);
-    const [shareModalOpen, setShareModalOpen] = useState(false);
-    const [shareTarget, setShareTarget] = useState<Inode | null>(null);
+
+    const navigation = useFolderNavigation(t('explorer.root'));
+    const { currentIno, pathStack } = navigation;
+    const [files, setFiles] = useState<Inode[]>([]);
+    const [loading, setLoading] = useState(true);
+    const { search, setSearch, sort, sortBy, viewMode, setViewMode, sortedFiles } = useExplorerView(files, showHidden);
+    const scrollContainerRef = React.useRef<HTMLDivElement>(null);
+    const fileNavigatorRef = React.useRef<HTMLDivElement>(null);
+    // Only one search box is mounted at a time (toolbar on desktop, inline on
+    // mobile), so a single ref is enough for Ctrl+F.
+    const searchInputRef = React.useRef<HTMLInputElement>(null);
+    // The rows' ids, so the key-handling container can name the one under
+    // the keyboard cursor for assistive technology (aria-activedescendant).
+    const fileOptionPrefix = React.useId();
+    const [sidebarOpen, setSidebarOpen] = useState(false);
+    const [mobileInfoOpen, setMobileInfoOpen] = useState(false);
     const [fileContextMenu, setFileContextMenu] = useState<{ file: Inode; x: number; y: number } | null>(null);
-    const {
-        aiSummaryEnabled,
-        aiIndexReport,
-        summaryLoading,
-        summaryStatus,
-        richMetadata,
-        metadataLoading,
-        aiIndexModal,
-        openAiIndexModal,
-        closeAiIndexModal,
-        detachSidebarDetails,
-        beginSidebarActivation,
-    } = useSidebarFileDetails({
+    const dialogs = useExplorerDialog();
+    const page = usePageVisibility();
+
+    const [selectedFiles, setSelectedFiles] = useState<Inode[]>([]);
+    const selectedPreviewableFile = selectedFiles.length === 1 && selectedFiles[0].kind !== 'Directory' ? selectedFiles[0] : null;
+    const sidebarDetailsVisible = selectedFiles.length > 0 && (isMobile ? mobileInfoOpen : sidebarOpen);
+    const sidebarDetails = useSidebarFileDetails({
         aiProcessingEnabled: config?.ai_processing_enabled !== false,
         selectedFiles,
         sidebarDetailsVisible,
-        pageVisible: isPageVisible,
+        pageVisible: page.visible,
     });
-    const isUrlRestoreInProgressRef = useRef(false);
-    // Bumped by every URL restore and by every folder change made by hand; a
-    // restore that finds it moved on stops (PA-146).
-    const urlRestoreGenerationRef = useRef(0);
-    const hasUrlStateHydratedRef = useRef(false);
-    const preserveSelectionForInoRef = useRef<number | null>(null);
-    const currentInoRef = useRef(1);
-    const recentlyUploadedInosRef = useRef<Set<number>>(new Set());
-    const pendingSingleClickTimerRef = useRef<number | null>(null);
-    const pendingSingleClickFileIdRef = useRef<number | null>(null);
-    const activateSingleFileSidebarRef = useRef<(file: Inode) => void>(() => {});
-    const handleDoubleClickRef = useRef<(file: Inode) => void>(() => {});
-    const resumeRefreshFrameRef = useRef<number | null>(null);
+    const selection = useExplorerSelection({
+        files: sortedFiles,
+        allFiles: files,
+        selectedFiles,
+        setSelectedFiles,
+        viewMode,
+        fileNavigatorRef,
+        setDetailsOpen: setSidebarOpen,
+        showDetails: (file) => {
+            setSidebarOpen(true);
+            sidebarDetails.beginSidebarActivation(file);
+        },
+        detachDetails: sidebarDetails.detachSidebarDetails,
+        onCleared: () => {
+            setMobileInfoOpen(false);
+            setFileContextMenu(null);
+        },
+    });
 
-    // Rename/Move states
-    const [renamingIno, setRenamingIno] = useState<number | null>(null);
-    const [editName, setEditName] = useState("");
-
-    useEffect(() => {
-        if (!mediaConversionEnabled) {
-            setConversionModalOpen(false);
-        }
-        if (!imageUpscaleEnabled) {
-            setImageUpscaleModalOpen(false);
-        }
-    }, [mediaConversionEnabled, imageUpscaleEnabled]);
-
-    const cancelPendingSingleClick = React.useCallback(() => {
-        if (pendingSingleClickTimerRef.current !== null) {
-            window.clearTimeout(pendingSingleClickTimerRef.current);
-            pendingSingleClickTimerRef.current = null;
-        }
-        pendingSingleClickFileIdRef.current = null;
-    }, []);
-
-    const clearSelection = React.useCallback(() => {
-        cancelPendingSingleClick();
-        pendingRevealSelectionIdRef.current = null;
-        pendingUploadRevealIdsRef.current = null;
-        setSelectedFiles([]);
-        detachSidebarDetails();
-        selectionAnchorIdRef.current = null;
-        setKeyboardFocusFileId(null);
-        setMobileInfoOpen(false);
-        setSidebarOpen(false);
-        setFileContextMenu(null);
-    }, [cancelPendingSingleClick, detachSidebarDetails]);
-
-    const exitTouchSelectionState = React.useCallback(() => {
-        touchSelectionModeRef.current = false;
-        setTouchSelectionActive(false);
-        clearSelection();
-    }, [clearSelection]);
-
-    const requestExitTouchSelection = React.useCallback(() => {
-        const historyEntry = selectionHistoryEntryRef.current;
-        const currentEntry = getExplorerUiHistoryEntry();
-        if (historyEntry && currentEntry?.id === historyEntry.id) {
-            window.history.back();
-            return;
-        }
-
-        selectionHistoryEntryRef.current = null;
-        exitTouchSelectionState();
-    }, [exitTouchSelectionState]);
-
-    const resetFullPreviewState = React.useCallback(() => {
-        setMidiHandoff({ tick: 0, isPlaying: false });
-        setFullPreviewFile(null);
-        setForceEmulatorActive(false);
-        mediaHandoffTimeRef.current = 0;
-    }, []);
-
-    const requestCloseFullPreview = React.useCallback(() => {
-        const historyEntry = previewHistoryEntryRef.current;
-        const currentEntry = getExplorerUiHistoryEntry();
-        if (historyEntry && currentEntry?.id === historyEntry.id) {
-            window.history.back();
-            return;
-        }
-
-        previewHistoryEntryRef.current = null;
-        resetFullPreviewState();
-    }, [resetFullPreviewState]);
-
-    useEffect(() => {
-        const initialEntry = getExplorerUiHistoryEntry();
-        if (initialEntry?.kind === 'preview' && getPreviewOpenFromUrl()) {
-            previewHistoryEntryRef.current = initialEntry;
-        }
-
-        const handleUiHistoryPop = () => {
-            const currentEntry = getExplorerUiHistoryEntry();
-            const previewEntry = previewHistoryEntryRef.current;
-            const previewEntryIsCurrent = currentEntry?.id === previewEntry?.id && getPreviewOpenFromUrl();
-            if (previewEntry && !previewEntryIsCurrent) {
-                previewHistoryEntryRef.current = null;
-                if (getExplorerRouteKey() === previewEntry.routeKey) {
-                    skipNextExplorerUrlRestoreRef.current = true;
-                }
-                resetFullPreviewState();
-                return;
-            }
-
-            if (currentEntry?.kind === 'preview' && getPreviewOpenFromUrl()) {
-                previewHistoryEntryRef.current = currentEntry;
-                return;
-            }
-
-            const selectionEntry = selectionHistoryEntryRef.current;
-            const selectionEntryIsCurrent = currentEntry?.id === selectionEntry?.id
-                && getExplorerRouteKey() === selectionEntry?.routeKey;
-            if (selectionEntry && !selectionEntryIsCurrent) {
-                selectionHistoryEntryRef.current = null;
-                if (getExplorerRouteKey() === selectionEntry.routeKey) {
-                    skipNextExplorerUrlRestoreRef.current = true;
-                }
-                exitTouchSelectionState();
-            }
-        };
-
-        window.addEventListener('popstate', handleUiHistoryPop);
-        return () => window.removeEventListener('popstate', handleUiHistoryPop);
-    }, [exitTouchSelectionState, resetFullPreviewState]);
-
-    useEffect(() => {
-        selectedFilesRef.current = selectedFiles;
-        if (selectedFiles.length === 0) {
-            const wasInSelectionMode = touchSelectionModeRef.current;
-            touchSelectionModeRef.current = false;
-            setTouchSelectionActive(false);
-
-            const historyEntry = selectionHistoryEntryRef.current;
-            const currentEntry = getExplorerUiHistoryEntry();
-            if (wasInSelectionMode && historyEntry && currentEntry?.id === historyEntry.id) {
-                if (getExplorerRouteKey() === historyEntry.routeKey) {
-                    window.history.back();
-                } else {
-                    selectionHistoryEntryRef.current = null;
-                    removeExplorerUiHistoryMarker();
-                }
-            } else if (historyEntry && currentEntry?.id !== historyEntry.id) {
-                selectionHistoryEntryRef.current = null;
-            }
-        }
-    }, [selectedFiles]);
-
-    const beginTouchSelection = React.useCallback((fileId: number): TouchSweepAction | null => {
-        const file = sortedFilesRef.current.find(f => f.id === fileId);
-        if (!file) return null;
-
-        cancelPendingSingleClick();
-        const wasSelected = selectedFilesRef.current.some(f => f.id === fileId);
-        const wasInMode = touchSelectionModeRef.current;
-        if (!wasInMode) {
-            selectionHistoryEntryRef.current = pushExplorerUiHistoryEntry('selection');
-        }
-        touchSelectionModeRef.current = true;
-        setTouchSelectionActive(true);
-        touchSweepBaseRef.current = selectedFilesRef.current;
-        touchSweepAnchorIdRef.current = fileId;
-
-        if (wasSelected && wasInMode) {
-            // Long-press on an already-selected tile while selecting: the
-            // follow-up sweep removes items instead of adding them.
-            setSelectedFiles(prev => prev.filter(f => f.id !== fileId));
-            return 'remove';
-        }
-        if (!wasSelected) {
-            detachSidebarDetails();
-            setKeyboardFocusFileId(file.id);
-            if (selectionAnchorIdRef.current == null) {
-                selectionAnchorIdRef.current = file.id;
-            }
-            setSelectedFiles(prev => (prev.some(f => f.id === fileId) ? prev : [...prev, file]));
-        }
-        // Entering selection mode on an already-selected tile keeps it selected.
-        return 'add';
-    }, [cancelPendingSingleClick, detachSidebarDetails]);
-
-    const applyTouchSweep = React.useCallback((fileId: number, action: TouchSweepAction) => {
-        const list = sortedFilesRef.current;
-        const toIndex = list.findIndex(f => f.id === fileId);
-        if (toIndex === -1) return;
-
-        // The affected span is always anchor..finger, recomputed against the
-        // pre-sweep selection: sweeping 5→9 then back to 3 reverts 6–9 to
-        // their previous state and applies the action to 3–5 instead.
-        const anchorIndex = (() => {
-            const anchorId = touchSweepAnchorIdRef.current;
-            if (anchorId == null) return toIndex;
-            const index = list.findIndex(f => f.id === anchorId);
-            return index === -1 ? toIndex : index;
-        })();
-
-        const [lo, hi] = anchorIndex <= toIndex ? [anchorIndex, toIndex] : [toIndex, anchorIndex];
-        const range = list.slice(lo, hi + 1);
-        const base = touchSweepBaseRef.current;
-        let next: Inode[];
-        if (action === 'add') {
-            const have = new Set(base.map(f => f.id));
-            next = [...base, ...range.filter(f => !have.has(f.id))];
-        } else {
-            const rangeIds = new Set(range.map(f => f.id));
-            next = base.filter(f => !rangeIds.has(f.id));
-        }
-        setSelectedFiles(prev => {
-            if (prev.length === next.length && prev.every((f, i) => f.id === next[i].id)) {
-                return prev;
-            }
-            return next;
-        });
-    }, []);
-
-    const scrollFileIntoView = React.useCallback((file: Inode) => {
-        window.requestAnimationFrame(() => {
-            findFileElement(fileNavigatorRef.current, file)?.scrollIntoView({
-                block: 'center',
-                inline: 'nearest',
-                behavior: 'smooth',
-            });
-        });
-    }, [fileNavigatorRef]);
-
-    const selectFileOnly = React.useCallback((file: Inode) => {
-        detachSidebarDetails();
-        pendingRevealSelectionIdRef.current = null;
-        selectionAnchorIdRef.current = file.id;
-        setKeyboardFocusFileId(file.id);
-        setSelectedFiles([file]);
-    }, [detachSidebarDetails, setKeyboardFocusFileId, setSelectedFiles]);
-
-    const selectUploadedFiles = React.useCallback((uploadedFiles: Inode[]) => {
-        const uniqueUploadedFiles = uploadedFiles.filter((file, index, array) => (
-            array.findIndex(candidate => candidate.id === file.id) === index
-        ));
-
-        if (uniqueUploadedFiles.length === 0) return;
-
-        pendingRevealSelectionIdRef.current = null;
-        pendingUploadRevealIdsRef.current = uniqueUploadedFiles.map(file => file.id);
-
-        if (uniqueUploadedFiles.length === 1) {
-            selectFileOnly(uniqueUploadedFiles[0]);
-            return;
-        }
-
-        detachSidebarDetails();
-        setSelectedFiles(uniqueUploadedFiles);
-    }, [detachSidebarDetails, selectFileOnly, setSelectedFiles]);
-
-    const revealCreatedFile = React.useCallback((file: Inode) => {
-        selectFileOnly(file);
-
-        if (files.some((currentFile) => currentFile.id === file.id)) {
-            pendingRevealSelectionIdRef.current = null;
-            scrollFileIntoView(file);
-            return;
-        }
-
-        pendingRevealSelectionIdRef.current = file.id;
-    }, [files, scrollFileIntoView, selectFileOnly]);
-
-    // Hooks
     const {
         fetchFiles,
         handleCreateFile,
@@ -743,382 +147,175 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         setItemsToMove,
         handleBatchMove,
         handleBatchCopy,
-        handleRename
+        handleRename,
     } = useFileOperations({
         currentIno,
         setFiles,
         setLoading,
         setSelectedFiles,
-        onCreateSuccess: revealCreatedFile
+        onCreateSuccess: selection.revealCreated,
     });
 
     // Explorer-wide keys. The dispatcher skips this scope whenever something
     // above it -- an open preview, one of the modals below -- claims the
-    // keyboard, which is what the hand-written `if (fullPreviewFile) return;`
-    // guards used to do in every listener.
+    // keyboard.
     const explorerScope = useShortcutScope('explorer');
     // An open modal owns the keyboard. It handles Escape itself, so this scope
     // registers no bindings -- being exclusive is the whole point.
     useShortcutScope('modal', {
-        enabled: renamingIno !== null || deleteConfirmOpen || moveToModalOpen,
+        enabled: dialogs.dialog?.kind === 'rename' || deleteConfirmOpen || moveToModalOpen,
         exclusive: true,
     });
 
-    const {
-        handleUpload,
-        createDirectories,
-        conflictInfo: uploadConflict,
-        setConflictInfo: setUploadConflict
-    } = useFileUploadGlobal();
+    const preview = useFullPreview(sortedFiles);
 
+    // The selection, the keyboard cursor and the preview let go of a file
+    // that is gone, and follow one that changed (or drop it if it moved out).
+    const { putUploaded, refresh: refreshInode } = useLiveInodeSync({
+        currentIno,
+        enabled: page.visible,
+        setFiles,
+        onGone: (ino) => {
+            selection.forget(ino);
+            preview.forget(ino);
+        },
+        onChanged: (inode, here) => {
+            selection.follow(inode, here);
+            preview.follow(inode, here);
+        },
+        reload: () => { void fetchFiles(currentIno, true); },
+    });
+
+    const uploads = useExplorerUpload({
+        currentIno: () => navigation.currentInoRef.current,
+        putUploaded,
+        reveal: selection.revealUploaded,
+    });
+
+    const clipboard = useExplorerClipboard({
+        selection: () => selectedFiles,
+        currentIno: () => currentIno,
+        move: handleBatchMove,
+        copy: handleBatchCopy,
+        reload: () => fetchFiles(currentIno, true),
+        upload: uploads.upload,
+        scope: explorerScope,
+        refocus: () => fileNavigatorRef.current?.focus({ preventScroll: true }),
+    });
+
+    // A folder entered by hand starts with nothing selected; a URL restore
+    // shows the folder and selects what the URL names itself.
+    const goToFolder = useEventCallback((ino: number, name: string, options?: FolderNavigateOptions) => {
+        if (navigation.navigate(ino, name, options)) selection.clear();
+    });
+    const goBack = useEventCallback(() => {
+        if (navigation.back()) selection.clear();
+    });
+    const goUp = useEventCallback(() => {
+        if (navigation.up()) selection.clear();
+    });
+
+    // Coming back to the page reads the folder again.
+    const reloadOnResume = useEventCallback(() => { void fetchFiles(currentIno, true); });
     useEffect(() => {
-        pathStackRef.current = pathStack;
-    }, [pathStack]);
+        if (page.resumes > 0) reloadOnResume();
+    }, [page.resumes, reloadOnResume]);
 
-    const clearTouchSpringTimer = React.useCallback(() => {
-        if (touchSpringTimerRef.current !== null) {
-            window.clearTimeout(touchSpringTimerRef.current);
-            touchSpringTimerRef.current = null;
-        }
-    }, []);
-
-    const resolveTouchDropTarget = React.useCallback((target: TouchDragTarget) => {
-        const payloadIds = new Set(touchDragPayloadRef.current.map(f => f.id));
-        if (target.fileId != null && !payloadIds.has(target.fileId)) {
-            const file = sortedFilesRef.current.find(f => f.id === target.fileId);
-            if (file && file.kind === 'Directory') {
-                return { ino: file.id, kind: 'tile' as const, name: file.name };
-            }
-        }
-        if (target.dropIno != null
-            && !payloadIds.has(target.dropIno)
-            && target.dropIno !== currentInoRef.current) {
-            const crumb = pathStackRef.current.find(p => p.id === target.dropIno);
-            if (crumb) return { ino: crumb.id, kind: 'crumb' as const, name: crumb.name };
-        }
-        return null;
-    }, []);
-
-    const beginTouchDrag = React.useCallback((fileId: number, x: number, y: number): boolean => {
-        const file = sortedFilesRef.current.find(f => f.id === fileId);
-        if (!file) return false;
-        cancelPendingSingleClick();
-        const selected = selectedFilesRef.current;
-        const payload = touchSelectionModeRef.current && selected.length > 0
-            ? (selected.some(f => f.id === fileId) ? selected : [...selected, file])
-            : [file];
-        touchDragPayloadRef.current = payload;
-        touchDropTargetRef.current = null;
-        setTouchDropTargetIno(null);
-        setTouchDragGhost({ count: payload.length, label: payload[0]?.name ?? '', x, y });
-        return true;
-    }, [cancelPendingSingleClick]);
-
-    const moveTouchDrag = React.useCallback((x: number, y: number, target: TouchDragTarget) => {
-        touchDragPosRef.current = { x, y };
-        const ghost = touchDragGhostRef.current;
-        if (ghost) ghost.style.transform = `translate(${x}px, ${y}px)`;
-
-        const hold = touchDragHoldRef.current;
-        if (hold) {
-            if (Math.hypot(x - hold.x, y - hold.y) < 16) return;
-            touchDragHoldRef.current = null;
-        }
-
-        const next = resolveTouchDropTarget(target);
-        const prev = touchDropTargetRef.current;
-        if ((prev?.ino ?? null) === (next?.ino ?? null)) return;
-        touchDropTargetRef.current = next;
-        setTouchDropTargetIno(next?.ino ?? null);
-        clearTouchSpringTimer();
-        if (next) {
-            // Spring-loading: keep hovering a folder (or breadcrumb) to open
-            // it, so the drag can continue into other directories.
-            touchSpringTimerRef.current = window.setTimeout(() => {
-                touchSpringTimerRef.current = null;
-                touchDropTargetRef.current = null;
-                setTouchDropTargetIno(null);
-                touchDragHoldRef.current = { ...touchDragPosRef.current };
-                touchDragNavigateRef.current(next);
-            }, 600);
-        }
-    }, [clearTouchSpringTimer, resolveTouchDropTarget]);
-
-    const endTouchDrag = React.useCallback((target: TouchDragTarget, cancelled: boolean) => {
-        clearTouchSpringTimer();
-        const payload = touchDragPayloadRef.current;
-        const dormant = touchDragHoldRef.current !== null;
-        touchDragHoldRef.current = null;
-        touchDragPayloadRef.current = [];
-        touchDropTargetRef.current = null;
-        setTouchDragGhost(null);
-        setTouchDropTargetIno(null);
-        if (cancelled || payload.length === 0) return;
-
-        // Explicit target under the finger, or fall back to the directory
-        // currently shown — releasing after spring-loading into a folder
-        // drops the items there. Same-parent drops are a no-op (cancel).
-        let dropIno: number | null = null;
-        const explicit = dormant ? null : resolveTouchDropTarget(target);
-        if (explicit) {
-            dropIno = explicit.ino;
-        } else {
-            const current = currentInoRef.current;
-            const movable = payload.some(f => f.parent_id !== current) && !payload.some(f => f.id === current);
-            if (movable) dropIno = current;
-        }
-        if (dropIno == null) return;
-        navigator.vibrate?.(30);
-        void handleBatchMove(
-            payload.map(f => f.id).filter(id => id !== dropIno),
-            dropIno,
-        );
-    }, [clearTouchSpringTimer, handleBatchMove, resolveTouchDropTarget]);
-
-    // Desktop DnD counterpart of the touch fallback: a drop on empty space or
-    // a non-folder tile moves the items into the directory being viewed.
-    // Items already in this directory (or the directory itself) are a no-op.
-    const handleDropToCurrent = (inos: number[]) => {
-        const pending = inos.filter(ino => ino !== currentIno && !files.some(f => f.id === ino));
-        if (pending.length > 0) void handleBatchMove(pending, currentIno);
+    /** The preview's arrows: the next or previous file opens as a double-click would. */
+    const stepPreview = (delta: -1 | 1) => {
+        const target = preview.neighbour(delta);
+        if (target) openFile(target);
     };
 
-    useEffect(() => clearTouchSpringTimer, [clearTouchSpringTimer]);
+    /** A save that went through reads the row again. */
+    const savePreview = async () => {
+        const saved = preview.file;
+        const ok = await preview.save();
+        if (ok && saved) void refreshInode(saved.id);
+        return ok;
+    };
+
+    const openPreview = useEventCallback((file: Inode, emulator: boolean = false) => {
+        selection.cancelPendingClick();
+        setSidebarOpen(false);
+        preview.open(file, { emulator });
+    });
+
+    /** Double-click, Enter: a folder opens, a file previews. While touch-selecting, a double tap is two toggles instead. */
+    const openFile = useEventCallback((file: Inode) => {
+        if (selection.isTouchSelecting()) return;
+        selection.cancelPendingClick();
+        selection.selectOnly(file);
+        if (file.kind === 'Directory') {
+            goToFolder(file.id, file.name, { dirToken: getDirectoryTokenForUrl(file) });
+            return;
+        }
+        openPreview(file);
+    });
+
+    useExplorerUrlSync({
+        rootName: t('explorer.root'),
+        navigation,
+        selectedFiles,
+        previewFile: preview.file,
+        clearView: () => {
+            preview.reset();
+            selection.clear();
+        },
+        selectFile: selection.selectSingle,
+        previewFileFromUrl: (file) => {
+            selection.selectOnly(file);
+            openPreview(file);
+        },
+        popPreview: preview.popState,
+        popSelection: selection.popState,
+    });
+
+    const touchDrag = useTouchDragMove({
+        files: () => sortedFiles,
+        selection: () => selectedFiles,
+        selecting: selection.isTouchSelecting,
+        currentIno: () => navigation.currentInoRef.current,
+        crumbs: () => pathStack,
+        onDragStart: selection.cancelPendingClick,
+        move: handleBatchMove,
+        // Spring-loading opens the folder (or breadcrumb) the finger holds, as a click on it would.
+        open: (target) => {
+            if (target.kind === 'crumb') {
+                goToFolder(target.ino, target.name);
+                return;
+            }
+            const file = sortedFiles.find((candidate) => candidate.id === target.ino);
+            if (file?.kind === 'Directory') goToFolder(file.id, file.name, { dirToken: getDirectoryTokenForUrl(file) });
+        },
+    });
 
     // iOS-style swipe-to-delete on list rows. Selection mode owns the row
     // instead (checkbox taps and drag-moves), so the two never overlap.
-    const rowSwipe = useRowSwipeActions(viewMode === 'list' && !touchSelectionActive);
-
+    const rowSwipe = useRowSwipeActions(viewMode === 'list' && !selection.touchSelectionActive);
     useTouchMultiSelect(fileNavigatorRef, scrollContainerRef, {
-        isSelectionMode: () => touchSelectionModeRef.current,
-        onSweepBegin: beginTouchSelection,
-        onSweepOver: applyTouchSweep,
-        onDragStart: beginTouchDrag,
-        onDragMove: moveTouchDrag,
-        onDragEnd: endTouchDrag,
+        isSelectionMode: selection.isTouchSelecting,
+        onSweepBegin: selection.beginTouchSelection,
+        onSweepOver: selection.applyTouchSweep,
+        onDragStart: touchDrag.onDragStart,
+        onDragMove: touchDrag.onDragMove,
+        onDragEnd: touchDrag.onDragEnd,
         swipe: rowSwipe.callbacks,
     });
-
     // The swiped row can vanish under the panel: navigation, a refresh, or the
     // delete it just started.
     const swipedFileId = rowSwipe.state.fileId;
     const closeRowSwipe = rowSwipe.close;
     useEffect(() => {
-        if (swipedFileId !== null && !files.some(file => file.id === swipedFileId)) {
-            closeRowSwipe();
-        }
+        if (swipedFileId !== null && !files.some((file) => file.id === swipedFileId)) closeRowSwipe();
     }, [closeRowSwipe, files, swipedFileId]);
     useFileDragAutoScroll(fileNavigatorRef, scrollContainerRef);
 
-    const markRecentlyUploadedIno = React.useCallback((ino: number) => {
-        recentlyUploadedInosRef.current.add(ino);
-        window.setTimeout(() => {
-            recentlyUploadedInosRef.current.delete(ino);
-        }, 5000);
-    }, []);
-
-    const removeVisibleInode = React.useCallback((ino: number) => {
-        if (pendingSingleClickFileIdRef.current === ino) {
-            cancelPendingSingleClick();
-        }
-        setFiles(prev => prev.filter(file => file.id !== ino));
-        setSelectedFiles(prev => prev.filter(file => file.id !== ino));
-        setFullPreviewFile(prev => (prev?.id === ino ? null : prev));
-        setKeyboardFocusFileId(prev => (prev === ino ? null : prev));
-        if (selectionAnchorIdRef.current === ino) {
-            selectionAnchorIdRef.current = null;
-        }
-    }, [cancelPendingSingleClick]);
-
+    // The folder shown is read when it changes, and again when a conversion
+    // or an upscale saves into storage.
     useEffect(() => {
-        return () => {
-            cancelPendingSingleClick();
-        };
-    }, [cancelPendingSingleClick]);
-
-    const upsertVisibleInode = React.useCallback((inode: Inode) => {
-        const isCurrentDirectory = inode.parent_id === currentInoRef.current;
-
-        setFiles(prev => {
-            if (!isCurrentDirectory) {
-                return prev.filter(file => file.id !== inode.id);
-            }
-            const next = prev.filter(file => file.id !== inode.id && file.name !== inode.name);
-            return [...next, inode];
-        });
-
-        setSelectedFiles(prev => {
-            if (!isCurrentDirectory) {
-                return prev.filter(file => file.id !== inode.id);
-            }
-            return prev.map(file => (file.id === inode.id ? inode : file));
-        });
-
-        setFullPreviewFile(prev => {
-            if (!prev) return prev;
-            const matches = prev.id === inode.id || (isCurrentDirectory && prev.name === inode.name && prev.parent_id === inode.parent_id);
-            if (!matches) return prev;
-            return isCurrentDirectory ? inode : null;
-        });
-
-        setKeyboardFocusFileId(prev => {
-            if (prev === inode.id && !isCurrentDirectory) {
-                return null;
-            }
-            return prev;
-        });
-
-        if (selectionAnchorIdRef.current === inode.id && !isCurrentDirectory) {
-            selectionAnchorIdRef.current = null;
-        }
-    }, []);
-
-    const refreshVisibleInode = React.useCallback(async (ino: number) => {
-        try {
-            const resp = await apiClient.get(api.fs(`metadata/${ino}`));
-            upsertVisibleInode(resp.data as Inode);
-        } catch (err) {
-            if (isApiError(err) && err.status === 404) {
-                removeVisibleInode(ino);
-                return;
-            }
-            console.warn('Failed to refresh inode metadata:', err);
-        }
-    }, [removeVisibleInode, upsertVisibleInode]);
-
-    const handleFsEvents = React.useCallback((events: FsEvent[]) => {
-        const refreshTargets = new Set<number>();
-        const removeTargets = new Set<number>();
-
-        for (const event of events) {
-            switch (event.type) {
-                case 'file_deleted':
-                case 'directory_deleted':
-                    if (typeof event.ino === 'number') {
-                        removeTargets.add(event.ino);
-                    }
-                    break;
-                case 'renamed':
-                    if (typeof event.ino === 'number') {
-                        refreshTargets.add(event.ino);
-                    }
-                    break;
-                case 'file_created':
-                case 'directory_created':
-                case 'file_modified':
-                case 'acl_updated':
-                case 'attributes_changed':
-                    if (typeof event.ino !== 'number') break;
-                    if (event.type === 'attributes_changed') {
-                        // The thumbnail worker emits this once it has written a
-                        // thumbnail. The inode itself is unchanged, so only the
-                        // nonce can make the <img> ask again.
-                        bumpThumbnailNonce(event.ino);
-                    }
-                    if (recentlyUploadedInosRef.current.has(event.ino)) {
-                        break;
-                    }
-                    refreshTargets.add(event.ino);
-                    break;
-                default:
-                    break;
-            }
-        }
-
-        removeTargets.forEach(ino => {
-            removeVisibleInode(ino);
-        });
-
-        refreshTargets.forEach(ino => {
-            void refreshVisibleInode(ino);
-        });
-    }, [refreshVisibleInode, removeVisibleInode]);
-
-    const handleUploadedFileComplete = React.useCallback((_: string, uploadedFile?: Inode) => {
-        if (!uploadedFile) return;
-        markRecentlyUploadedIno(uploadedFile.id);
-        upsertVisibleInode(uploadedFile);
-    }, [markRecentlyUploadedIno, upsertVisibleInode]);
-
-    const uploadFilesAndReveal = React.useCallback(async (
-        filesToUpload: FileList | File[] | FileWithOrWithoutPath[],
-        emptyDirPaths: string[] = [],
-        // A folder row the files were dropped on; the open folder otherwise.
-        targetFolderIno?: number
-    ) => {
-        if (filesToUpload.length === 0 && emptyDirPaths.length === 0) return;
-
-        const targetIno = targetFolderIno ?? currentIno;
-        const uploadedFiles: Inode[] = [];
-
-        // Empty directories carry no file to build their path, so they are
-        // created up front; the files then reuse those directories.
-        if (emptyDirPaths.length > 0) {
-            const createdDirs = await createDirectories(emptyDirPaths, targetIno);
-            createdDirs.forEach(dir => {
-                uploadedFiles.push(dir);
-                markRecentlyUploadedIno(dir.id);
-                upsertVisibleInode(dir);
-            });
-        }
-
-        if (filesToUpload.length > 0) {
-            await handleUpload(filesToUpload, targetIno, undefined, (_jobId, uploadedFile) => {
-                if (!uploadedFile) return;
-                uploadedFiles.push(uploadedFile);
-                handleUploadedFileComplete(_jobId, uploadedFile);
-            });
-        }
-
-        if (currentInoRef.current !== targetIno) {
-            return;
-        }
-
-        selectUploadedFiles(uploadedFiles);
-    }, [createDirectories, currentIno, handleUpload, handleUploadedFileComplete, markRecentlyUploadedIno, selectUploadedFiles, upsertVisibleInode]);
-
-    // The folder <input webkitdirectory> only ever reports files, so empty
-    // directories inside the picked folder -- or a picked folder that is itself
-    // empty -- never reach us. showDirectoryPicker() hands over real directory
-    // handles, which do list them. It wants Chromium and a secure context, so
-    // the input stays as the fallback.
-    const handleFolderUpload = React.useCallback(async () => {
-        const openFolderInput = () => {
-            const input = folderInputRef.current;
-            if (!input) return;
-            input.value = '';
-            input.click();
-        };
-
-        const picker = (window as Window & {
-            showDirectoryPicker?: (options?: { mode?: 'read' | 'readwrite' }) => Promise<FileSystemHandleLike>;
-        }).showDirectoryPicker;
-
-        if (typeof picker !== 'function') {
-            openFolderInput();
-            return;
-        }
-
-        let handle: FileSystemHandleLike;
-        try {
-            handle = await picker.call(window, { mode: 'read' });
-        } catch (err) {
-            // AbortError is the user dismissing the picker; anything else means
-            // the API refused, and the input can still do most of the job.
-            if ((err as DOMException | undefined)?.name !== 'AbortError') openFolderInput();
-            return;
-        }
-
-        const uploads: FileWithOrWithoutPath[] = [];
-        const emptyDirs: string[] = [];
-        await scanDirectoryHandle(handle, `${handle.name}/`, uploads, emptyDirs);
-        await uploadFilesAndReveal(uploads, emptyDirs);
-    }, [uploadFilesAndReveal]);
-
-    // Real-time updates watcher
-    useFsWatcher(currentIno, handleFsEvents, isPageVisible);
-
-    // Refresh file list when conversion job saves to storage
+        void fetchFiles(currentIno);
+    }, [currentIno, fetchFiles]);
     const { onJobSaved: onConversionJobSaved } = useConversion();
     const { onJobSaved: onImageUpscaleJobSaved } = useImageUpscale();
     useEffect(() => {
@@ -1130,1099 +327,86 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         };
     }, [currentIno, fetchFiles, onConversionJobSaved, onImageUpscaleJobSaved]);
 
-
-
-
-    React.useEffect(() => {
-        if (isMobile && scrollContainerRef.current) {
-            // Initially scroll down to hide search bar (search bar height is approx 54px)
-            scrollContainerRef.current.scrollTop = 54;
-        }
+    // On a phone the listing opens scrolled past the search row (about 54px).
+    useEffect(() => {
+        if (isMobile && scrollContainerRef.current) scrollContainerRef.current.scrollTop = 54;
     }, [currentIno, isMobile, viewMode]);
 
+    // The row being named scrolls into view as the create row appears.
     useEffect(() => {
-        currentInoRef.current = currentIno;
-        fetchFiles(currentIno);
-        if (preserveSelectionForInoRef.current === currentIno) {
-            preserveSelectionForInoRef.current = null;
-        } else {
-            setSelectedFiles([]);
-            selectionAnchorIdRef.current = null;
-            setKeyboardFocusFileId(null);
-            setSidebarOpen(false);
-        }
-
-        if (!hasUrlStateHydratedRef.current) return;
-
-        let cancelled = false;
-        const syncDirectoryUrl = async () => {
-            if (currentIno <= 1) {
-                setDirTokenInUrl(null);
-                return;
-            }
-
-            try {
-                const resp = await apiClient.get(api.fs(`metadata/${currentIno}`));
-                if (cancelled) return;
-
-                const inode = resp.data as Inode;
-                if (inode.kind !== 'Directory') {
-                    setDirTokenInUrl(null);
-                    return;
-                }
-
-                setDirTokenInUrl(getDirectoryTokenForUrl(inode));
-            } catch (err) {
-                if (!cancelled) {
-                    console.warn('Failed to sync directory URL token:', err);
-                    setDirTokenInUrl(null);
-                }
-            }
-        };
-
-        syncDirectoryUrl();
-
-        return () => {
-            cancelled = true;
-        };
-    }, [currentIno, fetchFiles]);
-
-    useEffect(() => {
-        if (selectedFiles.length === 0) {
-            selectionAnchorIdRef.current = null;
-            setSidebarOpen(false);
-        }
-    }, [selectedFiles.length]);
-
-    useEffect(() => {
-        if (typeof document === 'undefined') return;
-
-        const scheduleResumeRefresh = () => {
-            if (resumeRefreshFrameRef.current !== null) return;
-            resumeRefreshFrameRef.current = window.requestAnimationFrame(() => {
-                resumeRefreshFrameRef.current = null;
-                fetchFiles(currentIno, true);
-            });
-        };
-
-        const handleVisibilityChange = () => {
-            const visible = document.visibilityState !== 'hidden';
-            setIsPageVisible(visible);
-            if (visible) {
-                scheduleResumeRefresh();
-            } else if (resumeRefreshFrameRef.current !== null) {
-                window.cancelAnimationFrame(resumeRefreshFrameRef.current);
-                resumeRefreshFrameRef.current = null;
-            }
-        };
-
-        const handlePageShow = () => {
-            setIsPageVisible(true);
-            scheduleResumeRefresh();
-        };
-
-        const handlePageHide = () => {
-            setIsPageVisible(false);
-            if (resumeRefreshFrameRef.current !== null) {
-                window.cancelAnimationFrame(resumeRefreshFrameRef.current);
-                resumeRefreshFrameRef.current = null;
-            }
-        };
-
-        document.addEventListener('visibilitychange', handleVisibilityChange);
-        window.addEventListener('pageshow', handlePageShow);
-        window.addEventListener('pagehide', handlePageHide);
-
-        return () => {
-            if (resumeRefreshFrameRef.current !== null) {
-                window.cancelAnimationFrame(resumeRefreshFrameRef.current);
-                resumeRefreshFrameRef.current = null;
-            }
-            document.removeEventListener('visibilitychange', handleVisibilityChange);
-            window.removeEventListener('pageshow', handlePageShow);
-            window.removeEventListener('pagehide', handlePageHide);
-        };
-    }, [currentIno, fetchFiles]);
-
-    const handleNavigate = (ino: number, name: string, options: FolderNavigateOptions = {}) => {
-        if (ino === currentInoRef.current) return;
-
-        urlRestoreGenerationRef.current += 1;
-        cancelPendingSingleClick();
-        pendingRevealSelectionIdRef.current = null;
-        pendingUploadRevealIdsRef.current = null;
-        if (options.history !== 'none') {
-            // Keep the entry we are leaving as the plain current directory,
-            // then add the destination as a new browser-history entry.
-            const currentDirToken = getDirTokenFromUrl()
-                ?? (currentInoRef.current > 1 ? String(currentInoRef.current) : null);
-            const currentUrl = getDirectoryUrl(currentDirToken);
-            setHistoryUrl('replaceState', window.history.state, currentUrl);
-
-            const dirToken = options.dirToken !== undefined
-                ? options.dirToken
-                : ino <= 1
-                    ? null
-                    : String(ino);
-            const targetUrl = getDirectoryUrl(dirToken, currentUrl);
-            setHistoryUrl('pushState', getFolderHistoryState(ino), targetUrl);
-        }
-        setSidebarOpen(false);
-        setCurrentIno(ino);
-        setPathStack(prev => {
-            const idx = prev.findIndex(p => p.id === ino);
-            if (idx !== -1) return prev.slice(0, idx + 1);
-            return [...prev, { id: ino, name }];
-        });
-    };
-
-    const handleBack = () => {
-        if (pathStack.length > 1) {
-            const currentHistoryFolder = getExplorerFolderHistoryEntry();
-            if (currentHistoryFolder?.ino === currentInoRef.current) {
-                window.history.back();
-                return;
-            }
-
-            const prev = pathStack[pathStack.length - 2];
-            handleNavigate(prev.id, prev.name, {
-                dirToken: prev.id <= 1 ? null : String(prev.id),
-            });
-        }
-    };
-
-
-
-
-
-    const handleShare = (file: Inode) => {
-        if (!allowSharing) return;
-        setShareTarget(file);
-        setShareModalOpen(true);
-    };
-
-    const openUtaformatixModal = () => {
-        setUtaformatixModalMounted(true);
-        setUtaformatixModalOpen(true);
-    };
-
-    const activateSingleFileSidebar = (file: Inode) => {
-        setSidebarOpen(true);
-
-        if (beginSidebarActivation(file)) {
-            // A different file than the sidebar last loaded, so the MIDI
-            // handoff position (which belonged to the old one) goes too.
-            setMidiHandoff({ tick: 0, isPlaying: false });
-        }
-    };
-
-    activateSingleFileSidebarRef.current = activateSingleFileSidebar;
-
-    const selectSingleFile = (file: Inode) => {
-        cancelPendingSingleClick();
-        selectFileOnly(file);
-        activateSingleFileSidebar(file);
-    };
-
-    const openMobileDetails = (file: Inode) => {
-        selectSingleFile(file);
-        setMobileInfoOpen(true);
-    };
-
-    const handleFileContextMenu = (e: React.MouseEvent, file: Inode) => {
-        // Android can synthesize contextmenu during the touch-selection gesture.
-        // The touch handler marks that event as prevented, so do not turn it into
-        // a mouse-style action menu.
-        if (e.defaultPrevented || e.nativeEvent.defaultPrevented) return;
-
-        e.preventDefault();
-        e.stopPropagation();
-        selectSingleFile(file);
-        setFileContextMenu({ file, x: e.clientX, y: e.clientY });
-    };
-
-    const scheduleSingleClickActivation = React.useCallback((file: Inode) => {
-        cancelPendingSingleClick();
-        pendingSingleClickFileIdRef.current = file.id;
-        pendingSingleClickTimerRef.current = window.setTimeout(() => {
-            if (pendingSingleClickFileIdRef.current !== file.id) return;
-            pendingSingleClickTimerRef.current = null;
-            pendingSingleClickFileIdRef.current = null;
-            activateSingleFileSidebarRef.current(file);
-        }, SINGLE_CLICK_ACTIVATION_DELAY_MS);
-    }, [cancelPendingSingleClick]);
-
-    const handleFileClick = (e: React.MouseEvent, file: Inode) => {
-        const isSelected = selectedFiles.some(f => f.id === file.id);
-
-        if (e.shiftKey) {
-            cancelPendingSingleClick();
-            const anchorFile =
-                sortedFiles.find(f => f.id === selectionAnchorIdRef.current) ||
-                sortedFiles.find(f => f.id === keyboardFocusFileId) ||
-                (selectedFiles.length > 0 ? selectedFiles[0] : null) ||
-                file;
-
-            selectRangeToFile(file, anchorFile);
-        } else if (e.ctrlKey || e.metaKey || touchSelectionModeRef.current) {
-            cancelPendingSingleClick();
-            // Toggle selection
-            let nextSelection: Inode[];
-            if (isSelected) {
-                nextSelection = selectedFiles.filter(f => f.id !== file.id);
-                if (selectedFiles.length === 1) {
-                    selectionAnchorIdRef.current = null;
-                }
-            } else {
-                nextSelection = [...selectedFiles, file];
-                if (selectedFiles.length === 0) {
-                    selectionAnchorIdRef.current = file.id;
-                }
-                if (selectionAnchorIdRef.current == null) {
-                    selectionAnchorIdRef.current = selectedFiles[0]?.id ?? file.id;
-                }
-            }
-            setKeyboardFocusFileId(file.id);
-            if (nextSelection.length === 0) {
-                clearSelection();
-                return;
-            }
-            if (nextSelection.length === 1) {
-                selectSingleFile(nextSelection[0]);
-                return;
-            }
-            detachSidebarDetails();
-            setSelectedFiles(nextSelection);
-            setSidebarOpen(true);
-        } else {
-            // Selection is visual feedback and must happen immediately; API-backed
-            // sidebar work waits briefly so a double-click can become full preview
-            // without first flashing or fetching the sidebar for the same item.
-            selectFileOnly(file);
-            setSidebarOpen(false);
-            scheduleSingleClickActivation(file);
-        }
-    };
-
-    const buildPathStackForIno = async (targetIno: number) => {
-        if (targetIno <= 1) return [{ id: 1, name: t('explorer.root') }];
-
-        const chain: { id: number, name: string }[] = [];
-        const seen = new Set<number>();
-        let cursor = targetIno;
-
-        while (cursor > 1 && !seen.has(cursor)) {
-            seen.add(cursor);
-            const resp = await apiClient.get(api.fs(`metadata/${cursor}`));
-            const inode = resp.data as Inode;
-            chain.push({ id: inode.id, name: inode.name || `#${inode.id}` });
-            cursor = inode.parent_id;
-        }
-
-        return [{ id: 1, name: t('explorer.root') }, ...chain.reverse()];
-    };
-
-    const openFullPreview = (file: Inode, forceEmulator: boolean = false) => {
-        cancelPendingSingleClick();
-        const currentHistoryEntry = getExplorerUiHistoryEntry();
-        if (currentHistoryEntry?.kind === 'preview' && getPreviewOpenFromUrl()) {
-            previewHistoryEntryRef.current = currentHistoryEntry;
-        }
-        const activeHistoryEntry = previewHistoryEntryRef.current;
-        const alreadyHasPreviewHistory = activeHistoryEntry
-            && currentHistoryEntry?.id === activeHistoryEntry.id;
-        if (!alreadyHasPreviewHistory) {
-            const baseUrl = new URL(window.location.href);
-            if (file.file_uuid) {
-                baseUrl.searchParams.set(FILE_QUERY_PARAM, file.file_uuid);
-            }
-            baseUrl.searchParams.delete(PREVIEW_QUERY_PARAM);
-            window.history.replaceState(
-                window.history.state,
-                '',
-                `${baseUrl.pathname}${baseUrl.search}${baseUrl.hash}`,
-            );
-
-            const previewUrl = new URL(baseUrl);
-            if (file.file_uuid) {
-                previewUrl.searchParams.set(PREVIEW_QUERY_PARAM, '1');
-            }
-            previewHistoryEntryRef.current = pushExplorerUiHistoryEntry('preview', previewUrl);
-        }
-        setSidebarOpen(false);
-        setForceEmulatorActive(forceEmulator);
-        setFullPreviewFile(file);
-    };
-
-    const openFullPreviewWithContent = async (file: Inode, forceEmulator: boolean = false) => {
-        openFullPreview(file, forceEmulator);
-        setEditContent("");
-
-        if (!file.file_uuid) return;
-
-        // The body is not read here. FullPreviewOverlay reads the head, and
-        // text up to a cap, and hands the text back through setEditContent.
-        // This used to download the whole file for anything outside a
-        // hand-kept list, which left out disk images and forced models in:
-        // a 293 MB .vhd crashed the tab (virtual-disk-preview-oom-2026-09-29.md).
-        if (isArchiveFile(file.name)) {
-            await fetchArchiveContents(file.file_uuid);
-        }
-    };
-
-    useEffect(() => {
-        let cancelled = false;
-        hasUrlStateHydratedRef.current = true;
-
-        // A restore is stale once a newer one started (another back / forward)
-        // or the user navigated by hand: its late awaits must not move the
-        // explorer to the folder of an older URL (PA-146).
-        const isStale = (generation: number) => cancelled || generation !== urlRestoreGenerationRef.current;
-
-        const restoreDirectoryFromInode = async (directory: Inode, generation: number, seedHistory = false) => {
-            if (directory.kind !== 'Directory') {
-                return false;
-            }
-
-            const parentIno = directory.parent_id || 1;
-            preserveSelectionForInoRef.current = null;
-            setFileUuidInUrl(null);
-            setDirTokenInUrl(getDirectoryTokenForUrl(directory));
-            setPreviewOpenInUrl(false);
-
-            try {
-                const nextPathStack = await buildPathStackForIno(directory.id);
-                if (seedHistory) {
-                    seedInitialFolderHistory(
-                        nextPathStack,
-                        getDirectoryUrl(getDirectoryTokenForUrl(directory)),
-                    );
-                }
-                if (!isStale(generation)) setPathStack(nextPathStack);
-            } catch (pathError) {
-                console.warn('Failed to restore directory path from URL:', pathError);
-                if (!isStale(generation)) {
-                    setPathStack([{ id: 1, name: t('explorer.root') }, { id: parentIno, name: `#${parentIno}` }]);
-                }
-            }
-
-            if (isStale(generation)) return true;
-            setCurrentIno(directory.id);
-            setFullPreviewFile(null);
-            setForceEmulatorActive(false);
-            setEditContent("");
-            clearSelection();
-            return true;
-        };
-
-        const restoreFileFromInode = async (file: Inode, generation: number, openPreview: boolean, seedHistory = false) => {
-            if (file.kind === 'Directory') {
-                return restoreDirectoryFromInode(file, generation, seedHistory);
-            }
-
-            const parentIno = file.parent_id || 1;
-            preserveSelectionForInoRef.current = currentInoRef.current === parentIno ? null : parentIno;
-            setFileUuidInUrl(file.file_uuid || null);
-
-            try {
-                const nextPathStack = await buildPathStackForIno(parentIno);
-                if (seedHistory) {
-                    const fileUrl = new URL(window.location.href);
-                    fileUrl.searchParams.delete(PREVIEW_QUERY_PARAM);
-                    if (file.file_uuid) {
-                        fileUrl.searchParams.set(FILE_QUERY_PARAM, file.file_uuid);
-                    }
-                    if (parentIno > 1) {
-                        fileUrl.searchParams.set(DIR_QUERY_PARAM, String(parentIno));
-                    } else {
-                        fileUrl.searchParams.delete(DIR_QUERY_PARAM);
-                    }
-                    seedInitialFolderHistory(nextPathStack, fileUrl);
-                }
-                if (!isStale(generation)) setPathStack(nextPathStack);
-            } catch (pathError) {
-                console.warn('Failed to restore file path from URL:', pathError);
-                if (!isStale(generation)) setPathStack([{ id: 1, name: t('explorer.root') }, { id: parentIno, name: `#${parentIno}` }]);
-            }
-
-            if (isStale(generation)) return true;
-            setCurrentIno(parentIno);
-            setFullPreviewFile(null);
-            setForceEmulatorActive(false);
-            setEditContent("");
-            if (openPreview && file.file_uuid) {
-                selectFileOnly(file);
-                setSidebarOpen(false);
-                await openFullPreviewWithContent(file);
-            } else {
-                selectSingleFile(file);
-                setPreviewOpenInUrl(false);
-            }
-            return true;
-        };
-
-        const restoreExplorerStateFromUrl = async (source: 'initial' | 'popstate') => {
-            if (skipNextExplorerUrlRestoreRef.current) {
-                skipNextExplorerUrlRestoreRef.current = false;
-                return;
-            }
-
-            // Even the synchronous "back to the root" below must stop an older
-            // restore that is still awaiting.
-            const generation = ++urlRestoreGenerationRef.current;
-            const fileToken = getFileUuidFromUrl();
-            const dirToken = getDirTokenFromUrl();
-            const previewRequested = getPreviewOpenFromUrl();
-            if (!fileToken && !dirToken) {
-                if (previewRequested) setPreviewOpenInUrl(false);
-                if (source === 'popstate') {
-                    preserveSelectionForInoRef.current = null;
-                    setCurrentIno(1);
-                    setPathStack([{ id: 1, name: t('explorer.root') }]);
-                    resetFullPreviewState();
-                    clearSelection();
-                }
-                return;
-            }
-
-            isUrlRestoreInProgressRef.current = true;
-            try {
-                if (fileToken) {
-                    const file = await resolveInodeFromToken(fileToken);
-                    if (isStale(generation)) return;
-
-                    const restored = await restoreFileFromInode(file, generation, previewRequested, source === 'initial');
-                    if (restored) return;
-                }
-
-                if (dirToken) {
-                    const directory = await resolveInodeFromToken(dirToken);
-                    if (isStale(generation)) return;
-
-                    const restored = await restoreDirectoryFromInode(directory, generation, source === 'initial');
-                    if (restored) return;
-                    if (!isStale(generation)) setDirTokenInUrl(null);
-                }
-            } catch (err) {
-                console.warn('Failed to restore explorer state from URL:', err);
-                if (fileToken) {
-                    if (!isStale(generation)) setFileUuidInUrl(null);
-                    if (dirToken) {
-                        try {
-                            const directory = await resolveInodeFromToken(dirToken);
-                            if (!isStale(generation)) {
-                                const restored = await restoreDirectoryFromInode(directory, generation, source === 'initial');
-                                if (!restored) {
-                                    setDirTokenInUrl(null);
-                                }
-                            }
-                        } catch (dirErr) {
-                            console.warn('Failed to restore directory from URL:', dirErr);
-                            if (!isStale(generation)) setDirTokenInUrl(null);
-                        }
-                    }
-                } else if (dirToken) {
-                    if (!isStale(generation)) setDirTokenInUrl(null);
-                }
-            } finally {
-                if (generation === urlRestoreGenerationRef.current) isUrlRestoreInProgressRef.current = false;
-            }
-        };
-
-        void restoreExplorerStateFromUrl('initial');
-        const handleExplorerPopState = () => {
-            void restoreExplorerStateFromUrl('popstate');
-        };
-        window.addEventListener('popstate', handleExplorerPopState);
-
-        return () => {
-            cancelled = true;
-            window.removeEventListener('popstate', handleExplorerPopState);
-        };
-        // Restore should run from the URL on mount/popstate, not on every file list refresh.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
-
-    useEffect(() => {
-        if (isUrlRestoreInProgressRef.current) return;
-        if (fullPreviewFile) return;
-
-        const selectedFileUuid = selectedFiles.length === 1 && selectedFiles[0].kind !== 'Directory'
-            ? selectedFiles[0].file_uuid
-            : null;
-        setFileUuidInUrl(selectedFileUuid || null);
-    }, [fullPreviewFile, selectedFiles]);
-
-    useEffect(() => {
-        if (isUrlRestoreInProgressRef.current) return;
-
-        if (fullPreviewFile?.kind !== 'Directory' && fullPreviewFile?.file_uuid) {
-            setFileUuidInUrl(fullPreviewFile.file_uuid);
-            setPreviewOpenInUrl(true);
-            return;
-        }
-
-        setPreviewOpenInUrl(false);
-        const selectedFileUuid = selectedFiles.length === 1 && selectedFiles[0].kind !== 'Directory'
-            ? selectedFiles[0].file_uuid
-            : null;
-        setFileUuidInUrl(selectedFileUuid || null);
-    }, [fullPreviewFile, selectedFiles]);
-
-    const handleDoubleClick = async (file: Inode) => {
-        // While touch-selecting, a quick double tap is two toggles, not "open".
-        if (touchSelectionModeRef.current) return;
-        cancelPendingSingleClick();
-        selectFileOnly(file);
-        if (file.kind === 'Directory') {
-            handleNavigate(file.id, file.name, {
-                dirToken: getDirectoryTokenForUrl(file),
-            });
-            return;
-        }
-
-        await openFullPreviewWithContent(file);
-    };
-
-    handleDoubleClickRef.current = handleDoubleClick;
-
-    useEffect(() => {
-        touchDragNavigateRef.current = (target) => {
-            if (target.kind === 'tile') {
-                const file = sortedFilesRef.current.find(f => f.id === target.ino);
-                if (!file || file.kind !== 'Directory') return;
-                handleNavigate(file.id, file.name, {
-                    dirToken: getDirectoryTokenForUrl(file),
-                });
-            } else {
-                // Breadcrumb targets navigate the same way a crumb click does.
-                handleNavigate(target.ino, target.name);
-            }
-        };
-    });
-
-    const fetchArchiveContents = async (uuid: string) => {
-        setPreviewLoading(true);
-        try {
-            const resp = await apiClient.get(api.fs(`files/${uuid}/archive/list`));
-            setArchiveEntries(resp.data);
-        } catch {
-            setArchiveEntries([]);
-        }
-        setPreviewLoading(false);
-    };
-
-    const handleSave = async () => {
-        if (!fullPreviewFile || !fullPreviewFile.file_uuid) return false;
-        setSaveLoading(true);
-        try {
-            // Prefer the collaborative session: the server persists the merged
-            // document (all participants' edits), not just this client's view.
-            const savedViaCollab = await saveCollabDocument(fullPreviewFile.file_uuid).catch(() => false);
-            if (!savedViaCollab) {
-                await apiClient.put(api.fs(`files/${fullPreviewFile.file_uuid}`), {
-                    content: editContent
-                });
-            }
-            void refreshVisibleInode(fullPreviewFile.id);
-            return true;
-        } catch (err) {
-            console.error('Save failed:', err);
-            alert(t('explorer.saveFailed'));
-            return false;
-        } finally {
-            setSaveLoading(false);
-        }
-    };
-
-
-
-    const handleSort = (key: string) => {
-        let direction: 'asc' | 'desc' = 'asc';
-        if (sortConfig.key === key && sortConfig.direction === 'asc') {
-            direction = 'desc';
-        }
-        setSortConfig({ key, direction });
-    };
-
-    const handleSplitPolyphony = async (file: Inode) => {
-        if (!file.file_uuid) return;
-        setSplitLoading(true);
-        try {
-            const { splitAndDownload } = await import('../../utils/midiPolyphonySplitter');
-            await splitAndDownload(file.file_uuid, file.name);
-        } catch (err) {
-            console.error('Split failed:', err);
-        }
-        setSplitLoading(false);
-    };
-
-    const handleDragOver = (e: React.DragEvent) => {
-        e.preventDefault();
-        e.stopPropagation();
-
-        // Only trigger upload overlay if dragging external files
-        const isFileDrag = e.dataTransfer.types.includes('Files');
-        if (isFileDrag) {
-            setIsDragging(true);
-        }
-    };
-
-    const handleDragLeave = (e: React.DragEvent) => {
-        e.preventDefault();
-        e.stopPropagation();
-        setIsDragging(false);
-    };
-
-    const handleDrop = async (e: React.DragEvent) => {
-        e.preventDefault();
-        e.stopPropagation();
-        setIsDragging(false);
-
-        // Only handle external file uploads
-        if (!isOsFileDrag(e.dataTransfer)) return;
-
-        // Read the items before the first await: they are gone afterwards.
-        const { files: filesToUpload, emptyDirs } = await collectDroppedFiles(readDroppedEntries(e.dataTransfer));
-        if (filesToUpload.length > 0 || emptyDirs.length > 0) {
-            void uploadFilesAndReveal(filesToUpload, emptyDirs);
-        }
-    };
-
-    // OS files dropped on a folder row or tile go into that folder (PA-105).
-    // The row stops the event, so the overlay the page's drop zone raised is
-    // taken down here.
-    const handleUploadToFolder = useEventCallback(async (entries: FileSystemEntry[], target: Inode) => {
-        setIsDragging(false);
-        const { files: filesToUpload, emptyDirs } = await collectDroppedFiles(entries);
-        if (filesToUpload.length > 0 || emptyDirs.length > 0) {
-            void uploadFilesAndReveal(filesToUpload, emptyDirs, target.id);
-        }
-    });
-
-    const sortedFiles = React.useMemo(() => {
-        let filtered = files.filter(f => f.name.toLowerCase().includes(search.toLowerCase()));
-
-        if (!showHidden) {
-            filtered = filtered.filter(f => !f.name.startsWith('.'));
-        }
-
-        // One sort, on a key computed once per file. This used to sort by the
-        // chosen key and then sort again to float directories, which happened
-        // to work because Array#sort is stable but read as if the second pass
-        // undid the first — and it built a Date per comparison for `mtime`,
-        // so an mtime sort allocated O(n log n) of them.
-        const direction = sortConfig.direction === 'asc' ? 1 : -1;
-        const keyed = filtered.map(file => {
-            const raw = file[sortConfig.key as keyof Inode];
-            let value: string | number;
-            if (sortConfig.key === 'name') {
-                value = String(raw ?? '').toLowerCase();
-            } else if (sortConfig.key === 'mtime') {
-                value = new Date(raw as string).getTime();
-            } else {
-                value = raw as string | number;
-            }
-            return { file, isDirectory: file.kind === 'Directory', value };
-        });
-
-        keyed.sort((a, b) => {
-            // Directories first, whatever the key and direction.
-            if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1;
-            if (a.value < b.value) return -direction;
-            if (a.value > b.value) return direction;
-            return 0;
-        });
-
-        return keyed.map(entry => entry.file);
-    }, [files, search, sortConfig, showHidden]);
-
-    useEffect(() => {
-        sortedFilesRef.current = sortedFiles;
-    }, [sortedFiles]);
-
-    React.useEffect(() => {
-        const targetId = pendingRevealSelectionIdRef.current;
-        if (targetId == null) return;
-
-        const targetFile = sortedFiles.find(file => file.id === targetId);
-        if (!targetFile) return;
-
-        pendingRevealSelectionIdRef.current = null;
-        scrollFileIntoView(targetFile);
-    }, [scrollFileIntoView, sortedFiles]);
-
-    React.useEffect(() => {
-        const targetIds = pendingUploadRevealIdsRef.current;
-        if (targetIds == null || targetIds.length === 0) return;
-
-        const targetIdSet = new Set(targetIds);
-        const visibleTargets = sortedFiles.filter(file => targetIdSet.has(file.id));
-
-        if (visibleTargets.length === 0) {
-            if (files.some(file => targetIdSet.has(file.id))) {
-                pendingUploadRevealIdsRef.current = null;
-            }
-            return;
-        }
-
-        pendingUploadRevealIdsRef.current = null;
-
-        if (visibleTargets.length > 1) {
-            detachSidebarDetails();
-            selectionAnchorIdRef.current = visibleTargets[0]?.id ?? null;
-            setKeyboardFocusFileId(visibleTargets[0]?.id ?? null);
-            setSelectedFiles(visibleTargets);
-        }
-
-        scrollFileIntoView(visibleTargets[0]);
-    }, [detachSidebarDetails, files, scrollFileIntoView, sortedFiles]);
-
-    React.useEffect(() => {
-        if (!isCreatingFolder) return;
-
+        if (!isCreatingFolder) return undefined;
         const frame = window.requestAnimationFrame(() => {
-            const createRow = fileNavigatorRef.current?.querySelector<HTMLElement>('[data-file-create-row="true"]');
-            createRow?.scrollIntoView({
+            fileNavigatorRef.current?.querySelector<HTMLElement>('[data-file-create-row="true"]')?.scrollIntoView({
                 block: 'nearest',
                 inline: 'nearest',
                 behavior: 'smooth',
             });
         });
-
         return () => window.cancelAnimationFrame(frame);
     }, [isCreatingFolder, viewMode]);
 
-    const setClipboardFromSelection = React.useCallback((mode: FileClipboardMode) => {
-        if (selectedFiles.length === 0) return;
-        setFileClipboard({
-            mode,
-            items: [...selectedFiles],
-        });
-        // Claim the OS clipboard too: paste gives OS files priority, so files
-        // copied earlier in the OS explorer would otherwise shadow this in-app
-        // cut/copy and turn Ctrl+X into a re-upload of stale files.
-        void copyTextToClipboard(selectedFiles.map(file => file.name).join('\n')).finally(() => {
-            fileNavigatorRef.current?.focus({ preventScroll: true });
-        });
-    }, [selectedFiles]);
-
-    const pasteWebClipboard = React.useCallback(async () => {
-        if (!fileClipboard || fileClipboard.items.length === 0) return false;
-
-        const inos = fileClipboard.items.map(item => item.id);
-        if (fileClipboard.mode === 'cut') {
-            await handleBatchMove(inos, currentIno);
-            setFileClipboard(null);
-        } else {
-            await handleBatchCopy(inos, currentIno);
-        }
-
-        await fetchFiles(currentIno, true);
-        return true;
-    }, [currentIno, fetchFiles, fileClipboard, handleBatchCopy, handleBatchMove]);
-
-    const handleClipboardPaste = React.useCallback((clipboardData: DataTransfer | null) => {
-        const uploadsPromise = collectClipboardUploads(clipboardData);
-        if (uploadsPromise) {
-            void uploadsPromise.then(async ({ uploads, emptyDirs }) => {
-                if (uploads.length > 0 || emptyDirs.length > 0) {
-                    await uploadFilesAndReveal(uploads, emptyDirs);
-                } else {
-                    // Nothing extractable (e.g. a folder pasted in a browser
-                    // without getAsFileSystemHandle) — fall back to the in-app
-                    // clipboard instead of swallowing the paste.
-                    await pasteWebClipboard();
-                }
-            });
-            return true;
-        }
-
-        if (fileClipboard && fileClipboard.items.length > 0) {
-            void pasteWebClipboard();
-            return true;
-        }
-
-        return false;
-    }, [fileClipboard, uploadFilesAndReveal, pasteWebClipboard]);
-
-    React.useEffect(() => {
-        const onPaste = (e: ClipboardEvent) => {
-            // `paste` is not a key event, so it stays on window -- but it asks
-            // the same ownership question the dispatcher answers.
-            if (e.defaultPrevented || explorerScope.isBlocked()) return;
-            if (isKeyboardEditableTarget(e.target)) return;
-
-            if (handleClipboardPaste(e.clipboardData)) {
-                e.preventDefault();
-            }
-        };
-
-        window.addEventListener('paste', onPaste);
-        return () => window.removeEventListener('paste', onPaste);
-    }, [explorerScope, handleClipboardPaste]);
-
-    const focusFileNavigator = (target: EventTarget | null) => {
-        if (isKeyboardEditableTarget(target)) return;
-        fileNavigatorRef.current?.focus({ preventScroll: true });
+    const handleShare = (file: Inode) => {
+        if (allowSharing) dialogs.open({ kind: 'share', file });
     };
 
-    const isExplorerEmptyClickTarget = (target: EventTarget | null) => {
-        return isFileNavigatorEmptyTarget(fileNavigatorRef.current, target);
+    const openMobileDetails = (file: Inode) => {
+        selection.selectSingle(file);
+        setMobileInfoOpen(true);
     };
 
-    const handleFileNavigatorMouseDownCapture = (e: React.MouseEvent<HTMLDivElement>) => {
-        focusFileNavigator(e.target);
-
-        if (e.button !== 0 || e.shiftKey || e.ctrlKey || e.metaKey) return;
-        if (!isExplorerEmptyClickTarget(e.target)) return;
-
-        clearSelection();
+    const openMoveDialog = (targets: Inode[]) => {
+        setItemsToMove(targets);
+        setMoveToModalOpen(true);
     };
 
-    const getFileById = (fileId: number | null | undefined) => {
-        if (fileId == null) return null;
-        return sortedFiles.find(file => file.id === fileId) ?? null;
-    };
+    const handleFileContextMenu = useEventCallback((e: React.MouseEvent, file: Inode) => {
+        // Android can synthesize contextmenu during the touch-selection gesture.
+        // The touch handler marks that event as prevented, so do not turn it into
+        // a mouse-style action menu.
+        if (e.defaultPrevented || e.nativeEvent.defaultPrevented) return;
+        e.preventDefault();
+        e.stopPropagation();
+        selection.selectSingle(file);
+        setFileContextMenu({ file, x: e.clientX, y: e.clientY });
+    });
 
-    const getKeyboardCursorFile = () => {
-        return getFileById(keyboardFocusFileId) ?? (selectedFiles.length > 0 ? selectedFiles[selectedFiles.length - 1] : null);
-    };
-
-    const getSelectionAnchorFile = () => {
-        return getFileById(selectionAnchorIdRef.current) ?? getKeyboardCursorFile() ?? (selectedFiles.length > 0 ? selectedFiles[0] : null);
-    };
-
-    const revealFileSelection = (file: Inode) => {
-        selectSingleFile(file);
-    };
-
-    const focusFileWithoutSelection = (file: Inode) => {
-        setKeyboardFocusFileId(file.id);
-    };
-
-    // FileGrid/FileList and their rows are memoized: they only skip re-rendering
-    // while every callback prop keeps a stable identity. The handlers above are
-    // recreated on each render of this (50-useState) component, so hand the
-    // lists these stable wrappers instead of the raw functions or inline arrows.
-    const stableFileClick = useEventCallback(handleFileClick);
-    const stableFileDoubleClick = useEventCallback(handleDoubleClick);
-    const stableFileContextMenu = useEventCallback(handleFileContextMenu);
-    const stableFileFocus = useEventCallback(focusFileWithoutSelection);
-    const stableSort = useEventCallback(handleSort);
-
-    // Same shape as the create/upload menus in ExplorerToolbar: a pointer
-    // anywhere outside the anchor closes it. `touchstart` is passive -- the
-    // menu only closes, it never needs to swallow the touch.
-    useEffect(() => {
-        if (!sortMenuOpen) return;
-        const closeOnOutside = (event: PointerEvent | MouseEvent | TouchEvent) => {
-            if (sortMenuRef.current && !sortMenuRef.current.contains(event.target as Node)) {
-                setSortMenuOpen(false);
-            }
-        };
-        document.addEventListener('pointerdown', closeOnOutside);
-        document.addEventListener('touchstart', closeOnOutside, { passive: true });
-        return () => {
-            document.removeEventListener('pointerdown', closeOnOutside);
-            document.removeEventListener('touchstart', closeOnOutside);
-        };
-    }, [sortMenuOpen]);
-    const stableDropToFolder = useEventCallback((inos: any[], target: Inode) => handleBatchMove(inos, target.id));
-    const stableDropToCurrent = useEventCallback(handleDropToCurrent);
-    const stableConfirmCreateItem = useEventCallback(() => { void confirmCreateItem(); });
-    const stableCancelCreateItem = useEventCallback(() => setIsCreatingFolder(false));
-    const stableSwipeDelete = useEventCallback((file: Inode) => handleDelete([file]));
-    const stableSwipeClose = useEventCallback(() => rowSwipe.close());
-
-    const selectRangeToFile = (targetFile: Inode, anchorFile = getSelectionAnchorFile()) => {
-        cancelPendingSingleClick();
-        if (!anchorFile) {
-            revealFileSelection(targetFile);
-            return;
-        }
-
-        selectionAnchorIdRef.current = anchorFile.id;
-
-        const startIndex = sortedFiles.findIndex(file => file.id === anchorFile.id);
-        const endIndex = sortedFiles.findIndex(file => file.id === targetFile.id);
-
-        if (startIndex === -1 || endIndex === -1) {
-            revealFileSelection(targetFile);
-            return;
-        }
-
-        const start = Math.min(startIndex, endIndex);
-        const end = Math.max(startIndex, endIndex);
-        const range = sortedFiles.slice(start, end + 1);
-
-        if (range.length <= 1) {
-            revealFileSelection(targetFile);
-            return;
-        }
-
-        setKeyboardFocusFileId(targetFile.id);
-        detachSidebarDetails();
-        setSelectedFiles(range);
-        setSidebarOpen(true);
-    };
-
-    const getSequentialNavigationTarget = (
-        direction: 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight',
-        currentFile: Inode | null
-    ) => getSharedSequentialNavigationTarget(sortedFiles, direction, currentFile);
-
-    const getGridNavigationTarget = (
-        direction: 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight',
-        currentFile: Inode | null
-    ) => getSharedGridNavigationTarget(sortedFiles, fileNavigatorRef.current, direction, currentFile);
-
-    // Selection keys stay on the navigator: they only apply while the grid has
-    // focus, and they need the selection state that surrounds this handler.
-    // Running in the bubble phase, ahead of the dispatcher, means a
-    // `preventDefault` here is enough to keep a key to ourselves.
-    const handleFileNavigatorKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    // The navigator's own keys, ahead of the selection's: cut and copy, and
+    // Space on a single file as the quick preview. Running in the bubble
+    // phase, ahead of the dispatcher, means a `preventDefault` here is enough
+    // to keep a key to ourselves.
+    const handleNavigatorKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
         if (e.defaultPrevented || explorerScope.isBlocked()) return;
         if (isKeyboardEditableTarget(e.target)) return;
-        cancelPendingSingleClick();
-
-        const isModifierShortcut = (e.ctrlKey || e.metaKey) && !e.altKey;
-        if (isModifierShortcut && !e.shiftKey) {
+        selection.cancelPendingClick();
+        if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
             const key = e.key.toLowerCase();
-            if (key === 'a') {
+            if (key === 'c' || key === 'x') {
                 e.preventDefault();
-                cancelPendingSingleClick();
-                detachSidebarDetails();
-                setSelectedFiles(sortedFiles);
-                const anchorFile = sortedFiles[0] ?? null;
-                const focusFile = sortedFiles[sortedFiles.length - 1] ?? null;
-                selectionAnchorIdRef.current = anchorFile?.id ?? null;
-                setKeyboardFocusFileId(focusFile?.id ?? null);
-                setSidebarOpen(sortedFiles.length > 0);
-                return;
-            }
-
-            if (key === 'c') {
-                e.preventDefault();
-                setClipboardFromSelection('copy');
-                return;
-            }
-
-            if (key === 'x') {
-                e.preventDefault();
-                setClipboardFromSelection('cut');
+                clipboard.takeSelection(key === 'c' ? 'copy' : 'cut');
                 return;
             }
         }
-
+        if (e.code === 'Space' && selectedPreviewableFile) {
+            e.preventDefault();
+            openFile(selectedPreviewableFile);
+            return;
+        }
+        // Plain Enter opens; Alt+Enter is the properties shortcut and belongs
+        // to the explorer-wide listener.
+        if (e.key === 'Enter' && !e.altKey) {
+            const target = selection.cursorFile();
+            if (!target) return;
+            e.preventDefault();
+            openFile(target);
+            return;
+        }
         if (e.key === 'Delete' && selectedFiles.length > 0) {
             e.preventDefault();
-            if (e.shiftKey) {
-                void deleteImmediately(selectedFiles);
-            } else {
-                handleDelete(selectedFiles);
-            }
+            if (e.shiftKey) void deleteImmediately(selectedFiles);
+            else handleDelete(selectedFiles);
             return;
         }
-
-        // Plain Enter opens; Alt+Enter is the properties shortcut and belongs to
-        // the explorer-wide listener.
-        if (e.key === 'Enter' && !e.altKey) {
-            const currentFile = getKeyboardCursorFile();
-            if (!currentFile) return;
-
-            e.preventDefault();
-            handleDoubleClick(currentFile);
-            return;
-        }
-
-        if (e.code === 'Space') {
-            if (selectedPreviewableFile) {
-                e.preventDefault();
-                cancelPendingSingleClick();
-                void handleDoubleClickRef.current(selectedPreviewableFile);
-                return;
-            }
-
-            const currentFile = getKeyboardCursorFile();
-            if (!currentFile) return;
-
-            e.preventDefault();
-            cancelPendingSingleClick();
-
-            if (selectedFiles.some(file => file.id === currentFile.id)) {
-                return;
-            }
-
-            if (selectedFiles.length === 0) {
-                revealFileSelection(currentFile);
-                return;
-            }
-
-            setKeyboardFocusFileId(currentFile.id);
-            detachSidebarDetails();
-            setSelectedFiles(prev => (prev.some(file => file.id === currentFile.id) ? prev : [...prev, currentFile]));
-            if (selectionAnchorIdRef.current == null) {
-                selectionAnchorIdRef.current = selectedFiles[0]?.id ?? currentFile.id;
-            }
-            setSidebarOpen(true);
-            return;
-        }
-
-        if (e.key === 'Home' || e.key === 'End') {
-            if (sortedFiles.length === 0) return;
-
-            e.preventDefault();
-            const target = e.key === 'Home' ? sortedFiles[0] : sortedFiles[sortedFiles.length - 1];
-
-            if (e.shiftKey) {
-                selectRangeToFile(target, getSelectionAnchorFile() ?? getKeyboardCursorFile() ?? target);
-            } else if (e.ctrlKey || e.metaKey) {
-                focusFileWithoutSelection(target);
-            } else {
-                revealFileSelection(target);
-            }
-
-            // Jumping to either end of a long listing is useless unless the
-            // scroll position follows.
-            scrollFileIntoView(target);
-            return;
-        }
-
-        if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
-        // Alt+arrow is history/parent navigation, owned by the explorer-wide
-        // listener below - do not swallow it as a selection move.
-        if (e.altKey) return;
-
-        e.preventDefault();
-
-        const currentFile = getKeyboardCursorFile();
-        const nextFile = viewMode === 'list'
-            ? getSequentialNavigationTarget(e.key as 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight', currentFile)
-            : getGridNavigationTarget(e.key as 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight', currentFile);
-
-        if (!nextFile) return;
-
-        if (e.shiftKey) {
-            selectRangeToFile(nextFile, getSelectionAnchorFile() ?? currentFile ?? nextFile);
-            return;
-        }
-
-        if (e.ctrlKey || e.metaKey) {
-            cancelPendingSingleClick();
-            focusFileWithoutSelection(nextFile);
-            return;
-        }
-
-        revealFileSelection(nextFile);
-    };
-
-    const handleGoUp = () => {
-        if (pathStack.length <= 1) return;
-        const parent = pathStack[pathStack.length - 2];
-        handleNavigate(parent.id, parent.name, {
-            dirToken: parent.id <= 1 ? null : String(parent.id),
-        });
+        selection.handleKeyDown(e);
     };
 
     const focusSearchInput = () => {
@@ -2232,28 +416,16 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         input.select();
     };
 
-    const startRenameFromKeyboard = () => {
-        const target = getKeyboardCursorFile();
-        if (!target) return false;
-        setRenamingIno(target.id);
-        setEditName(target.name);
-        return true;
-    };
-
     const openDetailsFromKeyboard = () => {
-        const target = getKeyboardCursorFile();
+        const target = selection.cursorFile();
         if (!target) return false;
-
         if (isMobile) {
             openMobileDetails(target);
             return true;
         }
-
         // Alt+Enter on a multi-selection shows the whole selection, matching the
         // way the sidebar already summarises several files at once.
-        if (!selectedFiles.some(file => file.id === target.id)) {
-            selectSingleFile(target);
-        }
+        if (!selectedFiles.some((file) => file.id === target.id)) selection.selectSingle(target);
         setSidebarOpen(true);
         return true;
     };
@@ -2268,50 +440,79 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         // the icon-style half maps to the grid and the list-style half to the list.
         'explorer.viewGrid': () => setViewMode('grid'),
         'explorer.viewList': () => setViewMode('list'),
-        'explorer.goUp': () => handleGoUp(),
+        'explorer.goUp': () => goUp(),
         'explorer.historyBack': () => window.history.back(),
         'explorer.historyForward': () => window.history.forward(),
         'explorer.details': () => openDetailsFromKeyboard(),
-        'explorer.rename': () => startRenameFromKeyboard(),
+        'explorer.rename': () => {
+            const target = selection.cursorFile();
+            if (!target) return false;
+            dialogs.rename(target);
+            return true;
+        },
         'explorer.quickPreview': () => {
             if (!selectedPreviewableFile) return false;
-            void handleDoubleClickRef.current(selectedPreviewableFile);
+            openFile(selectedPreviewableFile);
         },
     });
+
+    // FileGrid/FileList and their rows are memoized: they only skip re-rendering
+    // while every callback prop keeps a stable identity.
+    const stableDropToFolder = useEventCallback((inos: number[], target: Inode) => handleBatchMove(inos, target.id));
+    // A drop on empty space or a non-folder tile moves the items into the
+    // folder shown. Items already in it (or the folder itself) stay.
+    const stableDropToCurrent = useEventCallback((inos: number[]) => {
+        const pending = inos.filter((ino) => ino !== currentIno && !files.some((file) => file.id === ino));
+        if (pending.length > 0) void handleBatchMove(pending, currentIno);
+    });
+    const stableConfirmCreateItem = useEventCallback(() => { void confirmCreateItem(); });
+    const stableCancelCreateItem = useEventCallback(() => setIsCreatingFolder(false));
+    const stableSwipeDelete = useEventCallback((file: Inode) => handleDelete([file]));
+    const stableSwipeClose = useEventCallback(() => rowSwipe.close());
+
+    const navigatorProps = {
+        files: sortedFiles,
+        selectedFiles,
+        focusedFileId: selection.cursorId,
+        optionIdPrefix: fileOptionPrefix,
+        loading,
+        onFileClick: selection.handleFileClick,
+        onFileDoubleClick: openFile,
+        onFileContextMenu: handleFileContextMenu,
+        onFileFocus: selection.focusFile,
+        onDropToFolder: stableDropToFolder,
+        onDropToCurrent: stableDropToCurrent,
+        onUploadToFolder: uploads.uploadToFolder,
+        isCreatingFolder,
+        createItemKind,
+        newFolderName,
+        setNewFolderName,
+        newFolderInputRef,
+        onConfirmCreateFolder: stableConfirmCreateItem,
+        onCancelCreateFolder: stableCancelCreateItem,
+        isMobile,
+        selectionActive: selection.touchSelectionActive,
+        touchDropTargetIno: touchDrag.dropTargetIno,
+    };
+
+    const dialog = dialogs.dialog;
+    const singleSelected = selectedFiles.length === 1 ? selectedFiles[0] : null;
 
     return (
         <div
             className={`animate-fade flex flex-col h-full ${styles.explorer}`}
-            onDragOver={handleDragOver}
-            onDragLeave={handleDragLeave}
-            onDrop={handleDrop}
+            {...uploads.dropHandlers}
         >
-            <AnimatePresence>
-                {isDragging && (
-                    <motion.div
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        exit={{ opacity: 0 }}
-                        className={styles.dropOverlay}
-                    >
-                        <div className={styles.dropCard}>
-                            <div className={styles.dropIcon}>
-                                <UploadCloud size={32} />
-                            </div>
-                            <span className={styles.dropLabel}>{t('explorer.dropToUploadTo', { name: pathStack[pathStack.length - 1].name })}</span>
-                        </div>
-                    </motion.div>
-                )}
-            </AnimatePresence>
-            {/* Header Content Area */}
+            <UploadDropOverlay visible={uploads.isDragging} folderName={pathStack[pathStack.length - 1].name} />
+
             <ExplorerToolbar
                 onMenuClick={onMenuClick}
-                onBack={handleBack}
+                onBack={goBack}
                 canBack={pathStack.length > 1}
                 pathStack={pathStack}
-                onNavigate={handleNavigate}
+                onNavigate={goToFolder}
                 onDropToFolder={(inos, targetIno) => handleBatchMove(inos, targetIno)}
-                touchDropTargetIno={touchDropTargetIno}
+                touchDropTargetIno={touchDrag.dropTargetIno}
                 onCreateFile={handleCreateFile}
                 onCreateFolder={handleCreateFolder}
                 search={search}
@@ -2319,16 +520,10 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                 searchInputRef={searchInputRef}
                 viewMode={viewMode}
                 onViewModeChange={setViewMode}
-                fileInputRef={fileInputRef}
-                folderInputRef={folderInputRef}
-                onUploadFolder={handleFolderUpload}
-                onUpload={(e) => {
-                const files = e.currentTarget.files ? Array.from(e.currentTarget.files) : [];
-                if (files.length > 0) {
-                    void uploadFilesAndReveal(files);
-                }
-                e.currentTarget.value = '';
-            }}
+                fileInputRef={uploads.fileInputRef}
+                folderInputRef={uploads.folderInputRef}
+                onUploadFolder={uploads.uploadFolder}
+                onUpload={uploads.uploadFromInput}
                 isMobile={isMobile}
             />
 
@@ -2338,121 +533,35 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                     className={`flex-1 overflow-auto flex flex-col ${styles.scrollContainer}`}
                 >
                     {isMobile && (
-                        <div className={`flex items-center explorer-search-row ${styles.searchRow}`}>
-                            <div className={`flex-1 ${styles.searchField}`}>
-                                <Search size={16} className={styles.searchIcon} />
-                                <input
-                                    ref={searchInputRef}
-                                    type="text"
-                                    placeholder={t('explorer.searchPlaceholder')}
-                                    value={search}
-                                    onChange={(e) => setSearch(e.target.value)}
-                                    className={`w-full bg-surface ${styles.searchInput}`}
-                                />
-                            </div>
-                            <div ref={sortMenuRef} className={styles.sortMenuAnchor}>
-                                <button
-                                    type="button"
-                                    className="explorer-sort-button"
-                                    aria-expanded={sortMenuOpen}
-                                    aria-label={t('explorer.sort.label')}
-                                    onClick={() => setSortMenuOpen((open) => !open)}
-                                >
-                                    <ArrowUpDown size={14} />
-                                    <span className="ui-text-ellipsis">{t(`explorer.sort.${sortConfig.key}`)}</span>
-                                    {sortConfig.direction === 'asc' ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-                                </button>
-                                {sortMenuOpen && (
-                                    <div className="explorer-sort-menu">
-                                        {SORT_KEYS.map((key) => (
-                                            <button
-                                                key={key}
-                                                type="button"
-                                                className="file-context-menu-item"
-                                                onClick={() => {
-                                                    stableSort(key);
-                                                    setSortMenuOpen(false);
-                                                }}
-                                            >
-                                                <span className="explorer-sort-menu-mark">
-                                                    {sortConfig.key === key && (
-                                                        sortConfig.direction === 'asc' ? <ChevronUp size={12} /> : <ChevronDown size={12} />
-                                                    )}
-                                                </span>
-                                                {t(`explorer.sort.${key}`)}
-                                            </button>
-                                        ))}
-                                    </div>
-                                )}
-                            </div>
-                        </div>
+                        <ExplorerSearchRow
+                            search={search}
+                            onSearchChange={setSearch}
+                            searchInputRef={searchInputRef}
+                            sort={sort}
+                            onSort={sortBy}
+                        />
                     )}
                     <div
                         ref={fileNavigatorRef}
                         tabIndex={0}
                         role="group"
                         aria-label={t('explorer.fileList')}
-                        aria-activedescendant={keyboardFocusFileId != null ? fileOptionId(fileOptionPrefix, keyboardFocusFileId) : undefined}
-                        onMouseDownCapture={handleFileNavigatorMouseDownCapture}
-                        onKeyDown={handleFileNavigatorKeyDown}
+                        aria-activedescendant={selection.cursorId != null ? fileOptionId(fileOptionPrefix, selection.cursorId) : undefined}
+                        onMouseDownCapture={selection.handleMouseDownCapture}
+                        onKeyDown={handleNavigatorKeyDown}
                         className={styles.fileNavigator}
                     >
                         {viewMode === 'list' ? (
                             <FileList
-                                files={sortedFiles}
-                                selectedFiles={selectedFiles}
-                                focusedFileId={keyboardFocusFileId}
-                                optionIdPrefix={fileOptionPrefix}
-                                sortConfig={sortConfig}
-                                onSort={stableSort}
-                                onFileClick={stableFileClick}
-                                onFileDoubleClick={stableFileDoubleClick}
-                                onFileContextMenu={stableFileContextMenu}
-                                onFileFocus={stableFileFocus}
-                                isCreatingFolder={isCreatingFolder}
-                                createItemKind={createItemKind}
-                                newFolderName={newFolderName}
-                                setNewFolderName={setNewFolderName}
-                                newFolderInputRef={newFolderInputRef}
-                                onConfirmCreateFolder={stableConfirmCreateItem}
-                                onCancelCreateFolder={stableCancelCreateItem}
-                                onDropToFolder={stableDropToFolder}
-                                onDropToCurrent={stableDropToCurrent}
-                                onUploadToFolder={handleUploadToFolder}
-                                loading={loading}
-                                isMobile={isMobile}
-                                selectionActive={touchSelectionActive}
-                                touchDropTargetIno={touchDropTargetIno}
+                                {...navigatorProps}
+                                sortConfig={sort}
+                                onSort={sortBy}
                                 swipe={rowSwipe.state}
                                 onSwipeClose={stableSwipeClose}
                                 onSwipeDelete={stableSwipeDelete}
                             />
                         ) : (
-                            <FileGrid
-                                scrollContainerRef={scrollContainerRef}
-                                files={sortedFiles}
-                                selectedFiles={selectedFiles}
-                                focusedFileId={keyboardFocusFileId}
-                                optionIdPrefix={fileOptionPrefix}
-                                loading={loading}
-                                onFileClick={stableFileClick}
-                                onFileDoubleClick={stableFileDoubleClick}
-                                onFileContextMenu={stableFileContextMenu}
-                                onFileFocus={stableFileFocus}
-                                onDropToFolder={stableDropToFolder}
-                                isCreatingFolder={isCreatingFolder}
-                                createItemKind={createItemKind}
-                                newFolderName={newFolderName}
-                                setNewFolderName={setNewFolderName}
-                                newFolderInputRef={newFolderInputRef}
-                                onConfirmCreateFolder={stableConfirmCreateItem}
-                                onCancelCreateFolder={stableCancelCreateItem}
-                                isMobile={isMobile}
-                                selectionActive={touchSelectionActive}
-                                touchDropTargetIno={touchDropTargetIno}
-                                onDropToCurrent={stableDropToCurrent}
-                                onUploadToFolder={handleUploadToFolder}
-                            />
+                            <FileGrid {...navigatorProps} scrollContainerRef={scrollContainerRef} />
                         )}
                     </div>
                 </div>
@@ -2466,42 +575,25 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                                 onDelete={handleDelete}
                                 onDownload={handleDownload}
                                 downloadLoading={downloadLoading}
-                                midiOptionsOpen={midiOptionsOpen}
-                                setMidiOptionsOpen={setMidiOptionsOpen}
-                                splitLoading={splitLoading}
-                                onSplitPolyphony={handleSplitPolyphony}
-                                onOpenUtaformatix={openUtaformatixModal}
+                                onOpenUtaformatix={() => dialogs.open({ kind: 'utaformatix' })}
                                 onOpenConversion={() => {
-                                    if (mediaConversionEnabled) {
-                                        setConversionModalOpen(true);
-                                    }
+                                    if (mediaConversionEnabled) dialogs.open({ kind: 'conversion' });
                                 }}
                                 onOpenImageUpscale={() => {
-                                    if (imageUpscaleEnabled) {
-                                        setImageUpscaleModalOpen(true);
-                                    }
+                                    if (imageUpscaleEnabled) dialogs.open({ kind: 'upscale' });
                                 }}
-                                onOpenEmulator={(file) => {
-                                    openFullPreview(file, true);
-                                }}
-                                metadataLoading={metadataLoading}
-                                richMetadata={richMetadata}
+                                onOpenEmulator={(file) => openPreview(file, true)}
+                                metadataLoading={sidebarDetails.metadataLoading}
+                                richMetadata={sidebarDetails.richMetadata}
                                 user={user}
-                                onEditAcl={() => setAclDialogOpen(true)}
-                                summaryStatus={summaryStatus}
-                                aiIndexReport={aiIndexReport}
-                                summaryLoading={summaryLoading}
-                                showAiSummary={aiSummaryEnabled}
-                                onOpenAiIndex={openAiIndexModal}
-                                midiMenuRef={midiMenuRef as React.RefObject<HTMLDivElement>}
-                                onStartRename={(file) => {
-                                    setRenamingIno(file.id);
-                                    setEditName(file.name);
-                                }}
-                                onMove={(files) => {
-                                    setItemsToMove(files);
-                                    setMoveToModalOpen(true);
-                                }}
+                                onEditAcl={() => dialogs.open({ kind: 'acl' })}
+                                summaryStatus={sidebarDetails.summaryStatus}
+                                aiIndexReport={sidebarDetails.aiIndexReport}
+                                summaryLoading={sidebarDetails.summaryLoading}
+                                showAiSummary={sidebarDetails.aiSummaryEnabled}
+                                onOpenAiIndex={sidebarDetails.openAiIndexModal}
+                                onStartRename={dialogs.rename}
+                                onMove={openMoveDialog}
                                 onShare={() => handleShare(selectedFiles[0])}
                                 isMobile={isMobile}
                                 mobileOpen={mobileInfoOpen}
@@ -2509,40 +601,23 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                             />
                         </React.Suspense>
                     )}
-                </AnimatePresence >
+                </AnimatePresence>
 
                 <React.Suspense fallback={null}>
-                    {aiIndexModal.open && (
+                    {sidebarDetails.aiIndexModal.open && (
                         <AiIndexModal
-                            isOpen={aiIndexModal.open}
-                            onClose={closeAiIndexModal}
-                            fileName={selectedFiles.length === 1 ? selectedFiles[0].name : null}
+                            isOpen={sidebarDetails.aiIndexModal.open}
+                            onClose={sidebarDetails.closeAiIndexModal}
+                            fileName={singleSelected?.name ?? null}
                             filePath={null}
-                            report={aiIndexModal.report}
-                            loading={aiIndexModal.loading}
-                            error={aiIndexModal.error}
+                            report={sidebarDetails.aiIndexModal.report}
+                            loading={sidebarDetails.aiIndexModal.loading}
+                            error={sidebarDetails.aiIndexModal.error}
                         />
                     )}
                 </React.Suspense>
 
-                {touchDragGhost && (
-                    <div
-                        ref={touchDragGhostRef}
-                        className={styles.touchDragGhost}
-                        style={{
-                            transform: `translate(${touchDragGhost.x}px, ${touchDragGhost.y}px)`
-                        }}
-                    >
-                        <div
-                            className={`glass ${styles.dragGhostBadge}`}
-                        >
-                            <Move size={14} className={styles.dragGhostIcon} />
-                            <span className={styles.dragGhostLabel}>
-                                {touchDragGhost.count === 1 ? touchDragGhost.label : touchDragGhost.count}
-                            </span>
-                        </div>
-                    </div>
-                )}
+                {touchDrag.ghost && <TouchDragGhost ghost={touchDrag.ghost} ghostRef={touchDrag.ghostRef} />}
                 {fileContextMenu && (
                     <FileContextMenu
                         file={fileContextMenu.file}
@@ -2550,10 +625,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                         y={fileContextMenu.y}
                         allowSharing={allowSharing}
                         showDetails={isMobile}
-                        onRename={(file) => {
-                            setRenamingIno(file.id);
-                            setEditName(file.name);
-                        }}
+                        onRename={dialogs.rename}
                         onDelete={(file) => handleDelete([file])}
                         onShare={handleShare}
                         onDetails={openMobileDetails}
@@ -2563,75 +635,52 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                 {isMobile && selectedFiles.length >= 1 && (
                     <MobileActionToolbar
                         selectedFiles={selectedFiles}
-                        onRename={(file) => {
-                            setRenamingIno(file.id);
-                            setEditName(file.name);
-                        }}
-                        onDownload={(files) => handleDownload(files)}
-                        onMove={(files) => {
-                            setItemsToMove(files);
-                            setMoveToModalOpen(true);
-                        }}
-                        onDelete={(files) => handleDelete(files)}
+                        onRename={dialogs.rename}
+                        onDownload={(targets) => handleDownload(targets)}
+                        onMove={openMoveDialog}
+                        onDelete={(targets) => handleDelete(targets)}
                         onShare={handleShare}
                         allowSharing={allowSharing}
                         onInfo={openMobileDetails}
-                        onClose={requestExitTouchSelection}
+                        onClose={selection.requestExitTouchMode}
                     />
                 )}
 
-
-                {fullPreviewFile && (() => {
-                    const previewableFiles = sortedFiles.filter(f => f.kind !== 'Directory');
-                    const currentIndex = previewableFiles.findIndex(f => f.id === fullPreviewFile.id);
-                    const hasPrev = currentIndex > 0;
-                    const hasNext = currentIndex !== -1 && currentIndex < previewableFiles.length - 1;
-
-                    const handlePrev = () => {
-                        if (hasPrev) handleDoubleClick(previewableFiles[currentIndex - 1]);
-                    };
-                    const handleNext = () => {
-                        if (hasNext) handleDoubleClick(previewableFiles[currentIndex + 1]);
-                    };
-
-                    return (
-                        <React.Suspense fallback={null}>
-                            <FullPreviewOverlay
-                                file={fullPreviewFile}
-                                onClose={requestCloseFullPreview}
-                                onSave={handleSave}
-                                saveLoading={saveLoading}
-                                previewLoading={previewLoading}
-                                editContent={editContent}
-                                setEditContent={setEditContent}
-                                archiveEntries={archiveEntries}
-                                forceEmulatorActive={forceEmulatorActive}
-                                setForceEmulatorActive={setForceEmulatorActive}
-                                midiHandoff={midiHandoff}
-                                setMidiHandoff={setMidiHandoff}
-                                richMetadata={richMetadata}
-                                onNext={handleNext}
-                                onPrev={handlePrev}
-                                hasNext={hasNext}
-                                hasPrev={hasPrev}
-                            />
-                        </React.Suspense>
-                    );
-                })()}
+                {preview.file && (
+                    <React.Suspense fallback={null}>
+                        <FullPreviewOverlay
+                            file={preview.file}
+                            onClose={preview.requestClose}
+                            onSave={savePreview}
+                            saveLoading={preview.saveLoading}
+                            editContent={preview.editContent}
+                            setEditContent={preview.setEditContent}
+                            forceEmulatorActive={preview.forceEmulatorActive}
+                            setForceEmulatorActive={preview.setForceEmulatorActive}
+                            midiHandoff={preview.midiHandoff}
+                            setMidiHandoff={preview.setMidiHandoff}
+                            richMetadata={sidebarDetails.richMetadata}
+                            onNext={() => stepPreview(1)}
+                            onPrev={() => stepPreview(-1)}
+                            hasNext={preview.neighbour(1) !== null}
+                            hasPrev={preview.neighbour(-1) !== null}
+                        />
+                    </React.Suspense>
+                )}
                 <AnimatePresence>
-                    {aclDialogOpen && selectedFiles.length === 1 && (
+                    {dialog?.kind === 'acl' && singleSelected && (
                         <React.Suspense fallback={null}>
                             <AclEditor
-                                fileId={selectedFiles[0].id}
-                                initialAcl={selectedFiles[0].acl}
-                                ownerUid={selectedFiles[0].owner_uid}
-                                ownerGid={selectedFiles[0].owner_gid}
-                                isDir={selectedFiles[0].kind === 'Directory'}
+                                fileId={singleSelected.id}
+                                initialAcl={singleSelected.acl}
+                                ownerUid={singleSelected.owner_uid}
+                                ownerGid={singleSelected.owner_gid}
+                                isDir={singleSelected.kind === 'Directory'}
                                 isAdmin={!!user?.is_admin}
-                                onClose={() => setAclDialogOpen(false)}
+                                onClose={dialogs.close}
                                 onSave={async () => {
-                                    setAclDialogOpen(false);
-                                    await refreshVisibleInode(selectedFiles[0].id);
+                                    dialogs.close();
+                                    await refreshInode(singleSelected.id);
                                     setSelectedFiles([]);
                                 }}
                             />
@@ -2639,30 +688,30 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                     )}
                 </AnimatePresence>
 
-                {utaformatixModalMounted && (
+                {dialogs.utaformatixMounted && (
                     <React.Suspense fallback={null}>
                         <UtaformatixModal
-                            isOpen={utaformatixModalOpen}
-                            onClose={() => setUtaformatixModalOpen(false)}
-                            fileUuid={selectedFiles.length === 1 ? (selectedFiles[0].file_uuid || '') : (fullPreviewFile?.file_uuid || '')}
-                            filename={selectedFiles.length === 1 ? selectedFiles[0].name : (fullPreviewFile?.name || '')}
+                            isOpen={dialog?.kind === 'utaformatix'}
+                            onClose={dialogs.close}
+                            fileUuid={singleSelected ? (singleSelected.file_uuid || '') : (preview.file?.file_uuid || '')}
+                            filename={singleSelected ? singleSelected.name : (preview.file?.name || '')}
                         />
                     </React.Suspense>
                 )}
                 <React.Suspense fallback={null}>
-                    {conversionModalOpen && (
+                    {dialog?.kind === 'conversion' && mediaConversionEnabled && (
                         <ConversionModal
-                            isOpen={conversionModalOpen}
-                            onClose={() => setConversionModalOpen(false)}
+                            isOpen
+                            onClose={dialogs.close}
                             files={selectedFiles}
-                            richMetadata={selectedFiles.length === 1 ? richMetadata : null}
+                            richMetadata={singleSelected ? sidebarDetails.richMetadata : null}
                         />
                     )}
-                    {imageUpscaleModalOpen && (
+                    {dialog?.kind === 'upscale' && imageUpscaleEnabled && (
                         <ImageUpscaleModal
-                            isOpen={imageUpscaleModalOpen}
-                            onClose={() => setImageUpscaleModalOpen(false)}
-                            file={selectedFiles.length === 1 ? selectedFiles[0] : null}
+                            isOpen
+                            onClose={dialogs.close}
+                            file={singleSelected}
                         />
                     )}
                 </React.Suspense>
@@ -2675,49 +724,47 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                             items={itemsToDelete}
                         />
                     )}
-                    {!!(opsConflict || uploadConflict) && (
+                    {!!(opsConflict || uploads.conflict) && (
                         <ConflictModal
-                            isOpen={!!(opsConflict || uploadConflict)}
+                            isOpen={!!(opsConflict || uploads.conflict)}
                             onClose={() => {
                                 setOpsConflict(null);
-                                setUploadConflict(null);
+                                uploads.setConflict(null);
                             }}
                             onResolve={(action) => {
                                 if (opsConflict) opsConflict.onResolve(action === 'overwrite' ? 'overwrite' : 'cancel');
-                                if (uploadConflict) uploadConflict.onResolve(action);
+                                if (uploads.conflict) uploads.conflict.onResolve(action);
                             }}
-                            itemName={opsConflict?.name || uploadConflict?.name || ''}
+                            itemName={opsConflict?.name || uploads.conflict?.name || ''}
                         />
                     )}
                     {moveToModalOpen && (
                         <MoveToModal
                             isOpen={moveToModalOpen}
                             onClose={() => setMoveToModalOpen(false)}
-                            onMove={(destIno) => handleBatchMove(itemsToMove.map(i => i.id), destIno)}
+                            onMove={(destIno) => handleBatchMove(itemsToMove.map((item) => item.id), destIno)}
                         />
                     )}
-                    {renamingIno !== null && (
+                    {dialog?.kind === 'rename' && (
                         <RenameModal
-                            isOpen={renamingIno !== null}
-                            onClose={() => setRenamingIno(null)}
-                            initialName={editName}
+                            isOpen
+                            onClose={dialogs.close}
+                            initialName={dialog.name}
                             onConfirm={async (newName: string) => {
-                                if (renamingIno !== null) {
-                                    await handleRename(renamingIno, newName);
-                                }
+                                await handleRename(dialog.ino, newName);
                             }}
                         />
                     )}
-                    {shareModalOpen && (
+                    {dialog?.kind === 'share' && (
                         <ShareModal
-                            isOpen={shareModalOpen}
-                            onClose={() => setShareModalOpen(false)}
-                            file={shareTarget}
+                            isOpen
+                            onClose={dialogs.close}
+                            file={dialog.file}
                         />
                     )}
                 </React.Suspense>
-            </div >
-        </div >
+            </div>
+        </div>
     );
 };
 

@@ -1,0 +1,33 @@
+.touchDragGhost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 1200;
+  pointer-events: none;
+}
+
+.dragGhostBadge {
+  transform: translate(-50%, -130%);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-2);
+  background: var(--panel-strong);
+  border: 1px solid var(--accent-primary);
+  color: var(--on-solid);
+  font-size: var(--text-3);
+  font-weight: var(--weight-semibold);
+  max-width: 200px;
+  white-space: nowrap;
+}
+
+.dragGhostIcon {
+  flex-shrink: 0;
+  color: var(--accent-primary);
+}
+
+.dragGhostLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

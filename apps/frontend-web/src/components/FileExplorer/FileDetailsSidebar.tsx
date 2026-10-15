@@ -24,10 +24,6 @@ interface FileDetailsSidebarProps {
     onDelete: (files: Inode[]) => void;
     onDownload: (files: Inode[]) => void;
     downloadLoading: boolean;
-    midiOptionsOpen: boolean;
-    setMidiOptionsOpen: (open: boolean | ((prev: boolean) => boolean)) => void;
-    splitLoading: boolean;
-    onSplitPolyphony: (file: Inode) => void;
     onOpenUtaformatix: () => void;
     onOpenConversion: () => void;
     onOpenImageUpscale: () => void;
@@ -41,7 +37,6 @@ interface FileDetailsSidebarProps {
     summaryLoading: boolean;
     showAiSummary: boolean;
     onOpenAiIndex?: () => void;
-    midiMenuRef: React.RefObject<HTMLDivElement>;
     onStartRename: (file: Inode) => void;
     onMove: (files: Inode[]) => void;
     isMobile?: boolean;
@@ -59,12 +54,10 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
     const imageUpscaleEnabled = config?.image_upscale_enabled !== false;
     const {
         selectedFiles, setSelectedFiles, onDelete, onDownload, downloadLoading,
-        midiOptionsOpen, setMidiOptionsOpen, splitLoading, onSplitPolyphony,
         onOpenUtaformatix, onOpenConversion, onOpenImageUpscale, onOpenEmulator,
         metadataLoading, richMetadata, user, onEditAcl,
         summaryStatus, aiIndexReport, summaryLoading, showAiSummary,
         onOpenAiIndex,
-        midiMenuRef,
         onStartRename, onMove,
         onShare,
         isMobile, mobileOpen, onCloseMobile
@@ -72,6 +65,23 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
 
     const singleFile = selectedFiles.length === 1 ? selectedFiles[0] : null;
     const singleFileId = singleFile ? singleFile.id : null;
+    // The "other options" menu, open for one file: selecting another closes it.
+    const [moreMenuFileId, setMoreMenuFileId] = React.useState<number | null>(null);
+    const moreMenuOpen = moreMenuFileId !== null && moreMenuFileId === singleFileId;
+    const closeMoreMenu = () => setMoreMenuFileId(null);
+    const [splitLoading, setSplitLoading] = React.useState(false);
+    // A MIDI file's chords, split into one mono track per voice and downloaded.
+    const splitPolyphony = async (file: Inode) => {
+        if (!file.file_uuid) return;
+        setSplitLoading(true);
+        try {
+            const { splitAndDownload } = await import('../../utils/midiPolyphonySplitter');
+            await splitAndDownload(file.file_uuid, file.name);
+        } catch (err) {
+            console.error('Split failed:', err);
+        }
+        setSplitLoading(false);
+    };
     const isFfmpegSupportedFile = (fileName: string) => (
         (isVideoFile(fileName) || isAudioFile(fileName) || isImageFile(fileName)) && !isModelFile(fileName)
     );
@@ -234,25 +244,25 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                         const canOpenEmulator = isPotentiallyRom(selectedFile.name) || selectedFile.name.toLowerCase().endsWith('.zip');
                                         const hasMenuItems = isMidiFile(selectedFile.name) || isUtaformatixSupported(selectedFile.name) || canOpenConversion || canOpenImageUpscale || canOpenEmulator || (allowPublishing && isWebPublishable(selectedFile));
                                         return hasMenuItems ? (
-                                            <div ref={midiMenuRef} className={styles.moreMenuAnchor}>
+                                            <div className={styles.moreMenuAnchor}>
                                                 <button
                                                     className={`ui-icon-button ui-icon-button--bordered ${styles.moreMenuButton}`}
-                                                    onClick={() => setMidiOptionsOpen(p => !p)}
+                                                    onClick={() => setMoreMenuFileId(moreMenuOpen ? null : selectedFile.id)}
                                                     title={t('sidebar.otherOptions')}
                                                 >
                                                     <MoreVertical size={16} />
                                                 </button>
-                                                {midiOptionsOpen && (
+                                                {moreMenuOpen && (
                                                     <>
-                                                        <div className={styles.moreMenuBackdrop} onClick={() => setMidiOptionsOpen(false)} />
+                                                        <div className={styles.moreMenuBackdrop} onClick={closeMoreMenu} />
                                                         <div className={styles.moreMenu}>
                                                             {isMidiFile(selectedFile.name) && (
                                                                 <button
                                                                     className="ui-menu-row"
                                                                     disabled={splitLoading}
                                                                     onClick={() => {
-                                                                        setMidiOptionsOpen(false);
-                                                                        onSplitPolyphony(selectedFile);
+                                                                        closeMoreMenu();
+                                                                        void splitPolyphony(selectedFile);
                                                                     }}
                                                                 >
                                                                     {splitLoading ? (
@@ -268,7 +278,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                                                 <button
                                                                     className="ui-menu-row"
                                                                     onClick={() => {
-                                                                        setMidiOptionsOpen(false);
+                                                                        closeMoreMenu();
                                                                         onOpenUtaformatix();
                                                                     }}
                                                                 >
@@ -281,7 +291,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                                                 <button
                                                                     className="ui-menu-row"
                                                                     onClick={() => {
-                                                                        setMidiOptionsOpen(false);
+                                                                        closeMoreMenu();
                                                                         onOpenConversion();
                                                                     }}
                                                                 >
@@ -294,7 +304,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                                             <button
                                                                 className="ui-menu-row"
                                                                 onClick={() => {
-                                                                    setMidiOptionsOpen(false);
+                                                                    closeMoreMenu();
                                                                     onOpenImageUpscale();
                                                                 }}
                                                             >
@@ -307,7 +317,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                                                 <button
                                                                     className="ui-menu-row"
                                                                     onClick={() => {
-                                                                        setMidiOptionsOpen(false);
+                                                                        closeMoreMenu();
                                                                         onOpenEmulator(selectedFile);
                                                                     }}
                                                                 >
@@ -319,7 +329,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                                                 <button
                                                                     className="ui-menu-row"
                                                                     onClick={() => {
-                                                                        setMidiOptionsOpen(false);
+                                                                        closeMoreMenu();
                                                                         setPublishModalOpen(true);
                                                                     }}
                                                                 >

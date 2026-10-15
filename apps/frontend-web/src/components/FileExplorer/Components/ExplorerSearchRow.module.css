@@ -1,0 +1,30 @@
+.searchRow {
+  border-bottom: 1px solid var(--border-color);
+  flex-shrink: 0;
+  background: var(--bar-sunken);
+}
+
+.searchField {
+  position: relative;
+}
+
+.searchIcon {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-muted);
+}
+
+.searchInput {
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-2);
+  padding: var(--space-4) var(--space-5) var(--space-4) var(--space-10);
+  color: var(--text-primary);
+  font-size: var(--text-3);
+}
+
+.sortMenuAnchor {
+  position: relative;
+  flex-shrink: 0;
+}

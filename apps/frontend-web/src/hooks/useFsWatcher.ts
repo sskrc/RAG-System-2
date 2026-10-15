@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { api } from '../lib/api';
+import { useReconnectingEventSource } from './useReconnectingEventSource';
 
 export interface FsEvent {
     type: 'file_created' | 'file_deleted' | 'file_modified' | 'directory_created' | 'directory_deleted' | 'renamed' | 'acl_updated' | 'attributes_changed';
@@ -12,94 +13,70 @@ export interface FsEvent {
     new_name?: string;
 }
 
-export const useFsWatcher = (currentIno: number, onEvent: (events: FsEvent[]) => void, enabled = true) => {
-    const timerRef = useRef<NodeJS.Timeout | null>(null);
-    const onEventRef = useRef(onEvent);
-    const currentInoRef = useRef(currentIno);
-    const pendingEventsRef = useRef<FsEvent[]>([]);
-    const eventSourceRef = useRef<EventSource | null>(null);
+/** Whether an event concerns the folder `ino`: its rows, or the folder itself. */
+export const affectsFolder = (event: FsEvent, ino: number) =>
+    event.parent_ino === ino
+    || event.old_parent_ino === ino
+    || event.new_parent_ino === ino
+    || (event.type === 'file_modified' && event.ino === ino)
+    || ((event.type === 'acl_updated' || event.type === 'attributes_changed') && (event.ino === ino || event.parent_ino === ino));
 
-    const closeEventSource = () => {
-        if (!eventSourceRef.current) return;
-        eventSourceRef.current.close();
-        eventSourceRef.current = null;
+/**
+ * The server's file-system events that concern the folder `currentIno`,
+ * gathered for 300 ms and handed to `onEvent` as one batch. Moving to
+ * another folder drops a batch still gathering for the old one.
+ *
+ * A dropped stream comes back (it used to stay down after an HTTP error
+ * until the page was reloaded, AR-91). Events sent while it was down are
+ * lost, so `onResync` runs when a connection opens again after a drop: the
+ * caller reads the folder afresh.
+ */
+export const useFsWatcher = (
+    currentIno: number,
+    onEvent: (events: FsEvent[]) => void,
+    enabled = true,
+    onResync?: () => void,
+) => {
+    const timerRef = useRef<number | null>(null);
+    const pendingRef = useRef<FsEvent[]>([]);
+    const droppedRef = useRef(false);
+
+    const cancelBatch = () => {
+        if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+        timerRef.current = null;
+        pendingRef.current = [];
     };
 
-    const flushPendingEvents = () => {
-        if (timerRef.current) {
-            clearTimeout(timerRef.current);
-            timerRef.current = null;
-        }
+    useEffect(() => cancelBatch, [currentIno, enabled]);
 
-        const events = pendingEventsRef.current;
-        pendingEventsRef.current = [];
-        if (events.length > 0) {
-            onEventRef.current(events);
-        }
-    };
-
-    useEffect(() => {
-        onEventRef.current = onEvent;
-        currentInoRef.current = currentIno;
-        if (timerRef.current) {
-            clearTimeout(timerRef.current);
-            timerRef.current = null;
-            pendingEventsRef.current = [];
-        }
-    }, [currentIno, onEvent]);
-
-    useEffect(() => {
-        if (!enabled) {
-            closeEventSource();
-            if (timerRef.current) {
-                clearTimeout(timerRef.current);
-                timerRef.current = null;
-            }
-            pendingEventsRef.current = [];
-            return;
-        }
-
-        const eventSource = new EventSource(api.fs('fs/events'), { withCredentials: true });
-        eventSourceRef.current = eventSource;
-
-        eventSource.onmessage = (e) => {
+    useReconnectingEventSource({
+        url: () => api.fs('fs/events'),
+        enabled,
+        onMessage: (message) => {
+            let event: FsEvent;
             try {
-                const event: FsEvent = JSON.parse(e.data);
-                const ino = currentInoRef.current;
-
-                // Refresh if the event affects the current directory
-                const isAffected =
-                    event.parent_ino === ino ||
-                    event.old_parent_ino === ino ||
-                    event.new_parent_ino === ino ||
-                    (event.type === 'file_modified' && event.ino === ino) ||
-                    ((event.type === 'acl_updated' || event.type === 'attributes_changed') &&
-                        (event.ino === ino || event.parent_ino === ino));
-
-                if (isAffected) {
-                    pendingEventsRef.current.push(event);
-                    if (timerRef.current) clearTimeout(timerRef.current);
-                    timerRef.current = setTimeout(() => {
-                        flushPendingEvents();
-                    }, 300);
-                }
+                event = JSON.parse(message.data) as FsEvent;
             } catch (err) {
                 console.error('Failed to parse FS event:', err);
+                return;
             }
-        };
-
-        eventSource.onerror = (err) => {
-            if (!enabled) return;
-            console.error('SSE Error:', err);
-        };
-
-        return () => {
-            if (eventSourceRef.current === eventSource) {
-                eventSourceRef.current = null;
-            }
-            eventSource.close();
-            if (timerRef.current) clearTimeout(timerRef.current);
-            pendingEventsRef.current = [];
-        };
-    }, [enabled]);
+            if (!affectsFolder(event, currentIno)) return;
+            pendingRef.current.push(event);
+            if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+            timerRef.current = window.setTimeout(() => {
+                timerRef.current = null;
+                const events = pendingRef.current;
+                pendingRef.current = [];
+                if (events.length > 0) onEvent(events);
+            }, 300);
+        },
+        onOpen: () => {
+            if (!droppedRef.current) return;
+            droppedRef.current = false;
+            onResync?.();
+        },
+        onDisconnect: () => {
+            droppedRef.current = true;
+        },
+    });
 };
