@@ -184,6 +184,44 @@ export interface SourceItem {
     query_kind?: string | null;
 }
 
+/** The file an operation acts on, or the one it produced. */
+export interface OperationTarget {
+    path?: string;
+    [key: string]: unknown;
+}
+
+/**
+ * An operation waiting for the user's click (an edit, a delete, an MCP
+ * call), as the server sent it; executing sends it back as it is.
+ */
+export interface PendingOperation {
+    operation_id?: string;
+    kind?: string;
+    /** The "always allow" key (operationFollowUp.ts alwaysAllowKey). */
+    approval_key?: string;
+    target?: OperationTarget;
+    /** What the card shows before the click: summary, diff, arguments, warning. */
+    preview?: Record<string, unknown>;
+    [key: string]: unknown;
+}
+
+/** What an executed operation reported. */
+export interface OperationResult {
+    target?: OperationTarget;
+    preview?: Record<string, unknown>;
+    [key: string]: unknown;
+}
+
+/** One job an `ffmpeg_convert` call started, as its card lists it. */
+export interface ConversionJobFields {
+    job_id?: string;
+    id?: string;
+    source_path?: string;
+    source_label?: string;
+    target_format?: string;
+    [key: string]: unknown;
+}
+
 export interface ToolTraceItem {
     type: 'thinking' | 'assistant_text' | 'tool_start' | 'tool_result' | 'tool_error' | 'subagent';
     tool: string;
@@ -223,11 +261,11 @@ export interface ToolTraceItem {
     status_url?: string;
     download_url?: string;
     download_ready?: boolean;
-    jobs?: Array<Record<string, any>>;
-    uploaded?: Array<Record<string, any>>;
+    jobs?: ConversionJobFields[];
+    uploaded?: Array<Record<string, unknown>>;
     uploaded_count?: number;
-    pending_operation?: Record<string, any>;
-    operation_result?: Record<string, any>;
+    pending_operation?: PendingOperation;
+    operation_result?: OperationResult;
     operation_status?: 'pending' | 'executing' | 'executed' | 'rejected' | 'error';
     operation_error?: string;
     operation_summary?: string;

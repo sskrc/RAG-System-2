@@ -1,5 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { api, apiClient, apiFetch, isAbortLike, isApiError } from '../../lib/api';
+import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useIsCompact } from '../../hooks/useIsCompact';
 import useTimedNotice from '../../hooks/useTimedNotice';
@@ -8,84 +7,23 @@ import { useImageUpscale } from '../../contexts/ImageUpscaleContext';
 import { useConfig } from '../../contexts/ConfigContext';
 import FullPreviewOverlay from '../FileExplorer/FullPreviewOverlay';
 import { copyTextToClipboard } from '../../utils/clipboard';
-import { randomUUID } from '../../utils/randomId';
-import { discardLegacyChatHistory } from '../../utils/chatHistoryStorage';
-import type {
-    ChatAttachment,
-    ChatAttachmentPayload,
-    ContextUsage,
-    Message,
-    ToolTraceItem,
-} from './chatTypes';
-import {
-    attachmentPayloads,
-    mediaKindOfAttachment,
-    requestTextWithAttachments,
-    restoreAttachmentsForEditing,
-    sentAttachments,
-} from './chatAttachments';
+import type { Message } from './chatTypes';
+import { mediaKindOfAttachment, restoreAttachmentsForEditing } from './chatAttachments';
+import { fetchAttachmentDataUrl, fetchAttachmentText } from './chatSessionsApi';
 import ChatSessionList from './ChatSessionList';
 import ChatHeader from './ChatHeader';
-import { readChatEvents } from './chatStream';
-import {
-    fetchAttachmentDataUrl,
-    fetchAttachmentText,
-    fetchChatSession,
-    fetchUserMessageSeq,
-    hasRunningTurn,
-    hydrateStoredMessages,
-    isTurnInProgress,
-    stopChatTurn,
-    truncateChatSession,
-    waitForTurnToEnd,
-} from './chatSessionsApi';
-import type { ChatSessionDetail } from './chatSessionsApi';
-import { useChatSessions } from './useChatSessions';
 import ChatMessage from './ChatMessage';
 import ChatThreadView from './ChatThreadView';
-import {
-    appendDraftToken,
-    contextUsageFromPayload,
-    mergePresentedFiles,
-    mergeSources,
-    presentedFilesFromUploaded,
-    takeBackDraft,
-    todoItemsFromPayload,
-    updateOperationCard,
-} from './chatMessages';
-import type { StreamedAnswer } from './chatMessages';
-import { createTurnController } from './turnController';
-import {
-    appendChildTrace,
-    appendThinkingChunk,
-    applyMetadata,
-    markStopped,
-    numberTurnRows,
-    traceItemFromEvent,
-    upsertSubagent,
-    withEventFilesAndSources,
-    withStatus,
-    withToolProgress,
-} from './chatStreamEvents';
-import { conversionJobIdsIn, useConversionJobRows } from './useConversionJobRows';
+import ChatComposer from './ChatComposer';
+import { useChatSessions } from './useChatSessions';
+import { useConversionJobRows } from './useConversionJobRows';
 import { useChatJobs } from './useChatJobs';
 import { useChatFilePreview } from './useChatFilePreview';
 import { useChatAgentSettings } from './useChatAgentSettings';
 import { useChatComposer } from './useChatComposer';
-import ChatComposer from './ChatComposer';
-import type { ChatTurn, ViewStamp } from './turnController';
-import type { OperationFollowUp } from './operationFollowUp';
+import { useChatThread } from './useChatThread';
+import { useOperationApprovals } from './useOperationApprovals';
 import styles from './AIChat.module.css';
-
-/**
- * How long a message waits for the server to finish with a turn this screen
- * stopped (or an edit's truncate) before it is handed back as "still
- * answering" (PA-194). A stopped turn usually ends within a second; one
- * still waiting for the GPU does not stop until it has it.
- */
-const SEND_SETTLE_WAIT_MS = 15_000;
-/** How long the screen follows a stopped turn to see it end. */
-const STOPPED_TURN_WAIT_MS = 120_000;
 
 interface ChatInterfaceProps {
     onMenuClick?: () => void;
@@ -94,555 +32,71 @@ interface ChatInterfaceProps {
     autoFocus?: boolean;
 }
 
+/**
+ * The AI chat: the conversation list, the thread and the composer. Mounted
+ * twice — as its tab, and as the file preview's Ctrl+L panel — and each
+ * mount reads its own turns.
+ */
 const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, selectedFileUuid, autoFocus }) => {
-    const { t, i18n } = useTranslation();
-    const jobs = useChatJobs();
-    // Conversion job rows keep their last state after the transfer widget
-    // lets a job go (PA-287).
-    const conversionRows = useConversionJobRows();
+    const { t } = useTranslation();
     const { config: shellConfig } = useConfig();
     const { jobs: imageUpscaleJobs } = useImageUpscale();
-    const [messages, setMessages] = useState<Message[]>([]);
-    // The conversation list. Both mounts of the chat (the tab and the
-    // preview's Ctrl+L panel) share the *last opened* conversation rather
-    // than one hidden global one (ai-chat-session-storage-2026-09-23.md).
-    const sessions = useChatSessions(true);
-    const [sessionsDrawerOpen, setSessionsDrawerOpen] = useState(false);
-    const [loading, setLoading] = useState(false);
-    const filePreview = useChatFilePreview(onNavigate);
-    const composerNotice = useTimedNotice(7000);
-    // How full the model's window was on the latest agent step, for the
-    // composer's gauge (chat-context-gauge-2026-09-22.md). It outlives the
-    // turn on purpose: the last reading is what the next turn starts from.
-    const [contextUsage, setContextUsage] = useState<ContextUsage | null>(null);
-    const agent = useChatAgentSettings(sessions.activeId, sessions.setModel);
-    const composer = useChatComposer(() => agent.current().modelId);
-    const togglePermissionMode = () => {
-        if (agent.togglePermissionMode()) composerNotice.clear();
-        else composerNotice.show(t('chat.permission.disabled'));
-    };
-    const messagesRef = useRef<Message[]>([]);
-    // Which conversation this mount is showing, and the turn it reads (one
-    // it sent, or one it joined). Each mount — the tab and the preview
-    // panel — has its own; anything that awaits checks its stamp before it
-    // draws (PA-195).
-    const [turns] = useState(createTurnController);
-    const stoppedTextRef = useRef(t('chat.stopped'));
-
     // Icon sizes and the labels that drop off the session buttons. Same
     // condition the stylesheet uses, so a short screen gets the compact
     // answer too.
     const isMobile = useIsCompact();
-
-    useEffect(() => {
-        stoppedTextRef.current = t('chat.stopped');
-    }, [t]);
-
-    useEffect(() => {
-        messagesRef.current = messages;
-    }, [messages]);
-
-    /** Draw a conversation from the server's rows. */
-    const restoreConversation = (detail: ChatSessionDetail) => {
-        const restored = hydrateStoredMessages(detail.messages, stoppedTextRef.current)
-            .map((message) => ({
-                ...message,
-                presentedFiles: message.presentedFiles
-                    ? mergePresentedFiles([], message.presentedFiles)
-                    : undefined,
-            }));
-        jobs.registerRestored(restored);
-        conversionRows.lookUp(conversionJobIdsIn(restored));
-        setMessages(restored);
-        // The gauge starts from where this conversation left off
-        // rather than from nothing (chat-context-gauge-2026-09-22.md).
-        setContextUsage(
-            detail.last_prompt_tokens === null
-                ? null
-                : {
-                    promptTokens: detail.last_prompt_tokens,
-                    completionTokens: 0,
-                    contextLength: detail.last_context_length,
-                },
-        );
-        // The conversation carries its own model; the browser's
-        // last choice only seeds a new one.
-        agent.adoptConversationModel(detail.model_id);
-    };
-
-    /**
-     * Join a turn that is still running in this conversation — sent from
-     * another tab, or from this one before it switched away — instead of
-     * showing an empty bubble until a reload finds the answer. The server
-     * replays the turn's events from the start and follows the rest, so the
-     * bubble is drawn by the same code the sending tab uses
-     * (ai-chat-multi-session-remaining-2026-09-28.md).
-     */
-    const followRunningTurn = async (stamp: ViewStamp) => {
-        const sessionId = stamp.sessionId;
-        if (!sessionId || !turns.isShowing(stamp) || turns.current()) return;
-        const turn = turns.begin(sessionId, { joined: true });
-        const reload = async () => {
-            try {
-                const detail = await fetchChatSession(sessionId);
-                if (turns.isShowing(stamp)) restoreConversation(detail);
-            } catch {
-                // The next open of the conversation reads it again.
-            }
-        };
-        let response: Response;
-        try {
-            response = await apiFetch(api.chatSessionStream(sessionId), {
-                headers: { Accept: 'text/event-stream' },
-                signal: turn.controller.signal,
-            });
-        } catch {
-            turns.finish(turn);
-            return;
-        }
-        if (!turns.isLive(turn)) return;
-        if (response.status === 204) {
-            // It ended between the two requests: the stored rows are the answer.
-            turns.finish(turn);
-            await reload();
-            return;
-        }
-        setLoading(true);
-        updateLastAssistantMessage((message) => ({
-            ...message,
-            content: '',
-            thinking: undefined,
-            toolTrace: [],
-            sources: [],
-            presentedFiles: [],
-            isStreaming: true,
-        }));
-        let finished = false;
-        try {
-            finished = await readChatEvents(response.body, (event) => {
-                if (turns.isLive(turn)) applyStreamPayload(event, turn.answer);
-            });
-        } catch {
-            // Left: the reader switched away, pressed stop or closed the chat.
-        } finally {
-            if (turns.finish(turn)) {
-                setLoading(false);
-                updateLastAssistantMessage((message) => ({ ...message, isStreaming: false }));
-            }
-        }
-        // Cut off before the end (too far behind, or the connection dropped):
-        // what is stored is more complete than what was drawn.
-        if (!finished && !turn.controller.signal.aborted && turns.isShowing(stamp)) await reload();
-    };
-
-    // Load whichever conversation is open. The thread is a view of the
-    // server's rows now, so switching sessions is a fetch, not a merge
+    // The conversation list. Both mounts of the chat share the *last opened*
+    // conversation rather than one hidden global one
     // (ai-chat-session-storage-2026-09-23.md).
-    useEffect(() => {
-        const sessionId = sessions.activeId;
-        // Already on screen: this effect running again, or the conversation
-        // handleSend created for the message it is sending.
-        if (turns.view().sessionId === sessionId) return;
-        // Leaving a conversation stops reading the turn in it; the turn
-        // itself runs on, and coming back joins it again.
-        const stamp = turns.show(sessionId);
-        if (!sessionId) {
-            setMessages([]);
-            setContextUsage(null);
+    const sessions = useChatSessions(true);
+    const [sessionsDrawerOpen, setSessionsDrawerOpen] = useState(false);
+    const jobs = useChatJobs();
+    // Conversion job rows keep their last state after the transfer widget
+    // lets a job go (PA-287).
+    const conversionRows = useConversionJobRows();
+    const filePreview = useChatFilePreview(onNavigate);
+    const composerNotice = useTimedNotice(7000);
+    const agent = useChatAgentSettings(sessions.activeId, sessions.setModel);
+    const composer = useChatComposer(() => agent.current().modelId);
+    const thread = useChatThread({ sessions, agent, jobs, conversionRows, selectedFileUuid, notify: composerNotice.show });
+    const approvals = useOperationApprovals(thread, jobs);
+
+    const togglePermissionMode = () => {
+        if (agent.togglePermissionMode()) composerNotice.clear();
+        else composerNotice.show(t('chat.permission.disabled'));
+    };
+
+    /** The send button and Enter: send what is in the box, or stop the answer while one is coming. */
+    const sendFromComposer = () => {
+        if (thread.isAnswering()) {
+            thread.stop();
             return;
         }
-        const load = async () => {
-            try {
-                const detail = await fetchChatSession(sessionId);
-                if (!turns.isShowing(stamp)) return;
-                restoreConversation(detail);
-                if (hasRunningTurn(detail)) void followRunningTurn(stamp);
-            } catch (error) {
-                if (!turns.isShowing(stamp)) return;
-                console.warn('Failed to load the conversation:', error);
-                setMessages([]);
-                composerNotice.show(t('chat.sessions.loadFailed'));
-            }
-        };
-        void load();
-        // `composerNotice` and `t` are stable enough for a load keyed on
-        // the session id; re-running this on every render would refetch the
-        // thread mid-turn.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [sessions.activeId]);
-
-    // The conversation this browser used to keep for itself.
-    useEffect(() => {
-        discardLegacyChatHistory();
-    }, []);
-
-    // Only the reading stops: the turn answers on the server, and opening
-    // the chat again joins it (chat-turn-stop-2026-09-30.md).
-    useEffect(() => () => { turns.leave(); }, [turns]);
-
-    const updateLastAssistantMessage = (updater: (message: Message) => Message) => {
-        setMessages((prev) => {
-            if (prev.length === 0) return prev;
-            const updated = [...prev];
-            const lastIndex = updated.length - 1;
-            if (updated[lastIndex].role !== 'assistant') return prev;
-            updated[lastIndex] = updater(updated[lastIndex]);
-            return updated;
+        const text = composer.input;
+        const attachments = composer.attachments;
+        if (attachments.some((attachment) => attachment.uploadState === 'uploading')) {
+            composerNotice.show(t('chat.attachments.uploadPending'));
+            return;
+        }
+        void thread.send({
+            text,
+            attachments,
+            onStart: () => {
+                composer.clearText();
+                composer.clearAttachments();
+            },
+            onRefused: () => {
+                composer.giveBack(text, attachments);
+                composerNotice.show(t('chat.errors.turnInProgress'));
+            },
         });
     };
 
-    const appendToolTrace = (trace: ToolTraceItem) => {
-        updateLastAssistantMessage((message) => ({
-            ...message,
-            toolTrace: [...(message.toolTrace || []), trace],
-        }));
-    };
-
-    const applyStreamPayload = (parsed: any, answerRef: { current: StreamedAnswer }) => {
-        if (!parsed || typeof parsed !== 'object') return;
-
-        if (parsed.type === 'todo') {
-            const items = todoItemsFromPayload(parsed.items);
-            updateLastAssistantMessage((message) => ({ ...message, todos: items }));
-            return;
-        }
-
-        if (parsed.type === 'subagent_start' || parsed.type === 'subagent_done') {
-            updateLastAssistantMessage((message) => upsertSubagent(message, parsed));
-            return;
-        }
-
-        if (parsed.type === 'session') {
-            // The server has written this turn's rows. The numbers are what
-            // editing a message needs, and the title is what it just named
-            // the conversation (ai-chat-session-storage-2026-09-23.md).
-            const userSeq = typeof parsed.user_seq === 'number' ? parsed.user_seq : undefined;
-            const assistantSeq = typeof parsed.assistant_seq === 'number' ? parsed.assistant_seq : undefined;
-            setMessages((prev) => numberTurnRows(prev, userSeq, assistantSeq));
-            if (typeof parsed.session_id === 'string' && typeof parsed.title === 'string') {
-                sessions.noteTitle(parsed.session_id, parsed.title);
-            }
-            return;
-        }
-
-        if (parsed.type === 'context') {
-            // Each step reports the whole prompt it read, so this replaces
-            // the reading instead of adding to it.
-            const usage = contextUsageFromPayload(parsed);
-            if (usage) setContextUsage(usage);
-            return;
-        }
-
-        if (parsed.type === 'status') {
-            updateLastAssistantMessage((message) => withStatus(message, parsed));
-            return;
-        }
-
-        // A long tool (a transcription) saying what it is waiting on; the
-        // running card shows the latest line.
-        if (parsed.type === 'tool_progress') {
-            const callId = typeof parsed.call_id === 'string' ? parsed.call_id : '';
-            const line = typeof parsed.message === 'string' ? parsed.message : '';
-            if (!callId) return;
-            updateLastAssistantMessage((message) => withToolProgress(message, callId, line));
-            return;
-        }
-
-        if (parsed.type === 'metadata') {
-            const finalUsage = contextUsageFromPayload(parsed.context_usage);
-            if (finalUsage) setContextUsage(finalUsage);
-            updateLastAssistantMessage((message) => applyMetadata(message, parsed));
-            return;
-        }
-
-        // The step's streamed text was not the answer: it leaves the answer
-        // and, unless blank, joins the trace.
-        if (parsed.type === 'assistant_text') {
-            const step = typeof parsed.step === 'number' ? parsed.step : undefined;
-            const content = String(parsed.content || '');
-            const before = answerRef.current;
-            answerRef.current = takeBackDraft(before, step);
-            const answer = answerRef.current.content;
-            const tookBack = answerRef.current !== before;
-            if (!content.trim()) {
-                if (tookBack) updateLastAssistantMessage((message) => ({ ...message, content: answer }));
-                return;
-            }
-            const trace: ToolTraceItem = {
-                type: 'assistant_text',
-                tool: 'assistant',
-                step,
-                label: t('chat.assistantLabel'),
-                content,
-                discarded: typeof parsed.discarded === 'string' && parsed.discarded ? parsed.discarded : undefined,
-            };
-            updateLastAssistantMessage((message) => ({
-                ...message,
-                content: tookBack ? answer : message.content,
-                toolTrace: [...(message.toolTrace || []), trace],
-            }));
-            return;
-        }
-
-        if (parsed.type === 'tool_start' || parsed.type === 'tool_result' || parsed.type === 'tool_error') {
-            const traceItem = traceItemFromEvent(parsed);
-            if (traceItem.agent_id) {
-                const agentId = traceItem.agent_id;
-                updateLastAssistantMessage((message) => appendChildTrace(message, agentId, String(parsed.agent_label || ''), traceItem));
-            } else {
-                appendToolTrace(traceItem);
-            }
-            if (parsed.type === 'tool_result' && parsed.tool === 'ffmpeg_convert' && Array.isArray(parsed.jobs)) {
-                jobs.registerConversions(parsed.jobs);
-            }
-            if (parsed.type === 'tool_result' && parsed.tool === 'image_upscale' && parsed.job_id) {
-                jobs.registerImageUpscales([parsed]);
-            }
-            updateLastAssistantMessage((message) => withEventFilesAndSources(message, parsed));
-            return;
-        }
-
-        if (parsed.type === 'thinking') {
-            const chunk = String(parsed.content || '');
-            if (!chunk) return;
-            const step = typeof parsed.step === 'number' ? parsed.step : undefined;
-            const label = t('chat.thinking');
-            updateLastAssistantMessage((message) => appendThinkingChunk(message, chunk, step, label));
-            return;
-        }
-
-        if (parsed.type === 'draft_token' || parsed.type === 'token') {
-            const chunk = String(parsed.content || '');
-            answerRef.current = parsed.type === 'draft_token'
-                ? appendDraftToken(answerRef.current, chunk, typeof parsed.step === 'number' ? parsed.step : undefined)
-                : { ...answerRef.current, content: `${answerRef.current.content}${chunk}` };
-            const answer = answerRef.current.content;
-            updateLastAssistantMessage((message) => ({
-                ...message,
-                content: answer,
-            }));
-        }
-    };
-
-
-    /**
-     * Settle the approval card of `operationId` (and the message holding it),
-     * but only while the screen still shows the conversation it was clicked
-     * in (PA-195).
-     */
-    const updateOperationCardIn = (
-        origin: ViewStamp,
-        operationId: string,
-        updateTrace: (trace: ToolTraceItem) => ToolTraceItem,
-        updateMessage?: (message: Message) => Message,
-    ) => {
-        if (!turns.isShowing(origin)) return;
-        setMessages((prev) => updateOperationCard(prev, operationId, updateTrace, updateMessage));
-    };
-
-    const buildOperationResumeRequestText = () => t('chat.prompts.resumeRequest');
-
-    /** Where an approval was clicked: the view, and the model that conversation answers with. */
-    type OperationOrigin = ViewStamp & { modelId: string | null };
-    const operationOrigin = (): OperationOrigin => ({ ...turns.view(), modelId: agent.current().modelId });
-
-    /**
-     * Tell the model how an approval went, in the conversation the card was
-     * in. A turn of this mount still answering there holds the
-     * conversation, so the follow-up waits for it instead of colliding with
-     * it (409). When the screen has moved on by then, the follow-up is sent
-     * without being drawn: the server keeps it, and the conversation shows
-     * it when opened again (PA-195).
-     */
-    const sendOperationFollowUp = async (origin: OperationOrigin, operationFollowUp: OperationFollowUp) => {
-        const sessionId = origin.sessionId;
-        if (!sessionId) return;
-        for (let attempt = 0; attempt < 2; attempt += 1) {
-            // Another tab's turn held the conversation (409): wait for it
-            // once, then try again (PA-194).
-            if (attempt > 0) await waitForTurnToEnd(sessionId, AbortSignal.timeout(STOPPED_TURN_WAIT_MS));
-            for (let running = turns.current(); running?.sessionId === sessionId; running = turns.current()) {
-                await running.ended;
-            }
-            if (turns.isShowing(origin)) {
-                const outcome = await handleSend({
-                    attachments: [],
-                    requestText: buildOperationResumeRequestText(),
-                    clearComposer: false,
-                    suppressUserBubble: true,
-                    operationFollowUp,
-                    origin,
-                });
-                if (outcome !== 'refused') return;
-                continue;
-            }
-            try {
-                const response = await apiFetch(api.fs('ai/chat'), {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-                    body: chatRequestBody({
-                        text: buildOperationResumeRequestText(),
-                        attachments: [],
-                        sessionId,
-                        operationFollowUp,
-                        hidden: true,
-                        modelId: origin.modelId,
-                    }),
-                });
-                // Read to the end: a turn whose reader leaves is stored as stopped.
-                await readChatEvents(response.body, () => undefined);
-                return;
-            } catch (error) {
-                if (isTurnInProgress(error)) continue;
-                console.warn('Failed to send the outcome of an operation:', error);
-                return;
-            }
-        }
-    };
-
-    const rejectPendingOperation = (operation: Record<string, any>) => {
-        const origin = operationOrigin();
-        updateOperationCardIn(origin, String(operation.operation_id || ''), (trace) => ({
-            ...trace,
-            operation_status: 'rejected',
-        }));
-        void sendOperationFollowUp(origin, { operation_id: String(operation.operation_id || ''), outcome: 'rejected' });
-    };
-
-    const executePendingOperation = async (operation: Record<string, any>) => {
-        // The click's view and card: the answer may come back minutes later,
-        // with another conversation on screen (PA-195).
-        const origin = operationOrigin();
-        const operationId = String(operation.operation_id || '');
-        updateOperationCardIn(origin, operationId, (trace) => ({
-            ...trace,
-            operation_status: 'executing',
-            operation_error: undefined,
-        }));
-
-        try {
-            const response = await apiClient.post(api.fs('ai/operations/execute'), { operation });
-            const result = response.data || {};
-            const meta = result.meta && typeof result.meta === 'object' ? result.meta : {};
-            const operationResult = meta.operation_result || result.operation_result || result;
-            const resultJobs = Array.isArray(result.jobs)
-                ? result.jobs
-                : Array.isArray(operationResult.jobs)
-                    ? operationResult.jobs
-                    : [];
-            const resultUploaded = Array.isArray(result.uploaded)
-                ? result.uploaded
-                : Array.isArray(operationResult.uploaded)
-                    ? operationResult.uploaded
-                    : [];
-            const uploadedCount = typeof result.uploaded_count === 'number'
-                ? result.uploaded_count
-                : typeof operationResult.uploaded_count === 'number'
-                    ? operationResult.uploaded_count
-                    : (resultUploaded.length > 0 ? resultUploaded.length : undefined);
-            // The transfer widget is the whole app's, not the conversation's:
-            // the jobs are tracked whichever thread is on screen.
-            if (resultJobs.length > 0) {
-                jobs.registerConversions(resultJobs);
-            }
-            const resultImageUpscaleJobs = Array.isArray(result.image_upscale_jobs)
-                ? result.image_upscale_jobs
-                : Array.isArray(operationResult.image_upscale_jobs)
-                    ? operationResult.image_upscale_jobs
-                    : [];
-            if (resultImageUpscaleJobs.length > 0) {
-                jobs.registerImageUpscales(resultImageUpscaleJobs);
-            }
-            const firstImageUpscaleJob = resultImageUpscaleJobs[0] as Record<string, any> | undefined;
-            const uploadedPresentedFiles = presentedFilesFromUploaded(resultUploaded);
-            const resultSources = Array.isArray(result.sources) ? result.sources : [];
-            updateOperationCardIn(
-                origin,
-                operationId,
-                (trace) => ({
-                    ...trace,
-                    ...(firstImageUpscaleJob ? {
-                        job_id: String(firstImageUpscaleJob.job_id || firstImageUpscaleJob.id || '') || trace.job_id,
-                        model_id: firstImageUpscaleJob.model_id || trace.model_id,
-                        scale: typeof firstImageUpscaleJob.scale === 'number' ? firstImageUpscaleJob.scale : trace.scale,
-                        output_filename: firstImageUpscaleJob.output_filename || trace.output_filename,
-                        save_to_storage: typeof firstImageUpscaleJob.save_to_storage === 'boolean'
-                            ? firstImageUpscaleJob.save_to_storage
-                            : trace.save_to_storage,
-                        status_url: firstImageUpscaleJob.status_url || trace.status_url,
-                        download_url: firstImageUpscaleJob.download_url || trace.download_url,
-                    } : {}),
-                    operation_status: 'executed',
-                    operation_result: operationResult,
-                    operation_summary: typeof result.context === 'string' ? result.context : undefined,
-                    pending_operation: undefined,
-                    jobs: resultJobs.length > 0 ? resultJobs : trace.jobs,
-                    uploaded: resultUploaded.length > 0 ? resultUploaded : trace.uploaded,
-                    uploaded_count: uploadedCount,
-                }),
-                (message) => ({
-                    ...message,
-                    presentedFiles: uploadedPresentedFiles.length > 0
-                        ? mergePresentedFiles(message.presentedFiles, uploadedPresentedFiles)
-                        : message.presentedFiles,
-                    sources: resultSources.length > 0 ? mergeSources(message.sources, resultSources) : message.sources,
-                }),
-            );
-            void sendOperationFollowUp(origin, { operation_id: operationId, outcome: 'approved' });
-        } catch (err) {
-            const detail = isApiError(err)
-                ? err.message
-                : err instanceof Error
-                    ? err.message
-                    : String(err);
-            updateOperationCardIn(origin, operationId, (trace) => ({
-                ...trace,
-                operation_status: 'error',
-                operation_error: typeof detail === 'string' ? detail : JSON.stringify(detail),
-            }));
-            void sendOperationFollowUp(origin, { operation_id: operationId, outcome: 'error' });
-        }
-    };
-
-    /**
-     * Stop the turn on the server. Aborting only the reading left it running
-     * there, holding the conversation (the next message got 409) and writing
-     * the rest of the answer (PA-194). The request goes out before the
-     * caller lets go of the reading. The next message waits for the turn to
-     * wind down; the returned promise says when it has.
-     */
-    const stopServerTurn = (sessionId: string): Promise<void> => {
-        const ended = stopChatTurn(sessionId).then((stopped) => (
-            stopped ? waitForTurnToEnd(sessionId, AbortSignal.timeout(STOPPED_TURN_WAIT_MS)) : undefined
-        ));
-        turns.settle(sessionId, ended);
-        return ended;
-    };
-
-    const handleStopGeneration = () => {
-        // A joined turn too: stop means the answer stops, whichever tab
-        // asked. The server keeps what streamed, marked stopped.
-        const running = turns.current();
-        if (!running) return;
-        void stopServerTurn(running.sessionId);
-        turns.leave();
-        setLoading(false);
-        const stoppedText = t('chat.stopped');
-        updateLastAssistantMessage((message) => markStopped(message, stoppedText));
-    };
-
     /** Everything this mount holds about the conversation it is leaving. */
-    const resetConversationView = () => {
-        // Nothing still in flight for the conversation being left may draw
-        // into the next one (PA-195).
-        turns.show(null);
-        jobs.reset();
-
+    const leaveConversation = () => {
+        thread.leave();
         composer.reset();
-        setMessages([]);
-        setLoading(false);
         filePreview.reset();
-        setContextUsage(null);
     };
 
     /**
@@ -650,52 +104,39 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
      * the only way to start a second topic and threw the first one away.
      */
     const handleNewConversation = () => {
-        resetConversationView();
+        leaveConversation();
         setSessionsDrawerOpen(false);
         void sessions.startNew(agent.current().modelId);
     };
 
     /** Throw away a conversation; the list has already asked the user. */
     const handleDeleteConversation = (target: string) => {
-        if (target === sessions.activeId) resetConversationView();
+        if (target === sessions.activeId) leaveConversation();
         void sessions.remove(target);
     };
 
     const handleSelectConversation = (id: string) => {
-        if (id === sessions.activeId) {
-            setSessionsDrawerOpen(false);
-            return;
-        }
-        resetConversationView();
         setSessionsDrawerOpen(false);
+        if (id === sessions.activeId) return;
+        leaveConversation();
         sessions.select(id);
     };
 
-    const handleCopyMessage = async (message: Message) => {
-        const copied = await copyTextToClipboard(message.content || '');
-        if (!copied) {
-            console.warn('Failed to copy chat message content');
-        }
-    };
+    // Stable for the rows: a row is drawn again only when its own message changes.
+    const copyMessage = useEventCallback((message: Message) => {
+        void copyTextToClipboard(message.content || '').then((copied) => {
+            if (!copied) console.warn('Failed to copy chat message content');
+        });
+    });
 
-    const handleEditMessage = (messageIndex: number, message: Message) => {
+    /** Take a message back into the box: the thread is cut there, and its attachments come back. */
+    const editMessage = useEventCallback((messageIndex: number, message: Message) => {
         if (message.role !== 'user') return;
-        const view = turns.view();
-
-        // Stopped on the server first: still running, the turn would refuse
-        // the edited message (409) and write its rows after the truncate
-        // (PA-194).
-        const running = turns.current();
-        const runningEnded = running ? stopServerTurn(running.sessionId) : null;
-        if (running) {
-            turns.leave();
-            setLoading(false);
-        }
-
+        const view = thread.view();
         composer.clearAttachments();
         // An attachment that came back with the conversation has a URL but no
         // bytes; the composer needs the bytes, so they are fetched back —
-        // before the truncate below, which deletes them on the server.
+        // before the truncate, which deletes them on the server.
         const media = (message.attachments || []).filter((attachment) => mediaKindOfAttachment(attachment));
         if (media.length > 0) {
             composer.showAttachmentNotice(t('chat.attachments.mediaNotRestored', { name: media.map((item) => item.name).join(', ') }));
@@ -704,242 +145,11 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             text: fetchAttachmentText,
             dataUrl: fetchAttachmentDataUrl,
         }).then((usable) => {
-            if (usable.length > 0 && turns.isShowing(view)) composer.setAttachments(usable);
+            if (usable.length > 0 && thread.isShowing(view)) composer.setAttachments(usable);
         });
-
-        setMessages((prev) => prev.slice(0, messageIndex));
-        // The conversation lives on the server: editing a message drops it
-        // and everything after it there as well, or the next turn would be
-        // answered against a history the user has already walked back.
-        const sessionId = view.sessionId;
-        if (sessionId) {
-            turns.settle(sessionId, (async () => {
-                // The truncate deletes the message's attachments; the
-                // composer's copies are read first (PA-246).
-                await restoring;
-                let seq = message.seq;
-                if (seq === undefined) {
-                    // Edited before the turn's `session` event numbered the
-                    // rows: the stopped turn still writes them as it winds
-                    // down, so wait for that and find the message there.
-                    if (runningEnded) await runningEnded;
-                    seq = await fetchUserMessageSeq(sessionId, messageIndex).catch(() => undefined);
-                }
-                if (seq === undefined) return;
-                await truncateChatSession(sessionId, seq).catch((error) => {
-                    console.warn('Failed to truncate the conversation:', error);
-                });
-            })());
-        }
+        thread.truncateFrom(messageIndex, message, restoring);
         composer.editText(message.content || '');
-    };
-
-    /** The body of `POST /ai/chat`. */
-    const chatRequestBody = (fields: {
-        text: string;
-        image?: string | null;
-        attachments: ChatAttachmentPayload[];
-        sessionId: string;
-        operationFollowUp?: OperationFollowUp;
-        hidden: boolean;
-        selectedFileUuid?: string;
-        modelId?: string | null;
-    }) => JSON.stringify({
-        text: fields.text,
-        image: fields.image ?? null,
-        attachments: fields.attachments,
-        session_id: fields.sessionId,
-        operation_followup: fields.operationFollowUp ?? null,
-        hidden_user_message: fields.hidden,
-        selected_file_uuid: fields.selectedFileUuid,
-        language: i18n.language,
-        model_id: fields.modelId !== undefined ? fields.modelId : agent.current().modelId,
-        permission_mode: agent.current().permissionMode,
-        auto_approve_kinds: agent.current().autoApproveKinds,
     });
-
-    const handleSend = async (options?: {
-        content?: string;
-        attachments?: ChatAttachment[];
-        requestText?: string;
-        clearComposer?: boolean;
-        suppressUserBubble?: boolean;
-        /**
-         * The approval card this turn answers, and how it went. The server
-         * tells the model from what it ran (security-review-2026-10-07.md
-         * SC-56).
-         */
-        operationFollowUp?: OperationFollowUp;
-        /**
-         * The view a follow-up belongs to. It is sent only while that view
-         * is still on screen; the conversation is never taken from a
-         * closure (PA-195).
-         */
-        origin?: ViewStamp;
-    }) => {
-        // A ref, not `loading`: a follow-up runs from the closure of the
-        // click that started it.
-        if (turns.current()) {
-            if (!options) handleStopGeneration();
-            return;
-        }
-
-        const currentInput = options?.content ?? composer.input;
-        const currentAttachments = options?.attachments ?? composer.attachments;
-        const operationFollowUp = options?.operationFollowUp;
-        if (!currentInput.trim() && currentAttachments.length === 0 && !operationFollowUp) return;
-        if (currentAttachments.some((attachment) => attachment.uploadState === 'uploading')) {
-            composerNotice.show(t('chat.attachments.uploadPending'));
-            return;
-        }
-        // Every turn belongs to a conversation; without one the server would
-        // answer with no memory of the last message.
-        let view = options?.origin ?? turns.view();
-        if (!turns.isShowing(view)) return;
-        if (!view.sessionId) {
-            const created = await sessions.startNew(agent.current().modelId);
-            if (!created || !turns.isShowing(view)) {
-                if (!created) composerNotice.show(t('chat.sessions.loadFailed'));
-                return;
-            }
-            // The screen moves to the conversation just made, said out loud
-            // here: the load effect then finds it shown and keeps the bubbles.
-            view = turns.show(created);
-        }
-        const sessionId = view.sessionId as string;
-
-        const currentImage = currentAttachments.find((attachment) => attachment.kind === 'image')?.dataUrl || null;
-        const payloads = attachmentPayloads(currentAttachments);
-        const displayAttachments = sentAttachments(currentAttachments);
-        const requestText = options?.requestText ?? requestTextWithAttachments(currentInput, currentAttachments, t);
-        const clearComposer = options?.clearComposer ?? true;
-        const suppressUserBubble = options?.suppressUserBubble ?? false;
-        const baseMessages = messagesRef.current;
-        const targetSelectedFileUuid = selectedFileUuid?.trim() || undefined;
-        const userMsg: Message = {
-            role: 'user',
-            rowKey: randomUUID(),
-            content: currentInput,
-            image: currentImage || undefined,
-            attachments: displayAttachments,
-        };
-        const existingAssistantContent = suppressUserBubble
-            ? [...baseMessages].reverse().find((message) => message.role === 'assistant')?.content || ''
-            : '';
-        const nextStreamingContent = suppressUserBubble && existingAssistantContent
-            ? `${existingAssistantContent}${existingAssistantContent.endsWith('\n') ? '' : '\n'}`
-            : '';
-
-        const initialAssistantMsg: Message = { role: 'assistant', rowKey: randomUUID(), content: '', sources: [], presentedFiles: [], toolTrace: [], isStreaming: true };
-
-        if (clearComposer) {
-            composer.clearText();
-            composer.clearAttachments();
-        }
-        if (suppressUserBubble) {
-            setMessages((prev) => {
-                if (prev.length === 0) return prev;
-                const next = [...prev];
-                const lastIndex = next.length - 1;
-                if (next[lastIndex].role === 'assistant') {
-                    next[lastIndex] = {
-                        ...next[lastIndex],
-                        isStreaming: true,
-                    };
-                    return next;
-                }
-                return prev;
-            });
-        } else {
-            setMessages(prev => [...prev, userMsg, initialAssistantMsg]);
-        }
-        const turn: ChatTurn = turns.begin(sessionId, { content: nextStreamingContent });
-        setLoading(true);
-
-        // The conversation is still answering an earlier message, and the
-        // server wrote nothing of this one: the bubbles go, and the message
-        // goes back into the composer with the reason. It used to read
-        // "failed to connect" and the message was gone (PA-194).
-        const giveBack = () => {
-            if (suppressUserBubble) {
-                updateLastAssistantMessage((message) => ({ ...message, isStreaming: false }));
-            } else {
-                setMessages((prev) => prev.filter((message) => message !== userMsg && message !== initialAssistantMsg));
-            }
-            if (clearComposer) {
-                composer.giveBack(currentInput, currentAttachments);
-                composerNotice.show(t('chat.errors.turnInProgress'));
-            }
-            // An operation's follow-up says nothing here: its sender waits for
-            // the turn and tries again.
-        };
-
-        try {
-            // A turn this screen stopped, or an edit's truncate, may still be
-            // settling on the server; this message goes after it.
-            if (!(await turns.settled(sessionId, SEND_SETTLE_WAIT_MS))) {
-                if (!turns.isLive(turn)) return;
-                giveBack();
-                return 'refused';
-            }
-            if (!turns.isLive(turn)) return;
-            const response = await apiFetch(api.fs('ai/chat'), {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Accept': 'text/event-stream',
-                },
-                signal: turn.controller.signal,
-                body: chatRequestBody({
-                    text: requestText,
-                    image: currentImage,
-                    attachments: payloads,
-                    sessionId,
-                    operationFollowUp,
-                    hidden: suppressUserBubble,
-                    selectedFileUuid: targetSelectedFileUuid,
-                }),
-            });
-
-            await readChatEvents(response.body, (parsed) => {
-                if (turns.isLive(turn)) applyStreamPayload(parsed, turn.answer);
-            });
-
-            if (turns.isLive(turn)) {
-                updateLastAssistantMessage((message) => ({
-                    ...message,
-                    isStreaming: false
-                }));
-            }
-        } catch (err) {
-            // Stopped, edited away or left for another conversation: whoever
-            // ended the turn has drawn the bubble already.
-            if (!turns.isLive(turn)) return;
-            if (isTurnInProgress(err)) {
-                giveBack();
-                return 'refused';
-            }
-            // apiFetch reports an abort as ApiError(kind='canceled'), not as
-            // an AbortError: a stop or an edit while the request was still
-            // going out read as a failed connection, and the edit wrote that
-            // over the previous answer (PA-284).
-            if (isAbortLike(err)) {
-                const stoppedText = t('chat.stopped');
-                updateLastAssistantMessage((message) => markStopped(message, stoppedText));
-                return;
-            }
-            console.error('Chat error:', err);
-            updateLastAssistantMessage((message) => ({
-                ...message,
-                content: t('chat.errors.failedToConnect'),
-                isStreaming: false
-            }));
-        } finally {
-            // Only the turn still being read lets go of the composer: a turn
-            // started since (here or after a switch) keeps it.
-            if (turns.finish(turn)) setLoading(false);
-        }
-    };
 
     const subtitle = agent.activeModel
         ? `${agent.activeModel.provider}/${agent.activeModel.model}`
@@ -950,12 +160,6 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
     const activeSessionTitle =
         sessions.sessions.find((session) => session.id === sessions.activeId)?.title?.trim()
         || t('chat.sessions.untitled');
-
-    // Stable for the rows: a row is drawn again only when its own message changes.
-    const executeOperation = useEventCallback(executePendingOperation);
-    const rejectOperation = useEventCallback(rejectPendingOperation);
-    const copyMessage = useEventCallback((message: Message) => void handleCopyMessage(message));
-    const editMessage = useEventCallback(handleEditMessage);
 
     return (
         <div
@@ -997,8 +201,8 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                         {t('chat.attachments.dropHint')}
                     </div>
                 )}
-                <ChatThreadView messages={messages}>
-                    {messages.map((msg, i) => (
+                <ChatThreadView messages={thread.messages}>
+                    {thread.messages.map((msg, i) => (
                         <ChatMessage
                             key={msg.rowKey ?? i}
                             message={msg}
@@ -1006,8 +210,8 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                             isMobile={isMobile}
                             imageUpscaleJobs={imageUpscaleJobs}
                             conversionRows={conversionRows}
-                            onExecuteOperation={executeOperation}
-                            onRejectOperation={rejectOperation}
+                            onExecuteOperation={approvals.execute}
+                            onRejectOperation={approvals.reject}
                             onAllowKindAlways={agent.allowKindAlways}
                             onOpenVideoAt={filePreview.openVideoAt}
                             onOpenPreview={filePreview.open}
@@ -1020,12 +224,12 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
 
                 <ChatComposer
                     composer={composer}
-                    loading={loading}
-                    onSend={() => void handleSend()}
+                    loading={thread.loading}
+                    onSend={sendFromComposer}
                     permissionMode={agent.permissionMode}
                     fullAccessAllowed={agent.fullAccessAllowed}
                     onTogglePermission={togglePermissionMode}
-                    contextUsage={contextUsage}
+                    contextUsage={thread.contextUsage}
                     models={agent.models}
                     activeModel={agent.activeModel}
                     onSelectModel={agent.selectModel}

@@ -1,7 +1,4 @@
 [
-  "src/components/AIChat/AIChat.tsx",
-  "src/components/AIChat/chatHistoryPersistence.ts",
-  "src/components/AIChat/chatTypes.ts",
   "src/components/Config/UnifiedConfigForm.tsx",
   "src/components/Dashboard/Dashboard.tsx",
   "src/components/FileExplorer/Components/Breadcrumbs.tsx",

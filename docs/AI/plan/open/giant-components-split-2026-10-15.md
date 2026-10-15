@@ -53,6 +53,19 @@
 - 着手前 (430bef6b) と O3・O4 の後 (作業ツリー) を本番ビルドし、全画面のプレビューの 37 場面 (写真の顔のメニュー・閉じる確認と保存の失敗・情報と OCR・画像・コード・Markdown・音声・楽譜・共有・動画・MPEG-TS・PSD・エミュレータ・MIDI・アーカイブ・共同編集・PDF・CSV・16 進・Office・EPUB・Gerber・KiCad・Scratch・draw.io・v86・STL・音声の情報・gzip の画像・人物の削除) を撮って比べた。差は 3 場面で、STL は 3D の揺れ、EPUB と閉じる確認は撮り直すと同じだった。
 - 模擬の API で操作を流した (`run-x-preview.mjs`、4 件: 前後に移ったあとの `i`・回転・未保存で閉じる・スワイプ)。後の版は全部通った。前の版は、前後に移ったあとの `i` で落ちた (O9 で直したもの)。
 
+## 確かめたこと (C)
+
+- 着手前 (430bef6b) と C5・C7・C8 の後を本番ビルドし、チャットの 11 場面 (できることの案内・思考と詳細・トレース・承認のカード・メディア・ファイル・添付・入力欄・待ちの段階・ストリームの途中・スマホ) を撮って比べた。C8 の後で 8 場面が同じ、残り 3 場面は回転する読み込みの印の位相だけ (着手前どうしでも出る)。
+  - C5 の最初の版では、コピーと編集のボタンを共有の `ui-icon-button--framed` にした。その `backdrop-filter` で合成の層が増え、入力欄の SVG の縁のにじみが変わった。色も元と違ったので、チャットの `.chat-message-action` に戻した。
+- 模擬の API で操作を流した (`run-x-chat.mjs`、10 件)。後の版は全部通った。前の版で落ちたのは直したもの 3 つ (会話を切り替えると `run_code` のコードが開いたまま残る、編集のあとの答えでコードが開いている、プレビューの Ctrl+L の面でモデルのメニューの Escape がプレビューごと閉じる)。
+  - 開いたパネルは行のもの (会話の切り替え・編集で閉じる)。
+  - 末尾の追従: 開いたとき・答えが伸びるときは末尾、上へ読みに戻ると留まる、止めて次を送るとまた末尾。
+  - 断られた送信 (409) は本文が入力欄に戻り、理由が出る。
+  - 添付: ファイルの選択と貼り付けで入り、× で外れる。
+  - 承認: 実行するとカードが「実行しました」になり、続きの隠れたターンが `approved` で出る。却下はそのターンの終わりを待ってから `rejected` で出る。
+  - 走っているターンのある会話を開くと、再生された出来事で吹き出しが埋まり、終わると止まる。
+  - コピーのボタンのホバーの色は着手前と同じ。
+
 ## 進捗
 
 | 段 | 内容 | 状態 |
@@ -88,7 +101,7 @@
 | **C5** | AIChat: `ChatMessage` (メモ化、開閉は行が持つ、ホバーは CSS)・`ChatThreadView` (スクロールを持つ) | ✅ 開閉は行が持つ (`ToolTraceView`・`ThinkingStream`・`ChatMessage` の局所の状態)。行の `key` はメッセージの `rowKey` (保存済みはサーバーの id、送ったものは新しい id)。位置の番号で持っていた 6 つの Set は、会話を切り替えても `run_code` のコードが開いたまま残り、編集のあとも差分・コード・サブエージェントが次の答えで開いていた (着手前の版で再現)。コピーと編集のボタンのホバーはインラインの onMouseOver/out から全体の `.chat-message-action` へ。AIChat.tsx 2,605 → 1,672 行 (C1〜C5) |
 | **C6** | AIChat: 通知 (`useTimedNotice`) とモデル・権限 (`useChatAgentSettings`) | ✅ b1ef4ddf。送るときの値は `current()` で読む (描画中に ref を書かない)。`/ai/status` の `any` を型に |
 | **C7** | AIChat: 入力欄を `useChatComposer`・`ChatComposer` に | ✅ 添付の読み取り (`readAttachmentFiles`)・送る形 (`attachmentPayloads`・`sentAttachments`)・モデルが読む文 (`requestTextWithAttachments`) は `chatAttachments.ts` の関数 (テスト 6 件)。録音のアップロードと文字起こしの見張り、ドロップ・貼り付け・ファイルの選択、断られた送信を入力欄へ戻す処理は `useChatComposer`。AIChat.tsx 1,672 → 1,054 行 (C6 と合わせて) |
-| **C8** | AIChat: 会話とターンを `useChatThread` に、承認を `useOperationApprovals` に | |
+| **C8** | AIChat: 会話とターンを `useChatThread` に、承認を `useOperationApprovals` に | ✅ 読み込みの effect は `useEventCallback` の関数を呼ぶ形にし、eslint-disable を消した。`send` を固定の関数にしたので、承認の続きが前のターンを待ったあとでも、その時の値で送る (選んでいるファイル・言語を古い描画から読んでいた)。ストリームの出来事と承認の結果は `any` をやめて読み分けた。承認の操作・結果・変換のジョブに型を付け、`AIChat.tsx`・`chatTypes.ts` (と、もう無い `chatHistoryPersistence.ts`) を `eslint.any-baseline.json` から外した。AIChat.tsx 1,054 → 258 行 |
 | **F1** | FileExplorer: 書くだけの ref・重複した URL の effect・アーカイブの先読み・`midiHandoff` の名残を消し、MIDI のメニューを横の面へ | |
 | **F2** | FileExplorer: 履歴の補助とフォルダの読み取りの補助を純関数のモジュールに、テスト | |
 | **F3** | FileExplorer: `ExplorerSearchRow`・`UploadDropOverlay`・`TouchDragGhost`・`useExplorerView` (並べ替えを純関数に) | |
