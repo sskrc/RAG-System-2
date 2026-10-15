@@ -1,6 +1,13 @@
 import { useApiResource } from '../../../hooks/useApiResource';
-import type { PhotoCameraOption } from '../PhotoFilterBar';
 import { usePhotoEvents, type PhotoEventHub } from '../photoEvents';
+
+/** One camera the photos were taken with, and how many. */
+export interface PhotoCameraOption {
+  key: string;
+  label: string;
+  search_text: string;
+  asset_count: number;
+}
 
 const NO_CAMERAS: PhotoCameraOption[] = [];
 

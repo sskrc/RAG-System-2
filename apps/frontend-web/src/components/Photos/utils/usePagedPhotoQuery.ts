@@ -317,6 +317,9 @@ export class PagedPhotoList<T extends { id: number }, M = undefined> {
   }
 }
 
+/** A reload for a change made elsewhere: keep the loaded rows and the scroll position (PA-239). */
+export const LIVE_RELOAD: PagedPhotoReloadOptions = { keepLoaded: true, silent: true };
+
 export interface UsePagedPhotoQueryOptions<T, M> {
   /** What is listed. A new key starts over; `null` lists nothing. */
   key: string | null;

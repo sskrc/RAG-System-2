@@ -13,8 +13,11 @@ import type { PhotoSelectionActivationEvent } from './usePhotoMultiSelect';
 export interface PhotoGridContextValue {
   selectionMode: boolean;
   selectedIds: ReadonlySet<number>;
-  /** A click or Enter on a tile: select it, or open it among `items`. */
-  activate: (event: PhotoSelectionActivationEvent, asset: PhotoAsset, items: PhotoAsset[]) => void;
+  /**
+   * A click or Enter on a tile: select it, or open it among `items`. A video
+   * the search found opens at `startMs`, where it matched.
+   */
+  activate: (event: PhotoSelectionActivationEvent, asset: PhotoAsset, items: PhotoAsset[], startMs?: number | null) => void;
   /** Off when the server does not make previews: a `pending` asset then stays so for good. */
   derivativeGenerationEnabled: boolean;
   regeneratingIds: ReadonlySet<number>;

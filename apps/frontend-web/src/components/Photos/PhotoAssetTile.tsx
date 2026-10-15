@@ -29,7 +29,7 @@ const PhotoAssetTile: React.FC<PhotoAssetTileProps> = ({ asset, items, showMatch
       data-photo-gallery-item={asset.id}
       data-file-id={asset.id}
       data-file-check={grid.selectionMode ? 'true' : undefined}
-      onClick={(event) => grid.activate(event, asset, items)}
+      onClick={(event) => grid.activate(event, asset, items, matchMs)}
       role="button"
       tabIndex={0}
       aria-pressed={grid.selectionMode ? selected : undefined}
@@ -37,7 +37,7 @@ const PhotoAssetTile: React.FC<PhotoAssetTileProps> = ({ asset, items, showMatch
         if (event.target !== event.currentTarget) return;
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
-          grid.activate(event, asset, items);
+          grid.activate(event, asset, items, matchMs);
         }
       }}
       className={`${styles.assetTile} ${selected ? styles.assetTileSelected : styles.assetTileUnselected}`}

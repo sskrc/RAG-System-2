@@ -11,14 +11,8 @@ import type { GpsBoundsValue } from './MapAreaPicker';
 import type { PhotoPerson } from './photoTypes';
 import { visiblePhotoPersonName } from './photoTypes';
 import type { PhotoMediaTypeFilter } from './photoGallery';
+import { usePhotoCameras, type PhotoCameraOption } from './utils/usePhotoCameras';
 import styles from './PhotoFilterBar.module.css';
-
-export interface PhotoCameraOption {
-  key: string;
-  label: string;
-  search_text: string;
-  asset_count: number;
-}
 
 /** 検索タブの絞り込み条件。値は `PhotoExplorer` が持つ — 資産リクエストの
  *  ペイロード生成 (`buildPhotoSearchPayload`)、SSE 差分の再判定
@@ -49,7 +43,6 @@ interface PhotoFilterBarProps {
   /** 変更した項目だけを渡す。呼び出し側が 1 つの状態にまとめて反映する。 */
   onChange: (patch: Partial<PhotoFilterValues>) => void;
   people: PhotoPerson[];
-  cameraOptions: PhotoCameraOption[];
   /** 人物のアバター候補は face クラスタを引くので、解決は親に置いたまま渡す。 */
   getAvatarFaceId: (person: PhotoPerson) => number | null;
   apiBasePath: string;
@@ -61,12 +54,12 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
   values,
   onChange,
   people,
-  cameraOptions,
   getAvatarFaceId,
   apiBasePath,
   onOpenMapPicker,
 }) => {
   const { t } = useTranslation();
+  const cameraOptions = usePhotoCameras(apiBasePath);
   const {
     query,
     camera,

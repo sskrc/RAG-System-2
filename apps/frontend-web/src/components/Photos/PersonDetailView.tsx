@@ -14,11 +14,8 @@ import { PHOTO_PAGE_SIZE, upsertPhotoAsset } from './photoGallery';
 import { visiblePhotoPersonName, type FaceCluster, type PhotoPerson } from './photoTypes';
 import type { PhotoSubject } from './photoRoute';
 import { patchAssetIn, usePhotoAssetPatches, usePhotoEvents } from './photoEvents';
-import { photoAssetsPage, usePagedPhotoQuery } from './utils/usePagedPhotoQuery';
+import { LIVE_RELOAD, photoAssetsPage, usePagedPhotoQuery } from './utils/usePagedPhotoQuery';
 import styles from './PersonDetailView.module.css';
-
-/** A reload for a change made elsewhere: keep the loaded rows and the scroll position (PA-239). */
-const LIVE_RELOAD = { keepLoaded: true, silent: true } as const;
 
 interface PersonDetailViewProps {
   subject: PhotoSubject;
