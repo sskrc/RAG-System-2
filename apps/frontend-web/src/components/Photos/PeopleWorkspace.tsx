@@ -22,35 +22,16 @@ import { getPersonGroupHistoryId, writePersonGroupHistoryId } from './photoUiHis
 import { isImeComposing } from '../../utils/ime';
 import styles from './PeopleWorkspace.module.css';
 import { useModalLayer } from '../../hooks/useModalLayer';
-
-export interface PeopleWorkspacePerson {
-  id: number;
-  display_name: string;
-  is_unnamed?: boolean;
-  representative_face_id?: number | null;
-  cluster_ids: number[];
-  asset_count: number;
-  face_count: number;
-}
-
-export interface PeopleWorkspaceCluster {
-  id: number;
-  cluster_key: string;
-  representative_face_id?: number | null;
-  face_count: number;
-  asset_count: number;
-  person_id?: number | null;
-  person_name?: string | null;
-}
-
-interface PersonGroup {
-  id: number;
-  name: string;
-  description?: string | null;
-  parent_group_ids: number[];
-  child_group_ids: number[];
-  members: number[];
-}
+import {
+  clusterAsDragPerson,
+  type PeopleDropTarget,
+  type PeopleWorkspaceCluster,
+  type PeopleWorkspacePerson,
+  type PersonGroup,
+  type RenderFaceAvatar,
+} from './peopleTypes';
+import { personFaceIdLookup } from './photoTypes';
+import { resolveDropTarget } from './utils/peopleDropTarget';
 
 interface PeopleWorkspaceProps {
   apiBasePath: string;
@@ -66,11 +47,7 @@ interface PeopleWorkspaceProps {
   groupsAvailable?: boolean;
   gridTemplateColumns: string;
   avatarSize: number | string;
-  renderFaceAvatar: (
-    faceId: number | null | undefined,
-    label: string,
-    size: number | string,
-  ) => React.ReactNode;
+  renderFaceAvatar: RenderFaceAvatar;
   onPersonOpen: (personId: number) => void;
   onClusterOpen: (clusterId: number) => void;
   onPeopleReload: () => Promise<void> | void;
@@ -151,11 +128,6 @@ const PeopleWorkspace: React.FC<PeopleWorkspaceProps> = ({
   );
 };
 
-type PeopleDropTarget =
-  | { kind: 'person'; id: number }
-  | { kind: 'cluster'; id: number }
-  | { kind: 'group'; id: number };
-
 interface PersonDragSession {
   pointerId: number;
   pointerType: string;
@@ -191,11 +163,7 @@ interface PeopleOverviewProps {
   canEdit: boolean;
   gridTemplateColumns: string;
   avatarSize: number | string;
-  renderFaceAvatar: (
-    faceId: number | null | undefined,
-    label: string,
-    size: number | string,
-  ) => React.ReactNode;
+  renderFaceAvatar: RenderFaceAvatar;
   onPersonOpen: (personId: number) => void;
   onClusterOpen: (clusterId: number) => void;
   onReload: () => Promise<void> | void;
@@ -327,16 +295,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
     return () => window.clearTimeout(timeoutId);
   }, [notice]);
 
-  const getPersonFaceId = useCallback((person: PeopleWorkspacePerson) => {
-    if (person.representative_face_id) return person.representative_face_id;
-    for (const clusterId of person.cluster_ids) {
-      const faceId = clusterById.get(clusterId)?.representative_face_id;
-      if (faceId) return faceId;
-    }
-    return clusters.find(
-      (cluster) => cluster.person_id === person.id && cluster.representative_face_id,
-    )?.representative_face_id ?? null;
-  }, [clusterById, clusters]);
+  const getPersonFaceId = useMemo(() => personFaceIdLookup(clusters), [clusters]);
 
   const showGroup = (groupId: number) => {
     writePersonGroupHistoryId(
@@ -417,87 +376,11 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
     }
   };
 
-  const dropTargetFromElement = (element: Element | null): PeopleDropTarget | null => {
-    const dropElement = element
-      ?.closest<HTMLElement>('[data-people-drop-kind][data-people-drop-id]');
-    const kind = dropElement?.dataset.peopleDropKind;
-    const id = Number(dropElement?.dataset.peopleDropId);
-    if (!Number.isInteger(id)) return null;
-    if (kind === 'person' || kind === 'cluster' || kind === 'group') return { kind, id };
-    return null;
-  };
-
-  const canUseDropTarget = (
-    session: PersonDragSession,
-    target: PeopleDropTarget | null,
-  ): target is PeopleDropTarget => {
-    if (!target) return false;
-    if (session.sourceGroupId != null && target.kind !== 'group') return false;
-    if (
-      target.kind === 'person'
-      && session.sourceClusterId == null
-      && target.id === session.person.id
-    ) {
-      return false;
-    }
-    if (target.kind === 'cluster' && target.id === session.sourceClusterId) {
-      return false;
-    }
-    return true;
-  };
-
-  const resolveDropTarget = (
-    session: PersonDragSession,
-    clientX: number,
-    clientY: number,
-  ): PeopleDropTarget | null => {
-    for (const element of document.elementsFromPoint(clientX, clientY)) {
-      const target = dropTargetFromElement(element);
-      if (canUseDropTarget(session, target)) return target;
-    }
-
-    // Root-level tiles behave like phone home-screen icons: overlapping the
-    // dragged tile with another tile is enough even when the pointer itself
-    // finishes just outside the target's bounds.
-    if (session.sourceGroupId != null) return null;
-    const sourceBounds = session.element.getBoundingClientRect();
-    const footprintWidth = Math.min(96, Math.max(64, sourceBounds.width * 0.78));
-    const footprintHeight = Math.min(96, Math.max(64, sourceBounds.height * 0.78));
-    const footprint = {
-      left: clientX - footprintWidth / 2,
-      right: clientX + footprintWidth / 2,
-      top: clientY - footprintHeight / 2,
-      bottom: clientY + footprintHeight / 2,
-      area: footprintWidth * footprintHeight,
-    };
-    let bestTarget: PeopleDropTarget | null = null;
-    let bestOverlapRatio = 0;
-
-    document
-      .querySelectorAll<HTMLElement>('[data-people-drop-kind][data-people-drop-id]')
-      .forEach((element) => {
-        const target = dropTargetFromElement(element);
-        if (!canUseDropTarget(session, target)) return;
-        const bounds = element.getBoundingClientRect();
-        const overlapWidth = Math.max(
-          0,
-          Math.min(footprint.right, bounds.right) - Math.max(footprint.left, bounds.left),
-        );
-        const overlapHeight = Math.max(
-          0,
-          Math.min(footprint.bottom, bounds.bottom) - Math.max(footprint.top, bounds.top),
-        );
-        const overlapArea = overlapWidth * overlapHeight;
-        const targetArea = bounds.width * bounds.height;
-        const overlapRatio = overlapArea / Math.min(footprint.area, targetArea);
-        if (overlapRatio >= 0.28 && overlapRatio > bestOverlapRatio) {
-          bestTarget = target;
-          bestOverlapRatio = overlapRatio;
-        }
-      });
-
-    return bestTarget;
-  };
+  const dragSource = (session: PersonDragSession) => ({
+    personId: session.person.id,
+    sourceGroupId: session.sourceGroupId,
+    sourceClusterId: session.sourceClusterId,
+  });
 
   const startPersonDrag = (
     event: React.PointerEvent<HTMLButtonElement>,
@@ -564,7 +447,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
       suppressClickRef.current = true;
     }
     event.preventDefault();
-    session.target = resolveDropTarget(session, event.clientX, event.clientY);
+    session.target = resolveDropTarget(dragSource(session), session.element, event.clientX, event.clientY);
     const folderBounds = session.sourceGroupId != null
       ? folderDialogRef.current?.getBoundingClientRect()
       : null;
@@ -722,7 +605,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
     const session = dragSessionRef.current;
     if (!session || session.pointerId !== event.pointerId) return;
     const releaseTarget = session.started
-      ? resolveDropTarget(session, event.clientX, event.clientY)
+      ? resolveDropTarget(dragSource(session), session.element, event.clientX, event.clientY)
       : null;
     if (session.activationTimer != null) {
       window.clearTimeout(session.activationTimer);
@@ -880,15 +763,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
         {visiblePeople.map((person) => renderPersonTile(person))}
         {unnamedClusters.map((cluster) => {
           const unknownFaceLabel = t('photos.unknown.face');
-          const dragPerson: PeopleWorkspacePerson = {
-            id: -cluster.id,
-            display_name: '',
-            is_unnamed: true,
-            representative_face_id: cluster.representative_face_id,
-            cluster_ids: [cluster.id],
-            asset_count: cluster.asset_count,
-            face_count: cluster.face_count,
-          };
+          const dragPerson = clusterAsDragPerson(cluster);
           const dragging = dragVisual?.person.id === dragPerson.id;
           const dropTarget = targetMatches('cluster', cluster.id);
           return (

@@ -50,6 +50,41 @@ export const visiblePhotoPersonName = (person: PhotoPerson) => (
   person.is_unnamed ? '' : person.display_name
 );
 
+interface FaceIdPerson {
+  id: number;
+  representative_face_id?: number | null;
+  primary_cluster_id?: number | null;
+  cluster_ids: number[];
+}
+
+interface FaceIdCluster {
+  id: number;
+  person_id?: number | null;
+  representative_face_id?: number | null;
+}
+
+/**
+ * The face that stands for a person: their own pick, else the first of their
+ * clusters that has one (the primary cluster first), else any cluster that
+ * points at them. Built once per cluster list; the people grid asks it for
+ * every tile on every drag move. The grid and the person page used to work
+ * this out separately, and the grid skipped the primary cluster.
+ */
+export const personFaceIdLookup = (clusters: readonly FaceIdCluster[]) => {
+  const clusterById = new Map(clusters.map((cluster) => [cluster.id, cluster]));
+  return (person: FaceIdPerson): number | null => {
+    if (person.representative_face_id) return person.representative_face_id;
+    for (const clusterId of [person.primary_cluster_id, ...person.cluster_ids]) {
+      if (clusterId == null) continue;
+      const faceId = clusterById.get(clusterId)?.representative_face_id;
+      if (faceId) return faceId;
+    }
+    return clusters.find(
+      (cluster) => cluster.person_id === person.id && cluster.representative_face_id,
+    )?.representative_face_id ?? null;
+  };
+};
+
 export interface SimilarityItem {
   asset: PhotoAsset;
   score?: number | null;

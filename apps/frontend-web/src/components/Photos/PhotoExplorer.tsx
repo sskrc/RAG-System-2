@@ -51,7 +51,7 @@ import {
 } from './photoUiHistory';
 
 import type { PhotoAssetDetail, PhotoPerson, SimilarityGroup, FaceCluster } from './photoTypes';
-import { visiblePhotoPersonName } from './photoTypes';
+import { personFaceIdLookup, visiblePhotoPersonName } from './photoTypes';
 import { BREAKPOINT } from '../../theme/breakpoints';
 import { isImeComposing } from '../../utils/ime';
 import styles from './PhotoExplorer.module.css';
@@ -838,19 +838,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     openPersonSubject(null, clusterId);
   };
 
-  const getPersonAvatarFaceId = (person: PhotoPerson) => {
-    if (person.representative_face_id) return person.representative_face_id;
-    const candidateClusterIds = [person.primary_cluster_id, ...person.cluster_ids];
-    for (const clusterId of candidateClusterIds) {
-      if (clusterId == null) continue;
-      const cluster = clusters.find((candidate) => candidate.id === clusterId);
-      if (cluster?.representative_face_id) return cluster.representative_face_id;
-    }
-    const fallbackCluster = clusters.find(
-      (candidate) => candidate.person_id === person.id && candidate.representative_face_id,
-    );
-    return fallbackCluster?.representative_face_id ?? null;
-  };
+  const getPersonAvatarFaceId = useMemo(() => personFaceIdLookup(clusters), [clusters]);
 
   const activePerson = useMemo(
     () => (activePersonId ? people.find((person) => person.id === activePersonId) ?? null : null),
