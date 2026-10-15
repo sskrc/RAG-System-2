@@ -1,0 +1,150 @@
+import { createContext, useContext, useEffect, useEffectEvent } from 'react';
+import type { PhotoAsset } from './photoShared';
+import type { PhotoAssetDetail } from './photoTypes';
+
+/** What `GET {apiBase}/events` sends. */
+export type PhotoEvent =
+  | {
+      type: 'asset_changed';
+      asset_id: number;
+      ino: number;
+      file_uuid: string;
+      virtual_path: string;
+      media_type: string;
+      status: string;
+      reason: string;
+    }
+  | {
+      type: 'asset_deleted';
+      asset_id: number;
+      ino: number;
+      file_uuid: string;
+      virtual_path: string;
+      media_type: string;
+    }
+  | {
+      type: 'people_changed';
+      asset_id?: number | null;
+      person_ids: number[];
+      cluster_ids: number[];
+      reason: string;
+    }
+  | {
+      type: 'similarity_changed';
+      asset_id?: number | null;
+      group_id?: number | null;
+      status?: string | null;
+      reason: string;
+    }
+  | {
+      type: 'scan_completed';
+      scanned: number;
+      indexed: number;
+      queued: number;
+      skipped: number;
+    }
+  | {
+      // A directory rename/move rewrote the virtual_path of every asset below it.
+      type: 'assets_moved';
+      old_path: string;
+      new_path: string;
+      count: number;
+    }
+  | {
+      // The derivative cache was dropped as a whole (a preview setting
+      // changed); every asset is `generating` again until the preview worker
+      // rebuilds it and sends `asset_changed` with reason `preview_ready`.
+      type: 'derivatives_invalidated';
+      count: number;
+      reason: string;
+    };
+
+/** A changed asset read back: its detail, or `'gone'` when the server no longer has it (404). */
+export type ChangedAssetDetail = PhotoAssetDetail | 'gone';
+
+/**
+ * The events of one 300 ms batch, as every part of the view receives them.
+ * Each part looks only at the kinds it shows and decides for itself whether
+ * to patch what it has or read it again.
+ */
+export interface PhotoEventBatch {
+  events: readonly PhotoEvent[];
+  has: (type: PhotoEvent['type']) => boolean;
+  changedAssetIds: ReadonlySet<number>;
+  isDeleted: (asset: Pick<PhotoAsset, 'id' | 'ino'>) => boolean;
+  anyDeleted: boolean;
+  /**
+   * The changed assets, read once for the whole batch however many parts
+   * ask: the gallery, a person's photos and the open preview all want the
+   * same `GET assets/:id`. An asset that failed to read for another reason
+   * is left out.
+   */
+  details: () => Promise<ReadonlyMap<number, ChangedAssetDetail>>;
+}
+
+/** Reads one asset back: its detail, `'gone'` for a 404, `null` for any other failure. */
+export type ChangedAssetFetcher = (assetId: number) => Promise<ChangedAssetDetail | null>;
+
+export const createPhotoEventBatch = (
+  events: readonly PhotoEvent[],
+  fetchDetail: ChangedAssetFetcher,
+): PhotoEventBatch => {
+  const types = new Set(events.map((event) => event.type));
+  const changedAssetIds = new Set<number>();
+  const deletedAssetIds = new Set<number>();
+  const deletedInos = new Set<number>();
+  for (const event of events) {
+    if (event.type === 'asset_changed') changedAssetIds.add(event.asset_id);
+    if (event.type === 'asset_deleted') {
+      deletedAssetIds.add(event.asset_id);
+      deletedInos.add(event.ino);
+    }
+  }
+  let details: Promise<ReadonlyMap<number, ChangedAssetDetail>> | null = null;
+  return {
+    events,
+    has: (type) => types.has(type),
+    changedAssetIds,
+    isDeleted: (asset) => deletedAssetIds.has(asset.id) || deletedInos.has(asset.ino),
+    anyDeleted: deletedAssetIds.size > 0,
+    details: () => {
+      details ??= Promise.all(
+        Array.from(changedAssetIds, async (assetId) => [assetId, await fetchDetail(assetId)] as const),
+      ).then((read) => new Map(
+        read.filter((entry): entry is readonly [number, ChangedAssetDetail] => entry[1] !== null),
+      ));
+      return details;
+    },
+  };
+};
+
+type PhotoEventSubscriber = (batch: PhotoEventBatch) => void;
+
+/** Hands each batch to every part of the view that is mounted when it arrives. */
+export class PhotoEventHub {
+  private subscribers = new Set<PhotoEventSubscriber>();
+
+  subscribe(subscriber: PhotoEventSubscriber) {
+    this.subscribers.add(subscriber);
+    return () => {
+      this.subscribers.delete(subscriber);
+    };
+  }
+
+  publish(batch: PhotoEventBatch) {
+    for (const subscriber of this.subscribers) subscriber(batch);
+  }
+}
+
+export const PhotoEventsContext = createContext<PhotoEventHub | null>(null);
+
+/**
+ * Receive the photo events while mounted. The handler may change on every
+ * render (it reads the current filters); the subscription does not (PA-278:
+ * resubscribing dropped the events batched in between).
+ */
+export const usePhotoEvents = (handler: PhotoEventSubscriber) => {
+  const hub = useContext(PhotoEventsContext);
+  const onBatch = useEffectEvent(handler);
+  useEffect(() => hub?.subscribe((batch) => onBatch(batch)), [hub]);
+};

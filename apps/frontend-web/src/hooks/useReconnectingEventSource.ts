@@ -13,6 +13,12 @@ interface ReconnectingEventSourceOptions {
     onDisconnect?: () => void;
     /** Off: no connection, and an open one is closed. */
     enabled?: boolean;
+    /**
+     * What the stream is about. A new value closes the connection and opens
+     * one for the new subject (the photos view scopes its events to the open
+     * person); a reconnect alone keeps it.
+     */
+    connectionKey?: string;
     /** First retry delay; it doubles per failure in a row, up to `maxRetryMs`. */
     retryMs?: number;
     maxRetryMs?: number;
@@ -29,10 +35,11 @@ export const reconnectDelayMs = (failures: number, retryMs: number, maxRetryMs: 
  * closes the source in `onerror` (to reconnect with a fresh cursor) has to
  * schedule the retry itself. The audit log viewer did; the dashboard's task
  * stream closed on its first error and never reopened, so the queue view went
- * stale until a reload (PA-290). Both use this now.
+ * stale until a reload (PA-290). The photos view's stream did the same
+ * until 2026-10-15. All three use this now.
  */
 export function useReconnectingEventSource(options: ReconnectingEventSourceOptions) {
-    const { enabled = true, retryMs = 1500, maxRetryMs = 30_000 } = options;
+    const { enabled = true, connectionKey, retryMs = 1500, maxRetryMs = 30_000 } = options;
 
     const buildUrl = useEffectEvent(() => options.url());
     const handleMessage = useEffectEvent((event: MessageEvent) => options.onMessage(event));
@@ -74,5 +81,5 @@ export function useReconnectingEventSource(options: ReconnectingEventSourceOptio
             if (timer !== null) window.clearTimeout(timer);
             source?.close();
         };
-    }, [enabled, retryMs, maxRetryMs]);
+    }, [connectionKey, enabled, retryMs, maxRetryMs]);
 }

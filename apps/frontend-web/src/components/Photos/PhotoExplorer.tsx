@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, apiClient, isApiError } from '../../lib/api';
 import { useTranslation } from 'react-i18next';
 
@@ -64,6 +64,8 @@ import useEventCallback from '../../hooks/useEventCallback';
 import PhotoAssetTile from './PhotoAssetTile';
 import PhotoNavigationHeader from './PhotoNavigationHeader';
 import { PhotoGridContext, type PhotoGridContextValue } from './photoGridContext';
+import { PhotoEventsContext, usePhotoEvents } from './photoEvents';
+import { usePhotoEventStream } from './utils/usePhotoEventStream';
 
 interface PhotoSearchResponse {
   assets?: PhotoAsset[];
@@ -90,62 +92,6 @@ interface GallerySearchMeta {
 interface PhotoSummaryResponse {
   asset_count?: number;
 }
-
-type PhotoEvent =
-  | {
-      type: 'asset_changed';
-      asset_id: number;
-      ino: number;
-      file_uuid: string;
-      virtual_path: string;
-      media_type: string;
-      status: string;
-      reason: string;
-    }
-  | {
-      type: 'asset_deleted';
-      asset_id: number;
-      ino: number;
-      file_uuid: string;
-      virtual_path: string;
-      media_type: string;
-    }
-  | {
-      type: 'people_changed';
-      asset_id?: number | null;
-      person_ids: number[];
-      cluster_ids: number[];
-      reason: string;
-    }
-  | {
-      type: 'similarity_changed';
-      asset_id?: number | null;
-      group_id?: number | null;
-      status?: string | null;
-      reason: string;
-    }
-  | {
-      type: 'scan_completed';
-      scanned: number;
-      indexed: number;
-      queued: number;
-      skipped: number;
-    }
-  | {
-      // A directory rename/move rewrote the virtual_path of every asset below it.
-      type: 'assets_moved';
-      old_path: string;
-      new_path: string;
-      count: number;
-    }
-  | {
-      // The derivative cache was dropped as a whole (a preview setting
-      // changed); every asset is `generating` again until the preview worker
-      // rebuilds it and sends `asset_changed` with reason `preview_ready`.
-      type: 'derivatives_invalidated';
-      count: number;
-      reason: string;
-    };
 
 /** A reload for a change made elsewhere: keep the loaded rows and the scroll position (PA-239). */
 const LIVE_RELOAD = { keepLoaded: true, silent: true } as const;
@@ -238,8 +184,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
   const [photoSelectionMode, setPhotoSelectionMode] = useState(false);
   const [selectedPhotoIds, setSelectedPhotoIds] = useState<Set<number>>(() => new Set());
   const [albumPickerOpen, setAlbumPickerOpen] = useState(false);
-  const photoEventTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const pendingPhotoEventsRef = useRef<PhotoEvent[]>([]);
   const cameraOptionsRequestIdRef = useRef(0);
   const galleryScrollRef = useRef<HTMLElement | null>(null);
   const previewHistoryEntryRef = useRef<PhotoUiHistoryEntry | null>(null);
@@ -815,166 +759,99 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     return params.toString();
   }, [activeClusterId, activePersonId, selectedClusterId, selectedPersonIds, tab]);
 
-  // An effect event: it reads the current filters and view, so as a callback
-  // it changed with every keystroke in the search box, and the EventSource
-  // below — which listed it as a dependency — was closed and opened again on
-  // each one, dropping the events batched for it (PA-278).
-  const handlePhotoEvents = useEffectEvent((events: PhotoEvent[]) => {
-    const changedAssetIds = new Set<number>();
-    const deletedAssetIds = new Set<number>();
-    const deletedInos = new Set<number>();
-    let needsPeople = false;
-    let needsSimilarity = false;
-    let needsAssetsReload = false;
-    let needsFocusedAssetsReload = false;
-    let needsCameraOptionsReload = false;
-    let needsSummaryReload = false;
+  const photoEvents = usePhotoEventStream(apiBasePath, photoEventQuery);
 
-    for (const event of events) {
-      switch (event.type) {
-        case 'scan_completed':
-          needsAssetsReload = activePersonId === null && activeClusterId === null;
-          needsCameraOptionsReload = true;
-          needsSummaryReload = true;
-          needsPeople = tab === 'people';
-          needsSimilarity = tab === 'similar';
-          break;
-        case 'asset_changed':
-          if (selectedPersonIds.length > 0) {
-            needsAssetsReload = true;
-          } else {
-            changedAssetIds.add(event.asset_id);
-          }
-          needsCameraOptionsReload = true;
-          needsSummaryReload = true;
-          break;
-        case 'assets_moved':
-          // Paths of many assets changed at once; reload the listing rather
-          // than patching each asset.
-          needsAssetsReload = true;
-          needsFocusedAssetsReload = activePersonId !== null || activeClusterId !== null;
-          needsSummaryReload = true;
-          break;
-        case 'derivatives_invalidated':
-          // Every asset's derivative status changed at once; a reload shows
-          // the `generating` badges instead of preview URLs that now 404.
-          needsAssetsReload = true;
-          needsFocusedAssetsReload = activePersonId !== null || activeClusterId !== null;
-          break;
-        case 'asset_deleted':
-          deletedAssetIds.add(event.asset_id);
-          deletedInos.add(event.ino);
-          needsCameraOptionsReload = true;
-          needsSummaryReload = true;
-          needsPeople = true;
-          needsSimilarity = true;
-          needsAssetsReload = activePersonId === null && activeClusterId === null;
-          needsFocusedAssetsReload = activePersonId !== null || activeClusterId !== null;
-          break;
-        case 'people_changed':
-          needsPeople = true;
-          if (selectedPersonIds.length > 0 || selectedClusterId) needsAssetsReload = true;
-          if (activePersonId !== null || activeClusterId !== null) needsFocusedAssetsReload = true;
-          break;
-        case 'similarity_changed':
-          needsSimilarity = true;
-          break;
-        default:
-          break;
-      }
-    }
-
-    if (deletedAssetIds.size > 0 || deletedInos.size > 0) {
-      const keep = (asset: PhotoAsset) => !deletedAssetIds.has(asset.id) && !deletedInos.has(asset.ino);
-      setAssets((prev) => prev.filter(keep));
-      setPersonAssets((prev) => prev.filter(keep));
-      setDetail((prev) => (prev && keep(prev.asset) ? prev : null));
-      setPreviewAsset((prev) => (prev && keep(prev) ? prev : null));
-    }
-
-    if (changedAssetIds.size > 0 && !needsAssetsReload && !needsFocusedAssetsReload) {
-      void (async () => {
-        const details = await Promise.all(
-          Array.from(changedAssetIds).map(async (assetId) => {
-            try {
-              const { data } = await apiClient.get(`${apiBasePath}/assets/${assetId}`);
-              return data as PhotoAssetDetail;
-            } catch (e: unknown) {
-              if (isApiError(e) && e.status === 404) {
-                setAssets((prev) => prev.filter((asset) => asset.id !== assetId));
-                setPersonAssets((prev) => prev.filter((asset) => asset.id !== assetId));
-              } else {
-                console.warn('Failed to refresh photo asset:', e);
-              }
-              return null;
-            }
-          }),
-        );
-        const updatedDetails = details.filter((item): item is PhotoAssetDetail => item !== null);
-        if (updatedDetails.length === 0) return;
-        const updatedAssets = updatedDetails.map((item) => item.asset);
-        setAssets((prev) => updatedAssets.reduce((next, asset) => (
-          serverOrderedAssets
-            // 並びが成果物のときは、その場で差し替えるだけ。
-            ? next.map((item) => (item.id === asset.id ? asset : item))
-            : upsertPhotoAsset(next, asset, assetFilterSnapshot)
-        ), prev));
-        if (activePersonId !== null || activeClusterId !== null) {
-          setPersonAssets((prev) => updatedAssets.reduce((next, asset) => upsertPhotoAsset(next, asset, undefined, true), prev));
-        }
-        setDetail((prev) => {
-          if (!prev) return prev;
-          return updatedDetails.find((item) => item.asset.id === prev.asset.id) ?? prev;
-        });
-        setPreviewAsset((prev) => {
-          if (!prev) return prev;
-          return updatedAssets.find((asset) => asset.id === prev.id) ?? prev;
-        });
-      })();
-    }
-
-    if (needsPeople) void loadPeopleAndClusters();
-    if (needsSimilarity) void loadSimilarity();
+  // The timeline and the search results. While hidden (a person is open,
+  // another tab) a reload only marks them to be read again when they show.
+  usePhotoEvents((batch) => {
+    if (batch.anyDeleted) setAssets((prev) => prev.filter((asset) => !batch.isDeleted(asset)));
+    const reload = batch.has('scan_completed')
+      || batch.has('assets_moved')
+      || batch.has('derivatives_invalidated')
+      || batch.anyDeleted
+      // Who is in a photo is not known here: a person filter has to ask again.
+      || (batch.has('people_changed') && (selectedPersonIds.length > 0 || selectedClusterId !== ''))
+      || (batch.changedAssetIds.size > 0 && selectedPersonIds.length > 0);
     // Read back as many as are loaded and swap them in once: reading only the
     // first page threw away what the user had scrolled through, and the
-    // scroll position with it (PA-239). While the gallery is hidden (a person
-    // is open, another tab) this marks it to be read again when it comes back.
-    if (needsAssetsReload) reloadGallery(LIVE_RELOAD);
-    if (needsFocusedAssetsReload) reloadPersonAssets(LIVE_RELOAD);
-    if (needsCameraOptionsReload) void loadCameraOptions();
-    if (needsSummaryReload) void loadPhotoSummary();
+    // scroll position with it (PA-239).
+    if (reload) {
+      reloadGallery(LIVE_RELOAD);
+      return;
+    }
+    if (batch.changedAssetIds.size === 0) return;
+    void batch.details().then((details) => setAssets((prev) => {
+      let next = prev;
+      for (const [assetId, detail] of details) {
+        if (detail === 'gone') next = next.filter((asset) => asset.id !== assetId);
+        // 融合検索の並びはサーバーの成果物。その場で差し替えるだけで、並べ替えない。
+        else if (serverOrderedAssets) next = next.map((asset) => (asset.id === assetId ? detail.asset : asset));
+        else next = upsertPhotoAsset(next, detail.asset, assetFilterSnapshot);
+      }
+      return next;
+    }));
   });
 
-  useEffect(() => {
-    const url = photoEventQuery ? `${apiBasePath}/events?${photoEventQuery}` : `${apiBasePath}/events`;
-    const eventSource = new EventSource(url, { withCredentials: true });
-
-    eventSource.onmessage = (event) => {
-      try {
-        const photoEvent = JSON.parse(event.data) as PhotoEvent;
-        pendingPhotoEventsRef.current.push(photoEvent);
-        if (photoEventTimerRef.current) clearTimeout(photoEventTimerRef.current);
-        photoEventTimerRef.current = setTimeout(() => {
-          const pending = pendingPhotoEventsRef.current;
-          pendingPhotoEventsRef.current = [];
-          if (pending.length > 0) handlePhotoEvents(pending);
-        }, 300);
-      } catch (err) {
-        console.error('Failed to parse photo event:', err);
+  // The open person's or face cluster's photos.
+  usePhotoEvents((batch) => {
+    if (activePersonId === null && activeClusterId === null) return;
+    if (batch.anyDeleted) setPersonAssets((prev) => prev.filter((asset) => !batch.isDeleted(asset)));
+    if (
+      batch.has('assets_moved')
+      || batch.has('derivatives_invalidated')
+      || batch.anyDeleted
+      || batch.has('people_changed')
+    ) {
+      reloadPersonAssets(LIVE_RELOAD);
+      return;
+    }
+    if (batch.changedAssetIds.size === 0) return;
+    void batch.details().then((details) => setPersonAssets((prev) => {
+      let next = prev;
+      for (const [assetId, detail] of details) {
+        next = detail === 'gone'
+          ? next.filter((asset) => asset.id !== assetId)
+          : upsertPhotoAsset(next, detail.asset, undefined, true);
       }
-    };
+      return next;
+    }));
+  });
 
-    eventSource.onerror = (err) => {
-      console.error('Photo SSE error:', err);
-    };
+  // The open preview: closed when its photo goes, brought up to date when it changes.
+  usePhotoEvents((batch) => {
+    if (batch.anyDeleted) {
+      setDetail((prev) => (prev && !batch.isDeleted(prev.asset) ? prev : null));
+      setPreviewAsset((prev) => (prev && !batch.isDeleted(prev) ? prev : null));
+      setPreviewItems((prev) => prev.filter((asset) => !batch.isDeleted(asset)));
+    }
+    const openId = previewAssetIdRef.current;
+    if (openId === null || !batch.changedAssetIds.has(openId)) return;
+    void batch.details().then((details) => {
+      const detail = details.get(openId);
+      if (!detail || detail === 'gone') return;
+      setDetail((prev) => (prev?.asset.id === openId ? detail : prev));
+      setPreviewAsset((prev) => (prev?.id === openId ? detail.asset : prev));
+      setPreviewItems((prev) => prev.map((asset) => (asset.id === openId ? detail.asset : asset)));
+    });
+  });
 
-    return () => {
-      eventSource.close();
-      if (photoEventTimerRef.current) clearTimeout(photoEventTimerRef.current);
-      photoEventTimerRef.current = null;
-      pendingPhotoEventsRef.current = [];
-    };
-  }, [apiBasePath, photoEventQuery]);
+  usePhotoEvents((batch) => {
+    if (batch.has('people_changed') || batch.anyDeleted || batch.has('scan_completed')) void loadPeopleAndClusters();
+  });
+  usePhotoEvents((batch) => {
+    if (batch.has('similarity_changed') || batch.anyDeleted || batch.has('scan_completed')) void loadSimilarity();
+  });
+  usePhotoEvents((batch) => {
+    if (batch.has('scan_completed') || batch.changedAssetIds.size > 0 || batch.anyDeleted) void loadCameraOptions();
+  });
+  usePhotoEvents((batch) => {
+    if (
+      batch.has('scan_completed')
+      || batch.changedAssetIds.size > 0
+      || batch.has('assets_moved')
+      || batch.anyDeleted
+    ) void loadPhotoSummary();
+  });
 
   const { zoom: galleryZoom } = useGalleryZoom({
     scrollRef: galleryScrollRef,
@@ -1573,26 +1450,28 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
   }
 
   return (
-    <PhotoGridContext.Provider value={photoGrid}>
-      <div className={styles.view}>
-        {header}
-        {body}
-        {photoSelectionToolbar}
-        {!activeFocusPerson && (
-          <DuplicateDeleteModal
-            isOpen={!!duplicateDelete.group}
-            group={duplicateDelete.group}
-            keepIds={duplicateDelete.keepIds}
-            deleting={duplicateDelete.deleting}
-            onToggleKeep={duplicateDelete.toggleKeep}
-            onClose={duplicateDelete.close}
-            onConfirm={duplicateDelete.confirm}
-          />
-        )}
-        {albumPicker}
-        {previewOverlay}
-      </div>
-    </PhotoGridContext.Provider>
+    <PhotoEventsContext.Provider value={photoEvents}>
+      <PhotoGridContext.Provider value={photoGrid}>
+        <div className={styles.view}>
+          {header}
+          {body}
+          {photoSelectionToolbar}
+          {!activeFocusPerson && (
+            <DuplicateDeleteModal
+              isOpen={!!duplicateDelete.group}
+              group={duplicateDelete.group}
+              keepIds={duplicateDelete.keepIds}
+              deleting={duplicateDelete.deleting}
+              onToggleKeep={duplicateDelete.toggleKeep}
+              onClose={duplicateDelete.close}
+              onConfirm={duplicateDelete.confirm}
+            />
+          )}
+          {albumPicker}
+          {previewOverlay}
+        </div>
+      </PhotoGridContext.Provider>
+    </PhotoEventsContext.Provider>
   );
 };
 
