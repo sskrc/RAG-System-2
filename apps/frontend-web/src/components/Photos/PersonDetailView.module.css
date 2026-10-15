@@ -1,0 +1,127 @@
+.viewBody {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-5);
+}
+
+.viewScroll {
+  overflow-y: auto;
+  min-width: 0;
+  touch-action: pan-y;
+}
+
+.photoGrid {
+  display: grid;
+}
+
+.personCard {
+  border-radius: var(--radius-2);
+  padding: var(--pad-card);
+  margin-bottom: var(--space-5);
+}
+
+.identityRow {
+  display: flex;
+  gap: var(--space-5);
+  align-items: center;
+  min-width: 0;
+}
+
+.identity {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  flex-wrap: wrap;
+}
+
+.nameColumn {
+  flex: 1;
+  min-width: 0;
+}
+
+.nameLabel {
+  font-size: var(--text-2);
+  color: var(--text-muted);
+  margin-bottom: var(--space-4);
+}
+
+.nameEditor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.nameActions {
+  display: flex;
+  gap: var(--space-4);
+  align-items: center;
+  flex-wrap: nowrap;
+}
+
+.nameActionButton {
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+.nameReadonly {
+  padding: var(--space-5);
+  border-radius: var(--radius-3);
+  background: var(--surface-hover);
+  color: var(--text-primary);
+  font-size: var(--text-3);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-tight);
+  word-break: break-word;
+}
+
+.personStats {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-4);
+  margin-top: var(--space-5);
+}
+
+.statChip {
+  border-radius: var(--radius-2);
+  padding: var(--space-3) var(--space-4);
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.statLabel {
+  color: var(--text-muted);
+  font-size: var(--text-1);
+}
+
+.statValue {
+  font-size: var(--text-3);
+  font-weight: var(--weight-bold);
+}
+
+.personPhotos {
+  border-radius: var(--radius-2);
+  padding: var(--space-5);
+}
+
+.personPhotosHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+  flex-wrap: wrap;
+}
+
+.personPhotosTitle {
+  font-size: var(--text-3);
+}
+
+.personPhotosCount {
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}

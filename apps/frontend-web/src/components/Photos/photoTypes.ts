@@ -50,6 +50,22 @@ export const visiblePhotoPersonName = (person: PhotoPerson) => (
   person.is_unnamed ? '' : person.display_name
 );
 
+/**
+ * A face cluster drawn as a person on its own page: the name it was given,
+ * else its key. The negative id keeps it apart from real people.
+ */
+export const clusterAsPhotoPerson = (cluster: FaceCluster): PhotoPerson => ({
+  id: -cluster.id,
+  display_name: cluster.person_name ?? cluster.cluster_key,
+  is_unnamed: !cluster.person_name,
+  aliases: cluster.person_name ? [cluster.cluster_key] : [],
+  primary_cluster_id: cluster.id,
+  cluster_ids: [cluster.id],
+  cluster_keys: [cluster.cluster_key],
+  asset_count: cluster.asset_count,
+  face_count: cluster.face_count,
+});
+
 interface FaceIdPerson {
   id: number;
   representative_face_id?: number | null;

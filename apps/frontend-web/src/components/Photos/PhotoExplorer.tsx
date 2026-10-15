@@ -1,23 +1,22 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { api, apiClient } from '../../lib/api';
 import { useTranslation } from 'react-i18next';
 
-import { CalendarDays, Check, FolderOpen, Image as ImageIcon, GitMerge, Layers, Loader2, Trash2 } from 'lucide-react';
+import { CalendarDays, FolderOpen, Layers, Loader2, Trash2 } from 'lucide-react';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useIsCompact } from '../../hooks/useIsCompact';
 import OverlayScrollbar from '../common/OverlayScrollbar';
 import { useOptionalConfig } from '../../contexts/ConfigContext';
-import { photoListPage, readAllPages, readError } from './photoShared';
+import { readError } from './photoShared';
 import type { PhotoAsset } from './photoShared';
 import DuplicateDeleteModal from './DuplicateDeleteModal';
 import EmptyState from './EmptyState';
 import FaceThumbnailAvatar from './FaceThumbnailAvatar';
 import InfiniteScrollSentinel from './InfiniteScrollSentinel';
-import PersonMergeModal from './PersonMergeModal';
 import PlacesView from './PlacesView';
 import MapAreaPicker from './MapAreaPicker';
 import PhotoFilterBar from './PhotoFilterBar';
-import type { PhotoCameraOption, PhotoFilterValues } from './PhotoFilterBar';
+import type { PhotoFilterValues } from './PhotoFilterBar';
 import AlbumsView, { AlbumPickerModal } from './AlbumsView';
 import { usePhotoMultiSelect, type PhotoSelectionActivationEvent } from './usePhotoMultiSelect';
 import PhotoSelectionToolbar from './PhotoSelectionToolbar';
@@ -31,10 +30,9 @@ import { PHOTO_PAGE_SIZE, buildGalleryColumns, buildPhotoSearchPayload, dateLabe
 import type { AssetFilterSnapshot, PhotoSearchFilters } from './photoGallery';
 import { subjectTarget, type PhotoSubject, type PhotoTab } from './photoRoute';
 
-import type { PhotoPerson, SimilarityGroup, FaceCluster } from './photoTypes';
-import { personFaceIdLookup, visiblePhotoPersonName } from './photoTypes';
+import type { PhotoPerson } from './photoTypes';
+import { clusterAsPhotoPerson, personFaceIdLookup, visiblePhotoPersonName } from './photoTypes';
 import { BREAKPOINT } from '../../theme/breakpoints';
-import { isImeComposing } from '../../utils/ime';
 import styles from './PhotoExplorer.module.css';
 import useEventCallback from '../../hooks/useEventCallback';
 import PhotoAssetTile from './PhotoAssetTile';
@@ -44,6 +42,11 @@ import { PhotoEventsContext, patchAssetIn, usePhotoAssetPatches, usePhotoEvents 
 import { usePhotoEventStream } from './utils/usePhotoEventStream';
 import { usePhotoLightbox } from './utils/usePhotoLightbox';
 import { usePhotoRoute } from './utils/usePhotoRoute';
+import { usePhotoPeople } from './utils/usePhotoPeople';
+import { usePhotoSummary } from './utils/usePhotoSummary';
+import { useSimilarGroups } from './utils/useSimilarGroups';
+import { usePhotoCameras } from './utils/usePhotoCameras';
+import PersonDetailView from './PersonDetailView';
 import { usePreviewRegeneration } from './utils/usePreviewRegeneration';
 import PhotoLightbox from './PhotoLightbox';
 
@@ -67,10 +70,6 @@ interface PhotoSearchResponse {
 interface GallerySearchMeta {
   resolvedPeople: PhotoPerson[];
   degraded: string[];
-}
-
-interface PhotoSummaryResponse {
-  asset_count?: number;
 }
 
 /** A reload for a change made elsewhere: keep the loaded rows and the scroll position (PA-239). */
@@ -98,11 +97,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
   const activeClusterId = subject?.kind === 'cluster' ? subject.id : null;
   const locale = i18n.resolvedLanguage || i18n.language || undefined;
   const unknownDate = t('photos.unknown.date');
-  const [assetTotalCount, setAssetTotalCount] = useState<number | null>(null);
-  const [people, setPeople] = useState<PhotoPerson[]>([]);
-  const [clusters, setClusters] = useState<FaceCluster[]>([]);
-  const [similarGroups, setSimilarGroups] = useState<SimilarityGroup[]>([]);
-  const [cameraOptions, setCameraOptions] = useState<PhotoCameraOption[]>([]);
   const [mapPickerOpen, setMapPickerOpen] = useState(false);
   // 絞り込みの UI は <PhotoFilterBar> に出してあるが、値はここが持つ:
   // ペイロード生成 / SSE 差分の再判定 / イベント購読スコープが同じ値を読む。
@@ -133,13 +127,50 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     selectedClusterId,
     mediaType,
   } = filterValues;
-  const [personNameDraft, setPersonNameDraft] = useState('');
-  const [personNameSaving, setPersonNameSaving] = useState(false);
-  const personNameSavingRef = useRef(false);
-  const [personMergeOpen, setPersonMergeOpen] = useState(false);
-  const [personMergeTargetId, setPersonMergeTargetId] = useState<number | null>(null);
-  const [personMergeSearch, setPersonMergeSearch] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const photoEventQuery = useMemo(() => {
+    const params = new URLSearchParams();
+    const inFocusedPeopleView = activePersonId !== null || activeClusterId !== null;
+    params.set('tab', inFocusedPeopleView ? 'people' : tab);
+    const personScope = activePersonId ?? (tab === 'search' && selectedPersonIds.length === 1 ? selectedPersonIds[0] : null);
+    const clusterScope = activeClusterId ?? (tab === 'search' ? (selectedClusterId || null) : null);
+    if (personScope !== null) params.set('person_id', String(personScope));
+    if (clusterScope !== null) params.set('cluster_id', String(clusterScope));
+    return params.toString();
+  }, [activeClusterId, activePersonId, selectedClusterId, selectedPersonIds, tab]);
+
+  const photoEvents = usePhotoEventStream(apiBasePath, photoEventQuery);
+  const { people, clusters, loaded: peopleLoaded, reload: loadPeopleAndClusters } = usePhotoPeople(
+    apiBasePath,
+    photoEvents,
+    setError,
+  );
+  const assetTotalCount = usePhotoSummary(apiBasePath, photoEvents);
+  const { groups: similarGroups, setGroups: setSimilarGroups, reload: reloadSimilarGroups } = useSimilarGroups(
+    apiBasePath,
+    photoEvents,
+    setError,
+  );
+  const cameraOptions = usePhotoCameras(apiBasePath, photoEvents);
+  const lightbox = usePhotoLightbox({
+    apiBasePath,
+    isShared: isSharedGallery,
+    subject,
+    hub: photoEvents,
+    onError: setError,
+  });
+  const previewRegeneration = usePreviewRegeneration({
+    apiBasePath,
+    enabled: !isSharedGallery,
+    hub: photoEvents,
+    onError: setError,
+  });
+  /** Albums, places and the grids: a video found by the search starts where it matched. */
+  const openFullPreview = (asset: PhotoAsset, items: PhotoAsset[] = [asset]) => {
+    // 検索タブだけ。他のタブの資産は同じ型を使い回しているだけで、
+    // サーバーは `match_frame_ms` を載せていない。
+    lightbox.open(asset, items, tab === 'search' ? matchFrameMs(asset) : null);
+  };
   // With generation switched off every asset stays `pending` for good; that
   // is not "busy", so the badge below must not say so.
   const configContext = useOptionalConfig();
@@ -147,57 +178,8 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
   const [photoSelectionMode, setPhotoSelectionMode] = useState(false);
   const [selectedPhotoIds, setSelectedPhotoIds] = useState<Set<number>>(() => new Set());
   const [albumPickerOpen, setAlbumPickerOpen] = useState(false);
-  const cameraOptionsRequestIdRef = useRef(0);
   const galleryScrollRef = useRef<HTMLElement | null>(null);
   const translateSimilarityReason = (reason: string) => t(`photos.reasons.${reason}`, reason.replace(/_/g, ' '));
-
-  const loadPeopleAndClusters = useCallback(async () => {
-    try {
-      const [peopleRes, clusterList] = await Promise.all([
-        apiClient.get(`${apiBasePath}/people`),
-        readAllPages<FaceCluster>(async (offset) => {
-          const { data } = await apiClient.get(`${apiBasePath}/face-clusters`, { params: { limit: 300, offset } });
-          return photoListPage<FaceCluster>(data, 'clusters');
-        }),
-      ]);
-      setPeople(Array.isArray(peopleRes.data) ? peopleRes.data : []);
-      setClusters(clusterList);
-    } catch (e: unknown) {
-      setError(readError(e, t('photos.errors.loadPeople')));
-    }
-  }, [apiBasePath, t]);
-
-  const loadSimilarity = useCallback(async () => {
-    try {
-      // The first page is what the view shows.
-      const { data } = await apiClient.get(`${apiBasePath}/similarity/groups`, { params: { status: 'pending', limit: 80 } });
-      setSimilarGroups(photoListPage<SimilarityGroup>(data, 'groups').items);
-    } catch (e: unknown) {
-      setError(readError(e, t('photos.errors.loadSimilarGroups')));
-    }
-  }, [apiBasePath, t]);
-
-  const loadCameraOptions = useCallback(async () => {
-    const requestId = ++cameraOptionsRequestIdRef.current;
-    try {
-      const { data } = await apiClient.get<PhotoCameraOption[]>(`${apiBasePath}/cameras`);
-      if (requestId !== cameraOptionsRequestIdRef.current) return;
-      setCameraOptions(Array.isArray(data) ? data : []);
-    } catch {
-      // Camera suggestions are optional; the text filter remains usable.
-    }
-  }, [apiBasePath]);
-
-  const loadPhotoSummary = useCallback(async () => {
-    try {
-      const { data } = await apiClient.get<PhotoSummaryResponse>(`${apiBasePath}/summary`);
-      if (typeof data?.asset_count === 'number' && Number.isFinite(data.asset_count)) {
-        setAssetTotalCount(Math.max(0, Math.trunc(data.asset_count)));
-      }
-    } catch {
-      // Keep the loaded-assets fallback when the summary endpoint is unavailable.
-    }
-  }, [apiBasePath]);
 
   // 検索タブの条件一式。他のタブ (タイムライン) は絞り込みを持たないので
   // null を渡し、ページだけのペイロードになる。
@@ -265,68 +247,11 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     groupCount: similarGroups.length,
   });
 
-  // The open person's or face cluster's photos, paged like the timeline
-  // (PA-238: this was one request of 300 and nothing after it). Keyed by the
-  // subject, so a slow answer for the one opened before is dropped (PA-277),
-  // and cleared at once so the next one's header never sits over these.
-  const personQueryKey = activePersonId !== null
-    ? `person:${activePersonId}`
-    : activeClusterId !== null ? `cluster:${activeClusterId}` : null;
-  const personQuery = usePagedPhotoQuery<PhotoAsset>({
-    key: personQueryKey,
-    clearOnKeyChange: true,
-    pageSize: PHOTO_PAGE_SIZE,
-    fetchPage: async (offset, signal) => {
-      const { data } = await apiClient.post<PhotoSearchResponse>(`${apiBasePath}/assets`, {
-        limit: PHOTO_PAGE_SIZE,
-        offset,
-        ...(activePersonId !== null ? { person_ids: [activePersonId] } : { cluster_ids: [activeClusterId] }),
-      }, { signal });
-      return photoAssetsPage(data, offset);
-    },
-    onStart: () => setError(null),
-    onError: (e) => setError(readError(e, t('photos.errors.loadAssets'))),
-  });
-  const personAssets = personQuery.items;
-  const { reload: reloadPersonAssets, setItems: setPersonAssets } = personQuery;
-
-  const photoEventQuery = useMemo(() => {
-    const params = new URLSearchParams();
-    const inFocusedPeopleView = activePersonId !== null || activeClusterId !== null;
-    params.set('tab', inFocusedPeopleView ? 'people' : tab);
-    const personScope = activePersonId ?? (tab === 'search' && selectedPersonIds.length === 1 ? selectedPersonIds[0] : null);
-    const clusterScope = activeClusterId ?? (tab === 'search' ? (selectedClusterId || null) : null);
-    if (personScope !== null) params.set('person_id', String(personScope));
-    if (clusterScope !== null) params.set('cluster_id', String(clusterScope));
-    return params.toString();
-  }, [activeClusterId, activePersonId, selectedClusterId, selectedPersonIds, tab]);
-
-  const photoEvents = usePhotoEventStream(apiBasePath, photoEventQuery);
-
-  const lightbox = usePhotoLightbox({
-    apiBasePath,
-    isShared: isSharedGallery,
-    subject,
-    hub: photoEvents,
-    onError: setError,
-  });
-  const previewRegeneration = usePreviewRegeneration({
-    apiBasePath,
-    enabled: !isSharedGallery,
-    hub: photoEvents,
-    onError: setError,
-  });
-  /** Albums, places and the grids: a video found by the search starts where it matched. */
-  const openFullPreview = (asset: PhotoAsset, items: PhotoAsset[] = [asset]) => {
-    // 検索タブだけ。他のタブの資産は同じ型を使い回しているだけで、
-    // サーバーは `match_frame_ms` を載せていない。
-    lightbox.open(asset, items, tab === 'search' ? matchFrameMs(asset) : null);
-  };
-
   const reloadAfterDuplicateDelete = useCallback(async () => {
     reloadGallery(LIVE_RELOAD);
-    await Promise.all([loadSimilarity(), loadPeopleAndClusters()]);
-  }, [reloadGallery, loadSimilarity, loadPeopleAndClusters]);
+    reloadSimilarGroups();
+    await loadPeopleAndClusters();
+  }, [reloadGallery, reloadSimilarGroups, loadPeopleAndClusters]);
 
   const duplicateDelete = useDuplicateDelete({
     onGroupsChange: setSimilarGroups,
@@ -335,18 +260,14 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     t,
   });
 
-  useEffect(() => {
-    loadPeopleAndClusters();
-    loadSimilarity();
-    loadCameraOptions();
-    loadPhotoSummary();
-  }, [loadCameraOptions, loadPeopleAndClusters, loadPhotoSummary, loadSimilarity]);
-
-  useEffect(() => {
+  // The selection belongs to the tab it was made on.
+  const [selectionTab, setSelectionTab] = useState(tab);
+  if (selectionTab !== tab) {
+    setSelectionTab(tab);
     setPhotoSelectionMode(false);
     setSelectedPhotoIds(new Set());
     setAlbumPickerOpen(false);
-  }, [tab]);
+  }
 
   const openPhotoSubjectFromPreview = (personId: number | null, clusterId: number | null) => {
     const next: PhotoSubject | null = personId != null
@@ -362,14 +283,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     setSelectedPhotoIds(new Set());
     route.openSubject(next);
   };
-
-  // The merge dialog belongs to the subject it was opened on.
-  const subjectKey = subject ? subjectTarget(subject) : null;
-  const [mergeSubjectKey, setMergeSubjectKey] = useState(subjectKey);
-  if (mergeSubjectKey !== subjectKey) {
-    setMergeSubjectKey(subjectKey);
-    setPersonMergeOpen(false);
-  }
 
   const openPersonView = (person: PhotoPerson) => {
     openPersonSubject({ kind: 'person', id: person.id });
@@ -389,42 +302,21 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
 
   const getPersonAvatarFaceId = useMemo(() => personFaceIdLookup(clusters), [clusters]);
 
-  const activePerson = useMemo(
-    () => (activePersonId ? people.find((person) => person.id === activePersonId) ?? null : null),
-    [activePersonId, people],
+  const focusPerson = useMemo(
+    () => (subject?.kind === 'person' ? people.find((person) => person.id === subject.id) ?? null : null),
+    [people, subject],
   );
-  const activeCluster = useMemo(
-    () => (activeClusterId ? clusters.find((cluster) => cluster.id === activeClusterId) ?? null : null),
-    [activeClusterId, clusters],
+  const focusCluster = useMemo(
+    () => (subject?.kind === 'cluster' ? clusters.find((cluster) => cluster.id === subject.id) ?? null : null),
+    [clusters, subject],
   );
-  const activeFocusPerson = useMemo<PhotoPerson | null>(() => {
-    if (activePerson) return activePerson;
-    if (!activeCluster) return null;
-    return {
-      id: -activeCluster.id,
-      display_name: activeCluster.person_name ?? activeCluster.cluster_key,
-      is_unnamed: !activeCluster.person_name,
-      aliases: activeCluster.person_name ? [activeCluster.cluster_key] : [],
-      primary_cluster_id: activeCluster.id,
-      cluster_ids: [activeCluster.id],
-      cluster_keys: [activeCluster.cluster_key],
-      asset_count: activeCluster.asset_count,
-      face_count: activeCluster.face_count,
-    };
-  }, [activeCluster, activePerson]);
-  const activeFocusType: 'person' | 'cluster' | null = activePerson ? 'person' : activeCluster ? 'cluster' : null;
-
-  useEffect(() => {
-    if (activePerson) {
-      setPersonNameDraft(visiblePhotoPersonName(activePerson));
-      return;
-    }
-    if (activeCluster) {
-      setPersonNameDraft(activeCluster.person_name ?? '');
-      return;
-    }
-    setPersonNameDraft('');
-  }, [activeCluster, activePerson]);
+  const focusRecord = useMemo(
+    () => focusPerson ?? (focusCluster ? clusterAsPhotoPerson(focusCluster) : null),
+    [focusCluster, focusPerson],
+  );
+  // A person's page waits for the people to be read; one that is not among
+  // them then falls back to the people grid.
+  const showPerson = subject !== null && (focusRecord !== null || !peopleLoaded);
 
   // 融合検索の並びはサーバーの成果物。SSE の差分で並べ替えない。
   const serverOrderedAssets = tab === 'search' && query.trim().length > 0;
@@ -471,155 +363,17 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     }));
   }, photoEvents);
 
-  // The open person's or face cluster's photos.
-  usePhotoEvents((batch) => {
-    if (activePersonId === null && activeClusterId === null) return;
-    if (batch.anyDeleted) setPersonAssets((prev) => prev.filter((asset) => !batch.isDeleted(asset)));
-    if (
-      batch.has('assets_moved')
-      || batch.has('derivatives_invalidated')
-      || batch.anyDeleted
-      || batch.has('people_changed')
-    ) {
-      reloadPersonAssets(LIVE_RELOAD);
-      return;
-    }
-    if (batch.changedAssetIds.size === 0) return;
-    void batch.details().then((details) => setPersonAssets((prev) => {
-      let next = prev;
-      for (const [assetId, detail] of details) {
-        next = detail === 'gone'
-          ? next.filter((asset) => asset.id !== assetId)
-          : upsertPhotoAsset(next, detail.asset, undefined, true);
-      }
-      return next;
-    }));
-  }, photoEvents);
-
   // A preview made again: the lists put the photo's new state in their row.
   usePhotoAssetPatches((patch) => {
     setAssets((prev) => patchAssetIn(prev, patch));
-    setPersonAssets((prev) => patchAssetIn(prev, patch));
-  }, photoEvents);
-
-  usePhotoEvents((batch) => {
-    if (batch.has('people_changed') || batch.anyDeleted || batch.has('scan_completed')) void loadPeopleAndClusters();
-  }, photoEvents);
-  usePhotoEvents((batch) => {
-    if (batch.has('similarity_changed') || batch.anyDeleted || batch.has('scan_completed')) void loadSimilarity();
-  }, photoEvents);
-  usePhotoEvents((batch) => {
-    if (batch.has('scan_completed') || batch.changedAssetIds.size > 0 || batch.anyDeleted) void loadCameraOptions();
-  }, photoEvents);
-  usePhotoEvents((batch) => {
-    if (
-      batch.has('scan_completed')
-      || batch.changedAssetIds.size > 0
-      || batch.has('assets_moved')
-      || batch.anyDeleted
-    ) void loadPhotoSummary();
   }, photoEvents);
 
   const { zoom: galleryZoom } = useGalleryZoom({
     scrollRef: galleryScrollRef,
-    // 人物詳細と通常ギャラリーは別の <main> を描くので、切り替わったら
-    // ホイール / ピンチのリスナーを新しいノードに貼り直す。
-    containerKey: activeFocusPerson,
+    // 人物の画面 (人物ごと) と通常ギャラリーは別の <main> を描くので、
+    // 切り替わったらホイール / ピンチのリスナーを新しいノードに貼り直す。
+    containerKey: showPerson && subject ? subjectTarget(subject) : 'gallery',
   });
-
-  const savePersonName = async () => {
-    if (!canEditPeople || !activeFocusType || personNameSavingRef.current) return;
-    const nextName = personNameDraft.trim();
-    if (!nextName) return;
-    if (activeFocusType === 'person' && nextName === activePerson?.display_name.trim()) return;
-    if (activeFocusType === 'cluster' && nextName === activeCluster?.person_name?.trim()) return;
-    // A second Enter while the first is out would name a face cluster twice,
-    // making two people (PA-282).
-    personNameSavingRef.current = true;
-    setPersonNameSaving(true);
-    setError(null);
-    try {
-      if (activeFocusType === 'person' && activePerson) {
-        const { data } = await apiClient.patch(`${apiBasePath}/people/${activePerson.id}`, {
-          display_name: nextName,
-        });
-        if (data?.display_name) {
-          setPersonNameDraft(data.display_name);
-        } else {
-          setPersonNameDraft(nextName);
-        }
-        await loadPeopleAndClusters();
-      } else {
-        if (!activeCluster) return;
-        const { data } = await apiClient.post(`${apiBasePath}/people`, {
-          display_name: nextName,
-          cluster_ids: [activeCluster.id],
-        });
-        if (data?.id) {
-          route.retargetSubject({ kind: 'person', id: data.id });
-          setPersonNameDraft(data.display_name || nextName);
-          await loadPeopleAndClusters();
-        }
-      }
-    } catch (e: unknown) {
-      setError(
-        readError(
-          e,
-          activeFocusType === 'cluster'
-            ? t('photos.errors.createPerson')
-            : t('photos.errors.updatePerson'),
-        ),
-      );
-    } finally {
-      personNameSavingRef.current = false;
-      setPersonNameSaving(false);
-    }
-  };
-
-  const openPersonMergeModal = () => {
-    if (!canEditPeople || !activeFocusType) return;
-    setPersonMergeSearch('');
-    setPersonMergeTargetId(null);
-    setPersonMergeOpen(true);
-  };
-
-  const mergePersonIntoTarget = async (target: PhotoPerson) => {
-    if (!canEditPeople || !activeFocusType) return;
-    if (activeFocusType === 'person' && activePerson && target.id === activePerson.id) return;
-    setPersonMergeTargetId(target.id);
-    setError(null);
-    try {
-      if (activeFocusType === 'person' && activePerson) {
-        const { data } = await apiClient.post(`${apiBasePath}/people/${activePerson.id}/merge`, {
-          target_person_id: target.id,
-        });
-        route.retargetSubject({ kind: 'person', id: data?.id ?? target.id });
-        setPersonNameDraft(data?.display_name || target.display_name);
-        setPersonMergeOpen(false);
-        await loadPeopleAndClusters();
-      } else if (activeCluster) {
-        const { data } = await apiClient.post(`${apiBasePath}/face-clusters/${activeCluster.id}/person`, {
-          person_id: target.id,
-          relation: 'confirmed',
-        });
-        route.retargetSubject({ kind: 'person', id: data?.id ?? target.id });
-        setPersonNameDraft(data?.display_name || target.display_name);
-        setPersonMergeOpen(false);
-        await loadPeopleAndClusters();
-      }
-    } catch (e: unknown) {
-      setError(
-        readError(
-          e,
-          activeFocusType === 'cluster'
-            ? t('photos.errors.assignCluster')
-            : t('photos.errors.mergePeople'),
-        ),
-      );
-    } finally {
-      setPersonMergeTargetId(null);
-    }
-  };
 
   const groupedAssets = useMemo(() => {
     const groups = new Map<string, PhotoAsset[]>();
@@ -647,7 +401,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     || tab === 'search'
     || tab === 'similar'
     || tab === 'places'
-    || (tab === 'people' && activeFocusPerson != null)
+    || (tab === 'people' && showPerson)
   );
   const photoSelection = usePhotoMultiSelect({
     enabled: canSelectPhotos,
@@ -755,143 +509,23 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
   );
 
   let body: React.ReactNode;
-  if (activeFocusPerson) {
-    const activePerson = activeFocusPerson;
-    const activePersonName = visiblePhotoPersonName(activePerson);
-    const activePersonAccessibleName = activePersonName || t('photos.unknown.face');
-    const isClusterView = activeFocusType === 'cluster';
-    const activeSubjectId = isClusterView ? activeCluster?.id : activePerson.id;
+  if (showPerson && subject) {
     body = (
-      <>
-        <div key="person" className={`photo-view-body ${styles.viewBody}`}>
-          <main className={`photo-view-scroll ui-oscroll ${styles.viewScroll}`}
-            ref={galleryScrollRef}
-          >
-            <section className={`glass ${styles.personCard}`}>
-              <div className={styles.identityRow}>
-                <div className={styles.identity}>
-                  <FaceThumbnailAvatar
-                    faceId={getPersonAvatarFaceId(activePerson)}
-                    label={activePersonAccessibleName}
-                    size={80}
-                    apiBasePath={apiBasePath}
-                  />
-                  <div className={styles.nameColumn}>
-                    <div className={styles.nameLabel}>
-                      {t('photos.personView.name')}
-                    </div>
-                    {canEditPeople ? (
-                      <div className={styles.nameEditor}>
-                        <input
-                          value={personNameDraft}
-                          onChange={(e) => setPersonNameDraft(e.target.value)}
-                          onKeyDown={(e) => {
-                            // The Enter that confirms a conversion is not "save" (PA-282).
-                            if (e.key === 'Enter' && !isImeComposing(e)) {
-                              e.preventDefault();
-                              void savePersonName();
-                            }
-                          }}
-                          className="glass-input"
-                          placeholder={t('photos.placeholders.name')}
-                        />
-                        <div className={styles.nameActions}>
-                          <button
-                            onClick={openPersonMergeModal}
-                            disabled={isClusterView ? people.length === 0 : people.length <= 1}
-                            className={`ui-secondary-action ${styles.nameActionButton}`}
-                          >
-                            <GitMerge size={16} />
-                            {isClusterView
-                              ? t('photos.personView.assignToPerson')
-                              : t('photos.personView.merge')}
-                          </button>
-                          <button
-                            onClick={() => void savePersonName()}
-                            disabled={personNameSaving || !personNameDraft.trim() || personNameDraft.trim() === activePerson.display_name.trim()}
-                            className={`ui-primary-action ${styles.nameActionButton}`}
-                          >
-                            {personNameSaving ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />}
-                            {t('common.save')}
-                          </button>
-                        </div>
-                      </div>
-                    ) : (
-                      <div
-                        className={`glass ${styles.nameReadonly}`}
-                        title={activePersonAccessibleName}
-                      >
-                        {activePersonName || '\u00a0'}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              <div className={styles.personStats}>
-                <div className={`glass ${styles.statChip}`}>
-                  <span className={styles.statLabel}>{t('photos.personView.photos')}</span>
-                  <strong className={styles.statValue}>{activePerson.asset_count}</strong>
-                </div>
-                <div className={`glass ${styles.statChip}`}>
-                  <span className={styles.statLabel}>{t('photos.personView.clusters')}</span>
-                  <strong className={styles.statValue}>{activePerson.cluster_ids.length}</strong>
-                </div>
-                <div className={`glass ${styles.statChip}`}>
-                  <span className={styles.statLabel}>ID</span>
-                  <strong className={styles.statValue}>{activeSubjectId ?? '—'}</strong>
-                </div>
-              </div>
-            </section>
-
-            <section className={`glass ${styles.personPhotos}`}>
-                <div className={styles.personPhotosHeader}>
-                <strong className={styles.personPhotosTitle}>{t('photos.personView.photosTitle')}</strong>
-                <span className={styles.personPhotosCount}>
-                  {/* While pages remain, what is loaded is not the total. */}
-                  {t('photos.personView.photosCount', {
-                    count: personQuery.hasMore ? Math.max(activePerson.asset_count, personAssets.length) : personAssets.length,
-                  })}
-                </span>
-              </div>
-              {personQuery.loading && personAssets.length === 0 ? (
-                <EmptyState icon={<Loader2 size={22} className="animate-spin" />} label={t('photos.loading.photos')} />
-              ) : personAssets.length === 0 && !personQuery.hasMore ? (
-                <EmptyState icon={<ImageIcon size={42} />} label={t('photos.personView.noPhotos')} />
-              ) : (
-                <>
-                  <div className={`photo-person-grid ${styles.photoGrid}`} style={{ gridTemplateColumns: personGridColumns }}>
-                    {personAssets.map((asset) => <PhotoAssetTile key={asset.id} asset={asset} items={personAssets} />)}
-                  </div>
-                  <InfiniteScrollSentinel
-                    active={personQuery.hasMore && !personQuery.loading}
-                    loading={personQuery.loadingMore}
-                    observeKey={personQuery.requestCount}
-                    rootRef={galleryScrollRef}
-                    onLoadMore={personQuery.loadMore}
-                  />
-                </>
-              )}
-            </section>
-          </main>
-          <OverlayScrollbar targetRef={galleryScrollRef} />
-        </div>
-
-        {canEditPeople && (
-          <PersonMergeModal
-            isOpen={personMergeOpen && !!activeFocusPerson}
-            currentPerson={activeFocusPerson}
-            people={people}
-            search={personMergeSearch}
-            onSearchChange={setPersonMergeSearch}
-            onClose={() => setPersonMergeOpen(false)}
-            onMerge={mergePersonIntoTarget}
-            getAvatarFaceId={getPersonAvatarFaceId}
-            busyTargetId={personMergeTargetId}
-            apiBasePath={apiBasePath}
-          />
-        )}
-      </>
+      <PersonDetailView
+        key={subjectTarget(subject)}
+        subject={subject}
+        person={focusRecord}
+        cluster={focusCluster}
+        people={people}
+        apiBasePath={apiBasePath}
+        canEdit={canEditPeople}
+        gridColumns={personGridColumns}
+        scrollRef={galleryScrollRef}
+        faceIdOf={getPersonAvatarFaceId}
+        onRetarget={route.retargetSubject}
+        onPeopleReload={loadPeopleAndClusters}
+        onError={setError}
+      />
     );
   } else {
     body = (
@@ -1105,7 +739,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
           {header}
           {body}
           {photoSelectionToolbar}
-          {!activeFocusPerson && (
+          {!showPerson && (
             <DuplicateDeleteModal
               isOpen={!!duplicateDelete.group}
               group={duplicateDelete.group}
