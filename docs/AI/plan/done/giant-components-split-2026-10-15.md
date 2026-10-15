@@ -1,6 +1,7 @@
 # 巨大コンポーネントの分割 (2026-10-15)
 
-調査: [frontend-structure-leftovers-remaining-2026-10-14.md](../../research/open/frontend-structure-leftovers-remaining-2026-10-14.md) の「2026-10-15 の再分析」。
+調査: [frontend-structure-leftovers-remaining-2026-10-14.md](../../research/done/frontend-structure-leftovers-remaining-2026-10-14.md) の「2026-10-15 の再分析」。
+修正内容: [giant-components-split-2026-10-15.md](../../prs/giant-components-split-2026-10-15.md)。
 
 ## 何をするか
 

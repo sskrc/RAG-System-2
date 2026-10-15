@@ -353,7 +353,7 @@
   - `style` に残してはいけないものを広げた: リテラルに加えて、リテラルだけの三項 (入れ子も)、同じファイルのリテラルだけの定数 (`style={X}`・`{ ...X }`)、`style={cond ? { リテラル } : undefined}`。中身をそのまま 1 つの要素に渡す部品も素の要素と同じに調べる。残してよいのは、計算した値と同じ要素で重なるものと、framer-motion が持つもの。検出器が本当に拾うことは、7 種類を並べた見本の TSX で確かめる (アプリが 0 件なのは、拾えていないからではないと分かる)。
   - 未移行のファイルの一覧 (`inlineStyleBaseline.json`) と、それを使う 4 つの検査は、一覧が空になったので消した。
   - 「1 つのクラスには平らな規則 (`.x { … }`) を 1 つだけ」を足した。段 11 で、新しいクラスが既にあるクラスと同じ名前になり、2 つの規則が黙って混ざった (pcap の `.hexPane`)。
-- 140 桁を超える行を数え直した。`src` の `.ts`/`.tsx` で 1,128 行 (テストを除くと 989 行。2026-09-19 は同じ数え方で 1,345 行)。そのうち `style=` を含む行は 33 行で、長い行の原因だったインラインのスタイルは無くなった。いま長い行の主な形は、状態のクラスを並べた `className` のテンプレート (414 行) である。「長さそのものを目的に着手しない」判断はそのまま効くので、これは追わない。[frontend-structure-leftovers-2026-10-13.md](../../research/done/frontend-structure-leftovers-2026-10-13.md) の 10・33 を閉じ、残る 28 を [frontend-structure-leftovers-remaining-2026-10-14.md](../../research/open/frontend-structure-leftovers-remaining-2026-10-14.md) に分けた。
+- 140 桁を超える行を数え直した。`src` の `.ts`/`.tsx` で 1,128 行 (テストを除くと 989 行。2026-09-19 は同じ数え方で 1,345 行)。そのうち `style=` を含む行は 33 行で、長い行の原因だったインラインのスタイルは無くなった。いま長い行の主な形は、状態のクラスを並べた `className` のテンプレート (414 行) である。「長さそのものを目的に着手しない」判断はそのまま効くので、これは追わない。[frontend-structure-leftovers-2026-10-13.md](../../research/done/frontend-structure-leftovers-2026-10-13.md) の 10・33 を閉じ、残る 28 を [frontend-structure-leftovers-remaining-2026-10-14.md](../../research/done/frontend-structure-leftovers-remaining-2026-10-14.md) に分けた。
 - 記録は [inline-style-to-css-modules-2026-10-14.md](../../prs/inline-style-to-css-modules-2026-10-14.md)。この計画と棚卸しは done へ移した。dev の実機の画面で見ていないことを [device-verification-pending-2026-10-13.md](../../research/open/device-verification-pending-2026-10-13.md) に足した。
 
 ### 段 3 以降の 1 段の手順

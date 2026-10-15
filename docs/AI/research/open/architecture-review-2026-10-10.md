@@ -146,7 +146,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 | `.csv` と `.mhtml` は、本文を最大 8 MiB 読み終えるまで「読み込み中」を出し、読み終えた後で Collabora や MHTML のビューアが読み直す | AR-80 | 静的 |
 | `.musicxml` は保存の処理を登録しているのに、保存ボタンも Ctrl+S も出ない | AR-81 | 静的 |
 | `.mxl` には変換のメニューが出ない (サービスは扱える) | AR-82 | 静的 |
-| 一覧の更新 (fs/events) と写真の更新 (photos/events) は、HTTP エラーで切れると再読込まで止まる (PA-290 と同じ型) | AR-91 | 推測 |
+| 高解像度化の進みと要約の進みは、HTTP エラーで切れると再読込まで止まる (PA-290 と同じ型。一覧の更新と写真の更新は 2026-10-15 につなぎ直すようにした) | AR-91 | 推測 |
 | AI ノードの Python のサービスには、管理画面の OCR のデバイスや顔検出の on/off が届かない | AR-105 | 静的 |
 | 設定を `.env` 形式で書く経路は、存在しない雛形 `rag-deploy.env.example` を参照して止まる | AR-113 | 静的 |
 | `INSTALL_NVIDIA_CUDA_TOOLKIT` を書いても何も起きない | AR-118 | 静的 |
@@ -192,7 +192,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 | `stores/db.rs:30-35`「0001 しか無い」、`0001_init.sql:5-6`「0002 を足さない」 | 0002〜0006 がある | AR-20 |
 | `workers/rebuild_worker.rs:3-10` (truncate が全プールに書く、FUSE は単一スレッド) | どちらも今は違う | AR-17 |
 | `0001_init.sql:286-288`「別のバックエンドの DB にある資産だけ path が空」 | バックエンドが 2 つ以上なら全部の資産が空 | AR-2 |
-| `fe/hooks/useReconnectingEventSource.ts:24-33`「Both use this now」 | 使うのは 2 画面だけ | AR-91 |
+| `fe/hooks/useReconnectingEventSource.ts:24-33`「Both use this now」 | 2026-10-15 に「All four use this now」と直した。残りの 3 つの購読は使わない | AR-91 |
 | `fe/components/FileExplorer/Viewers/Registry.tsx:59`「サイドバーから全画面へ運ぶ」 | 運ぶ元のサイドバーが無い | AR-115 |
 | `api/upload.rs:866-877`「チャット自身の書き込みも含め、アップロードの入口は全部ここを通る」 | run_code の保存は通らない | AR-10 |
 | `api/files.rs:1489`「same ETag」 | ETag を付けるのは WebDAV だけ | AR-29 |
@@ -1317,12 +1317,12 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
   2. インラインのメディアのページの判定: `FullPreviewOverlay.tsx:210-212`。`'video-native'` という id の文字列を名指しで除き、`isSpecializedImageFile` (`fe/utils/fileUtils.ts:43`) で振り分ける
   3. `.ts` を先頭のバイトで見分ける処理: `FullPreviewOverlay.tsx:200-205,311-323`
   4. 本文を読むかどうかを、表示先とは別に決める関数: `fe/components/FileExplorer/utils/previewText.ts:71-82`
-  5. IIFE の 8 段 (アーカイブ → Gerber → エミュレータ → テキスト (.dat の特例) → バイナリ → 画像 → 動画 → 音声 → 最後の判定): `FullPreviewOverlay.tsx:1821-2049`
+  5. 中身の振り分け: `fe/components/FileExplorer/Preview/planPreviewBody.ts` (2026-10-15 に IIFE の 8 段から純関数とテストにした。届かない画像と動画の分岐は消した)
   6. 中身で振り分ける部品: `EdaSchematicPreview.tsx`、`GbDispatchPreview.tsx`
-  7. 呼ぶ側の状態: `forceEmulatorActive` (`FileDetailsSidebar.tsx:239,327`) と、アーカイブの一覧の先読み (`FileExplorer.tsx:1465-1470`)
+  7. 呼ぶ側の状態: `forceEmulatorActive` (`FileDetailsSidebar.tsx:239,327`)。エクスプローラのアーカイブの一覧の先読みは 2026-10-15 に消した
 - 何が起きているか: 拡張子の重複を検査するテスト (`registry.test.ts:94-117`、`fileExtensions.test.ts`) は 1 しか見ない。4 は「テキストの種別で、専用のビューアが無いか、`acceptsText` を持つか」で決まり、実際の描画先 (1・5) を参照しない。`.csv` (office) と `.mhtml` はテキストの種別にも入っていて、`acceptsText` を持たない。そのため、オーバーレイは最大 8 MiB を本文として読み終えるまで「読み込み中」を出し、読み終えた後で Collabora や MhtmlPreview が同じファイルを読み直す。
 - 影響: 新しい形式が既存の拡張子 (テキスト・ROM・画像・動画) と重なるとき、1〜7 のどれが先に効くかはコードを追わないと分からない。`.gb` の衝突は 1 のテストでは検出できなかった。テキストの種別に入る拡張子を専用のビューアに渡すと、知らないうちに「全文を先に読む」が付いてくる。
-- 過去の決定: docs/frontend-preview.md:10-30 が 8 段の優先順を手で写している。コードに単一の出所が無いので、この文書が実質の仕様になっている。PA-319 (`FullPreviewOverlay.tsx:206-209`) は id による除外で塞ぎ、分散そのものは残した。
+- 過去の決定: 5 の優先順の正本は 2026-10-15 に `planPreviewBody` とそのテストになり、docs/frontend-preview.md はそこを指す。ほかの 6 か所は互いを知らないまま残っている。PA-319 (`FullPreviewOverlay.tsx:206-209`) は id による除外で塞ぎ、分散そのものは残した。
 
 ### AR-81 保存できるかどうかが、ビューアの宣言ではなく「拡張子の特例」と「開いた呼び手」で決まる。Office 文書を空にする筋がある
 
@@ -1383,14 +1383,14 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 - 影響: バックエンドでルートを改名すると、45 ファイルの文字列を grep で探す必要がある。漏れても lint もテストも落ちない (`files/1/metadata` が実例で、エラーはコンソールに出るだけ)。Rust の構造体を 1 つ変えると、TS の型を 2〜3 か所探して直す必要がある。共有の token が null を取りうるようになった変更は、ShareSection にしか反映されていない。
 - 過去の決定: `paths.ts:1-12,30-34`「ルートを変えるときは 1 行を直せばよい」と ESLint の規則。禁じているのは接頭辞だけなので、規則は「/api/ を直接書かない」にとどまり、「ルートの定義が 1 か所」にはなっていない。`scripts/check-proxy-routes.sh` は中継の表しか見ず、バックエンドのルートとの対応は誰も確かめていない。
 
-### AR-84 FileExplorer と SharedView が、一覧の操作とキーボードの選択を別々に実装している
+### AR-84 FileExplorer と SharedView が、一覧の操作を別々に実装している
 
 - 分類: 複数経路 / 重さ: 中 / 確度: 確認済み
 - 根拠:
   - `fe/pages/SharedView.tsx` (1,293 行) が自前で持つ: ソートと絞り込み (`:586-611`)、アップロード (352)、ドラッグ&ドロップ、新規フォルダ (383)、名前の変更 (415)、削除 (446)、選択分の ZIP のダウンロード (`:315-345`)。
   - ソートは、FileExplorer が W-21 で 1 回のソートに直した (`FileExplorer.tsx:1803-1838`) 前の版のまま。隠しファイルの絞り込み、タッチの複数選択とスワイプ (`useTouchMultiSelect`・`useRowSwipeActions`) が無い。共有のアップロードは 1 回の multipart の送信で、FileUploadProvider の分割・進捗・取り消しを使わない。新規フォルダの入力欄は `setTimeout(..., 50)` で選択する (`:223`)。
-  - キーボードの選択のフック `useFileNavigatorSelection` (`fe/components/FileExplorer/utils/fileNavigator.ts:143-361`) を使うのは SharedView だけ。FileExplorer は同じモジュールから下位の関数だけを import し、選択の状態機械 (アンカー・範囲選択・Ctrl のトグル・Ctrl+A・Space・Enter・Delete・矢印) を約 260 行で再実装している (`FileExplorer.tsx:1355-1404,1985-2069,2084-2218`)。Home・End・Shift+Delete・Ctrl+C/X などは FileExplorer にしか無い。
-- 影響: 一覧の挙動やキー操作の修正が、片方にしか入らない。認証した側と共有の側で、並び順・表示の対象・キー操作が違う。
+  - キーボードと選択の状態機械は 2026-10-15 に `useFileNavigatorSelection` の 1 つにした (両方が使う)。残るのは上の一覧の操作である。
+- 影響: 一覧の挙動の修正が、片方にしか入らない。認証した側と共有の側で、並び順・表示の対象・アップロードの扱いが違う。
 - 過去の決定: W-21 の修正は FileExplorer だけを対象にした。remaining.md 28 は FileExplorer.tsx の分割の候補に選択を挙げていない。
 
 ### AR-85 TextEditor が 2 つ目の登録表になっている
@@ -1445,19 +1445,19 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 - 影響: ピクセルの画像の形式を足すと、どの部品に載せるかで、ズーム・情報のシート・回転・OCR の有無が変わる。「全部の 3D のビューアにコンテキストロスの対策を入れる」には 9 ファイルを直す必要がある。
 - 過去の決定: `useStagePanZoom.ts:13-16` は 2 系統を認めている。ic-vensim の「3D は OrbitControls に統一」は操作系の統一にとどまり、土台は対象外だった。
 
-### AR-90 全画面のオーバーレイが、写真の顔の管理・回転・OCR・写真の詳細の取得を抱えている
+### AR-90 写真の顔と人物の API を、写真の画面とプレビューが別々に呼ぶ
 
-- 分類: 破綻 / 重さ: 中 / 確度: 確認済み
-- 根拠: 顔の操作 (名前を付ける・顔ではない・別人へ移す・外す・人物の一覧) が `FullPreviewOverlay.tsx:1178-1370` に約 190 行ある。ほかに回転 (`:346-382`)、OCR (`:384-440`)、写真の詳細の取得 (`:960-1015`)。同じ API (`POST /people`、`/face-clusters/:id/person`) を `Photos/PeopleWorkspace.tsx:649,2259` も別に実装している。
-- 影響: 顔の API の仕様が変わると、Photos とオーバーレイの 2 か所を直す必要がある。形式を問わない表示の殻に写真のドメインの書き込みが同居しているので、オーバーレイを分けるとき、この塊がビューアの選択と絡んで切りにくい。
-- 過去の決定: remaining.md 28 は FullPreviewOverlay を行数と useState の数でしか記録しておらず、責務の内訳は無い。
+- 分類: 複数経路 / 重さ: 低 / 確度: 確認済み
+- 根拠: プレビューの顔の操作 (名前を付ける・顔ではない・別人へ移す・外す・人物の一覧) は `fe/components/FileExplorer/Preview/usePreviewFaceActions.ts` が `apiFetch` で呼ぶ。同じ API (`POST /people`、`/face-clusters/:id/person`) を `Photos/PersonDetailView.tsx` と `Photos/PeopleWorkspace.tsx` が `apiClient` で別に呼ぶ。
+- 影響: 顔の API の仕様が変わると、写真の画面とプレビューの 2 か所を直す必要がある。
+- 過去の決定: 2026-10-15 に、顔の操作・回転・OCR を全画面のオーバーレイからそれぞれのフックへ出した (オーバーレイが写真のドメインの書き込みを抱える問題は無くなった)。API の呼び方は揃えていない。
 
-### AR-91 SSE の購読が 6 通りに実装され、切れたらつなぎ直すフックを使うのは 2 画面だけ
+### AR-91 SSE の購読のうち 3 つが、切れたらつなぎ直すフックを使わない
 
 - 分類: 複数経路 / 重さ: 中 / 確度: 実装の重複は確認済み。止まるかどうかは推測
-- 根拠: `fe/hooks/useReconnectingEventSource.ts` を使うのは `Dashboard.tsx:411` と `LogViewer.tsx:106` だけ。自前の EventSource は `fe/hooks/useFsWatcher.ts:62` (fs/events)、`PhotoExplorer.tsx:1079` (photos/events)、`ImageUpscaleProvider.tsx:147`、`useFileOperations.ts:79`、`useSidebarFileDetails.ts:436`。チャットは fetch で受けて `chatStream.ts` で読む。300 ms でまとめて流す処理が `useFsWatcher.ts:76-86` と `PhotoExplorer.tsx:1081-1090` に別々にある。
-- 何が起きているか: フック自身の説明 (`useReconnectingEventSource.ts:24-33`) が「ブラウザ自身の再接続は HTTP エラーで永久に止まる」(PA-290) と書いているのに、一覧の更新と写真の更新はこのフックを使わず、onerror でログを出すだけ。
-- 影響: バックエンドの再起動などで HTTP エラーとして切れると、エクスプローラと写真の自動の更新が再読込まで止まりうる。購読を 1 つ足すとき、どの実装をまねるかが決まっていない。
+- 根拠: `fe/hooks/useReconnectingEventSource.ts` を使うのは `Dashboard.tsx`・`LogViewer.tsx`・写真の `usePhotoEventStream.ts`・エクスプローラの `useFsWatcher.ts` (後の 2 つは 2026-10-15 から)。自前の EventSource は `ImageUpscaleProvider.tsx:147`、`useFileOperations.ts:80` (一覧の読み込み)、`useSidebarFileDetails.ts:436` (要約の進み)。チャットは fetch で受けて `chatStream.ts` で読む。300 ms でまとめて流す処理が `useFsWatcher.ts` と `usePhotoEventStream.ts` に別々にある。
+- 何が起きているか: フック自身の説明が「ブラウザ自身の再接続は HTTP エラーで永久に止まる」(PA-290) と書いているのに、高解像度化の進みと要約の進みはこのフックを使わず、onerror でログを出すだけ。
+- 影響: バックエンドの再起動などで HTTP エラーとして切れると、高解像度化と要約の進みの表示が止まりうる。購読を 1 つ足すとき、どの実装をまねるかが決まっていない。
 - 過去の決定: 「Both use this now」は 2 画面に限った話で、直しの範囲が直接報告された 2 画面で止まっている。
 
 ### AR-92 キーボードの単一のディスパッチャは、エクスプローラの系統しか覆っていない
@@ -1675,7 +1675,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
   | POST `photos/face-clusters/merge` | `api/mod.rs:673` と公開の空のハンドラ (`shares.rs:1835`) | 呼び手 0 |
   | POST `photos/faces/:id/confirm` | `api/mod.rs:693` と公開の空のハンドラ (1855) | 呼び手 0 |
   | PATCH `photos/similarity/groups/:id` | `api/mod.rs:705` と公開の空のハンドラ (1867) | 呼び手 0 |
-  | GET `face-clusters/:id/faces`・POST `split`・POST `faces/:id/ignore` (所有者と公開) | `api/mod.rs:669,677,685`、`shares.rs:1831,1839,1847` | 呼び手は死んだ `FaceOrganizer` だけ (AR-115) |
+  | GET `face-clusters/:id/faces`・POST `split`・POST `faces/:id/ignore` (所有者と公開) | `api/mod.rs:669,677,685`、`shares.rs:1831,1839,1847` | 呼び手は `FaceOrganizer` だけだった (2026-10-15 に消した。ルートは残る。AR-115) |
   | GET `shares/:token/photos/assets` | `shares.rs:1773` | 所有者側の GET は W-5 で外したが、公開側が残る |
   | GET `tasks/pending` | `api/mod.rs:802` | 唯一の呼び手を PA-106 で外した |
   | GET `media/capabilities` | `api/mod.rs:865` | 呼び手 0 (AR-82) |
@@ -1701,11 +1701,10 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
     - オーバーレイの受け口も残る: 50 ms の setTimeout で要素を移し替える effect (`FullPreviewOverlay.tsx:505-560`)、`sidebarVideoRef?.current ? null : <VideoPlayer>` (`:1651`)。
     - MIDI の再生の位置が FileExplorer の state を往復し (`FileExplorer.tsx:410`、`MidiDAWPlayer.tsx:1246-1262`)、閉じるときに捨てられる。
     - `setForceEmulatorActive` はオーバーレイが読まない (`:134`)。
-  - `fe/components/Photos/PeopleWorkspace.tsx:1668-2151` の `RelationshipsView` と `:2152-2534` の `FaceOrganizer` (計 867 行、ファイルの 34%) は、どこからも描かれない。
   - `fe/components/Dashboard/Dashboard.tsx`: `const showLegacyBenchmarks = false` (888) が 1572-1769 の約 198 行を 2026-07-26 から隠している。手書きの監視の代わり (802-886) と、その分だけのために読む `system/office-status` も含めて約 250 行。
-  - オーバーレイの IIFE の画像の分岐 (`FullPreviewOverlay.tsx:1939-1968`) と動画の分岐 (`:1970-2017`、「ブラウザが再生できない動画は MediaInfo を出す」を含む) には到達しない。`Registry.tsx:765-786` の 'video-native' の行 (propsMapper は 15 キー) も描かれない。`!is3DFile` (`:1935`) は常に真。
-- 影響: ビューアを足すたびに、使われない縮小表示の分岐を書いて保守し続けている。巨大なファイルの分割の判断・行数の目安・スタイルの機械検査 (styleConventions・dimensionScale) が、死んだコードを含めて回っている。意図していた「再生できない動画に MediaInfo を出す」挙動は、実際には出ていない。
-- 過去の決定: style-responsive-single-mechanism-2026-09-19.md:256、style-system-audit-2026-09-18.md:201、remaining.md の「固定色のまま残すもの」(:299) は、SidebarPreview が生きている前提で判断した。style-responsive-single-mechanism-2026-09-19.md:157 は「FaceOrganizer の isMobile は呼び出し元の無い export で、削除」とだけ書き、本体は残した。どれも再評価が要る。
+  - `Registry.tsx:765-786` の 'video-native' の行 (propsMapper は 15 キー) は描かれない。(オーバーレイの届かない画像と動画の分岐は 2026-10-15 に消した。)
+- 影響: ビューアを足すたびに、使われない縮小表示の分岐を書いて保守し続けている。スタイルの機械検査 (styleConventions・dimensionScale) が、死んだコードを含めて回っている。「再生できない動画に MediaInfo を出す」挙動は、意図されていたが一度も出ていない。
+- 過去の決定: style-responsive-single-mechanism-2026-09-19.md:256、style-system-audit-2026-09-18.md:201、remaining.md の「固定色のまま残すもの」(:299) は、SidebarPreview が生きている前提で判断した。style-responsive-single-mechanism-2026-09-19.md:157 は「FaceOrganizer の isMobile は呼び出し元の無い export で、削除」とだけ書き、本体は残した (本体は 2026-10-15 に消した)。どれも再評価が要る。
 
 ### AR-116 フロントの未使用のファイルと export
 

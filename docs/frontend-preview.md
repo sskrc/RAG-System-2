@@ -10,7 +10,7 @@
 ## ビューアの選ばれかた
 
 フルプレビューは、拡張子とメタデータを見て、次の優先順位でビューアを選びます
-(実装: `apps/frontend-web/src/components/FileExplorer/FullPreviewOverlay.tsx`、ビューア登録は同じディレクトリの `Viewers/Registry.tsx`、拡張子の表は `apps/frontend-web/src/utils/fileExtensions.ts`)。
+(実装: 優先順は `apps/frontend-web/src/components/FileExplorer/Preview/planPreviewBody.ts` とそのテスト、ビューア登録は `FileExplorer/Viewers/Registry.tsx`、拡張子の表は `apps/frontend-web/src/utils/fileExtensions.ts`)。
 
 1. 一般的な画像と、専用ビューアの無い動画 (動画の拡張子は 63 種) → インラインメディアページ (ズーム可能画像 / 動画プレイヤー + メディア情報シート)
 2. 専用ビューアのレジストリ (PSD、3D、DICOM、EPUB など形式ごとの専用ビューア)。拡張子だけでは決まらないもの (`.xml` の楽譜、`.meta` の TensorFlow / Unity、`.gb` の GenBank / Game Boy など) は中身を見て振り分けます
@@ -29,7 +29,7 @@
 
 テキストは 8 MiB まで読みます。それを超えるファイルは先頭 8 MiB を読み取り専用で表示します (途中までの本文を保存すると、残りが消えるため)。UTF-8 でないテキスト (Shift_JIS / EUC-JP) も読み取り専用です (UTF-8 で書き戻すと、読み替えられなかった文字が失われるため)。実装は `FileExplorer/utils/previewText.ts` です。
 
-サイドバーにも縮小版のプレビューが出ます。その多くは、同じビューアをコンパクトモードで表示したものです。
+詳細のサイドバーに出るのはサムネイルだけです。
 
 ---
 
