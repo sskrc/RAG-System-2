@@ -5,11 +5,8 @@ import { ArrowUp, Square, Bot, User, Sparkles, Loader2, Code2, ChevronDown, Chev
 import { motion, AnimatePresence } from 'framer-motion';
 import { useIsCompact } from '../../hooks/useIsCompact';
 import OverlayScrollbar from '../common/OverlayScrollbar';
-import { useConversion } from '../../contexts/ConversionContext';
 import { useImageUpscale } from '../../contexts/ImageUpscaleContext';
 import { useConfig } from '../../contexts/ConfigContext';
-import { getStatusString } from '../../services/ConversionService';
-import { getJobStatus as getImageUpscaleJobStatus } from '../../services/ImageUpscaleService';
 import GrowiMarkdownPreview from '../Markdown/GrowiMarkdownPreview';
 import { isChatImageSrc } from './chatImagePolicy';
 import FullPreviewOverlay from '../FileExplorer/FullPreviewOverlay';
@@ -106,6 +103,7 @@ import {
     withToolProgress,
 } from './chatStreamEvents';
 import { conversionJobIdsIn, useConversionJobRows } from './useConversionJobRows';
+import { useChatJobs } from './useChatJobs';
 import type { ChatTurn, ViewStamp } from './turnController';
 import { dropRowScopedKeys, type OperationFollowUp } from './operationFollowUp';
 import styles from './AIChat.module.css';
@@ -144,12 +142,12 @@ interface ChatInterfaceProps {
 
 const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, selectedFileUuid, autoFocus }) => {
     const { t, i18n } = useTranslation();
-    const { registerJob } = useConversion();
+    const jobs = useChatJobs();
     // Conversion job rows keep their last state after the transfer widget
     // lets a job go (PA-287).
     const conversionRows = useConversionJobRows();
     const { config: shellConfig } = useConfig();
-    const { jobs: imageUpscaleJobs, registerJob: registerImageUpscaleJob } = useImageUpscale();
+    const { jobs: imageUpscaleJobs } = useImageUpscale();
     const [messages, setMessages] = useState<Message[]>([]);
     // The conversation list. Both mounts of the chat (the tab and the
     // preview's Ctrl+L panel) share the *last opened* conversation rather
@@ -338,7 +336,6 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
     };
     const fileInputRef = useRef<HTMLInputElement>(null);
     const noticeTimerRef = useRef<number | null>(null);
-    const registeredAiJobIdsRef = useRef<Set<string>>(new Set());
     const attachmentsRef = useRef<ChatAttachment[]>([]);
     const messagesRef = useRef<Message[]>([]);
     // Which conversation this mount is showing, and the turn it reads (one
@@ -406,37 +403,6 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         messagesRef.current = messages;
     }, [messages]);
 
-    const registerImageUpscaleJobs = useCallback((messagesToScan: Message[]) => {
-        messagesToScan.forEach((message) => {
-            if (message.role !== 'assistant' || !message.toolTrace) return;
-            message.toolTrace.forEach((trace) => {
-                if (trace.type !== 'tool_result' || trace.tool !== 'image_upscale' || !trace.job_id) return;
-                const imageUpscaleJobId = String(trace.job_id || '').trim();
-                if (!imageUpscaleJobId || registeredAiJobIdsRef.current.has(imageUpscaleJobId)) return;
-                registeredAiJobIdsRef.current.add(imageUpscaleJobId);
-                // 復元したジョブを盲目的に Pending で登録すると、完了済みジョブの
-                // 自動ダウンロードがリロードのたびに再実行されたり、サーバーから
-                // 消えたジョブを永久にポーリングし続けたりするため、サーバーの
-                // 現在状態を確認してから登録する。404 (期限切れ・再起動) なら追跡しない。
-                void getImageUpscaleJobStatus(imageUpscaleJobId)
-                    .then((current) => {
-                        registerImageUpscaleJob({
-                            source_uuid: trace.source_uuid,
-                            source_label: trace.source_label,
-                            download_url: trace.download_url,
-                            status_url: trace.status_url,
-                            ...current,
-                            id: imageUpscaleJobId,
-                            downloaded: getStatusString(current.status) === 'Completed',
-                        });
-                    })
-                    .catch(() => {
-                        // ジョブがもう存在しない — トレース側は完了表示にフォールバックする
-                    });
-            });
-        });
-    }, [registerImageUpscaleJob]);
-
     /** Draw a conversation from the server's rows. */
     const restoreConversation = (detail: ChatSessionDetail) => {
         const restored = hydrateStoredMessages(detail.messages, stoppedTextRef.current)
@@ -446,7 +412,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                     ? mergePresentedFiles([], message.presentedFiles)
                     : undefined,
             }));
-        registerImageUpscaleJobs(restored);
+        jobs.registerRestored(restored);
         conversionRows.lookUp(conversionJobIdsIn(restored));
         setMessages(restored);
         // The gauge starts from where this conversation left off
@@ -565,7 +531,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         // the session id; re-running this on every render would refetch the
         // thread mid-turn.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [sessions.activeId, registerImageUpscaleJobs]);
+    }, [sessions.activeId]);
 
     // The conversation this browser used to keep for itself.
     useEffect(() => {
@@ -655,57 +621,6 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                 }));
             });
     }, [patchAttachment, pollUploadTranscript, showAttachmentNotice, t]);
-
-    const registerFfmpegJobs = useCallback((jobs: Array<Record<string, any>> = []) => {
-        jobs.forEach((job) => {
-            const jobId = String(job.job_id || job.id || '').trim();
-            if (!jobId || registeredAiJobIdsRef.current.has(jobId)) return;
-            registeredAiJobIdsRef.current.add(jobId);
-            const sourcePath = String(job.source_path || job.source || '').trim();
-            const sourceLabel = String(job.source_path || job.source_label || '').trim();
-            registerJob({
-                id: jobId,
-                source: sourcePath,
-                target: String(job.target_format || ''),
-                status: 'Pending',
-                progress: 0,
-                output_uuid: null,
-                output_filename: sourceLabel ? `${sourceLabel} -> ${String(job.target_format || '').toUpperCase()}` : null,
-                parent_ino: null,
-                save_to_storage: job.save_to_storage ?? true,
-            });
-        });
-    }, [registerJob]);
-
-    const registerAiImageUpscaleJobs = useCallback((jobs: Array<Record<string, any>> = []) => {
-        jobs.forEach((job) => {
-            const jobId = String(job.job_id || job.id || '').trim();
-            if (!jobId || registeredAiJobIdsRef.current.has(jobId)) return;
-            registeredAiJobIdsRef.current.add(jobId);
-            registerImageUpscaleJob({
-                id: jobId,
-                source: String(job.source || job.source_uuid || job.source_label || ''),
-                source_uuid: job.source_uuid || undefined,
-                source_label: job.source_label || undefined,
-                target: String(job.output_filename || job.source_label || ''),
-                status: 'Pending',
-                progress: 0,
-                created_at: Date.now() / 1000,
-                model_id: String(job.model_id || ''),
-                scale: typeof job.scale === 'number' ? job.scale : 0,
-                output_uuid: null,
-                output_filename: job.output_filename || null,
-                parent_ino: null,
-                save_to_storage: typeof job.save_to_storage === 'boolean' ? job.save_to_storage : true,
-                downloaded: false,
-                download_url: job.download_url,
-                status_url: job.status_url,
-                events_url: job.events_url,
-                stage: 'queued',
-                stage_detail: 'waiting for worker',
-            });
-        });
-    }, [registerImageUpscaleJob]);
 
     const updateLastAssistantMessage = (updater: (message: Message) => Message) => {
         setMessages((prev) => {
@@ -820,35 +735,10 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                 appendToolTrace(traceItem);
             }
             if (parsed.type === 'tool_result' && parsed.tool === 'ffmpeg_convert' && Array.isArray(parsed.jobs)) {
-                registerFfmpegJobs(parsed.jobs);
+                jobs.registerConversions(parsed.jobs);
             }
             if (parsed.type === 'tool_result' && parsed.tool === 'image_upscale' && parsed.job_id) {
-                const imageUpscaleJobId = String(parsed.job_id || '').trim();
-                if (imageUpscaleJobId && !registeredAiJobIdsRef.current.has(imageUpscaleJobId)) {
-                    registeredAiJobIdsRef.current.add(imageUpscaleJobId);
-                    registerImageUpscaleJob({
-                        id: imageUpscaleJobId,
-                        source: String(parsed.source_path || parsed.source_uuid || parsed.source_label || ''),
-                        source_uuid: parsed.source_uuid || undefined,
-                        source_label: parsed.source_label || undefined,
-                        target: String(parsed.output_filename || parsed.source_label || ''),
-                        status: 'Pending',
-                        progress: 0,
-                        created_at: Date.now() / 1000,
-                        model_id: String(parsed.model_id || ''),
-                        scale: typeof parsed.scale === 'number' ? parsed.scale : 0,
-                        output_uuid: null,
-                        output_filename: parsed.output_filename || null,
-                        parent_ino: null,
-                        save_to_storage: typeof parsed.save_to_storage === 'boolean' ? parsed.save_to_storage : true,
-                        downloaded: false,
-                        download_url: parsed.download_url,
-                        status_url: parsed.status_url,
-                        events_url: undefined,
-                        stage: 'queued',
-                        stage_detail: 'waiting for worker',
-                    });
-                }
+                jobs.registerImageUpscales([parsed]);
             }
             updateLastAssistantMessage((message) => withEventFilesAndSources(message, parsed));
             return;
@@ -1013,7 +903,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             // The transfer widget is the whole app's, not the conversation's:
             // the jobs are tracked whichever thread is on screen.
             if (resultJobs.length > 0) {
-                registerFfmpegJobs(resultJobs);
+                jobs.registerConversions(resultJobs);
             }
             const resultImageUpscaleJobs = Array.isArray(result.image_upscale_jobs)
                 ? result.image_upscale_jobs
@@ -1021,7 +911,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                     ? operationResult.image_upscale_jobs
                     : [];
             if (resultImageUpscaleJobs.length > 0) {
-                registerAiImageUpscaleJobs(resultImageUpscaleJobs);
+                jobs.registerImageUpscales(resultImageUpscaleJobs);
             }
             const firstImageUpscaleJob = resultImageUpscaleJobs[0] as Record<string, any> | undefined;
             const uploadedPresentedFiles = presentedFilesFromUploaded(resultUploaded);
@@ -1377,7 +1267,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         // Nothing still in flight for the conversation being left may draw
         // into the next one (PA-195).
         turns.show(null);
-        registeredAiJobIdsRef.current.clear();
+        jobs.reset();
 
         if (noticeTimerRef.current) {
             window.clearTimeout(noticeTimerRef.current);
