@@ -790,7 +790,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
       }
       return next;
     }));
-  });
+  }, photoEvents);
 
   // The open person's or face cluster's photos.
   usePhotoEvents((batch) => {
@@ -815,7 +815,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
       }
       return next;
     }));
-  });
+  }, photoEvents);
 
   // The open preview: closed when its photo goes, brought up to date when it changes.
   usePhotoEvents((batch) => {
@@ -833,17 +833,17 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
       setPreviewAsset((prev) => (prev?.id === openId ? detail.asset : prev));
       setPreviewItems((prev) => prev.map((asset) => (asset.id === openId ? detail.asset : asset)));
     });
-  });
+  }, photoEvents);
 
   usePhotoEvents((batch) => {
     if (batch.has('people_changed') || batch.anyDeleted || batch.has('scan_completed')) void loadPeopleAndClusters();
-  });
+  }, photoEvents);
   usePhotoEvents((batch) => {
     if (batch.has('similarity_changed') || batch.anyDeleted || batch.has('scan_completed')) void loadSimilarity();
-  });
+  }, photoEvents);
   usePhotoEvents((batch) => {
     if (batch.has('scan_completed') || batch.changedAssetIds.size > 0 || batch.anyDeleted) void loadCameraOptions();
-  });
+  }, photoEvents);
   usePhotoEvents((batch) => {
     if (
       batch.has('scan_completed')
@@ -851,7 +851,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
       || batch.has('assets_moved')
       || batch.anyDeleted
     ) void loadPhotoSummary();
-  });
+  }, photoEvents);
 
   const { zoom: galleryZoom } = useGalleryZoom({
     scrollRef: galleryScrollRef,

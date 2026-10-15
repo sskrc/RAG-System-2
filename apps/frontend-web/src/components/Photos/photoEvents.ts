@@ -142,9 +142,14 @@ export const PhotoEventsContext = createContext<PhotoEventHub | null>(null);
  * Receive the photo events while mounted. The handler may change on every
  * render (it reads the current filters); the subscription does not (PA-278:
  * resubscribing dropped the events batched in between).
+ *
+ * The parts drawn inside the view find the stream through the context. The
+ * view itself renders that context, so it passes its own stream (`from`).
  */
-export const usePhotoEvents = (handler: PhotoEventSubscriber) => {
-  const hub = useContext(PhotoEventsContext);
+export const usePhotoEvents = (handler: PhotoEventSubscriber, from?: PhotoEventHub) => {
+  const fromContext = useContext(PhotoEventsContext);
+  const hub = from ?? fromContext;
+  if (!hub) throw new Error('usePhotoEvents is used outside the photos view');
   const onBatch = useEffectEvent(handler);
-  useEffect(() => hub?.subscribe((batch) => onBatch(batch)), [hub]);
+  useEffect(() => hub.subscribe((batch) => onBatch(batch)), [hub]);
 };
