@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Save, Clock, Globe, Download, ChevronLeft, ChevronRight, Layers, Play, Info, Image as ImageIcon, RotateCcw, RotateCw } from 'lucide-react';
@@ -14,14 +14,11 @@ import CloseConfirmModal from './Modals/CloseConfirmModal';
 import type { ArchiveEntry } from './Viewers/ArchiveViewer';
 import { findViewer, resolveViewerProps, type MidiHandoff } from './Viewers/Registry';
 import { EmulatorFrame } from './Viewers/Common/EmulatorFrame';
-import {
-    toFiniteNumber,
-    type PreviewOcrMetadata,
-} from './utils/ocrRegions';
+import { toFiniteNumber } from './utils/ocrRegions';
 import ErrorBoundary from '../common/ErrorBoundary';
-import ZoomablePreviewImage, { type OcrMetadataStatus } from './ZoomablePreviewImage';
+import ZoomablePreviewImage from './ZoomablePreviewImage';
 import { ShareProvider } from './Viewers/Common/ShareProvider';
-import { loadPreviewText, needsPreviewText, type PreviewText } from './utils/previewText';
+import { needsPreviewText } from './utils/previewText';
 import { MPEG_TS_SNIFF_BYTES, isMpegTsHead } from './utils/mpegTsSniff';
 import { fetchHead } from '../../lib/rangeBuffer';
 import ViewModeTabs from './Viewers/Common/ViewModeTabs';
@@ -40,14 +37,19 @@ import {
     isBrowserPlayableVideo, isExifRotatableImage
 } from '../../utils/fileUtils';
 import type { Inode } from '../../types';
-import { api, apiFetch } from '../../lib/api';
-import { below } from '../../theme/breakpoints';
+import { api } from '../../lib/api';
 import { useModalLayer } from '../../hooks/useModalLayer';
 import { useApiResource } from '../../hooks/useApiResource';
 import { usePreviewFaceActions } from './Preview/usePreviewFaceActions';
 import { previewEndpoint, type PreviewEndpointKind } from './Preview/previewEndpoint';
 import { previewMediaSources } from './Preview/previewMediaSources';
-import type { PreviewRichMetadata, TextEditorChangeMeta } from './Preview/previewTypes';
+import { usePhotoRotation } from './Preview/usePhotoRotation';
+import { usePreviewOcr } from './Preview/usePreviewOcr';
+import { usePreviewText } from './Preview/usePreviewText';
+import { useUnsavedCloseGuard } from './Preview/useUnsavedCloseGuard';
+import { useInlineMediaPage } from './Preview/useInlineMediaPage';
+import { useSwipeNavigation } from './Preview/useSwipeNavigation';
+import type { PreviewRichMetadata } from './Preview/previewTypes';
 import styles from './FullPreviewOverlay.module.css';
 
 const EMPTY_ARCHIVE_ENTRIES: ArchiveEntry[] = [];
@@ -56,23 +58,6 @@ const EMPTY_FACES: PreviewPhotoFace[] = [];
 const isRecord = (value: unknown): value is Record<string, unknown> => (
     typeof value === 'object' && value !== null && !Array.isArray(value)
 );
-
-const SWIPE_NAV_MEDIA_QUERY = below('COMPACT');
-const SWIPE_IGNORED_SELECTOR = [
-    'input',
-    'textarea',
-    'select',
-    'button',
-    'a',
-    'iframe',
-    'canvas',
-    'audio',
-    '[contenteditable="true"]',
-    '[role="button"]',
-    '.monaco-editor',
-    '.no-preview-swipe',
-].join(',');
-
 
 // Core Fallback Components
 const TextEditor = React.lazy(() => import('./Viewers/Code/TextEditor'));
@@ -138,10 +123,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const photoDerivativeGenerationEnabled = configContext?.config?.photo_derivative_generation_enabled ?? true;
     const photoHeicHighQualityEnabled = configContext?.config?.photo_heic_high_quality_enabled ?? true;
 
-    const [localEditContent, setLocalEditContent] = useState<string | undefined>(undefined);
-    // What the head read found for one file. It only counts while its key
-    // matches, so switching files reads as "not loaded yet" without a reset.
-    const [rawText, setRawText] = useState<{ key: string; result: PreviewText | { kind: 'error' } } | null>(null);
     const isShareMode = !!shareToken;
     const isPhysicalStorage = file?.storage_mode === 'FileSystem' || (!file && actualFileUuid && /^\d+$/.test(actualFileUuid));
     const resolveUrl = useCallback((kind: PreviewEndpointKind = 'content') => previewEndpoint(kind, {
@@ -175,8 +156,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const hasDedicatedViewer = Boolean(matchedViewer && matchedViewer.id !== 'video-native');
     const hasInlineMediaPage = (isImageFile(actualFilename) && !isSpecializedImageFile(actualFilename))
         || (showsAsVideo && !hasDedicatedViewer);
-    const [localOcrMetadata, setLocalOcrMetadata] = useState<PreviewOcrMetadata | null>(null);
-    const [localOcrMetadataStatus, setLocalOcrMetadataStatus] = useState<OcrMetadataStatus>('idle');
     const [actionPhotoDetail, setActionPhotoDetail] = useState<{
         fileUuid: string;
         detail: PreviewPhotoDetail;
@@ -198,50 +177,17 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const localArchiveEntries = archiveEntries.length > 0
         ? archiveEntries
         : (Array.isArray(archiveResource.data) ? archiveResource.data : EMPTY_ARCHIVE_ENTRIES);
-    const [isDirty, setIsDirty] = useState(false);
-    // Viewers that persist their own (non-text) document register a save
-    // callback here so the unsaved-changes close dialog can save through them.
-    const customSaveRef = useRef<(() => Promise<boolean>) | null>(null);
-    const registerSaveHandler = useCallback((handler: (() => Promise<boolean>) | null) => {
-        customSaveRef.current = handler;
-    }, []);
-    const [collabPeerCount, setCollabPeerCount] = useState(1);
     const [isAiChatOpen, setIsAiChatOpen] = useState(false);
-    const [isCloseModalOpen, setIsCloseModalOpen] = useState(false);
-    // "Save and close" (PA-40): closes only once the save went through. A
-    // failed save used to close the preview anyway and throw the edit away.
-    const [closeSave, setCloseSave] = useState<'idle' | 'saving' | 'failed'>('idle');
     const [direction, setDirection] = useState(0);
-    const [previewSection, setPreviewSection] = useState<'media' | 'info'>('media');
-    const [isRotating, setIsRotating] = useState(false);
-    const [rotationDegrees, setRotationDegrees] = useState(0);
-    // The photo's orientation when this session's first rotation was made.
-    // The info sheet adds the session's turns to this, not to the orientation
-    // it is showing now: once the server has rotated the photo, a refreshed
-    // detail already includes them, and adding them again doubled the turn
-    // (PA-148).
-    const [rotationBaseOrientation, setRotationBaseOrientation] = useState<string | null>(null);
-    const neutralPreviewUrlRef = useRef<string | null>(null);
-    const sessionRotatedRef = useRef(false);
-    const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
-    const previewSectionRef = useRef<'media' | 'info'>('media');
-    const previewSectionSyncTimerRef = useRef<number | null>(null);
-    const previewScrollContainerRef = useRef<HTMLDivElement>(null);
-    const previewMediaSectionRef = useRef<HTMLElement | null>(null);
-    const previewInfoSectionRef = useRef<HTMLDivElement>(null);
-    const previewPageDragRef = useRef<{ pointerId: number; startY: number; startScrollTop: number } | null>(null);
-    const savedEditContentRef = useRef<string | null>(null);
-    const latestEditContentRef = useRef<string | undefined>(undefined);
-    
-    // Use a state that can be initialized from props but also updated by effects
-    const [previewMode, setPreviewMode] = useState<'default' | 'gerber'>(() => {
-        if (richMetadata?.archive_type === 'gerber') return 'gerber';
-        return 'default';
-    });
-    const [showOriginalPreview, setShowOriginalPreview] = useState(false);
-    const ocrMetadataCacheRef = useRef(new Map<string, PreviewOcrMetadata | null>());
-    const ocrMetadataRequestIdRef = useRef(0);
-    const activeOcrMetadataUuidRef = useRef<string | null>(null);
+    // The Gerber archive's tab, as picked on this file; until then a Gerber
+    // archive opens on its rendering.
+    const [gerberTabChoice, setGerberTabChoice] = useState<{ contentKey: string; mode: 'default' | 'gerber' } | null>(null);
+    const previewMode = gerberTabChoice?.contentKey === contentKey
+        ? gerberTabChoice.mode
+        : (finalRichMetadata?.archive_type === 'gerber' ? 'gerber' : 'default');
+    // "Load the original" was asked for this file (another file starts on its preview).
+    const [originalRequestedFor, setOriginalRequestedFor] = useState<string | null>(null);
+    const showOriginalPreview = originalRequestedFor === contentKey;
     
     const aiChatFileUuid = actualFileUuid && actualFileUuid !== 'root' ? actualFileUuid : undefined;
     const canOpenAiChat = !isShareMode && Boolean(aiChatFileUuid);
@@ -264,178 +210,58 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     }, [actualFileUuid, contentKey, resolveUrl, shareToken, sniffsVideo, videoSniff?.key]);
 
     const handleLoadOriginalPreview = useCallback(() => {
-        setShowOriginalPreview(true);
-    }, []);
+        setOriginalRequestedFor(contentKey);
+    }, [contentKey]);
+
+    // A `.ts` that is not a transport stream is source text; otherwise the
+    // registry and the extension decide whether the preview reads the text.
+    const wantsRawText = React.useMemo(
+        () => {
+            if (sniffsVideo) return sniffedVideo === false;
+            const viewer = findViewer(actualFilename, richMetadata);
+            return needsPreviewText(actualFilename, Boolean(viewer), Boolean(viewer?.acceptsText));
+        },
+        [actualFilename, richMetadata, sniffsVideo, sniffedVideo]
+    );
+    const videoSniffPending = sniffsVideo && sniffedVideo === null && Boolean(actualFileUuid || shareToken);
+    const text = usePreviewText({
+        contentKey,
+        contentUrl: resolveUrl('content'),
+        wantsText: wantsRawText,
+        canRead: Boolean(actualFileUuid || shareToken),
+        editContent,
+        setEditContent,
+        onSave,
+        otherLoading: Boolean(previewLoading) || videoSniffPending,
+    });
+    const { isDirty } = text;
+    const guard = useUnsavedCloseGuard({
+        shouldWarn: text.shouldWarn,
+        save: text.save,
+        canSave: text.canSave,
+        discard: () => text.setIsDirty(false),
+        onClose,
+        persistent: hideCloseButton,
+    });
+    const mediaPage = useInlineMediaPage(hasInlineMediaPage, contentKey);
+    const { scrollPageRef, mediaSectionRef, infoSectionRef } = mediaPage;
 
     const rotationEnabled = !isShareMode && isExifRotatableImage(actualFilename);
 
-    // Rotation is applied client-side only (a CSS transform on the already-loaded
-    // bytes) and the delta is sent to the server in the background, which rewrites
-    // the original's EXIF tag and regenerates derivatives. Nothing is refetched in
-    // this session — the next natural load simply shows the server-side data.
-    //
-    // One rotation at a time, whichever control asks: the buttons, r / Shift+R
-    // and the pinch gesture all come through here. The guard used to sit in
-    // front of the buttons and keys only, so a pinch could send a second
-    // request while the first was in flight (PA-149). Returns whether the
-    // rotation was taken, so the gesture can settle back when it was not.
-    const rotationInFlightRef = useRef<string | null>(null);
-    // The detail as of the last render, for rotateBy (defined before it).
-    const finalPhotoDetailRef = useRef<PreviewPhotoDetail | null | undefined>(null);
-    const rotateBy = useCallback((deltaDegrees: number): boolean => {
-        const uuid = actualFileUuid?.trim();
-        if (!uuid || uuid === 'root' || isShareMode) return false;
-        if (rotationInFlightRef.current === uuid) return false;
-        rotationInFlightRef.current = uuid;
-        if (!sessionRotatedRef.current) {
-            // The info sheet counts this session's turns from the orientation
-            // the photo had before them (PA-148).
-            setRotationBaseOrientation(finalPhotoDetailRef.current?.asset?.orientation ?? null);
-        }
-        sessionRotatedRef.current = true;
-        setRotationDegrees((prev) => (((prev + deltaDegrees) % 360) + 360) % 360);
-        setIsRotating(true);
-        void (async () => {
-            try {
-                await apiFetch(api.fs(`files/${encodeURIComponent(uuid)}/rotate`), {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ delta_degrees: deltaDegrees }),
-                    credentials: 'include',
-                });
-            } catch (e) {
-                console.error('Failed to rotate image:', e);
-                // Only while the same file is open: the reset on a file change
-                // clears the ref.
-                if (rotationInFlightRef.current === uuid) {
-                    setRotationDegrees((prev) => (((prev - deltaDegrees) % 360) + 360) % 360);
-                }
-            } finally {
-                if (rotationInFlightRef.current === uuid) {
-                    rotationInFlightRef.current = null;
-                    setIsRotating(false);
-                }
-            }
-        })();
-        return true;
-    }, [actualFileUuid, isShareMode]);
 
-    const requestOcrMetadata = useCallback(() => {
-        const uuid = actualFileUuid?.trim();
-        if (!uuid || uuid === 'root') return;
-
-        const cached = ocrMetadataCacheRef.current.get(uuid);
-        if (cached !== undefined) {
-            activeOcrMetadataUuidRef.current = uuid;
-            setLocalOcrMetadata(cached);
-            setLocalOcrMetadataStatus(cached ? 'ready' : 'empty');
-            return;
-        }
-
-        if (localOcrMetadataStatus === 'loading' && activeOcrMetadataUuidRef.current === uuid) {
-            return;
-        }
-
-        const requestId = ++ocrMetadataRequestIdRef.current;
-        activeOcrMetadataUuidRef.current = uuid;
-        setLocalOcrMetadataStatus('loading');
-
-        void (async () => {
-            try {
-                const response = await apiFetch(resolveUrl('ocr'));
-                if (ocrMetadataRequestIdRef.current !== requestId || activeOcrMetadataUuidRef.current !== uuid) {
-                    return;
-                }
-
-                if (response.status === 204) {
-                    ocrMetadataCacheRef.current.set(uuid, null);
-                    setLocalOcrMetadata(null);
-                    setLocalOcrMetadataStatus('empty');
-                    return;
-                }
-
-                const text = await response.text();
-                if (!text.trim()) {
-                    ocrMetadataCacheRef.current.set(uuid, null);
-                    setLocalOcrMetadata(null);
-                    setLocalOcrMetadataStatus('empty');
-                    return;
-                }
-
-                const data = JSON.parse(text) as PreviewOcrMetadata;
-                ocrMetadataCacheRef.current.set(uuid, data);
-                setLocalOcrMetadata(data);
-                setLocalOcrMetadataStatus('ready');
-            } catch (error) {
-                if (ocrMetadataRequestIdRef.current === requestId && activeOcrMetadataUuidRef.current === uuid) {
-                    setLocalOcrMetadataStatus('error');
-                }
-                console.error('Failed to fetch OCR metadata:', error);
-            }
-        })();
-    }, [actualFileUuid, localOcrMetadataStatus, resolveUrl]);
-
-    useEffect(() => {
-        setShowOriginalPreview(false);
-        setRotationDegrees(0);
-        setIsRotating(false);
-        setRotationBaseOrientation(null);
-        rotationInFlightRef.current = null;
-        sessionRotatedRef.current = false;
-        neutralPreviewUrlRef.current = null;
-    }, [actualFileUuid]);
-
-    const shouldWarnOnUnsaved = isDirty && collabPeerCount <= 1;
-
-    const markContentSaved = useCallback((savedContent?: string) => {
-        if (savedContent !== undefined) {
-            savedEditContentRef.current = savedContent;
-        }
-        const latestContent = latestEditContentRef.current;
-        setIsDirty(savedContent !== undefined && latestContent !== undefined ? latestContent !== savedContent : false);
-    }, []);
-
-    const saveCurrentContent = useCallback(async () => {
-        if (customSaveRef.current) {
-            const ok = await customSaveRef.current();
-            if (ok) setIsDirty(false);
-            return ok;
-        }
-        if (!onSave) return false;
-        const contentBeingSaved = latestEditContentRef.current;
-        const result = await onSave();
-        if (result === false) return false;
-        markContentSaved(contentBeingSaved);
-        return true;
-    }, [markContentSaved, onSave]);
-
-
-    const handlePrev = React.useCallback(() => {
-        if (shouldWarnOnUnsaved) {
-            if (!window.confirm(t('preview.discardChangesConfirm'))) return;
-        }
+    const handlePrev = () => {
+        if (!guard.confirmLeave()) return;
         setDirection(-1);
         onPrev?.();
-    }, [onPrev, shouldWarnOnUnsaved, t]);
+    };
 
-    const handleNext = React.useCallback(() => {
-        if (shouldWarnOnUnsaved) {
-            if (!window.confirm(t('preview.discardChangesConfirm'))) return;
-        }
+    const handleNext = () => {
+        if (!guard.confirmLeave()) return;
         setDirection(1);
         onNext?.();
-    }, [onNext, shouldWarnOnUnsaved, t]);
-
-    const handleClose = useCallback(() => {
-        if (hideCloseButton) return;
-        if (shouldWarnOnUnsaved) {
-            setCloseSave('idle');
-            setIsCloseModalOpen(true);
-            return;
-        }
-        setIsDirty(false);
-        onClose();
-    }, [hideCloseButton, onClose, shouldWarnOnUnsaved]);
+    };
+    const handleClose = guard.requestClose;
+    const swipe = useSwipeNavigation({ onPrev: hasPrev ? handlePrev : null, onNext: hasNext ? handleNext : null });
 
     const variants = {
         enter: (direction: number) => ({
@@ -476,9 +302,8 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
 
     useShortcuts(previewScope, {
         'preview.close': () => {
-            if (isCloseModalOpen) {
-                // Not while a save is running: its result decides whether to close.
-                if (closeSave !== 'saving') setIsCloseModalOpen(false);
+            if (guard.modalOpen) {
+                guard.escapeModal();
                 return;
             }
             // Leaving a fullscreen player shouldn't also close the preview.
@@ -500,7 +325,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         'preview.rotateLeft': () => {
             if (!rotationEnabled || !rotateBy(-90)) return false;
         },
-        'preview.toggleInfo': () => handleToggleInlineInfo(),
+        'preview.toggleInfo': () => mediaPage.toggle(),
         'preview.download': () => triggerDownload(),
         'preview.togglePlay': () => {
             if (actualFilename.toLowerCase().endsWith('.mid')) return false;
@@ -512,36 +337,13 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         'preview.save': () => {
             if (!onSave || isShareMode) return false;
             if (!isTextFile(actualFilename) && !actualFilename.toLowerCase().endsWith('.drawio')) return false;
-            if (isDirty) void saveCurrentContent();
+            if (isDirty) void text.save();
         },
         'preview.toggleAiChat': () => {
             if (!canOpenAiChat) return false;
             setIsAiChatOpen((current) => !current);
         },
     });
-
-    useEffect(() => {
-        const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-            if (shouldWarnOnUnsaved) {
-                e.preventDefault();
-                e.returnValue = '';
-            }
-        };
-        window.addEventListener('beforeunload', handleBeforeUnload);
-        return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-    }, [shouldWarnOnUnsaved]);
-
-    useEffect(() => {
-        setIsDirty(false);
-        setCollabPeerCount(1);
-        setLocalEditContent(undefined);
-        setLocalOcrMetadata(null);
-        setLocalOcrMetadataStatus('idle');
-        ocrMetadataRequestIdRef.current += 1;
-        activeOcrMetadataUuidRef.current = null;
-        savedEditContentRef.current = null;
-        latestEditContentRef.current = undefined;
-    }, [actualFileUuid, shareSubPath]);
 
     // A `.zip` may be a ROM set: the server looks inside and names the system.
     const romDetect = useApiResource<{ system?: unknown; is_mame_rom?: unknown }>(
@@ -550,108 +352,13 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const detectedRomSystem = typeof romDetect.data?.system === 'string' ? romDetect.data.system.trim() : '';
     const zipRomSystem = !romDetect.data?.is_mame_rom && detectedRomSystem ? detectedRomSystem : null;
 
-    const handleDiscardAndClose = () => {
-        setIsDirty(false);
-        setIsCloseModalOpen(false);
-        onClose();
-    };
-
-    const handleSaveAndClose = async () => {
-        if (closeSave === 'saving') return;
-        if (onSave || customSaveRef.current) {
-            setCloseSave('saving');
-            const saved = await saveCurrentContent().catch(() => false);
-            if (!saved) {
-                setCloseSave('failed');
-                return;
-            }
-        }
-        setCloseSave('idle');
-        setIsCloseModalOpen(false);
-        onClose();
-    };
-
-    const handleTextEditorChange = useCallback((val: string, meta?: TextEditorChangeMeta) => {
-        latestEditContentRef.current = val;
-        if (setEditContent) setEditContent(val);
-        else setLocalEditContent(val);
-
-        if (typeof meta?.savedContent === 'string') {
-            savedEditContentRef.current = meta.savedContent;
-        }
-
-        if (typeof meta?.isDirty === 'boolean') {
-            setIsDirty(meta.isDirty);
-            return;
-        }
-
-        if (meta?.source === 'initial' || meta?.source === 'reset') {
-            savedEditContentRef.current = val;
-            setIsDirty(false);
-            return;
-        }
-
-        if (meta?.source === 'local' || meta?.source === 'remote') {
-            const savedContent = savedEditContentRef.current;
-            setIsDirty(savedContent === null ? true : val !== savedContent);
-        }
-    }, [setEditContent]);
-
-    // The body is read here and nowhere else: the explorer used to read it
-    // too, in full, for every disk image and model it opened
-    // (virtual-disk-preview-oom-2026-09-29.md). Only the head is read to tell
-    // text from binary, and text only up to a cap (previewText.ts). A parent
-    // that owns the content (the explorer, for saving) gets it through
-    // `setEditContent` exactly as the editor's edits reach it.
-    const wantsRawText = React.useMemo(
-        () => {
-            // A `.ts` that is not a transport stream is source text.
-            if (sniffsVideo) return sniffedVideo === false;
-            const viewer = findViewer(actualFilename, richMetadata);
-            return needsPreviewText(actualFilename, Boolean(viewer), Boolean(viewer?.acceptsText));
-        },
-        [actualFilename, richMetadata, sniffsVideo, sniffedVideo]
-    );
-    const rawTextKey = contentKey;
-    const rawTextLoadedKey = rawText?.key;
-    useEffect(() => {
-        if (!wantsRawText) return;
-        if (!actualFileUuid && !shareToken) return;
-        if (rawTextLoadedKey === rawTextKey) return;
-
-        const controller = new AbortController();
-        void (async () => {
-            let result: PreviewText | { kind: 'error' };
-            try {
-                result = await loadPreviewText(resolveUrl('content'), { signal: controller.signal });
-            } catch (e) {
-                if (controller.signal.aborted) return;
-                console.error('Failed to self-fetch content:', e);
-                result = { kind: 'error' };
-            }
-            if (controller.signal.aborted) return;
-            const text = result.kind === 'text'
-                ? result.text
-                : (result.kind === 'error' ? 'Failed to load content.' : '');
-            if (setEditContent) setEditContent(text);
-            else setLocalEditContent(text);
-            setRawText({ key: rawTextKey, result });
-        })();
-
-        return () => controller.abort();
-    }, [actualFileUuid, rawTextKey, rawTextLoadedKey, resolveUrl, setEditContent, shareToken, wantsRawText]);
-
     const handleSaveWrapper = () => {
-        void saveCurrentContent();
+        void text.save();
     };
 
-    const finalOcrMetadata = localOcrMetadata;
     const finalPhotoDetail = actionPhotoDetail?.fileUuid === lookupPhotoFileUuid
         ? actionPhotoDetail.detail
         : (photoDetail ?? localPhotoDetail);
-    useEffect(() => {
-        finalPhotoDetailRef.current = finalPhotoDetail;
-    }, [finalPhotoDetail]);
     const {
         previewUrl: photoPreviewUrl,
         posterUrl: photoPreviewPosterUrl,
@@ -675,23 +382,16 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     // Wait for the library's record before loading the full-size original:
     // it may carry a lighter preview.
     const shouldDeferOriginalImageLoad = fetchesPhotoDetail && photoDetailResource.loading;
-    // Once the user rotates, freeze the preview URL the viewer is showing for the
-    // rest of this file's session. Rotation regenerates the server derivative, and
-    // SSE/asset updates deliver a new versioned preview_url; loading those
-    // rotation-baked bytes underneath the still-applied CSS rotation would
-    // double-rotate the image (and flash a reload). The frozen bytes plus the CSS
-    // delta always show the correct orientation; fresh derivatives are picked up
-    // the next time the file is opened.
-    if (!sessionRotatedRef.current) {
-        neutralPreviewUrlRef.current = readyPreviewUrl;
-    }
-    const imagePreviewUrl = (sessionRotatedRef.current ? neutralPreviewUrlRef.current : readyPreviewUrl) || undefined;
+    const rotation = usePhotoRotation({
+        fileUuid: actualFileUuid,
+        allowed: !isShareMode,
+        getBaseOrientation: () => finalPhotoDetail?.asset?.orientation ?? null,
+        readyPreviewUrl,
+    });
+    const { rotateBy, degrees: rotationDegrees, isRotating } = rotation;
+    const imagePreviewUrl = rotation.previewUrl || undefined;
+    const ocr = usePreviewOcr(actualFileUuid, resolveUrl('ocr'));
     const richMetadataSize = toFiniteNumber(finalRichMetadata?.size) ?? toFiniteNumber(finalRichMetadata?.format?.size);
-    useEffect(() => {
-        if (finalRichMetadata?.archive_type === 'gerber') {
-            setPreviewMode('gerber');
-        }
-    }, [finalRichMetadata?.archive_type]);
     const fileMetadata = file as (Inode & { mime?: string | null; mime_type?: string | null }) | undefined;
     const metadata = {
         name: actualFilename,
@@ -723,7 +423,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         posterUrl: photoPreviewPosterUrl || undefined,
         isPreview: showPreviewSourceMenu,
         onLoadOriginal: handleLoadOriginalPreview,
-        onOriginalLoadError: () => setShowOriginalPreview(false),
+        onOriginalLoadError: () => setOriginalRequestedFor(null),
         loadOriginalRequested: showOriginalPreview,
         deferOriginalLoad: false,
         seekRequest: videoSeekRequest,
@@ -748,29 +448,9 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     };
     const canShowMediaInfo = hasInlineMediaPage;
 
-    useEffect(() => {
-        previewSectionRef.current = 'media';
-        previewScrollContainerRef.current?.scrollTo({ top: 0, behavior: 'auto' });
-        setPreviewSection('media');
-        if (previewSectionSyncTimerRef.current !== null) {
-            window.clearTimeout(previewSectionSyncTimerRef.current);
-            previewSectionSyncTimerRef.current = null;
-        }
-    }, [actualFileUuid]);
-
-    useEffect(() => {
-        return () => {
-            if (previewSectionSyncTimerRef.current !== null) {
-                window.clearTimeout(previewSectionSyncTimerRef.current);
-                previewSectionSyncTimerRef.current = null;
-            }
-        };
-    }, []);
-
-    const currentEditContent = editContent !== undefined ? editContent : localEditContent;
-    const rawTextResult = rawText?.key === rawTextKey ? rawText.result : null;
-    const rawTextPending = wantsRawText && Boolean(actualFileUuid || shareToken) && !rawTextResult;
-    const videoSniffPending = sniffsVideo && sniffedVideo === null && Boolean(actualFileUuid || shareToken);
+    const currentEditContent = text.content;
+    const rawTextResult = text.result;
+    const rawTextPending = text.pending;
     const currentPreviewLoading = Boolean(previewLoading) || rawTextPending || videoSniffPending;
     // The head decided binary: there is no text, and BinaryPreview reads its
     // own head. It is decided once per file, so an edit can never flip an
@@ -799,14 +479,14 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         const editor = (
             <TextEditor
                 value={currentEditContent || ''}
-                onChange={handleTextEditorChange}
+                onChange={text.onEditorChange}
                 filename={actualFilename}
                 fileUuid={actualFileUuid}
                 fileSizeBytes={metadata.size}
                 readOnly={isShareMode || !onSave || Boolean(textCut) || Boolean(textNotUtf8)}
                 shareToken={shareToken}
                 shareSubPath={shareSubPath}
-                onPeerCountChange={setCollabPeerCount}
+                onPeerCountChange={text.setPeerCount}
             />
         );
         if (!textCut && !textNotUtf8) return editor;
@@ -832,12 +512,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         );
     };
 
-    useEffect(() => {
-        latestEditContentRef.current = currentEditContent;
-        if (currentEditContent === undefined || currentPreviewLoading || isDirty) return;
-        savedEditContentRef.current = currentEditContent;
-    }, [currentEditContent, currentPreviewLoading, isDirty]);
-
     const isStandardRom = isRomFile(actualFilename);
     const isZipFile = actualFilename.toLowerCase().endsWith('.zip');
     const isGerberArchive = isArchiveFile(actualFilename) && finalRichMetadata?.archive_type === 'gerber';
@@ -853,56 +527,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
             : api.fs(`files/${actualFileUuid}/${encodeURIComponent(actualFilename)}`))
         : '';
 
-    const shouldUseSwipeNavigation = () =>
-        typeof window !== 'undefined' && window.matchMedia(SWIPE_NAV_MEDIA_QUERY).matches;
-
-    const isSwipeIgnoredTarget = (target: EventTarget | null) => {
-        const element = target instanceof Element ? target : null;
-        return Boolean(element?.closest(SWIPE_IGNORED_SELECTOR));
-    };
-
-    const handlePreviewTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
-        if (!shouldUseSwipeNavigation() || e.touches.length !== 1 || isSwipeIgnoredTarget(e.target)) {
-            swipeStartRef.current = null;
-            return;
-        }
-
-        const touch = e.touches[0];
-        swipeStartRef.current = { x: touch.clientX, y: touch.clientY };
-    };
-
-    const handlePreviewTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
-        const start = swipeStartRef.current;
-        swipeStartRef.current = null;
-        if (!start || !shouldUseSwipeNavigation() || e.changedTouches.length !== 1) return;
-
-        const touch = e.changedTouches[0];
-        const deltaX = touch.clientX - start.x;
-        const deltaY = touch.clientY - start.y;
-        const absX = Math.abs(deltaX);
-        const absY = Math.abs(deltaY);
-        const threshold = Math.min(96, Math.max(48, window.innerWidth * 0.14));
-
-        if (absX < threshold || absX < absY * 1.35) return;
-
-        if (deltaX < 0 && hasNext) {
-            handleNext();
-        } else if (deltaX > 0 && hasPrev) {
-            handlePrev();
-        }
-    };
-
-    const scrollToSection = useCallback((section: 'media' | 'info', behavior: ScrollBehavior = 'smooth') => {
-        const container = previewScrollContainerRef.current;
-        if (!container) return;
-        const target = section === 'info' ? previewInfoSectionRef.current : previewMediaSectionRef.current;
-        if (!target) return;
-        container.scrollTo({
-            top: target.offsetTop,
-            behavior,
-        });
-    }, []);
-
     const faceActions = usePreviewFaceActions({
         photoApiBase: photoApiBasePath,
         fileUuid: lookupPhotoFileUuid,
@@ -912,70 +536,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         onFacesChanged: onPhotoFacesChanged,
         onDetailRefreshed: (detailFileUuid, detail) => setActionPhotoDetail({ fileUuid: detailFileUuid, detail }),
     });
-
-    const getInlinePreviewSection = useCallback((container: HTMLDivElement) => (
-        container.scrollTop >= container.clientHeight * 0.5 ? 'info' : 'media'
-    ), []);
-
-    const handleInlineScroll = useCallback(() => {
-        if (!canShowMediaInfo) return;
-        const container = previewScrollContainerRef.current;
-        if (!container) return;
-        const nextSection = getInlinePreviewSection(container);
-        previewSectionRef.current = nextSection;
-        if (previewSectionSyncTimerRef.current !== null) {
-            window.clearTimeout(previewSectionSyncTimerRef.current);
-        }
-        previewSectionSyncTimerRef.current = window.setTimeout(() => {
-            const currentContainer = previewScrollContainerRef.current;
-            if (!currentContainer) return;
-            const settledSection = getInlinePreviewSection(currentContainer);
-            previewSectionRef.current = settledSection;
-            setPreviewSection((current) => (current === settledSection ? current : settledSection));
-            previewSectionSyncTimerRef.current = null;
-        }, 90);
-    }, [canShowMediaInfo, getInlinePreviewSection]);
-
-    const handlePagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-        if (e.pointerType !== 'mouse' || e.button !== 0 || isSwipeIgnoredTarget(e.target)) return;
-        const container = previewScrollContainerRef.current;
-        if (!container) return;
-        previewPageDragRef.current = {
-            pointerId: e.pointerId,
-            startY: e.clientY,
-            startScrollTop: container.scrollTop,
-        };
-        e.currentTarget.setPointerCapture(e.pointerId);
-        e.preventDefault();
-    };
-
-    const handlePagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-        const drag = previewPageDragRef.current;
-        if (!drag || drag.pointerId !== e.pointerId) return;
-        const container = previewScrollContainerRef.current;
-        if (!container) return;
-        container.scrollTop = drag.startScrollTop - (e.clientY - drag.startY);
-    };
-
-    const handlePagePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-        if (previewPageDragRef.current?.pointerId === e.pointerId) {
-            previewPageDragRef.current = null;
-        }
-        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-            e.currentTarget.releasePointerCapture(e.pointerId);
-        }
-    };
-
-    // Returns whether it acted, so the `i` shortcut can decline for files that
-    // have no inline info page rather than swallowing the key.
-    const handleToggleInlineInfo = () => {
-        if (!hasInlineMediaPage || !canShowMediaInfo) return false;
-        const nextSection = previewSectionRef.current === 'info' ? 'media' : 'info';
-        previewSectionRef.current = nextSection;
-        setPreviewSection(nextSection);
-        scrollToSection(nextSection);
-        return true;
-    };
 
     const downloadLabel = t('common.download') || 'Download';
 
@@ -1012,14 +572,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
             onClick={isPersistent ? undefined : () => {
                 handleClose();
             }}>
-            <CloseConfirmModal
-                isOpen={isCloseModalOpen}
-                onClose={() => { setCloseSave('idle'); setIsCloseModalOpen(false); }}
-                onDiscard={handleDiscardAndClose}
-                onSaveAndClose={handleSaveAndClose}
-                saving={closeSave === 'saving'}
-                saveFailed={closeSave === 'failed'}
-            />
+            <CloseConfirmModal {...guard.modalProps} />
             {hasPrev ? (
                 <button
                     type="button"
@@ -1033,9 +586,9 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
             ) : <div className={`full-preview-nav-placeholder ${styles.navPlaceholder}`} />}
             <div
                 className="full-preview-shell"
-                onTouchStart={hasInlineMediaPage ? undefined : handlePreviewTouchStart}
-                onTouchEnd={hasInlineMediaPage ? undefined : handlePreviewTouchEnd}
-                onTouchCancel={hasInlineMediaPage ? undefined : () => { swipeStartRef.current = null; }}
+                onTouchStart={hasInlineMediaPage ? undefined : swipe.onTouchStart}
+                onTouchEnd={hasInlineMediaPage ? undefined : swipe.onTouchEnd}
+                onTouchCancel={hasInlineMediaPage ? undefined : swipe.onTouchCancel}
             >
                 <AnimatePresence initial={false} custom={direction}>
                     <motion.div
@@ -1078,17 +631,17 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                         type="button"
                                         onClick={(e) => {
                                             e.stopPropagation();
-                                            handleToggleInlineInfo();
+                                            mediaPage.toggle();
                                         }}
-                                        title={previewSection === 'info'
+                                        title={mediaPage.section === 'info'
                                             ? t('preview.mediaInfo.backToImage')
                                             : t('preview.mediaInfo.title')}
-                                        aria-label={previewSection === 'info'
+                                        aria-label={mediaPage.section === 'info'
                                             ? t('preview.mediaInfo.backToImage')
                                             : t('preview.mediaInfo.title')}
                                         className={`ui-secondary-action ${styles.mediaInfoToggle}`}
                                     >
-                                        {previewSection === 'info' ? <ImageIcon size={18} /> : <Info size={18} />}
+                                        {mediaPage.section === 'info' ? <ImageIcon size={18} /> : <Info size={18} />}
                                     </button>
                                 )}
                                 {canDownloadContent && (
@@ -1121,16 +674,12 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                 <div className="status-pane status-pane--filled">{t('preview.loadingPreview')}</div>
                             ) : hasInlineMediaPage ? (
                                 <div
-                                    ref={previewScrollContainerRef}
+                                    ref={scrollPageRef}
                                     className={`full-preview-scroll-page scrollbar-hidden ${styles.mediaScrollPage}`}
-                                    onScroll={handleInlineScroll}
-                                    onTouchStart={handlePreviewTouchStart}
-                                    onTouchEnd={handlePreviewTouchEnd}
-                                        onTouchCancel={() => { swipeStartRef.current = null; previewPageDragRef.current = null; }}
-                                    onPointerDown={handlePagePointerDown}
-                                    onPointerMove={handlePagePointerMove}
-                                    onPointerUp={handlePagePointerUp}
-                                    onPointerCancel={handlePagePointerUp}
+                                    {...mediaPage.pageHandlers}
+                                    onTouchStart={swipe.onTouchStart}
+                                    onTouchEnd={swipe.onTouchEnd}
+                                    onTouchCancel={() => { swipe.onTouchCancel(); mediaPage.cancelDrag(); }}
                                 >
                                     {/* The photo/video stage. It still keeps a fixed neutral
                                         ground in both themes - an image is judged against a
@@ -1140,7 +689,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                         that float here take the `--on-media-*` family, which is
                                         fixed for the same reason. */}
                                     <section
-                                        ref={previewMediaSectionRef}
+                                        ref={mediaSectionRef}
                                         className={`full-preview-scroll-section full-preview-scroll-section--media ${styles.mediaSection}`}
                                     >
                                         <div className={styles.mediaStage}>
@@ -1166,10 +715,10 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                     loadOriginalRequested={showOriginalPreview}
                                                     alt={actualFilename}
                                                     onLoadOriginal={handleLoadOriginalPreview}
-                                                    onOriginalLoadError={() => setShowOriginalPreview(false)}
-                                                    ocrMetadata={finalOcrMetadata}
-                                                    ocrMetadataStatus={localOcrMetadataStatus}
-                                                    onRequestOcrMetadata={requestOcrMetadata}
+                                                    onOriginalLoadError={() => setOriginalRequestedFor(null)}
+                                                    ocrMetadata={ocr.metadata}
+                                                    ocrMetadataStatus={ocr.status}
+                                                    onRequestOcrMetadata={ocr.request}
                                                     rotationEnabled={rotationEnabled}
                                                     onRotateCommit={rotateBy}
                                                     rotationDegrees={rotationDegrees}
@@ -1186,7 +735,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                     </section>
                                     {canShowMediaInfo && (
                                         <section
-                                            ref={previewInfoSectionRef}
+                                            ref={infoSectionRef}
                                             className={`full-preview-scroll-section full-preview-scroll-section--info ${styles.infoSection}`}
                                         >
                                             {rotationEnabled && (
@@ -1241,7 +790,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                 faceThumbnailUrl={mediaInfoFaceThumbnailUrl}
                                                 {...faceActions}
                                                 sessionRotationDegrees={rotationDegrees}
-                                                sessionRotationBaseOrientation={rotationBaseOrientation}
+                                                sessionRotationBaseOrientation={rotation.baseOrientation}
                                             />
                                         </section>
                                     )}
@@ -1284,7 +833,9 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                 const ViewerComp = viewer.component;
                                                 const vProps = resolveViewerProps(viewer, {
                                                     actualFileUuid, actualFilename, file, shareToken, shareSubPath, shareParentUuid,
-                                                    midiHandoff, setMidiHandoff, metadata, isShareMode, setIsDirty, registerSaveHandler,
+                                                    midiHandoff, setMidiHandoff, metadata, isShareMode,
+                                                    setIsDirty: text.setIsDirty,
+                                                    registerSaveHandler: text.registerSaveHandler,
                                                     richMetadata: finalRichMetadata,
                                                     photoPreviewUrl,
                                                     photoPreviewPosterUrl,
@@ -1292,7 +843,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                     onLoadOriginalPreview: handleLoadOriginalPreview,
                                                     loadOriginalRequested: showOriginalPreview,
                                                     originalSourceUrl: resolveUrl('content'),
-                                                    onOriginalLoadError: () => setShowOriginalPreview(false),
+                                                    onOriginalLoadError: () => setOriginalRequestedFor(null),
                                                     deferOriginalLoad: false,
                                                 });
                                                 return (
@@ -1330,7 +881,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                             <div className={styles.gerberTabBar}>
                                                                 <ViewModeTabs
                                                                     active={previewMode}
-                                                                    onChange={(key) => setPreviewMode(key)}
+                                                                    onChange={(key) => setGerberTabChoice({ contentKey, mode: key })}
                                                                     items={[
                                                                         { key: 'default', label: <><Layers size={14} />{t('preview.archiveList')}</> },
                                                                         { key: 'gerber', label: <><Play size={14} />{t('preview.preview')}</> },
@@ -1399,10 +950,10 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                             loadOriginalRequested={showOriginalPreview}
                                                             alt={actualFilename}
                                                             onLoadOriginal={handleLoadOriginalPreview}
-                                                            onOriginalLoadError={() => setShowOriginalPreview(false)}
-                                                            ocrMetadata={finalOcrMetadata}
-                                                            ocrMetadataStatus={localOcrMetadataStatus}
-                                                            onRequestOcrMetadata={requestOcrMetadata}
+                                                            onOriginalLoadError={() => setOriginalRequestedFor(null)}
+                                                            ocrMetadata={ocr.metadata}
+                                                            ocrMetadataStatus={ocr.status}
+                                                            onRequestOcrMetadata={ocr.request}
                                                             rotationEnabled={rotationEnabled}
                                                             onRotateCommit={rotateBy}
                                                             rotationDegrees={rotationDegrees}

@@ -1,0 +1,183 @@
+import { useEffect, useRef, useState } from 'react';
+import useEventCallback from '../../../hooks/useEventCallback';
+import { loadPreviewText, type PreviewText } from '../utils/previewText';
+import type { TextEditorChangeMeta } from './previewTypes';
+
+type SaveHandler = () => Promise<boolean>;
+
+interface UsePreviewTextOptions {
+  /** The file (and share) on screen: everything below belongs to one of these. */
+  contentKey: string;
+  contentUrl: string;
+  /** The preview shows the file as text (or must look at its head to know). */
+  wantsText: boolean;
+  /** There is something to read (a file, or a shared file). */
+  canRead: boolean;
+  /** The parent keeps the text (the explorer, to save it); otherwise the preview does. */
+  editContent?: string;
+  setEditContent?: (content: string) => void;
+  onSave?: () => boolean | void | Promise<boolean | void>;
+  /** Something else still loads (the caller's own read, the `.ts` check): no baseline yet. */
+  otherLoading: boolean;
+}
+
+interface EditSession {
+  contentKey: string;
+  localContent?: string;
+  dirty: boolean;
+  /** People in the collaborative session, this one included. */
+  peers: number;
+}
+
+interface TextBaseline {
+  contentKey: string;
+  /** The text as last saved (or as loaded): unsaved means different from this. */
+  saved: string | null;
+  latest: string | undefined;
+}
+
+/**
+ * The text of the file in the preview: read once, edited, saved.
+ *
+ * The body is read here and nowhere else: the explorer used to read it too,
+ * in full, for every disk image and model it opened
+ * (virtual-disk-preview-oom-2026-09-29.md). Only the head is read to tell
+ * text from binary, and text only up to a cap (previewText.ts). A parent that
+ * owns the content (the explorer, for saving) gets it through `setEditContent`
+ * exactly as the editor's edits reach it.
+ *
+ * Viewers that keep their own (non-text) document register a save callback
+ * (`registerSaveHandler`), so the unsaved-changes dialog can save through
+ * them. Everything is kept per file: another file starts unread and clean,
+ * without a reset.
+ */
+export const usePreviewText = ({
+  contentKey,
+  contentUrl,
+  wantsText,
+  canRead,
+  editContent,
+  setEditContent,
+  onSave,
+  otherLoading,
+}: UsePreviewTextOptions) => {
+  // What the head read found for one file. It only counts while its key
+  // matches, so switching files reads as "not loaded yet" without a reset.
+  const [read, setRead] = useState<{ contentKey: string; result: PreviewText | { kind: 'error' } } | null>(null);
+  const result = read?.contentKey === contentKey ? read.result : null;
+  const pending = wantsText && canRead && !result;
+
+  const [session, setSession] = useState<EditSession | null>(null);
+  const current = session?.contentKey === contentKey ? session : null;
+  const patchSession = (patch: Partial<Omit<EditSession, 'contentKey'>>) => setSession((prev) => ({
+    ...(prev?.contentKey === contentKey ? prev : { contentKey, dirty: false, peers: 1 }),
+    ...patch,
+  }));
+  const content = editContent !== undefined ? editContent : current?.localContent;
+
+  const baselineRef = useRef<TextBaseline>({ contentKey: '', saved: null, latest: undefined });
+  const baseline = () => {
+    if (baselineRef.current.contentKey !== contentKey) baselineRef.current = { contentKey, saved: null, latest: undefined };
+    return baselineRef.current;
+  };
+  const saveHandlerRef = useRef<{ contentKey: string; handler: SaveHandler } | null>(null);
+
+  const putText = useEventCallback((text: string) => {
+    if (setEditContent) setEditContent(text);
+    else patchSession({ localContent: text });
+  });
+
+  const readKey = read?.contentKey;
+  useEffect(() => {
+    if (!wantsText || !canRead || readKey === contentKey) return;
+    const controller = new AbortController();
+    loadPreviewText(contentUrl, { signal: controller.signal })
+      .catch((e: unknown): { kind: 'error' } | null => {
+        if (controller.signal.aborted) return null;
+        console.error('Failed to self-fetch content:', e);
+        return { kind: 'error' };
+      })
+      .then((loaded) => {
+        if (!loaded || controller.signal.aborted) return;
+        putText(loaded.kind === 'text' ? loaded.text : (loaded.kind === 'error' ? 'Failed to load content.' : ''));
+        setRead({ contentKey, result: loaded });
+      });
+    return () => controller.abort();
+  }, [canRead, contentKey, contentUrl, putText, readKey, wantsText]);
+
+  // The text as it stands is the saved one until the user changes it.
+  const loading = otherLoading || pending;
+  const dirty = current?.dirty ?? false;
+  useEffect(() => {
+    const state = baseline();
+    state.latest = content;
+    if (content === undefined || loading || dirty) return;
+    state.saved = content;
+  });
+
+  const setIsDirty = useEventCallback((next: boolean) => patchSession({ dirty: next }));
+  const setPeerCount = useEventCallback((peers: number) => patchSession({ peers }));
+
+  const registerSaveHandler = useEventCallback((handler: SaveHandler | null) => {
+    saveHandlerRef.current = handler ? { contentKey, handler } : null;
+  });
+  const customSave = () => {
+    const slot = saveHandlerRef.current;
+    return slot?.contentKey === contentKey ? slot.handler : null;
+  };
+  /** Whether "save" can do anything: the caller saves the text, or a viewer saves its document. */
+  const canSave = useEventCallback(() => Boolean(onSave || customSave()));
+
+  const onEditorChange = useEventCallback((value: string, meta?: TextEditorChangeMeta) => {
+    const state = baseline();
+    state.latest = value;
+    putText(value);
+    if (typeof meta?.savedContent === 'string') state.saved = meta.savedContent;
+    if (typeof meta?.isDirty === 'boolean') {
+      setIsDirty(meta.isDirty);
+      return;
+    }
+    if (meta?.source === 'initial' || meta?.source === 'reset') {
+      state.saved = value;
+      setIsDirty(false);
+      return;
+    }
+    if (meta?.source === 'local' || meta?.source === 'remote') {
+      setIsDirty(state.saved === null ? true : value !== state.saved);
+    }
+  });
+
+  /** Saves through the viewer's own save, else the caller's. Resolves whether it saved. */
+  const save = useEventCallback(async (): Promise<boolean> => {
+    const handler = customSave();
+    if (handler) {
+      const ok = await handler();
+      if (ok) setIsDirty(false);
+      return ok;
+    }
+    if (!onSave) return false;
+    const state = baseline();
+    const contentBeingSaved = state.latest;
+    if ((await onSave()) === false) return false;
+    if (contentBeingSaved !== undefined) state.saved = contentBeingSaved;
+    setIsDirty(contentBeingSaved !== undefined && state.latest !== undefined ? state.latest !== contentBeingSaved : false);
+    return true;
+  });
+
+  const peers = current?.peers ?? 1;
+  return {
+    content,
+    /** What the read found: the text (maybe cut, maybe not UTF-8), binary, or an error. */
+    result,
+    pending,
+    onEditorChange,
+    isDirty: dirty,
+    setIsDirty,
+    setPeerCount,
+    registerSaveHandler,
+    canSave,
+    save,
+    /** Leaving would lose an edit: dirty, and nobody else in the collaborative session holds it. */
+    shouldWarn: dirty && peers <= 1,
+  };
+};
