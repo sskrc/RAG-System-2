@@ -28,6 +28,12 @@ export interface PhotoUiHistoryEntry {
    * not to the people list (PA-279).
    */
   returnTab?: string;
+  /**
+   * A preview entry: the person or face cluster (`person:12`) the photo was
+   * opened over. A shared gallery has no query to keep it in, so Back to this
+   * entry reads it here.
+   */
+  subject?: string;
 }
 
 let photoUiHistorySequence = 0;
@@ -54,14 +60,15 @@ export const writePhotoUiHistoryEntry = (
   kind: PhotoUiHistoryKind,
   target: string,
   url: URL,
-  returnTab?: string,
+  extra: Pick<PhotoUiHistoryEntry, 'returnTab' | 'subject'> = {},
 ) => {
   const entry: PhotoUiHistoryEntry = {
     kind,
     id: `${kind}-${Date.now()}-${++photoUiHistorySequence}`,
     target,
     pathname: url.pathname,
-    ...(returnTab ? { returnTab } : {}),
+    ...(extra.returnTab ? { returnTab: extra.returnTab } : {}),
+    ...(extra.subject ? { subject: extra.subject } : {}),
   };
   const currentState = window.history.state;
   const nextState = currentState && typeof currentState === 'object'
@@ -130,23 +137,6 @@ export const clearPersonGroupHistory = () => {
   );
 };
 
-export const getPositiveIntegerQueryParam = (param: string): number | null => {
-  const raw = new URLSearchParams(window.location.search).get(param);
-  if (!raw || !/^\d+$/.test(raw)) return null;
-  const value = Number(raw);
-  return Number.isSafeInteger(value) && value > 0 ? value : null;
-};
-
-export const getPhotoIdFromUrl = () => getPositiveIntegerQueryParam(PHOTO_QUERY_PARAM);
-
-export const getPhotoSubjectFromUrl = () => {
-  const personId = getPositiveIntegerQueryParam(PERSON_QUERY_PARAM);
-  return {
-    personId,
-    clusterId: personId == null ? getPositiveIntegerQueryParam(CLUSTER_QUERY_PARAM) : null,
-  };
-};
-
 export const setPhotoIdInUrl = (assetId: number | null) => {
   const url = new URL(window.location.href);
   if (assetId != null) {
@@ -161,19 +151,9 @@ export const setPhotoIdInUrl = (assetId: number | null) => {
   }
 };
 
-export const setPhotoSubjectInUrl = (personId: number | null, clusterId: number | null) => {
-  const url = new URL(window.location.href);
-  if (personId != null) {
-    url.searchParams.set(PERSON_QUERY_PARAM, String(personId));
-    url.searchParams.delete(CLUSTER_QUERY_PARAM);
-  } else if (clusterId != null) {
-    url.searchParams.delete(PERSON_QUERY_PARAM);
-    url.searchParams.set(CLUSTER_QUERY_PARAM, String(clusterId));
-  } else {
-    url.searchParams.delete(PERSON_QUERY_PARAM);
-    url.searchParams.delete(CLUSTER_QUERY_PARAM);
-  }
-  const next = `${url.pathname}${url.search}${url.hash}`;
+/** Puts `search` in the URL in place of the current query, keeping the history entry. */
+export const replaceUrlSearch = (search: string) => {
+  const next = `${window.location.pathname}${search}${window.location.hash}`;
   const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
   if (next !== current) {
     window.history.replaceState(window.history.state, '', next);

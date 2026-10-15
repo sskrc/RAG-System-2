@@ -36,19 +36,25 @@ import { PHOTO_PAGE_SIZE, buildGalleryColumns, buildPhotoSearchPayload, dateLabe
 import type { AssetFilterSnapshot, PhotoSearchFilters } from './photoGallery';
 import type { PhotoUiHistoryEntry } from './photoUiHistory';
 import {
-  CLUSTER_QUERY_PARAM,
-  PERSON_QUERY_PARAM,
   PHOTO_QUERY_PARAM,
   clearPersonGroupHistory,
   clearPhotoUiHistoryEntry,
-  getPhotoIdFromUrl,
-  getPhotoSubjectFromUrl,
   getPhotoUiHistoryEntry,
+  replaceUrlSearch,
   setPhotoIdInUrl,
-  setPhotoSubjectInUrl,
   updatePhotoUiHistoryTarget,
   writePhotoUiHistoryEntry,
 } from './photoUiHistory';
+import {
+  isPhotoTab,
+  previewAssetIdFromLocation,
+  searchWithSubject,
+  subjectFromLocation,
+  subjectTarget,
+  subjectUrl,
+  type PhotoSubject,
+  type PhotoTab,
+} from './photoRoute';
 
 import type { PhotoAssetDetail, PhotoPerson, SimilarityGroup, FaceCluster } from './photoTypes';
 import { personFaceIdLookup, visiblePhotoPersonName } from './photoTypes';
@@ -56,10 +62,6 @@ import { BREAKPOINT } from '../../theme/breakpoints';
 import { isImeComposing } from '../../utils/ime';
 import styles from './PhotoExplorer.module.css';
 import DrawerMenuButton from '../common/DrawerMenuButton';
-
-type PhotoTab = 'timeline' | 'albums' | 'people' | 'search' | 'similar' | 'places';
-const PHOTO_TABS: readonly PhotoTab[] = ['timeline', 'albums', 'people', 'search', 'similar', 'places'];
-const isPhotoTab = (value: unknown): value is PhotoTab => PHOTO_TABS.includes(value as PhotoTab);
 
 interface PhotoSearchResponse {
   assets?: PhotoAsset[];
@@ -162,13 +164,18 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
   const apiBasePath = apiBase.replace(/\/$/, '');
   const isSharedGallery = Boolean(shareToken);
   const canEditPeople = !isSharedGallery;
-  const initialPhotoSubject = isSharedGallery
-    ? { personId: null, clusterId: null }
-    : getPhotoSubjectFromUrl();
+  // A shared gallery keeps the subject in the history entry rather than the
+  // query; read here, a reload there opens on the person instead of reading
+  // the timeline first and then switching.
+  const [subject, setSubject] = useState<PhotoSubject | null>(
+    () => subjectFromLocation(getPhotoUiHistoryEntry(), window.location.search, isSharedGallery),
+  );
+  const activePersonId = subject?.kind === 'person' ? subject.id : null;
+  const activeClusterId = subject?.kind === 'cluster' ? subject.id : null;
   const locale = i18n.resolvedLanguage || i18n.language || undefined;
   const unknownDate = t('photos.unknown.date');
   const [tab, setTab] = useState<PhotoTab>(
-    () => initialPhotoSubject.personId != null || initialPhotoSubject.clusterId != null
+    () => subject
       ? 'people'
       : (!isSharedGallery && getAlbumIdFromUrl() != null ? 'albums' : 'timeline'),
   );
@@ -208,8 +215,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     selectedClusterId,
     mediaType,
   } = filterValues;
-  const [activePersonId, setActivePersonId] = useState<number | null>(initialPhotoSubject.personId);
-  const [activeClusterId, setActiveClusterId] = useState<number | null>(initialPhotoSubject.clusterId);
   const [personNameDraft, setPersonNameDraft] = useState('');
   const [personNameSaving, setPersonNameSaving] = useState(false);
   const personNameSavingRef = useRef(false);
@@ -446,6 +451,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
         'preview',
         String(asset.id),
         previewUrl,
+        { subject: subject ? subjectTarget(subject) : undefined },
       );
     }
     setDetail(null);
@@ -477,29 +483,20 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
   }, [closeFullPreview, isSharedGallery]);
 
   const openPhotoSubjectFromPreview = useCallback((personId: number | null, clusterId: number | null) => {
-    if (personId == null && clusterId == null) return;
-    const subjectUrl = new URL(window.location.href);
-    subjectUrl.searchParams.delete(PHOTO_QUERY_PARAM);
-    if (!isSharedGallery) {
-      if (personId != null) {
-        subjectUrl.searchParams.set(PERSON_QUERY_PARAM, String(personId));
-        subjectUrl.searchParams.delete(CLUSTER_QUERY_PARAM);
-      } else if (clusterId != null) {
-        subjectUrl.searchParams.delete(PERSON_QUERY_PARAM);
-        subjectUrl.searchParams.set(CLUSTER_QUERY_PARAM, String(clusterId));
-      }
-    }
+    const next: PhotoSubject | null = personId != null
+      ? { kind: 'person', id: personId }
+      : clusterId != null ? { kind: 'cluster', id: clusterId } : null;
+    if (!next) return;
     previewHistoryEntryRef.current = null;
     personHistoryEntryRef.current = writePhotoUiHistoryEntry(
       'replaceState',
       'person',
-      personId != null ? `person:${personId}` : `cluster:${clusterId}`,
-      subjectUrl,
-      tab,
+      subjectTarget(next),
+      subjectUrl(window.location.href, next, isSharedGallery),
+      { returnTab: tab },
     );
     closeFullPreview();
-    setActivePersonId(personId);
-    setActiveClusterId(personId == null ? clusterId : null);
+    setSubject(next);
     setDetail(null);
     setPersonMergeOpen(false);
     setTab('people');
@@ -527,11 +524,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
   const previewAssetIdRef = useRef<number | null>(null);
 
   useEffect(() => {
-    const target = activePersonId != null
-      ? `person:${activePersonId}`
-      : activeClusterId != null
-        ? `cluster:${activeClusterId}`
-        : null;
+    const target = subject ? subjectTarget(subject) : null;
     const currentEntry = getPhotoUiHistoryEntry();
     if (
       target
@@ -540,8 +533,8 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     ) {
       updatePhotoUiHistoryTarget('person', target);
     }
-    if (!isSharedGallery) setPhotoSubjectInUrl(activePersonId, activeClusterId);
-  }, [activeClusterId, activePersonId, isSharedGallery]);
+    if (!isSharedGallery) replaceUrlSearch(searchWithSubject(window.location.search, subject));
+  }, [subject, isSharedGallery]);
 
   useEffect(() => {
     previewAssetIdRef.current = previewAsset?.id ?? null;
@@ -563,20 +556,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
       if (initialEntry?.kind === 'preview') previewHistoryEntryRef.current = initialEntry;
       if (initialEntry?.kind === 'person') personHistoryEntryRef.current = initialEntry;
 
-      if (isSharedGallery && initialEntry?.kind === 'person') {
-        const [kind, rawId] = initialEntry.target.split(':', 2);
-        const id = Number(rawId);
-        if (Number.isSafeInteger(id) && id > 0) {
-          setActivePersonId(kind === 'person' ? id : null);
-          setActiveClusterId(kind === 'cluster' ? id : null);
-          setTab('people');
-        }
-      }
-
-      const markerAssetId = initialEntry?.kind === 'preview' ? Number(initialEntry.target) : null;
-      const assetId = isSharedGallery
-        ? Number.isSafeInteger(markerAssetId) && markerAssetId! > 0 ? markerAssetId : null
-        : getPhotoIdFromUrl();
+      const assetId = previewAssetIdFromLocation(initialEntry, window.location.search, isSharedGallery);
       if (assetId != null && !(await openPhotoById(assetId))) {
         if (!isSharedGallery) setPhotoIdInUrl(null);
       }
@@ -594,31 +574,12 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
         if (isPhotoTab(returnTab)) setTab(returnTab);
       };
 
-      if (!isSharedGallery) {
-        const { personId, clusterId } = getPhotoSubjectFromUrl();
-        setActivePersonId(personId);
-        setActiveClusterId(clusterId);
-        setDetail(null);
-        setPersonMergeOpen(false);
-        if (personId != null || clusterId != null) setTab('people');
-        else restoreTab();
-      } else if (currentPhotoEntry?.kind === 'person') {
-        const [kind, rawId] = currentPhotoEntry.target.split(':', 2);
-        const id = Number(rawId);
-        if (Number.isSafeInteger(id) && id > 0) {
-          setActivePersonId(kind === 'person' ? id : null);
-          setActiveClusterId(kind === 'cluster' ? id : null);
-          setDetail(null);
-          setPersonMergeOpen(false);
-          setTab('people');
-        }
-      } else if (currentPhotoEntry?.kind !== 'preview') {
-        setActivePersonId(null);
-        setActiveClusterId(null);
-        setDetail(null);
-        setPersonMergeOpen(false);
-        restoreTab();
-      }
+      const nextSubject = subjectFromLocation(currentPhotoEntry, window.location.search, isSharedGallery);
+      setSubject(nextSubject);
+      setDetail(null);
+      setPersonMergeOpen(false);
+      if (nextSubject) setTab('people');
+      else restoreTab();
 
       if (currentPhotoEntry?.kind === 'person') {
         personHistoryEntryRef.current = currentPhotoEntry;
@@ -626,12 +587,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
         personHistoryEntryRef.current = null;
       }
 
-      const markerAssetId = currentPhotoEntry?.kind === 'preview'
-        ? Number(currentPhotoEntry.target)
-        : null;
-      const assetId = isSharedGallery
-        ? Number.isSafeInteger(markerAssetId) && markerAssetId! > 0 ? markerAssetId : null
-        : getPhotoIdFromUrl();
+      const assetId = previewAssetIdFromLocation(currentPhotoEntry, window.location.search, isSharedGallery);
       if (currentPhotoEntry?.kind === 'preview') {
         previewHistoryEntryRef.current = currentPhotoEntry;
       } else {
@@ -794,36 +750,30 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     />
   ) : null;
 
-  const openPersonSubject = (personId: number | null, clusterId: number | null) => {
+  const openPersonSubject = (next: PhotoSubject) => {
     setPhotoSelectionMode(false);
     setSelectedPhotoIds(new Set());
-    const target = personId != null ? `person:${personId}` : `cluster:${clusterId}`;
+    const target = subjectTarget(next);
     const currentEntry = getPhotoUiHistoryEntry();
     if (currentEntry?.kind === 'person' && currentEntry.target === target) {
       personHistoryEntryRef.current = currentEntry;
     } else {
-      const subjectUrl = new URL(window.location.href);
-      subjectUrl.searchParams.delete(PHOTO_QUERY_PARAM);
-      if (!isSharedGallery) {
-        if (personId != null) {
-          subjectUrl.searchParams.set(PERSON_QUERY_PARAM, String(personId));
-          subjectUrl.searchParams.delete(CLUSTER_QUERY_PARAM);
-        } else if (clusterId != null) {
-          subjectUrl.searchParams.delete(PERSON_QUERY_PARAM);
-          subjectUrl.searchParams.set(CLUSTER_QUERY_PARAM, String(clusterId));
-        }
-      }
-      personHistoryEntryRef.current = writePhotoUiHistoryEntry('pushState', 'person', target, subjectUrl, tab);
+      personHistoryEntryRef.current = writePhotoUiHistoryEntry(
+        'pushState',
+        'person',
+        target,
+        subjectUrl(window.location.href, next, isSharedGallery),
+        { returnTab: tab },
+      );
     }
-    setActivePersonId(personId);
-    setActiveClusterId(personId == null ? clusterId : null);
+    setSubject(next);
     setDetail(null);
     setPersonMergeOpen(false);
     setTab('people');
   };
 
   const openPersonView = (person: PhotoPerson) => {
-    openPersonSubject(person.id, null);
+    openPersonSubject({ kind: 'person', id: person.id });
   };
 
   const openClusterAssets = (clusterId: number) => {
@@ -835,7 +785,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
         return;
       }
     }
-    openPersonSubject(null, clusterId);
+    openPersonSubject({ kind: 'cluster', id: clusterId });
   };
 
   const getPersonAvatarFaceId = useMemo(() => personFaceIdLookup(clusters), [clusters]);
@@ -1098,8 +1048,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
           cluster_ids: [activeCluster.id],
         });
         if (data?.id) {
-          setActivePersonId(data.id);
-          setActiveClusterId(null);
+          setSubject({ kind: 'person', id: data.id });
           setPersonNameDraft(data.display_name || nextName);
           await loadPeopleAndClusters();
         }
@@ -1136,8 +1085,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
         const { data } = await apiClient.post(`${apiBasePath}/people/${activePerson.id}/merge`, {
           target_person_id: target.id,
         });
-        setActivePersonId(data?.id ?? target.id);
-        setActiveClusterId(null);
+        setSubject({ kind: 'person', id: data?.id ?? target.id });
         setPersonNameDraft(data?.display_name || target.display_name);
         setPersonMergeOpen(false);
         await loadPeopleAndClusters();
@@ -1146,8 +1094,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
           person_id: target.id,
           relation: 'confirmed',
         });
-        setActivePersonId(data?.id ?? target.id);
-        setActiveClusterId(null);
+        setSubject({ kind: 'person', id: data?.id ?? target.id });
         setPersonNameDraft(data?.display_name || target.display_name);
         setPersonMergeOpen(false);
         await loadPeopleAndClusters();
@@ -1228,13 +1175,12 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
   const handleTabNavigation = (nextTab: PhotoTab) => {
     photoSelection.clearSelection();
     setAlbumPickerOpen(false);
-    setActivePersonId(null);
-    setActiveClusterId(null);
+    setSubject(null);
     setDetail(null);
     setPersonMergeOpen(false);
     personHistoryEntryRef.current = null;
     if (!isSharedGallery) {
-      setPhotoSubjectInUrl(null, null);
+      replaceUrlSearch(searchWithSubject(window.location.search, null));
       setAlbumIdInUrl(null);
     }
     clearPhotoUiHistoryEntry();
@@ -1553,9 +1499,8 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
           onAdded={(album) => {
             setAlbumPickerOpen(false);
             photoSelection.clearSelection();
-            setActivePersonId(null);
-            setActiveClusterId(null);
-            setPhotoSubjectInUrl(null, null);
+            setSubject(null);
+            replaceUrlSearch(searchWithSubject(window.location.search, null));
             setAlbumIdInUrl(album.id);
             setTab('albums');
           }}
@@ -1698,7 +1643,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
                   apiBasePath={apiBasePath}
                 />
               )}
-              onPersonOpen={(personId) => openPersonSubject(personId, null)}
+              onPersonOpen={(personId) => openPersonSubject({ kind: 'person', id: personId })}
               onClusterOpen={openClusterAssets}
               onPeopleReload={loadPeopleAndClusters}
             />
@@ -1789,9 +1734,8 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
         onAdded={(album) => {
           setAlbumPickerOpen(false);
           photoSelection.clearSelection();
-          setActivePersonId(null);
-          setActiveClusterId(null);
-          setPhotoSubjectInUrl(null, null);
+          setSubject(null);
+          replaceUrlSearch(searchWithSubject(window.location.search, null));
           setAlbumIdInUrl(album.id);
           setTab('albums');
         }}
