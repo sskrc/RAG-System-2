@@ -38,34 +38,49 @@
 - **操作**: 模擬の API の上で、CDP で操作の手順を流す (キーボード・ポインタ・タッチ・履歴)。SSE と実データが要るものは dev の実画面で見る (GET 以外と WebSocket は止める)。
 - 純関数に出したものには、出した段でテストを付ける。
 
+## 確かめたこと (P・H)
+
+- 着手前 (430bef6b、P1 の後) と H9 の後 (11d5a087) を本番ビルドし、写真の 29 場面 (時系列・選択・アルバム・人物・フォルダ・ドラッグ・人物の画面・統合・クラスタ・検索・日付・地図・重複・場所・空の状態、フォルダの削除の確認) を撮って比べた。差は 7 場面で、どれも撮影の揺れ (URL のポート番号、読み込み中の回転の位相、入力欄のカーソル) だった。
+- 模擬の API で操作を流した (`run-x-photos.mjs`、9 件)。後の版は全部通った。前の版で落ちたのは、直したもの 2 つ (入力中の名前が人物の読み直しで上書きされる、タッチのドラッグが動かすと途中で切れる)。
+  - SSE で写真が消えると時系列から外れる。写真が変わると 1 回だけ読み直して入れる。最初の接続が空で終わっても再接続して受ける。
+  - 写真を開くと URL に出て、→ で次へ、Escape で閉じて URL が戻る。
+  - 人物を開くと人物の画面 (URL に人物) になり、Back で人物の一覧に戻る。検索から開いた人物から戻ると、結果が検索し直さずに残る。
+  - 顔のクラスタを人物の上に落とすと、クラスタを人物にしてからフォルダを作って開く。Escape で閉じる。
+  - フォルダの削除に失敗すると、エラーがフォルダの中に出る。
+
+## 確かめたこと (O)
+
+- 着手前 (430bef6b) と O3・O4 の後 (作業ツリー) を本番ビルドし、全画面のプレビューの 37 場面 (写真の顔のメニュー・閉じる確認と保存の失敗・情報と OCR・画像・コード・Markdown・音声・楽譜・共有・動画・MPEG-TS・PSD・エミュレータ・MIDI・アーカイブ・共同編集・PDF・CSV・16 進・Office・EPUB・Gerber・KiCad・Scratch・draw.io・v86・STL・音声の情報・gzip の画像・人物の削除) を撮って比べた。差は 3 場面で、STL は 3D の揺れ、EPUB と閉じる確認は撮り直すと同じだった。
+- 模擬の API で操作を流した (`run-x-preview.mjs`、4 件: 前後に移ったあとの `i`・回転・未保存で閉じる・スワイプ)。後の版は全部通った。前の版は、前後に移ったあとの `i` で落ちた (O9 で直したもの)。
+
 ## 進捗
 
 | 段 | 内容 | 状態 |
 | --- | --- | --- |
 | **P1** | PeopleWorkspace: 描かれない `RelationshipsView`・`FaceOrganizer` と、それだけが使う CSS・`index.css` の規則・翻訳のキーを消す | ✅ 1,951 → 1,209 行。CSS のクラス 89 個 (556 行)、全体の規則 8 個、翻訳のキー 35 個 (ja・en) |
-| **P2** | PeopleWorkspace: 型と、落とす先の判定 (`peopleDropTarget.ts`、重なりの計算を純関数に) とテスト | |
-| **P3** | PeopleWorkspace: ドラッグを `usePersonDrag` に | |
-| **P4** | PeopleWorkspace: `PersonTile` (人物と名前の無いクラスタで 1 つ)・`GroupTile` | |
-| **P5** | PeopleWorkspace: `PersonFolderDialog` (名前の変更・削除の確認・Escape の連鎖を持つ。`key` で戻す)。フォルダの中の失敗をフォルダの中に出す | |
-| **P6** | PeopleWorkspace: 履歴 (`usePersonGroupHistory`)・グループの読み込み (`usePersonGroups`)・`PeopleOverview` を殻へ畳む | |
-| **H1** | PhotoExplorer: 行き先の純関数 (`photoRoute.ts`、`PhotoSubject`) とテスト。人物とクラスタの id の組を `subject` 1 つに | |
-| **H2** | PhotoExplorer: `PhotoAssetTile`・`PhotoNavigationHeader`、殻の根と見出しを 1 つに | |
-| **H3** | PhotoExplorer: SSE を `usePhotoEventStream` と購読に (再接続するフックに載せる) | |
-| **H4** | PhotoExplorer: ライトボックスを `usePhotoLightbox`・`PhotoLightbox` に、派生画像の作り直しを `usePreviewRegeneration` に | |
-| **H5** | PhotoExplorer: タブと行き先を `usePhotoRoute` に | |
-| **H6** | PhotoExplorer: 人物の一覧 (`usePhotoPeople`) と `PersonDetailView`。名前の下書きの上書きと、変更直後のちらつきを直す | |
-| **H7** | PhotoExplorer: `SimilarGroupsView` | |
-| **H8** | PhotoExplorer: `PhotoGalleryView` (時系列と検索)・カメラの一覧を絞り込みの側へ | |
-| **H9** | PhotoExplorer: 選択の層 (ツールバーとアルバムの選択を 1 つに) | |
-| **O1** | FullPreviewOverlay: `rotateBy` の `finally` を外して lint を掛け、出る 14 件を直す | |
-| **O2** | FullPreviewOverlay: 顔の操作を `usePreviewFaceActions` に | |
-| **O3** | FullPreviewOverlay: 見出し・前後のボタン・回転のボタン・AI チャットの面を子に | |
-| **O4** | FullPreviewOverlay: `planPreviewBody()` と `PreviewBody` (テキスト・Gerber のタブ・再生できないメディア・画像の舞台)。届かない分岐と読まれない props を消す | |
-| **O5** | FullPreviewOverlay: URL とメディアの出どころを純関数に、型を `previewTypes.ts` に | |
-| **O6** | FullPreviewOverlay: 回転 (`usePhotoRotation`) と OCR (`usePreviewOcr`) | |
-| **O7** | FullPreviewOverlay: 読み込み (rich metadata・アーカイブ・ROM・写真の詳細・先頭の読み取り) を `key` を持つ状態に | |
-| **O8** | FullPreviewOverlay: 編集と閉じる確認を `usePreviewEditing`・`useUnsavedCloseGuard` に。戻す effect (639–655) を無くす | |
-| **O9** | FullPreviewOverlay: メディアのページとスワイプを `useInlineMediaPage`・`InlineMediaPage`・`useSwipeNavigation` に (前後に移ったあとの ref の疑いを確かめて直す) | |
+| **P2** | PeopleWorkspace: 型と、落とす先の判定 (`peopleDropTarget.ts`、重なりの計算を純関数に) とテスト | ✅ e5aeaf15。代表の顔は主クラスタを先に見る形に揃えた |
+| **P3** | PeopleWorkspace: ドラッグを `usePersonDrag` に | ✅ b226cf5b。タッチのドラッグ中にページが動かないよう、passive でない touchmove を足した |
+| **P4** | PeopleWorkspace: `PersonTile` (人物と名前の無いクラスタで 1 つ)・`GroupTile` | ✅ e0f1ce7c |
+| **P5** | PeopleWorkspace: `PersonFolderDialog` (名前の変更・削除の確認・Escape の連鎖を持つ。`key` で戻す)。フォルダの中の失敗をフォルダの中に出す | ✅ 6457c4fa (P6 と同じコミット)。フォルダの中の失敗をフォルダの中に出す |
+| **P6** | PeopleWorkspace: 履歴 (`usePersonGroupHistory`)・グループの読み込み (`usePersonGroups`)・`PeopleOverview` を殻へ畳む | ✅ 6457c4fa。PeopleWorkspace.tsx 1,209 → 390 行、useState 3 |
+| **H1** | PhotoExplorer: 行き先の純関数 (`photoRoute.ts`、`PhotoSubject`) とテスト。人物とクラスタの id の組を `subject` 1 つに | ✅ 33ef7c6d |
+| **H2** | PhotoExplorer: `PhotoAssetTile`・`PhotoNavigationHeader`、殻の根と見出しを 1 つに | ✅ 0f1dd849 |
+| **H3** | PhotoExplorer: SSE を `usePhotoEventStream` と購読に (再接続するフックに載せる) | ✅ 0295f1e1・8e4eadb1 (殻の購読が自分の Provider の外で空振りしていたのを直した) |
+| **H4** | PhotoExplorer: ライトボックスを `usePhotoLightbox`・`PhotoLightbox` に、派生画像の作り直しを `usePreviewRegeneration` に | ✅ 8ef1aa84・90d97bf6 (一覧への反映の購読を足した) |
+| **H5** | PhotoExplorer: タブと行き先を `usePhotoRoute` に | ✅ 2b975c2f |
+| **H6** | PhotoExplorer: 人物の一覧 (`usePhotoPeople`) と `PersonDetailView`。名前の下書きの上書きと、変更直後のちらつきを直す | ✅ 38b9da30。件数・類似・カメラの読み込みもフックに。React Compiler がこのファイルに掛かるようになった |
+| **H7** | PhotoExplorer: `SimilarGroupsView` | ✅ a0c128ff |
+| **H8** | PhotoExplorer: `PhotoGalleryView` (時系列と検索)・カメラの一覧を絞り込みの側へ | ✅ 6d90a703 |
+| **H9** | PhotoExplorer: 選択の層 (ツールバーとアルバムの選択を 1 つに) | ✅ b8bdc997。PhotoExplorer.tsx 1,817 → 400 行、useState 25 → 2 |
+| **O1** | FullPreviewOverlay: `rotateBy` の `finally` を外して lint を掛け、出る 14 件を直す | ✅ 5b942351 (O6・O8・O9 と同じコミット)。`finally` を外すと Compiler が掛かり、lint のエラーは 0 になった |
+| **O2** | FullPreviewOverlay: 顔の操作を `usePreviewFaceActions` に | ✅ 141fe19f。人物の行き先は `photoSubjectPath` で作る |
+| **O3** | FullPreviewOverlay: 見出し・前後のボタン・回転のボタン・AI チャットの面を子に | ✅ 020815db (O4 と同じコミット)。見出しの 2 行目は大きさと MIME を別々の文字ノードのまま渡す (1 つの文字列にすると字の縁のにじみが変わった) |
+| **O4** | FullPreviewOverlay: `planPreviewBody()` と `PreviewBody` (テキスト・Gerber のタブ・再生できないメディア・画像の舞台)。届かない分岐と読まれない props を消す | ✅ 020815db。登録表の全部の画像・動画の拡張子から IIFE の画像と動画の分岐へは届かなかったので消した (AR-115)。FullPreviewOverlay.tsx 1,103 → 757 行 |
+| **O5** | FullPreviewOverlay: URL とメディアの出どころを純関数に、型を `previewTypes.ts` に | ✅ af1f288c |
+| **O6** | FullPreviewOverlay: 回転 (`usePhotoRotation`) と OCR (`usePreviewOcr`) | ✅ 5b942351 |
+| **O7** | FullPreviewOverlay: 読み込み (rich metadata・アーカイブ・ROM・写真の詳細・先頭の読み取り) を `key` を持つ状態に | ✅ 11d5a087。rich metadata・アーカイブ・ROM・写真の詳細を `useApiResource` に |
+| **O8** | FullPreviewOverlay: 編集と閉じる確認を `usePreviewEditing`・`useUnsavedCloseGuard` に。戻す effect (639–655) を無くす | ✅ 5b942351。編集は `usePreviewText`、閉じる確認は `useUnsavedCloseGuard`。FullPreviewOverlay.tsx 1,552 → 1,103 行 (O1・O6・O9 と合わせて) |
+| **O9** | FullPreviewOverlay: メディアのページとスワイプを `useInlineMediaPage`・`InlineMediaPage`・`useSwipeNavigation` に (前後に移ったあとの ref の疑いを確かめて直す) | ✅ 5b942351。前後に移ったあとで `i` がページを動かさなかったのを直した (古いカードが外れるとき、新しいカードの ref まで空にしていた)。Gerber のタブがファイルごとに戻らなかったのも直した |
 | **C1** | AIChat: 純関数 (ストリームの出来事の反映・添付の読み取り・生の詳細) とテスト | |
 | **C2** | AIChat: ジョブの登録を `useChatJobs` に (高解像度化の 3 つの写しを 1 つに) | |
 | **C3** | AIChat: `ChatModelMenu` (Escape を単一のディスパッチャで受ける)・`ChatHeader` | |

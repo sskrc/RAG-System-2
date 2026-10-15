@@ -694,7 +694,8 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                         <PreviewHeader
                             file={previewFile}
                             filename={actualFilename}
-                            meta={`${formatSize(metadata.size)} • ${metadata.mime}`}
+                            sizeLabel={formatSize(metadata.size)}
+                            mime={metadata.mime}
                             save={(isTextFile(actualFilename) || actualFilename.toLowerCase().endsWith('.drawio')) && !isShareMode && onSave
                                 ? { loading: Boolean(saveLoading), dirty: isDirty, onSave: handleSaveWrapper }
                                 : null}
