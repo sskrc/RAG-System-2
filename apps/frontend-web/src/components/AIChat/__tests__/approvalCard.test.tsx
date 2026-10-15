@@ -1,3 +1,6 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ToolTraceView from '../ToolTraceView';
@@ -21,27 +24,21 @@ const mcpCard = (argumentsText: string): ToolTraceItem => ({
     },
 });
 
-const render = (trace: ToolTraceItem, expanded: string[] = []) => renderToStaticMarkup(
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const view = (trace: ToolTraceItem) => (
     <ToolTraceView
         traces={[trace]}
-        messageIndex={0}
         isMobile={false}
         imageUpscaleJobs={[]}
         conversionRows={{ rowFor: () => ({ kind: 'unknown' }) }}
-        expandedTraceThinking={new Set()}
-        expandedDiffs={new Set(expanded)}
-        expandedCode={new Set()}
-        expandedSubagents={new Set()}
-        onToggleTraceThinking={noop}
-        onToggleDiff={noop}
-        onToggleCode={noop}
-        onToggleSubagent={noop}
         onExecuteOperation={async () => undefined}
         onRejectOperation={noop}
         onAllowKindAlways={noop}
         onOpenVideoAt={noop}
-    />,
+    />
 );
+const render = (trace: ToolTraceItem) => renderToStaticMarkup(view(trace));
 
 describe('MCP approval card', () => {
     // security-review-2026-10-06.md SR-26: the card is the only place the
@@ -61,9 +58,14 @@ describe('MCP approval card', () => {
         expect(collapsed).toContain('chat.operations.showArguments');
         expect(collapsed).toContain('line5');
         expect(collapsed).not.toContain('line20');
-        const opened = render(mcpCard(long), ['0:0:main:arguments']);
-        expect(opened).toContain('line20');
-        expect(opened).toContain('chat.operations.hideArguments');
+        const host = document.createElement('div');
+        const root = createRoot(host);
+        act(() => root.render(view(mcpCard(long))));
+        const toggle = [...host.querySelectorAll('button')].find((button) => button.textContent === 'chat.operations.showArguments');
+        act(() => toggle?.click());
+        expect(host.textContent).toContain('line20');
+        expect(host.textContent).toContain('chat.operations.hideArguments');
+        act(() => root.unmount());
     });
 });
 

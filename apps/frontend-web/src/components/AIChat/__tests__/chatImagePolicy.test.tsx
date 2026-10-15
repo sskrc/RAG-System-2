@@ -68,18 +68,9 @@ describe('the tool trace image grid', () => {
         const html = renderToStaticMarkup(
             <ToolTraceView
                 traces={[trace]}
-                messageIndex={0}
                 isMobile={false}
                 imageUpscaleJobs={[]}
                 conversionRows={{ rowFor: () => ({ kind: 'unknown' }) }}
-                expandedTraceThinking={new Set()}
-                expandedDiffs={new Set()}
-                expandedCode={new Set()}
-                expandedSubagents={new Set()}
-                onToggleTraceThinking={noop}
-                onToggleDiff={noop}
-                onToggleCode={noop}
-                onToggleSubagent={noop}
                 onExecuteOperation={async () => undefined}
                 onRejectOperation={noop}
                 onAllowKindAlways={noop}

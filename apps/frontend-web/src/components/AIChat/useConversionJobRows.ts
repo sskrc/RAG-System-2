@@ -12,7 +12,7 @@
  * longer has (it restarted, or the job expired) is shown as such.
  */
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useConversion } from '../../contexts/ConversionContext';
 import { pollFailureIsFinal, serverJobOutcome } from '../../contexts/jobOutcome';
 import { getJobStatus, getStatusString } from '../../services/ConversionService';
@@ -87,8 +87,11 @@ export const useConversionJobRows = () => {
         });
     }, [registerJob]);
 
-    const rowFor = (jobId: string): ConversionJobRow =>
-        conversionJobRow(jobs.find((job) => job.id === jobId) ?? finished[jobId]);
+    const rowFor = useCallback((jobId: string): ConversionJobRow => (
+        conversionJobRow(jobs.find((job) => job.id === jobId) ?? finished[jobId])
+    ), [finished, jobs]);
 
-    return { rowFor, lookUp };
+    // One object while the jobs stand still: the chat's message rows are
+    // memoized and take it as a prop.
+    return useMemo(() => ({ rowFor, lookUp }), [lookUp, rowFor]);
 };

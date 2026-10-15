@@ -760,7 +760,7 @@ body {
  */
 @media (hover: hover) {
   button:not(:where(
-    .btn, .chat-composer-icon, .chat-frame, .chat-mode-chip, .chat-model-chip, .chat-send-button,
+    .btn, .chat-composer-icon, .chat-frame, .chat-message-action, .chat-mode-chip, .chat-model-chip, .chat-send-button,
     .chat-session-actions, .chat-session-row, .chat-sessions-new,
     .chat-subagent-toggle, .file-context-menu-item, .file-context-menu-item-danger, .file-list-row,
     .full-preview-nav, .growi-md-code-copy, .is-inert, .job-monitor-btn-cancel,
@@ -4600,6 +4600,32 @@ input:checked+.slider:before {
   border: 1px solid var(--border-color);
   border-radius: var(--radius-4);
   padding: var(--space-5) var(--space-6);
+}
+
+/* Copy and edit under the user's message: a framed round icon that firms up
+   under the pointer. In the shared sheet because it has a hover (a module
+   class cannot join the exclusion list of the fallback tint). */
+.chat-message-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  padding: 0;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-pill);
+  background: var(--surface-color);
+  color: var(--text-muted);
+  cursor: pointer;
+  line-height: var(--leading-none);
+  transition: color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard);
+}
+
+.chat-message-action:hover {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
 }
 
 /* Composer (chat-agent-upgrade-2026-09-20.md): one rounded shell holding the

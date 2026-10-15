@@ -1,18 +1,16 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { api, apiClient, apiFetch, isAbortLike, isApiError } from '../../lib/api';
 import { useTranslation } from 'react-i18next';
-import { ArrowUp, Square, Bot, User, Loader2, Code2, ChevronDown, ChevronUp, Plus, Copy, Pencil, ShieldCheck, ShieldAlert } from 'lucide-react';
+import { ArrowUp, Square, Plus, ShieldCheck, ShieldAlert } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useIsCompact } from '../../hooks/useIsCompact';
-import OverlayScrollbar from '../common/OverlayScrollbar';
+import useEventCallback from '../../hooks/useEventCallback';
 import { useImageUpscale } from '../../contexts/ImageUpscaleContext';
 import { useConfig } from '../../contexts/ConfigContext';
-import GrowiMarkdownPreview from '../Markdown/GrowiMarkdownPreview';
-import { isChatImageSrc } from './chatImagePolicy';
 import FullPreviewOverlay from '../FileExplorer/FullPreviewOverlay';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import { isImeComposing } from '../../utils/ime';
-import { formatSize } from '../../utils/fileUtils';
+import { randomUUID } from '../../utils/randomId';
 import { discardLegacyChatHistory } from '../../utils/chatHistoryStorage';
 import { useUser } from '../UserContext';
 import { readChatPreference, writeChatPreference } from './chatPreferences';
@@ -70,17 +68,13 @@ import type { ChatSessionDetail } from './chatSessionsApi';
 import { useChatSessions } from './useChatSessions';
 import ContextGauge from './ContextGauge';
 import ComposerAttachments from './ComposerAttachments';
-import MessageAttachments from './MessageAttachments';
-import PresentedFiles from './PresentedFiles';
-import ToolTraceView, { ThinkingStream, TodoList } from './ToolTraceView';
+import ChatMessage from './ChatMessage';
+import ChatThreadView from './ChatThreadView';
 import {
     appendDraftToken,
-    attachmentsToShow,
     contextUsageFromPayload,
     mergePresentedFiles,
     mergeSources,
-    messageHasTimelineActivity,
-    messageHasTimelineThinking,
     presentedFilesFromUploaded,
     takeBackDraft,
     todoItemsFromPayload,
@@ -92,7 +86,6 @@ import {
     appendChildTrace,
     appendThinkingChunk,
     applyMetadata,
-    downloadStageLabel,
     markStopped,
     numberTurnRows,
     traceItemFromEvent,
@@ -226,14 +219,6 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         const trimmed = kind.trim();
         if (trimmed) autoApproveKindsRef.current.add(trimmed);
     };
-    const [expandedDetails, setExpandedDetails] = useState<Set<number>>(new Set());
-    const [expandedThinking, setExpandedThinking] = useState<Set<number>>(new Set());
-    const [expandedTraceThinking, setExpandedTraceThinking] = useState<Set<string>>(new Set());
-    const [expandedDiffs, setExpandedDiffs] = useState<Set<string>>(new Set());
-    /** `run_code` sources, collapsed until asked for. */
-    const [expandedCode, setExpandedCode] = useState<Set<string>>(new Set());
-    const [expandedSubagents, setExpandedSubagents] = useState<Set<string>>(new Set());
-    const scrollRef = useRef<HTMLDivElement>(null);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     // Any edit in the chat box puts the GPU queues on standby so the answer
     // starts immediately; the claim expires by itself after ~15s of silence.
@@ -258,7 +243,6 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
     // draws (PA-195).
     const [turns] = useState(createTurnController);
     const stoppedTextRef = useRef(t('chat.stopped'));
-    const stickToBottomRef = useRef(true);
 
     const focusComposer = useCallback(() => {
         const textarea = textareaRef.current;
@@ -278,26 +262,6 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
     useEffect(() => {
         stoppedTextRef.current = t('chat.stopped');
     }, [t]);
-
-    const isScrolledNearBottom = useCallback((element: HTMLDivElement) => {
-        return element.scrollHeight - element.scrollTop - element.clientHeight < 96;
-    }, []);
-
-    const handleMessagesScroll = useCallback(() => {
-        const element = scrollRef.current;
-        if (!element) return;
-        stickToBottomRef.current = isScrolledNearBottom(element);
-    }, [isScrolledNearBottom]);
-
-    useEffect(() => {
-        if (!stickToBottomRef.current) return;
-        const frame = window.requestAnimationFrame(() => {
-            const element = scrollRef.current;
-            if (!element) return;
-            element.scrollTop = element.scrollHeight;
-        });
-        return () => window.cancelAnimationFrame(frame);
-    }, [messages]);
 
     useEffect(() => {
         if (!autoFocus) return;
@@ -381,7 +345,6 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             return;
         }
         setLoading(true);
-        stickToBottomRef.current = true;
         updateLastAssistantMessage((message) => ({
             ...message,
             content: '',
@@ -1187,17 +1150,11 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         }
 
         clearAttachments();
-        stickToBottomRef.current = true;
         setMessages([]);
         setInput('');
         setLoading(false);
         setAttachmentNotice(null);
         filePreview.reset();
-        setExpandedDetails(new Set());
-        setExpandedThinking(new Set());
-        setExpandedTraceThinking(new Set());
-        setExpandedDiffs(new Set());
-        setExpandedSubagents(new Set());
         setDragActive(false);
         setContextUsage(null);
     };
@@ -1289,12 +1246,6 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             })());
         }
         setInput(message.content || '');
-        setExpandedDetails((prev) => new Set(Array.from(prev).filter((index) => index < messageIndex)));
-        setExpandedThinking((prev) => new Set(Array.from(prev).filter((index) => index < messageIndex)));
-        setExpandedTraceThinking((prev) => new Set(Array.from(prev).filter((key) => {
-            const [rawIndex] = key.split(':');
-            return Number(rawIndex) < messageIndex;
-        })));
         window.requestAnimationFrame(() => {
             const textarea = textareaRef.current;
             if (!textarea) return;
@@ -1388,6 +1339,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         const targetSelectedFileUuid = selectedFileUuid?.trim() || undefined;
         const userMsg: Message = {
             role: 'user',
+            rowKey: randomUUID(),
             content: currentInput,
             image: currentImage || undefined,
             attachments: displayAttachments,
@@ -1399,13 +1351,12 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             ? `${existingAssistantContent}${existingAssistantContent.endsWith('\n') ? '' : '\n'}`
             : '';
 
-        const initialAssistantMsg: Message = { role: 'assistant', content: '', sources: [], presentedFiles: [], toolTrace: [], isStreaming: true };
+        const initialAssistantMsg: Message = { role: 'assistant', rowKey: randomUUID(), content: '', sources: [], presentedFiles: [], toolTrace: [], isStreaming: true };
 
         if (clearComposer) {
             setInput('');
             clearAttachments();
         }
-        stickToBottomRef.current = true;
         if (suppressUserBubble) {
             setMessages((prev) => {
                 if (prev.length === 0) return prev;
@@ -1530,176 +1481,12 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         sessions.sessions.find((session) => session.id === sessions.activeId)?.title?.trim()
         || t('chat.sessions.untitled');
 
-    const toggleDetails = (index: number) => {
-        setExpandedDetails((prev) => {
-            const next = new Set(prev);
-            if (next.has(index)) {
-                next.delete(index);
-            } else {
-                next.add(index);
-            }
-            return next;
-        });
-    };
-
-    const toggleThinking = (index: number) => {
-        setExpandedThinking((prev) => {
-            const next = new Set(prev);
-            if (next.has(index)) {
-                next.delete(index);
-            } else {
-                next.add(index);
-            }
-            return next;
-        });
-    };
-
-    const toggleTraceThinking = (key: string) => {
-        setExpandedTraceThinking((prev) => {
-            const next = new Set(prev);
-            if (next.has(key)) {
-                next.delete(key);
-            } else {
-                next.add(key);
-            }
-            return next;
-        });
-    };
-
-    const toggleKeyIn = (setter: React.Dispatch<React.SetStateAction<Set<string>>>, key: string) => {
-        setter((prev) => {
-            const next = new Set(prev);
-            if (next.has(key)) {
-                next.delete(key);
-            } else {
-                next.add(key);
-            }
-            return next;
-        });
-    };
-
-    const buildMessageRawDetails = (message: Message): Record<string, unknown> => {
-        const raw = message.rawDetails as Record<string, any> | undefined;
-        const rawOutputs = raw?.raw_outputs && typeof raw.raw_outputs === 'object'
-            ? raw.raw_outputs as Record<string, any>
-            : null;
-        const transcript = Array.isArray(rawOutputs?.transcript) ? rawOutputs.transcript : [];
-        const transcriptToolCalls = transcript.flatMap((step: any) => step?.parsed?.tool_calls || []);
-        const transcriptToolResults = transcript.flatMap((step: any) => step?.tool_results || []);
-        const timelineThinking = (message.toolTrace || [])
-            .filter((trace) => trace.type === 'thinking')
-            .map((trace) => trace.content || '')
-            .join('');
-        const answer = rawOutputs?.answer && typeof rawOutputs.answer === 'object'
-            ? {
-                ...rawOutputs.answer,
-                content: rawOutputs.answer.content ?? message.content,
-            }
-            : {
-                mode: message.isStreaming ? 'streaming' : 'streamed_tokens',
-                content: rawOutputs?.final_answer ?? message.content,
-            };
-        const enrichedRawOutputs = rawOutputs
-            ? {
-                ...rawOutputs,
-                answer,
-            }
-            : null;
-        return {
-            llm_raw_outputs: {
-                planner: rawOutputs?.planner?.raw_output ?? null,
-                steps: transcript.map((step: any) => ({
-                    step: step?.step,
-                    response: step?.llm_raw_response,
-                })),
-                answer: answer.content,
-            },
-            tool_calls: rawOutputs?.tool_calls ?? transcriptToolCalls,
-            tool_results: rawOutputs?.tool_results ?? transcriptToolResults,
-            raw_outputs: enrichedRawOutputs,
-            tool_plan: raw?.tool_plan ?? null,
-            query_profile: raw?.query_profile ?? null,
-            tool_trace: message.toolTrace || raw?.tool_trace || [],
-            thinking: message.thinking || timelineThinking || raw?.thinking || rawOutputs?.thinking || '',
-            context: message.context || raw?.context || '',
-            sources: message.sources || raw?.sources || [],
-            presented_files: message.presentedFiles || raw?.presented_files || [],
-            final_streamed_text: message.content,
-        };
-    };
-
-    const renderMessageDetails = (message: Message, index: number) => {
-        if (message.role !== 'assistant') return null;
-        const expanded = expandedDetails.has(index);
-        return (
-            <div className={styles.messageDetails}>
-                <button
-                    type="button"
-                    onClick={() => toggleDetails(index)}
-                    aria-expanded={expanded}
-                    className={styles.detailsToggle}
-                >
-                    <Code2 size={14} />
-                    <span>{expanded ? t('chat.details.hide') : t('chat.details.show')}</span>
-                    {expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                </button>
-                {expanded && (
-                    <pre
-                        className={styles.detailsJson}
-                    >
-                        {JSON.stringify(buildMessageRawDetails(message), null, 2)}
-                    </pre>
-                )}
-            </div>
-        );
-    };
-
-    const renderUserMessageActions = (message: Message, index: number) => {
-        if (message.role !== 'user') return null;
-
-        return (
-            <div className={styles.userMessageActions}>
-                <button
-                    type="button"
-                    onClick={() => void handleCopyMessage(message)}
-                    aria-label={t('chat.copyMessage')}
-                    title={t('chat.copyMessage')}
-                    className={styles.userMessageActionButton}
-                    onMouseOver={(event) => {
-                        event.currentTarget.style.color = 'var(--text-primary)';
-                        event.currentTarget.style.borderColor = 'var(--border-strong)';
-                        event.currentTarget.style.background = 'var(--surface-hover)';
-                    }}
-                    onMouseOut={(event) => {
-                        event.currentTarget.style.color = 'var(--text-muted)';
-                        event.currentTarget.style.borderColor = 'var(--border-color)';
-                        event.currentTarget.style.background = 'var(--surface-color)';
-                    }}
-                >
-                    <Copy size={14} />
-                </button>
-                <button
-                    type="button"
-                    onClick={() => handleEditMessage(index, message)}
-                    aria-label={t('chat.editMessage')}
-                    title={t('chat.editMessage')}
-                    className={styles.userMessageActionButton}
-                    onMouseOver={(event) => {
-                        event.currentTarget.style.color = 'var(--text-primary)';
-                        event.currentTarget.style.borderColor = 'var(--border-strong)';
-                        event.currentTarget.style.background = 'var(--surface-hover)';
-                    }}
-                    onMouseOut={(event) => {
-                        event.currentTarget.style.color = 'var(--text-muted)';
-                        event.currentTarget.style.borderColor = 'var(--border-color)';
-                        event.currentTarget.style.background = 'var(--surface-color)';
-                    }}
-                >
-                    <Pencil size={14} />
-                </button>
-            </div>
-        );
-    };
+    // Stable for the rows: a row is drawn again only when its own message changes.
+    const executeOperation = useEventCallback(executePendingOperation);
+    const rejectOperation = useEventCallback(rejectPendingOperation);
+    const allowKind = useEventCallback(allowKindAlways);
+    const copyMessage = useEventCallback((message: Message) => void handleCopyMessage(message));
+    const editMessage = useEventCallback(handleEditMessage);
 
     return (
         <div
@@ -1752,103 +1539,26 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                         {t('chat.attachments.dropHint')}
                     </div>
                 )}
-                {messages.length === 0 && (
-                    // Decorative only: it spans the whole panel (composer
-                    // included), so it must not take the pointer.
-                    <div className={styles.emptyState}>
-                        <Bot size={48} strokeWidth={1} />
-                        <p className={styles.emptyText}>{t('chat.empty')}</p>
-                    </div>
-                )}
-
-                <div className={`chat-thread ui-oscroll ${styles.messageList}`}
-                    ref={scrollRef}
-                    onScroll={handleMessagesScroll}
-                >
+                <ChatThreadView messages={messages}>
                     {messages.map((msg, i) => (
-                        <motion.div
-                            key={i}
-                            className={`chat-message ${styles.messageRow} ${(msg.role === 'assistant') ? styles.messageRowAssistant : styles.messageRowUser}`}
-                            initial={{ opacity: 0, y: 10 }}
-                            animate={{ opacity: 1, y: 0 }}
-                        >
-                            <div className={`chat-avatar ${styles.messageAvatar} ${(msg.role === 'assistant') ? styles.messageAvatarAssistant : styles.messageAvatarUser}`}>
-                                {msg.role === 'assistant' ? (
-                                    msg.isStreaming ? (
-                                        <Loader2 size={16} className="animate-spin" />
-                                    ) : (
-                                        <Bot size={16} />
-                                    )
-                                ) : (
-                                    <User size={isMobile ? 14 : 16} />
-                                )}
-                            </div>
-                            <div className={`chat-bubble-wrap ${styles.bubbleColumn} ${(msg.role === 'user') ? styles.bubbleColumnUser : styles.bubbleColumnAssistant}`}
-                            >
-                                <div
-                                    className={`markdown-content chat-bubble ${styles.messageBubble} ${(msg.role === 'assistant') ? styles.messageBubbleAssistant : styles.messageBubbleUser}`}
-                                >
-                                    {attachmentsToShow(msg) && <MessageAttachments items={attachmentsToShow(msg)!} />}
-                                    {!msg.attachments && msg.image && (
-                                        <div className={styles.legacyImageFrame}>
-                                            <img src={msg.image} alt={t('chat.attachments.userUploadAlt')} className={styles.legacyImage} />
-                                        </div>
-                                    )}
-                                    {msg.role === 'assistant' && !messageHasTimelineThinking(msg) && (
-                                        <ThinkingStream message={msg} index={i} expanded={expandedThinking.has(i)} onToggle={toggleThinking} />
-                                    )}
-                                    {msg.role === 'assistant' && <TodoList message={msg} />}
-                                    {msg.role === 'assistant' && msg.toolTrace && msg.toolTrace.length > 0 && (
-                                        <ToolTraceView
-                                            traces={msg.toolTrace}
-                                            messageIndex={i}
-                                            isMobile={isMobile}
-                                            imageUpscaleJobs={imageUpscaleJobs}
-                                            conversionRows={conversionRows}
-                                            expandedTraceThinking={expandedTraceThinking}
-                                            expandedDiffs={expandedDiffs}
-                                            expandedCode={expandedCode}
-                                            expandedSubagents={expandedSubagents}
-                                            onToggleTraceThinking={toggleTraceThinking}
-                                            onToggleDiff={(key) => toggleKeyIn(setExpandedDiffs, key)}
-                                            onToggleCode={(key) => toggleKeyIn(setExpandedCode, key)}
-                                            onToggleSubagent={(key) => toggleKeyIn(setExpandedSubagents, key)}
-                                            onExecuteOperation={executePendingOperation}
-                                            onRejectOperation={rejectPendingOperation}
-                                            onAllowKindAlways={allowKindAlways}
-                                            onOpenVideoAt={filePreview.openVideoAt}
-                                        />
-                                    )}
-                                    <GrowiMarkdownPreview content={msg.content} normalizeMathDelimiters zoomableMedia allowImageSrc={isChatImageSrc} />
-                                    {msg.role === 'assistant' && (
-                                        <PresentedFiles
-                                            items={msg.presentedFiles || []}
-                                            onOpenPreview={filePreview.open}
-                                            onOpenInExplorer={filePreview.openInExplorer}
-                                        />
-                                    )}
-                                    {msg.role === 'assistant' && msg.isStreaming && !messageHasTimelineActivity(msg) && (
-                                        <div className={styles.streamingStatus}>
-                                            {msg.statusStage === 'transcribing'
-                                                ? `${t('chat.stageTranscribing')}${msg.statusDetail ? ` — ${msg.statusDetail}` : ''}`
-                                                : msg.statusStage === 'queue_wait'
-                                                ? t('chat.stageQueueWait')
-                                                : msg.statusStage === 'model_downloading'
-                                                    ? downloadStageLabel(msg.statusProgress, t('chat.stageModelDownloading'), formatSize)
-                                                    : msg.statusStage === 'model_loading'
-                                                        ? t('chat.stageModelLoading')
-                                                        : t('chat.thinking')}
-                                        </div>
-                                    )}
-                                </div>
-
-                                {renderUserMessageActions(msg, i)}
-                                {renderMessageDetails(msg, i)}
-                            </div>
-                        </motion.div>
+                        <ChatMessage
+                            key={msg.rowKey ?? i}
+                            message={msg}
+                            index={i}
+                            isMobile={isMobile}
+                            imageUpscaleJobs={imageUpscaleJobs}
+                            conversionRows={conversionRows}
+                            onExecuteOperation={executeOperation}
+                            onRejectOperation={rejectOperation}
+                            onAllowKindAlways={allowKind}
+                            onOpenVideoAt={filePreview.openVideoAt}
+                            onOpenPreview={filePreview.open}
+                            onOpenInExplorer={filePreview.openInExplorer}
+                            onCopy={copyMessage}
+                            onEdit={editMessage}
+                        />
                     ))}
-                </div>
-                <OverlayScrollbar targetRef={scrollRef} />
+                </ChatThreadView>
 
                 <div className={`chat-composer ${styles.composer}`}>
                     <AnimatePresence>

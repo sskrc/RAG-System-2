@@ -81,11 +81,11 @@
 | **O7** | FullPreviewOverlay: 読み込み (rich metadata・アーカイブ・ROM・写真の詳細・先頭の読み取り) を `key` を持つ状態に | ✅ 11d5a087。rich metadata・アーカイブ・ROM・写真の詳細を `useApiResource` に |
 | **O8** | FullPreviewOverlay: 編集と閉じる確認を `usePreviewEditing`・`useUnsavedCloseGuard` に。戻す effect (639–655) を無くす | ✅ 5b942351。編集は `usePreviewText`、閉じる確認は `useUnsavedCloseGuard`。FullPreviewOverlay.tsx 1,552 → 1,103 行 (O1・O6・O9 と合わせて) |
 | **O9** | FullPreviewOverlay: メディアのページとスワイプを `useInlineMediaPage`・`InlineMediaPage`・`useSwipeNavigation` に (前後に移ったあとの ref の疑いを確かめて直す) | ✅ 5b942351。前後に移ったあとで `i` がページを動かさなかったのを直した (古いカードが外れるとき、新しいカードの ref まで空にしていた)。Gerber のタブがファイルごとに戻らなかったのも直した |
-| **C1** | AIChat: 純関数 (ストリームの出来事の反映・添付の読み取り・生の詳細) とテスト | |
-| **C2** | AIChat: ジョブの登録を `useChatJobs` に (高解像度化の 3 つの写しを 1 つに) | |
-| **C3** | AIChat: `ChatModelMenu` (Escape を単一のディスパッチャで受ける)・`ChatHeader` | |
-| **C4** | AIChat: ファイルのプレビューを `useChatFilePreview` に | |
-| **C5** | AIChat: `ChatMessage` (メモ化、開閉は行が持つ、ホバーは CSS)・`ChatThreadView` (スクロールを持つ) | |
+| **C1** | AIChat: 純関数 (ストリームの出来事の反映・添付の読み取り・生の詳細) とテスト | ✅ 51a58907。ストリームの出来事は `chatStreamEvents.ts` の純関数 (テスト 14 件)。生の詳細は C5 で `chatMessages.ts` に移した (テスト 2 件) |
+| **C2** | AIChat: ジョブの登録を `useChatJobs` に (高解像度化の 3 つの写しを 1 つに) | ✅ adc368d8。高解像度化のジョブの 3 つの写しを `pendingImageUpscaleJob` 1 つに |
+| **C3** | AIChat: `ChatModelMenu` (Escape を単一のディスパッチャで受ける)・`ChatHeader` | ✅ bb33ff8b。全画面のプレビューの Ctrl+L の面で、メニューの Escape がプレビューごと閉じていたのを直した (着手前の版で再現) |
+| **C4** | AIChat: ファイルのプレビューを `useChatFilePreview` に | ✅ ba4a0658 |
+| **C5** | AIChat: `ChatMessage` (メモ化、開閉は行が持つ、ホバーは CSS)・`ChatThreadView` (スクロールを持つ) | ✅ 開閉は行が持つ (`ToolTraceView`・`ThinkingStream`・`ChatMessage` の局所の状態)。行の `key` はメッセージの `rowKey` (保存済みはサーバーの id、送ったものは新しい id)。位置の番号で持っていた 6 つの Set は、会話を切り替えても `run_code` のコードが開いたまま残り、編集のあとも差分・コード・サブエージェントが次の答えで開いていた (着手前の版で再現)。コピーと編集のボタンのホバーはインラインの onMouseOver/out から全体の `.chat-message-action` へ。AIChat.tsx 2,605 → 1,672 行 (C1〜C5) |
 | **C6** | AIChat: 通知 (`useTimedNotice`) とモデル・権限 (`useChatAgentSettings`) | |
 | **C7** | AIChat: 入力欄を `useChatComposer`・`ChatComposer` に | |
 | **C8** | AIChat: 会話とターンを `useChatThread` に、承認を `useOperationApprovals` に | |

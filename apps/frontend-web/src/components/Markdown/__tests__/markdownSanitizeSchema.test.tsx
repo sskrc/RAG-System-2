@@ -109,7 +109,7 @@ describe('who draws Markdown', () => {
 
     it('is what the chat, the trace, the report and the file previews call', () => {
         for (const path of [
-            'components/AIChat/AIChat.tsx',
+            'components/AIChat/ChatMessage.tsx',
             'components/AIChat/ToolTraceView.tsx',
             'components/FileExplorer/Viewers/Code/TextEditor.tsx',
             'components/FileExplorer/Viewers/Code/IpynbPreview.tsx',

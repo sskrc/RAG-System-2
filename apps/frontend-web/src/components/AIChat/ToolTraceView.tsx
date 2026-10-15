@@ -2,12 +2,14 @@
  * The timeline of one assistant message: the thinking line, the model's
  * checklist and the tool trace, with the card each tool event draws.
  *
- * Split out of `AIChat.tsx` (4,092 lines) as rendering only. Which panels
- * are open, the job lists and the approval actions stay in `ChatInterface`
- * and come in as props; nothing here keeps state of its own.
+ * Split out of `AIChat.tsx` (4,092 lines). Which panels are open is kept
+ * here, per message: the row is keyed by its message, so a panel opened in
+ * one conversation (or before an edit) does not open another message's panel
+ * at the same position. The job lists and the approval actions come in as
+ * props.
  */
 
-import React from 'react';
+import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Bot, Check, ChevronDown, ChevronUp, Circle, CircleCheck, CircleDot, CircleX, Code2, ExternalLink, Image as ImageIcon, ListChecks, Loader2, ShieldCheck, X } from 'lucide-react';
 import { api } from '../../lib/api';
@@ -33,16 +35,21 @@ const latestThinkingLine = (text = '') => {
     return lines[lines.length - 1] || '';
 };
 
-interface ThinkingStreamProps {
-    message: Message;
-    index: number;
-    expanded: boolean;
-    onToggle: (index: number) => void;
-}
+/** Which of a message's panels are open, by key; the toggle opens a closed one and closes an open one. */
+const useOpenPanels = () => {
+    const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
+    const toggle = (key: string) => setOpen((prev) => {
+        const next = new Set(prev);
+        if (!next.delete(key)) next.add(key);
+        return next;
+    });
+    return { isOpen: (key: string) => open.has(key), toggle };
+};
 
 /** The message's thinking, one line until opened. Drawn when the trace has no thinking of its own. */
-export const ThinkingStream: React.FC<ThinkingStreamProps> = ({ message, index, expanded, onToggle }) => {
+export const ThinkingStream: React.FC<{ message: Message }> = ({ message }) => {
     const { t } = useTranslation();
+    const [expanded, setExpanded] = useState(false);
     const text = message.thinking || '';
     if (!text.trim()) return null;
     const displayText = expanded ? text.trimEnd() : latestThinkingLine(text);
@@ -52,11 +59,11 @@ export const ThinkingStream: React.FC<ThinkingStreamProps> = ({ message, index, 
             tabIndex={0}
             aria-expanded={expanded}
             aria-label={t('chat.thinking')}
-            onClick={() => onToggle(index)}
+            onClick={() => setExpanded((value) => !value)}
             onKeyDown={(event) => {
                 if (event.key === 'Enter' || event.key === ' ') {
                     event.preventDefault();
-                    onToggle(index);
+                    setExpanded((value) => !value);
                 }
             }}
         >
@@ -95,20 +102,9 @@ export const TodoList: React.FC<{ message: Message }> = ({ message }) => {
 
 interface ToolTraceViewProps {
     traces: ToolTraceItem[];
-    /** Part of every panel's key, so each message keeps its own panels open. */
-    messageIndex: number;
     isMobile: boolean;
     imageUpscaleJobs: ImageUpscaleJob[];
     conversionRows: { rowFor: (jobId: string) => ConversionJobRow };
-    expandedTraceThinking: ReadonlySet<string>;
-    expandedDiffs: ReadonlySet<string>;
-    /** `run_code` sources, collapsed until asked for. */
-    expandedCode: ReadonlySet<string>;
-    expandedSubagents: ReadonlySet<string>;
-    onToggleTraceThinking: (key: string) => void;
-    onToggleDiff: (key: string) => void;
-    onToggleCode: (key: string) => void;
-    onToggleSubagent: (key: string) => void;
     onExecuteOperation: (operation: PendingOperation) => Promise<void>;
     onRejectOperation: (operation: PendingOperation) => void;
     /** "Always allow": the operation kind runs without a click for the rest of the page session. */
@@ -118,24 +114,18 @@ interface ToolTraceViewProps {
 
 const ToolTraceView: React.FC<ToolTraceViewProps> = ({
     traces,
-    messageIndex,
     isMobile,
     imageUpscaleJobs,
     conversionRows,
-    expandedTraceThinking,
-    expandedDiffs,
-    expandedCode,
-    expandedSubagents,
-    onToggleTraceThinking,
-    onToggleDiff,
-    onToggleCode,
-    onToggleSubagent,
     onExecuteOperation,
     onRejectOperation,
     onAllowKindAlways,
     onOpenVideoAt,
 }) => {
     const { t } = useTranslation();
+    // Thinking, diffs and arguments, `run_code` sources (collapsed until
+    // asked for) and sub-agents.
+    const panels = useOpenPanels();
     if (!traces || traces.length === 0) return null;
     const settledCallIds = new Set(
         traces
@@ -146,8 +136,8 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
     const renderTraceThinking = (trace: ToolTraceItem, traceIndex: number) => {
         const text = trace.content || '';
         if (!text.trim()) return null;
-        const key = `${messageIndex}:${traceIndex}`;
-        const expanded = expandedTraceThinking.has(key);
+        const key = `${traceIndex}:thinking`;
+        const expanded = panels.isOpen(key);
         const displayText = expanded ? text.trimEnd() : latestThinkingLine(text);
         return (
             <div className={`chat-panel ${styles.traceThinking} ${expanded ? styles.traceThinkingExpanded : styles.traceThinkingCollapsed}`}
@@ -156,11 +146,11 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                 tabIndex={0}
                 aria-expanded={expanded}
                 aria-label={t('chat.thinking')}
-                onClick={() => onToggleTraceThinking(key)}
+                onClick={() => panels.toggle(key)}
                 onKeyDown={(event) => {
                     if (event.key === 'Enter' || event.key === ' ') {
                         event.preventDefault();
-                        onToggleTraceThinking(key);
+                        panels.toggle(key);
                     }
                 }}
             >
@@ -301,7 +291,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
     // (chat-agent-upgrade-2026-09-20.md). Collapsed past a few lines.
     const renderDiff = (diff: string, key: string, added?: number, removed?: number) => {
         const lines = diff.split('\n');
-        const expanded = expandedDiffs.has(key);
+        const expanded = panels.isOpen(key);
         const limit = 8;
         const shown = expanded ? lines : lines.slice(0, limit);
         const lineClass = (line: string) => (
@@ -321,7 +311,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                         <button
                             type="button"
                             className="ui-quiet-action"
-                            onClick={() => onToggleDiff(key)}
+                            onClick={() => panels.toggle(key)}
                             aria-expanded={expanded}
                         >
                             {expanded ? t('chat.operations.hideDiff') : t('chat.operations.showDiff', { count: lines.length })}
@@ -346,7 +336,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
     // characters; the whole text is a click away, in a box that wraps.
     const renderArguments = (text: string, key: string) => {
         const lines = text.split('\n');
-        const expanded = expandedDiffs.has(key);
+        const expanded = panels.isOpen(key);
         const collapsed = collapsedArguments(text);
         return (
             <div className={styles.argumentsBlock}>
@@ -356,7 +346,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                         <button
                             type="button"
                             className="ui-quiet-action"
-                            onClick={() => onToggleDiff(key)}
+                            onClick={() => panels.toggle(key)}
                             aria-expanded={expanded}
                         >
                             {expanded ? t('chat.operations.hideArguments') : t('chat.operations.showArguments', { count: lines.length })}
@@ -387,8 +377,8 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
             : trace.auto_approved === 'always'
                 ? t('chat.operations.autoAlways')
                 : '';
-        const diffKey = `${messageIndex}:${traceIndex}:${trace.agent_id || 'main'}:diff`;
-        const argumentsKey = `${messageIndex}:${traceIndex}:${trace.agent_id || 'main'}:arguments`;
+        const diffKey = `${traceIndex}:${trace.agent_id || 'main'}:diff`;
+        const argumentsKey = `${traceIndex}:${trace.agent_id || 'main'}:arguments`;
 
         return (
             <div
@@ -488,8 +478,8 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
         if (trace.tool !== 'run_code') return null;
         const figures = trace.figures ?? [];
         if (!trace.code && !trace.content && figures.length === 0) return null;
-        const key = `${messageIndex}:${traceIndex}:${trace.agent_id || 'main'}:code`;
-        const expanded = expandedCode.has(key);
+        const key = `${traceIndex}:${trace.agent_id || 'main'}:code`;
+        const expanded = panels.isOpen(key);
         return (
             <div className={styles.runCode}>
                 {trace.code && (
@@ -500,7 +490,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                             <button
                                 type="button"
                                 className="ui-quiet-action"
-                                onClick={() => onToggleCode(key)}
+                                onClick={() => panels.toggle(key)}
                                 aria-expanded={expanded}
                             >
                                 {expanded ? t('chat.runCode.hideSource') : t('chat.runCode.showSource')}
@@ -657,8 +647,8 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
     // tool events and report folded underneath.
     const renderSubagent = (trace: ToolTraceItem, traceIndex: number) => {
         const info = trace.subagent;
-        const key = `${messageIndex}:${traceIndex}:${trace.agent_id || 'agent'}`;
-        const expanded = expandedSubagents.has(key);
+        const key = `${traceIndex}:${trace.agent_id || 'agent'}:subagent`;
+        const expanded = panels.isOpen(key);
         const status = info?.status || 'running';
         const statusLabel = status === 'running'
             ? t('chat.subagent.running')
@@ -671,7 +661,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                 <button
                     type="button"
                     className="chat-subagent-toggle"
-                    onClick={() => onToggleSubagent(key)}
+                    onClick={() => panels.toggle(key)}
                     aria-expanded={expanded}
                 >
                     {status === 'running' ? <Loader2 size={13} className="animate-spin" /> : <Bot size={13} />}

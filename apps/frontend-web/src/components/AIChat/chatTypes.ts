@@ -107,7 +107,14 @@ export interface Message {
      * acknowledged yet has neither.
      */
     seq?: number;
-    messageId?: string;
+    /**
+     * The row this message is drawn in: the server's id for a stored message,
+     * a new one for a message sent here. It stays while the message streams
+     * and is numbered, so the row and the panels open in it belong to this
+     * message rather than to its position (an edit, or another conversation,
+     * puts a different message there).
+     */
+    rowKey?: string;
 }
 
 /**
