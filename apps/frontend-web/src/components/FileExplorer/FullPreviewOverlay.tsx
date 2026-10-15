@@ -33,7 +33,7 @@ const ArchiveViewer = React.lazy(() => import('./Viewers/ArchiveViewer').then((m
 const MediaInfoPanel = React.lazy(() => import('./Viewers/Common/MediaInfoPanel'));
 
 import {
-    formatSize, isTextFile, isImageFile, isBrowserViewableImage, isAudioFile,
+    formatSize, isTextFile, isImageFile, isAudioFile,
     isRomFile, isPotentiallyRom,
     isVideoFile, isArchiveFile, is3DFile, isBinaryFile, isSpecializedImageFile,
     getRomSystem, isLikelyBinary, isEpsFile,
@@ -44,37 +44,10 @@ import { api, apiFetch } from '../../lib/api';
 import { below } from '../../theme/breakpoints';
 import { useModalLayer } from '../../hooks/useModalLayer';
 import { usePreviewFaceActions } from './Preview/usePreviewFaceActions';
+import { previewEndpoint, type PreviewEndpointKind } from './Preview/previewEndpoint';
+import { previewMediaSources } from './Preview/previewMediaSources';
+import type { PreviewRichMetadata, TextEditorChangeMeta } from './Preview/previewTypes';
 import styles from './FullPreviewOverlay.module.css';
-
-interface PreviewRichStream {
-    codec_type?: string;
-    width?: unknown;
-    height?: unknown;
-    avg_frame_rate?: unknown;
-    r_frame_rate?: unknown;
-    codec_long_name?: unknown;
-    codec_name?: unknown;
-    pix_fmt?: unknown;
-    tags?: Record<string, unknown>;
-    [key: string]: unknown;
-}
-
-interface PreviewRichMetadata {
-    archive_type?: string | null;
-    mime?: string | null;
-    mime_type?: string | null;
-    size?: number | null;
-    format?: {
-        tags?: Record<string, unknown>;
-        duration?: unknown;
-        size?: unknown;
-        format_name?: unknown;
-        [key: string]: unknown;
-    };
-    tags?: Record<string, unknown>;
-    streams?: PreviewRichStream[];
-    [key: string]: unknown;
-}
 
 type PhotoDetailLoadStatus = 'idle' | 'loading' | 'ready' | 'error';
 
@@ -136,12 +109,6 @@ interface FullPreviewOverlayProps {
      *  動画プレイヤーにだけ届き、資産を送ったら呼び出し側が null に戻す。 */
     videoStartMs?: number | null;
 }
-
-type TextEditorChangeMeta = {
-    source?: 'local' | 'remote' | 'initial' | 'reset';
-    isDirty?: boolean;
-    savedContent?: string;
-};
 
 const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const { t } = useTranslation();
@@ -258,38 +225,11 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const isPhysicalStorage = file?.storage_mode === 'FileSystem' || (!file && actualFileUuid && /^\d+$/.test(actualFileUuid));
     const canDownloadContent = actualFileUuid !== 'root';
 
-    const resolveUrl = useCallback((type: 'content' | 'thumbnail' | 'metadata' | 'ocr' | 'archive' | 'rom-detect' = 'content') => {
-        if (type === 'thumbnail' && isPhysicalStorage) {
-            return ''; // Do not request thumbnails for physical storage
-        }
-        if (shareToken) {
-            const sub = type === 'rom-detect'
-                ? 'rom/detect'
-                : (type === 'archive'
-                    ? 'archive/contents'
-                    : (type === 'metadata'
-                        ? 'metadata/rich'
-                        : (type === 'ocr'
-                            ? 'metadata/ocr'
-                            : type)));
-            let url = api.public(`shares/${shareToken}/${sub}`);
-            const uuid = actualFileUuid?.trim();
-            if (uuid) {
-                url += `?uuid=${encodeURIComponent(uuid)}`;
-            }
-            return url;
-        }
-        const sub = type === 'rom-detect'
-            ? 'rom/detect'
-            : (type === 'archive'
-                ? 'archive/contents'
-                : (type === 'metadata'
-                    ? 'metadata/rich'
-                    : (type === 'ocr'
-                        ? 'metadata/ocr'
-                        : (type === 'content' ? '' : type))));
-        return api.fs(`files/${actualFileUuid}${sub ? '/' + sub : ''}`);
-    }, [actualFileUuid, isPhysicalStorage, shareToken]);
+    const resolveUrl = useCallback((kind: PreviewEndpointKind = 'content') => previewEndpoint(kind, {
+        fileUuid: actualFileUuid,
+        shareToken,
+        physicalStorage: Boolean(isPhysicalStorage),
+    }), [actualFileUuid, isPhysicalStorage, shareToken]);
 
     // A `.ts`: read its first packets once per file (PA-319).
     useEffect(() => {
@@ -774,39 +714,29 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     useEffect(() => {
         finalPhotoDetailRef.current = finalPhotoDetail;
     }, [finalPhotoDetail]);
-    const filePreviewUrls = file as (Inode & { preview_url?: string | null; thumbnail_url?: string | null }) | undefined;
-    const photoPreviewUrl = finalPhotoDetail?.asset?.preview_url || filePreviewUrls?.preview_url || null;
-    const photoPreviewPosterUrl = finalPhotoDetail?.asset?.thumbnail_url || filePreviewUrls?.thumbnail_url || null;
-    const photoHighQualityUrl = finalPhotoDetail?.asset?.high_quality_url || null;
-    const photoPreviewDerivativeStatus = (finalPhotoDetail?.asset?.derivative_status || '').toLowerCase();
-    const hasPreviewSource = photoDerivativeGenerationEnabled
-        && photoPreviewDerivativeStatus === 'ready'
-        && Boolean(photoPreviewUrl);
+    const {
+        previewUrl: photoPreviewUrl,
+        posterUrl: photoPreviewPosterUrl,
+        canLoadHeicHighQuality,
+        previewSourceVisible,
+        showPreviewSourceMenu,
+        readyPreviewUrl,
+        imageHighResolutionUrl,
+    } = previewMediaSources({
+        filename: actualFilename,
+        photoAsset: finalPhotoDetail?.asset,
+        fileUrls: file as (Inode & { preview_url?: string | null; thumbnail_url?: string | null }) | undefined,
+        derivativeGenerationEnabled: photoDerivativeGenerationEnabled,
+        heicHighQualityEnabled: photoHeicHighQualityEnabled,
+        showsAsVideo,
+        originalRequested: showOriginalPreview,
+        contentUrl: resolveUrl('content'),
+        thumbnailUrl: resolveUrl('thumbnail'),
+    });
+    const previewSourceUrl = readyPreviewUrl || undefined;
     const shouldDeferOriginalImageLoad = photoDetail === undefined
         && Boolean(lookupPhotoFileUuid && hasInlineMediaPage)
         && (photoDetailLoadKeyRef.current !== lookupPhotoFileUuid || localPhotoDetailStatus === 'loading');
-    const isHeicImage = /\.(heic|heif)$/i.test(actualFilename);
-    const canLoadHeicHighQuality = isHeicImage
-        && photoHeicHighQualityEnabled
-        && Boolean(photoHighQualityUrl);
-    const canLoadOriginalPreview = showsAsVideo
-        || isBrowserViewableImage(actualFilename)
-        || canLoadHeicHighQuality;
-    const previewSourceVisible = hasPreviewSource && !showOriginalPreview;
-    const showPreviewSourceMenu = previewSourceVisible && canLoadOriginalPreview;
-    // Only ever point at a derivative the pipeline has finished. Requesting one
-    // early used to be what generated it, so every stalled retry started
-    // another full transcode of the same file
-    // (media-job-queue-2026-09-16.md); the server now answers 404
-    // until it is ready and the photo event tells us when that is.
-    const readyPreviewUrl = hasPreviewSource ? photoPreviewUrl : null;
-    const previewSourceUrl = readyPreviewUrl || undefined;
-    const imageFallbackUrl = (((!isBrowserViewableImage(actualFilename) && !isEpsFile(actualFilename)) || isEpsFile(actualFilename))
-        ? resolveUrl('thumbnail')
-        : resolveUrl('content'));
-    const imageHighResolutionUrl = canLoadHeicHighQuality
-        ? photoHighQualityUrl
-        : imageFallbackUrl;
     // Once the user rotates, freeze the preview URL the viewer is showing for the
     // rest of this file's session. Rotation regenerates the server derivative, and
     // SSE/asset updates deliver a new versioned preview_url; loading those
