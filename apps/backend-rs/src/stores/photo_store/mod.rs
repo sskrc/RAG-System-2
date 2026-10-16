@@ -89,7 +89,7 @@ pub struct PhotoGeocodeMetadata {
 /// otherwise than a broken database.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PhotoStoreError {
-    /// A person of that name already exists for the same creator (0009). The
+    /// A person of that name already exists for the same creator (SD-26). The
     /// message holds nothing of the store's: the SQL error it replaces named
     /// the column of every person's names (SD-26).
     PersonNameTaken,
@@ -132,7 +132,7 @@ pub struct PhotoAssetUpsert {
 }
 
 impl PhotoAssetUpsert {
-    /// With the owner of the file the row is for (0008).
+    /// With the owner of the file the row is for (SD-25).
     pub fn with_owner(mut self, owner_uid: u32) -> Self {
         self.owner_uid = Some(owner_uid);
         self
@@ -631,7 +631,7 @@ impl PhotoStore {
 
 /// The `derivative_status` values the schema accepts
 /// (`CHECK (derivative_status IN ('pending', 'ready', 'error'))` in
-/// `0001_init.sql`). `PENDING` covers everything from "just ingested" to
+/// `schema/metadata.sql`). `PENDING` covers everything from "just ingested" to
 /// "queued for (re)generation"; there is no separate "generating" — a
 /// preview takes seconds, and the row would lie for the length of a restart
 /// anyway. An original that cannot be found is `ERROR` with a message, not a
@@ -2398,8 +2398,7 @@ mod tests {
 
     /// SC-20: a face goes into its photo's owner's clusters only. The same
     /// face on 1000's and 2000's photos makes two clusters, and 1000's next
-    /// photo of it joins 1000's. Clusters from before the owner was kept
-    /// take the owner of their photos when that is one user (0006).
+    /// photo of it joins 1000's.
     #[test]
     fn a_face_joins_its_owners_clusters_only() {
         let fx = fixture();
@@ -2446,29 +2445,6 @@ mod tests {
         let again = indexed(903, 1000);
         assert_ne!(first, theirs, "another user's photo of the same face");
         assert_eq!(first, again);
-
-        // As 0006 found them: no owner on either.
-        let conn = store.writer();
-        conn.execute("UPDATE photo_face_clusters SET owner_uid = NULL", []).unwrap();
-        conn.execute(
-            "UPDATE photo_asset_faces SET manual_cluster_id = ?1 WHERE asset_id = 902",
-            params![first],
-        )
-        .unwrap();
-        let migration = include_str!("../migrations/0006_face_cluster_owner.sql");
-        let backfill = &migration[migration.find("UPDATE").unwrap()..migration.find("CREATE INDEX").unwrap()];
-        conn.execute_batch(backfill).unwrap();
-        let owner_of = |cluster: i64| {
-            conn.query_row("SELECT owner_uid FROM photo_face_clusters WHERE id = ?1", params![cluster], |row| {
-                row.get::<_, Option<i64>>(0)
-            })
-            .unwrap()
-        };
-        assert_eq!(owner_of(first), None, "mixed: 1000's two and 2000's one");
-        assert_eq!(owner_of(theirs), None, "no face left in it");
-        conn.execute("UPDATE photo_asset_faces SET manual_cluster_id = NULL WHERE asset_id = 902", []).unwrap();
-        conn.execute_batch(backfill).unwrap();
-        assert_eq!((owner_of(first), owner_of(theirs)), (Some(1000), Some(2000)));
     }
 
     /// SD-28: what an AI worker sends is held to what it can be before it is
@@ -2547,7 +2523,7 @@ mod tests {
     }
 
     /// SD-25: with two backends a photo's ino is a global number and its
-    /// inode is not in this database, so the owner comes from the row (0008).
+    /// inode is not in this database, so the owner comes from the row (SD-25).
     /// Another user's photo of the same face makes its own cluster, and a
     /// photo whose owner is not known joins none (a NULL cluster holds other
     /// users' faces).
@@ -2610,31 +2586,6 @@ mod tests {
                 .unwrap()
         };
         assert_eq!((owner_of(mine), owner_of(theirs), owner_of(unknown)), (Some(1000), Some(2000), None));
-    }
-
-    /// 0008 fills the owner of the rows it finds from their inodes, and
-    /// leaves a photo whose inode is not here (a second backend) empty.
-    #[test]
-    fn the_migration_fills_in_the_owner_from_the_inode() {
-        let fx = fixture();
-        let store = &fx.store;
-        fx.seed(test_asset_upsert("here", 31, "here.jpg")).unwrap();
-        let mut elsewhere = test_asset_upsert("away", (1u64 << 48) + 32, "away.jpg");
-        elsewhere.owner_uid = Some(1000);
-        store.upsert_asset(elsewhere.upsert()).unwrap();
-        let conn = store.writer();
-        conn.execute("UPDATE photo_assets SET owner_uid = NULL", []).unwrap();
-        let migration = include_str!("../migrations/0008_photo_asset_owner.sql");
-        let backfill = &migration[migration.find("UPDATE").unwrap()..migration.find("CREATE INDEX").unwrap()];
-        conn.execute_batch(backfill).unwrap();
-        let owner_of = |ino: u64| {
-            conn.query_row("SELECT owner_uid FROM photo_assets WHERE ino = ?1", params![ino as i64], |row| {
-                row.get::<_, Option<i64>>(0)
-            })
-            .unwrap()
-        };
-        assert_eq!(owner_of(31), Some(1000), "test_inode's uid");
-        assert_eq!(owner_of((1u64 << 48) + 32), None);
     }
 
     /// SD-25: the row's owner follows a chown, and a row that already agrees

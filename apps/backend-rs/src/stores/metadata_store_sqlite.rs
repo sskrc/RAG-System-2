@@ -1,6 +1,6 @@
 //! SQLite implementation of [`MetadataStore`] for the object backend.
 //!
-//! Schema (see `migrations/0001_init.sql`): the hierarchy lives only in
+//! Schema (see `schema/metadata.sql`): the hierarchy lives only in
 //! `dir_entries`; `inodes` holds attributes; `inode_paths` materialises every
 //! absolute path; `acls` / `xattrs` are normalised rows written as diffs; and
 //! `inode_visibility` is the per-directory set of principals that can see
@@ -2992,7 +2992,7 @@ mod tests {
         ));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("metadata.db");
-        let store = SqliteMetadataStore::new(Arc::new(Database::open(&path).unwrap())).unwrap();
+        let store = SqliteMetadataStore::new(Arc::new(Database::open(&path, &crate::stores::db::METADATA).unwrap())).unwrap();
         let mut inode = create_test_inode(40);
         inode.file_uuid = Some("uuid-40".to_string());
         store.save_inode(Arc::new(inode)).unwrap();

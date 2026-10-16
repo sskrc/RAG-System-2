@@ -38,7 +38,7 @@ impl PhotoStore {
     }
 
     /// Record `owner_uid` as the owner of photo `ino` when the row has a
-    /// different one (0008). Reads first, so the many files that already
+    /// different one (SD-25). Reads first, so the many files that already
     /// agree take no write. Returns whether the row changed.
     pub fn sync_asset_owner(
         &self,

@@ -449,7 +449,7 @@ fn main() {
         if let Some(db) = databases.get(path) {
             return db.clone();
         }
-        let db = match Database::open(path) {
+        let db = match Database::open(path, &fs::stores::db::METADATA) {
             Ok(db) => Arc::new(db),
             Err(e) => {
                 tracing::error!(path = ?path, error = %e, "failed to open the metadata database");

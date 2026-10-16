@@ -1,19 +1,15 @@
--- Schema version 1: the whole runtime metadata database in one place.
+-- The whole runtime metadata database: every store (inodes, photos, media,
+-- task queue, chat) shares this file.
 --
--- Every store (inodes, photos, media, task queue) shares this
--- file. No compatibility with databases created before 2026-09-06 is kept;
--- while the redesign (docs/db-redesign-proposal-2026-09-06.md) is in progress
--- this file is rewritten in place per stage instead of adding 0002, 0003, ...
+-- This file is the schema, not the first of a chain of migrations: a change
+-- goes straight in here, and nothing carries an existing database forward
+-- (no deployment is kept across a schema change; db-redesign 2026-09-20,
+-- architecture-review-2026-10-16.md 段 F2). `Database::open` builds this
+-- schema into a new file, and refuses a file whose schema differs from it
+-- with a message to delete the file, instead of failing later on a missing
+-- column.
 --
--- Stage 1: one file, columns that used to arrive via ALTER TABLE folded in.
--- Stage 2: the inode tree (dir_entries as the single source of the hierarchy,
---          inode_paths, inode_visibility, lowercase ACL permissions).
--- Stage 3: blobs, symlink_target, blob-keyed media, slim photo_assets + view.
--- Stage 4: typed columns (UTC seconds, REAL EXIF numbers), CHECKed enums,
---          system_kv / inode_sequence, nullable shares.inode_id, dir rules by ino.
---
--- No PRAGMAs here: connection settings belong to stores/db.rs and
--- journal_mode/foreign_keys cannot be changed inside the migration transaction.
+-- No PRAGMAs here: connection settings belong to stores/db.rs.
 
 ------------------------------------------------------------------------
 -- Inode tree
@@ -150,6 +146,16 @@ CREATE TABLE shares (
 );
 CREATE INDEX idx_shares_inode ON shares(inode_id);
 CREATE INDEX idx_shares_photo_album ON shares(photo_album_id);
+
+-- What the visitors of a share that allows writing have put there, counted
+-- before each take-in by a conditional UPDATE: the base of the per-share
+-- limits (FS_SHARE_UPLOAD_MAX_BYTES / _FILES). Anyone the link leaked to
+-- could fill the data directory before (security-review-2026-10-07.md SC-40).
+CREATE TABLE share_upload_usage (
+    token TEXT PRIMARY KEY REFERENCES shares(token) ON DELETE CASCADE,
+    bytes INTEGER NOT NULL DEFAULT 0 CHECK (bytes >= 0),
+    files INTEGER NOT NULL DEFAULT 0 CHECK (files >= 0)
+);
 
 CREATE TABLE published_pages (
     slug TEXT PRIMARY KEY,
@@ -296,9 +302,14 @@ CREATE TABLE photo_assets (
     derivative_error      TEXT,
     derivative_updated_at INTEGER,
     created_at            INTEGER NOT NULL,
-    updated_at            INTEGER NOT NULL
+    updated_at            INTEGER NOT NULL,
+    -- The file's owner (its inode's uid), set at upsert. A face is matched
+    -- only against clusters of the same owner (security-review-2026-10-10.md
+    -- SD-25, SD-29).
+    owner_uid             INTEGER
 );
 CREATE INDEX idx_photo_assets_blob ON photo_assets(blob_id);
+CREATE INDEX idx_photo_assets_owner ON photo_assets(owner_uid);
 CREATE INDEX idx_photo_assets_index_status ON photo_assets(photo_index_status);
 CREATE INDEX idx_photo_assets_phash ON photo_assets(perceptual_hash);
 CREATE INDEX idx_photo_assets_geocode_key ON photo_assets(geocode_cache_key);
@@ -383,8 +394,13 @@ CREATE TABLE photo_face_clusters (
     face_count INTEGER NOT NULL DEFAULT 0,
     status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'hidden')),
     created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL
+    updated_at INTEGER NOT NULL,
+    -- The owner of the photos whose faces it holds. Automatic clustering
+    -- stays within one owner's photos, so nobody sees the names others gave
+    -- the faces in their private photos (security-review-2026-10-07.md SC-20).
+    owner_uid INTEGER
 );
+CREATE INDEX idx_photo_face_clusters_owner ON photo_face_clusters(owner_uid, status);
 
 CREATE TABLE photo_asset_faces (
     -- AUTOINCREMENT: a face id is never handed out again, so a crop cached
@@ -414,10 +430,14 @@ CREATE INDEX idx_photo_asset_faces_asset ON photo_asset_faces(asset_id);
 CREATE INDEX idx_photo_asset_faces_effective_cluster
     ON photo_asset_faces(COALESCE(manual_cluster_id, cluster_id));
 
+-- A name is unique per creator (idx_photo_people_creator_name), not over
+-- everyone: whether a create or a rename failed on the name told anyone
+-- that someone else had a person of that name in private photos
+-- (security-review-2026-10-10.md SD-26).
 CREATE TABLE photo_people (
     id INTEGER PRIMARY KEY,
     display_name TEXT NOT NULL,
-    normalized_name TEXT NOT NULL UNIQUE,
+    normalized_name TEXT NOT NULL,
     aliases TEXT,
     primary_cluster_id INTEGER,
     -- Who created it through the API (NULL: not recorded). A person with no
@@ -451,6 +471,9 @@ CREATE TABLE photo_person_groups (
     description TEXT,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
+    -- Who made it: they, an admin, or whoever may change every member may
+    -- rename, move or delete it (security-review-2026-10-07.md SC-61).
+    created_by INTEGER,
     CHECK(length(trim(name)) BETWEEN 1 AND 100)
 );
 
@@ -576,9 +599,17 @@ CREATE TABLE task_queue (
     pending_children INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
-    last_error TEXT
+    last_error TEXT,
+    -- Set when a task is enqueued again under the id of one that is running
+    -- (or waiting for its children): what is running may be stale, so
+    -- complete() puts the row back to pending once instead of deleting it
+    -- (efficiency-fixes-2026-09-19.md 段 1).
+    rerun INTEGER NOT NULL DEFAULT 0
 );
-CREATE INDEX idx_task_queue_claim ON task_queue(status, queue, available_at, created_at);
+-- claim's `ORDER BY created_at, id` read in index order. With available_at
+-- (a range condition) before created_at, every claim sorted in a temp B-tree
+-- (efficiency-fixes-2026-09-19.md 段 4).
+CREATE INDEX idx_task_queue_claim_order ON task_queue(status, queue, created_at, id, available_at);
 
 CREATE TABLE queue_slots (
     group_name TEXT NOT NULL,
@@ -655,6 +686,11 @@ CREATE TABLE ai_chat_sessions (
     last_context_length INTEGER,
     created_at          INTEGER NOT NULL,
     updated_at          INTEGER NOT NULL,
+    -- 1 once the conversation has read anything (a file, a search, an MCP
+    -- result, an attachment): web_search then asks before it runs (SC-51).
+    -- Never cleared, since editing a message does not unread what was read
+    -- (security-review-2026-10-10.md SD-65).
+    has_read            INTEGER NOT NULL DEFAULT 0,
     CHECK (length(title) <= 200)
 );
 CREATE INDEX idx_ai_chat_sessions_owner
@@ -789,3 +825,6 @@ CREATE INDEX idx_photo_albums_cover_asset
     ON photo_albums(cover_asset_id);
 CREATE INDEX idx_photo_people_primary_cluster
     ON photo_people(primary_cluster_id);
+-- A person no creator was recorded for counts as one creator (-1).
+CREATE UNIQUE INDEX idx_photo_people_creator_name
+    ON photo_people(COALESCE(created_by, -1), normalized_name);

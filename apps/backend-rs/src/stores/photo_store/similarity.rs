@@ -539,7 +539,7 @@ pub(super) fn refresh_similarity_for_asset(
     params_vec.push(Box::new(anchor_time - SIMILARITY_TIME_WINDOW_SECONDS));
     params_vec.push(Box::new(anchor_time + SIMILARITY_TIME_WINDOW_SECONDS));
     // `photo_owner_uid`'s rule, for every row: the inode's uid when this
-    // database has the inode, else the owner the photo row recorded (0008).
+    // database has the inode, else the owner the photo row recorded (SD-25).
     sql.push_str(
         " AND COALESCE((SELECT i.uid FROM inodes i WHERE i.ino = photo_asset_view.id),
                        (SELECT a.owner_uid FROM photo_assets a WHERE a.ino = photo_asset_view.id)) = ?4",

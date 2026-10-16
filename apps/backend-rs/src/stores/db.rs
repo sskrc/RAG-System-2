@@ -1,19 +1,18 @@
-//! Single owner of the SQLite metadata database.
+//! Single owner of each SQLite database file: the runtime metadata
+//! (inodes, photos, media, task queue, chat) and the system settings.
 //!
-//! Every runtime store (inodes, photos, media, task queue) lives
-//! in the same database file. Before this module each store opened the file on
-//! its own, ran its own `CREATE TABLE IF NOT EXISTS` and `ALTER TABLE` chain,
-//! and chose its own PRAGMAs — so `foreign_keys` was only on for some
-//! connections, there was no schema version, and cross-store foreign keys could
-//! not be declared. `Database` fixes that: it opens the file once, applies one
-//! PRAGMA set to every connection it hands out, and runs the numbered
-//! migrations in `migrations/` guarded by `PRAGMA user_version`.
+//! Before this module each store opened the file on its own, ran its own
+//! `CREATE TABLE IF NOT EXISTS` and `ALTER TABLE` chain, and chose its own
+//! PRAGMAs — so `foreign_keys` was only on for some connections and
+//! cross-store foreign keys could not be declared. `Database` opens the file
+//! once, applies one PRAGMA set to every connection it hands out, and owns the
+//! file's [`Schema`]. Stores receive an `Arc<Database>` and carry no DDL.
 //!
-//! Stores receive an `Arc<Database>` and never carry DDL themselves.
-//!
-//! Compatibility with databases created before the redesign is deliberately
-//! not provided (decision of 2026-09-06): a file that already has tables but no
-//! `user_version` is rejected with a clear error instead of being patched.
+//! A schema is one SQL file, not a chain of migrations: no database is
+//! carried across a schema change (db-redesign 2026-09-20). A new file gets
+//! the schema; an existing one must already have exactly it. One that does
+//! not is refused at open with a message to delete it, instead of failing
+//! later on a missing column (architecture-review-2026-10-16.md 段 F2).
 
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 use std::path::{Path, PathBuf};
@@ -25,37 +24,18 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-/// Numbered migrations, applied in order. `user_version` records the last one
-/// applied.
-///
-/// There is only 0001, and it is edited in place: no deployed database is
-/// carried forward, so a schema change goes straight into the initial schema
-/// rather than becoming a migration that fixes up existing rows. If that ever
-/// stops being true, append numbered files here instead — a rewrite of 0001
-/// never runs again on a database that already applied it.
-const MIGRATIONS: &[(i32, &str)] = &[
-    (1, include_str!("migrations/0001_init.sql")),
-    (2, include_str!("migrations/0002_task_queue_rerun.sql")),
-    // A numbered file, not only 0001: the dev database already exists and
-    // has to take the new CHECK too (0001 carries it for new databases).
-    (3, include_str!("migrations/0003_rag_index_state_partial.sql")),
-    (4, include_str!("migrations/0004_share_upload_usage.sql")),
-    (5, include_str!("migrations/0005_person_group_creator.sql")),
-    (6, include_str!("migrations/0006_face_cluster_owner.sql")),
-    (7, include_str!("migrations/0007_ai_chat_session_read.sql")),
-    (8, include_str!("migrations/0008_photo_asset_owner.sql")),
-    (9, include_str!("migrations/0009_person_name_per_creator.sql")),
-];
+/// The DDL of one database file.
+pub struct Schema {
+    /// What the file is, for messages.
+    pub name: &'static str,
+    pub sql: &'static str,
+}
 
-/// Migrations that rebuild a table other tables reference with ON DELETE
-/// CASCADE, and the referencing tables. With foreign keys on, the DROP of the
-/// old table deletes the rows that point at it, so the runner switches them
-/// off for these (it cannot be done inside the transaction), and checks the
-/// referencing tables before it commits and switches them on again.
-const REBUILDS_REFERENCED_TABLES: &[(i32, &[&str])] = &[(
-    9,
-    &["photo_unnamed_people", "photo_person_clusters", "photo_person_group_memberships"],
-)];
+/// The runtime metadata database (`metadata.db`).
+pub const METADATA: Schema = Schema { name: "metadata", sql: include_str!("schema/metadata.sql") };
+
+/// The system settings database (`FS_SYSTEM_CONFIG_DB`).
+pub const CONFIG: Schema = Schema { name: "settings", sql: include_str!("schema/config.sql") };
 
 /// PRAGMAs applied to every connection (writer and readers alike).
 /// `journal_mode` is persistent and set once by the bootstrap connection.
@@ -95,15 +75,11 @@ pub fn begin_write(conn: &mut Connection) -> rusqlite::Result<Transaction<'_>> {
 pub enum DatabaseError {
     Sqlite(rusqlite::Error),
     Io(std::io::Error),
-    /// The file has tables but no schema version: it predates the redesign.
-    LegacySchema(PathBuf),
-    /// The file was written by a newer build.
-    NewerSchema { path: PathBuf, found: i32, supported: i32 },
+    /// The file's schema is not the one this build has: the objects that
+    /// differ (missing here, missing there, or defined otherwise).
+    SchemaMismatch { path: PathBuf, schema: &'static str, differences: Vec<String> },
     /// The linked SQLite lacks a feature the schema is built on.
     MissingFeature(&'static str),
-    /// A migration that rebuilt a table left rows of `table` pointing at
-    /// nothing; it was rolled back.
-    BrokenReferences { version: i32, table: String },
 }
 
 impl std::fmt::Display for DatabaseError {
@@ -111,30 +87,18 @@ impl std::fmt::Display for DatabaseError {
         match self {
             DatabaseError::Sqlite(e) => write!(f, "sqlite error: {e}"),
             DatabaseError::Io(e) => write!(f, "io error: {e}"),
-            DatabaseError::LegacySchema(path) => write!(
+            DatabaseError::SchemaMismatch { path, schema, differences } => write!(
                 f,
-                "metadata database {} predates the 2026-09 schema redesign and has no \
-                 schema version; delete it (and its -wal/-shm files) so it can be recreated",
-                path.display()
-            ),
-            DatabaseError::NewerSchema {
-                path,
-                found,
-                supported,
-            } => write!(
-                f,
-                "metadata database {} has schema version {found} but this build supports \
-                 up to {supported}",
-                path.display()
+                "the {schema} database {} was made with another schema ({}); \
+                 nothing carries a database across a schema change: delete it \
+                 (and its -wal/-shm files) so it is made again",
+                path.display(),
+                differences.join(", ")
             ),
             DatabaseError::MissingFeature(feature) => write!(
                 f,
                 "the linked SQLite was built without {feature}, which the photo search index \
                  needs; build with rusqlite's bundled SQLite"
-            ),
-            DatabaseError::BrokenReferences { version, table } => write!(
-                f,
-                "migration {version} left rows of {table} pointing at rows that are gone; it was rolled back"
             ),
         }
     }
@@ -492,9 +456,8 @@ impl std::fmt::Debug for Database {
 }
 
 impl Database {
-    /// Open (creating if needed) the database at `path` and bring it to the
-    /// current schema version.
-    pub fn open(path: impl AsRef<Path>) -> Result<Self, DatabaseError> {
+    /// Open (creating if needed) the database at `path` with `schema`.
+    pub fn open(path: impl AsRef<Path>, schema: &Schema) -> Result<Self, DatabaseError> {
         let path = path.as_ref().to_path_buf();
         if let Some(parent) = path.parent() {
             if !parent.as_os_str().is_empty() {
@@ -507,7 +470,7 @@ impl Database {
         conn.execute_batch("PRAGMA journal_mode = WAL;")?;
         Self::configure(&conn)?;
         Self::require_fts5(&conn)?;
-        Self::migrate(&mut conn, &path)?;
+        Self::ensure_schema(&mut conn, &path, schema)?;
         conn.busy_timeout(WRITER_BUSY_TIMEOUT)?;
         // Checkpoints happen on the checkpointer's thread, not in our commits.
         conn.execute_batch(&format!(
@@ -538,7 +501,7 @@ impl Database {
             uuid::Uuid::new_v4()
         ));
         std::fs::create_dir_all(&dir)?;
-        let mut db = Self::open(dir.join("metadata.db"))?;
+        let mut db = Self::open(dir.join("metadata.db"), &METADATA)?;
         db.temp_dir = Some(dir);
         Ok(db)
     }
@@ -629,7 +592,7 @@ impl Database {
     }
 
     /// Stop at open when FTS5 is missing, rather than halfway through a
-    /// migration with "no such module" or — on a database whose schema is
+    /// schema build with "no such module" or — on a database whose schema is
     /// already applied — at the first photo search.
     fn require_fts5(conn: &Connection) -> Result<(), DatabaseError> {
         let mut stmt = conn.prepare("PRAGMA compile_options")?;
@@ -643,140 +606,105 @@ impl Database {
         }
     }
 
-    fn migrate(conn: &mut Connection, path: &Path) -> Result<(), DatabaseError> {
-        let current: i32 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-        let latest = MIGRATIONS.last().map(|(v, _)| *v).unwrap_or(0);
-        if current > latest {
-            return Err(DatabaseError::NewerSchema {
-                path: path.to_path_buf(),
-                found: current,
-                supported: latest,
-            });
+    /// Give a new file `schema`; hold an existing one to it.
+    fn ensure_schema(conn: &mut Connection, path: &Path, schema: &Schema) -> Result<(), DatabaseError> {
+        let objects: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'",
+            [],
+            |row| row.get(0),
+        )?;
+        if objects == 0 {
+            let tx = conn.transaction()?;
+            tx.execute_batch(schema.sql)?;
+            tx.commit()?;
+            return Ok(());
         }
-        if current == 0 {
-            let tables: i64 = conn.query_row(
-                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
-                [],
-                |row| row.get(0),
-            )?;
-            if tables > 0 {
-                return Err(DatabaseError::LegacySchema(path.to_path_buf()));
-            }
+        let expected = Connection::open_in_memory()?;
+        expected.execute_batch(schema.sql)?;
+        let differences = schema_differences(&schema_objects(conn)?, &schema_objects(&expected)?);
+        if differences.is_empty() {
+            Ok(())
+        } else {
+            Err(DatabaseError::SchemaMismatch { path: path.to_path_buf(), schema: schema.name, differences })
         }
-        for (version, sql) in MIGRATIONS {
-            if *version <= current {
-                continue;
-            }
-            let rebuilt = REBUILDS_REFERENCED_TABLES
-                .iter()
-                .find(|(rebuilding, _)| rebuilding == version)
-                .map(|(_, tables)| *tables);
-            if rebuilt.is_some() {
-                // Not possible inside the transaction below.
-                conn.execute_batch("PRAGMA foreign_keys = OFF")?;
-            }
-            let applied = Self::apply_migration(conn, *version, sql, rebuilt);
-            if rebuilt.is_some() {
-                conn.execute_batch("PRAGMA foreign_keys = ON")?;
-            }
-            applied?;
-        }
-        Ok(())
     }
+}
 
-    fn apply_migration(
-        conn: &mut Connection,
-        version: i32,
-        sql: &str,
-        referencing: Option<&[&str]>,
-    ) -> Result<(), DatabaseError> {
-        let tx = conn.transaction()?;
-        tx.execute_batch(sql)?;
-        for table in referencing.unwrap_or_default() {
-            // Dropped with the transaction (rolled back) on the way out.
-            let broken = tx
-                .prepare(&format!("PRAGMA foreign_key_check({table})"))?
-                .exists([])?;
-            if broken {
-                return Err(DatabaseError::BrokenReferences { version, table: table.to_string() });
-            }
-        }
-        tx.pragma_update(None, "user_version", version)?;
-        tx.commit()?;
-        Ok(())
-    }
+/// What a file's schema is made of: each object's kind, name and DDL, the
+/// DDL without comments and with its spaces evened out, so rewording a
+/// comment in the schema file does not count as a change. The tables FTS5
+/// makes for its own use are left out: their DDL is the SQLite library's,
+/// not the schema's.
+fn schema_objects(conn: &Connection) -> rusqlite::Result<std::collections::BTreeMap<String, String>> {
+    let mut stmt =
+        conn.prepare("SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'")?;
+    let rows: Vec<(String, String, Option<String>)> = stmt
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+        .collect::<Result<_, _>>()?;
+    let fts: Vec<&str> = rows
+        .iter()
+        .filter(|(_, _, sql)| sql.as_deref().is_some_and(|sql| sql.to_ascii_lowercase().contains("using fts5")))
+        .map(|(_, name, _)| name.as_str())
+        .collect();
+    let shadow = |name: &str| {
+        fts.iter().any(|table| {
+            name.strip_prefix(table).and_then(|rest| rest.strip_prefix('_')).is_some_and(|part| {
+                ["data", "idx", "content", "docsize", "config"].contains(&part)
+            })
+        })
+    };
+    Ok(rows
+        .iter()
+        .filter(|(_, name, _)| !shadow(name))
+        .map(|(kind, name, sql)| (format!("{kind} {name}"), sql.as_deref().map(normalize_ddl).unwrap_or_default()))
+        .collect())
+}
 
-    #[cfg(test)]
-    /// Current `PRAGMA user_version` of the file.
-    pub fn schema_version(&self) -> rusqlite::Result<i32> {
-        self.writer()
-            .query_row("PRAGMA user_version", [], |row| row.get(0))
+fn normalize_ddl(sql: &str) -> String {
+    let mut text = String::with_capacity(sql.len());
+    for line in sql.lines() {
+        text.push_str(line.split("--").next().unwrap_or(""));
+        text.push(' ');
     }
+    let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut out = String::with_capacity(words.len());
+    for (i, c) in words.char_indices() {
+        let next = words[i + c.len_utf8()..].chars().next();
+        let prev = out.chars().last();
+        if c == ' ' && (matches!(prev, Some('(' | ')' | ',')) || matches!(next, Some('(' | ')' | ','))) {
+            continue;
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// The objects of `found` and `expected` that are not the same, by name.
+fn schema_differences(
+    found: &std::collections::BTreeMap<String, String>,
+    expected: &std::collections::BTreeMap<String, String>,
+) -> Vec<String> {
+    let mut differences = Vec::new();
+    for (name, ddl) in expected {
+        match found.get(name) {
+            None => differences.push(format!("{name} is missing")),
+            Some(other) if other != ddl => differences.push(format!("{name} is defined otherwise")),
+            Some(_) => {}
+        }
+    }
+    for name in found.keys().filter(|name| !expected.contains_key(*name)) {
+        differences.push(format!("{name} is not in the schema"));
+    }
+    differences
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Bumped by every new migration; the tests assert against it rather than
-    /// a literal so adding one does not silently leave them checking the old
-    /// version.
-    const LATEST_SCHEMA_VERSION: i32 = 9;
-
-    /// 0009 rebuilds `photo_people`, which three tables reference with ON
-    /// DELETE CASCADE. A database that already has people and what hangs off
-    /// them comes out with all of it, the names unique per creator, and
-    /// foreign keys on again (SD-26).
     #[test]
-    fn rebuilding_the_people_table_keeps_what_references_it() {
-        let dir = std::env::temp_dir().join(format!("rag-db-0009-{}-{}", std::process::id(), uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("metadata.db");
-        {
-            let conn = Connection::open(&path).unwrap();
-            conn.execute_batch(CONNECTION_PRAGMAS).unwrap();
-            for (version, sql) in MIGRATIONS.iter().filter(|(version, _)| *version < 9) {
-                conn.execute_batch(sql).unwrap();
-                conn.pragma_update(None, "user_version", version).unwrap();
-            }
-            conn.execute_batch(
-                "INSERT INTO photo_face_clusters (cluster_key, created_at, updated_at) VALUES ('face_a', 1, 1);
-                 INSERT INTO photo_people (id, display_name, normalized_name, created_by, created_at, updated_at)
-                     VALUES (7, 'Alice', 'alice', 1000, 1, 1), (8, 'Bob', 'bob', NULL, 1, 1);
-                 INSERT INTO photo_unnamed_people (person_id) VALUES (8);
-                 INSERT INTO photo_person_clusters (person_id, cluster_id, created_at) VALUES (7, 1, 1);
-                 INSERT INTO photo_person_groups (id, name, created_at, updated_at) VALUES (3, 'family', 1, 1);
-                 INSERT INTO photo_person_group_memberships (group_id, person_id, created_at) VALUES (3, 7, 1);",
-            )
-            .unwrap();
-        }
-        let db = Database::open(&path).unwrap();
-        assert_eq!(db.schema_version().unwrap(), 9);
-        let conn = db.writer();
-        let count = |table: &str| -> i64 {
-            conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| row.get(0)).unwrap()
-        };
-        assert_eq!(count("photo_people"), 2);
-        assert_eq!(count("photo_unnamed_people"), 1);
-        assert_eq!(count("photo_person_clusters"), 1);
-        assert_eq!(count("photo_person_group_memberships"), 1);
-        let fk: i32 = conn.query_row("PRAGMA foreign_keys", [], |r| r.get(0)).unwrap();
-        assert_eq!(fk, 1, "switched back on");
-        // The cascade still works, and the name is now unique per creator.
-        conn.execute("INSERT INTO photo_people (display_name, normalized_name, created_by, created_at, updated_at) VALUES ('Alice', 'alice', 2000, 1, 1)", []).unwrap();
-        assert!(conn.execute("INSERT INTO photo_people (display_name, normalized_name, created_by, created_at, updated_at) VALUES ('Alice', 'alice', 1000, 1, 1)", []).is_err());
-        conn.execute("DELETE FROM photo_people WHERE id = 7", []).unwrap();
-        assert_eq!(count("photo_person_clusters"), 0);
-        assert_eq!(count("photo_person_group_memberships"), 0);
-        drop(conn);
-        drop(db);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn fresh_database_is_migrated_to_latest_version() {
+    fn a_new_file_gets_the_whole_schema() {
         let db = Database::open_temp().unwrap();
-        assert_eq!(db.schema_version().unwrap(), LATEST_SCHEMA_VERSION);
         let fk: i32 = db
             .writer()
             .query_row("PRAGMA foreign_keys", [], |r| r.get(0))
@@ -790,10 +718,6 @@ mod tests {
             "task_queue",
             "audit_logs",
             "rag_index_state",
-            // Photo search (image-search-unified-2026-09-20.md) and the chat's
-            // own tables (ai-chat-multi-session-2026-09-23.md), added to 0001
-            // in place: an existing database never sees them, so a fresh one
-            // is the only place they can be checked.
             "media_image_captions",
             "photo_asset_frames",
             "photo_search_fts",
@@ -818,7 +742,7 @@ mod tests {
     ///
     /// `PRAGMA foreign_keys = ON` makes SQLite search the child table on every
     /// parent delete; without such an index that search is a full table scan.
-    /// Six of these were missing until migration 0003, so this asserts the
+    /// Six of these were missing once, so this asserts the
     /// property instead of the six names — a new table with an unindexed FK
     /// fails here rather than becoming a scan nobody notices.
     #[test]
@@ -909,8 +833,7 @@ mod tests {
         let db = Database::open_temp().unwrap();
         let path = db.path().to_path_buf();
         drop(db);
-        let db = Database::open(&path).unwrap();
-        assert_eq!(db.schema_version().unwrap(), LATEST_SCHEMA_VERSION);
+        let db = Database::open(&path, &METADATA).unwrap();
         let extra = db.open_connection().unwrap();
         let fk: i32 = extra
             .query_row("PRAGMA foreign_keys", [], |r| r.get(0))
@@ -1099,10 +1022,13 @@ mod tests {
         assert_eq!(ms as u128, WRITER_BUSY_TIMEOUT.as_millis());
     }
 
+    /// A file made with another schema is refused at open, naming what
+    /// differs, instead of failing at the first query of a missing column
+    /// (architecture-review-2026-10-16.md 段 F2).
     #[test]
-    fn legacy_file_without_user_version_is_rejected() {
+    fn a_file_with_another_schema_is_refused() {
         let dir = std::env::temp_dir().join(format!(
-            "rag-db-legacy-{}-{}",
+            "rag-db-other-{}-{}",
             std::process::id(),
             uuid::Uuid::new_v4()
         ));
@@ -1110,17 +1036,55 @@ mod tests {
         let path = dir.join("metadata.db");
         {
             let conn = Connection::open(&path).unwrap();
-            conn.execute_batch("CREATE TABLE inodes (id INTEGER PRIMARY KEY);")
+            conn.execute_batch(METADATA.sql).unwrap();
+            conn.execute_batch("ALTER TABLE inodes ADD COLUMN extra INTEGER; DROP INDEX idx_task_queue_claim_order;")
                 .unwrap();
         }
-        let opened = Database::open(&path);
+        let opened = Database::open(&path, &METADATA);
         // Removed before the assertion, so a failure does not leave the
         // directory behind in /tmp either.
         let _ = std::fs::remove_dir_all(&dir);
         match opened {
-            Err(DatabaseError::LegacySchema(p)) => assert_eq!(p, path),
-            other => panic!("expected LegacySchema, got {other:?}"),
+            Err(DatabaseError::SchemaMismatch { path: p, schema, differences }) => {
+                assert_eq!(p, path);
+                assert_eq!(schema, "metadata");
+                assert_eq!(
+                    differences,
+                    vec!["index idx_task_queue_claim_order is missing", "table inodes is defined otherwise"]
+                );
+            }
+            other => panic!("expected SchemaMismatch, got {other:?}"),
         }
+    }
+
+    /// Comments and line breaks in the schema file are not the schema: a
+    /// reworded comment does not refuse every existing file.
+    #[test]
+    fn a_comment_or_a_line_break_is_no_change() {
+        assert_eq!(
+            normalize_ddl("CREATE TABLE t (\n    a INTEGER, -- the count\n    b TEXT\n)"),
+            normalize_ddl("CREATE TABLE t (a INTEGER, b TEXT)"),
+        );
+        assert_ne!(normalize_ddl("CREATE TABLE t (a INTEGER)"), normalize_ddl("CREATE TABLE t (a TEXT)"));
+    }
+
+    /// The settings file has its own schema and is opened the same way.
+    #[test]
+    fn the_settings_file_is_a_database_of_its_own_schema() {
+        let dir = std::env::temp_dir().join(format!(
+            "rag-db-config-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4()
+        ));
+        let db = Database::open(dir.join("config.db"), &CONFIG).unwrap();
+        db.writer().execute("INSERT INTO config (key, value) VALUES ('a', 'b')", []).unwrap();
+        drop(db);
+        assert!(Database::open(dir.join("config.db"), &CONFIG).is_ok());
+        assert!(matches!(
+            Database::open(dir.join("config.db"), &METADATA),
+            Err(DatabaseError::SchemaMismatch { .. })
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
 }

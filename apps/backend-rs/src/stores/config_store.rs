@@ -1,9 +1,11 @@
 use crate::common::config::Config;
-use rusqlite::{params, Connection};
+use crate::stores::db::{begin_write, Database};
+use rusqlite::params;
 use std::path::PathBuf;
 
 pub struct ConfigStore {
-    path: PathBuf,
+    db: Database,
+    branding_dir: PathBuf,
     /// The last `load()` result. `None` = not loaded (or invalidated by
     /// `save()`); `Some(None)` = loaded, table empty. This process is the
     /// only writer of the config database, so the cache never goes stale
@@ -13,38 +15,20 @@ pub struct ConfigStore {
     cache: std::sync::RwLock<Option<Option<Config>>>,
 }
 
-/// The system-config database is opened per call with a bare `Connection`
-/// (it is not managed by `stores::db::Database`), so it needs its own
-/// `busy_timeout`: without it a concurrent writer surfaces as an immediate
-/// "database is locked" instead of a short wait.
-fn open_config_connection(path: &std::path::Path) -> rusqlite::Result<Connection> {
-    let conn = Connection::open(path)?;
-    conn.busy_timeout(std::time::Duration::from_millis(5000))?;
-    Ok(conn)
-}
-
 impl ConfigStore {
+    /// The settings database at `path`, with its own schema
+    /// ([`crate::stores::db::CONFIG`]).
     pub fn new(path: PathBuf) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = open_config_connection(&path)?;
-
-        conn.execute(
-            "CREATE TABLE IF NOT EXISTS config (
-                key TEXT PRIMARY KEY,
-                value TEXT NOT NULL
-            )",
-            [],
-        )?;
+        let branding_dir = path.parent().unwrap_or_else(|| std::path::Path::new(".")).join("branding");
         Ok(Self {
-            path,
+            db: Database::open(&path, &crate::stores::db::CONFIG)?,
+            branding_dir,
             cache: std::sync::RwLock::new(None),
         })
     }
 
     pub fn branding_dir(&self) -> PathBuf {
-        self.path
-            .parent()
-            .unwrap_or_else(|| std::path::Path::new("."))
-            .join("branding")
+        self.branding_dir.clone()
     }
 
     pub fn load(&self) -> Result<Option<Config>, Box<dyn std::error::Error + Send + Sync>> {
@@ -75,7 +59,7 @@ impl ConfigStore {
     }
 
     fn load_uncached(&self) -> Result<Option<Config>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = open_config_connection(&self.path)?;
+        let conn = self.db.reader();
         let mut stmt = conn.prepare("SELECT key, value FROM config")?;
         let rows = stmt.query_map([], |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
@@ -152,8 +136,8 @@ impl ConfigStore {
     }
 
     pub fn save(&self, config: &Config) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let mut conn = open_config_connection(&self.path)?;
-        let tx = conn.transaction()?;
+        let mut conn = self.db.writer();
+        let tx = begin_write(&mut conn)?;
 
         let upsert = |k: &str, v: Option<String>| -> rusqlite::Result<()> {
             match v {
@@ -317,14 +301,9 @@ impl ConfigStore {
 /// created next to it ([`ConfigStore::branding_dir`]).
 ///
 /// `FS_SYSTEM_CONFIG_DB` and `RAG_DATA_DIR` are both set by `async-setup.sh`,
-/// so this only decides what a bare `cargo run` does. That used to be
-/// `current_dir()`, which is how a root-owned `system_config.db` and
-/// `branding/` kept appearing in the work tree.
-///
-/// An existing dev environment is left alone: when the old current-directory
-/// database is already there it is still used, so nobody loses settings to an
-/// upgrade. Only a tree without one gets the new location, which is what stops
-/// the recurrence.
+/// so this only decides what a bare `cargo run` does: the user data
+/// directory, never the current one (a root-owned `system_config.db` and
+/// `branding/` kept appearing in the work tree).
 pub fn system_config_db_path() -> PathBuf {
     use crate::common::env::{env_optional_string, env_path};
 
@@ -337,16 +316,6 @@ pub fn system_config_db_path() -> PathBuf {
             .join("system_config.db");
     }
 
-    let legacy = std::env::current_dir()
-        .unwrap_or_else(|_| PathBuf::from("."))
-        .join("system_config.db");
-    if legacy.is_file() {
-        tracing::warn!(
-            path = ?legacy,
-            "using the system config DB found in the current directory. Set FS_SYSTEM_CONFIG_DB or RAG_DATA_DIR; a run without either now writes under the user data directory instead."
-        );
-        return legacy;
-    }
     default_state_dir().join("system").join("system_config.db")
 }
 
@@ -425,33 +394,5 @@ mod tests {
         set_for_test("FS_SYSTEM_CONFIG_DB", None);
         set_for_test("RAG_DATA_DIR", None);
         set_for_test("XDG_DATA_HOME", None);
-    }
-
-    /// The migration half: a dev tree that already has the old database keeps
-    /// using it, so upgrading does not silently lose someone's settings.
-    #[test]
-    fn an_existing_current_directory_database_is_still_used() {
-        use crate::common::env::set_for_test;
-        let _lock = GUARD.lock().unwrap_or_else(|error| error.into_inner());
-        let dir = std::env::temp_dir().join(format!("rag-w19-cwd-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("system_config.db"), b"").unwrap();
-        let previous_cwd = std::env::current_dir().unwrap();
-        std::env::set_current_dir(&dir).unwrap();
-
-        set_for_test("FS_SYSTEM_CONFIG_DB", None);
-        set_for_test("RAG_DATA_DIR", None);
-        set_for_test("XDG_DATA_HOME", Some("/nonexistent-for-this-test"));
-        let path = system_config_db_path();
-
-        std::env::set_current_dir(&previous_cwd).unwrap();
-        set_for_test("XDG_DATA_HOME", None);
-        // `temp_dir` can be a symlink (/tmp -> /private/tmp and friends), so
-        // compare the resolved paths rather than the spellings.
-        assert_eq!(
-            path.canonicalize().unwrap(),
-            dir.join("system_config.db").canonicalize().unwrap()
-        );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

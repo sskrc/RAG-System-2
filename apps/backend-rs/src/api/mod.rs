@@ -1008,6 +1008,10 @@ pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
                 .layer(DefaultBodyLimit::max(BODY_LIMIT_PUBLIC))
                 .with_state(state.clone()),
         )
+        // A path or a method no route has answers in the one error shape too
+        // (AR-8); axum's own answer had an empty body.
+        .fallback(|| async { AppError::from(axum::http::StatusCode::NOT_FOUND) })
+        .method_not_allowed_fallback(|| async { AppError::from(axum::http::StatusCode::METHOD_NOT_ALLOWED) })
         .layer(DefaultBodyLimit::max(BODY_LIMIT_DEFAULT))
         // An answer that names no cache rule of its own is private (SE-26).
         .layer(axum::middleware::from_fn(default_cache_control))
@@ -1988,6 +1992,31 @@ pub async fn auth_middleware(
 
     // Missing or invalid session cookie
     Err(unauthorized_response(path))
+}
+
+#[cfg(test)]
+mod fallback_tests {
+    /// AR-8: a path no route has, and a method a route does not take, answer
+    /// in the one error shape, not with axum's empty body.
+    #[tokio::test]
+    async fn an_unknown_route_answers_in_the_error_shape() {
+        let state = super::test_support::test_state();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = super::build_router(state);
+        tokio::spawn(async move {
+            axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>()).await
+        });
+        let client = reqwest::Client::new();
+        let unknown = client.get(format!("http://{addr}/api/v1/public/no-such-route")).send().await.unwrap();
+        assert_eq!(unknown.status(), reqwest::StatusCode::NOT_FOUND);
+        let body: serde_json::Value = unknown.json().await.unwrap();
+        assert_eq!(body["error"], "not_found");
+        let wrong = client.delete(format!("http://{addr}/api/v1/public/branding/logo")).send().await.unwrap();
+        assert_eq!(wrong.status(), reqwest::StatusCode::METHOD_NOT_ALLOWED);
+        let body: serde_json::Value = wrong.json().await.unwrap();
+        assert_eq!(body["error"], "method_not_allowed");
+    }
 }
 
 #[cfg(test)]

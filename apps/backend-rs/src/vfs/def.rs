@@ -961,7 +961,7 @@ mod tests {
 
         let metadata = Arc::new(
             crate::stores::metadata_store_sqlite::SqliteMetadataStore::new(Arc::new(
-                crate::stores::db::Database::open(&db_path).expect("Failed to open database"),
+                crate::stores::db::Database::open(&db_path, &crate::stores::db::METADATA).expect("Failed to open database"),
             ))
             .expect("Failed to create sqlite store"),
         );
@@ -1503,7 +1503,7 @@ mod tests {
 
         let store = Arc::new(
             crate::stores::metadata_store_sqlite::SqliteMetadataStore::new(Arc::new(
-                crate::stores::db::Database::open(&metadata_path).expect("Failed to open database"),
+                crate::stores::db::Database::open(&metadata_path, &crate::stores::db::METADATA).expect("Failed to open database"),
             ))
             .expect("Failed to create sqlite store"),
         );

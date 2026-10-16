@@ -190,7 +190,7 @@ pub async fn start_photo_event_worker(
                         break;
                     }
                 }
-                // A chown changes the owner the photo row kept (0008), which
+                // A chown changes the owner the photo row kept (SD-25), which
                 // the visibility and the face clusters of a photo on a
                 // second backend are judged by. A light update, not an
                 // Upsert: nothing about the content changed.

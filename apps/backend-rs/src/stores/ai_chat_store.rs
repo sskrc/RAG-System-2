@@ -1241,40 +1241,18 @@ mod tests {
     }
 
     /// SD-65: the flag starts off, `mark_session_read` sets it and nothing
-    /// clears it, and the backfill of 0007 sets it on the conversations whose
-    /// stored form hints at a read (a hidden follow-up, an attachment, a user
-    /// row folded with one) and leaves the plain ones.
+    /// clears it.
     #[test]
-    fn the_read_flag_is_kept_and_the_migration_fills_it_in() {
+    fn the_read_flag_is_kept() {
         let store = store();
         let plain = store.create_session(1000, None, None).unwrap();
-        let hidden = store.create_session(1000, None, None).unwrap();
-        let folded = store.create_session(1000, None, None).unwrap();
-        for (session, role, content, model_content, hidden_row) in [
-            (&plain, MessageRole::User, "q", None, false),
-            (&hidden, MessageRole::System, "結果", None, true),
-            (&folded, MessageRole::User, "q", Some("添付の本文 q"), false),
-        ] {
-            store
-                .append_message(&session.id, 1000, role, content, model_content, MessageStatus::Complete, hidden_row)
-                .unwrap();
-        }
+        store
+            .append_message(&plain.id, 1000, MessageRole::User, "q", None, MessageStatus::Complete, false)
+            .unwrap();
         assert!(!store.session_has_read(&plain.id).unwrap());
         store.mark_session_read(&plain.id).unwrap();
         assert!(store.session_has_read(&plain.id).unwrap());
         assert!(store.session_has_read("missing").unwrap(), "no row counts as read");
-
-        // The migration's UPDATE, over rows whose flag is off.
-        let migration = include_str!("migrations/0007_ai_chat_session_read.sql");
-        let update = &migration[migration.find("UPDATE ai_chat_sessions").unwrap()..];
-        {
-            let conn = store.writer();
-            conn.execute("UPDATE ai_chat_sessions SET has_read = 0", []).unwrap();
-            conn.execute_batch(update).unwrap();
-        }
-        assert!(!store.session_has_read(&plain.id).unwrap());
-        assert!(store.session_has_read(&hidden.id).unwrap());
-        assert!(store.session_has_read(&folded.id).unwrap());
     }
 
     #[test]
