@@ -304,7 +304,7 @@ lib.rs が外に出すのは、バイナリの入口の関数だけにする。�
 | S11 | ACL の評価器を 1 つにし、SQL・Qdrant・compute_visibility を派生にする。一致の表駆動テスト | 15 | |
 | S12 | FUSE の名前の操作を FileOps に | 10・12 | |
 | S13a | スキーマ (`mounts`・`inodes.mount_id`・`external_entries`) と `storage::mounts` (設定の fs をマウントにし、木の中に根のフォルダを作る・設定から消えたら attached=0)。根 `/` は常にネイティブ | 1 |✅ |
-| S13b | `ContentSource` (Native・LocalDir)。LocalDir は消す前の安全のための開き方 (`open_beneath`・`open_regular_beneath`・書き込みの断り) と、記述子を持つ `LocalRead` を戻す。移す試験も | 1・3 | |
+| S13b | `ContentSource` (Native・LocalDir)。LocalDir は消す前の安全のための開き方 (`open_beneath`・`open_regular_beneath`・書き込みの断り) と、記述子を持つ `LocalRead` を戻す。移す試験も | 1・3 |✅ |
 | S13c | FileOps と FUSE の中身の操作をマウントで振り分ける (読み・作成・置き換え・rewrite・mkdir・削除・名前の変更・コピー)。マウントをまたぐ rename は EXDEV、マウントの根の改名と削除は EBUSY | 1・3 | |
 | S13d | `Reconciler`: 一覧・lookup・getattr で、フォルダの mtime が記録と違えば差を取る (新しい項目に inode と uuid、消えた項目は `FileOps::forget`、鍵と大きさと mtime が合えば移動)。中身が変わったら版を上げて FileModified。裏の見回り | 1・3 | |
 | S13e | 設定画面と docs/backends.md (制限の表)。dev でホストのフォルダをマウントして確かめる | 1 | |

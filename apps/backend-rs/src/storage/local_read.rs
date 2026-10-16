@@ -1,14 +1,25 @@
 //! Where to read a file's bytes on this host, for the readers that take a
 //! path: downloads, thumbnails, metadata extraction and indexing. Handed out
-//! by `FileOps::read` (AR-3). A file in the storage pool is read by its
-//! path: the pool belongs to root and nobody else writes there.
+//! by `FileOps::read` (AR-3).
+//!
+//! A file in the storage pool is read by its path: the pool belongs to root
+//! and nobody else writes there. A file of a host folder's mount is opened
+//! beneath the mount's root and read through the open descriptor: a path
+//! checked and opened again later could, by then, lead through a symlink
+//! someone put on the way to a file outside the mount
+//! (security-review-fixes-2026-10-06.md SR-91).
 
+use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 
-/// A file to read by path.
+/// A file to read by path. Hold it for as long as the path is used: for a
+/// file opened beneath a mount's root, the path names the open descriptor
+/// (`/proc/<pid>/fd/N`), so opening it opens that very file, whatever has
+/// taken its old place since, and stops working once this is dropped.
 #[derive(Debug)]
 pub struct LocalRead {
     path: PathBuf,
+    _held: Option<std::fs::File>,
 }
 
 impl LocalRead {
@@ -19,7 +30,18 @@ impl LocalRead {
     /// A path read as it is, for a file nobody but root writes (the pool,
     /// the chat's attachments) or one an admin named.
     pub fn at(path: PathBuf) -> Self {
-        Self { path }
+        Self { path, _held: None }
+    }
+
+    /// A file already opened, read through its descriptor. `/proc/<pid>`,
+    /// not `/proc/self`, so the path means this process's descriptor on any
+    /// thread and in any helper. A converter does not open it: it runs as
+    /// another user, whom the file's mode turns away, and is handed a
+    /// descriptor this process opens from the path (`common::converter`,
+    /// security-review-2026-10-06.md SR-44).
+    pub fn held(file: std::fs::File) -> Self {
+        let path = PathBuf::from(format!("/proc/{}/fd/{}", std::process::id(), file.as_raw_fd()));
+        Self { path, _held: Some(file) }
     }
 }
 
