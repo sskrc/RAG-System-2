@@ -170,7 +170,11 @@ impl FileOperationLedger {
 /// unfinished: an operation that failed and was never redone, or a checklist
 /// item left open. The loop asks once per turn; a model that then says
 /// plainly what it could not do is taken at its word.
-pub(super) fn unfinished_work_reprompt(ledger: &FileOperationLedger, todos: &[Value]) -> Option<Value> {
+pub(super) fn unfinished_work_reprompt(
+    ledger: &FileOperationLedger,
+    todos: &[Value],
+    language: super::language::ReplyLanguage,
+) -> Option<Value> {
     let open_todos = todos
         .iter()
         .filter_map(|todo| {
@@ -212,6 +216,8 @@ pub(super) fn unfinished_work_reprompt(ledger: &FileOperationLedger, todos: &[Va
          この確認はシステムからのもので、ユーザーには見えていません。最終回答ではこの確認に触れず (「ご指摘の通り」などと書かず)、\
          元の依頼への回答として書いてください。",
     );
+    text.push('\n');
+    text.push_str(language.reply_instruction());
     Some(json!({"role": "user", "content": text}))
 }
 
@@ -275,7 +281,7 @@ mod tests {
             json!({"content": "index.html", "status": "completed"}),
             json!({"content": "style.css", "status": "pending"}),
         ];
-        let reprompt = unfinished_work_reprompt(&ledger, &todos).expect("reprompt");
+        let reprompt = unfinished_work_reprompt(&ledger, &todos, super::language::ReplyLanguage::Ja).expect("reprompt");
         let text = reprompt["content"].as_str().unwrap();
         assert!(text.contains("/GemmaTest/style.css"), "{text}");
         assert!(text.contains("(path 未指定)"), "{text}");
@@ -290,7 +296,7 @@ mod tests {
         // that failure, the path-less one, and its own.
         ledger.record("edit_file_lines", &json!({"target": "/GemmaTest/style.css"}), None);
         assert!(ledger.failed.is_empty(), "{:?}", ledger.failed);
-        assert!(unfinished_work_reprompt(&ledger, &todos[..1]).is_none());
+        assert!(unfinished_work_reprompt(&ledger, &todos[..1], super::language::ReplyLanguage::Ja).is_none());
 
         // Another file does not settle this one.
         ledger.record("write_file", &json!({"target": "/a/index.html"}), Some("boom"));

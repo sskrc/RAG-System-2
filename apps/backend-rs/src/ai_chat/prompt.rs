@@ -568,7 +568,7 @@ mod tests {
             let told = [
                 ("tool message", tool_result_message(&miss, &ctx).to_string()),
                 ("repeat guard", ctx.repeat_guard.refusal(&call.name, &signature).unwrap()),
-                ("unfinished work", unfinished_work_reprompt(&ctx.file_operations, &[]).unwrap().to_string()),
+                ("unfinished work", unfinished_work_reprompt(&ctx.file_operations, &[], ctx.language).unwrap().to_string()),
                 ("retry reprompt", super::runtime::retryable_tool_error_reprompt(&ctx).to_string()),
             ];
             for (place, text) in &told {

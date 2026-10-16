@@ -63,6 +63,32 @@ impl ReplyLanguage {
         }
     }
 
+    /// The tag a pending card keeps, so what runs once it is approved
+    /// speaks the language of the turn that made it.
+    pub(super) fn tag(self) -> &'static str {
+        match self {
+            Self::Ja => "ja",
+            Self::En => "en",
+        }
+    }
+
+    /// What a vision model is asked about an image in a chat turn: a short
+    /// description in the reply language, with the text in the image. The
+    /// one place the instruction is written; the attachment, the read tool,
+    /// the video frames and both API families used to carry their own
+    /// Japanese copy of it (AR-35).
+    pub(super) fn image_description_prompt(self, context: &str) -> String {
+        let context = super::util::trim_text(context, 400);
+        match self {
+            Self::Ja => format!(
+                "この画像を日本語で簡潔に説明してください。必要なら画像内テキストもできるだけ抽出してください。質問の文脈: {context}"
+            ),
+            Self::En => format!(
+                "Describe this image concisely in English. If it contains text, extract as much of it as you can. Context of the question: {context}"
+            ),
+        }
+    }
+
     /// The whole of `direct_system_prompt`'s language clause.
     pub(super) fn direct_reply_instruction(self) -> &'static str {
         match self {

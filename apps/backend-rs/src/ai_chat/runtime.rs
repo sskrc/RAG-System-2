@@ -32,6 +32,7 @@ pub(super) async fn run_chat_request(
         uid,
         &request,
         &request_text,
+        language,
         &Progress::Status { tx: tx.clone() },
     )
     .await;
@@ -314,7 +315,9 @@ pub(super) async fn run_chat_request(
             if !unfinished_work_reprompted
                 && (max_agent_steps == 0 || step < max_agent_steps)
             {
-                if let Some(reprompt) = unfinished_work_reprompt(&ctx.file_operations, &ctx.todos) {
+                if let Some(reprompt) =
+                    unfinished_work_reprompt(&ctx.file_operations, &ctx.todos, ctx.language)
+                {
                     unfinished_work_reprompted = true;
                     if !reply_content.is_empty() {
                         take_back_draft(&tx, &mut ctx, step, &reply_content, Some("unfinished_work"))
@@ -334,7 +337,7 @@ pub(super) async fn run_chat_request(
                 generic_completion_reprompt_count += 1;
                 take_back_draft(&tx, &mut ctx, step, &reply_content, Some("generic_reply")).await;
                 final_reply.clear();
-                loop_messages.push(generic_tool_result_reprompt());
+                loop_messages.push(generic_tool_result_reprompt(ctx.language));
                 last_tool_turn_had_result = false;
                 step += 1;
                 continue;
@@ -1030,16 +1033,25 @@ pub(super) fn retryable_tool_error_reprompt(ctx: &ChatSessionState) -> Value {
              同じ Tool を同じ引数で繰り返してはいけません。\n\
              まだユーザー依頼が完了していないのに、用件を聞き返すだけの最終回答で終了してはいけません。\n\
              どうしても続行不能な場合だけ、その理由と必要な追加情報を最終回答してください。\n\
+             {}\n\
              failed_call:\n{}",
+            ctx.language.reply_instruction(),
             serde_json::to_string_pretty(&last_failed).unwrap_or_else(|_| "{}".to_string())
         )
     })
 }
 
-fn generic_tool_result_reprompt() -> Value {
+/// The nudges are instructions to the model, written once in Japanese like
+/// the rest of the prompt; only the language of the answer they ask for
+/// follows the turn. This one used to ask for the final answer "in
+/// Japanese" whatever the user's language (AR-35).
+fn generic_tool_result_reprompt(language: language::ReplyLanguage) -> Value {
     json!({
         "role": "user",
-        "content": "直前の Tool 実行結果は既に会話に含まれています。元のユーザー依頼と Tool 結果を読み、必要なら次の Tool Call を返してください。完了できる場合は、用件を聞き返すのではなく、Tool 結果に基づいて日本語で最終回答してください。",
+        "content": format!(
+            "直前の Tool 実行結果は既に会話に含まれています。元のユーザー依頼と Tool 結果を読み、必要なら次の Tool Call を返してください。完了できる場合は、用件を聞き返すのではなく、Tool 結果に基づいて最終回答してください。{}",
+            language.reply_instruction()
+        ),
     })
 }
 
@@ -1769,6 +1781,37 @@ pub async fn execute_operation(
         ),
     };
     (status, Json(result))
+}
+
+#[cfg(test)]
+mod reply_language_tests {
+    use super::*;
+
+    /// AR-35: in an English turn, no nudge asks for the answer in Japanese,
+    /// and each one carries the English reply instruction; so does the image
+    /// description the vision model is asked for.
+    #[test]
+    fn an_english_turn_is_not_nudged_into_japanese() {
+        let en = language::ReplyLanguage::En;
+        let ctx = ChatSessionState {
+            language: en,
+            ..Default::default()
+        };
+        let mut ledger = FileOperationLedger::default();
+        ledger.record("write_file", &json!({"target": "/a.txt"}), Some("denied"));
+        let nudges = [
+            generic_tool_result_reprompt(en).to_string(),
+            retryable_tool_error_reprompt(&ctx).to_string(),
+            unfinished_work_reprompt(&ledger, &[], en).unwrap().to_string(),
+        ];
+        for nudge in &nudges {
+            assert!(!nudge.contains("日本語で"), "{nudge}");
+            assert!(nudge.contains("Reply in natural English"), "{nudge}");
+        }
+        let prompt = en.image_description_prompt("what is this?");
+        assert!(!prompt.contains("日本語"), "{prompt}");
+        assert!(prompt.contains("in English"), "{prompt}");
+    }
 }
 
 #[cfg(test)]

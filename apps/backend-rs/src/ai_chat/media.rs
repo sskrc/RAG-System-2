@@ -1352,6 +1352,7 @@ pub(super) async fn video_frames_impl(
     step: usize,
     chat_model_id: Option<&str>,
     turn: Option<&TurnRecord>,
+    language: super::language::ReplyLanguage,
     progress: Progress,
 ) -> Result<ToolResult, String> {
     let args = &call.arguments;
@@ -1504,13 +1505,12 @@ pub(super) async fn video_frames_impl(
                         ));
                         continue;
                     }
-                    let caption = analyze_image(
-                        state,
-                        &model,
-                        bytes,
-                        "image/jpeg",
-                        &format!("動画 {} の {} の場面。{context}", source.name, format_clock(*seconds)),
-                    )
+                    let prompt = language.image_description_prompt(&format!(
+                        "動画 {} の {} の場面。{context}",
+                        source.name,
+                        format_clock(*seconds)
+                    ));
+                    let caption = analyze_image(state, &model, bytes, "image/jpeg", &prompt)
                     .await
                     .unwrap_or_else(|error| format!("(説明できませんでした: {error})"));
                     lines.push(format!("{}: {}", label(index, *seconds), caption.trim()));

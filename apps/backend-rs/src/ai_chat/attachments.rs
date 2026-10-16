@@ -45,6 +45,7 @@ pub(super) async fn prepare_attachment_context(
     uid: u32,
     request: &ChatRequest,
     query_text: &str,
+    language: super::language::ReplyLanguage,
     progress: &Progress,
 ) -> ChatAttachmentContext {
     let mut text_blocks = Vec::new();
@@ -107,7 +108,10 @@ pub(super) async fn prepare_attachment_context(
                     // A converted copy, not the bytes sent (SC-25).
                     let copy = super::image_copy::from_bytes(bytes, &mime_l).await;
                     if let Ok(caption) = match copy {
-                        Ok(copy) => analyze_image(state, model, &copy.bytes, copy.mime, query_text).await,
+                        Ok(copy) => {
+                            let prompt = language.image_description_prompt(query_text);
+                            analyze_image(state, model, &copy.bytes, copy.mime, &prompt).await
+                        }
                         Err(error) => Err(error),
                     } {
                         extracted = caption;
@@ -161,7 +165,7 @@ pub(super) async fn analyze_image_with_ollama(
     model: &str,
     bytes: &[u8],
     mime: &str,
-    query_text: &str,
+    prompt: &str,
 ) -> Result<String, String> {
     let model = model.trim();
     if model.is_empty() {
@@ -170,10 +174,7 @@ pub(super) async fn analyze_image_with_ollama(
     let image_b64 = BASE64_STANDARD.encode(bytes);
     let messages = vec![json!({
         "role": "user",
-        "content": format!(
-            "この画像を日本語で簡潔に説明してください。必要なら画像内テキストもできるだけ抽出してください。質問の文脈: {}",
-            trim_text(query_text, 400)
-        ),
+        "content": prompt,
         "images": [image_b64],
     })];
 

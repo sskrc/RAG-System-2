@@ -291,8 +291,18 @@ pub(super) fn read_confirmation_card(
     step: usize,
     selected_parent_path: &str,
     policy: &ApprovalPolicy,
+    language: super::language::ReplyLanguage,
 ) -> Option<ToolResult> {
-    read_confirmation_card_seen_by(row, &[row.id.as_str()], confirm, call, step, selected_parent_path, policy)
+    read_confirmation_card_seen_by(
+        row,
+        &[row.id.as_str()],
+        confirm,
+        call,
+        step,
+        selected_parent_path,
+        policy,
+        language,
+    )
 }
 
 /// `read_confirmation_card` for a result that more than one row sees. `row`
@@ -311,6 +321,7 @@ pub(super) fn read_confirmation_card_seen_by(
     step: usize,
     selected_parent_path: &str,
     policy: &ApprovalPolicy,
+    language: super::language::ReplyLanguage,
 ) -> Option<ToolResult> {
     if !confirm || !reads_storage(&call.name, &call.arguments) {
         return None;
@@ -334,6 +345,7 @@ pub(super) fn read_confirmation_card_seen_by(
             "arguments": call.arguments,
             "chat_model_id": row.id,
             "selected_parent_path": selected_parent_path,
+            "language": language.tag(),
         }),
         target.clone(),
         call.name.clone(),
@@ -391,6 +403,9 @@ pub(super) async fn execute_read_tool_operation(
         field_str(args, "selected_parent_path").unwrap_or("/"),
         field_str(args, "chat_model_id"),
         None,
+        field_str(args, "language")
+            .and_then(super::language::ReplyLanguage::from_tag)
+            .unwrap_or_default(),
     )
     .await?;
     if let Some(error) = result.error.clone() {
@@ -611,7 +626,7 @@ mod read_confirmation_tests {
         )))
         .remove(0);
         let ask = ApprovalPolicy::default();
-        let card = read_confirmation_card(&row, true, &call("read_file", json!({"target": "/a.txt"})), 3, "/", &ask)
+        let card = read_confirmation_card(&row, true, &call("read_file", json!({"target": "/a.txt"})), 3, "/", &ask, super::language::ReplyLanguage::Ja)
             .expect("a card");
         let pending = card.pending_operation.clone().unwrap();
         assert_eq!(pending["kind"], READ_TOOL_KIND);
@@ -625,23 +640,23 @@ mod read_confirmation_tests {
             ("list_files", json!({"target": "/"})),
             ("run_code", json!({"code": "print(open('a.csv').read())", "input_files": ["/a.csv"]})),
         ] {
-            assert!(read_confirmation_card(&row, true, &call(name, arguments), 1, "/", &ask).is_some(), "{name}");
+            assert!(read_confirmation_card(&row, true, &call(name, arguments), 1, "/", &ask, super::language::ReplyLanguage::Ja).is_some(), "{name}");
         }
         for (name, arguments) in [
             ("write_file", json!({"target": "/a.txt", "content": "x"})),
             ("run_code", json!({"code": "print(1)"})),
             ("web_search", json!({"query": "x"})),
         ] {
-            assert!(read_confirmation_card(&row, true, &call(name, arguments), 1, "/", &ask).is_none(), "{name}");
+            assert!(read_confirmation_card(&row, true, &call(name, arguments), 1, "/", &ask, super::language::ReplyLanguage::Ja).is_none(), "{name}");
         }
         // The row's setting off: nothing to confirm.
-        assert!(read_confirmation_card(&row, false, &call("read_file", json!({"target": "/a"})), 1, "/", &ask).is_none());
+        assert!(read_confirmation_card(&row, false, &call("read_file", json!({"target": "/a"})), 1, "/", &ask, super::language::ReplyLanguage::Ja).is_none());
         // Full access, and "always allow" for that one tool.
         let full = ApprovalPolicy { full_access: true, auto_kinds: HashSet::new() };
-        assert!(read_confirmation_card(&row, true, &call("read_file", json!({"target": "/a"})), 1, "/", &full).is_none());
+        assert!(read_confirmation_card(&row, true, &call("read_file", json!({"target": "/a"})), 1, "/", &full, super::language::ReplyLanguage::Ja).is_none());
         let always = ApprovalPolicy { full_access: false, auto_kinds: ["read_tool:row:read_file".to_string()].into() };
-        assert!(read_confirmation_card(&row, true, &call("read_file", json!({"target": "/a"})), 1, "/", &always).is_none());
-        assert!(read_confirmation_card(&row, true, &call("grep_files", json!({"pattern": "a"})), 1, "/", &always).is_some());
+        assert!(read_confirmation_card(&row, true, &call("read_file", json!({"target": "/a"})), 1, "/", &always, super::language::ReplyLanguage::Ja).is_none());
+        assert!(read_confirmation_card(&row, true, &call("grep_files", json!({"pattern": "a"})), 1, "/", &always, super::language::ReplyLanguage::Ja).is_some());
     }
 
     /// SE-34: the handler takes its input files from `input_files`, `inputs`
@@ -657,13 +672,13 @@ mod read_confirmation_tests {
         for key in RUN_CODE_INPUT_KEYS {
             for value in [json!(["/a.csv"]), json!("/a.csv"), json!([{"path": "/a.csv"}])] {
                 let arguments = json!({"code": "print(open('a.csv').read())", key: value});
-                let card = read_confirmation_card(&row, true, &call("run_code", arguments.clone()), 1, "/", &ask);
+                let card = read_confirmation_card(&row, true, &call("run_code", arguments.clone()), 1, "/", &ask, super::language::ReplyLanguage::Ja);
                 assert!(card.is_some(), "{key}: {arguments}");
                 assert!(tool_reads("run_code", &arguments), "{key}: {arguments}");
             }
             // An empty list is no input, whatever the key.
             let none = json!({"code": "print(1)", key: []});
-            assert!(read_confirmation_card(&row, true, &call("run_code", none.clone()), 1, "/", &ask).is_none(), "{key}");
+            assert!(read_confirmation_card(&row, true, &call("run_code", none.clone()), 1, "/", &ask, super::language::ReplyLanguage::Ja).is_none(), "{key}");
             assert!(!tool_reads("run_code", &none), "{key}");
         }
     }
@@ -695,8 +710,11 @@ mod read_confirmation_tests {
             1,
             "/",
             &ask,
+            super::language::ReplyLanguage::En,
         )
         .expect("a card");
+        // The approved read describes images in the turn's language.
+        assert_eq!(card.pending_operation.as_ref().unwrap()["arguments"]["language"], "en");
         let pending = card.pending_operation.unwrap();
         assert!(pending["preview"]["summary"].as_str().unwrap().contains(&parent.label), "{pending}");
         assert!(!pending["preview"]["summary"].as_str().unwrap().contains(&child.label), "{pending}");
@@ -705,7 +723,7 @@ mod read_confirmation_tests {
 
         let allowed = ApprovalPolicy { full_access: false, auto_kinds: ["read_tool:child+parent:read_file".to_string()].into() };
         let card_for = |row: &crate::common::config::LlmModel, seen: &[&str], policy: &ApprovalPolicy| {
-            read_confirmation_card_seen_by(row, seen, true, &read, 1, "/", policy)
+            read_confirmation_card_seen_by(row, seen, true, &read, 1, "/", policy, super::language::ReplyLanguage::Ja)
         };
         assert!(card_for(parent, &["parent", "child"], &allowed).is_none());
         // The same pair named the other way round is the same key.

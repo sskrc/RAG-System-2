@@ -205,24 +205,21 @@ pub(super) async fn resolve_image_model(
     ))
 }
 
+/// Describe an image with `row`'s vision model; `prompt` is
+/// [`super::language::ReplyLanguage::image_description_prompt`].
 pub(super) async fn analyze_image(
     state: &ApiState,
     row: &LlmModel,
     bytes: &[u8],
     mime: &str,
-    query_text: &str,
+    prompt: &str,
 ) -> Result<String, String> {
     match backend_for(row) {
         ChatBackend::Ollama(cfg) => {
-            analyze_image_with_ollama(state, &cfg.base_url, &cfg.chat_model, bytes, mime, query_text)
-                .await
+            analyze_image_with_ollama(state, &cfg.base_url, &cfg.chat_model, bytes, mime, prompt).await
         }
         ChatBackend::OpenAi(cfg) => {
-            let prompt = format!(
-                "この画像を日本語で簡潔に説明してください。必要なら画像内テキストもできるだけ抽出してください。質問の文脈: {}",
-                trim_text(query_text, 400)
-            );
-            openai_analyze_image(&cfg, &cfg.chat_model, bytes, mime, &prompt).await
+            openai_analyze_image(&cfg, &cfg.chat_model, bytes, mime, prompt).await
         }
     }
 }

@@ -1201,6 +1201,7 @@ pub(super) async fn analyze_original_file(
     query: &str,
     max_chars: usize,
     chat_model_id: Option<&str>,
+    language: super::language::ReplyLanguage,
 ) -> Result<OriginalFileContent, String> {
     let Some(uuid) = inode.file_uuid.as_deref() else {
         return Err("file_uuid is missing".to_string());
@@ -1245,7 +1246,8 @@ pub(super) async fn analyze_original_file(
             });
         }
         let model = resolve_image_model(state, chat_model_id).await?;
-        let caption = analyze_image(state, &model, &copy.bytes, copy.mime, query).await?;
+        let prompt = language.image_description_prompt(query);
+        let caption = analyze_image(state, &model, &copy.bytes, copy.mime, &prompt).await?;
         return Ok(OriginalFileContent {
             text: caption,
             llm_images: Vec::new(),

@@ -431,6 +431,7 @@ async fn run_subagent(run: &SubagentRun<'_>, spec: SubagentSpec, row: LlmModel) 
                 step,
                 run.selected_parent_path,
                 run.approval,
+                run.language,
             );
             let dispatched = if let Some(refusal) = ctx.repeat_guard.refusal(&call.name, &signature) {
                 Err(refusal)
@@ -465,6 +466,7 @@ async fn run_subagent(run: &SubagentRun<'_>, spec: SubagentSpec, row: LlmModel) 
                         run.selected_parent_path,
                         Some(&row.id),
                         run.turn,
+                        run.language,
                     ) => dispatched_result,
                     _ = until_turn_stopped() => {
                         outcome.error = Some("stopped".to_string());
@@ -619,7 +621,7 @@ fn delegation_card(
             "arguments": {"tasks": tasks},
             "selected_parent_path": selected_parent_path,
             "parent_model_id": parent_model_id,
-            "language": if language == language::ReplyLanguage::En { "en" } else { "ja" },
+            "language": language.tag(),
             "parent_has_read": parent_has_read,
         }),
         rows,
@@ -845,7 +847,7 @@ pub(super) async fn dispatch_parent_tool(
     // (security-review-2026-10-06.md SR-25).
     let row = selected_chat_model(state, parent_model_id);
     if let Some(card) = row.as_ref().and_then(|row| {
-        read_confirmation_card(row, row.confirm_reads, call, step, selected_parent_path, approval)
+        read_confirmation_card(row, row.confirm_reads, call, step, selected_parent_path, approval, ctx.language)
     }) {
         return Ok(card);
     }
@@ -890,7 +892,8 @@ pub(super) async fn dispatch_parent_tool(
                 tx: tx.clone(),
                 call_id: call.id.clone(),
             };
-            video_frames_impl(state, uid, call, step, parent_model_id, turn, progress).await
+            video_frames_impl(state, uid, call, step, parent_model_id, turn, ctx.language, progress)
+                .await
         }
         _ => {
             dispatch_tool(
@@ -901,6 +904,7 @@ pub(super) async fn dispatch_parent_tool(
                 selected_parent_path,
                 parent_model_id,
                 turn,
+                ctx.language,
             )
             .await
         }
