@@ -623,7 +623,26 @@ pub(super) async fn build_image_modality(
     let mut media_metadata: Option<Value> = None;
     let mut stage = "fetch";
     let units = {
-        let precomputed_image = precomputed.image.take();
+        let mut precomputed_image = precomputed.image.take();
+        // Phase 2 without an image result: the children ran (or gave up), so
+        // nothing here runs the vision model or OCR in their place — that
+        // would have no GPU slot and no attempt limit (AR-44). The file is
+        // indexed by its path and recorded as partial.
+        if precomputed.from_children && precomputed_image.is_none() {
+            precomputed
+                .failures
+                .push("image: the child tasks produced no result".to_string());
+            precomputed_image = Some(PrecomputedImage {
+                caption_selection: CaptionModelSelection {
+                    model: None,
+                    warnings: Vec::new(),
+                },
+                caption_text: String::new(),
+                caption_warnings: Vec::new(),
+                caption_reused: false,
+                ocr: OcrOutcome::default(),
+            });
+        }
         // The caption already in the RDB describes exactly these bytes, so
         // the vision model has nothing to add — and the model probe that
         // picks it has nothing to decide either. Same trade as
@@ -1107,10 +1126,7 @@ pub(super) async fn build_media_modality(
             // Same idea for the vision pass, which is the expensive half of
             // indexing a video.
             let mut reused_frame_units: Option<Vec<IndexUnit>> = None;
-            if media_kind == "video"
-                && remote_flags.image_ai_processing_enabled
-                && precomputed.video.is_none()
-            {
+            if inline_frame_captions_allowed(&media_kind, remote_flags, precomputed) {
                 reused_frame_units = reusable_frame_captions(backend, file_uuid).await;
                 if let Some(units) = reused_frame_units.as_ref() {
                     log_index_event(
@@ -1132,9 +1148,7 @@ pub(super) async fn build_media_modality(
             }
             let needs_download = (remote_flags.whisper_transcription_enabled
                 && precomputed_transcription.is_none())
-                || (media_kind == "video"
-                    && remote_flags.image_ai_processing_enabled
-                    && precomputed.video.is_none()
+                || (inline_frame_captions_allowed(&media_kind, remote_flags, precomputed)
                     && reused_frame_units.is_none());
             // Holds the downloaded file; removed when this goes out of scope,
             // on every path out (PA-96).
@@ -1352,6 +1366,27 @@ pub(super) async fn build_media_modality(
                 media_units.append(&mut frame_units);
             } else if let Some(mut frame_units) = reused_frame_units {
                 media_units.append(&mut frame_units);
+            } else if precomputed.from_children
+                && media_kind == "video"
+                && remote_flags.image_ai_processing_enabled
+            {
+                // The caption child ran and gave up, or never reported (its
+                // error is already a `partial` failure). Captioning the frames
+                // here had neither a GPU slot nor an attempt limit: a video
+                // that killed the worker five times ran again unguarded
+                // (AR-44). Finalize without frame captions instead.
+                log_index_event(
+                    backend,
+                    "VIDEO_FRAME",
+                    Some(file_uuid),
+                    Some(filename),
+                    Some(path),
+                    Some(task_id),
+                    Some(stage),
+                    1,
+                    Some("no frame captions: the caption child did not produce them"),
+                )
+                .await;
             } else if media_kind == "video" && remote_flags.image_ai_processing_enabled {
                 let caption_selection = select_caption_model(embedding_client, remote_flags).await;
                 if !caption_selection.warnings.is_empty() {
@@ -1438,6 +1473,20 @@ pub(super) async fn build_media_modality(
 /// The `completed` event for a file with nothing to index. `summary` is
 /// required by the event's schema: without it the push was rejected (422)
 /// and the sidebar never left "indexing" (PA-257).
+/// Whether this run captions a video's frames itself (or reuses stored
+/// captions in place of doing so): only in a run with no child tasks behind
+/// it. In phase 2 the caption child is the one that does it (AR-44).
+pub(super) fn inline_frame_captions_allowed(
+    media_kind: &str,
+    remote_flags: &RemoteFlags,
+    precomputed: &PrecomputedMedia,
+) -> bool {
+    media_kind == "video"
+        && remote_flags.image_ai_processing_enabled
+        && precomputed.video.is_none()
+        && !precomputed.from_children
+}
+
 pub(super) fn empty_file_completed_event(stage: &str) -> Value {
     json!({
         "status": "completed",
@@ -1450,6 +1499,28 @@ pub(super) fn empty_file_completed_event(stage: &str) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// AR-44: a run behind child tasks never captions a video's frames
+    /// itself, whatever the children returned; a run without children (the
+    /// AI flags decided none) still does.
+    #[test]
+    fn only_a_run_without_children_captions_frames_itself() {
+        let flags = RemoteFlags::default();
+        let alone = PrecomputedMedia::default();
+        assert!(inline_frame_captions_allowed("video", &flags, &alone));
+        assert!(!inline_frame_captions_allowed("audio", &flags, &alone));
+        let behind_children = PrecomputedMedia {
+            from_children: true,
+            failures: vec!["ollama: out of attempts".to_string()],
+            ..PrecomputedMedia::default()
+        };
+        assert!(!inline_frame_captions_allowed("video", &flags, &behind_children));
+        let off = RemoteFlags {
+            image_ai_processing_enabled: false,
+            ..RemoteFlags::default()
+        };
+        assert!(!inline_frame_captions_allowed("video", &off, &alone));
+    }
 
     fn unit_with(metadata: Value) -> IndexUnit {
         IndexUnit {

@@ -419,22 +419,21 @@ async fn coordinate_or_finalize(
 
     match backend.spawn_children(&task.id, &children).await {
         Ok(()) => CoordinationOutcome::SpawnedChildren,
+        // The models run only in the child tasks, which hold the GPU slot
+        // and count their attempts. Running them here instead, as this
+        // used to, had neither: the parent fails and is retried, and is
+        // parked like any other once out of attempts (AR-44).
         Err(error) => {
             tracing::warn!(
                 task_id = task.id,
                 %error,
-                "RAG index worker failed to spawn children; processing inline"
+                "RAG index worker failed to spawn children; the task is retried"
             );
-            finalize_inline(
-                config,
-                backend,
-                ocr_client,
-                qdrant,
-                embedding_client,
-                task,
-                remote_flags,
-            )
-            .await
+            CoordinationOutcome::Finalized {
+                success: false,
+                indexed: None,
+                status: IndexAckStatus::Ok,
+            }
         }
     }
 }
