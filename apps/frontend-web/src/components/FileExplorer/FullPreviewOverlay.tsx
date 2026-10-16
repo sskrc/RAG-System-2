@@ -330,8 +330,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
             // swallowed, so the page behind the preview does not scroll.
         },
         'preview.save': () => {
-            if (!onSave || isShareMode) return false;
-            if (!isTextFile(actualFilename) && !actualFilename.toLowerCase().endsWith('.drawio')) return false;
+            if (!text.canSave) return false;
             if (isDirty) void text.save();
         },
         'preview.toggleAiChat': () => {
@@ -514,6 +513,9 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         onOriginalLoadError: () => setOriginalRequestedFor(null),
         deferOriginalLoad: false,
     };
+    // The text editor saves through the caller (the explorer), and only it:
+    // another body has no text of the file to save.
+    const textEditable = !isShareMode && Boolean(onSave);
     const plan = planPreviewBody({
         filename: actualFilename,
         loading: currentPreviewLoading,
@@ -527,6 +529,14 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         headIsBinary,
         contentIsBinary,
     });
+    // The text editor registers its save like any viewer that saves; nothing
+    // else falls back to it.
+    const textSaves = plan.kind === 'text' && textEditable;
+    const { registerSaveHandler, saveText } = text;
+    useEffect(
+        () => (textSaves ? registerSaveHandler(saveText) : undefined),
+        [contentKey, registerSaveHandler, saveText, textSaves],
+    );
     const spinner = (icon: React.ReactNode) => (
         <div className="status-pane status-pane--filled status-pane--stacked">
             <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 2, ease: 'linear' }}>{icon}</motion.div>
@@ -573,7 +583,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                         filename={actualFilename}
                         fileUuid={actualFileUuid}
                         sizeBytes={metadata.size}
-                        editable={!isShareMode && Boolean(onSave)}
+                        editable={textEditable}
                         loaded={rawTextResult?.kind === 'text' ? rawTextResult : null}
                         shareToken={shareToken}
                         shareSubPath={shareSubPath}
@@ -691,7 +701,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                             filename={actualFilename}
                             sizeLabel={formatSize(metadata.size)}
                             mime={metadata.mime}
-                            save={(isTextFile(actualFilename) || actualFilename.toLowerCase().endsWith('.drawio')) && !isShareMode && onSave
+                            save={text.canSave
                                 ? { loading: Boolean(saveLoading), dirty: isDirty, onSave: handleSaveWrapper }
                                 : null}
                             info={hasInlineMediaPage ? { showing: mediaPage.section, onToggle: mediaPage.toggle } : null}

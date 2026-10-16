@@ -70,7 +70,7 @@
 
 本文は [architecture-review-2026-10-10.md](architecture-review-2026-10-10.md) にある。
 
-- AR-81: Office を「保存して閉じる」と空で書き戻しうる筋。実機で未確認。
+- AR-81: プレビューでできること (テキストの保存など) が、開いた呼び手の渡す props で決まる。
 - AR-84: 共有フォルダの一覧の操作 (並べ替え・アップロード・新規フォルダ・名前の変更・削除) が別の実装。
 - AR-90: 顔と人物の API を、プレビュー (`usePreviewFaceActions`) と写真の画面 (`PersonDetailView`・`PeopleWorkspace`) が別々に呼ぶ。
 - AR-91: 上の 5 の SSE。

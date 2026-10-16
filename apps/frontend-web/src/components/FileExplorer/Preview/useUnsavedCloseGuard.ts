@@ -7,8 +7,8 @@ interface UseUnsavedCloseGuardOptions {
   shouldWarn: boolean;
   /** Saves; resolves whether it did. */
   save: () => Promise<boolean>;
-  /** Whether there is a way to save at all (the dialog's "save and close"). */
-  canSave: () => boolean;
+  /** Whether there is a way to save at all: without one the dialog offers no "save and close". */
+  canSave: boolean;
   /** Drops the unsaved state, so whatever owns it does not ask again. */
   discard: () => void;
   onClose: () => void;
@@ -70,14 +70,12 @@ export const useUnsavedCloseGuard = ({ shouldWarn, save, canSave, discard, onClo
   });
 
   const saveAndClose = useEventCallback(async () => {
-    if (closeSave === 'saving') return;
-    if (canSave()) {
-      setCloseSave('saving');
-      const saved = await save().catch(() => false);
-      if (!saved) {
-        setCloseSave('failed');
-        return;
-      }
+    if (closeSave === 'saving' || !canSave) return;
+    setCloseSave('saving');
+    const saved = await save().catch(() => false);
+    if (!saved) {
+      setCloseSave('failed');
+      return;
     }
     setCloseSave('idle');
     setModalOpen(false);
@@ -93,7 +91,7 @@ export const useUnsavedCloseGuard = ({ shouldWarn, save, canSave, discard, onClo
       isOpen: modalOpen,
       onClose: dismissModal,
       onDiscard: discardAndClose,
-      onSaveAndClose: saveAndClose,
+      onSaveAndClose: canSave ? saveAndClose : null,
       saving: closeSave === 'saving',
       saveFailed: closeSave === 'failed',
     },

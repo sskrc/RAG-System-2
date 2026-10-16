@@ -115,9 +115,18 @@ describe('needsPreviewText — the condition FullPreviewOverlay had', () => {
         expect(needsPreviewText('Makefile', false)).toBe(true);
     });
 
-    it('reads text files even when a viewer exists', () => {
+    it('reads text files no viewer claims', () => {
         expect(needsPreviewText('notes.txt', false)).toBe(true);
-        expect(needsPreviewText('page.md', true)).toBe(true);
+        expect(needsPreviewText('page.md', false)).toBe(true);
+    });
+
+    it('leaves a text extension to its viewer unless the viewer checks the text (AR-80)', () => {
+        // Collabora and MhtmlPreview read the file themselves.
+        expect(needsPreviewText('table.csv', true)).toBe(false);
+        expect(needsPreviewText('saved.mhtml', true)).toBe(false);
+        // A score has to be told from any other `.xml`; a `.musicxml` is one.
+        expect(needsPreviewText('pom.xml', true, true)).toBe(true);
+        expect(needsPreviewText('score.musicxml', true, true)).toBe(false);
     });
 
     it('leaves binaries to BinaryPreview, but looks at a .dat', () => {

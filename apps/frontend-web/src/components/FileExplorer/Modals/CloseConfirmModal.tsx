@@ -10,7 +10,8 @@ interface CloseConfirmModalProps {
     isOpen: boolean;
     onClose: () => void;
     onDiscard: () => void;
-    onSaveAndClose: () => void;
+    /** Null when nothing on screen can save: then the dialog only discards or stays. */
+    onSaveAndClose: (() => void) | null;
     /** A save is running: every button waits for it (PA-40). */
     saving?: boolean;
     /** The last save failed; the preview stayed open. */
@@ -64,14 +65,16 @@ const CloseConfirmModal: React.FC<CloseConfirmModalProps> = ({ isOpen, onClose, 
                             </div>
 
                             <div className={styles.actions}>
-                                <button
-                                    className={`ui-brighten-hover ${styles.saveAndCloseButton}`}
-                                    onClick={onSaveAndClose}
-                                    disabled={saving}
-                                >
-                                    <Save size={18} />
-                                    {saving ? t('preview.saving') : (t('preview.saveAndClose') || 'Save and Close')}
-                                </button>
+                                {onSaveAndClose && (
+                                    <button
+                                        className={`ui-brighten-hover ${styles.saveAndCloseButton}`}
+                                        onClick={onSaveAndClose}
+                                        disabled={saving}
+                                    >
+                                        <Save size={18} />
+                                        {saving ? t('preview.saving') : (t('preview.saveAndClose') || 'Save and Close')}
+                                    </button>
+                                )}
 
                                 <div className={styles.secondaryActions}>
                                     <button

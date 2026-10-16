@@ -68,7 +68,8 @@ export interface PreviewViewerContext {
   };
   isShareMode: boolean;
   setIsDirty: (dirty: boolean) => void;
-  registerSaveHandler: (handler: (() => Promise<boolean>) | null) => void;
+  /** Makes the viewer's save the preview's; returns the undo (usePreviewText). */
+  registerSaveHandler: (handler: () => Promise<boolean>) => () => void;
   richMetadata: PreviewRichMetadata | null;
   photoPreviewUrl: string | null;
   photoPreviewPosterUrl: string | null;

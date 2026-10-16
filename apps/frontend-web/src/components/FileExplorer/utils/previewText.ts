@@ -5,7 +5,6 @@ import {
     isEpsFile,
     isImageFile,
     isLikelyBinary,
-    isModelFile,
     isTextFile,
     isVideoFile,
 } from '../../../utils/fileUtils';
@@ -78,10 +77,15 @@ export const needsPreviewText = (filename: string, hasViewer: boolean, viewerChe
     // `.bin` `.exe` and the rest go to BinaryPreview by extension, and it reads
     // its own head. `.dat` is also a text extension and still needs the look.
     if (isBinaryFile(filename) && !isTextFile(filename)) return false;
-    // Dedicated model viewers load the file stream themselves, unless the
-    // viewer has to see the text to know the file is its format (`acceptsText`:
-    // a Unity `.meta` is YAML, a TensorFlow one binary, PA-270).
-    return (isTextFile(filename) && (!isModelFile(filename) || viewerChecksText)) || !hasViewer;
+    // A viewer reads the file itself; the text is read for it only when it
+    // has to see it to know the file is its format, which only a text
+    // extension leaves open (`acceptsText`: a Unity `.meta` is YAML, a
+    // TensorFlow one binary, PA-270; an `.xml` may be a score, a `.musicxml`
+    // is one). A `.csv` (Collabora) or an `.mhtml` used to be read in full
+    // first, up to the cap, because the extension is also a text one, and
+    // then read again by its viewer.
+    if (hasViewer) return viewerChecksText && isTextFile(filename);
+    return true;
 };
 
 // The total in `Content-Range: bytes 0-65535/2147483648`, or in the

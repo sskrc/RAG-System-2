@@ -43,7 +43,7 @@ interface ScratchPreviewProps {
     shareSubPath?: string;
     readOnly?: boolean;
     onDirtyStateChange?: (dirty: boolean) => void;
-    registerSaveHandler?: (handler: (() => Promise<boolean>) | null) => void;
+    registerSaveHandler?: (handler: () => Promise<boolean>) => () => void;
 }
 
 interface PendingSave {
@@ -148,8 +148,7 @@ const ScratchPreview: React.FC<ScratchPreviewProps> = ({
     // Let the overlay's unsaved-changes dialog save through us.
     useEffect(() => {
         if (!registerSaveHandler || readOnly) return;
-        registerSaveHandler(save);
-        return () => registerSaveHandler(null);
+        return registerSaveHandler(save);
     }, [registerSaveHandler, readOnly, save]);
 
     // Fetch the project and hand it to the editor once it reports ready.

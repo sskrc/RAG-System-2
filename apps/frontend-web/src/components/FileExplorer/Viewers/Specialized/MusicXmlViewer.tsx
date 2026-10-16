@@ -76,7 +76,7 @@ const normalizeMusicXmlSource = async (filename: string, data: string | ArrayBuf
 
 interface MusicXmlViewerProps extends ViewerProps {
     onDirtyStateChange?: (dirty: boolean) => void;
-    registerSaveHandler?: (handler: (() => Promise<boolean>) | null) => void;
+    registerSaveHandler?: (handler: () => Promise<boolean>) => () => void;
 }
 
 const MusicXmlViewer: React.FC<MusicXmlViewerProps> = ({
@@ -176,8 +176,7 @@ const MusicXmlViewer: React.FC<MusicXmlViewerProps> = ({
 
     useEffect(() => {
         if (!registerSaveHandler || !codeEditable) return;
-        registerSaveHandler(save);
-        return () => registerSaveHandler(null);
+        return registerSaveHandler(save);
     }, [registerSaveHandler, codeEditable, save]);
 
     if (loading) {

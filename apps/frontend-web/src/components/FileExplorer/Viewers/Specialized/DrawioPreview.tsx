@@ -10,13 +10,17 @@ import styles from './DrawioPreview.module.css';
 interface DrawioPreviewProps {
     fileUuid: string;
     filename: string;
-    onDirtyStateChange?: (dirty: boolean) => void;
     readOnly?: boolean;
     shareToken?: string;
     shareSubPath?: string;
 }
 
-const DrawioPreview: React.FC<DrawioPreviewProps> = ({ fileUuid, filename, onDirtyStateChange, readOnly, shareToken, shareSubPath }) => {
+/**
+ * A diagram in the diagrams.net editor. The editor sends every edit as an
+ * `autosave` (it has no "changed" event), which is written at once, so the
+ * preview has no save of its own to offer.
+ */
+const DrawioPreview: React.FC<DrawioPreviewProps> = ({ fileUuid, filename, readOnly, shareToken, shareSubPath }) => {
     const { t, i18n } = useTranslation();
     const iframeRef = useRef<HTMLIFrameElement>(null);
     const [isLoading, setIsLoading] = useState(true);
@@ -65,11 +69,7 @@ const DrawioPreview: React.FC<DrawioPreviewProps> = ({ fileUuid, filename, onDir
                     // User clicked save
                     await saveFileContent(data.xml);
                 } else if (data.event === 'autosave' && !readOnly) {
-                    // Handle autosave if enabled
                     await saveFileContent(data.xml);
-                } else if (data.event === 'change') {
-                    // Diagram was modified
-                    onDirtyStateChange?.(true);
                 }
             } catch (err) {
                 console.error('Error handling draw.io message:', err);
@@ -89,7 +89,6 @@ const DrawioPreview: React.FC<DrawioPreviewProps> = ({ fileUuid, filename, onDir
                     }), editorOrigin);
                 }
                 setIsLoading(false);
-                onDirtyStateChange?.(false);
             } catch (err) {
                 console.error('Failed to load draw.io content:', err);
                 setError(t('preview.specialized.drawioLoadFailed'));
@@ -103,8 +102,6 @@ const DrawioPreview: React.FC<DrawioPreviewProps> = ({ fileUuid, filename, onDir
                 // Write path: the registry passes readOnly={isShareMode}, so a share
                 // visitor never reaches save().
                 await apiClient.put(api.fs(`files/${fileUuid}`), { content: xml });
-                console.log('Draw.io file saved successfully');
-                onDirtyStateChange?.(false);
             } catch (err) {
                 console.error('Failed to save draw.io content:', err);
             }
@@ -112,7 +109,7 @@ const DrawioPreview: React.FC<DrawioPreviewProps> = ({ fileUuid, filename, onDir
 
         window.addEventListener('message', handleMessage);
         return () => window.removeEventListener('message', handleMessage);
-    }, [fileUuid, i18n.language, shareToken, shareSubPath, readOnly, editorOrigin, onDirtyStateChange, t]);
+    }, [fileUuid, i18n.language, shareToken, shareSubPath, readOnly, editorOrigin, t]);
 
     if (service.isLoading) return null;
 

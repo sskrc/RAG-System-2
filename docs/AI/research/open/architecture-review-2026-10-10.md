@@ -125,9 +125,6 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 
 | 何が起きるか | AR | 確度 |
 | --- | --- | --- |
-| エクスプローラで Office 文書を開いて編集する。閉じるときに「保存して閉じる」を選ぶと、FileExplorer の `handleSave` が `PUT files/:uuid {content: ""}` を送り、文書を空にする筋がある (本文を読まないビューアなので `editContent` が `""`。Collabora が自分で保存するので、どちらが後に書くかで結果が変わる) | AR-81 | 手 (静的)。実機で未確認。**最優先で確かめる** |
-| `.csv` と `.mhtml` は、本文を最大 8 MiB 読み終えるまで「読み込み中」を出し、読み終えた後で Collabora や MHTML のビューアが読み直す | AR-80 | 静的 |
-| `.musicxml` は保存の処理を登録しているのに、保存ボタンも Ctrl+S も出ない | AR-81 | 静的 |
 | 要約の進みは、HTTP エラーで切れると再読込まで止まる (PA-290 と同じ型。一覧の更新と写真の更新は 2026-10-15 につなぎ直すようにした。高解像度化はポーリングが拾う) | AR-91 | 推測 |
 | AI ノードの Python のサービスには、管理画面の OCR のデバイスや顔検出の on/off が届かない | AR-105 | 静的 |
 | 設定を `.env` 形式で書く経路は、存在しない雛形 `rag-deploy.env.example` を参照して止まる | AR-113 | 静的 |
@@ -1231,7 +1228,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 
 ### AR-80 ビューアの選び方が 7 か所の判定の合成で決まり、どれも他を知らない
 
-- 分類: 破綻・拡張性・複数経路 / 重さ: 高 / 確度: 確認済み (csv と mhtml はスクリプトで確かめた)
+- 分類: 破綻・拡張性・複数経路 / 重さ: 高 / 確度: 確認済み
 - 根拠:
   1. 登録表の順序と `test`・`acceptsText`: `fe/components/FileExplorer/Viewers/Registry.tsx:154-948` (66 行)
   2. インラインのメディアのページの判定: `FullPreviewOverlay.tsx:210-212`。`'video-native'` という id の文字列を名指しで除き、`isSpecializedImageFile` (`fe/utils/fileUtils.ts:43`) で振り分ける
@@ -1240,23 +1237,16 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
   5. 中身の振り分け: `fe/components/FileExplorer/Preview/planPreviewBody.ts` (2026-10-15 に IIFE の 8 段から純関数とテストにした。届かない画像と動画の分岐は消した)
   6. 中身で振り分ける部品: `EdaSchematicPreview.tsx`、`GbDispatchPreview.tsx`
   7. 呼ぶ側の状態: `forceEmulatorActive` (`FileDetailsSidebar.tsx:239,327`)。エクスプローラのアーカイブの一覧の先読みは 2026-10-15 に消した
-- 何が起きているか: 拡張子の重複を検査するテスト (`registry.test.ts:94-117`、`fileExtensions.test.ts`) は 1 しか見ない。4 は「テキストの種別で、専用のビューアが無いか、`acceptsText` を持つか」で決まり、実際の描画先 (1・5) を参照しない。`.csv` (office) と `.mhtml` はテキストの種別にも入っていて、`acceptsText` を持たない。そのため、オーバーレイは最大 8 MiB を本文として読み終えるまで「読み込み中」を出し、読み終えた後で Collabora や MhtmlPreview が同じファイルを読み直す。
-- 影響: 新しい形式が既存の拡張子 (テキスト・ROM・画像・動画) と重なるとき、1〜7 のどれが先に効くかはコードを追わないと分からない。`.gb` の衝突は 1 のテストでは検出できなかった。テキストの種別に入る拡張子を専用のビューアに渡すと、知らないうちに「全文を先に読む」が付いてくる。
+- 何が起きているか: 拡張子の重複を検査するテスト (`registry.test.ts:94-117`、`fileExtensions.test.ts`) は 1 しか見ない。4 は「ビューアが無いか、`acceptsText` を持ってテキストの拡張子か」で決まり、実際の描画先 (5) とは別の関数として並んでいる。
+- 影響: 新しい形式が既存の拡張子 (テキスト・ROM・画像・動画) と重なるとき、1〜7 のどれが先に効くかはコードを追わないと分からない。`.gb` の衝突は 1 のテストでは検出できなかった。
 - 過去の決定: 5 の優先順の正本は 2026-10-15 に `planPreviewBody` とそのテストになり、docs/frontend-preview.md はそこを指す。ほかの 6 か所は互いを知らないまま残っている。PA-319 (`FullPreviewOverlay.tsx:206-209`) は id による除外で塞ぎ、分散そのものは残した。
 
-### AR-81 保存できるかどうかが、ビューアの宣言ではなく「拡張子の特例」と「開いた呼び手」で決まる。Office 文書を空にする筋がある
+### AR-81 プレビューでできることが、ファイルではなく「開いた呼び手」の渡す props で決まる
 
-- 分類: 破綻・一時しのぎ・複数経路 / 重さ: 高 / 確度: 経路は手でも確認。Office の空の上書きは実機で未確認
-- 根拠:
-  - 保存の経路が 3 つある。テキストは呼ぶ側の `onSave` (`FileExplorer.tsx:1715-1736`。`editContent` を PUT する)、Scratch と MusicXML は `registerSaveHandler` (`Registry.tsx:747-749,830-832`)、draw.io は自分で PUT する (`DrawioPreview.tsx:100-106`)。
-  - 拡張子の特例が 2 か所にある。ヘッダの保存ボタン (`FullPreviewOverlay.tsx:1514`) と Ctrl+S (`:696-700`) は、どちらも `isTextFile || endsWith('.drawio')` で決まる。
-  - 閉じるときの「保存して閉じる」(`handleSaveAndClose`、`FullPreviewOverlay.tsx:770-783`) は拡張子を見ず、`onSave || customSaveRef.current` があれば `saveCurrentContent` を呼ぶ。`customSaveRef` が空なら `onSave` (FileExplorer の `handleSave`) に落ちる。
-  - Office (`DocumentPreview.tsx:117-118`) は Collabora の `App_HasChanges` で dirty を立てる。登録の行 (`Registry.tsx:884-893`) は `onDirtyStateChange` しか配線せず、保存の処理を登録しない。
-  - Office は本文を読まない (`needsPreviewText` が false) ので、`openFullPreviewWithContent` が入れた `editContent` の `""` (`FileExplorer.tsx:1459`) のまま。`handleSave` は共同編集のセッションが無ければ `PUT files/:uuid {content: editContent}` を送り、バックエンドはそのまま書く (`api/files.rs:1990-2005`)。
-  - `FullPreviewOverlayProps` は 33 個で、呼び手ごとの機能の和集合になっている (`:113-151`)。`onSave` を渡すのは FileExplorer だけなので、AIChat (`AIChat.tsx:2729`) や PhotoExplorer (`:807`) から同じテキストを開くと読み取り専用になる。
-  - `.musicxml` は保存の処理を登録しているのに、テキストの種別ではないので、保存ボタンも Ctrl+S も出ない (`.xml` の楽譜だけ出る)。
-- 影響: Office 文書を編集して閉じ、「保存して閉じる」を選ぶと、文書を空の本文で上書きする筋がある (Collabora も WOPI で保存するので、どちらが後に書くかで結果が変わる)。ビューアに保存を足すたびに、オーバーレイの拡張子の特例 2 か所と登録の行の配線を手で合わせる必要があり、合わせ損ねると他の形式の保存の処理が呼ばれる。
-- 過去の決定: `registerSaveHandler` のコメント (`FullPreviewOverlay.tsx:223-228`)「非テキストのビューアは自分で登録する」。draw.io と Office はこの約束の外にあり、拡張子の特例で穴を埋めている。
+- 分類: 複数経路・拡張性 / 重さ: 中 / 確度: 確認済み
+- 根拠: `FullPreviewOverlayProps` は 33 個で、呼び手ごとの機能の和集合になっている (`FullPreviewOverlay.tsx:67-97`)。テキストの保存は呼び手の `onSave` (`useFullPreview.ts` の PUT) で、渡すのは FileExplorer だけ。AIChat や PhotoExplorer から同じテキストを開くと読み取り専用になる。顔の操作・MIDI の位置の受け渡し・エミュレータの強制なども、渡す呼び手でだけ動く。
+- 影響: 同じファイルでも、どこから開いたかで編集できるかが変わる。呼び手を足すたびに、どの props を渡すかを手で選ぶ。
+- 過去の決定: 保存そのものは登録 1 本にした (`usePreviewText` の `registerSaveHandler`。テキストの編集画面も呼び手の保存を登録する)。残るのは、テキストの保存を呼び手が持っていること。
 
 ### AR-82 ファイル形式の対応表が `FILE_KIND_EXTENSIONS` の外に 8 系統あり、バックエンドが公開する表も使っていない
 
@@ -1758,7 +1748,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 
 ## 見ていない範囲
 
-- dev やブラウザでは何も動かしていない。「実害として出ているもの」の多くは、実機で確かめる必要がある (とくに AR-81 の Office の上書き)。
+- dev やブラウザでは何も動かしていない。「実害として出ているもの」の多くは、実機で確かめる必要がある。
 - 別のエージェントによる検証の段を設けていない。手でも確かめたのは「調べ方」に挙げた 8 件だけ。
 - ベンダリング物 (utaformatix-core・netron・mmd など) と生成コードは、設計の評価の対象外にした。
 - 性能は測っていない。AR-49・AR-72・AR-97 などの「回数」「量」はコードから数えた値。

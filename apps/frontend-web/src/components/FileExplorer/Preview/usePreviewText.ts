@@ -16,6 +16,7 @@ interface UsePreviewTextOptions {
   /** The parent keeps the text (the explorer, to save it); otherwise the preview does. */
   editContent?: string;
   setEditContent?: (content: string) => void;
+  /** The parent's save of that text: what `saveText` runs for the text editor. */
   onSave?: () => boolean | void | Promise<boolean | void>;
   /** Something else still loads (the caller's own read, the `.ts` check): no baseline yet. */
   otherLoading: boolean;
@@ -46,10 +47,15 @@ interface TextBaseline {
  * owns the content (the explorer, for saving) gets it through `setEditContent`
  * exactly as the editor's edits reach it.
  *
- * Viewers that keep their own (non-text) document register a save callback
- * (`registerSaveHandler`), so the unsaved-changes dialog can save through
- * them. Everything is kept per file: another file starts unread and clean,
- * without a reset.
+ * Saving goes one way: whatever is on screen and can save registers its
+ * save (`registerSaveHandler`), and the save button, Ctrl+S and the
+ * unsaved-changes dialog run that and nothing else. The text editor registers
+ * `saveText` (the parent's save); a viewer that keeps its own document
+ * registers its own. With nothing registered there is no save at all. Before,
+ * a missing registration fell through to the parent's text save, which wrote
+ * the text the preview had read (none, for an Office document or a diagram)
+ * over the file (AR-81). Everything is kept per file: another file starts
+ * unread and clean, without a reset.
  */
 export const usePreviewText = ({
   contentKey,
@@ -80,7 +86,9 @@ export const usePreviewText = ({
     if (baselineRef.current.contentKey !== contentKey) baselineRef.current = { contentKey, saved: null, latest: undefined };
     return baselineRef.current;
   };
-  const saveHandlerRef = useRef<{ contentKey: string; handler: SaveHandler } | null>(null);
+  // State, not a ref: the save button shows once something registered.
+  const [saver, setSaver] = useState<{ contentKey: string; handler: SaveHandler } | null>(null);
+  const currentSaver = saver?.contentKey === contentKey ? saver.handler : null;
 
   const putText = useEventCallback((text: string) => {
     if (setEditContent) setEditContent(text);
@@ -118,15 +126,16 @@ export const usePreviewText = ({
   const setIsDirty = useEventCallback((next: boolean) => patchSession({ dirty: next }));
   const setPeerCount = useEventCallback((peers: number) => patchSession({ peers }));
 
-  const registerSaveHandler = useEventCallback((handler: SaveHandler | null) => {
-    saveHandlerRef.current = handler ? { contentKey, handler } : null;
+  /**
+   * Makes `handler` the save of the file on screen. Returns the undo, which
+   * takes it back only while it is still the one registered: a viewer of the
+   * previous file that unmounts late does not take the next file's save.
+   */
+  const registerSaveHandler = useEventCallback((handler: SaveHandler) => {
+    const slot = { contentKey, handler };
+    setSaver(slot);
+    return () => setSaver((current) => (current === slot ? null : current));
   });
-  const customSave = () => {
-    const slot = saveHandlerRef.current;
-    return slot?.contentKey === contentKey ? slot.handler : null;
-  };
-  /** Whether "save" can do anything: the caller saves the text, or a viewer saves its document. */
-  const canSave = useEventCallback(() => Boolean(onSave || customSave()));
 
   const onEditorChange = useEventCallback((value: string, meta?: TextEditorChangeMeta) => {
     const state = baseline();
@@ -147,14 +156,18 @@ export const usePreviewText = ({
     }
   });
 
-  /** Saves through the viewer's own save, else the caller's. Resolves whether it saved. */
-  const save = useEventCallback(async (): Promise<boolean> => {
-    const handler = customSave();
-    if (handler) {
-      const ok = await handler();
-      if (ok) setIsDirty(false);
-      return ok;
-    }
+  /**
+   * Saves through what registered. Resolves whether it saved; the save clears
+   * the unsaved state itself, since only it knows whether an edit came in
+   * while it ran.
+   */
+  const save = useEventCallback(async (): Promise<boolean> => (currentSaver ? currentSaver() : false));
+
+  /**
+   * The text editor's save: the parent's, with the text it saved as the new
+   * baseline. An edit made while it ran stays unsaved.
+   */
+  const saveText = useEventCallback(async (): Promise<boolean> => {
     if (!onSave) return false;
     const state = baseline();
     const contentBeingSaved = state.latest;
@@ -175,8 +188,10 @@ export const usePreviewText = ({
     setIsDirty,
     setPeerCount,
     registerSaveHandler,
-    canSave,
+    /** Something on screen can save. */
+    canSave: currentSaver !== null,
     save,
+    saveText,
     /** Leaving would lose an edit: dirty, and nobody else in the collaborative session holds it. */
     shouldWarn: dirty && peers <= 1,
   };

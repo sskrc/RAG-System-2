@@ -885,10 +885,11 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('office'),
         test: (name) => utils.isOfficeFile(name),
         component: DocumentPreview,
+        // Collabora saves through WOPI itself, and when its frame closes it
+        // saves what is left: the preview offers no save of its own.
         propsMapper: (c) => ({
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
-            onDirtyStateChange: c.setIsDirty,
             readOnly: c.isShareMode,
             shareToken: c.shareToken
         })
@@ -898,10 +899,11 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('drawio'),
         test: (name) => utils.isDrawioFile(name),
         component: DrawioPreview,
+        // The editor sends each edit as an autosave, which the viewer writes
+        // at once: the preview offers no save of its own.
         propsMapper: (c) => ({
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
-            onDirtyStateChange: c.setIsDirty,
             readOnly: c.isShareMode,
             shareToken: c.shareToken,
             shareSubPath: c.shareSubPath

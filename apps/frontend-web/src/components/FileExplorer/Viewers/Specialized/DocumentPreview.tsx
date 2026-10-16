@@ -1,4 +1,4 @@
-import React, { useEffect, useEffectEvent, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
@@ -7,24 +7,22 @@ import styles from './DocumentPreview.module.css';
 interface DocumentPreviewProps {
     fileUuid: string;
     filename: string;
-    onDirtyStateChange?: (dirty: boolean) => void;
     readOnly?: boolean;
     shareToken?: string;
 }
 
-
-const DocumentPreview: React.FC<DocumentPreviewProps> = ({ fileUuid, filename, onDirtyStateChange, readOnly, shareToken }) => {
+/**
+ * An Office document in Collabora. Collabora saves through WOPI on its own,
+ * and when the frame closes it saves what is left (checked on dev
+ * 2026-10-16), so this viewer has no save and no unsaved state for the
+ * preview to ask about.
+ */
+const DocumentPreview: React.FC<DocumentPreviewProps> = ({ fileUuid, filename, readOnly, shareToken }) => {
     const { t, i18n } = useTranslation();
     const [iframeUrl, setIframeUrl] = useState<string>('');
 
-    // The setup effect below fetches a WOPI token and (re)loads the Collabora
-    // iframe, so it must only re-run when the document identity or its
-    // permissions change. The dirty-state callback is read through an Effect
-    // Event so a new callback identity never reloads the open document.
-    const notifyDirtyState = useEffectEvent((dirty: boolean) => {
-        onDirtyStateChange?.(dirty);
-    });
-
+    // Fetches a WOPI token and (re)loads the Collabora iframe: only when the
+    // document or its permissions change.
     useEffect(() => {
         let cancelled = false;
 
@@ -92,30 +90,8 @@ const DocumentPreview: React.FC<DocumentPreviewProps> = ({ fileUuid, filename, o
             if (!cancelled) setIframeUrl('');
         });
 
-        // Collabora Online postMessage API. The Collabora iframe is served from
-        // our own origin (collaboraUrl = window.location.origin), so only accept
-        // messages from that origin and ignore anything from other windows.
-        const handleMessage = (e: MessageEvent) => {
-            if (e.origin !== window.location.origin) {
-                return;
-            }
-            try {
-                const data = typeof e.data === 'string' ? JSON.parse(e.data) : e.data;
-
-                if (data.MessageId === 'App_HasChanges') {
-                    notifyDirtyState(data.Values.HasChanges);
-                } else if (data.MessageId === 'Doc_StatusChanged') {
-                    // Doc state changed, could be used for dirty state as well
-                }
-            } catch {
-                // Not a JSON message or not from Collabora
-            }
-        };
-
-        window.addEventListener('message', handleMessage);
         return () => {
             cancelled = true;
-            window.removeEventListener('message', handleMessage);
         };
     }, [fileUuid, shareToken, readOnly, i18n.language]);
 
