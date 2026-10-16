@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
-# 変更内容を確認してからコミットし、origin/main へ push する。
-#   ./git-update.sh "コミットメッセージ" [--include-untracked] [--max-size-mb N] [--dry-run]
-# 未追跡ファイルがあれば中止する (--include-untracked で追加)。秘密らしいファイル
+# 指定したパスの変更を確認してからコミットし、origin/main へ push する。
+#   ./git-update.sh "コミットメッセージ" <パス>... [--include-untracked] [--max-size-mb N] [--dry-run]
+# 作業ツリーはほかの作業と共有なので、対象は渡したパスの下の変更だけにする
+# (全部を add すると、他人の作業途中の変更まで載る)。パスの下に未追跡ファイルが
+# あれば中止する (--include-untracked で追加)。秘密らしいファイル
 # (*.secrets.env / *.env / *.pem / *.key / id_rsa*) と巨大ファイルは追加を拒否する。
 set -euo pipefail
 
 usage() {
   cat >&2 <<'USAGE'
-usage: git-update.sh "<commit message>" [--include-untracked] [--max-size-mb N] [--dry-run]
-  --include-untracked  未追跡ファイルも追加する (既定: 未追跡があれば中止)
+usage: git-update.sh "<commit message>" <path>... [--include-untracked] [--max-size-mb N] [--dry-run]
+  <path>...            コミットするパス (1 つ以上。この下の変更だけを対象にする)
+  --include-untracked  パスの下の未追跡ファイルも追加する (既定: 未追跡があれば中止)
   --max-size-mb N      N MB を超えるファイルを拒否 (既定 20、環境変数 GIT_UPDATE_MAX_MB でも指定可)
   --dry-run            対象一覧を表示するだけで、コミットも push もしない
 USAGE
@@ -16,6 +19,7 @@ USAGE
 }
 
 message="" include_untracked=false dry_run=false
+paths=()
 max_mb="${GIT_UPDATE_MAX_MB:-20}"
 while (($#)); do
   case "$1" in
@@ -24,23 +28,23 @@ while (($#)); do
     --max-size-mb) shift; max_mb="${1:-}" ;;
     --max-size-mb=*) max_mb="${1#*=}" ;;
     -*) usage ;;
-    *) [[ -z "$message" ]] || usage; message="$1" ;;
+    *) if [[ -z "$message" ]]; then message="$1"; else paths+=("$1"); fi ;;
   esac
   shift
 done
-[[ -n "$message" && "$max_mb" =~ ^[0-9]+$ ]] || usage
+[[ -n "$message" && ${#paths[@]} -gt 0 && "$max_mb" =~ ^[0-9]+$ ]] || usage
 
 cd "$(git rev-parse --show-toplevel)"
 
-mapfile -t untracked < <(git ls-files --others --exclude-standard)
+mapfile -t untracked < <(git ls-files --others --exclude-standard -- "${paths[@]}")
 if ((${#untracked[@]})) && [[ "$include_untracked" != true ]]; then
   { echo "ERROR: 未追跡ファイルがあります。--include-untracked で追加するか .gitignore に入れてください:"
     printf '  %s\n' "${untracked[@]}"; } >&2
   exit 1
 fi
 
-# 対象 = 変更・削除 (+ 未追跡)。"R old -> new" は new 側、引用符付きパスは中身を取る。
-mapfile -t files < <(git status --porcelain --untracked-files=all \
+# 対象 = パスの下の変更・削除 (+ 未追跡)。"R old -> new" は new 側、引用符付きパスは中身を取る。
+mapfile -t files < <(git status --porcelain --untracked-files=all -- "${paths[@]}" \
   | sed -E 's/^.. //; s/^.* -> //; s/^"(.*)"$/\1/' | sort -u)
 ((${#files[@]})) || { echo "コミットする変更がありません" >&2; exit 1; }
 

@@ -93,9 +93,6 @@
 ## Ollama (チャット/キャプションLLM) をインストールするか
 #INSTALL_OLLAMA = "true"
 
-## CUDA Toolkit をコンテナに導入するか
-#INSTALL_NVIDIA_CUDA_TOOLKIT = "false"
-
 ## Authentik サーバのコンテナイメージ (image:tag@sha256:ダイジェスト。ダイジェストの無い値はタグの指す中身をそのまま pull し、セットアップが警告する)
 #AUTHENTIK_IMAGE = "ghcr.io/goauthentik/server:2026.5.2@sha256:3ddf09bbf69ded6a9634ecd753a01608d477f811e99bb5ffe9fc2ef7ad1c6581"
 

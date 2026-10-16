@@ -196,7 +196,6 @@ INSTALL_AI_FACE|c|$INSTALL_AI_WORKER|顔認識サービス rag-face (port 8602) 
 INSTALL_AI_CLIP|c|$INSTALL_AI_WORKER|CLIP埋め込みサービス rag-clip (port 8603) を有効化
 INSTALL_AI_WHISPER|c|$INSTALL_AI_WORKER|文字起こしサービス rag-whisper (port 8604、要INSTALL_BACKEND。RAG_NODE_ROLE=ai では whisper_service と変換の仲介 rag_convert_run だけを単体ビルドする)
 INSTALL_OLLAMA|c|true|Ollama (チャット/キャプションLLM) をインストールするか
-INSTALL_NVIDIA_CUDA_TOOLKIT|c|false|CUDA Toolkit をコンテナに導入するか
 AUTHENTIK_IMAGE|c|ghcr.io/goauthentik/server:2026.5.2@sha256:3ddf09bbf69ded6a9634ecd753a01608d477f811e99bb5ffe9fc2ef7ad1c6581|Authentik サーバのコンテナイメージ (image:tag@sha256:ダイジェスト。ダイジェストの無い値はタグの指す中身をそのまま pull し、セットアップが警告する)
 AUTHENTIK_OUTPOST_IMAGE|c|ghcr.io/goauthentik/ldap:2026.5.2|Authentik LDAP outpost のイメージ (Authentik の worker が自分で pull する。ダイジェストは付けない: Authentik はこの値が動いているイメージのタグに無いとコンテナを作り直すので、ダイジェスト付きでは作り直し続けるおそれがある)
 AUTHENTIK_OUTPOST_IMAGE_DIGEST|c|sha256:854f32f92a863f8c4ed6c273c8b696579f40135690254658ede8a52b90d92683|AUTHENTIK_OUTPOST_IMAGE のダイジェスト (sha256:...。タグの指す索引のダイジェスト)。アウトポストが作られた後に、動いている像のダイジェストとこの値を照合し、違えば警告する (止めはしない)。AUTHENTIK_OUTPOST_IMAGE のタグを変えたら取り直す。空なら照合しない
@@ -1124,7 +1123,6 @@ start_lxd_container_with_fallback() {
   if is_lxd_gpu_start_failure "$start_output"; then
     log "LXD GPU passthrough failed while starting '$LXD_CONTAINER_NAME'; retrying without GPU devices"
     tail -n 20 "$start_output_file" >&2 || true
-    INSTALL_NVIDIA_CUDA_TOOLKIT=false
     lxc stop --force "$LXD_CONTAINER_NAME" >/dev/null 2>&1 || true
     cleanup_lxd_gpu_devices_from 0
     rm -f "$start_output_file"
@@ -1185,21 +1183,13 @@ launch_container() {
   lxc config set "$LXD_CONTAINER_NAME" security.syscalls.intercept.setxattr true
   lxc config device add "$LXD_CONTAINER_NAME" fuse unix-char path=/dev/fuse >/dev/null 2>&1 || true
 
-  local gpu_plan_output gpu_device_ids gpu_device_id
+  local gpu_plan_output gpu_device_ids
   gpu_plan_output="$(gpu_attach_plan_from_setting)"
   if [[ -n "$gpu_plan_output" ]]; then
     mapfile -t gpu_device_ids <<<"$gpu_plan_output"
   else
     gpu_device_ids=()
   fi
-
-  INSTALL_NVIDIA_CUDA_TOOLKIT=false
-  for gpu_device_id in "${gpu_device_ids[@]}"; do
-    if [[ "$gpu_device_id" == nvidia.com/gpu=* ]]; then
-      INSTALL_NVIDIA_CUDA_TOOLKIT=true
-      break
-    fi
-  done
 
   if (( ${#gpu_device_ids[@]} == 0 )); then
     lxc stop --force "$LXD_CONTAINER_NAME" >/dev/null 2>&1 || true
@@ -1524,21 +1514,6 @@ run_async_job() {
   log "Started $name job (pid $pid, log $logfile)"
 }
 
-wait_for_async_status_files() {
-  local name pending
-  while :; do
-    pending=0
-    for name in "${ASYNC_JOB_NAMES[@]}"; do
-      if [[ ! -f "$ASYNC_LOG_DIR/${name}.status" ]]; then
-        pending=1
-        break
-      fi
-    done
-    (( pending == 0 )) && return 0
-    sleep 1
-  done
-}
-
 write_tmux_tail_script() {
   cat >"$ASYNC_LOG_DIR/tail-pane.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -1846,18 +1821,9 @@ case "$INSTALL_PHASE" in
   *) die "Unsupported install phase: $INSTALL_PHASE" ;;
 esac
 
-  : "${INSTALL_NVIDIA_CUDA_TOOLKIT:=false}"
   : "${SSSD_WAIT_TIMEOUT_SECONDS:=900}"
   : "${CONTAINER_TIMEZONE:=UTC}"
   [[ "$SSSD_WAIT_TIMEOUT_SECONDS" =~ ^[0-9]+$ ]] || die "SSSD_WAIT_TIMEOUT_SECONDS must be numeric seconds: $SSSD_WAIT_TIMEOUT_SECONDS"
-
-url_host() {
-  python3 - "$1" <<'PY'
-from urllib.parse import urlparse
-import sys
-print(urlparse(sys.argv[1]).hostname or "")
-PY
-}
 
 url_hostport() {
   python3 - "$1" <<'PY'
@@ -1873,13 +1839,6 @@ url_scheme() {
 from urllib.parse import urlparse
 import sys
 print(urlparse(sys.argv[1]).scheme or "http")
-PY
-}
-
-escape_regex() {
-  python3 - "$1" <<'PY'
-import re, sys
-print(re.escape(sys.argv[1]))
 PY
 }
 
@@ -3370,140 +3329,6 @@ install_realesrgan_native() {
   rmdir "$RAG_CONTAINER_DATA_DIR/tools" 2>/dev/null || true
 }
 
-clone_or_update_repo() {
-  local repo_dir="$1"
-  local repo_url="$2"
-
-  if [[ -d "$repo_dir/.git" ]]; then
-    git -C "$repo_dir" pull --ff-only
-  else
-    rm -rf "$repo_dir"
-    git clone --depth 1 "$repo_url" "$repo_dir"
-  fi
-}
-
-cuda_toolchain_available() {
-  if command -v nvcc >/dev/null 2>&1; then
-    return 0
-  fi
-
-  if [[ -n "${CUDAToolkit_ROOT:-}" && -x "${CUDAToolkit_ROOT%/}/bin/nvcc" ]]; then
-    return 0
-  fi
-
-  local candidate
-  for candidate in /usr/local/cuda/bin/nvcc /usr/local/cuda-*/bin/nvcc /opt/cuda/bin/nvcc; do
-    [[ -x "$candidate" ]] && return 0
-  done
-
-  return 1
-}
-
-stage_native_source_tree() {
-  local src_dir="$1"
-  local dst_dir="$2"
-
-  rm -rf "$dst_dir"
-  python3 - "$src_dir" "$dst_dir" <<'PY'
-import os
-import shutil
-import sys
-from pathlib import Path
-
-src = Path(sys.argv[1])
-dst = Path(sys.argv[2])
-
-if not src.exists():
-    raise SystemExit(f"source tree not found: {src}")
-
-def ignore(directory, names):
-    ignored = {
-        "build",
-        "build-cuda-legacy",
-        "build-legacy",
-        "__pycache__",
-    }
-    if Path(directory) == src:
-        ignored.add("models")
-    return [name for name in names if name in ignored]
-
-shutil.copytree(src, dst, symlinks=True, ignore=ignore)
-
-build_info_src = src / "cmake/build-info.cmake"
-build_info_dst = dst / "cmake/build-info.cmake"
-build_info_dst.parent.mkdir(parents=True, exist_ok=True)
-if build_info_src.exists():
-    shutil.copy2(build_info_src, build_info_dst)
-elif not build_info_dst.exists():
-    build_info_dst.write_text(
-        "set(BUILD_NUMBER 0)\n"
-        "set(BUILD_COMMIT \"unknown\")\n"
-        "set(BUILD_COMPILER \"unknown\")\n"
-        "set(BUILD_TARGET \"unknown\")\n"
-    )
-
-models_src = src / "models"
-models_dst = dst / "models"
-if models_src.exists():
-    if models_dst.exists() or models_dst.is_symlink():
-        if models_dst.is_dir() and not models_dst.is_symlink():
-            shutil.rmtree(models_dst)
-        else:
-            models_dst.unlink()
-    os.symlink(models_src, models_dst)
-PY
-}
-
-build_legacy_cuda_backend() {
-  local repo_dir="$1"
-  local legacy_build_dir="$2"
-  local legacy_module="$3"
-
-  [[ -f "$repo_dir/build/bin/libggml-cuda.so" ]] || return 0
-
-  log "Building legacy CUDA backend variant"
-  rm -rf "$legacy_build_dir"
-  if ! cmake -S "$repo_dir" -B "$legacy_build_dir" \
-      -DGGML_BACKEND_DL=ON \
-      -DBUILD_SHARED_LIBS=ON \
-      -DGGML_NATIVE=OFF \
-      -DGGML_CPU_ALL_VARIANTS=ON \
-      -DGGML_CUDA=ON \
-      -DGGML_VULKAN=OFF \
-      -DGGML_HIP=OFF \
-      -DCMAKE_CUDA_FLAGS=-DGGML_CUDA_VARIANT_LEGACY; then
-    log "Skipping legacy CUDA backend build for ${repo_dir}"
-    rm -rf "$legacy_build_dir"
-    return 0
-  fi
-
-  if ! cmake --build "$legacy_build_dir" --config Release --target ggml-cuda -j"$(nproc)"; then
-    log "Skipping legacy CUDA backend build for ${repo_dir}"
-    rm -rf "$legacy_build_dir"
-    return 0
-  fi
-
-  if [[ -f "$legacy_build_dir/bin/libggml-cuda.so" ]]; then
-    cp -f "$legacy_build_dir/bin/libggml-cuda.so" "$legacy_module"
-  fi
-  rm -rf "$legacy_build_dir"
-}
-
-install_native_llama_cpp() {
-  log "Skipping llama.cpp build; prebuilt binaries are used"
-  return 0
-}
-
-install_native_whisper_cpp() {
-  log "Skipping whisper.cpp build; prebuilt binaries are used"
-  return 0
-}
-
-install_native_ai_stack() {
-  log "Skipping native AI stack build; prebuilt binaries are used"
-  return 0
-}
-
 # Ollama comes from the release tarball of a fixed version, checked against
 # its sha256 (security-review-2026-10-06.md SR-80), instead of piping
 # ollama.com/install.sh into sh as root with whatever version was newest.
@@ -3751,21 +3576,6 @@ run_async_job() {
   log "Started $name job (pid $pid, log $logfile)"
 }
 
-wait_for_async_status_files() {
-  local name pending
-  while :; do
-    pending=0
-    for name in "${ASYNC_JOB_NAMES[@]}"; do
-      if [[ ! -f "$ASYNC_LOG_DIR/${name}.status" ]]; then
-        pending=1
-        break
-      fi
-    done
-    (( pending == 0 )) && return 0
-    sleep 1
-  done
-}
-
 write_tmux_tail_script() {
   cat >"$ASYNC_LOG_DIR/tail-pane.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -3959,7 +3769,6 @@ run_parallel_setup_phase() {
     frontend
     ai-worker
     realesrgan
-    native-ai
     ollama-models
   )
 
@@ -3972,7 +3781,6 @@ run_parallel_setup_phase() {
   run_async_job frontend frontend_async_job
   run_async_job ai-worker install_ai_worker
   run_async_job realesrgan install_realesrgan_native
-  run_async_job native-ai install_native_ai_stack
   run_async_job ollama-models install_ollama
 
   trap cleanup_async_view EXIT

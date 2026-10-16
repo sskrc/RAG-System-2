@@ -109,7 +109,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 6. **移行の名残が主経路になっている (AR-38)。**
    「旧:」と書かれた LLM の設定 7 個から、新規の導入の既定のチャットモデルが合成されている。
    「稼働系は dev だけなので、移行や互換は書かない」という方針 (2026-09-20) と食い違う。
-7. **使われていないコードが大きい (AR-115・AR-116・AR-118)。**
+7. **使われていないコードが大きい (AR-115・AR-116)。**
    - SidebarPreview (282 行): 最初のコミットから一度も描かれていない。38 ビューアの `compact` 分岐 184 か所もその前提で書かれている
    - PeopleWorkspace.tsx の 867 行 (34%)
    - Dashboard の約 250 行
@@ -127,7 +127,6 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 | 要約の進みは、HTTP エラーで切れると再読込まで止まる (PA-290 と同じ型。一覧の更新と写真の更新は 2026-10-15 につなぎ直すようにした。高解像度化はポーリングが拾う) | AR-91 | 推測 |
 | AI ノードの Python のサービスには、管理画面の OCR のデバイスや顔検出の on/off が届かない | AR-105 | 静的 |
 | 設定を `.env` 形式で書く経路は、存在しない雛形 `rag-deploy.env.example` を参照して止まる | AR-113 | 静的 |
-| `INSTALL_NVIDIA_CUDA_TOOLKIT` を書いても何も起きない | AR-118 | 静的 |
 
 ## 過去の決定を外して見たもの
 
@@ -1579,29 +1578,13 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 - 影響: 読み手が、ほかのモジュールから使われる口だと誤認する。害は小さい。
 - 過去の決定: 2026-10-16 に、どこからも参照されないファイル・export・`api` の経路・`useFileUrls` の欄を消した (段 U8)。
 
-### AR-118 セットアップの未使用の設定・関数・ファイル
-
-- 分類: 未使用・複数経路 / 重さ: 低 / 確度: 確認済み
-- 根拠:
-  - `INSTALL_NVIDIA_CUDA_TOOLKIT` (設定の表 199、docs/settings-reference.toml:97): launch_container が無条件に上書きし (1101,1170-1176)、読む側 (2061-2064) は何もしない stub。
-  - 呼び手の無い関数 (約 190 行):
-    - clone_or_update_repo (3175)、cuda_toolchain_available (3187)、stage_native_source_tree (3204-3257)、build_legacy_cuda_backend (3259-3292)
-    - install_native_llama_cpp と install_native_whisper_cpp (3294-3302)
-    - escape_regex (1820)、url_host (1795)、wait_for_async_status_files (1467・3549)
-  - install_native_ai_stack (3304) は、ログを出すだけなのに並列のジョブ「native-ai」として起動される (3770)。
-  - `deploy/support-services/searxng/settings.yml.example` は async-setup.sh:2341-2368 の写しで、どこからも読まれない。
-  - `scripts/git-history-prune.sh` は参照が無く、実行済みの一回限りのスクリプト。
-  - `git-update.sh` は README:81 が案内するが、`git add -A` で変更を全部 main へ push する。共有の作業ツリーの運用 (自分のパスだけ add する) と食い違う。
-- 影響: 「CUDA Toolkit を入れる」という設定を書いても何も起きない。死んだ CUDA のビルドの関数は、「native をビルドできる」という誤解を招く。
-- 過去の決定: git-history-prune.sh は remaining.md の旧 11 (本文からは消えている)。
-
 ### AR-119 モジュールをまたぐ関数の写しと、一時しのぎの実装
 
 - 分類: 一時しのぎ・未使用・複数経路 / 重さ: 低 / 確度: 確認済み (同一かどうかはスクリプトで判定。手で見たのは Ollama と queue_photo_index)
 - 根拠:
   - 「for now」のまま残る実装: `local_fs_backend.rs` の inode と path の対応 (メモリだけ) と statfs の固定値、`vfs/file.rs` の inline の書き込み。どちらも段 S で、実装ごと置き換わる (AR-1・AR-23)。
   - 本体が同一の写し (空白とコメントを除いて一致): `ensure_ollama_model_available`・`ollama_show_response_supports_images`・`ollama_values_include_vision` (AR-54)、`inherited_acl` (AR-14)、`sanitize_filename_piece` (AR-50)、`source_file` (AR-13)、`photo_asset_changed_event` (AR-72)。
-  - 同じ名前で中身を写したもの: Ollama のクライアントの一式 6 組、`emit_photo_*` 3 組、`queue_photo_index` (AR-37)、`video_duration_seconds`・`video_frame_timestamps` (AR-75)、`unload_ollama_model` (`startup_benchmarks.rs:1048`・`gpu_group.rs:46`)。
+  - 同じ名前で中身を写したもの: Ollama のクライアントの一式 6 組、`emit_photo_*` 3 組、`video_duration_seconds`・`video_frame_timestamps` (AR-75)、`unload_ollama_model` (`startup_benchmarks.rs:1048`・`gpu_group.rs:46`)。
 - 影響: 小さいものが多いが、写しの片方だけを直すと、チャットとインデックスで同じモデルの扱いが割れる (Ollama の vision の判定など)。
 - 過去の決定: `vfs/def.rs:597` の「VFS Cheeky Hack」(0777 を報告する) は、意図的で理由がコメントにあるので除いた。
 
