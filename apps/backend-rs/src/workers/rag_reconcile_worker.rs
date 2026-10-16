@@ -14,7 +14,7 @@
 
 use crate::common::metadata::MetadataStore;
 use crate::workers::rag_event_worker::RAG_CATCH_UP;
-use crate::workers::task_queue::{Task, TaskQueue};
+use crate::workers::task_queue::TaskQueue;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -172,7 +172,7 @@ async fn adopt_if_already_indexed(
     }
 }
 
-/// Queue one file, applying the same exclusions as the event path.
+/// Queue one file the event path would take ([`crate::workers::rag_event_worker::rag_index_task`]).
 async fn enqueue_index(
     metadata: &(dyn MetadataStore + Send + Sync),
     task_queue: &TaskQueue,
@@ -182,29 +182,15 @@ async fn enqueue_index(
         Ok(Some(inode)) => inode,
         _ => return EnqueueResult::Skipped,
     };
-    let Some(file_uuid) = inode.file_uuid.clone() else {
+    let Some(task) = crate::workers::rag_event_worker::rag_index_task(metadata, &inode, false) else {
         return EnqueueResult::Skipped;
     };
-    if inode.inline_pattern.is_some() || inode.name.starts_with(".noscan_benchmark") {
-        return EnqueueResult::Skipped;
-    }
-    let task_id = crate::workers::task_queue::rag_index_task_id(&file_uuid);
     // A slow backlog is not a missing index: if the file's task is already
     // queued or running, this pass has nothing to add.
-    if task_queue.is_active(&task_id).unwrap_or(false) {
+    if task_queue.is_active(&task.id).unwrap_or(false) {
         return EnqueueResult::InFlight;
     }
-    let full_path =
-        crate::util::get_full_path(metadata, ino).unwrap_or_else(|_| inode.name.clone());
-    let task = Task {
-        id: task_id,
-        task_type: "rag_index".to_string(),
-        payload: serde_json::json!({
-            "uuid": file_uuid,
-            "filename": inode.name,
-            "path": full_path
-        }),
-    };
+    let file_uuid = inode.file_uuid.clone().unwrap_or_default();
     if let Err(error) = task_queue.enqueue(&task).await {
         tracing::error!(
             name = inode.name,
@@ -274,7 +260,8 @@ mod tests {
     #[tokio::test]
     async fn enqueue_index_skips_a_file_whose_task_is_already_queued() {
         use crate::stores::task_queue_store::TaskQueueStore;
-        use crate::workers::task_queue::{rag_index_task_id, TaskQueue};
+        use crate::workers::task_queue::{TaskKind, TaskQueue};
+        let rag_index_task_id = |uuid: &str| TaskKind::RagIndex.file_task_id(uuid);
 
         let store = store();
         let long_ago = SystemTime::now() - Duration::from_secs(3600);
@@ -297,12 +284,12 @@ mod tests {
         ));
         // The queue still holds exactly one task for the file.
         let claimed = queue
-            .claim(&["tasks:rag_index".to_string()], "w", 60)
+            .claim(&[TaskKind::RagIndex.queue().to_string()], "w", 60)
             .unwrap()
             .unwrap();
         assert_eq!(claimed.id, rag_index_task_id("blob-30"));
         assert!(queue
-            .claim(&["tasks:rag_index".to_string()], "w", 60)
+            .claim(&[TaskKind::RagIndex.queue().to_string()], "w", 60)
             .unwrap()
             .is_none());
     }

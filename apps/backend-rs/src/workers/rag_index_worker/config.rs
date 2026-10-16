@@ -27,11 +27,11 @@ pub(super) const DEFAULT_WHISPER_CPP_MAX_LEN: usize = 0;
 /// collapses long Japanese audio into a repeated hallucinated phrase.
 /// Match whisper-cli's default beam search instead.
 pub(super) const DEFAULT_WHISPER_CPP_BEAM_SIZE: usize = 5;
-pub(super) const INDEX_QUEUE_NAME: &str = "tasks:rag_index";
-pub(super) const DELETE_QUEUE_NAME: &str = "tasks:rag_delete";
+pub(super) const INDEX_QUEUE_NAME: &str = TaskKind::RagIndex.queue();
+pub(super) const DELETE_QUEUE_NAME: &str = TaskKind::RagDelete.queue();
 /// Renames / moves land here instead of on the index queue: updating the
 /// stored name and path needs no GPU stage.
-pub(super) const REPATH_QUEUE_NAME: &str = "tasks:rag_repath";
+pub(super) const REPATH_QUEUE_NAME: &str = TaskKind::RagRepath.queue();
 pub(super) use crate::common::config::DEFAULT_AI_INDEX_MAX_IMAGE_PIXELS;
 pub(super) const DEFAULT_PDFTOTEXT_TIMEOUT_SECONDS: u64 = 60;
 pub(super) const DEFAULT_SOFFICE_TIMEOUT_SECONDS: u64 = 60;

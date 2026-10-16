@@ -991,7 +991,11 @@ pub(super) async fn process_whisper_batch(
             release_batch(backend, &tasks[index..], "whisper service became unreachable").await;
             return;
         }
-        let (file_uuid, filename, path) = child_payload_fields(task);
+        let Some(staged) = stage_payload(backend, task).await else {
+            continue;
+        };
+        let is_video = staged.media == StageMedia::Video;
+        let (file_uuid, filename, path) = (staged.file.uuid, staged.file.filename, Some(staged.file.path));
         // The AI chat may already have transcribed this file while it sat in
         // the queue (chat-media-input-2026-09-25.md 1-E). The finalize step
         // would reuse that row too, but only after this child had run whisper
@@ -1023,7 +1027,7 @@ pub(super) async fn process_whisper_batch(
         // subtitle track is read where the blob is stored, with no download
         // — even with whisper off, since a remux is not ASR (PA-92).
         let whisper_off = !remote_flags.whisper_transcription_enabled;
-        if task.payload.get("media").and_then(Value::as_str) == Some("video") {
+        if is_video {
             if let Some(found) = stored_subtitles(backend, &file_uuid).await {
                 log_index_event(
                     backend,

@@ -1,7 +1,8 @@
 use crate::common::event::FsEvent;
-use crate::common::inode::FileKind;
+use crate::common::inode::{FileKind, Inode};
 use crate::common::metadata::MetadataStore;
 use crate::workers::catch_up::CatchUp;
+use crate::workers::task_kind::{RagDeletePayload, RagFilePayload, TaskKind};
 use crate::workers::task_queue::{Task, TaskQueue};
 use std::sync::Arc;
 use tokio::sync::{broadcast, mpsc};
@@ -333,15 +334,16 @@ async fn enqueue_rag_repath_for_ino(
 /// uuid, name and current path. One row per file: a repeat lands on the row
 /// already queued (or re-runs a running one once).
 async fn enqueue_rag_repath_task(task_queue: &TaskQueue, file_uuid: &str, name: &str, path: &str) {
-    let task = Task {
-        id: crate::workers::task_queue::rag_repath_task_id(file_uuid),
-        task_type: "rag_repath".to_string(),
-        payload: serde_json::json!({
-            "uuid": file_uuid,
-            "filename": name,
-            "path": path
-        }),
-    };
+    let task = Task::new(
+        TaskKind::RagRepath,
+        TaskKind::RagRepath.file_task_id(file_uuid),
+        &RagFilePayload {
+            uuid: file_uuid.to_string(),
+            filename: name.to_string(),
+            path: path.to_string(),
+            force: false,
+        },
+    );
     if let Err(e) = task_queue.enqueue(&task).await {
         tracing::error!(
             name,
@@ -378,11 +380,11 @@ async fn enqueue_rag_delete(
         }
         return;
     }
-    let task = Task {
-        id: uuid::Uuid::new_v4().to_string(),
-        task_type: "rag_delete".to_string(),
-        payload: serde_json::json!({ "uuid": file_uuid }),
-    };
+    let task = Task::new(
+        TaskKind::RagDelete,
+        uuid::Uuid::new_v4().to_string(),
+        &RagDeletePayload { uuid: file_uuid.to_string() },
+    );
     if let Err(e) = task_queue.enqueue(&task).await {
         tracing::error!(
             uuid = file_uuid,
@@ -419,30 +421,10 @@ async fn enqueue_rag_index_for_ino(
             return;
         }
     };
-    if inode.kind != FileKind::File || inode.inline_pattern.is_some() {
-        return;
-    }
-    // Inline / uuid-less inodes have no fetchable content; benchmark files
-    // opt out of all background processing.
-    let Some(file_uuid) = inode.file_uuid.clone() else {
+    let Some(task) = rag_index_task(metadata, &inode, force) else {
         return;
     };
-    if inode.name.starts_with(".noscan_benchmark") {
-        return;
-    }
-
-    let full_path =
-        crate::util::get_full_path(metadata, ino).unwrap_or_else(|_| inode.name.clone());
-    let task = Task {
-        id: crate::workers::task_queue::rag_index_task_id(&file_uuid),
-        task_type: "rag_index".to_string(),
-        payload: serde_json::json!({
-            "uuid": file_uuid,
-            "filename": inode.name,
-            "path": full_path,
-            "force": force,
-        }),
-    };
+    let file_uuid = inode.file_uuid.clone().unwrap_or_default();
     if let Err(e) = task_queue.enqueue(&task).await {
         tracing::error!(
             name = inode.name,
@@ -465,6 +447,28 @@ async fn enqueue_rag_index_for_ino(
             ),
         );
     }
+}
+
+/// The `rag_index` task for `inode`, or `None` when the index does not take
+/// the file: not a regular file, inline or without content to fetch, or a
+/// benchmark file (they opt out of all background processing). The event
+/// path and the reconcile pass both queue through this, so they take the
+/// same files (AR-48).
+pub(crate) fn rag_index_task(
+    metadata: &(dyn MetadataStore + Send + Sync),
+    inode: &Inode,
+    force: bool,
+) -> Option<Task> {
+    if inode.kind != FileKind::File || inode.inline_pattern.is_some() || inode.name.starts_with(".noscan_benchmark") {
+        return None;
+    }
+    let uuid = inode.file_uuid.clone()?;
+    let path = crate::util::get_full_path(metadata, inode.id).unwrap_or_else(|_| inode.name.clone());
+    Some(Task::new(
+        TaskKind::RagIndex,
+        TaskKind::RagIndex.file_task_id(&uuid),
+        &RagFilePayload { uuid, filename: inode.name.clone(), path, force },
+    ))
 }
 
 #[cfg(test)]
@@ -495,17 +499,17 @@ mod tests {
         let queued = |tasks: Vec<Task>| {
             tasks
                 .into_iter()
-                .find(|task| task.task_type == "rag_index")
-                .map(|task| task.payload["force"].clone())
+                .find(|task| task.kind == TaskKind::RagIndex)
+                .map(|task| task.payload::<RagFilePayload>().unwrap().force)
         };
 
         enqueue_rag_index_for_ino(metadata.as_ref(), &state.task_queue, 10, false).await;
         let tasks = state.task_queue.list_pending_tasks().await.unwrap();
-        assert_eq!(queued(tasks), Some(serde_json::json!(false)));
+        assert_eq!(queued(tasks), Some(false));
 
         handle_rename(metadata.as_ref(), &state.task_queue, 10, "clip.bin", "clip.mp4", true).await;
         let tasks = state.task_queue.list_pending_tasks().await.unwrap();
-        assert_eq!(queued(tasks), Some(serde_json::json!(true)));
+        assert_eq!(queued(tasks), Some(true));
     }
 
     /// SR-36: changing a folder's ACL again and again queues one repath per
@@ -525,7 +529,7 @@ mod tests {
         let repaths = |tasks: Vec<Task>| {
             let mut ids: Vec<String> = tasks
                 .into_iter()
-                .filter(|task| task.task_type == "rag_repath")
+                .filter(|task| task.kind == TaskKind::RagRepath)
                 .map(|task| task.id)
                 .collect();
             ids.sort();
@@ -539,7 +543,7 @@ mod tests {
 
         let running = state
             .task_queue
-            .claim(&["tasks:rag_repath".to_string()], "w", 60)
+            .claim(&[TaskKind::RagRepath.queue().to_string()], "w", 60)
             .unwrap()
             .unwrap();
         handle_acl_change(metadata.as_ref(), &state.task_queue, 20).await;

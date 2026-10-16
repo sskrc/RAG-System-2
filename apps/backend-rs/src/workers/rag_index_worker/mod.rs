@@ -3,6 +3,9 @@ use crate::common::config::DEFAULT_AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS;
 use crate::common::embedding_native;
 use crate::common::media_types;
 use crate::common::native_binaries;
+use crate::workers::task_kind::{
+    FileFingerprint, RagDeletePayload, RagFilePayload, RagStagePayload, Stage, StageMedia, TaskKind,
+};
 use crate::workers::task_queue::Task;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use base64::Engine;
@@ -119,8 +122,8 @@ fn precomputed_from_results(results: Vec<(String, Value)>) -> PrecomputedMedia {
         } else if result.get("caption_failed").and_then(Value::as_bool) == Some(true) {
             pre.failures.push(format!("{kind}: caption failed"));
         }
-        match kind.as_str() {
-            "ollama" => {
+        match Stage::parse(&kind) {
+            Some(Stage::Caption) => {
                 if let Some(units) = result.get("frame_units") {
                     let frame_units: Vec<IndexUnit> =
                         serde_json::from_value(units.clone()).unwrap_or_default();
@@ -153,7 +156,7 @@ fn precomputed_from_results(results: Vec<(String, Value)>) -> PrecomputedMedia {
                     }
                 }
             }
-            "yomitoku" => {
+            Some(Stage::Ocr) => {
                 ensure_image(&mut pre);
                 let image = pre.image.as_mut().unwrap();
                 image.ocr = OcrOutcome {
@@ -185,7 +188,7 @@ fn precomputed_from_results(results: Vec<(String, Value)>) -> PrecomputedMedia {
                     image.ocr.warnings.push(error.to_string());
                 }
             }
-            "whisper" => {
+            Some(Stage::Transcription) => {
                 pre.transcription = result
                     .get("transcription")
                     .and_then(|value| serde_json::from_value(value.clone()).ok());
@@ -219,21 +222,8 @@ pub(super) enum IndexAckStatus {
     Skipped,
 }
 
-fn child_task(parent: &Task, model: &str, extra: Value) -> (String, Task) {
-    let mut payload = parent.payload.clone();
-    if let (Some(target), Some(extra)) = (payload.as_object_mut(), extra.as_object()) {
-        for (key, value) in extra {
-            target.insert(key.clone(), value.clone());
-        }
-    }
-    (
-        format!("tasks:{model}"),
-        Task {
-            id: format!("{}-{}", parent.id, model),
-            task_type: model.to_string(),
-            payload,
-        },
-    )
+fn child_task(parent: &Task, stage: Stage, payload: &RagStagePayload) -> Task {
+    Task::new(TaskKind::Stage(stage), format!("{}-{}", parent.id, stage), payload)
 }
 
 /// Phase 1: classify the file and fan out per-model child tasks (ollama /
@@ -252,14 +242,19 @@ async fn coordinate_or_finalize(
     // AI processing is off: index nothing, and record nothing. Completing
     // this as indexed stamped `ok` with the current fingerprint, so the file
     // stayed out of the index after it was turned back on (PA-36).
+    let file = match task.payload::<RagFilePayload>() {
+        Ok(file) => file,
+        Err(error) => {
+            tracing::error!(task_id = task.id, %error, "RAG index worker cannot read a task");
+            return CoordinationOutcome::Finalized { success: false, indexed: None, status: IndexAckStatus::Ok };
+        }
+    };
     if !remote_flags.ai_processing_enabled {
-        let file_uuid = task.payload.get("uuid").and_then(Value::as_str);
-        let filename = task.payload.get("filename").and_then(Value::as_str);
         log_index_event(
             backend,
             "SKIP",
-            file_uuid,
-            filename,
+            Some(&file.uuid),
+            Some(&file.filename),
             None,
             Some(&task.id),
             None,
@@ -279,11 +274,8 @@ async fn coordinate_or_finalize(
     // The children read bytes the file no longer has (it was written while
     // they ran): nothing of theirs is persisted or acked as current; phase 1
     // below spawns them again for the new content (PA-35).
-    if let (Some(analyzed), Some(file_uuid)) = (
-        pre.as_ref().and_then(|pre| pre.analyzed_fingerprint),
-        task.payload.get("uuid").and_then(Value::as_str),
-    ) {
-        if let Ok(Some(live)) = backend.resolve_virtual_metadata(file_uuid).await {
+    if let Some(analyzed) = pre.as_ref().and_then(|pre| pre.analyzed_fingerprint) {
+        if let Ok(Some(live)) = backend.resolve_virtual_metadata(&file.uuid).await {
             if analyzed.1 != 0 && (live.size, live.mtime_ns) != analyzed {
                 tracing::info!(
                     task_id = task.id,
@@ -323,16 +315,16 @@ async fn coordinate_or_finalize(
     }
 
     // Phase 1: decide which models this file needs.
-    let mut children: Vec<(String, Task)> = Vec::new();
-    let force = task.payload.get("force").and_then(Value::as_bool).unwrap_or(false);
+    let mut children: Vec<Task> = Vec::new();
     if remote_flags.ai_processing_enabled {
-        if let Some(file_uuid) = task.payload.get("uuid").and_then(Value::as_str) {
+        let file_uuid = file.uuid.as_str();
+        {
             if let Ok(Some(resolved)) = backend.resolve_virtual_metadata(file_uuid).await {
                 // The bytes are the ones the last successful run indexed:
                 // spawn nothing, and let process_ingestion's own freshness
                 // check SKIP it (PA-93). Spawning here ran the vision model
                 // and OCR only for phase 2 to throw the result away.
-                if resolved.is_indexed_and_current() && !force {
+                if resolved.is_indexed_and_current() && !file.force {
                     return finalize_inline(
                         config,
                         backend,
@@ -364,38 +356,37 @@ async fn coordinate_or_finalize(
                 };
                 // The bytes the children will read are the ones this
                 // fingerprint describes; phase 2 checks it (PA-35).
-                let extra = json!({
-                    "filename": resolved.filename,
-                    "path": resolved.path,
-                    "analyzed_fingerprint": {"size": resolved.size, "mtime_ns": resolved.mtime_ns},
-                });
+                let staged = |media: StageMedia| RagStagePayload {
+                    file: RagFilePayload {
+                        uuid: file.uuid.clone(),
+                        filename: resolved.filename.clone(),
+                        path: resolved.path.clone(),
+                        force: file.force,
+                    },
+                    media,
+                    analyzed_fingerprint: FileFingerprint { size: resolved.size, mtime_ns: resolved.mtime_ns },
+                };
                 match kind {
                     Some("image") => {
+                        let image = staged(StageMedia::Image);
                         if remote_flags.image_ai_processing_enabled {
-                            let mut extra = extra.clone();
-                            extra["media"] = json!("image");
-                            children.push(child_task(task, "ollama", extra));
+                            children.push(child_task(task, Stage::Caption, &image));
                         }
                         if remote_flags.yomitoku_ocr_enabled {
-                            children.push(child_task(task, "yomitoku", extra.clone()));
+                            children.push(child_task(task, Stage::Ocr, &image));
                         }
                     }
                     Some("video") => {
+                        let video = staged(StageMedia::Video);
                         if remote_flags.image_ai_processing_enabled {
-                            let mut frame_extra = extra.clone();
-                            frame_extra["media"] = json!("video");
-                            children.push(child_task(task, "ollama", frame_extra));
+                            children.push(child_task(task, Stage::Caption, &video));
                         }
                         // Even with whisper off: the child still reads a
                         // subtitle track, which needs no model (PA-92).
-                        let mut whisper_extra = extra.clone();
-                        whisper_extra["media"] = json!("video");
-                        children.push(child_task(task, "whisper", whisper_extra));
+                        children.push(child_task(task, Stage::Transcription, &video));
                     }
                     Some("audio") if remote_flags.whisper_transcription_enabled => {
-                        let mut whisper_extra = extra.clone();
-                        whisper_extra["media"] = json!("audio");
-                        children.push(child_task(task, "whisper", whisper_extra));
+                        children.push(child_task(task, Stage::Transcription, &staged(StageMedia::Audio)));
                     }
                     _ => {}
                 }
@@ -471,31 +462,23 @@ async fn finalize_inline(
 /// for, so phase 2 can tell a result of since-overwritten bytes (PA-35).
 async fn complete_child_for(backend: &BackendClient, task: &Task, result: &Value) -> Result<(), String> {
     let mut result = result.clone();
-    if let (Some(object), Some(fingerprint)) = (result.as_object_mut(), task.payload.get("analyzed_fingerprint")) {
-        object.insert("analyzed_fingerprint".to_string(), fingerprint.clone());
+    if let (Some(object), Ok(staged)) = (result.as_object_mut(), task.payload::<RagStagePayload>()) {
+        object.insert("analyzed_fingerprint".to_string(), json!(staged.analyzed_fingerprint));
     }
     backend.complete_child(&task.id, &result).await
 }
 
-fn child_payload_fields(task: &Task) -> (String, String, Option<String>) {
-    let file_uuid = task
-        .payload
-        .get("uuid")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_string();
-    let filename = task
-        .payload
-        .get("filename")
-        .and_then(Value::as_str)
-        .unwrap_or("unknown")
-        .to_string();
-    let path = task
-        .payload
-        .get("path")
-        .and_then(Value::as_str)
-        .map(str::to_string);
-    (file_uuid, filename, path)
+/// The payload of a stage child, or `None` once the task has been failed for
+/// one this build cannot read: it would fail the same way every time.
+async fn stage_payload(backend: &BackendClient, task: &Task) -> Option<RagStagePayload> {
+    match task.payload::<RagStagePayload>() {
+        Ok(payload) => Some(payload),
+        Err(error) => {
+            tracing::error!(task_id = task.id, %error, "RAG index worker cannot read a stage task");
+            let _ = backend.fail_task(&task.id, &error, false).await;
+            None
+        }
+    }
 }
 
 /// 到達不能になったサービス待ちでタスクを返すときの再クレーム遅延。
@@ -567,22 +550,14 @@ async fn process_repath(
     task: &Task,
 ) -> bool {
     let task_id = task.id.as_str();
-    let payload = task.payload.as_object().cloned().unwrap_or_default();
-    let Some(file_uuid) = payload.get("uuid").and_then(Value::as_str) else {
-        log_index_event(
-            backend,
-            "ERROR",
-            None,
-            None,
-            None,
-            Some(task_id),
-            Some("repath"),
-            1,
-            Some("missing uuid in repath task payload"),
-        )
-        .await;
-        return false;
+    let file = match task.payload::<RagFilePayload>() {
+        Ok(file) => file,
+        Err(error) => {
+            log_index_event(backend, "ERROR", None, None, None, Some(task_id), Some("repath"), 1, Some(&error)).await;
+            return false;
+        }
     };
+    let file_uuid = file.uuid.as_str();
 
     // The name in the payload can already be stale (two renames in a row),
     // so the backend is the authority for where the file is *now*.
@@ -741,40 +716,21 @@ async fn refresh_metadata_unit_vectors(
 
 async fn process_deletion(backend: &BackendClient, qdrant: &QdrantClient, task: &Task) -> bool {
     let task_id = task.id.as_str();
-    let payload = task.payload.as_object().cloned().unwrap_or_default();
-    let file_uuid = payload.get("uuid").and_then(Value::as_str);
-    let filename = payload
-        .get("filename")
-        .and_then(Value::as_str)
-        .or(file_uuid)
-        .unwrap_or("unknown");
-    let path = payload
-        .get("path")
-        .and_then(Value::as_str)
-        .and_then(normalize_virtual_path);
-
-    let Some(file_uuid) = file_uuid else {
-        log_index_event(
-            backend,
-            "ERROR",
-            None,
-            Some(filename),
-            path.as_deref(),
-            Some(task_id),
-            Some("delete"),
-            1,
-            Some("missing uuid in deletion task payload"),
-        )
-        .await;
-        return false;
+    let deleted = match task.payload::<RagDeletePayload>() {
+        Ok(deleted) => deleted,
+        Err(error) => {
+            log_index_event(backend, "ERROR", None, None, None, Some(task_id), Some("delete"), 1, Some(&error)).await;
+            return false;
+        }
     };
+    let file_uuid = deleted.uuid.as_str();
 
     log_index_event(
         backend,
         "START",
         Some(file_uuid),
-        Some(filename),
-        path.as_deref(),
+        None,
+        None,
         Some(task_id),
         Some("delete"),
         0,
@@ -786,8 +742,8 @@ async fn process_deletion(backend: &BackendClient, qdrant: &QdrantClient, task: 
             backend,
             "ERROR",
             Some(file_uuid),
-            Some(filename),
-            path.as_deref(),
+            None,
+            None,
             Some(task_id),
             Some("delete"),
             1,
@@ -800,8 +756,8 @@ async fn process_deletion(backend: &BackendClient, qdrant: &QdrantClient, task: 
         backend,
         "DELETE",
         Some(file_uuid),
-        Some(filename),
-        path.as_deref(),
+        None,
+        None,
         Some(task_id),
         Some("delete"),
         0,
@@ -908,15 +864,13 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // How long the server may hold an idle claim open. Bounded by
     // `api::tasks::MAX_CLAIM_WAIT_SECONDS`.
     const IDLE_WAIT_SECONDS: u64 = 20;
-    /// Queue-major stages, in the order they get first refusal on a group.
-    const MODEL_QUEUES: [&str; 3] = ["ollama", "yomitoku", "whisper"];
 
     // Batches in flight and the groups they hold, as (queue, group). Both
     // outlive one pass of the loop: while a batch runs, the loop keeps
     // going round to drain the cheap queues and to start more batches on
     // groups that are still free.
-    let mut running: tokio::task::JoinSet<(&'static str, String)> = tokio::task::JoinSet::new();
-    let mut in_flight: Vec<(&'static str, String)> = Vec::new();
+    let mut running: tokio::task::JoinSet<(Stage, String)> = tokio::task::JoinSet::new();
+    let mut in_flight: Vec<(Stage, String)> = Vec::new();
 
     loop {
         if last_remote_refresh.elapsed()
@@ -1004,17 +958,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 Ok(Some(task)) => {
                     handled += 1;
                     progressed = true;
-                    let filename = task
-                        .payload
-                        .get("filename")
-                        .and_then(Value::as_str)
-                        .unwrap_or("unknown");
-                    tracing::info!(
-                        task_id = task.id,
-                        task_type = task.task_type,
-                        filename,
-                        "RAG index worker coordinating a task"
-                    );
+                    tracing::info!(task_id = task.id, kind = %task.kind, "RAG index worker coordinating a task");
                     match coordinate_or_finalize(
                         &config,
                         &backend,
@@ -1082,7 +1026,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             ctx: &stage,
             running: &mut running,
         };
-        if dispatch_stages(&MODEL_QUEUES, &mut in_flight, &mut stages).await {
+        if dispatch_stages(&Stage::RAG, &mut in_flight, &mut stages).await {
             progressed = true;
         }
 
@@ -1182,8 +1126,8 @@ mod tests {
     fn failed_stages_are_collected_for_a_partial_ack() {
         use serde_json::json;
         let pre = super::precomputed_from_results(vec![
-            ("ollama".to_string(), json!({"caption_text": "", "caption_failed": true})),
-            ("yomitoku".to_string(), json!({"text": "", "error": "OCR worker returned 500"})),
+            ("caption".to_string(), json!({"caption_text": "", "caption_failed": true})),
+            ("ocr".to_string(), json!({"text": "", "error": "OCR worker returned 500"})),
         ]);
         assert_eq!(pre.failures.len(), 2, "{:?}", pre.failures);
         // PA-94: phase 2 knows the children ran, so whisper is not run
@@ -1193,13 +1137,13 @@ mod tests {
         // PA-35: the fingerprint the children were spawned for comes back
         // with their results, for phase 2 to compare with the live file.
         let pre = super::precomputed_from_results(vec![(
-            "whisper".to_string(),
+            "transcription".to_string(),
             json!({"disabled": true, "analyzed_fingerprint": {"size": 42, "mtime_ns": 7}}),
         )]);
         assert_eq!(pre.analyzed_fingerprint, Some((42, 7)));
         let pre = super::precomputed_from_results(vec![
-            ("ollama".to_string(), json!({"caption_text": "a cat", "caption_failed": false})),
-            ("yomitoku".to_string(), json!({"text": "hello", "provider": "yomitoku"})),
+            ("caption".to_string(), json!({"caption_text": "a cat", "caption_failed": false})),
+            ("ocr".to_string(), json!({"text": "hello", "provider": "yomitoku"})),
         ]);
         assert!(pre.failures.is_empty());
         assert!(!pre.image.as_ref().unwrap().caption_reused);
@@ -1220,19 +1164,19 @@ mod tests {
     fn replayed_captions_are_marked_as_reused() {
         use serde_json::json;
         let pre = super::precomputed_from_results(vec![(
-            "ollama".to_string(),
+            "caption".to_string(),
             json!({"caption_model": "m", "caption_text": "a cat", "caption_reused": true}),
         )]);
         let image = pre.image.unwrap();
         assert!(image.caption_reused);
         assert_eq!(image.caption_text, "a cat");
         let pre = super::precomputed_from_results(vec![(
-            "ollama".to_string(),
+            "caption".to_string(),
             json!({"frame_units": [], "caption_reused": true}),
         )]);
         assert!(pre.video.unwrap().reused);
         let pre = super::precomputed_from_results(vec![(
-            "ollama".to_string(),
+            "caption".to_string(),
             json!({"frame_units": []}),
         )]);
         assert!(!pre.video.unwrap().reused);

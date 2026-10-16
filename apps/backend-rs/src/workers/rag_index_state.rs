@@ -79,7 +79,7 @@ impl TaskOutcomes for RagIndexOutcomes {
     /// so the reconcile pass does not queue the same doomed file every cycle
     /// (SR-35); it becomes eligible again only when the file is written.
     fn failed(&self, task: &FailedTask) {
-        if task.task_type != "rag_index" {
+        if task.kind != Some(crate::workers::task_kind::TaskKind::RagIndex) {
             return;
         }
         if let Some(uuid) = task_file_uuid(&task.payload) {
@@ -109,7 +109,7 @@ mod tests {
         let outcomes = RagIndexOutcomes::new(state.metadata.clone());
         let parked = |task_type: &str| FailedTask {
             id: format!("{task_type}:blob-f"),
-            task_type: task_type.to_string(),
+            kind: crate::workers::task_kind::TaskKind::parse(task_type),
             payload: serde_json::json!({
                 "id": format!("{task_type}:blob-f"),
                 "task_type": task_type,

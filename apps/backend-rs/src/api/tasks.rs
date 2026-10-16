@@ -1,3 +1,4 @@
+use crate::workers::task_kind::TaskKind;
 use crate::api::error::AppError;
 use axum::{
     extract::State,
@@ -148,9 +149,9 @@ enum RagTaskKind {
 /// The file a `rag_index` / `rag_delete` task is about, if this task is one.
 fn rag_task_target(state: &super::ApiState, task_id: &str) -> Option<(RagTaskKind, String)> {
     let (task_type, payload, _status) = state.task_queue.peek(task_id).ok().flatten()?;
-    let kind = match task_type.as_str() {
-        "rag_index" => RagTaskKind::Index,
-        "rag_delete" => RagTaskKind::Delete,
+    let kind = match TaskKind::parse(&task_type)? {
+        TaskKind::RagIndex => RagTaskKind::Index,
+        TaskKind::RagDelete => RagTaskKind::Delete,
         _ => return None,
     };
     Some((kind, rag_index_state::task_file_uuid(&payload)?))
@@ -311,13 +312,8 @@ fn recover_worker(state: &super::ApiState, worker_id: &str) -> Result<(), rusqli
 #[derive(Deserialize)]
 pub struct SpawnChildrenRequest {
     pub parent_id: String,
-    pub children: Vec<SpawnChild>,
-}
-
-#[derive(Deserialize)]
-pub struct SpawnChild {
-    pub queue: String,
-    pub task: crate::workers::task_queue::Task,
+    /// Each goes to its kind's queue.
+    pub children: Vec<crate::workers::task_queue::Task>,
 }
 
 pub async fn spawn_children(
@@ -328,14 +324,9 @@ pub async fn spawn_children(
     if let Err(response) = ensure_internal_request(&headers, &state) {
         return response;
     }
-    let children: Vec<(String, crate::workers::task_queue::Task)> = request
-        .children
-        .into_iter()
-        .map(|child| (child.queue, child.task))
-        .collect();
     match state
         .task_queue
-        .spawn_children(&request.parent_id, &children)
+        .spawn_children(&request.parent_id, &request.children)
     {
         Ok(()) => StatusCode::OK.into_response(),
         Err(e) => AppError::internal(e.to_string()).into_response(),
@@ -485,40 +476,29 @@ fn enrich_queue_status(
     _state: &super::ApiState,
     mut status: serde_json::Value,
 ) -> serde_json::Value {
-    // Model queues come from the canonical service registry so a new AI
-    // service automatically appears in the roster; the internal pipeline
-    // queues are appended after them.
-    // `openai` is a service without a queue of its own: the caption queue
-    // keeps its historical `tasks:ollama` name whichever provider serves it
-    // (openai-compatible-chat-provider-2026-09-20.md).
-    let known_queues: Vec<&str> = crate::common::config::AI_ENDPOINT_SERVICES
-        .iter()
-        .copied()
-        .filter(|service| *service != "openai")
-        .chain(["rag_index", "photo_index", "rag_delete", "rag_repath"])
+    // Every kind's queue, the model stages first.
+    let known: Vec<TaskKind> = TaskKind::ALL
+        .into_iter()
+        .filter(|kind| matches!(kind, TaskKind::Stage(_)))
+        .chain(TaskKind::ALL.into_iter().filter(|kind| !matches!(kind, TaskKind::Stage(_))))
         .collect();
     let existing: Vec<serde_json::Value> = status
         .get("queues")
         .and_then(serde_json::Value::as_array)
         .cloned()
         .unwrap_or_default();
-    let queue_key = |entry: &serde_json::Value| {
-        entry
-            .get("queue")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or("")
-            .trim_start_matches("tasks:")
-            .to_string()
+    let queue_of = |entry: &serde_json::Value| {
+        entry.get("queue").and_then(serde_json::Value::as_str).unwrap_or("").to_string()
     };
     let mut ordered: Vec<serde_json::Value> = Vec::new();
-    for known in &known_queues {
+    for kind in &known {
         let entry = existing
             .iter()
-            .find(|entry| queue_key(entry) == *known)
+            .find(|entry| queue_of(entry) == kind.queue())
             .cloned()
             .unwrap_or_else(|| {
                 serde_json::json!({
-                    "queue": format!("tasks:{known}"),
+                    "queue": kind.queue(),
                     "pending": 0,
                     "deferred": 0,
                     "running": 0,
@@ -530,7 +510,7 @@ fn enrich_queue_status(
         ordered.push(entry);
     }
     for entry in existing {
-        if !known_queues.contains(&queue_key(&entry).as_str()) {
+        if !known.iter().any(|kind| kind.queue() == queue_of(&entry)) {
             ordered.push(entry);
         }
     }
@@ -691,13 +671,13 @@ mod tests {
                 .unwrap();
         }
         let task = |uuid: &str| crate::workers::task_queue::Task {
-            id: crate::workers::task_queue::rag_index_task_id(uuid),
-            task_type: "rag_index".to_string(),
+            id: TaskKind::RagIndex.file_task_id(uuid),
+            kind: TaskKind::RagIndex,
             payload: serde_json::json!({"uuid": uuid, "filename": "f", "path": "/f"}),
         };
         state.task_queue.enqueue(&task("bomb")).await.unwrap();
         state.task_queue.enqueue(&task("next")).await.unwrap();
-        let queues = vec!["tasks:rag_index".to_string()];
+        let queues = vec![TaskKind::RagIndex.queue().to_string()];
         for _ in 0..DEFAULT_MAX_ATTEMPTS {
             let claimed = state.task_queue.claim(&queues, "rag-index-worker", 3600).unwrap();
             assert_eq!(claimed.unwrap().id, "rag_index:bomb");

@@ -171,7 +171,10 @@ pub(super) async fn process_yomitoku_batch(
             }
             return;
         }
-        let (file_uuid, filename, _path) = child_payload_fields(task);
+        let Some(staged) = stage_payload(backend, task).await else {
+            continue;
+        };
+        let (file_uuid, filename) = (staged.file.uuid, staged.file.filename);
         pause_for_interactive_gpu(backend, ollama_client, remote_flags).await;
         let result = if remote_flags.yomitoku_ocr_enabled {
             match fetch_image_payload(backend, &file_uuid, remote_flags.ai_index_max_image_pixels)

@@ -2076,10 +2076,11 @@
             "queueNames": {
                 "rag_index": "RAG統合",
                 "rag_delete": "RAG削除",
+                "rag_repath": "RAGの名前とパスの更新",
                 "photo_index": "写真統合",
-                "ollama": "キャプション (LLM)",
-                "yomitoku": "OCR (Yomitoku)",
-                "whisper": "文字起こし (Whisper)",
+                "caption": "キャプション (LLM)",
+                "ocr": "OCR (Yomitoku)",
+                "transcription": "文字起こし (Whisper)",
                 "face": "顔検出",
                 "clip": "画像埋め込み (CLIP)"
             },

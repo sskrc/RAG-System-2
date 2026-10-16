@@ -699,8 +699,11 @@ pub(super) async fn process_ollama_batch(
     }
 
     for (index, task) in tasks.iter().enumerate() {
-        let (file_uuid, filename, path) = child_payload_fields(task);
-        let is_video = task.payload.get("media").and_then(Value::as_str) == Some("video");
+        let Some(staged) = stage_payload(backend, task).await else {
+            continue;
+        };
+        let is_video = staged.media == StageMedia::Video;
+        let (file_uuid, filename, path) = (staged.file.uuid, staged.file.filename, Some(staged.file.path));
         // The captions already in the RDB describe these bytes: replay them
         // instead of running the model, the way the whisper child replays a
         // stored transcription (PA-93). Checked before the reachability probe

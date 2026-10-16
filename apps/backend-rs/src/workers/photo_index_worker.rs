@@ -7,6 +7,7 @@ use crate::common::media_types::media_kind_for_name;
 use crate::stores::config_store::ConfigStore;
 use crate::stores::photo_store::{PhotoIndexFaceInput, PhotoIndexResult, PhotoStore, PhotoStoreError};
 use crate::storage::Storage;
+use crate::workers::task_kind::{PhotoIndexPayload, Stage, TaskKind};
 use crate::workers::task_queue::{Task, TaskQueue};
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use base64::Engine;
@@ -41,18 +42,6 @@ const PHOTO_THUMBNAIL_REQUIRED_EXTENSIONS: &[&str] = &[
     "icns", "j2c", "j2k", "jp2", "jpc", "jxl", "ktx", "ktx2", "nef", "orf", "pam", "pbm", "pgm",
     "pnm", "ppm", "psd", "psb", "raf", "rw2", "svg", "tga", "xcf", "xbm", "xpm", "jxr",
 ];
-
-#[derive(Debug, Clone, Default, Deserialize)]
-struct PhotoIndexTaskPayload {
-    asset_id: Option<i64>,
-    uuid: Option<String>,
-    ino: Option<u64>,
-    filename: Option<String>,
-    media_type: Option<String>,
-    extension: Option<String>,
-    size: Option<u64>,
-    modified_at: Option<i64>,
-}
 
 #[derive(Debug, Clone, Serialize)]
 struct PhotoAnalyzeRequest {
@@ -159,8 +148,8 @@ struct PhotoIndexTaskContext {
     filename: String,
     media_type: String,
     extension: String,
-    ino: Option<u64>,
-    size: Option<u64>,
+    ino: u64,
+    size: u64,
     modified_at: Option<i64>,
 }
 
@@ -491,22 +480,13 @@ fn normalize_media_type(media_type: Option<&str>, filename: &str) -> String {
 }
 
 fn resolve_task_context(task: &Task) -> Result<PhotoIndexTaskContext, String> {
-    let payload = serde_json::from_value::<PhotoIndexTaskPayload>(task.payload.clone())
-        .map_err(|error| format!("invalid photo index payload: {}", error))?;
-    let asset_id = payload
-        .asset_id
-        .ok_or_else(|| "missing asset_id".to_string())?;
-    let file_uuid = payload.uuid.ok_or_else(|| "missing uuid".to_string())?;
-    let filename = payload
-        .filename
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| file_uuid.clone());
-    let extension = normalize_extension(&filename, payload.extension.as_deref());
-    let media_type = normalize_media_type(payload.media_type.as_deref(), &filename);
-
+    let payload: PhotoIndexPayload = task.payload()?;
+    let filename = if payload.filename.trim().is_empty() { payload.uuid.clone() } else { payload.filename };
+    let extension = normalize_extension(&filename, Some(&payload.extension));
+    let media_type = normalize_media_type(Some(&payload.media_type), &filename);
     Ok(PhotoIndexTaskContext {
-        asset_id,
-        file_uuid,
+        asset_id: payload.asset_id,
+        file_uuid: payload.uuid,
         filename,
         media_type,
         extension,
@@ -519,8 +499,8 @@ fn resolve_task_context(task: &Task) -> Result<PhotoIndexTaskContext, String> {
 fn build_base_result(context: &PhotoIndexTaskContext) -> PhotoIndexResult {
     PhotoIndexResult {
         file_uuid: Some(context.file_uuid.clone()),
-        ino: context.ino,
-        size: context.size,
+        ino: Some(context.ino),
+        size: Some(context.size),
         modified_at: context.modified_at,
         status: None,
         error: None,
@@ -1564,7 +1544,7 @@ fn combine_child_results(
                 unavailable.push(format!("{kind}: {error}"));
                 // Analysed with today's model, and it has no vector to
                 // give: not stale until the model changes.
-                if kind == "clip" {
+                if Stage::parse(&kind) == Some(Stage::Clip) {
                     result.image_embedding_model = Some(crate::common::photo_embedding::model_id());
                     result.clip_analyzed = Some(true);
                 }
@@ -1573,8 +1553,8 @@ fn combine_child_results(
             }
             continue;
         }
-        match kind.as_str() {
-            "face" => {
+        match Stage::parse(&kind) {
+            Some(Stage::Face) => {
                 result.faces = Some(
                     value
                         .get("faces")
@@ -1584,7 +1564,7 @@ fn combine_child_results(
                 );
                 any_success = true;
             }
-            "clip" => {
+            Some(Stage::Clip) => {
                 result.clip_analyzed = Some(true);
                 result.image_embedding_model = value
                     .get("image_embedding_model")
@@ -1740,22 +1720,17 @@ async fn coordinate_photo_task(
         }
     }
 
-    let mut children: Vec<(String, Task)> = Vec::new();
-    let spawn = |model: &str| {
-        (
-            format!("tasks:{model}"),
-            Task {
-                id: format!("{}-{}", task.id, model),
-                task_type: model.to_string(),
-                payload: task.payload.clone(),
-            },
-        )
+    let mut children: Vec<Task> = Vec::new();
+    let spawn = |stage: Stage| Task {
+        id: format!("{}-{}", task.id, stage),
+        kind: TaskKind::Stage(stage),
+        payload: task.payload.clone(),
     };
     if work.face {
-        children.push(spawn("face"));
+        children.push(spawn(Stage::Face));
     }
     if work.clip {
-        children.push(spawn("clip"));
+        children.push(spawn(Stage::Clip));
     }
     if children.is_empty() {
         return PhotoCoordinationOutcome::Completed(
@@ -1944,13 +1919,13 @@ async fn wait_for_photo_service(ai_client: &PhotoIndexAiClient, limit: Duration)
 /// 特定する (SE-56)。
 async fn analyze_prepared_photo_tasks(
     ai_client: &PhotoIndexAiClient,
-    model_queue: &str,
+    stage: Stage,
     prepared: &[PreparedPhotoTask],
     batch_input_supported: &mut bool,
     recovery_wait: Duration,
 ) -> PhotoAnalysisRound {
-    let (include_embedding, include_faces, include_perceptual_hash) = match model_queue {
-        "face" => (false, true, false),
+    let (include_embedding, include_faces, include_perceptual_hash) = match stage {
+        Stage::Face => (false, true, false),
         _ => (true, false, true),
     };
     let inputs: Vec<&PhotoAnalyzeInput> = prepared
@@ -1973,7 +1948,7 @@ async fn analyze_prepared_photo_tasks(
             Err(PhotoBatchError::Unsupported(detail)) => {
                 *batch_input_supported = false;
                 tracing::info!(
-                    queue = model_queue,
+                    queue = %stage,
                     detail,
                     "photo endpoint does not accept batched images; \
                      falling back to one image per request"
@@ -1981,7 +1956,7 @@ async fn analyze_prepared_photo_tasks(
             }
             Err(PhotoBatchError::Failed(detail)) => {
                 tracing::warn!(
-                    queue = model_queue,
+                    queue = %stage,
                     images = inputs.len(),
                     detail,
                     "photo batch failed; retrying the images individually"
@@ -2014,7 +1989,7 @@ async fn analyze_prepared_photo_tasks(
 /// 約 60 秒ごとに配られ続け、退避されない (SE-56、SR-35 の上限と同じ形)。
 async fn settle_photo_results(
     task_queue: &TaskQueue,
-    model_queue: &str,
+    stage: Stage,
     batch: &[Task],
     prepared: Vec<PreparedPhotoTask>,
     round: PhotoAnalysisRound,
@@ -2034,7 +2009,7 @@ async fn settle_photo_results(
             release_photo_tasks(
                 task_queue,
                 &batch[prepared_task.batch_index..],
-                &format!("{model_queue} service was unreachable before the task was sent"),
+                &format!("{stage} service was unreachable before the task was sent"),
             );
             return true;
         }
@@ -2043,10 +2018,10 @@ async fn settle_photo_results(
                 .iter()
                 .rev()
                 .find_map(|result| result.error.clone())
-                .unwrap_or_else(|| format!("{model_queue} service stopped answering")))
+                .unwrap_or_else(|| format!("{stage} service stopped answering")))
         } else {
-            match model_queue {
-                "face" => face_child_result(&prepared_task.context.filename, task_results),
+            match stage {
+                Stage::Face => face_child_result(&prepared_task.context.filename, task_results),
                 _ => clip_child_result(&prepared_task.inputs, task_results),
             }
         };
@@ -2057,7 +2032,7 @@ async fn settle_photo_results(
                     task_queue.complete_child(&prepared_task.task_id, &result.to_string())
                 {
                     tracing::error!(
-                        queue = model_queue,
+                        queue = %stage,
                         task_id = prepared_task.task_id,
                         %error,
                         "photo index worker failed to report a result"
@@ -2066,7 +2041,7 @@ async fn settle_photo_results(
             }
             Err(error) => {
                 tracing::error!(
-                    queue = model_queue,
+                    queue = %stage,
                     filename = prepared_task.context.filename,
                     %error,
                     "photo analysis failed"
@@ -2085,7 +2060,7 @@ async fn settle_photo_results(
                     release_photo_tasks(
                         task_queue,
                         &batch[prepared_task.batch_index + 1..],
-                        &format!("{model_queue} service became unreachable"),
+                        &format!("{stage} service became unreachable"),
                     );
                     return true;
                 }
@@ -2116,9 +2091,7 @@ pub async fn start_photo_index_worker(
             return;
         }
     };
-    // The one name every producer uses too: an override read only here left
-    // the producers writing to the old queue and nobody claiming (AR-48).
-    let queue_name = crate::workers::task_queue::queue_name_for_type("photo_index");
+    let queue_name = TaskKind::PhotoIndex.queue();
     let mut last_busy_end: Option<std::time::Instant> = None;
     // Stable across restarts so a new incarnation reclaims its
     // predecessor's tasks and slots immediately.
@@ -2149,7 +2122,7 @@ pub async fn start_photo_index_worker(
         // queues, or apply the combined result once both models reported.
         // One transaction for the whole batch instead of one claim per task.
         let coordinator_batch = match task_queue.claim_many(
-            &queue_name,
+            queue_name,
             &worker_id,
             TASK_LEASE_SECONDS,
             batch_limit,
@@ -2162,7 +2135,7 @@ pub async fn start_photo_index_worker(
         };
         for task in coordinator_batch {
             progressed = true;
-            if task.task_type != "photo_index" {
+            if task.kind != TaskKind::PhotoIndex {
                 let _ = task_queue.fail(&task.id, "unsupported task type", false);
                 continue;
             }
@@ -2198,10 +2171,11 @@ pub async fn start_photo_index_worker(
         }
 
         // Model queues: one model at a time, with that queue's own slot.
-        for model_queue in ["face", "clip"] {
-            let queue_key = format!("tasks:{model_queue}");
+        for stage in Stage::PHOTO {
+            let queue_key = TaskKind::Stage(stage).queue();
+            let service = stage.service().expect("a photo stage has its service");
             let batch: Vec<Task> = match task_queue.claim_many(
-                &queue_key,
+                queue_key,
                 &worker_id,
                 TASK_LEASE_SECONDS,
                 batch_limit,
@@ -2216,16 +2190,16 @@ pub async fn start_photo_index_worker(
                 continue;
             }
             progressed = true;
-            tracing::info!(claimed = batch.len(), queue = model_queue, "photo index worker claimed tasks");
+            tracing::info!(claimed = batch.len(), queue = %stage, "photo index worker claimed tasks");
 
             // Pick an endpoint for this service whose resource group is
             // free; a group is one physical resource (concurrency 1).
             let service_endpoints = {
-                let list = endpoints_for_service(&all_endpoints, model_queue);
+                let list = endpoints_for_service(&all_endpoints, service);
                 if list.is_empty() {
                     vec![AiEndpoint::new(
-                        model_queue,
-                        &crate::common::config::default_service_url(model_queue)
+                        service,
+                        &crate::common::config::default_service_url(service)
                             .unwrap_or_default(),
                         crate::common::config::DEFAULT_AI_ENDPOINT_GROUP,
                     )]
@@ -2254,7 +2228,7 @@ pub async fn start_photo_index_worker(
                 release_photo_tasks(
                     &task_queue,
                     &batch,
-                    &format!("no reachable {model_queue} endpoint"),
+                    &format!("no reachable {stage} endpoint"),
                 );
                 continue;
             }
@@ -2337,8 +2311,8 @@ pub async fn start_photo_index_worker(
                             continue;
                         }
                     };
-                    let inputs = match model_queue {
-                        "face" => prepare_face_inputs(&storage, &context).await,
+                    let inputs = match stage {
+                        Stage::Face => prepare_face_inputs(&storage, &context).await,
                         _ => prepare_clip_inputs(&storage, &context).await,
                     };
                     match inputs {
@@ -2357,7 +2331,7 @@ pub async fn start_photo_index_worker(
                         }
                         Err(error) => {
                             tracing::error!(
-                                queue = model_queue,
+                                queue = %stage,
                                 filename = context.filename,
                                 %error,
                                 "photo input preparation failed"
@@ -2376,7 +2350,7 @@ pub async fn start_photo_index_worker(
 
                 let round = analyze_prepared_photo_tasks(
                     &task_ai_client,
-                    model_queue,
+                    stage,
                     &prepared,
                     &mut batch_input_supported,
                     PHOTO_SERVICE_RECOVERY_WAIT,
@@ -2384,7 +2358,7 @@ pub async fn start_photo_index_worker(
                 .await;
                 let released = settle_photo_results(
                     &task_queue,
-                    model_queue,
+                    stage,
                     &batch,
                     prepared,
                     round,
@@ -2496,8 +2470,8 @@ mod tests {
             filename: "a.svg".to_string(),
             media_type: "image".to_string(),
             extension: "svg".to_string(),
-            ino: None,
-            size: None,
+            ino: 0,
+            size: 0,
             modified_at: None,
         }
     }
@@ -2515,7 +2489,7 @@ mod tests {
         let results = vec![("face".to_string(), stamped.to_string())];
         assert!(super::results_describe(&results, &old));
         let mut changed = context();
-        changed.size = Some(4096);
+        changed.size = 4096;
         assert!(!super::results_describe(&results, &changed));
         assert!(super::results_describe(&[failed("clip", "worker returned 500")], &changed));
     }
@@ -3016,7 +2990,7 @@ mod photo_service_loss_tests {
     fn child(id: &str, bytes: &[u8]) -> Task {
         Task {
             id: format!("{id}:face"),
-            task_type: "face".to_string(),
+            kind: TaskKind::Stage(Stage::Face),
             payload: serde_json::json!({ "bytes": String::from_utf8_lossy(bytes) }),
         }
     }
@@ -3037,8 +3011,8 @@ mod photo_service_loss_tests {
                     filename: format!("{}.jpg", task.id),
                     media_type: "image".to_string(),
                     extension: "jpg".to_string(),
-                    ino: None,
-                    size: None,
+                    ino: 0,
+                    size: 0,
                     modified_at: None,
                 },
                 inputs: vec![PhotoAnalyzeInput {
@@ -3050,13 +3024,13 @@ mod photo_service_loss_tests {
         let mut batch_input_supported = true;
         let round = analyze_prepared_photo_tasks(
             client,
-            "face",
+            Stage::Face,
             &prepared,
             &mut batch_input_supported,
             RECOVERY_WAIT,
         )
         .await;
-        settle_photo_results(queue, "face", &batch, prepared, round).await;
+        settle_photo_results(queue, Stage::Face, &batch, prepared, round).await;
         batch.len()
     }
 
@@ -3071,17 +3045,17 @@ mod photo_service_loss_tests {
         for name in names {
             let parent = Task {
                 id: name.to_string(),
-                task_type: "photo_index".to_string(),
+                kind: TaskKind::PhotoIndex,
                 payload: serde_json::json!({}),
             };
-            store.enqueue("tasks:photo_index", &parent).unwrap();
+            store.enqueue(&parent).unwrap();
         }
         let parents = store.claim_many("tasks:photo_index", "parent", 60, 10).unwrap().tasks;
         assert_eq!(parents.len(), 4);
         for name in names {
             let bytes: &[u8] = if name == "p2" { POISON } else { b"fine-image" };
             store
-                .spawn_children(name, &[("tasks:face".to_string(), child(name, bytes))])
+                .spawn_children(name, &[child(name, bytes)])
                 .unwrap();
         }
 
@@ -3131,16 +3105,13 @@ mod photo_service_loss_tests {
         let queue = TaskQueue::new(store.clone(), Arc::new(crate::workers::task_queue::NoOutcomes));
         for name in ["p1", "p2"] {
             store
-                .enqueue(
-                    "tasks:photo_index",
-                    &Task { id: name.to_string(), task_type: "photo_index".to_string(), payload: serde_json::json!({}) },
-                )
+                .enqueue(&Task { id: name.to_string(), kind: TaskKind::PhotoIndex, payload: serde_json::json!({}) })
                 .unwrap();
         }
         store.claim_many("tasks:photo_index", "parent", 60, 2).unwrap();
         for name in ["p1", "p2"] {
             store
-                .spawn_children(name, &[("tasks:face".to_string(), child(name, b"fine-image"))])
+                .spawn_children(name, &[child(name, b"fine-image")])
                 .unwrap();
         }
         for pass in 0..(DEFAULT_MAX_ATTEMPTS as usize + 2) {
@@ -3171,14 +3142,11 @@ mod photo_service_loss_tests {
         let queue = TaskQueue::new(store.clone(), Arc::new(crate::workers::task_queue::NoOutcomes));
         for (name, bytes) in [("p1", BROKEN), ("p2", POISON)] {
             store
-                .enqueue(
-                    "tasks:photo_index",
-                    &Task { id: name.to_string(), task_type: "photo_index".to_string(), payload: serde_json::json!({}) },
-                )
+                .enqueue(&Task { id: name.to_string(), kind: TaskKind::PhotoIndex, payload: serde_json::json!({}) })
                 .unwrap();
             store.claim_many("tasks:photo_index", "parent", 60, 1).unwrap();
             store
-                .spawn_children(name, &[("tasks:face".to_string(), child(name, bytes))])
+                .spawn_children(name, &[child(name, bytes)])
                 .unwrap();
         }
         let mut passes = 0;

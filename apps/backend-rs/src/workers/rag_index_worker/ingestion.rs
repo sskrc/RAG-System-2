@@ -17,36 +17,16 @@ pub(super) async fn process_ingestion(
 ) -> bool {
     let mut precomputed = precomputed.unwrap_or_default();
     let task_id = task.id.as_str();
-    let payload = task.payload.as_object().cloned().unwrap_or_default();
-    let file_uuid = payload
-        .get("uuid")
-        .and_then(Value::as_str)
-        .map(str::to_string);
-    let task_filename = payload
-        .get("filename")
-        .and_then(Value::as_str)
-        .unwrap_or("unknown")
-        .to_string();
-    let task_path = payload
-        .get("path")
-        .and_then(Value::as_str)
-        .and_then(normalize_virtual_path);
-
-    let Some(file_uuid) = file_uuid else {
-        log_index_event(
-            backend,
-            "ERROR",
-            None,
-            Some(&task_filename),
-            task_path.as_deref(),
-            Some(task_id),
-            None,
-            1,
-            Some("missing uuid in task payload"),
-        )
-        .await;
-        return false;
+    let file = match task.payload::<RagFilePayload>() {
+        Ok(file) => file,
+        Err(error) => {
+            log_index_event(backend, "ERROR", None, None, None, Some(task_id), None, 1, Some(&error)).await;
+            return false;
+        }
     };
+    let file_uuid = file.uuid;
+    let task_filename = file.filename;
+    let task_path = normalize_virtual_path(&file.path);
 
     let resolved = match backend.resolve_virtual_metadata(&file_uuid).await {
         Ok(Some(value)) => value,
@@ -87,7 +67,7 @@ pub(super) async fn process_ingestion(
     };
 
     *indexed_fingerprint = Some((resolved.size, resolved.mtime_ns));
-    let force = payload.get("force").and_then(Value::as_bool).unwrap_or(false);
+    let force = file.force;
     let already_current = resolved.is_indexed_and_current();
     let filename = resolved.filename;
     let path = resolved.path;

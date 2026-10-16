@@ -184,7 +184,7 @@ pub(super) async fn wait_for_slot(
 /// could run on is busy with another stage of ours, and sitting on the
 /// tasks would keep them out of the next pass. No delay and no attempt
 /// spent: nothing failed, this stage just has to wait its turn.
-pub(super) async fn defer_batch(backend: &BackendClient, tasks: &[Task], queue: &str) {
+pub(super) async fn defer_batch(backend: &BackendClient, tasks: &[Task], stage: Stage) {
     for task in tasks {
         if let Err(error) = backend.release_task(&task.id, 0).await {
             tracing::error!(task_id = task.id, %error, "RAG index worker failed to defer a task");
@@ -192,7 +192,7 @@ pub(super) async fn defer_batch(backend: &BackendClient, tasks: &[Task], queue: 
     }
     tracing::info!(
         deferred = tasks.len(),
-        queue,
+        %stage,
         "RAG index worker deferred a batch: every group it can use is busy"
     );
 }
@@ -200,20 +200,20 @@ pub(super) async fn defer_batch(backend: &BackendClient, tasks: &[Task], queue: 
 /// The endpoints a queue is configured to run on, before any probing.
 /// Captions answer from the checked model rows; the other stages from the
 /// service's rows, falling back to the built-in table.
-pub(super) fn configured_endpoints_for_queue(flags: &RemoteFlags, queue: &str) -> Vec<AiEndpoint> {
-    if queue == "ollama" {
+pub(super) fn configured_endpoints_for_stage(flags: &RemoteFlags, stage: Stage) -> Vec<AiEndpoint> {
+    let Some(service) = stage.service() else {
         return flags
             .caption_candidates
             .iter()
             .map(|row| row.to_endpoint())
             .collect();
-    }
+    };
     let all = crate::common::config::resolve_ai_endpoints(Some(&flags.ai_endpoints));
-    let list = crate::common::config::endpoints_for_service(&all, queue);
+    let list = crate::common::config::endpoints_for_service(&all, service);
     if list.is_empty() {
         crate::common::config::endpoints_for_service(
             &crate::common::config::default_ai_endpoints(),
-            queue,
+            service,
         )
     } else {
         list
@@ -225,18 +225,18 @@ pub(super) fn configured_endpoints_for_queue(flags: &RemoteFlags, queue: &str) -
 /// switched off needs no service, so its endpoints pass untouched — the
 /// batch completes with a disabled result rather than waiting for a server
 /// nobody is running.
-pub(super) async fn usable_endpoints_for_queue(
+pub(super) async fn usable_endpoints_for_stage(
     backend: &BackendClient,
     http: &reqwest::Client,
     flags: &RemoteFlags,
-    queue: &str,
+    stage: Stage,
     configured: Vec<AiEndpoint>,
 ) -> Vec<AiEndpoint> {
-    let needs_service = match queue {
-        "yomitoku" => flags.yomitoku_ocr_enabled,
-        "ollama" => flags.image_ai_processing_enabled,
-        "whisper" => flags.whisper_transcription_enabled,
-        _ => true,
+    let needs_service = match stage {
+        Stage::Ocr => flags.yomitoku_ocr_enabled,
+        Stage::Caption => flags.image_ai_processing_enabled,
+        Stage::Transcription => flags.whisper_transcription_enabled,
+        Stage::Face | Stage::Clip => true,
     };
     if !needs_service {
         return configured;
@@ -247,7 +247,7 @@ pub(super) async fn usable_endpoints_for_queue(
             reachable.push(endpoint.clone());
         }
     }
-    if queue != "ollama" {
+    if stage != Stage::Caption {
         return reachable;
     }
     // A checked row whose model turns out to be text-only is skipped (and
@@ -342,23 +342,23 @@ pub(super) struct StageContext<'a> {
 pub(super) trait StageStarter {
     async fn start(
         &mut self,
-        queue: &'static str,
-        in_flight: &[(&'static str, String)],
+        stage: Stage,
+        in_flight: &[(Stage, String)],
     ) -> StageOutcome;
 }
 
 pub(super) struct LiveStages<'a, 'b> {
     pub(super) ctx: &'a StageContext<'b>,
-    pub(super) running: &'a mut tokio::task::JoinSet<(&'static str, String)>,
+    pub(super) running: &'a mut tokio::task::JoinSet<(Stage, String)>,
 }
 
 impl StageStarter for LiveStages<'_, '_> {
     async fn start(
         &mut self,
-        queue: &'static str,
-        in_flight: &[(&'static str, String)],
+        stage: Stage,
+        in_flight: &[(Stage, String)],
     ) -> StageOutcome {
-        start_stage_batch(self.ctx, queue, in_flight, self.running).await
+        start_stage_batch(self.ctx, stage, in_flight, self.running).await
     }
 }
 
@@ -372,18 +372,18 @@ impl StageStarter for LiveStages<'_, '_> {
 /// to whatever stage still has work, including one that is already running
 /// on another machine.
 pub(super) async fn dispatch_stages(
-    queues: &[&'static str],
-    in_flight: &mut Vec<(&'static str, String)>,
+    stages: &[Stage],
+    in_flight: &mut Vec<(Stage, String)>,
     starter: &mut impl StageStarter,
 ) -> bool {
     let mut progressed = false;
-    for &queue in queues {
-        if in_flight.iter().any(|(running, _)| *running == queue) {
+    for &stage in stages {
+        if in_flight.iter().any(|(running, _)| *running == stage) {
             continue;
         }
-        match starter.start(queue, in_flight).await {
+        match starter.start(stage, in_flight).await {
             StageOutcome::Started(group) => {
-                in_flight.push((queue, group));
+                in_flight.push((stage, group));
                 progressed = true;
             }
             StageOutcome::Handled => progressed = true,
@@ -392,10 +392,10 @@ pub(super) async fn dispatch_stages(
     }
     loop {
         let mut filled = false;
-        for &queue in queues {
-            match starter.start(queue, in_flight).await {
+        for &stage in stages {
+            match starter.start(stage, in_flight).await {
                 StageOutcome::Started(group) => {
-                    in_flight.push((queue, group));
+                    in_flight.push((stage, group));
                     progressed = true;
                     filled = true;
                 }
@@ -418,9 +418,9 @@ pub(super) async fn dispatch_stages(
 /// waiting for a slot another worker has, which is the old behaviour.
 pub(super) async fn start_stage_batch(
     ctx: &StageContext<'_>,
-    queue: &'static str,
-    in_flight: &[(&'static str, String)],
-    running: &mut tokio::task::JoinSet<(&'static str, String)>,
+    stage: Stage,
+    in_flight: &[(Stage, String)],
+    running: &mut tokio::task::JoinSet<(Stage, String)>,
 ) -> StageOutcome {
     let busy: HashSet<String> = in_flight.iter().map(|(_, group)| group.clone()).collect();
     // Nowhere to run: every group this stage could use is busy with a batch
@@ -428,12 +428,12 @@ pub(super) async fn start_stage_batch(
     // rather than claiming them only to hand them back. An empty table is
     // the misconfiguration below, which still claims so the tasks fail
     // visibly instead of sitting there.
-    let configured = configured_endpoints_for_queue(ctx.flags, queue);
+    let configured = configured_endpoints_for_stage(ctx.flags, stage);
     if !configured.is_empty() && !has_startable_endpoint(&configured, &busy) {
         return StageOutcome::Idle;
     }
 
-    let queue_name = format!("tasks:{queue}");
+    let queue_name = TaskKind::Stage(stage).queue();
     let limit = claim_share(&configured, ctx.batch_limit);
     // One task first. It says whether there is work at all, and it is all
     // there is to hand back when no group turns out to be free: the loop
@@ -441,26 +441,25 @@ pub(super) async fn start_stage_batch(
     // batch each time only to defer it would be that many claims and
     // releases per pass. The rest is claimed once the slot is ours.
     let mut batch: Vec<Task> = Vec::new();
-    claim_up_to(ctx, &queue_name, &mut batch, 1).await;
+    claim_up_to(ctx, queue_name, &mut batch, 1).await;
     if batch.is_empty() {
         return StageOutcome::Idle;
     }
 
-    // The caption queue keeps its historical `ollama` name; the rows that
-    // answer it are the model rows checked for RAG index
-    // (llm-model-rows-2026-09-20.md). No row checked = index without
+    // The rows that answer captions are the model rows checked for RAG
+    // index (llm-model-rows-2026-09-20.md). No row checked = index without
     // captions, which is a setting, not a failure.
-    let is_caption_queue = queue == "ollama";
+    let is_caption_queue = stage == Stage::Caption;
     if is_caption_queue && ctx.flags.caption_candidates.is_empty() {
-        claim_up_to(ctx, &queue_name, &mut batch, limit).await;
+        claim_up_to(ctx, queue_name, &mut batch, limit).await;
         let mut flags = ctx.flags.clone();
         flags.active_caption = None;
         process_ollama_batch(ctx.backend, ctx.embedding_client, &batch, &flags).await;
         return StageOutcome::Handled;
     }
     if configured.is_empty() {
-        claim_up_to(ctx, &queue_name, &mut batch, limit).await;
-        tracing::error!(service = queue, "no endpoint configured; releasing the batch");
+        claim_up_to(ctx, queue_name, &mut batch, limit).await;
+        tracing::error!(%stage, "no endpoint configured; releasing the batch");
         for task in &batch {
             let _ = ctx
                 .backend
@@ -473,13 +472,13 @@ pub(super) async fn start_stage_batch(
     // 返してサービス復帰を待つ (空結果で完了させると再インデックスまで
     // 直らないため)。
     let usable =
-        usable_endpoints_for_queue(ctx.backend, ctx.embedding_client, ctx.flags, queue, configured)
+        usable_endpoints_for_stage(ctx.backend, ctx.embedding_client, ctx.flags, stage, configured)
             .await;
     if usable.is_empty() {
         // The whole share goes back with the delay, as it always did: one
         // task at a time would come straight back round on the next pass.
-        claim_up_to(ctx, &queue_name, &mut batch, limit).await;
-        release_batch(ctx.backend, &batch, &format!("no reachable {queue} endpoint")).await;
+        claim_up_to(ctx, queue_name, &mut batch, limit).await;
+        release_batch(ctx.backend, &batch, &format!("no reachable {stage} endpoint")).await;
         return StageOutcome::Handled;
     }
     // Least contended group first: captions go to the box that serves
@@ -504,14 +503,14 @@ pub(super) async fn start_stage_batch(
             .await
         }
         None => {
-            defer_batch(ctx.backend, &batch, queue).await;
+            defer_batch(ctx.backend, &batch, stage).await;
             return StageOutcome::Handled;
         }
     };
     // The slot is ours: take the rest of this group's share.
-    claim_up_to(ctx, &queue_name, &mut batch, limit).await;
+    claim_up_to(ctx, queue_name, &mut batch, limit).await;
     tracing::info!(
-        queue,
+        %stage,
         claimed = batch.len(),
         endpoint = chosen.url,
         group = chosen.group,
@@ -542,7 +541,7 @@ pub(super) async fn start_stage_batch(
         ctx.worker_id.to_string(),
         ctx.lease_seconds,
         BatchRun {
-            queue,
+            stage,
             chosen,
             batch,
             flags: batch_flags,
@@ -553,7 +552,7 @@ pub(super) async fn start_stage_batch(
 
 /// One stage's worth of work, ready to run on the group whose slot we hold.
 pub(super) struct BatchRun {
-    pub(super) queue: &'static str,
+    pub(super) stage: Stage,
     pub(super) chosen: AiEndpoint,
     pub(super) batch: Vec<Task>,
     pub(super) flags: RemoteFlags,
@@ -572,11 +571,11 @@ pub(super) async fn run_model_batch(
     worker_id: String,
     lease_seconds: u64,
     run: BatchRun,
-) -> (&'static str, String) {
+) -> (Stage, String) {
     use futures::FutureExt;
 
     let BatchRun {
-        queue,
+        stage,
         chosen,
         batch,
         flags,
@@ -587,13 +586,13 @@ pub(super) async fn run_model_batch(
     unload_group_endpoints(&embedding_client, &backend.ai_token, &flags, &chosen.group).await;
     crate::common::mem::trim_heap_throttled();
 
-    let batch_ocr_client = if queue == "yomitoku" {
+    let batch_ocr_client = if stage == Stage::Ocr {
         BackendClient::new(chosen.url.clone(), ai_internal_api_token.clone()).ok()
     } else {
         None
     };
     let batch_ocr_client = batch_ocr_client.as_ref().unwrap_or(&ocr_client);
-    if queue == "yomitoku" {
+    if stage == Stage::Ocr {
         // Warm the OCR model while we hold the resource.
         let _ = batch_ocr_client
             .post_json_value("api/ai/load", &json!({}), Duration::from_secs(600))
@@ -618,9 +617,9 @@ pub(super) async fn run_model_batch(
     });
 
     let processed = std::panic::AssertUnwindSafe(async {
-        match queue {
-            "ollama" => process_ollama_batch(&backend, &embedding_client, &batch, &flags).await,
-            "yomitoku" => {
+        match stage {
+            Stage::Caption => process_ollama_batch(&backend, &embedding_client, &batch, &flags).await,
+            Stage::Ocr => {
                 process_yomitoku_batch(
                     &backend,
                     batch_ocr_client,
@@ -631,7 +630,7 @@ pub(super) async fn run_model_batch(
                 )
                 .await
             }
-            "whisper" => {
+            Stage::Transcription => {
                 process_whisper_batch(&backend, &embedding_client, &chosen.url, &batch, &flags)
                     .await;
                 // Evict the whisper model before handing the resource on.
@@ -646,7 +645,7 @@ pub(super) async fn run_model_batch(
     .await;
     if processed.is_err() {
         tracing::error!(
-            queue,
+            %stage,
             group = chosen.group,
             "RAG index worker batch panicked; its tasks return to the queue when the lease expires"
         );
@@ -656,7 +655,7 @@ pub(super) async fn run_model_batch(
     if let Err(error) = backend.release_group_slot(&chosen.group, &worker_id).await {
         tracing::error!(group = chosen.group, %error, "RAG index worker failed to release the slot");
     }
-    (queue, chosen.group)
+    (stage, chosen.group)
 }
 
 #[cfg(test)]
@@ -792,12 +791,12 @@ mod tests {
     /// Stands in for the live queues: each stage has the groups it can run
     /// on (best first) and a number of batches of work left.
     struct FakeStages {
-        groups: std::collections::HashMap<&'static str, Vec<&'static str>>,
-        work: std::collections::HashMap<&'static str, usize>,
+        groups: std::collections::HashMap<Stage, Vec<&'static str>>,
+        work: std::collections::HashMap<Stage, usize>,
     }
 
     impl FakeStages {
-        fn new(stages: &[(&'static str, &[&'static str], usize)]) -> Self {
+        fn new(stages: &[(Stage, &[&'static str], usize)]) -> Self {
             Self {
                 groups: stages.iter().map(|(queue, groups, _)| (*queue, groups.to_vec())).collect(),
                 work: stages.iter().map(|(queue, _, work)| (*queue, *work)).collect(),
@@ -808,14 +807,14 @@ mod tests {
     impl StageStarter for FakeStages {
         async fn start(
             &mut self,
-            queue: &'static str,
-            in_flight: &[(&'static str, String)],
+            stage: Stage,
+            in_flight: &[(Stage, String)],
         ) -> StageOutcome {
-            let Some(left) = self.work.get_mut(queue).filter(|left| **left > 0) else {
+            let Some(left) = self.work.get_mut(&stage).filter(|left| **left > 0) else {
                 return StageOutcome::Idle;
             };
             let busy: HashSet<&str> = in_flight.iter().map(|(_, group)| group.as_str()).collect();
-            match self.groups[queue].iter().find(|group| !busy.contains(**group)) {
+            match self.groups[&stage].iter().find(|group| !busy.contains(**group)) {
                 Some(group) => {
                     *left -= 1;
                     StageOutcome::Started(group.to_string())
@@ -825,10 +824,11 @@ mod tests {
         }
     }
 
-    const QUEUES: [&str; 3] = ["ollama", "yomitoku", "whisper"];
+    const QUEUES: [Stage; 3] = Stage::RAG;
+    use Stage::{Caption, Ocr, Transcription};
 
-    fn held<'a>(in_flight: &'a [(&'static str, String)]) -> Vec<(&'static str, &'a str)> {
-        in_flight.iter().map(|(queue, group)| (*queue, group.as_str())).collect()
+    fn held(in_flight: &[(Stage, String)]) -> Vec<(Stage, &str)> {
+        in_flight.iter().map(|(stage, group)| (*stage, group.as_str())).collect()
     }
 
     /// Captions could take both boxes, but OCR can only run on gpu1: OCR
@@ -836,13 +836,13 @@ mod tests {
     #[tokio::test]
     async fn every_stage_gets_a_group_before_any_stage_takes_a_second() {
         let mut stages = FakeStages::new(&[
-            ("ollama", &["P40", "gpu1"], 2),
-            ("yomitoku", &["gpu1"], 1),
-            ("whisper", &["gpu1"], 0),
+            (Caption, &["P40", "gpu1"], 2),
+            (Ocr, &["gpu1"], 1),
+            (Transcription, &["gpu1"], 0),
         ]);
         let mut in_flight = Vec::new();
         assert!(dispatch_stages(&QUEUES, &mut in_flight, &mut stages).await);
-        assert_eq!(held(&in_flight), vec![("ollama", "P40"), ("yomitoku", "gpu1")]);
+        assert_eq!(held(&in_flight), vec![(Caption, "P40"), (Ocr, "gpu1")]);
     }
 
     /// With nothing else waiting, the second box goes to captions too: this
@@ -850,13 +850,13 @@ mod tests {
     #[tokio::test]
     async fn a_group_no_other_stage_wants_goes_to_a_stage_already_running() {
         let mut stages = FakeStages::new(&[
-            ("ollama", &["P40", "gpu1"], 2),
-            ("yomitoku", &["gpu1"], 0),
-            ("whisper", &["gpu1"], 0),
+            (Caption, &["P40", "gpu1"], 2),
+            (Ocr, &["gpu1"], 0),
+            (Transcription, &["gpu1"], 0),
         ]);
         let mut in_flight = Vec::new();
         assert!(dispatch_stages(&QUEUES, &mut in_flight, &mut stages).await);
-        assert_eq!(held(&in_flight), vec![("ollama", "P40"), ("ollama", "gpu1")]);
+        assert_eq!(held(&in_flight), vec![(Caption, "P40"), (Caption, "gpu1")]);
     }
 
     /// A later pass, captions already running on P40: gpu1 frees up and
@@ -864,26 +864,26 @@ mod tests {
     #[tokio::test]
     async fn a_stage_already_running_waits_behind_one_that_is_not() {
         let mut stages = FakeStages::new(&[
-            ("ollama", &["P40", "gpu1"], 5),
-            ("yomitoku", &["gpu1"], 1),
-            ("whisper", &["gpu1"], 0),
+            (Caption, &["P40", "gpu1"], 5),
+            (Ocr, &["gpu1"], 1),
+            (Transcription, &["gpu1"], 0),
         ]);
-        let mut in_flight = vec![("ollama", "P40".to_string())];
+        let mut in_flight = vec![(Caption, "P40".to_string())];
         assert!(dispatch_stages(&QUEUES, &mut in_flight, &mut stages).await);
-        assert_eq!(held(&in_flight), vec![("ollama", "P40"), ("yomitoku", "gpu1")]);
+        assert_eq!(held(&in_flight), vec![(Caption, "P40"), (Ocr, "gpu1")]);
     }
 
     #[tokio::test]
     async fn nothing_to_start_is_not_progress() {
         let mut stages = FakeStages::new(&[
-            ("ollama", &["P40", "gpu1"], 0),
-            ("yomitoku", &["gpu1"], 0),
-            ("whisper", &["gpu1"], 3),
+            (Caption, &["P40", "gpu1"], 0),
+            (Ocr, &["gpu1"], 0),
+            (Transcription, &["gpu1"], 3),
         ]);
         // whisper has work, but gpu1 is busy with a batch of ours.
-        let mut in_flight = vec![("yomitoku", "gpu1".to_string())];
+        let mut in_flight = vec![(Ocr, "gpu1".to_string())];
         assert!(!dispatch_stages(&QUEUES, &mut in_flight, &mut stages).await);
-        assert_eq!(held(&in_flight), vec![("yomitoku", "gpu1")]);
+        assert_eq!(held(&in_flight), vec![(Ocr, "gpu1")]);
     }
 
     /// A stage that deals with its tasks on the spot (handed back, no row
@@ -894,8 +894,8 @@ mod tests {
         impl StageStarter for AlwaysHandled {
             async fn start(
                 &mut self,
-                _: &'static str,
-                _: &[(&'static str, String)],
+                _: Stage,
+                _: &[(Stage, String)],
             ) -> StageOutcome {
                 self.0 += 1;
                 StageOutcome::Handled

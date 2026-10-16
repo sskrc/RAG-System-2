@@ -536,15 +536,7 @@ impl BackendClient {
         .map(|_| ())
     }
 
-    pub(super) async fn spawn_children(
-        &self,
-        parent_id: &str,
-        children: &[(String, Task)],
-    ) -> Result<(), String> {
-        let children: Vec<Value> = children
-            .iter()
-            .map(|(queue, task)| json!({"queue": queue, "task": task}))
-            .collect();
+    pub(super) async fn spawn_children(&self, parent_id: &str, children: &[Task]) -> Result<(), String> {
         self.post_json(
             "tasks/spawn-children",
             &json!({"parent_id": parent_id, "children": children}),

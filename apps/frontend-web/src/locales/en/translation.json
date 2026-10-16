@@ -2076,10 +2076,11 @@
             "queueNames": {
                 "rag_index": "RAG Coordinator",
                 "rag_delete": "RAG Deletion",
+                "rag_repath": "RAG Rename",
                 "photo_index": "Photo Coordinator",
-                "ollama": "Caption (LLM)",
-                "yomitoku": "OCR (Yomitoku)",
-                "whisper": "Transcribe (Whisper)",
+                "caption": "Caption (LLM)",
+                "ocr": "OCR (Yomitoku)",
+                "transcription": "Transcribe (Whisper)",
                 "face": "Face Detection",
                 "clip": "Image Embedding (CLIP)"
             },

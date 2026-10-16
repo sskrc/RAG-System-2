@@ -2,41 +2,32 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 use crate::stores::task_queue_store::{Claimed, FailedTask, TaskQueueStore};
+pub use crate::workers::task_kind::TaskKind;
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct Task {
     pub id: String,
-    pub task_type: String,
+    /// Its queue follows from it ([`TaskKind::queue`]).
+    #[serde(rename = "task_type")]
+    pub kind: TaskKind,
     pub payload: serde_json::Value,
 }
 
-/// The queue a task type's rows go to. Producers and consumers both take the
-/// name from here, so there is nothing to keep in step.
-pub fn queue_name_for_type(task_type: &str) -> String {
-    format!("tasks:{task_type}")
-}
+impl Task {
+    pub fn new(kind: TaskKind, id: impl Into<String>, payload: &impl Serialize) -> Self {
+        Self {
+            id: id.into(),
+            kind,
+            // The payloads are plain structs of strings and numbers.
+            payload: serde_json::to_value(payload).expect("a task payload serializes"),
+        }
+    }
 
-/// The one task id a file's `rag_index` work is allowed to have. Every
-/// enqueue path (event worker, reconcile pass) must use it so the store can
-/// collapse repeats onto the row that already exists
-/// (efficiency-fixes-2026-09-19.md 段 1).
-pub fn rag_index_task_id(file_uuid: &str) -> String {
-    format!("rag_index:{file_uuid}")
-}
-
-/// Same for `rag_repath`. A repath reads where the file is *now* from the
-/// backend, so one queued row per file is all a burst of renames or ACL
-/// changes needs. With a fresh id per change, toggling the ACL of a folder
-/// stacked up to 20,000 tasks per toggle, and the index queue waited behind
-/// all of them (security-review-2026-10-06.md SR-36).
-pub fn rag_repath_task_id(file_uuid: &str) -> String {
-    format!("rag_repath:{file_uuid}")
-}
-
-/// Same for `photo_index` (face / CLIP): the boot scan and the event worker
-/// both queue it, and every start used to add a fresh copy for every photo.
-pub fn photo_index_task_id(file_uuid: &str) -> String {
-    format!("photo_index:{file_uuid}")
+    /// The payload as the struct its kind is queued with.
+    pub fn payload<T: serde::de::DeserializeOwned>(&self) -> Result<T, String> {
+        serde_json::from_value(self.payload.clone())
+            .map_err(|error| format!("invalid {} payload: {error}", self.kind))
+    }
 }
 
 /// What a task's end means beyond the queue, by kind. The queue is generic;
@@ -79,7 +70,7 @@ impl TaskQueue {
 
     fn report_failed(&self, failed: &[FailedTask]) {
         for task in failed {
-            tracing::warn!(task_id = task.id, task_type = task.task_type, "a task was parked as failed");
+            tracing::warn!(task_id = task.id, kind = ?task.kind, "a task was parked as failed");
             self.outcomes.failed(task);
         }
     }
@@ -139,8 +130,7 @@ impl TaskQueue {
     }
 
     pub async fn enqueue(&self, task: &Task) -> Result<(), rusqlite::Error> {
-        self.store
-            .enqueue(&queue_name_for_type(&task.task_type), task)?;
+        self.store.enqueue(task)?;
         self.signal_work();
         Ok(())
     }
@@ -151,9 +141,7 @@ impl TaskQueue {
         &self,
         task: &Task,
     ) -> Result<crate::stores::task_queue_store::EnqueueOutcome, rusqlite::Error> {
-        let outcome = self
-            .store
-            .enqueue_with_outcome(&queue_name_for_type(&task.task_type), task)?;
+        let outcome = self.store.enqueue_with_outcome(task)?;
         self.signal_work();
         Ok(outcome)
     }
@@ -271,11 +259,7 @@ impl TaskQueue {
         self.store.queue_status()
     }
 
-    pub fn spawn_children(
-        &self,
-        parent_id: &str,
-        children: &[(String, Task)],
-    ) -> Result<(), rusqlite::Error> {
+    pub fn spawn_children(&self, parent_id: &str, children: &[Task]) -> Result<(), rusqlite::Error> {
         let result = self.store.spawn_children(parent_id, children);
         self.signal_work();
         result

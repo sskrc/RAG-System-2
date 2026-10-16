@@ -15,7 +15,8 @@ use crate::stores::photo_store::{PhotoAsset, PhotoStore};
 use crate::workers::photo_index_worker::{
     photo_index_work_for_media_type, PhotoIndexSwitches, PhotoIndexWork,
 };
-use crate::workers::task_queue::{photo_index_task_id, Task, TaskQueue};
+use crate::workers::task_kind::{PhotoIndexPayload, TaskKind};
+use crate::workers::task_queue::{Task, TaskQueue};
 
 /// What the photo index would do with an asset of `media_type` under
 /// `config`: nothing while AI processing or the photo explorer is off.
@@ -99,7 +100,7 @@ fn analysis_is_current(
         "ready" => outputs_are_current(photo_store, asset.id, work),
         "skipped" => true,
         "queued" | "metadata" => task_queue
-            .is_active(&photo_index_task_id(&asset.file_uuid))
+            .is_active(&TaskKind::PhotoIndex.file_task_id(&asset.file_uuid))
             .unwrap_or(false),
         _ => false,
     }
@@ -141,23 +142,20 @@ pub(crate) async fn queue_photo_index(
     if !wanted_work(config.as_ref(), &asset.media_type).any() {
         return Ok(false);
     }
-    let task_id = photo_index_task_id(&asset.file_uuid);
-    let task = Task {
-        id: task_id.clone(),
-        task_type: "photo_index".to_string(),
-        payload: serde_json::json!({
-            "asset_id": asset.id,
-            "uuid": asset.file_uuid,
-            "ino": asset.ino,
-            "filename": asset.filename,
-            "path": asset.virtual_path,
-            "media_type": asset.media_type,
-            "extension": asset.extension,
-            "size": asset.size,
-            "modified_at": asset.modified_at,
-            "captured_at": asset.captured_at,
-        }),
-    };
+    let task = Task::new(
+        TaskKind::PhotoIndex,
+        TaskKind::PhotoIndex.file_task_id(&asset.file_uuid),
+        &PhotoIndexPayload {
+            asset_id: asset.id,
+            uuid: asset.file_uuid.clone(),
+            ino: asset.ino,
+            filename: asset.filename.clone(),
+            media_type: asset.media_type.clone(),
+            extension: asset.extension.clone(),
+            size: asset.size,
+            modified_at: asset.modified_at,
+        },
+    );
     task_queue.enqueue(&task).await?;
     photo_store.mark_asset_index_queued(asset.id)?;
     Ok(true)

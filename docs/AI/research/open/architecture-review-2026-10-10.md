@@ -820,18 +820,14 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 - 影響: 種別に結末の記録を足すと、文字列の分岐がまた 1 つ増える。完了の記録はキューの外の HTTP 層にある。
 - 過去の決定: SR-35 は recover_worker と fail_task に手当てを入れた。2026-10-16 に、失敗の記録はキューに移した: キューが自分で park した遷移 (claim のときの試行切れ・lease の繰り返しの失効・解析できない payload・ワーカーの再起動) も含めて、トップレベルのタスクが failed になると、`TaskQueue` が `TaskOutcomes::failed` を呼び、rag_index ならファイルに failed を記録する (`workers/rag_index_state.rs`)。完了の記録と、状態機械をストアに 1 つ置くことは段 J1 で直す。
 
-### AR-48 段の名前・タスクの種別・キューの名前・payload が文字列で散らばっている
+### AR-48 子タスクの結果が型の無い JSON で、どの段の結果かを持たない
 
-- 分類: 拡張性・一時しのぎ・複数経路 / 重さ: 中 / 確度: 確認済み
+- 分類: 一時しのぎ / 重さ: 中 / 確度: 確認済み
 - 根拠:
-  - モデルの段 (ollama・yomitoku・whisper) は約 10 か所の文字列の分岐で決まる: `rag_index_worker/mod.rs:122-237,373-401,906`、`scheduler.rs:203-210,236-238,250,436,453,524,590,596,622-640`、`api/tasks.rs:584-589` (既知のキューの一覧に "openai" を除く例外)。写真の側も同じ形 (`photo_index_worker.rs:1980,2087,2124,2221`)。
-  - 「キャプションのキュー」は歴史的な事情で "ollama" という名前のまま (openai の行が担当しても)。子の結果は型の無い JSON で、キューが作る `{"error"}` はどの段の結果かを持たない (AR-44 の誤読の原因)。
-  - キューの名前は `workers/task_queue.rs` の queue_name_for_type だけで決まる (2026-10-16 に、消費者だけが読んでいた `AI_PHOTO_INDEX_QUEUE` の上書きを消した)。
-  - `"tasks:"` を組み立てる所が 6 か所以上。
-  - payload をその場の `json!` で組む所が、rag_index で 2 か所 (`rag_event_worker.rs:436-445`、`rag_reconcile_worker.rs:199-207`)、photo_index で 2 か所 (同じ 10 項目)。
-  - 除外の規則も手で写している (`rag_reconcile_worker.rs:175,188`「the same exclusions as the event path」。種類の判定が抜けている)。
-- 影響: 段を 1 つ足す (例: 音声のタグ付け) と、8 か所以上を直す必要があり、1 つ漏れるとその段のタスクは誰にも claim されないか、結果が捨てられる。
-- 過去の決定: `task_queue.rs:13-14` の Redis 互換のコメント。Redis は廃止済みで、互換を残す理由はもう無い。openai-compatible-chat-provider (キューの名前 tasks:ollama を残す)。
+  - 子の結果は `task_results` に型の無い JSON で入り、親が鍵の文字列 (`caption_text`・`frame_units`・`error` など) を拾う (`rag_index_worker/mod.rs` の `precomputed_from_results`、`photo_index_worker.rs` の `combine_child_results`)。キューが試行切れで作る `{"error"}` も同じ形で、どの段の失敗かは鍵の段の名前でしか分からない (AR-44 の誤読の原因)。
+  - ダッシュボードの内部のキューの一覧 (`Dashboard.tsx` の `INTERNAL_QUEUES`) に `rag_repath` が無く、モデルの段として「GPU 待ち」と出うる。
+- 影響: 段の結果に欄を 1 つ足すと、書く側と読む側を手で合わせる必要があり、ずれても気づかない。
+- 過去の決定: 2026-10-17 に、タスクの種類 (`TaskKind`)・段 (`Stage`)・キューの名前・payload を型にした (`workers/task_kind.rs`)。キャプションのキューは `tasks:caption`、OCR は `tasks:ocr`、文字起こしは `tasks:transcription`。結果の型は段 J2 で、ダッシュボードは死活の方針の後に直す。
 
 ### AR-49 FsEvent の受け手の骨組みが 7 回手書きされ、溢れたときの方針がばらばら
 
