@@ -356,8 +356,7 @@ impl Filesystem for FuseDispatcher {
         _datasync: bool,
         reply: ReplyEmpty,
     ) {
-        self.queue_write(move |vfs| {
-            vfs.save_metadata();
+        self.queue_write(move |_vfs| {
             reply.ok();
         });
     }

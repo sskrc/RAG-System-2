@@ -1096,7 +1096,6 @@ impl VirtualFS {
             }
         }
 
-        self.save_metadata();
 
         // Visibility follows the subtree: refresh both sides of the move.
         self.refresh_visibility_from(parent);

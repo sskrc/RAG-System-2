@@ -939,7 +939,6 @@ fn main() {
 
     let fs = VirtualFS::new(
         routing_store,
-        runtime_metadata_db,
         oidc_admin_uids,
         event_tx,
         audit_level,

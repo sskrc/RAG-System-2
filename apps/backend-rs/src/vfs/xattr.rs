@@ -184,7 +184,6 @@ impl VirtualFS {
                 parent_ino: inode.parent_id,
             });
 
-            self.save_metadata();
             reply.ok();
             return;
         }
@@ -238,7 +237,6 @@ impl VirtualFS {
             reply.error(libc::EIO);
             return;
         }
-        self.save_metadata();
         self.send_event(crate::common::event::FsEvent::AttributesChanged { ino, parent_ino });
         reply.ok();
     }
@@ -313,7 +311,6 @@ impl VirtualFS {
                     parent_ino: parent_id,
                 });
 
-                self.save_metadata();
                 reply.ok();
             } else {
                 reply.error(libc::ENOENT);
@@ -344,7 +341,6 @@ impl VirtualFS {
                 reply.error(libc::EIO);
                 return;
             }
-            self.save_metadata();
             self.send_event(crate::common::event::FsEvent::AttributesChanged { ino, parent_ino });
             reply.ok();
         } else {

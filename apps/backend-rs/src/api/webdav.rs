@@ -2529,7 +2529,6 @@ mod tests {
             nlink: 1,
             rdev: 0,
             xattrs: HashMap::new(),
-            flags: 0,
             inline_pattern: None,
             symlink_target: None,
             storage_mode: Some(crate::common::inode::StorageMode::FileSystem),

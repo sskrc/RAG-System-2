@@ -1,6 +1,5 @@
 use std::{
     collections::HashMap,
-    path::PathBuf,
     sync::{
         atomic::{AtomicU64, Ordering},
         Arc,
@@ -152,7 +151,6 @@ pub(super) type AuthorizedHook = Arc<dyn Fn(&str) + Send + Sync>;
 
 pub struct VirtualFS {
     pub metadata: Arc<crate::storage::routing_metadata_store::RoutingMetadataStore>,
-    pub metadata_path: PathBuf,
     pub open_files: Arc<Mutex<HashMap<u64, OpenedFile>>>, // Key: fh
     /// Held around every write of a handle's pending size to the inode row
     /// (here, at release, and by the idle-size thread), so an older size is
@@ -189,7 +187,6 @@ pub struct VirtualFS {
 impl VirtualFS {
     pub fn new(
         metadata: Arc<crate::storage::routing_metadata_store::RoutingMetadataStore>,
-        metadata_path: PathBuf,
         admin_uids: Arc<crate::common::admin_grants::OidcAdminGrants>,
         event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
         audit_level: Arc<AuditLevelHandle>,
@@ -229,7 +226,6 @@ impl VirtualFS {
 
         Self {
             metadata,
-            metadata_path,
             open_files,
             size_writes,
             open_dirs: Mutex::new(HashMap::new()),
@@ -286,10 +282,6 @@ impl VirtualFS {
         // Data first: remove_inode_data needs the row to find the blob.
         let _ = metadata.remove_inode_data(ino);
         let _ = metadata.remove_inode(ino);
-    }
-
-    pub fn save_metadata(&self) {
-        let _ = self.metadata.save_metadata();
     }
 
     pub fn update_content_metadata(&self, ino: u64, size: Option<u64>) -> Result<(), i32> {
@@ -646,7 +638,7 @@ impl VirtualFS {
             uid: inode.owner_uid,
             gid: inode.owner_gid,
             rdev: inode.rdev,
-            flags: inode.flags,
+            flags: 0,
             blksize: 512,
         }
     }
@@ -707,7 +699,6 @@ impl VirtualFS {
             nlink,
             rdev,
             xattrs: HashMap::new(),
-            flags: 0,
             inline_pattern: None,
             symlink_target: None,
             storage_mode: Some(storage_mode),
@@ -894,15 +885,6 @@ impl VirtualFS {
         }
     }
 
-    pub fn rebuild_visibility_cache(
-        metadata: &dyn MetadataStore,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        tracing::info!("rebuilding the visibility index");
-        metadata.rebuild_visibility()?;
-        tracing::info!("visibility index rebuild complete");
-        Ok(())
-    }
-
     /// Convert an inline pattern virtual file to a real storage file.
     pub fn materialize_inline_file(&self, inode: &mut Inode) -> Result<(), i32> {
         self.metadata.materialize(inode.id).map_err(|_| libc::EIO)
@@ -1000,7 +982,6 @@ mod tests {
 
         let vfs = VirtualFS::new(
             routing_store,
-            db_path,
             Arc::new(crate::common::admin_grants::OidcAdminGrants::default()),
             event_tx,
             Arc::new(AuditLevelHandle::new(AuditLevel::Off)),
@@ -1032,7 +1013,6 @@ mod tests {
             nlink: 1,
             rdev: 0,
             xattrs: HashMap::new(),
-            flags: 0,
             inline_pattern: None,
             symlink_target: None,
             storage_mode: Some(crate::common::inode::StorageMode::Object),
@@ -1657,7 +1637,6 @@ mod tests {
         ));
         let vfs = VirtualFS::new(
             routing_store,
-            metadata_path,
             Arc::new(crate::common::admin_grants::OidcAdminGrants::default()),
             event_tx,
             Arc::new(AuditLevelHandle::new(AuditLevel::Off)),

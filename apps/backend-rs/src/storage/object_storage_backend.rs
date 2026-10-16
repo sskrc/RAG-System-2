@@ -52,12 +52,6 @@ impl MetadataStore for ObjectStorageBackend {
     fn next_inode(&self) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
         self.metadata.next_inode()
     }
-    fn save_metadata(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.save_metadata()
-    }
-    fn set_next_inode(&self, next: u64) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.set_next_inode(next)
-    }
     fn list_blob_ids(
         &self,
         start_after: Option<String>,
@@ -145,13 +139,6 @@ impl MetadataStore for ObjectStorageBackend {
     ) -> Result<Vec<crate::common::audit::AuditEntry>, Box<dyn std::error::Error + Send + Sync>>
     {
         self.metadata.get_audit_logs(limit, since_id, uid)
-    }
-    fn list_inodes(
-        &self,
-        limit: usize,
-        offset: usize,
-    ) -> Result<Vec<Arc<Inode>>, Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.list_inodes(limit, offset)
     }
     fn get_recursive_size(
         &self,
@@ -315,9 +302,6 @@ impl MetadataStore for ObjectStorageBackend {
     ) -> Result<Vec<(u64, u64)>, Box<dyn std::error::Error + Send + Sync>> {
         self.metadata.refresh_visibility_above(ino)
     }
-    fn rebuild_visibility(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.rebuild_visibility()
-    }
     fn get_rich_metadata(
         &self,
         ino: u64,
@@ -411,9 +395,6 @@ impl MetadataStore for ObjectStorageBackend {
 }
 
 impl StorageBackend for ObjectStorageBackend {
-    fn as_metadata(&self) -> &dyn MetadataStore {
-        self
-    }
 
     fn open(&self, ino: u64, flags: i32) -> Result<Box<dyn BackendFile>, i32> {
         let inode_arc = self
@@ -604,7 +585,6 @@ impl StorageBackend for ObjectStorageBackend {
             nlink: 2,
             rdev: 0,
             xattrs: Default::default(),
-            flags: 0,
             inline_pattern: None,
             symlink_target: None,
             storage_mode: Some(StorageMode::Object),
@@ -772,7 +752,6 @@ impl ObjectStorageBackend {
             nlink: 1,
             rdev: 0,
             xattrs: Default::default(),
-            flags: 0,
             inline_pattern: None,
             symlink_target: None,
             storage_mode: Some(StorageMode::Object),

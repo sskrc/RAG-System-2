@@ -1287,7 +1287,6 @@ mod acl_update_tests {
             nlink: 1,
             rdev: 0,
             xattrs: Default::default(),
-            flags: 0,
             inline_pattern: None,
             symlink_target: None,
             storage_mode: Some(StorageMode::Object),

@@ -454,7 +454,6 @@ impl MetadataStore for LocalFSBackend {
             nlink: 1,
             rdev: 0,
             xattrs,
-            flags: 0,
             inline_pattern: None,
             symlink_target,
             storage_mode: Some(crate::common::inode::StorageMode::FileSystem),
@@ -768,14 +767,6 @@ impl MetadataStore for LocalFSBackend {
         Err("the fs backend creates entries by path; creating one by inode is not supported".into())
     }
 
-    fn save_metadata(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Ok(())
-    }
-
-    fn set_next_inode(&self, _next: u64) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Ok(())
-    }
-
     fn list_blob_ids(
         &self,
         _start_after: Option<String>,
@@ -813,14 +804,6 @@ impl MetadataStore for LocalFSBackend {
         _uid: Option<u32>,
     ) -> Result<Vec<crate::common::audit::AuditEntry>, Box<dyn std::error::Error + Send + Sync>>
     {
-        Ok(Vec::new())
-    }
-
-    fn list_inodes(
-        &self,
-        _limit: usize,
-        _offset: usize,
-    ) -> Result<Vec<Arc<Inode>>, Box<dyn std::error::Error + Send + Sync>> {
         Ok(Vec::new())
     }
 
@@ -949,9 +932,6 @@ impl MetadataStore for LocalFSBackend {
 }
 
 impl StorageBackend for LocalFSBackend {
-    fn as_metadata(&self) -> &dyn MetadataStore {
-        self
-    }
 
     fn open(&self, ino: u64, flags: i32) -> Result<Box<dyn crate::storage::backend::BackendFile>, i32> {
         let path = self

@@ -98,7 +98,6 @@ pub struct Inode {
     pub nlink: u32,
     pub rdev: u32, // Device major/minor for special files
     pub xattrs: HashMap<String, Vec<u8>>,
-    pub flags: u32,
     pub inline_pattern: Option<u8>, // Some(0) for all zeros, Some(1) for all ones (conceptually)
     /// Target path of a symbolic link (only for `FileKind::Symlink`).
     pub symlink_target: Option<String>,
@@ -403,7 +402,6 @@ mod tests {
             nlink: 1,
             rdev: 0,
             xattrs: HashMap::new(),
-            flags: 0,
             inline_pattern: None,
             symlink_target: None,
             storage_mode: None,

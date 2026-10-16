@@ -570,23 +570,6 @@ impl Storage {
         targets
     }
 
-    /// Compatibility Wrapper: Returns a single path (first found or allocated).
-    /// DEPRECATED: Only use for single-file assumptions (e.g. tests).
-    /// Warning: This might return a path that doesn't exist yet!
-    pub fn path(&self, uuid: &str) -> PathBuf {
-        if let Some(p) = self.get_read_path(uuid) {
-            return p;
-        }
-        // If not found, return first possible location (allocation logic omitted here for simplicity)
-        // Default to first pool
-        let pools = self.online_pools();
-        if let Some(first) = pools.first() {
-            Self::path_in_pool(&first.path, uuid)
-        } else {
-            PathBuf::from(uuid) // Should not happen
-        }
-    }
-
     /// Deletes all physical mirrors and thumbnails for a given UUID.
     pub fn delete_physical_file(&self, uuid: &str) {
         let thumb_paths = self.get_thumbnail_paths(uuid);

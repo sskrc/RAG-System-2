@@ -579,7 +579,6 @@ impl GoogleDriveBackend {
             nlink: if kind == FileKind::Directory { 2 } else { 1 },
             rdev: 0,
             xattrs: HashMap::new(),
-            flags: 0,
             inline_pattern: None,
             symlink_target: None,
             storage_mode: Some(StorageMode::GoogleDrive),
@@ -946,14 +945,6 @@ impl MetadataStore for GoogleDriveBackend {
         Ok(self.next_temp_ino.fetch_add(1, Ordering::SeqCst))
     }
 
-    fn save_metadata(&self) -> Result<(), BoxError> {
-        Ok(())
-    }
-
-    fn set_next_inode(&self, _next: u64) -> Result<(), BoxError> {
-        Ok(())
-    }
-
     fn list_blob_ids(
         &self,
         _start_after: Option<String>,
@@ -981,13 +972,6 @@ impl MetadataStore for GoogleDriveBackend {
         _uid: Option<u32>,
     ) -> Result<Vec<crate::common::audit::AuditEntry>, BoxError> {
         Ok(Vec::new())
-    }
-
-    fn list_inodes(&self, _limit: usize, _offset: usize) -> Result<Vec<Arc<Inode>>, BoxError> {
-        match self.get_inode(ROOT_INODE)? {
-            Some(root) => Ok(vec![root]),
-            None => Ok(Vec::new()),
-        }
     }
 
     fn get_recursive_size(&self, ino: u64) -> Result<u64, BoxError> {
@@ -1067,9 +1051,6 @@ impl MetadataStore for GoogleDriveBackend {
 }
 
 impl StorageBackend for GoogleDriveBackend {
-    fn as_metadata(&self) -> &dyn MetadataStore {
-        self
-    }
 
     fn open(&self, ino: u64, flags: i32) -> Result<Box<dyn crate::storage::backend::BackendFile>, i32> {
         let drive_id = self.drive_id_for_ino(ino).ok_or(libc::ENOENT)?;

@@ -683,13 +683,6 @@ impl MetadataStore for RoutingMetadataStore {
         self.refresh_in_backend_of(ino, |backend, local| backend.refresh_visibility_above(local))
     }
 
-    fn rebuild_visibility(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        for backend in &self.backends {
-            backend.rebuild_visibility()?;
-        }
-        Ok(())
-    }
-
     fn remove_nameless_inodes(&self) -> Result<usize, Box<dyn std::error::Error + Send + Sync>> {
         let mut removed = 0;
         for backend in &self.backends {
@@ -765,7 +758,6 @@ impl MetadataStore for RoutingMetadataStore {
                 nlink: 2,
                 rdev: 0,
                 xattrs: std::collections::HashMap::new(),
-                flags: 0,
                 inline_pattern: None,
                 symlink_target: None,
                 storage_mode: Some(crate::common::inode::StorageMode::Object),
@@ -798,7 +790,6 @@ impl MetadataStore for RoutingMetadataStore {
                 nlink: 2,
                 rdev: 0,
                 xattrs: std::collections::HashMap::new(),
-                flags: 0,
                 inline_pattern: None,
                 symlink_target: None,
                 storage_mode: Some(crate::common::inode::StorageMode::Object),
@@ -1081,17 +1072,6 @@ impl MetadataStore for RoutingMetadataStore {
         Ok(Arc::new(self.translate_inode(idx, (*inode).clone())))
     }
 
-    fn save_metadata(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        for backend in &self.backends {
-            let _ = backend.save_metadata();
-        }
-        Ok(())
-    }
-
-    fn set_next_inode(&self, _next: u64) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Ok(())
-    }
-
     fn list_blob_ids(
         &self,
         start_after: Option<String>,
@@ -1242,20 +1222,6 @@ impl MetadataStore for RoutingMetadataStore {
     ) -> Result<Vec<crate::common::audit::AuditEntry>, Box<dyn std::error::Error + Send + Sync>>
     {
         self.backends[0].get_audit_logs(limit, since_id, uid)
-    }
-
-    fn list_inodes(
-        &self,
-        limit: usize,
-        offset: usize,
-    ) -> Result<Vec<Arc<Inode>>, Box<dyn std::error::Error + Send + Sync>> {
-        // Combine from all backends? This might be huge.
-        // For now, just from the first (usually ObjectStorage).
-        let inodes = self.backends[0].list_inodes(limit, offset)?;
-        Ok(inodes
-            .into_iter()
-            .map(|i| Arc::new(self.translate_inode(0, (*i).clone())))
-            .collect())
     }
 
     fn get_recursive_size(
@@ -1588,7 +1554,6 @@ mod tests {
             nlink: 1,
             rdev: 0,
             xattrs: Default::default(),
-            flags: 0,
             inline_pattern: None,
             symlink_target: None,
             storage_mode: Some(crate::common::inode::StorageMode::Object),

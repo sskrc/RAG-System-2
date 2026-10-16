@@ -9,8 +9,6 @@ pub type BackendResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 /// Unified interface for storage backends (Metadata + Data)
 pub trait StorageBackend: MetadataStore + Send + Sync {
-    fn as_metadata(&self) -> &dyn MetadataStore;
-
     // Data operations
     fn open(&self, ino: u64, flags: i32) -> Result<Box<dyn BackendFile>, i32>;
     fn statfs(&self) -> (u64, u64, u64, u32);

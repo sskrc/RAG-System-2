@@ -280,7 +280,6 @@ impl SqliteMetadataStore {
                 nlink: 1,
                 rdev: 0,
                 xattrs: HashMap::new(),
-                flags: 0,
                 inline_pattern: None,
                 symlink_target: None,
                 storage_mode: Some(crate::common::inode::StorageMode::Object),
@@ -408,7 +407,6 @@ impl SqliteMetadataStore {
                     nlink,
                     rdev: 0,
                     xattrs: HashMap::new(),
-                    flags: 0,
                     inline_pattern: inline_data.and_then(|d| d.first().copied()),
                     symlink_target: row.get(14)?,
                     storage_mode: Some(crate::common::inode::StorageMode::Object),
@@ -1429,39 +1427,6 @@ impl MetadataStore for SqliteMetadataStore {
         })
     }
 
-    fn rebuild_visibility(&self) -> Result<(), BoxError> {
-        let mut conn = self.writer();
-        let tx = crate::stores::db::begin_write(&mut conn)?;
-        tx.execute("DELETE FROM inode_visibility", [])?;
-        // Deepest directories first so each parent sees finished children.
-        let dirs: Vec<u64> = {
-            let mut stmt = tx.prepare(
-                "WITH RECURSIVE tree(ino, depth) AS (
-                     SELECT ?1, 0
-                     UNION ALL
-                     SELECT d.child_ino, tree.depth + 1
-                     FROM dir_entries d
-                     JOIN tree ON d.parent_ino = tree.ino
-                     JOIN inodes i ON i.ino = d.child_ino
-                     WHERE i.kind = 1
-                 )
-                 SELECT ino FROM tree ORDER BY depth DESC",
-            )?;
-            let rows = stmt.query_map(params![ROOT_INODE as i64], |row| {
-                row.get::<_, i64>(0).map(|v| v as u64)
-            })?;
-            rows.collect::<Result<Vec<_>, _>>()?
-        };
-        for dir in dirs {
-            let set = Self::compute_visibility(&tx, dir)?;
-            if !set.is_empty() {
-                Self::write_visibility(&tx, dir, &set)?;
-            }
-        }
-        tx.commit()?;
-        Ok(())
-    }
-
     // --- Rich metadata ----------------------------------------------------
 
     fn get_content_writer(&self, ino: u64) -> Result<Option<u32>, BoxError> {
@@ -1549,15 +1514,6 @@ impl MetadataStore for SqliteMetadataStore {
         )?;
         tx.commit()?;
         Ok(next)
-    }
-
-    fn save_metadata(&self) -> Result<(), BoxError> {
-        // SQLite commits every transaction immediately.
-        Ok(())
-    }
-
-    fn set_next_inode(&self, next: u64) -> Result<(), BoxError> {
-        SqliteMetadataStore::set_next_inode(self, next)
     }
 
     fn list_blob_ids(
@@ -1791,22 +1747,6 @@ impl MetadataStore for SqliteMetadataStore {
     }
 
     // --- Bulk retrieval -----------------------------------------------------
-
-    fn list_inodes(&self, limit: usize, offset: usize) -> Result<Vec<Arc<Inode>>, BoxError> {
-        let conn = self.reader();
-        let ids: Vec<i64> = {
-            let mut stmt =
-                conn.prepare_cached("SELECT ino FROM inodes ORDER BY ino LIMIT ?1 OFFSET ?2")?;
-            let rows = stmt.query_map(params![limit as i64, offset as i64], |row| {
-                row.get::<_, i64>(0)
-            })?;
-            rows.collect::<Result<Vec<_>, _>>()?
-        };
-        Ok(Self::load_inodes(&conn, &ids)?
-            .into_iter()
-            .map(Arc::new)
-            .collect())
-    }
 
     fn get_children_metadata(&self, parent_ino: u64) -> Result<Vec<Arc<Inode>>, BoxError> {
         let conn = self.reader();
@@ -2074,7 +2014,6 @@ mod tests {
             nlink: 1,
             rdev: 0,
             xattrs: HashMap::new(),
-            flags: 0,
             inline_pattern: None,
             symlink_target: None,
             storage_mode: Some(crate::common::inode::StorageMode::Object),
@@ -2779,10 +2718,6 @@ mod tests {
         store.remove_inode(c).unwrap();
         store.refresh_visibility(b).unwrap();
         assert!(store.is_visible_via_descendants(b, 1001).unwrap());
-        assert!(store.is_visible_via_descendants(a, 1001).unwrap());
-
-        // A full rebuild yields the same answer.
-        store.rebuild_visibility().unwrap();
         assert!(store.is_visible_via_descendants(a, 1001).unwrap());
         assert!(!store.is_visible_via_descendants(a, 4242).unwrap());
     }

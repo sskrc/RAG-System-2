@@ -1601,12 +1601,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 - 根拠:
   - `MediaGate` トレイト・`LocalGate`・`run_gated`・`run_media_command`・`run_media_command_blocking`・`run`・`run_blocking_with_input` (`common/process.rs`。実装は 1 つだけで、呼び手が無い)
   - `ChatRequest.top_k` (`ai_chat/mod.rs`)、`runtime.rs` の `query_profile` と `tool_plan`、ai-worker の `/api/ai/device-status`
-  - 鎖ごと死んでいるもの: `VirtualFS::rebuild_visibility_cache` が `MetadataStore::rebuild_visibility` の唯一の本番の呼び手で、鎖全体がテストからしか呼ばれない。
-  - 呼ばれないトレイトのメソッド: `MetadataStore::list_inodes`、`StorageBackend::as_metadata`、`set_next_inode`。`save_metadata` は全実装が no-op なのに、VFS から 9 か所で呼ぶ。
   - 使われないフィールドと列:
-    - `VirtualFS.metadata_path` (`vfs/def.rs`)
-    - `Storage::path` (「DEPRECATED」、`storage/mod.rs`)
-    - `Inode.flags` (スキーマに無く常に 0)
     - `Inode.rdev` (保存されないので mknod の rdev が失われる、`vfs/file.rs:119` → `metadata_store_sqlite.rs:407`)
     - `photo_assets.photo_index_task_id` (書く所が 2 か所で、SELECT は無い)
     - `has_faces` (読む所が無い)
@@ -1615,7 +1610,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
     - `PhotoIndexApplySummary` の `cluster_keys` と `similarity_group_id` (呼び手の無いルートの応答だけだった)
   - 古い説明: `photo_event_worker.rs:34-37,519-522` と `event.rs:123-125` は、`virtual_path` を非正規化した列で持っていた頃の説明のまま。
 - 影響: 読み手の誤解と、転送の層の行数。新しい欄を `PhotoAssetUpsert` に足しても、保存されない。
-- 過去の決定: W-21 (clippy -D warnings で 0 件) は pub には効かない。`save_metadata` は JSON のストアの時代の名残。db-redesign の段 3 (slim な photo_assets と view) のときに掃除しきれていない。
+- 過去の決定: W-21 (clippy -D warnings で 0 件) は pub には効かない。db-redesign の段 3 (slim な photo_assets と view) のときに掃除しきれていない。
 
 ### AR-118 セットアップの未使用の設定・関数・ファイル
 

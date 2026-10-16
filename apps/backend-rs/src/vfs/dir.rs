@@ -329,7 +329,6 @@ impl VirtualFS {
                 });
         }
 
-        self.save_metadata();
 
         // Broadcast Event
         let _ = self

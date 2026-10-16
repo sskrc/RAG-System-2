@@ -669,11 +669,6 @@ pub trait MetadataStore: Send + Sync {
         Ok(Vec::new())
     }
 
-    /// Rebuild the whole descendant-visibility index from scratch.
-    fn rebuild_visibility(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Ok(())
-    }
-
     // --- Who wrote the content -----------------------------------------------
     //
     // The owner is not always the author: a file anyone with Write may
@@ -798,12 +793,6 @@ pub trait MetadataStore: Send + Sync {
     fn remove_inode_data(&self, _ino: u64) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         Ok(())
     }
-
-    // For transactional/bulk/saving - primarily for JSON impl
-    fn save_metadata(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
-
-    // Set next inode manually (for initializing root)
-    fn set_next_inode(&self, next: u64) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
 
     /// Blob ids in ascending order, `limit` at a time, starting after
     /// `start_after`. Lets the mirror rebuild worker walk every stored object.
@@ -931,12 +920,6 @@ pub trait MetadataStore: Send + Sync {
         uid: Option<u32>,
     ) -> Result<Vec<crate::common::audit::AuditEntry>, Box<dyn std::error::Error + Send + Sync>>;
 
-    // Bulk retrieval
-    fn list_inodes(
-        &self,
-        limit: usize,
-        offset: usize,
-    ) -> Result<Vec<Arc<Inode>>, Box<dyn std::error::Error + Send + Sync>>;
     fn get_inodes(
         &self,
         inos: &[u64],
