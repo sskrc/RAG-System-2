@@ -224,7 +224,7 @@ pub fn check_writable(state: &ApiState, inode: &crate::common::inode::Inode, uid
     false
 }
 /// Records `uid` as the last to write `ino`'s content
-/// (security-review-2026-10-06.md SR-12), once the write is in. A failure is
+/// (security-review-fixes-2026-10-06.md SR-12), once the write is in. A failure is
 /// logged rather than returned: the content has been written either way.
 pub fn note_content_writer(state: &ApiState, ino: u64, uid: u32) {
     if let Err(error) = state.metadata.note_content_writer(ino, uid) {
@@ -234,7 +234,7 @@ pub fn note_content_writer(state: &ApiState, ino: u64, uid: u32) {
 
 /// Why `uid` may not write `inode`, as the status to answer: `None` when it
 /// may, 403 when it can see the inode, 404 when it cannot
-/// (security-review-2026-10-06.md SR-54). Asking for Write alone answered 403
+/// (security-review-fixes-2026-10-06.md SR-54). Asking for Write alone answered 403
 /// for what the caller cannot see, and inode numbers are sequential, so the
 /// 403 / 404 told which ones exist. Write without Read (a drop box) is still
 /// Write.
@@ -557,7 +557,7 @@ pub struct ThroughProxy;
 /// not write), but those headers were believed from anyone:
 /// a process that reached the backend's port directly - a local user, a
 /// compromised converter - chose its address afresh on every password guess
-/// (security-review-2026-10-07.md SC-31). The forwarded headers now count
+/// (security-review-fixes-2026-10-07.md SC-31). The forwarded headers now count
 /// only on a request that carries Caddy's secret; anything else is its TCP
 /// peer. Without a configured secret (a setup from before) they count as
 /// they used to.
@@ -689,7 +689,7 @@ pub fn origin_is_this_site(headers: &axum::http::HeaderMap) -> bool {
 }
 
 /// Whether a request that changes something came from this site's own pages
-/// (security-review-2026-10-06.md SR-87): the browser says `Sec-Fetch-Site:
+/// (security-review-fixes-2026-10-06.md SR-87): the browser says `Sec-Fetch-Site:
 /// same-origin`, or the `Origin` is this site ([`origin_is_this_site`], whose
 /// rule for a request without one this keeps) or one the admin allowed for
 /// CORS in `FS_CORS_ALLOWED_ORIGINS`. The session cookie is SameSite=Lax, so
@@ -793,7 +793,7 @@ pub async fn require_admin(
 /// The two keys a public password check counts failures against: the link's
 /// and the visitor's. The visitor is the client address with an IPv6 one cut
 /// to its /64 (a visitor owns the whole range, so a fresh address in it is
-/// not a fresh visitor: security-review-2026-10-10.md SD-13).
+/// not a fresh visitor: security-review-fixes-2026-10-10.md SD-13).
 pub fn password_attempt_keys(
     scope: &str,
     link_id: &str,
@@ -913,7 +913,7 @@ pub fn log_api_error(ino: u64, uuid: Option<&str>, path: Option<&str>, message: 
 /// choose: an ASCII `filename` with every quote, backslash, `;` and control
 /// character replaced, and the real name in `filename*` (RFC 5987). Always a
 /// valid header value, whatever the name holds — FUSE and SMB create names the
-/// Web's name check never saw (security-review-2026-10-06.md SR-55).
+/// Web's name check never saw (security-review-fixes-2026-10-06.md SR-55).
 pub(crate) fn attachment_disposition(filename: &str) -> String {
     let fallback = filename
         .chars()

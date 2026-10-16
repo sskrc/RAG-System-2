@@ -2593,7 +2593,7 @@ mod tests {
     /// An all-keyframe video (four seconds at 25 frames a second, 100
     /// keyframes): ffmpeg writes only the frames thinning would keep, at most
     /// the cap, never enlarged, and the times it reports line up with them
-    /// (security-review-2026-10-06.md SR-32).
+    /// (security-review-fixes-2026-10-06.md SR-32).
     #[tokio::test]
     async fn the_keyframe_pass_writes_only_what_it_keeps() {
         use super::{keyframe_select_filter, write_keyframes, KEYFRAME_MAX_BYTES};

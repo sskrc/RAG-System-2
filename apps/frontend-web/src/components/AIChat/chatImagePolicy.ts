@@ -8,7 +8,7 @@ import { api } from '../../lib/api';
  * loads with no click. `isLocalImageSrc` (imagePolicy.ts, SR-6) let every
  * URL of this origin through, and a same-origin GET carries the session
  * cookie: `![](/api/auth/logout)` logged the reader out each time the
- * conversation opened (security-review-2026-10-07.md SC-53). The tool trace's
+ * conversation opened (security-review-fixes-2026-10-07.md SC-53). The tool trace's
  * image grid did not ask at all, and loaded what a search or an MCP server
  * named from anywhere (SC-52).
  *

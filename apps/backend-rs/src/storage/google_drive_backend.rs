@@ -123,7 +123,7 @@ const INSIDE_CAP: usize = 100_000;
 /// answered from memory. Every uuid the other backends do not know reaches
 /// Drive, and a shared link's recipient can send them; each cost one
 /// files.get, or up to `MAX_ANCESTOR_LOOKUPS` for an id outside the mount,
-/// against the account's quota (security-review-2026-10-07.md SC-44).
+/// against the account's quota (security-review-fixes-2026-10-07.md SC-44).
 const MISSING_ID_TTL: Duration = Duration::from_secs(60);
 
 /// Most uuids remembered as missing at once.
@@ -173,7 +173,7 @@ pub struct GoogleDriveBackend {
     cache_dir: PathBuf,
     /// Owner and ACL every Drive entry carries: Drive has no uids, so they
     /// come from the backend's settings (PA-76), and unset it is admins only
-    /// (security-review-2026-10-06.md SR-17).
+    /// (security-review-fixes-2026-10-06.md SR-17).
     access: BackendAccess,
     ino_to_id: Mutex<HashMap<u64, String>>,
     id_to_ino: Mutex<HashMap<String, u64>>,
@@ -687,7 +687,7 @@ impl GoogleDriveBackend {
 /// `google_cache_dir`: below the data directory, which only root may enter.
 /// It was `/tmp/rag-system-gdrive-<name>`, a name anyone on the host could
 /// guess and make first, in a /tmp the backend shares with every local
-/// account (security-review-2026-10-06.md SR-46).
+/// account (security-review-fixes-2026-10-06.md SR-46).
 fn default_cache_dir(name: &str) -> PathBuf {
     let name = if name.trim().is_empty() { "root" } else { name };
     crate::common::env::env_path("RAG_DATA_DIR")

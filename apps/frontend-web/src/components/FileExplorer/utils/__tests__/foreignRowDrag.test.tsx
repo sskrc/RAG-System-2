@@ -8,7 +8,7 @@ import { isInternalDrag } from '../droppedFiles';
 import { beginRowDrag, draggedRowInos, resetRowDragForTest } from '../internalRowDrag';
 import { useFolderDropTargets } from '../useFolderDropTargets';
 
-// security-review-2026-10-12.md SE-49: a drop that carries application/json
+// security-review-fixes-2026-10-12.md SE-49: a drop that carries application/json
 // but whose drag did not start on a row of this document (another window's
 // page, a sandboxed frame) must not move the inode numbers it names.
 

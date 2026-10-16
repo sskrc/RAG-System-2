@@ -197,7 +197,7 @@ impl Inode {
 
     /// [`Self::check_acl`], with `wildcard` saying whether the ACL's `*`
     /// speaks for `uid`. Over the mount it speaks only for the app's users,
-    /// not for every local account (security-review-2026-10-06.md SR-61).
+    /// not for every local account (security-review-fixes-2026-10-06.md SR-61).
     pub fn check_acl_as(
         &self,
         uid: u32,
@@ -291,7 +291,7 @@ impl Inode {
 
     /// [`Self::direct_visible_principals`] as a sorted list, for an event
     /// that outlives the inode: a deletion's subscribers can no longer ask
-    /// the inode who may hear of it (security-review-2026-10-06.md SR-62).
+    /// the inode who may hear of it (security-review-fixes-2026-10-06.md SR-62).
     pub fn readers_for_event(&self) -> Vec<String> {
         let mut readers = self.direct_visible_principals().into_iter().collect::<Vec<_>>();
         readers.sort();

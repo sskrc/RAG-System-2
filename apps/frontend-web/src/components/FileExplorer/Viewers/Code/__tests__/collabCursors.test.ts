@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { createNameTag, fillNameTag, peerName, remoteCursorCss } from '../collabCursors';
 
-// security-review-2026-10-06.md SR-78: a peer's name went into a <style> in
+// security-review-fixes-2026-10-06.md SR-78: a peer's name went into a <style> in
 // document.head as a `content` string, and a form feed ended that string.
 
 const HOSTILE_NAME = 'eve\f} body { background: url(https://evil.example/x) } .x { content: "';

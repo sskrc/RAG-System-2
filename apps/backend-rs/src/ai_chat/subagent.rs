@@ -289,7 +289,7 @@ struct SubagentRun<'a> {
     parent_call_id: &'a str,
     /// The parent's row wants reads confirmed: so do its children, whatever
     /// row they run on, or a task would carry a read past the card
-    /// (security-review-2026-10-06.md SR-25).
+    /// (security-review-fixes-2026-10-06.md SR-25).
     parent_confirms_reads: bool,
     /// The parent's row: the one an approved child's card hands its result
     /// to (the card is the parent turn's), so the card names this row and
@@ -573,7 +573,7 @@ fn delegation_card(
 ) -> Option<ToolResult> {
     // The rows the prompts go to, with the parent's, whose reports come back:
     // "always allow" for these rows lets nothing through for another
-    // (security-review-2026-10-10.md SD-73).
+    // (security-review-fixes-2026-10-10.md SD-73).
     let confirming: Vec<&str> = assignments
         .iter()
         .filter(|(_, row)| row.confirm_reads)
@@ -831,7 +831,7 @@ pub(super) async fn dispatch_parent_tool(
     turn: Option<&TurnRecord>,
 ) -> Result<ToolResult, String> {
     // A read on a row that wants each one confirmed is a card
-    // (security-review-2026-10-06.md SR-25).
+    // (security-review-fixes-2026-10-06.md SR-25).
     let row = selected_chat_model(state, parent_model_id);
     if let Some(card) = row.as_ref().and_then(|row| {
         read_confirmation_card(row, row.confirm_reads, call, step, selected_parent_path, approval, ctx.language)

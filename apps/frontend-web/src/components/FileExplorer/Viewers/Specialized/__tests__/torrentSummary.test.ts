@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { summarizeTorrent } from '../torrentSummary';
 
-// security-review-2026-10-10.md SD-81: the preview reads a .torrent without
+// security-review-fixes-2026-10-10.md SD-81: the preview reads a .torrent without
 // WebTorrent, which would connect to the trackers the file names.
 
 const encoder = new TextEncoder();

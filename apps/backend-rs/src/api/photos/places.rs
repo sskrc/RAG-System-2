@@ -13,7 +13,7 @@ pub(crate) const NOMINATIM_USER_AGENT: &str = "RAG-System photo places reverse g
 /// three a viewer's call out answers to. The coordinates of every user's
 /// photos went to the public nominatim.openstreetmap.org with nothing to
 /// stop it short of turning the photo explorer off, and the closed-network
-/// switch reached only the browser (security-review-2026-10-06.md SR-85).
+/// switch reached only the browser (security-review-fixes-2026-10-06.md SR-85).
 ///
 /// A missing key keeps the default (on, at OpenStreetMap), as it does for
 /// the viewers; a blanked URL turns it off. A setting that is not a JSON

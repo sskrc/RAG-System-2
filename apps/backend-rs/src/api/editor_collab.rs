@@ -43,7 +43,7 @@ const MAX_SESSIONS_PER_USER: usize = 32;
 /// Events a session keeps for a receiver that has not read them yet; one
 /// that falls further behind gets a snapshot instead. Each can be a 16 MiB
 /// update, so this is also what one stalled receiver can hold in memory
-/// (security-review-2026-10-10.md SD-7).
+/// (security-review-fixes-2026-10-10.md SD-7).
 const BROADCAST_CAPACITY: usize = 128;
 /// What integrating the updates of one message (or one save) may cost
 /// (security-review-2026-10-12.md SE-64). The bytes were limited, but the work
@@ -108,7 +108,7 @@ pub enum CollabBroadcastEvent {
 
 /// Who a connection is, as the server knows it: the session's uid and the
 /// name it is shown under. Peers see this name, not one the client chose
-/// (security-review-2026-10-06.md SR-56).
+/// (security-review-fixes-2026-10-06.md SR-56).
 #[derive(Debug, Clone)]
 struct CollabIdentity {
     uid: u32,
@@ -290,7 +290,7 @@ struct CollabSessionInner {
     /// connection. The client picks its id, and peers learn it from every
     /// update relayed to them: another user connecting under it shared its
     /// count and awareness, and disconnecting cleared the first user's
-    /// cursor and presence (security-review-2026-10-06.md SR-89).
+    /// cursor and presence (security-review-fixes-2026-10-06.md SR-89).
     client_owners: HashMap<String, u32>,
     /// Everyone whose text is in the document: who sent edits, and who wrote
     /// a change made outside that was merged in. Kept for the session's
@@ -640,7 +640,7 @@ impl CollabManager {
             Err(err) => return Err(err.to_string()),
         };
 
-        // As its backend opened it (security-review-2026-10-06.md SR-91).
+        // As its backend opened it (security-review-fixes-2026-10-06.md SR-91).
         let Some(readable) =
             crate::storage::local_read::local_read(&state.storage, state.metadata.as_ref(), Some(file_uuid), inode.id)
         else {
@@ -1347,7 +1347,7 @@ fn read_var_string<'a>(buf: &'a [u8], pos: &mut usize) -> Option<&'a str> {
 /// the connection is: `user.name` and `user.uid` from the session, the colour
 /// and client id the client chose kept, anything else in `user` dropped. The
 /// update used to be relayed as sent, so a participant could show its cursor
-/// under someone else's name (security-review-2026-10-06.md SR-56). A removal
+/// under someone else's name (security-review-fixes-2026-10-06.md SR-56). A removal
 /// (`null`) passes as it is.
 fn stamp_awareness(update_b64: &str, identity: &CollabIdentity) -> Result<String, String> {
     let invalid = || "Invalid awareness update".to_string();
@@ -1853,7 +1853,7 @@ pub async fn save_document(
 
     // The file and the caller's Write before the body: a `Json` argument read
     // it first, up to the route's 1 GiB, whoever sent it
-    // (security-review-2026-10-06.md SR-90).
+    // (security-review-fixes-2026-10-06.md SR-90).
     let inode = match state.metadata.get_inode_by_uuid(&file_uuid) {
         Ok(Some(inode)) => inode,
         Ok(None) => return AppError::not_found("File not found").into_response(),
@@ -2702,7 +2702,7 @@ mod tests {
         }
     }
 
-    /// security-review-2026-10-06.md SR-90: the save answers a missing,
+    /// security-review-fixes-2026-10-06.md SR-90: the save answers a missing,
     /// unseen or unwritable file and a body declared past its cap before it
     /// reads the body. One that passes is read, parsed and written.
     #[tokio::test]

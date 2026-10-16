@@ -17,7 +17,7 @@ use crate::common::code_sandbox::{
 /// only the first, and the model's arguments are not checked against it, so
 /// the other two arrive too. Whatever decides if a call reads the user's
 /// storage (the read card, the conversation's read flag) has to look at the
-/// same keys (security-review-2026-10-12.md SE-34).
+/// same keys (security-review-fixes-2026-10-12.md SE-34).
 pub(super) const RUN_CODE_INPUT_KEYS: [&str; 3] = ["input_files", "inputs", "files"];
 
 /// The paths a `run_code` call asks to have copied into the sandbox.
@@ -63,7 +63,7 @@ async fn collect_inputs(
         let Some(uuid) = inode.file_uuid.as_deref() else {
             return Err(format!("{target} の file_uuid がありません"));
         };
-        // As its backend opened it (security-review-2026-10-06.md SR-91).
+        // As its backend opened it (security-review-fixes-2026-10-06.md SR-91).
         let readable = crate::storage::local_read::local_read(&state.storage, state.metadata.as_ref(), Some(uuid), inode.id)
             .ok_or_else(|| format!("{target} の実体が見つかりません"))?;
         let path = readable.path().to_path_buf();

@@ -621,7 +621,7 @@ mod scope_tests {
         assert!(photo_event_relevant(&state, 1000, &scoped, &moved("/home/alice/trips/a", "/home/alice/trips/b")));
     }
 
-    /// security-review-2026-10-06.md SR-62: a photo's deletion reaches only
+    /// security-review-fixes-2026-10-06.md SR-62: a photo's deletion reaches only
     /// who could see it, as its file's deletion named them, and the events
     /// that follow it carry no photo id and reach no one else either.
     #[test]

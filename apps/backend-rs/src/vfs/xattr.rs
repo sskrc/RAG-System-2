@@ -31,7 +31,7 @@ impl VirtualFS {
     /// cwd opened before an ACL change kept reading the current ACL (who it
     /// is shared with) and attributes of what its user no longer sees: a new
     /// lookup is refused, but these took the inode number as given
-    /// (security-review-2026-10-06.md SR-60). They ask what getattr and the
+    /// (security-review-fixes-2026-10-06.md SR-60). They ask what getattr and the
     /// Web's metadata ask.
     pub(crate) fn xattr_view(&self, inode: &crate::common::inode::Inode, uid: u32, gid: u32) -> XattrView {
         if !self.is_visible(inode, uid, gid) {

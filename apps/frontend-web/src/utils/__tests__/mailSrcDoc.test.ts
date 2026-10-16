@@ -24,7 +24,7 @@ describe('buildMailSrcDoc', () => {
         expect(out).toContain('<p>hi</p>');
     });
 
-    // security-review-2026-10-06.md SR-77: the policy covers only what is
+    // security-review-fixes-2026-10-06.md SR-77: the policy covers only what is
     // parsed after it, and only from inside <head>.
     describe('puts the policy where it covers the whole body', () => {
         const parsed = (html: string) => new DOMParser().parseFromString(buildMailSrcDoc(html), 'text/html');
@@ -47,7 +47,7 @@ describe('buildMailSrcDoc', () => {
             policyCoversImage('<html><body><p title="<head x">a</p><img src="http://tracker/x.gif"></body></html>');
         });
 
-        // security-review-2026-10-07.md SC-66: an empty comment, and one
+        // security-review-fixes-2026-10-07.md SC-66: an empty comment, and one
         // that ends at --!>, close where a regex does not expect.
         it('ahead of an element in what looks like a leading comment', () => {
             policyCoversImage('<!--><img src="http://tracker/x.gif"><!-- --><!DOCTYPE html><html><head></head><body>hi</body></html>');

@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildTsxPreviewDocument } from '../tsxPreviewDocument';
 
-// security-review-2026-10-10.md SD-82: the file's own code runs in the frame,
+// security-review-fixes-2026-10-10.md SD-82: the file's own code runs in the frame,
 // so the document it runs in says what the frame may load.
 
 const ORIGIN = 'https://rag.example';

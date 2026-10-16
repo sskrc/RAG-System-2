@@ -126,7 +126,7 @@ pub(super) async fn settle_pending_result(
 }
 
 /// The kind of the card a read tool becomes on a row with `confirm_reads`
-/// (security-review-2026-10-06.md SR-25).
+/// (security-review-fixes-2026-10-06.md SR-25).
 pub(super) const READ_TOOL_KIND: &str = "read_tool";
 
 /// The kind of the card a web search becomes once the conversation has read
@@ -136,7 +136,7 @@ pub(super) const WEB_SEARCH_KIND: &str = "web_search";
 /// What "always allow" is remembered by for a card that hands a result to a
 /// model row: the kind and the rows that see the result, so a click for one
 /// row (the one the card named) lets nothing through for another
-/// (security-review-2026-10-10.md SD-73). The rows are a parent's and, for
+/// (security-review-fixes-2026-10-10.md SD-73). The rows are a parent's and, for
 /// a child's card, the child's too: the result reaches both. `tool` is the
 /// tool of a read, which is a key of its own as before.
 pub(super) fn row_approval_key(kind: &str, rows: &[&str], tool: Option<&str>) -> String {
@@ -274,7 +274,7 @@ fn reads_storage(name: &str, arguments: &Value) -> bool {
 }
 
 /// For a row whose reads wait for a click (`LlmModel::confirm_reads`,
-/// security-review-2026-10-06.md SR-25), the card that stands in for a
+/// security-review-fixes-2026-10-06.md SR-25), the card that stands in for a
 /// read tool's call, unless the policy runs it now (full access, or "always
 /// allow" for that tool). `None`: dispatch the call as usual.
 ///
@@ -591,7 +591,7 @@ mod read_confirmation_tests {
         state
     }
 
-    /// security-review-2026-10-06.md SR-25: a row on another node asks for
+    /// security-review-fixes-2026-10-06.md SR-25: a row on another node asks for
     /// each read by default; this machine's and a hosted API's do not; the
     /// row's own setting wins either way.
     #[test]

@@ -126,7 +126,7 @@ const tsxPreviewRuntimePlugin = (): Plugin => {
   // Beside Vite's own cache (the `cacheDir` below) when the service sets
   // XDG_CACHE_HOME: the dev server runs as a user that owns that directory and
   // nothing in the source tree, so a write into the tree would need a root
-  // that prepares one (security-review-2026-10-10.md SD-93). Otherwise, as
+  // that prepares one (security-review-fixes-2026-10-10.md SD-93). Otherwise, as
   // before, under node_modules.
   const cacheRoot = process.env.XDG_CACHE_HOME
     ? join(process.env.XDG_CACHE_HOME, 'tsx-preview-runtime')

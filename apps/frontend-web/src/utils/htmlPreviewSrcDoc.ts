@@ -48,7 +48,7 @@ const LEADING_DOCTYPE = /^(?:\s|<!--[\s\S]*?-->)*(<!doctype[^>]*>)/i;
  * it as the browser does, and it did not: a leading comment as a regex reads
  * it (`<!--` to the first `-->`) is not one when it is `<!-->`, `<!--->` or
  * ends at `--!>`, so an element "inside" it came first, closed the head, and
- * the meta landed in the body, ignored (security-review-2026-10-07.md SC-66;
+ * the meta landed in the body, ignored (security-review-fixes-2026-10-07.md SC-66;
  * before that, a `<head` in a comment did the same, SR-77).
  *
  * A leading doctype is copied in front of the meta, so a document written into

@@ -7,7 +7,7 @@
  * and it used to go into the same <style> in document.head as a `content`
  * string, where one character the escaping missed (a form feed ends a CSS
  * string) let any peer with write access add rules to the whole app
- * (security-review-2026-10-06.md SR-78). The name is now the text of a DOM
+ * (security-review-fixes-2026-10-06.md SR-78). The name is now the text of a DOM
  * node that Monaco places over the caret as a content widget.
  */
 
@@ -36,7 +36,7 @@ export const remoteCursorCss = (clientKey: number, color: string): string => `
 /**
  * The name a peer's caret is shown under: `user.name` of its awareness state,
  * which the server writes from the peer's session over whatever the peer sent
- * (editor_collab.rs `stamp_awareness`, security-review-2026-10-06.md SR-56).
+ * (editor_collab.rs `stamp_awareness`, security-review-fixes-2026-10-06.md SR-56).
  * No other field the peer chose is read as who it is.
  */
 export const peerName = (state: unknown, clientKey: number): string => {

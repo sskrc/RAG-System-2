@@ -31,7 +31,7 @@ describe('UnifiedConfigForm chat switches', () => {
         expect(off).not.toContain('checked');
     });
 
-    // security-review-2026-10-06.md SR-25: each model row says whether its
+    // security-review-fixes-2026-10-06.md SR-25: each model row says whether its
     // reads wait for a click.
     it('offers the confirm-reads choice on model rows only', () => {
         const config = {
@@ -57,7 +57,7 @@ describe('UnifiedConfigForm chat switches', () => {
 });
 
 describe('UnifiedConfigForm backend access', () => {
-    // security-review-2026-10-06.md SR-17: fs and gdrive carry one owner and
+    // security-review-fixes-2026-10-06.md SR-17: fs and gdrive carry one owner and
     // ACL from their settings, and the form shows and edits them.
     it('offers the owner and the ACL on fs and gdrive backends only', () => {
         const base = defaultUnifiedConfig('ja');

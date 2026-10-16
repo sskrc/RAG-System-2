@@ -57,7 +57,7 @@ enum PhotoWorkKind {
 /// Who could see each file whose deletion is waiting to be processed, as its
 /// `FileDeleted` said. By the time the debounce runs out the inode is gone,
 /// and with it the owner and ACL that decide who may hear that the photo
-/// went (security-review-2026-10-06.md SR-62). Taken when the inode is
+/// went (security-review-fixes-2026-10-06.md SR-62). Taken when the inode is
 /// processed, whichever way.
 #[derive(Default)]
 struct DeletedReaders(Mutex<HashMap<u64, Vec<String>>>);

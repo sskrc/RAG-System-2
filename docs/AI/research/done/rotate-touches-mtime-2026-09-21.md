@@ -34,7 +34,7 @@
 
 タイムラインの経路: `photo_asset_view.modified_at` は
 `COALESCE(m.modified_at, i.mtime_ns / 1000000000)`
-([0001_init.sql](../../../../apps/backend-rs/src/stores/migrations/0001_init.sql)) で、
+([schema/metadata.sql](../../../../apps/backend-rs/src/stores/schema/metadata.sql)) で、
 `m.modified_at` 自体も
 [media_metadata.rs `ensure_media_metadata`](../../../../apps/backend-rs/src/stores/media_metadata.rs)
 が `system_time_to_unix(inode.mtime)` から作っている。フロントは

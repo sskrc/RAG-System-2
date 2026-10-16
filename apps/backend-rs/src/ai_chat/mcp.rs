@@ -407,7 +407,7 @@ fn create_mcp_client(
 }
 
 /// What a stdio MCP server keeps of the backend's environment
-/// (security-review-2026-10-06.md SR-69). The rest is taken out.
+/// (security-review-fixes-2026-10-06.md SR-69). The rest is taken out.
 const STDIO_KEPT_ENV: &[&str] = &["PATH", "HOME", "LANG"];
 
 /// The user a stdio MCP server runs as when the backend is root, and its
@@ -483,7 +483,7 @@ exec "$@""#;
 
 /// The command line that starts a stdio MCP server with only
 /// `STDIO_KEPT_ENV` and the definition's own `env`
-/// (security-review-2026-10-06.md SR-69). rust-mcp-transport adds the `env`
+/// (security-review-fixes-2026-10-06.md SR-69). rust-mcp-transport adds the `env`
 /// to the backend's whole environment, which holds FS_INTERNAL_API_TOKEN and
 /// the other secrets of backend.env, and has no way to clear it. So the
 /// server is started through `env -u NAME ...` for every other variable. Only
@@ -1880,7 +1880,7 @@ mod card_tests {
         host
     }
 
-    /// security-review-2026-10-12.md SE-32: the card names a server and a
+    /// security-review-fixes-2026-10-12.md SE-32: the card names a server and a
     /// tool, and that is what the click runs. A public name that the name
     /// table has since given to another server's tool (the table is built
     /// again on a restart, a config change, a server that did not answer)
@@ -2229,7 +2229,7 @@ mod stdio_env_tests {
         let _ = std::fs::remove_file(&pid_file);
     }
 
-    /// security-review-2026-10-06.md SR-69: the server sees PATH, HOME, LANG
+    /// security-review-fixes-2026-10-06.md SR-69: the server sees PATH, HOME, LANG
     /// and what its definition sets, and none of the backend's secrets. The
     /// launch is run the way rust-mcp-transport runs it: `envs(env)` on top of
     /// the inherited environment, then the arguments.

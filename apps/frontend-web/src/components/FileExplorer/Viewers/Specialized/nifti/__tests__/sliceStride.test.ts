@@ -4,7 +4,7 @@ import { loadNifti } from '../niftiParser';
 import { MAX_SLICE_PIXELS, extractSlice, orientationOf, sliceGeometry, sliceStride, strideSize } from '../orientation';
 import { renderColor } from '../render';
 
-// security-review-2026-10-10.md SD-38: a slice has no pixel limit of its own;
+// security-review-fixes-2026-10-10.md SD-38: a slice has no pixel limit of its own;
 // only the volume's bytes were limited.
 
 const ras = orientationOf([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]]);

@@ -67,7 +67,7 @@ export interface ChatSendRequest {
     suppressUserBubble?: boolean;
     /**
      * The approval card this turn answers, and how it went. The server
-     * tells the model from what it ran (security-review-2026-10-07.md SC-56).
+     * tells the model from what it ran (security-review-fixes-2026-10-07.md SC-56).
      */
     operationFollowUp?: OperationFollowUp;
     /**

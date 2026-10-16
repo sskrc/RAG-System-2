@@ -579,7 +579,7 @@ pub async fn task_events(
 
     // Asked again at every tick: a stream that outlives the caller's rights
     // as an admin ends instead of going on sending every user's tasks
-    // (security-review-2026-10-12.md SE-30).
+    // (security-review-fixes-2026-10-12.md SE-30).
     let stream =
         tokio_stream::wrappers::IntervalStream::new(tokio::time::interval(Duration::from_secs(2)))
             .take_while(move |_| state_for_check.is_admin_uid(uid))

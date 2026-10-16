@@ -7,7 +7,7 @@
 //! open descriptor. The path the readers used to get for it was checked and
 //! then opened again, and a directory on the way swapped for a symlink in
 //! between sent root to a file outside the backend's root
-//! (security-review-2026-10-06.md SR-91).
+//! (security-review-fixes-2026-10-06.md SR-91).
 
 use crate::common::metadata::MetadataStore;
 use crate::storage::Storage;

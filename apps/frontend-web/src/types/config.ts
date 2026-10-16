@@ -26,7 +26,7 @@ export interface BackendConfig {
   /**
    * `fs` and `gdrive` keep no owner or ACL per entry: every entry has these.
    * Unset, the backend is root's with an empty ACL, so only admins see it
-   * (security-review-2026-10-06.md SR-17).
+   * (security-review-fixes-2026-10-06.md SR-17).
    */
   owner_uid?: number | null;
   owner_gid?: number | null;
@@ -56,7 +56,7 @@ export interface AiEndpointEntry {
   context_length?: number;
   /**
    * LLM rows: whether what the chat's read tools return waits for the user's
-   * click before it goes to this row (security-review-2026-10-06.md SR-25).
+   * click before it goes to this row (security-review-fixes-2026-10-06.md SR-25).
    * Absent = the server decides: on for a row on another node.
    */
   confirm_reads?: boolean;

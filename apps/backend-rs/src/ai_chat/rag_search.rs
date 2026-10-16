@@ -1268,7 +1268,7 @@ fn score_dense_hits(
 /// overriding `uuid`, or a point written by anything else) fails this, and is
 /// dropped before it is resolved against the live tree: the visibility and
 /// freshness checks would otherwise be made for the named file, not for the
-/// file the text came from (security-review-2026-10-12.md SE-16).
+/// file the text came from (security-review-fixes-2026-10-12.md SE-16).
 fn point_id_matches_payload(point: &Value, file_uuid: &str) -> bool {
     let Some(payload) = point.get("payload") else {
         return false;
@@ -1295,7 +1295,7 @@ fn resolve_current_projection(
     // Points made from bytes the file no longer has are not answered with:
     // their text may be what the owner overwrote, and a user given access
     // after the overwrite was never meant to read it
-    // (security-review-2026-10-06.md SR-76).
+    // (security-review-fixes-2026-10-06.md SR-76).
     if !crate::common::metadata::rag_index_is_current(state.metadata.as_ref(), &inode) {
         return None;
     }

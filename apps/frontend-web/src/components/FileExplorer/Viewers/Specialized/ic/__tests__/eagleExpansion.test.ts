@@ -13,7 +13,7 @@ import { compBB } from '../kicadSch';
 import { countingContext } from '../../../Common/__tests__/fakeCanvas';
 import type { Viewport2D } from '../../../Common/useCanvasViewport';
 
-// security-review-2026-10-10.md SD-37: parts x package shapes (board) and
+// security-review-fixes-2026-10-10.md SD-37: parts x package shapes (board) and
 // parts x symbol graphics (schematic) multiplied without a ceiling.
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), 'fixtures');

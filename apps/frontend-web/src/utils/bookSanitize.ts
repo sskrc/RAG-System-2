@@ -124,7 +124,7 @@ export function sanitizeBookSection(markup: string, mediaType: string): { markup
  * `<meta http-equiv="refresh">`, `<base>` and framesets: the chapter frame runs
  * the link bridge, so it allows scripts, and with that the browser honours a
  * refresh, which took the frame to the book author's page
- * (security-review-2026-10-07.md SC-68).
+ * (security-review-fixes-2026-10-07.md SC-68).
  */
 export function sanitizeBookDocument(doc: Document): void {
     bookPurifier().sanitize(doc.documentElement, { ...PURIFY_OPTIONS, PARSER_MEDIA_TYPE: 'text/html' });

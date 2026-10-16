@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_VOX_VOXELS, parseVox, voxGridFor } from '../voxParser';
 
-// security-review-2026-10-10.md SD-36: the XYZI count was the file's word,
+// security-review-fixes-2026-10-10.md SD-36: the XYZI count was the file's word,
 // and each chunk could read the bytes of the chunks after it again.
 
 const u32 = (n: number) => [n & 0xff, (n >>> 8) & 0xff, (n >>> 16) & 0xff, (n >>> 24) & 0xff];
@@ -77,7 +77,7 @@ describe('parseVox', () => {
     });
 });
 
-// security-review-2026-10-12.md SE-72: SIZE is a uint32 and the models are set
+// security-review-fixes-2026-10-12.md SE-72: SIZE is a uint32 and the models are set
 // side by side without limit, so the box the floor grid is sized from, and its
 // divisions (three's GridHelper builds them in JS arrays), followed the file.
 describe('voxGridFor', () => {

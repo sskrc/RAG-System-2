@@ -107,7 +107,7 @@ pub async fn stream_summary_events(
         // Asked again for every event, as `stream_events` does: checked only
         // on connect, a reader whose access was taken away kept receiving the
         // summaries of what was written afterwards. The stream ends instead
-        // (security-review-2026-10-06.md SR-73).
+        // (security-review-fixes-2026-10-06.md SR-73).
         .map_while(move |event| {
             let visible = state
                 .metadata

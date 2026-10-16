@@ -28,7 +28,7 @@ describe('xschem symbol references', () => {
     });
 });
 
-// security-review-2026-10-12.md SE-71 (xschem の props): the property pattern
+// security-review-fixes-2026-10-12.md SE-71 (xschem の props): the property pattern
 // started a match at every position of a run of name characters that no `=`
 // follows, so a `{...}` of 80000 such characters took seconds.
 describe('xschem properties (SE-71)', () => {

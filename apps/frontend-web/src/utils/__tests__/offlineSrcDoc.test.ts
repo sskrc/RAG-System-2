@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { offlineDocumentPolicy, withOfflinePolicy } from '../offlineSrcDoc';
 
-// security-review-2026-10-07.md SC-67: a file's document in a frame fetches
+// security-review-fixes-2026-10-07.md SC-67: a file's document in a frame fetches
 // nothing from the network by itself.
 
 const directives = (policy: string) =>

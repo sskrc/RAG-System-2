@@ -48,7 +48,7 @@ fn parse_ttl_seconds(raw: Option<&str>) -> u64 {
 /// That used to be cached as "what everyone sees", but `*` speaks only for
 /// the app's own accounts (SR-61): a service account or another local login
 /// on the server would stat it from the cache for a second after an app user
-/// looked it up (security-review-2026-10-06.md SR-92). Taken from the inode
+/// looked it up (security-review-fixes-2026-10-06.md SR-92). Taken from the inode
 /// so the decision can be made per inode again; today it does not depend on
 /// it.
 ///

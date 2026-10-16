@@ -91,7 +91,7 @@ pub fn uid() -> u32 {
 pub fn set_auth_disabled(disabled: bool) {
     // How many times authentication has come back on after being off. A long
     // connection opened in no-auth mode keeps the number it was opened under
-    // (security-review-2026-10-12.md SE-30): the flag alone would not tell a
+    // (security-review-fixes-2026-10-12.md SE-30): the flag alone would not tell a
     // stream that authentication went on and off again since it opened.
     let was_disabled = flag::swap_disabled(disabled);
     if was_disabled && !disabled {
@@ -101,7 +101,7 @@ pub fn set_auth_disabled(disabled: bool) {
 
 /// What a connection opened without a sign-in is held to: it holds for as long
 /// as authentication stays off, and ends the moment it has been on
-/// (security-review-2026-10-12.md SE-30). Nothing else ends it: there is no
+/// (security-review-fixes-2026-10-12.md SE-30). Nothing else ends it: there is no
 /// session behind it, and a stream's caller was the operator by being nobody.
 #[derive(Clone, Copy, Debug)]
 pub struct NoAuthBinding {
@@ -141,7 +141,7 @@ pub fn switching_off_is_allowed() -> bool {
 
 /// Whether a change of the authentication switch is refused. Turning it off
 /// from the settings screen must not do what the setup refuses to
-/// (security-review-2026-10-10.md SD-49): authentication that is on goes off
+/// (security-review-fixes-2026-10-10.md SD-49): authentication that is on goes off
 /// only where the setup allows it. Leaving it as it is (the form sends the
 /// whole page back) and turning it on are always accepted.
 pub fn switch_off_refused(currently_enabled: bool, requested: Option<bool>, allowed: bool) -> bool {

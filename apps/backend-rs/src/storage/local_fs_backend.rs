@@ -36,7 +36,7 @@ pub struct LocalFSBackend {
     root_path: PathBuf,
     /// Owner and ACL every entry carries: a directory on the host has no
     /// app users, so they come from the backend's settings, and unset it is
-    /// admins only (security-review-2026-10-06.md SR-17).
+    /// admins only (security-review-fixes-2026-10-06.md SR-17).
     access: BackendAccess,
     // Transient cache to resolve Inode -> Path
     // Since we don't have a DB, we need this to handle get_inode(ino)
@@ -182,7 +182,7 @@ impl LocalFSBackend {
     /// and opened again through that descriptor, so what was looked at is
     /// what is opened. A FIFO used to be opened straight away, without
     /// O_NONBLOCK, and a read waited for a writer forever - a web worker or a
-    /// FUSE thread per try (security-review-2026-10-07.md SC-11); a device
+    /// FUSE thread per try (security-review-fixes-2026-10-07.md SC-11); a device
     /// was read as bytes.
     ///
     /// For writing, a file with other hard links or with the set-user-ID or
@@ -720,7 +720,7 @@ impl MetadataStore for LocalFSBackend {
         // would change is refused for a file with other hard links or with
         // a set-user-ID / set-group-ID bit, as a write is (SC-46): the other
         // link may name a file outside the root, and root's chmod would
-        // change that file's mode (security-review-2026-10-10.md SD-56).
+        // change that file's mode (security-review-fixes-2026-10-10.md SD-56).
         use std::os::unix::fs::MetadataExt;
         let wanted = inode.mode & SETTABLE_MODE_BITS;
         if wanted != meta.mode() & SETTABLE_MODE_BITS {
@@ -915,7 +915,7 @@ impl MetadataStore for LocalFSBackend {
 
     /// Opened beneath the root, one name at a time without following a
     /// symlink (`open_beneath`), and handed over open: there is no path
-    /// left to swap (security-review-2026-10-06.md SR-91).
+    /// left to swap (security-review-fixes-2026-10-06.md SR-91).
     fn open_local(&self, ino: u64) -> Option<std::fs::File> {
         let path = self.get_path(ino)?;
         self.open_regular_beneath(&path, libc::O_RDONLY).ok()
@@ -1442,7 +1442,7 @@ mod tests {
         let file = backend.lookup(sub, "file").unwrap().unwrap();
         let link = backend.lookup(ROOT_INODE, "link").unwrap().unwrap();
 
-        // security-review-2026-10-06.md SR-91: the reader holds the file the
+        // security-review-fixes-2026-10-06.md SR-91: the reader holds the file the
         // backend opened. Swapping the directory on the way for a symlink to
         // the outside after that changes nothing it reads; a path, opened
         // again, would have gone there.

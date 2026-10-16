@@ -425,7 +425,7 @@ fn watch(connection: &UnixStream, child: &mut std::process::Child) -> io::Result
 /// run without one, and then a converter that a crafted file took over could
 /// see the other runs at the same time in `/proc`, as the same uid, and read
 /// their directories (the copy of another user's document soffice was
-/// given) through `/proc/<pid>/cwd` (security-review-2026-10-10.md SD-62).
+/// given) through `/proc/<pid>/cwd` (security-review-fixes-2026-10-10.md SD-62).
 pub fn isolation_problem(pid: libc::pid_t) -> Option<String> {
     (pid != 1).then(|| {
         format!(

@@ -61,7 +61,7 @@ fn resolve_visible_db_path(
     if !check_visible(state, &inode, uid) {
         return Err(AppError::not_found("File not found").into_response());
     }
-    // As its backend opened it (security-review-2026-10-06.md SR-91).
+    // As its backend opened it (security-review-fixes-2026-10-06.md SR-91).
     crate::storage::local_read::local_read(&state.storage, state.metadata.as_ref(), Some(uuid), inode.id)
         .ok_or_else(|| AppError::not_found("File not found").into_response())
 }

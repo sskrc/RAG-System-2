@@ -135,7 +135,7 @@ fn whisper_time_limit(wav: &Path) -> Duration {
 /// whisper.cpp's CLI as the other converters run: as the leader of a process
 /// group that is killed with it, past a time limit, with stdout capped and
 /// stderr (its banner, the timings, the error) kept by its end
-/// (security-review-2026-10-10.md SD-63). A request or task that goes away
+/// (security-review-fixes-2026-10-10.md SD-63). A request or task that goes away
 /// takes it with it (PA-104).
 async fn run_whisper_cli(command: Command, limit: Duration) -> Result<std::process::Output, String> {
     crate::common::process::run_capped(command, limit, WHISPER_STDOUT_MAX)

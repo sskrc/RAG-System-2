@@ -385,7 +385,7 @@ fn main() {
     // Persist configuration to DB for next boot. Fatal: the API reads its
     // auth switch from this table on every request, and starting with the
     // table unsaved served whatever an empty one meant
-    // (security-review-2026-10-06.md SR-47).
+    // (security-review-fixes-2026-10-06.md SR-47).
     if let Err(e) = config_store.save(&config) {
         tracing::error!(error = %e, "failed to persist the system configuration; not starting");
         std::process::exit(1);
@@ -526,7 +526,7 @@ fn main() {
                 "fs" => {
                     let path = bc.path.clone().expect("FS backend requires 'path'");
                     // A mistyped ACL leaves the directory to admins, not open
-                    // (security-review-2026-10-06.md SR-17).
+                    // (security-review-fixes-2026-10-06.md SR-17).
                     let access = fs::storage::backend_access::BackendAccess::from_config(bc)
                         .unwrap_or_else(|error| {
                             tracing::error!(

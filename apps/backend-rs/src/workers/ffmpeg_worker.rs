@@ -25,7 +25,7 @@ pub enum JobStatus {
 
 /// A server path in a job, kept for the worker and sent as "": the job's
 /// owner reads the job, and it named the storage pool, the blob and the data
-/// directory (security-review-2026-10-07.md SC-37).
+/// directory (security-review-fixes-2026-10-07.md SC-37).
 fn not_sent<S: serde::Serializer>(_: &str, serializer: S) -> Result<S::Ok, S::Error> {
     serializer.serialize_str("")
 }
@@ -203,7 +203,7 @@ impl ConversionManager {
     /// `source` is held until the job is over: for a file its backend
     /// opened, its path names the open descriptor, and the job reads that
     /// file, not whatever took its place since the request was checked
-    /// (security-review-2026-10-06.md SR-93).
+    /// (security-review-fixes-2026-10-06.md SR-93).
     pub fn start_job(
         &self,
         source_read: crate::storage::local_read::LocalRead,

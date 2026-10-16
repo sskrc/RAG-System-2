@@ -1,5 +1,5 @@
 //! What visitors have put into each writable share
-//! (security-review-2026-10-07.md SC-40).
+//! (security-review-fixes-2026-10-07.md SC-40).
 //!
 //! A writable share link took uploads with no bound but the disk: anyone
 //! holding the link - and anyone it leaked to - could repeat uploads until the
@@ -120,7 +120,7 @@ impl ShareUploadStore {
 /// and the bytes as they come, in blocks. The share's allowance used to be
 /// taken only once the whole body was in, so parallel uploads each saw the
 /// whole of what was left and each wrote up to it to the staging area
-/// (security-review-2026-10-10.md SD-50).
+/// (security-review-fixes-2026-10-10.md SD-50).
 ///
 /// Dropped without [`Self::keep`], it gives everything back: a body that
 /// failed, a client that left (the request's future is dropped), a refused

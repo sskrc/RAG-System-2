@@ -50,7 +50,7 @@ fn main() {
     // Alone in a PID namespace, or not at all: the unit's `PrivatePIDs=yes`
     // is what keeps the runs that are going at once from seeing each other
     // (they share a uid), and an older systemd starts the run without it
-    // (security-review-2026-10-10.md SD-62).
+    // (security-review-fixes-2026-10-10.md SD-62).
     // SAFETY: getpid takes no arguments.
     if let Some(problem) = fs::common::convert_broker::isolation_problem(unsafe { libc::getpid() }) {
         tracing::error!(%problem, "a converter run was refused");

@@ -7,7 +7,7 @@ import FileGrid from '../../Components/FileGrid';
 import FileList from '../../Components/FileList';
 import { resetRowDragForTest } from '../internalRowDrag';
 
-// security-review-2026-10-12.md SE-49: a row of this document moves only
+// security-review-fixes-2026-10-12.md SE-49: a row of this document moves only
 // because its dragstart wrote the record (internalRowDrag.ts). foreignRowDrag
 // calls beginRowDrag itself; this goes through the real rows, from dragstart
 // to drop, so that a row that stops calling it (and every move with it) is

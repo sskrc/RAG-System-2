@@ -67,7 +67,7 @@ pub async fn convert_media(
         // Opened now and held by the job: a path checked here and opened
         // by ffmpeg later let a directory swapped for a symlink in between
         // send root's ffmpeg outside an fs backend's root
-        // (security-review-2026-10-06.md SR-93).
+        // (security-review-fixes-2026-10-06.md SR-93).
         let source = match crate::storage::local_read::local_read(
             &state.storage,
             state.metadata.as_ref(),
@@ -296,7 +296,7 @@ pub async fn download_job_result(
 /// The download's header. The name is the source's stem, which can hold a
 /// quote or a control character (a name made over FUSE or SMB): put straight
 /// into `filename="..."` it cut the name short, or made the header invalid and
-/// the `unwrap` panicked the request (security-review-2026-10-06.md SR-55).
+/// the `unwrap` panicked the request (security-review-fixes-2026-10-06.md SR-55).
 fn result_disposition(filename: &str) -> axum::http::HeaderValue {
     axum::http::HeaderValue::from_str(&super::util::attachment_disposition(filename))
         .unwrap_or_else(|_| axum::http::HeaderValue::from_static("attachment"))

@@ -160,7 +160,7 @@ pub(crate) fn admin_grant_until(issued_at: u64) -> u64 {
 /// Session cookie value: `v3:{id}`, where `id` is 32 random bytes
 /// (base64url). The cookie is encrypted and authenticated by
 /// `PrivateCookieJar`, but what makes it a session is the row its id names
-/// in `auth_sessions` (security-review-2026-10-06.md SR-48): the cookie used
+/// in `auth_sessions` (security-review-fixes-2026-10-06.md SR-48): the cookie used
 /// to carry the uid and role itself, so a logout only cleared the browser's
 /// copy and every other copy stayed good until it expired. Deleting the row
 /// ends them all.
@@ -423,7 +423,7 @@ pub(crate) fn end_streams_with_session(
 
 /// The same for a request let through with no sign-in: its stream ends when
 /// authentication is turned on, so a tab opened as the operator does not go
-/// on as one under the new rules (security-review-2026-10-12.md SE-30).
+/// on as one under the new rules (security-review-fixes-2026-10-12.md SE-30).
 pub(crate) fn end_streams_with_no_auth(
     response: axum::response::Response,
     binding: crate::common::no_auth::NoAuthBinding,
@@ -432,7 +432,7 @@ pub(crate) fn end_streams_with_no_auth(
 }
 
 /// End every session of `uid`: its rows, its admin grant, and its streams and
-/// sockets (security-review-2026-10-07.md SC-33). Returns how many sessions
+/// sockets (security-review-fixes-2026-10-07.md SC-33). Returns how many sessions
 /// there were.
 pub(crate) fn end_sessions_of(state: &ApiState, uid: u32) -> Result<usize, String> {
     let ended = state.session_store.delete_by_uid(uid).map_err(|error| error.to_string())?;
@@ -1162,7 +1162,7 @@ pub async fn callback_handler(
 
 /// Logging out is a POST from this site's own pages. As a GET, a link or an
 /// image on any page logged the reader out of the app and of the IdP
-/// (security-review-2026-10-07.md SC-29). auth_middleware lets /api/auth/
+/// (security-review-fixes-2026-10-07.md SC-29). auth_middleware lets /api/auth/
 /// through without its own check, so this asks itself.
 pub async fn logout_handler(
     State(state): State<AuthState>,
@@ -1209,7 +1209,7 @@ pub struct FrontchannelLogoutQuery {
 /// opened end, with their admin grants (SR-48). Nothing else does: it used to
 /// end the row of whatever session cookie came with the request too, and the
 /// page is a GET by the spec, so a link on any page logged the reader out
-/// (security-review-2026-10-07.md SC-29). The cookies are cleared only when
+/// (security-review-fixes-2026-10-07.md SC-29). The cookies are cleared only when
 /// a session ended.
 pub async fn frontchannel_logout_handler(
     State(state): State<AuthState>,

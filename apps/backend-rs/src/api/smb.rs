@@ -348,7 +348,7 @@ fn account_name_of_uid_from(
 // someone who is gone shows [`UNRESOLVED_UID`], never their old uid, and the
 // checks above that look at a uid cannot pick it. Such an entry is removed
 // by its name not resolving, and only while the directory answers (sssd being
-// down makes every name unresolved) (security-review-2026-10-12.md SE-7).
+// down makes every name unresolved) (security-review-fixes-2026-10-12.md SE-7).
 
 use std::path::PathBuf;
 use std::time::Duration;

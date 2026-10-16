@@ -115,7 +115,7 @@ impl QdrantClient {
         collection_name: String,
         vector_size: usize,
     ) -> Result<Self, String> {
-        // Redirects are not followed (security-review-2026-10-12.md SE-43, as
+        // Redirects are not followed (security-review-fixes-2026-10-12.md SE-43, as
         // for BackendClient): reqwest keeps the `api-key` header across hosts
         // and, for 307/308, sends the chunks and vectors again. Qdrant does
         // not redirect; a 3xx is an error the caller sees.

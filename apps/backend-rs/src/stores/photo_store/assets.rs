@@ -973,7 +973,7 @@ pub struct AssetCatalogCount {
 /// stage (`face: ...; clip: ...`), a short class. They held the text of a
 /// failed request to the AI node (its address and port), the AI worker's
 /// exception and ffmpeg's stderr, and every viewer of the photo read them, a
-/// public share's included (security-review-2026-10-07.md SC-65). Messages
+/// public share's included (security-review-fixes-2026-10-07.md SC-65). Messages
 /// this server writes itself name nothing and are kept.
 pub(crate) fn stored_failure(raw: &str) -> String {
     raw.split("; ")

@@ -240,7 +240,7 @@ pub async fn proxy_image_upscale_start(
 
     // Opened now and held by the job: the path a later job opened again
     // could lead outside an fs backend's root by then
-    // (security-review-2026-10-06.md SR-93).
+    // (security-review-fixes-2026-10-06.md SR-93).
     let source_read = match crate::storage::local_read::local_read(
         &state.storage,
         state.metadata.as_ref(),
@@ -409,7 +409,7 @@ pub async fn proxy_image_upscale_download(
 
 const SUMMARY_EMPTY_MESSAGE: &str = "このファイルの要約はまだありません。";
 /// The summary of a file whose index is of bytes it no longer has
-/// (security-review-2026-10-06.md SR-76).
+/// (security-review-fixes-2026-10-06.md SR-76).
 const SUMMARY_STALE_MESSAGE: &str =
     "このファイルは索引の後に書き換えられました。索引し直すまで要約は出しません。";
 const SUMMARY_PREVIEW_UNIT_TYPES: [&str; 6] = [
@@ -1017,7 +1017,7 @@ fn index_report_from_points(
     // new run succeeds, which with AI processing off or a run that keeps
     // failing is never. Their text may be what the owner overwrote: it is not
     // shown, to the owner or to anyone given access since
-    // (security-review-2026-10-06.md SR-76).
+    // (security-review-fixes-2026-10-06.md SR-76).
     let current = state
         .metadata
         .get_inode_by_uuid(file_uuid)

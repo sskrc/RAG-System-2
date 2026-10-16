@@ -13,7 +13,7 @@ use std::time::SystemTime;
 // ---------------------------------------------------------------------------
 
 /// Cards one user may have waiting at once. Counted per user, so one user's
-/// cards never push out anyone else's (security-review-2026-10-06.md SR-65);
+/// cards never push out anyone else's (security-review-fixes-2026-10-06.md SR-65);
 /// past it, the user's own oldest go.
 const MAX_PENDING_OPERATIONS_PER_USER: i64 = 200;
 
@@ -263,7 +263,7 @@ fn backup_root_choice(
 /// `<data directory>/ai_backups`, or a directory in the temp dir without one
 /// (tests, a run by hand). It was `/tmp/rag_ai_edit_backups` whenever there
 /// was no object pool, a name anyone on the machine could make first in a
-/// /tmp the backend shares with them (security-review-2026-10-12.md SE-42;
+/// /tmp the backend shares with them (security-review-fixes-2026-10-12.md SE-42;
 /// SR-46 and SC-21 moved the Drive cache and the photo previews).
 fn fallback_backup_root(data: Option<std::path::PathBuf>) -> std::path::PathBuf {
     data.map(|data| data.join("ai_backups"))
@@ -412,7 +412,7 @@ pub(super) fn backup_inode_file(
     let Some(uuid) = inode.file_uuid.as_deref() else {
         return Ok(None);
     };
-    // As its backend opened it (security-review-2026-10-06.md SR-91).
+    // As its backend opened it (security-review-fixes-2026-10-06.md SR-91).
     let Some(readable) = crate::storage::local_read::local_read(&state.storage, state.metadata.as_ref(), Some(uuid), inode.id)
     else {
         return Ok(None);

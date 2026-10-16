@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import GrowiMarkdownPreview from '../GrowiMarkdownPreview';
 
-// security-review-2026-10-07.md SC-67: a Mermaid diagram goes into the app's
+// security-review-fixes-2026-10-07.md SC-67: a Mermaid diagram goes into the app's
 // own DOM, so even in a file's preview (no policy from the caller) it keeps no
 // reference to another server.
 

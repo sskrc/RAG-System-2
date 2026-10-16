@@ -2,7 +2,7 @@
 
 方針: [dev-check-followups-2026-10-14.md](../plan/done/dev-check-followups-2026-10-14.md)。
 調査: [dev-live-check-findings-2026-10-14.md](../research/done/dev-live-check-findings-2026-10-14.md)、[unnamed-icon-buttons-remaining-2026-10-14.md](../research/done/unnamed-icon-buttons-remaining-2026-10-14.md)。
-扱わなかったもの: [keyboard-unreachable-controls-2026-10-14.md](../research/open/keyboard-unreachable-controls-2026-10-14.md)。
+扱わなかったもの: [keyboard-unreachable-controls-2026-10-14.md](../research/done/keyboard-unreachable-controls-2026-10-14.md)。
 
 | 段 | 内容 | コミット |
 | --- | --- | --- |

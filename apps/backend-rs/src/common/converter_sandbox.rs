@@ -1,6 +1,6 @@
 //! What a converter that the backend starts sees of the host
-//! (security-review-2026-10-10.md SD-15, SD-21, SD-61;
-//! security-review-2026-10-12.md SE-39).
+//! (security-review-fixes-2026-10-10.md SD-15, SD-21, SD-61;
+//! security-review-fixes-2026-10-12.md SE-39).
 //!
 //! The backend runs as root with no mount namespace of its own: the FUSE
 //! mount it makes has to be seen by everyone. Its converters (ffmpeg,

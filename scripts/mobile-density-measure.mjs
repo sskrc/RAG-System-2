@@ -4,7 +4,7 @@
  *
  * 「中身が始まる y」は実ブラウザの実レイアウトでしか測れない (合成ページでは
  * 親の高さが再現できない) ので、これは vitest ではなく手で走らせる計測。
- * 基準の数字は docs/AI/research/open/mobile-density-2026-09-23.md にある。
+ * 基準の数字は mobile-density-2026-09-23.md (調査) にある。
  *
  *   node scripts/mobile-density-measure.mjs --tag=before
  *   node scripts/mobile-density-measure.mjs --tag=after --shots

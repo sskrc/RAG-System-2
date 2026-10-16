@@ -505,7 +505,7 @@ pub(super) async fn ensure_conversion_output_writable(
 /// yt-dlp fetches itself. A page could name a format on rtmp, rtsp or an
 /// HLS that ffmpeg fetches, and the program yt-dlp handed it to connected
 /// straight to the address it named, past the egress proxy, which carries
-/// HTTP only (security-review-2026-10-07.md SC-48). With `--downloader
+/// HTTP only (security-review-fixes-2026-10-07.md SC-48). With `--downloader
 /// native` and no live stream, nothing but yt-dlp itself fetches.
 pub(super) const YTDLP_VIDEO_FORMATS: &str = "bv*[protocol^=http]+ba[protocol^=http]/b[protocol^=http]/bv*[protocol=m3u8_native]+ba[protocol=m3u8_native]/b[protocol=m3u8_native]";
 pub(super) const YTDLP_AUDIO_FORMATS: &str = "ba[protocol^=http]/b[protocol^=http]/ba[protocol=m3u8_native]/b[protocol=m3u8_native]";
@@ -523,7 +523,7 @@ pub(super) fn check_conversion_count(count: usize) -> Result<(), String> {
 }
 
 /// What the admin switch `media_conversion_enabled` answers, at the card and
-/// at the click (security-review-2026-10-12.md SE-78).
+/// at the click (security-review-fixes-2026-10-12.md SE-78).
 pub(super) const MEDIA_CONVERSION_DISABLED: &str = "Media conversion is disabled";
 
 pub(super) async fn execute_ffmpeg_operation(
@@ -675,7 +675,7 @@ pub(super) async fn execute_image_upscale_operation(
         return Err("Unsupported image file for high resolution".to_string());
     }
 
-    // Opened now and held by the job (security-review-2026-10-06.md SR-93).
+    // Opened now and held by the job (security-review-fixes-2026-10-06.md SR-93).
     let source_read = crate::storage::local_read::local_read(
         &state.storage,
         state.metadata.as_ref(),
@@ -938,7 +938,7 @@ pub(super) async fn execute_yt_dlp_operation(
         let target = checked_ytdlp_target(&target).await?;
         let mut ytdlp_args = vec![
             // yt-dlp's own downloaders, and no live stream: what the egress
-            // proxy sees (security-review-2026-10-07.md SC-48).
+            // proxy sees (security-review-fixes-2026-10-07.md SC-48).
             "--downloader".to_string(),
             "native".to_string(),
             "--match-filter".to_string(),

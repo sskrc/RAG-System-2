@@ -86,7 +86,7 @@ impl Endpoint {
 /// (openai-compatible-chat-provider-2026-09-19.md §5). Callers add per-request
 /// timeouts: generation can legitimately take minutes.
 ///
-/// Redirects are not followed (security-review-2026-10-10.md SD-72, as SR-67
+/// Redirects are not followed (security-review-fixes-2026-10-10.md SD-72, as SR-67
 /// did for the AI client). The row's server is another node or a provider;
 /// were it taken over, a 3xx would turn the backend's request, chat body
 /// included for a 307/308, at whatever the main node has on its loopback.

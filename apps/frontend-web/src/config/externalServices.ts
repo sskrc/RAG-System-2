@@ -63,7 +63,7 @@ export interface ExternalServicesConfig {
     soundfontUrl: string;
     /**
      * Nominatim `reverse` endpoint the *server* sends photo coordinates to for
-     * place names (security-review-2026-10-06.md SR-85). No viewer uses it;
+     * place names (security-review-fixes-2026-10-06.md SR-85). No viewer uses it;
      * it lives here so the same switches stop it and the same panel
      * discloses it. The public shell config leaves it out.
      */

@@ -1091,7 +1091,7 @@ pub(super) fn chat_gpu_group(state: &ApiState, model_id: Option<&str>) -> String
 }
 
 /// How long chat claims may keep a GPU group's batch work paused without a
-/// break, and how long the break is (security-review-2026-10-06.md SR-68).
+/// break, and how long the break is (security-review-fixes-2026-10-06.md SR-68).
 /// Chat goes first by design, but a user who kept typing (or sending) held
 /// every user's indexing, captions and transcription back for as long as
 /// they kept at it. After `CHAT_PRIORITY_MAX_RUN` of claims with no gap, no
@@ -1240,7 +1240,7 @@ fn chat_typing_standby_seconds() -> u64 {
 }
 
 /// The fastest one user may raise the typing standby
-/// (security-review-2026-10-06.md SR-68). The page pings at most every 4
+/// (security-review-fixes-2026-10-06.md SR-68). The page pings at most every 4
 /// seconds while the user types.
 const CHAT_TYPING_MIN_INTERVAL: Duration = Duration::from_secs(3);
 
@@ -1282,7 +1282,7 @@ pub async fn chat_activity(
     }
     // One user, one ping every few seconds; and the group's run of chat
     // claims has a length after which it takes a break
-    // (security-review-2026-10-06.md SR-68).
+    // (security-review-fixes-2026-10-06.md SR-68).
     let uid = extract_uid(&headers);
     if !typing_ping_allowed(uid, Instant::now()) {
         return StatusCode::TOO_MANY_REQUESTS;
@@ -1510,7 +1510,7 @@ pub(super) enum TurnBinding {
 /// tool. A turn started with no sign-in (the no-auth mode) is held the same
 /// way to authentication staying off: it runs as the operator, which stops
 /// being what a request with no credentials is once authentication is on
-/// (security-review-2026-10-12.md SE-30).
+/// (security-review-fixes-2026-10-12.md SE-30).
 pub(super) fn bind_turn_to_session(
     state: &Arc<ApiState>,
     stop: &tokio_util::sync::CancellationToken,
@@ -1602,7 +1602,7 @@ pub async fn chat(
     // The conversation has to be the caller's before anything is keyed by its
     // id. The one-turn lock and the relay used to come first, so whoever knew
     // the id could hold someone's conversation at 409 and stream their own
-    // turn into what its owner follows (security-review-2026-10-06.md SR-64).
+    // turn into what its owner follows (security-review-fixes-2026-10-06.md SR-64).
     if let Some(session_id) = request
         .session_id
         .as_deref()
@@ -1682,7 +1682,7 @@ pub async fn execute_operation(
     // it is held to the session as a chat turn is: listed under the user
     // (a forced logout and a user who left reach it) and ended by the
     // session's end. It was a turn outside both, and went on as the user
-    // after the logout (security-review-2026-10-12.md SE-31).
+    // after the logout (security-review-fixes-2026-10-12.md SE-31).
     let Some(turn_guard) = SessionTurnGuard::acquire(None, uid) else {
         return AppError::new(StatusCode::SERVICE_UNAVAILABLE, "turn registry is unavailable")
             .into_response();
@@ -2183,7 +2183,7 @@ mod approved_operation_session_tests {
 mod session_owner_tests {
     use super::*;
 
-    /// security-review-2026-10-06.md SR-64: a turn sent into someone else's
+    /// security-review-fixes-2026-10-06.md SR-64: a turn sent into someone else's
     /// conversation is refused before the lock and the relay are taken, so
     /// the owner's next turn and their follow are untouched.
     #[tokio::test]
@@ -2223,7 +2223,7 @@ mod session_owner_tests {
 mod chat_priority_tests {
     use super::*;
 
-    /// security-review-2026-10-06.md SR-68: claims renewed without a gap
+    /// security-review-fixes-2026-10-06.md SR-68: claims renewed without a gap
     /// stop being admitted after `CHAT_PRIORITY_MAX_RUN`, stay refused for
     /// the cooldown, and are admitted again after it.
     #[test]

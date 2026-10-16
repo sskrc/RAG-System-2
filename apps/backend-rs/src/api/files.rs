@@ -104,7 +104,7 @@ pub(crate) fn inode_for_response(
 /// directory it sees only because something below it is visible comes
 /// without its ACL (who else has rights there), its xattrs (WebDAV
 /// properties, SMB attributes) and its subtree size, all of which describe
-/// what the caller cannot read (security-review-2026-10-06.md SR-53).
+/// what the caller cannot read (security-review-fixes-2026-10-06.md SR-53).
 pub(crate) fn inode_for_viewer(state: &super::ApiState, inode_arc: &Arc<Inode>, uid: u32) -> Inode {
     if !super::util::seen_only_through_descendants(state, inode_arc, uid) {
         return inode_for_response(state, inode_arc, uid);
@@ -2026,7 +2026,7 @@ pub async fn detect_rom_type(
             .into_response();
     }
 
-    // As its backend opened it (security-review-2026-10-06.md SR-91).
+    // As its backend opened it (security-review-fixes-2026-10-06.md SR-91).
     let Some(readable) =
         crate::storage::local_read::local_read(&state.storage, state.metadata.as_ref(), Some(&uuid), inode.id)
     else {
@@ -2214,7 +2214,7 @@ fn json_content_slots() -> &'static tokio::sync::Semaphore {
 /// The body is read last, streamed to a temp file with a cap: a `Bytes`
 /// argument collected up to 1 GiB in memory before the file or the caller's
 /// Write was looked at, for any uuid, existing or not
-/// (security-review-2026-10-06.md SR-88, the shape of SR-2).
+/// (security-review-fixes-2026-10-06.md SR-88, the shape of SR-2).
 pub async fn update_file_content(
     headers: axum::http::HeaderMap,
     Path(uuid): Path<String>,
@@ -3834,7 +3834,7 @@ struct OwnerChange {
 enum AclUpdateFailure {
     /// The target is on a backend (fs, gdrive) whose settings fix the owner
     /// and ACL of every entry: a refusal to explain, not a failure
-    /// (security-review-2026-10-06.md SR-17).
+    /// (security-review-fixes-2026-10-06.md SR-17).
     FixedBySettings,
     Failed(String),
 }
@@ -4119,7 +4119,7 @@ pub(crate) async fn delete_named_inode(
         // last handle closes, or a leftover. No parent decides who may remove
         // it, and inode numbers are sequential, so anyone could destroy
         // another user's open file by counting. Only an admin may
-        // (security-review-2026-10-06.md SR-50).
+        // (security-review-fixes-2026-10-06.md SR-50).
         if !state.is_admin_uid(uid) {
             if !check_visible(state, &inode, uid) {
                 return AppError::not_found("Inode not found").into_response();

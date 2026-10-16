@@ -74,7 +74,7 @@ const WRAPPER_OPEN =
  * into the page only with that function, never through `innerHTML`, whose
  * HTML parser reads `<?…>`, `<![CDATA[…]]>` and some element names (`img`,
  * `p`, `font`…) differently and would let them out of the SVG
- * (security-review-2026-10-07.md SC-69).
+ * (security-review-fixes-2026-10-07.md SC-69).
  */
 export function sanitizeSvgMarkup(markup: string): string {
     if (!markup) return '';

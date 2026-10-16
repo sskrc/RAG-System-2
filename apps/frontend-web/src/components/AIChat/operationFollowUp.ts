@@ -2,7 +2,7 @@
  * Approval cards: how one was answered, and what a card shows.
  *
  * What the model is told after an answer is built by the server from what it
- * ran (`ai_chat/followup.rs`, security-review-2026-10-07.md SC-56). The
+ * ran (`ai_chat/followup.rs`, security-review-fixes-2026-10-07.md SC-56). The
  * client names the card and the outcome only: the text it used to send was
  * stored as a `system` message, results and all.
  */
@@ -29,7 +29,7 @@ export const alwaysAllowKey = (operation: Record<string, unknown> | undefined): 
  * The kinds whose "always allow" key has a model row in it (`read_tool:<rows>:<tool>`,
  * `web_search:<rows>`, `task_delegate:<rows>`): a read, a search and a delegation
  * are the user's to allow for the row that gets the result
- * (security-review-2026-10-10.md SD-73).
+ * (security-review-fixes-2026-10-10.md SD-73).
  */
 const ROW_SCOPED_KEY_PREFIXES = ['read_tool:', 'web_search:', 'task_delegate:'];
 

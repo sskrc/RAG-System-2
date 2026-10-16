@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 
-// security-review-2026-10-10.md SD-81: opening a .torrent reads it; WebTorrent
+// security-review-fixes-2026-10-10.md SD-81: opening a .torrent reads it; WebTorrent
 // (which connects to the trackers the file names the moment it has the
 // metadata) starts only when the reader presses start.
 

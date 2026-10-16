@@ -4,7 +4,7 @@
 - [dev-live-check-findings-2026-10-14.md](../../research/done/dev-live-check-findings-2026-10-14.md) (1・2)
 - [unnamed-icon-buttons-remaining-2026-10-14.md](../../research/done/unnamed-icon-buttons-remaining-2026-10-14.md) (3〜6、追加の調査を含む)
 
-記録: [prs/dev-check-followups-2026-10-14.md](../../prs/dev-check-followups-2026-10-14.md)。扱わなかったもの: [keyboard-unreachable-controls-2026-10-14.md](../../research/open/keyboard-unreachable-controls-2026-10-14.md)。
+記録: [prs/dev-check-followups-2026-10-14.md](../../prs/dev-check-followups-2026-10-14.md)。扱わなかったもの: [keyboard-unreachable-controls-2026-10-14.md](../../research/done/keyboard-unreachable-controls-2026-10-14.md)。
 
 ## 方針
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { isLocalHlsUrl, rewriteManifest, withLocalOnlyLoader } from '../hlsManifest';
 
-// security-review-2026-10-07.md SC-67: hls.js loads what a manifest names as
+// security-review-fixes-2026-10-07.md SC-67: hls.js loads what a manifest names as
 // soon as it is given the manifest, so nothing on another server stays in it.
 
 const resolveLocation = (location: string) => `/api/fs/files/base/relative?path=${encodeURIComponent(location)}`;

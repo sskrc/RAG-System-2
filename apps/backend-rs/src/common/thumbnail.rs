@@ -366,7 +366,7 @@ pub fn encode_thumbnail_webp_lossy(image: &DynamicImage) -> Option<Vec<u8>> {
 mod tests {
     use super::{heic_primary_cache_marker_path, heic_thumbnailer_args};
 
-    /// security-review-2026-10-06.md SR-31: an original past the limit is not
+    /// security-review-fixes-2026-10-06.md SR-31: an original past the limit is not
     /// read, and the thumbnail and the face crop give up on it without
     /// touching its bytes (the file here is sparse: its size is all claim).
     #[tokio::test]

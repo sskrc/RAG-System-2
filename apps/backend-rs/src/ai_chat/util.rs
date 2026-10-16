@@ -12,7 +12,7 @@ pub(super) fn without_urls(text: &str) -> String {
 /// An error as the user's screen, the stored trace and the model get it:
 /// without the URLs a failed request names (an MCP server's secret path, the
 /// AI node's and SearXNG's addresses), which only admins are shown
-/// elsewhere (security-review-2026-10-07.md SC-50). What was removed goes to
+/// elsewhere (security-review-fixes-2026-10-07.md SC-50). What was removed goes to
 /// the log.
 pub(super) fn shown_error(error: &str) -> String {
     let shown = without_urls(error);

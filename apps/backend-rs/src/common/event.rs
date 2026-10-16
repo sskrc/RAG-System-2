@@ -20,7 +20,7 @@ pub enum FsEvent {
         /// Who could see the file: its owner and the principals its ACL gave
         /// Read (`Inode::direct_visible_principals`). For the same reason as
         /// the uuid: the photo stream tells only them of the deletion
-        /// (security-review-2026-10-06.md SR-62). Never sent to a client.
+        /// (security-review-fixes-2026-10-06.md SR-62). Never sent to a client.
         #[serde(default, skip_serializing)]
         readers: Vec<String>,
     },

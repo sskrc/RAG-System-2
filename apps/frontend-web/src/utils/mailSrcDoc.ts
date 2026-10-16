@@ -34,7 +34,7 @@ export function buildMailSrcDoc(bodyHtml: string, options: { allowRemote?: boole
     const meta = `<meta http-equiv="Content-Security-Policy" content="${csp}">`;
     // First in the document, before anything that could fetch: it used to go
     // after the first `<head`, which let an image placed before it load, and a
-    // `<head` in a comment put it in the body (security-review-2026-10-06.md SR-77).
+    // `<head` in a comment put it in the body (security-review-fixes-2026-10-06.md SR-77).
     // A bare fragment still gets a standards-mode shell around it.
     return /<(?:!doctype|html|head|body)[\s>]/i.test(clean)
         ? withLeadingMeta(clean, meta)

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import TextEditor from '../TextEditor';
 import { api } from '../../../../../lib/api';
 
-// security-review-2026-10-12.md SE-8: the text inside a .gz is not a file of
+// security-review-fixes-2026-10-12.md SE-8: the text inside a .gz is not a file of
 // its own, so TextEditor takes the .gz as `assetBaseFileUuid`. GzipPreview
 // passing it is tested in gzipPreviewAssetBase.test.tsx with the editor
 // mocked; this is the other half, with the real TextEditor: that the base

@@ -15,7 +15,7 @@ describe('parseAiEndpoints', () => {
         expect(parseAiEndpoints(JSON.stringify(rows))[0].context_length).toBe(128000);
     });
 
-    // security-review-2026-10-06.md SR-25: a row's "confirm reads" choice
+    // security-review-fixes-2026-10-06.md SR-25: a row's "confirm reads" choice
     // survives an unrelated save, and "auto" (absent) stays absent.
     it('keeps a row’s confirm_reads choice through a round trip', () => {
         const rows = parseAiEndpoints(JSON.stringify([

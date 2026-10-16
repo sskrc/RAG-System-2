@@ -1,5 +1,5 @@
 //! What is done to what yt-dlp downloaded: merging a video and its sound,
-//! and taking the sound out (security-review-2026-10-10.md SD-20).
+//! and taking the sound out (security-review-fixes-2026-10-10.md SD-20).
 //!
 //! yt-dlp is the one converter that keeps the network (it fetches, through
 //! the egress proxy, SC-13). It also ran ffmpeg and ffprobe itself on what it

@@ -49,7 +49,7 @@ pub fn ensure_tree_fits(parent_path: &str, name: &str, below: usize) -> Result<(
 /// Whether a name may not hold `c`: a path separator, a control character, or
 /// U+FFFE and U+FFFF. Those two are not XML 1.0 characters, so a name with one
 /// made every WebDAV listing of its folder unreadable to a conforming parser
-/// (security-review-2026-10-12.md SE-75). The one test, for the names that
+/// (security-review-fixes-2026-10-12.md SE-75). The one test, for the names that
 /// are refused and for those a remote listing has to rewrite.
 pub fn is_forbidden_name_char(c: char) -> bool {
     c == '/' || c == '\\' || c.is_control() || matches!(c, '\u{FFFE}' | '\u{FFFF}')

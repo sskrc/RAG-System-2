@@ -90,7 +90,7 @@ fn parse_tiff_orientation(tiff: &[u8]) -> Option<u16> {
 }
 
 /// One exiftool read or rewrite of a photo's tags; a wedged one is killed
-/// (security-review-2026-10-06.md SR-71).
+/// (security-review-fixes-2026-10-06.md SR-71).
 const EXIFTOOL_LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Reads the numeric EXIF Orientation tag (1-8) directly from the file via exiftool.

@@ -992,7 +992,7 @@ impl AiChatStore {
     /// Register an operation that waits for the user's click. Expired rows
     /// go first, and past `max_per_owner` the owner's own oldest ones: the cap
     /// is counted per user, so one user's cards cannot push out anyone
-    /// else's (security-review-2026-10-06.md SR-65).
+    /// else's (security-review-fixes-2026-10-06.md SR-65).
     pub fn put_pending_operation(
         &self,
         operation_id: &str,
@@ -1659,7 +1659,7 @@ mod tests {
         assert_eq!(store.take_pending_operation("op-s", 1000, 3600).unwrap(), PendingTake::Missing);
     }
 
-    /// security-review-2026-10-06.md SR-65: the cap is counted per user. A
+    /// security-review-fixes-2026-10-06.md SR-65: the cap is counted per user. A
     /// user who makes many cards loses their own oldest, never another's.
     #[test]
     fn one_users_cards_do_not_push_out_anothers() {

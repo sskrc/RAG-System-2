@@ -106,6 +106,8 @@ jobs:
           diff -u docs/settings-reference.toml /tmp/settings-reference.toml
       - name: 文書のリンク切れ (docs/AI の文書は open と done を行き来する)
         run: scripts/check-doc-links.py
+      - name: コードが名指す文書と番号 (直した項目の番号は prs の文書を指す)
+        run: scripts/check-code-doc-refs.py
 
   audit:
     name: audit (cargo audit / pnpm audit)

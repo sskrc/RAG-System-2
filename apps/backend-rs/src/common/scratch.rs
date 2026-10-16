@@ -61,7 +61,7 @@ impl Drop for ScratchPath {
 /// mode 0700, below directories nobody else may rename it out of (owned by
 /// root or this process; writable by others only when sticky, as /tmp is).
 /// One someone else made first, or one reached through theirs, is refused
-/// (security-review-2026-10-06.md SR-46, 2026-10-07.md SC-21).
+/// (security-review-fixes-2026-10-06.md SR-46, security-review-2026-10-07.md SC-21).
 pub fn prepare_private_dir(dir: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
     // SAFETY: geteuid takes nothing and cannot fail.

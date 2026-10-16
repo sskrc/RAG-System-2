@@ -54,7 +54,7 @@ fn directory_uid_start() -> u32 {
 /// Whether `uid` is one of the directory's accounts: Authentik's LDAP range,
 /// without the overflow ids (`nobody`, `(uid_t)-1`), systemd's dynamic users
 /// and everything above where the directory ends, and never uid 0
-/// (security-review-2026-10-06.md SR-8, SR-61; 2026-10-10 SD-15).
+/// (security-review-fixes-2026-10-06.md SR-8, SR-61; 2026-10-10 SD-15).
 pub fn directory_uid_allowed(uid: u32) -> bool {
     directory_uid_allowed_from(uid, directory_uid_start())
 }

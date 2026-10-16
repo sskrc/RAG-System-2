@@ -8,7 +8,7 @@ import { withLeadingMeta } from './htmlPreviewSrcDoc';
  * A preview does not fetch off-origin on the reader's behalf (siblings.ts):
  * markdown images and e-mail already held to that, and these frames did not,
  * so a file could tell its author who opened it, when and from where, by
- * naming an image on their server (security-review-2026-10-07.md SC-67).
+ * naming an image on their server (security-review-fixes-2026-10-07.md SC-67).
  * `sandbox` does not stop images or stylesheets, and the app's policy, which
  * a srcdoc inherits, only governs scripts.
  */

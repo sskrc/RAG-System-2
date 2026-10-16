@@ -173,7 +173,7 @@ pub(super) async fn process_ingestion(
 /// The order is the defence. A unit's `metadata` is not always ours: reused
 /// frame captions are read back from `media_frame_captions`, which any writer
 /// of the carrier file can fill with whatever JSON they like
-/// (security-review-2026-10-12.md SE-16). `metadata` written last let such a
+/// (security-review-fixes-2026-10-12.md SE-16). `metadata` written last let such a
 /// unit carry another file's `uuid` and `acl_principals: ["*"]`, so the point
 /// was shown as that file's text. Nothing here is read back out of `metadata`
 /// for identity, so every key set below wins over it.

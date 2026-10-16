@@ -8,7 +8,7 @@
  * families (`modal-*`, `position-*`, `z-*`, `overflow-*`, `flex-*`…), most
  * of which nothing in markdown.css styles, and some of which are the app's
  * own global classes. A `modal-backdrop` in a file or a chat reply drew the
- * app's dialog over the whole screen (security-review-2026-10-07.md SC-71).
+ * app's dialog over the whole screen (security-review-fixes-2026-10-07.md SC-71).
  * markdownClasses.test.ts holds this against the app's stylesheets.
  */
 const VARIANTS = 'primary|secondary|success|danger|warning|info|light|dark';

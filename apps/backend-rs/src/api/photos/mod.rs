@@ -385,7 +385,7 @@ impl<T> SimilarityGroupPage<T> {
 /// The offsets count the rows `fetch` returned, so `fetch` must already
 /// leave out what the caller may not see (an `AssetGate` in SQL): a row
 /// `keep` drops is counted, and the count of someone else's rows behind a
-/// filter was the leak (security-review-2026-10-06.md SR-21). `keep` stays
+/// filter was the leak (security-review-fixes-2026-10-06.md SR-21). `keep` stays
 /// the authority, for what changed between the two.
 pub(crate) fn fill_page<T, U>(
     start: i64,
@@ -511,7 +511,7 @@ fn asset_response(asset: PhotoAsset) -> PhotoAssetResponse {
 /// (`items`, as `(asset id, score)`). The stored key names the photo the
 /// group was made from and the start of its hash, and the stored score is
 /// its best match: either may be a photo the viewer cannot see
-/// (security-review-2026-10-07.md SC-62). The key stays while that photo is
+/// (security-review-fixes-2026-10-07.md SC-62). The key stays while that photo is
 /// seen; the score is the best of the seen matches.
 pub(crate) fn similarity_key_and_score_as_seen(
     group_id: i64,
@@ -1558,7 +1558,7 @@ mod tests {
         assert_ne!(unified("a".repeat(512)).await, axum::http::StatusCode::BAD_REQUEST);
     }
 
-    /// security-review-2026-10-06.md SR-21: a page and its next_offset
+    /// security-review-fixes-2026-10-06.md SR-21: a page and its next_offset
     /// count only the photos the caller sees. 2000 keeps 30 private photos
     /// named "secret"; 1000 asking for that name gets nothing and an offset
     /// of 0, not 30. The face clusters and similarity groups page the same
@@ -1796,7 +1796,7 @@ mod tests {
         let _ = tokio::fs::remove_file(&path).await;
     }
 
-    /// security-review-2026-10-06.md SR-85: the reverse geocoder answers to
+    /// security-review-fixes-2026-10-06.md SR-85: the reverse geocoder answers to
     /// the external services setting: the master switch, its own switch and
     /// its own URL. A missing key keeps the default, a blank URL or a
     /// setting that is not an object sends nothing.

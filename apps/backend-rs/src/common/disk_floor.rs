@@ -1,5 +1,5 @@
 //! The free-space floor every write of a user's bytes keeps to
-//! (security-review-2026-10-07.md SC-40, security-review-2026-10-10.md SD-50,
+//! (security-review-fixes-2026-10-07.md SC-40, security-review-fixes-2026-10-10.md SD-50,
 //! security-review-2026-10-12.md SE-58).
 //!
 //! It lives here, not in the upload handlers: the chat's media upload and the
@@ -25,7 +25,7 @@ pub(crate) fn upload_temp_root() -> PathBuf {
 /// chat's attachments and a server-side copy (SE-58, SE-59). The staging
 /// area is in the data directory, next to the metadata database:
 /// uploads used to be taken until the disk was full, and then every write
-/// failed, the database's included (security-review-2026-10-07.md SC-40).
+/// failed, the database's included (security-review-fixes-2026-10-07.md SC-40).
 fn upload_min_free_bytes() -> u64 {
     #[cfg(test)]
     if let Some(floor) = TEST_FLOOR.with(|floor| floor.get()) {
@@ -165,7 +165,7 @@ pub(crate) fn is_storage_full(error: &(dyn std::error::Error + 'static)) -> bool
 /// the uploads' included, leaves it out of what is free: a copy writes in one
 /// go and does not report what it has written, so N copies at the same
 /// moment would otherwise each be measured against the same free space and
-/// together go past the floor (security-review-2026-10-10.md SD-50,
+/// together go past the floor (security-review-fixes-2026-10-10.md SD-50,
 /// security-review-2026-10-12.md SE-59). Hold the guard until the write is
 /// done.
 pub(crate) fn admit_server_write(dir: PathBuf, bytes: u64) -> Result<ServerWrite, StorageFull> {
@@ -259,7 +259,7 @@ struct DiskMeter {
     /// last measured and found above the floor. One count for the whole
     /// process: each request looked only at its own 64 MiB, so N in parallel
     /// went N times past the floor before any of them looked
-    /// (security-review-2026-10-10.md SD-50). A look that finds the disk
+    /// (security-review-fixes-2026-10-10.md SD-50). A look that finds the disk
     /// under the floor leaves it as it is, so every write after it looks
     /// again, and refuses.
     unchecked: std::sync::atomic::AtomicU64,

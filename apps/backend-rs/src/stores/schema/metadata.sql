@@ -150,7 +150,7 @@ CREATE INDEX idx_shares_photo_album ON shares(photo_album_id);
 -- What the visitors of a share that allows writing have put there, counted
 -- before each take-in by a conditional UPDATE: the base of the per-share
 -- limits (FS_SHARE_UPLOAD_MAX_BYTES / _FILES). Anyone the link leaked to
--- could fill the data directory before (security-review-2026-10-07.md SC-40).
+-- could fill the data directory before (security-review-fixes-2026-10-07.md SC-40).
 CREATE TABLE share_upload_usage (
     token TEXT PRIMARY KEY REFERENCES shares(token) ON DELETE CASCADE,
     bytes INTEGER NOT NULL DEFAULT 0 CHECK (bytes >= 0),
@@ -169,7 +169,7 @@ CREATE TABLE published_pages (
 );
 CREATE INDEX idx_published_inode ON published_pages(inode_id);
 
--- Login sessions (security-review-2026-10-06.md SR-48). The session cookie
+-- Login sessions (security-review-fixes-2026-10-06.md SR-48). The session cookie
 -- carries only a random id; the row is what makes it a session, so a logout
 -- (deleting the row) ends every copy of the cookie. `id_hash` is the SHA-256
 -- of that id, so reading this file does not give a cookie. `oidc_sid` is the

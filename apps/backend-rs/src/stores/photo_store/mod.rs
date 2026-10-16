@@ -2201,7 +2201,7 @@ mod tests {
         );
     }
 
-    /// security-review-2026-10-06.md SR-21: a listing decides visibility in
+    /// security-review-fixes-2026-10-06.md SR-21: a listing decides visibility in
     /// SQL, letting through a photo on another backend only when the caller
     /// judged it visible (there is no inode row here to judge it by).
     #[test]
@@ -2246,7 +2246,7 @@ mod tests {
         assert_eq!(foreign_rows.iter().map(|asset| asset.id).collect::<Vec<_>>(), vec![foreign]);
     }
 
-    /// security-review-2026-10-06.md SR-58: the face a share's thumbnail
+    /// security-review-fixes-2026-10-06.md SR-58: the face a share's thumbnail
     /// request stands for is picked in SQL, inside the share's scope and
     /// what its owner sees: the representative when it qualifies, another
     /// face of the cluster when not, none when no face does.

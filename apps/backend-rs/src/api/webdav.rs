@@ -127,7 +127,7 @@ fn dav_status_line(status: StatusCode) -> &'static str {
 
 /// A character XML 1.0 allows in a document (Char, production 2). The rest of
 /// the control characters, U+FFFE and U+FFFF make a conforming parser refuse
-/// the whole document (security-review-2026-10-12.md SE-75).
+/// the whole document (security-review-fixes-2026-10-12.md SE-75).
 fn is_xml_char(c: char) -> bool {
     matches!(c, '\t' | '\n' | '\r' | '\u{20}'..='\u{D7FF}' | '\u{E000}'..='\u{FFFD}' | '\u{10000}'..='\u{10FFFF}')
 }
@@ -627,7 +627,7 @@ fn is_ncname(name: &str) -> bool {
 /// may be set), and a dead property overrides a live one of its name in a
 /// PROPFIND. The `xml` and `xmlns` namespaces are reserved: an element in
 /// `xmlns` cannot be written without breaking the document for a client that
-/// checks namespaces (security-review-2026-10-10.md SD-57). One table for
+/// checks namespaces (security-review-fixes-2026-10-10.md SD-57). One table for
 /// both doors, so they cannot drift.
 fn dead_property_name_allowed(name: &DavQName) -> bool {
     match name.namespace.as_deref() {
@@ -641,7 +641,7 @@ fn dead_property_name_allowed(name: &DavQName) -> bool {
 /// be an NCName. It is written into the multistatus as an element name, and
 /// FUSE and SMB let a user set `user.webdav.prop.<ns>|<anything>`; written
 /// as it came, markup went into other users' PROPFIND answers
-/// (security-review-2026-10-07.md SC-42). Anything else is not listed, and
+/// (security-review-fixes-2026-10-07.md SC-42). Anything else is not listed, and
 /// neither is a name PROPPATCH would refuse (SD-57), which one set before
 /// then is not shown either.
 fn parse_dead_prop_xattr_key(key: &str) -> Option<DavQName> {

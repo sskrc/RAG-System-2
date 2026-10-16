@@ -136,7 +136,7 @@ describe('sanitizeBookSection and the offline policy', () => {
     });
 });
 
-// security-review-2026-10-12.md SE-44: DOMPurify cleans the root element
+// security-review-fixes-2026-10-12.md SE-44: DOMPurify cleans the root element
 // only, and the whole Document is serialized. A processing instruction before
 // the root (`xml-stylesheet`, the XSLT hook) was written out ahead of the
 // offline policy's meta, so the browser could replace the cleaned section with
@@ -206,7 +206,7 @@ ${head}<!DOCTYPE html>
     });
 });
 
-// security-review-2026-10-12.md SE-48: the policy's meta is only as early as
+// security-review-fixes-2026-10-12.md SE-48: the policy's meta is only as early as
 // the head it sits in. A section that wrote its body, a stylesheet link or an
 // image ahead of the head put them in front of the meta in document order, so
 // the fetch they name started before the policy existed.
@@ -277,7 +277,7 @@ describe('sanitizeBookSection and what sits ahead of the head', () => {
     });
 });
 
-// security-review-2026-10-07.md SC-68: the EPUB viewer's chapters are cleaned
+// security-review-fixes-2026-10-07.md SC-68: the EPUB viewer's chapters are cleaned
 // by the same rules, so nothing in a chapter navigates its frame.
 describe('sanitizeBookDocument', () => {
     it('drops what would take the frame elsewhere, and keeps the styling', () => {

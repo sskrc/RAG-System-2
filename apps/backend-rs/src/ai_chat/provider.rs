@@ -162,7 +162,7 @@ pub(super) async fn chat_model_supports_images(state: &ApiState, model_id: Optio
 /// (`confirm_reads`), unless it is the selected row itself: another node's
 /// row is one the user wants to say yes to first, a task to it is a card
 /// (`delegation_card`), and a picture with the words the model wrote went to
-/// it with no card at all (security-review-2026-10-10.md SD-68). When no such
+/// it with no card at all (security-review-fixes-2026-10-10.md SD-68). When no such
 /// row takes images, this fails, and the caller says the image cannot be
 /// described.
 pub(super) async fn resolve_image_model(

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_EXPANSION_GROWTH, expandVars } from '../kicadSexpr';
 
-// security-review-2026-10-10.md SD-33: a title-block value that holds
+// security-review-fixes-2026-10-10.md SD-33: a title-block value that holds
 // references to itself multiplied the length by its reference count on each of
 // the four passes.
 

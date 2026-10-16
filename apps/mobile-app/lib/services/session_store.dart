@@ -4,7 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// The names the server gives its session cookie (api/auth.rs): with the
 /// `__Host-` prefix on an https server, plain on an http one
-/// (security-review-2026-10-06.md SR-10).
+/// (security-review-fixes-2026-10-06.md SR-10).
 const sessionCookieNames = ['__Host-rag_session', 'rag_session'];
 
 /// The name and the value of a saved `name=value` session cookie. One saved

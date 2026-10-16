@@ -8,7 +8,7 @@ import styles from './BackendAccessFields.module.css';
 /**
  * Owner and ACL of an `fs` / `gdrive` backend. Neither keeps them per entry,
  * so every entry carries these; unset, the backend is root's with an empty
- * ACL and only admins see it (security-review-2026-10-06.md SR-17).
+ * ACL and only admins see it (security-review-fixes-2026-10-06.md SR-17).
  */
 
 /** What the form offers. `Admin` (changing the ACL) has no use here: the

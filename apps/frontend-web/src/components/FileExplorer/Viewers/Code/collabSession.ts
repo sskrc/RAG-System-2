@@ -108,7 +108,7 @@ export const adoptServerDocument = (doc: Y.Doc, text: Y.Text, serverUpdate: Uint
  * not UTF-8, not text - close code 4400). No reconnecting; the editor edits
  * on its own and saves through the plain PUT (PA-82).
  * `revoked`: the user may no longer write the file - its ACL changed, or it
- * was deleted (close code 4403, security-review-2026-10-06.md SR-52). No
+ * was deleted (close code 4403, security-review-fixes-2026-10-06.md SR-52). No
  * reconnecting either; the editor turns read-only.
  */
 export type CollabStatus = 'connecting' | 'connected' | 'offline' | 'refused' | 'revoked';

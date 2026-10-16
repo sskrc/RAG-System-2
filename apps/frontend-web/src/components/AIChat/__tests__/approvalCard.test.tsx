@@ -91,7 +91,7 @@ describe('alwaysAllowKey', () => {
 });
 
 describe('dropRowScopedKeys', () => {
-    // security-review-2026-10-10.md SD-73: a read, a search and a delegation
+    // security-review-fixes-2026-10-10.md SD-73: a read, a search and a delegation
     // allowed for one model row are not still allowed after the conversation
     // or its model changes; the other kinds stay for the page session.
     it('forgets the keys that name a row and keeps the rest', () => {

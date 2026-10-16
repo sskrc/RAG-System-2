@@ -4,7 +4,7 @@
  * A DataTransfer says nothing about where its drag began: a page in another
  * window, or a sandboxed frame, can put 'application/json' with any numbers on
  * its own drag, and the explorer would have moved those inodes as if they were
- * rows (security-review-2026-10-12.md SE-49). So a drop moves rows only while a
+ * rows (security-review-fixes-2026-10-12.md SE-49). So a drop moves rows only while a
  * row's dragstart in this document is on record, and the inode list comes from
  * that record, not from the payload.
  */

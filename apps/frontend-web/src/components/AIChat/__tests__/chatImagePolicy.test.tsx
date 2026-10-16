@@ -7,7 +7,7 @@ import { isChatImageSrc } from '../chatImagePolicy';
 const ORIGIN = 'https://rag.example';
 
 describe('isChatImageSrc', () => {
-    // security-review-2026-10-07.md SC-53: the chat draws its own pictures
+    // security-review-fixes-2026-10-07.md SC-53: the chat draws its own pictures
     // only; another URL of this origin is a cookie-carrying GET.
     it('takes the chat attachments, data: and blob: from this origin', () => {
         for (const src of [

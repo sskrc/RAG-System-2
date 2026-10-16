@@ -548,10 +548,11 @@ impl PhotoStore {
     /// [`Self::search_fts`] for a viewer who sees only the path `path_match`
     /// allows. The stored documents carry the two folders above each photo,
     /// so a word naming a folder above a public share found the share's
-    /// photos while the response named none of them (security-review-
-    /// 2026-10-12.md SE-5). A hit is kept only if the query still matches
-    /// the document made from what the viewer sees, judged by an FTS5 table
-    /// of the same tokenizer, so the two cannot disagree on what a word is.
+    /// photos while the response named none of them
+    /// (security-review-2026-10-12.md SE-5). A hit is kept only if the query
+    /// still matches the document made from what the viewer sees, judged by
+    /// an FTS5 table of the same tokenizer, so the two cannot disagree on
+    /// what a word is.
     ///
     /// The hits are taken a page at a time until `limit` of them have held,
     /// because a word that is only a hidden folder name would fill a fixed

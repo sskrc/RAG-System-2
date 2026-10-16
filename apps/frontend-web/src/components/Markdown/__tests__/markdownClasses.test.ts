@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { markdownClassNamePattern } from '../markdownClasses';
 
-// security-review-2026-10-07.md SC-71: a document may set only classes its own
+// security-review-fixes-2026-10-07.md SC-71: a document may set only classes its own
 // stylesheet styles, never one of the app's.
 
 const stylesheet = (name: string) =>

@@ -49,7 +49,7 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(120);
 /// overwrites its own points. The index worker writes it; the search
 /// recomputes it from the payload and drops a hit whose id disagrees, because
 /// a point whose payload names another file than the one it was made for is
-/// not that file's text (security-review-2026-10-12.md SE-16).
+/// not that file's text (security-review-fixes-2026-10-12.md SE-16).
 pub fn rag_point_id(file_uuid: &str, unit_index: i64, unit_type: &str) -> String {
     uuid::Uuid::new_v5(
         &uuid::Uuid::NAMESPACE_URL,

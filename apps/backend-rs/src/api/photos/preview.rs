@@ -591,7 +591,7 @@ const SINGLE_FRAME_LIMIT: std::time::Duration = std::time::Duration::from_secs(1
 /// A video's preview, the NVENC attempt and the VP9 fallback together. They
 /// run inside a media-job slot shared with every user's thumbnails and
 /// conversions, so a video slower than this to encode gets no preview rather
-/// than holding the slot (security-review-2026-10-06.md SR-71).
+/// than holding the slot (security-review-fixes-2026-10-06.md SR-71).
 const VIDEO_PREVIEW_LIMIT: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 
 pub(crate) fn probe_video_frame_rate(source: &std::path::Path) -> Option<f64> {

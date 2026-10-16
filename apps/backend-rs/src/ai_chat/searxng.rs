@@ -527,7 +527,7 @@ fn searxng_summary(
 ) -> String {
     // No "Search URL" line: SEARXNG_URL is an internal address (it can carry
     // credentials or a secret path), and this summary is what the model and
-    // an approved card's response get (security-review-2026-10-12.md SE-76).
+    // an approved card's response get (security-review-fixes-2026-10-12.md SE-76).
     let mut lines = vec![format!("Query: {query}")];
 
     if !categories.is_empty() {

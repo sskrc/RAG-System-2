@@ -83,7 +83,7 @@ pub async fn create_share(
 
     // Write permission, and 404 rather than 403 for what the caller cannot see:
     // inode numbers are sequential, so the 403 / 404 told which exist
-    // (security-review-2026-10-12.md SE-77, the rule of SR-54).
+    // (security-review-fixes-2026-10-12.md SE-77, the rule of SR-54).
     if let Some(status) = crate::api::util::write_denial(&state, &inode, uid) {
         let message = if status == StatusCode::NOT_FOUND {
             "File not found"
@@ -1306,7 +1306,7 @@ fn ensure_under_share_root(
 
     // Only an album is matched against its listing. A folder share read its
     // whole root for every `?uuid=` request first, before the walk up that
-    // decides it (security-review-2026-10-06.md SR-58).
+    // decides it (security-review-fixes-2026-10-06.md SR-58).
     if let Some(album_id) = album_share_id(root_inode) {
         // One lookup in the album's items, then the owner's view of that
         // one photo: not the whole album's listing on every request
@@ -2879,7 +2879,7 @@ fn resolve_public_photo_face_thumbnail_id(
 
     // A cluster's representative, as SQL picks it within the share: the
     // scan of 500 clusters and 1,000 faces ran for every unauthenticated
-    // request (security-review-2026-10-06.md SR-58).
+    // request (security-review-fixes-2026-10-06.md SR-58).
     let found = state
         .photo_store
         .representative_face_in_scope(
@@ -5930,7 +5930,7 @@ mod share_search_scope_tests {
     use crate::common::inode::FileKind;
     use crate::common::metadata::ROOT_INODE;
 
-    /// security-review-2026-10-06.md SR-21: a shared folder's search is held
+    /// security-review-fixes-2026-10-06.md SR-21: a shared folder's search is held
     /// to the folder in SQL. A filter the visitor chooses (a place, a folder
     /// above the share) neither finds nor counts the creator's photos
     /// outside it, nor anyone else's.
@@ -6362,8 +6362,9 @@ mod share_photo_path_oracle_tests {
     }
 
     /// 12 photos that hold the share's own folder name only in their path,
-    /// ranked first, and 3 that hold it in a caption (security-review-
-    /// 2026-10-12.md SE-5): a word the visitor sees only on the latter.
+    /// ranked first, and 3 that hold it in a caption
+    /// (security-review-2026-10-12.md SE-5): a word the visitor sees only on
+    /// the latter.
     fn seed_trip_crowd(state: &Arc<ApiState>) {
         let store = &state.photo_store;
         let into_trip = |ino: u64| {
@@ -6732,7 +6733,7 @@ mod share_upload_body_tests {
         crate::api::build_router(state.clone()).oneshot(request).await.unwrap().status()
     }
 
-    /// security-review-2026-10-07.md SC-40: a writable share counts what it
+    /// security-review-fixes-2026-10-07.md SC-40: a writable share counts what it
     /// takes, refuses past its limit, and does not count what failed to go in.
     #[tokio::test]
     async fn a_share_counts_its_uploads_and_stops_at_its_limit() {
@@ -7598,7 +7599,7 @@ mod share_visitor_audit_tests {
     }
 }
 
-/// security-review-2026-10-12.md SE-35: the body of an upload takes as long as
+/// security-review-fixes-2026-10-12.md SE-35: the body of an upload takes as long as
 /// its sender likes, so what the share allowed when the request came in is
 /// asked again once the body is in. A share deleted, a folder that is not the
 /// one the request named, takes nothing - and an overwrite leaves the old
@@ -7794,7 +7795,7 @@ mod public_upload_revalidation_tests {
     }
 }
 
-/// security-review-2026-10-12.md SE-68: the heavy-read gate counts a share
+/// security-review-fixes-2026-10-12.md SE-68: the heavy-read gate counts a share
 /// by the token the share is stored under, not by the way the request spelled
 /// it in the path.
 #[cfg(test)]
@@ -7857,7 +7858,7 @@ mod share_gate_key_tests {
     }
 }
 
-/// security-review-2026-10-12.md SE-69: the share's similarity-group list
+/// security-review-fixes-2026-10-12.md SE-69: the share's similarity-group list
 /// scans the share's photos like its sibling listings, so it goes through the
 /// heavy-read gate and a worker thread as they do (SD-29).
 #[cfg(test)]
@@ -7945,8 +7946,8 @@ mod share_similarity_groups_gate_tests {
     fn every_share_listing_that_pages_the_photos_runs_in_the_gate() {
         let source = include_str!("shares.rs");
         // Up to the first test module, not the first `#[cfg(test)]`: a
-        // `cfg(test)` item sits in the middle of the file (security-review-
-        // 2026-10-12.md SE-69). Only this file is checked.
+        // `cfg(test)` item sits in the middle of the file
+        // (security-review-fixes-2026-10-12.md SE-69). Only this file is checked.
         let source = &source[..source.find("#[cfg(test)]\nmod ").unwrap_or(source.len())];
         let mut starts: Vec<usize> = source
             .match_indices("\npub async fn ")

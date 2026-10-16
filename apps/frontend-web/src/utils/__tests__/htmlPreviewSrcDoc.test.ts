@@ -20,7 +20,7 @@ describe('withPreviewCsp', () => {
             .toMatch(/^<!doctype html><meta http-equiv="Content-Security-Policy"[^>]*> {2}<!-- note -->\n<!doctype html><p>x<\/p>$/);
     });
 
-    // security-review-2026-10-07.md SC-66: comments a regex misreads. What
+    // security-review-fixes-2026-10-07.md SC-66: comments a regex misreads. What
     // looked like a comment held an element, which came before the meta.
     it('stays in front of whatever a leading "comment" hides', () => {
         for (const html of [

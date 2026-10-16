@@ -45,7 +45,7 @@ pub struct DirEntrySnapshot {
 }
 
 /// The errno for a name an entry made here may not take, `None` when it may
-/// (security-review-2026-10-10.md SD-51). The kernel stops only `/` and NUL, so
+/// (security-review-fixes-2026-10-10.md SD-51). The kernel stops only `/` and NUL, so
 /// a backslash, a newline or an escape sequence in a name came into the tree from
 /// here and out again in a ZIP's entry names, a log, a terminal. Every entry
 /// that gives something a name asks this first: `create`, `mknod`, `mkdir`,
@@ -720,7 +720,7 @@ impl VirtualFS {
     /// in and these checks are all there is. `*` means the app's users - the
     /// directory's uid range logins come from (SR-8) - not the service users
     /// (rag-ai, ollama) and other local accounts beside them
-    /// (security-review-2026-10-06.md SR-61). Root and admins pass every
+    /// (security-review-fixes-2026-10-06.md SR-61). Root and admins pass every
     /// check anyway; the uid an ACL names, or the owner, passes whatever
     /// its range.
     fn wildcard_applies(uid: u32) -> bool {
@@ -751,7 +751,7 @@ impl VirtualFS {
     /// For an inode [`Self::is_visible`] passed: whether `uid` sees it only
     /// through something below it (ghost traversal), not as root, an admin,
     /// its owner or a reader its ACL names. The FUSE twin of the Web's
-    /// `seen_only_through_descendants` (security-review-2026-10-06.md SR-53).
+    /// `seen_only_through_descendants` (security-review-fixes-2026-10-06.md SR-53).
     pub fn sees_only_through_descendants(&self, inode: &Inode, uid: u32) -> bool {
         !(uid == 0
             || inode.is_visible_by_owner_or_acl_as(uid, Self::wildcard_applies(uid))

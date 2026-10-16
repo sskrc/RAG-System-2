@@ -8,7 +8,7 @@ use super::*;
 /// Held while sharing an album and while adding photos to one, from the check
 /// to the write. Each asked "is it shared?" or "may every photo be shared?"
 /// and then wrote separately, so the two sent together let a photo its owner
-/// may only read into a public link (security-review-2026-10-07.md SC-38).
+/// may only read into a public link (security-review-fixes-2026-10-07.md SC-38).
 /// One process writes both, and these are the only two paths, so one lock per
 /// album is all the two need. It is held only across the cheap part: what
 /// takes time (the check of a whole album, Argon2) is done before taking it,

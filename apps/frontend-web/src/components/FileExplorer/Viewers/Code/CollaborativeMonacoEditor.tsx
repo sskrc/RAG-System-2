@@ -407,7 +407,7 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
 
         // Only the caret and the selection are CSS, from the allowlisted
         // colour; the name is never written into a stylesheet
-        // (security-review-2026-10-06.md SR-78). The rules go into
+        // (security-review-fixes-2026-10-06.md SR-78). The rules go into
         // document.head, not into a sandboxed frame.
         const states = session.awareness.getStates() as Map<number, unknown>;
         const entries: string[] = [];

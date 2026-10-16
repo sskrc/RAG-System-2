@@ -78,7 +78,7 @@ pub(super) fn read_edit_text_for_inode(state: &ApiState, inode: &Inode) -> Resul
     let Some(uuid) = inode.file_uuid.as_deref() else {
         return Err("対象ファイルには更新用の内部IDがありません".to_string());
     };
-    // As its backend opened it (security-review-2026-10-06.md SR-91).
+    // As its backend opened it (security-review-fixes-2026-10-06.md SR-91).
     let readable = crate::storage::local_read::local_read(&state.storage, state.metadata.as_ref(), Some(uuid), inode.id)
         .ok_or_else(|| "file not found".to_string())?;
     let path = readable.path().to_path_buf();
@@ -1059,7 +1059,7 @@ pub(super) async fn resolve_inode_by_path(
             .ok_or_else(|| format!("path not found: {normalized}"))?;
         // The same words for a name the caller cannot see as for one that
         // is not there: "permission denied" told which names a folder of
-        // someone else's held (security-review-2026-10-07.md SC-55).
+        // someone else's held (security-review-fixes-2026-10-07.md SC-55).
         if !check_visible(state, &next, uid) {
             return Err(format!("path not found: {normalized}"));
         }
@@ -1149,7 +1149,7 @@ pub(super) async fn read_file_content(
     let Some(uuid) = inode.file_uuid.as_deref() else {
         return Err("file_uuid is missing".to_string());
     };
-    // As its backend opened it (security-review-2026-10-06.md SR-91).
+    // As its backend opened it (security-review-fixes-2026-10-06.md SR-91).
     let readable = crate::storage::local_read::local_read(&state.storage, state.metadata.as_ref(), Some(uuid), inode.id)
         .ok_or_else(|| "file not found".to_string())?;
     let path = readable.path().to_path_buf();
@@ -1206,7 +1206,7 @@ pub(super) async fn analyze_original_file(
     let Some(uuid) = inode.file_uuid.as_deref() else {
         return Err("file_uuid is missing".to_string());
     };
-    // As its backend opened it (security-review-2026-10-06.md SR-91).
+    // As its backend opened it (security-review-fixes-2026-10-06.md SR-91).
     let readable = crate::storage::local_read::local_read(&state.storage, state.metadata.as_ref(), Some(uuid), inode.id)
         .ok_or_else(|| "file not found".to_string())?;
     let path = readable.path().to_path_buf();

@@ -132,7 +132,7 @@ pub struct ImageUpscaleStartJobParams {
     pub source_ino: u64,
     /// Where the source's bytes are read, held until the job is over: for a
     /// file its backend opened, the path names the open descriptor
-    /// (security-review-2026-10-06.md SR-93).
+    /// (security-review-fixes-2026-10-06.md SR-93).
     pub source_read: Arc<crate::storage::local_read::LocalRead>,
     pub target_path: PathBuf,
     pub parent_ino: u64,
@@ -212,7 +212,7 @@ fn resolve_image_upscale_model_dir(binary: &str, model_dir: PathBuf) -> PathBuf 
 
 /// Where the setup puts realesrgan-ncnn-vulkan, its models in `models/`
 /// beside it: outside the data directory, where only root may write
-/// (security-review-2026-10-06.md SR-43). The setup writes it to
+/// (security-review-fixes-2026-10-06.md SR-43). The setup writes it to
 /// `AI_IMAGE_UPSCALE_BINARY`; this is the same default for a run without it.
 const DEFAULT_BINARY: &str = "/usr/local/lib/realesrgan-ncnn-vulkan/realesrgan-ncnn-vulkan";
 
@@ -1655,7 +1655,7 @@ mod tests {
 
     /// The binary and its models are where the setup installs them, outside
     /// the data directory, and the setup's defaults say the same
-    /// (security-review-2026-10-06.md SR-43): `tools/` in the data directory
+    /// (security-review-fixes-2026-10-06.md SR-43): `tools/` in the data directory
     /// was where anyone who could write RAG_DATA_DIR's parent could swap the
     /// binary the backend runs.
     #[test]

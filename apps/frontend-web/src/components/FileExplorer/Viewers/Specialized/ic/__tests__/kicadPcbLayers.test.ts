@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { MAX_COPPER_LAYERS, MAX_DECLARED_LAYERS, parsePCB } from '../kicadPcb';
 
-// security-review-2026-10-12.md SE-10: the copper layers a board declares were
+// security-review-fixes-2026-10-12.md SE-10: the copper layers a board declares were
 // kept without a ceiling, and every `*.Cu` shape expanded to all of them with
 // an indexOf de-duplication (layers^2 per shape, layers x shapes stored).
 

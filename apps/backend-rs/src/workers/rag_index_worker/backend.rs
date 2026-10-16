@@ -126,7 +126,7 @@ async fn read_post_reply(path: &str, response: reqwest::Response) -> Result<Opti
 
 impl BackendClient {
     pub(super) fn new(base_url: String, internal_token: Option<String>) -> Result<Self, String> {
-        // Redirects are not followed (security-review-2026-10-12.md SE-43,
+        // Redirects are not followed (security-review-fixes-2026-10-12.md SE-43,
         // after SR-67 in common::http::ai_client_builder). reqwest follows
         // them to any host and port, keeps `X-Internal-Token` and
         // `X-User-ID` (only Authorization and Cookie are dropped across

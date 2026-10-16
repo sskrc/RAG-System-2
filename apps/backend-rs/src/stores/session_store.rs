@@ -1,5 +1,5 @@
 //! Login sessions: the rows behind the session cookie
-//! (security-review-2026-10-06.md SR-48).
+//! (security-review-fixes-2026-10-06.md SR-48).
 //!
 //! The cookie used to carry the uid, the admin flag and the issue time, and
 //! nothing on the server knew it existed: logging out cleared the browser's

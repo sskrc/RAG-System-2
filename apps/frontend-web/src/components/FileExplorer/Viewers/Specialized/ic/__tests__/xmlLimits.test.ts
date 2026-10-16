@@ -53,7 +53,7 @@ describe('breadth-first lookup (SD-39)', () => {
     });
 });
 
-// security-review-2026-10-12.md SE-71: the attribute pattern started a match at
+// security-review-fixes-2026-10-12.md SE-71: the attribute pattern started a match at
 // every position of a run of name characters that no `=` follows.
 describe('xmlLite attributes (SE-71)', () => {
     it('reads a 160000-character run of name characters with no = in linear time', () => {

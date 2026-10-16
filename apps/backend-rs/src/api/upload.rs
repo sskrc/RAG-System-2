@@ -747,7 +747,7 @@ async fn create_dir_if_not_exists(
         // A folder the caller cannot see is only a name taken, as mkdir
         // says; it is not used, and nothing of it goes back. It used to be
         // reused and returned whole - owner, ACL, xattrs, uuid
-        // (security-review-2026-10-07.md SC-34).
+        // (security-review-fixes-2026-10-07.md SC-34).
         if child.kind == FileKind::Directory && super::util::check_visible(state, &child, uid) {
             return Ok(ino);
         }

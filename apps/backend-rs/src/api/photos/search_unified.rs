@@ -180,7 +180,7 @@ pub(crate) struct SearchScope<'a> {
     pub prefilter_uid: Option<u32>,
     /// The visibility and the scope (a share's subtree or album) as SQL, so
     /// the newest-first pages count only rows the caller may see
-    /// (security-review-2026-10-06.md SR-21). `None`: SQL lets every row
+    /// (security-review-fixes-2026-10-06.md SR-21). `None`: SQL lets every row
     /// through and `visible` alone decides.
     pub gate: Option<AssetGate>,
     /// The photos the search is held to, for the vector indexes to be asked

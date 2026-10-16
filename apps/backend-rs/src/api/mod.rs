@@ -51,7 +51,7 @@ pub struct ApiState {
     /// The chat's conversations. The browser keeps no copy
     /// (ai-chat-session-storage-2026-09-23.md).
     pub ai_chat_store: Arc<crate::stores::ai_chat_store::AiChatStore>,
-    /// The rows behind the session cookie (security-review-2026-10-06.md SR-48).
+    /// The rows behind the session cookie (security-review-fixes-2026-10-06.md SR-48).
     pub session_store: Arc<crate::stores::session_store::SessionStore>,
     /// Whether the accounts behind shares and pages are still the directory's
     /// (security-review-2026-10-10.md SD-43).
@@ -1503,7 +1503,7 @@ fn cached_authentication(
 /// Drop the cached WebDAV logins of `uid`. Called when its sessions are ended
 /// by force: the cache outlives a password change by up to its TTL, and what
 /// it answers for the old password is what the end of the sessions has to
-/// take back (security-review-2026-10-12.md SE-28).
+/// take back (security-review-fixes-2026-10-12.md SE-28).
 pub(crate) fn forget_webdav_logins_of(uid: u32) {
     let at = WEBDAV_AUTH_SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
     if let Ok(mut forgotten) = webdav_forgotten_at().lock() {
@@ -1740,7 +1740,7 @@ pub async fn auth_middleware(
     // settings turn on the single-user no-auth mode. An empty table is not
     // "auth off": main saves the settings before serving and stops if that
     // fails, so an empty table here means they were lost, and reading it as
-    // off made every request the admin (security-review-2026-10-06.md SR-47).
+    // off made every request the admin (security-review-fixes-2026-10-06.md SR-47).
     let auth_enabled = match state.config_store.load() {
         Ok(Some(config)) => config.auth_enabled.unwrap_or(false),
         Ok(None) => {

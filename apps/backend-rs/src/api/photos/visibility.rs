@@ -32,7 +32,7 @@ pub(crate) fn asset_visibility_filter(
 /// lets in (SQL has no inode row to judge those by). Listings filtered in
 /// Rust after the SQL page counted the rows they dropped in `next_offset`,
 /// which told anyone how many of other users' photos matched a filter of
-/// their choosing (security-review-2026-10-06.md SR-21).
+/// their choosing (security-review-fixes-2026-10-06.md SR-21).
 pub(crate) fn asset_gate(
     state: &crate::api::ApiState,
     uid: u32,

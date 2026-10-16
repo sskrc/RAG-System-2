@@ -865,7 +865,7 @@ impl PhotoStore {
     /// photo `scope` covers and the user can see; the representative itself
     /// when it qualifies. One query: a public share's request used to list
     /// 500 clusters and then up to 1,000 faces, checking each one's photo
-    /// with its own queries (security-review-2026-10-06.md SR-58).
+    /// with its own queries (security-review-fixes-2026-10-06.md SR-58).
     pub fn representative_face_in_scope(
         &self,
         representative_ref: i64,

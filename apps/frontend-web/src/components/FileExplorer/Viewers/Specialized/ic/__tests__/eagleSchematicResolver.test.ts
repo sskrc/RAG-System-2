@@ -10,7 +10,7 @@ import { newSymbolIndex, symFind } from '../kicadSym';
 import { countingContext } from '../../../Common/__tests__/fakeCanvas';
 import type { Viewport2D } from '../../../Common/useCanvasViewport';
 
-// security-review-2026-10-12.md SE-9: the schematic symbol resolver looked a
+// security-review-fixes-2026-10-12.md SE-9: the schematic symbol resolver looked a
 // name up by scanning its siblings and built a whole symbol per
 // (deviceset, device, gate), so the work and the memory of a load grew with
 // (keys x names), (keys x connects) and (keys x symbol points).

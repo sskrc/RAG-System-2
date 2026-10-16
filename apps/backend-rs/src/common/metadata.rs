@@ -135,7 +135,7 @@ pub fn strip_dir_prefix(path: &str, dir_path: &str) -> Option<String> {
 /// recorded) and the points may hold text the owner has since overwritten.
 /// The old points stay until a new run succeeds, which with AI processing off
 /// or a run that keeps failing is never, so search and the summary leave them
-/// out (security-review-2026-10-06.md SR-76).
+/// out (security-review-fixes-2026-10-06.md SR-76).
 pub fn rag_index_is_current(metadata: &dyn MetadataStore, inode: &Inode) -> bool {
     let Some(uuid) = inode.file_uuid.as_deref() else {
         return false;
@@ -636,7 +636,7 @@ pub trait MetadataStore: Send + Sync {
 
     /// [`Self::is_visible_via_descendants`] counting only what names `uid`
     /// itself, not `*`: for a caller the ACL's `*` does not speak for (a
-    /// local account on the mount, security-review-2026-10-06.md SR-61).
+    /// local account on the mount, security-review-fixes-2026-10-06.md SR-61).
     fn is_visible_via_descendants_named(
         &self,
         _ino: u64,
@@ -676,7 +676,7 @@ pub trait MetadataStore: Send + Sync {
     // upload to a share all belong to someone else. A reference written in
     // the file (`../private/a.txt` in an HTML page) has to be readable by its
     // author too, so the store keeps who last wrote the content
-    // (security-review-2026-10-06.md SR-12). A store without the column
+    // (security-review-fixes-2026-10-06.md SR-12). A store without the column
     // records nothing, and the owner stands in.
 
     /// Who last wrote `ino`'s content; `None` when nobody was recorded.
@@ -1038,7 +1038,7 @@ pub trait MetadataStore: Send + Sync {
     /// host, opened for reading. Read this (`storage::local_read`) rather
     /// than open `get_local_path` again: a directory on the way swapped for
     /// a symlink between the check and the open sent root outside the
-    /// backend's root (security-review-2026-10-06.md SR-91). The default
+    /// backend's root (security-review-fixes-2026-10-06.md SR-91). The default
     /// opens that path, for a backend whose files sit where only root
     /// writes (the Drive cache); the fs backend opens beneath its root.
     fn open_local(&self, ino: u64) -> Option<std::fs::File> {
@@ -1074,7 +1074,7 @@ mod save_inode_sites {
             "src/stores/metadata_store_sqlite.rs",
             // The fs and gdrive backends keep no columns either: their
             // update_inode refuses an owner or ACL change and otherwise does
-            // what the default does (security-review-2026-10-06.md SR-17).
+            // what the default does (security-review-fixes-2026-10-06.md SR-17).
             "src/storage/local_fs_backend.rs",
             "src/storage/google_drive_backend.rs",
             // COPY makes new inodes.

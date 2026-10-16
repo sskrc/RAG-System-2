@@ -6,7 +6,7 @@ use super::*;
 
 /// A header read, and one seeked frame. Killed past these rather than
 /// holding the index worker (and, for the frame, a media-job slot) for as
-/// long as a pathological file takes (security-review-2026-10-06.md SR-71).
+/// long as a pathological file takes (security-review-fixes-2026-10-06.md SR-71).
 const VIDEO_PROBE_LIMIT: Duration = Duration::from_secs(60);
 const VIDEO_FRAME_LIMIT: Duration = Duration::from_secs(120);
 

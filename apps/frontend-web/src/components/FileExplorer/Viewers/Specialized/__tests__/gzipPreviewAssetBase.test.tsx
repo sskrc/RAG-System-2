@@ -8,7 +8,7 @@ import GzipPreview from '../GzipPreview';
 import GrowiMarkdownPreview from '../../../../Markdown/GrowiMarkdownPreview';
 import { createAssetResolver } from '../../Common/siblings';
 
-// security-review-2026-10-12.md SE-8: the text GzipPreview hands to TextEditor
+// security-review-fixes-2026-10-12.md SE-8: the text GzipPreview hands to TextEditor
 // is not a file of its own, so the editor was given no file to resolve a
 // markdown reference against. The references of `notes.md.gz` are resolved
 // against the .gz itself (the folder it sits in), through its share link when

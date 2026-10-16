@@ -535,7 +535,7 @@ mod tests {
     /// nothing (never listed in FS_ENV_DEFAULTED), and the settings screen may
     /// turn authentication off only where the setup says no-auth can be
     /// (FS_NO_AUTH_ALLOWED), the same condition as the guard above
-    /// (security-review-2026-10-10.md SD-49).
+    /// (security-review-fixes-2026-10-10.md SD-49).
     #[test]
     fn the_settings_screen_cannot_turn_authentication_off_past_the_setups_checks() {
         let script = repo_file("../../async-setup.sh");
@@ -614,7 +614,7 @@ mod tests {
     }
 
     /// Collabora is reached through an allow list, not a deny list
-    /// (security-review-2026-10-12.md SE-51, SE-52): the public site proxies
+    /// (security-review-fixes-2026-10-12.md SE-51, SE-52): the public site proxies
     /// to coolwsd only what the app uses, and every other `/browser`,
     /// `/hosting` and `/cool` request is a 403. coolwsd takes the REST that
     /// converts, thumbnails and extracts an uploaded file from any private
@@ -1047,7 +1047,7 @@ mod tests {
 
     /// Samba locks an account after wrong passwords: through the LXD proxy
     /// every try comes from 127.0.0.1, so the count per account is the one
-    /// limit there is (security-review-2026-10-07.md SC-75).
+    /// limit there is (security-review-fixes-2026-10-07.md SC-75).
     #[test]
     fn samba_locks_an_account_after_wrong_passwords() {
         let script = repo_file("../../async-setup.sh");

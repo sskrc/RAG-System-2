@@ -6,7 +6,7 @@ import '../services/session_store.dart';
 /// Authentik OIDC ログインを WebView で行い、バックエンドが発行する
 /// セッション Cookie を取得して "<名前>=..." 形式で pop する。
 /// 名前は https のサーバーでは `__Host-rag_session`、http では `rag_session`
-/// (サーバーの api/auth.rs、security-review-2026-10-06.md SR-10)。
+/// (サーバーの api/auth.rs、security-review-fixes-2026-10-06.md SR-10)。
 class WebViewLoginScreen extends StatefulWidget {
   final String baseUrl;
 

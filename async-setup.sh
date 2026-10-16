@@ -1264,7 +1264,7 @@ configure_lxd_data_mount() {
 }
 
 # The directories above RAG_DATA_DIR that someone other than root and the
-# operator can write to, one per line (security-review-2026-10-06.md SR-41).
+# operator can write to, one per line (security-review-fixes-2026-10-06.md SR-41).
 # Whoever can write to one of them can rename the data directory (or a
 # directory above it) away and put one of their own in its place. Both the
 # path as written and the path it resolves to (through symlinks) are walked.
@@ -1384,7 +1384,7 @@ build_and_push_payload_archive() {
   # (--no-same-owner), so an older archive cannot bring them back (SR-82).
   # Every settings file at the top goes too, whatever its name: another one
   # beside the one in use (one for production, one for dev) reached
-  # /opt/rag-system 0644 with its keys (security-review-2026-10-07.md SC-78).
+  # /opt/rag-system 0644 with its keys (security-review-fixes-2026-10-07.md SC-78).
   # Anchored and not across '/', so a Cargo.toml below stays.
   local config_name="${CONFIG_FILE##*/}"
   # The hidden directories git does not track, at the top only, go after
@@ -1827,7 +1827,7 @@ PY
 }
 
 # The signing keys of the apt repositories the setup adds are checked against
-# their primary key fingerprints (security-review-2026-10-06.md SR-80; Caddy's
+# their primary key fingerprints (security-review-fixes-2026-10-06.md SR-80; Caddy's
 # since PA-164). The file must hold that key and no other, since apt trusts
 # every key in a signed-by keyring. A keyring an earlier setup installed is
 # checked again too. To check a fingerprint again, see docs/setup.md
@@ -2016,7 +2016,7 @@ POLICY
 # 追従するだけで、YouTube 側の仕様変更に間に合わない)。backend (root) は PATH 上の
 # `yt-dlp` を起動するので、venv の実体を /usr/local/bin にシンボリックリンクする。
 # 版は scripts/setup/yt-dlp-requirements.txt (pip-compile で作る) に依存まで固定し、
-# --require-hashes で入れる (security-review-2026-10-06.md SR-80)。前は毎日 04:00 の
+# --require-hashes で入れる (security-review-fixes-2026-10-06.md SR-80)。前は毎日 04:00 の
 # タイマーが版もハッシュも固定せずに PyPI から上げ、それを root のバックエンドが
 # 実行した。版を上げるのは docs/setup.md の「固定した版とハッシュの更新」の手順で、
 # 次のセットアップが venv を作り直す。sdist は入れない (ビルドに要るものは
@@ -2100,7 +2100,7 @@ required_rust_version() {
 }
 
 # The first rustup comes from rustup-init of a fixed version, checked against
-# its sha256 (security-review-2026-10-06.md SR-80), instead of piping
+# its sha256 (security-review-fixes-2026-10-06.md SR-80), instead of piping
 # sh.rustup.rs into sh as root. rustup then fetches the toolchain itself and
 # checks each component against the sha256 in the channel's manifest. To move
 # to another version: docs/setup.md (固定した版とハッシュの更新).
@@ -2232,7 +2232,7 @@ unpack_repo() {
   # run by root restores the archive's owners by default, and the archive
   # carries the host user's uid, which inside the container is a user of its
   # own (ubuntu, uid 1000) that could then rewrite the tree
-  # (security-review-2026-10-06.md SR-82). The modes go through umask 022 as
+  # (security-review-fixes-2026-10-06.md SR-82). The modes go through umask 022 as
   # well, so nothing in the tree is writable by group or others.
   local -a untar=(tar --no-same-owner --no-same-permissions -xzf "$archive" -C "$staging")
   local saved_umask
@@ -2720,7 +2720,7 @@ remove_outpost_off_its_network() {
 # against AUTHENTIK_OUTPOST_IMAGE_DIGEST. A tag moved to another image, or a
 # way to the registry that gave one, is the case: the outpost answers every bind
 # of the WebDAV and SMB logins and the user and group lookups of SSSD
-# (security-review-2026-10-10.md SD-94). It warns and goes on: the setup has
+# (security-review-fixes-2026-10-10.md SD-94). It warns and goes on: the setup has
 # nothing it could do with the container once it has run.
 #
 # 0: every outpost container runs the digest, 1: one runs another, 2: none yet.
@@ -3049,7 +3049,7 @@ configure_samba() {
     # the write of user.DOSATTRIB (store dos attributes), judging by an NT ACL
     # built from the 0777 the FUSE reports for every inode. The retry reaches
     # the FUSE as uid 0, which it lets through. With store dos attributes off,
-    # map archive would move the owner's x bit instead (security-review-2026-10-12.md SE-29).
+    # map archive would move the owner's x bit instead (security-review-fixes-2026-10-12.md SE-29).
     dos filetimes = no
     store dos attributes = no
     map archive = no
@@ -3065,7 +3065,7 @@ EOF
   # could try a user's password, which is their Authentik password (api/smb.rs
   # syncs it), without end; and through the LXD proxy every try comes from
   # 127.0.0.1, so no address could be stopped instead
-  # (security-review-2026-10-07.md SC-75).
+  # (security-review-fixes-2026-10-07.md SC-75).
   pdbedit -P "bad lockout attempt" -C 10 >/dev/null
   pdbedit -P "lockout duration" -C 30 >/dev/null
   pdbedit -P "reset count minutes" -C 30 >/dev/null
@@ -3207,7 +3207,7 @@ install_ai_worker() {
 # converter user, SR-44). It lives outside the data directory, where only root
 # may write: in the data directory (tools/, before), anyone who could write to
 # RAG_DATA_DIR's parent on the host could swap it and have it run in the
-# container (security-review-2026-10-06.md SR-43). What is in place is checked
+# container (security-review-fixes-2026-10-06.md SR-43). What is in place is checked
 # against the release's hashes on every run, and fetched again on any
 # difference, not taken as installed for being there.
 REALESRGAN_ZIP_SHA256=e5aa6eb131234b87c0c51f82b89390f5e3e642b7b70f2b9bbe95b6a285a40c96
@@ -3259,7 +3259,7 @@ install_realesrgan_native() {
   for path in "$binary" "$model_dir"; do
     [[ "$path" == /* ]] || die "AI_IMAGE_UPSCALE_BINARY / AI_IMAGE_UPSCALE_MODEL_DIR は絶対パスで書く ($path)"
     case "$(realpath -m -- "$path")/" in
-      "$data"/*) die "$path はデータディレクトリの中にある。realesrgan-ncnn-vulkan は root だけが書ける場所に置く (既定は /usr/local/lib/realesrgan-ncnn-vulkan。security-review-2026-10-06.md SR-43)" ;;
+      "$data"/*) die "$path はデータディレクトリの中にある。realesrgan-ncnn-vulkan は root だけが書ける場所に置く (既定は /usr/local/lib/realesrgan-ncnn-vulkan。security-review-fixes-2026-10-06.md SR-43)" ;;
     esac
   done
 
@@ -3267,7 +3267,7 @@ install_realesrgan_native() {
   # checked below once it has been checked.
   install -d -m 0755 -o root -g root "$(dirname "$binary")" "$model_dir"
   for path in "$(dirname "$binary")" "$model_dir"; do
-    path_is_root_only "$path" || die "$path かその上のディレクトリに、root 以外も書ける (realesrgan-ncnn-vulkan は root だけが書ける場所に置く。security-review-2026-10-06.md SR-43)"
+    path_is_root_only "$path" || die "$path かその上のディレクトリに、root 以外も書ける (realesrgan-ncnn-vulkan は root だけが書ける場所に置く。security-review-fixes-2026-10-06.md SR-43)"
   done
   while read -r path; do
     if [[ -f "$path" && ! -L "$path" ]]; then
@@ -3314,7 +3314,7 @@ install_realesrgan_native() {
 }
 
 # Ollama comes from the release tarball of a fixed version, checked against
-# its sha256 (security-review-2026-10-06.md SR-80), instead of piping
+# its sha256 (security-review-fixes-2026-10-06.md SR-80), instead of piping
 # ollama.com/install.sh into sh as root with whatever version was newest.
 # What install.sh did besides unpacking is done here: the ollama user and its
 # groups, the unit, and the ROCm runners on a machine with an AMD GPU. Its
@@ -3876,7 +3876,7 @@ CADDY_PROXY_ROUTES=(
 )
 
 # Collabora (coolwsd) の入口のうち、公開サイトから届いてよいもの (許可リスト。
-# security-review-2026-10-12.md SE-51・SE-52)。1 行 1 入口で "<メソッド (, 区切り)> <正規表現>"。
+# security-review-fixes-2026-10-12.md SE-51・SE-52)。1 行 1 入口で "<メソッド (, 区切り)> <正規表現>"。
 # 表に無い /browser・/hosting・/cool の要求は、coolwsd が何を持っていても 403 にする。
 # 前は「危険な名前だけを 403 にする」拒否リストで、get-thumbnail が抜けていた。coolwsd は
 # WOPI を通らずに文書を受ける REST (convert-to・get-thumbnail・extract-*・
@@ -4359,7 +4359,7 @@ ensure_frontend_dev_user() {
 # the AI workers and the backend with cargo) in place of root. The tree is the
 # host's repository, which the container's uid 1000 can write, and a build
 # script, a proc-macro or a setup script in it ran as root
-# (security-review-2026-10-10.md SD-93). It owns the build outputs and its own
+# (security-review-fixes-2026-10-10.md SD-93). It owns the build outputs and its own
 # home; the tree only reads. Its home is under the dev state directory, as the
 # venv and the cargo target are. configure_dev_runtime and build_dev_backend
 # (the host's script, run inside the container) switch to it with setpriv.
@@ -4959,7 +4959,7 @@ guard_caddy_proxy_ports() {
 # where that can be, only the loopback (the LXD proxy devices connect from
 # there) and the Docker bridges are let in: not eth0 on the LXD bridge, where
 # any local user of the host and any container on the bridge can connect
-# (security-review-2026-10-10.md SD-40). The Docker bridges are docker0 and the
+# (security-review-fixes-2026-10-10.md SD-40). The Docker bridges are docker0 and the
 # br-* of the compose networks. Where no-auth cannot be (RAG_NO_AUTH_ALLOWED),
 # the sign-in is what keeps others out and nothing is added.
 guard_app_input_chain() {
@@ -5147,7 +5147,7 @@ start_loopback_guard() {
 # share one dynamic uid, from seeing each other in /proc. An older systemd only
 # logs "Unknown key name" and starts the run without it; the run checks that it
 # is alone in its PID namespace and refuses otherwise, but the setup stops
-# before it comes to that (security-review-2026-10-10.md SD-62). The version is
+# before it comes to that (security-review-fixes-2026-10-10.md SD-62). The version is
 # the one in the container, where the units run.
 require_private_pids() {
   local version
@@ -5462,7 +5462,7 @@ EOF
     # repository, which the container's uid 1000 can write: a root that wrote
     # in it (install -d on node_modules/.vite-temp, which follows a symlink
     # that uid put there, or pnpm install reading its .npmrc) was a way to
-    # root (security-review-2026-10-10.md SD-93).
+    # root (security-review-fixes-2026-10-10.md SD-93).
     #  - The first ExecStartPre is root's and touches only the state outside
     #    the tree: the pnpm store and home and Vite's cache are the Vite user's.
     #  - The install is the Vite user's (no `+`): node_modules is its, which
@@ -5731,7 +5731,7 @@ set -Eeuo pipefail
 
 # What the tree holds is read and run by the build user, not by root: the tree
 # is the host's repository, which the container's uid 1000 can write
-# (security-review-2026-10-10.md SD-93). The user is made in the bootstrap phase
+# (security-review-fixes-2026-10-10.md SD-93). The user is made in the bootstrap phase
 # (ensure_dev_build_user in the container installer); this heredoc has no
 # functions of that script, so the one command it needs is written out.
 build_user=rag-dev-build
@@ -5821,7 +5821,7 @@ build_dev_backend() {
   log "Building backend from mounted source"
   # cargo runs as the build user, not as root: the build scripts and
   # proc-macros of the crates, and the tree's own cargo configuration, are
-  # run by it (security-review-2026-10-10.md SD-93). The toolchain is root's
+  # run by it (security-review-fixes-2026-10-10.md SD-93). The toolchain is root's
   # (rustup in /root, which only root can enter), so what the build needs of it
   # is copied to a directory the user can read: hard links where the disk is
   # the same one, so the copy costs nothing and a later `rustup update` (which
@@ -6087,7 +6087,7 @@ EOF
 # Secure attribute (FS_COOKIE_SECURE follows the scheme), so it crosses the
 # network in the clear, and since cookies are not kept apart by port, the
 # browser also sends it to whatever listens on another port of the same host
-# (security-review-2026-10-06.md SR-10). HTTPS cannot be forced from here, so
+# (security-review-fixes-2026-10-06.md SR-10). HTTPS cannot be forced from here, so
 # the summary says so and how to switch.
 print_plain_http_warning() {
   [[ "${APP_PUBLIC_URL,,}" == http://* ]] || return 0

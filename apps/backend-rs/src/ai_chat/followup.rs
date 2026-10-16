@@ -3,14 +3,14 @@
 //! The client used to write this text and send it as `system_followup`,
 //! stored as a hidden `system` message: a read file's lines, yt-dlp's or an
 //! MCP server's answer reached every later turn with a system message's
-//! authority (security-review-2026-10-07.md SC-56). Now the client names the
+//! authority (security-review-fixes-2026-10-07.md SC-56). Now the client names the
 //! card and how it went; the server builds the text from what it ran. The
 //! `system` message is a fixed sentence of its own, and the card's details
 //! and result go to the model as what a tool returned: an assistant message
 //! that calls the card's tool and the tool message that answers it, ahead of
 //! the user's message. They were the first lines of that user message, and
 //! a result that wrote `ユーザー依頼:` could not be told from the request
-//! (security-review-2026-10-10.md SD-70).
+//! (security-review-fixes-2026-10-10.md SD-70).
 
 use super::*;
 use crate::common::config::{default_chat_model, find_llm_model};
@@ -46,7 +46,7 @@ impl OperationRun {
 /// (`safety::MAX_PENDING_OPERATIONS_PER_USER`): a limit shared by everyone
 /// let one user's stream of cards push another's answered card out, and the
 /// model got "no record" instead of the result
-/// (security-review-2026-10-10.md SD-71).
+/// (security-review-fixes-2026-10-10.md SD-71).
 const RUN_TTL: Duration = Duration::from_secs(60 * 60);
 const RUNS_PER_USER: usize = 200;
 
@@ -187,7 +187,7 @@ fn named_row(operation: &Value) -> Option<Option<&str>> {
 /// The follow-up is a request of its own, and the row it runs on is the
 /// one the client sends, which the user may have switched after the card
 /// came up, or which has gone from the table: only the named row is shown
-/// the result (security-review-2026-10-12.md SE-33). A named row the table
+/// the result (security-review-fixes-2026-10-12.md SE-33). A named row the table
 /// no longer has is no row; a card that named none was made on the default
 /// row.
 fn runs_on_named_row(state: &ApiState, operation: &Value, turn_model_id: Option<&str>) -> bool {

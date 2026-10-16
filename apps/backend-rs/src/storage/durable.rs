@@ -116,7 +116,7 @@ fn replace_all_with(paths: &[PathBuf], fill: &dyn Fn(&mut File) -> io::Result<()
 /// set it, its owner. A file with other hard links is refused: a rename would
 /// leave the other names on the old bytes, and writing it in place wrote, as
 /// root, whatever file outside the root another link named
-/// (security-review-2026-10-07.md SC-46). So is a set-user-ID or
+/// (security-review-fixes-2026-10-07.md SC-46). So is a set-user-ID or
 /// set-group-ID file, whose bit the replacement would carry over.
 pub fn replace_user_file(path: &Path, content: &[u8]) -> io::Result<()> {
     replace_user_file_with(path, &|file| file.write_all(content))

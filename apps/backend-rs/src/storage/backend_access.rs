@@ -7,7 +7,7 @@
 //! fs answered every entry as uid 1000's with `*` reading, writing and
 //! deleting, and gdrive did the same for `*` unless an ACL was set, so adding
 //! either opened it to every user of the app and every local account on the
-//! mount (security-review-2026-10-06.md SR-17). An admin who mounts one
+//! mount (security-review-fixes-2026-10-06.md SR-17). An admin who mounts one
 //! decides who else may use it.
 
 use crate::common::config::BackendConfig;

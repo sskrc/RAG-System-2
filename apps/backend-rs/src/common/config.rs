@@ -126,7 +126,7 @@ pub struct AiEndpoint {
     pub context_length: Option<u64>,
     /// LLM rows: whether what the chat's read tools return waits for the
     /// user's click before it goes to this row's model
-    /// (security-review-2026-10-06.md SR-25). Absent = on for a row on
+    /// (security-review-fixes-2026-10-06.md SR-25). Absent = on for a row on
     /// another node (`RowReach::OtherNode`), off otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confirm_reads: Option<bool>,
@@ -373,7 +373,7 @@ impl LlmModel {
 }
 
 /// Where a model row's server is, as far as its URL tells
-/// (security-review-2026-10-06.md SR-25, SR-45). What a row is given (the
+/// (security-review-fixes-2026-10-06.md SR-25, SR-45). What a row is given (the
 /// user's files, when the chat reads them) goes there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RowReach {
@@ -1198,7 +1198,7 @@ mod env_layering_tests {
 mod row_reach_tests {
     use super::*;
 
-    /// security-review-2026-10-06.md SR-25 / SR-45: where a row sends what
+    /// security-review-fixes-2026-10-06.md SR-25 / SR-45: where a row sends what
     /// the chat gives it.
     #[test]
     fn a_rows_url_says_where_it_is() {

@@ -127,7 +127,7 @@ describe('createAssetResolver', () => {
         expect(resolve('file:///etc/passwd')).toBe('data:,');
     });
 
-    // security-review-2026-10-12.md SE-8: with no base there is nothing to
+    // security-review-fixes-2026-10-12.md SE-8: with no base there is nothing to
     // resolve a reference against, and handing it back as written let a
     // spelling the normalizer reads as a path ('/\\host', '\\\\host') reach the
     // browser, which reads it as another host.

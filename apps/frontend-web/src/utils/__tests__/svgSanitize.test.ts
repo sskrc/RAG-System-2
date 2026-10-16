@@ -83,7 +83,7 @@ describe('external references', () => {
     });
 });
 
-// security-review-2026-10-07.md SC-69: nothing in the cleaned markup reads as
+// security-review-fixes-2026-10-07.md SC-69: nothing in the cleaned markup reads as
 // HTML, and it goes into the page as nodes, never through the HTML parser.
 describe('markup that an HTML parser would read differently', () => {
     it('drops processing instructions, CDATA and comments', () => {

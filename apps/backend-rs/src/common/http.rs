@@ -50,7 +50,7 @@ pub fn internal_token_headers(internal_token: Option<&str>) -> HeaderMap {
 /// timeout, keep-alive pooling, and the internal token as a default header.
 /// Callers add per-request timeouts (inference can legitimately take minutes).
 ///
-/// Redirects are not followed (security-review-2026-10-06.md SR-67). reqwest
+/// Redirects are not followed (security-review-fixes-2026-10-06.md SR-67). reqwest
 /// follows them by default to any host and port, keeps `X-Internal-Token`
 /// (only Authorization and Cookie are dropped across hosts) and, for 307/308,
 /// sends the body again. An AI node that answered 3xx could so turn the
@@ -813,7 +813,7 @@ fn last() {
         );
     }
 
-    /// security-review-2026-10-06.md SR-67: a 307 from an AI service is
+    /// security-review-fixes-2026-10-06.md SR-67: a 307 from an AI service is
     /// handed back, not followed with the token and the body to wherever it
     /// points.
     #[tokio::test]

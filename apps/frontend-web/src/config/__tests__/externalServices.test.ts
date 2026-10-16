@@ -169,7 +169,7 @@ describe('editing and saving (PA-291)', () => {
     });
 });
 
-// security-review-2026-10-10.md SD-81: a .torrent names its own trackers, so
+// security-review-fixes-2026-10-10.md SD-81: a .torrent names its own trackers, so
 // the viewer has a switch and no URL.
 describe('the torrent service', () => {
     it('is cleared to connect with no URL of its own', () => {

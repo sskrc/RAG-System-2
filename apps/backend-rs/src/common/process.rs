@@ -41,7 +41,7 @@ impl std::error::Error for RunError {}
 /// it first thing at the start of the process: the index worker
 /// (security-review-2026-10-06.md SR-38) and the Whisper service, whose
 /// ffmpeg and whisper.cpp run as rag-ai and read its AI token from
-/// `/proc/<pid>/environ` (2026-10-07.md SC-47).
+/// `/proc/<pid>/environ` (security-review-2026-10-07.md SC-47).
 pub fn forbid_inspection() -> std::io::Result<()> {
     // SAFETY: PR_SET_DUMPABLE takes one integer argument and touches no memory
     // of ours.
@@ -60,7 +60,7 @@ pub fn forbid_inspection() -> std::io::Result<()> {
 /// Killing only the child left what it had started running: a document
 /// that wedged soffice kept `soffice.bin` alive with the pipes open, and the
 /// call that read them never returned, nor did the index worker's main loop
-/// (security-review-2026-10-07.md SC-15).
+/// (security-review-fixes-2026-10-07.md SC-15).
 ///
 /// The group is killed while its leader is still there, ended or not, but not
 /// yet reaped: until then the leader's number is the group's, and no one else
@@ -156,7 +156,7 @@ async fn leader_ends(pid: i32) {
 /// progress) and stops it on a signal of its own. It starts as the leader of
 /// a group of its own, and ends the way [`run_capped`] does: the group is
 /// killed (at the end, on [`GroupedChild::kill`], or when this is dropped)
-/// while the leader is still not reaped (security-review-2026-10-10.md SD-18,
+/// while the leader is still not reaped (security-review-fixes-2026-10-10.md SD-18,
 /// SD-60).
 pub struct GroupedChild {
     // Before `child`: dropped first, while the leader is not yet reaped.
@@ -790,7 +790,7 @@ mod tests {
     /// command hands it to a runner here (or returns it), and never waits on
     /// it itself: the photo preview, the face crop, the frame-rate probe,
     /// exiftool and the index worker's frames did, with no limit, inside a
-    /// media-job slot (security-review-2026-10-06.md SR-71). Read from the
+    /// media-job slot (security-review-fixes-2026-10-06.md SR-71). Read from the
     /// source, a function at a time.
     #[test]
     fn no_media_tool_is_waited_on_without_a_limit() {

@@ -426,7 +426,7 @@ pub async fn get_file(
         Err(error) => return error.into_response(),
     };
 
-    // As its backend opened it (security-review-2026-10-06.md SR-91).
+    // As its backend opened it (security-review-fixes-2026-10-06.md SR-91).
     let Some(readable) = crate::storage::local_read::local_read(
         &state.storage,
         state.metadata.as_ref(),
