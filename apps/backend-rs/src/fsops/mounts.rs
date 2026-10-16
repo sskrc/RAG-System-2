@@ -22,7 +22,7 @@ pub struct MountSetting {
     pub owner_gid: u32,
     /// What the root grants, inherited by what is below it. A principal that
     /// is neither a uid nor `*` makes it grant nothing: the mount is then the
-    /// owner's and the admins' (security-review-2026-10-06.md SR-17).
+    /// owner's and the admins' (security-review-fixes-2026-10-06.md SR-17).
     pub acl: Acl,
 }
 
@@ -131,13 +131,11 @@ impl FileOps {
         Ok(row)
     }
 
-    /// The folder and the name a mount's root goes to: `/a/b` is `b` in the
-    /// folder `/a`, which must exist in the native store.
+    /// The folder and the name a mount's root goes to: `a/b` (the settings
+    /// screen keeps no leading `/`; one is fine too) is `b` in the folder
+    /// `/a`, which must exist in the native store.
     fn mount_place(&self, config_id: &str) -> Result<(u64, String), FsError> {
-        let path = config_id.trim_end_matches('/');
-        let Some(rest) = path.strip_prefix('/') else {
-            return Err(FsError::InvalidName(format!("a mount's place is an absolute path, not {config_id:?}")));
-        };
+        let rest = config_id.trim_matches('/');
         let mut names: Vec<&str> = rest.split('/').collect();
         let Some(name) = names.pop().filter(|name| !name.is_empty()) else {
             return Err(FsError::InvalidName("the root of the tree is the native store's".to_string()));
@@ -207,8 +205,11 @@ mod tests {
         let mut taken = crate::api::test_support::make_inode(5, ROOT_INODE, "taken", FileKind::Directory, 0);
         taken.file_uuid = "taken".to_string();
         state.metadata.create_linked_inode(std::sync::Arc::new(taken), ROOT_INODE, "taken").unwrap();
-        assert!(state.files.attach_mounts(&[local("/taken"), local("/"), local("/no/such")]).is_empty());
-        assert_eq!(state.metadata.list_mounts().unwrap().len(), 1, "only the native store");
+        assert!(state.files.attach_mounts(&[local("/taken"), local("/"), local(""), local("/no/such")]).is_empty());
+        // The settings screen keeps no leading `/`.
+        assert_eq!(state.files.attach_mounts(&[local("bare")]).len(), 1);
+        assert!(state.metadata.lookup(ROOT_INODE, "bare").unwrap().is_some());
+        assert_eq!(state.metadata.list_mounts().unwrap().len(), 2, "the native store and bare");
     }
 
     /// 段 S13c: what FileOps does in a host folder's mount is done to the

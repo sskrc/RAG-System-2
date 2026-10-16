@@ -12,7 +12,7 @@
 | S9a | 17 | 1b04b5ac | `inodes.content_version` (中身を書くたびに +1)。メディアの派生物 (`source_version`)・RAG の状態 (`indexed_version`)・写真の現在の判定の指紋を版に。索引ワーカーは版を読んで ack と子のタスクの結果で返す |
 | S9b | 3 | 71d000c7 | 読み出しを `FileOps::read`・`read_uuid` の 1 本に。ワーカーには `Arc<FileOps>` を渡す。番人のテスト `readers_find_files_through_file_ops` |
 | S9c | 3・17・10 | b1984f23 | `FileOps::rewrite` (今の中身の写しを編集して全部のミラーへ置き換える) と、ファイルごとの書き込みの順番 (`content_turn`)。EXIF の回転をその上に乗せ、回転だけの後片付けを消した |
-| S9d | 17 | (この記録と同じコミット) | ミラーへの書き込みが「中身を丸ごと (全部のプールへ)」と「マウントの範囲の書き込み (1 つのコピーと pending)」の 2 つだと `rebuild_worker` に書き直した。プールの派生物の新しさの見方を `cached_preview_is_current` に書いた |
+| S9d | 17 | ff12ed20 | ミラーへの書き込みが「中身を丸ごと (全部のプールへ)」と「マウントの範囲の書き込み (1 つのコピーと pending)」の 2 つだと `rebuild_worker` に書き直した。プールの派生物の新しさの見方を `cached_preview_is_current` に書いた |
 
 ## 判断したこと
 

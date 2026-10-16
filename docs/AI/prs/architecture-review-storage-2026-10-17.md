@@ -12,7 +12,7 @@
 | S8 の前半 | 4・1〜3 の一部 | 862f0f49 | `MetadataStore` トレイト (74 メソッド・既定の実装 44)・Routing・`StorageBackend`・object/fs/gdrive のバックエンドを消し、木を `storage::tree::TreeStore`、中身を `storage::native::Native` の具体型にした。fs・gdrive の設定は起動時に記録して飛ばす |
 | S7a | 21・22・23 の一部 | 9585d6bb | inodes に `uuid` (NOT NULL UNIQUE) を持たせ、`blobs` 表と inline のファイル (`blob_id`・`inline_data`・`StorageMode`・`InodeContent`) を消した。メディアの派生物は `inodes(uuid)` への外部キー。フロントの `storage_mode` の分岐 9 か所を消した |
 | S7b | 2・1 の一部 | 44a84146 | 写真の資産・RAG の状態・写真の索引のフォルダの規則が inodes を外部キーで指す。写真の foreign 系 (別のバックエンドの写真を Rust で判じる経路) と `photo_assets.owner_uid`・`photo_assets.blob_id` を消した。消えた写真の通知は、inodes を消す前のトリガーが残す墓標から出す。メタデータ DB はデータディレクトリの `metadata/metadata.db` に固定し、設定の `db_connection` を消した |
-| S7c | 21 | (この記録と同じコミット) | `Inode.file_uuid` を `String` にした (フロントの `Inode.file_uuid` も `string`)。uuid の無い inode を前提にした分岐 (AI チャットのツール・ワーカー・共有・ZIP・Native の open) を消し、`local_read` は uuid だけを受け取る。`save_inode_in` は uuid を作らず、空の uuid を断る。作る側 (VFS の `new_inode`・Native の取り込み・根の種) が振る |
+| S7c | 21 | 9dcfb441 | `Inode.file_uuid` を `String` にした (フロントの `Inode.file_uuid` も `string`)。uuid の無い inode を前提にした分岐 (AI チャットのツール・ワーカー・共有・ZIP・Native の open) を消し、`local_read` は uuid だけを受け取る。`save_inode_in` は uuid を作らず、空の uuid を断る。作る側 (VFS の `new_inode`・Native の取り込み・根の種) が振る |
 
 ## 判断したこと
 

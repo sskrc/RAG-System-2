@@ -1,6 +1,6 @@
 # ストレージ
 
-ファイルの木 (名前・属性・ACL・可視性) は、1 つのメタデータ DB に載ります ([apps/backend-rs/src/storage/tree.rs](../apps/backend-rs/src/storage/tree.rs) の `TreeStore`)。ファイルの中身は、ネイティブのストア ([apps/backend-rs/src/storage/native.rs](../apps/backend-rs/src/storage/native.rs)) がストレージプールに置きます。FUSE・API・WebDAV・AI ツールは、どれもこの木を読み、ファイルを変えるときは `fsops::FileOps` を通ります。
+ファイルの木 (名前・属性・ACL・可視性) は、1 つのメタデータ DB に載ります ([apps/backend-rs/src/storage/tree.rs](../apps/backend-rs/src/storage/tree.rs) の `TreeStore`)。ファイルの中身は、その inode のマウントの出どころにあります。ネイティブのストア ([apps/backend-rs/src/storage/native.rs](../apps/backend-rs/src/storage/native.rs)) がストレージプールに置くか、ホストのフォルダ ([apps/backend-rs/src/storage/local_dir.rs](../apps/backend-rs/src/storage/local_dir.rs)) にあるかです。どちらかを選ぶのは [apps/backend-rs/src/storage/sources.rs](../apps/backend-rs/src/storage/sources.rs) の `Sources` です。FUSE・API・WebDAV・AI ツールは、どれもこの木を読み、ファイルを変えるときは `fsops::FileOps` を通ります。
 
 設定 (`FS_BACKENDS`) には、ネイティブのストアを `object` の 1 つとして書きます。`object` を 2 つ書くと起動しません。木の一部を特定のディスクに置きたいときは、プールとグループで決めます。
 
@@ -8,8 +8,28 @@
 
 | 種別文字列 | 用途 |
 | --- | --- |
-| `object` | ネイティブのストア。プールの一覧を持つ |
-| `fs`・`gdrive` | ホストのディレクトリと Google Drive。**このビルドはマウントしません** (起動時にエラーを記録して飛ばします)。同じ木の中に、中身の出どころとして戻す作業中です |
+| `object` | ネイティブのストア。プールの一覧を持つ。木の根 `/` はいつもここ |
+| `fs` | ホストのフォルダのマウント。`name` が木の中の場所 (ネイティブのフォルダの中の空いている名前)、`path` がホストのフォルダ |
+| `gdrive` | Google Drive のマウント。**このビルドはまだマウントしません** (起動時にエラーを記録して飛ばします) |
+
+## ホストのフォルダのマウント (`fs`)
+
+マウントの中のファイルとフォルダも、木の中では普通の inode です。名前・持ち主・ACL・uuid は行に持ち、中身と名前の実物はホストのフォルダにあります。共有・公開ページ・写真・インデックス・サムネイルは、ネイティブのファイルと同じに効きます (派生物はネイティブのプールに uuid の名で置きます)。
+
+- **つなぐ・外す** — 起動時に、設定の名前の場所にマウントの根を置きます。設定から消えたマウントは、根の名前だけを外します (`mounts.attached = 0`)。下の inode とその共有・公開ページ・写真は残り、設定に戻すと同じ inode でつながります。設定の変更は再起動で効きます
+- **持ち主と ACL** — マウントの根が設定の持ち主 (未設定なら root) と ACL を持ち、下のファイルとフォルダは ACL を受け継ぎます。ACL の主体が uid でも `*` でもなければ、そのマウントは何も許しません (所有者と管理者だけ)。ホストのファイルの持ち主と mode は変えません
+- **ホスト側の変更** — フォルダを一覧したとき (Web・WebDAV・FUSE の `ls`) と、10 分ごとの裏の見回りで、ホストと照合します。ホストで作ったファイルは新しい inode に、書き換えたファイルは新しい版 (インデックスやサムネイルを作り直す) になります。ホストで消した名前はすぐ木から外れ、60 秒のあいだに同じファイル (`st_dev:st_ino`) が別の名前で見つかれば移動として inode と共有を保ち、見つからなければ削除になります
+- **安全のための開き方** — マウントの根の下は 1 段ずつ、symlink をたどらずに開きます。FIFO・ソケット・デバイスは並べません。ハードリンクのあるファイルと setuid・setgid のファイルには書きません。書き込みは空きの下限を守ります
+
+### 制限
+
+| 制限 | 理由 |
+| --- | --- |
+| ホスト側の変更は、照合するまで木に見えない | 照合は一覧と裏の見回りで走る。inotify は使っていない |
+| FUSE (と SMB) からのマウントの中の名前の操作 (mkdir・削除・名前の変更・symlink・ハードリンク) は EROFS | FUSE の名前の操作が FileOps を通るまで (方針の段 S12)。Web・WebDAV・AI ツールからはできる。FUSE からのファイルの作成と書き込みはできる |
+| マウントをまたぐ移動はできない (EXDEV、Web は 400) | 名前はマウントの中でしか動かない。コピーはできる |
+| マウントの根と、根を下に持つフォルダは、動かせず消せない (EBUSY、Web は 409) | 根の場所は設定が決める |
+| symlink は読めるが作れない | ホストのフォルダの外を指しうる |
 
 ## ObjectStorage (標準)
 

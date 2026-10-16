@@ -2769,7 +2769,7 @@
             "sharedDriveId": "共有ドライブ ID",
             "cacheDirectory": "キャッシュディレクトリ",
             "access": "アクセス",
-            "accessHint": "このバックエンドの中のファイルとフォルダは、どれもここで決めた所有者と ACL を持ちます。未設定なら管理者だけが見られます。",
+            "accessHint": "マウントの根がこの所有者と ACL を持ち、下のファイルとフォルダは ACL を受け継ぎます。ACL が無ければ所有者と管理者だけが使えます。ホストのファイルの所有者と権限は変えません。",
             "ownerUid": "所有者の UID",
             "ownerGid": "所有者の GID",
             "ownerUidPlaceholder": "未設定なら 0 (root)",

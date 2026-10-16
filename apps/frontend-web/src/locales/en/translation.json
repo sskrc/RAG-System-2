@@ -2769,7 +2769,7 @@
             "sharedDriveId": "Shared Drive ID",
             "cacheDirectory": "Cache Directory",
             "access": "Access",
-            "accessHint": "Every file and folder in this backend has the owner and ACL set here. Left unset, only administrators can see it.",
+            "accessHint": "The mount's root has this owner and ACL, and the files and folders below inherit the ACL. Without an ACL, only the owner and admins can use it. The host's own owners and permissions are left as they are.",
             "ownerUid": "Owner UID",
             "ownerGid": "Owner GID",
             "ownerUidPlaceholder": "Unset: 0 (root)",
