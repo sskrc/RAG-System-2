@@ -264,8 +264,6 @@ const READ_TOOLS: &[&str] = &[
     "inspect_file",
     GREP_TOOL_NAME,
     "photo_search",
-    "media_search",
-    "photo_people",
     MEDIA_TRANSCRIPT_TOOL,
     VIDEO_FRAMES_TOOL,
 ];

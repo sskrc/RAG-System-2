@@ -754,23 +754,11 @@ pub(super) async fn dispatch_tool(
                 selected_parent_path,
             )
         }
-        "media_search" => {
-            if !photo_explorer_enabled(state) {
-                return Err("Photo Explorer is disabled".to_string());
-            }
-            media_search_impl(state, uid, &call.arguments, &call.id, step).await
-        }
         "photo_search" => {
             if !photo_explorer_enabled(state) {
                 return Err("Photo Explorer is disabled".to_string());
             }
             photo_search_impl(state, uid, &call.arguments, &call.id, step).await
-        }
-        "photo_people" => {
-            if !photo_explorer_enabled(state) {
-                return Err("Photo Explorer is disabled".to_string());
-            }
-            photo_people_impl(state, uid, &call.arguments, &call.id, step).await
         }
         "ffmpeg_convert" => {
             if !media_conversion_enabled(state) {
@@ -1123,17 +1111,6 @@ impl PhotoMediaFilters {
         }
     }
 
-    fn has_metadata_facet_without_people(&self) -> bool {
-        !self.cameras.is_empty()
-            || !self.places.is_empty()
-            || self.date_from.is_some()
-            || self.date_to.is_some()
-    }
-
-    fn has_non_metadata_restriction(&self) -> bool {
-        !self.query_terms.is_empty() || self.media_type.is_some() || !self.dir_prefixes.is_empty()
-    }
-
     fn has_primary_photo_filter(&self) -> bool {
         !self.query_terms.is_empty()
             || !self.cameras.is_empty()
@@ -1141,19 +1118,6 @@ impl PhotoMediaFilters {
             || !self.people.is_empty()
             || self.date_from.is_some()
             || self.date_to.is_some()
-    }
-
-    fn query_for_store(&self) -> Option<String> {
-        let query = self.query_label();
-        if query.is_empty() {
-            None
-        } else {
-            Some(query)
-        }
-    }
-
-    fn query_label(&self) -> String {
-        self.query_terms.join(" ")
     }
 
     fn limit_i64(&self) -> i64 {
@@ -1546,111 +1510,6 @@ fn empty_photo_search_result(
     result
 }
 
-pub(super) async fn media_search_impl(
-    state: &Arc<ApiState>,
-    uid: u32,
-    args: &Value,
-    call_id: &str,
-    step: usize,
-) -> Result<ToolResult, String> {
-    let filters = PhotoMediaFilters::from_args(args);
-    if !filters.has_metadata_facet_without_people() {
-        if filters.has_non_metadata_restriction() {
-            return Err(
-                "media_search はカメラ、場所、撮影日などのメディアメタデータ条件が明示された場合だけ使えます。被写体・画像内容・曖昧な写真検索は search_rag または search_files を使ってください。"
-                    .to_string(),
-            );
-        }
-        return Err(
-            "camera, person/people, place, date_from/date_to のいずれかを指定してください"
-                .to_string(),
-        );
-    }
-    let query_struct = crate::stores::media_metadata::MediaMetadataQuery {
-        q: filters.query_for_store(),
-        media_type: filters.media_type.clone(),
-        cameras: filters.cameras.clone(),
-        camera_match_all: filters.camera_match_all,
-        places: filters.places.clone(),
-        place_match_all: filters.place_match_all,
-        date_from: filters.date_from.clone(),
-        date_to: filters.date_to.clone(),
-        dir_prefixes: filters.dir_prefixes.clone(),
-        limit: filters.limit_i64(),
-        offset: 0,
-        ..Default::default()
-    };
-    let records = state
-        .media_metadata_store
-        .search(
-            state.metadata.as_ref(),
-            query_struct,
-            crate::api::photos::asset_visibility_filter(state, uid),
-            &|ino| crate::api::media_meta::folder_visible(state, ino, uid),
-        )
-        .map_err(|e| e.to_string())?;
-    let mut lines = vec!["メディアメタデータ検索結果:".to_string()];
-    if let Some(line) = filters.describe() {
-        lines.push(line);
-    }
-    let mut result = ToolResult::ok("media_search", call_id, step, String::new());
-    let mut visible_assets = Vec::new();
-    for asset in records.iter().filter(|asset| {
-        state
-            .metadata
-            .get_inode(asset.ino)
-            .ok()
-            .flatten()
-            .map(|inode| check_visible(state, &inode, uid))
-            .unwrap_or(false)
-    }) {
-        visible_assets.push(serde_json::to_value(asset).unwrap_or_else(|_| json!({})));
-        lines.push(format!(
-            "{}. {}{}",
-            visible_assets.len(),
-            asset.virtual_path,
-            media_detail_suffix(
-                asset.captured_at.as_deref(),
-                asset.camera_model.as_deref(),
-                asset.place_label.as_deref(),
-                None,
-                asset.iso.as_deref(),
-                asset.f_number.as_deref(),
-                asset.exposure_time.as_deref(),
-                asset.focal_length.as_deref(),
-            )
-        ));
-        result.sources.push(json!({
-            "source_key": format!("{}:media_metadata", asset.virtual_path),
-            "filename": asset.filename,
-            "uuid": asset.file_uuid,
-            "path": asset.virtual_path,
-            "unit_index": Value::Null,
-            "unit_type": "media_metadata",
-            "search_role": "media_search",
-            "display_role_ja": "メディアメタデータ検索",
-            "score": 1.0,
-            "relevance": 1.0,
-            "match_reason": filters.query_label(),
-        }));
-    }
-    lines.insert(
-        1 + usize::from(filters.describe().is_some()),
-        format!("件数: {}", visible_assets.len()),
-    );
-    result.content = lines.join("\n");
-    result.source_count = Some(result.sources.len());
-    result.raw = Some(json!({
-        "meta": {
-            "operation": "media_search",
-            "query": filters.query_payload(false),
-            "result_count": visible_assets.len(),
-            "assets": visible_assets,
-            "resolved_people": [],
-        }
-    }));
-    Ok(result)
-}
 
 /// Run the unified photo search once per `query` term and merge.
 ///
@@ -1895,82 +1754,6 @@ pub(super) async fn photo_search_impl(
     Ok(result)
 }
 
-/// "More photos like this one", using the stored image vector as the query.
-///
-/// There is nothing to encode: the asset's own vector is already in the
-/// collection, so this is a recommend-by-point. It is the only photo search
-/// that works without any text at all, which is the point — a picture whose
-/// subject nobody can name is exactly the one that is hard to find.
-pub(super) async fn photo_people_impl(
-    state: &Arc<ApiState>,
-    uid: u32,
-    args: &Value,
-    call_id: &str,
-    step: usize,
-) -> Result<ToolResult, String> {
-    let query = field_str_any(args, &["query", "name"]).unwrap_or("");
-    let query_l = query.to_lowercase();
-    let limit = as_usize(args.get("limit").or_else(|| args.get("max_results")), 30).clamp(1, 80);
-    // Only the people `uid` can see, as in the Web's people list (PA-18).
-    let people = crate::api::photos::visible_people(
-        state,
-        state.photo_store.list_people().map_err(|e| e.to_string())?,
-        uid,
-    );
-    let mut lines = vec!["写真の人物候補:".to_string()];
-    if !query.is_empty() {
-        lines.push(format!("絞り込み: {query}"));
-    }
-    let mut result = ToolResult::ok("photo_people", call_id, step, String::new());
-    let mut people_values = Vec::new();
-    for person in people
-        .into_iter()
-        .filter(|person| {
-            if query_l.is_empty() {
-                true
-            } else {
-                person.display_name.to_lowercase().contains(&query_l)
-                    || person
-                        .aliases
-                        .iter()
-                        .any(|alias| alias.to_lowercase().contains(&query_l))
-            }
-        })
-        .take(limit)
-    {
-        let aliases = person.aliases.iter().take(4).cloned().collect::<Vec<_>>();
-        let alias_text = if aliases.is_empty() {
-            String::new()
-        } else {
-            format!(" / alias={}", aliases.join(", "))
-        };
-        lines.push(format!(
-            "{}. {} (写真={}, 顔={}{})",
-            people_values.len() + 1,
-            person.display_name,
-            person.asset_count,
-            person.face_count,
-            alias_text
-        ));
-        people_values.push(build_person_value(&person));
-    }
-    let count_index = if query.is_empty() { 1 } else { 2 };
-    lines.insert(count_index, format!("件数: {}", people_values.len()));
-    result.content = lines.join("\n");
-    result.unit_count = Some(people_values.len());
-    let meta_people = people_values.clone();
-    result.raw = Some(json!({
-        "people": people_values,
-        "meta": {
-            "operation": "photo_people",
-            "query": query,
-            "result_count": result.unit_count.unwrap_or(0),
-            "people": meta_people,
-        }
-    }));
-    let _ = uid;
-    Ok(result)
-}
 
 /// Refused when the admin has taken the yt-dlp tools out
 /// (`ai_chat_ytdlp_enabled`, security-review-2026-10-06.md SR-4).
@@ -2308,9 +2091,9 @@ pub(super) async fn execute_yt_dlp_search_operation(operation: &Value) -> Result
 mod tests {
     use super::*;
 
-    /// PA-18: the chat's person lookup (photo_search's people, and the
-    /// unlisted photo_people) sees only the people the user can see, like
-    /// the Web. Before, bob's 田中花子 came back to alice by a partial name.
+    /// PA-18: the chat's person lookup (photo_search's people) sees only the
+    /// people the user can see, like the Web. Before, bob's 田中花子 came
+    /// back to alice by a partial name.
     #[tokio::test]
     async fn the_chat_only_names_people_the_user_can_see() {
         use crate::api::test_support::{seed_photo_asset, test_state};
@@ -2337,10 +2120,6 @@ mod tests {
         let resolved = resolve_photo_people(&state, 1000, &["田中花子".to_string()], false).unwrap();
         assert!(resolved.person_ids.is_empty());
         assert_eq!(resolved.unresolved_terms, vec!["田中花子".to_string()]);
-
-        let listed = photo_people_impl(&state, 1000, &json!({}), "call", 0).await.unwrap();
-        assert!(listed.content.contains("田中太郎"));
-        assert!(!listed.content.contains("田中花子"), "{}", listed.content);
     }
 
     /// PA-19 / PA-20: people alone (no words) reach the SQL filter, and
@@ -2393,19 +2172,11 @@ mod tests {
     }
 
     #[test]
-    fn photo_media_filters_gate_media_search_like_python() {
-        let only_query = PhotoMediaFilters::from_args(&json!({
-            "query": "夕焼けの写真",
-            "media_type": "image",
-        }));
-        assert!(!only_query.has_metadata_facet_without_people());
-        assert!(only_query.has_non_metadata_restriction());
-
+    fn photo_media_filters_read_the_camera_aliases() {
         let with_camera = PhotoMediaFilters::from_args(&json!({
             "query": "夕焼けの写真",
             "camera_model": "iPhone",
         }));
-        assert!(with_camera.has_metadata_facet_without_people());
         assert_eq!(with_camera.cameras, vec!["iPhone"]);
     }
 

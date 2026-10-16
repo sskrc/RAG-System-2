@@ -373,6 +373,8 @@ pub(super) async fn run_chat_request(
             let started = Instant::now();
             let outcome = if let Some(refusal) = ctx.repeat_guard.refusal(&call.name, &signature) {
                 Err(refusal)
+            } else if let Err(refusal) = offered_tool(&tool_defs, &call.name) {
+                Err(refusal)
             } else {
                 let dispatched = dispatch_parent_tool(
                     &state,
@@ -511,11 +513,6 @@ pub(super) async fn run_chat_request(
                     if permanent {
                         result.retryable = Some(false);
                     }
-                    if let Some(error) = result.error.as_deref() {
-                        if let Some(hint) = tool_error_hint(&call.name, error) {
-                            result.detail = Some(hint);
-                        }
-                    }
                     result.duration_ms = Some(started.elapsed().as_millis());
                     result.mode = Some(ctx.mode.clone());
                     ctx.note_failed_call(&call, signature, &result);
@@ -646,12 +643,30 @@ pub(super) async fn send_metadata_and_done(tx: &mpsc::Sender<Value>, ctx: &ChatS
     let _ = tx.send(json!({"type":"done"})).await;
 }
 
+/// A call is only dispatched for a tool this loop offered. The model may
+/// still name one it was not given (a tool taken out of the schema, one a
+/// switch turned off, an old alias): that is an error the model reads, not a
+/// call that runs. Only the subagent loop used to check, so a tool removed
+/// from the parent's schema still ran when named (AR-61).
+pub(super) fn offered_tool(tool_defs: &[ToolDef], name: &str) -> Result<(), String> {
+    if tool_defs.iter().any(|tool| tool.name == name) {
+        return Ok(());
+    }
+    Err(format!(
+        "{name} は使えません。使える tools: {}",
+        tool_defs
+            .iter()
+            .map(|tool| tool.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    ))
+}
+
 pub(super) fn should_merge_sources(tool_name: &str) -> bool {
     matches!(
         tool_name,
         "search_rag"
             | "open_original_file"
-            | "media_search"
             | "photo_search"
             | MEDIA_TRANSCRIPT_TOOL
             | VIDEO_FRAMES_TOOL
@@ -835,17 +850,6 @@ fn common_tool_call_detail(tool_name: &str, arguments: &Value) -> Option<String>
             "output_path",
             "limit",
         ],
-        "media_search" => &[
-            "query",
-            "queries",
-            "camera",
-            "cameras",
-            "place",
-            "places",
-            "date_from",
-            "date_to",
-            "limit",
-        ],
         "photo_search" => &[
             "query",
             "queries",
@@ -866,7 +870,6 @@ fn common_tool_call_detail(tool_name: &str, arguments: &Value) -> Option<String>
             "date_to",
             "limit",
         ],
-        "photo_people" => &["query", "name", "limit"],
         "ffmpeg_convert" => &["source", "sources", "target_format", "quality"],
         "image_upscale" => &[
             "source",
@@ -1006,17 +1009,6 @@ fn agent_max_steps() -> usize {
         .and_then(|value| value.parse::<isize>().ok())
         .map(|value| value.max(0) as usize)
         .unwrap_or(DEFAULT_AGENT_MAX_STEPS)
-}
-
-fn tool_error_hint(tool_name: &str, error: &str) -> Option<String> {
-    if tool_name == "media_search" && is_media_search_metadata_gate_error(error) {
-        Some(
-            "media_search はメタデータ条件専用です。この依頼は被写体・画像内容・曖昧な写真検索なので、同じ検索語で search_rag を使って再試行してください。"
-                .to_string(),
-        )
-    } else {
-        None
-    }
 }
 
 pub(super) fn retryable_tool_error_reprompt(ctx: &ChatSessionState) -> Value {
@@ -1811,6 +1803,25 @@ mod reply_language_tests {
         let prompt = en.image_description_prompt("what is this?");
         assert!(!prompt.contains("日本語"), "{prompt}");
         assert!(prompt.contains("in English"), "{prompt}");
+    }
+}
+
+#[cfg(test)]
+mod offered_tool_tests {
+    use super::*;
+
+    /// AR-61: a tool the loop did not offer is refused, whatever its name;
+    /// the parent loop used to dispatch it anyway.
+    #[test]
+    fn only_an_offered_tool_is_dispatched() {
+        let offered = vec![ToolDef {
+            name: "search_rag".to_string(),
+            description: String::new(),
+            parameters: json!({}),
+        }];
+        assert!(offered_tool(&offered, "search_rag").is_ok());
+        let refused = offered_tool(&offered, "media_search").unwrap_err();
+        assert!(refused.contains("media_search") && refused.contains("search_rag"), "{refused}");
     }
 }
 

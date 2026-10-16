@@ -19,8 +19,8 @@
 //! the UI can fold them under one task card.
 
 use super::runtime::{
-    event_result_for_user, is_web_search_tool_event, should_merge_sources, tool_call_detail,
-    ChatGpuPriorityGuard,
+    event_result_for_user, is_web_search_tool_event, offered_tool, should_merge_sources,
+    tool_call_detail, ChatGpuPriorityGuard,
 };
 use super::*;
 use crate::common::config::{find_llm_model, LlmModel, RowReach};
@@ -39,8 +39,6 @@ const EXPLORE_TOOLS: &[&str] = &[
     "inspect_file",
     GREP_TOOL_NAME,
     "photo_search",
-    "media_search",
-    "photo_people",
     MEDIA_TRANSCRIPT_TOOL,
     VIDEO_FRAMES_TOOL,
 ];
@@ -435,16 +433,8 @@ async fn run_subagent(run: &SubagentRun<'_>, spec: SubagentSpec, row: LlmModel) 
             );
             let dispatched = if let Some(refusal) = ctx.repeat_guard.refusal(&call.name, &signature) {
                 Err(refusal)
-            } else if !tool_defs.iter().any(|tool| tool.name == call.name) {
-                Err(format!(
-                    "このサブエージェントでは {} は使えません。使える tools: {}",
-                    call.name,
-                    tool_defs
-                        .iter()
-                        .map(|tool| tool.name.as_str())
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                ))
+            } else if let Err(refusal) = offered_tool(&tool_defs, &call.name) {
+                Err(refusal)
             } else if let Some(card) = read_card {
                 Ok(card)
             } else if let Some(card) = web_search_confirmation_card(&call, step, ctx.has_read, &seen_by, run.approval) {

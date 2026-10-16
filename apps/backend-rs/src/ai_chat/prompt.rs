@@ -164,7 +164,7 @@ pub(super) fn tool_result_message(result: &ToolResult, ctx: &ChatSessionState) -
             visible.insert("operation_result".to_string(), outcome_for_model(outcome));
         }
     }
-    if let Some(error) = &result.error {
+    if result.error.is_some() {
         let retryable = result.retryable.unwrap_or(true);
         visible.insert(
             "next_action_instruction".to_string(),
@@ -179,15 +179,6 @@ pub(super) fn tool_result_message(result: &ToolResult, ctx: &ChatSessionState) -
                 },
             ),
         );
-        if result.tool == "media_search" && is_media_search_metadata_gate_error(error) {
-            visible.insert(
-                "recommended_retry".to_string(),
-                json!({
-                    "tool": "search_rag",
-                    "reason": "被写体・画像内容・曖昧な写真検索は media_search ではなく search_rag を使う必要があります。",
-                }),
-            );
-        }
     }
 
     let workflow_state = json!({
@@ -458,10 +449,6 @@ fn ai_visible_text(text: &str, limit: usize) -> String {
     out
 }
 
-pub(super) fn is_media_search_metadata_gate_error(error: &str) -> bool {
-    error.contains("media_search はカメラ、場所、撮影日")
-        || error.contains("camera, person/people, place, date_from/date_to")
-}
 
 pub(super) fn direct_system_prompt(language: ReplyLanguage) -> String {
     format!(
