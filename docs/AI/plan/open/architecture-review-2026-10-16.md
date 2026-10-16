@@ -240,7 +240,7 @@ lib.rs が外に出すのは、バイナリの入口の関数だけにする。�
 | Z8 | `ai_processing_enabled` の既定を 1 つにし、FsEvent からの写真のインデックスも同じ判定を通す | 37 |✅ |
 | Z9 | `GPU_LAYERS=0` などの埋め込みの数値を 1 つの構造体で読む。既定 off のスイッチ (yt-dlp の private URL、チャットの記録) を opt-in で読む | 39 |✅ |
 | Z10 | 画像は添付の欄だけで送る (1 枚目を 2 回説明させない) | 64 |✅ |
-| Z11 | ai-worker の状態の取得で、自分のモデル群しか読み込まない | 104 | |
+| Z11 | ai-worker の状態の取得で、自分のモデル群しか読み込まない | 104 |✅ |
 | Z12 | 埋め込みのモデルの決め方を `EmbeddingSettings` の 1 つにする (インデックス・検索・ベンチマーク) | 55 | ✅ |
 | Z12b | `/ai/status` の埋め込みのモデルも `EmbeddingSettings` から出し、DB の `ai_embedding_model` と env `AI_EMBEDDING_MODEL` を消す (ai-liveness-polling の後) | 55 | |
 | Z13 | チャットの催促・画像の説明の指示・loop_guard の催促を返答の言語に従わせる | 35 | |

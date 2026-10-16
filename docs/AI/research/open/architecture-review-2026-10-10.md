@@ -130,7 +130,6 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 | 設定画面でルートの ACL を保存した後の再読込 `files/1/metadata` が、`files/:uuid/:filename` に誤って当たる | AR-83 | 手 |
 | 共有のリンクから削除すると、監査ログには作成者の操作 (uid は作成者、gid は 1000) として残る | AR-24 | 静的 |
 | `FS_PHYSICAL_STORAGE_ACL_BYPASS` を true にしても何も変わらない (数字だけの uuid を作るバックエンドが無い) | AR-22 | 静的 |
-| `ensure_loaded=true` の状態取得 (起動時のベンチマーク) で、OCR のプロセスが InsightFace を、顔のプロセスが YomiToku を読み込む | AR-104 | 静的 (VRAM は測っていない) |
 | 英語の画面でも、チャットに「日本語で最終回答」の指示と日本語の催促が入る | AR-35 | 静的 |
 | `.csv` と `.mhtml` は、本文を最大 8 MiB 読み終えるまで「読み込み中」を出し、読み終えた後で Collabora や MHTML のビューアが読み直す | AR-80 | 静的 |
 | `.musicxml` は保存の処理を登録しているのに、保存ボタンも Ctrl+S も出ない | AR-81 | 静的 |
@@ -1517,12 +1516,12 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 - 影響: x86 の CPU だけの機械も、arm64・CUDA・ROCm のバンドルを含む 2 GB 超の束を取る。配布の不具合を直すときに 2 か所を直す必要がある。バックエンドや機械を 1 つ足すと、すべてのノードの取得が大きくなる。
 - 過去の決定: `web-assets-dist.sh:7`「仕組みは native-stack-dist.sh と同じ」。
 
-### AR-104 ai-worker の 3 つのモードの分離を 9 か所の if で守っていて、状態の取得の経路だけ漏れている。テストは本番で使わない all モードで回る
+### AR-104 ai-worker の 3 つのモードの分離を if で守っている。テストは本番で使わない all モードで回る
 
 - 分類: 破綻 / 重さ: 中 / 確度: コードで確認済み (VRAM は測っていない)
-- 根拠: `apps/ai-worker/main.py:94-98` (既定は "all")。219・363・503・515-516・597・690-696 の 9 か所がモードを確かめる。`collect_device_status` (215-231) はモードを見ずに `runtime.ocr_status(ensure_loaded)` と `face_runtime.face_status(ensure_loaded)` を呼ぶ。`startup_benchmarks.rs:914` は `?ensure_loaded=true` を付けて、yomitoku・face・clip のそれぞれに呼ぶ (1118・1238・1336)。`tests/test_device_status_api.py:94-135` は all モードで動く。face_worker.py は顔 (InsightFace) と画像の埋め込み (SigLIP) の 2 群を持ち、ファイルの分け方とモードが一致しない。`/api/ai/device-status` の別名はテストからしか呼ばれない。
+- 根拠: `apps/ai-worker/main.py:94-98` (既定は "all")。219・363・503・515-516・597・690-696 の 9 か所がモードを確かめる。`tests/test_device_status_api.py:94-135` は all モードで動く。face_worker.py は顔 (InsightFace) と画像の埋め込み (SigLIP) の 2 群を持ち、ファイルの分け方とモードが一致しない。`/api/ai/device-status` の別名はテストからしか呼ばれない。
 - 何が起きているか: 「1 プロセスは 1 つのモデル群だけ」という不変条件を、構造ではなくハンドラごとの if で守っている。
-- 影響: 起動時のベンチマーク (auto は 7 日ごと) のたびに、同じ GPU の上で 3 プロセスが他のモデル群も読み込み、アイドルのアンロード (120 秒) まで VRAM を余分に使う。
+- 影響: モードを 1 つ足すたびに、ハンドラごとに if を足す。漏れると、そのモードのプロセスが他のモデル群を読み込む。2026-10-16 に、状態の取得 (`collect_device_status`) が他のモデル群を読み込んでいた漏れは直した (自分のモデル群の欄だけを返し、`ensure_loaded` でもそれだけを読み込む)。
 - 過去の決定: `main.py:90-93`「all (legacy combined worker, used by tests)」。
 
 ### AR-105 AI ノードの whisper のために、Rust の toolchain とバックエンドのクレート全体のビルドが要る。AI ノードでは worker-config の経路が切れる
