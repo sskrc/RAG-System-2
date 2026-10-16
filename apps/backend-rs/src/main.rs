@@ -807,12 +807,19 @@ fn main() {
                 // Initialise the media-job gate here rather than on first use, so
                 // its slot count and priority order are in the startup log.
                 let _ = fs::workers::media_jobs::gate();
+                // The photo search index worker runs inside the API server
+                // (it needs the HTTP client), but the media worker also asks
+                // it to rebuild a document when it drops stale captions.
+                let (photo_search_index_tx, photo_search_index_rx) = tokio::sync::mpsc::channel(
+                    fs::workers::photo_search_index_worker::PHOTO_SEARCH_INDEX_QUEUE_CAPACITY,
+                );
                 tokio::spawn(
                     fs::workers::media_metadata_event_worker::start_media_metadata_event_worker(
                         api_media_event_metadata,
                         api_media_event_storage,
                         api_media_event_store,
                         api_media_event_rx,
+                        photo_search_index_tx.clone(),
                     ),
                 );
                 tokio::spawn(fs::workers::photo_event_worker::start_photo_event_worker(
@@ -913,6 +920,8 @@ fn main() {
                     event_tx: api_event_tx,
                     audit_level: api_audit_level,
                     photo_similarity_tx,
+                    photo_search_index_tx,
+                    photo_search_index_rx,
                 })
                 .await
                 .map_err(|e| e.to_string())

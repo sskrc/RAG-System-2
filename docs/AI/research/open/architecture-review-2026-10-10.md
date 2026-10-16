@@ -1182,9 +1182,9 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 
 ### AR-74 写真の全文検索 (FTS) の材料は 6 つの表にまたがり、作り直しの合図も 2 方式ある
 
-- 分類: 破綻・拡張性 / 重さ: 中 / 確度: コードは確認済み。古いキャプションが FTS に残るのは処理の順しだいで推測
-- 根拠: 材料は `photo_store/search.rs:264-414` (photo_asset_view、人物、media_image_captions、media_transcriptions、media_frame_captions、media_metadata.raw_metadata)。合図 1 はイベントに付いていく (`photo_search_index_worker.rs:692-757`)。合図 2 は書いた場所で直接積む (`media_meta.rs:264,349,444`、`ai_chat/media.rs:488`、`places.rs:711-727`)。メディアのワーカーが古いキャプションを消す所 (`media_metadata_event_worker.rs:218-256`) は、作り直しを積まない。
-- 影響: 材料を 1 つ足す (例: 音声の要約) と、書く場所の全部に enqueue を足す必要がある。忘れても、次の再起動の突き合わせまで検索に出ないだけで、気付きにくい。上書きされた写真の古いキャプションを消しても FTS の文書は作り直されないので、古い内容で検索に当たり続けうる。
+- 分類: 破綻・拡張性 / 重さ: 中 / 確度: 確認済み
+- 根拠: 材料は `photo_store/search.rs:264-414` (photo_asset_view、人物、media_image_captions、media_transcriptions、media_frame_captions、media_metadata.raw_metadata)。合図 1 はイベントに付いていく (`photo_search_index_worker.rs:692-757`)。合図 2 は書いた場所で直接積む (`media_meta.rs:264,349,444`、`ai_chat/media.rs:488`、`places.rs:711-727`、`media_metadata_event_worker.rs` の古いキャプションを消す所)。
+- 影響: 材料を 1 つ足す (例: 音声の要約) と、書く場所の全部に enqueue を足す必要がある。忘れても、次の再起動の突き合わせまで検索に出ないだけで、気付きにくい。
 - 過去の決定: `photo_search_index_worker.rs:684-691` のコメント。
 
 ### AR-75 RAG のインデックスと写真のインデックスが互いの結果を当てにしているのに、順序の取り決めが無い。動画のフレームの抽出も 2 回実装している

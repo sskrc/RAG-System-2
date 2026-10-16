@@ -680,6 +680,7 @@ pub mod derivative_status {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stores::media_metadata::ContentFingerprint;
     use crate::common::inode::{Acl, FileKind, Inode, Permission};
 
     /// SC-65: what the error columns keep of a failure names no address,
@@ -1020,21 +1021,38 @@ mod tests {
     fn a_caption_and_its_keywords_become_searchable_text() {
         let fx = fixture();
         fx.seed(test_asset_upsert("uuid-cap", 41, "cap.jpg")).unwrap();
-        {
-            let conn = fx.store.db.writer();
-            conn.execute(
-                "INSERT INTO media_image_captions
-                 (blob_id, caption_text, caption_model, caption_provider, keywords_json,
-                  source_size, source_mtime)
-                 VALUES ('uuid-cap', '夜の展望台から見た街の明かり', 'm', 'p', '[\"夜景\"]', 1, 1)",
-                [],
-            )
-            .unwrap();
-        }
+        let caption = |text: &str, keyword: &str, fingerprint: ContentFingerprint| {
+            fx.store
+                .writer()
+                .execute(
+                    "INSERT OR REPLACE INTO media_image_captions
+                     (blob_id, caption_text, caption_model, caption_provider, keywords_json,
+                      source_size, source_mtime)
+                     VALUES ('uuid-cap', ?1, 'm', 'p', ?2, ?3, ?4)",
+                    params![text, format!("[\"{keyword}\"]"), fingerprint.size as i64, fingerprint.mtime],
+                )
+                .unwrap();
+        };
+        let mut inode = (*fx.inodes.get_inode(41).unwrap().unwrap()).clone();
+        caption("夜の展望台から見た街の明かり", "夜景", ContentFingerprint::of(&inode));
         let text = fx.store.search_text_for_asset(41).unwrap().unwrap();
         fx.store.update_search_text(41, &text).unwrap();
         assert_eq!(fx.store.search_fts("展望台", 10, None).unwrap(), vec![41]);
         assert_eq!(fx.store.search_fts("夜景", 10, None).unwrap(), vec![41]);
+
+        // AR-74: overwritten in place (same uuid, other bytes). The caption
+        // of the picture it used to be is no word of its document any more,
+        // even before the media worker drops the row.
+        inode.size += 1;
+        inode.mtime += std::time::Duration::from_secs(5);
+        fx.inodes.save_inode(Arc::new(inode.clone())).unwrap();
+        let text = fx.store.search_text_for_asset(41).unwrap().unwrap();
+        fx.store.update_search_text(41, &text).unwrap();
+        assert!(fx.store.search_fts("展望台", 10, None).unwrap().is_empty());
+        caption("海辺の灯台", "灯台", ContentFingerprint::of(&inode));
+        let text = fx.store.search_text_for_asset(41).unwrap().unwrap();
+        fx.store.update_search_text(41, &text).unwrap();
+        assert_eq!(fx.store.search_fts("灯台", 10, None).unwrap(), vec![41]);
     }
 
     #[test]

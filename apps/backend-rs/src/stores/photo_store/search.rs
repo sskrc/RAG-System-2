@@ -363,10 +363,25 @@ impl PhotoStore {
             }
         }
 
+        // What the models derived is read only while it describes the bytes
+        // there now: a row of the content before an overwrite stays until the
+        // media worker drops it, and a document built meanwhile would answer
+        // for the old picture. The fingerprint is `ContentFingerprint::of`'s,
+        // in SQL; a row without one (-1) matches nothing.
+        let fingerprint: Option<(i64, i64)> = conn
+            .query_row(
+                "SELECT size, MAX(mtime_ns, 0) / 1000000000 FROM inodes WHERE ino = ?1",
+                params![ino],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        let (source_size, source_mtime) = fingerprint.unwrap_or((-2, -2));
+
         let caption: Option<(String, String)> = conn
             .query_row(
-                "SELECT caption_text, keywords_json FROM media_image_captions WHERE blob_id = ?1",
-                params![&file_uuid],
+                "SELECT caption_text, keywords_json FROM media_image_captions
+                 WHERE blob_id = ?1 AND source_size = ?2 AND source_mtime = ?3",
+                params![&file_uuid, source_size, source_mtime],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?;
@@ -383,8 +398,9 @@ impl PhotoStore {
         let read_text: Option<Option<String>> = conn
             .query_row(
                 "SELECT json_extract(transcription_json, '$.text')
-                 FROM media_transcriptions WHERE blob_id = ?1",
-                params![&file_uuid],
+                 FROM media_transcriptions
+                 WHERE blob_id = ?1 AND source_size = ?2 AND source_mtime = ?3",
+                params![&file_uuid, source_size, source_mtime],
                 |row| row.get(0),
             )
             .optional()?;
@@ -398,8 +414,9 @@ impl PhotoStore {
         // what was said in it but not by anything the vision model saw.
         let frame_captions: Option<String> = conn
             .query_row(
-                "SELECT units_json FROM media_frame_captions WHERE blob_id = ?1",
-                params![&file_uuid],
+                "SELECT units_json FROM media_frame_captions
+                 WHERE blob_id = ?1 AND source_size = ?2 AND source_mtime = ?3",
+                params![&file_uuid, source_size, source_mtime],
                 |row| row.get(0),
             )
             .optional()?;

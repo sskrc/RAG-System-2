@@ -6976,7 +6976,9 @@ mod share_photo_path_oracle_tests {
                 .upsert_image_caption(
                     &format!("uuid-{ino}"),
                     &caption,
-                    crate::stores::media_metadata::ContentFingerprint { size: 100, mtime: 1 },
+                    crate::stores::media_metadata::ContentFingerprint::of(
+                        &state.metadata.get_inode(ino).unwrap().unwrap(),
+                    ),
                 )
                 .unwrap();
             let text = store.search_text_for_asset(ino as i64).unwrap().unwrap();
@@ -8485,8 +8487,12 @@ mod share_similarity_groups_gate_tests {
         }
     }
 
+    /// One address per share too: the gate counts the address as well, and
+    /// a visitor of the other test holding a slot under the same one let the
+    /// busy test's list in once that slot was given back.
     fn visitor(token: &str) -> Requester {
-        Requester::from_address("192.0.2.69").in_share(token)
+        let address = if token == BUSY_TOKEN { "192.0.2.70" } else { "192.0.2.69" };
+        Requester::from_address(address).in_share(token)
     }
 
     #[tokio::test(start_paused = true)]
