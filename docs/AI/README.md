@@ -26,6 +26,7 @@ AI エージェントとの作業記録。運用規約はリポジトリ直下�
 | [sqlite-writer-hold-leftovers-remaining-2026-10-13.md](research/open/sqlite-writer-hold-leftovers-remaining-2026-10-13.md) | 共有 writer を長く握る書き込みの残り: ディスクの待ち (顔のクラスタの照合は外へ出した。旧 4。VFS の回帰確認の手順は [元の文書](research/done/sqlite-writer-hold-leftovers-2026-10-13.md)) |
 | [device-verification-pending-2026-10-13.md](research/open/device-verification-pending-2026-10-13.md) | 修正は入っているが、実機で見ていないもの |
 | [frontend-structure-followups-2026-10-15.md](research/open/frontend-structure-followups-2026-10-15.md) | 巨大コンポーネントの分割のあとに残ったもの: 28 の外の大きいファイル、エクスプローラの一覧とダイアログの持ち主、共有フォルダの型と並べ替え、SSE、確かめる仕組みがリポジトリに無いこと |
+| [chat-model-switcher-missing-2026-10-16.md](research/open/chat-model-switcher-missing-2026-10-16.md) | チャットのモデルの切り替えが消える: つながらないモデルの行があると管理者への `/ai/status` が 2 秒かかり、フロントの 2 秒の打ち切りに間に合わない |
 | [project-audit-2026-09-25.md](research/done/project-audit-2026-09-25.md) | プロジェクト全体の監査。未修正の 1 件 (PA-n)。直したものは本文から消す |
 
 ### plan/open
