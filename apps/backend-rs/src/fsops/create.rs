@@ -13,6 +13,7 @@ use crate::common::inode::{FileKind, Inode};
 use crate::fsops::effects::Op;
 use crate::fsops::mkdir::join;
 use crate::fsops::{FileOps, NewChild, OpCtx};
+use crate::storage::native::Mtime;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -217,11 +218,25 @@ impl FileOps {
 
     /// Write `contents` over `existing`'s, with its description (the one of
     /// the old bytes would answer for the new; `None` leaves it to be made
-    /// again when it is asked for).
+    /// again when it is asked for), in the file's turn.
     fn write_contents(&self, ctx: &OpCtx, existing: &Inode, contents: &Contents, rich_metadata: Option<String>) -> Result<Arc<Inode>, FsError> {
+        let turn = self.content_turn(existing.id);
+        let _turn = turn.lock();
+        self.write_contents_in_turn(ctx, existing, contents, rich_metadata, Mtime::Now)
+    }
+
+    /// [`Self::write_contents`] for a caller that holds the file's turn.
+    pub(super) fn write_contents_in_turn(
+        &self,
+        ctx: &OpCtx,
+        existing: &Inode,
+        contents: &Contents,
+        rich_metadata: Option<String>,
+        mtime: Mtime,
+    ) -> Result<Arc<Inode>, FsError> {
         let inode = match contents {
-            Contents::File(path) => self.native().replace_file_contents_from_file(existing.id, path),
-            Contents::Bytes(bytes) => self.native().replace_file_contents(existing.id, bytes),
+            Contents::File(path) => self.native().replace_file_contents_from_file(existing.id, path, mtime),
+            Contents::Bytes(bytes) => self.native().replace_file_contents(existing.id, bytes, mtime),
         }
         .map_err(FsError::from_store)?;
         if let Err(error) = self.metadata().set_rich_metadata(existing.id, rich_metadata) {

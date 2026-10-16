@@ -497,26 +497,6 @@ impl MediaMetadataStore {
         Ok(Some(caption))
     }
 
-    /// Drop the image caption whatever it was computed from.
-    ///
-    /// The fingerprint twin below is the usual way in: content changes come
-    /// through the mount, which stamps the mtime, so "the pair moved" is the
-    /// evidence that the caption is out of date. An EXIF rotation is the one
-    /// write that deliberately keeps both (rotate-touches-mtime-2026-09-21.md),
-    /// so it says so here instead of leaving the caption to look fresh — it
-    /// describes the picture the vision model saw lying on its side.
-    pub fn delete_image_caption(
-        &self,
-        file_uuid: &str,
-    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.writer();
-        let removed = conn.execute(
-            "DELETE FROM media_image_captions WHERE blob_id = ?1",
-            params![file_uuid],
-        )?;
-        Ok(removed > 0)
-    }
-
     /// Drop the image caption when it no longer matches the file's content.
     pub fn delete_stale_image_caption(
         &self,
@@ -1395,18 +1375,6 @@ mod tests {
         assert!(!store
             .delete_stale_image_caption("file-1", original)
             .unwrap());
-
-        // The unconditional twin is what an EXIF rotation uses: the bytes
-        // changed while the fingerprint deliberately did not, so the caption
-        // has to go even though it still looks fresh.
-        assert!(store.delete_image_caption("file-1").unwrap());
-        assert_eq!(
-            store
-                .get_fresh_image_caption_by_uuid("file-1", original)
-                .unwrap(),
-            None
-        );
-        assert!(!store.delete_image_caption("file-1").unwrap());
     }
 
     /// A row from before the fingerprint existed carries `-1`, which must read

@@ -20,6 +20,7 @@ pub mod overwrite;
 pub mod policy;
 mod read;
 mod rename;
+mod rewrite;
 pub mod staging;
 
 pub use actor::{Actor, OpCtx, Source};
@@ -34,6 +35,7 @@ use crate::common::admin::AdminResolver;
 use crate::common::event::FsEvent;
 use crate::storage::native::Native;
 use crate::storage::tree::TreeStore;
+use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::broadcast;
 
@@ -43,12 +45,24 @@ pub struct FileOps {
     native: Arc<Native>,
     events: broadcast::Sender<FsEvent>,
     policy: Policy,
+    /// One turn per file whose content is being written ([`Self::content_turn`]).
+    turns: parking_lot::Mutex<HashMap<u64, Arc<parking_lot::Mutex<()>>>>,
 }
 
 impl FileOps {
     pub fn new(native: Arc<Native>, events: broadcast::Sender<FsEvent>, admins: Arc<AdminResolver>) -> Self {
         let metadata = native.tree().clone();
-        Self { policy: Policy::new(admins, metadata.clone()), metadata, native, events }
+        Self { policy: Policy::new(admins, metadata.clone()), metadata, native, events, turns: Default::default() }
+    }
+
+    /// The turn of `ino`'s content. The writes of one file's content (a
+    /// save, an overwrite, a rewrite) take turns, so a rewrite edits the
+    /// content no other write is replacing meanwhile (PA-149). Turns nobody
+    /// holds are forgotten, so the map stays small.
+    pub(crate) fn content_turn(&self, ino: u64) -> Arc<parking_lot::Mutex<()>> {
+        let mut turns = self.turns.lock();
+        turns.retain(|_, turn| Arc::strong_count(turn) > 1);
+        turns.entry(ino).or_default().clone()
     }
 
     pub fn policy(&self) -> &Policy {
@@ -82,7 +96,6 @@ mod tests {
     /// here. A file leaves the list when it moves; the test fails while a
     /// listed file no longer needs to be listed.
     const NOT_YET: &[(&str, &str)] = &[
-        ("src/api/files.rs", "S9 the rotation"),
         ("src/vfs/attr.rs", "S12"),
         ("src/vfs/def.rs", "S12"),
         ("src/vfs/dir.rs", "S12"),

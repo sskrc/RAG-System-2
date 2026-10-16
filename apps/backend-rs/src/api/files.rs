@@ -2490,13 +2490,8 @@ pub async fn rotate_image_file(
         Ok(None) => return AppError::not_found("File not found").into_response(),
         Err(e) => return AppError::internal(e.to_string()).into_response(),
     };
-
-    match super::util::write_denial(&state, &inode, uid) {
-        None => {}
-        Some(StatusCode::FORBIDDEN) => {
-            return AppError::forbidden("Write access denied").into_response()
-        }
-        Some(status) => return (status, "File not found").into_response(),
+    if !check_visible(&state, &inode, uid) {
+        return AppError::not_found("File not found").into_response();
     }
 
     let ext = inode.name.rsplit('.').next().unwrap_or("").to_lowercase();
@@ -2505,163 +2500,34 @@ pub async fn rotate_image_file(
             .into_response();
     }
 
-    let Some(read_path) = state.storage.get_read_path(&uuid) else {
-        return AppError::not_found("Original file not found").into_response();
-    };
-
-    // Read the tag, add, write it back: two rotations of one file at once both
-    // read the old orientation and one of them is lost. They take turns per
-    // file, held until the tag and the stored orientation are written. The web
-    // client sends one at a time, but two tabs, or a pinch right after a
-    // button, need not (PA-149).
-    let _rotation_turn = {
-        type Turns = parking_lot::Mutex<std::collections::HashMap<String, Arc<tokio::sync::Mutex<()>>>>;
-        static TURNS: std::sync::OnceLock<Turns> = std::sync::OnceLock::new();
-        let turn = {
-            let mut turns = TURNS.get_or_init(Default::default).lock();
-            // Forget the files nobody is rotating, so the map stays small.
-            turns.retain(|_, turn| Arc::strong_count(turn) > 1);
-            turns
-                .entry(uuid.clone())
-                .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
-                .clone()
-        };
-        turn.lock_owned().await
-    };
+    // The tag is read and written in the file's turn, so rotations sent
+    // together each count (PA-149). The date stays: a turn changes how the
+    // picture is shown, and a photo with no capture time would move to today
+    // in the timeline. The content version moves, so the thumbnail, the
+    // previews, the caption and the index are made again from the turned
+    // picture, as after any write.
+    let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::Web);
     let delta_degrees = payload.delta_degrees;
-    let task_read_path = read_path.clone();
-    // Every pool in the group holds the same bytes, and `rebuild_worker`
-    // decides which copy to mirror from by comparing their mtimes. This write
-    // deliberately keeps the mtime where it was, so there is no "this one is
-    // newer" for it to follow: the tag goes to each copy instead
-    // (rotate-touches-mtime-2026-09-21.md).
-    let task_mirrors = state.storage.get_mirrors_for_uuid(&uuid);
-    let write_result = tokio::task::spawn_blocking(move || {
-        let current = crate::common::exif_orientation::read_orientation_numeric(&task_read_path);
-        let current_degrees = crate::common::exif_orientation::orientation_to_degrees(current);
-        let new_degrees = crate::common::exif_orientation::normalize_degrees(
-            current_degrees as i32 + delta_degrees,
-        );
-        let new_orientation = crate::common::exif_orientation::degrees_to_orientation(new_degrees);
-        crate::common::exif_orientation::write_orientation(&task_read_path, new_orientation)?;
-        let mut mirrors_written = true;
-        for mirror in task_mirrors.iter().filter(|path| **path != task_read_path) {
-            if let Err(error) =
-                crate::common::exif_orientation::write_orientation(mirror, new_orientation)
-            {
-                tracing::warn!(mirror = %mirror.display(), %error, "failed to rotate a mirror");
-                mirrors_written = false;
-            }
-        }
-        Ok::<_, String>((new_orientation, mirrors_written))
-    })
-    .await;
-
-    let (new_orientation, mirrors_written) = match write_result {
-        Ok(Ok(outcome)) => outcome,
-        Ok(Err(e)) => return AppError::internal(e).into_response(),
-        Err(e) => return AppError::internal(e.to_string()).into_response(),
+    let rotated = state
+        .files
+        .rewrite(&ctx, inode.id, crate::storage::native::Mtime::Keep, move |path| {
+            use crate::common::exif_orientation as exif;
+            let current = exif::orientation_to_degrees(exif::read_orientation_numeric(path));
+            let turned = exif::degrees_to_orientation(exif::normalize_degrees(current as i32 + delta_degrees));
+            exif::write_orientation(path, turned)?;
+            Ok(turned)
+        })
+        .await;
+    let new_orientation = match rotated {
+        Ok((_, orientation)) => orientation,
+        Err(error) => return AppError::from(error).into_response(),
     };
-    let orientation_string =
-        crate::common::exif_orientation::numeric_to_orientation_string(new_orientation);
-
-    let _ = state
-        .media_metadata_store
-        .update_orientation(&uuid, orientation_string);
-
-    // The EXIF tag is written; respond right away so the client stays snappy.
-    // Derivative regeneration (preview/thumbnail) and change propagation run in
-    // the background — the open viewer renders the rotation client-side anyway
-    // and other consumers are notified via SSE/fs events once files are fresh.
-    let bg_state = state.clone();
-    let bg_uuid = uuid.clone();
-    let bg_inode = inode.clone();
-    let bg_read_path = read_path.clone();
-    let bg_orientation_string = orientation_string;
-    let bg_mirrors_written = mirrors_written;
-    tokio::spawn(async move {
-        if let Ok(assets) = bg_state.photo_store.list_assets_by_file_uuid(&bg_uuid) {
-            for asset in assets {
-                let _ = bg_state
-                    .photo_store
-                    .update_asset_orientation(asset.id, bg_orientation_string);
-                if let Err(error) = bg_state.photo_store.mark_asset_derivative_status(
-                    asset.id,
-                    crate::stores::photo_store::derivative_status::PENDING,
-                    None,
-                ) {
-                    tracing::warn!(asset_id = asset.id, %error, "failed to mark the derivative pending");
-                }
-                super::photos::remove_cached_photo_previews(&bg_state.storage, &asset.file_uuid)
-                    .await;
-                // The preview worker rebuilds it: this reason is the one it
-                // acts on, and the FileModified event below does the same for
-                // the thumbnail worker.
-                if let Ok(Some(updated)) = bg_state.photo_store.get_asset(asset.id) {
-                    super::photos::emit_photo_asset_changed(
-                        &bg_state,
-                        &updated,
-                        super::photos::DERIVATIVE_REGENERATE_REASON,
-                    );
-                }
-            }
-        }
-
-        // Two pieces of derived state are retired by hand here, because the
-        // mtime below stays put on purpose and both of them read "has the
-        // content changed?" off the `(size, mtime)` pair, which an EXIF
-        // rotation leaves exactly where it was
-        // (rotate-touches-mtime-2026-09-21.md):
-        //
-        //  - the caption, written from the picture as it was lying, and
-        //  - `rag_index_state`, whose stored pair makes the re-index this
-        //    event is about return "already indexed" without running.
-        //
-        // Dropping the caption without the second one would leave the photo
-        // with no caption at all, so they go together.
-        let _ = bg_state.media_metadata_store.delete_image_caption(&bg_uuid);
-        let _ = bg_state.metadata.clear_rag_index_state(&bg_uuid);
-
-        // exiftool rewrote the storage file directly, bypassing the VFS, so mirror
-        // the new size onto the inode and broadcast the modification. This drives
-        // the frontend fs-watchers, the thumbnail worker and the background photo
-        // pipeline, like any normal edit.
-        //
-        // The mtime is left alone: a rotation changes the orientation, not the
-        // content, and stamping it would push the file to the top of an
-        // mtime-sorted listing and — for a photo with no capture time — to
-        // "today" in the timeline, which reads off `modified_at`. Nothing here
-        // needs it: the thumbnail and photo workers act on the event itself, the
-        // preview is invalidated above, and the thumbnail <img> is refreshed by
-        // the `AttributesChanged` the thumbnail worker sends once it has written
-        // one. `ctime` still moves, as it would for any attribute write.
-        // Size and ctime (and mtime below) only: the inode was read before
-        // the rotation, and its other columns may have changed since (PA-86).
-        let mut touched = crate::common::metadata::InodeUpdate::default();
-        if let Ok(fs_meta) = tokio::fs::metadata(&bg_read_path).await {
-            touched.size = Some(fs_meta.len());
-        }
-        touched.ctime = Some(std::time::SystemTime::now());
-        if !bg_mirrors_written {
-            // A mirror was left holding the old orientation, and with every
-            // copy's mtime equal the rebuild worker has nothing to tell them
-            // apart by. Stamping the one we did write makes it the newest, so
-            // the group heals from it — the date is worth less than the pools
-            // agreeing on what the file is.
-            let now = std::time::SystemTime::now();
-            touched.mtime = Some(now);
-            if let Ok(handle) = std::fs::File::options().write(true).open(&bg_read_path) {
-                let _ = handle.set_times(std::fs::FileTimes::new().set_modified(now));
-            }
-        }
-        let _ = bg_state.metadata.update_inode(bg_inode.id, &touched);
-        let _ = bg_state
-            .event_tx
-            .send(crate::common::event::FsEvent::FileModified {
-                ino: bg_inode.id,
-                parent_ino: bg_inode.parent_id,
-            });
-    });
+    // The listings read the orientation from the media row; the media worker
+    // writes the same once it reads the file again.
+    let _ = state.media_metadata_store.update_orientation(
+        &uuid,
+        crate::common::exif_orientation::numeric_to_orientation_string(new_orientation),
+    );
 
     let rotated_at = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -2671,9 +2537,7 @@ pub async fn rotate_image_file(
     (
         StatusCode::OK,
         Json(RotateFileResponse {
-            orientation_degrees: crate::common::exif_orientation::orientation_to_degrees(
-                new_orientation,
-            ),
+            orientation_degrees: crate::common::exif_orientation::orientation_to_degrees(new_orientation),
             rotated_at,
         }),
     )
@@ -4941,10 +4805,14 @@ mod rotation_tests {
                 .status()
             }
         };
+        let dated = state.metadata.get_inode(2).unwrap().unwrap().mtime;
         let statuses = tokio::join!(rotate(), rotate(), rotate());
         assert_eq!(statuses, (StatusCode::OK, StatusCode::OK, StatusCode::OK));
         // Three quarter turns: 270 degrees, EXIF orientation 8.
         assert_eq!(crate::common::exif_orientation::read_orientation_numeric(&target), 8);
+        // Three writes of the content, and the date as it was.
+        let rotated = state.metadata.get_inode(2).unwrap().unwrap();
+        assert_eq!((rotated.content_version, rotated.mtime), (3, dated));
         let _ = std::fs::remove_dir_all(&pool);
     }
 }

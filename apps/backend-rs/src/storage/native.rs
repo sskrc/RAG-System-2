@@ -197,15 +197,15 @@ impl Native {
         self.import_into(parent, name, source_path, true, owner_uid, owner_gid, mode, acl, rich_metadata)
     }
 
-    pub fn replace_file_contents(&self, ino: u64, content: &[u8]) -> BackendResult<Arc<Inode>> {
-        self.replace_blob(ino, content.len() as u64, &|paths| super::durable::replace_all(paths, content))
+    pub fn replace_file_contents(&self, ino: u64, content: &[u8], mtime: Mtime) -> BackendResult<Arc<Inode>> {
+        self.replace_blob(ino, content.len() as u64, mtime, &|paths| super::durable::replace_all(paths, content))
     }
 
     /// Copied from the file into each mirror's staging sibling, never read
     /// into memory whole (PA-46).
-    pub fn replace_file_contents_from_file(&self, ino: u64, source: &Path) -> BackendResult<Arc<Inode>> {
+    pub fn replace_file_contents_from_file(&self, ino: u64, source: &Path, mtime: Mtime) -> BackendResult<Arc<Inode>> {
         let size = std::fs::metadata(source)?.len();
-        self.replace_blob(ino, size, &|paths| super::durable::replace_all_from_file(paths, source))
+        self.replace_blob(ino, size, mtime, &|paths| super::durable::replace_all_from_file(paths, source))
     }
 
     pub fn create_directory(
@@ -397,6 +397,18 @@ impl Native {
     }
 }
 
+/// What a content write does to the file's date.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mtime {
+    /// Now, as any write.
+    Now,
+    /// As it was: a rewrite that changes how the content is read, not what
+    /// it is (an EXIF rotation), and that would otherwise move a photo with
+    /// no capture time to today in the timeline. The content version still
+    /// moves, so everything made from the old bytes is made again.
+    Keep,
+}
+
 impl Native {
     /// Replace the blob of `ino` in place (the uuid stays) through `write`,
     /// which stages and renames every mirror, then record the new size.
@@ -404,6 +416,7 @@ impl Native {
         &self,
         ino: u64,
         size: u64,
+        mtime: Mtime,
         write: &dyn Fn(&[std::path::PathBuf]) -> std::io::Result<()>,
     ) -> BackendResult<Arc<Inode>> {
         let inode_arc = self
@@ -431,7 +444,10 @@ impl Native {
 
         // The content columns alone: the inode was read before the (slow)
         // write, and a chmod or ACL change in between stays (PA-86).
-        let update = crate::common::metadata::InodeUpdate::content_written(Some(size), SystemTime::now());
+        let update = match mtime {
+            Mtime::Now => crate::common::metadata::InodeUpdate::content_written(Some(size), SystemTime::now()),
+            Mtime::Keep => crate::common::metadata::InodeUpdate::content_rewritten(Some(size), SystemTime::now()),
+        };
         self.metadata.update_inode(ino, &update)?;
         let mut expected = (*inode_arc).clone();
         update.apply_to(&mut expected);
@@ -623,7 +639,7 @@ mod tests {
         .unwrap();
         let uuid = imported.file_uuid.clone();
 
-        let replaced = backend.replace_file_contents(imported.id, b"v2").unwrap();
+        let replaced = backend.replace_file_contents(imported.id, b"v2", Mtime::Now).unwrap();
         assert_eq!(replaced.file_uuid, uuid);
         assert_eq!(replaced.size, 2);
         for pool in ["a", "b"] {

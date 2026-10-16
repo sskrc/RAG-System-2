@@ -259,20 +259,6 @@ impl PhotoStore {
         Ok(())
     }
 
-    pub fn update_asset_orientation(
-        &self,
-        asset_id: i64,
-        orientation: &str,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.writer();
-        conn.execute(
-            "UPDATE media_metadata SET orientation = ?1, updated_at = ?2
-             WHERE blob_id = (SELECT uuid FROM inodes WHERE ino = ?3)",
-            params![orientation, unix_now(), asset_id],
-        )?;
-        Ok(())
-    }
-
     /// Record the derivative (preview) state of one asset. `status` must be
     /// one of [`derivative_status`]'s constants: the column carries a CHECK
     /// constraint, and a value outside it makes this return `Err` — which the
@@ -1104,7 +1090,6 @@ pub(super) const ASSET_SELECT_COLUMNS: [&str; 36] = [
     "derivative_updated_at",
     "source_version",
 ];
-
 
 /// The detector's faces for `asset_id` replace the ones on record; the
 /// manual work on the old ones (moves, confirmations, not-a-face) is carried

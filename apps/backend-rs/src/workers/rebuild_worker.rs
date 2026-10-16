@@ -508,7 +508,7 @@ mod tests {
         // A FUSE write that the API then replaces: the replacement is on
         // every mirror, so that pending record is done with too.
         storage.mark_pending(&storage.get_existing_paths(&uuid)[0]);
-        backend.replace_file_contents(file.id, b"second").unwrap();
+        backend.replace_file_contents(file.id, b"second", crate::storage::native::Mtime::Now).unwrap();
         assert!(storage.pending_path(&uuid).is_none());
         assert_eq!(sync_mirrors(&storage, &uuid).unwrap(), 0);
         for path in storage.get_existing_paths(&uuid) {

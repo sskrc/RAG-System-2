@@ -109,18 +109,15 @@ pub fn read_orientation_numeric(path: &Path) -> u16 {
     }
 }
 
-/// Writes the numeric EXIF Orientation tag back to the original file,
-/// keeping the file's modification time.
+/// Writes the numeric EXIF Orientation tag into the file at `path`: the
+/// private copy `FileOps::rewrite` hands over, which then replaces the
+/// file's content (the file keeps its date there).
 ///
-/// Rotating is a change of orientation, not of content, so the photo must not
-/// move to "today" in a listing or a timeline for having been turned upright
-/// (rotate-touches-mtime-2026-09-21.md).
-///
-/// exiftool reads the original on stdin and writes the result to stdout: it
-/// runs as the converter user, who can neither open the file nor write where
-/// it is (security-review-2026-10-06.md SR-44). The result replaces the
-/// original the way `-overwrite_original -P` did: written beside it, given
-/// its owner, mode and times, and renamed over it.
+/// exiftool reads the file on stdin and writes the result to stdout: it runs
+/// as the converter user, who can neither open the file nor write where it
+/// is (security-review-2026-10-06.md SR-44). The result replaces the file
+/// the way `-overwrite_original -P` did: written beside it, given its owner,
+/// mode and times, and renamed over it.
 pub fn write_orientation(path: &Path, orientation: u16) -> Result<(), String> {
     let original = std::fs::metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut command = Converter::new("exiftool");

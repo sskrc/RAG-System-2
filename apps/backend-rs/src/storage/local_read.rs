@@ -36,7 +36,6 @@ mod tests {
         const POOL_PATHS: &[&str] = &["get_read_path(", "get_existing_paths(", "get_mirrors_for_uuid("];
         const ALLOWED: &[(&str, &str)] = &[
             ("src/workers/rebuild_worker.rs", "the mirror sweep is the pools' own upkeep"),
-            ("src/api/files.rs", "S9c: the EXIF rotation still writes the mirrors itself"),
         ];
         let mut found = Vec::new();
         for (rel, path) in rust_sources() {
