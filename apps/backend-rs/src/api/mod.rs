@@ -83,8 +83,8 @@ pub struct ApiState {
     pub internal_token: Option<String>,
     /// Credential handed to AI nodes (`FS_AI_INTERNAL_API_TOKEN`). Accepted on
     /// [`util::AI_TOKEN_ALLOWED_PATHS`] only, and never selects a uid.
-    /// Equal to `internal_token` when unsplit, which the
-    /// matcher treats as "not configured".
+    /// The matcher refuses it when it equals `internal_token`: a node given
+    /// that value would hold the full token.
     pub ai_internal_token: Option<String>,
     pub wopi_token_secret: String,
     pub branding_assets: Arc<branding::BrandingAssets>,

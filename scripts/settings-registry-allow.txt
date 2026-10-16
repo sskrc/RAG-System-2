@@ -68,12 +68,7 @@ SSSD_LDAP_SEARCH_BASE       # api/mod.rs: AUTHENTIK_LDAP_BASE_DN の別名 (そ�
 @reads-file iw apps/backend-rs/src/workers/media_jobs.rs   # ffmpeg の実行枠 (whisper は自分の枠。索引ワーカーはバックエンドから借りられないときの予備)
 @reads-file i apps/backend-rs/src/common/embedding_native.rs   # 埋め込みの CLI の予備経路
 @reads-name iw FS_AI_INTERNAL_API_TOKEN   # common/http.rs の ai_internal_api_token_from_env (AI サービスとの間の鍵)
-@reads-name i FS_INTERNAL_API_TOKEN       # common/http.rs の internal_api_token_from_env (全権。whisper も AI 用の鍵が無いときの後方互換で読むが、渡さない)
+@reads-name i FS_INTERNAL_API_TOKEN       # common/http.rs の internal_api_token_from_env (全権。インデックスワーカーがバックエンドを呼ぶ)
 @reads-name i OPENAI_API_KEY              # common/config.rs の AiEndpoint::bearer_token (鍵の無い openai の行でキャプションを付けるとき)
-@reads-name i OLLAMA_BASE_URL             # common/config.rs の default_ai_endpoints (バックエンドから表を受け取るまでの既定)
-@reads-name i WHISPER_SERVICE_URL         # 同上
-@reads-name i YOMITOKU_SERVICE_URL        # 同上
-@reads-name i FACE_SERVICE_URL            # 同上
-@reads-name i CLIP_SERVICE_URL            # 同上
 
 # --- (f) 直す予定の、文書に残る実装に無い設定名 (直したら行を消す)。今は無い

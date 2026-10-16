@@ -373,12 +373,10 @@ pub fn internal_token_matches(headers: &axum::http::HeaderMap, state: &ApiState)
 /// Whether the request carries the configured AI-node token *and* that token
 /// is genuinely distinct from the full internal token.
 ///
-/// When `FS_AI_INTERNAL_API_TOKEN` is unset it falls back to the shared value
-/// ([`crate::common::http::ai_internal_api_token_from_env`]), and then this
-/// returns `false` for every request: the caller is indistinguishable from a
-/// trusted worker, so it keeps the pre-split behaviour instead of silently
-/// losing access. The restriction only engages once an operator sets a
-/// separate value.
+/// Unset (`FS_AI_INTERNAL_API_TOKEN`, which setup always writes), nothing
+/// matches. Set to the same value as the full token, nothing matches either:
+/// a caller holding it is a full internal caller, and
+/// [`internal_token_matches`] answers for it.
 pub fn ai_internal_token_matches(headers: &axum::http::HeaderMap, state: &ApiState) -> bool {
     let Some(expected) = &state.ai_internal_token else {
         return false;

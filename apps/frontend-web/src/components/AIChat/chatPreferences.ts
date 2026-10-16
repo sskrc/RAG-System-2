@@ -12,16 +12,9 @@ export type ChatPreference = 'modelId' | 'permissionMode';
 
 const key = (name: ChatPreference, uid: number) => `aiChat.${name}.${uid}`;
 
-/** The shared keys of before, removed on first read so nobody inherits them. */
-const LEGACY_KEYS: Record<ChatPreference, string> = {
-    modelId: 'aiChat.modelId',
-    permissionMode: 'aiChat.permissionMode',
-};
-
 /** `uid`'s saved choice, or null (none saved, no user yet, blocked storage). */
 export const readChatPreference = (name: ChatPreference, uid: number | null | undefined): string | null => {
     try {
-        window.localStorage.removeItem(LEGACY_KEYS[name]);
         return uid == null ? null : window.localStorage.getItem(key(name, uid));
     } catch {
         return null;

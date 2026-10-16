@@ -29,12 +29,10 @@ pub fn internal_api_token_from_env() -> Option<String> {
 /// pick any `X-User-ID`, so an AI node holding it means one compromised
 /// inference box has admin access to every user's files. The AI token is only
 /// accepted on a small allowlist of endpoints and never selects a uid.
-///
-/// Falls back to the shared token when unset so an existing deployment keeps
-/// working; the separation only takes effect once the two differ.
+/// Setup always writes it; unset, nothing is sent to or accepted from AI
+/// services.
 pub fn ai_internal_api_token_from_env() -> Option<String> {
     crate::common::env::env_optional_string("FS_AI_INTERNAL_API_TOKEN")
-        .or_else(internal_api_token_from_env)
 }
 
 /// Default headers carrying the internal token (empty when no token).

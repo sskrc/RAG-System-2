@@ -20,7 +20,6 @@ pub(super) const DEFAULT_VECTOR_SIZE: usize = 1024;
 /// Inputs per embeddings request (see `EmbeddingRuntime::embed_texts`). At
 /// ~0.15 s per 1,800-char chunk this keeps a query's wait to a few seconds.
 pub(super) const EMBEDDING_REQUEST_INPUTS: usize = 16;
-pub(super) const DEFAULT_YOMITOKU_SERVICE_URL: &str = "http://127.0.0.1:8601";
 pub(super) const DEFAULT_WHISPER_CPP_BIN: &str = "whisper-cli";
 pub(super) const DEFAULT_WHISPER_CPP_THREADS: usize = 4;
 pub(super) const DEFAULT_WHISPER_CPP_MAX_LEN: usize = 0;
@@ -143,7 +142,7 @@ impl RuntimeConfig {
             // `ai_internal_api_token` instead.
             internal_api_token: crate::common::http::internal_api_token_from_env(),
             ai_internal_api_token: crate::common::http::ai_internal_api_token_from_env(),
-            ocr_api_url: env_string("YOMITOKU_SERVICE_URL", DEFAULT_YOMITOKU_SERVICE_URL),
+            ocr_api_url: crate::common::config::default_service_url("yomitoku").unwrap_or_default(),
             collection_name: env_string("RAG_COLLECTION_NAME", DEFAULT_COLLECTION_NAME),
             vector_size: env_usize("AI_VECTOR_SIZE", DEFAULT_VECTOR_SIZE),
             qdrant_url: env_string("QDRANT_URL", DEFAULT_QDRANT_URL),

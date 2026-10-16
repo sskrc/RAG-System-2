@@ -471,37 +471,24 @@ pub fn find_llm_model<'a>(models: &'a [LlmModel], id: &str) -> Option<&'a LlmMod
 /// the RAG index's captions. Ollama pulls it on first use.
 pub const DEFAULT_OLLAMA_MODEL: &str = "gemma4:e4b";
 
-/// Default endpoint table: every service local, sharing one group. The URLs
-/// honor the classic env overrides so env-only deployments keep working. The
-/// Ollama row serves [`DEFAULT_OLLAMA_MODEL`] for chat and captions; any
-/// other model is a row of `AI_ENDPOINTS`.
+/// Default endpoint table: every service on this host, sharing one group.
+/// The Ollama row serves [`DEFAULT_OLLAMA_MODEL`] for chat and captions.
+/// Another host or model is a row of `AI_ENDPOINTS`, the one place
+/// endpoints are configured.
 pub fn default_ai_endpoints() -> Vec<AiEndpoint> {
-    let env_url = |name: &str, default: &str| {
-        std::env::var(name)
-            .ok()
-            .map(|value| value.trim().trim_end_matches('/').to_string())
-            .filter(|value| !value.is_empty())
-            .unwrap_or_else(|| default.to_string())
-    };
-    let entry = |service: &str, url: String| AiEndpoint::new(service, &url, DEFAULT_AI_ENDPOINT_GROUP);
-    let ollama_url = env_url("OLLAMA_BASE_URL", "http://127.0.0.1:11434");
-    let mut ollama = entry("ollama", ollama_url.clone());
+    let entry = |service: &str, url: &str| AiEndpoint::new(service, url, DEFAULT_AI_ENDPOINT_GROUP);
+    let ollama_url = "http://127.0.0.1:11434";
+    let mut ollama = entry("ollama", ollama_url);
     ollama.model = Some(DEFAULT_OLLAMA_MODEL.to_string());
-    ollama.id = Some(derive_llm_row_id("ollama", &ollama_url, DEFAULT_OLLAMA_MODEL));
+    ollama.id = Some(derive_llm_row_id("ollama", ollama_url, DEFAULT_OLLAMA_MODEL));
     ollama.chat_default = true;
     ollama.caption = true;
     vec![
         ollama,
-        entry(
-            "whisper",
-            env_url("WHISPER_SERVICE_URL", "http://127.0.0.1:8604"),
-        ),
-        entry(
-            "yomitoku",
-            env_url("YOMITOKU_SERVICE_URL", "http://127.0.0.1:8601"),
-        ),
-        entry("face", env_url("FACE_SERVICE_URL", "http://127.0.0.1:8602")),
-        entry("clip", env_url("CLIP_SERVICE_URL", "http://127.0.0.1:8603")),
+        entry("whisper", "http://127.0.0.1:8604"),
+        entry("yomitoku", "http://127.0.0.1:8601"),
+        entry("face", "http://127.0.0.1:8602"),
+        entry("clip", "http://127.0.0.1:8603"),
     ]
 }
 
@@ -536,8 +523,7 @@ pub fn default_ai_endpoints_json() -> String {
     serde_json::to_string(&default_ai_endpoints()).unwrap_or_else(|_| "[]".to_string())
 }
 
-/// Default URL for one service from the default endpoint table (honors the
-/// per-service env overrides like YOMITOKU_SERVICE_URL).
+/// Default URL for one service from the default endpoint table.
 pub fn default_service_url(service: &str) -> Option<String> {
     default_ai_endpoints()
         .into_iter()

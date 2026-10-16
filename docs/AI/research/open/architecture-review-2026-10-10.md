@@ -106,10 +106,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
    | ビューア | 10 か所 | AR-82 |
    | 設定項目 | 2 言語の 13 ファイル | AR-36 |
    | 写真の絞り込み | 10 か所以上 | AR-68 |
-6. **移行の名残が主経路になっている (AR-38)。**
-   「旧:」と書かれた LLM の設定 7 個から、新規の導入の既定のチャットモデルが合成されている。
-   「稼働系は dev だけなので、移行や互換は書かない」という方針 (2026-09-20) と食い違う。
-7. **使われていないコードが大きい (AR-115・AR-116)。**
+6. **使われていないコードが大きい (AR-115・AR-116)。**
    - SidebarPreview (282 行): 最初のコミットから一度も描かれていない。38 ビューアの `compact` 分岐 184 か所もその前提で書かれている
    - PeopleWorkspace.tsx の 867 行 (34%)
    - Dashboard の約 250 行
@@ -136,7 +133,6 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 | 共有の公開 API を、所有者側と同じ形にして 1 つの PhotoExplorer で使う | `api/shares.rs:1777-1778` | クライアントは 1 つになったが、手で写すルート表と、403 を返すだけのハンドラ 11 本を抱えた。どのルートが共有で呼べるかを宣言する場所が無い | AR-24 |
 | `VisibleInode`・`AuthUid` で認可を 1 か所に (remaining.md 13) | `api/util.rs:22-31,83-90` | 使うのは media_meta と ai_chat だけで、移行が止まっている。抽出子が 4 系統に増えた | AR-15・AR-25 |
 | DDL は 0001_init.sql を直接書き換える | db-redesign の方針、`0001_init.sql:5-6` | 実際には 0002〜0006 の番号付きもあり、変更ごとに 2 つの方式が混ざる。本当のスキーマは両方を読まないと分からない | AR-20 |
-| 稼働系は dev だけなので、移行や互換は書かない | db-redesign (2026-09-20) | 設定には適用されていない。旧 LLM 設定 7 個が既定のモデルの出どころとして現役 | AR-38 |
 | 設定の追加は表に 1 行 | config-registry の方針 | env の名前については正しいが、UI で変えられる設定は 2 言語の 13 ファイルを通る | AR-36 |
 | 監視の追加は config.rs のレジストリだけで UI に反映 | `api/service_health.rs:1-8` | /system/services には当てはまる。/ai/status・ベンチマーク・ダッシュボードの手書きの監視は残っていて、AI サービスを足すには 6 か所以上を直す | AR-53・AR-60 |
 | ファイルの副作用は FsEvent 駆動のワーカーで | fsevent-driven の方針 | 受け手の側の方針で、送る側を 1 か所に置く決まりが無い。FsEvent を作る場所が 22 か所あり、受け手の骨組みも 7 回書かれている | AR-10・AR-49 |
@@ -693,6 +689,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
     3. 各所の `config_store.load()…unwrap_or(x)`
     4. `resolve_config_bool` 系 (DB > env > 直書きの既定)
     5. rag_index_worker の `RemoteFlags::default` と、キーの名前の文字列で拾う `fetch_remote_flags` (`rag_index_worker/config.rs:84-238`)
+  - エンドポイントの表を `resolve_app_config` を通らずに DB から読む所が 3 つある (`status_payload.rs:446-448`、`photo_embedding.rs:33-44`、`photo_index_worker.rs`)。
   - 写真の photo_index を積むコードは 2 本あり (`api/photos/assets.rs` と `photo_event_worker.rs`)、payload の 10 欄は字面まで同じ。
   - `photo_explorer_enabled.unwrap_or(true)` を書く読み手が 11 か所ある (`ai_chat/config.rs:50` だけが env も見る)。
   - 同じ関数の写し: `media_conversion_enabled` (`ai_chat/config.rs:41`・`api/convert.rs:19`)、`image_upscale_enabled` (`ai_chat/config.rs:45`・`api/ai.rs:36`)。写真のプレビューの設定 4 項目は、実行時にも env を読み直す (`api/photos/preview.rs:288-300,454-480`)。
@@ -706,19 +703,15 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
   - 写真の解析に条件を 1 つ足す (例: 時間帯の制限) と、3 か所を直す必要がある。既定値を変えるには、11 か所の `unwrap_or` を探す必要がある。
 - 過去の決定: メモの「既定値の正は `AppConfig::default()` 1 か所」は、AppConfig を通らない読み手が多いので守られていない。PA-71 (`config_store.rs`「保存値をその場で読む」) で読むタイミングは揃えた。2026-10-16 に `ai_processing_enabled` だけは判定を `common::app_config::ai_processing_enabled` の 1 つにし、未保存のときは `AppConfig::default` に従うようにした (FsEvent からの写真の積み込みも見る)。ほかの設定の重ね方は段 C2 で直す。
 
-### AR-38 「旧」とした LLM の設定 7 個が、設定の連鎖を全部通ったまま、既定のモデルの行の出どころとして生きている
+### AR-38 旧い設定の名残が、死活の方針が持つファイルに残っている
 
-- 分類: 複数経路・一時しのぎ / 重さ: 中 / 確度: 確認済み
+- 分類: 一時しのぎ / 重さ: 低 / 確度: 確認済み
 - 根拠:
-  - 7 個: `ai_chat_provider`・`ai_caption_provider`・`ollama_chat_model` (既定 "gemma4:e4b"、`app_config.rs:113-115`)・`ollama_vision_model`・`openai_chat_model`・`openai_vision_model`・`openai_temperature`。async-setup.sh:343-344,425-429 の説明はどれも「旧:」。
-  - 7 個とも、Config・ConfigStore・AppConfig・PatchConfig・SetupPayload・`main.rs:309-324`・`fe/types/config.ts:144-152,236-242` を全部通る。フロントは保存のたびにこの 7 項目を PATCH する (`configService.ts:139-149`)。
-  - 移行のコード (`config.rs:470-556`、`api/config.rs:150-198`) を、`resolve_app_config` が呼ばれるたびに 2 回走らせる。
-  - AI サービスの接続先も、`*_SERVICE_URL` (async-setup.sh:432-435) と `AI_ENDPOINTS` の 2 系統がある。インデックスワーカーは `YOMITOKU_SERVICE_URL` で既定の OCR クライアントを作り (`rag_index_worker/config.rs:151`、`mod.rs:860`)、バッチごとに表の URL に差し替える (`scheduler.rs:587-591`)。rag-deploy.toml.example:49-52 は前者を「旧来どおり」の経路として案内する。
-  - `api/config.rs:160-163` は「表の読み手は全部 `resolve_app_config` を通る」と書く。しかし生の DB の値を読む所が 3 つある (`status_payload.rs:446-448`、`photo_embedding.rs:29-40`、`photo_index_worker.rs:1919`)。
-  - 互換のための処理がほかにもある: `fe/utils/chatHistoryStorage.ts` (チャットを開くたびに呼ぶ)、`fe/components/AIChat/chatPreferences.ts:16-24`、`Dashboard.tsx:453`「Older backends only have `ollama`」、`config_store.rs` が起動と保存のたびに旧キーを 5 つ消す処理。
-- 何が起きているか: `AI_ENDPOINTS` の既定は空。そのため、新規の導入では旧い `ollama_chat_model` から行を合成することが、チャットの既定のモデルの決まり方になっている。合成した行は DB に残らない。
-- 影響: 「旧」と書いた変数を消すと、既定の構成でモデルの行が空になる。既定のモデルを変えるには旧い欄を直す必要がある。新しい人には、どちらが正の設定か見分けがつかない。上の 3 か所の迂回は、LLM の行を読むように変えた途端に、移行する前の表を読む。
-- 過去の決定: llm-model-rows-2026-09-20.md (`config.rs:483-487`「新しい形で保存された時点で何もしなくなる」)。db-redesign の「稼働系は dev だけ。移行や互換は書かない (2026-09-20)」と食い違う。
+  - `Dashboard.tsx:453-455` は「Older backends only have `ollama`」として `chat_backend || ollama` を読む。
+  - `status_payload.rs:89` は消えた設定 `OLLAMA_BASE_URL` の名前を、`status_payload.rs:184` と `service_health.rs:132` は AI の鍵が無いときに `FS_INTERNAL_API_TOKEN` の名前を出す。どちらの設定も、もう読まれない。
+  - インデックスワーカーが子タスクの外で使う OCR のクライアントは、既定の表の URL を指す (表の行ではない)。子タスクの外の経路ごと AR-44 で消える。
+- 影響: 文言が、無い設定を直すように案内する。
+- 過去の決定: 4 ファイルは [ai-liveness-polling-2026-10-16.md](../../plan/open/ai-liveness-polling-2026-10-16.md) の作業中で、それが終わってから直す。
 
 ### AR-39 env の読み方の規則が、ファイル単位の除外と別名で崩れている
 
@@ -1502,12 +1495,12 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 - 影響: 画像を送るエンドポイントやクライアントを足すたびに、2 つの形式と戻り方を実装する。
 - 過去の決定: `main.py:162-166`「The JSON shapes stay accepted forever」(W-20 は解決済み)。「いつまで」の基準が無い。
 
-### AR-109 ai-worker の設定の取り口が 4 つあり、使われない後方互換の経路が残る
+### AR-109 ai-worker の設定の取り口が複数あり、使われない経路が残る
 
 - 分類: 未使用・複数経路 / 重さ: 低 / 確度: 確認済み
-- 根拠: `apps/ai-worker/ai_worker_common.py:15-17` の `load_dotenv()` は .env を探すが、それを書く者はいない (python-dotenv はこのためだけに入っている)。`:51-55` は FS_INTERNAL_API_TOKEN に戻る経路を持つが、ai-worker.env には入らない。`:58-75` の DEFAULT_REMOTE_CONFIG の 9 キーは snake_case と env の名前が混ざり、`api/config.rs:249-283` が返すのは 5 キー。`:210-218` の backend_headers の user_id・admin・X-Role は、引数なしでしか呼ばれない (X-Role はバックエンドが剥がす、`api/mod.rs:1610`)。
+- 根拠: `apps/ai-worker/ai_worker_common.py:15-17` の `load_dotenv()` は .env を探すが、それを書く者はいない (python-dotenv はこのためだけに入っている)。`:58-75` の DEFAULT_REMOTE_CONFIG の 9 キーは snake_case と env の名前が混ざり、`api/config.rs:249-283` が返すのは 5 キー。`:210-218` の backend_headers の user_id・admin・X-Role は、引数なしでしか呼ばれない (X-Role はバックエンドが剥がす、`api/mod.rs:1610`)。
 - 影響: どの値がどこから来たかを追いにくい。
-- 過去の決定: `:47-50`「Falling back keeps nodes that have not been re-provisioned working」。
+- 過去の決定: なし。
 
 ### AR-110 yomitoku の内部の 3 か所にモンキーパッチを当てている
 

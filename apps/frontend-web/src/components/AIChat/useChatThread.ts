@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, apiFetch, isAbortLike } from '../../lib/api';
 import useEventCallback from '../../hooks/useEventCallback';
-import { discardLegacyChatHistory } from '../../utils/chatHistoryStorage';
 import { randomUUID } from '../../utils/randomId';
 import type { ChatAttachment, ChatAttachmentPayload, ContextUsage, Message, ToolTraceItem } from './chatTypes';
 import { attachmentPayloads, requestTextWithAttachments, sentAttachments } from './chatAttachments';
@@ -122,11 +121,6 @@ export const useChatThread = ({ sessions, agent, jobs, conversionRows, selectedF
     useEffect(() => {
         messagesRef.current = messages;
     }, [messages]);
-
-    // The conversation this browser used to keep for itself.
-    useEffect(() => {
-        discardLegacyChatHistory();
-    }, []);
 
     // Only the reading stops: the turn answers on the server, and opening
     // the chat again joins it (chat-turn-stop-2026-09-30.md).

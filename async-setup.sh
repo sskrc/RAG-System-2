@@ -338,7 +338,7 @@ AI_EMBEDDING_NATIVE_UBATCH|cbi|8192|埋め込みのマイクロバッチサイ�
 AI_EMBEDDING_NATIVE_GPU_LAYERS|cbi|999|GPU に載せるレイヤ数 (999=全部)
 AI_OCR_DEVICE|cba|auto|OCR (YomiToku) のデバイス (auto / cpu / cuda:<番号>)。auto は空きメモリの多い GPU、CUDA が無ければ CPU
 AI_EMBEDDING_MODEL|cb|BAAI/bge-m3|埋め込みモデル名
-AI_ENDPOINTS|cb||AIサービスのエンドポイント表 (JSON配列: service/url/group。LLM 行 (ollama/openai) は 1 行 1 モデルで model/label/caption/chat_default/id、openai 行は任意で api_key/temperature。service は ollama/openai/whisper/yomitoku/face/clip。空=OLLAMA_BASE_URL 等から同居構成を生成)
+AI_ENDPOINTS|cb||AIサービスのエンドポイント表 (JSON配列: service/url/group。LLM 行 (ollama/openai) は 1 行 1 モデルで model/label/caption/chat_default/id、openai 行は任意で api_key/temperature。service は ollama/openai/whisper/yomitoku/face/clip。空=全部のサービスがこのホストの既定のポートにある表)
 AI_VECTOR_SIZE|cbi|1024|埋め込みベクトルの次元数
 AI_YTDLP_ALLOW_PRIVATE_URLS|cb|false|yt-dlp でプライベートURLを許可するか。true なら URL の検査と、yt-dlp の通信を公開の web (80/443) だけに絞る中継の両方を外す
 AI_CHAT_TRACE_ENABLED|cb|false|AIチャットのトレースログを有効にするか (既定 off: 全イベントを書き出すため)
@@ -414,13 +414,8 @@ OLLAMA_VERSION|c||Ollama の版 (空=async-setup.sh に sha256 ごと固定し�
 OLLAMA_HOST|c|127.0.0.1:11434|Ollama サーバのバインド (host:port)
 OLLAMA_MODELS|c|$RAG_CONTAINER_DATA_DIR/cache/ollama/models|Ollama モデルの保存先
 OLLAMA_NO_CLOUD|c|1|Ollama のクラウド機能を無効化
-OLLAMA_BASE_URL|cbi|http://127.0.0.1:11434|バックエンドから見た Ollama のURL
 OPENAI_API_KEY|cbi||OpenAI 互換 API の鍵 (エンドポイント行の api_key が空の openai 行すべてに使う。ローカル llama-server だけなら不要)
 INTERNAL_BACKEND_API_URL|cbai|http://127.0.0.1:${FS_API_PORT}/api/v1/internal|インデックスワーカーと AI ワーカーから見たバックエンド内部API
-YOMITOKU_SERVICE_URL|cbi|http://127.0.0.1:8601|OCRサービスのURL (リモートノード可)
-FACE_SERVICE_URL|cbi|http://127.0.0.1:8602|顔認識サービスのURL (リモートノード可)
-CLIP_SERVICE_URL|cbi|http://127.0.0.1:8603|CLIPサービスのURL (リモートノード可)
-WHISPER_SERVICE_URL|cbi|http://127.0.0.1:8604|文字起こしサービスのURL (リモートノード可)
 SSSD_DOMAIN|c|authentik|sssd のドメイン名
 SSSD_LDAP_URI|cb|ldap://127.0.0.1:389|SSSD と backend (WebDAV の認証) が接続する LDAP URI。ループバック以外は ldaps:// (平文の ldap:// はセットアップが止める)
 SSSD_WAIT_TIMEOUT_SECONDS|c|900|sssd 起動待ちのタイムアウト秒

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { readChatPreference, writeChatPreference } from '../chatPreferences';
 
 // security-review-2026-10-07.md SC-70: the chat's model and permission mode
-// are kept per user, and the shared keys of before are not inherited.
+// are kept per user, so one person's choice never reaches the next.
 
 describe('chat preferences', () => {
     beforeEach(() => window.localStorage.clear());
@@ -18,13 +18,11 @@ describe('chat preferences', () => {
         expect(readChatPreference('modelId', 1000)).toBeNull();
     });
 
-    it('drop the shared keys of before instead of handing them on', () => {
+    it('read no key that is not the user\'s own', () => {
         window.localStorage.setItem('aiChat.permissionMode', 'full');
         window.localStorage.setItem('aiChat.modelId', 'remote-row');
         expect(readChatPreference('permissionMode', 2000)).toBeNull();
         expect(readChatPreference('modelId', 2000)).toBeNull();
-        expect(window.localStorage.getItem('aiChat.permissionMode')).toBeNull();
-        expect(window.localStorage.getItem('aiChat.modelId')).toBeNull();
     });
 
     it('keep nothing before the user is known', () => {

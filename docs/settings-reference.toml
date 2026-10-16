@@ -519,7 +519,7 @@
 ## 埋め込みモデル名
 #AI_EMBEDDING_MODEL = "BAAI/bge-m3"
 
-## AIサービスのエンドポイント表 (JSON配列: service/url/group。LLM 行 (ollama/openai) は 1 行 1 モデルで model/label/caption/chat_default/id、openai 行は任意で api_key/temperature。service は ollama/openai/whisper/yomitoku/face/clip。空=OLLAMA_BASE_URL 等から同居構成を生成)
+## AIサービスのエンドポイント表 (JSON配列: service/url/group。LLM 行 (ollama/openai) は 1 行 1 モデルで model/label/caption/chat_default/id、openai 行は任意で api_key/temperature。service は ollama/openai/whisper/yomitoku/face/clip。空=全部のサービスがこのホストの既定のポートにある表)
 #AI_ENDPOINTS = ""
 
 ## 埋め込みベクトルの次元数
@@ -747,26 +747,11 @@
 ## Ollama のクラウド機能を無効化
 #OLLAMA_NO_CLOUD = "1"
 
-## バックエンドから見た Ollama のURL
-#OLLAMA_BASE_URL = "http://127.0.0.1:11434"
-
 ## OpenAI 互換 API の鍵 (エンドポイント行の api_key が空の openai 行すべてに使う。ローカル llama-server だけなら不要)
 #OPENAI_API_KEY = ""
 
 ## インデックスワーカーと AI ワーカーから見たバックエンド内部API
 #INTERNAL_BACKEND_API_URL = "http://127.0.0.1:${FS_API_PORT}/api/v1/internal"
-
-## OCRサービスのURL (リモートノード可)
-#YOMITOKU_SERVICE_URL = "http://127.0.0.1:8601"
-
-## 顔認識サービスのURL (リモートノード可)
-#FACE_SERVICE_URL = "http://127.0.0.1:8602"
-
-## CLIPサービスのURL (リモートノード可)
-#CLIP_SERVICE_URL = "http://127.0.0.1:8603"
-
-## 文字起こしサービスのURL (リモートノード可)
-#WHISPER_SERVICE_URL = "http://127.0.0.1:8604"
 
 ## sssd のドメイン名
 #SSSD_DOMAIN = "authentik"
