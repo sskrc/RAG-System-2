@@ -1120,11 +1120,11 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 - 根拠:
   - 本人用の `POST /photos/assets` (`api/photos/assets.rs:126-231` の `search_assets`): 8 列の SQL の LIKE、`face=` タグの解析、名前から解決した人物を AND で足す。
   - 本人用の `POST /photos/search` (`search_unified.rs:360-429`): 解決した人物はチップとして返すだけで、条件には入れない (`:370-374`)。
-  - 公開の共有の `POST /assets` と `POST /search` は同じハンドラ (`shares.rs:1773-1782` → `:3003-3062`)。融合の検索だが、解決した人物を `payload.person_ids` に押し込んで AND にする (`:3012-3022`)。
+  - 公開の共有の `POST /assets` と `POST /search` は同じハンドラ。融合の検索で、2026-10-16 から人名はチップだけにした (本人の検索と同じ)。
   - 公開の共有の `GET /assets` (`shares.rs:2773-2837`) は呼び手が無い。
   - `POST /media-metadata/search` (`api/mod.rs:539`、`media_meta.rs:607`) は外部からの呼び手が無く、テストだけ。同じ検索の本体 `MediaMetadataStore::search` は、チャットの `media_search` が直接呼ぶ (`tools.rs:1520-1560`)。
-- 何が起きているか: フロントの同じ部品が `${apiBasePath}/assets` に送る (人物のビュー `PhotoExplorer.tsx:367`、場所 `PlacesView.tsx:368`)。本人用なら古い SQL の経路、公開の共有なら融合の検索の経路で答える。今のフロントは `/assets` に query を送らないので、`search_assets` の LIKE と人物の解決の分岐は実質使われていない。
-- 影響: 「名前で検索」の挙動を変えると、本人用と共有用で別々に直す必要がある。今すでに、同じ語で本人と共有の相手とで結果が変わる。
+- 何が起きているか: 人物のビューと場所のビューは 2026-10-16 から `${apiBasePath}/search` に送る (本人も共有も融合の検索の経路)。本人用の `POST /assets` (`search_assets` の LIKE と人物の AND) は呼び手が無くなった。
+- 影響: 「名前で検索」の挙動を変えると、本人用と共有用で別々に直す必要がある (入口が 2 つあるので)。
 - 過去の決定: image-search-unified-2026-09-20.md の段 4-A の 7 は「自動の AND はしない」と決めたが、公開の共有はこれに反する。同じ文書の 1 は「クエリが空なら既存の `search_assets` に委譲する」としたが、実装は `paged_sql_search` という写しを作った。
 
 ### AR-68 写真の絞り込みを 1 つ足すのに、10 か所以上を直す必要がある

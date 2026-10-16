@@ -3538,15 +3538,22 @@ pub async fn search_public_photo_assets(
 
     let mut payload = payload;
     payload.dir_prefixes = root.dir_prefixes_for_visitor(std::mem::take(&mut payload.dir_prefixes));
-    for person in &resolved_people {
-        payload.person_ids.push(person.id);
-        payload.cluster_keys.extend(person.cluster_keys.clone());
-    }
-    payload.person_ids.sort_unstable();
-    payload.person_ids.dedup();
-    payload.cluster_keys.sort();
-    payload.cluster_keys.dedup();
-    let cluster_keys = payload.cluster_keys.clone();
+    // Names typed into the box are offered as chips, as in the owner's
+    // search; they are not ANDed onto the query. The share used to push them
+    // into the filter, so the same words found different photos in a shared
+    // gallery than in the owner's (AR-67). The people are the share's own
+    // (`share_person_summaries`), not every person of the creator's library.
+    let cluster_keys = {
+        let mut keys: Vec<String> = payload
+            .cluster_keys
+            .iter()
+            .cloned()
+            .chain(resolved_people.iter().flat_map(|person| person.cluster_keys.clone()))
+            .collect();
+        keys.sort();
+        keys.dedup();
+        keys
+    };
 
     // A shared gallery searches the same three ways the owner's does. It used
     // to be the SQL `LIKE` only, which is why the AI toggle was hidden on a
@@ -6486,6 +6493,72 @@ mod share_search_scope_tests {
         assert_eq!(page["next_offset"], 1, "{page}");
         let page = search(serde_json::json!({"dir_prefixes": ["/private-41.jpg"], "limit": 5})).await;
         assert_eq!((page["assets"].as_array().map(Vec::len), page["next_offset"].as_i64()), (Some(0), Some(0)), "{page}");
+    }
+
+    /// AR-67: a name in the query is a chip in a shared gallery as it is in
+    /// the owner's — not a filter ANDed on. Both find the same photos for the
+    /// same words, and both name the person.
+    #[tokio::test]
+    async fn a_name_in_a_shared_search_finds_what_the_owners_search_finds() {
+        let state = test_state();
+        seed_photo_asset(&state, 31, "佐藤と海.jpg", "image", None);
+        seed_photo_asset(&state, 32, "佐藤の家.jpg", "image", None);
+        let face = state.photo_store.seed_face_for_tests(31, "face_sato");
+        let sato = state
+            .photo_store
+            .create_person("佐藤".to_string(), Vec::new(), vec![face])
+            .unwrap();
+        state
+            .metadata
+            .create_share(Share {
+                token: "tok".into(),
+                inode_id: Some(ROOT_INODE),
+                password_hash: None,
+                expires_at: None,
+                created_at: 0,
+                created_by: 1000,
+                allow_write: false,
+                allow_photo_mode: true,
+                photo_album_id: None,
+            })
+            .unwrap();
+        let body = serde_json::json!({"query": "佐藤", "limit": 10});
+        let ids = |page: &serde_json::Value| {
+            let mut ids: Vec<i64> = page["assets"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|asset| asset["id"].as_i64().unwrap())
+                .collect();
+            ids.sort_unstable();
+            ids
+        };
+        let shared = search_public_photo_assets(
+            State(state.clone()),
+            Path("tok".to_string()),
+            axum::http::HeaderMap::new(),
+            Json(serde_json::from_value(body.clone()).unwrap()),
+        )
+        .await
+        .unwrap()
+        .into_response();
+        let shared: serde_json::Value =
+            serde_json::from_slice(&axum::body::to_bytes(shared.into_body(), usize::MAX).await.unwrap()).unwrap();
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert("X-User-ID", "1000".parse().unwrap());
+        let owner = crate::api::photos::search_unified::search_photos(
+            headers,
+            State(state.clone()),
+            Query(Default::default()),
+            Json(serde_json::from_value(body).unwrap()),
+        )
+        .await
+        .into_response();
+        let owner: serde_json::Value =
+            serde_json::from_slice(&axum::body::to_bytes(owner.into_body(), usize::MAX).await.unwrap()).unwrap();
+        assert_eq!(ids(&shared), ids(&owner), "shared {shared} owner {owner}");
+        assert_eq!(ids(&shared), vec![31, 32], "{shared}");
+        assert_eq!(shared["resolved_people"][0]["id"], sato.id);
     }
 
     /// AR-24: a shared gallery has the places of the photos it shows — and

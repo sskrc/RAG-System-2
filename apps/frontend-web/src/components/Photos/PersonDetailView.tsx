@@ -84,7 +84,7 @@ const PersonDetailView: React.FC<PersonDetailViewProps> = ({
     key: `${subject.kind}:${subject.id}`,
     pageSize: PHOTO_PAGE_SIZE,
     fetchPage: async (offset, signal) => {
-      const { data } = await apiClient.post(`${apiBasePath}/assets`, {
+      const { data } = await apiClient.post(`${apiBasePath}/search`, {
         limit: PHOTO_PAGE_SIZE,
         offset,
         ...(subject.kind === 'person' ? { person_ids: [subject.id] } : { cluster_ids: [subject.id] }),

@@ -366,7 +366,7 @@ const PlacesView: React.FC<{
     setPlaceLoading(true);
     setError(null);
     apiClient
-      .post<PlaceAssetsResponse>(`${apiBasePath}/assets`, {
+      .post<PlaceAssetsResponse>(`${apiBasePath}/search`, {
         ...JSON.parse(selectionFilterKey),
         limit: PLACE_PAGE_SIZE,
       })
@@ -393,7 +393,7 @@ const PlacesView: React.FC<{
     setPlaceLoadingMore(true);
     const requestId = placeRequestSeqRef.current;
     try {
-      const { data: response } = await apiClient.post<PlaceAssetsResponse>(`${apiBasePath}/assets`, {
+      const { data: response } = await apiClient.post<PlaceAssetsResponse>(`${apiBasePath}/search`, {
         ...selectionRequestFilter(selection),
         limit: PLACE_PAGE_SIZE,
         offset: placeNextOffsetRef.current,
