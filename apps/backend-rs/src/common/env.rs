@@ -15,8 +15,12 @@
 //! cache is not an approximation — except in tests, which do set variables;
 //! those call [`reset_cache`] through their own `with_env`-style helpers.
 //!
-//! Startup code (`main`, `bootstrap`, `*_from_env`) may still call
+//! Startup code (`main`, `bootstrap`, the launcher binaries) may still call
 //! `std::env::var` directly: it runs once, before anything is cached.
+//!
+//! A helper is imported under its own name. A module that renamed one
+//! (`env_opt_in as env_bool`, `env_positive_usize as env_usize`) changed
+//! what the same-looking call meant from one module to the next (AR-39).
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -116,6 +120,34 @@ pub fn env_path(name: &str) -> Option<PathBuf> {
     env_optional_string(name).map(PathBuf::from)
 }
 
+/// Say once that `name` holds `value`, which is not the `expected` kind of
+/// value, and that the reader falls back as if it were unset. Every reader
+/// here does this rather than read a typo silently as its default (PA-15);
+/// once per value, since some are read on every request.
+pub fn warn_unreadable(name: &str, value: &str, expected: &str) {
+    static WARNED: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> =
+        std::sync::OnceLock::new();
+    let first = WARNED
+        .get_or_init(Default::default)
+        .lock()
+        .map(|mut warned| warned.insert(format!("{name}={value}")))
+        .unwrap_or(true);
+    if first {
+        tracing::warn!(name, value, expected, "an environment variable does not hold what it should; read as unset");
+    }
+}
+
+/// `name`'s value through `parse`, or `None` when unset or blank. A value
+/// `parse` refuses is warned about ([`warn_unreadable`]) and read as unset.
+fn env_parsed<T>(name: &str, expected: &str, parse: impl FnOnce(&str) -> Option<T>) -> Option<T> {
+    let value = env_optional_string(name)?;
+    let parsed = parse(&value);
+    if parsed.is_none() {
+        warn_unreadable(name, &value, expected);
+    }
+    parsed
+}
+
 /// A boolean as the settings write it: `true` / `false`, `1` / `0`,
 /// `yes` / `no`, `on` / `off`, trimmed, any case. `None` for anything else,
 /// so the caller decides what a typo means instead of it silently reading as
@@ -137,60 +169,48 @@ pub fn parse_bool(value: &str) -> Option<bool> {
 /// typo or a blank) once guarded the yt-dlp private-network check and the
 /// chat trace log (AR-39).
 pub fn env_opt_in(name: &str) -> bool {
-    env_raw(name)
-        .and_then(|value| parse_bool(&value))
-        .unwrap_or(false)
+    env_parsed(name, "true or false", parse_bool).unwrap_or(false)
 }
 
 /// Opt **out**: a switch that is on unless turned off. False only for `0` /
 /// `false` / `no` / `off`; unset, blank, or anything else is on, so a typo
 /// does not silently disable the feature.
 pub fn env_opt_out(name: &str) -> bool {
-    env_raw(name)
-        .and_then(|value| parse_bool(&value))
-        .unwrap_or(true)
+    env_parsed(name, "true or false", parse_bool).unwrap_or(true)
 }
 
 pub fn env_u64(name: &str, default: u64) -> u64 {
-    env_optional_string(name)
-        .and_then(|value| value.parse::<u64>().ok())
-        .unwrap_or(default)
+    env_optional_u64(name).unwrap_or(default)
 }
 
 pub fn env_usize(name: &str, default: usize) -> usize {
-    env_optional_string(name)
-        .and_then(|value| value.parse::<usize>().ok())
-        .unwrap_or(default)
+    env_optional_usize(name).unwrap_or(default)
 }
 
-/// Like [`usize`] but rejects `0`, for counts where zero would mean "never
-/// do the thing" and the caller has no such mode.
+/// Like [`env_usize`] but rejects `0`, for counts where zero would mean
+/// "never do the thing" and the caller has no such mode.
 pub fn env_positive_usize(name: &str, default: usize) -> usize {
-    env_optional_string(name)
-        .and_then(|value| value.parse::<usize>().ok())
-        .filter(|value| *value > 0)
+    env_parsed(name, "a whole number above 0", |value| value.parse::<usize>().ok().filter(|value| *value > 0))
         .unwrap_or(default)
 }
 
 /// Like [`env_u64`] but rejects `0`, for durations and limits where zero
 /// would mean "immediately" or "never" and the caller has no such mode.
 pub fn env_positive_u64(name: &str, default: u64) -> u64 {
-    env_optional_string(name)
-        .and_then(|value| value.parse::<u64>().ok())
-        .filter(|value| *value > 0)
+    env_parsed(name, "a whole number above 0", |value| value.parse::<u64>().ok().filter(|value| *value > 0))
         .unwrap_or(default)
 }
 
 pub fn env_optional_f64(name: &str) -> Option<f64> {
-    env_optional_string(name).and_then(|value| value.parse::<f64>().ok())
+    env_parsed(name, "a number", |value| value.parse::<f64>().ok())
 }
 
 pub fn env_optional_usize(name: &str) -> Option<usize> {
-    env_optional_string(name).and_then(|value| value.parse::<usize>().ok())
+    env_parsed(name, "a whole number", |value| value.parse::<usize>().ok())
 }
 
 pub fn env_optional_u64(name: &str) -> Option<u64> {
-    env_optional_string(name).and_then(|value| value.parse::<u64>().ok())
+    env_parsed(name, "a whole number", |value| value.parse::<u64>().ok())
 }
 
 #[cfg(test)]
@@ -255,14 +275,9 @@ mod tests {
     #[test]
     fn nothing_outside_startup_calls_std_env_var() {
         // Startup-only: `main`, the bootstrap phase, the separate launcher
-        // binaries, `Config::load_from_env`, and this module itself.
-        const STARTUP: &[&str] = &[
-            "src/main.rs",
-            "src/bootstrap/",
-            "src/bin/",
-            "src/common/config.rs",
-            "src/common/env.rs",
-        ];
+        // binaries, and this module itself. `Config::load_from_env` runs on
+        // every resolve of the settings, so `common/config.rs` is not one.
+        const STARTUP: &[&str] = &["src/main.rs", "src/bootstrap/", "src/bin/", "src/common/env.rs"];
         // Built at runtime so this test's own source does not match.
         let needles = [format!("std::env::{}(", "var"), format!("std::env::{}(", "var_os")];
         let mut hits = Vec::new();
@@ -286,6 +301,22 @@ mod tests {
             hits.is_empty(),
             "use crate::common::env instead of std::env::var in: {hits:?}"
         );
+    }
+
+    /// AR-39: the helpers are imported under their own names, so the same
+    /// call means the same reading in every module.
+    #[test]
+    fn no_module_renames_an_env_helper() {
+        let renamed = regex::Regex::new(r"\buse\s[^;]*common::env::[^;]*\bas\s+[a-z_]+\s*[,};]").unwrap();
+        let mut hits = Vec::new();
+        for (rel, path) in crate::common::source_scan::rust_sources() {
+            let text = std::fs::read_to_string(&path).unwrap();
+            let joined = text.split_whitespace().collect::<Vec<_>>().join(" ");
+            if renamed.is_match(&joined) {
+                hits.push(rel);
+            }
+        }
+        assert!(hits.is_empty(), "import the env helpers under their own names in: {hits:?}");
     }
 
     #[test]

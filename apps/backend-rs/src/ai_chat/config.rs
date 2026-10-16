@@ -114,9 +114,9 @@ pub fn chat_empty_session_ttl_secs() -> i64 {
 }
 
 pub(super) fn ollama_chat_num_ctx_bounds() -> (usize, usize) {
-    let min = env_usize("AI_OLLAMA_NUM_CTX_MIN").unwrap_or(8192);
-    let max = env_usize("AI_OLLAMA_NUM_CTX_MAX").unwrap_or(32768).max(min);
+    let min = env_optional_usize("AI_OLLAMA_NUM_CTX_MIN").unwrap_or(8192);
+    let max = env_optional_usize("AI_OLLAMA_NUM_CTX_MAX").unwrap_or(32768).max(min);
     (min, max)
 }
 
-use crate::common::env::env_optional_usize as env_usize;
+use crate::common::env::env_optional_usize;

@@ -682,33 +682,33 @@ impl Config {
             })?),
             _ => None,
         };
-        let allow_sharing = env_bool("FS_ALLOW_SHARING");
-        let allow_publishing = env_bool("FS_ALLOW_PUBLISHING");
-        let photo_explorer_enabled = env_bool("FS_PHOTO_EXPLORER_ENABLED");
-        let photo_face_detection_enabled = env_bool("PHOTO_FACE_DETECTION_ENABLED");
+        let allow_sharing = setting_bool("FS_ALLOW_SHARING");
+        let allow_publishing = setting_bool("FS_ALLOW_PUBLISHING");
+        let photo_explorer_enabled = setting_bool("FS_PHOTO_EXPLORER_ENABLED");
+        let photo_face_detection_enabled = setting_bool("PHOTO_FACE_DETECTION_ENABLED");
         let photo_derivative_generation_enabled =
-            env_bool("PHOTO_DERIVATIVE_GENERATION_ENABLED");
-        let photo_heic_high_quality_enabled = env_bool("PHOTO_HEIC_HIGH_QUALITY_ENABLED");
+            setting_bool("PHOTO_DERIVATIVE_GENERATION_ENABLED");
+        let photo_heic_high_quality_enabled = setting_bool("PHOTO_HEIC_HIGH_QUALITY_ENABLED");
         let photo_similarity_detection_enabled =
-            env_bool("PHOTO_SIMILARITY_DETECTION_ENABLED");
-        let photo_semantic_search_enabled = env_bool("PHOTO_SEMANTIC_SEARCH_ENABLED");
-        let photo_video_analysis_enabled = env_bool("PHOTO_VIDEO_ANALYSIS_ENABLED");
-        let media_conversion_enabled = env_bool("FS_MEDIA_CONVERSION_ENABLED");
-        let image_upscale_enabled = env_bool("FS_IMAGE_UPSCALE_ENABLED");
-        let ai_chat_full_access_enabled = env_bool("FS_AI_CHAT_FULL_ACCESS_ENABLED");
-        let code_sandbox_enabled = env_bool("FS_CODE_SANDBOX_ENABLED");
-        let ai_chat_ytdlp_enabled = env_bool("FS_AI_CHAT_YTDLP_ENABLED");
-        let ai_processing_enabled = env_bool("FS_AI_PROCESSING_ENABLED");
-        let image_ai_processing_enabled = env_bool("FS_IMAGE_AI_PROCESSING_ENABLED");
-        let yomitoku_ocr_enabled = env_bool("FS_YOMITOKU_OCR_ENABLED");
-        let whisper_transcription_enabled = env_bool("FS_WHISPER_TRANSCRIPTION_ENABLED");
+            setting_bool("PHOTO_SIMILARITY_DETECTION_ENABLED");
+        let photo_semantic_search_enabled = setting_bool("PHOTO_SEMANTIC_SEARCH_ENABLED");
+        let photo_video_analysis_enabled = setting_bool("PHOTO_VIDEO_ANALYSIS_ENABLED");
+        let media_conversion_enabled = setting_bool("FS_MEDIA_CONVERSION_ENABLED");
+        let image_upscale_enabled = setting_bool("FS_IMAGE_UPSCALE_ENABLED");
+        let ai_chat_full_access_enabled = setting_bool("FS_AI_CHAT_FULL_ACCESS_ENABLED");
+        let code_sandbox_enabled = setting_bool("FS_CODE_SANDBOX_ENABLED");
+        let ai_chat_ytdlp_enabled = setting_bool("FS_AI_CHAT_YTDLP_ENABLED");
+        let ai_processing_enabled = setting_bool("FS_AI_PROCESSING_ENABLED");
+        let image_ai_processing_enabled = setting_bool("FS_IMAGE_AI_PROCESSING_ENABLED");
+        let yomitoku_ocr_enabled = setting_bool("FS_YOMITOKU_OCR_ENABLED");
+        let whisper_transcription_enabled = setting_bool("FS_WHISPER_TRANSCRIPTION_ENABLED");
         let audit_level = config_env("FS_AUDIT_LEVEL")
             .ok()
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
         let ai_embedding_model = config_env("AI_EMBEDDING_MODEL").ok();
         let ai_ocr_device = config_env("AI_OCR_DEVICE").ok();
-        let ai_index_require_idle = env_bool("AI_INDEX_REQUIRE_IDLE");
+        let ai_index_require_idle = setting_bool("AI_INDEX_REQUIRE_IDLE");
         let ai_index_idle_grace_seconds = config_env("AI_INDEX_IDLE_GRACE_SECONDS")
             .ok()
             .and_then(|s| s.parse().ok());
@@ -845,7 +845,8 @@ fn with_env_view<T>(view: EnvView, read: impl FnOnce() -> T) -> T {
     value
 }
 
-/// `std::env::var`, through the view [`with_env_view`] set, if any.
+/// The environment's value of `name` (read once, [`crate::common::env`]),
+/// through the view [`with_env_view`] set, if any.
 fn config_env(name: &str) -> Result<String, std::env::VarError> {
     use std::env::VarError::NotPresent;
     ENV_VIEW.with(|view| match &*view.borrow() {
@@ -853,23 +854,24 @@ fn config_env(name: &str) -> Result<String, std::env::VarError> {
         Some(EnvView::Defaults(defaulted)) if !defaulted.contains(name) => Err(NotPresent),
         #[cfg(test)]
         Some(EnvView::Values(values)) => values.get(name).cloned().ok_or(NotPresent),
-        _ => std::env::var(name),
+        _ => crate::common::env::env_raw(name).ok_or(NotPresent),
     })
 }
 
 /// A boolean setting from the environment, read strictly: `true` / `false`
 /// and the `1` / `0`, `yes` / `no`, `on` / `off` pairs, any case. Anything
-/// else is ignored with a warning, as if unset — Rust's `bool::from_str` took
-/// only lowercase `true` / `false`, and turned every other spelling into
-/// "unset" without a word (PA-15).
-fn env_bool(name: &str) -> Option<bool> {
+/// else is ignored as if unset, with a warning the first time — Rust's
+/// `bool::from_str` took only lowercase `true` / `false`, and turned every
+/// other spelling into "unset" without a word (PA-15). The settings are
+/// read on every request that resolves them; the warning came with each.
+fn setting_bool(name: &str) -> Option<bool> {
     let value = config_env(name).ok()?;
     if value.trim().is_empty() {
         return None;
     }
     let parsed = crate::common::env::parse_bool(&value);
     if parsed.is_none() {
-        tracing::warn!(name, value, "not a boolean; the setting is ignored (use true or false)");
+        crate::common::env::warn_unreadable(name, &value, "true or false");
     }
     parsed
 }

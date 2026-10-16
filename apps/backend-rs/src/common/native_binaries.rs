@@ -77,7 +77,7 @@ impl NativeBinarySelection {
     }
 }
 
-use crate::common::env::{env_optional_string as env_string, env_path};
+use crate::common::env::{env_optional_string, env_path};
 
 fn workspace_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -101,14 +101,6 @@ pub fn whisper_model_path() -> PathBuf {
 
 pub fn llama_model_path() -> PathBuf {
     native_source_root().join("llama.cpp/models/bge-m3-q8_0.gguf")
-}
-
-pub fn whisper_local_binary_path() -> PathBuf {
-    native_source_root().join("whisper.cpp/build/bin/whisper-cli")
-}
-
-pub fn whisper_legacy_binary_path() -> PathBuf {
-    native_source_root().join("whisper.cpp-runtime/build/bin/whisper-cli")
 }
 
 fn is_executable_file(path: &Path) -> bool {
@@ -438,9 +430,9 @@ impl NativeBinaryKind {
             NativeBinaryKind::LlamaServer => LLAMA_BACKEND_ENV,
             NativeBinaryKind::LlamaEmbedding => LLAMA_BACKEND_ENV,
         };
-        env_string(primary)
+        env_optional_string(primary)
             .and_then(|value| normalize_backend(&value))
-            .or_else(|| env_string(RAG_BACKEND_ENV).and_then(|value| normalize_backend(&value)))
+            .or_else(|| env_optional_string(RAG_BACKEND_ENV).and_then(|value| normalize_backend(&value)))
     }
 
     fn candidate_dirs(self, explicit_backend: Option<&str>, force_cpu: bool) -> Vec<&'static str> {
@@ -666,7 +658,7 @@ pub struct ProbeResult {
 }
 
 fn probe_enabled() -> bool {
-    match env_string("RAG_NATIVE_PROBE") {
+    match env_optional_string("RAG_NATIVE_PROBE") {
         Some(value) => !matches!(
             value.to_ascii_lowercase().as_str(),
             "0" | "false" | "off" | "no"
@@ -1003,7 +995,10 @@ fn resolve_component_binary(
         .next()
 }
 
-fn whisper_force_cpu() -> bool {
+/// `WHISPER_CPP_NO_GPU`: run whisper.cpp on the CPU even where a GPU bundle
+/// works. The one reader ([`crate::common::whisper_cpp::WhisperCppParams`]
+/// takes it from here).
+pub fn whisper_force_cpu() -> bool {
     crate::common::env::env_opt_in("WHISPER_CPP_NO_GPU")
 }
 
@@ -1032,7 +1027,7 @@ pub fn resolve_llama_embedding_candidates() -> Vec<NativeBinarySelection> {
 }
 
 pub fn llama_embedding_server_url() -> Option<String> {
-    env_string(LLAMA_EMBEDDING_SERVER_URL_ENV)
+    env_optional_string(LLAMA_EMBEDDING_SERVER_URL_ENV)
 }
 
 pub fn llama_runtime_library_path(selection: &NativeBinarySelection) -> Option<String> {

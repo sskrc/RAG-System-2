@@ -1188,7 +1188,7 @@ pub(super) struct OriginalFileContent {
 }
 
 pub(super) fn direct_image_input_enabled() -> bool {
-    env_flag_enabled("AI_CHAT_DIRECT_IMAGE_INPUT")
+    env_opt_out("AI_CHAT_DIRECT_IMAGE_INPUT")
 }
 
 pub(super) fn direct_image_max_bytes() -> usize {

@@ -93,20 +93,7 @@ pub(super) async fn persist_whisper_run_log(
     tracing::info!(path = %log_path.display(), "whisper.cpp run log written");
 }
 
-#[derive(Debug, Clone)]
-pub(super) struct WhisperCandidate {
-    pub(super) bin: String,
-    pub(super) selection: Option<native_binaries::NativeBinarySelection>,
-}
-
-impl WhisperCandidate {
-    pub(super) fn display_label(&self) -> String {
-        self.selection
-            .as_ref()
-            .map(|selection| selection.display_label())
-            .unwrap_or_else(|| self.bin.clone())
-    }
-}
+pub(super) use crate::common::whisper_cpp::WhisperCandidate;
 
 #[derive(Debug, Clone)]
 pub(crate) struct WhisperRuntime {
@@ -282,63 +269,16 @@ impl WhisperRuntime {
     /// `work_kind` is the scratch directory of the calling process — the
     /// one it empties at start.
     pub(crate) fn from_env(work_kind: &'static str) -> Self {
-        let model = prefer_existing_path(
-            env_optional_string("WHISPER_CPP_MODEL")
-                .or_else(|| env_optional_string("AI_TRANSCRIPTION_MODEL_PATH")),
-            native_binaries::whisper_model_path(),
-        );
-
-        // Fallback chain: probe-verified prebuilt bundles first
-        // (CUDA/HIP -> Vulkan -> CPU), then explicitly configured or locally
-        // built binaries.
-        let mut candidates: Vec<WhisperCandidate> = native_binaries::resolve_whisper_candidates()
-            .into_iter()
-            .map(|selection| WhisperCandidate {
-                bin: selection.executable_path.display().to_string(),
-                selection: Some(selection),
-            })
-            .collect();
-        let mut push_bin = |bin: String| {
-            if !candidates.iter().any(|candidate| candidate.bin == bin) {
-                candidates.push(WhisperCandidate {
-                    bin,
-                    selection: None,
-                });
-            }
-        };
-        if let Some(candidate) = env_optional_string("WHISPER_CPP_BIN") {
-            let path = PathBuf::from(&candidate);
-            if path.is_file() {
-                push_bin(path.display().to_string());
-            }
-        }
-        let legacy_bin = native_binaries::whisper_legacy_binary_path();
-        if legacy_bin.exists() {
-            push_bin(legacy_bin.display().to_string());
-        }
-        let local_bin = native_binaries::whisper_local_binary_path();
-        if local_bin.exists() {
-            push_bin(local_bin.display().to_string());
-        }
-        if candidates.is_empty() {
-            candidates.push(WhisperCandidate {
-                bin: DEFAULT_WHISPER_CPP_BIN.to_string(),
-                selection: None,
-            });
-        }
-
+        let params = crate::common::whisper_cpp::WhisperCppParams::from_env();
         Self {
-            enabled: model.is_some(),
-            candidates,
-            model,
-            threads: env_usize("WHISPER_CPP_THREADS", DEFAULT_WHISPER_CPP_THREADS),
-            max_len: env_usize("WHISPER_CPP_MAX_LEN", DEFAULT_WHISPER_CPP_MAX_LEN),
-            beam_size: env_usize("WHISPER_CPP_BEAM_SIZE", DEFAULT_WHISPER_CPP_BEAM_SIZE),
-            no_gpu: env_bool("WHISPER_CPP_NO_GPU"),
-            backend_state_dir: backend_runtime::state_dir_from_env(
-                "WHISPER_CPP_BACKEND_STATE_DIR",
-                Some("GGML_BACKEND_STATE_DIR"),
-            ),
+            enabled: params.model.is_some(),
+            candidates: params.candidates,
+            model: params.model,
+            threads: params.threads,
+            max_len: params.max_len,
+            beam_size: params.beam_size,
+            no_gpu: params.no_gpu,
+            backend_state_dir: params.backend_state_dir,
             work_kind,
         }
     }

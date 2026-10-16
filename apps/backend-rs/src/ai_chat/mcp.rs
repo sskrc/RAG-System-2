@@ -981,7 +981,7 @@ fn status_value(config: &HashMap<String, Value>, guard: &McpHostState, admin: bo
         })
         .collect::<Vec<_>>();
     let mut status = json!({
-        "enabled": env_flag_enabled("AI_MCP_ENABLED"),
+        "enabled": env_opt_out("AI_MCP_ENABLED"),
         "configured": !config.is_empty(),
         "servers": servers,
         "tool_count": guard.tools.len(),
@@ -1039,7 +1039,7 @@ impl McpHost {
     }
 
     fn load_config(&self) -> HashMap<String, Value> {
-        if !env_flag_enabled("AI_MCP_ENABLED") {
+        if !env_opt_out("AI_MCP_ENABLED") {
             return HashMap::new();
         }
         let mut raw = Value::Object(Map::new());

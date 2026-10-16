@@ -395,7 +395,7 @@ impl PhotoIndexAiClient {
     }
 }
 
-use crate::common::env::env_positive_usize as env_usize;
+use crate::common::env::env_positive_usize;
 
 /// Long edge for a frame shipped to the embedding service. The model resizes
 /// to its own input anyway; anything larger is bytes on the wire.
@@ -408,7 +408,7 @@ fn photo_video_keyframe_max_fps() -> f64 {
 }
 
 fn photo_video_max_frames() -> usize {
-    env_usize(PHOTO_VIDEO_MAX_FRAMES_ENV, DEFAULT_PHOTO_VIDEO_MAX_FRAMES)
+    env_positive_usize(PHOTO_VIDEO_MAX_FRAMES_ENV, DEFAULT_PHOTO_VIDEO_MAX_FRAMES)
 }
 
 /// Credential for the outbound calls to face / CLIP services. The AI-node

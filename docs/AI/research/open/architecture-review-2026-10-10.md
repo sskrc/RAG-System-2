@@ -697,28 +697,14 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 - 影響: 文言が、無い設定を直すように案内する。
 - 過去の決定: 4 ファイルは [ai-liveness-polling-2026-10-16.md](../../plan/open/ai-liveness-polling-2026-10-16.md) の作業中で、それが終わってから直す。
 
-### AR-39 env の読み方の規則が、ファイル単位の除外と別名で崩れている
+### AR-39 同じ env を、いくつものモジュールがそれぞれ読む
 
-- 分類: 破綻・複数経路 / 重さ: 中 / 確度: 確認済み
+- 分類: 複数経路 / 重さ: 低 / 確度: 確認済み
 - 根拠:
-  - `common/env.rs:18-19` と `:262-270` のテストは、`src/common/config.rs` を「起動時だけ」としてファイルごと除外している。ところが `Config::load_from_env` は `resolve_app_config` から実行時に呼ばれる (呼び出しは 18 か所)。
-    - 1 回の呼び出しで約 50 個の env を読み、`migrate_llm_rows` を 2 回走らせる。
-    - `config_env` (`config.rs:985-994`) と `default_ai_endpoints` (`:558-583`) は、キャッシュを通さず `std::env::var` を呼ぶ。
-    - bool の綴りを誤った env が 1 つあると、設定を読むたびに同じ warn が出る。
-  - env.rs が意味ごとに名前を分けたヘルパを、各モジュールが旧い名前で別名にしている。
-
-    | 別名 | 実体 | 場所 |
-    | --- | --- | --- |
-    | `env_bool` | `env_opt_in` | `rag_index_worker/config.rs:134-136`、`image_upscale_worker.rs:164` |
-    | `env_usize` | `env_positive_usize` (0 を断る) | 同上 |
-    | `env_usize` | `env_optional_usize` (Option を返す) | `ai_chat/config.rs:122` |
-    | `env_flag_enabled` | `env_opt_out` | `ai_chat/util.rs:31` |
-    | `env_string` | `env_optional_string` (env.rs の同じ名前の関数とは別物) | `native_binaries.rs:82` |
-
-    ほかに `config.rs:1001` に、厳密に読む自前の `env_bool` がある。
-  - 同じ env を別の解釈で読む所がある。`AI_EMBEDDING_NATIVE_BATCH`・`GPU_LAYERS` などは、`rag_search.rs:946-950` が 0 を受け、`rag_index_worker/qdrant.rs:97-113` が 0 を断る。`WHISPER_CPP_NO_GPU` は `whisper.rs:294` と `native_binaries.rs:1003` で読む。
-- 影響: config.rs に実行時の env 読みを新しく書いても、規則のテストは通る。コードを別のモジュールへ移すと、見た目が同じ呼び出しの意味が黙って変わる (2026-10-16 に、埋め込みの数値は `EmbeddingSettings` の 1 つで読むようにし、`GPU_LAYERS=0` の食い違いは消えた。opt-in と opt-out のヘルパは既定値の引数を持たなくなり、既定 off のスイッチを opt-out で読んでいた 3 つ (yt-dlp の private URL・チャットの記録・その本文) は opt-in にした)。
-- 過去の決定: env.rs の規則 (remaining.md 26)。`rag_index_worker/config.rs:131-133`「別名でこのモジュールの意味を明示する」は、env.rs の狙いを打ち消している。
+  - Qdrant の接続先 (`QDRANT_URL`・`QDRANT_API_KEY`・`RAG_COLLECTION_NAME`) を 4 か所が読み、末尾の `/` の扱いと既定値の持ち方が違う (`common/qdrant.rs`、`api/ai.rs`、`rag_index_worker/config.rs`、`status_payload.rs`・`service_health.rs`)。
+  - `RAG_DATA_DIR` を 8 か所、`FS_API_PORT`・`APP_PUBLIC_URL`・`FS_CORS_ALLOWED_ORIGINS`・`FS_WOPI_CALLBACK_URL`・`FS_COLLABORA_INTERNAL_URL` を 2 か所ずつが読む。
+- 影響: 読み方を 1 か所で直しても、ほかの読み手は古いまま残る。
+- 過去の決定: 2026-10-17 に、env の読み口の別名 (`env_opt_in as env_bool` など 6 つ) を消してテストで禁じ、`common/config.rs` を「起動時だけ」の除外から外して読み口を通し、読み口は値の読めない env を 1 回だけ警告するようにした。whisper.cpp の設定は `common/whisper_cpp.rs` の 1 つにした (埋め込みは 10-16 に `EmbeddingSettings`)。Qdrant は段 L11、残りは設定を 1 つの表にする段 C1・C2 で直す。
 
 ### AR-40 「入れる」スイッチと「使う」スイッチが別々で、互いを導かない
 

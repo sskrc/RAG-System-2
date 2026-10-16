@@ -1248,20 +1248,6 @@ pub(super) fn build_media_units(
     vec![build_path_only_unit(filename, path, media_kind)]
 }
 
-pub(super) fn prefer_existing_path(primary: Option<String>, fallback: PathBuf) -> Option<String> {
-    if let Some(primary) = primary {
-        if Path::new(&primary).exists() {
-            return Some(primary);
-        }
-    }
-
-    if fallback.exists() {
-        Some(fallback.display().to_string())
-    } else {
-        None
-    }
-}
-
 pub(super) fn media_kind_for_filename(filename: &str, media_metadata: Option<&Value>) -> Option<String> {
     if let Some(kind) = media_metadata
         .and_then(|value| value.get("media_type"))

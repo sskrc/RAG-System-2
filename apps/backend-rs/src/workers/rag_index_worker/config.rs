@@ -20,13 +20,6 @@ pub(super) const DEFAULT_VECTOR_SIZE: usize = 1024;
 /// Inputs per embeddings request (see `EmbeddingRuntime::embed_texts`). At
 /// ~0.15 s per 1,800-char chunk this keeps a query's wait to a few seconds.
 pub(super) const EMBEDDING_REQUEST_INPUTS: usize = 16;
-pub(super) const DEFAULT_WHISPER_CPP_BIN: &str = "whisper-cli";
-pub(super) const DEFAULT_WHISPER_CPP_THREADS: usize = 4;
-pub(super) const DEFAULT_WHISPER_CPP_MAX_LEN: usize = 0;
-/// whisper-server defaults to greedy sampling (beam_size = -1), which
-/// collapses long Japanese audio into a repeated hallucinated phrase.
-/// Match whisper-cli's default beam search instead.
-pub(super) const DEFAULT_WHISPER_CPP_BEAM_SIZE: usize = 5;
 pub(super) const INDEX_QUEUE_NAME: &str = TaskKind::RagIndex.queue();
 pub(super) const DELETE_QUEUE_NAME: &str = TaskKind::RagDelete.queue();
 /// Renames / moves land here instead of on the index queue: updating the
@@ -122,13 +115,7 @@ impl Default for RemoteFlags {
     }
 }
 
-// Env readers live in `common::env`. `env_bool` here was
-// the opt-in spelling and `env_usize` rejected 0, so the aliases keep this
-// module's meaning explicit rather than silently picking a different one.
-pub(super) use crate::common::env::{
-    env_opt_in as env_bool, env_optional_string, env_positive_usize as env_usize, env_string,
-    env_u64,
-};
+pub(super) use crate::common::env::{env_optional_string, env_positive_usize, env_string, env_u64};
 
 impl RuntimeConfig {
     pub(super) fn from_env() -> Self {
@@ -144,7 +131,7 @@ impl RuntimeConfig {
             ai_internal_api_token: crate::common::http::ai_internal_api_token_from_env(),
             ocr_api_url: crate::common::config::default_service_url("yomitoku").unwrap_or_default(),
             collection_name: env_string("RAG_COLLECTION_NAME", DEFAULT_COLLECTION_NAME),
-            vector_size: env_usize("AI_VECTOR_SIZE", DEFAULT_VECTOR_SIZE),
+            vector_size: env_positive_usize("AI_VECTOR_SIZE", DEFAULT_VECTOR_SIZE),
             qdrant_url: env_string("QDRANT_URL", DEFAULT_QDRANT_URL),
             qdrant_api_key: env_optional_string("QDRANT_API_KEY"),
             embedding,

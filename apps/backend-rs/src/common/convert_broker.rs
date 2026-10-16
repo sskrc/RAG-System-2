@@ -611,9 +611,9 @@ impl Job {
         fds.extend(stdin.iter().map(|fd| fd.as_raw_fd()));
         fds.extend(self.copies.iter().map(|file| file.as_raw_fd()));
         fds.extend(self.passed.iter().map(|file| file.as_raw_fd()));
-        frame(&request)
-            .and_then(|bytes| send_with_fds(&connection, &bytes, &fds))
-            .map_err(|error| broker_error(socket, error))?;
+        if let Err(error) = frame(&request).and_then(|bytes| send_with_fds(&connection, &bytes, &fds)) {
+            return Err(refusal_on(&connection).unwrap_or_else(|| broker_error(socket, error)));
+        }
         // The converter has them now; this process's copies would keep the
         // pipes from ending.
         drop((out_write, err_write, stdin, self.copies, self.passed));
@@ -639,6 +639,33 @@ impl Job {
             tokio::task::spawn_blocking(move || self.run_blocking(&socket, input, limit, stdout_max, Some(cancel))).await;
         drop(held);
         joined.map_err(|error| RunError::Wait(io::Error::other(error)))?
+    }
+}
+
+/// The refusal the broker sent before it hung up on a request it never
+/// took. It answers a peer it does not serve at once, before reading
+/// anything (SD-16), so a client still writing its request sees only a
+/// broken pipe; the reason is in the socket.
+fn refusal_on(connection: &UnixStream) -> Option<RunError> {
+    use std::io::Read;
+    connection.set_read_timeout(Some(Duration::from_secs(1))).ok()?;
+    let (mut replied, mut chunk) = (Vec::new(), [0u8; 4096]);
+    loop {
+        match (&*connection).read(&mut chunk) {
+            Ok(0) | Err(_) => return None,
+            Ok(read) => {
+                replied.extend_from_slice(&chunk[..read]);
+                match parse_frame(&replied) {
+                    Ok(Some(Reply::Refused { reason })) => {
+                        return Some(RunError::Spawn(io::Error::other(format!(
+                            "the converter broker refused the run: {reason}"
+                        ))))
+                    }
+                    Ok(None) => {}
+                    _ => return None,
+                }
+            }
+        }
     }
 }
 

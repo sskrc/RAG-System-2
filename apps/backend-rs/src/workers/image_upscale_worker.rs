@@ -177,7 +177,7 @@ pub struct ImageUpscaleManager {
     config: ImageUpscaleRuntimeConfig,
 }
 
-use crate::common::env::{env_opt_in as env_bool, env_positive_usize as env_usize, env_u64};
+use crate::common::env::{env_opt_in, env_positive_usize, env_u64};
 
 fn parse_tile_sizes(raw: &str) -> Vec<u32> {
     let mut sizes = Vec::new();
@@ -238,9 +238,9 @@ fn build_runtime_config() -> ImageUpscaleRuntimeConfig {
         model_dir,
         tile_sizes,
         device_policy: crate::common::env::env_string("AI_IMAGE_UPSCALE_DEVICE_POLICY", "auto"),
-        allow_cpu_fallback: env_bool("AI_IMAGE_UPSCALE_ALLOW_CPU_FALLBACK"),
+        allow_cpu_fallback: env_opt_in("AI_IMAGE_UPSCALE_ALLOW_CPU_FALLBACK"),
         job_retention_seconds: env_u64("AI_IMAGE_UPSCALE_JOB_RETENTION_SECONDS", 24 * 60 * 60),
-        max_concurrent_jobs: env_usize("AI_IMAGE_UPSCALE_MAX_WORKERS", 1),
+        max_concurrent_jobs: env_positive_usize("AI_IMAGE_UPSCALE_MAX_WORKERS", 1),
     }
 }
 

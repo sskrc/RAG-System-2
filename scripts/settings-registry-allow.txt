@@ -41,7 +41,6 @@ WHISPER_SERVICE_PORT        # async-setup.sh: rag-whisper.service が Environmen
 
 # --- 表にある設定の後方互換エイリアス (表側が常に非空で書かれるため実際には読まれない)
 AI_MCP_SERVERS_JSON         # ai_chat/mcp.rs: AI_MCP_CONFIG_JSON の別名。表が {} を必ず書くのでこちらまで来ない
-AI_TRANSCRIPTION_MODEL_PATH # rag_index_worker/whisper.rs・ai_chat/startup_benchmarks.rs: WHISPER_CPP_MODEL の別名
 SSSD_LDAP_SEARCH_BASE       # api/mod.rs: AUTHENTIK_LDAP_BASE_DN の別名 (そちらは表にあり必ず書かれる)
 
 # --- env 名を静的に決められない呼び出しがあるファイル

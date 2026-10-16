@@ -19,9 +19,6 @@ use uuid::Uuid;
 
 const DEFAULT_AI_WORKER_READY_TIMEOUT_SECONDS: u64 = 900;
 const DEFAULT_AI_WORKER_READY_POLL_SECONDS: u64 = 5;
-const DEFAULT_WHISPER_CPP_BIN: &str = "whisper-cli";
-const DEFAULT_WHISPER_CPP_THREADS: usize = 4;
-const DEFAULT_WHISPER_CPP_MAX_LEN: usize = 0;
 const TRANSCRIPTION_SAMPLE_RATE: u32 = 16_000;
 const RAG_EMBEDDING_BENCHMARK_KEY: &str = "rag_embedding";
 
@@ -150,24 +147,9 @@ struct ImageUpscaleBenchmarkConfig {
 }
 
 #[derive(Clone)]
-struct WhisperBenchmarkCandidate {
-    bin: String,
-    selection: Option<native_binaries::NativeBinarySelection>,
-}
-
-impl WhisperBenchmarkCandidate {
-    fn display_label(&self) -> String {
-        self.selection
-            .as_ref()
-            .map(|selection| selection.display_label())
-            .unwrap_or_else(|| self.bin.clone())
-    }
-}
-
-#[derive(Clone)]
 struct WhisperBenchmarkConfig {
     enabled: bool,
-    candidates: Vec<WhisperBenchmarkCandidate>,
+    candidates: Vec<crate::common::whisper_cpp::WhisperCandidate>,
     model: Option<String>,
     threads: usize,
     max_len: usize,
@@ -227,20 +209,7 @@ fn sample_path(relative: &str) -> PathBuf {
     workspace_root().join(relative)
 }
 
-use crate::common::env::{env_optional_string, env_usize};
-
-fn prefer_existing_path(value: Option<String>, fallback: PathBuf) -> Option<String> {
-    if let Some(candidate) = value {
-        if Path::new(&candidate).exists() {
-            return Some(candidate);
-        }
-    }
-    if fallback.exists() {
-        Some(fallback.display().to_string())
-    } else {
-        None
-    }
-}
+use crate::common::env::env_optional_string;
 
 /// One benchmark per Ollama model row, the chat default first so the model
 /// people actually talk to is measured before the rest of the table
@@ -437,67 +406,15 @@ fn resolve_image_upscale_config(config: Option<&Config>) -> ImageUpscaleBenchmar
 }
 
 fn resolve_whisper_config() -> WhisperBenchmarkConfig {
-    let model = prefer_existing_path(
-        env_optional_string("WHISPER_CPP_MODEL")
-            .or_else(|| env_optional_string("AI_TRANSCRIPTION_MODEL_PATH")),
-        native_binaries::whisper_model_path(),
-    );
-
-    // Fallback chain: probe-verified prebuilt bundles first
-    // (CUDA/HIP -> Vulkan -> CPU), then explicitly configured or locally
-    // built binaries.
-    let mut candidates: Vec<WhisperBenchmarkCandidate> =
-        native_binaries::resolve_whisper_candidates()
-            .into_iter()
-            .map(|selection| WhisperBenchmarkCandidate {
-                bin: selection.executable_path.display().to_string(),
-                selection: Some(selection),
-            })
-            .collect();
-    let mut push_bin = |bin: String| {
-        if !candidates.iter().any(|candidate| candidate.bin == bin) {
-            candidates.push(WhisperBenchmarkCandidate {
-                bin,
-                selection: None,
-            });
-        }
-    };
-    if let Some(candidate) = env_optional_string("WHISPER_CPP_BIN") {
-        let path = PathBuf::from(&candidate);
-        if path.is_file() {
-            push_bin(path.display().to_string());
-        }
-    }
-    let legacy_bin = native_binaries::whisper_legacy_binary_path();
-    if legacy_bin.exists() {
-        push_bin(legacy_bin.display().to_string());
-    }
-    let local_bin = native_binaries::whisper_local_binary_path();
-    if local_bin.exists() {
-        push_bin(local_bin.display().to_string());
-    }
-    if candidates.is_empty() {
-        candidates.push(WhisperBenchmarkCandidate {
-            bin: DEFAULT_WHISPER_CPP_BIN.to_string(),
-            selection: None,
-        });
-    }
-
+    let params = crate::common::whisper_cpp::WhisperCppParams::from_env();
     WhisperBenchmarkConfig {
-        enabled: model.is_some(),
-        candidates,
-        model,
-        threads: env_usize("WHISPER_CPP_THREADS", DEFAULT_WHISPER_CPP_THREADS),
-        max_len: env_usize("WHISPER_CPP_MAX_LEN", DEFAULT_WHISPER_CPP_MAX_LEN),
-        no_gpu: crate::common::env::env_opt_in("WHISPER_CPP_NO_GPU"),
-        backend_state_dir: {
-            let primary = env_optional_string("WHISPER_CPP_BACKEND_STATE_DIR");
-            if primary.is_some() {
-                primary.map(PathBuf::from)
-            } else {
-                env_optional_string("GGML_BACKEND_STATE_DIR").map(PathBuf::from)
-            }
-        },
+        enabled: params.model.is_some(),
+        candidates: params.candidates,
+        model: params.model,
+        threads: params.threads,
+        max_len: params.max_len,
+        no_gpu: params.no_gpu,
+        backend_state_dir: params.backend_state_dir,
         detail: "benchmarks/transcript.mp3".to_string(),
         sample_path: sample_path("benchmarks/transcript.mp3"),
     }
