@@ -108,6 +108,9 @@ mod tests {
     ///   through the egress proxy, when yt-dlp is not installed.
     /// - `src/common/converter.rs`: likewise the tests that need root to see
     ///   the converter become another user (one helper).
+    /// - `src/api/editor_collab.rs`: the test that measures how many blocks
+    ///   and how much memory a saved state of replaced words takes prints the
+    ///   measurement, which is where the limit's comment gets its numbers.
     #[test]
     fn source_tree_logs_through_tracing_not_the_console() {
         // Built at runtime so this file's own allowlist does not match.
@@ -116,6 +119,7 @@ mod tests {
             ("src/ai_chat/edit_match.rs", 5),
             ("src/ai_chat/fs_helpers.rs", 2),
             ("src/ai_chat/util.rs", 1),
+            ("src/api/editor_collab.rs", 1),
             ("src/api/files.rs", 1),
             ("src/common/app_config.rs", 1),
             ("src/common/code_sandbox.rs", 1),
