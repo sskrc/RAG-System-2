@@ -690,6 +690,12 @@ async fn queue_photo_index(
 
 fn photo_index_has_enabled_work(config_store: &ConfigStore, asset: &PhotoAsset) -> bool {
     let config = config_store.load().ok().flatten();
+    // Like the start-up scan's queue: nothing to analyze while AI processing
+    // is off. This one queued regardless, and the coordinator then skipped
+    // each task (AR-37).
+    if !crate::common::app_config::ai_processing_enabled(config.as_ref()) {
+        return false;
+    }
     let photo_explorer_enabled = config
         .as_ref()
         .and_then(|cfg| cfg.photo_explorer_enabled)
@@ -764,6 +770,28 @@ mod tests {
             ..Default::default()
         };
         assert!(state.metadata.update_inode(ino, &update).unwrap());
+    }
+
+    /// AR-37: with AI processing off, a file event queues no photo analysis,
+    /// just as the start-up scan queues none.
+    #[test]
+    fn no_photo_analysis_is_queued_while_ai_processing_is_off() {
+        let (state, _metadata) = test_state_for_workers();
+        seed_photo_asset(&state, 10, "a.jpg", "image", None);
+        let asset = state.photo_store.list_assets_by_ino(10).unwrap().remove(0);
+        let save = |enabled: bool| {
+            state
+                .config_store
+                .save(&crate::common::config::Config {
+                    ai_processing_enabled: Some(enabled),
+                    ..Default::default()
+                })
+                .unwrap()
+        };
+        save(true);
+        assert!(photo_index_has_enabled_work(&state.config_store, &asset));
+        save(false);
+        assert!(!photo_index_has_enabled_work(&state.config_store, &asset));
     }
 
     /// PA-64: the catch-up pass finds, without events, a media file with no

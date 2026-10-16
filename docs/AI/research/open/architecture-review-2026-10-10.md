@@ -129,7 +129,6 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 | 共有ギャラリーの地図のボタンが、公開側に無い `photos/places` を GET して 404 になる。catch が握りつぶす | AR-24 | 手 |
 | 設定画面でルートの ACL を保存した後の再読込 `files/1/metadata` が、`files/:uuid/:filename` に誤って当たる | AR-83 | 手 |
 | 共有のリンクから削除すると、監査ログには作成者の操作 (uid は作成者、gid は 1000) として残る | AR-24 | 静的 |
-| `ai_processing_enabled` が DB に無いと、RAG と写真の起動時の走査は「無効」、写真のアップロードと写真のインデックスワーカーは「有効」と判断する | AR-37 | 静的 (キーが無い構成がどれだけあるかは推測) |
 | `FS_PHYSICAL_STORAGE_ACL_BYPASS` を true にしても何も変わらない (数字だけの uuid を作るバックエンドが無い) | AR-22 | 静的 |
 | 画像付きのチャットで、1 枚目の画像を 2 回説明させる (クラウドの API なら 2 回課金) | AR-64 | 静的 |
 | `GPU_LAYERS=0` が、チャットの検索側では 0、インデックス側では既定の 999 になる | AR-39 | 静的 |
@@ -723,10 +722,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
     3. 各所の `config_store.load()…unwrap_or(x)`
     4. `resolve_config_bool` 系 (DB > env > 直書きの既定)
     5. rag_index_worker の `RemoteFlags::default` と、キーの名前の文字列で拾う `fetch_remote_flags` (`rag_index_worker/config.rs:84-238`)
-  - `ai_processing_enabled` は、キーが DB に無いときの扱いが割れている。
-    - false: `ConfigStore::ai_processing_enabled` (`config_store.rs:72-78`)。これを見るのは RAG のイベント・見回り (`rag_event_worker.rs:60,77,122`、`rag_reconcile_worker.rs:55`) と、写真の起動時の走査・再インデックス (`api/photos/assets.rs:630-691`)。
-    - true: `photo_index_worker.rs:1645-1648,1674`、`startup_benchmarks.rs:326-329`、`AppConfig` (`app_config.rs:97-98`)、`RemoteFlags`。
-    - 写真の photo_index を積むコードは 2 本あり、payload の 10 欄は字面まで同じ。FsEvent の側 (`photo_event_worker.rs:637-686`) は AI 処理の設定を見ずに積む。
+  - 写真の photo_index を積むコードは 2 本あり (`api/photos/assets.rs` と `photo_event_worker.rs`)、payload の 10 欄は字面まで同じ。
   - `photo_explorer_enabled.unwrap_or(true)` を書く読み手が 11 か所ある (`ai_chat/config.rs:50` だけが env も見る)。
   - 同じ関数の写し: `media_conversion_enabled` (`ai_chat/config.rs:41`・`api/convert.rs:19`)、`image_upscale_enabled` (`ai_chat/config.rs:45`・`api/ai.rs:36`)。写真のプレビューの設定 4 項目は、実行時にも env を読み直す (`api/photos/preview.rs:288-300,454-480`)。
   - 既定値の突き合わせのテスト (`app_config.rs:373-448`) は、3〜5 の直書きの既定を見ていない。
@@ -736,9 +732,8 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
     - `FS_COLLABORA_INTERNAL_URL` は Rust では 28080 に固定、表は `APP_SERVICE_PORT` から作る。
     - `FS_THUMBNAIL_FFMPEG_HWACCEL` と `RAG_FFMPEG_HWACCEL` は値の集合が同じなのに、auto の意味が逆 (`api/files.rs:306-324` はソフトウェア、`common/hwaccel.rs:53-80` は実プローブ)。
 - 影響:
-  - キーが未保存の状態では、起動時の走査は写真を積まない・アップロードは積む・積まれたものは実行される、の 3 通りに分かれる。RAG は止まっているのに、写真の顔検出とベクトル化はアップロードのたびに走る。
   - 写真の解析に条件を 1 つ足す (例: 時間帯の制限) と、3 か所を直す必要がある。既定値を変えるには、11 か所の `unwrap_or` を探す必要がある。
-- 過去の決定: メモの「既定値の正は `AppConfig::default()` 1 か所」は、AppConfig を通らない読み手が多いので守られていない。PA-71 (`config_store.rs:68-71`「保存値をその場で読む」) で読むタイミングは揃えたが、判定する関数は 1 つにしていない。
+- 過去の決定: メモの「既定値の正は `AppConfig::default()` 1 か所」は、AppConfig を通らない読み手が多いので守られていない。PA-71 (`config_store.rs`「保存値をその場で読む」) で読むタイミングは揃えた。2026-10-16 に `ai_processing_enabled` だけは判定を `common::app_config::ai_processing_enabled` の 1 つにし、未保存のときは `AppConfig::default` に従うようにした (FsEvent からの写真の積み込みも見る)。ほかの設定の重ね方は段 C2 で直す。
 
 ### AR-38 「旧」とした LLM の設定 7 個が、設定の連鎖を全部通ったまま、既定のモデルの行の出どころとして生きている
 

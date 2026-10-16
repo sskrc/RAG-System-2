@@ -70,11 +70,7 @@ impl ConfigStore {
     /// the photo queue used to keep the value from startup, so turning it on
     /// in the settings did nothing until a restart (PA-71).
     pub fn ai_processing_enabled(&self) -> bool {
-        self.load()
-            .ok()
-            .flatten()
-            .and_then(|config| config.ai_processing_enabled)
-            .unwrap_or(false)
+        crate::common::app_config::ai_processing_enabled(self.load().ok().flatten().as_ref())
     }
 
     fn invalidate_cache(&self) {
@@ -420,16 +416,21 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("rag-config-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let store = ConfigStore::new(dir.join("config.db")).unwrap();
-        assert!(!store.ai_processing_enabled(), "off until someone turns it on");
+        // Nothing saved: the default every other reader and the settings
+        // screen use (AR-37).
+        assert_eq!(
+            store.ai_processing_enabled(),
+            crate::common::app_config::AppConfig::default().ai_processing_enabled
+        );
         let mut config = Config {
-            ai_processing_enabled: Some(true),
+            ai_processing_enabled: Some(false),
             ..Config::default()
         };
         store.save(&config).unwrap();
-        assert!(store.ai_processing_enabled());
-        config.ai_processing_enabled = Some(false);
-        store.save(&config).unwrap();
         assert!(!store.ai_processing_enabled());
+        config.ai_processing_enabled = Some(true);
+        store.save(&config).unwrap();
+        assert!(store.ai_processing_enabled());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -111,7 +111,8 @@ pub(super) struct RemoteFlags {
 impl Default for RemoteFlags {
     fn default() -> Self {
         Self {
-            ai_processing_enabled: true,
+            ai_processing_enabled: crate::common::app_config::AppConfig::default()
+                .ai_processing_enabled,
             image_ai_processing_enabled: true,
             yomitoku_ocr_enabled: true,
             whisper_transcription_enabled: true,

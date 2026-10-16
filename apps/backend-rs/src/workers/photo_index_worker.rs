@@ -1712,7 +1712,7 @@ async fn coordinate_photo_task(
         .await
     };
 
-    if !config.ai_processing_enabled.unwrap_or(true) {
+    if !crate::common::app_config::ai_processing_enabled(Some(&config)) {
         return PhotoCoordinationOutcome::Completed(
             apply_skip("AI processing is disabled".to_string()).await,
         );

@@ -237,7 +237,7 @@ lib.rs が外に出すのは、バイナリの入口の関数だけにする。�
 | Z5 | キュー自身が終わらせた rag_index (claim での park・lease 切れ・解析できない payload) にも failed の印を付ける。結末のフックをキューに置き、HTTP の ack の rag の分岐を移す | 47 |✅ |
 | Z6 | `AI_PHOTO_INDEX_QUEUE` を消し、キューの名前を 1 つの関数で決める | 48 |✅ |
 | Z7 | チャットのメディアツールの GPU 優先権を `ChatGpuPriorityGuard` に載せる (SR-68 の上限・`AI_CHAT_GPU_PRIORITY=off` が効く) | 43 |✅ |
-| Z8 | `ai_processing_enabled` の既定を 1 つにし、FsEvent からの写真のインデックスも同じ判定を通す | 37 | |
+| Z8 | `ai_processing_enabled` の既定を 1 つにし、FsEvent からの写真のインデックスも同じ判定を通す | 37 |✅ |
 | Z9 | `GPU_LAYERS=0` などの埋め込みの数値を 1 つの構造体で読む。既定 off のスイッチ (yt-dlp の private URL、チャットの記録) を opt-in で読む | 39 | |
 | Z10 | 画像は添付の欄だけで送る (1 枚目を 2 回説明させない) | 64 | |
 | Z11 | ai-worker の状態の取得で、自分のモデル群しか読み込まない | 104 | |

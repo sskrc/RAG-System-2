@@ -324,9 +324,7 @@ fn resolve_embedding_config(config: Option<&Config>) -> EmbeddingBenchmarkConfig
         native_binaries::resolve_llama_embedding_candidates()
     };
     let enabled = (via_server || !selections.is_empty())
-        && config
-            .and_then(|cfg| cfg.ai_processing_enabled)
-            .unwrap_or(true);
+        && crate::common::app_config::ai_processing_enabled(config);
     EmbeddingBenchmarkConfig {
         enabled,
         model: model.clone(),

@@ -133,6 +133,18 @@ impl Default for AppConfig {
     }
 }
 
+/// Whether AI processing is on in the saved settings. A key never saved
+/// reads as the default the settings screen shows ([`AppConfig::default`]):
+/// the RAG event worker, the reconcile pass and the photo start-up scan used
+/// to read a missing key as off while the photo upload path, the photo
+/// coordinator and the benchmarks read it as on, so with nothing saved, RAG
+/// stood still while every upload was analyzed (AR-37).
+pub fn ai_processing_enabled(config: Option<&crate::common::config::Config>) -> bool {
+    config
+        .and_then(|config| config.ai_processing_enabled)
+        .unwrap_or_else(|| AppConfig::default().ai_processing_enabled)
+}
+
 #[cfg(test)]
 mod tests {
     use super::AppConfig;
