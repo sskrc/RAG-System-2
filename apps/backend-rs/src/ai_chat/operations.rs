@@ -355,34 +355,16 @@ pub(super) async fn execute_move_file(
     let final_name = destination.name;
     // Only if the name still points at the inode that was authorized above;
     // `resolve_move_destination` awaited in between (SE-19).
-    match state
-        .metadata
-        .rename_entry_if(inode.parent_id, &inode.name, inode.id, dest_parent_ino, &final_name, None)
-        .map_err(|e| e.to_string())?
-    {
-        crate::common::metadata::RenameOutcome::Renamed { .. } => {}
-        crate::common::metadata::RenameOutcome::NameChanged => {
-            return Err("移動の対象の名前が、確認した後に別のものを指すようになったため、移動しませんでした".to_string());
+    let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::Chat);
+    state.files.rename(&ctx, &inode, dest_parent_ino, &final_name).map_err(|error| {
+        use crate::common::fs_error::FsError;
+        match error {
+            FsError::Changed => "移動の対象の名前が、確認した後に別のものを指すようになったため、移動しませんでした".to_string(),
+            FsError::PathTooLong => "移動先のパスが長すぎる (フォルダのパスは 4096 バイトまで) ため、移動しませんでした".to_string(),
+            FsError::AlreadyExists { .. } => "移動先の名前が、確認した後に使われたため、移動しませんでした".to_string(),
+            other => other.to_string(),
         }
-        crate::common::metadata::RenameOutcome::PathTooLong => {
-            return Err("移動先のパスが長すぎる (フォルダのパスは 4096 バイトまで) ため、移動しませんでした".to_string());
-        }
-        _ => {
-            return Err("移動先の名前が、確認した後に使われたため、移動しませんでした".to_string());
-        }
-    }
-    let moved = state
-        .metadata
-        .get_inode(inode.id)
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| "moved inode not found".to_string())?;
-    let _ = state.event_tx.send(crate::common::event::FsEvent::Renamed {
-        ino: moved.id,
-        old_parent_ino: inode.parent_id,
-        new_parent_ino: dest_parent_ino,
-        old_name: inode.name.clone(),
-        new_name: final_name.clone(),
-    });
+    })?;
     forget_file_read(uid, &normalize_virtual_path(target));
     Ok(json!({
         "status": "executed",
@@ -416,14 +398,8 @@ pub(super) async fn execute_delete_file(
     let normalized_target = normalize_virtual_path(target);
     let backup = backup_tree_for_delete(state, inode_arc.as_ref(), &normalized_target)?;
     forget_file_read(uid, &normalized_target);
-    delete_and_announce(
-        state,
-        inode_arc.as_ref(),
-        uid,
-        "AI Chat Delete",
-        &crate::common::audit::Attribution::User,
-    )
-    .await?;
+    let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::Chat);
+    state.files.delete(&ctx, inode_arc.as_ref()).await.map_err(|e| e.to_string())?;
     Ok(json!({
         "status": "executed",
         "action": "delete_file",

@@ -196,9 +196,12 @@ impl From<crate::common::fs_error::FsError> for AppError {
             FsError::NotFound => StatusCode::NOT_FOUND,
             FsError::Denied(_) => StatusCode::FORBIDDEN,
             FsError::AlreadyExists { .. } | FsError::NotEmpty | FsError::Changed => StatusCode::CONFLICT,
-            FsError::PathTooLong | FsError::NotADirectory | FsError::IsADirectory | FsError::InvalidName(_) => {
-                StatusCode::BAD_REQUEST
-            }
+            FsError::PathTooLong
+            | FsError::NotADirectory
+            | FsError::IsADirectory
+            | FsError::InvalidName(_)
+            | FsError::IntoItself
+            | FsError::CrossDevice => StatusCode::BAD_REQUEST,
             FsError::NoSpace => StatusCode::INSUFFICIENT_STORAGE,
             FsError::Io(_) => StatusCode::INTERNAL_SERVER_ERROR,
         };

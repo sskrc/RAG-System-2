@@ -13,36 +13,6 @@ pub struct AuditEntry {
     pub detail: Option<String>,
 }
 
-/// Who an operation through the API is recorded as. A share's visitor acts
-/// with the share creator's rights, so the row is the creator's, but it says
-/// it came through the share (and which link): recorded as the creator's own
-/// operation, a visitor's delete read as if the creator had done it (AR-24).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Attribution {
-    /// The signed-in user named by the row's uid.
-    User,
-    /// A visitor through the share with this token.
-    ShareVisitor { token: String },
-}
-
-impl Attribution {
-    /// The action as recorded: `Delete`, or `Delete (Share)`.
-    pub fn action(&self, action: &str) -> String {
-        match self {
-            Self::User => action.to_string(),
-            Self::ShareVisitor { .. } => format!("{action} (Share)"),
-        }
-    }
-
-    /// The detail as recorded, with the share named for a visitor's.
-    pub fn detail(&self, detail: String) -> String {
-        match self {
-            Self::User => detail,
-            Self::ShareVisitor { token } => format!("{detail}, via share {token}"),
-        }
-    }
-}
-
 /// Which FUSE operations are written to `audit_logs`.
 ///
 /// `Write` (default) records operations that change the tree or content

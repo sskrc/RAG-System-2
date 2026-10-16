@@ -711,7 +711,7 @@ fn main() {
 
     // The one way the tree and file contents change, for the API and the
     // jobs that write files (architecture-review-2026-10-16.md 段 S).
-    let files = Arc::new(fs::fsops::FileOps::new(metadata_store.clone(), event_tx.clone(), admins.clone()));
+    let files = Arc::new(fs::fsops::FileOps::new(metadata_store.clone(), storage.clone(), event_tx.clone(), admins.clone()));
     let conversion_manager = Arc::new(fs::workers::ffmpeg_worker::ConversionManager::new(
         metadata_store.clone(),
         files.clone(),

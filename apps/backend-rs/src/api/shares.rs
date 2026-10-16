@@ -2360,13 +2360,11 @@ pub async fn delete_public_share_path(
     if Some(entry.target.id) == share.inode_id || entry.parent.is_none() {
         return Err(AppError::bad_request("Cannot delete shared root".to_string()));
     }
-    Ok(crate::api::files::delete_named_inode(
-        &state,
-        scope.owner_uid(),
-        (*entry.target).clone(),
-        &crate::common::audit::Attribution::ShareVisitor { token: share.token.clone() },
-    )
-    .await)
+    let visitor = crate::fsops::OpCtx::new(
+        crate::fsops::Actor::ShareVisitor { creator: scope.owner_uid(), token: share.token.clone() },
+        crate::fsops::Source::Share,
+    );
+    Ok(crate::api::files::delete_named_inode(&state, &visitor, &entry.target).await)
 }
 
 pub async fn rename_public_share_path(
@@ -2391,14 +2389,11 @@ pub async fn rename_public_share_path(
     if Some(entry.target.id) == share.inode_id || entry.parent.is_none() {
         return Err(AppError::bad_request("Cannot rename shared root".to_string()));
     }
-    Ok(crate::api::files::rename_named_inode(
-        &state,
-        scope.owner_uid(),
-        entry.target,
-        payload.new_name,
-        &crate::common::audit::Attribution::ShareVisitor { token: share.token.clone() },
-    )
-    .await)
+    let visitor = crate::fsops::OpCtx::new(
+        crate::fsops::Actor::ShareVisitor { creator: scope.owner_uid(), token: share.token.clone() },
+        crate::fsops::Source::Share,
+    );
+    Ok(crate::api::files::rename_named_inode(&state, &visitor, &entry.target, &payload.new_name))
 }
 
 /// A writable share that has taken all it may (SC-40): 507, the status for a
@@ -7485,7 +7480,7 @@ mod share_visitor_audit_tests {
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
         actions.sort();
-        assert_eq!(actions, ["Delete (Share)", "Rename (Share)", "mkdir (share)"]);
+        assert_eq!(actions, ["delete (share)", "mkdir (share)", "rename (share)"]);
         let _ = std::fs::remove_dir_all(&pool);
     }
 }

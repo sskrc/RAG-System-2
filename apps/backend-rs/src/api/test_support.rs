@@ -137,7 +137,7 @@ fn state_over_with_storage(
     let admins = Arc::new(crate::common::admin::AdminResolver::new(Arc::new(
         crate::common::admin_grants::OidcAdminGrants::default(),
     )));
-    let files = Arc::new(crate::fsops::FileOps::new(metadata.clone(), event_tx.clone(), admins.clone()));
+    let files = Arc::new(crate::fsops::FileOps::new(metadata.clone(), storage.clone(), event_tx.clone(), admins.clone()));
     Arc::new(ApiState {
         metadata: metadata.clone(),
         files: files.clone(),

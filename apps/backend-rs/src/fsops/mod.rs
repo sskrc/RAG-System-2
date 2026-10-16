@@ -10,14 +10,19 @@
 //! themselves, and each new one copied them with something missing (AR-10).
 
 pub mod actor;
+pub mod copy;
 pub mod create;
+mod delete;
 mod effects;
 pub mod mkdir;
 pub mod new_child;
+pub mod overwrite;
 pub mod policy;
+mod rename;
 pub mod staging;
 
 pub use actor::{Actor, OpCtx, Source};
+pub use copy::{CopyDepth, CopyName};
 pub use create::{Contents, CreatePlan, Origin, Written};
 pub use effects::Op;
 pub use mkdir::FolderChain;
@@ -27,11 +32,14 @@ pub use policy::Policy;
 use crate::common::admin::AdminResolver;
 use crate::common::event::FsEvent;
 use crate::common::metadata::MetadataStore;
+use crate::storage::Storage;
 use std::sync::Arc;
 use tokio::sync::broadcast;
 
 pub struct FileOps {
     metadata: Arc<dyn MetadataStore>,
+    /// Where a file's bytes are read from, for a copy.
+    storage: Storage,
     events: broadcast::Sender<FsEvent>,
     policy: Policy,
 }
@@ -39,10 +47,11 @@ pub struct FileOps {
 impl FileOps {
     pub fn new(
         metadata: Arc<dyn MetadataStore>,
+        storage: Storage,
         events: broadcast::Sender<FsEvent>,
         admins: Arc<AdminResolver>,
     ) -> Self {
-        Self { policy: Policy::new(admins, metadata.clone()), metadata, events }
+        Self { policy: Policy::new(admins, metadata.clone()), metadata, storage, events }
     }
 
     pub fn policy(&self) -> &Policy {
@@ -72,10 +81,7 @@ mod tests {
     /// here. A file leaves the list when it moves; the test fails while a
     /// listed file no longer needs to be listed.
     const NOT_YET: &[(&str, &str)] = &[
-        ("src/ai_chat/operations.rs", "S6 move"),
-        ("src/api/files.rs", "S6 copy, rename and delete; S9 the rotation"),
-        ("src/api/util.rs", "S6 (the copy records the source's writer)"),
-        ("src/api/webdav.rs", "S6 COPY and MOVE"),
+        ("src/api/files.rs", "S9 the rotation"),
         ("src/vfs/attr.rs", "S12"),
         ("src/vfs/def.rs", "S12"),
         ("src/vfs/dir.rs", "S12"),

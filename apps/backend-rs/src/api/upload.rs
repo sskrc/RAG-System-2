@@ -1,6 +1,6 @@
 use crate::api::error::AppError;
 use super::util::extract_uid;
-use crate::common::inode::{Acl, FileKind, Inode};
+use crate::common::inode::{FileKind, Inode};
 use axum::{
     extract::{Multipart, Path as AxumPath, Query, State},
     http::StatusCode,
@@ -495,29 +495,6 @@ pub(crate) async fn reject_trailing_control_field(
     Ok(())
 }
 
-pub(crate) fn inherited_acl(parent: &Inode) -> Acl {
-    let mut acl = Acl::default();
-    if parent.acl.inherit {
-        acl.entries = parent.acl.entries.clone();
-        acl.inherit = true;
-        acl.inherit_owner = parent.acl.inherit_owner;
-    }
-    acl
-}
-
-pub(crate) fn resolve_owner(parent: &Inode, uid: u32, user_default_gid: u32) -> (u32, u32) {
-    if parent.acl.inherit_owner {
-        return (parent.owner_uid, parent.owner_gid);
-    }
-
-    let owner_gid = if (parent.mode & 0o2000) != 0 {
-        parent.owner_gid
-    } else {
-        user_default_gid
-    };
-    (uid, owner_gid)
-}
-
 pub(crate) fn upload_temp_dir(upload_id: &str) -> PathBuf {
     upload_temp_root().join(sanitize_upload_id(upload_id))
 }
@@ -547,6 +524,7 @@ pub(crate) fn resolve_user_default_gid(uid: u32) -> u32 {
 #[cfg(test)]
 mod overwrite_tests {
     use super::*;
+    use crate::common::inode::Acl;
     use crate::api::test_support::test_state_with_pool;
 
     /// SR-3: a steering field is read up to its cap; one byte more is 413.

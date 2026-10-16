@@ -176,15 +176,6 @@ pub fn seen_only_through_descendants(state: &ApiState, inode: &crate::common::in
 pub fn check_writable(state: &ApiState, inode: &crate::common::inode::Inode, uid: u32) -> bool {
     state.files.policy().may_write(inode, uid)
 }
-/// Records `uid` as the last to write `ino`'s content
-/// (security-review-fixes-2026-10-06.md SR-12), once the write is in. A failure is
-/// logged rather than returned: the content has been written either way.
-pub fn note_content_writer(state: &ApiState, ino: u64, uid: u32) {
-    if let Err(error) = state.metadata.note_content_writer(ino, uid) {
-        tracing::warn!(source = "API", ino, uid, %error, "could not record who wrote the content");
-    }
-}
-
 /// Why `uid` may not write `inode`, as the status to answer
 /// ([`crate::fsops::Policy::require_write`]): `None` when it may, 403 when it
 /// can see the inode, 404 when it cannot.

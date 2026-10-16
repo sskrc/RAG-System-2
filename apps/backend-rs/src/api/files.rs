@@ -1,7 +1,6 @@
 use crate::api::error::{AppError, ErrorCode};
 use crate::common::inode::Permission;
 
-use crate::common::audit::Attribution;
 use crate::fsops::staging::{Cap, Staged};
 use axum::body::Body;
 use axum::{
@@ -20,9 +19,8 @@ use std::io::Write;
 use std::sync::Arc;
 use tokio::fs::File;
 
-use super::util::{check_visible, check_writable, extract_uid};
+use super::util::{check_visible, extract_uid};
 use crate::common::inode::{Acl, FileKind, Inode};
-use crate::common::metadata::{RemoveDirOutcome, RenameOutcome, UnlinkOutcome};
 use serde::{Deserialize, Serialize};
 use tokio_util::io::ReaderStream;
 use zip::write::SimpleFileOptions;
@@ -3638,7 +3636,7 @@ pub(crate) async fn create_directory_as(
         return AppError::bad_request(message).into_response();
     }
     if payload.overwrite.unwrap_or(false) {
-        if let Err(error) = clear_name_for_folder(state, uid, payload.parent_id, &payload.name).await {
+        if let Err(error) = clear_name_for_folder(state, ctx, payload.parent_id, &payload.name).await {
             return error.into_response();
         }
     }
@@ -3652,22 +3650,19 @@ pub(crate) async fn create_directory_as(
 /// (PA-8), with the same rights a delete asks for.
 async fn clear_name_for_folder(
     state: &Arc<super::ApiState>,
-    uid: u32,
+    ctx: &crate::fsops::OpCtx,
     parent_id: u64,
     name: &str,
 ) -> Result<(), AppError> {
-    let parent = state.files.inode(parent_id)?;
-    state.files.policy().require_write(&parent, uid)?;
-    let Some(existing_ino) = state.metadata.lookup(parent_id, name).map_err(|e| AppError::internal(e.to_string()))?
-    else {
+    let internal = |e: Box<dyn std::error::Error + Send + Sync>| AppError::internal(e.to_string());
+    let Some(existing_ino) = state.metadata.lookup(parent_id, name).map_err(internal)? else {
         return Ok(());
     };
-    if let Some(existing) = state.metadata.get_inode(existing_ino).map_err(|e| AppError::internal(e.to_string()))? {
-        crate::api::util::authorize_unlink(state, &parent, &existing, uid, true)?;
-    }
-    delete_name(state, parent_id, name.to_string(), existing_ino, uid)
-        .await
-        .map_err(|e| AppError::new(delete_failure_status(&e), format!("Failed to overwrite: {e}")))
+    let Some(existing) = state.metadata.get_inode(existing_ino).map_err(internal)? else {
+        return Ok(());
+    };
+    let named = Inode { parent_id, name: name.to_string(), ..(*existing).clone() };
+    Ok(state.files.delete(ctx, &named).await?)
 }
 
 #[derive(serde::Deserialize)]
@@ -3952,15 +3947,13 @@ pub async fn delete_file(
     Path(ino): Path<u64>,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
-
-    // 1. Get Inode to check permissions
-    let inode_arc = match state.metadata.get_inode(ino) {
+    let ctx = crate::fsops::OpCtx::user(extract_uid(&headers), crate::fsops::Source::Web);
+    let inode = match state.metadata.get_inode(ino) {
         Ok(Some(i)) => i,
         Ok(None) => return AppError::not_found("Inode not found").into_response(),
         Err(e) => return AppError::internal(e.to_string()).into_response(),
     };
-    delete_named_inode(&state, uid, (*inode_arc).clone(), &Attribution::User).await
+    delete_named_inode(&state, &ctx, &inode).await
 }
 
 /// [`delete_file`] for `inode` under its `parent_id` and `name`: the name that
@@ -3969,621 +3962,18 @@ pub async fn delete_file(
 /// passes a copy with that name set.
 pub(crate) async fn delete_named_inode(
     state: &Arc<super::ApiState>,
-    uid: u32,
-    inode: Inode,
-    attribution: &Attribution,
+    ctx: &crate::fsops::OpCtx,
+    inode: &Inode,
 ) -> axum::response::Response {
-    let ino = inode.id;
-
-    // Check permissions: the parent's Write and sticky bit, and everything
-    // below a directory, before anything is removed (PA-8).
-    if inode.parent_id != 0 {
-        match state.metadata.get_inode(inode.parent_id) {
-            Ok(Some(parent)) => {
-                if let Err(error) =
-                    crate::api::util::authorize_unlink(state, &parent, &inode, uid, true)
-                {
-                    return error.into_response();
-                }
-            }
-            _ => {
-                // Parent not found? Proceed if admin/owner
-                if !state.is_admin_uid(uid) && inode.owner_uid != uid {
-                    if !check_visible(state, &inode, uid) {
-                        return AppError::not_found("Inode not found").into_response();
-                    }
-                    return AppError::forbidden("Access denied").into_response();
-                }
-            }
-        }
-    } else {
-        if ino == crate::common::metadata::ROOT_INODE {
-            return AppError::bad_request("Cannot delete root directory").into_response();
-        }
-        // No name: a file unlinked while still open (PA-69), kept until its
-        // last handle closes, or a leftover. No parent decides who may remove
-        // it, and inode numbers are sequential, so anyone could destroy
-        // another user's open file by counting. Only an admin may
-        // (security-review-fixes-2026-10-06.md SR-50).
-        if !state.is_admin_uid(uid) {
-            if !check_visible(state, &inode, uid) {
-                return AppError::not_found("Inode not found").into_response();
-            }
-            return AppError::forbidden("Only an administrator can remove an unnamed file")
-                .into_response();
-        }
-    }
-
-    if let Err(e) = delete_and_announce(state, &inode, uid, "Delete", attribution).await {
-        return (delete_failure_status(&e), format!("Failed to delete: {}", e)).into_response();
-    }
-
-    (StatusCode::OK, "Deleted").into_response()
-}
-
-/// The status a failed `delete_and_announce` / `delete_name` answers with.
-pub(crate) fn delete_failure_status(error: &str) -> StatusCode {
-    if error == NAME_CHANGED {
-        StatusCode::CONFLICT
-    } else if error.starts_with(DELETE_REFUSED) {
-        StatusCode::FORBIDDEN
-    } else {
-        StatusCode::INTERNAL_SERVER_ERROR
+    match state.files.delete(ctx, inode).await {
+        Ok(()) => (StatusCode::OK, "Deleted").into_response(),
+        Err(error) => AppError::from(error).into_response(),
     }
 }
-
-/// A delete and everything that follows it, for the Web, WebDAV and the AI
-/// chat alike: take the name out ([`delete_name`]; an inode without a parent
-/// is removed outright), recompute the ghost visibility of the parent,
-/// announce a directory (each file announced itself), and audit it. WebDAV's
-/// DELETE had its own copy, which skipped the visibility (PA-112). Recorded
-/// with `uid`'s primary group.
-pub(crate) async fn delete_and_announce(
-    state: &Arc<super::ApiState>,
-    inode: &Inode,
-    uid: u32,
-    action: &str,
-    attribution: &Attribution,
-) -> Result<(), String> {
-    if inode.parent_id != 0 {
-        delete_name(state, inode.parent_id, inode.name.clone(), inode.id, uid).await?;
-    } else {
-        state.metadata.remove_inode_data(inode.id).map_err(|e| e.to_string())?;
-    }
-    if inode.kind == crate::common::inode::FileKind::Directory {
-        let _ = state
-            .event_tx
-            .send(crate::common::event::FsEvent::DirectoryDeleted {
-                ino: inode.id,
-                parent_ino: inode.parent_id,
-                name: inode.name.clone(),
-            });
-    }
-    let _ = state.metadata.log_audit(crate::common::audit::AuditEntry {
-        id: None,
-        timestamp: std::time::SystemTime::now(),
-        uid,
-        gid: super::upload::resolve_user_default_gid(uid),
-        action: attribution.action(action),
-        path: inode.name.clone(),
-        status: 0,
-        detail: Some(attribution.detail(format!("Deleted item, ino={}", inode.id))),
-    });
-    Ok(())
-}
-
-/// What `delete_name` answers when the name no longer points at the inode the
-/// caller authorized, because a move put another one under it (SE-19). The
-/// handlers answer 409 for it; nothing was removed.
-pub const NAME_CHANGED: &str = "The name now refers to something else; nothing was removed";
-
-/// What a refusal of `delete_name` starts with: the folder holds an entry the
-/// caller may not take out (SE-20). The handlers answer 403 for it.
-pub const DELETE_REFUSED: &str = "Not allowed to delete everything in the folder";
-
-/// Take the name `parent/name` out of the tree, and a directory's entries
-/// first (depth first): the Web's delete, and what an overwrite does to the
-/// name it replaces. The inode and its data go only when this was its last
-/// name. This used to remove each inode outright, so a hard link somewhere
-/// else (`ln`, or a local `git clone` over FUSE, which links its objects)
-/// lost its file too (PA-7). The rule is FUSE's `unlink`.
-///
-/// `expected` is the inode the caller authorized the delete for. The name is
-/// taken out only while it still points at it, and whether that was the last
-/// name is counted in the same step as the removal (SE-19): the name used to
-/// be read again here, so a move between the authorization and this made the
-/// delete empty whatever had been put under the name, and a name added to an
-/// inode meanwhile was lost with it. A name that points elsewhere is
-/// [`NAME_CHANGED`]; one that is gone already is done.
-///
-/// `uid` is who the delete is for. The top name is for the caller to have
-/// authorized (`authorize_unlink`), but what is below a folder is looked at
-/// when the walk reaches it, as FUSE's `rm -rf` does: the authorization read
-/// the folder once, and a folder moved into it afterwards (a move does not
-/// look inside) brought in entries nobody checked (SE-20). An entry `uid`
-/// cannot see, or may not take out of its folder, stops the delete with
-/// [`DELETE_REFUSED`]: it stays, and so does every folder above it. What was
-/// taken out before it is gone.
-///
-/// The folders are walked with a work list of their own, not by a call per
-/// level: a folder tree can be as deep as the paths that were allowed, and a
-/// call per level takes the stack of the thread with it (SE-54).
-pub async fn delete_name(
-    state: &Arc<super::ApiState>,
-    parent: u64,
-    name: String,
-    expected: u64,
-    uid: u32,
-) -> Result<(), String> {
-    // The folders being emptied, the outermost first.
-    let mut stack: Vec<DeleteFrame> = Vec::new();
-    // The entry to open next: `(its parent, its name, the inode it must be)`.
-    let mut next = Some((parent, name, expected));
-    loop {
-        if let Some((entry_parent, entry_name, entry_ino)) = next.take() {
-            let is_top = stack.is_empty();
-            match open_for_delete(state, entry_parent, &entry_name, entry_ino) {
-                Ok(Opened::Gone) => {}
-                Ok(Opened::Folder(inode, entries)) => {
-                    stack.push(DeleteFrame {
-                        parent: entry_parent,
-                        name: entry_name,
-                        inode,
-                        entries,
-                    });
-                    continue;
-                }
-                Ok(Opened::Leaf(inode)) => {
-                    settle_delete(remove_entry(state, entry_parent, entry_name, &inode), is_top)?;
-                }
-                Err(error) => settle_delete(Err(error), is_top)?,
-            }
-            if is_top {
-                return Ok(());
-            }
-        }
-        let Some(frame) = stack.last_mut() else {
-            return Ok(());
-        };
-        match frame.entries.next() {
-            Some(entry) => {
-                // What is under the folder now, not what the authorization
-                // saw. An entry that is gone since the listing is not ours
-                // to refuse.
-                if let Some(child) = state.metadata.get_inode(entry.ino).map_err(|e| e.to_string())? {
-                    if let Err(error) =
-                        crate::api::util::authorize_entry_below(state, &frame.inode, &child, uid)
-                    {
-                        return Err(format!("{DELETE_REFUSED}: {}", error.message()));
-                    }
-                }
-                next = Some((frame.inode.id, entry.name, entry.ino));
-            }
-            None => {
-                let Some(frame) = stack.pop() else {
-                    return Ok(());
-                };
-                let is_top = stack.is_empty();
-                settle_delete(remove_entry(state, frame.parent, frame.name, &frame.inode), is_top)?;
-                if is_top {
-                    return Ok(());
-                }
-            }
-        }
-    }
-}
-
-/// A folder `delete_name` is emptying: the name it has, and the entries left
-/// to look at.
-struct DeleteFrame {
-    parent: u64,
-    name: String,
-    inode: Arc<Inode>,
-    entries: std::vec::IntoIter<crate::common::metadata::DirEntry>,
-}
-
-enum Opened {
-    /// The name is gone already: nothing to do.
-    Gone,
-    Leaf(Arc<Inode>),
-    Folder(Arc<Inode>, std::vec::IntoIter<crate::common::metadata::DirEntry>),
-}
-
-/// The name `parent/name` as far as `expected` is concerned: still there and
-/// pointing at it ([`NAME_CHANGED`] if not), and for a folder its entries.
-fn open_for_delete(
-    state: &Arc<super::ApiState>,
-    parent: u64,
-    name: &str,
-    expected: u64,
-) -> Result<Opened, String> {
-    match state.metadata.lookup(parent, name).map_err(|e| e.to_string())? {
-        None => return Ok(Opened::Gone),
-        Some(ino) if ino != expected => return Err(NAME_CHANGED.to_string()),
-        Some(_) => {}
-    }
-    let inode = state
-        .metadata
-        .get_inode(expected)
-        .map_err(|e| e.to_string())?
-        .ok_or("Inode not found")?;
-    if inode.kind == crate::common::inode::FileKind::Directory {
-        let entries = state.metadata.readdir(expected).map_err(|e| e.to_string())?;
-        Ok(Opened::Folder(inode, entries.into_iter()))
-    } else {
-        Ok(Opened::Leaf(inode))
-    }
-}
-
-/// How an entry below the top one ends: one that was moved since the listing
-/// is not the one to delete (if it is still here the folder is not empty
-/// below, and says so). The top entry's own answer goes to the caller.
-fn settle_delete(result: Result<(), String>, is_top: bool) -> Result<(), String> {
-    match result {
-        Err(error) if !is_top && error == NAME_CHANGED => Ok(()),
-        other => other,
-    }
-}
-
-/// Take `parent/name` (the entry `inode`, its folder already empty) out of
-/// the tree, and its data with it when this was the last name.
-fn remove_entry(
-    state: &Arc<super::ApiState>,
-    parent: u64,
-    name: String,
-    inode: &Inode,
-) -> Result<(), String> {
-    let ino = inode.id;
-    let is_directory = inode.kind == crate::common::inode::FileKind::Directory;
-    let last_name = if is_directory {
-        match state
-            .metadata
-            .remove_empty_directory(parent, &name, ino)
-            .map_err(|e| e.to_string())?
-        {
-            RemoveDirOutcome::Removed => true,
-            RemoveDirOutcome::NameChanged => return Err(NAME_CHANGED.to_string()),
-            RemoveDirOutcome::NotADirectory => return Err("Not a directory".to_string()),
-            RemoveDirOutcome::NotEmpty => {
-                return Err("The folder gained entries while it was being deleted".to_string())
-            }
-        }
-    } else {
-        match state
-            .metadata
-            .unlink_child_if(parent, &name, ino)
-            .map_err(|e| e.to_string())?
-        {
-            UnlinkOutcome::Removed { last_name } => last_name,
-            UnlinkOutcome::NameChanged => return Err(NAME_CHANGED.to_string()),
-            UnlinkOutcome::NotEmpty => {
-                return Err("The folder gained entries while it was being deleted".to_string())
-            }
-        }
-    };
-    if last_name {
-        let _ = state.metadata.delete_pages_for_inode(ino);
-        // A directory a file system backend took away with its name has no
-        // data to remove, and the call would remove a folder made at that
-        // path since (SE-21).
-        if !(is_directory && state.metadata.removes_directory_with_its_name(ino)) {
-            state
-                .metadata
-                .remove_inode_data(ino)
-                .map_err(|e| e.to_string())?;
-        }
-    }
-
-    // Per-file FileDeleted is the single source of truth for deletions:
-    // with the uuid the RAG event worker queues rag_delete. While another
-    // name keeps the inode, the content still exists, so no uuid (as
-    // FUSE's unlink announces it).
-    if inode.kind == crate::common::inode::FileKind::File {
-        let _ = state
-            .event_tx
-            .send(crate::common::event::FsEvent::FileDeleted {
-                ino,
-                parent_ino: parent,
-                name,
-                file_uuid: if last_name { inode.file_uuid.clone() } else { None },
-                readers: inode.readers_for_event(),
-            });
-    }
-    Ok(())
-}
-
-fn copy_name_candidate(name: &str, copy_index: usize) -> String {
-    let suffix = if copy_index == 1 {
-        " copy".to_string()
-    } else {
-        format!(" copy {}", copy_index)
-    };
-
-    let path = std::path::Path::new(name);
-    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or(name);
-    let extension = path.extension().and_then(|s| s.to_str());
-
-    match extension {
-        Some(ext) if !ext.is_empty() && stem != name => format!("{stem}{suffix}.{ext}"),
-        _ => format!("{name}{suffix}"),
-    }
-}
-
-fn unique_child_name(state: &Arc<super::ApiState>, parent_ino: u64, desired_name: &str) -> String {
-    let taken = |name: &str| matches!(state.metadata.lookup(parent_ino, name), Ok(Some(_)));
-    if !taken(desired_name) {
-        return desired_name.to_string();
-    }
-
-    for copy_index in 1..10_000 {
-        let candidate = copy_name_candidate(desired_name, copy_index);
-        if !taken(&candidate) {
-            return candidate;
-        }
-    }
-
-    format!("{} copy {}", desired_name, uuid::Uuid::new_v4())
-}
-
-fn is_descendant_or_same(
-    state: &Arc<super::ApiState>,
-    ancestor_ino: u64,
-    child_ino: u64,
-) -> Result<bool, String> {
-    let mut cursor = child_ino;
-    let mut seen = std::collections::HashSet::new();
-
-    while cursor != 0 && seen.insert(cursor) {
-        if cursor == ancestor_ino {
-            return Ok(true);
-        }
-
-        let Some(inode) = state
-            .metadata
-            .get_inode(cursor)
-            .map_err(|e| e.to_string())?
-        else {
-            return Ok(false);
-        };
-        cursor = inode.parent_id;
-    }
-
-    Ok(false)
-}
-
-fn inherited_child_metadata(parent: &Inode, source: &Inode, uid: u32) -> (u32, u32, u32, Acl) {
-    let user_default_gid = users::get_user_by_uid(uid)
-        .map(|u| u.primary_group_id())
-        .unwrap_or(uid);
-
-    let mut acl = Acl::default();
-    if parent.acl.inherit {
-        acl.entries = parent.acl.entries.clone();
-        acl.inherit = true;
-        acl.inherit_owner = parent.acl.inherit_owner;
-    }
-
-    let inherit_parent_gid = (parent.mode & 0o2000) != 0;
-    let (owner_uid, owner_gid) = if parent.acl.inherit_owner {
-        (parent.owner_uid, parent.owner_gid)
-    } else {
-        let owner_gid = if inherit_parent_gid {
-            parent.owner_gid
-        } else {
-            user_default_gid
-        };
-        (uid, owner_gid)
-    };
-    let mode = if source.kind == FileKind::Directory && inherit_parent_gid {
-        source.mode | 0o2000
-    } else {
-        source.mode
-    };
-
-    (owner_uid, owner_gid, mode, acl)
-}
-
-/// The file's bytes as its backend opened them (SR-91): hold it while its
-/// path is read.
-fn source_file(state: &Arc<super::ApiState>, inode: &Inode) -> Option<crate::storage::local_read::LocalRead> {
-    crate::storage::local_read::local_read(
-        &state.storage,
-        state.metadata.as_ref(),
-        inode.file_uuid.as_deref(),
-        inode.id,
-    )
-}
-
-/// What [`copy_inode_recursive`] answers when a copy would leave the disk
-/// under the free-space floor: a batch stops there, and answers 507 if it
-/// copied nothing (security-review-2026-10-12.md SE-59).
-const STORAGE_FULL: &str = "Not enough free disk space";
 
 /// How many entries one batch copy takes. Every entry is a whole copy of a
 /// file's bytes, or of a folder's tree, from one small request.
 pub const MAX_BATCH_COPY_INOS: usize = 1000;
-
-/// What copying one entry made.
-enum CopyStep {
-    File(Box<Inode>),
-    /// A folder that is made and still empty; its entries are for the caller
-    /// to copy into it.
-    Folder(Arc<Inode>),
-}
-
-/// Copy `source_ino` into `dest_parent_ino`, and a folder's whole tree with
-/// it: a work list of the folders still to fill, not a call per level, as
-/// deep as a tree may be (SE-54). `Ok(None)` is an entry that is not copied
-/// (not visible, the root, a folder into itself); an error stops the copy.
-fn copy_inode_recursive(
-    state: &Arc<super::ApiState>,
-    source_ino: u64,
-    dest_parent_ino: u64,
-    uid: u32,
-) -> Result<Option<Inode>, String> {
-    let top = match copy_one(state, source_ino, dest_parent_ino, uid, true)? {
-        None => return Ok(None),
-        Some(CopyStep::File(copied)) => return Ok(Some(*copied)),
-        Some(CopyStep::Folder(top)) => top,
-    };
-
-    // (the folder in the source, its copy)
-    let mut work = vec![(source_ino, top.id)];
-    while let Some((source_folder, copy_folder)) = work.pop() {
-        let children: Vec<u64> = state
-            .metadata
-            .readdir(source_folder)
-            .map_err(|e| e.to_string())?
-            .into_iter()
-            .map(|entry| entry.ino)
-            .collect();
-        for child_ino in children {
-            if let Some(CopyStep::Folder(copied)) = copy_one(state, child_ino, copy_folder, uid, false)? {
-                work.push((child_ino, copied.id));
-            }
-        }
-    }
-
-    let refreshed = state
-        .metadata
-        .get_inode(top.id)
-        .map_err(|e| e.to_string())?
-        .unwrap_or(top);
-    Ok(Some(inode_for_response(state, &refreshed, uid)))
-}
-
-/// One entry of [`copy_inode_recursive`]: a file is copied whole, a folder is
-/// made (not filled). `top` is the entry the caller asked for, whose whole
-/// tree is measured against the path limit before anything is made; the
-/// folders below it are each measured as they are made, as every folder is
-/// (SD-12, SE-54).
-fn copy_one(
-    state: &Arc<super::ApiState>,
-    source_ino: u64,
-    dest_parent_ino: u64,
-    uid: u32,
-    top: bool,
-) -> Result<Option<CopyStep>, String> {
-    if source_ino == crate::common::metadata::ROOT_INODE {
-        return Ok(None);
-    }
-
-    let source_arc = state
-        .metadata
-        .get_inode(source_ino)
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| "Source inode not found".to_string())?;
-
-    if !check_visible(state, &source_arc, uid) {
-        return Ok(None);
-    }
-
-    let dest_parent_arc = state
-        .metadata
-        .get_inode(dest_parent_ino)
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| "Destination directory not found".to_string())?;
-    let dest_parent = (*dest_parent_arc).clone();
-
-    if dest_parent.kind != FileKind::Directory {
-        return Err("Destination is not a directory".to_string());
-    }
-
-    if !check_writable(state, &dest_parent, uid) {
-        return Err("Destination forbidden".to_string());
-    }
-
-    let source = (*source_arc).clone();
-    if source.kind == FileKind::Directory
-        && is_descendant_or_same(state, source.id, dest_parent_ino)?
-    {
-        return Ok(None);
-    }
-
-    let copied_name = unique_child_name(state, dest_parent_ino, &source.name);
-    if source.kind == FileKind::Directory {
-        if top {
-            super::util::ensure_copy_fits(state, uid, dest_parent_ino, &copied_name, &source)?;
-        } else {
-            super::util::ensure_new_folder_fits(state, dest_parent_ino, &copied_name)?;
-        }
-    }
-    let (owner_uid, owner_gid, mode, acl) = inherited_child_metadata(&dest_parent, &source, uid);
-
-    match source.kind {
-        FileKind::File => {
-            let source_file = match source_file(state, &source) {
-                Some(file) => file,
-                None => return Ok(None),
-            };
-            let source_path = source_file.path();
-
-            let copied_arc = state
-                .metadata
-                .import_file(
-                    dest_parent_ino,
-                    &copied_name,
-                    source_path,
-                    owner_uid,
-                    owner_gid,
-                    mode,
-                    acl,
-                    state.metadata.get_rich_metadata(source.id).ok().flatten(),
-                )
-                .map_err(|e| {
-                    if crate::common::disk_floor::is_storage_full(&*e) {
-                        STORAGE_FULL.to_string()
-                    } else {
-                        e.to_string()
-                    }
-                })?;
-            // The copy's text is the source's: its author stays the one a
-            // reference in it has to be readable by, whoever the copy now
-            // belongs to (SR-12).
-            let author = state
-                .metadata
-                .get_content_writer(source.id)
-                .ok()
-                .flatten()
-                .unwrap_or(source.owner_uid);
-            super::util::note_content_writer(state, copied_arc.id, author);
-
-            let _ = state
-                .event_tx
-                .send(crate::common::event::FsEvent::FileCreated {
-                    ino: copied_arc.id,
-                    parent_ino: dest_parent_ino,
-                    name: copied_name,
-                });
-
-            Ok(Some(CopyStep::File(Box::new(inode_for_response(state, &copied_arc, uid)))))
-        }
-        FileKind::Directory => {
-            let copied_dir_arc = state
-                .metadata
-                .create_directory(
-                    dest_parent_ino,
-                    &copied_name,
-                    owner_uid,
-                    owner_gid,
-                    mode,
-                    acl,
-                )
-                .map_err(|e| e.to_string())?;
-
-            let _ = state
-                .event_tx
-                .send(crate::common::event::FsEvent::DirectoryCreated {
-                    ino: copied_dir_arc.id,
-                    parent_ino: dest_parent_ino,
-                    name: copied_name,
-                });
-
-            Ok(Some(CopyStep::Folder(copied_dir_arc)))
-        }
-        _ => Ok(None),
-    }
-}
 
 pub async fn rename_file(
     headers: axum::http::HeaderMap,
@@ -4591,92 +3981,28 @@ pub async fn rename_file(
     State(state): State<Arc<super::ApiState>>,
     Json(payload): Json<RenameFileRequest>,
 ) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
-
-    let inode_arc = match state.metadata.get_inode(ino) {
+    let ctx = crate::fsops::OpCtx::user(extract_uid(&headers), crate::fsops::Source::Web);
+    let inode = match state.metadata.get_inode(ino) {
         Ok(Some(i)) => i,
         _ => return AppError::not_found("File not found").into_response(),
     };
-    rename_named_inode(&state, uid, inode_arc, payload.new_name, &Attribution::User).await
+    rename_named_inode(&state, &ctx, &inode, &payload.new_name)
 }
 
-/// [`rename_file`] for `inode_arc` under its `parent_id` and `name`: the name
+/// [`rename_file`] for `inode` under its `parent_id` and `name`: the name
 /// that is renamed. A caller that reached the entry by a name other than the
 /// first one the store keeps (a public share's walk, SE-2) passes a copy with
 /// that name set.
-pub(crate) async fn rename_named_inode(
+pub(crate) fn rename_named_inode(
     state: &Arc<super::ApiState>,
-    uid: u32,
-    inode_arc: Arc<Inode>,
-    new_name: String,
-    attribution: &Attribution,
+    ctx: &crate::fsops::OpCtx,
+    inode: &Inode,
+    new_name: &str,
 ) -> axum::response::Response {
-    let ino = inode_arc.id;
-
-    // A rename takes the old name out of the parent: the parent's Write and
-    // sticky bit, as FUSE's rename, not the item's own Write (PA-42).
-    let parent = match state.metadata.get_inode(inode_arc.parent_id) {
-        Ok(Some(parent)) => parent,
-        Ok(None) => return AppError::bad_request("Cannot rename the root").into_response(),
-        Err(e) => return AppError::internal(e.to_string()).into_response(),
-    };
-    if let Err(error) = crate::api::util::authorize_unlink(state, &parent, &inode_arc, uid, false) {
-        return error.into_response();
+    match state.files.rename(ctx, inode, inode.parent_id, new_name) {
+        Ok(()) => StatusCode::OK.into_response(),
+        Err(error) => AppError::from(error).into_response(),
     }
-
-    let parent_ino = inode_arc.parent_id;
-    if let Err(message) = crate::common::names::validate_component_name(&new_name) {
-        return AppError::bad_request(message).into_response();
-    }
-
-    // Check if target name already exists in parent
-    if matches!(state.metadata.lookup(parent_ino, &new_name), Ok(Some(_))) {
-        return AppError::conflict("Target name already exists").into_response();
-    }
-
-    let old_name = inode_arc.name.clone();
-    // Only if the name still points at the inode that was authorized above
-    // (SE-19): a move in between put another one under it.
-    match state
-        .metadata
-        .rename_entry_if(parent_ino, &old_name, ino, parent_ino, &new_name, None)
-    {
-        Ok(RenameOutcome::Renamed { .. }) => {}
-        Ok(RenameOutcome::NameChanged) => {
-            return AppError::conflict(NAME_CHANGED).into_response();
-        }
-        Ok(RenameOutcome::PathTooLong) => {
-            return AppError::bad_request(crate::common::fs_error::FsError::PathTooLong.to_string()).into_response();
-        }
-        Ok(_) => return AppError::conflict("Target name already exists").into_response(),
-        Err(e) => {
-            return AppError::internal(format!("Failed to rename: {}", e))
-                .into_response();
-        }
-    }
-
-    // Broadcast Event
-    let _ = state.event_tx.send(crate::common::event::FsEvent::Renamed {
-        ino,
-        old_parent_ino: parent_ino,
-        new_parent_ino: parent_ino,
-        old_name: old_name.clone(),
-        new_name: new_name.clone(),
-    });
-
-    // Log Audit
-    let _ = state.metadata.log_audit(crate::common::audit::AuditEntry {
-        id: None,
-        timestamp: std::time::SystemTime::now(),
-        uid,
-        gid: super::upload::resolve_user_default_gid(uid),
-        action: attribution.action("Rename"),
-        path: new_name,
-        status: 0,
-        detail: Some(attribution.detail(format!("Renamed from {}", old_name))),
-    });
-
-    StatusCode::OK.into_response()
 }
 
 pub async fn batch_move_files(
@@ -4684,91 +4010,36 @@ pub async fn batch_move_files(
     State(state): State<Arc<super::ApiState>>,
     Json(payload): Json<BatchMoveRequest>,
 ) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
+    let ctx = crate::fsops::OpCtx::user(extract_uid(&headers), crate::fsops::Source::Web);
     let dest_parent_ino = payload.destination_parent_ino;
-
-    let dest_parent_arc = match state.metadata.get_inode(dest_parent_ino) {
-        Ok(Some(i)) if i.kind == crate::common::inode::FileKind::Directory => i,
-        _ => return AppError::bad_request("Invalid destination").into_response(),
-    };
-    let dest_parent = (*dest_parent_arc).clone();
-
-    // Check dest parent writable. One the caller cannot see is as invalid as
-    // a missing one (SR-54).
-    match super::util::write_denial(&state, &dest_parent, uid) {
-        None => {}
-        Some(StatusCode::FORBIDDEN) => {
-            return AppError::forbidden("Destination forbidden").into_response()
+    // The destination as a whole: one the caller cannot see is as invalid
+    // as a missing one (SR-54). Each item is asked again by the move.
+    match state.files.inode(dest_parent_ino) {
+        Ok(dest) if dest.kind == crate::common::inode::FileKind::Directory => {
+            match state.files.policy().require_write(&dest, ctx.actor.authority()) {
+                Ok(()) => {}
+                Err(crate::common::fs_error::FsError::Denied(_)) => {
+                    return AppError::forbidden("Destination forbidden").into_response()
+                }
+                Err(_) => return AppError::bad_request("Invalid destination").into_response(),
+            }
         }
-        Some(_) => return AppError::bad_request("Invalid destination").into_response(),
+        _ => return AppError::bad_request("Invalid destination").into_response(),
     }
 
+    // An item that cannot go is left where it is (not visible, not the
+    // caller's to take out, a taken name, a folder into itself).
     let mut moved_count = 0;
     for &ino in &payload.inos {
-        if let Ok(Some(inode_arc)) = state.metadata.get_inode(ino) {
-            // Moving takes the name out of the old parent: its Write and sticky
-            // bit, not the item's own Write (PA-42).
-            let Ok(Some(old_parent)) = state.metadata.get_inode(inode_arc.parent_id) else {
-                continue;
-            };
-            if crate::api::util::authorize_unlink(&state, &old_parent, &inode_arc, uid, false).is_err() {
-                continue;
-            }
-            let inode = (*inode_arc).clone();
-            let old_parent_ino = inode.parent_id;
-            let name = inode.name.clone();
-
-            if old_parent_ino == dest_parent_ino || old_parent_ino == 0 {
-                continue;
-            }
-
-            // Check if name conflict at destination
-            if matches!(state.metadata.lookup(dest_parent_ino, &name), Ok(Some(_))) {
-                continue;
-            }
-            // A directory cannot be moved into itself.
-            if inode.kind == crate::common::inode::FileKind::Directory
-                && is_descendant_or_same(&state, ino, dest_parent_ino).unwrap_or(true)
-            {
-                continue;
-            }
-
-            // Only if the name still points at the inode authorized above
-            // (SE-19).
-            if !matches!(
-                state
-                    .metadata
-                    .rename_entry_if(old_parent_ino, &name, ino, dest_parent_ino, &name, None),
-                Ok(RenameOutcome::Renamed { .. })
-            ) {
-                continue;
-            }
-
-            // Broadcast Event
-            let _ = state.event_tx.send(crate::common::event::FsEvent::Renamed {
-                ino,
-                old_parent_ino,
-                new_parent_ino: dest_parent_ino,
-                old_name: name.clone(),
-                new_name: name,
-            });
-
+        let Ok(Some(inode)) = state.metadata.get_inode(ino) else {
+            continue;
+        };
+        if inode.parent_id == dest_parent_ino {
+            continue;
+        }
+        if state.files.rename(&ctx, &inode, dest_parent_ino, &inode.name).is_ok() {
             moved_count += 1;
         }
-    }
-
-    if moved_count > 0 {
-        // Log Audit
-        let _ = state.metadata.log_audit(crate::common::audit::AuditEntry {
-            id: None,
-            timestamp: std::time::SystemTime::now(),
-            uid,
-            gid: super::upload::resolve_user_default_gid(uid),
-            action: "Batch Move".to_string(),
-            path: format!("{} items moved to parent {}", moved_count, dest_parent_ino),
-            status: 0,
-            detail: Some(format!("Moved INOs: {:?}", payload.inos)),
-        });
     }
 
     (
@@ -4811,67 +4082,40 @@ pub async fn batch_copy_files(
         payload.inos.iter().copied().filter(|ino| seen.insert(*ino)).collect()
     };
 
-    // Every file's bytes are copied (and again per mirror): on the async
-    // threads that held a tokio worker for as long as the copy took (PA-43).
-    let copy_state = state.clone();
-    let copied_or_not = tokio::task::spawn_blocking(move || {
-        let mut copied = Vec::new();
-        let mut skipped = Vec::new();
-        let mut full = false;
-        let mut inos = inos.into_iter();
-        while let Some(ino) = inos.next() {
-            match copy_inode_recursive(&copy_state, ino, dest_parent_ino, uid) {
-                Ok(Some(inode)) => copied.push(inode),
-                Ok(None) => skipped.push(ino),
-                // The disk is at its floor: the next file would be refused
-                // too, and measuring again for each is no use.
-                Err(e) if e == STORAGE_FULL => {
-                    full = true;
-                    skipped.push(ino);
-                    skipped.extend(inos.by_ref());
-                }
-                Err(e) => {
-                    crate::api::util::log_api_error(
-                        ino,
-                        None,
-                        None,
-                        &format!("Batch copy skipped inode {}: {}", ino, e),
-                    );
-                    skipped.push(ino);
-                }
+    // Each copy runs off the async threads (PA-43), one after another. An
+    // item that cannot be copied is skipped (not visible, the root, a folder
+    // into itself); once the disk is at its floor the rest would be refused
+    // too, and measuring again for each is no use.
+    let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::Web);
+    let mut copied = Vec::new();
+    let mut skipped = Vec::new();
+    let mut full = false;
+    let mut pending = inos.into_iter();
+    while let Some(ino) = pending.next() {
+        use crate::common::fs_error::FsError;
+        match state
+            .files
+            .copy(&ctx, ino, dest_parent_ino, crate::fsops::CopyName::Free, crate::fsops::CopyDepth::Tree)
+            .await
+        {
+            Ok(inode) => copied.push(inode_for_response(&state, &inode, uid)),
+            Err(FsError::NoSpace) => {
+                full = true;
+                skipped.push(ino);
+                skipped.extend(pending.by_ref());
+            }
+            Err(FsError::NotFound | FsError::IntoItself | FsError::Denied(_)) => skipped.push(ino),
+            Err(error) => {
+                crate::api::util::log_api_error(ino, None, None, &format!("Batch copy skipped inode {ino}: {error}"));
+                skipped.push(ino);
             }
         }
-        (copied, skipped, full)
-    })
-    .await;
-    let (copied, skipped, full) = match copied_or_not {
-        Ok(result) => result,
-        Err(e) => {
-            return AppError::internal(format!("Batch copy failed: {e}")).into_response()
-        }
-    };
+    }
     // Nothing was copied because the disk is at its floor: say so, instead
     // of a 200 that skipped every entry. A batch that copied some answers
     // with what it copied, and the rest is in `skipped`.
     if full && copied.is_empty() {
         return AppError::new(StatusCode::INSUFFICIENT_STORAGE, "Not enough free disk space to copy").into_response();
-    }
-
-    if !copied.is_empty() {
-        let _ = state.metadata.log_audit(crate::common::audit::AuditEntry {
-            id: None,
-            timestamp: std::time::SystemTime::now(),
-            uid,
-            gid: super::upload::resolve_user_default_gid(uid),
-            action: "Batch Copy".to_string(),
-            path: format!(
-                "{} items copied to parent {}",
-                copied.len(),
-                dest_parent_ino
-            ),
-            status: 0,
-            detail: Some(format!("Requested INOs: {:?}", payload.inos)),
-        });
     }
 
     (
@@ -5507,12 +4751,12 @@ mod delete_name_tests {
         state.metadata.link_child(clone, "object", object.id).unwrap();
         let blob = pool.join(object.file_uuid.as_deref().unwrap());
 
-        delete_name(&state, ROOT_INODE, "repo".to_string(), repo, 1000).await.unwrap();
+        state.files.remove_name(&crate::fsops::OpCtx::user(1000, crate::fsops::Source::Web), ROOT_INODE, "repo", repo).unwrap();
         assert_eq!(state.metadata.lookup(ROOT_INODE, "repo").unwrap(), None);
         assert_eq!(state.metadata.lookup(clone, "object").unwrap(), Some(object.id));
         assert_eq!(std::fs::read(&blob).unwrap(), b"git object");
 
-        delete_name(&state, clone, "object".to_string(), object.id, 1000).await.unwrap();
+        state.files.remove_name(&crate::fsops::OpCtx::user(1000, crate::fsops::Source::Web), clone, "object", object.id).unwrap();
         assert!(state.metadata.get_inode(object.id).unwrap().is_none());
         assert!(!blob.exists(), "the last name took the bytes");
         let _ = std::fs::remove_dir_all(&pool);
@@ -5544,9 +4788,9 @@ mod delete_name_tests {
         state.metadata.rename_entry(shared, "x", shared, "y").unwrap();
         state.metadata.rename_entry(shared, "d", shared, "x").unwrap();
 
-        let result = delete_name(&state, shared, "x".to_string(), a, 1001).await;
+        let result = state.files.remove_name(&crate::fsops::OpCtx::user(1001, crate::fsops::Source::Web), shared, "x", a);
 
-        assert_eq!(result, Err(NAME_CHANGED.to_string()), "the name is not the folder that was authorized");
+        assert_eq!(result, Err(crate::common::fs_error::FsError::Changed), "the name is not the folder that was authorized");
         assert_eq!(state.metadata.lookup(shared, "x").unwrap(), Some(theirs));
         assert_eq!(state.metadata.lookup(theirs, "secret").unwrap(), Some(secret.id));
         assert!(state.metadata.get_inode(secret.id).unwrap().is_some());
@@ -5599,10 +4843,10 @@ mod delete_name_tests {
             "asked again, the delete is refused"
         );
 
-        let result = delete_name(&state, 2, "D".to_string(), d, 1002).await;
+        let result = state.files.remove_name(&crate::fsops::OpCtx::user(1002, crate::fsops::Source::Web), 2, "D", d);
 
         let error = result.expect_err("a delete that reaches what it may not see is refused");
-        assert_eq!(delete_failure_status(&error), StatusCode::FORBIDDEN, "{error}");
+        assert_eq!(AppError::from(error.clone()).status(), StatusCode::FORBIDDEN, "{error}");
         assert!(state.metadata.get_inode(7).unwrap().is_some(), "the file the caller cannot see");
         assert_eq!(state.metadata.lookup(5, "M").unwrap(), Some(6));
         assert_eq!(state.metadata.lookup(3, "z").unwrap(), Some(5), "its ancestors stay");
@@ -5627,10 +4871,10 @@ mod delete_name_tests {
         put(&state, theirs);
         state.metadata.rename_entry(2, "M", 5, "M").unwrap();
 
-        let result = delete_name(&state, 2, "D".to_string(), d, 1002).await;
+        let result = state.files.remove_name(&crate::fsops::OpCtx::user(1002, crate::fsops::Source::Web), 2, "D", d);
 
         let error = result.expect_err("a delete FUSE would refuse is refused");
-        assert_eq!(delete_failure_status(&error), StatusCode::FORBIDDEN, "{error}");
+        assert_eq!(AppError::from(error.clone()).status(), StatusCode::FORBIDDEN, "{error}");
         assert!(state.metadata.get_inode(7).unwrap().is_some());
         assert_eq!(state.metadata.lookup(6, "theirs.txt").unwrap(), Some(7));
         assert_eq!(state.metadata.lookup(2, "D").unwrap(), Some(d));
@@ -5647,7 +4891,7 @@ mod delete_name_tests {
         put(&state, make_inode(7, 6, "mine.txt", crate::common::inode::FileKind::File, 1002));
         state.metadata.rename_entry(2, "M", 5, "M").unwrap();
 
-        delete_name(&state, 2, "D".to_string(), d, 1002).await.unwrap();
+        state.files.remove_name(&crate::fsops::OpCtx::user(1002, crate::fsops::Source::Web), 2, "D", d).unwrap();
 
         for ino in [3, 4, 5, 6, 7] {
             assert!(state.metadata.get_inode(ino).unwrap().is_none(), "ino {ino}");
@@ -6725,7 +5969,7 @@ mod deep_tree_tests {
         let deepest = *chain.last().unwrap();
         put_file(&state, 9_000_000, deepest, "f.txt", 3);
 
-        delete_name(&state, ROOT_INODE, "a".to_string(), chain[0], 0).await.unwrap();
+        state.files.remove_name(&crate::fsops::OpCtx::user(0, crate::fsops::Source::Web), ROOT_INODE, "a", chain[0]).unwrap();
 
         assert_eq!(state.metadata.lookup(ROOT_INODE, "a").unwrap(), None);
         assert!(state.metadata.get_inode(deepest).unwrap().is_none());
@@ -6744,7 +5988,7 @@ mod deep_tree_tests {
         put_file(&state, 9_000_002, top, "y.txt", 1);
         let mut events = state.event_tx.subscribe();
 
-        delete_name(&state, ROOT_INODE, "t".to_string(), top, 0).await.unwrap();
+        state.files.remove_name(&crate::fsops::OpCtx::user(0, crate::fsops::Source::Web), ROOT_INODE, "t", top).unwrap();
 
         let mut order = Vec::new();
         while let Ok(event) = events.try_recv() {

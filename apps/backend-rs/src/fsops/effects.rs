@@ -1,6 +1,6 @@
 //! What follows a change to the tree, in one place: the event by the
-//! inode's kind, the content's writer, one audit row, and the visibility of
-//! the folders above.
+//! inode's kind, the content's writer, and one audit row. The visibility of
+//! the folders above follows in the store's own write (AR-16).
 
 use crate::common::audit::AuditEntry;
 use crate::common::event::FsEvent;
@@ -32,36 +32,68 @@ impl Op {
 }
 
 impl FileOps {
-    /// `inode` was made under `parent`: its event (by its kind, so a folder
-    /// is never announced to the file workers as a file, AR-13), its writer
-    /// for a file, and its audit row. The folders above already see what
-    /// they now hold: the store brings their visibility along in the same
-    /// write (AR-16).
+    /// `inode` was made under `parent`, written by the actor: its event, its
+    /// writer, and its audit row.
     pub(crate) fn announce_created(&self, ctx: &OpCtx, op: Op, inode: &Inode, parent: u64, path: &str) {
+        self.made(inode, parent, ctx.actor.author());
+        self.audit(ctx, op, path, format!("ino={}", inode.id));
+    }
+
+    /// `inode` was made under `parent`: its event by its kind (so a folder
+    /// is never announced to the file workers as a file, AR-13), and for a
+    /// file who wrote its content (a copy's is its source's, SR-12).
+    pub(crate) fn made(&self, inode: &Inode, parent: u64, writer: u32) {
         let event = match inode.kind {
             FileKind::Directory => FsEvent::DirectoryCreated { ino: inode.id, parent_ino: parent, name: inode.name.clone() },
             _ => FsEvent::FileCreated { ino: inode.id, parent_ino: parent, name: inode.name.clone() },
         };
         if inode.kind == FileKind::File {
-            self.note_writer(ctx, inode.id);
+            self.note_writer(inode.id, writer);
         }
         let _ = self.events().send(event);
-        self.audit(ctx, op, path, format!("ino={}", inode.id));
     }
 
     /// `inode`'s content was written.
     pub(crate) fn announce_modified(&self, ctx: &OpCtx, inode: &Inode, path: &str) {
-        self.note_writer(ctx, inode.id);
+        self.note_writer(inode.id, ctx.actor.author());
         let _ = self.events().send(FsEvent::FileModified { ino: inode.id, parent_ino: inode.parent_id });
         self.audit(ctx, Op::Replace, path, format!("ino={}, size={}", inode.id, inode.size));
     }
 
+    /// The name `parent/name` of `inode` was taken out. A file's event
+    /// carries its uuid only when this was its last name: while another name
+    /// keeps the inode, the content is still there (as FUSE's unlink
+    /// announces it); with the uuid the RAG worker drops its index.
+    pub(crate) fn unnamed(&self, inode: &Inode, parent: u64, name: &str, last_name: bool) {
+        let event = match inode.kind {
+            FileKind::Directory => FsEvent::DirectoryDeleted { ino: inode.id, parent_ino: parent, name: name.to_string() },
+            _ => FsEvent::FileDeleted {
+                ino: inode.id,
+                parent_ino: parent,
+                name: name.to_string(),
+                file_uuid: if last_name { inode.file_uuid.clone() } else { None },
+                readers: inode.readers_for_event(),
+            },
+        };
+        let _ = self.events().send(event);
+    }
+
+    /// `ino` went from `old_parent/old_name` to `new_parent/new_name`.
+    pub(crate) fn renamed(&self, ino: u64, (old_parent, old_name): (u64, &str), (new_parent, new_name): (u64, &str)) {
+        let _ = self.events().send(FsEvent::Renamed {
+            ino,
+            old_parent_ino: old_parent,
+            new_parent_ino: new_parent,
+            old_name: old_name.to_string(),
+            new_name: new_name.to_string(),
+        });
+    }
+
     /// Record who wrote `ino`'s content (security-review-fixes-2026-10-06.md
     /// SR-12). A failure is logged: the content is written either way.
-    fn note_writer(&self, ctx: &OpCtx, ino: u64) {
-        let author = ctx.actor.author();
-        if let Err(error) = self.metadata().note_content_writer(ino, author) {
-            tracing::warn!(ino, author, %error, "could not record who wrote the content");
+    fn note_writer(&self, ino: u64, writer: u32) {
+        if let Err(error) = self.metadata().note_content_writer(ino, writer) {
+            tracing::warn!(ino, writer, %error, "could not record who wrote the content");
         }
     }
 

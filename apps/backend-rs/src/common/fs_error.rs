@@ -29,6 +29,11 @@ pub enum FsError {
     /// The name now points at something other than what was authorized, so
     /// nothing was done (SE-19).
     Changed,
+    /// A folder would go into itself or a folder below it.
+    IntoItself,
+    /// The two folders are on different storage, and a name cannot move
+    /// between them.
+    CrossDevice,
     /// The disk would be left below its floor (or is full).
     NoSpace,
     /// The store or the disk failed; the text is for the log.
@@ -55,6 +60,8 @@ impl FsError {
             Self::NotEmpty => libc::ENOTEMPTY,
             Self::InvalidName(_) => libc::EINVAL,
             Self::Changed => libc::EAGAIN,
+            Self::IntoItself => libc::EINVAL,
+            Self::CrossDevice => libc::EXDEV,
             Self::NoSpace => libc::ENOSPC,
             Self::Io(_) => libc::EIO,
         }
@@ -97,6 +104,8 @@ impl std::fmt::Display for FsError {
             Self::NotEmpty => write!(f, "The folder is not empty"),
             Self::InvalidName(why) => write!(f, "{why}"),
             Self::Changed => write!(f, "The name now refers to something else; nothing was changed"),
+            Self::IntoItself => write!(f, "A folder cannot go into itself"),
+            Self::CrossDevice => write!(f, "Moving between storage backends is not supported"),
             Self::NoSpace => write!(f, "Not enough free disk space"),
             Self::Io(error) => write!(f, "{error}"),
         }

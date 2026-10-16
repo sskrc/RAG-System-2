@@ -35,8 +35,6 @@ use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 use uuid::Uuid;
 
-use crate::api::files::delete_and_announce;
-
 // Non-zero default so a looping or injection-driven model cannot run the
 // tool/LLM loop unbounded. Operators can override via AI_AGENT_MAX_STEPS (set
 // it to 0 to explicitly opt into an unbounded loop).

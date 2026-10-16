@@ -1,7 +1,7 @@
 use crate::fsops::staging::{Cap, Staged};
 use crate::fsops::Origin;
 use super::util::{check_visible, check_writable, extract_uid};
-use crate::common::inode::{Acl, FileKind, Inode};
+use crate::common::inode::{FileKind, Inode};
 use axum::{
     body::{Body, Bytes},
     extract::State,
@@ -1677,30 +1677,15 @@ async fn handle_delete(
     }
 
     // The parent's Write and sticky bit, and everything below a collection
-    // (PA-8).
-    if let Err(error) = super::util::authorize_unlink(&state, &parent, &inode, uid, true) {
-        return error.into_parts().into_response();
-    }
-
+    // (PA-8), asked by the delete.
     let named = Inode {
         parent_id: parent.id,
         name,
         ..(*inode).clone()
     };
-    if let Err(e) = super::files::delete_and_announce(
-        &state,
-        &named,
-        uid,
-        "WebDAV DELETE",
-        &crate::common::audit::Attribution::User,
-    )
-    .await
-    {
-        return (
-            super::files::delete_failure_status(&e),
-            format!("Failed to delete: {}", e),
-        )
-            .into_response();
+    let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::WebDav);
+    if let Err(error) = state.files.delete(&ctx, &named).await {
+        return refused(error);
     }
 
     empty_response(StatusCode::NO_CONTENT)
@@ -1712,7 +1697,9 @@ async fn handle_copy_move(
     source_segments: Vec<String>,
     is_move: bool,
 ) -> Response {
+    use crate::common::fs_error::FsError;
     let uid = extract_uid(headers);
+    let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::WebDav);
     let Some(source_name) = source_segments.last().cloned() else {
         return (
             StatusCode::METHOD_NOT_ALLOWED,
@@ -1726,6 +1713,7 @@ async fn handle_copy_move(
         Ok(found) => found,
         Err(err) => return err.response(),
     };
+    let source = Inode { parent_id: source_parent.id, name: source_name, ..(*source).clone() };
 
     let depth = match parse_depth_header(headers) {
         Ok(depth) => depth,
@@ -1744,222 +1732,93 @@ async fn handle_copy_move(
         Err(err) => return err.response(),
     };
 
-    if !check_writable(&state, &dest_parent, uid) {
-        return (StatusCode::FORBIDDEN, "Destination is not writable").into_response();
-    }
-
-    if source.kind == FileKind::Directory
-        && is_descendant_or_same(&state, source.id, dest_parent.id)
-    {
-        return (
-            StatusCode::FORBIDDEN,
-            "Cannot copy or move a collection into itself",
-        )
-            .into_response();
-    }
-
-    // Taking the name out of its directory is what FUSE's rename, the Web's
-    // rename and move and the AI chat's move ask for: the directory's Write,
-    // and in a sticky one (1777) being its owner, the item's owner or an
-    // admin. Asking only for Write let anyone sharing such a folder move
-    // another user's file out and then delete it
-    // (security-review-2026-10-06.md SR-15).
-    if is_move {
-        if let Err(error) =
-            super::util::authorize_unlink(&state, &source_parent, &source, uid, false)
-        {
-            return error.into_parts().into_response();
+    let copy_depth = match (source.kind == FileKind::Directory, is_move, depth) {
+        (false, _, _) | (true, true, None) | (true, true, Some(DavDepth::Infinity)) => crate::fsops::CopyDepth::Tree,
+        (true, true, Some(_)) => {
+            return (StatusCode::BAD_REQUEST, "MOVE on a collection only supports Depth: infinity").into_response()
         }
-    }
-
-    if source.kind == FileKind::Directory {
-        match (is_move, depth) {
-            (true, None) | (true, Some(DavDepth::Infinity)) => {}
-            (true, Some(_)) => {
-                return (
-                    StatusCode::BAD_REQUEST,
-                    "MOVE on a collection only supports Depth: infinity",
-                )
-                    .into_response()
-            }
-            (false, None) | (false, Some(DavDepth::Infinity)) => {}
-            (false, Some(DavDepth::Zero)) => {}
-            (false, Some(DavDepth::One)) => {
-                return (
-                    StatusCode::BAD_REQUEST,
-                    "COPY on a collection only supports Depth: 0 or infinity",
-                )
-                    .into_response()
-            }
+        (true, false, None) | (true, false, Some(DavDepth::Infinity)) => crate::fsops::CopyDepth::Tree,
+        (true, false, Some(DavDepth::Zero)) => crate::fsops::CopyDepth::Entry,
+        (true, false, Some(DavDepth::One)) => {
+            return (StatusCode::BAD_REQUEST, "COPY on a collection only supports Depth: 0 or infinity").into_response()
         }
-    }
+    };
 
-    let overwrite = overwrite_enabled(headers);
     let existing_dest = state.metadata.lookup(dest_parent.id, &dest_name).ok().flatten();
-    if let Some(existing_ino) = existing_dest {
-        if existing_ino == source.id {
+    let set_aside = match existing_dest {
+        None => None,
+        Some(existing_ino) if existing_ino == source.id => {
             if is_move {
                 return empty_response(StatusCode::NO_CONTENT);
             }
-            return (
-                StatusCode::PRECONDITION_FAILED,
-                "Destination is the same as source",
-            )
-                .into_response();
+            return (StatusCode::PRECONDITION_FAILED, "Destination is the same as source").into_response();
         }
-        if !overwrite {
-            return (
-                StatusCode::PRECONDITION_FAILED,
-                "Destination already exists",
-            )
-                .into_response();
+        Some(_) if !overwrite_enabled(headers) => {
+            return (StatusCode::PRECONDITION_FAILED, "Destination already exists").into_response();
         }
-        // Replacing a collection that holds the source (MOVE a/Photos/Photos
-        // onto a/Photos) would delete the source with it (PA-10).
-        if is_descendant_or_same(&state, existing_ino, source.id) {
-            return (
-                StatusCode::CONFLICT,
-                "The destination contains the source",
-            )
-                .into_response();
-        }
-        // Overwriting deletes the destination: the same checks as a DELETE (PA-8).
-        match state.metadata.get_inode(existing_ino) {
-            Ok(Some(existing)) => {
-                if let Err(error) =
-                    super::util::authorize_unlink(&state, &dest_parent, &existing, uid, true)
-                {
-                    return error.into_parts().into_response();
-                }
-            }
-            Ok(None) => {}
-            Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
-        }
-    }
-
-    // Across storage backends there is no move (RFC 4918's "another
-    // repository"): answer before anything is replaced (PA-66).
-    if is_move && !state.metadata.can_rename_between(source_parent.id, dest_parent.id) {
-        return (
-            StatusCode::BAD_GATEWAY,
-            "Moving between storage backends is not supported",
-        )
-            .into_response();
-    }
-
-    // The old destination steps aside under a hidden name and goes only once
-    // the move or copy has worked; on failure it comes back. It used to be
-    // deleted first, so a failed move or copy lost both (PA-10).
-    // The inode that was authorized to be replaced, not whatever holds the
-    // name by the time it is set aside (SE-19): `set_aside` carries it to the
-    // delete (or the put-back) that follows.
-    let set_aside = match existing_dest {
         Some(existing_ino) => {
-            let staging = format!(".dav-replaced-{}", uuid::Uuid::new_v4());
-            match state.metadata.rename_entry_if(
-                dest_parent.id,
-                &dest_name,
-                existing_ino,
-                dest_parent.id,
-                &staging,
-                None,
-            ) {
-                Ok(crate::common::metadata::RenameOutcome::Renamed { .. }) => {}
-                Ok(crate::common::metadata::RenameOutcome::NameChanged) => {
-                    return (
-                        StatusCode::CONFLICT,
-                        "The destination changed while it was being replaced",
-                    )
-                        .into_response();
-                }
-                Ok(crate::common::metadata::RenameOutcome::PathTooLong) => {
-                    return (StatusCode::BAD_REQUEST, crate::common::fs_error::FsError::PathTooLong.to_string())
-                        .into_response();
-                }
-                Ok(_) => {
-                    return (
-                        StatusCode::CONFLICT,
-                        "The destination name was taken while it was being replaced",
-                    )
-                        .into_response();
-                }
-                Err(e) => {
-                    return (
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        format!("Failed to overwrite destination: {}", e),
-                    )
-                        .into_response();
-                }
+            // Replacing a collection that holds the source (MOVE
+            // a/Photos/Photos onto a/Photos) would delete the source with it
+            // (PA-10).
+            if state.files.is_within(source.id, existing_ino).unwrap_or(true) {
+                return (StatusCode::CONFLICT, "The destination contains the source").into_response();
             }
-            Some((staging, existing_ino))
+            let existing = match state.files.inode(existing_ino) {
+                Ok(existing) => existing,
+                Err(error) => return refused(error),
+            };
+            // Across storage backends there is no move (RFC 4918's "another
+            // repository"): answered before anything is replaced (PA-66).
+            if is_move && !state.metadata.can_rename_between(source.parent_id, dest_parent.id) {
+                return refused_move_across();
+            }
+            let named = Inode { parent_id: dest_parent.id, name: dest_name.clone(), ..(*existing).clone() };
+            match state.files.set_aside(&ctx, dest_parent.id, &dest_name, &named) {
+                Ok(aside) => Some(aside),
+                Err(error) => return refused(error),
+            }
         }
-        None => None,
-    };
-
-    let created_status = if existing_dest.is_some() {
-        StatusCode::NO_CONTENT
-    } else {
-        StatusCode::CREATED
     };
 
     let result = if is_move {
-        move_inode_to_destination(&state, &source, (source_parent.id, &source_name), dest_parent.id, &dest_name, uid)
+        state.files.rename(&ctx, &source, dest_parent.id, &dest_name)
     } else {
-        let copy_children = match depth {
-            None | Some(DavDepth::Infinity) => true,
-            Some(DavDepth::Zero) => false,
-            Some(DavDepth::One) => false,
-        };
-        // Every file's bytes are copied: off the async threads (PA-201).
-        // The copy's own top entry, noted as soon as it exists, so that a
-        // copy that fails part way removes that and not whatever else holds
-        // the name by then (SE-19).
-        let created = Arc::new(std::sync::atomic::AtomicU64::new(0));
-        let copied = {
-            let state = state.clone();
-            let created = created.clone();
-            let (source_ino, dest_parent_ino, dest_name) = (source.id, dest_parent.id, dest_name.clone());
-            tokio::task::spawn_blocking(move || {
-                copy_inode_to_destination(&state, source_ino, dest_parent_ino, &dest_name, uid, copy_children, &created)
-            })
+        state
+            .files
+            .copy(&ctx, source.id, dest_parent.id, crate::fsops::CopyName::Exact(&dest_name), copy_depth)
             .await
-            .unwrap_or_else(|e| Err(DavError::internal(e.to_string())))
-        };
-        // A copy that failed part way is removed rather than left half done
-        // (PA-111).
-        let created = created.load(std::sync::atomic::Ordering::SeqCst);
-        if copied.is_err() && created != 0 {
-            let _ = super::files::delete_name(&state, dest_parent.id, dest_name.clone(), created, uid).await;
-        }
-        copied.map(|_| ())
+            .map(|_| ())
     };
-
+    let created_status = if set_aside.is_some() { StatusCode::NO_CONTENT } else { StatusCode::CREATED };
     match (result, set_aside) {
         (Ok(()), None) => empty_response(created_status),
-        (Ok(()), Some((staging, replaced))) => {
-            if let Err(e) = super::files::delete_name(&state, dest_parent.id, staging.clone(), replaced, uid).await {
-                tracing::warn!(error = %e, staging, "WebDAV: the replaced destination could not be removed");
+        (Ok(()), Some(aside)) => {
+            if let Err(error) = state.files.drop_set_aside(&ctx, aside).await {
+                tracing::warn!(%error, "WebDAV: the replaced destination could not be removed");
             }
             empty_response(created_status)
         }
-        (Err(err), None) => err.response(),
-        (Err(err), Some((staging, replaced))) => {
-            if !matches!(
-                state.metadata.rename_entry_if(
-                    dest_parent.id,
-                    &staging,
-                    replaced,
-                    dest_parent.id,
-                    &dest_name,
-                    None,
-                ),
-                Ok(crate::common::metadata::RenameOutcome::Renamed { .. })
-            ) {
-                tracing::error!(staging, "WebDAV: the old destination could not be put back");
+        (Err(error), aside) => {
+            if let Some(aside) = aside {
+                if let Err(restore) = state.files.restore(aside) {
+                    tracing::error!(%restore, "WebDAV: the old destination could not be put back");
+                }
             }
-            err.response()
+            match error {
+                FsError::IntoItself => {
+                    (StatusCode::FORBIDDEN, "Cannot copy or move a collection into itself").into_response()
+                }
+                FsError::CrossDevice => refused_move_across(),
+                FsError::Denied(_) => (StatusCode::FORBIDDEN, error.to_string()).into_response(),
+                other => refused(other),
+            }
         }
     }
+}
+
+/// RFC 4918's answer to a MOVE into "another repository".
+fn refused_move_across() -> Response {
+    (StatusCode::BAD_GATEWAY, "Moving between storage backends is not supported").into_response()
 }
 
 fn destination_segments(headers: &HeaderMap) -> Result<Vec<String>, DavError> {
@@ -2059,6 +1918,8 @@ fn etag(inode: &Inode) -> String {
 
 /// The file's bytes as its backend opened them (SR-91): hold it while its
 /// path is read.
+/// The file's bytes as its backend opened them (SR-91): hold it while its
+/// path is read.
 fn source_file(state: &Arc<super::ApiState>, inode: &Inode) -> Option<crate::storage::local_read::LocalRead> {
     crate::storage::local_read::local_read(
         &state.storage,
@@ -2068,290 +1929,10 @@ fn source_file(state: &Arc<super::ApiState>, inode: &Inode) -> Option<crate::sto
     )
 }
 
-/// Move `source`'s name `(old_parent_ino, old_name)` - the one the request
-/// named, not necessarily the inode's first (SR-59) - to `dest_name` in
-/// `dest_parent_ino`.
-fn move_inode_to_destination(
-    state: &Arc<super::ApiState>,
-    source: &Arc<Inode>,
-    (old_parent_ino, old_name): (u64, &str),
-    dest_parent_ino: u64,
-    dest_name: &str,
-    uid: u32,
-) -> Result<(), DavError> {
-    let old_name = old_name.to_string();
-
-    // The backend moves the entry (and, for local filesystems, the file), if
-    // the name still points at the inode that was authorized (SE-19).
-    match state
-        .metadata
-        .rename_entry_if(old_parent_ino, &old_name, source.id, dest_parent_ino, dest_name, None)
-        .map_err(|e| DavError::internal(e.to_string()))?
-    {
-        crate::common::metadata::RenameOutcome::Renamed { .. } => {}
-        crate::common::metadata::RenameOutcome::NameChanged => {
-            return Err(DavError::new(
-                StatusCode::CONFLICT,
-                "The source changed while it was being moved",
-            ));
-        }
-        crate::common::metadata::RenameOutcome::PathTooLong => {
-            return Err(DavError::new(
-                StatusCode::BAD_REQUEST,
-                crate::common::fs_error::FsError::PathTooLong.to_string(),
-            ));
-        }
-        _ => {
-            return Err(DavError::new(
-                StatusCode::CONFLICT,
-                "The destination name was taken while the source was being moved",
-            ));
-        }
-    }
-    let _ = state.event_tx.send(crate::common::event::FsEvent::Renamed {
-        ino: source.id,
-        old_parent_ino,
-        new_parent_ino: dest_parent_ino,
-        old_name: old_name.clone(),
-        new_name: dest_name.to_string(),
-    });
-    let _ = state.metadata.log_audit(crate::common::audit::AuditEntry {
-        id: None,
-        timestamp: SystemTime::now(),
-        uid,
-        gid: super::upload::resolve_user_default_gid(uid),
-        action: "WebDAV MOVE".to_string(),
-        path: dest_name.to_string(),
-        status: 0,
-        detail: Some(format!("Moved from {}", old_name)),
-    });
-
-    Ok(())
-}
-
-/// `created` is told the inode this makes at `dest_parent_ino/dest_name`,
-/// before it goes on to fill it: what a failed copy removes again.
-///
-/// A folder's tree is copied with a work list of the folders still to fill,
-/// not a call per level: a tree can be as deep as the paths that were allowed
-/// (SE-54).
-fn copy_inode_to_destination(
-    state: &Arc<super::ApiState>,
-    source_ino: u64,
-    dest_parent_ino: u64,
-    dest_name: &str,
-    uid: u32,
-    copy_children: bool,
-    created: &std::sync::atomic::AtomicU64,
-) -> Result<Arc<Inode>, DavError> {
-    let top = copy_entry_to_destination(state, source_ino, dest_parent_ino, dest_name, uid, copy_children, created)?;
-    if !copy_children || top.kind != FileKind::Directory {
-        return Ok(top);
-    }
-
-    // (the folder in the source, its copy)
-    let mut work = vec![(source_ino, top.id)];
-    while let Some((source_folder, copy_folder)) = work.pop() {
-        let entries = state
-            .metadata
-            .readdir(source_folder)
-            .map_err(|e| DavError::internal(e.to_string()))?;
-        for entry in entries {
-            // What the caller cannot see is not copied, instead of
-            // failing the copy half way on it (PA-111).
-            let visible = matches!(
-                state.metadata.get_inode(entry.ino),
-                Ok(Some(child)) if check_visible(state, &child, uid)
-            );
-            if !visible {
-                continue;
-            }
-            // Below the top entry, which removing takes along.
-            let copied = copy_entry_to_destination(
-                state,
-                entry.ino,
-                copy_folder,
-                &entry.name,
-                uid,
-                false,
-                &std::sync::atomic::AtomicU64::new(0),
-            )?;
-            if copied.kind == FileKind::Directory {
-                work.push((entry.ino, copied.id));
-            }
-        }
-    }
-    Ok(top)
-}
-
-/// One entry of [`copy_inode_to_destination`]: a file is copied whole, a
-/// folder is made and not filled. The top entry of a copy with its children
-/// has its whole tree measured against the path limit before anything is
-/// made; every other folder is measured as it is made (SD-12, SE-54).
-fn copy_entry_to_destination(
-    state: &Arc<super::ApiState>,
-    source_ino: u64,
-    dest_parent_ino: u64,
-    dest_name: &str,
-    uid: u32,
-    whole_tree: bool,
-    created: &std::sync::atomic::AtomicU64,
-) -> Result<Arc<Inode>, DavError> {
-    let source = state
-        .metadata
-        .get_inode(source_ino)
-        .map_err(|e| DavError::internal(e.to_string()))?
-        .ok_or_else(|| DavError::new(StatusCode::NOT_FOUND, "Source not found"))?;
-    if !check_visible(state, &source, uid) {
-        return Err(DavError::new(StatusCode::NOT_FOUND, "Source not found"));
-    }
-
-    let dest_parent = state
-        .metadata
-        .get_inode(dest_parent_ino)
-        .map_err(|e| DavError::internal(e.to_string()))?
-        .ok_or_else(|| DavError::new(StatusCode::NOT_FOUND, "Destination parent not found"))?;
-    if !check_writable(state, &dest_parent, uid) {
-        return Err(DavError::new(
-            StatusCode::FORBIDDEN,
-            "Destination is not writable",
-        ));
-    }
-
-    let (owner_uid, owner_gid, mode, acl) = inherited_child_metadata(&dest_parent, &source, uid);
-    // Not the properties of a folder the caller sees only through what is
-    // below it: a copy would hand them over (SC-43).
-    let webdav_xattrs = if super::util::seen_only_through_descendants(state, &source, uid) {
-        HashMap::new()
-    } else {
-        source
-            .xattrs
-            .iter()
-            .filter(|(key, _)| key.starts_with(DEAD_PROP_XATTR_PREFIX))
-            .map(|(key, value)| (key.clone(), value.clone()))
-            .collect::<HashMap<_, _>>()
-    };
-    if source.kind == FileKind::Directory {
-        let fits = if whole_tree {
-            super::util::ensure_copy_fits(state, uid, dest_parent_ino, dest_name, &source)
-        } else {
-            super::util::ensure_new_folder_fits(state, dest_parent_ino, dest_name)
-        };
-        fits.map_err(|message| DavError::new(StatusCode::BAD_REQUEST, message))?;
-    }
-    match source.kind {
-        FileKind::File => {
-            let source_file = source_file(state, &source)
-                .ok_or_else(|| DavError::new(StatusCode::NOT_FOUND, "Source content not found"))?;
-            let source_path = source_file.path();
-            let copied = state
-                .metadata
-                .import_file(
-                    dest_parent_ino,
-                    dest_name,
-                    source_path,
-                    owner_uid,
-                    owner_gid,
-                    mode,
-                    acl,
-                    state.metadata.get_rich_metadata(source.id).ok().flatten(),
-                )
-                .map_err(|e| {
-                    // A copy that would leave the disk under its floor is
-                    // 507, as a PUT of that size is (security-review-2026-10-12.md SE-59).
-                    if crate::common::disk_floor::is_storage_full(&*e) {
-                        DavError::new(StatusCode::INSUFFICIENT_STORAGE, "Not enough free disk space to copy")
-                    } else {
-                        DavError::internal(e.to_string())
-                    }
-                })?;
-            created.store(copied.id, std::sync::atomic::Ordering::SeqCst);
-            let mut copied = (*copied).clone();
-            copied.xattrs = webdav_xattrs;
-            copied.ctime = SystemTime::now();
-            let copied = Arc::new(copied);
-            state
-                .metadata
-                .save_inode(copied.clone())
-                .map_err(|e| DavError::internal(e.to_string()))?;
-            // The copy's text is the source's, and so is its author (SR-12).
-            let author = state
-                .metadata
-                .get_content_writer(source.id)
-                .ok()
-                .flatten()
-                .unwrap_or(source.owner_uid);
-            super::util::note_content_writer(state, copied.id, author);
-            let _ = state
-                .event_tx
-                .send(crate::common::event::FsEvent::FileCreated {
-                    ino: copied.id,
-                    parent_ino: dest_parent_ino,
-                    name: dest_name.to_string(),
-                });
-            Ok(copied)
-        }
-        FileKind::Directory => {
-            let copied_dir = state
-                .metadata
-                .create_directory(dest_parent_ino, dest_name, owner_uid, owner_gid, mode, acl)
-                .map_err(|e| DavError::internal(e.to_string()))?;
-            created.store(copied_dir.id, std::sync::atomic::Ordering::SeqCst);
-            let mut copied_dir = (*copied_dir).clone();
-            copied_dir.xattrs = webdav_xattrs;
-            copied_dir.ctime = SystemTime::now();
-            let copied_dir = Arc::new(copied_dir);
-            state
-                .metadata
-                .save_inode(copied_dir.clone())
-                .map_err(|e| DavError::internal(e.to_string()))?;
-            let _ = state
-                .event_tx
-                .send(crate::common::event::FsEvent::DirectoryCreated {
-                    ino: copied_dir.id,
-                    parent_ino: dest_parent_ino,
-                    name: dest_name.to_string(),
-                });
-
-            Ok(copied_dir)
-        }
-        _ => Err(DavError::new(
-            StatusCode::METHOD_NOT_ALLOWED,
-            "This inode type cannot be copied",
-        )),
-    }
-}
-
-fn inherited_child_metadata(parent: &Inode, source: &Inode, uid: u32) -> (u32, u32, u32, Acl) {
-    let user_default_gid = super::upload::resolve_user_default_gid(uid);
-    let acl = super::upload::inherited_acl(parent);
-    let (owner_uid, owner_gid) = super::upload::resolve_owner(parent, uid, user_default_gid);
-    let mode = if source.kind == FileKind::Directory && (parent.mode & 0o2000) != 0 {
-        source.mode | 0o2000
-    } else {
-        source.mode
-    };
-    (owner_uid, owner_gid, mode, acl)
-}
-
-fn is_descendant_or_same(state: &Arc<super::ApiState>, ancestor_ino: u64, child_ino: u64) -> bool {
-    let mut cursor = child_ino;
-    let mut seen = std::collections::HashSet::new();
-    while cursor != 0 && seen.insert(cursor) {
-        if cursor == ancestor_ino {
-            return true;
-        }
-        let Ok(Some(inode)) = state.metadata.get_inode(cursor) else {
-            return false;
-        };
-        cursor = inode.parent_id;
-    }
-    false
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::common::inode::Acl;
     use std::collections::HashMap;
 
     fn sample_inode() -> Inode {
@@ -2419,10 +2000,12 @@ mod tests {
         state.metadata.rename_entry(ROOT_INODE, "x", ROOT_INODE, "y").unwrap();
         let stranger = put("x");
 
-        let error = move_inode_to_destination(&state, &source, (ROOT_INODE, "x"), ROOT_INODE, "z", 0)
+        let error = state
+            .files
+            .rename(&crate::fsops::OpCtx::user(0, crate::fsops::Source::WebDav), &source, ROOT_INODE, "z")
             .expect_err("the name is not what was authorized");
 
-        assert_eq!(error.status, StatusCode::CONFLICT);
+        assert_eq!(error, crate::common::fs_error::FsError::Changed);
         assert_eq!(state.metadata.lookup(ROOT_INODE, "x").unwrap(), Some(stranger.id), "the stranger's file was not moved");
         assert_eq!(state.metadata.lookup(ROOT_INODE, "z").unwrap(), None);
         assert_eq!(state.metadata.lookup(ROOT_INODE, "y").unwrap(), Some(source.id));
@@ -3275,22 +2858,24 @@ mod tests {
 /// as the paths that were allowed.
 #[cfg(test)]
 mod deep_tree_tests {
-    use super::*;
     use crate::api::test_support::{folder_chain, test_state_with_pool};
+    use crate::common::fs_error::FsError;
+    use crate::common::inode::Acl;
     use crate::common::metadata::ROOT_INODE;
-    use std::sync::atomic::{AtomicU64, Ordering};
+    use crate::fsops::{CopyDepth, CopyName, OpCtx, Source};
 
-    #[test]
-    fn a_deep_folder_is_copied_whole_without_a_call_per_level() {
+    fn root() -> OpCtx {
+        OpCtx::user(0, Source::WebDav)
+    }
+
+    #[tokio::test]
+    async fn a_deep_folder_is_copied_whole_without_a_call_per_level() {
         let (state, pool) = test_state_with_pool();
         // "/c" and 1,999 more "/a" is 4,000 bytes: inside the limit.
         let chain = folder_chain(&state, ROOT_INODE, "a", 2000);
-        let created = AtomicU64::new(0);
 
-        let copy = copy_inode_to_destination(&state, chain[0], ROOT_INODE, "c", 0, true, &created)
-            .unwrap_or_else(|e| panic!("{}", e.message));
+        let copy = state.files.copy(&root(), chain[0], ROOT_INODE, CopyName::Exact("c"), CopyDepth::Tree).await.unwrap();
 
-        assert_eq!(created.load(Ordering::SeqCst), copy.id);
         let mut depth = 0;
         let mut cursor = copy.id;
         while let Some(next) = state.metadata.lookup(cursor, "a").unwrap() {
@@ -3303,8 +2888,8 @@ mod deep_tree_tests {
 
     /// SE-59: a COPY that would leave the disk under its free-space floor is
     /// 507, and makes no file.
-    #[test]
-    fn a_copy_keeps_the_free_space_floor() {
+    #[tokio::test]
+    async fn a_copy_keeps_the_free_space_floor() {
         let (state, pool) = test_state_with_pool();
         let source = pool.join("upload");
         std::fs::write(&source, b"copy me").unwrap();
@@ -3312,52 +2897,40 @@ mod deep_tree_tests {
             .metadata
             .import_file(ROOT_INODE, "a.txt", &source, 0, 0, 0o644, Acl::default(), None)
             .unwrap();
-        let created = AtomicU64::new(0);
         let _floor = crate::common::disk_floor::FloorUnderForTest::set(&pool, 1 << 60);
 
-        let Err(error) = copy_inode_to_destination(&state, file.id, ROOT_INODE, "b.txt", 0, true, &created) else {
-            panic!("a copy past the floor is refused");
-        };
+        let error = state.files.copy(&root(), file.id, ROOT_INODE, CopyName::Exact("b.txt"), CopyDepth::Tree).await.unwrap_err();
 
-        assert_eq!(error.status, StatusCode::INSUFFICIENT_STORAGE, "{}", error.message);
-        assert_eq!(created.load(Ordering::SeqCst), 0);
+        assert_eq!(error, FsError::NoSpace);
+        assert_eq!(crate::api::error::AppError::from(error).status(), axum::http::StatusCode::INSUFFICIENT_STORAGE);
         assert!(state.metadata.lookup(ROOT_INODE, "b.txt").unwrap().is_none());
         let _ = std::fs::remove_dir_all(&pool);
     }
 
-    #[test]
-    fn a_copy_that_would_pass_the_path_limit_makes_nothing() {
+    #[tokio::test]
+    async fn a_copy_that_would_pass_the_path_limit_makes_nothing() {
         let (state, pool) = test_state_with_pool();
         let chain = folder_chain(&state, ROOT_INODE, "a", 2000);
         let bottom = *folder_chain(&state, ROOT_INODE, "b", 1000).last().unwrap();
-        let created = AtomicU64::new(0);
 
-        let Err(error) = copy_inode_to_destination(&state, chain[0], bottom, "a", 0, true, &created) else {
-            panic!("a copy past the limit is refused");
-        };
+        let error = state.files.copy(&root(), chain[0], bottom, CopyName::Exact("a"), CopyDepth::Tree).await.unwrap_err();
 
-        assert_eq!(error.status, StatusCode::BAD_REQUEST, "{}", error.message);
-        assert_eq!(created.load(Ordering::SeqCst), 0);
+        assert_eq!(error, FsError::PathTooLong);
         assert!(state.metadata.readdir(bottom).unwrap().is_empty());
         // The folder alone, without its children, is a short path.
-        let shallow = AtomicU64::new(0);
-        assert!(copy_inode_to_destination(&state, chain[0], bottom, "a", 0, false, &shallow).is_ok());
-        assert_ne!(shallow.load(Ordering::SeqCst), 0);
+        state.files.copy(&root(), chain[0], bottom, CopyName::Exact("a"), CopyDepth::Entry).await.unwrap();
+        assert!(state.metadata.lookup(bottom, "a").unwrap().is_some());
         let _ = std::fs::remove_dir_all(&pool);
     }
 
-    #[test]
-    fn a_move_that_would_pass_the_path_limit_is_refused() {
+    #[tokio::test]
+    async fn a_move_that_would_pass_the_path_limit_is_refused() {
         let (state, pool) = test_state_with_pool();
         let chain = folder_chain(&state, ROOT_INODE, "a", 2000);
         let bottom = *folder_chain(&state, ROOT_INODE, "b", 1000).last().unwrap();
         let source = state.metadata.get_inode(chain[0]).unwrap().unwrap();
 
-        let Err(error) = move_inode_to_destination(&state, &source, (ROOT_INODE, "a"), bottom, "a", 0) else {
-            panic!("a move past the limit is refused");
-        };
-
-        assert_eq!(error.status, StatusCode::BAD_REQUEST, "{}", error.message);
+        assert_eq!(state.files.rename(&root(), &source, bottom, "a").unwrap_err(), FsError::PathTooLong);
         assert_eq!(state.metadata.lookup(ROOT_INODE, "a").unwrap(), Some(chain[0]));
         assert!(state.metadata.readdir(bottom).unwrap().is_empty());
         let _ = std::fs::remove_dir_all(&pool);
