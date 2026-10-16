@@ -119,7 +119,7 @@ pub(crate) fn directory_node_parts(path: &str) -> (Option<String>, String, usize
 
 /// Resolve a virtual directory path to its inode by walking the tree.
 pub(crate) fn resolve_directory_ino(
-    metadata: &dyn crate::common::metadata::MetadataStore,
+    metadata: &crate::storage::tree::TreeStore,
     path: &str,
 ) -> Option<u64> {
     let mut current = crate::common::metadata::ROOT_INODE;

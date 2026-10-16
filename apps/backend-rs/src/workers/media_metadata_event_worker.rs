@@ -1,7 +1,7 @@
 use crate::common::event::FsEvent;
 use crate::common::inode::FileKind;
 use crate::common::media_types::media_kind_for_name;
-use crate::common::metadata::MetadataStore;
+use crate::storage::tree::TreeStore;
 use crate::stores::media_metadata::{ensure_media_metadata, ContentFingerprint, MediaMetadataStore};
 use crate::storage::Storage;
 use crate::workers::catch_up::CatchUp;
@@ -46,7 +46,7 @@ impl MediaWorkItem {
 }
 
 pub async fn start_media_metadata_event_worker(
-    metadata: Arc<dyn MetadataStore + Send + Sync>,
+    metadata: Arc<TreeStore>,
     storage: Storage,
     media_metadata_store: Arc<MediaMetadataStore>,
     mut event_rx: broadcast::Receiver<FsEvent>,
@@ -135,7 +135,7 @@ pub async fn start_media_metadata_event_worker(
 /// a file renamed out of the photo and video kinds. A file deleted meanwhile
 /// needs nothing: its blob went, and the rows with it.
 fn catch_up_items(
-    metadata: &(dyn MetadataStore + Send + Sync),
+    metadata: &TreeStore,
     store: &MediaMetadataStore,
 ) -> Vec<MediaWorkItem> {
     let mut items = Vec::new();
@@ -202,7 +202,7 @@ async fn collect_batch(
 }
 
 async fn process_media_event(
-    metadata: &dyn MetadataStore,
+    metadata: &TreeStore,
     storage: &Storage,
     media_metadata_store: &MediaMetadataStore,
     photo_search_index_tx: &mpsc::Sender<PhotoSearchIndexJob>,

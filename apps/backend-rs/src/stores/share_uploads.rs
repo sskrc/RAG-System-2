@@ -193,11 +193,11 @@ impl Drop for ShareReservation {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::common::metadata::{MetadataStore, Share};
+    use crate::common::metadata::Share;
 
     fn store_with_share(token: &str) -> ShareUploadStore {
         let db = Arc::new(Database::open_temp().unwrap());
-        let metadata = crate::stores::metadata_store_sqlite::SqliteMetadataStore::new(db.clone()).unwrap();
+        let metadata = crate::storage::tree::TreeStore::new(db.clone()).unwrap();
         metadata
             .create_share(Share {
                 token: token.into(),

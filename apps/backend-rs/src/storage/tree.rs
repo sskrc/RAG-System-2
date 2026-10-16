@@ -1,4 +1,8 @@
-//! SQLite implementation of [`MetadataStore`] for the object backend.
+//! The tree: every inode, its names, paths, ACL, visibility and attributes,
+//! in the one metadata database (architecture-review-2026-10-16.md 段 S8).
+//! It is a concrete type: the trait of 74 methods it implemented, two layers
+//! of forwarding (a backend and a router) and their silent defaults are gone
+//! (AR-4).
 //!
 //! Schema (see `schema/metadata.sql`): the hierarchy lives only in
 //! `dir_entries`; `inodes` holds attributes; `inode_paths` materialises every
@@ -12,7 +16,7 @@
 
 use crate::common::inode::{Acl, FileKind, Inode, Permission};
 use crate::common::metadata::{
-    DirEntry, MetadataStore, RemoveDirOutcome, RenameOutcome, ReplacedName, UnlinkOutcome, ROOT_INODE,
+    DirEntry, RemoveDirOutcome, RenameOutcome, ReplacedName, UnlinkOutcome, ROOT_INODE,
 };
 use crate::stores::db::Database;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Transaction};
@@ -86,7 +90,7 @@ fn placeholders(n: usize) -> String {
     s
 }
 
-pub struct SqliteMetadataStore {
+pub struct TreeStore {
     /// Writes go through the process-wide writer connection owned by
     /// [`Database`] (shared with every other store on the same file).
     db: Arc<Database>,
@@ -153,7 +157,7 @@ impl Drop for AuditWriter {
 /// Block on the first message, then gather for `AUDIT_LINGER` (up to
 /// `AUDIT_BATCH_MAX` rows) so the rows of that stretch share a transaction.
 fn run_audit_writer(db: &Database, rx: std::sync::mpsc::Receiver<AuditMessage>) {
-    // `SqliteMetadataStore::new` swept just before spawning this thread.
+    // `TreeStore::new` swept just before spawning this thread.
     let mut last_prune = now_secs();
     while let Ok(first) = rx.recv() {
         let deadline = std::time::Instant::now() + AUDIT_LINGER;
@@ -233,7 +237,7 @@ fn write_audit_batch(
     tx.commit()
 }
 
-impl SqliteMetadataStore {
+impl TreeStore {
     /// A read-only connection from the shared pool ([`Database::reader`]).
     /// Never waits on the writer.
     fn reader(&self) -> parking_lot::MutexGuard<'_, Connection> {
@@ -1086,7 +1090,7 @@ impl SqliteMetadataStore {
 /// How long a `partial` index rests before the reconcile pass runs it again.
 const PARTIAL_RETRY_AFTER_SECS: i64 = 6 * 60 * 60;
 
-impl SqliteMetadataStore {
+impl TreeStore {
     /// One pass for every requested directory, instead of one subtree walk per
     /// directory. The recursion carries the directory it
     /// started from, so a single `GROUP BY` yields all the totals.
@@ -1152,13 +1156,13 @@ impl SqliteMetadataStore {
     }
 }
 
-impl MetadataStore for SqliteMetadataStore {
-    fn get_inode(&self, ino: u64) -> Result<Option<Arc<Inode>>, BoxError> {
+impl TreeStore {
+    pub fn get_inode(&self, ino: u64) -> Result<Option<Arc<Inode>>, BoxError> {
         let conn = self.reader();
         Ok(Self::load_inode(&conn, ino)?.map(Arc::new))
     }
 
-    fn get_inode_by_uuid(&self, uuid: &str) -> Result<Option<Arc<Inode>>, BoxError> {
+    pub fn get_inode_by_uuid(&self, uuid: &str) -> Result<Option<Arc<Inode>>, BoxError> {
         let conn = self.reader();
         let ino: Option<i64> = conn
             .query_row(
@@ -1173,7 +1177,7 @@ impl MetadataStore for SqliteMetadataStore {
         }
     }
 
-    fn get_inodes(&self, inos: &[u64]) -> Result<Vec<Arc<Inode>>, BoxError> {
+    pub fn get_inodes(&self, inos: &[u64]) -> Result<Vec<Arc<Inode>>, BoxError> {
         let ids: Vec<i64> = inos.iter().map(|i| *i as i64).collect();
         let conn = self.reader();
         Ok(Self::load_inodes(&conn, &ids)?
@@ -1182,7 +1186,7 @@ impl MetadataStore for SqliteMetadataStore {
             .collect())
     }
 
-    fn save_inode(&self, inode: Arc<Inode>) -> Result<(), BoxError> {
+    pub fn save_inode(&self, inode: Arc<Inode>) -> Result<(), BoxError> {
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
         Self::save_inode_in(&tx, &inode)?;
@@ -1196,7 +1200,7 @@ impl MetadataStore for SqliteMetadataStore {
 
     /// Only the given columns, in one transaction, against the row as it is
     /// then (PA-86).
-    fn update_inode(&self, ino: u64, update: &crate::common::metadata::InodeUpdate) -> Result<bool, BoxError> {
+    pub fn update_inode(&self, ino: u64, update: &crate::common::metadata::InodeUpdate) -> Result<bool, BoxError> {
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
         let found = Self::update_inode_in(&tx, ino, update)?;
@@ -1211,7 +1215,7 @@ impl MetadataStore for SqliteMetadataStore {
         Ok(found)
     }
 
-    fn list_nameless_inodes(&self) -> Result<Vec<u64>, BoxError> {
+    pub fn list_nameless_inodes(&self) -> Result<Vec<u64>, BoxError> {
         let conn = self.reader();
         let mut stmt = conn.prepare(
             "SELECT i.ino FROM inodes i
@@ -1226,7 +1230,7 @@ impl MetadataStore for SqliteMetadataStore {
         Ok(inos)
     }
 
-    fn create_linked_inode(&self, inode: Arc<Inode>, parent: u64, name: &str) -> Result<(), BoxError> {
+    pub fn create_linked_inode(&self, inode: Arc<Inode>, parent: u64, name: &str) -> Result<(), BoxError> {
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
         if Self::entry_child(&tx, parent, name)?.is_some() {
@@ -1241,7 +1245,7 @@ impl MetadataStore for SqliteMetadataStore {
         Ok(())
     }
 
-    fn link_child(&self, parent: u64, name: &str, child: u64) -> Result<(), BoxError> {
+    pub fn link_child(&self, parent: u64, name: &str, child: u64) -> Result<(), BoxError> {
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
         if Self::entry_child(&tx, parent, name)?.is_some() {
@@ -1255,7 +1259,7 @@ impl MetadataStore for SqliteMetadataStore {
         Ok(())
     }
 
-    fn link_existing_child(&self, parent: u64, name: &str, child: u64) -> Result<bool, BoxError> {
+    pub fn link_existing_child(&self, parent: u64, name: &str, child: u64) -> Result<bool, BoxError> {
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
         if Self::entry_child(&tx, parent, name)?.is_some() {
@@ -1272,7 +1276,7 @@ impl MetadataStore for SqliteMetadataStore {
         Ok(true)
     }
 
-    fn remove_inode(&self, ino: u64) -> Result<(), BoxError> {
+    pub fn remove_inode(&self, ino: u64) -> Result<(), BoxError> {
         // dir_entries (both sides), inode_paths, acls, xattrs and the
         // visibility set cascade from this row. The blob (and with it the
         // media metadata) goes when no inode references it any more.
@@ -1304,12 +1308,12 @@ impl MetadataStore for SqliteMetadataStore {
 
     // --- Directory tree ---------------------------------------------------
 
-    fn lookup(&self, parent: u64, name: &str) -> Result<Option<u64>, BoxError> {
+    pub fn lookup(&self, parent: u64, name: &str) -> Result<Option<u64>, BoxError> {
         let conn = self.reader();
         Ok(Self::entry_child(&conn, parent, name)?)
     }
 
-    fn readdir(&self, parent: u64) -> Result<Vec<DirEntry>, BoxError> {
+    pub fn readdir(&self, parent: u64) -> Result<Vec<DirEntry>, BoxError> {
         let conn = self.reader();
         let mut stmt = conn.prepare_cached(
             "SELECT name, child_ino FROM dir_entries WHERE parent_ino = ?1 ORDER BY name",
@@ -1324,7 +1328,7 @@ impl MetadataStore for SqliteMetadataStore {
     }
 
 
-    fn unlink_child(&self, parent: u64, name: &str) -> Result<Option<u64>, BoxError> {
+    pub fn unlink_child(&self, parent: u64, name: &str) -> Result<Option<u64>, BoxError> {
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
         let Some(child) = Self::entry_child(&tx, parent, name)? else {
@@ -1338,7 +1342,7 @@ impl MetadataStore for SqliteMetadataStore {
         Ok(Some(child))
     }
 
-    fn unlink_child_if(
+    pub fn unlink_child_if(
         &self,
         parent: u64,
         name: &str,
@@ -1365,7 +1369,7 @@ impl MetadataStore for SqliteMetadataStore {
         Ok(UnlinkOutcome::Removed { last_name })
     }
 
-    fn remove_empty_directory(
+    pub fn remove_empty_directory(
         &self,
         parent: u64,
         name: &str,
@@ -1391,7 +1395,7 @@ impl MetadataStore for SqliteMetadataStore {
         Ok(RemoveDirOutcome::Removed)
     }
 
-    fn rename_entry(
+    pub fn rename_entry(
         &self,
         old_parent: u64,
         old_name: &str,
@@ -1417,7 +1421,7 @@ impl MetadataStore for SqliteMetadataStore {
         Ok(())
     }
 
-    fn rename_entry_if(
+    pub fn rename_entry_if(
         &self,
         old_parent: u64,
         old_name: &str,
@@ -1472,7 +1476,7 @@ impl MetadataStore for SqliteMetadataStore {
         Ok(RenameOutcome::Renamed { replaced })
     }
 
-    fn get_path(&self, ino: u64) -> Result<Option<String>, BoxError> {
+    pub fn get_path(&self, ino: u64) -> Result<Option<String>, BoxError> {
         if ino == ROOT_INODE {
             return Ok(Some("/".to_string()));
         }
@@ -1486,7 +1490,7 @@ impl MetadataStore for SqliteMetadataStore {
             .optional()?)
     }
 
-    fn get_path_below(&self, ino: u64, dir_ino: u64) -> Result<Option<String>, BoxError> {
+    pub fn get_path_below(&self, ino: u64, dir_ino: u64) -> Result<Option<String>, BoxError> {
         let Some(dir_path) = self.get_path(dir_ino)? else {
             return Ok(None);
         };
@@ -1517,7 +1521,36 @@ impl MetadataStore for SqliteMetadataStore {
 
     // --- Descendant visibility --------------------------------------------
 
-    fn is_visible_via_descendants(&self, ino: u64, uid: u32) -> Result<bool, BoxError> {
+    /// The longest chain of folder names below `ino` (each with its `/`)
+    /// among the folders `visible` lets through, stopping once it is past
+    /// `limit`: what a move, a rename or a copy of a folder tree puts below
+    /// its new path (SE-54).
+    pub fn folder_chain_below(&self, ino: u64, limit: usize, visible: &dyn Fn(&Inode) -> bool) -> Result<usize, BoxError> {
+        let mut longest = 0usize;
+        let mut work = vec![(ino, 0usize)];
+        while let Some((folder, chain)) = work.pop() {
+            for entry in self.readdir(folder)? {
+                if entry.name == "." || entry.name == ".." || entry.ino == folder {
+                    continue;
+                }
+                let Some(child) = self.get_inode(entry.ino)? else {
+                    continue;
+                };
+                if child.kind != FileKind::Directory || !visible(&child) {
+                    continue;
+                }
+                let chain = chain + 1 + entry.name.len();
+                longest = longest.max(chain);
+                if longest > limit {
+                    return Ok(longest);
+                }
+                work.push((entry.ino, chain));
+            }
+        }
+        Ok(longest)
+    }
+
+    pub fn is_visible_via_descendants(&self, ino: u64, uid: u32) -> Result<bool, BoxError> {
         let conn = self.reader();
         let hit: Option<i64> = conn
             .query_row(
@@ -1530,7 +1563,7 @@ impl MetadataStore for SqliteMetadataStore {
         Ok(hit.is_some())
     }
 
-    fn is_visible_via_descendants_named(&self, ino: u64, uid: u32) -> Result<bool, BoxError> {
+    pub fn is_visible_via_descendants_named(&self, ino: u64, uid: u32) -> Result<bool, BoxError> {
         let conn = self.reader();
         let hit: Option<i64> = conn
             .query_row(
@@ -1544,7 +1577,7 @@ impl MetadataStore for SqliteMetadataStore {
 
     // --- Rich metadata ----------------------------------------------------
 
-    fn get_content_writer(&self, ino: u64) -> Result<Option<u32>, BoxError> {
+    pub fn get_content_writer(&self, ino: u64) -> Result<Option<u32>, BoxError> {
         let conn = self.reader();
         let writer: Option<Option<i64>> = conn
             .query_row(
@@ -1558,7 +1591,7 @@ impl MetadataStore for SqliteMetadataStore {
 
     /// Read on a reader first: FUSE asks on every write (SE-18), and the
     /// same user writing again needs no write transaction.
-    fn note_content_writer(&self, ino: u64, uid: u32) -> Result<(), BoxError> {
+    pub fn note_content_writer(&self, ino: u64, uid: u32) -> Result<(), BoxError> {
         if self.get_content_writer(ino)? == Some(uid) {
             return Ok(());
         }
@@ -1569,7 +1602,7 @@ impl MetadataStore for SqliteMetadataStore {
         Ok(())
     }
 
-    fn get_rich_metadata(&self, ino: u64) -> Result<Option<String>, BoxError> {
+    pub fn get_rich_metadata(&self, ino: u64) -> Result<Option<String>, BoxError> {
         let conn = self.reader();
         Ok(conn
             .query_row(
@@ -1580,7 +1613,7 @@ impl MetadataStore for SqliteMetadataStore {
             .optional()?)
     }
 
-    fn set_rich_metadata(&self, ino: u64, json: Option<String>) -> Result<(), BoxError> {
+    pub fn set_rich_metadata(&self, ino: u64, json: Option<String>) -> Result<(), BoxError> {
         let conn = self.writer();
         match json {
             Some(json) => {
@@ -1602,7 +1635,7 @@ impl MetadataStore for SqliteMetadataStore {
 
     // --- Inode numbers ----------------------------------------------------
 
-    fn next_inode(&self) -> Result<u64, BoxError> {
+    pub fn next_inode(&self) -> Result<u64, BoxError> {
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
         let current: Option<i64> = tx
@@ -1631,7 +1664,7 @@ impl MetadataStore for SqliteMetadataStore {
         Ok(next)
     }
 
-    fn list_blob_ids(
+    pub fn list_blob_ids(
         &self,
         start_after: Option<String>,
         limit: usize,
@@ -1645,7 +1678,7 @@ impl MetadataStore for SqliteMetadataStore {
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
-    fn record_rag_index_state(
+    pub fn record_rag_index_state(
         &self,
         blob_id: &str,
         status: &str,
@@ -1666,7 +1699,7 @@ impl MetadataStore for SqliteMetadataStore {
         Ok(())
     }
 
-    fn clear_rag_index_state(&self, blob_id: &str) -> Result<(), BoxError> {
+    pub fn clear_rag_index_state(&self, blob_id: &str) -> Result<(), BoxError> {
         let conn = self.writer();
         conn.execute(
             "DELETE FROM rag_index_state WHERE blob_id = ?1",
@@ -1675,7 +1708,7 @@ impl MetadataStore for SqliteMetadataStore {
         Ok(())
     }
 
-    fn list_descendant_files(
+    pub fn list_descendant_files(
         &self,
         dir_ino: u64,
         limit: usize,
@@ -1712,7 +1745,7 @@ impl MetadataStore for SqliteMetadataStore {
         Ok(Some(rows.collect::<Result<Vec<_>, _>>()?))
     }
 
-    fn get_rag_index_state(
+    pub fn get_rag_index_state(
         &self,
         blob_id: &str,
     ) -> Result<Option<crate::common::metadata::RagIndexState>, BoxError> {
@@ -1733,7 +1766,7 @@ impl MetadataStore for SqliteMetadataStore {
         Ok(row)
     }
 
-    fn list_file_inos_after(&self, after_ino: u64, limit: usize) -> Result<Vec<u64>, BoxError> {
+    pub fn list_file_inos_after(&self, after_ino: u64, limit: usize) -> Result<Vec<u64>, BoxError> {
         let conn = self.reader();
         // kind 0 = FileKind::File (see kind_to_int).
         let mut stmt = conn.prepare_cached(
@@ -1752,7 +1785,7 @@ impl MetadataStore for SqliteMetadataStore {
             .collect())
     }
 
-    fn list_rag_stale_inos(
+    pub fn list_rag_stale_inos(
         &self,
         modified_before_ns: i64,
         limit: usize,
@@ -1788,7 +1821,7 @@ impl MetadataStore for SqliteMetadataStore {
             .collect())
     }
 
-    fn get_system_param(&self, key: &str) -> Result<Option<String>, BoxError> {
+    pub fn get_system_param(&self, key: &str) -> Result<Option<String>, BoxError> {
         let conn = self.reader();
         Ok(conn
             .query_row(
@@ -1799,7 +1832,7 @@ impl MetadataStore for SqliteMetadataStore {
             .optional()?)
     }
 
-    fn set_system_param(&self, key: String, value: String) -> Result<(), BoxError> {
+    pub fn set_system_param(&self, key: String, value: String) -> Result<(), BoxError> {
         let conn = self.writer();
         conn.execute(
             "INSERT OR REPLACE INTO system_kv (key, value) VALUES (?1, ?2)",
@@ -1809,12 +1842,12 @@ impl MetadataStore for SqliteMetadataStore {
     }
 
     /// Queued for the `audit-log` thread; returns at once.
-    fn log_audit(&self, entry: crate::common::audit::AuditEntry) -> Result<(), BoxError> {
+    pub fn log_audit(&self, entry: crate::common::audit::AuditEntry) -> Result<(), BoxError> {
         self.audit.push(entry);
         Ok(())
     }
 
-    fn get_audit_logs(
+    pub fn get_audit_logs(
         &self,
         limit: usize,
         since_id: Option<i64>,
@@ -1866,7 +1899,7 @@ impl MetadataStore for SqliteMetadataStore {
 
     // --- Bulk retrieval -----------------------------------------------------
 
-    fn get_children_metadata(&self, parent_ino: u64) -> Result<Vec<Arc<Inode>>, BoxError> {
+    pub fn get_children_metadata(&self, parent_ino: u64) -> Result<Vec<Arc<Inode>>, BoxError> {
         let conn = self.reader();
         let entries: Vec<(String, i64)> = {
             let mut stmt = conn.prepare_cached(
@@ -1894,7 +1927,7 @@ impl MetadataStore for SqliteMetadataStore {
         Ok(out)
     }
 
-    fn get_recursive_size(&self, ino: u64) -> Result<u64, BoxError> {
+    pub fn get_recursive_size(&self, ino: u64) -> Result<u64, BoxError> {
         let conn = self.reader();
         let (kind_int, size): (i32, i64) = conn.query_row(
             "SELECT kind, size FROM inodes WHERE ino = ?1",
@@ -1923,7 +1956,7 @@ impl MetadataStore for SqliteMetadataStore {
     ///
     /// Directories absent from the result have no descendants; the caller
     /// treats a missing key as 0.
-    fn get_recursive_sizes(&self, inos: &[u64]) -> Result<HashMap<u64, u64>, BoxError> {
+    pub fn get_recursive_sizes(&self, inos: &[u64]) -> Result<HashMap<u64, u64>, BoxError> {
         self.recursive_sizes_filtered(inos, None)
     }
 
@@ -1933,7 +1966,7 @@ impl MetadataStore for SqliteMetadataStore {
     /// size does not carry the total of what the caller cannot read
     /// (security-review-2026-10-12.md SE-4). The caller answers for an admin
     /// with the unfiltered one.
-    fn get_recursive_sizes_visible_to(
+    pub fn get_recursive_sizes_visible_to(
         &self,
         inos: &[u64],
         uid: u32,
@@ -1943,7 +1976,7 @@ impl MetadataStore for SqliteMetadataStore {
 
     // --- URL sharing --------------------------------------------------------
 
-    fn create_share(&self, share: crate::common::metadata::Share) -> Result<(), BoxError> {
+    pub fn create_share(&self, share: crate::common::metadata::Share) -> Result<(), BoxError> {
         let conn = self.writer();
         conn.execute(
             "INSERT INTO shares (token, inode_id, password_hash, expires_at, created_at, created_by,
@@ -1964,19 +1997,19 @@ impl MetadataStore for SqliteMetadataStore {
         Ok(())
     }
 
-    fn get_share(&self, token: &str) -> Result<Option<crate::common::metadata::Share>, BoxError> {
+    pub fn get_share(&self, token: &str) -> Result<Option<crate::common::metadata::Share>, BoxError> {
         let conn = self.reader();
         let mut stmt = conn.prepare_cached(&format!("{SHARE_SELECT} WHERE token = ?1"))?;
         Ok(stmt.query_row(params![token], map_share).optional()?)
     }
 
-    fn delete_share(&self, token: &str) -> Result<(), BoxError> {
+    pub fn delete_share(&self, token: &str) -> Result<(), BoxError> {
         let conn = self.writer();
         conn.execute("DELETE FROM shares WHERE token = ?1", params![token])?;
         Ok(())
     }
 
-    fn list_shares_for_inode(
+    pub fn list_shares_for_inode(
         &self,
         inode_id: u64,
     ) -> Result<Vec<crate::common::metadata::Share>, BoxError> {
@@ -1988,7 +2021,7 @@ impl MetadataStore for SqliteMetadataStore {
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
-    fn list_shares_for_photo_album(
+    pub fn list_shares_for_photo_album(
         &self,
         album_id: i64,
     ) -> Result<Vec<crate::common::metadata::Share>, BoxError> {
@@ -2000,7 +2033,7 @@ impl MetadataStore for SqliteMetadataStore {
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
-    fn count_shares_created_by(&self, uid: u32) -> Result<usize, BoxError> {
+    pub fn count_shares_created_by(&self, uid: u32) -> Result<usize, BoxError> {
         let conn = self.reader();
         let count: i64 = conn.query_row(
             "SELECT COUNT(*) FROM shares WHERE created_by = ?1",
@@ -2010,7 +2043,7 @@ impl MetadataStore for SqliteMetadataStore {
         Ok(count.max(0) as usize)
     }
 
-    fn list_all_shares(&self) -> Result<Vec<crate::common::metadata::Share>, BoxError> {
+    pub fn list_all_shares(&self) -> Result<Vec<crate::common::metadata::Share>, BoxError> {
         let conn = self.reader();
         let mut stmt =
             conn.prepare_cached(&format!("{SHARE_SELECT} ORDER BY created_at DESC"))?;
@@ -2020,7 +2053,7 @@ impl MetadataStore for SqliteMetadataStore {
 
     // --- Web publishing -----------------------------------------------------
 
-    fn upsert_page(&self, page: crate::common::metadata::PublishedPage) -> Result<(), BoxError> {
+    pub fn upsert_page(&self, page: crate::common::metadata::PublishedPage) -> Result<(), BoxError> {
         let conn = self.writer();
         conn.execute(
             "INSERT OR REPLACE INTO published_pages
@@ -2038,7 +2071,7 @@ impl MetadataStore for SqliteMetadataStore {
         Ok(())
     }
 
-    fn get_page(
+    pub fn get_page(
         &self,
         slug: &str,
     ) -> Result<Option<crate::common::metadata::PublishedPage>, BoxError> {
@@ -2047,20 +2080,20 @@ impl MetadataStore for SqliteMetadataStore {
         Ok(stmt.query_row(params![slug], map_page).optional()?)
     }
 
-    fn delete_page(&self, slug: &str) -> Result<(), BoxError> {
+    pub fn delete_page(&self, slug: &str) -> Result<(), BoxError> {
         let conn = self.writer();
         conn.execute("DELETE FROM published_pages WHERE slug = ?1", params![slug])?;
         Ok(())
     }
 
-    fn list_pages(&self) -> Result<Vec<crate::common::metadata::PublishedPage>, BoxError> {
+    pub fn list_pages(&self) -> Result<Vec<crate::common::metadata::PublishedPage>, BoxError> {
         let conn = self.reader();
         let mut stmt = conn.prepare_cached(&format!("{PAGE_SELECT} ORDER BY slug"))?;
         let rows = stmt.query_map([], map_page)?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
-    fn delete_pages_for_inode(&self, inode_id: u64) -> Result<(), BoxError> {
+    pub fn delete_pages_for_inode(&self, inode_id: u64) -> Result<(), BoxError> {
         let conn = self.writer();
         conn.execute(
             "DELETE FROM published_pages WHERE inode_id = ?1",
@@ -2069,9 +2102,6 @@ impl MetadataStore for SqliteMetadataStore {
         Ok(())
     }
 
-    fn get_local_path(&self, _ino: u64) -> Option<std::path::PathBuf> {
-        None
-    }
 }
 
 const SHARE_SELECT: &str = "SELECT token, inode_id, password_hash, expires_at, created_at, created_by, \
@@ -2109,8 +2139,8 @@ fn map_page(row: &rusqlite::Row<'_>) -> rusqlite::Result<crate::common::metadata
 mod tests {
     use super::*;
 
-    fn store() -> SqliteMetadataStore {
-        SqliteMetadataStore::new(Arc::new(Database::open_temp().unwrap())).unwrap()
+    fn store() -> TreeStore {
+        TreeStore::new(Arc::new(Database::open_temp().unwrap())).unwrap()
     }
 
     fn create_test_inode(id: u64) -> Inode {
@@ -2211,8 +2241,8 @@ mod tests {
         file.file_uuid = Some("blob-10".to_string());
         file.mtime = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1);
         store.create_linked_inode(Arc::new(file.clone()), ROOT_INODE, "a.jpg").unwrap();
-        let mtime_ns = SqliteMetadataStore::time_to_int(file.mtime);
-        let stale = |store: &SqliteMetadataStore| {
+        let mtime_ns = TreeStore::time_to_int(file.mtime);
+        let stale = |store: &TreeStore| {
             store.list_rag_stale_inos(i64::MAX, 10).unwrap().into_iter().map(|(ino, _)| ino).collect::<Vec<_>>()
         };
 
@@ -2250,7 +2280,7 @@ mod tests {
     }
 
     /// Save `inode` and link it as `parent/name`.
-    fn add(store: &SqliteMetadataStore, inode: Inode, parent: u64, name: &str) -> u64 {
+    fn add(store: &TreeStore, inode: Inode, parent: u64, name: &str) -> u64 {
         let id = inode.id;
         store.save_inode(Arc::new(inode)).unwrap();
         store.link_child(parent, name, id).unwrap();
@@ -2471,7 +2501,7 @@ mod tests {
     // --- SE-19: a name is taken out, or moved, only as the inode that was
     // authorized for it ----------------------------------------------------
 
-    fn path_rows(store: &SqliteMetadataStore) -> i64 {
+    fn path_rows(store: &TreeStore) -> i64 {
         store
             .writer()
             .query_row("SELECT COUNT(*) FROM inode_paths", [], |r| r.get(0))
@@ -2614,7 +2644,7 @@ mod tests {
 
     /// `depth` folders called `name`, each in the one before, numbered from
     /// `first_id`: the first and the deepest.
-    fn folder_chain(store: &SqliteMetadataStore, first_id: u64, parent: u64, name: &str, depth: usize) -> (u64, u64) {
+    fn folder_chain(store: &TreeStore, first_id: u64, parent: u64, name: &str, depth: usize) -> (u64, u64) {
         let mut cursor = parent;
         let mut first = 0;
         for n in 0..depth {
@@ -2626,7 +2656,7 @@ mod tests {
         (first, cursor)
     }
 
-    fn all_paths(store: &SqliteMetadataStore) -> Vec<(String, i64)> {
+    fn all_paths(store: &TreeStore) -> Vec<(String, i64)> {
         let conn = store.writer();
         let mut stmt = conn.prepare("SELECT path, ino FROM inode_paths ORDER BY path").unwrap();
         let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
@@ -3125,7 +3155,7 @@ mod tests {
         ));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("metadata.db");
-        let store = SqliteMetadataStore::new(Arc::new(Database::open(&path, &crate::stores::db::METADATA).unwrap())).unwrap();
+        let store = TreeStore::new(Arc::new(Database::open(&path, &crate::stores::db::METADATA).unwrap())).unwrap();
         let mut inode = create_test_inode(40);
         inode.file_uuid = Some("uuid-40".to_string());
         store.save_inode(Arc::new(inode)).unwrap();

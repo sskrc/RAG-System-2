@@ -1,6 +1,6 @@
 use crate::common::event::FsEvent;
 use crate::common::inode::{FileKind, Inode};
-use crate::common::metadata::MetadataStore;
+use crate::storage::tree::TreeStore;
 use crate::workers::catch_up::CatchUp;
 use crate::workers::task_kind::{RagDeletePayload, RagFilePayload, TaskKind};
 use crate::workers::task_queue::{Task, TaskQueue};
@@ -52,7 +52,7 @@ enum RagWorkItem {
 /// changes the *extension* still re-indexes, because the extension is what
 /// selects the pipeline (a `.bin` renamed to `.mp4` has to be transcribed).
 pub async fn start_rag_event_worker(
-    metadata: Arc<dyn MetadataStore + Send + Sync>,
+    metadata: Arc<TreeStore>,
     task_queue: Arc<TaskQueue>,
     mut event_rx: broadcast::Receiver<FsEvent>,
     config_store: Arc<crate::stores::config_store::ConfigStore>,
@@ -149,7 +149,7 @@ fn extension_of(name: &str) -> String {
 }
 
 async fn handle_rename(
-    metadata: &(dyn MetadataStore + Send + Sync),
+    metadata: &TreeStore,
     task_queue: &TaskQueue,
     ino: u64,
     old_name: &str,
@@ -197,7 +197,7 @@ async fn handle_rename(
 /// pre-filters on, so it has to follow. Directories
 /// propagate their ACL downwards, so those take the subtree with them.
 async fn handle_acl_change(
-    metadata: &(dyn MetadataStore + Send + Sync),
+    metadata: &TreeStore,
     task_queue: &TaskQueue,
     ino: u64,
 ) {
@@ -226,7 +226,7 @@ async fn handle_acl_change(
 /// `get_inode` / `get_full_path`); falls back to the breadth-first walk for
 /// backends without a path table.
 async fn enqueue_rag_repath_for_subtree(
-    metadata: &(dyn MetadataStore + Send + Sync),
+    metadata: &TreeStore,
     task_queue: &TaskQueue,
     dir_ino: u64,
 ) -> bool {
@@ -267,7 +267,7 @@ async fn enqueue_rag_repath_for_subtree(
 /// Every file inode under `root`, breadth-first, capped at
 /// [`REPATH_SUBTREE_LIMIT`]. The bool says whether the cap was hit.
 fn collect_subtree_files(
-    metadata: &(dyn MetadataStore + Send + Sync),
+    metadata: &TreeStore,
     root: u64,
 ) -> (Vec<u64>, bool) {
     let mut files = Vec::new();
@@ -304,7 +304,7 @@ fn collect_subtree_files(
 /// when AI processing is off: like `rag_delete`, it only keeps vectors that
 /// already exist consistent with the tree.
 async fn enqueue_rag_repath_for_ino(
-    metadata: &(dyn MetadataStore + Send + Sync),
+    metadata: &TreeStore,
     task_queue: &TaskQueue,
     ino: u64,
 ) {
@@ -355,7 +355,7 @@ async fn enqueue_rag_repath_task(task_queue: &TaskQueue, file_uuid: &str, name: 
 }
 
 async fn enqueue_rag_delete(
-    metadata: &(dyn MetadataStore + Send + Sync),
+    metadata: &TreeStore,
     task_queue: &TaskQueue,
     ino: u64,
     file_uuid: &str,
@@ -407,7 +407,7 @@ async fn enqueue_rag_delete(
 
 /// `force` re-indexes even when the bytes are the ones last indexed.
 async fn enqueue_rag_index_for_ino(
-    metadata: &(dyn MetadataStore + Send + Sync),
+    metadata: &TreeStore,
     task_queue: &TaskQueue,
     ino: u64,
     force: bool,
@@ -455,7 +455,7 @@ async fn enqueue_rag_index_for_ino(
 /// path and the reconcile pass both queue through this, so they take the
 /// same files (AR-48).
 pub(crate) fn rag_index_task(
-    metadata: &(dyn MetadataStore + Send + Sync),
+    metadata: &TreeStore,
     inode: &Inode,
     force: bool,
 ) -> Option<Task> {

@@ -1,11 +1,10 @@
 use fs::common::config::Config;
 use fs::stores::config_store::ConfigStore;
-use fs::stores::metadata_store_sqlite::SqliteMetadataStore;
+use fs::storage::tree::TreeStore;
 use fs::storage::Storage;
 use fs::stores::db::Database;
 use fs::vfs::{FuseDispatcher, VirtualFS};
 use fuser::MountOption;
-use std::collections::HashMap;
 use std::fs as std_fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -126,13 +125,6 @@ fn env_var_json_non_empty_array(name: &str) -> bool {
         .unwrap_or(false)
 }
 
-fn auxiliary_metadata_db_path(config_db_path: &Path) -> PathBuf {
-    config_db_path
-        .parent()
-        .unwrap_or_else(|| Path::new("."))
-        .join("runtime_metadata.db")
-}
-
 fn is_env_config_explicitly_complete() -> bool {
     let common_required = env_var_non_empty("FS_MOUNT_POINT") && env_var_non_empty("FS_API_PORT");
     if !common_required {
@@ -145,7 +137,7 @@ fn is_env_config_explicitly_complete() -> bool {
 /// The folders' visibility sets are kept right by each change to the tree;
 /// this checks that they are, off the start's path, and rebuilds them when
 /// they are not (a database written before, or around the store) (AR-16).
-fn check_visibility_in_background(metadata: Arc<SqliteMetadataStore>) {
+fn check_visibility_in_background(metadata: Arc<TreeStore>) {
     let spawned = std::thread::Builder::new().name("visibility-check".into()).spawn(move || {
         match metadata.verify_visibility() {
             Ok(wrong) if wrong.is_empty() => {}
@@ -435,216 +427,79 @@ fn main() {
 
     let db_type = "sqlite".to_string();
 
-    let mut db_paths = Vec::new();
-    if let Some(backend_configs) = config.backends.as_ref() {
-        for bc in backend_configs {
-            if bc.backend_type != "object" {
-                continue;
-            }
-            let db_conn_raw = bc
-                .db_connection
-                .clone()
-                .unwrap_or_else(|| "metadata.db".to_string());
-            if let Some(pools) = &bc.storage_pools {
-                for pool in pools {
-                    db_paths.push(PathBuf::from(&pool.path).join(&db_conn_raw));
-                }
-            }
+    // The native store: the one object backend's pools, and the metadata
+    // database every store shares. External mounts (fs, gdrive) come back
+    // as content sources of the same tree (architecture-review-2026-10-16.md
+    // 段 S13・S14); until then they are not mounted.
+    let backend_configs = config.backends.clone().unwrap_or_default();
+    for bc in backend_configs.iter().filter(|bc| bc.backend_type != "object") {
+        tracing::error!(
+            name = bc.name,
+            backend_type = bc.backend_type,
+            "this kind of mount is not supported by this build; it is not mounted"
+        );
+    }
+    let mut natives = backend_configs.iter().filter(|bc| bc.backend_type == "object");
+    let Some(native_config) = natives.next() else {
+        tracing::error!("FS_BACKENDS must define the native (object) store");
+        std::process::exit(1);
+    };
+    if natives.next().is_some() {
+        tracing::error!("only one object backend is supported: the native store; its pools and groups place the files");
+        std::process::exit(1);
+    }
+    let pools = match &native_config.storage_pools {
+        Some(pools) if !pools.is_empty() => pools.clone(),
+        _ => {
+            tracing::error!("the object backend requires storage_pools");
+            std::process::exit(1);
+        }
+    };
+    let storage = Storage::new_with_pools(pools.clone());
+    let runtime_metadata_db = {
+        let configured = native_config.db_connection.clone().unwrap_or_else(|| "metadata.db".to_string());
+        let configured = PathBuf::from(configured);
+        if configured.is_absolute() {
+            configured
+        } else {
+            PathBuf::from(&pools[0].path).join(configured)
+        }
+    };
+    if let Some(parent) = runtime_metadata_db.parent() {
+        if let Err(e) = std_fs::create_dir_all(parent) {
+            tracing::error!(dir = ?parent, error = %e, "failed to create the metadata DB directory");
+            std::process::exit(1);
         }
     }
-
-    // Ensure parents exist for all object metadata DB paths
-    for path in &db_paths {
-        if let Some(parent) = path.parent() {
-            std_fs::create_dir_all(parent).unwrap();
+    tracing::info!(db_path = ?runtime_metadata_db, "using metadata DB");
+    let runtime_db = match Database::open(&runtime_metadata_db, &fs::stores::db::METADATA) {
+        Ok(db) => Arc::new(db),
+        Err(e) => {
+            tracing::error!(path = ?runtime_metadata_db, error = %e, "failed to open the metadata database");
+            std::process::exit(1);
         }
-    }
-
-    // One `Database` per file: it owns PRAGMAs and the schema migration.
-    // Several backends may point at the same file, and the runtime stores
-    // (photo/media/task) share backend 0's file, so open each path once.
-    let mut databases: HashMap<PathBuf, Arc<Database>> = HashMap::new();
-    fn open_database(
-        databases: &mut HashMap<PathBuf, Arc<Database>>,
-        path: &Path,
-    ) -> Arc<Database> {
-        if let Some(db) = databases.get(path) {
-            return db.clone();
-        }
-        let db = match Database::open(path, &fs::stores::db::METADATA) {
-            Ok(db) => Arc::new(db),
-            Err(e) => {
-                tracing::error!(path = ?path, error = %e, "failed to open the metadata database");
-                std::process::exit(1);
-            }
-        };
-        databases.insert(path.to_path_buf(), db.clone());
-        db
-    }
+    };
 
     // The event bus: the stores announce on it too.
     let (event_tx, _) = tokio::sync::broadcast::channel(1024);
 
-    // Initialize Backends
-    let mut backend_list = Vec::new();
-    let mut storage_opt = None;
-    if let Some(backend_configs) = config.backends.as_ref() {
-        for (i, bc) in backend_configs.iter().enumerate() {
-            tracing::info!(
-                index = i,
-                backend_type = bc.backend_type,
-                name = bc.name,
-                "initializing backend"
-            );
-            match bc.backend_type.as_str() {
-                "object" => {
-                    let db_conn_raw = bc
-                        .db_connection
-                        .clone()
-                        .unwrap_or_else(|| "metadata.db".to_string());
-
-                    let pools = match &bc.storage_pools {
-                        Some(pools) if !pools.is_empty() => pools.clone(),
-                        _ => {
-                            tracing::error!(name = bc.name, "object backend requires storage_pools");
-                            std::process::exit(1);
-                        }
-                    };
-                    let storage = Storage::new_with_pools(pools);
-
-                    // Resolve DB path: if relative, put it in the first storage pool
-                    let db_path = if PathBuf::from(&db_conn_raw).is_absolute() {
-                        PathBuf::from(db_conn_raw)
-                    } else {
-                        let base = if let Some(pools) = &bc.storage_pools {
-                            if !pools.is_empty() {
-                                PathBuf::from(&pools[0].path)
-                            } else {
-                                PathBuf::from(".")
-                            }
-                        } else {
-                            PathBuf::from(".")
-                        };
-                        base.join(db_conn_raw)
-                    };
-
-                    tracing::info!(db_path = ?db_path, "using metadata DB");
-                    let db = open_database(&mut databases, &db_path);
-                    let metadata = Arc::new(SqliteMetadataStore::new(db).unwrap());
-                    metadata.announce_visibility_to(event_tx.clone());
-                    check_visibility_in_background(metadata.clone());
-                    // Before anything uses the pools: one whose disk is not
-                    // mounted takes no writes, copies or benchmark (PA-98).
-                    storage.adopt_pool_identities(metadata.as_ref());
-                    storage.start_benchmarks();
-
-                    if storage_opt.is_none() {
-                        storage_opt = Some(storage.clone());
-                    }
-
-                    let backend = Arc::new(fs::storage::object_storage_backend::ObjectStorageBackend::new(
-                        metadata, storage,
-                    ));
-                    backend_list.push((
-                        bc.name.clone(),
-                        backend as Arc<dyn fs::storage::backend::StorageBackend>,
-                    ));
-                }
-                "fs" => {
-                    let path = bc.path.clone().expect("FS backend requires 'path'");
-                    // A mistyped ACL leaves the directory to admins, not open
-                    // (security-review-fixes-2026-10-06.md SR-17).
-                    let access = fs::storage::backend_access::BackendAccess::from_config(bc)
-                        .unwrap_or_else(|error| {
-                            tracing::error!(
-                                name = bc.name,
-                                %error,
-                                "the fs backend's ACL is not valid; only admins can see it"
-                            );
-                            fs::storage::backend_access::BackendAccess::admin_only()
-                        });
-                    let backend = Arc::new(fs::storage::local_fs_backend::LocalFSBackend::new(
-                        PathBuf::from(path),
-                        access,
-                    ));
-                    backend_list.push((
-                        bc.name.clone(),
-                        backend as Arc<dyn fs::storage::backend::StorageBackend>,
-                    ));
-                }
-                "gdrive" => {
-                    use fs::storage::google_drive_backend::GoogleDriveBackend;
-                    let backend = match GoogleDriveBackend::from_config(bc) {
-                        Ok(backend) => Arc::new(backend),
-                        // One unusable mount must not stop the file server,
-                        // photos and FUSE with it; and it keeps its place, since
-                        // the global inos of the backends after it depend on
-                        // the position (PA-32).
-                        Err(e) => {
-                            tracing::error!(
-                                name = bc.name,
-                                error = %e,
-                                "the Google Drive backend cannot start with these settings; it stays empty"
-                            );
-                            Arc::new(GoogleDriveBackend::unavailable(bc, e.to_string()))
-                        }
-                    };
-                    backend_list.push((
-                        bc.name.clone(),
-                        backend as Arc<dyn fs::storage::backend::StorageBackend>,
-                    ));
-                }
-                _ => {
-                    tracing::error!(backend_type = bc.backend_type, "unsupported backend type");
-                }
-            }
-        }
-    } else {
-        tracing::error!("FS_BACKENDS must define at least one backend");
-        std::process::exit(1);
-    }
-
-    if backend_list.is_empty() {
-        tracing::error!("FS_BACKENDS must contain at least one supported backend");
-        std::process::exit(1);
-    }
-
-    let storage = storage_opt.unwrap_or_else(|| {
-        tracing::warn!(
-            "no object backend configured; object-storage-only API features will be unavailable"
-        );
-        Storage::empty()
-    });
-
-    let routing_store = Arc::new(fs::storage::routing_metadata_store::RoutingMetadataStore::new(
-        backend_list,
-    ));
-    let metadata_store = routing_store.clone();
+    let metadata_store = Arc::new(TreeStore::new(runtime_db.clone()).unwrap());
+    metadata_store.announce_visibility_to(event_tx.clone());
+    check_visibility_in_background(metadata_store.clone());
+    // Before anything uses the pools: one whose disk is not mounted takes no
+    // writes, copies or benchmark (PA-98).
+    storage.adopt_pool_identities(metadata_store.as_ref());
+    storage.start_benchmarks();
+    let native = Arc::new(fs::storage::native::Native::new(metadata_store.clone(), storage.clone()));
 
     // Before anything is served: inodes no name reaches (a file that was open
     // when its last name went, then a crash) take space forever otherwise
     // (PA-69, PA-78).
-    {
-        use fs::common::metadata::MetadataStore;
-        match routing_store.remove_nameless_inodes() {
-            Ok(0) => {}
-            Ok(removed) => tracing::info!(removed, "removed inodes that no directory entry names"),
-            Err(e) => tracing::warn!(error = %e, "failed to remove nameless inodes"),
-        }
+    match native.remove_nameless_inodes() {
+        Ok(0) => {}
+        Ok(removed) => tracing::info!(removed, "removed inodes that no directory entry names"),
+        Err(e) => tracing::warn!(error = %e, "failed to remove nameless inodes"),
     }
-
-    let runtime_metadata_db = db_paths
-        .first()
-        .cloned()
-        .unwrap_or_else(|| auxiliary_metadata_db_path(&config_db_path));
-    if let Some(parent) = runtime_metadata_db.parent() {
-        if let Err(e) = std_fs::create_dir_all(parent) {
-            tracing::error!(dir = ?parent, error = %e, "failed to create the runtime metadata DB directory");
-            std::process::exit(1);
-        }
-    }
-
-    let runtime_db = open_database(&mut databases, &runtime_metadata_db);
 
     let photo_store = Arc::new(
         fs::stores::photo_store::PhotoStore::new(runtime_db.clone())
@@ -711,7 +566,7 @@ fn main() {
 
     // The one way the tree and file contents change, for the API and the
     // jobs that write files (architecture-review-2026-10-16.md 段 S).
-    let files = Arc::new(fs::fsops::FileOps::new(metadata_store.clone(), storage.clone(), event_tx.clone(), admins.clone()));
+    let files = Arc::new(fs::fsops::FileOps::new(native.clone(), event_tx.clone(), admins.clone()));
     let conversion_manager = Arc::new(fs::workers::ffmpeg_worker::ConversionManager::new(
         metadata_store.clone(),
         files.clone(),
@@ -955,7 +810,7 @@ fn main() {
     });
 
     let fs = VirtualFS::new(
-        routing_store,
+        native.clone(),
         admins,
         event_tx,
         audit_level,

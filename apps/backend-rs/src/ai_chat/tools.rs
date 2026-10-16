@@ -2373,7 +2373,7 @@ mod yt_dlp_card_tests {
     /// neither a call nor a card made before the switch runs.
     #[tokio::test]
     async fn the_admin_can_take_the_tools_out() {
-        let state = crate::api::test_support::test_state_routed();
+        let state = crate::api::test_support::test_state();
         let names = |state: &Arc<ApiState>| {
             base_tool_definitions(state)
                 .into_iter()

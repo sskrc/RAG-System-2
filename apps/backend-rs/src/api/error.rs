@@ -42,8 +42,6 @@ pub enum ErrorCode {
     TurnInProgress,
     /// An album share would hold a photo its creator may only read.
     AlbumPhotoNotWritable,
-    /// A storage backend's access is fixed by its settings.
-    BackendAccessFixed,
     SmbDisabled,
     UserLookupFailed,
     InvalidCredentials,
@@ -75,7 +73,6 @@ impl ErrorCode {
             Self::SessionNotFound => "session_not_found",
             Self::TurnInProgress => "turn_in_progress",
             Self::AlbumPhotoNotWritable => "album_photo_not_writable",
-            Self::BackendAccessFixed => "backend_access_fixed",
             Self::SmbDisabled => "smb_disabled",
             Self::UserLookupFailed => "user_lookup_failed",
             Self::InvalidCredentials => "invalid_credentials",

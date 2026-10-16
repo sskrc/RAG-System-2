@@ -1498,13 +1498,13 @@ mod image_upscale_source_tests {
 #[cfg(test)]
 mod create_directory_tests {
     use super::*;
-    use crate::api::test_support::{make_inode, test_state_routed};
+    use crate::api::test_support::{make_inode, test_state};
     use crate::common::inode::Permission;
 
     /// `/bob` (uid 2000, others may read and enter, 3000 inherits full
     /// rights) holding `clip.mp4` and `notes.txt`.
     fn state_with_bob() -> Arc<ApiState> {
-        let state = test_state_routed();
+        let state = test_state();
         let mut folder = make_inode(100, ROOT_INODE, "bob", FileKind::Directory, 2000);
         folder.acl.entries.insert("*".into(), vec![Permission::Read, Permission::Execute]);
         folder.acl.entries.insert(

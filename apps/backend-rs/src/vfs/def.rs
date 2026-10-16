@@ -13,7 +13,7 @@ use crate::common::audit::{AuditEntry, AuditLevelHandle};
 use parking_lot::Mutex;
 use crate::common::event::FsEvent;
 use crate::common::inode::{FileKind, Inode};
-use crate::common::metadata::MetadataStore;
+use crate::storage::tree::TreeStore;
 use fuser::FileAttr;
 
 /// A FUSE `write` updates the inode row (size / mtime) at most this often per
@@ -87,7 +87,7 @@ impl From<&fuser::Request<'_>> for Caller {
 /// An open file's backend handle. Reads and writes lock it, not the
 /// `open_files` table: requests run on several threads, and a read or write
 /// waiting on the disk must not stop every other handle.
-pub type SharedBackendFile = Arc<Mutex<Box<dyn crate::storage::backend::BackendFile>>>;
+pub type SharedBackendFile = Arc<Mutex<Box<dyn crate::storage::file::BackendFile>>>;
 
 pub struct OpenedFile {
     pub ino: u64,
@@ -117,7 +117,7 @@ pub struct OpenedFile {
 impl OpenedFile {
     pub fn new(
         ino: u64,
-        file: Box<dyn crate::storage::backend::BackendFile>,
+        file: Box<dyn crate::storage::file::BackendFile>,
         writable: bool,
         inline_pattern: Option<u8>,
     ) -> Self {
@@ -150,7 +150,9 @@ pub struct OpenedDir {
 pub(super) type AuthorizedHook = Arc<dyn Fn(&str) + Send + Sync>;
 
 pub struct VirtualFS {
-    pub metadata: Arc<crate::storage::routing_metadata_store::RoutingMetadataStore>,
+    pub metadata: Arc<TreeStore>,
+    /// Where the bytes of the files are.
+    pub native: Arc<crate::storage::native::Native>,
     pub open_files: Arc<Mutex<HashMap<u64, OpenedFile>>>, // Key: fh
     /// Held around every write of a handle's pending size to the inode row
     /// (here, at release, and by the idle-size thread), so an older size is
@@ -186,7 +188,7 @@ pub struct VirtualFS {
 
 impl VirtualFS {
     pub fn new(
-        metadata: Arc<crate::storage::routing_metadata_store::RoutingMetadataStore>,
+        native: Arc<crate::storage::native::Native>,
         admins: Arc<crate::common::admin::AdminResolver>,
         event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
         audit_level: Arc<AuditLevelHandle>,
@@ -194,13 +196,14 @@ impl VirtualFS {
         let (removal_tx, removal_rx) =
             std::sync::mpsc::sync_channel::<RemovalRequest>(REMOVAL_QUEUE_CAPACITY);
         let removing = Arc::new(Mutex::new(std::collections::HashSet::new()));
+        let metadata = native.tree().clone();
         {
-            let metadata = metadata.clone();
+            let native = native.clone();
             let removing = removing.clone();
             std::thread::Builder::new()
                 .name("fuse-removals".into())
                 // Ends with the filesystem (the last sender).
-                .spawn(move || Self::run_removals(metadata, removing, removal_rx))
+                .spawn(move || Self::run_removals(native, removing, removal_rx))
                 .expect("failed to spawn the FUSE removal thread");
         }
 
@@ -218,7 +221,7 @@ impl VirtualFS {
                         std::thread::sleep(IDLE_SIZE_CHECK_INTERVAL);
                         open_files.upgrade()
                     } {
-                        Self::flush_idle_sizes(&open_files, &size_writes, &*metadata);
+                        Self::flush_idle_sizes(&open_files, &size_writes, &metadata);
                     }
                 })
                 .expect("failed to spawn the FUSE idle-size thread");
@@ -226,6 +229,7 @@ impl VirtualFS {
 
         Self {
             metadata,
+            native,
             open_files,
             size_writes,
             open_dirs: Mutex::new(HashMap::new()),
@@ -257,14 +261,14 @@ impl VirtualFS {
     /// Remove the queued nameless inodes one by one, in the order they lost
     /// their last name.
     fn run_removals(
-        metadata: Arc<crate::storage::routing_metadata_store::RoutingMetadataStore>,
+        native: Arc<crate::storage::native::Native>,
         removing: Arc<Mutex<std::collections::HashSet<u64>>>,
         rx: std::sync::mpsc::Receiver<RemovalRequest>,
     ) {
         while let Ok(request) = rx.recv() {
             match request {
                 RemovalRequest::Inode(ino) => {
-                    Self::remove_inode_now(&metadata, ino);
+                    Self::remove_inode_now(&native, ino);
                     removing.lock().remove(&ino);
                 }
                 #[cfg(test)]
@@ -275,13 +279,9 @@ impl VirtualFS {
         }
     }
 
-    fn remove_inode_now(
-        metadata: &crate::storage::routing_metadata_store::RoutingMetadataStore,
-        ino: u64,
-    ) {
-        // Data first: remove_inode_data needs the row to find the blob.
-        let _ = metadata.remove_inode_data(ino);
-        let _ = metadata.remove_inode(ino);
+    fn remove_inode_now(native: &crate::storage::native::Native, ino: u64) {
+        // The blob, then the row (it needs the row to find the blob).
+        let _ = native.remove_inode_data(ino);
     }
 
     pub fn update_content_metadata(&self, ino: u64, size: Option<u64>) -> Result<(), i32> {
@@ -340,7 +340,7 @@ impl VirtualFS {
     pub(crate) fn flush_idle_sizes(
         open_files: &Mutex<HashMap<u64, OpenedFile>>,
         size_writes: &Mutex<()>,
-        metadata: &dyn MetadataStore,
+        metadata: &TreeStore,
     ) {
         let _serial = size_writes.lock();
         let due: Vec<(u64, u64, u64)> = open_files
@@ -465,7 +465,7 @@ impl VirtualFS {
     /// instead of letting the queue grow.
     fn queue_removal(&self, ino: u64) {
         if self.removal_tx.try_send(RemovalRequest::Inode(ino)).is_err() {
-            Self::remove_inode_now(&self.metadata, ino);
+            Self::remove_inode_now(&self.native, ino);
             self.removing.lock().remove(&ino);
         }
     }
@@ -547,7 +547,7 @@ impl VirtualFS {
         message: &str,
     ) {
         crate::util::log_event(
-            &*self.metadata,
+            &self.metadata,
             "FS",
             action,
             level,
@@ -815,7 +815,7 @@ impl VirtualFS {
 
     /// Convert an inline pattern virtual file to a real storage file.
     pub fn materialize_inline_file(&self, inode: &mut Inode) -> Result<(), i32> {
-        self.metadata.materialize(inode.id).map_err(|_| libc::EIO)
+        self.native.materialize(inode.id).map_err(|_| libc::EIO)
     }
 }
 
@@ -867,7 +867,7 @@ mod tests {
         fs::create_dir_all(&storage_path).expect("Failed to create storage_data dir");
 
         let metadata = Arc::new(
-            crate::stores::metadata_store_sqlite::SqliteMetadataStore::new(Arc::new(
+            crate::storage::tree::TreeStore::new(Arc::new(
                 crate::stores::db::Database::open(&db_path, &crate::stores::db::METADATA).expect("Failed to open database"),
             ))
             .expect("Failed to create sqlite store"),
@@ -876,17 +876,12 @@ mod tests {
             path: storage_path.to_string_lossy().to_string(),
             group: "default".to_string(),
         }]);
-        let backend = Arc::new(crate::storage::object_storage_backend::ObjectStorageBackend::new(
-            metadata, storage,
-        ));
-        let routing_store = Arc::new(crate::storage::routing_metadata_store::RoutingMetadataStore::new(
-            vec![("Default".to_string(), backend)],
-        ));
+        let native = Arc::new(crate::storage::native::Native::new(metadata, storage));
 
         let (event_tx, _) = tokio::sync::broadcast::channel(1);
 
         let vfs = VirtualFS::new(
-            routing_store,
+            native,
             Arc::new(crate::common::admin::AdminResolver::new(Arc::new(crate::common::admin_grants::OidcAdminGrants::default()))),
             event_tx,
             Arc::new(AuditLevelHandle::new(AuditLevel::Off)),
@@ -1140,7 +1135,7 @@ mod tests {
         file(11, "closed.txt");
         vfs.open_files.lock().insert(
             1,
-            OpenedFile::new(10, Box::new(crate::storage::backend::NullFile), true, None),
+            OpenedFile::new(10, Box::new(crate::storage::file::NullFile), true, None),
         );
 
         for (ino, name) in [(10, "open.txt"), (11, "closed.txt")] {
@@ -1184,7 +1179,7 @@ mod tests {
             crate::common::inode::StorageMode::Object,
         );
         vfs.metadata.create_linked_inode(Arc::new(inode), ROOT_INODE, "gone.txt").unwrap();
-        let handle = || OpenedFile::new(12, Box::new(crate::storage::backend::NullFile), false, None);
+        let handle = || OpenedFile::new(12, Box::new(crate::storage::file::NullFile), false, None);
 
         let fh = vfs.register_handle(handle()).expect("named and present");
         vfs.open_files.lock().remove(&fh);
@@ -1220,7 +1215,7 @@ mod tests {
             Ok(0)
         }
     }
-    impl crate::storage::backend::BackendFile for CountingFile {
+    impl crate::storage::file::BackendFile for CountingFile {
         fn sync_all(&mut self) -> std::io::Result<()> {
             self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             Ok(())
@@ -1407,7 +1402,7 @@ mod tests {
         fs::create_dir_all(&storage_path).unwrap();
 
         let store = Arc::new(
-            crate::stores::metadata_store_sqlite::SqliteMetadataStore::new(Arc::new(
+            crate::storage::tree::TreeStore::new(Arc::new(
                 crate::stores::db::Database::open(&metadata_path, &crate::stores::db::METADATA).expect("Failed to open database"),
             ))
             .expect("Failed to create sqlite store"),
@@ -1512,18 +1507,15 @@ mod tests {
 
         // Setup VFS for check methods
         let (event_tx, _) = tokio::sync::broadcast::channel(1);
-        let backend = Arc::new(crate::storage::object_storage_backend::ObjectStorageBackend::new(
+        let native = Arc::new(crate::storage::native::Native::new(
             store.clone(),
             Storage::new_with_pools(vec![crate::common::config::StoragePool {
                 path: storage_path.to_string_lossy().to_string(),
                 group: "default".to_string(),
             }]),
         ));
-        let routing_store = Arc::new(crate::storage::routing_metadata_store::RoutingMetadataStore::new(
-            vec![("Default".to_string(), backend)],
-        ));
         let vfs = VirtualFS::new(
-            routing_store,
+            native,
             Arc::new(crate::common::admin::AdminResolver::new(Arc::new(crate::common::admin_grants::OidcAdminGrants::default()))),
             event_tx,
             Arc::new(AuditLevelHandle::new(AuditLevel::Off)),
@@ -1585,18 +1577,18 @@ mod tests {
             1,
             OpenedFile::new(
                 10,
-                Box::new(crate::storage::backend::NullFile),
+                Box::new(crate::storage::file::NullFile),
                 false,
                 Some(0),
             ),
         );
         vfs.open_files.lock().insert(
             2,
-            OpenedFile::new(10, Box::new(crate::storage::backend::NullFile), true, None),
+            OpenedFile::new(10, Box::new(crate::storage::file::NullFile), true, None),
         );
         vfs.open_files.lock().insert(
             3,
-            OpenedFile::new(11, Box::new(crate::storage::backend::NullFile), false, None),
+            OpenedFile::new(11, Box::new(crate::storage::file::NullFile), false, None),
         );
 
         assert_eq!(vfs.handle_inline_pattern(1, 10), Some(0));
@@ -1626,7 +1618,7 @@ mod tests {
             vfs.metadata.create_linked_inode(Arc::new(file), ROOT_INODE, name).unwrap();
         }
         let handle = |ino: u64, pending: u64, age: Duration| {
-            let mut opened = OpenedFile::new(ino, Box::new(crate::storage::backend::NullFile), true, None);
+            let mut opened = OpenedFile::new(ino, Box::new(crate::storage::file::NullFile), true, None);
             opened.pending_size = Some(pending);
             opened.last_meta_flush = Instant::now() - age;
             opened
@@ -1634,7 +1626,7 @@ mod tests {
         vfs.open_files.lock().insert(1, handle(15, 123, Duration::from_secs(2)));
         vfs.open_files.lock().insert(2, handle(16, 456, Duration::ZERO));
 
-        VirtualFS::flush_idle_sizes(&vfs.open_files, &vfs.size_writes, &*vfs.metadata);
+        VirtualFS::flush_idle_sizes(&vfs.open_files, &vfs.size_writes, &vfs.metadata);
         assert_eq!(vfs.metadata.get_inode(15).unwrap().unwrap().size, 123);
         assert_eq!(vfs.open_files.lock()[&1].pending_size, None);
         assert_eq!(vfs.metadata.get_inode(16).unwrap().unwrap().size, 0, "written just now: next pass");
@@ -1683,14 +1675,14 @@ mod tests {
         inline.inline_pattern = Some(0);
         inline.size = 4;
         vfs.metadata.create_linked_inode(Arc::new(inline), ROOT_INODE, "grown.bin").unwrap();
-        let reader = vfs.metadata.open(13, libc::O_RDONLY).unwrap();
+        let reader = vfs.native.open(13, libc::O_RDONLY).unwrap();
         let pattern = vfs.resolve_open_inline_pattern(13, &vfs.metadata.get_inode(13).unwrap().unwrap());
         assert_eq!(pattern, Some(0));
         vfs.open_files.lock().insert(1, OpenedFile::new(13, reader, false, pattern));
         assert_eq!(vfs.read_handle(0, 0, 1, 13, 0, 16).unwrap(), vec![0; 4]);
 
         // A writer opens it (the backend materializes it) and writes.
-        let mut writer = vfs.metadata.open(13, libc::O_WRONLY).unwrap();
+        let mut writer = vfs.native.open(13, libc::O_WRONLY).unwrap();
         writer.write_all(b"real").unwrap();
         drop(writer);
 
@@ -1740,7 +1732,7 @@ mod tests {
     // points at by then ----------------------------------------------------
 
     fn put(
-        metadata: &crate::storage::routing_metadata_store::RoutingMetadataStore,
+        metadata: &TreeStore,
         ino: u64,
         name: &str,
         parent: u64,

@@ -1,5 +1,5 @@
 use crate::common::event::FsEvent;
-use crate::common::metadata::{InodeUpdate, MetadataStore};
+use crate::common::metadata::{InodeUpdate};
 use crate::vfs::def::VirtualFS;
 use crate::common::inode::FileKind;
 use crate::util::ttl_for;
@@ -163,7 +163,7 @@ impl VirtualFS {
             }
         }
 
-        self.metadata.truncate(ino, size).map_err(|_| libc::EIO)?;
+        self.native.truncate(ino, size).map_err(|_| libc::EIO)?;
         self.update_content_metadata(ino, Some(size))?;
         Ok(true)
     }

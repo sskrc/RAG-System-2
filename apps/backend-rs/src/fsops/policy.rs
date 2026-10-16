@@ -6,7 +6,7 @@
 use crate::common::admin::AdminResolver;
 use crate::common::fs_error::FsError;
 use crate::common::inode::{FileKind, Inode, Permission};
-use crate::common::metadata::MetadataStore;
+use crate::storage::tree::TreeStore;
 use std::sync::Arc;
 
 /// The uid of a caller with no identity. An ACL's `*` does not speak for it
@@ -15,11 +15,11 @@ pub const NOBODY_UID: u32 = u32::MAX;
 
 pub struct Policy {
     admins: Arc<AdminResolver>,
-    metadata: Arc<dyn MetadataStore>,
+    metadata: Arc<TreeStore>,
 }
 
 impl Policy {
-    pub fn new(admins: Arc<AdminResolver>, metadata: Arc<dyn MetadataStore>) -> Self {
+    pub fn new(admins: Arc<AdminResolver>, metadata: Arc<TreeStore>) -> Self {
         Self { admins, metadata }
     }
 

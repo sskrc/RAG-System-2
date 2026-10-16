@@ -1,6 +1,6 @@
 use crate::common::event::FsEvent;
 use crate::common::inode::FileKind;
-use crate::common::metadata::MetadataStore;
+use crate::storage::tree::TreeStore;
 use crate::storage::Storage;
 use crate::workers::catch_up::{CatchUp, Wake};
 use crate::workers::media_jobs::{self, MediaJobClass};
@@ -84,7 +84,7 @@ async fn remove_cached_thumbnails(storage: &Storage, uuid: &str) {
 }
 
 async fn refresh_zip_metadata(
-    metadata: Arc<dyn MetadataStore + Send + Sync>,
+    metadata: Arc<TreeStore>,
     read_path: std::path::PathBuf,
     inode: Arc<crate::common::inode::Inode>,
 ) {
@@ -134,7 +134,7 @@ fn thumbnail_ext(name: &str) -> String {
 /// without cover art). The last case leaves a negative marker so the
 /// reconcile pass does not redo the work every half hour.
 pub(crate) async fn generate_for_inode(
-    metadata: Arc<dyn MetadataStore + Send + Sync>,
+    metadata: Arc<TreeStore>,
     storage: Storage,
     event_tx: &broadcast::Sender<FsEvent>,
     ino: u64,
@@ -237,7 +237,7 @@ pub(crate) async fn generate_for_inode(
 }
 
 pub async fn start_thumbnail_worker(
-    metadata: Arc<dyn MetadataStore + Send + Sync>,
+    metadata: Arc<TreeStore>,
     storage: Storage,
     event_tx: broadcast::Sender<FsEvent>,
     mut event_rx: broadcast::Receiver<FsEvent>,
@@ -367,7 +367,7 @@ const RECONCILE_ATTEMPTS_PER_PASS: usize = 200;
 /// can outrun a subscriber. This covers the file-grid thumbnail of every
 /// type; photo previews have their own pass in `photo_preview_worker`.
 pub async fn start_thumbnail_reconcile_worker(
-    metadata: Arc<dyn MetadataStore + Send + Sync>,
+    metadata: Arc<TreeStore>,
     storage: Storage,
     event_tx: broadcast::Sender<FsEvent>,
 ) {
@@ -414,7 +414,7 @@ pub async fn start_thumbnail_reconcile_worker(
 /// newest files at all (PA-142).
 const RECONCILE_CURSOR_KEY: &str = "thumbnail_reconcile_cursor";
 
-fn load_reconcile_cursor(metadata: &(dyn MetadataStore + Send + Sync)) -> u64 {
+fn load_reconcile_cursor(metadata: &TreeStore) -> u64 {
     metadata
         .get_system_param(RECONCILE_CURSOR_KEY)
         .ok()
@@ -423,7 +423,7 @@ fn load_reconcile_cursor(metadata: &(dyn MetadataStore + Send + Sync)) -> u64 {
         .unwrap_or(0)
 }
 
-fn save_reconcile_cursor(metadata: &(dyn MetadataStore + Send + Sync), cursor: u64) {
+fn save_reconcile_cursor(metadata: &TreeStore, cursor: u64) {
     if let Err(error) = metadata.set_system_param(RECONCILE_CURSOR_KEY.to_string(), cursor.to_string())
     {
         tracing::warn!(%error, "thumbnail reconcile could not save its cursor");
@@ -434,7 +434,7 @@ fn save_reconcile_cursor(metadata: &(dyn MetadataStore + Send + Sync), cursor: u
 /// time. They queue at the lowest media-job priority, like a pass's, so a
 /// fresh upload still goes first.
 async fn reconcile_sweep(
-    metadata: &Arc<dyn MetadataStore + Send + Sync>,
+    metadata: &Arc<TreeStore>,
     storage: &Storage,
     event_tx: &broadcast::Sender<FsEvent>,
 ) -> ReconcileOutcome {
@@ -467,7 +467,7 @@ struct ReconcileOutcome {
 /// Wraps back to the start once the walk runs out, so the whole tree is
 /// revisited over time.
 async fn reconcile_pass(
-    metadata: &Arc<dyn MetadataStore + Send + Sync>,
+    metadata: &Arc<TreeStore>,
     storage: &Storage,
     event_tx: &broadcast::Sender<FsEvent>,
     cursor: &mut u64,
@@ -523,7 +523,7 @@ async fn reconcile_pass(
 
 /// Whether this inode is a thumbnail-able file with nothing cached yet.
 fn needs_thumbnail(
-    metadata: &(dyn MetadataStore + Send + Sync),
+    metadata: &TreeStore,
     storage: &Storage,
     ino: u64,
 ) -> bool {
@@ -595,8 +595,8 @@ mod tests {
             group: "default".to_string(),
         }]);
         let db = Arc::new(crate::stores::db::Database::open_temp().unwrap());
-        let metadata: Arc<dyn MetadataStore + Send + Sync> = Arc::new(
-            crate::stores::metadata_store_sqlite::SqliteMetadataStore::new(db).unwrap(),
+        let metadata: Arc<TreeStore> = Arc::new(
+            crate::storage::tree::TreeStore::new(db).unwrap(),
         );
         let mut inode = make_inode(10, 1, "a.png", FileKind::File, 1000);
         let image = image::RgbImage::from_pixel(64, 48, image::Rgb([200, 30, 30]));

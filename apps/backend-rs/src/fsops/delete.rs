@@ -40,7 +40,7 @@ impl FileOps {
                     FsError::NotFound
                 });
             }
-            self.metadata().remove_inode_data(target.id).map_err(FsError::from_store)?;
+            self.native().remove_inode_data(target.id).map_err(FsError::from_store)?;
             self.unnamed(target, 0, &target.name, true);
             self.audit(ctx, Op::Delete, target.id, &target.name, Some("unnamed".to_string()));
             return Ok(());
@@ -167,12 +167,7 @@ impl FileOps {
         };
         if last_name {
             let _ = store.delete_pages_for_inode(inode.id);
-            // A directory a file system backend took away with its name has
-            // no data to remove, and the call would remove a folder made at
-            // that path since (SE-21).
-            if !(is_directory && store.removes_directory_with_its_name(inode.id)) {
-                store.remove_inode_data(inode.id).map_err(FsError::from_store)?;
-            }
+            self.native().remove_inode_data(inode.id).map_err(FsError::from_store)?;
         }
         // Per-file FileDeleted is the one word of a deletion the workers
         // act on; the top folder is announced by the caller.

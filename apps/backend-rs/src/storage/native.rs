@@ -1,390 +1,52 @@
-use crate::storage::backend::{BackendFile, BackendResult, StdFile, StorageBackend};
+//! The native store's content: every file's bytes as a blob named by its
+//! uuid in the storage pools, mirrored across a pool group
+//! (architecture-review-2026-10-16.md 段 S8). Its tree is the [`TreeStore`];
+//! this holds what the tree's rows point at.
+
 use crate::common::inode::{Acl, FileKind, Inode, StorageMode};
-use crate::common::metadata::MetadataStore;
-use crate::stores::metadata_store_sqlite::SqliteMetadataStore;
+use crate::storage::file::{BackendFile, StdFile};
+use crate::storage::tree::TreeStore;
 use crate::storage::Storage;
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::SystemTime;
 
-pub struct ObjectStorageBackend {
-    metadata: Arc<SqliteMetadataStore>,
+type BackendResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
+pub struct Native {
+    metadata: Arc<TreeStore>,
     storage: Storage,
 }
 
-impl ObjectStorageBackend {
-    pub fn new(metadata: Arc<SqliteMetadataStore>, storage: Storage) -> Self {
+impl Native {
+    pub fn new(metadata: Arc<TreeStore>, storage: Storage) -> Self {
         Self { metadata, storage }
     }
-}
 
-// Delegate MetadataStore methods to self.metadata
-impl MetadataStore for ObjectStorageBackend {
-    fn get_inode(
-        &self,
-        ino: u64,
-    ) -> Result<Option<Arc<Inode>>, Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.get_inode(ino)
-    }
-    fn get_inode_by_uuid(
-        &self,
-        uuid: &str,
-    ) -> Result<Option<Arc<Inode>>, Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.get_inode_by_uuid(uuid)
-    }
-    fn save_inode(
-        &self,
-        inode: Arc<Inode>,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.save_inode(inode)
-    }
-    fn update_inode(
-        &self,
-        ino: u64,
-        update: &crate::common::metadata::InodeUpdate,
-    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.update_inode(ino, update)
-    }
-    fn remove_inode(&self, ino: u64) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.remove_inode(ino)
-    }
-    fn next_inode(&self) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.next_inode()
-    }
-    fn list_blob_ids(
-        &self,
-        start_after: Option<String>,
-        limit: usize,
-    ) -> Result<Vec<String>, Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.list_blob_ids(start_after, limit)
-    }
-    fn record_rag_index_state(
-        &self,
-        blob_id: &str,
-        status: &str,
-        size: u64,
-        mtime_ns: i64,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata
-            .record_rag_index_state(blob_id, status, size, mtime_ns)
+    pub fn tree(&self) -> &Arc<TreeStore> {
+        &self.metadata
     }
 
-    fn clear_rag_index_state(
-        &self,
-        blob_id: &str,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.clear_rag_index_state(blob_id)
+    pub fn storage(&self) -> &Storage {
+        &self.storage
     }
 
-    fn get_rag_index_state(
-        &self,
-        blob_id: &str,
-    ) -> Result<Option<crate::common::metadata::RagIndexState>, Box<dyn std::error::Error + Send + Sync>>
-    {
-        self.metadata.get_rag_index_state(blob_id)
-    }
-
-    fn list_descendant_files(
-        &self,
-        dir_ino: u64,
-        limit: usize,
-    ) -> Result<
-        Option<Vec<crate::common::metadata::DescendantFile>>,
-        Box<dyn std::error::Error + Send + Sync>,
-    > {
-        self.metadata.list_descendant_files(dir_ino, limit)
-    }
-
-    fn list_file_inos_after(
-        &self,
-        after_ino: u64,
-        limit: usize,
-    ) -> Result<Vec<u64>, Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.list_file_inos_after(after_ino, limit)
-    }
-
-    fn list_rag_stale_inos(
-        &self,
-        modified_before_ns: i64,
-        limit: usize,
-    ) -> Result<Vec<(u64, bool)>, Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.list_rag_stale_inos(modified_before_ns, limit)
-    }
-
-    fn get_system_param(
-        &self,
-        key: &str,
-    ) -> Result<Option<String>, Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.get_system_param(key)
-    }
-    fn set_system_param(
-        &self,
-        key: String,
-        value: String,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.set_system_param(key, value)
-    }
-    fn log_audit(
-        &self,
-        entry: crate::common::audit::AuditEntry,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.log_audit(entry)
-    }
-    fn get_audit_logs(
-        &self,
-        limit: usize,
-        since_id: Option<i64>,
-        uid: Option<u32>,
-    ) -> Result<Vec<crate::common::audit::AuditEntry>, Box<dyn std::error::Error + Send + Sync>>
-    {
-        self.metadata.get_audit_logs(limit, since_id, uid)
-    }
-    fn get_recursive_size(
-        &self,
-        ino: u64,
-    ) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.get_recursive_size(ino)
-    }
-
-    fn get_recursive_sizes(
-        &self,
-        inos: &[u64],
-    ) -> Result<std::collections::HashMap<u64, u64>, Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.get_recursive_sizes(inos)
-    }
-    fn get_recursive_sizes_visible_to(
-        &self,
-        inos: &[u64],
-        uid: u32,
-    ) -> Result<std::collections::HashMap<u64, u64>, Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.get_recursive_sizes_visible_to(inos, uid)
-    }
-    fn get_inodes(
-        &self,
-        inos: &[u64],
-    ) -> Result<Vec<Arc<Inode>>, Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.get_inodes(inos)
-    }
-    fn get_children_metadata(
-        &self,
-        parent_ino: u64,
-    ) -> Result<Vec<Arc<Inode>>, Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.get_children_metadata(parent_ino)
-    }
-    fn lookup(
-        &self,
-        parent: u64,
-        name: &str,
-    ) -> Result<Option<u64>, Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.lookup(parent, name)
-    }
-    fn readdir(
-        &self,
-        parent: u64,
-    ) -> Result<Vec<crate::common::metadata::DirEntry>, Box<dyn std::error::Error + Send + Sync>>
-    {
-        self.metadata.readdir(parent)
-    }
-    fn create_linked_inode(
-        &self,
-        inode: Arc<Inode>,
-        parent: u64,
-        name: &str,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.create_linked_inode(inode, parent, name)
-    }
-    fn list_nameless_inodes(&self) -> Result<Vec<u64>, Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.list_nameless_inodes()
-    }
-    /// Each with its blob (`remove_inode_data` takes both).
-    fn remove_nameless_inodes(&self) -> Result<usize, Box<dyn std::error::Error + Send + Sync>> {
+    /// Inodes no directory entry names (a file that was open when its last
+    /// name went, then a crash) go with their blobs, before anything is
+    /// served (PA-69, PA-78).
+    pub fn remove_nameless_inodes(&self) -> BackendResult<usize> {
         let inos = self.metadata.list_nameless_inodes()?;
         for ino in &inos {
-            <Self as StorageBackend>::remove_inode_data(self, *ino)?;
+            self.remove_inode_data(*ino)?;
         }
         Ok(inos.len())
     }
-    fn link_child(
-        &self,
-        parent: u64,
-        name: &str,
-        child: u64,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.link_child(parent, name, child)
-    }
-    fn link_existing_child(
-        &self,
-        parent: u64,
-        name: &str,
-        child: u64,
-    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.link_existing_child(parent, name, child)
-    }
-    fn unlink_child(
-        &self,
-        parent: u64,
-        name: &str,
-    ) -> Result<Option<u64>, Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.unlink_child(parent, name)
-    }
-    fn rename_entry(
-        &self,
-        old_parent: u64,
-        old_name: &str,
-        new_parent: u64,
-        new_name: &str,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata
-            .rename_entry(old_parent, old_name, new_parent, new_name)
-    }
-    fn unlink_child_if(
-        &self,
-        parent: u64,
-        name: &str,
-        expected: u64,
-    ) -> Result<crate::common::metadata::UnlinkOutcome, Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.unlink_child_if(parent, name, expected)
-    }
-    fn remove_empty_directory(
-        &self,
-        parent: u64,
-        name: &str,
-        expected: u64,
-    ) -> Result<crate::common::metadata::RemoveDirOutcome, Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.remove_empty_directory(parent, name, expected)
-    }
-    fn rename_entry_if(
-        &self,
-        old_parent: u64,
-        old_name: &str,
-        expected: u64,
-        new_parent: u64,
-        new_name: &str,
-        replaces: Option<u64>,
-    ) -> Result<crate::common::metadata::RenameOutcome, Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata
-            .rename_entry_if(old_parent, old_name, expected, new_parent, new_name, replaces)
-    }
-    fn get_path(&self, ino: u64) -> Result<Option<String>, Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.get_path(ino)
-    }
-    fn get_path_below(
-        &self,
-        ino: u64,
-        dir_ino: u64,
-    ) -> Result<Option<String>, Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.get_path_below(ino, dir_ino)
-    }
-    fn is_visible_via_descendants(
-        &self,
-        ino: u64,
-        uid: u32,
-    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.is_visible_via_descendants(ino, uid)
-    }
-    fn is_visible_via_descendants_named(
-        &self,
-        ino: u64,
-        uid: u32,
-    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.is_visible_via_descendants_named(ino, uid)
-    }
-    fn get_rich_metadata(
-        &self,
-        ino: u64,
-    ) -> Result<Option<String>, Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.get_rich_metadata(ino)
-    }
-    fn get_content_writer(
-        &self,
-        ino: u64,
-    ) -> Result<Option<u32>, Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.get_content_writer(ino)
-    }
-    fn note_content_writer(
-        &self,
-        ino: u64,
-        uid: u32,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.note_content_writer(ino, uid)
-    }
-    fn set_rich_metadata(
-        &self,
-        ino: u64,
-        json: Option<String>,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.set_rich_metadata(ino, json)
-    }
-    fn create_share(
-        &self,
-        share: crate::common::metadata::Share,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.create_share(share)
-    }
-    fn get_share(
-        &self,
-        token: &str,
-    ) -> Result<Option<crate::common::metadata::Share>, Box<dyn std::error::Error + Send + Sync>>
-    {
-        self.metadata.get_share(token)
-    }
-    fn delete_share(&self, token: &str) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.delete_share(token)
-    }
-    fn list_shares_for_inode(
-        &self,
-        inode_id: u64,
-    ) -> Result<Vec<crate::common::metadata::Share>, Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.list_shares_for_inode(inode_id)
-    }
-    fn list_all_shares(
-        &self,
-    ) -> Result<Vec<crate::common::metadata::Share>, Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.list_all_shares()
-    }
-    fn upsert_page(
-        &self,
-        page: crate::common::metadata::PublishedPage,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.upsert_page(page)
-    }
-    fn get_page(
-        &self,
-        slug: &str,
-    ) -> Result<
-        Option<crate::common::metadata::PublishedPage>,
-        Box<dyn std::error::Error + Send + Sync>,
-    > {
-        self.metadata.get_page(slug)
-    }
-    fn delete_page(&self, slug: &str) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.delete_page(slug)
-    }
-    fn list_pages(
-        &self,
-    ) -> Result<Vec<crate::common::metadata::PublishedPage>, Box<dyn std::error::Error + Send + Sync>>
-    {
-        self.metadata.list_pages()
-    }
-    fn delete_pages_for_inode(
-        &self,
-        inode_id: u64,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.delete_pages_for_inode(inode_id)
-    }
-    fn get_local_path(&self, ino: u64) -> Option<std::path::PathBuf> {
-        self.metadata.get_local_path(ino)
-    }
-
-    fn remove_inode_data(&self, ino: u64) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        <Self as StorageBackend>::remove_inode_data(self, ino)
-    }
 }
 
-impl StorageBackend for ObjectStorageBackend {
+impl Native {
 
-    fn open(&self, ino: u64, flags: i32) -> Result<Box<dyn BackendFile>, i32> {
+    pub fn open(&self, ino: u64, flags: i32) -> Result<Box<dyn BackendFile>, i32> {
         let inode_arc = self
             .metadata
             .get_inode(ino)
@@ -400,7 +62,7 @@ impl StorageBackend for ObjectStorageBackend {
             } else {
                 // Opened for read-only -> VirtualFS will handle read/write from pattern.
                 // We return a NullFile handle so FUSE gets a valid fh.
-                return Ok(Box::new(crate::storage::backend::NullFile));
+                return Ok(Box::new(crate::storage::file::NullFile));
             }
         }
 
@@ -473,12 +135,12 @@ impl StorageBackend for ObjectStorageBackend {
         Ok(Box::new(StdFile(file)))
     }
 
-    fn statfs(&self) -> (u64, u64, u64, u32) {
+    pub fn statfs(&self) -> (u64, u64, u64, u32) {
         let (t, f, a, b) = self.storage.get_total_stats();
         (t, f, a, b as u32)
     }
 
-    fn remove_inode_data(&self, ino: u64) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    pub fn remove_inode_data(&self, ino: u64) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         if let Some(inode) = self.metadata.get_inode(ino)? {
             if inode.kind == FileKind::File {
                 if let Some(uuid) = &inode.file_uuid {
@@ -492,7 +154,7 @@ impl StorageBackend for ObjectStorageBackend {
         self.metadata.remove_inode(ino)
     }
 
-    fn import_file(
+    pub fn import_file(
         &self,
         parent: u64,
         name: &str,
@@ -508,7 +170,7 @@ impl StorageBackend for ObjectStorageBackend {
 
     /// The temp file is renamed into the first pool when it is on the same
     /// filesystem, instead of copied (PA-201).
-    fn import_temp_file(
+    pub fn import_temp_file(
         &self,
         parent: u64,
         name: &str,
@@ -522,18 +184,18 @@ impl StorageBackend for ObjectStorageBackend {
         self.import_into(parent, name, source_path, true, owner_uid, owner_gid, mode, acl, rich_metadata)
     }
 
-    fn replace_file_contents(&self, ino: u64, content: &[u8]) -> BackendResult<Arc<Inode>> {
+    pub fn replace_file_contents(&self, ino: u64, content: &[u8]) -> BackendResult<Arc<Inode>> {
         self.replace_blob(ino, content.len() as u64, &|paths| super::durable::replace_all(paths, content))
     }
 
     /// Copied from the file into each mirror's staging sibling, never read
     /// into memory whole (PA-46).
-    fn replace_file_contents_from_file(&self, ino: u64, source: &Path) -> BackendResult<Arc<Inode>> {
+    pub fn replace_file_contents_from_file(&self, ino: u64, source: &Path) -> BackendResult<Arc<Inode>> {
         let size = std::fs::metadata(source)?.len();
         self.replace_blob(ino, size, &|paths| super::durable::replace_all_from_file(paths, source))
     }
 
-    fn create_directory(
+    pub fn create_directory(
         &self,
         parent: u64,
         name: &str,
@@ -582,7 +244,7 @@ impl StorageBackend for ObjectStorageBackend {
         Ok(self.metadata.get_inode(new_ino)?.unwrap_or(inode))
     }
 
-    fn truncate(
+    pub fn truncate(
         &self,
         ino: u64,
         size: u64,
@@ -605,7 +267,7 @@ impl StorageBackend for ObjectStorageBackend {
         Ok(())
     }
 
-    fn materialize(&self, ino: u64) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    pub fn materialize(&self, ino: u64) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         if let Some(inode_arc) = self.metadata.get_inode(ino)? {
             if let Some(pattern) = inode_arc.inline_pattern {
                 let uuid = inode_arc
@@ -644,7 +306,7 @@ impl StorageBackend for ObjectStorageBackend {
     }
 }
 
-impl ObjectStorageBackend {
+impl Native {
     fn import_into(
         &self,
         parent: u64,
@@ -759,7 +421,7 @@ impl ObjectStorageBackend {
     }
 }
 
-impl ObjectStorageBackend {
+impl Native {
     /// Replace the blob of `ino` in place (the uuid stays) through `write`,
     /// which stages and renames every mirror, then record the new size.
     fn replace_blob(
@@ -892,7 +554,7 @@ mod tests {
     use crate::common::metadata::ROOT_INODE;
 
     /// A backend over one mirrored pair of pools in a temp directory.
-    fn mirrored_backend() -> (ObjectStorageBackend, std::path::PathBuf) {
+    fn mirrored_backend() -> (Native, std::path::PathBuf) {
         let root = std::env::temp_dir().join(format!("rag-objstore-{}", uuid::Uuid::new_v4()));
         let pools = ["a", "b"]
             .iter()
@@ -906,8 +568,8 @@ mod tests {
             })
             .collect();
         let db = Arc::new(crate::stores::db::Database::open_temp().unwrap());
-        let metadata = Arc::new(crate::stores::metadata_store_sqlite::SqliteMetadataStore::new(db).unwrap());
-        (ObjectStorageBackend::new(metadata, Storage::new_with_pools(pools)), root)
+        let metadata = Arc::new(TreeStore::new(db).unwrap());
+        (Native::new(metadata, Storage::new_with_pools(pools)), root)
     }
 
     /// SE-59: a copy into the pools (a batch copy, a WebDAV COPY, a job's
@@ -922,10 +584,10 @@ mod tests {
         let blobs = |name: &str| fs::read_dir(root.join(name)).unwrap().count();
         {
             let _floor = crate::common::disk_floor::FloorUnderForTest::set(&root, 1 << 60);
-            let refused = StorageBackend::import_file(&backend, ROOT_INODE, "a.txt", &source, 1000, 1000, 0o644, Acl::default(), None)
+            let refused = backend.import_file(ROOT_INODE, "a.txt", &source, 1000, 1000, 0o644, Acl::default(), None)
                 .unwrap_err();
             assert!(crate::common::disk_floor::is_storage_full(&*refused), "{refused}");
-            assert!(MetadataStore::lookup(&backend, ROOT_INODE, "a.txt").unwrap().is_none());
+            assert!(backend.tree().lookup(ROOT_INODE, "a.txt").unwrap().is_none());
             assert_eq!((blobs("a"), blobs("b")), (0, 0), "nothing was written");
             assert!(source.exists());
         }
@@ -933,11 +595,11 @@ mod tests {
         let single = root.join("single");
         fs::create_dir_all(&single).unwrap();
         let db = Arc::new(crate::stores::db::Database::open_temp().unwrap());
-        let metadata = Arc::new(crate::stores::metadata_store_sqlite::SqliteMetadataStore::new(db).unwrap());
+        let metadata = Arc::new(TreeStore::new(db).unwrap());
         let pools = vec![crate::common::config::StoragePool { path: single.to_string_lossy().into_owned(), group: "g".to_string() }];
-        let backend = ObjectStorageBackend::new(metadata, Storage::new_with_pools(pools));
+        let backend = Native::new(metadata, Storage::new_with_pools(pools));
         let _floor = crate::common::disk_floor::FloorUnderForTest::set(&root, 1 << 60);
-        let moved = StorageBackend::import_temp_file(&backend, ROOT_INODE, "m.txt", &source, 1000, 1000, 0o644, Acl::default(), None)
+        let moved = backend.import_temp_file(ROOT_INODE, "m.txt", &source, 1000, 1000, 0o644, Acl::default(), None)
             .expect("a move is not a write");
         assert_eq!(fs::read(single.join(moved.file_uuid.as_deref().unwrap())).unwrap(), b"bytes");
         assert!(!source.exists(), "moved");
@@ -953,21 +615,21 @@ mod tests {
         let source = root.join("upload");
         fs::write(&source, b"bytes").unwrap();
         let import = |name: &str| {
-            StorageBackend::import_file(&backend, ROOT_INODE, name, &source, 1000, 1000, 0o644, Acl::default(), None)
+            backend.import_file(ROOT_INODE, name, &source, 1000, 1000, 0o644, Acl::default(), None)
                 .unwrap()
         };
         let kept = import("kept.txt");
         let lost = import("lost.txt");
-        MetadataStore::unlink_child(&backend, ROOT_INODE, "lost.txt").unwrap();
+        backend.tree().unlink_child(ROOT_INODE, "lost.txt").unwrap();
         let lost_blob = root.join("a").join(lost.file_uuid.as_deref().unwrap());
         assert!(lost_blob.exists());
 
-        assert_eq!(MetadataStore::list_nameless_inodes(&backend).unwrap(), vec![lost.id]);
-        assert_eq!(MetadataStore::remove_nameless_inodes(&backend).unwrap(), 1);
+        assert_eq!(backend.tree().list_nameless_inodes().unwrap(), vec![lost.id]);
+        assert_eq!(backend.remove_nameless_inodes().unwrap(), 1);
         assert!(!lost_blob.exists());
-        assert!(MetadataStore::get_inode(&backend, lost.id).unwrap().is_none());
-        assert!(MetadataStore::get_inode(&backend, kept.id).unwrap().is_some());
-        assert!(MetadataStore::get_inode(&backend, ROOT_INODE).unwrap().is_some());
+        assert!(backend.tree().get_inode(lost.id).unwrap().is_none());
+        assert!(backend.tree().get_inode(kept.id).unwrap().is_some());
+        assert!(backend.tree().get_inode(ROOT_INODE).unwrap().is_some());
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -980,9 +642,7 @@ mod tests {
         let (backend, root) = mirrored_backend();
         let source = root.join("upload");
         fs::write(&source, b"first version").unwrap();
-        let imported = StorageBackend::import_file(
-            &backend,
-            ROOT_INODE,
+        let imported = backend.import_file(ROOT_INODE,
             "doc.txt",
             &source,
             1000,
@@ -994,7 +654,7 @@ mod tests {
         .unwrap();
         let uuid = imported.file_uuid.clone().unwrap();
 
-        let replaced = StorageBackend::replace_file_contents(&backend, imported.id, b"v2").unwrap();
+        let replaced = backend.replace_file_contents(imported.id, b"v2").unwrap();
         assert_eq!(replaced.file_uuid.as_deref(), Some(uuid.as_str()));
         assert_eq!(replaced.size, 2);
         for pool in ["a", "b"] {
@@ -1015,9 +675,7 @@ mod tests {
         let (backend, root) = mirrored_backend();
         let source = root.join("upload");
         fs::write(&source, b"some bytes").unwrap();
-        let imported = StorageBackend::import_file(
-            &backend,
-            ROOT_INODE,
+        let imported = backend.import_file(ROOT_INODE,
             "doc.txt",
             &source,
             1000,
@@ -1030,12 +688,12 @@ mod tests {
         let blob = root.join("a").join(imported.file_uuid.as_deref().unwrap());
         assert_eq!(fs::read(&blob).unwrap(), b"some bytes");
 
-        let file = StorageBackend::open(&backend, imported.id, libc::O_WRONLY | libc::O_TRUNC).unwrap();
+        let file = backend.open(imported.id, libc::O_WRONLY | libc::O_TRUNC).unwrap();
         drop(file);
         assert_eq!(fs::metadata(&blob).unwrap().len(), 0, "truncated");
 
         // And again, now that it is empty: still empty, still opens.
-        let file = StorageBackend::open(&backend, imported.id, libc::O_WRONLY | libc::O_TRUNC).unwrap();
+        let file = backend.open(imported.id, libc::O_WRONLY | libc::O_TRUNC).unwrap();
         drop(file);
         assert_eq!(fs::metadata(&blob).unwrap().len(), 0);
         let _ = fs::remove_dir_all(&root);

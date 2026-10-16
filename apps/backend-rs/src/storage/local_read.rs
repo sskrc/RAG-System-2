@@ -1,27 +1,16 @@
 //! Where to read a file's bytes on this host, for the readers that take a
-//! path: downloads, thumbnails, metadata extraction and indexing.
-//!
-//! A file in the storage pool is read by its path: the pool belongs to root
-//! and nobody else writes there. A file a backend keeps in a directory on the
-//! host (fs, the Drive cache) is opened by its backend and read through the
-//! open descriptor. The path the readers used to get for it was checked and
-//! then opened again, and a directory on the way swapped for a symlink in
-//! between sent root to a file outside the backend's root
-//! (security-review-fixes-2026-10-06.md SR-91).
+//! path: downloads, thumbnails, metadata extraction and indexing. A file in
+//! the storage pool is read by its path: the pool belongs to root and nobody
+//! else writes there.
 
-use crate::common::metadata::MetadataStore;
+use crate::storage::tree::TreeStore;
 use crate::storage::Storage;
-use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 
-/// A file to read by path. Hold it for as long as the path is used: for a
-/// file its backend opened, the path names the open descriptor
-/// (`/proc/<pid>/fd/N`), so opening it opens that very file, whatever has
-/// taken its old place since, and stops working once this is dropped.
+/// A file to read by path.
 #[derive(Debug)]
 pub struct LocalRead {
     path: PathBuf,
-    _held: Option<std::fs::File>,
 }
 
 impl LocalRead {
@@ -29,45 +18,26 @@ impl LocalRead {
         &self.path
     }
 
-    #[cfg(test)]
-    /// For a file its backend opened, so a reader that wants a descriptor
-    /// can have one without going through the path.
-    pub fn opened(&self) -> Option<&std::fs::File> {
-        self._held.as_ref()
-    }
-
     /// A path read as it is, for a file nobody but root writes (the pool,
     /// the chat's attachments) or one an admin named.
     pub fn at(path: PathBuf) -> Self {
-        Self { path, _held: None }
-    }
-
-    fn held(file: std::fs::File) -> Self {
-        // `/proc/<pid>`, not `/proc/self`, so the path means this process's
-        // descriptor on any thread and in any helper. A converter does not
-        // open it: it runs as another user, whom the file's mode turns away,
-        // and is handed a descriptor this process opens from the path
-        // (`common::converter`, security-review-2026-10-06.md SR-44).
-        let path = PathBuf::from(format!("/proc/{}/fd/{}", std::process::id(), file.as_raw_fd()));
-        Self {
-            path,
-            _held: Some(file),
-        }
+        Self { path }
     }
 }
 
-/// The pool's copy of `file_uuid` if it has one, else the file behind `ino`
-/// as its backend opens it (`MetadataStore::open_local`).
+/// The pool's copy of the file `ino` (whose uuid the caller may already
+/// know as `file_uuid`).
 pub fn local_read(
     storage: &Storage,
-    metadata: &dyn MetadataStore,
+    metadata: &TreeStore,
     file_uuid: Option<&str>,
     ino: u64,
 ) -> Option<LocalRead> {
-    if let Some(path) = file_uuid.and_then(|uuid| storage.get_read_path(uuid)) {
-        return Some(LocalRead::at(path));
-    }
-    metadata.open_local(ino).map(LocalRead::held)
+    let uuid = match file_uuid {
+        Some(uuid) => uuid.to_string(),
+        None => metadata.get_inode(ino).ok()??.file_uuid.clone()?,
+    };
+    storage.get_read_path(&uuid).map(LocalRead::at)
 }
 
 #[cfg(test)]
@@ -82,8 +52,6 @@ mod tests {
     #[test]
     fn no_reader_opens_a_checked_path_again() {
         const ALLOWED: &[&str] = &[
-            // The trait, and `open_local`'s default for the Drive cache.
-            "src/common/metadata.rs",
             // Photos sit in the object store only: the path is the pool's.
             "src/api/photos/preview.rs",
         ];

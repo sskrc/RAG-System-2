@@ -1,4 +1,3 @@
-use crate::common::metadata::MetadataStore;
 use crate::vfs::def::{refuse_new_name, VirtualFS};
 use crate::common::inode::FileKind;
 use crate::util::ttl_for;
@@ -65,7 +64,7 @@ impl VirtualFS {
             return;
         }
 
-        let ino = match self.metadata.next_inode_for_parent(parent) {
+        let ino = match self.metadata.next_inode() {
             Ok(i) => i,
             Err(e) => {
                 self.log_error(
@@ -97,7 +96,7 @@ impl VirtualFS {
             0o777,
             0,
             Some(&parent_inode.acl),
-            self.metadata.get_storage_mode(),
+            crate::common::inode::StorageMode::Object,
         );
         new_inode.symlink_target = Some(link_str);
 

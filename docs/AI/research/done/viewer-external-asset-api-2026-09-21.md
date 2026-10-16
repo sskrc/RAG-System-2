@@ -45,8 +45,7 @@
 
    > **訂正 (2026-09-21, dev で実測)**: remaining.md §35 の「ディレクトリに uuid も無いため
    > 再帰不可」は**不正確**。`file_uuid` は blob の id
-   > ([metadata_store_sqlite.rs:245](../../../../apps/backend-rs/src/stores/metadata_store_sqlite.rs#L245)
-   > の `i.blob_id`) だが、**ディレクトリにも付いている** (`mkdir` が `new_inode` に uuid を渡す。
+   > (当時の `stores/metadata_store_sqlite.rs` の `i.blob_id`。今は [tree.rs](../../../../apps/backend-rs/src/storage/tree.rs)) だが、**ディレクトリにも付いている** (`mkdir` が `new_inode` に uuid を渡す。
    > dev で `metadata/uuid/<textures の uuid>` が 200 で Directory を返す)。共有の一覧もそれを
    > 返しているので、**uuid を辿る作りに直せば再帰はできた**。原理的な壁ではなくフロントの作りの
    > 問題で、直したとしてもフォルダごとに 1 リクエストと下の 3. の重さがそのまま掛かる。

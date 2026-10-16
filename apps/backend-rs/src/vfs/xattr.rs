@@ -1,5 +1,5 @@
 use crate::common::inode::XattrLimit;
-use crate::common::metadata::{InodeUpdate, MetadataStore};
+use crate::common::metadata::{InodeUpdate};
 use crate::vfs::def::VirtualFS;
 use fuser::{ReplyEmpty, ReplyXattr};
 use crate::vfs::def::Caller;

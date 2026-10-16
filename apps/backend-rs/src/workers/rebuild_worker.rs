@@ -18,7 +18,7 @@
 //!   the background as a backstop.
 
 use crate::common::event::FsEvent;
-use crate::common::metadata::MetadataStore;
+use crate::storage::tree::TreeStore;
 use crate::storage::Storage;
 use std::fs;
 use std::path::Path;
@@ -44,7 +44,7 @@ const MIRROR_MTIME_TOLERANCE: Duration = Duration::from_secs(2);
 
 /// Start both the event-driven mirror sync and the periodic sweep.
 pub fn start_rebuild_worker(
-    metadata: Arc<dyn MetadataStore + Send + Sync>,
+    metadata: Arc<TreeStore>,
     storage: Storage,
     mut event_rx: broadcast::Receiver<FsEvent>,
 ) {
@@ -143,7 +143,7 @@ pub fn start_rebuild_worker(
     });
 }
 
-fn uuid_for_ino(metadata: &(dyn MetadataStore + Send + Sync), ino: u64) -> Option<String> {
+fn uuid_for_ino(metadata: &TreeStore, ino: u64) -> Option<String> {
     let inode = metadata.get_inode(ino).ok().flatten()?;
     if inode.kind != crate::common::inode::FileKind::File {
         return None;
@@ -254,7 +254,7 @@ fn sync_mirrors(
 
 /// One page of the background sweep. Returns whether more blobs remain.
 fn sweep_iteration(
-    metadata: &Arc<dyn MetadataStore + Send + Sync>,
+    metadata: &Arc<TreeStore>,
     storage: &Storage,
     save_cursor: bool,
 ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
@@ -414,33 +414,22 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// An object backend over `storage`, with its own metadata DB.
-    fn backend_over(
-        storage: &Storage,
-    ) -> (
-        crate::storage::object_storage_backend::ObjectStorageBackend,
-        Arc<crate::stores::metadata_store_sqlite::SqliteMetadataStore>,
-    ) {
+    /// The native store over `storage`, with its own metadata DB.
+    fn backend_over(storage: &Storage) -> (crate::storage::native::Native, Arc<crate::storage::tree::TreeStore>) {
         let db = Arc::new(crate::stores::db::Database::open_temp().unwrap());
-        let metadata =
-            Arc::new(crate::stores::metadata_store_sqlite::SqliteMetadataStore::new(db).unwrap());
-        let backend = crate::storage::object_storage_backend::ObjectStorageBackend::new(
-            metadata.clone(),
-            storage.clone(),
-        );
+        let metadata = Arc::new(crate::storage::tree::TreeStore::new(db).unwrap());
+        let backend = crate::storage::native::Native::new(metadata.clone(), storage.clone());
         (backend, metadata)
     }
 
     fn import(
-        backend: &crate::storage::object_storage_backend::ObjectStorageBackend,
+        backend: &crate::storage::native::Native,
         root: &Path,
         content: &[u8],
     ) -> Arc<crate::common::inode::Inode> {
-        use crate::storage::backend::StorageBackend;
         let source = root.join("upload");
         std::fs::write(&source, content).unwrap();
-        StorageBackend::import_file(
-            backend,
+        backend.import_file(
             crate::common::metadata::ROOT_INODE,
             "file",
             &source,
@@ -459,7 +448,6 @@ mod tests {
     /// copied that newest (stale) mirror over the write.
     #[test]
     fn an_in_place_rewrite_through_fuse_is_what_the_mirrors_get() {
-        use crate::storage::backend::StorageBackend;
         use std::io::{Seek, Write};
         let root = temp_root();
         let storage = Storage::new_with_pools(vec![pool_dir(&root, "a"), pool_dir(&root, "b")]);
@@ -487,7 +475,6 @@ mod tests {
     /// whatever order the pools are in.
     #[test]
     fn the_written_copy_is_read_until_the_mirrors_have_it() {
-        use crate::storage::backend::StorageBackend;
         use std::io::{Read, Write};
         let root = temp_root();
         let storage = Storage::new_with_pools(vec![pool_dir(&root, "a"), pool_dir(&root, "b")]);
@@ -514,7 +501,6 @@ mod tests {
     /// event sets off copies nothing, even with the mirrors' mtimes apart.
     #[test]
     fn an_api_write_is_not_copied_again() {
-        use crate::storage::backend::StorageBackend;
         let root = temp_root();
         let storage = Storage::new_with_pools(vec![pool_dir(&root, "a"), pool_dir(&root, "b")]);
         let (backend, _metadata) = backend_over(&storage);
@@ -525,7 +511,7 @@ mod tests {
         // A FUSE write that the API then replaces: the replacement is on
         // every mirror, so that pending record is done with too.
         storage.mark_pending(&storage.get_existing_paths(&uuid)[0]);
-        StorageBackend::replace_file_contents(&backend, file.id, b"second").unwrap();
+        backend.replace_file_contents(file.id, b"second").unwrap();
         assert!(storage.pending_path(&uuid).is_none());
         assert_eq!(sync_mirrors(&storage, &uuid).unwrap(), 0);
         for path in storage.get_existing_paths(&uuid) {

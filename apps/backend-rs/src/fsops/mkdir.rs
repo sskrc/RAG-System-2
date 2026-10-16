@@ -42,7 +42,7 @@ impl FileOps {
         }
         let child = NewChild::derive(&parent, &ctx.actor, &FileKind::Directory, mode);
         let folder = self
-            .metadata()
+            .native()
             .create_directory(parent.id, name, child.owner_uid, child.owner_gid, child.mode, child.acl)
             .map_err(FsError::from_store)?;
         let path = join(parent_path.as_deref(), name);

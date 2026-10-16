@@ -322,11 +322,6 @@ pub(crate) fn collect_media_inodes(
         if !check_visible(state, &inode, uid) {
             continue;
         }
-        // 写真インデックスの対象はオブジェクトストレージのみ。
-        // FS パススルー / Google Drive のマウント配下はここで枝刈りする。
-        if state.metadata.get_storage_mode_ino(ino) != crate::common::inode::StorageMode::Object {
-            continue;
-        }
 
         match inode.kind {
             FileKind::File => {
@@ -384,7 +379,7 @@ pub(crate) async fn queue_photo_index(state: &Arc<crate::api::ApiState>, asset: 
 #[cfg(test)]
 mod collect_media_tests {
     use super::*;
-    use crate::api::test_support::{folder_chain, make_inode, test_state_routed};
+    use crate::api::test_support::{folder_chain, make_inode, test_state};
     use crate::common::metadata::ROOT_INODE;
 
     fn put_file(state: &Arc<crate::api::ApiState>, id: u64, parent: u64, name: &str) {
@@ -397,7 +392,7 @@ mod collect_media_tests {
 
     #[test]
     fn a_very_deep_tree_is_scanned() {
-        let state = test_state_routed();
+        let state = test_state();
         let chain = folder_chain(&state, ROOT_INODE, "a", 6000);
         put_file(&state, 9_000_000, *chain.last().unwrap(), "deep.jpg");
         let mut found = Vec::new();
@@ -411,7 +406,7 @@ mod collect_media_tests {
     /// is listed; and a non-recursive scan stays in the first folder.
     #[test]
     fn the_scan_keeps_the_order_of_the_entries() {
-        let state = test_state_routed();
+        let state = test_state();
         let z = folder_chain(&state, ROOT_INODE, "z", 1)[0];
         let two = folder_chain(&state, z, "2", 1)[0];
         put_file(&state, 9_000_001, z, "1.jpg");

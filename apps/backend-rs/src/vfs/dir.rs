@@ -1,4 +1,4 @@
-use crate::common::metadata::{MetadataStore, RemoveDirOutcome};
+use crate::common::metadata::{RemoveDirOutcome};
 use crate::vfs::def::DirEntrySnapshot;
 use crate::vfs::def::{refuse_new_name, VirtualFS};
 use crate::common::inode::FileKind;
@@ -168,7 +168,7 @@ impl VirtualFS {
                 return;
             }
 
-            let ino = if let Ok(ino) = self.metadata.next_inode_for_parent(parent) {
+            let ino = if let Ok(ino) = self.metadata.next_inode() {
                 ino
             } else {
                 self.log_error(parent, None, None, "mkdir: next_inode failed");
@@ -204,7 +204,7 @@ impl VirtualFS {
                 mode,
                 umask,
                 parent_acl.as_ref(),
-                self.metadata.get_storage_mode(),
+                crate::common::inode::StorageMode::Object,
             );
 
             // Inode and name in one transaction; a name taken in a race is EEXIST
@@ -300,13 +300,7 @@ impl VirtualFS {
             }
         }
 
-        // Whatever the backend keeps of it besides the row. On a file system
-        // backend the directory is already gone with the name, and the call
-        // would remove one made at that path since (SE-21).
-        if !self.metadata.removes_directory_with_its_name(child_ino) {
-            let _ = self.metadata.remove_inode_data(child_ino);
-        }
-
+        let _ = self.native.remove_inode_data(child_ino);
 
         // Broadcast Event
         let _ = self

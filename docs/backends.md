@@ -1,22 +1,13 @@
-# ストレージバックエンド
+# ストレージ
 
-このシステムのファイルは「ストレージ抽象化」の上に保存されます。バックエンドは 3 種類あり、複数のバックエンドを 1 つの仮想ファイルシステムツリーに同時にマウントできます。
-すべての機能が使えるのは ObjectStorage だけです。既存のディレクトリや Google Drive をそのまま見せる 2 つは、ファイルの置き方をこのシステムが決められないので、使えない機能があります ([一覧](#objectstorage-以外の機能制限))。
+ファイルの木 (名前・属性・ACL・可視性) は、1 つのメタデータ DB に載ります ([apps/backend-rs/src/storage/tree.rs](../apps/backend-rs/src/storage/tree.rs) の `TreeStore`)。ファイルの中身は、ネイティブのストア ([apps/backend-rs/src/storage/native.rs](../apps/backend-rs/src/storage/native.rs)) がストレージプールに置きます。FUSE・API・WebDAV・AI ツールは、どれもこの木を読み、ファイルを変えるときは `fsops::FileOps` を通ります。
 
-| バックエンド | 種別文字列 | 用途 |
-| --- | --- | --- |
-| ObjectStorage | `object` | このシステムの標準バックエンド。全機能が使える |
-| FileSystem | `fs` | ホスト上の既存ディレクトリをそのまま公開する |
-| GoogleDrive | `gdrive` | Google Drive 上のディレクトリを公開する |
+設定 (`FS_BACKENDS`) には、ネイティブのストアを `object` の 1 つとして書きます。`object` を 2 つ書くと起動しません。木の一部を特定のディスクに置きたいときは、プールとグループで決めます。
 
-## 1 つのツリーへのまとめ方
-
-- 各バックエンドは `StorageBackend` トレイト ([apps/backend-rs/src/storage/backend.rs](../apps/backend-rs/src/storage/backend.rs)) を実装します。メタデータ操作 + データ操作 (open / truncate / import など) を提供します
-- `RoutingMetadataStore` ([apps/backend-rs/src/storage/routing_metadata_store.rs](../apps/backend-rs/src/storage/routing_metadata_store.rs)) が複数のバックエンドを 1 つのツリーに合成します。各バックエンドは設定されたパスにマウントされ、inode 空間はバックエンドごとに 2^48 単位で分割されます
-- ルート (`/`) にマウントできるバックエンドは 1 つだけです
-- この仮想ツリーが FUSE (`fuser`) でマウントされ、API・WebDAV・AI ツールすべてが同じ抽象化を通してファイルにアクセスします
-
-バックエンドは設定 (`BackendConfig`) で次のように定義します: `name` (マウントパス)、`backend_type` (`object` / `fs` / `gdrive`)、DB 接続、ストレージプール、Google Drive の認証情報など。
+| 種別文字列 | 用途 |
+| --- | --- |
+| `object` | ネイティブのストア。プールの一覧と、メタデータ DB の場所 (`db_connection`) を持つ |
+| `fs`・`gdrive` | ホストのディレクトリと Google Drive。**このビルドはマウントしません** (起動時にエラーを記録して飛ばします)。同じ木の中に、中身の出どころとして戻す作業中です |
 
 ## ObjectStorage (標準)
 
@@ -28,62 +19,3 @@
 - ディスクの入れ替え — ディスクを入れ替えてプールを作り直したときは、メタデータ DB の `system_kv` にある `storage_pool_ids` (パスから id への JSON) からそのパスの項目を消してから起動します。新しいプールとして id が振られます
 - 派生データ — サムネイル (`thumbnails/`)、写真プレビュー (`photo-previews/`)、顔サムネイル (`photo-face-thumbnails/`) をプールごとに保存
 - 起動時ベンチマーク — 各プールのシーケンシャル読み書き・ランダム IOPS・レイテンシを起動時に計測し、性能順にプールを並べ替えます (FUSE マウント自体もベンチマークされます)
-
-## FileSystem
-
-ホスト上の既存ディレクトリを、フロントエンドを通してそのまま公開します。
-
-- データベースを持たず、inode 番号はパスのハッシュ (48 bit) から合成されます。UUID も inode から合成された仮のものです
-- WebDAV のプロパティは実ファイルの拡張属性 (xattr) に保存されます
-- 既存のファイルの置き場所を変えずに、この UI・共有・プレビューを使いたいときに向いています
-- 所有者と ACL はバックエンドの定義で決めます ([下の節](#filesystem-と-googledrive-の所有者と-acl))。決めなければ管理者だけが見られます
-
-## GoogleDrive
-
-Google Drive 上のディレクトリを公開します。Drive API v3 + OAuth リフレッシュトークンで接続し、共有ドライブにも対応します。ダウンロードはローカルキャッシュディレクトリを経由します。
-
-- 通常のファイルとディレクトリのみ対応します
-- Google ドキュメント / スプレッドシートなどの Workspace ネイティブ形式は、エクスポートしない限りダウンロードできません
-- 見えるのは `google_root_folder_id` のフォルダとその配下だけです。認証情報で読める Drive の別の場所 (別名 `root` のマイドライブ全体を含む) を、ファイル ID で開くことはできません
-- 所有者と ACL はバックエンドの定義で決めます ([下の節](#filesystem-と-googledrive-の所有者と-acl))。決めなければ管理者だけが見られます
-
-## FileSystem と GoogleDrive の所有者と ACL
-
-既存のディレクトリにも Drive にも、このシステムの利用者の uid はありません。そこで、この 2 つのバックエンドでは、中のファイルとフォルダがどれも同じ所有者と ACL を持ちます。所有者と ACL は、バックエンドの定義に書きます (設定画面の各バックエンドの「アクセス」の欄も同じものです)。
-
-| 項目 | 意味 | 書かないとき |
-| --- | --- | --- |
-| `owner_uid` | 所有者の uid | 0 (root) |
-| `owner_gid` | 所有者の gid | `owner_uid` と同じ |
-| `acl` | uid か `*` から、許すこと (`Read` / `Write` / `Delete` / `Execute`) への対応 | 空 |
-
-**3 つとも書かなければ、そのバックエンドは管理者だけが見られます。** 所有者が root で ACL が空なので、一般の利用者には何も見えません。以前は全員 (`*`) に読み・書き・削除を許していましたが、バックエンドを足しただけで、管理者のディレクトリや Drive が全利用者と、マウントを通してサーバーのローカルのアカウントにまで開いていました。
-
-```json
-{
-  "name": "/drive",
-  "backend_type": "gdrive",
-  "owner_uid": 10001,
-  "acl": { "*": ["Read", "Execute"] }
-}
-```
-
-この例では、所有者の uid 10001 だけが書けて、ほかの利用者は読むだけです (所有者の権限は mode から、ほかの人の権限は ACL から来ます。Drive の mode は 755 / 644、FileSystem の mode は実ファイルのものです)。
-
-- ACL の鍵が uid でも `*` でもなければ設定の誤りです。GoogleDrive はそのバックエンドを空のまま起動し、FileSystem は管理者だけが見られるようにして起動します。どちらも全員に開くことはありません
-- `*` が当たるのは、このシステムの利用者 (Authentik の LDAP の範囲の uid) だけです。FUSE のマウントを通したサーバーのローカルのアカウントには当たりません
-- 所有者と ACL は設定のものなので、ファイルごとには変えられません。ACL の編集や chown は失敗します。chmod は FileSystem では実ファイルに書きます (set-user-ID と set-group-ID の bit は付けません)。Drive では何も変わりません
-
-## ObjectStorage 以外の機能制限
-
-FileSystem / GoogleDrive バックエンドでは、ObjectStorage のオブジェクト保存レイアウトに依存する機能が使えません。
-
-| 機能 | ObjectStorage | FileSystem / GoogleDrive |
-| --- | --- | --- |
-| ストレージプール / ミラーリング | ✅ | ❌ |
-| サムネイル生成 | ✅ | ❌ (物理ストレージのファイルはスキップ) |
-| 写真プレビュー / 顔サムネイル | ✅ | ❌ |
-| ディレクトリの再帰サイズ計算 | ✅ | ❌ |
-| シンボリックリンク・特殊ファイル | ✅ | GoogleDrive は ❌ |
-
-このほかに、FileSystem の inode 番号と UUID はパスから作るので、ファイルを改名・移動すると別のファイルとして扱われます。ファイルを inode や UUID で覚えておく API は、改名・移動の後には元のファイルを指しません。

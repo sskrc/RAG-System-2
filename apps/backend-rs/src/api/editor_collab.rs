@@ -2364,7 +2364,7 @@ mod tests {
         let mut uuids = Vec::new();
         for name in ["a.txt", "b.txt"] {
             let file = state
-                .metadata
+                .files.native()
                 .import_file(crate::common::metadata::ROOT_INODE, name, &source, 1001, 1001, 0o644, Default::default(), None)
                 .unwrap();
             uuids.push(file.file_uuid.clone().unwrap());
@@ -2707,7 +2707,7 @@ mod tests {
         std::fs::write(&source, b"old").unwrap();
         let import = |name: &str, acl: Acl| {
             state
-                .metadata
+                .files.native()
                 .import_file(crate::common::metadata::ROOT_INODE, name, &source, 1001, 1001, 0o644, acl, None)
                 .unwrap()
         };
@@ -2764,57 +2764,6 @@ mod tests {
         assert_eq!(save(1001, uuid(&private), None, body).await, (StatusCode::OK, true));
         assert_eq!(std::fs::read(pool.join(uuid(&private))).unwrap(), b"saved");
         let _ = std::fs::remove_dir_all(&pool);
-    }
-
-    /// SE-22: a session is made from one file and stays with it. A uuid names
-    /// one entry of one fs backend, so a second backend's entry of the same
-    /// local ino cannot take its place; and a session that is not of the
-    /// file its uuid names (a hand-made state: nothing makes one) is neither
-    /// re-checked as writable nor given that file's text. A hash collision
-    /// inside one backend is not told apart here, and need not be: all of a
-    /// backend's entries have the backend's owner and ACL.
-    #[tokio::test]
-    async fn a_session_stays_with_the_file_it_was_made_from() {
-        let two = crate::api::test_support::test_state_two_fs();
-        std::fs::write(two.p_root.join("g.txt"), b"p-text").unwrap();
-        std::fs::write(two.q_root.join("f.txt"), b"q-secret").unwrap();
-        let (mount_p, mount_q) = (
-            crate::storage::routing_metadata_store::MOUNT_START_INO,
-            crate::storage::routing_metadata_store::MOUNT_START_INO + 1,
-        );
-        let metadata = &two.state.metadata;
-        let in_q = metadata.lookup(mount_q, "f.txt").unwrap().unwrap();
-        let in_p = metadata.lookup(mount_p, "g.txt").unwrap().unwrap();
-        let uuid_q = metadata.get_inode(in_q).unwrap().unwrap().file_uuid.clone().unwrap();
-
-        // q's owner opens the session; p's entry then meets q's local ino.
-        let manager = Arc::new(CollabManager::new());
-        let session = manager.open_session(&two.state, &uuid_q, 20_003).await.unwrap();
-        assert_eq!(session.ino, in_q);
-        assert_eq!(session.inner.lock().await.current_text(), "q-secret");
-        two.p.register_path_at(in_q % crate::storage::routing_metadata_store::BACKEND_RANGE, two.p_root.join("g.txt"));
-
-        // uid 20002 reads and writes p only: q's session is not theirs.
-        let found = metadata.get_inode_by_uuid(&uuid_q).unwrap().unwrap();
-        assert_eq!(found.id, in_q);
-        assert_eq!(collab_denial(&two.state, &found, 20_002), Some(StatusCode::NOT_FOUND));
-        assert!(!still_writable(&two.state, &uuid_q, in_q, 20_002));
-        assert!(still_writable(&two.state, &uuid_q, in_q, 20_003));
-
-        // What the uuid names is not what a session was made from: a stale
-        // one is not written for, and its text is not replaced by the
-        // other's.
-        assert!(!still_writable(&two.state, &uuid_q, in_p, 20_003));
-        std::fs::write(two.q_root.join("f.txt"), b"q-changed").unwrap();
-        let foreign = Arc::new(CollabSession::new(EditorText::from_file("kept")).of_inode(in_p));
-        manager.sessions.write().await.insert(uuid_q.clone(), foreign.clone());
-        manager.sync_from_disk(&two.state, &uuid_q, "test").await.unwrap();
-        assert_eq!(foreign.inner.lock().await.current_text(), "kept");
-        // Its own session does take the file's new text.
-        manager.sessions.write().await.insert(uuid_q.clone(), session.clone());
-        manager.sync_from_disk(&two.state, &uuid_q, "test").await.unwrap();
-        assert_eq!(session.inner.lock().await.current_text(), "q-changed");
-        let _ = std::fs::remove_dir_all(two.p_root.parent().unwrap());
     }
 
     /// What an update can claim, in the bytes of a short v1 update: a count

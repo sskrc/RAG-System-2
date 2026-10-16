@@ -6,7 +6,7 @@
 
 use super::ApiState;
 use crate::common::inode::{Acl, FileKind, Inode, StorageMode};
-use crate::common::metadata::MetadataStore;
+use crate::storage::tree::TreeStore;
 use crate::storage::Storage;
 use axum_extra::extract::cookie::Key;
 use std::sync::atomic::AtomicU64;
@@ -19,85 +19,21 @@ use std::time::SystemTime;
 /// the traversal we care about here.
 pub(crate) fn test_state() -> Arc<ApiState> {
     let db = Arc::new(crate::stores::db::Database::open_temp().unwrap());
-    let metadata: Arc<dyn MetadataStore> =
-        Arc::new(crate::stores::metadata_store_sqlite::SqliteMetadataStore::new(db.clone()).unwrap());
+    let metadata: Arc<TreeStore> =
+        Arc::new(crate::storage::tree::TreeStore::new(db.clone()).unwrap());
     state_over(db, metadata)
 }
 
-/// `test_state`, plus the same store as the `Send + Sync` handle the
-/// background workers take.
-pub(crate) fn test_state_for_workers() -> (Arc<ApiState>, Arc<dyn MetadataStore + Send + Sync>) {
-    let db = Arc::new(crate::stores::db::Database::open_temp().unwrap());
-    let sqlite =
-        Arc::new(crate::stores::metadata_store_sqlite::SqliteMetadataStore::new(db.clone()).unwrap());
-    let worker_metadata: Arc<dyn MetadataStore + Send + Sync> = sqlite.clone();
-    (state_over(db, sqlite), worker_metadata)
+/// `test_state`, plus its tree for the background workers.
+pub(crate) fn test_state_for_workers() -> (Arc<ApiState>, Arc<TreeStore>) {
+    let state = test_state();
+    let tree = state.metadata.clone();
+    (state, tree)
 }
 
-/// `test_state` with the SQLite store behind the production routing store
-/// and object backend. For tests that create directories: the bare SQLite
-/// store does not implement `create_directory` (the backend does).
-pub(crate) fn test_state_routed() -> Arc<ApiState> {
-    let db = Arc::new(crate::stores::db::Database::open_temp().unwrap());
-    let sqlite =
-        Arc::new(crate::stores::metadata_store_sqlite::SqliteMetadataStore::new(db.clone()).unwrap());
-    let backend: Arc<dyn crate::storage::backend::StorageBackend> = Arc::new(
-        crate::storage::object_storage_backend::ObjectStorageBackend::new(sqlite, Storage::empty()),
-    );
-    let metadata: Arc<dyn MetadataStore> = Arc::new(
-        crate::storage::routing_metadata_store::RoutingMetadataStore::new(vec![(
-            "Default".to_string(),
-            backend,
-        )]),
-    );
-    state_over(db, metadata)
-}
-
-/// Two fs backends, `p` (mounted at `/p`, owner 20001, uid 20002 reads and
-/// writes) and `q` (`/q`, owner 20003, nobody else), under one routing store.
-pub(crate) struct TwoFsBackends {
-    pub state: Arc<ApiState>,
-    pub p: Arc<crate::storage::local_fs_backend::LocalFSBackend>,
-    pub p_root: std::path::PathBuf,
-    pub q_root: std::path::PathBuf,
-}
-
-pub(crate) fn test_state_two_fs() -> TwoFsBackends {
-    use crate::common::inode::Permission;
-    use crate::storage::backend_access::BackendAccess;
-    use crate::storage::local_fs_backend::LocalFSBackend;
-    let base = std::env::temp_dir().join(format!("rag-test-twofs-{}", uuid::Uuid::new_v4()));
-    let (p_root, q_root) = (base.join("p"), base.join("q"));
-    std::fs::create_dir_all(&p_root).unwrap();
-    std::fs::create_dir_all(&q_root).unwrap();
-    let p = Arc::new(LocalFSBackend::new(
-        p_root.clone(),
-        BackendAccess {
-            owner_uid: 20_001,
-            owner_gid: 20_001,
-            acl: Acl {
-                entries: [("20002".to_string(), vec![Permission::Read, Permission::Write])].into(),
-                ..Acl::default()
-            },
-        },
-    ));
-    let q = Arc::new(LocalFSBackend::new(
-        q_root.clone(),
-        BackendAccess { owner_uid: 20_003, owner_gid: 20_003, acl: Acl::default() },
-    ));
-    let db = Arc::new(crate::stores::db::Database::open_temp().unwrap());
-    let metadata: Arc<dyn MetadataStore> = Arc::new(
-        crate::storage::routing_metadata_store::RoutingMetadataStore::new(vec![
-            ("p".to_string(), p.clone() as Arc<dyn crate::storage::backend::StorageBackend>),
-            ("q".to_string(), q.clone() as Arc<dyn crate::storage::backend::StorageBackend>),
-        ]),
-    );
-    TwoFsBackends { state: state_over(db, metadata), p, p_root, q_root }
-}
-
-/// `test_state_routed` whose object backend writes blobs to a real pool in
-/// a temp directory, for tests that import or replace file contents.
-/// Returns the pool directory (a blob is `<pool>/<file_uuid>`).
+/// `test_state` whose native store writes blobs to a real pool in a temp
+/// directory, for tests that import or replace file contents. Returns the
+/// pool directory (a blob is `<pool>/<file_uuid>`).
 pub(crate) fn test_state_with_pool() -> (Arc<ApiState>, std::path::PathBuf) {
     let pool = std::env::temp_dir().join(format!("rag-test-pool-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&pool).unwrap();
@@ -106,27 +42,17 @@ pub(crate) fn test_state_with_pool() -> (Arc<ApiState>, std::path::PathBuf) {
         group: "default".to_string(),
     }]);
     let db = Arc::new(crate::stores::db::Database::open_temp().unwrap());
-    let sqlite =
-        Arc::new(crate::stores::metadata_store_sqlite::SqliteMetadataStore::new(db.clone()).unwrap());
-    let backend: Arc<dyn crate::storage::backend::StorageBackend> = Arc::new(
-        crate::storage::object_storage_backend::ObjectStorageBackend::new(sqlite, storage.clone()),
-    );
-    let metadata: Arc<dyn MetadataStore> = Arc::new(
-        crate::storage::routing_metadata_store::RoutingMetadataStore::new(vec![(
-            "Default".to_string(),
-            backend,
-        )]),
-    );
+    let metadata = Arc::new(crate::storage::tree::TreeStore::new(db.clone()).unwrap());
     (state_over_with_storage(db, metadata, storage), pool)
 }
 
-pub(crate) fn state_over(db: Arc<crate::stores::db::Database>, metadata: Arc<dyn MetadataStore>) -> Arc<ApiState> {
+pub(crate) fn state_over(db: Arc<crate::stores::db::Database>, metadata: Arc<TreeStore>) -> Arc<ApiState> {
     state_over_with_storage(db, metadata, Storage::empty())
 }
 
 fn state_over_with_storage(
     db: Arc<crate::stores::db::Database>,
-    metadata: Arc<dyn MetadataStore>,
+    metadata: Arc<TreeStore>,
     storage: Storage,
 ) -> Arc<ApiState> {
     let (event_tx, _rx) = tokio::sync::broadcast::channel(16);
@@ -137,7 +63,8 @@ fn state_over_with_storage(
     let admins = Arc::new(crate::common::admin::AdminResolver::new(Arc::new(
         crate::common::admin_grants::OidcAdminGrants::default(),
     )));
-    let files = Arc::new(crate::fsops::FileOps::new(metadata.clone(), storage.clone(), event_tx.clone(), admins.clone()));
+    let native = Arc::new(crate::storage::native::Native::new(metadata.clone(), storage.clone()));
+    let files = Arc::new(crate::fsops::FileOps::new(native, event_tx.clone(), admins.clone()));
     Arc::new(ApiState {
         metadata: metadata.clone(),
         files: files.clone(),
@@ -197,7 +124,7 @@ pub(crate) fn folder_chain(state: &ApiState, parent: u64, name: &str, depth: usi
     let mut cursor = parent;
     for _ in 0..depth {
         let folder = state
-            .metadata
+            .files.native()
             .create_directory(cursor, name, 0, 0, 0o755, crate::common::inode::Acl::default())
             .unwrap();
         inos.push(folder.id);

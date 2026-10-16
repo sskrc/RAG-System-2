@@ -1,5 +1,5 @@
 use crate::common::event::FsEvent;
-use crate::common::metadata::{MetadataStore, RenameOutcome, UnlinkOutcome};
+use crate::common::metadata::{RenameOutcome, UnlinkOutcome};
 use crate::vfs::def::{refuse_new_name, VirtualFS, WRITE_METADATA_FLUSH_INTERVAL};
 use crate::common::inode::{FileKind, Inode};
 use crate::util::ttl_for;
@@ -73,7 +73,7 @@ impl VirtualFS {
             return;
         }
 
-        let ino = match self.metadata.next_inode_for_parent(parent) {
+        let ino = match self.metadata.next_inode() {
             Ok(i) => i,
             Err(e) => {
                 self.log_error(
@@ -129,7 +129,7 @@ impl VirtualFS {
             mode,
             umask,
             Some(&parent_inode.acl),
-            self.metadata.get_storage_mode(),
+            crate::common::inode::StorageMode::Object,
         );
         // A regular file starts empty, like one from create(): with neither a
         // blob nor an inline pattern, every open of it was ENOENT (PA-131).
@@ -234,7 +234,7 @@ impl VirtualFS {
             return;
         }
 
-        let ino = match self.metadata.next_inode_for_parent(parent) {
+        let ino = match self.metadata.next_inode() {
             Ok(i) => i,
             Err(e) => {
                 self.log_error(
@@ -274,7 +274,7 @@ impl VirtualFS {
             mode,
             umask,
             Some(&parent_inode.acl),
-            self.metadata.get_storage_mode(),
+            crate::common::inode::StorageMode::Object,
         );
 
         // Optimization: Initialize as inline_pattern=0 (size 0)
@@ -311,7 +311,7 @@ impl VirtualFS {
             });
 
         // Open the newly created file
-        match self.metadata.open(ino, flags) {
+        match self.native.open(ino, flags) {
             Ok(backend_file) => {
                 let writable = (flags & libc::O_ACCMODE) != libc::O_RDONLY;
                 let inline_pattern = self.resolve_open_inline_pattern(ino, &inode);
@@ -381,7 +381,7 @@ impl VirtualFS {
         }
 
         // Delegate to RoutingMetadataStore
-        let backend_file = self.metadata.open(ino, flags)?;
+        let backend_file = self.native.open(ino, flags)?;
         // Opening for writing writes nothing: the author is recorded where
         // the content changes (`write`, `fallocate`, a size change in
         // `setattr`), and here only for the truncation, which empties the
@@ -514,7 +514,7 @@ impl VirtualFS {
     /// Gives the inline handle `fh` the real file of `ino`, now that it has
     /// one, and has it read like any other handle from then on.
     fn attach_materialized_file(&self, fh: u64, ino: u64) -> Result<(), i32> {
-        let file = self.metadata.open(ino, libc::O_RDONLY)?;
+        let file = self.native.open(ino, libc::O_RDONLY)?;
         if let Some(opened) = self.open_files.lock().get_mut(&fh) {
             opened.file = std::sync::Arc::new(parking_lot::Mutex::new(file));
             opened.inline_pattern = None;
@@ -984,12 +984,6 @@ impl VirtualFS {
             crate::common::inode::Permission::Execute,
         ) {
             return Err(libc::EACCES);
-        }
-
-        // Across storage backends there is no rename: say so (EXDEV, so `mv`
-        // falls back to copy + unlink) before anything is replaced (PA-66).
-        if !self.metadata.can_rename_between(parent, newparent) {
-            return Err(libc::EXDEV);
         }
 
         self.after_authorized("source");

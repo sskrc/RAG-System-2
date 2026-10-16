@@ -1,11 +1,8 @@
-pub mod backend;
-pub mod backend_access;
 pub mod durable;
-pub mod google_drive_backend;
-pub mod local_fs_backend;
+pub mod file;
 pub mod local_read;
-pub mod object_storage_backend;
-pub mod routing_metadata_store;
+pub mod native;
+pub mod tree;
 
 use crate::common::config::StoragePool;
 use std::collections::HashMap;
@@ -141,7 +138,7 @@ impl Storage {
     /// there. The mirror sync used to fill such a directory with a copy of
     /// every blob, on the root filesystem (PA-98). A pool not seen before
     /// gets a new identity. Call before the pools are used.
-    pub fn adopt_pool_identities(&self, metadata: &dyn crate::common::metadata::MetadataStore) {
+    pub fn adopt_pool_identities(&self, metadata: &crate::storage::tree::TreeStore) {
         let mut known: HashMap<String, String> = metadata
             .get_system_param(POOL_IDS_PARAM)
             .ok()

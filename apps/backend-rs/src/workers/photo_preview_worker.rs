@@ -1,5 +1,5 @@
 use crate::common::event::{FsEvent, PhotoEvent};
-use crate::common::metadata::MetadataStore;
+use crate::storage::tree::TreeStore;
 use crate::stores::config_store::ConfigStore;
 use crate::stores::photo_store::{derivative_status, PhotoAsset, PhotoStore};
 use crate::storage::Storage;
@@ -75,7 +75,6 @@ struct PreviewJob {
 }
 
 async fn generate_for_asset(
-    metadata: Arc<dyn MetadataStore + Send + Sync>,
     config_store: Arc<ConfigStore>,
     photo_store: Arc<PhotoStore>,
     storage: Storage,
@@ -96,7 +95,6 @@ async fn generate_for_asset(
     if heic_high_quality_enabled {
         match crate::api::photos::ensure_cached_photo_heic_high_quality(
             &storage,
-            metadata.as_ref(),
             &asset,
             job.class,
         )
@@ -130,7 +128,6 @@ async fn generate_for_asset(
     // two status writes and two broadcasts.
     if let Some(path) = crate::api::photos::fresh_cached_photo_preview(
         &storage,
-        metadata.as_ref(),
         &asset,
     ) {
         if asset.derivative_status != derivative_status::READY {
@@ -156,7 +153,6 @@ async fn generate_for_asset(
     let cache_generation = crate::api::photos::derivative_cache_generation();
     match crate::api::photos::ensure_cached_photo_preview(
         &storage,
-        metadata.as_ref(),
         &config_store,
         &asset,
         job.class,
@@ -224,7 +220,7 @@ async fn generate_for_asset(
 }
 
 pub async fn start_photo_preview_worker(
-    metadata: Arc<dyn MetadataStore + Send + Sync>,
+    metadata: Arc<TreeStore>,
     config_store: Arc<ConfigStore>,
     photo_store: Arc<PhotoStore>,
     storage: Storage,
@@ -239,7 +235,6 @@ pub async fn start_photo_preview_worker(
     // forwards, a separate task takes permits, so a burst cannot lag the bus.
     let (work_tx, mut work_rx) = mpsc::channel::<PreviewJob>(WORK_QUEUE_DEPTH);
     {
-        let metadata = metadata.clone();
         let config_store = config_store.clone();
         let photo_store = photo_store.clone();
         let storage = storage.clone();
@@ -249,7 +244,6 @@ pub async fn start_photo_preview_worker(
                 let Ok(permit) = semaphore.clone().acquire_owned().await else {
                     break;
                 };
-                let metadata = metadata.clone();
                 let config_store = config_store.clone();
                 let photo_store = photo_store.clone();
                 let storage = storage.clone();
@@ -257,7 +251,6 @@ pub async fn start_photo_preview_worker(
                 tokio::spawn(async move {
                     let _permit = permit;
                     if let Err(e) = generate_for_asset(
-                        metadata,
                         config_store,
                         photo_store,
                         storage,
@@ -277,7 +270,6 @@ pub async fn start_photo_preview_worker(
     // same queue, so backfills and uploads share one pool and one gate.
     let reconcile_notify = Arc::new(Notify::new());
     tokio::spawn(run_reconcile_loop(
-        metadata.clone(),
         config_store.clone(),
         photo_store.clone(),
         storage.clone(),
@@ -386,7 +378,6 @@ const RECONCILE_ERROR_RETRY_AFTER: Duration = Duration::from_secs(60 * 60);
 /// and woken at once by `PhotoEvent::DerivativesInvalidated`, or once the
 /// bus has dropped events and gone quiet (PA-329).
 async fn run_reconcile_loop(
-    metadata: Arc<dyn MetadataStore + Send + Sync>,
     config_store: Arc<ConfigStore>,
     photo_store: Arc<PhotoStore>,
     storage: Storage,
@@ -415,7 +406,6 @@ async fn run_reconcile_loop(
             cursor = 0;
         }
         let outcome = reconcile_pass(
-            &metadata,
             &config_store,
             &photo_store,
             &storage,
@@ -452,7 +442,6 @@ struct ReconcileOutcome {
 /// once the walk runs off the end, so the whole library is revisited over
 /// time.
 async fn reconcile_pass(
-    metadata: &Arc<dyn MetadataStore + Send + Sync>,
     config_store: &ConfigStore,
     photo_store: &PhotoStore,
     storage: &Storage,
@@ -487,7 +476,6 @@ async fn reconcile_pass(
             };
             if !needs_derivatives(
                 storage,
-                metadata.as_ref(),
                 &asset,
                 preview_enabled,
                 heic_enabled,
@@ -534,7 +522,6 @@ fn unix_now() -> i64 {
 /// event when a missing original reappears).
 fn needs_derivatives(
     storage: &Storage,
-    metadata: &dyn MetadataStore,
     asset: &PhotoAsset,
     preview_enabled: bool,
     heic_enabled: bool,
@@ -546,10 +533,10 @@ fn needs_derivatives(
     }
     let preview_missing = preview_enabled
         && crate::api::photos::photo_preview_extension(&asset.media_type).is_some()
-        && crate::api::photos::fresh_cached_photo_preview(storage, metadata, asset).is_none();
+        && crate::api::photos::fresh_cached_photo_preview(storage, asset).is_none();
     let heic_missing = heic_enabled
         && crate::api::photos::is_heic_asset(asset)
-        && crate::api::photos::fresh_cached_photo_heic_high_quality(storage, metadata, asset)
+        && crate::api::photos::fresh_cached_photo_heic_high_quality(storage, asset)
             .is_none();
     preview_missing || heic_missing
 }

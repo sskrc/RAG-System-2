@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use crate::common::metadata::MetadataStore;
+use crate::storage::tree::TreeStore;
 use crate::stores::task_queue_store::FailedTask;
 use crate::workers::task_queue::TaskOutcomes;
 
@@ -16,7 +16,7 @@ use crate::workers::task_queue::TaskOutcomes;
 /// (PA-36); `partial` (a stage failed) is recorded as such and retried later
 /// (PA-95); anything else is `ok`.
 pub fn record_index_ack(
-    metadata: &dyn MetadataStore,
+    metadata: &TreeStore,
     uuid: &str,
     status: Option<&str>,
     indexed: Option<(u64, i64)>,
@@ -32,7 +32,7 @@ pub fn record_index_ack(
 /// worker can tell "indexed, and still current" from "indexed, then written
 /// again". `indexed` is the fingerprint the worker read; without one, the
 /// file's current one is used.
-pub fn record(metadata: &dyn MetadataStore, uuid: &str, status: &str, indexed: Option<(u64, i64)>) {
+pub fn record(metadata: &TreeStore, uuid: &str, status: &str, indexed: Option<(u64, i64)>) {
     let (size, mtime_ns) = match indexed {
         Some(fingerprint) => fingerprint,
         None => {
@@ -65,11 +65,11 @@ pub fn task_file_uuid(task_json: &str) -> Option<String> {
 
 /// The queue's outcomes for the kinds that keep a per-file state.
 pub struct RagIndexOutcomes {
-    metadata: Arc<dyn MetadataStore>,
+    metadata: Arc<TreeStore>,
 }
 
 impl RagIndexOutcomes {
-    pub fn new(metadata: Arc<dyn MetadataStore>) -> Self {
+    pub fn new(metadata: Arc<TreeStore>) -> Self {
         Self { metadata }
     }
 }

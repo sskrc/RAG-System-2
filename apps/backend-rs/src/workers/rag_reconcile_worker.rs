@@ -12,7 +12,7 @@
 //! and no walk of the tree. Anything the join returns is queued for indexing,
 //! a bounded number at a time.
 
-use crate::common::metadata::MetadataStore;
+use crate::storage::tree::TreeStore;
 use crate::workers::rag_event_worker::RAG_CATCH_UP;
 use crate::workers::task_queue::TaskQueue;
 use std::sync::Arc;
@@ -31,7 +31,7 @@ const MAX_PER_PASS: usize = 200;
 const SETTLE_PERIOD: Duration = Duration::from_secs(10 * 60);
 
 pub async fn start_rag_reconcile_worker(
-    metadata: Arc<dyn MetadataStore + Send + Sync>,
+    metadata: Arc<TreeStore>,
     task_queue: Arc<TaskQueue>,
     config_store: Arc<crate::stores::config_store::ConfigStore>,
 ) {
@@ -85,7 +85,7 @@ struct PassOutcome {
 
 /// One pass.
 async fn reconcile_pass(
-    metadata: &(dyn MetadataStore + Send + Sync),
+    metadata: &TreeStore,
     task_queue: &TaskQueue,
     http: &reqwest::Client,
 ) -> PassOutcome {
@@ -139,7 +139,7 @@ enum EnqueueResult {
 /// waits in a durable queue is the right answer while the vector store is
 /// down, and the task itself will retry.
 async fn adopt_if_already_indexed(
-    metadata: &(dyn MetadataStore + Send + Sync),
+    metadata: &TreeStore,
     http: &reqwest::Client,
     ino: u64,
 ) -> bool {
@@ -174,7 +174,7 @@ async fn adopt_if_already_indexed(
 
 /// Queue one file the event path would take ([`crate::workers::rag_event_worker::rag_index_task`]).
 async fn enqueue_index(
-    metadata: &(dyn MetadataStore + Send + Sync),
+    metadata: &TreeStore,
     task_queue: &TaskQueue,
     ino: u64,
 ) -> EnqueueResult {
@@ -216,9 +216,9 @@ async fn enqueue_index(
 #[cfg(test)]
 mod tests {
     use crate::common::inode::{Acl, FileKind, Inode, StorageMode};
-    use crate::common::metadata::{MetadataStore, ROOT_INODE};
+    use crate::common::metadata::ROOT_INODE;
+    use crate::storage::tree::TreeStore;
     use crate::stores::db::Database;
-    use crate::stores::metadata_store_sqlite::SqliteMetadataStore;
     use std::collections::HashMap;
     use std::sync::Arc;
     use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -227,11 +227,11 @@ mod tests {
         at.duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos() as i64
     }
 
-    fn store() -> SqliteMetadataStore {
-        SqliteMetadataStore::new(Arc::new(Database::open_temp().unwrap())).unwrap()
+    fn store() -> TreeStore {
+        TreeStore::new(Arc::new(Database::open_temp().unwrap())).unwrap()
     }
 
-    fn add_file(store: &SqliteMetadataStore, ino: u64, name: &str, size: u64, mtime: SystemTime) {
+    fn add_file(store: &TreeStore, ino: u64, name: &str, size: u64, mtime: SystemTime) {
         let inode = Inode {
             id: ino,
             parent_id: ROOT_INODE,

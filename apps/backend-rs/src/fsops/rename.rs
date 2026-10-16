@@ -38,9 +38,6 @@ impl FileOps {
         if source.kind == FileKind::Directory && self.is_within(new_parent, source.id)? {
             return Err(FsError::IntoItself);
         }
-        if !self.metadata().can_rename_between(source.parent_id, new_parent) {
-            return Err(FsError::CrossDevice);
-        }
         let old_path = join(self.path_of(old_parent.id)?.as_deref(), &source.name);
         match self
             .metadata()

@@ -303,6 +303,13 @@ lib.rs が外に出すのは、バイナリの入口の関数だけにする。�
 | S15 | `PoolSet`・`PoolArea`・`Benchmarks` | 18 | |
 | S16 | アルバムの共有の `ShareRoot`、FUSE のベンチマークの予約ディレクトリ、docs/backends.md の制限の表 | 31・23 | |
 
+S7〜S9 は、次の順に進める (2026-10-17)。外部マウントを新しい形で戻すのは S13・S14 で、その間の版は fs・gdrive の設定を起動時に断る (今の 2 つのバックエンドの挙動は、作り直しの前に調べて S13・S14 の材料にする)。
+
+1. **S8 の前半** ✅ (2026-10-17): Routing・fs・gdrive・`StorageBackend` を外し、木を 1 つの `TreeStore` (今の SQLite のストア) に、中身をネイティブの `Native` 1 つにする。`MetadataStore` トレイトを消し、呼び手は具体型を持つ。後半 (SystemStore への分け方・`ContentSource`) は S13 と一緒に。
+2. **S7**: スキーマ (mounts・mount_id・uuid・content_version・external_entries、blobs と inline の列を消す、全体のデータから inodes への外部キー)。DB はデータディレクトリに置く。
+3. **S9**: 読み出しを `FileOps::read`、書き込みを create・replace・open_write に。inline のファイルを消し、EXIF の回転を replace にする。
+4. **S13・S14** を S10〜S12 より先に行い、外部マウントを戻す間を短くする。
+
 ### 段 H: HTTP API と認証
 
 | 段 | 内容 | AR | 状態 |

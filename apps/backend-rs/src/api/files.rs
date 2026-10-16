@@ -1,4 +1,4 @@
-use crate::api::error::{AppError, ErrorCode};
+use crate::api::error::AppError;
 use crate::common::inode::Permission;
 
 use crate::fsops::staging::{Cap, Staged};
@@ -90,7 +90,7 @@ pub(crate) fn inode_for_response(
     uid: u32,
 ) -> Inode {
     let mut inode = inode_arc.as_ref().clone();
-    if needs_recursive_size(state, &inode) {
+    if needs_recursive_size(&inode) {
         inode.size = recursive_sizes(state, &[inode.id], uid)
             .get(&inode.id)
             .copied()
@@ -115,10 +115,8 @@ pub(crate) fn inode_for_viewer(state: &super::ApiState, inode_arc: &Arc<Inode>, 
 }
 
 /// Whether this inode's reported size is the sum of its subtree.
-fn needs_recursive_size(state: &super::ApiState, inode: &Inode) -> bool {
+fn needs_recursive_size(inode: &Inode) -> bool {
     inode.kind == FileKind::Directory
-        && state.metadata.get_storage_mode_ino(inode.id)
-            == crate::common::inode::StorageMode::Object
 }
 
 /// Recursive directory sizes, cached briefly.
@@ -1086,7 +1084,7 @@ mod rom_detection_tests {
         std::fs::copy(&zipped, &source).unwrap();
         let _ = std::fs::remove_file(&zipped);
         let inode = state
-            .metadata
+            .files.native()
             .import_file(
                 crate::common::metadata::ROOT_INODE,
                 "game.zip",
@@ -1261,8 +1259,8 @@ mod archive_listing_limit_tests {
 mod acl_update_tests {
     use super::*;
     use crate::common::inode::{Acl, FileKind, Inode, Permission, StorageMode};
-    use crate::common::metadata::{MetadataStore, ROOT_INODE};
-    use crate::stores::metadata_store_sqlite::SqliteMetadataStore;
+    use crate::common::metadata::ROOT_INODE;
+    use crate::storage::tree::TreeStore;
     use crate::stores::db::Database;
     use std::sync::Arc;
     use std::time::SystemTime;
@@ -1294,7 +1292,7 @@ mod acl_update_tests {
 
     #[test]
     fn recursive_acl_update_propagates_to_descendants() {
-        let store = SqliteMetadataStore::new(Arc::new(Database::open_temp().unwrap())).unwrap();
+        let store = TreeStore::new(Arc::new(Database::open_temp().unwrap())).unwrap();
         // root(1) -> child(2, dir) -> grandchild(3, file), all owned by 1000.
         store
             .save_inode(Arc::new(make_inode(2, FileKind::Directory, 1000)))
@@ -1332,7 +1330,7 @@ mod acl_update_tests {
     /// ghost to that grantee, not only the first name's.
     #[test]
     fn an_acl_edit_refreshes_the_folders_of_every_name_of_a_hard_link() {
-        let store = SqliteMetadataStore::new(Arc::new(Database::open_temp().unwrap())).unwrap();
+        let store = TreeStore::new(Arc::new(Database::open_temp().unwrap())).unwrap();
         for (id, parent, name) in [(2, ROOT_INODE, "a"), (3, 2, "b"), (4, ROOT_INODE, "c"), (5, 4, "d")] {
             store
                 .save_inode(Arc::new(make_inode(id, FileKind::Directory, 1000)))
@@ -1360,96 +1358,6 @@ mod acl_update_tests {
         for dir in [3, 5] {
             assert!(announced.contains(&dir), "folder {dir} is announced: {announced:?}");
         }
-    }
-
-    /// An fs backend shared through its settings (SR-17): owned by 20001,
-    /// readable by `*`, holding `a.txt`.
-    fn fixed_access_backend() -> (Arc<crate::storage::local_fs_backend::LocalFSBackend>, std::path::PathBuf) {
-        let root = std::env::temp_dir().join(format!("rag-acl-fixed-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&root).unwrap();
-        std::fs::write(root.join("a.txt"), b"a").unwrap();
-        let backend = crate::storage::local_fs_backend::LocalFSBackend::new(
-            root.clone(),
-            crate::storage::backend_access::BackendAccess {
-                owner_uid: 20_001,
-                owner_gid: 20_001,
-                acl: Acl {
-                    entries: [("*".to_string(), vec![Permission::Read])].into(),
-                    ..Acl::default()
-                },
-            },
-        );
-        (Arc::new(backend), root)
-    }
-
-    /// The ACL editor on an entry of a backend whose settings fix the owner
-    /// and ACL: 409 with a code the screen turns into the reason, not 500.
-    #[tokio::test]
-    async fn an_acl_the_backends_settings_fix_is_refused_with_the_reason() {
-        let (backend, root) = fixed_access_backend();
-        let ino = backend.lookup(ROOT_INODE, "a.txt").unwrap().unwrap();
-        let state = crate::api::test_support::state_over(
-            Arc::new(Database::open_temp().unwrap()),
-            backend.clone(),
-        );
-        let mut headers = axum::http::HeaderMap::new();
-        headers.insert("X-User-ID", "20001".parse().unwrap());
-        let request: UpdateAclRequest = serde_json::from_value(serde_json::json!({
-            "entries": {"20002": ["Read"]},
-            "inherit": true,
-        }))
-        .unwrap();
-        let response = update_acl(headers, axum::extract::State(state), axum::extract::Path(ino), Json(request))
-            .await
-            .into_response();
-        assert_eq!(response.status(), StatusCode::CONFLICT);
-        let body = axum::body::to_bytes(response.into_body(), 4096).await.unwrap();
-        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(body["error"], "backend_access_fixed");
-        assert!(body["message"].as_str().unwrap().contains("settings"), "{body}");
-        assert_eq!(backend.get_inode(ino).unwrap().unwrap().acl.entries.len(), 1, "unchanged");
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    /// Below the target, such a backend is skipped with what is under it,
-    /// and the update goes on; the target itself stops it.
-    #[test]
-    fn a_recursive_acl_update_skips_a_backend_whose_settings_fix_it() {
-        let (backend, root) = fixed_access_backend();
-        let ino = backend.lookup(ROOT_INODE, "a.txt").unwrap().unwrap();
-        let acl = Acl {
-            entries: [("1001".to_string(), vec![Permission::Read])].into(),
-            ..Acl::default()
-        };
-        assert!(matches!(
-            apply_acl_update(backend.as_ref(), ino, &acl, OwnerChange::default(), false, &|_| true, &|_| true),
-            Err(AclUpdateFailure::FixedBySettings)
-        ));
-        let outcome =
-            apply_acl_update(backend.as_ref(), ROOT_INODE, &acl, OwnerChange::default(), true, &|_| true, &|_| true);
-        assert!(matches!(outcome, Err(AclUpdateFailure::FixedBySettings)), "the target is on it too");
-
-        // Mounted below a folder of the routing layer, beside an object
-        // backend: an update of that folder goes on past the mount, which is
-        // skipped with everything below it, instead of stopping half done.
-        let sqlite = Arc::new(SqliteMetadataStore::new(Arc::new(Database::open_temp().unwrap())).unwrap());
-        let object: Arc<dyn crate::storage::backend::StorageBackend> = Arc::new(
-            crate::storage::object_storage_backend::ObjectStorageBackend::new(
-                sqlite,
-                crate::storage::Storage::empty(),
-            ),
-        );
-        let routed = crate::storage::routing_metadata_store::RoutingMetadataStore::new(vec![
-            ("/".to_string(), object),
-            ("/mnt/fs".to_string(), backend.clone() as Arc<dyn crate::storage::backend::StorageBackend>),
-        ]);
-        let folder = routed.lookup(ROOT_INODE, "mnt").unwrap().unwrap();
-        let outcome =
-            apply_acl_update(&routed, folder, &acl, OwnerChange::default(), true, &|_| true, &|_| true)
-                .unwrap();
-        assert_eq!(outcome.skipped, 1, "the mount, once");
-        assert_eq!(backend.get_inode(ino).unwrap().unwrap().acl.entries.len(), 1, "unchanged");
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// The JSON and SSE children handlers share one resolve now,
@@ -2123,7 +2031,7 @@ pub async fn get_children(
     let page = &visible[offset..end];
     let dirs: Vec<u64> = page
         .iter()
-        .filter(|child| needs_recursive_size(&state, child))
+        .filter(|child| needs_recursive_size(child))
         .map(|child| child.id)
         .collect();
     recursive_sizes(&state, &dirs, uid);
@@ -2158,7 +2066,7 @@ pub async fn get_children_stream(
     // then the stream shapes lazily.
     let dirs: Vec<u64> = visible
         .iter()
-        .filter(|child| needs_recursive_size(&state, child))
+        .filter(|child| needs_recursive_size(child))
         .map(|child| child.id)
         .collect();
     recursive_sizes(&state, &dirs, uid);
@@ -3721,10 +3629,6 @@ struct OwnerChange {
 /// Why an ACL update stopped.
 #[derive(Debug)]
 enum AclUpdateFailure {
-    /// The target is on a backend (fs, gdrive) whose settings fix the owner
-    /// and ACL of every entry: a refusal to explain, not a failure
-    /// (security-review-fixes-2026-10-06.md SR-17).
-    FixedBySettings,
     Failed(String),
 }
 
@@ -3741,7 +3645,7 @@ impl From<String> for AclUpdateFailure {
 /// A folder below on a backend whose settings fix the ACL (a mount) is
 /// skipped with what is under it, which carries the same settings.
 fn apply_acl_update(
-    metadata: &dyn crate::common::metadata::MetadataStore,
+    metadata: &crate::storage::tree::TreeStore,
     root_ino: u64,
     acl: &Acl,
     owner: OwnerChange,
@@ -3801,13 +3705,6 @@ fn apply_acl_update(
         // The ACL and owner columns alone: the rest of this copy was read
         // before, and a write in between would have been undone (PA-86).
         if let Err(error) = metadata.update_inode(inode.id, &update) {
-            if crate::storage::backend_access::AccessFixedBySettings::is(error.as_ref()) {
-                if is_target {
-                    return Err(AclUpdateFailure::FixedBySettings);
-                }
-                outcome.skipped += 1;
-                continue;
-            }
             return Err(AclUpdateFailure::Failed(error.to_string()));
         }
         outcome.modified.push((inode.id, parent_ino));
@@ -3908,15 +3805,6 @@ pub async fn update_acl(
         &may_change_owner,
     ) {
         Ok(outcome) => outcome,
-        // The settings decide; a 500 said only that something broke.
-        Err(AclUpdateFailure::FixedBySettings) => {
-            return AppError::coded(
-                StatusCode::CONFLICT,
-                ErrorCode::BackendAccessFixed,
-                crate::storage::backend_access::AccessFixedBySettings.to_string(),
-            )
-            .into_response();
-        }
         Err(AclUpdateFailure::Failed(e)) => {
             return AppError::internal(format!("Failed to update ACL: {}", e))
                 .into_response();
@@ -4736,7 +4624,7 @@ mod delete_name_tests {
         let (state, pool) = test_state_with_pool();
         let dir = |name: &str| {
             state
-                .metadata
+                .files.native()
                 .create_directory(ROOT_INODE, name, 1000, 1000, 0o755, Acl::default())
                 .unwrap()
                 .id
@@ -4745,7 +4633,7 @@ mod delete_name_tests {
         let source = pool.join("object");
         std::fs::write(&source, b"git object").unwrap();
         let object = state
-            .metadata
+            .files.native()
             .import_file(repo, "object", &source, 1000, 1000, 0o644, Acl::default(), None)
             .unwrap();
         state.metadata.link_child(clone, "object", object.id).unwrap();
@@ -4770,7 +4658,7 @@ mod delete_name_tests {
         let (state, pool) = test_state_with_pool();
         let dir = |parent: u64, name: &str, owner: u32| {
             state
-                .metadata
+                .files.native()
                 .create_directory(parent, name, owner, owner, 0o755, Acl::default())
                 .unwrap()
                 .id
@@ -4781,7 +4669,7 @@ mod delete_name_tests {
         let a = dir(shared, "x", 1001);
         let theirs = dir(shared, "d", 1002);
         let secret = state
-            .metadata
+            .files.native()
             .import_file(theirs, "secret", &source, 1002, 1002, 0o600, Acl::default(), None)
             .unwrap();
         // The move the delete races with: `a` steps aside, `theirs` takes its name.
@@ -4914,11 +4802,11 @@ mod batch_copy_tests {
         let source = pool.join("upload");
         std::fs::write(&source, b"copy me").unwrap();
         let file = state
-            .metadata
+            .files.native()
             .import_file(ROOT_INODE, "a.txt", &source, 0, 0, 0o644, Acl::default(), None)
             .unwrap();
         let dest = state
-            .metadata
+            .files.native()
             .create_directory(ROOT_INODE, "dest", 0, 0, 0o755, Acl::default())
             .unwrap();
         let mut headers = axum::http::HeaderMap::new();
@@ -4945,11 +4833,11 @@ mod batch_copy_tests {
         let source = pool.join("upload");
         std::fs::write(&source, vec![b'x'; 4096]).unwrap();
         let file = state
-            .metadata
+            .files.native()
             .import_file(ROOT_INODE, "a.txt", &source, 0, 0, 0o644, Acl::default(), None)
             .unwrap();
         let dest = state
-            .metadata
+            .files.native()
             .create_directory(ROOT_INODE, "dest", 0, 0, 0o755, Acl::default())
             .unwrap();
         (state, pool, (*file).clone(), (*dest).clone())
@@ -5305,7 +5193,7 @@ mod relative_author_tests {
         let write = [Permission::Read, Permission::Write, Permission::Execute];
         let dir = |parent: u64, name: &str, acl: Acl| {
             state
-                .metadata
+                .files.native()
                 .create_directory(parent, name, 1001, 1001, 0o750, acl)
                 .unwrap()
                 .id
@@ -5317,7 +5205,7 @@ mod relative_author_tests {
             let source = pool.join(format!("src-{name}"));
             std::fs::write(&source, body).unwrap();
             state
-                .metadata
+                .files.native()
                 .import_file(parent, name, &source, 1001, 1001, 0o640, acl, None)
                 .unwrap()
         };
@@ -5390,7 +5278,7 @@ mod relative_author_tests {
         let everyone = [Permission::Read, Permission::Execute];
         let dir = |parent: u64, name: &str, owner: u32, acl: Acl| {
             state
-                .metadata
+                .files.native()
                 .create_directory(parent, name, owner, owner, 0o750, acl)
                 .unwrap()
                 .id
@@ -5403,7 +5291,7 @@ mod relative_author_tests {
             let source = pool.join(format!("src-{name}"));
             std::fs::write(&source, b"body").unwrap();
             state
-                .metadata
+                .files.native()
                 .import_file(parent, name, &source, owner, owner, 0o644, acl, None)
                 .unwrap()
         };
@@ -5487,7 +5375,7 @@ mod put_body_tests {
         std::fs::write(&source, b"old").unwrap();
         let import = |name: &str, acl: Acl| {
             state
-                .metadata
+                .files.native()
                 .import_file(ROOT_INODE, name, &source, 1001, 1001, 0o644, acl, None)
                 .unwrap()
         };
@@ -5551,7 +5439,7 @@ mod put_body_tests {
         let source = pool.join("upload");
         std::fs::write(&source, b"old").unwrap();
         let file = state
-            .metadata
+            .files.native()
             .import_file(ROOT_INODE, "doc.txt", &source, 1001, 1001, 0o644, Acl::default(), None)
             .unwrap();
         let uuid = file.file_uuid.clone().unwrap();
@@ -5768,7 +5656,7 @@ mod zip_stream_tests {
         let source = pool.join("upload");
         std::fs::write(&source, b"zipped bytes").unwrap();
         let file = state
-            .metadata
+            .files.native()
             .import_file(ROOT_INODE, "a.txt", &source, 1000, 1000, 0o644, Acl::default(), None)
             .unwrap();
         let uuid = file.file_uuid.clone().unwrap();

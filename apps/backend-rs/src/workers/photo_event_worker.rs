@@ -1,7 +1,7 @@
 use crate::common::event::{FsEvent, PhotoEvent};
-use crate::common::inode::{FileKind, StorageMode};
+use crate::common::inode::FileKind;
 use crate::common::media_types::media_kind_for_name;
-use crate::common::metadata::MetadataStore;
+use crate::storage::tree::TreeStore;
 use crate::stores::config_store::ConfigStore;
 use crate::stores::media_metadata::{ensure_media_metadata, MediaMetadataStore};
 use crate::stores::photo_store::{PhotoAsset, PhotoAssetUpsert, PhotoStore};
@@ -79,7 +79,7 @@ impl DeletedReaders {
 }
 
 pub async fn start_photo_event_worker(
-    metadata: Arc<dyn MetadataStore + Send + Sync>,
+    metadata: Arc<TreeStore>,
     storage: Storage,
     media_metadata_store: Arc<MediaMetadataStore>,
     config_store: Arc<ConfigStore>,
@@ -264,7 +264,7 @@ impl ReadyInodes {
 }
 
 async fn process_photo_queue(
-    metadata: Arc<dyn MetadataStore + Send + Sync>,
+    metadata: Arc<TreeStore>,
     storage: Storage,
     media_metadata_store: Arc<MediaMetadataStore>,
     config_store: Arc<ConfigStore>,
@@ -394,7 +394,7 @@ async fn process_photo_queue(
 /// still has a name — so a file whose events were not lost only costs one
 /// more look.
 fn catch_up_items(
-    metadata: &(dyn MetadataStore + Send + Sync),
+    metadata: &TreeStore,
     photo_store: &PhotoStore,
     task_queue: &TaskQueue,
     config: Option<&crate::common::config::Config>,
@@ -434,10 +434,7 @@ fn catch_up_items(
                     continue;
                 }
             };
-            if inode.kind != FileKind::File
-                || media_kind_for_name(&inode.name).is_none()
-                || metadata.get_storage_mode_ino(ino) != StorageMode::Object
-            {
+            if inode.kind != FileKind::File || media_kind_for_name(&inode.name).is_none() {
                 continue;
             }
             match unseen.remove(&ino) {
@@ -453,7 +450,7 @@ fn catch_up_items(
 }
 
 async fn run_photo_work_item(
-    metadata: &Arc<dyn MetadataStore + Send + Sync>,
+    metadata: &Arc<TreeStore>,
     storage: &Storage,
     media_metadata_store: &Arc<MediaMetadataStore>,
     config_store: &Arc<ConfigStore>,
@@ -536,7 +533,7 @@ fn join_virtual_path(parent: &str, name: &str) -> String {
 /// been updated when the event arrives: the new path from the inode, the old
 /// one from the (unchanged) old parent plus the old name.
 fn handle_directory_moved(
-    metadata: &Arc<dyn MetadataStore + Send + Sync>,
+    metadata: &Arc<TreeStore>,
     photo_store: &Arc<PhotoStore>,
     event_tx: &broadcast::Sender<FsEvent>,
     ino: u64,
@@ -584,7 +581,7 @@ fn handle_directory_moved(
 }
 
 async fn handle_photo_file_event(
-    metadata: Arc<dyn MetadataStore + Send + Sync>,
+    metadata: Arc<TreeStore>,
     storage: Storage,
     media_metadata_store: Arc<MediaMetadataStore>,
     config_store: Arc<ConfigStore>,
@@ -607,11 +604,6 @@ async fn handle_photo_file_event(
         return Ok(());
     }
 
-    // 写真インデックスの対象はオブジェクトストレージのみ
-    // (FS パススルー / Google Drive のマウントは対象外)。
-    if metadata.get_storage_mode_ino(ino) != StorageMode::Object {
-        return Ok(());
-    }
     let Some(shared_metadata) = ensure_media_metadata(
         media_metadata_store.as_ref(),
         metadata.as_ref(),
@@ -684,7 +676,7 @@ mod tests {
 
     async fn run(
         state: &crate::api::ApiState,
-        metadata: &Arc<dyn MetadataStore + Send + Sync>,
+        metadata: &Arc<TreeStore>,
         ino: u64,
         kind: PhotoWorkKind,
     ) {

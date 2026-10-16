@@ -86,7 +86,7 @@ pub fn file_kind_to_file_type(kind: FileKind) -> FileType {
 /// Absolute virtual path of `ino`. One indexed lookup in the metadata store
 /// (`inode_paths`); an inode that is not linked anywhere resolves to "/".
 pub fn get_full_path(
-    metadata: &dyn crate::common::metadata::MetadataStore,
+    metadata: &crate::storage::tree::TreeStore,
     ino: u64,
 ) -> Result<String, Box<dyn std::error::Error + Send + Sync>> {
     Ok(metadata.get_path(ino)?.unwrap_or_else(|| "/".to_string()))
@@ -97,14 +97,14 @@ pub fn get_full_path(
 /// thumbnail / preview caches): a hard-linked inode outlives the name that
 /// was removed, and `FileDeleted` fires per name.
 pub fn uuid_still_referenced(
-    metadata: &dyn crate::common::metadata::MetadataStore,
+    metadata: &crate::storage::tree::TreeStore,
     uuid: &str,
 ) -> bool {
     matches!(metadata.get_inode_by_uuid(uuid), Ok(Some(_)))
 }
 
 pub fn log_event(
-    metadata: &dyn crate::common::metadata::MetadataStore,
+    metadata: &crate::storage::tree::TreeStore,
     service: &str,
     action: &str,
     level: &str,
@@ -155,7 +155,7 @@ pub fn log_event(
 
 // Deprecated alias for transition
 pub fn log_structured_error(
-    metadata: &dyn crate::common::metadata::MetadataStore,
+    metadata: &crate::storage::tree::TreeStore,
     ino: u64,
     uuid: Option<&str>,
     path: Option<&str>,

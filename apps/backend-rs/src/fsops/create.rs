@@ -166,7 +166,7 @@ impl FileOps {
                 self.policy().require_write(&parent, authority)?;
                 let child = NewChild::derive(&parent, &ctx.actor, &FileKind::File, None);
                 let (owner, gid, mode) = (child.owner_uid, child.owner_gid, child.mode);
-                let store = self.metadata();
+                let store = self.native();
                 let inode = if moved {
                     store.import_temp_file(parent.id, &plan.name, source, owner, gid, mode, child.acl, rich_metadata)
                 } else {
@@ -220,8 +220,8 @@ impl FileOps {
     /// again when it is asked for).
     fn write_contents(&self, ctx: &OpCtx, existing: &Inode, contents: &Contents, rich_metadata: Option<String>) -> Result<Arc<Inode>, FsError> {
         let inode = match contents {
-            Contents::File(path) => self.metadata().replace_file_contents_from_file(existing.id, path),
-            Contents::Bytes(bytes) => self.metadata().replace_file_contents(existing.id, bytes),
+            Contents::File(path) => self.native().replace_file_contents_from_file(existing.id, path),
+            Contents::Bytes(bytes) => self.native().replace_file_contents(existing.id, bytes),
         }
         .map_err(FsError::from_store)?;
         if let Err(error) = self.metadata().set_rich_metadata(existing.id, rich_metadata) {

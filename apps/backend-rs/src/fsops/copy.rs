@@ -161,10 +161,10 @@ impl FileOps {
         let made = match source.kind {
             FileKind::File => {
                 let content =
-                    crate::storage::local_read::local_read(&self.storage, store, source.file_uuid.as_deref(), source.id)
+                    crate::storage::local_read::local_read(self.native().storage(), store, source.file_uuid.as_deref(), source.id)
                         .ok_or(FsError::NotFound)?;
                 let description = store.get_rich_metadata(source.id).ok().flatten();
-                store
+                self.native()
                     .import_file(folder.id, name, content.path(), child.owner_uid, child.owner_gid, child.mode, child.acl, description)
                     .map_err(FsError::from_store)?
             }
@@ -172,7 +172,7 @@ impl FileOps {
                 if let Some(folder_path) = self.path_of(folder.id)? {
                     crate::common::names::ensure_path_fits(&folder_path, name).map_err(|_| FsError::PathTooLong)?;
                 }
-                store
+                self.native()
                     .create_directory(folder.id, name, child.owner_uid, child.owner_gid, child.mode, child.acl)
                     .map_err(FsError::from_store)?
             }

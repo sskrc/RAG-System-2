@@ -1,6 +1,6 @@
 use crate::api::error::AppError;
 use crate::common::env::env_optional_string;
-use crate::common::metadata::MetadataStore;
+use crate::storage::tree::TreeStore;
 use crate::storage::Storage;
 use axum::extract::DefaultBodyLimit;
 use axum::{
@@ -43,7 +43,7 @@ pub mod webdav;
 pub mod wopi;
 
 pub struct ApiState {
-    pub metadata: Arc<dyn MetadataStore>,
+    pub metadata: Arc<TreeStore>,
     /// The one way the tree and file contents change, and who may see or
     /// change what (`fsops`).
     pub files: Arc<crate::fsops::FileOps>,
@@ -179,7 +179,7 @@ fn build_cors_layer() -> tower_http::cors::CorsLayer {
 /// could be swapped without the compiler noticing.
 pub struct ServerDeps {
     pub port: u16,
-    pub metadata: Arc<dyn MetadataStore>,
+    pub metadata: Arc<TreeStore>,
     pub config_store: Arc<crate::stores::config_store::ConfigStore>,
     pub storage: Storage,
     pub media_metadata_store: Arc<crate::stores::media_metadata::MediaMetadataStore>,
@@ -2073,7 +2073,7 @@ mod auth_middleware_tests {
         let mut acl = Acl::default();
         acl.entries.insert("20000".to_string(), vec![Permission::Read]);
         let file = state
-            .metadata
+            .files.native()
             .import_file(crate::common::metadata::ROOT_INODE, "notes.txt", &source, 1001, 1001, 0o644, acl, None)
             .unwrap();
         let uuid = file.file_uuid.clone().unwrap();
@@ -2125,7 +2125,7 @@ mod auth_middleware_tests {
         // thumbnail of an image that has none made yet says `no-store`
         // itself; the layer must neither replace it nor add a second.
         let image = state
-            .metadata
+            .files.native()
             .import_file(
                 crate::common::metadata::ROOT_INODE,
                 "a.jpg",
@@ -2411,7 +2411,7 @@ mod auth_middleware_tests {
         std::fs::write(&source, b"notes\n").unwrap();
         let operator = crate::common::no_auth::uid();
         let file = state
-            .metadata
+            .files.native()
             .import_file(
                 crate::common::metadata::ROOT_INODE,
                 "notes.txt",
@@ -2473,7 +2473,7 @@ mod auth_middleware_tests {
         acl.entries
             .insert("20000".to_string(), vec![Permission::Read, Permission::Write]);
         let file = state
-            .metadata
+            .files.native()
             .import_file(crate::common::metadata::ROOT_INODE, "notes.txt", &source, 1001, 1001, 0o644, acl, None)
             .unwrap();
         let file_uuid = file.file_uuid.clone().unwrap();
@@ -2539,7 +2539,7 @@ mod auth_middleware_tests {
         acl.entries
             .insert("20000".to_string(), vec![Permission::Read, Permission::Write]);
         let file = state
-            .metadata
+            .files.native()
             .import_file(crate::common::metadata::ROOT_INODE, "notes.txt", &source, 1001, 1001, 0o644, acl, None)
             .unwrap();
         let file_uuid = file.file_uuid.clone().unwrap();
@@ -2603,7 +2603,7 @@ mod auth_middleware_tests {
         acl.entries
             .insert("20000".to_string(), vec![Permission::Read, Permission::Write]);
         let file = state
-            .metadata
+            .files.native()
             .import_file(crate::common::metadata::ROOT_INODE, "notes.txt", &source, 1001, 1001, 0o644, acl, None)
             .unwrap();
         let file_uuid = file.file_uuid.clone().unwrap();

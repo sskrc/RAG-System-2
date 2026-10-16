@@ -560,7 +560,7 @@ mod tests {
     /// and nothing about the labels removed on 2026-09-21.
     #[test]
     fn photo_search_offers_one_name_per_filter() {
-        let state = crate::api::test_support::test_state_routed();
+        let state = crate::api::test_support::test_state();
         let tools = base_tool_definitions(&state);
         let photo = tools.iter().find(|tool| tool.name == "photo_search").expect("photo_search");
         let properties = photo.parameters["properties"].as_object().expect("properties");
@@ -575,7 +575,7 @@ mod tests {
 
     #[test]
     fn write_file_offers_one_location_argument() {
-        let state = crate::api::test_support::test_state_routed();
+        let state = crate::api::test_support::test_state();
         let tools = base_tool_definitions(&state);
         let write = tools.iter().find(|tool| tool.name == "write_file").expect("write_file");
         let properties = write.parameters["properties"].as_object().expect("properties");
@@ -603,7 +603,7 @@ mod tests {
     /// (doc-code-mismatches-2026-10-06.md).
     #[test]
     fn save_and_present_tools_offer_one_location_argument() {
-        let state = crate::api::test_support::test_state_routed();
+        let state = crate::api::test_support::test_state();
         let tools = base_tool_definitions(&state);
         for name in ["yt_dlp_download", "yt_dlp_download_search"] {
             let properties = properties_of(&tools, name);
@@ -631,7 +631,7 @@ mod tests {
     /// about half the characters.
     #[test]
     fn edit_tool_aliases_say_what_they_alias() {
-        let state = crate::api::test_support::test_state_routed();
+        let state = crate::api::test_support::test_state();
         let tools = base_tool_definitions(&state);
         for (tool, sentence, pairs) in [
             (

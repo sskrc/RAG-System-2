@@ -677,9 +677,9 @@ mod tests {
         assert_eq!(stored_failure("unsupported photo media type: x-foo"), "unsupported photo media type");
         assert_eq!(stored_failure("KeyError: '/home/user/secret'"), "failed");
     }
-    use crate::common::metadata::{MetadataStore, ROOT_INODE};
+    use crate::common::metadata::ROOT_INODE;
+    use crate::storage::tree::TreeStore;
     use crate::stores::media_metadata::{MediaMetadata, MediaMetadataStore};
-    use crate::stores::metadata_store_sqlite::SqliteMetadataStore;
     use std::time::SystemTime;
 
     /// The three stores an asset spans: its inode (path/name), its content
@@ -687,12 +687,12 @@ mod tests {
     struct Fixture {
         store: PhotoStore,
         media: MediaMetadataStore,
-        inodes: SqliteMetadataStore,
+        inodes: TreeStore,
     }
 
     fn fixture() -> Fixture {
         let db = Arc::new(Database::open_temp().unwrap());
-        let inodes = SqliteMetadataStore::new(db.clone()).unwrap();
+        let inodes = TreeStore::new(db.clone()).unwrap();
         // Directories created by `ensure_dir` must not collide with the small
         // inode numbers tests hand-pick for their assets.
         inodes.set_next_inode(1_000_000).unwrap();

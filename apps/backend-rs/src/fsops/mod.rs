@@ -31,35 +31,35 @@ pub use policy::Policy;
 
 use crate::common::admin::AdminResolver;
 use crate::common::event::FsEvent;
-use crate::common::metadata::MetadataStore;
-use crate::storage::Storage;
+use crate::storage::native::Native;
+use crate::storage::tree::TreeStore;
 use std::sync::Arc;
 use tokio::sync::broadcast;
 
 pub struct FileOps {
-    metadata: Arc<dyn MetadataStore>,
-    /// Where a file's bytes are read from, for a copy.
-    storage: Storage,
+    metadata: Arc<TreeStore>,
+    /// Where the bytes of the files are.
+    native: Arc<Native>,
     events: broadcast::Sender<FsEvent>,
     policy: Policy,
 }
 
 impl FileOps {
-    pub fn new(
-        metadata: Arc<dyn MetadataStore>,
-        storage: Storage,
-        events: broadcast::Sender<FsEvent>,
-        admins: Arc<AdminResolver>,
-    ) -> Self {
-        Self { policy: Policy::new(admins, metadata.clone()), metadata, storage, events }
+    pub fn new(native: Arc<Native>, events: broadcast::Sender<FsEvent>, admins: Arc<AdminResolver>) -> Self {
+        let metadata = native.tree().clone();
+        Self { policy: Policy::new(admins, metadata.clone()), metadata, native, events }
     }
 
     pub fn policy(&self) -> &Policy {
         &self.policy
     }
 
-    pub(crate) fn metadata(&self) -> &dyn MetadataStore {
+    pub(crate) fn metadata(&self) -> &TreeStore {
         self.metadata.as_ref()
+    }
+
+    pub(crate) fn native(&self) -> &Native {
+        self.native.as_ref()
     }
 
     pub(crate) fn events(&self) -> &broadcast::Sender<FsEvent> {

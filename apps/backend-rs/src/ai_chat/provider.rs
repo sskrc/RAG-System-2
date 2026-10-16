@@ -253,7 +253,7 @@ mod image_row_tests {
     use super::*;
 
     fn state_with_rows(rows: Value) -> Arc<ApiState> {
-        let state = crate::api::test_support::test_state_routed();
+        let state = crate::api::test_support::test_state();
         let mut config = state.config_store.load().unwrap().unwrap_or_default();
         config.ai_endpoints = Some(rows.to_string());
         state.config_store.save(&config).unwrap();

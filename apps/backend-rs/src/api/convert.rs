@@ -314,7 +314,7 @@ mod tests {
         let upload = pool.join("upload");
         std::fs::write(&upload, b"x").unwrap();
         let clip = state
-            .metadata
+            .files.native()
             .import_file(ROOT_INODE, "clip.mp4", &upload, 1000, 1000, 0o644, crate::common::inode::Acl::default(), None)
             .unwrap();
         let mut headers = axum::http::HeaderMap::new();

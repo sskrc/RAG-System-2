@@ -4,7 +4,7 @@ use crate::vfs::def::Caller;
 
 impl VirtualFS {
     pub fn statfs(&self, _req: &Caller, _ino: u64, reply: ReplyStatfs) {
-        let (total_blocks, free_blocks, avail_blocks, block_size) = self.metadata.statfs();
+        let (total_blocks, free_blocks, avail_blocks, block_size) = self.native.statfs();
 
         reply.statfs(
             total_blocks,

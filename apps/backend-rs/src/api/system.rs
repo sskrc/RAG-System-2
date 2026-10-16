@@ -1266,13 +1266,13 @@ mod visibility_leak_tests {
 #[cfg(test)]
 mod deep_usage_tests {
     use super::*;
-    use crate::api::test_support::{folder_chain, make_inode, test_state_routed};
+    use crate::api::test_support::{folder_chain, make_inode, test_state};
     use crate::common::inode::FileKind;
     use crate::common::metadata::ROOT_INODE;
 
     #[test]
     fn a_very_deep_tree_is_added_up_whole() {
-        let state = test_state_routed();
+        let state = test_state();
         let chain = folder_chain(&state, ROOT_INODE, "a", 6000);
         let mut file = make_inode(9_000_000, *chain.last().unwrap(), "f.bin", FileKind::File, 0);
         file.size = 7;
@@ -1297,7 +1297,7 @@ mod deep_usage_tests {
     /// caller cannot see is left out, and the biggest children are kept.
     #[test]
     fn sizes_add_up_and_what_is_not_visible_is_left_out() {
-        let state = test_state_routed();
+        let state = test_state();
         let put = |id: u64, parent: u64, name: &str, kind: FileKind, owner: u32, size: u64| {
             let is_directory = kind == FileKind::Directory;
             let mut inode = make_inode(id, parent, name, kind, owner);

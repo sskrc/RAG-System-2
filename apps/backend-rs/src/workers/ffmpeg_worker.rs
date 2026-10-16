@@ -10,7 +10,7 @@ use tokio_util::sync::CancellationToken;
 use crate::common::converter::Converter;
 use crate::common::process::{self, GroupedChild};
 use crate::common::hwaccel::FfmpegHwAccel;
-use crate::common::metadata::MetadataStore;
+use crate::storage::tree::TreeStore;
 use crate::workers::media_jobs::{self, MediaJobClass};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -125,7 +125,7 @@ pub struct ConversionManager {
     /// Per user, the places for their conversions to run at once
     /// ([`MAX_RUNNING_JOBS_PER_USER`]); taken before a media-job slot.
     user_slots: Arc<Mutex<HashMap<u32, Arc<tokio::sync::Semaphore>>>>,
-    metadata: Arc<dyn MetadataStore>,
+    metadata: Arc<TreeStore>,
     /// Where an output goes in: the owner's Write on the folder is asked
     /// again then, which can be hours after the request was checked (SC-37).
     files: Arc<crate::fsops::FileOps>,
@@ -143,7 +143,7 @@ fn job_class(source_media_type: &str) -> MediaJobClass {
 }
 
 impl ConversionManager {
-    pub fn new(metadata: Arc<dyn MetadataStore>, files: Arc<crate::fsops::FileOps>) -> Self {
+    pub fn new(metadata: Arc<TreeStore>, files: Arc<crate::fsops::FileOps>) -> Self {
         Self {
             jobs: Arc::new(Mutex::new(HashMap::new())),
             active_tasks: Arc::new(Mutex::new(HashMap::new())),
@@ -476,7 +476,7 @@ impl ConversionManager {
         output_filename: &str,
         parent_ino: u64,
         owner_uid: u32,
-        metadata: &Arc<dyn MetadataStore>,
+        metadata: &Arc<TreeStore>,
         files: &Arc<crate::fsops::FileOps>,
     ) {
         let fail = |message: String| {
@@ -763,7 +763,7 @@ impl ConversionManager {
         target: String,
         format: String,
         options: Option<HashMap<String, String>>,
-        metadata: Arc<dyn MetadataStore>,
+        metadata: Arc<TreeStore>,
         owner_uid: u32,
         cancel: &CancellationToken,
     ) {
@@ -1299,64 +1299,6 @@ mod tests {
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
         assert!(!alive(&pid_file), "the child is killed with the job");
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    /// SR-93: a conversion reads the file the fs backend opened when the
-    /// request was checked. Swapping a directory on the way for a symlink to
-    /// the outside before the job runs changes nothing it converts; the
-    /// path, opened again by the job, would have led out.
-    #[tokio::test]
-    async fn a_conversion_reads_the_file_opened_when_it_was_asked_for() {
-        use crate::common::metadata::{MetadataStore, ROOT_INODE};
-        use std::os::unix::fs::symlink;
-        let base = std::env::temp_dir().join(format!("rag-convert-sr93-{}", uuid::Uuid::new_v4()));
-        let (root, outside) = (base.join("root"), base.join("outside"));
-        std::fs::create_dir_all(root.join("sub")).unwrap();
-        std::fs::create_dir_all(&outside).unwrap();
-        let tone = |path: &std::path::Path, seconds: u32| {
-            let made = std::process::Command::new("ffmpeg")
-                .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi"])
-                .arg("-i")
-                .arg(format!("sine=duration={seconds}"))
-                .arg(path)
-                .status()
-                .unwrap();
-            assert!(made.success());
-        };
-        tone(&root.join("sub").join("clip.wav"), 1);
-        tone(&outside.join("clip.wav"), 6);
-        let backend = crate::storage::local_fs_backend::LocalFSBackend::new(
-            root.clone(),
-            crate::storage::backend_access::BackendAccess::admin_only(),
-        );
-        let sub = backend.lookup(ROOT_INODE, "sub").unwrap().unwrap();
-        let file = backend.lookup(sub, "clip.wav").unwrap().unwrap();
-        let source = crate::storage::local_read::local_read(
-            &crate::storage::Storage::empty(),
-            &backend,
-            None,
-            file,
-        )
-        .unwrap();
-        std::fs::rename(root.join("sub"), base.join("moved")).unwrap();
-        symlink(&outside, root.join("sub")).unwrap();
-
-        let state = crate::api::test_support::test_state();
-        let manager = super::ConversionManager::new(state.metadata.clone(), state.files.clone());
-        let job_id = manager.start_job(source, "audio", "wav".to_string(), None, "out.wav".to_string(), 1, 0, false).unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
-        let job = loop {
-            let job = manager.get_job(&job_id).unwrap();
-            if matches!(job.status, super::JobStatus::Completed | super::JobStatus::Failed(_)) {
-                break job;
-            }
-            assert!(std::time::Instant::now() < deadline, "the conversion did not finish");
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        };
-        assert!(matches!(job.status, super::JobStatus::Completed), "{:?}", job.status);
-        let seconds = super::ConversionManager::get_duration(&job.target).await.unwrap();
-        assert!(seconds < 2.0, "converted {seconds}s: the file outside, not the one opened");
-        let _ = std::fs::remove_dir_all(&base);
     }
 
     /// SC-37: an output goes in only while its owner may still write the

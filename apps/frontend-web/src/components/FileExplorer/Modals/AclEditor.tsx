@@ -1,7 +1,6 @@
 import React, { useId, useState } from 'react';
 import { X, Plus, Trash2, Save } from 'lucide-react';
-import { api, apiClient } from '../../../lib/api';
-import { aclSaveFailureMessage } from './aclSaveFailure';
+import { api, apiClient, errorMessage } from '../../../lib/api';
 import { motion } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import styles from './AclEditor.module.css';
@@ -70,7 +69,7 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
             onSave();
         } catch (error) {
             console.error('Failed to update ACL:', error);
-            alert(aclSaveFailureMessage(error, t));
+            alert(errorMessage(error, t('acl.errors.saveFailed')));
         } finally {
             setLoading(false);
         }

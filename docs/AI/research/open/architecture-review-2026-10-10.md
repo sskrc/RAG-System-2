@@ -65,16 +65,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 
 ## まず読むもの
 
-1. **複数のバックエンドを並べる構成は成り立っていない (AR-1〜AR-3)。**
-   docs/backends.md は、object・fs・Google Drive を並べてマウントできると説明している。
-   しかし実際には、次のものがすべて「先頭のバックエンド」に固定されている。
-   - 監査ログ・共有・公開ページ・システムの値・RAG のインデックスの状態の置き場 (`backends[0]`)
-   - 写真・メディア・チャット・タスクの DB (最初の object バックエンドの DB)
-   - API とワーカーが読むプール (最初の object バックエンドの `Storage`)
-
-   2 つ目のバックエンドを足すと、ino での結合が全部外れる。
-   先頭が fs なら、監査ログと共有は黙って捨てられる。
-   dev は object バックエンド 1 つだけで動いているので、どれも表に出ていない。
+1. **複数のバックエンドを並べる構成は成り立っていなかった (AR-1〜AR-3)。** 2026-10-17 に木を 1 つの DB とネイティブのストア 1 つにした。外部マウント (fs・Google Drive) は、同じ木の中身の出どころとして戻す (方針の段 S13・S14)。残るのは、木のストアに混ざった全体のデータ、写真の救いの経路と外部キー、プールのパスを直接読む約 40 か所。
 2. **「1 か所に寄せた」部品の多くに、その後から 2 か所目ができている。**
    - 書き込みの副作用 (AR-10): FsEvent・書いた人の記録・監査・可視性を、入口ごとに組み立てている
    - 権限の判定 (AR-15): 4〜5 通りあり、`VisibleInode` への移行が止まっている
@@ -160,7 +151,6 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 | docs/frontend-preview.md:32「サイドバーにも縮小版のプレビューが出る」 | SidebarPreview は一度も描かれない | AR-115 |
 | docs/frontend-preview.md:56「dds tga はブラウザでデコード」 | DDS はサーバーのサムネイルを `<img>` で出すだけ | AR-89 |
 | `workers/rebuild_worker.rs:3-10` (truncate が全プールに書く、FUSE は単一スレッド) | どちらも今は違う | AR-17 |
-| `0001_init.sql:286-288`「別のバックエンドの DB にある資産だけ path が空」 | バックエンドが 2 つ以上なら全部の資産が空 | AR-2 |
 | `fe/hooks/useReconnectingEventSource.ts:24-33`「Both use this now」 | 2026-10-15 に「All four use this now」と直した。残りの 3 つの購読は使わない | AR-91 |
 | `fe/components/FileExplorer/Viewers/Registry.tsx:59`「サイドバーから全画面へ運ぶ」 | 運ぶ元のサイドバーが無い | AR-115 |
 | `api/upload.rs:866-877`「チャット自身の書き込みも含め、アップロードの入口は全部ここを通る」 | run_code の保存は通らない | AR-10 |
@@ -172,78 +162,29 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 
 ## 全体の構造
 
-### AR-1 全体で 1 つであるべきデータが、バックエンドごとのストアに載っている。先頭が fs か Google Drive だと黙って捨てられる
+### AR-1 木と関係の無い全体のデータが、木のストアに入っている
 
-- 分類: 破綻・複数経路 / 重さ: 高 / 確度: 確認済み (手でも確認)
-- 根拠:
-  - `common/metadata.rs:191-761` の `MetadataStore` トレイトに、木と関係の無い共有・公開ページ・監査・system_kv・rag_index_state が入っている。
-  - `storage/routing_metadata_store.rs` の振り分けは 3 通りある。
-    - `backends[0]` に固定: list_blob_ids (904)、rag_index_state の記録・消去・取得 (914・921・929)、system_param (1023・1031)、監査 (1038・1048)、list_inodes (1058)、statfs (1281)
-    - inode の持ち主へ: ファイルの共有 (1116-1136)
-    - 全バックエンドへ広げる: list_rag_stale_inos (1000-1017)
-  - `storage/local_fs_backend.rs:633-770` と `storage/google_drive_backend.rs:855-920` は、create_share・upsert_page・log_audit・set_system_param で何もせずに `Ok(())` を返す。`api/shares.rs:164-176` はその Ok を受けて token を返す。
-  - `main.rs:438` のコメントは「backend 0's file」と書くが、実際に開くのは最初の **object** バックエンドの DB (`main.rs:607`)。2 つの「最初」が一致しない。
-- 何が起きているか: 木以外の全体データの置き場所が、`FS_BACKENDS` の並び順で決まる。並び順に制約は無く、並べ替えも検査も無い。
-- 影響: `[fs "/mnt/nas", object "/"]` の順に書くと、次のことが起きる。
-  - 監査ログ、rebuild とサムネイルの見回りのカーソル、起動時のベンチマークの保存、RAG のインデックスの状態が 1 件も残らない。
-  - fs のファイルに作った共有は 200 で token を返すが、その token は存在しない。
-  - FUSE の df は fs の固定値 (総量 1 GiB・空き 512 MiB、`local_fs_backend.rs:825-833`) を返す。
-  - object を 2 つにすると、2 つ目のファイルのインデックスの記録は自分の DB に無い。そのため見回りが毎回それを古いと判断する。
-- 過去の決定: `metadata.rs:528-536` は「fs/gdrive では見回りが効かない」とだけ書いている。docs/backends.md は複数マウントを機能として説明していて、この制限は書いていない。セキュリティの面は SD-25・SD-29。
+- 分類: 破綻 / 重さ: 中 / 確度: 確認済み
+- 根拠 (2026-10-17 の時点。ストアは `storage::tree::TreeStore` 1 つになり、バックエンドごとのストアと「最初のバックエンド」に置く振り分けは無くなった):
+  - `TreeStore` が、木と関係の無い共有・公開ページ・監査・system_kv・rag_index_state を持つ。
+- 影響: 木の変更とそれ以外の変更が 1 つの型に混ざり、木だけを書き換える経路 (FileOps) を型で絞れない。
+- 過去の決定: なし。方針は SystemStore に分ける (段 S8)。
 
-### AR-2 写真・メディア・チャット・タスクの DB が最初の object バックエンドの DB に同居し、その inodes とグローバルな ino で結合している
+### AR-2 写真の資産が、別のバックエンドの DB にある前提の救いの経路と、inodes への外部キーの無い ino・uuid を持っている
 
-- 分類: 破綻 / 重さ: 高 / 確度: 確認済み (手でも確認)
-- 根拠:
-  - `main.rs:607-640` (実行時の DB は `db_paths.first()`)。
-  - `storage/routing_metadata_store.rs:143-145,172-184`: バックエンドが 2 つ以上なら、グローバルな ino は `(idx+1)·2^48 + ローカルの ino`。backend 0 自身のファイルにもこの変換が掛かる。
-  - ino で結合している所:
-    - `stores/migrations/0001_init.sql:349-372` (`photo_asset_view` の `i.ino = a.ino` と inode_paths)
-    - `stores/photo_store/assets.rs:1103-1131` (可視性の SQL)
-    - `stores/media_metadata.rs:180-186,296-306,784-806,1318`
-    - `stores/photo_store/settings.rs:27,216`
-    - `0006_face_cluster_owner.sql`
-    - `0004` (`share_upload_usage` から、バックエンドごとの DB にある `shares(token)` への FK)
-  - 合わない行を Rust で救う経路: `api/photos/visibility.rs:37-58`、`photo_store/assets.rs:1039-1060` (visible_foreign)。
-- 何が起きているか: バックエンドが 1 つのときは、グローバルな ino とローカルな ino が同じなので結合が当たる。2 つ目を足した途端に全部外れる。
-- 影響:
-  - 写真の virtual_path と filename が空になり、フォルダで絞る写真の検索・メディアの検索・インデックスのフォルダの規則が何も返さなくなる。
-  - 可視性の SQL は全件「foreign」になり、写真 1 枚ごとに get_inode に落ちる。
-  - `FS_BACKENDS` の順を入れ替えると、写真・チャット・セッション・タスクキューの DB が別のファイルに移り、データが消えたように見える。
-- 過去の決定: `0001_init.sql:286-288` は「別のバックエンドの DB にある資産だけ path が空になる」と書くが、実際は全部が空になる。
+- 分類: 破綻 / 重さ: 中 / 確度: 確認済み
+- 根拠 (2026-10-17 の時点。写真・メディア・チャット・タスクと木は同じ DB の同じ ino を使う):
+  - 合わない行を Rust で救う経路が残る: `api/photos/visibility.rs` と `photo_store/assets.rs` の visible_foreign。`photo_assets.owner_uid` もそのための列。
+  - `photo_assets.ino`・`media_*` の blob_id・`rag_index_state.blob_id`・`photo_user_index_dir_rules.ino` は inodes を外部キーで指さない。ファイルが消えた後の行は、FileDeleted を受けたワーカーが消す。
+- 影響: 消えたファイルの行が、ワーカーがイベントを取りこぼすと残る。救いの経路は、もう起きない場合のための分岐である。
+- 過去の決定: なし。方針は外部キーで同じトランザクションに消す (段 S7)。
 
-### AR-3 API とワーカーが読むプールは、最初の object バックエンドの `Storage` 1 つで、`StorageBackend` を通らずに直接読む
+### AR-3 API とワーカーが、プールのパスをファイルの読み方として直接知っている
 
-- 分類: 破綻・複数経路 / 重さ: 高 / 確度: 確認済み
-- 根拠:
-  - `main.rs:510` (storage_opt は最初のものだけ)。
-  - `get_read_path` を storage の外から直接呼ぶ所が 21 か所ある: `api/files.rs:2353,2934,4215`、`api/pages.rs:487,562`、`workers/thumbnail_worker.rs:158`、`photo_index_worker.rs` の 5 か所、`api/photos/preview.rs` の 4 か所。
-  - `storage/local_read.rs:58-99` は、この storage を見て、無ければ `open_local` に落ちる。object の `open_local` は既定のままで、`metadata_store_sqlite.rs:1707` の get_local_path は常に None。
-  - rebuild_worker も storage を 1 つだけ受け取る (`main.rs:858`)。
-- 何が起きているか: プールのパス・uuid の名前の blob・派生物のディレクトリという object バックエンドの中身を、API とワーカーが直接知っている。ファイルの開き方も 2 通りある (local_read と get_read_path)。
-- 影響:
-  - 2 つ目の object バックエンドのファイルは、FUSE では見えるのに、Web ではダウンロードもサムネイルもインデックスもできない。そのプールの `.mirror-pending` は同期されない。
-  - fs バックエンドのファイルは、中身とアーカイブの一覧は読める。しかし、アーカイブの取り出し・一括 ZIP・公開ページは 404 になるか、そのファイルが抜ける。
-- 過去の決定: なし。docs/backends.md:18 と食い違う。
-
-### AR-4 `MetadataStore` は 64 メソッドのトレイトで、転送の層が 2 段あり、既定実装が転送の漏れを黙って吸う
-
-- 分類: 破綻・拡張性 / 重さ: 中 / 確度: 確認済み
-- 根拠:
-  - 64 メソッドのうち 34 が既定実装を持つ (`common/metadata.rs:191-761`)。
-  - ObjectStorageBackend の転送は約 330 行 (`object_storage_backend.rs:23-355`)、Routing の転送は約 1,000 行。
-  - `get_backend_index` の同じ match が 25 回ある。仮想ディレクトリの判定は、`is_pure_virtual` を使わない写しが 5 回ある (`routing_metadata_store.rs:745,782,813,837,865`)。
-  - 転送の漏れ:
-    - Routing は `get_inodes` を上書きしていない。`api/files.rs:2736-2741` は 512 件ずつまとめて読むつもりのコードだが、実際は 1 件ずつの get_inode になる。
-    - `list_shares_for_photo_album` の索引つきの実装は sqlite にしか無く、object と Routing を経由すると全共有を取ってから絞る。
-  - データ操作 (import_file など 6 つ) が `MetadataStore` と `StorageBackend` の両方にあり、`<Self as StorageBackend>::remove_inode_data` で曖昧さを解いている。
-  - Routing は `StorageBackend` を実装しない。そのため VFS は具体型の `Arc<RoutingMetadataStore>` (`vfs/def.rs:137`)、API は `Arc<dyn MetadataStore>` (`api/mod.rs:45`) を持ち、別のインターフェースを見ている。
-  - 作成の手順が 2 通りある。FUSE は ino を先に取り (`next_inode_for_parent` → new_inode → create_linked_inode)、API は名前で作る。
-    - fs の `next_inode` はエラーを返すので、FUSE で作ると EIO になる (`local_fs_backend.rs:613-615`)。
-    - Google Drive は仮の ino を振る。
-    - fs の ino とパスの対応は上限の無い HashMap で、コメントは「for now this works」(`local_fs_backend.rs:41-44`)。
-- 影響: メソッドを 1 つ足すと、object と Routing の 2 か所への転送と、振り分けの判断が要る。忘れると、no-op・遅い経路・エラー文字列のどれかに黙って落ちる。バックエンドを 1 種類足すときは、2 つの作成の手順と 2 段の削除のそれぞれに意味を当てはめる必要がある。
-- 過去の決定: なし。
+- 分類: 破綻・複数経路 / 重さ: 中 / 確度: 確認済み
+- 根拠: `Storage::get_read_path` と `storage::local_read::local_read` を、API・AI チャット・ワーカーの約 40 か所が直接呼ぶ。
+- 影響: 外部マウントのファイル (段 S13・S14) を読めるようにするとき、40 か所がプールのパスを前提にしている。
+- 過去の決定: なし。方針は `FileOps::read` の 1 本にする (段 S9)。
 
 ### AR-5 API 層がサービス層を兼ねていて、ワーカー・AI チャット・VFS・common から呼ばれる (層の逆転)
 
@@ -1463,7 +1404,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 
 - 分類: 一時しのぎ・未使用・複数経路 / 重さ: 低 / 確度: 確認済み (同一かどうかはスクリプトで判定。手で見たのは Ollama と queue_photo_index)
 - 根拠:
-  - 「for now」のまま残る実装: `local_fs_backend.rs` の inode と path の対応 (メモリだけ) と statfs の固定値、`vfs/file.rs` の inline の書き込み。どちらも段 S で、実装ごと置き換わる (AR-1・AR-23)。
+  - 「for now」のまま残る実装: `vfs/file.rs` の inline の書き込み。段 S9 で実装ごと置き換わる (AR-23)。
   - 本体が同一の写し (空白とコメントを除いて一致): `ensure_ollama_model_available`・`ollama_show_response_supports_images`・`ollama_values_include_vision` (AR-54)、`sanitize_filename_piece` (AR-50)、`photo_asset_changed_event` (AR-72)。
   - 同じ名前で中身を写したもの: Ollama のクライアントの一式 6 組、`emit_photo_*` 3 組、`video_duration_seconds`・`video_frame_timestamps` (AR-75)、`unload_ollama_model` (`startup_benchmarks.rs:1048`・`gpu_group.rs:46`)。
 - 影響: 小さいものが多いが、写しの片方だけを直すと、チャットとインデックスで同じモデルの扱いが割れる (Ollama の vision の判定など)。

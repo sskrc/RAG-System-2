@@ -4,7 +4,7 @@ use crate::common::media_values::{
     capture_epoch, capture_text, exif_number, format_exposure_time,
     format_f_number, format_focal_length, format_iso,
 };
-use crate::common::metadata::MetadataStore;
+use crate::storage::tree::TreeStore;
 use crate::storage::Storage;
 use crate::stores::db::Database;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -667,7 +667,7 @@ fn probe_lock_for(file_uuid: &str) -> Arc<tokio::sync::Mutex<()>> {
 
 pub async fn ensure_media_metadata(
     store: &MediaMetadataStore,
-    metadata_store: &dyn MetadataStore,
+    metadata_store: &TreeStore,
     storage: &Storage,
     inode: &Arc<Inode>,
 ) -> Result<Option<MediaMetadata>, Box<dyn std::error::Error + Send + Sync>> {
@@ -1161,7 +1161,7 @@ fn derive_media_mime(filename: &str) -> Option<String> {
 }
 
 fn project_media_metadata(
-    metadata_store: &dyn MetadataStore,
+    metadata_store: &TreeStore,
     mut metadata: MediaMetadata,
 ) -> MediaMetadata {
     if let Some(inode) = metadata_store.get_inode(metadata.ino).ok().flatten() {
@@ -1183,7 +1183,7 @@ mod tests {
     /// A file (inode) with `uuid` as its content, so derivatives of it are
     /// written (PA-134: none are for a blob no inode has).
     fn seed_file(db: &Arc<Database>, ino: u64, uuid: &str) {
-        let inodes = SqliteMetadataStore::new(db.clone()).unwrap();
+        let inodes = TreeStore::new(db.clone()).unwrap();
         let inode = Inode {
             id: ino,
             parent_id: 1,
@@ -1234,7 +1234,7 @@ mod tests {
         assert_eq!(store.get_transcription_by_uuid("orphan").unwrap(), None);
     }
     use crate::common::inode::{Acl, FileKind, Inode, StorageMode};
-    use crate::stores::metadata_store_sqlite::SqliteMetadataStore;
+    use crate::storage::tree::TreeStore;
     use std::collections::HashMap;
     use std::sync::Arc;
     use std::time::SystemTime;
@@ -1508,7 +1508,7 @@ mod tests {
         seed_file(&db, 12, "file-1");
         // Ino 10 is file-2's, as the inode saved below says.
         seed_file(&db, 10, "file-2");
-        let inode_store = SqliteMetadataStore::new(db).unwrap();
+        let inode_store = TreeStore::new(db).unwrap();
         let first = serde_json::json!({
             "text": "hello",
             "chunks": [

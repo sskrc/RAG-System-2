@@ -580,7 +580,7 @@ mod read_confirmation_tests {
     }
 
     fn state_with_row(url: &str, confirm_reads: Option<bool>) -> Arc<ApiState> {
-        let state = crate::api::test_support::test_state_routed();
+        let state = crate::api::test_support::test_state();
         let mut row = json!({"service": "ollama", "url": url, "group": "remote1", "model": "m", "id": "row", "chat_default": true});
         if let Some(confirm) = confirm_reads {
             row["confirm_reads"] = json!(confirm);

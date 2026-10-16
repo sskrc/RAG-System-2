@@ -996,15 +996,13 @@ async fn lock_derivative(path: &std::path::Path) -> tokio::sync::OwnedMutexGuard
 /// one exists — stat only, like [`fresh_cached_photo_preview`].
 pub(crate) fn fresh_cached_photo_heic_high_quality(
     storage: &crate::storage::Storage,
-    metadata: &dyn crate::common::metadata::MetadataStore,
     asset: &PhotoAsset,
 ) -> Option<std::path::PathBuf> {
     if !is_heic_asset(asset) {
         return None;
     }
     let read_path = storage
-        .get_read_path(&asset.file_uuid)
-        .or_else(|| metadata.get_local_path(asset.ino))?;
+        .get_read_path(&asset.file_uuid)?;
     let original_modified = std::fs::metadata(&read_path)
         .and_then(|meta| meta.modified())
         .ok();
@@ -1017,7 +1015,6 @@ pub(crate) fn fresh_cached_photo_heic_high_quality(
 /// from the upload pipeline, `Index` from the reconcile pass.
 pub(crate) async fn ensure_cached_photo_heic_high_quality(
     storage: &crate::storage::Storage,
-    metadata: &dyn crate::common::metadata::MetadataStore,
     asset: &PhotoAsset,
     class: MediaJobClass,
 ) -> Result<Option<std::path::PathBuf>, String> {
@@ -1025,9 +1022,7 @@ pub(crate) async fn ensure_cached_photo_heic_high_quality(
         return Err("High-quality PNG is only available for HEIC images".to_string());
     }
 
-    let read_path = storage
-        .get_read_path(&asset.file_uuid)
-        .or_else(|| metadata.get_local_path(asset.ino));
+    let read_path = storage.get_read_path(&asset.file_uuid);
     let Some(read_path) = read_path else {
         return Ok(None);
     };
@@ -1110,14 +1105,12 @@ pub(crate) async fn ensure_cached_photo_heic_high_quality(
 /// two broadcasts (efficiency-fixes-2026-09-19.md 段 2).
 pub(crate) fn fresh_cached_photo_preview(
     storage: &crate::storage::Storage,
-    metadata: &dyn crate::common::metadata::MetadataStore,
     asset: &PhotoAsset,
 ) -> Option<std::path::PathBuf> {
     let preview_extension = photo_preview_extension(&asset.media_type)?;
     let preview_paths = current_photo_preview_paths(storage, &asset.file_uuid, preview_extension);
     let read_path = storage
-        .get_read_path(&asset.file_uuid)
-        .or_else(|| metadata.get_local_path(asset.ino))?;
+        .get_read_path(&asset.file_uuid)?;
     let original_modified = std::fs::metadata(&read_path)
         .and_then(|meta| meta.modified())
         .ok();
@@ -1136,7 +1129,6 @@ pub(crate) fn fresh_cached_photo_preview(
 /// from the upload pipeline, `Index` from the reconcile pass.
 pub(crate) async fn ensure_cached_photo_preview(
     storage: &crate::storage::Storage,
-    metadata: &dyn crate::common::metadata::MetadataStore,
     config_store: &ConfigStore,
     asset: &PhotoAsset,
     class: MediaJobClass,
@@ -1145,9 +1137,7 @@ pub(crate) async fn ensure_cached_photo_preview(
         .ok_or_else(|| format!("Unsupported photo media type: {}", asset.media_type))?;
     let preview_paths = current_photo_preview_paths(storage, &asset.file_uuid, preview_extension);
 
-    let read_path = storage
-        .get_read_path(&asset.file_uuid)
-        .or_else(|| metadata.get_local_path(asset.ino));
+    let read_path = storage.get_read_path(&asset.file_uuid);
     let Some(read_path) = read_path else {
         return Ok(None);
     };

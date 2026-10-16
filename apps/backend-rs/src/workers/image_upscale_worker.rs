@@ -4,7 +4,7 @@ use crate::common::image_upscale::{
     default_image_upscale_model_id, image_upscale_model_spec, image_upscale_native_model_name,
     IMAGE_UPSCALE_INPUT_EXTENSIONS, IMAGE_UPSCALE_MODELS, IMAGE_UPSCALE_OUTPUT_FORMAT,
 };
-use crate::common::metadata::MetadataStore;
+use crate::storage::tree::TreeStore;
 use image::imageops::FilterType;
 use image::{DynamicImage, GrayImage, ImageFormat};
 use serde::Serialize;
@@ -169,7 +169,7 @@ pub struct ImageUpscaleManager {
     jobs: Arc<Mutex<HashMap<String, JobEntry>>>,
     active_tasks: Arc<Mutex<HashMap<String, tokio::task::JoinHandle<()>>>>,
     semaphore: Arc<Semaphore>,
-    metadata: Arc<dyn MetadataStore>,
+    metadata: Arc<TreeStore>,
     /// Where an output goes in, with the owner's Write on the folder asked
     /// again then: the ACL may have changed since the job started.
     files: Arc<crate::fsops::FileOps>,
@@ -510,7 +510,7 @@ impl ImageUpscaleManager {
         self.jobs.lock().len()
     }
 
-    pub fn new(metadata: Arc<dyn MetadataStore>, files: Arc<crate::fsops::FileOps>) -> Self {
+    pub fn new(metadata: Arc<TreeStore>, files: Arc<crate::fsops::FileOps>) -> Self {
         let config = build_runtime_config();
         Self {
             jobs: Arc::new(Mutex::new(HashMap::new())),
@@ -711,7 +711,7 @@ impl ImageUpscaleManager {
         jobs: Arc<Mutex<HashMap<String, JobEntry>>>,
         job_id: String,
         params: ImageUpscaleStartJobParams,
-        metadata: Arc<dyn MetadataStore>,
+        metadata: Arc<TreeStore>,
         files: Arc<crate::fsops::FileOps>,
         config: ImageUpscaleRuntimeConfig,
     ) {
