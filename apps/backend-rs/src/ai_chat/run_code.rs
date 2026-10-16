@@ -323,9 +323,7 @@ pub(super) async fn execute_code_sandbox_save(
     if parent.kind != FileKind::Directory {
         return Err(format!("{parent_path} はディレクトリではありません"));
     }
-    if !check_writable(state, &parent, uid) {
-        return Err("Write access denied".to_string());
-    }
+    let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::Chat);
 
     let mut uploaded = Vec::new();
     for file in files {
@@ -343,32 +341,23 @@ pub(super) async fn execute_code_sandbox_save(
             .into_iter()
             .find(|path| path.exists())
             .ok_or_else(|| "成果物の実体が見つかりません".to_string())?;
-        if matches!(state.metadata.lookup(parent.id, &row.name), Ok(Some(_))) {
-            return Err(format!(
+        let plan = state.files.plan_create(&ctx, parent.id, &row.name, false).map_err(|error| match error {
+            crate::common::fs_error::FsError::AlreadyExists { .. } => format!(
                 "保存先に同名ファイルが既にあります: {}/{}",
                 parent_path.trim_end_matches('/'),
                 row.name
-            ));
-        }
-        let acl = inherited_acl(parent.as_ref());
-        let owner_gid = if parent.acl.inherit_owner {
-            parent.owner_gid
-        } else {
-            get_user_default_gid(uid)
-        };
+            ),
+            other => other.to_string(),
+        })?;
+        // The attachment stays with the conversation: copied, not moved.
         let imported = state
-            .metadata
-            .import_file(parent.id, &row.name, &source, uid, owner_gid, 0o644, acl, None)
-            .map_err(|error| error.to_string())?;
+            .files
+            .commit_create(&ctx, &plan, crate::fsops::Origin::Kept(&source))
+            .await
+            .map_err(|error| error.to_string())?
+            .inode;
         let path_str = crate::util::get_full_path(state.metadata.as_ref(), imported.id)
             .unwrap_or_else(|_| format!("{}/{}", parent_path.trim_end_matches('/'), row.name));
-        let _ = state
-            .event_tx
-            .send(crate::common::event::FsEvent::FileCreated {
-                ino: imported.id,
-                parent_ino: parent.id,
-                name: row.name.clone(),
-            });
         uploaded.push(json!({
             "path": path_str,
             "filename": row.name,

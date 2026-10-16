@@ -2495,7 +2495,7 @@ pub async fn upload_public_share_file(
         hold.settle(staged.size()).map_err(|e| AppError::internal(e.to_string()))?;
         // Not in: the reservation is dropped with the error, and gives the
         // share back what it held.
-        let written = state.files.commit_create(&visitor, &plan, &staged).await?;
+        let written = state.files.commit_create(&visitor, &plan, crate::fsops::Origin::Spent(staged.path())).await?;
         staged.discard().await;
         hold.keep();
         return Ok(crate::api::upload::written_response(Ok(written)));

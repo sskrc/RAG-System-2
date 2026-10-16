@@ -6117,13 +6117,18 @@ mod relative_author_tests {
 
         // An upload records who sent the bytes, not who the file goes to:
         // here 1002 into a folder that hands its files to 1001.
+        state
+            .metadata
+            .update_inode(shared, &crate::common::metadata::InodeUpdate {
+                acl: Some(Acl { inherit_owner: true, ..acl(&[("1002", &write)]) }),
+                ..Default::default()
+            })
+            .unwrap();
         let source = pool.join("upload");
         std::fs::write(&source, b"<script></script>").unwrap();
-        let uploaded = crate::api::upload::import_uploaded_file(
-            &state, shared, "page.html", &source, 1001, 1001, 0o644, Acl::default(), None, 1002,
-        )
-        .await
-        .unwrap();
+        let ctx = crate::fsops::OpCtx::user(1002, crate::fsops::Source::Web);
+        let plan = state.files.plan_create(&ctx, shared, "page.html", false).unwrap();
+        let uploaded = state.files.commit_create(&ctx, &plan, crate::fsops::Origin::Spent(&source)).await.unwrap().inode;
         assert_eq!(uploaded.owner_uid, 1001);
         assert_eq!(state.metadata.get_content_writer(uploaded.id).unwrap(), Some(1002));
         let _ = std::fs::remove_dir_all(&pool);
@@ -6163,11 +6168,12 @@ mod relative_author_tests {
         file(team, "roster.csv", 2000, acl(&[("*", &[Permission::Read])]));
         let source = pool.join("upload");
         std::fs::write(&source, b"<img src=../../team/roster.csv>").unwrap();
-        let page = crate::api::upload::import_uploaded_file(
-            &state, drop_dir, "page.html", &source, 1001, 1001, 0o644, Acl::default(), None, NOBODY_UID,
-        )
-        .await
-        .unwrap();
+        let visitor = crate::fsops::OpCtx::new(
+            crate::fsops::Actor::ShareVisitor { creator: 1001, token: "t".to_string() },
+            crate::fsops::Source::Share,
+        );
+        let plan = state.files.plan_create(&visitor, drop_dir, "page.html", false).unwrap();
+        let page = state.files.commit_create(&visitor, &plan, crate::fsops::Origin::Spent(&source)).await.unwrap().inode;
         assert_eq!(state.metadata.get_content_writer(page.id).unwrap(), Some(NOBODY_UID));
         let uuid = page.file_uuid.clone().unwrap();
 

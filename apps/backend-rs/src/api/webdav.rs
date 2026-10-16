@@ -1,4 +1,5 @@
 use crate::fsops::staging::{Cap, Staged};
+use crate::fsops::Origin;
 use super::util::{check_visible, check_writable, extract_uid};
 use crate::common::inode::{Acl, FileKind, Inode};
 use axum::{
@@ -1593,7 +1594,7 @@ async fn handle_put(
         Ok(staged) => staged,
         Err(error) => return refused(error),
     };
-    let written = state.files.commit_create(&ctx, &plan, &staged).await;
+    let written = state.files.commit_create(&ctx, &plan, Origin::Spent(staged.path())).await;
     staged.discard().await;
     match written {
         Ok(written) if written.replaced => empty_response(StatusCode::NO_CONTENT),

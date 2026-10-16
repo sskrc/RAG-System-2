@@ -11,27 +11,21 @@ pub(super) async fn apply_text_edit(
     if inode.kind == FileKind::Directory {
         return Err("target is a directory".to_string());
     }
-    if !check_writable(state, &inode, uid) {
-        return Err("write access denied".to_string());
-    }
+    let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::Chat);
+    state.files.plan_replace(&ctx, inode.id).map_err(|_| "write access denied".to_string())?;
     let Some(uuid) = inode.file_uuid.as_deref() else {
         return Err("file_uuid is missing".to_string());
     };
     let normalized_target = normalize_virtual_path(target);
     let backup_path = backup_inode_file(state, inode.as_ref(), &normalized_target, "edit")?;
+    let hash = sha256_text(&content);
     let updated = state
-        .metadata
-        .replace_file_contents(inode.id, content.as_bytes())
+        .files
+        .replace_contents(&ctx, inode.id, crate::fsops::Contents::Bytes(content.into_bytes()))
+        .await
         .map_err(|e| e.to_string())?;
-    crate::api::util::note_content_writer(state, updated.id, uid);
     // 直後の連続編集が read の再実行なしで通るように、新内容のハッシュを記録する
-    record_file_read(uid, &normalized_target, &sha256_text(&content));
-    let _ = state
-        .event_tx
-        .send(crate::common::event::FsEvent::FileModified {
-            ino: updated.id,
-            parent_ino: updated.parent_id,
-        });
+    record_file_read(uid, &normalized_target, &hash);
     Ok(json!({
         "status": "executed",
         "target": {"path": target},
@@ -679,7 +673,6 @@ pub(super) async fn execute_image_upscale_operation(
         target_path: std::path::PathBuf::new(),
         parent_ino,
         uid,
-        uid_is_admin: state.is_admin_uid(uid),
         user_default_gid,
         model_id: model_id.clone(),
         save_to_storage,
@@ -1035,23 +1028,24 @@ pub(super) async fn execute_yt_dlp_operation(
                 .to_string_lossy()
                 .to_string()
         };
-        if !overwrite && matches!(state.metadata.lookup(dest_dir.id, &filename), Ok(Some(_))) {
-            return Err(format!(
+        // With `overwrite`, a file of that name has its contents replaced
+        // (it keeps its shares and links). Taking it in used to refuse a
+        // taken name whatever `overwrite` said.
+        let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::Chat);
+        let plan = state.files.plan_create(&ctx, dest_dir.id, &filename, overwrite).map_err(|error| match error {
+            crate::common::fs_error::FsError::AlreadyExists { .. } => format!(
                 "保存先に同名ファイルが既に存在します: {}/{}",
                 save_path.trim_end_matches('/'),
                 filename
-            ));
-        }
-        let acl = inherited_acl(dest_dir.as_ref());
-        let owner_gid = if dest_dir.acl.inherit_owner {
-            dest_dir.owner_gid
-        } else {
-            get_user_default_gid(uid)
-        };
-        let imported = crate::api::upload::import_uploaded_file(
-            state, dest_dir.id, &filename, path, uid, owner_gid, 0o644, acl, None, uid,
-        )
-        .await?;
+            ),
+            other => other.to_string(),
+        })?;
+        let imported = state
+            .files
+            .commit_create(&ctx, &plan, crate::fsops::Origin::Spent(path))
+            .await
+            .map_err(|error| error.to_string())?
+            .inode;
         let path_str = crate::util::get_full_path(state.metadata.as_ref(), imported.id)
             .unwrap_or_else(|_| format!("{}/{}", save_path.trim_end_matches('/'), filename));
         uploaded.push(json!({
@@ -1062,13 +1056,6 @@ pub(super) async fn execute_yt_dlp_operation(
             "size": imported.size,
             "is_dir": false,
         }));
-        let _ = state
-            .event_tx
-            .send(crate::common::event::FsEvent::FileCreated {
-                ino: imported.id,
-                parent_ino: dest_dir.id,
-                name: imported.name.clone(),
-            });
     }
     let mut lines = vec![
         "yt-dlp ダウンロードを完了しました。".to_string(),
@@ -1207,38 +1194,24 @@ pub(super) async fn execute_edit_operation(
                 if parent.kind != FileKind::Directory {
                     return Err("parent is not a directory".to_string());
                 }
-                if !check_writable(state, &parent, uid) {
-                    return Err("write access denied".to_string());
-                }
-                if matches!(state.metadata.lookup(parent.id, &name), Ok(Some(_))) {
-                    return Err(name_taken_error(&normalized));
-                }
+                // Made as the Web makes a file: owner, group and ACL by the
+                // folder, and the requester recorded as the writer (AR-14).
+                let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::Chat);
+                let plan = state.files.plan_create(&ctx, parent.id, &name, false).map_err(|error| match error {
+                    crate::common::fs_error::FsError::AlreadyExists { .. } => name_taken_error(&normalized),
+                    crate::common::fs_error::FsError::Denied(_) => "write access denied".to_string(),
+                    other => other.to_string(),
+                })?;
                 let tmp = crate::common::scratch::ScratchPath::new(
                     crate::common::scratch::work_dir(crate::api::CHAT_WORK_KIND)
                         .join(format!("ai-chat-write-{}.txt", Uuid::new_v4())),
                 );
                 fs::write(tmp.path(), content).await.map_err(|e| e.to_string())?;
-                let acl = inherited_acl(parent.as_ref());
-                let owner_gid = if parent.acl.inherit_owner {
-                    parent.owner_gid
-                } else {
-                    get_user_default_gid(uid)
-                };
-                let imported = crate::api::upload::import_uploaded_file(
-                    state, parent.id, &name, tmp.path(), uid, owner_gid, 0o644, acl, None, uid,
-                )
-                .await;
+                let imported = state.files.commit_create(&ctx, &plan, crate::fsops::Origin::Spent(tmp.path())).await;
                 drop(tmp);
-                let inode = imported?;
+                let inode = imported.map_err(|e| e.to_string())?.inode;
                 let path = crate::util::get_full_path(state.metadata.as_ref(), inode.id)
                     .unwrap_or_else(|_| normalized.clone());
-                let _ = state
-                    .event_tx
-                    .send(crate::common::event::FsEvent::FileCreated {
-                        ino: inode.id,
-                        parent_ino: parent.id,
-                        name: inode.name.clone(),
-                    });
                 // 作成した内容は AI が既知なので、続けて編集できるように read 記録を残す
                 record_file_read(uid, &normalized, &sha256_text(content));
                 return Ok(json!({

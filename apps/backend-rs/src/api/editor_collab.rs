@@ -1948,30 +1948,22 @@ pub async fn save_document(
     };
     let content = document.text.clone();
 
-    let updated_inode = match state
-        .metadata
-        .replace_file_contents(inode.id, &document.file_bytes())
+    let ctx = crate::fsops::OpCtx::new(
+        crate::fsops::Actor::Collaboration { saver: uid, author },
+        crate::fsops::Source::Editor,
+    );
+    if let Err(error) = state
+        .files
+        .replace_contents(&ctx, inode.id, crate::fsops::Contents::Bytes(document.file_bytes()))
+        .await
     {
-        Ok(updated) => updated,
-        Err(err) => {
-            return AppError::internal(format!("Failed to replace file contents: {}", err))
-                .into_response();
-        }
-    };
-
-    super::util::note_content_writer(&state, updated_inode.id, author);
+        return AppError::from(error).into_response();
+    }
 
     state
         .editor_collab
         .mark_saved(&file_uuid, content.clone())
         .await;
-
-    let _ = state
-        .event_tx
-        .send(crate::common::event::FsEvent::FileModified {
-            ino: updated_inode.id,
-            parent_ino: updated_inode.parent_id,
-        });
 
     Json(serde_json::json!({ "content": content })).into_response()
 }

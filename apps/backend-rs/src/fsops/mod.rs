@@ -18,7 +18,7 @@ pub mod policy;
 pub mod staging;
 
 pub use actor::{Actor, OpCtx, Source};
-pub use create::{Contents, CreatePlan, Written};
+pub use create::{Contents, CreatePlan, Origin, Written};
 pub use effects::Op;
 pub use mkdir::FolderChain;
 pub use new_child::NewChild;
@@ -72,20 +72,15 @@ mod tests {
     /// here. A file leaves the list when it moves; the test fails while a
     /// listed file no longer needs to be listed.
     const NOT_YET: &[(&str, &str)] = &[
-        ("src/ai_chat/operations.rs", "S5 write_file, S6 move"),
-        ("src/ai_chat/run_code.rs", "S5"),
-        ("src/api/editor_collab.rs", "S5"),
-        ("src/api/files.rs", "S5 rotate, S6 copy, rename and delete"),
-        ("src/api/upload.rs", "S5 the AI chat's imports"),
-        ("src/api/util.rs", "S5"),
+        ("src/ai_chat/operations.rs", "S6 move"),
+        ("src/api/files.rs", "S6 copy, rename and delete; S9 the rotation"),
+        ("src/api/util.rs", "S6 (the copy records the source's writer)"),
         ("src/api/webdav.rs", "S6 COPY and MOVE"),
         ("src/vfs/attr.rs", "S12"),
         ("src/vfs/def.rs", "S12"),
         ("src/vfs/dir.rs", "S12"),
         ("src/vfs/file.rs", "S12"),
         ("src/vfs/link.rs", "S12"),
-        ("src/workers/ffmpeg_worker.rs", "S5"),
-        ("src/workers/image_upscale_worker.rs", "S5"),
     ];
 
     /// Files that build a file event for something other than the bus.

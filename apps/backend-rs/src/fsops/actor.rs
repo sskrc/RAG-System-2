@@ -16,6 +16,11 @@ pub enum Actor {
     /// A local account over the mount (FUSE, SMB), with the group the
     /// kernel gives it.
     Local { uid: u32, gid: u32 },
+    /// A collaborative document saved by `saver`, with the rights of the
+    /// saver, and written by everyone in the session: `author` is the one
+    /// its writer records (the one participant other than the owner, the
+    /// owner, or nobody once two others wrote; editor_collab.rs).
+    Collaboration { saver: u32, author: u32 },
 }
 
 impl Actor {
@@ -25,6 +30,7 @@ impl Actor {
         match self {
             Actor::User { uid } | Actor::Local { uid, .. } => *uid,
             Actor::ShareVisitor { creator, .. } => *creator,
+            Actor::Collaboration { saver, .. } => *saver,
         }
     }
 
@@ -47,6 +53,7 @@ impl Actor {
         match self {
             Actor::User { uid } | Actor::Local { uid, .. } => *uid,
             Actor::ShareVisitor { .. } => NOBODY_UID,
+            Actor::Collaboration { author, .. } => *author,
         }
     }
 }

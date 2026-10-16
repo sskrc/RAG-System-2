@@ -263,7 +263,6 @@ pub async fn proxy_image_upscale_start(
         target_path: PathBuf::new(),
         parent_ino,
         uid,
-        uid_is_admin: state.is_admin_uid(uid),
         user_default_gid,
         model_id: model_id.clone(),
         save_to_storage,

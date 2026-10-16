@@ -9,7 +9,7 @@ use axum::{
 };
 use crate::common::disk_floor::{upload_temp_root, DiskFloor};
 use crate::fsops::staging::{Cap, Staged};
-use crate::fsops::{OpCtx, Source, Written};
+use crate::fsops::{OpCtx, Origin, Source, Written};
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 
@@ -59,7 +59,7 @@ pub async fn upload_file(
             if let Err(error) = reject_trailing_control_field(&mut multipart).await {
                 return error.into_response();
             }
-            let written = state.files.commit_create(&ctx, &plan, &staged).await.map_err(AppError::from);
+            let written = state.files.commit_create(&ctx, &plan, Origin::Spent(staged.path())).await.map_err(AppError::from);
             staged.discard().await;
             return written_response(written);
         }
@@ -416,7 +416,7 @@ pub async fn upload_finish(
         let plan = state.files.plan_create(&ctx, folder, &payload.filename, payload.overwrite.unwrap_or(false))?;
         // The session's directory goes with the joined body.
         let staged = Staged::join_chunks(temp_dir.clone(), payload.total_chunks).await?;
-        let written = state.files.commit_create(&ctx, &plan, &staged).await?;
+        let written = state.files.commit_create(&ctx, &plan, Origin::Spent(staged.path())).await?;
         staged.discard().await;
         Ok(written)
     }
@@ -493,45 +493,6 @@ pub(crate) async fn reject_trailing_control_field(
         }
     }
     Ok(())
-}
-
-/// Bring a finished upload's temp file into the store, off the async
-/// threads: the store copies the whole body — or moves it, when the temp
-/// directory is on the pool's filesystem (PA-201). Single, chunked and
-/// share uploads of a new file come here through [`store_upload`]; WebDAV
-/// PUT and the AI chat's uploads call it directly. The caller still removes
-/// the temp directory afterwards.
-///
-/// `writer` is who wrote the bytes, recorded as the file's author: it is not
-/// always `owner_uid` (an `inherit_owner` folder gives the file to the
-/// folder's owner, a share upload to the share's creator), and a reference
-/// in the file has to be readable by its author (SR-12).
-pub(crate) async fn import_uploaded_file(
-    state: &Arc<super::ApiState>,
-    parent: u64,
-    name: &str,
-    source: &FsPath,
-    owner_uid: u32,
-    owner_gid: u32,
-    mode: u32,
-    acl: Acl,
-    rich_metadata: Option<String>,
-    writer: u32,
-) -> Result<Arc<Inode>, String> {
-    let metadata = state.metadata.clone();
-    let (name, source) = (name.to_string(), source.to_path_buf());
-    tokio::task::spawn_blocking(move || {
-        let inode = metadata
-            .import_temp_file(parent, &name, &source, owner_uid, owner_gid, mode, acl, rich_metadata)
-            .map_err(|e| e.to_string())?;
-        // The file is in either way; see `util::note_content_writer`.
-        if let Err(error) = metadata.note_content_writer(inode.id, writer) {
-            tracing::warn!(source = "API", ino = inode.id, writer, %error, "could not record who wrote the content");
-        }
-        Ok(inode)
-    })
-    .await
-    .map_err(|e| e.to_string())?
 }
 
 pub(crate) fn inherited_acl(parent: &Inode) -> Acl {
@@ -611,27 +572,25 @@ mod overwrite_tests {
     }
 
     /// PA-201: an upload's temp file is moved into the pool when it can be
-    /// (same filesystem), and a plain import still copies.
+    /// (same filesystem), and a kept source is copied.
     #[tokio::test]
     async fn an_upload_is_moved_in_and_a_copy_keeps_its_source() {
         use crate::common::metadata::ROOT_INODE;
         let (state, pool) = test_state_with_pool();
+        let ctx = OpCtx::user(0, Source::Web);
         let temp = pool.join("upload-temp");
         std::fs::write(&temp, b"uploaded").unwrap();
-        let moved = import_uploaded_file(&state, ROOT_INODE, "moved.txt", &temp, 0, 0, 0o644, Acl::default(), None, 0)
-            .await
-            .unwrap();
+        let plan = state.files.plan_create(&ctx, ROOT_INODE, "moved.txt", false).unwrap();
+        let moved = state.files.commit_create(&ctx, &plan, Origin::Spent(&temp)).await.unwrap().inode;
         assert!(!temp.exists(), "the temp file was moved, not copied");
         assert_eq!(moved.size, 8);
         let blob = state.storage.get_read_path(moved.file_uuid.as_deref().unwrap()).unwrap();
         assert_eq!(std::fs::read(&blob).unwrap(), b"uploaded");
 
         std::fs::write(&temp, b"kept").unwrap();
-        state
-            .metadata
-            .import_file(ROOT_INODE, "copied.txt", &temp, 0, 0, 0o644, Acl::default(), None)
-            .unwrap();
-        assert!(temp.exists(), "import_file copies");
+        let plan = state.files.plan_create(&ctx, ROOT_INODE, "copied.txt", false).unwrap();
+        state.files.commit_create(&ctx, &plan, Origin::Kept(&temp)).await.unwrap();
+        assert!(temp.exists(), "a kept source is copied");
         let _ = std::fs::remove_dir_all(&pool);
     }
     use crate::common::metadata::ROOT_INODE;
@@ -684,7 +643,7 @@ mod overwrite_tests {
         assert!(failed.is_err());
         assert_eq!(std::fs::read(&blob).unwrap(), b"old contents");
 
-        let written = state.files.commit_create(&ctx, &plan, &staged(b"new").await).await.unwrap();
+        let written = state.files.commit_create(&ctx, &plan, Origin::Spent(staged(b"new").await.path())).await.unwrap();
         assert!(written.replaced);
         assert_eq!((written.inode.id, &written.inode.file_uuid), (old.id, &old.file_uuid));
         assert_eq!(state.metadata.lookup(ROOT_INODE, "doc.txt").unwrap(), Some(old.id));
@@ -734,7 +693,7 @@ mod overwrite_tests {
             .metadata
             .update_inode(mine.id, &crate::common::metadata::InodeUpdate { owner_uid: Some(1002), ..Default::default() })
             .unwrap();
-        let refused = state.files.commit_create(&ctx, &plan, &staged(b"new").await).await.unwrap_err();
+        let refused = state.files.commit_create(&ctx, &plan, Origin::Spent(staged(b"new").await.path())).await.unwrap_err();
         assert!(
             matches!(AppError::from(refused.clone()).status(), StatusCode::FORBIDDEN | StatusCode::NOT_FOUND),
             "{refused:?}"

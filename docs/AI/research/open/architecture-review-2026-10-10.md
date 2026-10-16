@@ -312,15 +312,14 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 ### AR-10 書き込みの副作用 (FsEvent・書いた人の記録・監査) を、まだ入口ごとに組み立てている所がある
 
 - 分類: 破綻・複数経路 / 重さ: 高 / 確度: 確認済み
-- 根拠 (2026-10-17 の時点。フォルダの作成・アップロード・共有のアップロード・WebDAV の PUT と MKCOL・WOPI・Web の PUT は `fsops::FileOps` を通るようになった):
+- 根拠 (2026-10-17 の時点。フォルダとファイルの作成と中身の置き換えは、Web・共有・WebDAV の PUT と MKCOL・WOPI・共同編集・AI チャット・run_code・変換・高解像度化のどれも `fsops::FileOps` を通る):
   - FileOps を通らずにストアへ書き、イベント・書いた人・監査を自分で揃えている入口:
-    - AI チャットの編集・write_file・yt-dlp の取り込み (`ai_chat/operations.rs`)、run_code の保存 (`ai_chat/run_code.rs`)
-    - 共同編集の保存 (`api/editor_collab.rs`)
-    - 画像の回転・コピー・移動・削除 (`api/files.rs`)、WebDAV の COPY と MOVE (`api/webdav.rs`)
-    - 変換と高解像度化の出力 (`workers/ffmpeg_worker.rs`・`workers/image_upscale_worker.rs`)
+    - コピー・移動・名前の変更・削除 (`api/files.rs`・`api/webdav.rs` の COPY と MOVE・`ai_chat/operations.rs` の move)
+    - 画像の回転 (`api/files.rs`)
     - FUSE の名前の操作と書き込み (`vfs/`)
-  - `note_content_writer` は、各入口が自分で呼ぶ前提をトレイトのコメントで列挙している (`common/metadata.rs`)。run_code の保存は `state.metadata.import_file` を直接呼び、書いた人を記録しない。
-  - 監査が無い入口: 共同編集の保存・AI チャットの操作・画像の回転・WebDAV の COPY と PROPPATCH・ACL の変更。ffmpeg と高解像度化は gid 1000 を直書きした行を残す。
+  - `note_content_writer` は、各入口が自分で呼ぶ前提をトレイトのコメントで列挙している (`common/metadata.rs`)。
+  - 監査が無い入口: 画像の回転・WebDAV の COPY と PROPPATCH・ACL の変更。
+  - 監査の行の形が入口で違う。FileOps の行は「create (web)」のように操作と入口を並べ、全体のパスを書く。Web の削除と名前の変更は「Delete」「Rename (Share)」と名前だけ、ジョブと RAG のワーカーは detail の `service=` で出どころを書く。gid は行ごとに引き直し、変換の START は 1000 を直書きする。
 - 何が起きているか: 上の入口では、ストアは行を書くだけで、イベント・書いた人・監査の手順は呼ぶ側が揃える。
 - 影響: 1 つ漏れると、インデックスやサムネイルが古いまま残る、監査が欠ける、`/relative` の作者が違う、のどれかになる。
 - 過去の決定: 「ファイルの副作用は原則 FsEvent 駆動のワーカーで」は受け手の側の方針で、送る側を 1 か所に置く決まりは無い。削除だけは PA-112 で `delete_and_announce` に寄せた。
@@ -348,18 +347,14 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 - 影響: コピーの規則 (書いた人の引き継ぎ SR-12 など) を変えるときは、2 か所を揃える必要がある。
 - 過去の決定: 削除は PA-112 で一本化したが、コピー・移動には及んでいない。
 
-### AR-14 新しい子の所有者と ACL の継承が約 12 か所にあり、規則がずれている
+### AR-14 新しい子の所有者と ACL の継承が、`NewChild::derive` の外にまだ 3 系統ある
 
 - 分類: 複数経路・一時しのぎ / 重さ: 中 / 確度: 確認済み
-- 根拠:
-  - VFS: `vfs/def.rs:611-647` の new_inode と、所有者を決める 4 か所 (`file.rs:105,249`、`dir.rs:169`、`link.rs:78`)。
-  - API: `api/files.rs:3770` と `api/webdav.rs:2285` (inherited_child_metadata の 2 つの写し)、`api/upload.rs:1010-1031` (ファイルの作成が使う共通の関数)。
-  - AI: `ai_chat/fs_helpers.rs:890` (`upload.rs` の inherited_acl の写し)、`ai_chat/operations.rs:994-1001,1164-1172`、`ai_chat/run_code.rs:328-337`。
-  - ワーカー: `ffmpeg_worker.rs:505-519` (gid の既定に 1000 を直書き、`:517`・`:586`)。
-- 何が起きているか: 規則が入口でずれている。
-  - inherit_owner の下で、AI チャットの書き込みは所有者を要求した本人にする。`upload.rs` の resolve_owner はフォルダの所有者にする。
-  - FUSE の mkdir は常に inherit=true にする (`vfs/def.rs:644-647`)。Web・WebDAV・AI の mkdir は、親が inherit のときだけ inherit にする。
-- 影響: 同じフォルダに作ったものの所有者や ACL が、入口によって変わる。規則を変えるときは 12 か所を見る必要がある。
+- 根拠 (2026-10-17 の時点。フォルダとファイルを作る API・WebDAV の PUT と MKCOL・AI チャット・run_code・変換・高解像度化は `fsops::NewChild::derive` を使う):
+  - VFS: `vfs/def.rs` の new_inode と、所有者を決める 4 か所 (`file.rs` の mknod と create、`dir.rs` の mkdir、`link.rs` の symlink)。
+  - コピー: `api/files.rs` と `api/webdav.rs` の inherited_child_metadata (2 つの写し)。WebDAV の COPY は `api/upload.rs` の inherited_acl と resolve_owner も使う。
+- 何が起きているか: FUSE の mkdir は常に inherit=true にする (`vfs/def.rs` の new_inode)。ほかの入口は、親が inherit のときだけ inherit にする。
+- 影響: 同じフォルダに作ったものの ACL が、FUSE とほかの入口で変わる。
 - 過去の決定: なし。
 
 ### AR-15 権限と可視性の評価が 4〜5 通りあり、新旧のヘルパも並存している
@@ -1486,7 +1481,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 - 分類: 一時しのぎ・未使用・複数経路 / 重さ: 低 / 確度: 確認済み (同一かどうかはスクリプトで判定。手で見たのは Ollama と queue_photo_index)
 - 根拠:
   - 「for now」のまま残る実装: `local_fs_backend.rs` の inode と path の対応 (メモリだけ) と statfs の固定値、`vfs/file.rs` の inline の書き込み。どちらも段 S で、実装ごと置き換わる (AR-1・AR-23)。
-  - 本体が同一の写し (空白とコメントを除いて一致): `ensure_ollama_model_available`・`ollama_show_response_supports_images`・`ollama_values_include_vision` (AR-54)、`inherited_acl` (AR-14)、`sanitize_filename_piece` (AR-50)、`source_file` (AR-13)、`photo_asset_changed_event` (AR-72)。
+  - 本体が同一の写し (空白とコメントを除いて一致): `ensure_ollama_model_available`・`ollama_show_response_supports_images`・`ollama_values_include_vision` (AR-54)、`sanitize_filename_piece` (AR-50)、`source_file` (AR-13)、`photo_asset_changed_event` (AR-72)。
   - 同じ名前で中身を写したもの: Ollama のクライアントの一式 6 組、`emit_photo_*` 3 組、`video_duration_seconds`・`video_frame_timestamps` (AR-75)、`unload_ollama_model` (`startup_benchmarks.rs:1048`・`gpu_group.rs:46`)。
 - 影響: 小さいものが多いが、写しの片方だけを直すと、チャットとインデックスで同じモデルの扱いが割れる (Ollama の vision の判定など)。
 - 過去の決定: `vfs/def.rs:597` の「VFS Cheeky Hack」(0777 を報告する) は、意図的で理由がコメントにあるので除いた。

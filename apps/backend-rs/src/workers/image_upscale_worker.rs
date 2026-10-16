@@ -1,11 +1,9 @@
-use crate::api::upload::{inherited_acl, resolve_owner};
 use crate::common::converter::{Converter, Workspace};
 use crate::common::env::env_optional_string;
 use crate::common::image_upscale::{
     default_image_upscale_model_id, image_upscale_model_spec, image_upscale_native_model_name,
     IMAGE_UPSCALE_INPUT_EXTENSIONS, IMAGE_UPSCALE_MODELS, IMAGE_UPSCALE_OUTPUT_FORMAT,
 };
-use crate::common::inode::FileKind;
 use crate::common::metadata::MetadataStore;
 use image::imageops::FilterType;
 use image::{DynamicImage, GrayImage, ImageFormat};
@@ -137,7 +135,6 @@ pub struct ImageUpscaleStartJobParams {
     pub target_path: PathBuf,
     pub parent_ino: u64,
     pub uid: u32,
-    pub uid_is_admin: bool,
     pub user_default_gid: u32,
     pub model_id: String,
     pub save_to_storage: bool,
@@ -173,7 +170,9 @@ pub struct ImageUpscaleManager {
     active_tasks: Arc<Mutex<HashMap<String, tokio::task::JoinHandle<()>>>>,
     semaphore: Arc<Semaphore>,
     metadata: Arc<dyn MetadataStore>,
-    event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
+    /// Where an output goes in, with the owner's Write on the folder asked
+    /// again then: the ACL may have changed since the job started.
+    files: Arc<crate::fsops::FileOps>,
     config: ImageUpscaleRuntimeConfig,
 }
 
@@ -511,17 +510,14 @@ impl ImageUpscaleManager {
         self.jobs.lock().len()
     }
 
-    pub fn new(
-        metadata: Arc<dyn MetadataStore>,
-        event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
-    ) -> Self {
+    pub fn new(metadata: Arc<dyn MetadataStore>, files: Arc<crate::fsops::FileOps>) -> Self {
         let config = build_runtime_config();
         Self {
             jobs: Arc::new(Mutex::new(HashMap::new())),
             active_tasks: Arc::new(Mutex::new(HashMap::new())),
             semaphore: Arc::new(Semaphore::new(config.max_concurrent_jobs)),
             metadata,
-            event_tx,
+            files,
             config,
         }
     }
@@ -674,7 +670,7 @@ impl ImageUpscaleManager {
         let active_tasks = self.active_tasks.clone();
         let semaphore = self.semaphore.clone();
         let metadata = self.metadata.clone();
-        let event_tx = self.event_tx.clone();
+        let files = self.files.clone();
         let config = self.config.clone();
         let job_id_for_task = job_id.clone();
         let mut task_params = params.clone();
@@ -691,7 +687,7 @@ impl ImageUpscaleManager {
                 job_id_for_task.clone(),
                 task_params,
                 metadata,
-                event_tx,
+                files,
                 config,
             )
             .await;
@@ -723,7 +719,7 @@ impl ImageUpscaleManager {
         job_id: String,
         params: ImageUpscaleStartJobParams,
         metadata: Arc<dyn MetadataStore>,
-        event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
+        files: Arc<crate::fsops::FileOps>,
         config: ImageUpscaleRuntimeConfig,
     ) {
         if job_is_cancelled(&jobs, &job_id) {
@@ -1056,76 +1052,27 @@ impl ImageUpscaleManager {
         });
 
         let mut output_uuid = None;
+        let mut output_filename = params.output_filename.clone();
         if params.save_to_storage {
-            let parent = match metadata.get_inode(params.parent_ino) {
-                Ok(Some(parent)) => parent,
-                Ok(None) => {
-                    let message = "Output directory not found".to_string();
-                    let _ = update_job_snapshot(&jobs, &job_id, |job| {
-                        job.status = ImageUpscaleJobStatus::Failed(message.clone());
-                        job.progress = 100.0;
-                        job.stage = Some("failed".to_string());
-                        job.stage_detail = Some(message.clone());
-                    });
-                    return;
-                }
+            let ctx = crate::fsops::OpCtx::user(params.uid, crate::fsops::Source::Upscale);
+            let written = files
+                .create_unique(
+                    &ctx,
+                    params.parent_ino,
+                    &params.output_filename,
+                    crate::fsops::Origin::Kept(params.target_path.as_path()),
+                )
+                .await;
+            let new_inode = match written {
+                Ok(written) => written.inode,
                 Err(error) => {
-                    let message = error.to_string();
-                    let _ = update_job_snapshot(&jobs, &job_id, |job| {
-                        job.status = ImageUpscaleJobStatus::Failed(message.clone());
-                        job.progress = 100.0;
-                        job.stage = Some("failed".to_string());
-                        job.stage_detail = Some(message.clone());
-                    });
-                    return;
-                }
-            };
-            if parent.kind != FileKind::Directory {
-                let message = "Output destination is not a directory".to_string();
-                let _ = update_job_snapshot(&jobs, &job_id, |job| {
-                    job.status = ImageUpscaleJobStatus::Failed(message.clone());
-                    job.progress = 100.0;
-                    job.stage = Some("failed".to_string());
-                    job.stage_detail = Some(message.clone());
-                });
-                return;
-            }
-            // Re-check write permission at import time: the ACL may have been
-            // revoked between job start and completion.
-            if !params.uid_is_admin && !parent.can_write(params.uid, params.user_default_gid)
-            {
-                let message = "Write access denied".to_string();
-                let _ = update_job_snapshot(&jobs, &job_id, |job| {
-                    job.status = ImageUpscaleJobStatus::Failed(message.clone());
-                    job.progress = 100.0;
-                    job.stage = Some("failed".to_string());
-                    job.stage_detail = Some(message.clone());
-                });
-                return;
-            }
-
-            let acl = inherited_acl(&parent);
-            let (owner_uid, owner_gid) =
-                resolve_owner(&parent, params.uid, params.user_default_gid);
-            let rich_metadata = crate::common::metadata_extractor::extract_inode_rich_metadata(
-                params.target_path.as_path(),
-                &params.output_filename,
-            )
-            .await;
-
-            let new_inode = match metadata.import_file(
-                params.parent_ino,
-                &params.output_filename,
-                params.target_path.as_path(),
-                owner_uid,
-                owner_gid,
-                0o644,
-                acl,
-                rich_metadata,
-            ) {
-                Ok(inode) => inode,
-                Err(error) => {
-                    let message = format!("Failed to import upscaled output: {}", error);
+                    use crate::common::fs_error::FsError;
+                    let message = match error {
+                        FsError::NotFound => "Output directory not found".to_string(),
+                        FsError::NotADirectory => "Output destination is not a directory".to_string(),
+                        FsError::Denied(_) => "Write access denied".to_string(),
+                        other => format!("Failed to import upscaled output: {other}"),
+                    };
                     let _ = update_job_snapshot(&jobs, &job_id, |job| {
                         job.status = ImageUpscaleJobStatus::Failed(message.clone());
                         job.progress = 100.0;
@@ -1136,28 +1083,7 @@ impl ImageUpscaleManager {
                 }
             };
             output_uuid = new_inode.file_uuid.clone();
-
-            let _ = event_tx.send(crate::common::event::FsEvent::FileCreated {
-                ino: new_inode.id,
-                parent_ino: params.parent_ino,
-                name: params.output_filename.clone(),
-            });
-
-            let _ = metadata.log_audit(crate::common::audit::AuditEntry {
-                id: None,
-                timestamp: std::time::SystemTime::now(),
-                uid: params.uid,
-                gid: owner_gid,
-                action: "STOP".to_string(),
-                path: params.output_filename.clone(),
-                status: 0,
-                detail: Some(format!(
-                    "service=IMAGE_UPSCALE; Job {}; Duration ms: {}; Registered as backend id {:?}",
-                    job_id,
-                    elapsed_ms(&job_started_at),
-                    output_uuid
-                )),
-            });
+            output_filename = new_inode.name.clone();
 
             crate::util::log_event(
                 metadata.as_ref(),
@@ -1166,14 +1092,13 @@ impl ImageUpscaleManager {
                 "INFO",
                 new_inode.id,
                 new_inode.file_uuid.as_deref(),
-                Some(&params.output_filename),
+                Some(&new_inode.name),
                 &format!(
                     "Image upscale job {} completed and registered to VFS in {} ms",
                     job_id,
                     elapsed_ms(&job_started_at)
                 ),
             );
-
         } else {
             crate::util::log_event(
                 metadata.as_ref(),
@@ -1209,9 +1134,9 @@ impl ImageUpscaleManager {
             job.status = ImageUpscaleJobStatus::Completed;
             job.progress = 100.0;
             job.output_uuid = output_uuid.clone();
-            job.output_filename = Some(params.output_filename.clone());
+            job.output_filename = Some(output_filename.clone());
             job.stage = Some("completed".to_string());
-            job.stage_detail = Some(params.output_filename.clone());
+            job.stage_detail = Some(output_filename.clone());
             job.tile_index = None;
             job.tile_total = None;
             job.tile_size = None;
@@ -1592,7 +1517,7 @@ mod tests {
     #[tokio::test]
     async fn an_upscale_is_not_started_on_a_disk_at_its_floor() {
         let state = crate::api::test_support::test_state();
-        let manager = ImageUpscaleManager::new(state.metadata.clone(), state.event_tx.clone());
+        let manager = ImageUpscaleManager::new(state.metadata.clone(), state.files.clone());
         let params = || ImageUpscaleStartJobParams {
             source: "uuid:x".to_string(),
             source_uuid: "x".to_string(),
@@ -1603,7 +1528,6 @@ mod tests {
             target_path: PathBuf::new(),
             parent_ino: 1,
             uid: 7,
-            uid_is_admin: false,
             user_default_gid: 7,
             model_id: crate::common::image_upscale::default_image_upscale_model_id().to_string(),
             save_to_storage: false,

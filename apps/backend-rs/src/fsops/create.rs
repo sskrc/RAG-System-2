@@ -12,7 +12,6 @@ use crate::common::fs_error::FsError;
 use crate::common::inode::{FileKind, Inode};
 use crate::fsops::effects::Op;
 use crate::fsops::mkdir::join;
-use crate::fsops::staging::Staged;
 use crate::fsops::{FileOps, NewChild, OpCtx};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -54,6 +53,25 @@ pub struct Written {
     pub inode: Arc<Inode>,
     /// Whether they replaced the contents of a file that was there.
     pub replaced: bool,
+}
+
+/// Where a new file's bytes come from.
+#[derive(Debug, Clone, Copy)]
+pub enum Origin<'a> {
+    /// A file made for it that nothing else needs: a received body
+    /// ([`crate::fsops::staging::Staged::path`]), a job's output, a download. Moved in when the
+    /// store can (PA-201).
+    Spent(&'a Path),
+    /// A file that stays where it is (a chat's attachment): copied.
+    Kept(&'a Path),
+}
+
+impl Origin<'_> {
+    fn path(&self) -> &Path {
+        match self {
+            Origin::Spent(path) | Origin::Kept(path) => path,
+        }
+    }
 }
 
 /// New contents for a file.
@@ -101,29 +119,60 @@ impl FileOps {
         Ok(CreatePlan { parent, name: name.to_string(), target })
     }
 
-    /// Put `staged` where `plan` said, asking again first: the folder's Write
-    /// for a new file (a name taken meanwhile is [`FsError::AlreadyExists`]),
-    /// and for a replacement that the name still holds the planned file
-    /// ([`FsError::Changed`] otherwise) and that the actor may still write it.
-    pub async fn commit_create(self: &Arc<Self>, ctx: &OpCtx, plan: &CreatePlan, staged: &Staged) -> Result<Written, FsError> {
-        let rich_metadata = crate::common::metadata_extractor::extract_inode_rich_metadata_metered(staged.path(), &plan.name).await;
-        let (this, ctx, plan, source) = (self.clone(), ctx.clone(), plan.clone(), staged.path().to_path_buf());
-        tokio::task::spawn_blocking(move || this.commit_blocking(&ctx, &plan, &source, rich_metadata))
+    /// Put the bytes from `origin` where `plan` said, asking again first: the
+    /// folder's Write for a new file (a name taken meanwhile is
+    /// [`FsError::AlreadyExists`]), and for a replacement that the name still
+    /// holds the planned file ([`FsError::Changed`] otherwise) and that the
+    /// actor may still write it.
+    pub async fn commit_create(self: &Arc<Self>, ctx: &OpCtx, plan: &CreatePlan, origin: Origin<'_>) -> Result<Written, FsError> {
+        let rich_metadata = crate::common::metadata_extractor::extract_inode_rich_metadata_metered(origin.path(), &plan.name).await;
+        let moved = matches!(origin, Origin::Spent(_));
+        let (this, ctx, plan, source) = (self.clone(), ctx.clone(), plan.clone(), origin.path().to_path_buf());
+        tokio::task::spawn_blocking(move || this.commit_blocking(&ctx, &plan, &source, moved, rich_metadata))
             .await
             .map_err(FsError::io)?
     }
 
-    fn commit_blocking(&self, ctx: &OpCtx, plan: &CreatePlan, source: &Path, rich_metadata: Option<String>) -> Result<Written, FsError> {
+    /// A new file in `parent` under `name`, or under the first of
+    /// `stem_1.ext`, `stem_2.ext`, ... that is free: a job's output never
+    /// takes the place of what is there. A name taken between the look and
+    /// the write moves on to the next.
+    pub async fn create_unique(self: &Arc<Self>, ctx: &OpCtx, parent: u64, name: &str, origin: Origin<'_>) -> Result<Written, FsError> {
+        for candidate in numbered_names(name).take(1000) {
+            let plan = match self.plan_create(ctx, parent, &candidate, false) {
+                Err(FsError::AlreadyExists { .. }) => continue,
+                plan => plan?,
+            };
+            match self.commit_create(ctx, &plan, origin).await {
+                Err(FsError::AlreadyExists { .. }) => continue,
+                written => return written,
+            }
+        }
+        Err(FsError::already_exists(name))
+    }
+
+    fn commit_blocking(
+        &self,
+        ctx: &OpCtx,
+        plan: &CreatePlan,
+        source: &Path,
+        moved: bool,
+        rich_metadata: Option<String>,
+    ) -> Result<Written, FsError> {
         let authority = ctx.actor.authority();
         match plan.target {
             Target::Free => {
                 let parent = self.inode(plan.parent)?;
                 self.policy().require_write(&parent, authority)?;
                 let child = NewChild::derive(&parent, &ctx.actor, &FileKind::File, None);
-                let inode = self
-                    .metadata()
-                    .import_temp_file(parent.id, &plan.name, source, child.owner_uid, child.owner_gid, child.mode, child.acl, rich_metadata)
-                    .map_err(FsError::from_store)?;
+                let (owner, gid, mode) = (child.owner_uid, child.owner_gid, child.mode);
+                let store = self.metadata();
+                let inode = if moved {
+                    store.import_temp_file(parent.id, &plan.name, source, owner, gid, mode, child.acl, rich_metadata)
+                } else {
+                    store.import_file(parent.id, &plan.name, source, owner, gid, mode, child.acl, rich_metadata)
+                }
+                .map_err(FsError::from_store)?;
                 let path = join(self.path_of(parent.id)?.as_deref(), &plan.name);
                 self.announce_created(ctx, Op::Create, &inode, parent.id, &path);
                 Ok(Written { inode, replaced: false })
@@ -195,9 +244,21 @@ impl FileOps {
     }
 }
 
+/// `name`, then `stem_1.ext`, `stem_2.ext`, ...
+fn numbered_names(name: &str) -> impl Iterator<Item = String> + '_ {
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() => (stem, Some(ext)),
+        _ => (name, None),
+    };
+    std::iter::once(name.to_string()).chain((1..).map(move |n| match ext {
+        Some(ext) => format!("{stem}_{n}.{ext}"),
+        None => format!("{stem}_{n}"),
+    }))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::Contents;
+    use super::{numbered_names, Contents, Origin};
     use crate::api::test_support::test_state_with_pool;
     use crate::common::event::FsEvent;
     use crate::common::fs_error::FsError;
@@ -225,7 +286,7 @@ mod tests {
         let root = OpCtx::user(0, Source::Web);
         let folder = state.files.mkdir(&root, ROOT_INODE, "work", None).unwrap();
         let plan = state.files.plan_create(&root, folder.id, "doc.txt", false).unwrap();
-        let first = state.files.commit_create(&root, &plan, &staged("one").await).await.unwrap();
+        let first = state.files.commit_create(&root, &plan, Origin::Spent(staged("one").await.path())).await.unwrap();
         assert!(!first.replaced);
 
         // Alice may read the folder and write the file.
@@ -240,7 +301,7 @@ mod tests {
         let plan = state.files.plan_create(&alice, folder.id, "doc.txt", true).unwrap();
         assert!(plan.replaces());
         let mut events = state.event_tx.subscribe();
-        let second = state.files.commit_create(&alice, &plan, &staged("two").await).await.unwrap();
+        let second = state.files.commit_create(&alice, &plan, Origin::Spent(staged("two").await.path())).await.unwrap();
         assert!(second.replaced);
         assert_eq!((second.inode.id, &second.inode.file_uuid), (first.inode.id, &first.inode.file_uuid));
         assert!(matches!(events.try_recv().unwrap(), FsEvent::FileModified { ino, .. } if ino == first.inode.id));
@@ -253,10 +314,10 @@ mod tests {
         let (state, pool) = test_state_with_pool();
         let root = OpCtx::user(0, Source::Web);
         let plan = state.files.plan_create(&root, ROOT_INODE, "doc.txt", true).unwrap();
-        let first = state.files.commit_create(&root, &plan, &staged("one").await).await.unwrap();
+        let first = state.files.commit_create(&root, &plan, Origin::Spent(staged("one").await.path())).await.unwrap();
         // Taken meanwhile: a free plan does not write over it.
         assert_eq!(
-            state.files.commit_create(&root, &plan, &staged("two").await).await.unwrap_err(),
+            state.files.commit_create(&root, &plan, Origin::Spent(staged("two").await.path())).await.unwrap_err(),
             FsError::already_exists("doc.txt")
         );
         // Planned over one file; the name holds another by the time the
@@ -264,9 +325,32 @@ mod tests {
         let over = state.files.plan_create(&root, ROOT_INODE, "doc.txt", true).unwrap();
         state.metadata.rename_entry(ROOT_INODE, "doc.txt", ROOT_INODE, "aside.txt").unwrap();
         let other = state.files.plan_create(&root, ROOT_INODE, "doc.txt", false).unwrap();
-        state.files.commit_create(&root, &other, &staged("other").await).await.unwrap();
-        assert_eq!(state.files.commit_create(&root, &over, &staged("two").await).await.unwrap_err(), FsError::Changed);
+        state.files.commit_create(&root, &other, Origin::Spent(staged("other").await.path())).await.unwrap();
+        assert_eq!(state.files.commit_create(&root, &over, Origin::Spent(staged("two").await.path())).await.unwrap_err(), FsError::Changed);
         assert_eq!(state.metadata.lookup(ROOT_INODE, "aside.txt").unwrap(), Some(first.inode.id));
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    #[test]
+    fn numbered_names_keep_the_extension() {
+        let names: Vec<String> = numbered_names("out.wav").take(3).collect();
+        assert_eq!(names, ["out.wav", "out_1.wav", "out_2.wav"]);
+        let names: Vec<String> = numbered_names("README").take(2).collect();
+        assert_eq!(names, ["README", "README_1"]);
+        let names: Vec<String> = numbered_names(".env").take(2).collect();
+        assert_eq!(names, [".env", ".env_1"]);
+    }
+
+    #[tokio::test]
+    async fn a_jobs_output_takes_the_next_free_name_and_a_kept_source_stays() {
+        let (state, pool) = test_state_with_pool();
+        let root = OpCtx::user(0, Source::Conversion);
+        let source = pool.join("attachment");
+        std::fs::write(&source, b"x").unwrap();
+        let first = state.files.create_unique(&root, ROOT_INODE, "out.wav", Origin::Kept(&source)).await.unwrap();
+        let second = state.files.create_unique(&root, ROOT_INODE, "out.wav", Origin::Kept(&source)).await.unwrap();
+        assert_eq!((first.inode.name.as_str(), second.inode.name.as_str()), ("out.wav", "out_1.wav"));
+        assert!(source.exists(), "a kept source is copied");
         let _ = std::fs::remove_dir_all(&pool);
     }
 
@@ -278,7 +362,7 @@ mod tests {
         state.metadata.update_inode(folder.id, &InodeUpdate { owner_uid: Some(1000), ..Default::default() }).unwrap();
         let visitor = OpCtx::new(Actor::ShareVisitor { creator: 1000, token: "t".to_string() }, Source::Share);
         let plan = state.files.plan_create(&visitor, folder.id, "drop.txt", false).unwrap();
-        let written = state.files.commit_create(&visitor, &plan, &staged("x").await).await.unwrap();
+        let written = state.files.commit_create(&visitor, &plan, Origin::Spent(staged("x").await.path())).await.unwrap();
         assert_eq!(written.inode.owner_uid, 1000);
         assert_eq!(state.metadata.get_content_writer(written.inode.id).unwrap(), Some(crate::fsops::policy::NOBODY_UID));
         // A save over it as bytes is the same write.

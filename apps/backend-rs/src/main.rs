@@ -709,14 +709,16 @@ fn main() {
         )),
     ));
 
-    // Conversion Manager
+    // The one way the tree and file contents change, for the API and the
+    // jobs that write files (architecture-review-2026-10-16.md 段 S).
+    let files = Arc::new(fs::fsops::FileOps::new(metadata_store.clone(), event_tx.clone(), admins.clone()));
     let conversion_manager = Arc::new(fs::workers::ffmpeg_worker::ConversionManager::new(
         metadata_store.clone(),
-        event_tx.clone(),
+        files.clone(),
     ));
     let image_upscale_manager = Arc::new(fs::workers::image_upscale_worker::ImageUpscaleManager::new(
         metadata_store.clone(),
-        event_tx.clone(),
+        files.clone(),
     ));
 
     // Start Core API Server in a background thread
@@ -731,6 +733,7 @@ fn main() {
     let api_task_queue = task_queue.clone();
     let api_admin_uids = admin_uids.clone();
     let api_admins = admins.clone();
+    let api_files = files.clone();
     let api_db_type = db_type.clone();
     let api_mount_point = mountpoint.clone();
     let api_audit_level = audit_level.clone();
@@ -926,6 +929,7 @@ fn main() {
                     task_queue: api_task_queue,
                     admin_uids: api_admin_uids,
                     admins: api_admins,
+                    files: api_files,
                     db_type: api_db_type,
                     mount_point: api_mount_point,
                     conversion_manager: api_conversion_manager,

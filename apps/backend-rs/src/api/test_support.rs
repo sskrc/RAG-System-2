@@ -137,9 +137,10 @@ fn state_over_with_storage(
     let admins = Arc::new(crate::common::admin::AdminResolver::new(Arc::new(
         crate::common::admin_grants::OidcAdminGrants::default(),
     )));
+    let files = Arc::new(crate::fsops::FileOps::new(metadata.clone(), event_tx.clone(), admins.clone()));
     Arc::new(ApiState {
         metadata: metadata.clone(),
-        files: Arc::new(crate::fsops::FileOps::new(metadata.clone(), event_tx.clone(), admins.clone())),
+        files: files.clone(),
         config_store: Arc::new(
             crate::stores::config_store::ConfigStore::new(config_dir.join("config.db")).unwrap(),
         ),
@@ -165,13 +166,10 @@ fn state_over_with_storage(
         mount_point: "/mnt/rag".to_string(),
         conversion_manager: Arc::new(crate::workers::ffmpeg_worker::ConversionManager::new(
             metadata.clone(),
-            event_tx.clone(),
+            files.clone(),
         )),
         image_upscale_manager: Arc::new(
-            crate::workers::image_upscale_worker::ImageUpscaleManager::new(
-                metadata.clone(),
-                event_tx.clone(),
-            ),
+            crate::workers::image_upscale_worker::ImageUpscaleManager::new(metadata.clone(), files),
         ),
         ai_client: reqwest::Client::new(),
         support_client: reqwest::Client::new(),

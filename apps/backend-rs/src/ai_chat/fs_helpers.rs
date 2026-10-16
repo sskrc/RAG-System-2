@@ -965,22 +965,6 @@ pub(super) fn summarize_file(inode: &Inode, path: &str) -> String {
     )
 }
 
-pub(super) fn get_user_default_gid(uid: u32) -> u32 {
-    users::get_user_by_uid(uid)
-        .map(|u| u.primary_group_id())
-        .unwrap_or(uid)
-}
-
-pub(super) fn inherited_acl(parent: &Inode) -> Acl {
-    let mut acl = Acl::default();
-    if parent.acl.inherit {
-        acl.entries = parent.acl.entries.clone();
-        acl.inherit = true;
-        acl.inherit_owner = parent.acl.inherit_owner;
-    }
-    acl
-}
-
 pub(super) fn pending_operation(
     kind: &str,
     args: Value,

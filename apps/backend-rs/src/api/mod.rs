@@ -190,6 +190,7 @@ pub struct ServerDeps {
     pub task_queue: Arc<crate::workers::task_queue::TaskQueue>,
     pub admin_uids: std::collections::HashSet<u32>,
     pub admins: Arc<crate::common::admin::AdminResolver>,
+    pub files: Arc<crate::fsops::FileOps>,
     pub db_type: String,
     pub mount_point: String,
     pub conversion_manager: Arc<crate::workers::ffmpeg_worker::ConversionManager>,
@@ -235,6 +236,7 @@ pub async fn start_api_server(
         task_queue,
         admin_uids,
         admins,
+        files,
         db_type,
         mount_point,
         conversion_manager,
@@ -270,7 +272,6 @@ pub async fn start_api_server(
         });
     let branding_assets = Arc::new(branding::BrandingAssets::new(config_store.branding_dir()));
     let editor_collab = Arc::new(editor_collab::CollabManager::new());
-    let files = Arc::new(crate::fsops::FileOps::new(metadata.clone(), event_tx.clone(), admins.clone()));
     let state = Arc::new(ApiState {
         metadata,
         files,
@@ -306,14 +307,6 @@ pub async fn start_api_server(
         startup_benchmarks_generation: Arc::new(AtomicU64::new(0)),
     });
     crate::ai_chat::spawn_startup_benchmarks(state.clone());
-    // A conversion's output goes in only while its owner may still write the
-    // folder (SC-37). Weak: the manager lives inside the state.
-    let weak_state = Arc::downgrade(&state);
-    state.conversion_manager.set_write_check(Arc::new(move |parent, uid| {
-        weak_state
-            .upgrade()
-            .is_some_and(|state| util::write_denial(&state, parent, uid).is_none())
-    }));
     // Users the directory no longer has are logged out (SC-33).
     tokio::spawn(auth::sweep_departed_sessions(state.clone()));
     // An http deployment's session cookie cannot be kept safe; say so (SR-10).

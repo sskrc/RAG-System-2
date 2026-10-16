@@ -10,7 +10,6 @@ use tokio_util::sync::CancellationToken;
 use crate::common::converter::Converter;
 use crate::common::process::{self, GroupedChild};
 use crate::common::hwaccel::FfmpegHwAccel;
-use crate::common::inode::{Acl, FileKind};
 use crate::common::metadata::MetadataStore;
 use crate::workers::media_jobs::{self, MediaJobClass};
 
@@ -117,14 +116,8 @@ fn conversion_time_limit(duration: f64) -> std::time::Duration {
 
 type ActiveTasks = Arc<Mutex<HashMap<String, (tokio::task::JoinHandle<()>, CancellationToken)>>>;
 
-/// Whether `uid` may still write the folder an output goes to. Asked again
-/// when the output goes in, which can be hours after the request was checked
-/// (SC-37). The API sets it once its state exists.
-pub type WriteCheck = Arc<dyn Fn(&crate::common::inode::Inode, u32) -> bool + Send + Sync>;
-
 pub struct ConversionManager {
     jobs: Arc<Mutex<HashMap<String, ConversionJob>>>,
-    write_check: Arc<parking_lot::RwLock<Option<WriteCheck>>>,
     /// A running job's task and its cancel signal. Cancelling signals rather
     /// than aborting: aborting dropped the task with ffmpeg still running and
     /// its media slot already free (PA-99).
@@ -133,7 +126,9 @@ pub struct ConversionManager {
     /// ([`MAX_RUNNING_JOBS_PER_USER`]); taken before a media-job slot.
     user_slots: Arc<Mutex<HashMap<u32, Arc<tokio::sync::Semaphore>>>>,
     metadata: Arc<dyn MetadataStore>,
-    event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
+    /// Where an output goes in: the owner's Write on the folder is asked
+    /// again then, which can be hours after the request was checked (SC-37).
+    files: Arc<crate::fsops::FileOps>,
 }
 
 /// Which slot class a conversion queues under. Image inputs finish in seconds,
@@ -148,23 +143,14 @@ fn job_class(source_media_type: &str) -> MediaJobClass {
 }
 
 impl ConversionManager {
-    pub fn new(
-        metadata: Arc<dyn MetadataStore>,
-        event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
-    ) -> Self {
+    pub fn new(metadata: Arc<dyn MetadataStore>, files: Arc<crate::fsops::FileOps>) -> Self {
         Self {
             jobs: Arc::new(Mutex::new(HashMap::new())),
-            write_check: Arc::new(parking_lot::RwLock::new(None)),
             active_tasks: Arc::new(Mutex::new(HashMap::new())),
             user_slots: Arc::new(Mutex::new(HashMap::new())),
             metadata,
-            event_tx,
+            files,
         }
-    }
-
-    /// How a finished job asks whether its owner may still write the folder.
-    pub fn set_write_check(&self, check: WriteCheck) {
-        *self.write_check.write() = Some(check);
     }
 
     pub fn spawn_background_tasks(&self) {
@@ -306,8 +292,7 @@ impl ConversionManager {
         let cancel = CancellationToken::new();
         let task_cancel = cancel.clone();
         let metadata = self.metadata.clone();
-        let event_tx = self.event_tx.clone();
-        let write_check = self.write_check.read().clone();
+        let files = self.files.clone();
         let user_slots = self
             .user_slots
             .lock()
@@ -387,8 +372,7 @@ impl ConversionManager {
                         parent_ino,
                         owner_uid,
                         &metadata,
-                        event_tx,
-                        write_check,
+                        &files,
                     )
                     .await;
                 } else {
@@ -501,9 +485,13 @@ impl ConversionManager {
         parent_ino: u64,
         owner_uid: u32,
         metadata: &Arc<dyn MetadataStore>,
-        event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
-        write_check: Option<WriteCheck>,
+        files: &Arc<crate::fsops::FileOps>,
     ) {
+        let fail = |message: String| {
+            if let Some(job) = jobs.lock().get_mut(job_id) {
+                job.status = JobStatus::Failed(message);
+            }
+        };
         if !Path::new(temp_path).exists() {
             crate::util::log_event(
                 metadata.as_ref(),
@@ -515,194 +503,50 @@ impl ConversionManager {
                 Some(temp_path),
                 &format!("Converted file does not exist: {}", temp_path),
             );
-            let mut jobs_guard = jobs.lock();
-            if let Some(job) = jobs_guard.get_mut(job_id) {
-                job.status = JobStatus::Failed("Converted file missing".to_string());
-            }
+            fail("Converted file missing".to_string());
             return;
         }
 
-        // Determine actual filename (handle conflicts)
-        let mut final_filename = output_filename.to_string();
-        let parent = match metadata.get_inode(parent_ino) {
-            Ok(Some(parent)) if parent.kind == FileKind::Directory => parent,
-            Ok(Some(_)) => {
-                crate::util::log_structured_error(
-                    metadata.as_ref(),
-                    parent_ino,
-                    None,
-                    None,
-                    "Conversion output parent is not a directory",
-                );
-                let mut jobs_guard = jobs.lock();
-                if let Some(job) = jobs_guard.get_mut(job_id) {
-                    job.status = JobStatus::Failed("Parent is not a directory".to_string());
-                }
-                return;
-            }
-            Ok(None) => {
-                crate::util::log_structured_error(
-                    metadata.as_ref(),
-                    parent_ino,
-                    None,
-                    None,
-                    "Conversion output parent not found",
-                );
-                let mut jobs_guard = jobs.lock();
-                if let Some(job) = jobs_guard.get_mut(job_id) {
-                    job.status = JobStatus::Failed("Parent not found".to_string());
-                }
-                return;
-            }
-            Err(e) => {
-                crate::util::log_structured_error(
-                    metadata.as_ref(),
-                    parent_ino,
-                    None,
-                    None,
-                    &format!("Failed to read conversion output parent: {}", e),
-                );
-                return;
-            }
-        };
-
-        // The owner's write access, asked again now: it was checked when the
-        // job was asked for, and taking it away since did not stop the
-        // output going in (SC-37).
-        if write_check.as_ref().is_some_and(|may_write| !may_write(&parent, owner_uid)) {
-            crate::util::log_structured_error(
-                metadata.as_ref(),
-                parent_ino,
-                None,
-                None,
-                "Conversion output refused: the owner can no longer write the folder",
-            );
-            let _ = tokio::fs::remove_file(temp_path).await;
-            let mut jobs_guard = jobs.lock();
-            if let Some(job) = jobs_guard.get_mut(job_id) {
-                job.status = JobStatus::Failed("Write access to the folder was taken away".to_string());
-            }
-            return;
-        }
-
-        let mut counter = 1;
-        let stem = std::path::Path::new(output_filename)
-            .file_stem()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned();
-        let ext = std::path::Path::new(output_filename)
-            .extension()
-            .and_then(|s| s.to_str())
-            .unwrap_or("");
-        while matches!(metadata.lookup(parent.id, &final_filename), Ok(Some(_))) {
-            final_filename = if ext.is_empty() {
-                format!("{}_{}", stem, counter)
-            } else {
-                format!("{}_{}.{}", stem, counter, ext)
-            };
-            counter += 1;
-        }
-
-        let mut acl = Acl::default();
-        if parent.acl.inherit {
-            acl.entries = parent.acl.entries.clone();
-            acl.inherit = true;
-            acl.inherit_owner = parent.acl.inherit_owner;
-        }
-        let (owner_uid, owner_gid) = if parent.acl.inherit_owner {
-            (parent.owner_uid, parent.owner_gid)
-        } else {
-            let owner_gid = if (parent.mode & 0o2000) != 0 {
-                parent.owner_gid
-            } else {
-                1000
-            };
-            (owner_uid, owner_gid)
-        };
-
-        let new_inode = match metadata.import_file(
-            parent_ino,
-            &final_filename,
-            Path::new(temp_path),
-            owner_uid,
-            owner_gid,
-            0o644,
-            acl,
-            None,
-        ) {
-            Ok(inode) => inode,
-            Err(e) => {
+        // Under the first free name of `out.wav`, `out_1.wav`, ...: an output
+        // never takes the place of what is there.
+        let ctx = crate::fsops::OpCtx::user(owner_uid, crate::fsops::Source::Conversion);
+        let written = files
+            .create_unique(&ctx, parent_ino, output_filename, crate::fsops::Origin::Spent(Path::new(temp_path)))
+            .await;
+        // Moved in, or refused: either way nothing of it stays here.
+        let _ = tokio::fs::remove_file(temp_path).await;
+        let written = match written {
+            Ok(written) => written,
+            Err(error) => {
+                use crate::common::fs_error::FsError;
                 crate::util::log_structured_error(
                     metadata.as_ref(),
                     parent_ino,
                     None,
                     Some(temp_path),
-                    &format!("Failed to import conversion output: {}", e),
+                    &format!("Conversion output not taken in: {error}"),
                 );
-                let mut jobs_guard = jobs.lock();
-                if let Some(job) = jobs_guard.get_mut(job_id) {
-                    job.status = JobStatus::Failed(format!("Failed to import output: {}", e));
-                }
+                fail(match error {
+                    FsError::NotFound => "Parent not found".to_string(),
+                    FsError::NotADirectory => "Parent is not a directory".to_string(),
+                    FsError::Denied(_) => "Write access to the folder was taken away".to_string(),
+                    other => format!("Failed to import output: {other}"),
+                });
                 return;
             }
         };
-        let new_ino_id = new_inode.id;
-        let new_uuid = new_inode.file_uuid.clone();
-
-        if new_uuid.is_none() {
-            crate::util::log_structured_error(
-                metadata.as_ref(),
-                new_ino_id,
-                None,
-                None,
-                "Imported conversion output has no backend file id",
-            );
+        if let Some(job) = jobs.lock().get_mut(job_id) {
+            job.output_uuid = written.inode.file_uuid.clone();
+            job.output_filename = Some(written.inode.name.clone());
         }
-
-        // Update job with output info
-        {
-            let mut jobs_guard = jobs.lock();
-            if let Some(job) = jobs_guard.get_mut(job_id) {
-                job.output_uuid = new_uuid.clone();
-                job.output_filename = Some(final_filename.clone());
-            }
-        }
-
-        // Clean up temp file
-        let _ = tokio::fs::remove_file(temp_path).await;
-
-        // Broadcast Event (the RAG event worker picks FileCreated up and
-        // queues the rag_index task)
-        let _ = event_tx.send(crate::common::event::FsEvent::FileCreated {
-            ino: new_ino_id,
-            parent_ino,
-            name: final_filename.clone(),
-        });
-
-        // Log registration
-        let _ = metadata.log_audit(crate::common::audit::AuditEntry {
-            id: None,
-            timestamp: std::time::SystemTime::now(),
-            uid: owner_uid,
-            gid: 1000,
-            action: "STOP".to_string(),
-            path: final_filename.clone(),
-            status: 0,
-            detail: Some(format!(
-                "service=FFMPEG; Job {} registered as backend id {:?}",
-                job_id, new_uuid
-            )),
-        });
-
         crate::util::log_event(
             metadata.as_ref(),
             "FFMPEG",
             "STOP",
             "INFO",
-            new_ino_id,
-            new_uuid.as_deref(),
-            Some(&final_filename),
+            written.inode.id,
+            written.inode.file_uuid.as_deref(),
+            Some(&written.inode.name),
             &format!("Conversion job {} completed and registered to VFS", job_id),
         );
     }
@@ -1113,7 +957,7 @@ mod tests {
         assert!(made.success());
 
         let state = crate::api::test_support::test_state();
-        let manager = super::ConversionManager::new(state.metadata.clone(), state.event_tx.clone());
+        let manager = super::ConversionManager::new(state.metadata.clone(), state.files.clone());
         let job_id = manager.start_job(
             crate::storage::local_read::LocalRead::at(source.clone()),
             "video",
@@ -1187,7 +1031,7 @@ mod tests {
     #[tokio::test]
     async fn conversions_are_counted_for_each_user_and_in_all() {
         let state = crate::api::test_support::test_state();
-        let manager = super::ConversionManager::new(state.metadata.clone(), state.event_tx.clone());
+        let manager = super::ConversionManager::new(state.metadata.clone(), state.files.clone());
         // Every user's turns are taken, so that what they start waits, as
         // if their conversions ran for long.
         let hold = |uid: u32| {
@@ -1253,7 +1097,7 @@ mod tests {
     #[tokio::test]
     async fn a_conversion_is_not_started_on_a_disk_at_its_floor() {
         let state = crate::api::test_support::test_state();
-        let manager = super::ConversionManager::new(state.metadata.clone(), state.event_tx.clone());
+        let manager = super::ConversionManager::new(state.metadata.clone(), state.files.clone());
         let start = || {
             manager.start_job(
                 crate::storage::local_read::LocalRead::at(std::path::PathBuf::from("/nonexistent/clip.mp4")),
@@ -1283,7 +1127,7 @@ mod tests {
     #[tokio::test]
     async fn queued_conversions_reserve_the_disk_together() {
         let state = crate::api::test_support::test_state();
-        let manager = super::ConversionManager::new(state.metadata.clone(), state.event_tx.clone());
+        let manager = super::ConversionManager::new(state.metadata.clone(), state.files.clone());
         let work = crate::common::scratch::work_dir(super::CONVERSION_WORK_KIND);
         std::fs::create_dir_all(&work).unwrap();
         let free = crate::common::scratch::free_bytes(&work).unwrap();
@@ -1509,7 +1353,7 @@ mod tests {
         symlink(&outside, root.join("sub")).unwrap();
 
         let state = crate::api::test_support::test_state();
-        let manager = super::ConversionManager::new(state.metadata.clone(), state.event_tx.clone());
+        let manager = super::ConversionManager::new(state.metadata.clone(), state.files.clone());
         let job_id = manager.start_job(source, "audio", "wav".to_string(), None, "out.wav".to_string(), 1, 0, false).unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
         let job = loop {
@@ -1532,7 +1376,7 @@ mod tests {
     async fn an_output_goes_in_only_while_the_folder_is_writable() {
         use crate::common::metadata::ROOT_INODE;
         let (state, pool) = crate::api::test_support::test_state_with_pool();
-        let manager = super::ConversionManager::new(state.metadata.clone(), state.event_tx.clone());
+        let manager = super::ConversionManager::new(state.metadata.clone(), state.files.clone());
         let jobs = manager.jobs.clone();
         let output = pool.join("converted.wav");
         let job = super::ConversionJob {
@@ -1552,25 +1396,30 @@ mod tests {
         assert_eq!((sent["source"].as_str(), sent["target"].as_str()), (Some(""), Some("")));
         jobs.lock().insert("j1".to_string(), job);
 
+        // uid 2000 may not write the root.
         std::fs::write(&output, b"RIFF").unwrap();
-        let refuse: super::WriteCheck = std::sync::Arc::new(|_, _| false);
         super::ConversionManager::register_to_vfs(
             jobs.clone(), "j1", output.to_str().unwrap(), "out.wav", ROOT_INODE, 2000,
-            &state.metadata, state.event_tx.clone(), Some(refuse),
+            &state.metadata, &state.files,
         )
         .await;
         assert!(matches!(jobs.lock()["j1"].status, super::JobStatus::Failed(_)));
         assert!(state.metadata.lookup(ROOT_INODE, "out.wav").unwrap().is_none());
         assert!(!output.exists(), "the refused output is removed");
 
+        let folder = state.files.mkdir(&crate::fsops::OpCtx::user(0, crate::fsops::Source::Web), ROOT_INODE, "theirs", None).unwrap();
+        state
+            .metadata
+            .update_inode(folder.id, &crate::common::metadata::InodeUpdate { owner_uid: Some(2000), ..Default::default() })
+            .unwrap();
         std::fs::write(&output, b"RIFF").unwrap();
-        let allow: super::WriteCheck = std::sync::Arc::new(|_, _| true);
         super::ConversionManager::register_to_vfs(
-            jobs.clone(), "j1", output.to_str().unwrap(), "out.wav", ROOT_INODE, 2000,
-            &state.metadata, state.event_tx.clone(), Some(allow),
+            jobs.clone(), "j1", output.to_str().unwrap(), "out.wav", folder.id, 2000,
+            &state.metadata, &state.files,
         )
         .await;
-        assert!(state.metadata.lookup(ROOT_INODE, "out.wav").unwrap().is_some());
+        assert_eq!(jobs.lock()["j1"].output_filename.as_deref(), Some("out.wav"));
+        assert!(state.metadata.lookup(folder.id, "out.wav").unwrap().is_some());
         let _ = std::fs::remove_dir_all(&pool);
     }
 
@@ -1583,7 +1432,7 @@ mod tests {
         let source = dir.join("not-media");
         std::fs::write(&source, b"plain text, not a sound").unwrap();
         let state = crate::api::test_support::test_state();
-        let manager = super::ConversionManager::new(state.metadata.clone(), state.event_tx.clone());
+        let manager = super::ConversionManager::new(state.metadata.clone(), state.files.clone());
         let job_id = manager.start_job(
             crate::storage::local_read::LocalRead::at(source.clone()),
             "audio",
