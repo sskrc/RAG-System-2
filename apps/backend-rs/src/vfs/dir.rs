@@ -199,7 +199,6 @@ impl VirtualFS {
                 FileKind::Directory,
                 parent,
                 0,
-                0,
                 owner_uid,
                 owner_gid,
                 mode,

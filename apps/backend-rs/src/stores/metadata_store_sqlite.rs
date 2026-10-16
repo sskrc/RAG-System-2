@@ -278,7 +278,6 @@ impl SqliteMetadataStore {
                 ctime: now,
                 crtime: now,
                 nlink: 1,
-                rdev: 0,
                 xattrs: HashMap::new(),
                 inline_pattern: None,
                 symlink_target: None,
@@ -319,8 +318,6 @@ impl SqliteMetadataStore {
             FileKind::Symlink => 2,
             FileKind::NamedPipe => 3,
             FileKind::Socket => 4,
-            FileKind::BlockDevice => 5,
-            FileKind::CharDevice => 6,
         }
     }
 
@@ -330,8 +327,6 @@ impl SqliteMetadataStore {
             2 => FileKind::Symlink,
             3 => FileKind::NamedPipe,
             4 => FileKind::Socket,
-            5 => FileKind::BlockDevice,
-            6 => FileKind::CharDevice,
             _ => FileKind::File,
         }
     }
@@ -405,7 +400,6 @@ impl SqliteMetadataStore {
                     ctime: Self::int_to_time(row.get(8)?),
                     crtime: Self::int_to_time(row.get(9)?),
                     nlink,
-                    rdev: 0,
                     xattrs: HashMap::new(),
                     inline_pattern: inline_data.and_then(|d| d.first().copied()),
                     symlink_target: row.get(14)?,
@@ -2012,7 +2006,6 @@ mod tests {
             ctime: SystemTime::now(),
             crtime: SystemTime::now(),
             nlink: 1,
-            rdev: 0,
             xattrs: HashMap::new(),
             inline_pattern: None,
             symlink_target: None,

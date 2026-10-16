@@ -637,7 +637,7 @@ impl VirtualFS {
             nlink: inode.nlink,
             uid: inode.owner_uid,
             gid: inode.owner_gid,
-            rdev: inode.rdev,
+            rdev: 0,
             flags: 0,
             blksize: 512,
         }
@@ -650,7 +650,6 @@ impl VirtualFS {
         kind: FileKind,
         parent_id: u64,
         size: u64,
-        rdev: u32,
         owner_uid: u32,
         owner_gid: u32,
         mode: u32, // Raw mode from FUSE (includes bits like 0o755)
@@ -697,7 +696,6 @@ impl VirtualFS {
             ctime: now,
             crtime: now,
             nlink,
-            rdev,
             xattrs: HashMap::new(),
             inline_pattern: None,
             symlink_target: None,
@@ -1011,7 +1009,6 @@ mod tests {
             ctime: std::time::SystemTime::now(),
             crtime: std::time::SystemTime::now(),
             nlink: 1,
-            rdev: 0,
             xattrs: HashMap::new(),
             inline_pattern: None,
             symlink_target: None,
@@ -1171,7 +1168,6 @@ mod tests {
                 kind,
                 parent,
                 0,
-                0,
                 1001,
                 1001,
                 0o700,
@@ -1225,7 +1221,6 @@ mod tests {
                 FileKind::File,
                 ROOT_INODE,
                 0,
-                0,
                 1000,
                 1000,
                 0o644,
@@ -1274,7 +1269,6 @@ mod tests {
             None,
             FileKind::File,
             ROOT_INODE,
-            0,
             0,
             1000,
             1000,
@@ -1389,7 +1383,6 @@ mod tests {
             crate::common::inode::FileKind::File,
             1,
             0,
-            0,
             1000,
             1000,
             0o644,
@@ -1454,7 +1447,7 @@ mod tests {
         // Nor does it open a folder through a public file below it.
         let make = |ino: u64, parent: u64, name: &str, kind: crate::common::inode::FileKind, acl: HashMap<String, Vec<Permission>>| {
             let mut inode = VirtualFS::new_inode(
-                ino, name.to_string(), None, kind, parent, 0, 0, 1001, 1001, 0o700, 0, None,
+                ino, name.to_string(), None, kind, parent, 0, 1001, 1001, 0o700, 0, None,
                 crate::common::inode::StorageMode::Object,
             );
             inode.acl.entries = acl;
@@ -1485,7 +1478,6 @@ mod tests {
             None,
             crate::common::inode::FileKind::File,
             1, // parent
-            0,
             0,
             1000,
             1000,
@@ -1528,7 +1520,6 @@ mod tests {
             crate::common::inode::FileKind::File,
             3,
             0,
-            0,
             1000,
             1000,
             0o644,
@@ -1544,7 +1535,6 @@ mod tests {
             crate::common::inode::FileKind::Directory,
             2,
             0,
-            0,
             1000,
             1000,
             0o755,
@@ -1558,7 +1548,6 @@ mod tests {
             None,
             crate::common::inode::FileKind::Directory,
             1,
-            0,
             0,
             1000,
             1000,
@@ -1603,7 +1592,6 @@ mod tests {
             None,
             crate::common::inode::FileKind::File,
             3,
-            0,
             0,
             1000,
             1000,
@@ -1664,7 +1652,6 @@ mod tests {
             FileKind::File,
             ROOT_INODE,
             0,
-            0,
             1000,
             1000,
             0o644,
@@ -1683,7 +1670,6 @@ mod tests {
             FileKind::File,
             ROOT_INODE,
             4096,
-            0,
             1000,
             1000,
             0o644,
@@ -1735,7 +1721,7 @@ mod tests {
         for (ino, name) in [(15, "quiet.bin"), (16, "busy.bin")] {
             let file = VirtualFS::new_inode(
                 ino, name.to_string(), None, FileKind::File, ROOT_INODE,
-                0, 0, 1000, 1000, 0o644, 0, None,
+                0, 1000, 1000, 0o644, 0, None,
                 crate::common::inode::StorageMode::Object,
             );
             vfs.metadata.create_linked_inode(Arc::new(file), ROOT_INODE, name).unwrap();
@@ -1763,7 +1749,7 @@ mod tests {
         let (vfs, _temp) = create_test_vfs();
         let mut file = VirtualFS::new_inode(
             14, "kept.txt".to_string(), None, FileKind::File, ROOT_INODE,
-            0, 0, 1000, 1000, 0o644, 0, None,
+            0, 1000, 1000, 0o644, 0, None,
             crate::common::inode::StorageMode::Object,
         );
         file.acl.entries.insert("1001".to_string(), vec![Permission::Read]);
@@ -1792,7 +1778,7 @@ mod tests {
         let (vfs, _temp) = create_test_vfs();
         let mut inline = VirtualFS::new_inode(
             13, "grown.bin".to_string(), None, FileKind::File, ROOT_INODE,
-            0, 0, 1000, 1000, 0o644, 0, None,
+            0, 1000, 1000, 0o644, 0, None,
             crate::common::inode::StorageMode::Object,
         );
         inline.inline_pattern = Some(0);
@@ -1822,7 +1808,6 @@ mod tests {
             None,
             FileKind::File,
             ROOT_INODE,
-            0,
             0,
             1000,
             1000,
@@ -1870,7 +1855,6 @@ mod tests {
             None,
             kind,
             parent,
-            0,
             0,
             owner,
             owner,

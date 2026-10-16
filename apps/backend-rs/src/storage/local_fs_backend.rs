@@ -452,7 +452,6 @@ impl MetadataStore for LocalFSBackend {
             ctime: attr.created().unwrap_or(SystemTime::now()),
             crtime: attr.created().unwrap_or(SystemTime::now()),
             nlink: 1,
-            rdev: 0,
             xattrs,
             inline_pattern: None,
             symlink_target,

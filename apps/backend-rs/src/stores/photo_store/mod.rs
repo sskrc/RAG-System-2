@@ -704,7 +704,6 @@ mod tests {
             ctime: SystemTime::UNIX_EPOCH,
             crtime: SystemTime::UNIX_EPOCH,
             nlink: 1,
-            rdev: 0,
             xattrs: HashMap::new(),
             inline_pattern: None,
             symlink_target: None,

@@ -2527,7 +2527,6 @@ mod tests {
             ctime: now,
             crtime: now,
             nlink: 1,
-            rdev: 0,
             xattrs: HashMap::new(),
             inline_pattern: None,
             symlink_target: None,

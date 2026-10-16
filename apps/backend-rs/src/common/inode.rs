@@ -57,8 +57,6 @@ pub enum FileKind {
     Symlink,
     NamedPipe,
     Socket,
-    BlockDevice,
-    CharDevice,
 }
 
 /// One node of the tree.
@@ -96,7 +94,6 @@ pub struct Inode {
     /// Derived: number of directory entries pointing at this inode (files);
     /// directories report 1, as btrfs does, instead of 2 + subdirectories.
     pub nlink: u32,
-    pub rdev: u32, // Device major/minor for special files
     pub xattrs: HashMap<String, Vec<u8>>,
     pub inline_pattern: Option<u8>, // Some(0) for all zeros, Some(1) for all ones (conceptually)
     /// Target path of a symbolic link (only for `FileKind::Symlink`).
@@ -400,7 +397,6 @@ mod tests {
             ctime: now,
             crtime: now,
             nlink: 1,
-            rdev: 0,
             xattrs: HashMap::new(),
             inline_pattern: None,
             symlink_target: None,

@@ -80,8 +80,6 @@ pub fn file_kind_to_file_type(kind: FileKind) -> FileType {
         FileKind::Symlink => FileType::Symlink,
         FileKind::NamedPipe => FileType::NamedPipe,
         FileKind::Socket => FileType::Socket,
-        FileKind::BlockDevice => FileType::BlockDevice,
-        FileKind::CharDevice => FileType::CharDevice,
     }
 }
 

@@ -37,7 +37,7 @@ CREATE TABLE blobs (
 
 CREATE TABLE inodes (
     ino               INTEGER PRIMARY KEY,
-    kind              INTEGER NOT NULL CHECK (kind BETWEEN 0 AND 6), -- FileKind, see kind_to_int
+    kind              INTEGER NOT NULL CHECK (kind BETWEEN 0 AND 4), -- FileKind, see kind_to_int
     mode              INTEGER NOT NULL,
     uid               INTEGER NOT NULL,
     gid               INTEGER NOT NULL,

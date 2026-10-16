@@ -20,7 +20,6 @@ impl VirtualFS {
         name: &OsStr,
         mode: u32,
         umask: u32,
-        rdev: u32,
         reply: ReplyEntry,
     ) {
         let name_str = match name.to_str() {
@@ -92,10 +91,15 @@ impl VirtualFS {
         let kind = match file_type {
             libc::S_IFREG => FileKind::File,
             libc::S_IFDIR => FileKind::Directory,
-            libc::S_IFCHR => FileKind::CharDevice,
-            libc::S_IFBLK => FileKind::BlockDevice,
             libc::S_IFIFO => FileKind::NamedPipe,
             libc::S_IFSOCK => FileKind::Socket,
+            // No device nodes: the store keeps no device number, so one
+            // came back as (0, 0) after a restart, and a device of this
+            // storage is not one of the machine's anyway (`nodev`).
+            libc::S_IFCHR | libc::S_IFBLK => {
+                reply.error(libc::EPERM);
+                return;
+            }
             _ => FileKind::File, // Default
         };
 
@@ -120,7 +124,6 @@ impl VirtualFS {
             kind.clone(),
             parent,
             0,
-            rdev,
             owner_uid,
             owner_gid,
             mode,
@@ -267,7 +270,6 @@ impl VirtualFS {
             None,
             FileKind::File,
             parent,
-            0,
             0,
             owner_uid,
             owner_gid,

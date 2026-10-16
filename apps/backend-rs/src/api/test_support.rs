@@ -228,7 +228,6 @@ pub(crate) fn make_inode(
         ctime: SystemTime::now(),
         crtime: SystemTime::now(),
         nlink: 1,
-        rdev: 0,
         xattrs: Default::default(),
         inline_pattern: None,
         symlink_target: None,

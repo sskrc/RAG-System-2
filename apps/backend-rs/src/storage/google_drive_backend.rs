@@ -577,7 +577,6 @@ impl GoogleDriveBackend {
             ctime: modified,
             crtime: created,
             nlink: if kind == FileKind::Directory { 2 } else { 1 },
-            rdev: 0,
             xattrs: HashMap::new(),
             inline_pattern: None,
             symlink_target: None,

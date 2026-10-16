@@ -88,7 +88,7 @@ pub async fn transcription_from_subtitles(
     filename: &str,
     class: crate::workers::media_jobs::MediaJobClass,
 ) -> Option<TranscriptionResult> {
-    let _slot = crate::common::process::media_gate().enter(class).await;
+    let _slot = crate::workers::media_jobs::acquire(class).await;
     let (index, language) = first_text_subtitle(path).await?;
     let mut command = crate::common::ffmpeg::ffmpeg();
     command

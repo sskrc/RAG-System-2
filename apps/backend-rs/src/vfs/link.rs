@@ -92,7 +92,6 @@ impl VirtualFS {
             FileKind::Symlink,
             parent,
             0,
-            0,
             owner_uid,
             owner_gid,
             0o777,

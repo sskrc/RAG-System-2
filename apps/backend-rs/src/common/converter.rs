@@ -1301,11 +1301,11 @@ impl Converter {
         crate::common::process::run_capped(tokio::process::Command::from(command), limit, stdout_max).await
     }
 
-    /// [`crate::common::process::run_media_command`].
+    /// [`crate::common::process::run_media_command_capped`].
     pub async fn run_media(mut self, limit: Duration, class: MediaJobClass) -> Result<Output, RunError> {
         let stdout_max = self.stdout_max;
         if let Some(Brokered { socket, job }) = self.take_brokered()? {
-            let _slot = crate::common::process::media_gate().enter(class).await;
+            let _slot = crate::workers::media_jobs::acquire(class).await;
             return job.run(socket, None, limit, stdout_max).await;
         }
         let (command, _workspace) = self.into_command().map_err(RunError::Spawn)?;
@@ -1323,7 +1323,7 @@ impl Converter {
         crate::common::process::run_blocking_capped(command, limit, stdout_max)
     }
 
-    /// [`crate::common::process::run_blocking_with_input`].
+    /// [`crate::common::process::run_blocking_with_input_capped`].
     pub fn run_blocking_with_input(mut self, input: Vec<u8>, limit: Duration) -> Result<Output, RunError> {
         let stdout_max = self.stdout_max;
         if let Some(Brokered { socket, job }) = self.take_brokered()? {
@@ -1333,13 +1333,13 @@ impl Converter {
         crate::common::process::run_blocking_with_input_capped(command, input, limit, stdout_max)
     }
 
-    /// [`crate::common::process::run_media_command_blocking`].
+    /// [`crate::common::process::run_media_command_blocking_capped`].
     pub fn run_media_blocking(mut self, limit: Duration, class: MediaJobClass) -> Result<Output, RunError> {
         let stdout_max = self.stdout_max;
         if let Some(Brokered { socket, job }) = self.take_brokered()? {
             let _slot = tokio::runtime::Handle::try_current()
                 .ok()
-                .map(|runtime| runtime.block_on(crate::common::process::media_gate().enter(class)));
+                .map(|runtime| runtime.block_on(crate::workers::media_jobs::acquire(class)));
             return job.run_blocking(&socket, None, limit, stdout_max, None);
         }
         let (command, _workspace) = self.into_command().map_err(RunError::Spawn)?;

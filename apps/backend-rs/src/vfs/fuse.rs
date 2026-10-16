@@ -222,12 +222,12 @@ impl Filesystem for FuseDispatcher {
         name: &OsStr,
         mode: u32,
         umask: u32,
-        rdev: u32,
+        _rdev: u32,
         reply: ReplyEntry,
     ) {
         let caller = Caller::from(req);
         let name = name.to_owned();
-        self.queue_write(move |vfs| vfs.mknod(&caller, parent, &name, mode, umask, rdev, reply));
+        self.queue_write(move |vfs| vfs.mknod(&caller, parent, &name, mode, umask, reply));
     }
 
     #[instrument(level = "debug", skip(self, req, reply))]
