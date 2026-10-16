@@ -3,7 +3,7 @@
 //! (architecture-review-2026-10-16.md 段 S8). Its tree is the [`TreeStore`];
 //! this holds what the tree's rows point at.
 
-use crate::common::inode::{Acl, FileKind, Inode, StorageMode};
+use crate::common::inode::{Acl, FileKind, Inode};
 use crate::storage::file::{BackendFile, StdFile};
 use crate::storage::tree::TreeStore;
 use crate::storage::Storage;
@@ -32,6 +32,32 @@ impl Native {
         &self.storage
     }
 
+    /// Make `inode` (a new, empty file with its uuid) as `parent/name`, with
+    /// an empty blob on every mirror: FUSE's create and mknod. Every file
+    /// has its blob from the start, so every reader can open it.
+    pub fn create_empty_file(&self, inode: Arc<Inode>, parent: u64, name: &str) -> BackendResult<()> {
+        let uuid = inode.file_uuid.clone().ok_or("a new file needs its uuid")?;
+        let paths = self.storage.allocate_write_paths(&uuid);
+        if paths.is_empty() {
+            return Err("Failed to allocate object storage paths".into());
+        }
+        let made: std::io::Result<()> = paths.iter().try_for_each(|path| {
+            if let Some(dir) = path.parent() {
+                fs::create_dir_all(dir)?;
+            }
+            fs::File::create(path).map(drop)
+        });
+        if let Err(error) = made {
+            self.storage.delete_physical_file(&uuid);
+            return Err(error.into());
+        }
+        if let Err(error) = self.metadata.create_linked_inode(inode, parent, name) {
+            self.storage.delete_physical_file(&uuid);
+            return Err(error);
+        }
+        Ok(())
+    }
+
     /// Inodes no directory entry names (a file that was open when its last
     /// name went, then a crash) go with their blobs, before anything is
     /// served (PA-69, PA-78).
@@ -53,30 +79,17 @@ impl Native {
             .map_err(|_| libc::EIO)?
             .ok_or(libc::ENOENT)?;
 
-        // If it's an inline file, handle it.
-        if inode_arc.inline_pattern.is_some() {
-            let acc_mode = flags & libc::O_ACCMODE;
-            if acc_mode == libc::O_WRONLY || acc_mode == libc::O_RDWR {
-                // Opened for write -> must materialize to have a physical file
-                self.materialize(ino).map_err(|_| libc::EIO)?;
-            } else {
-                // Opened for read-only -> VirtualFS will handle read/write from pattern.
-                // We return a NullFile handle so FUSE gets a valid fh.
-                return Ok(Box::new(crate::storage::file::NullFile));
-            }
-        }
-
-        // Re-get inode in case it was materialized
-        let inode_arc = self
-            .metadata
-            .get_inode(ino)
-            .map_err(|_| libc::EIO)?
-            .ok_or(libc::ENOENT)?;
         let uuid = inode_arc.file_uuid.as_ref().ok_or(libc::ENOENT)?;
 
         let writing = (flags & libc::O_ACCMODE) != libc::O_RDONLY;
         let path = if !writing {
-            self.storage.get_read_path(uuid).ok_or(libc::ENOENT)?
+            match self.storage.get_read_path(uuid) {
+                Some(path) => path,
+                // An empty file whose blob is not there (its pool is offline,
+                // or it went) reads as what it is: nothing.
+                None if inode_arc.size == 0 => return Ok(Box::new(crate::storage::file::NullFile)),
+                None => return Err(libc::ENOENT),
+            }
         } else {
             // One copy of the group: the one already ahead of its mirrors,
             // if a write has not reached them yet.
@@ -106,9 +119,9 @@ impl Native {
         if (flags & libc::O_APPEND) != 0 {
             options.append(true);
         }
-        // Not when the blob is already empty, as one is right after
-        // `materialize` (every file created through FUSE, opened with the
-        // O_TRUNC of a `cp` or an `open(..., "w")`). On ext4 a truncation to
+        // Not when the blob is already empty, as one is right after it is
+        // made (every file created through FUSE, opened with the O_TRUNC of
+        // a `cp` or an `open(..., "w")`). On ext4 a truncation to
         // zero marks the file to be written out at its next close
         // (`auto_da_alloc`), and on a busy disk that close took 0.1–0.5 s,
         // holding a FUSE request thread — the close of a read-only handle
@@ -117,7 +130,9 @@ impl Native {
         if (flags & libc::O_TRUNC) != 0 && !fs::metadata(&path).is_ok_and(|meta| meta.len() == 0) {
             options.truncate(true);
         }
-        if (flags & libc::O_CREAT) != 0 {
+        // A writer makes the blob if it is not there (a file made before its
+        // blob was, its pool replaced): there is nothing in it to lose.
+        if writing {
             options.create(true);
         }
 
@@ -234,9 +249,7 @@ impl Native {
             crtime: now,
             nlink: 2,
             xattrs: Default::default(),
-            inline_pattern: None,
             symlink_target: None,
-            storage_mode: Some(StorageMode::Object),
         });
 
         self.metadata.create_linked_inode(inode.clone(), parent, name)?;
@@ -255,55 +268,23 @@ impl Native {
                 // that had not received the write yet left it the newest
                 // file, and the sync copied it over the write (PA-31). The
                 // mirror sync brings the others along.
-                let path = self
-                    .storage
-                    .get_write_path(uuid)
-                    .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))?;
+                let path = match self.storage.get_write_path(uuid) {
+                    Some(path) => path,
+                    None => self
+                        .storage
+                        .allocate_write_paths(uuid)
+                        .first()
+                        .cloned()
+                        .ok_or("Failed to allocate object storage paths")?,
+                };
                 self.storage.mark_pending(&path);
-                let file = std::fs::OpenOptions::new().write(true).open(&path)?;
+                let file = std::fs::OpenOptions::new().write(true).create(true).truncate(false).open(&path)?;
                 file.set_len(size)?;
             }
         }
         Ok(())
     }
 
-    pub fn materialize(&self, ino: u64) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        if let Some(inode_arc) = self.metadata.get_inode(ino)? {
-            if let Some(pattern) = inode_arc.inline_pattern {
-                let uuid = inode_arc
-                    .file_uuid
-                    .as_ref()
-                    .cloned()
-                    .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-
-                let paths = self.storage.allocate_write_paths(&uuid);
-                let chunk_size = 65536;
-                let buf = vec![pattern; chunk_size];
-
-                for p in paths {
-                    let mut f = std::fs::File::create(&p)?;
-                    let mut remaining = inode_arc.size;
-                    use std::io::Write;
-                    while remaining > 0 {
-                        let to_write = std::cmp::min(remaining, chunk_size as u64);
-                        f.write_all(&buf[..to_write as usize])?;
-                        remaining -= to_write;
-                    }
-                }
-
-                // Where the bytes are now, and nothing else (PA-86).
-                let update = crate::common::metadata::InodeUpdate {
-                    content: Some(crate::common::metadata::InodeContent {
-                        file_uuid: Some(uuid),
-                        inline_pattern: None,
-                    }),
-                    ..Default::default()
-                };
-                self.metadata.update_inode(ino, &update)?;
-            }
-        }
-        Ok(())
-    }
 }
 
 impl Native {
@@ -400,9 +381,7 @@ impl Native {
             crtime: now,
             nlink: 1,
             xattrs: Default::default(),
-            inline_pattern: None,
             symlink_target: None,
-            storage_mode: Some(StorageMode::Object),
         });
 
         // Inode and name together: a same-named import that won the race
@@ -458,11 +437,7 @@ impl Native {
 
         // The content columns alone: the inode was read before the (slow)
         // write, and a chmod or ACL change in between stays (PA-86).
-        let mut update = crate::common::metadata::InodeUpdate::content_written(Some(size), SystemTime::now());
-        update.content = Some(crate::common::metadata::InodeContent {
-            file_uuid: Some(uuid),
-            inline_pattern: None,
-        });
+        let update = crate::common::metadata::InodeUpdate::content_written(Some(size), SystemTime::now());
         self.metadata.update_inode(ino, &update)?;
         let mut expected = (*inode_arc).clone();
         update.apply_to(&mut expected);

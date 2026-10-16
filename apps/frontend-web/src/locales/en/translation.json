@@ -456,7 +456,6 @@
         "image": {
             "tgaLoading": "Loading TGA...",
             "tgaAlt": "TGA preview",
-            "ddsPhysicalUnavailable": "Physical storage preview is not available for DDS.",
             "ddsUnavailable": "DDS preview is unavailable.",
             "psdFlattened": "This file uses a format the browser cannot read (such as 16 bits per channel), so the image the server drew flat is shown. Layers are not available.",
             "ddsAlt": "DDS preview"
@@ -2598,7 +2597,6 @@
         "network_status": "Network Status",
         "download_speed": "Measured Download Speed",
         "retest": "Test again",
-        "physical_root_notice": "This storage uses OS permissions. DB ACL is disabled.",
         "load_error": "Failed to load configuration",
         "languageOptions": {
             "ja": "Japanese",

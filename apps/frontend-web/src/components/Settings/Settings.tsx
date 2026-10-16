@@ -128,7 +128,6 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
   const [rootAclDialogOpen, setRootAclDialogOpen] = useState(false);
   const [rootAcl, setRootAcl] = useState<{ entries: Record<string, string[]>; inherit: boolean; inherit_owner: boolean } | null>(null);
   const [rootAclLoading, setRootAclLoading] = useState(false);
-  const [isPhysicalRoot, setIsPhysicalRoot] = useState(false);
   const [testingSpeed, setTestingSpeed] = useState(false);
   const [personalLang, setPersonalLang] = useState(i18n.language);
   const [photoSettingsOpen, setPhotoSettingsOpen] = useState(false);
@@ -321,10 +320,8 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
     try {
       const resp = await apiClient.get(api.fs('metadata/1'));
       const data = resp.data;
-      const isPhysical = data?.storage_mode === 'FileSystem';
-      setIsPhysicalRoot(!!isPhysical);
       setRootAcl(data?.acl || { entries: {}, inherit: true, inherit_owner: false });
-      if (!isPhysical) setRootAclDialogOpen(true);
+      setRootAclDialogOpen(true);
     } catch (error) {
       console.error('Failed to fetch root ACL:', error);
       setStatus({ type: 'error', message: t('settings.root_acl_load_error') });
@@ -375,7 +372,6 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
         <button onClick={openRootAclEditor} disabled={rootAclLoading} className="ui-secondary-action settings-acl-button">
           {rootAclLoading ? t('common.loading') : t('settings.edit_root_acl')}
         </button>
-        {isPhysicalRoot && <div className={`settings-acl-note ${styles.physicalRootNotice}`}>{t('settings.physical_root_notice')}</div>}
       </div>
     </div>
   ) : null;

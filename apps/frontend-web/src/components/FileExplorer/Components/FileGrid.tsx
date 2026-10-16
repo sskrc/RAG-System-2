@@ -114,7 +114,7 @@ const FileGridCard = React.memo<FileGridCardProps>(({
                     {file.name || '/'}
                 </div>
                 <div className="file-grid-size">
-                    {file.kind === 'Directory' && file.storage_mode !== 'Object' ? '--' : formatSize(file.size)}
+                    {formatSize(file.size)}
                 </div>
             </div>
         </motion.div>

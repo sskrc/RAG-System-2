@@ -153,16 +153,6 @@ impl VirtualFS {
             return Ok(false);
         }
 
-        if let Some(pattern) = inode.inline_pattern {
-            if size > inode.size && pattern != 0 {
-                let mut materialized = inode.clone();
-                self.materialize_inline_file(&mut materialized)?;
-            } else {
-                self.update_content_metadata(ino, Some(size))?;
-                return Ok(true);
-            }
-        }
-
         self.native.truncate(ino, size).map_err(|_| libc::EIO)?;
         self.update_content_metadata(ino, Some(size))?;
         Ok(true)

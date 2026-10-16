@@ -3,7 +3,7 @@ import { previewEndpoint } from '../previewEndpoint';
 import { previewMediaSources, type PreviewMediaSourceInput } from '../previewMediaSources';
 
 describe('previewEndpoint', () => {
-    const owner = { fileUuid: 'u-1', physicalStorage: false };
+    const owner = { fileUuid: 'u-1' };
 
     it("reads the owner's file under files/:uuid", () => {
         expect(previewEndpoint('content', owner)).toBe('/api/fs/files/u-1');
@@ -19,11 +19,6 @@ describe('previewEndpoint', () => {
         expect(previewEndpoint('content', shared)).toBe('/api/v1/public/shares/tok/content?uuid=u-1');
         expect(previewEndpoint('metadata', shared)).toBe('/api/v1/public/shares/tok/metadata/rich?uuid=u-1');
         expect(previewEndpoint('content', { ...shared, fileUuid: ' ' })).toBe('/api/v1/public/shares/tok/content');
-    });
-
-    it('has no thumbnail for a file on a plain file system', () => {
-        expect(previewEndpoint('thumbnail', { ...owner, physicalStorage: true })).toBe('');
-        expect(previewEndpoint('content', { ...owner, physicalStorage: true })).toBe('/api/fs/files/u-1');
     });
 });
 

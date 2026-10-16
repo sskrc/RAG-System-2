@@ -5,7 +5,7 @@
 //! directly, so a stub would not exercise the traversal they are about.
 
 use super::ApiState;
-use crate::common::inode::{Acl, FileKind, Inode, StorageMode};
+use crate::common::inode::{Acl, FileKind, Inode};
 use crate::storage::tree::TreeStore;
 use crate::storage::Storage;
 use axum_extra::extract::cookie::Key;
@@ -158,9 +158,7 @@ pub(crate) fn make_inode(
         crtime: SystemTime::now(),
         nlink: 1,
         xattrs: Default::default(),
-        inline_pattern: None,
         symlink_target: None,
-        storage_mode: Some(StorageMode::Object),
     }
 }
 

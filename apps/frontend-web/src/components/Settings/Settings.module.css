@@ -41,11 +41,6 @@
   gap: var(--space-4);
 }
 
-.physicalRootNotice {
-  font-size: var(--text-2);
-  color: var(--accent-primary);
-}
-
 .configLoading {
   color: var(--text-primary);
 }

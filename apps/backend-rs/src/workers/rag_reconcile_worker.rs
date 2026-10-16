@@ -215,7 +215,7 @@ async fn enqueue_index(
 
 #[cfg(test)]
 mod tests {
-    use crate::common::inode::{Acl, FileKind, Inode, StorageMode};
+    use crate::common::inode::{Acl, FileKind, Inode};
     use crate::common::metadata::ROOT_INODE;
     use crate::storage::tree::TreeStore;
     use crate::stores::db::Database;
@@ -249,9 +249,7 @@ mod tests {
             crtime: mtime,
             nlink: 1,
             xattrs: HashMap::new(),
-            inline_pattern: None,
             symlink_target: None,
-            storage_mode: Some(StorageMode::Object),
         };
         store.save_inode(Arc::new(inode)).unwrap();
         store.link_child(ROOT_INODE, name, ino).unwrap();
@@ -369,9 +367,7 @@ mod tests {
             crtime: long_ago,
             nlink: 2,
             xattrs: HashMap::new(),
-            inline_pattern: None,
             symlink_target: None,
-            storage_mode: Some(StorageMode::Object),
         };
         store.save_inode(Arc::new(dir)).unwrap();
         store.link_child(ROOT_INODE, "a-dir", 31).unwrap();

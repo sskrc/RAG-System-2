@@ -22,7 +22,6 @@ interface ThreeDPreviewProps {
     compact?: boolean;
     shareToken?: string;
     shareSubPath?: string;
-    storageMode?: 'Object' | 'FileSystem' | 'GoogleDrive';
 }
 
 const DEBUG_3D = false;
@@ -54,7 +53,7 @@ interface Obj3MF {
 
 // ── Component ────────────────────────────────────────────────────────────────
 
-const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compact = false, shareToken, storageMode }) => {
+const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compact = false, shareToken }) => {
     const { t } = useTranslation();
     const containerRef = useRef<HTMLDivElement>(null);
     const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
@@ -74,7 +73,6 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
     // A 3MF whose assembly hit the part limit: some components were left out.
     const [assemblyLimited, setAssemblyLimited] = useState(false);
 
-    const isPhysicalStorage = storageMode === 'FileSystem';
 
     // The WebGL scene below is torn down and rebuilt only when the file itself
     // changes. The share token and the parent-directory identity are needed
@@ -971,9 +969,7 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                             className={`status-pane status-pane--overlay status-pane--stacked vw-media-dim ${styles.fallbackOverlay}`}
                         >
                             <img
-                                src={shareToken || !isPhysicalStorage
-                                    ? buildThumbnailUrl(fileUuid, shareToken)
-                                    : ''}
+                                src={buildThumbnailUrl(fileUuid, shareToken)}
                                 alt={filename}
                                 className={styles.fallbackThumbnail}
                             />

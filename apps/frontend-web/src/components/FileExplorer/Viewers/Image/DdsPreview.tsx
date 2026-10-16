@@ -6,23 +6,13 @@ import styles from './DdsPreview.module.css';
 interface DdsPreviewProps {
     fileUuid: string;
     filename?: string;
-    storageMode?: 'Object' | 'FileSystem' | 'GoogleDrive';
     shareToken?: string;
 }
 
-const DdsPreview: React.FC<DdsPreviewProps> = ({ fileUuid, filename, storageMode, shareToken }) => {
+const DdsPreview: React.FC<DdsPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const { thumbnailUrl } = useFileUrls({ shareToken });
     const [failed, setFailed] = useState(false);
-    const isPhysicalStorage = storageMode === 'FileSystem';
-
-    if (isPhysicalStorage) {
-        return (
-            <div className={`status-pane status-pane--filled ${styles.unavailableNote}`}>
-                {t('preview.image.ddsPhysicalUnavailable')}
-            </div>
-        );
-    }
 
     if (failed) {
         return (

@@ -238,7 +238,7 @@ async fn enqueue_rag_repath_for_subtree(
                 let Some(file_uuid) = file.file_uuid else {
                     continue;
                 };
-                if file.inline || !seen.insert(file_uuid.clone()) {
+                if !seen.insert(file_uuid.clone()) {
                     continue;
                 }
                 let name = file
@@ -316,7 +316,7 @@ async fn enqueue_rag_repath_for_ino(
             return;
         }
     };
-    if inode.kind != FileKind::File || inode.inline_pattern.is_some() {
+    if inode.kind != FileKind::File {
         return;
     }
     let Some(file_uuid) = inode.file_uuid.clone() else {
@@ -459,7 +459,7 @@ pub(crate) fn rag_index_task(
     inode: &Inode,
     force: bool,
 ) -> Option<Task> {
-    if inode.kind != FileKind::File || inode.inline_pattern.is_some() || inode.name.starts_with(".noscan_benchmark") {
+    if inode.kind != FileKind::File || inode.name.starts_with(".noscan_benchmark") {
         return None;
     }
     let uuid = inode.file_uuid.clone()?;

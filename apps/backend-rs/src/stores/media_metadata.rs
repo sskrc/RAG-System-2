@@ -137,24 +137,6 @@ impl MediaMetadataStore {
         })
     }
 
-    /// Drop derivatives — EXIF, transcriptions, frame and image captions —
-    /// whose blob no inode has any more: left by an upsert that raced the
-    /// file's deletion before PA-134. Run once at startup; returns how many
-    /// rows went.
-    pub fn remove_orphans(&self) -> Result<usize, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.writer();
-        let mut removed = 0;
-        for table in ["media_metadata", "media_transcriptions", "media_frame_captions", "media_image_captions"] {
-            removed += conn.execute(
-                &format!(
-                    "DELETE FROM {table} WHERE NOT EXISTS (SELECT 1 FROM inodes i WHERE i.blob_id = {table}.blob_id)"
-                ),
-                [],
-            )?;
-        }
-        Ok(removed)
-    }
-
     pub fn upsert(
         &self,
         metadata: &MediaMetadata,
@@ -166,10 +148,6 @@ impl MediaMetadataStore {
         if !blob_has_inode(&conn, &metadata.file_uuid)? {
             return Ok(());
         }
-        conn.execute(
-            "INSERT OR IGNORE INTO blobs (blob_id, size, created_at) VALUES (?1, ?2, ?3)",
-            params![metadata.file_uuid, metadata.size as i64, unix_now()],
-        )?;
         conn.execute(
             r#"
             INSERT INTO media_metadata (
@@ -281,7 +259,7 @@ impl MediaMetadataStore {
         let conn = self.writer();
         conn.execute(
             "DELETE FROM media_metadata
-             WHERE blob_id IN (SELECT blob_id FROM inodes WHERE ino = ?1)",
+             WHERE blob_id IN (SELECT uuid FROM inodes WHERE ino = ?1)",
             params![ino as i64],
         )?;
         Ok(())
@@ -296,14 +274,10 @@ impl MediaMetadataStore {
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let _ = ino; // transcriptions are a property of the content, not the tree position
         let conn = self.writer();
-        // Only for a blob a live file still has (PA-134).
+        // Only for a file that is still there (PA-134).
         if !blob_has_inode(&conn, file_uuid)? {
             return Ok(());
         }
-        conn.execute(
-            "INSERT OR IGNORE INTO blobs (blob_id, size, created_at) VALUES (?1, 0, ?2)",
-            params![file_uuid, unix_now()],
-        )?;
         conn.execute(
             r#"
             INSERT INTO media_transcriptions (blob_id, transcription_json, source_size, source_mtime)
@@ -384,14 +358,10 @@ impl MediaMetadataStore {
         source: ContentFingerprint,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let conn = self.writer();
-        // Only for a blob a live file still has (PA-134).
+        // Only for a file that is still there (PA-134).
         if !blob_has_inode(&conn, file_uuid)? {
             return Ok(());
         }
-        conn.execute(
-            "INSERT OR IGNORE INTO blobs (blob_id, size, created_at) VALUES (?1, 0, ?2)",
-            params![file_uuid, unix_now()],
-        )?;
         conn.execute(
             r#"
             INSERT INTO media_frame_captions (blob_id, units_json, source_size, source_mtime)
@@ -469,16 +439,10 @@ impl MediaMetadataStore {
         // of the terms, which may themselves contain `、` inside a phrase.
         let keywords_json = serde_json::to_string(&caption.keywords)?;
         let conn = self.writer();
-        // Same reason as the twins above: the blob row is normally already
-        // there, but the FK must hold if the caption lands first.
-        // Only for a blob a live file still has (PA-134).
+        // Only for a file that is still there (PA-134).
         if !blob_has_inode(&conn, file_uuid)? {
             return Ok(());
         }
-        conn.execute(
-            "INSERT OR IGNORE INTO blobs (blob_id, size, created_at) VALUES (?1, 0, ?2)",
-            params![file_uuid, unix_now()],
-        )?;
         conn.execute(
             r#"
             INSERT INTO media_image_captions (
@@ -637,7 +601,7 @@ impl MediaMetadataStore {
         let raw = conn
             .query_row(
                 "SELECT transcription_json FROM media_transcriptions
-                 WHERE blob_id IN (SELECT blob_id FROM inodes WHERE ino = ?1)",
+                 WHERE blob_id IN (SELECT uuid FROM inodes WHERE ino = ?1)",
                 params![ino as i64],
                 |row| row.get::<_, String>(0),
             )
@@ -1055,10 +1019,10 @@ fn normalize_capture_date(value: &str) -> String {
     trimmed.replace(' ', "T")
 }
 
-/// Whether some inode still has `blob_id` as its content.
+/// Whether the file `blob_id` (its uuid) is still there.
 fn blob_has_inode(conn: &Connection, blob_id: &str) -> rusqlite::Result<bool> {
     conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM inodes WHERE blob_id = ?1)",
+        "SELECT EXISTS (SELECT 1 FROM inodes WHERE uuid = ?1)",
         params![blob_id],
         |row| row.get(0),
     )
@@ -1068,7 +1032,7 @@ fn media_metadata_select(filter: &str) -> String {
     format!(
         r#"
         SELECT m.blob_id,
-               COALESCE((SELECT MIN(i.ino) FROM inodes i WHERE i.blob_id = m.blob_id), 0) AS ino,
+               COALESCE((SELECT i.ino FROM inodes i WHERE i.uuid = m.blob_id), 0) AS ino,
                m.media_type, m.mime, m.extension, m.size,
                m.width, m.height, m.duration_ms, m.captured_at, m.modified_at, m.gps_lat, m.gps_lon,
                m.gps_alt, m.place_label, m.full_address, m.postal_code,
@@ -1201,16 +1165,14 @@ mod tests {
             crtime: SystemTime::UNIX_EPOCH,
             nlink: 1,
             xattrs: HashMap::new(),
-            inline_pattern: None,
             symlink_target: None,
-            storage_mode: Some(StorageMode::Object),
         };
         inodes.save_inode(Arc::new(inode)).unwrap();
         inodes.link_child(1, &format!("{uuid}.mp4"), ino).unwrap();
     }
 
-    /// PA-134: a derivative of a blob no file has is not written, and the
-    /// startup sweep removes ones written before.
+    /// PA-134: a derivative of a file that is gone is not written, and one
+    /// written goes with the file.
     #[test]
     fn derivatives_of_a_deleted_file_are_not_kept() {
         let db = Arc::new(Database::open_temp().unwrap());
@@ -1222,18 +1184,12 @@ mod tests {
 
         seed_file(&db, 20, "kept");
         store.upsert_transcription("kept", 20, &text, fp).unwrap();
-        // One written the old way, for a blob no inode has.
-        db.writer()
-            .execute_batch(
-                "INSERT INTO blobs (blob_id, size, created_at) VALUES ('orphan', 0, 0);
-                 INSERT INTO media_transcriptions (blob_id, transcription_json) VALUES ('orphan', '{}');",
-            )
-            .unwrap();
-        assert_eq!(store.remove_orphans().unwrap(), 1);
         assert!(store.get_transcription_by_uuid("kept").unwrap().is_some());
-        assert_eq!(store.get_transcription_by_uuid("orphan").unwrap(), None);
+        // The file goes, and its derivatives with its row.
+        TreeStore::new(db.clone()).unwrap().remove_inode(20).unwrap();
+        assert_eq!(store.get_transcription_by_uuid("kept").unwrap(), None);
     }
-    use crate::common::inode::{Acl, FileKind, Inode, StorageMode};
+    use crate::common::inode::{Acl, FileKind, Inode};
     use crate::storage::tree::TreeStore;
     use std::collections::HashMap;
     use std::sync::Arc;
@@ -1477,12 +1433,8 @@ mod tests {
     fn an_unfingerprinted_row_is_never_reused() {
         let db = Arc::new(Database::open_temp().unwrap());
         let store = MediaMetadataStore::new(db.clone()).unwrap();
+        seed_file(&db, 13, "legacy");
         let conn = store.writer();
-        conn.execute(
-            "INSERT INTO blobs (blob_id, size, created_at) VALUES ('legacy', 0, 0)",
-            [],
-        )
-        .unwrap();
         conn.execute(
             "INSERT INTO media_transcriptions (blob_id, transcription_json) VALUES ('legacy', ?1)",
             params![serde_json::json!({"text": "old"}).to_string()],
@@ -1560,9 +1512,7 @@ mod tests {
             crtime: SystemTime::UNIX_EPOCH,
             nlink: 1,
             xattrs: HashMap::new(),
-            inline_pattern: None,
             symlink_target: None,
-            storage_mode: Some(StorageMode::Object),
         };
         inode_store.save_inode(Arc::new(inode)).unwrap();
         assert_eq!(

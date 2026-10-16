@@ -21,18 +21,13 @@
 -- path so path resolution, photo virtual paths and audit paths are one
 -- indexed lookup; it is maintained in the same transaction as dir_entries.
 
--- One stored byte sequence. `blob_id` is the storage uuid used on disk. A
--- blob is owned by exactly one inode (hard links share the inode, not the
--- blob); content-addressed dedup was removed in 2026-09 without ever having
--- been wired up.
-CREATE TABLE blobs (
-    blob_id    TEXT    PRIMARY KEY,
-    size       INTEGER NOT NULL DEFAULT 0,
-    created_at INTEGER NOT NULL
-);
-
+-- `uuid` names the inode outside the tree: in every `/files/{uuid}` URL, and
+-- for a native file its blob in the pools (`<pool>/<uuid>`). Every inode has
+-- one, folders and empty files too, and it never changes: a hard link shares
+-- the inode, an overwrite writes the blob in place.
 CREATE TABLE inodes (
     ino               INTEGER PRIMARY KEY,
+    uuid              TEXT    NOT NULL UNIQUE,
     kind              INTEGER NOT NULL CHECK (kind BETWEEN 0 AND 4), -- FileKind, see kind_to_int
     mode              INTEGER NOT NULL,
     uid               INTEGER NOT NULL,
@@ -42,9 +37,7 @@ CREATE TABLE inodes (
     mtime_ns          INTEGER NOT NULL,
     ctime_ns          INTEGER NOT NULL,
     crtime_ns         INTEGER NOT NULL,
-    blob_id           TEXT REFERENCES blobs(blob_id),  -- content; NULL for inline/empty files and directories without one
     symlink_target    TEXT,
-    inline_data       BLOB,
     acl_inherit       INTEGER NOT NULL DEFAULT 0 CHECK (acl_inherit IN (0, 1)),
     acl_inherit_owner INTEGER NOT NULL DEFAULT 0 CHECK (acl_inherit_owner IN (0, 1)),
     -- Who last wrote the content, when that was recorded (SR-12): the second
@@ -53,10 +46,6 @@ CREATE TABLE inodes (
     content_writer_uid INTEGER,
     CHECK ((kind = 2) = (symlink_target IS NOT NULL))
 );
--- blob -> inode resolution is the hot path of every /files/{uuid} style API.
--- UNIQUE: one blob, one inode. In-place writes therefore never leak into
--- another file, which is what lets the FUSE layer skip copy-on-write.
-CREATE UNIQUE INDEX idx_inodes_blob ON inodes(blob_id);
 
 CREATE TABLE dir_entries (
     parent_ino INTEGER NOT NULL REFERENCES inodes(ino) ON DELETE CASCADE,
@@ -82,8 +71,8 @@ CREATE TABLE acls (
 CREATE INDEX idx_acls_principal ON acls(principal, permission);
 
 -- Principals that can see something *below* a directory (ghost traversal).
--- Recomputed by MetadataStore::refresh_visibility when the tree or an ACL
--- changes; never stored on the inode itself.
+-- Kept by the tree store in the same transaction as every change of the tree
+-- or of an ACL; never stored on the inode itself.
 CREATE TABLE inode_visibility (
     ino       INTEGER NOT NULL REFERENCES inodes(ino) ON DELETE CASCADE,
     principal TEXT    NOT NULL,
@@ -196,11 +185,11 @@ CREATE INDEX idx_auth_sessions_issued ON auth_sessions(issued_at);
 CREATE INDEX idx_auth_sessions_oidc_sid ON auth_sessions(oidc_sid);
 
 ------------------------------------------------------------------------
--- Media metadata (content-intrinsic, keyed by blob; dies with the blob)
+-- Media metadata (content-intrinsic, keyed by the file's uuid; dies with the file)
 ------------------------------------------------------------------------
 
 CREATE TABLE media_metadata (
-    blob_id TEXT PRIMARY KEY REFERENCES blobs(blob_id) ON DELETE CASCADE,
+    blob_id TEXT PRIMARY KEY REFERENCES inodes(uuid) ON DELETE CASCADE,
     media_type TEXT NOT NULL,
     mime TEXT,
     extension TEXT NOT NULL,
@@ -239,7 +228,7 @@ CREATE INDEX idx_media_metadata_type ON media_metadata(media_type);
 -- them before reusing the text, and media_metadata_event_worker deletes rows
 -- whose fingerprint no longer matches.
 CREATE TABLE media_transcriptions (
-    blob_id TEXT PRIMARY KEY REFERENCES blobs(blob_id) ON DELETE CASCADE,
+    blob_id TEXT PRIMARY KEY REFERENCES inodes(uuid) ON DELETE CASCADE,
     transcription_json TEXT NOT NULL,
     source_size INTEGER NOT NULL DEFAULT -1,
     source_mtime INTEGER NOT NULL DEFAULT -1
@@ -250,7 +239,7 @@ CREATE TABLE media_transcriptions (
 -- rather than read back out of Qdrant because the Qdrant payload trims long
 -- text and carries no fingerprint, so it cannot be replayed faithfully.
 CREATE TABLE media_frame_captions (
-    blob_id TEXT PRIMARY KEY REFERENCES blobs(blob_id) ON DELETE CASCADE,
+    blob_id TEXT PRIMARY KEY REFERENCES inodes(uuid) ON DELETE CASCADE,
     units_json TEXT NOT NULL,
     source_size INTEGER NOT NULL DEFAULT -1,
     source_mtime INTEGER NOT NULL DEFAULT -1
@@ -264,7 +253,7 @@ CREATE TABLE media_frame_captions (
 -- `keywords_json` is the search-keyword line the caption prompt asks for,
 -- split into an array, or `[]` when the model did not produce one.
 CREATE TABLE media_image_captions (
-    blob_id TEXT PRIMARY KEY REFERENCES blobs(blob_id) ON DELETE CASCADE,
+    blob_id TEXT PRIMARY KEY REFERENCES inodes(uuid) ON DELETE CASCADE,
     caption_text TEXT NOT NULL,
     caption_model TEXT NOT NULL DEFAULT '',
     caption_provider TEXT NOT NULL DEFAULT '',
@@ -376,7 +365,7 @@ SELECT a.ino                                            AS id,
        COALESCE(m.media_type, '')                       AS media_type,
        m.mime                                           AS mime,
        a.extension                                      AS extension,
-       COALESCE(b.size, m.size, 0)                      AS size,
+       COALESCE(i.size, m.size, 0)                      AS size,
        m.width, m.height, m.duration_ms, m.captured_at,
        COALESCE(m.modified_at, i.mtime_ns / 1000000000) AS modified_at,
        m.gps_lat, m.gps_lon, m.gps_alt, m.place_label, m.full_address, m.postal_code,
@@ -388,7 +377,6 @@ SELECT a.ino                                            AS id,
        a.created_at, a.updated_at
 FROM photo_assets a
 LEFT JOIN inodes i         ON i.ino = a.ino
-LEFT JOIN blobs b          ON b.blob_id = a.blob_id
 LEFT JOIN media_metadata m ON m.blob_id = a.blob_id;
 
 CREATE TABLE photo_face_clusters (

@@ -1949,9 +1949,7 @@ mod tests {
             crtime: now,
             nlink: 1,
             xattrs: HashMap::new(),
-            inline_pattern: None,
             symlink_target: None,
-            storage_mode: Some(crate::common::inode::StorageMode::FileSystem),
         }
     }
 

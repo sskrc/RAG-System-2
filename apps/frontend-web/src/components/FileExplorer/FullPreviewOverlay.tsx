@@ -122,12 +122,10 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const photoHeicHighQualityEnabled = configContext?.config?.photo_heic_high_quality_enabled ?? true;
 
     const isShareMode = !!shareToken;
-    const isPhysicalStorage = file?.storage_mode === 'FileSystem';
     const resolveUrl = useCallback((kind: PreviewEndpointKind = 'content') => previewEndpoint(kind, {
         fileUuid: actualFileUuid,
         shareToken,
-        physicalStorage: Boolean(isPhysicalStorage),
-    }), [actualFileUuid, isPhysicalStorage, shareToken]);
+    }), [actualFileUuid, shareToken]);
     // What the server probed about the file (the media streams, the archive
     // type), when the caller did not pass it. Keyed by its URL: another file's
     // answer is never shown for this one.
@@ -396,7 +394,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         durationMs: finalPhotoDetail?.asset?.duration_ms ?? null,
         mediaType: finalPhotoDetail?.asset?.media_type || (showsAsVideo ? 'video' : (isImageFile(actualFilename) ? 'image' : null)),
     };
-    const previewStorageMode = file?.storage_mode;
     const mediaInfoFaceThumbnailUrl = shareToken
         ? (faceId: number) => api.public(`shares/${shareToken}/photos/faces/${faceId}/thumbnail`)
         : undefined;
@@ -411,7 +408,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const previewVideoProps = {
         shareToken,
         shareSubPath,
-        storageMode: file?.storage_mode,
         sourceUrl: previewSourceUrl,
         originalSourceUrl: resolveUrl('content'),
         posterUrl: photoPreviewPosterUrl || undefined,
@@ -438,7 +434,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         owner_uid: 0,
         owner_gid: 0,
         mode: 0,
-        storage_mode: previewStorageMode,
     };
 
     const currentEditContent = text.content;

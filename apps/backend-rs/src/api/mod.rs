@@ -373,13 +373,6 @@ pub async fn start_api_server(
     // Abandoned chunked-upload sessions would otherwise accumulate forever.
     tokio::spawn(upload::run_upload_temp_cleanup());
     tokio::spawn(crate::ai_chat::run_staged_upload_sweeper(state.clone()));
-    // Derivatives of files that are gone, left by upserts that raced the
-    // deletion before PA-134.
-    match state.media_metadata_store.remove_orphans() {
-        Ok(0) => {}
-        Ok(removed) => tracing::info!(removed, "removed media derivatives of deleted files"),
-        Err(error) => tracing::warn!(%error, "could not sweep media derivatives of deleted files"),
-    }
     // Scratch of the chat's own operations (yt-dlp, write_file) that a
     // previous run was stopped in the middle of.
     crate::common::scratch::clear_work_dir(CHAT_WORK_KIND);

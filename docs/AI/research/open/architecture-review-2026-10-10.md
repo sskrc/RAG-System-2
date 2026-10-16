@@ -330,33 +330,12 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 - 影響: 派生物の種類を 1 つ足すと、4〜5 か所を直す必要がある。
 - 過去の決定: PA-98 (プールの識別)。2026-10-16 に、ベンチマークがオフラインのプールを一覧から外して戻さなくなる件と、チャットの添付・受け取り・バックアップがオフラインのプールのマウントポイントに書く件は直した (一覧は並べ替えるだけ、自分で書く先は `online_pool_paths`)。
 
-### AR-21 `blobs` 表に、中身の id とディレクトリの URL の id の 2 つの意味が重なっている
+### AR-23 名前の接頭辞で、裏の処理から外すファイルを表している
 
-- 分類: 破綻・未使用 / 重さ: 低 / 確度: 確認済み
-- 根拠:
-  - ディレクトリにも file_uuid を振る (`vfs/dir.rs:178-192`、`object_storage_backend.rs:538-560`)。save_inode_in は、uuid があれば必ず blobs に行を作る (`metadata_store_sqlite.rs:586-592`)。
-  - ミラーの見回りの list_blob_ids (`:1252-1263`) がディレクトリも 1 つずつ stat する。
-  - blobs.size は inodes.size の写しで、2 か所で手で合わせている (`:586-592`・`:765-769`)。読むのは photo_asset_view の COALESCE だけ。blobs.created_at は誰も読まない。
-- 影響: blob を列挙する機能は、毎回ディレクトリを除く必要がある。size の更新の経路を足すと、2 か所目を忘れうる。
-- 過去の決定: db-redesign の段 3 (blobs の導入) と W-6 (URL の uuid を mkdir で振る)。
-
-### AR-22 フロントが「サムネイルが無い」「ACL を持てない」を、ファイルごとの `storage_mode` の文字列で決めている
-
-- 分類: 一時しのぎ・複数経路 / 重さ: 低 / 確度: 確認済み
-- 根拠: `storage_mode === 'FileSystem'` の分岐が 9 か所ある。サムネイルを頼まない (`FullPreviewOverlay.tsx:125`、`Thumbnail.tsx:30`、`TgaPreview.tsx:20`、`DdsPreview.tsx:17`、`VideoPlayer.tsx:158`、`ThreeDPreview.tsx:77`、`AudioAnalysisPlayer.tsx:167`)、ACL の欄を出さない (`FileDetailsSidebar.tsx:532`)、設定の根の ACL の画面を開かない (`Settings.tsx:324`)。値の出所は Inode の `storage_mode` (`common/inode.rs`)。
-- 影響: そのファイルで何ができるかを、サーバーではなくフロントが種類から推し量っている。fs のマウントでもサムネイルを作るようになったり、ACL を持てるようになったりしたら、9 か所を探して直す必要がある。
-- 過去の決定: 段 S で `StorageMode` を Inode から外す (外部のマウントも同じ inode の行を持つ) ので、そのときに消える。
-
-### AR-23 名前の接頭辞や特別な値で「種類」を表している
-
-- 分類: 一時しのぎ・未使用 / 重さ: 低 / 確度: 確認済み
-- 根拠:
-  - `.noscan_benchmark` の接頭辞で、裏の処理から外す。作る所は `storage/mod.rs:867` (利用者に見えるマウントの直下に書く)。判定するのは `vfs/file.rs:678-688` (FileModified だけを止める)、`rag_event_worker.rs:249,324,430`、`rag_reconcile_worker.rs:188`。サムネイル・写真・メディア・rebuild のワーカーは判定しないので、FileCreated と FileDeleted は届く。
-  - inline_pattern の一般化の痕跡がある。
-    - 実際に設定される値は 0 だけ (`vfs/file.rs:130,274`)。0 以外を前提にした分岐 (`vfs/attr.rs:156-163`) と、「For now」の分岐 (`vfs/file.rs:542-560`) が残る。`util::is_uniform` は呼び手が 0。
-    - inline のファイルは uuid を持たないので、`/files/{uuid}` で扱えず、RAG も 3 か所で読み飛ばす。FUSE だけの表現が、スキーマ・InodeContent・object の open と materialize・ワーカーにまで漏れている。
-- 影響: 除外したい裏の処理を 1 つ足すたびに、文字列の判定を写すことになる。FUSE で `touch` や `truncate -s` をしたファイルは、Web から開けない可能性がある (推測)。
-- 過去の決定: PA-323 (`.noscan_benchmark`)、PA-128・PA-131 (inline)。
+- 分類: 一時しのぎ / 重さ: 低 / 確度: 確認済み
+- 根拠: `.noscan_benchmark` の接頭辞で、裏の処理から外す。作る所は `storage/mod.rs` の FUSE のベンチマーク (利用者に見えるマウントの直下に書く)。判定するのは `vfs/file.rs` (FileModified だけを止める)、`rag_event_worker.rs` の 3 か所。サムネイル・写真・メディア・rebuild のワーカーは判定しないので、FileCreated と FileDeleted は届く。
+- 影響: 除外したい裏の処理を 1 つ足すたびに、文字列の判定を写すことになる。
+- 過去の決定: PA-323 (`.noscan_benchmark`)。2026-10-17 に、同じ項目にあった inline のファイル (FUSE で作った空のファイルが uuid を持たない) は、inode に必ず uuid を持たせて消した (段 S7a)。
 
 ---
 
@@ -1404,7 +1383,6 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 
 - 分類: 一時しのぎ・未使用・複数経路 / 重さ: 低 / 確度: 確認済み (同一かどうかはスクリプトで判定。手で見たのは Ollama と queue_photo_index)
 - 根拠:
-  - 「for now」のまま残る実装: `vfs/file.rs` の inline の書き込み。段 S9 で実装ごと置き換わる (AR-23)。
   - 本体が同一の写し (空白とコメントを除いて一致): `ensure_ollama_model_available`・`ollama_show_response_supports_images`・`ollama_values_include_vision` (AR-54)、`sanitize_filename_piece` (AR-50)、`photo_asset_changed_event` (AR-72)。
   - 同じ名前で中身を写したもの: Ollama のクライアントの一式 6 組、`emit_photo_*` 3 組、`video_duration_seconds`・`video_frame_timestamps` (AR-75)、`unload_ollama_model` (`startup_benchmarks.rs:1048`・`gpu_group.rs:46`)。
 - 影響: 小さいものが多いが、写しの片方だけを直すと、チャットとインデックスで同じモデルの扱いが割れる (Ollama の vision の判定など)。

@@ -456,7 +456,6 @@
         "image": {
             "tgaLoading": "TGAを読み込み中...",
             "tgaAlt": "TGA プレビュー",
-            "ddsPhysicalUnavailable": "物理ストレージでは DDS プレビューを利用できません。",
             "ddsUnavailable": "DDS プレビューを利用できません。",
             "psdFlattened": "このファイルはブラウザでは読めない形式 (チャンネルあたり 16 ビットなど) なので、サーバーで 1 枚の画像に合成して表示しています。レイヤーは表示できません。",
             "ddsAlt": "DDS プレビュー"
@@ -2598,7 +2597,6 @@
         "network_status": "ネットワーク状態",
         "download_speed": "実測ダウンロード速度",
         "retest": "再テスト",
-        "physical_root_notice": "このストレージのアクセス権は OS のファイル権限で決まるため、DB による ACL 設定は使われません。",
         "load_error": "設定の読み込みに失敗しました",
         "languageOptions": {
             "ja": "日本語",

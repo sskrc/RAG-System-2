@@ -101,26 +101,10 @@ pub struct OpenedFile {
     pub last_meta_flush: Instant,
     /// `read` / `write` are audited once per handle, not once per chunk.
     pub audited: bool,
-    /// The inode's `inline_pattern` as of this `open`, so `read` / `write` do
-    /// not spend a `get_inode()` (3 SQL queries) per 128 KiB chunk on a check
-    /// that misses for every file with real content (settled-limits-and-non-issues-2026-10-13.md).
-    ///
-    /// Only `create` ever sets a pattern (before any handle exists), and the
-    /// backend clears it by materializing the file when it is opened for
-    /// write — which is why this is resolved *after* `MetadataStore::open`,
-    /// not from the inode read before it. A read-only handle opened while
-    /// the file was inline gets the real file, and loses its pattern, on its
-    /// first read after that (PA-128).
-    pub inline_pattern: Option<u8>,
 }
 
 impl OpenedFile {
-    pub fn new(
-        ino: u64,
-        file: Box<dyn crate::storage::file::BackendFile>,
-        writable: bool,
-        inline_pattern: Option<u8>,
-    ) -> Self {
+    pub fn new(ino: u64, file: Box<dyn crate::storage::file::BackendFile>, writable: bool) -> Self {
         Self {
             ino,
             file: Arc::new(Mutex::new(file)),
@@ -128,7 +112,6 @@ impl OpenedFile {
             pending_size: None,
             last_meta_flush: Instant::now(),
             audited: false,
-            inline_pattern,
         }
     }
 }
@@ -619,7 +602,6 @@ impl VirtualFS {
     pub fn new_inode(
         id: u64,
         name: String,
-        file_uuid: Option<String>,
         kind: FileKind,
         parent_id: u64,
         size: u64,
@@ -628,7 +610,6 @@ impl VirtualFS {
         mode: u32, // Raw mode from FUSE (includes bits like 0o755)
         umask: u32,
         inherit_acl_from_parent: Option<&crate::common::inode::Acl>,
-        storage_mode: crate::common::inode::StorageMode,
     ) -> Inode {
         let now = SystemTime::now();
         // 12ビットすべてを保持しつつ、umask は下位9ビットにのみ適用
@@ -662,7 +643,7 @@ impl VirtualFS {
             owner_gid,
             mode: perm,
             acl,
-            file_uuid,
+            file_uuid: Some(uuid::Uuid::new_v4().to_string()),
             size,
             atime: now,
             mtime: now,
@@ -670,9 +651,7 @@ impl VirtualFS {
             crtime: now,
             nlink,
             xattrs: HashMap::new(),
-            inline_pattern: None,
             symlink_target: None,
-            storage_mode: Some(storage_mode),
         }
     }
 
@@ -812,11 +791,6 @@ impl VirtualFS {
     pub fn get_direct_visible_users(inode: &Inode) -> std::collections::HashSet<String> {
         inode.direct_visible_principals()
     }
-
-    /// Convert an inline pattern virtual file to a real storage file.
-    pub fn materialize_inline_file(&self, inode: &mut Inode) -> Result<(), i32> {
-        self.native.materialize(inode.id).map_err(|_| libc::EIO)
-    }
 }
 
 #[cfg(test)]
@@ -912,9 +886,7 @@ mod tests {
             crtime: std::time::SystemTime::now(),
             nlink: 1,
             xattrs: HashMap::new(),
-            inline_pattern: None,
             symlink_target: None,
-            storage_mode: Some(crate::common::inode::StorageMode::Object),
         }
     }
 
@@ -1066,7 +1038,6 @@ mod tests {
             let mut inode = VirtualFS::new_inode(
                 ino,
                 name.to_string(),
-                None,
                 kind,
                 parent,
                 0,
@@ -1075,7 +1046,6 @@ mod tests {
                 0o700,
                 0,
                 None,
-                crate::common::inode::StorageMode::Object,
             );
             inode.acl.entries = acl;
             inode.xattrs.insert("user.note".to_string(), b"private".to_vec());
@@ -1118,7 +1088,6 @@ mod tests {
             let inode = VirtualFS::new_inode(
                 ino,
                 name.to_string(),
-                None,
                 FileKind::File,
                 ROOT_INODE,
                 0,
@@ -1127,7 +1096,6 @@ mod tests {
                 0o644,
                 0,
                 None,
-                crate::common::inode::StorageMode::Object,
             );
             vfs.metadata.create_linked_inode(Arc::new(inode), ROOT_INODE, name).unwrap();
         };
@@ -1135,7 +1103,7 @@ mod tests {
         file(11, "closed.txt");
         vfs.open_files.lock().insert(
             1,
-            OpenedFile::new(10, Box::new(crate::storage::file::NullFile), true, None),
+            OpenedFile::new(10, Box::new(crate::storage::file::NullFile), true),
         );
 
         for (ino, name) in [(10, "open.txt"), (11, "closed.txt")] {
@@ -1167,7 +1135,6 @@ mod tests {
         let inode = VirtualFS::new_inode(
             12,
             "gone.txt".to_string(),
-            None,
             FileKind::File,
             ROOT_INODE,
             0,
@@ -1176,10 +1143,9 @@ mod tests {
             0o644,
             0,
             None,
-            crate::common::inode::StorageMode::Object,
         );
         vfs.metadata.create_linked_inode(Arc::new(inode), ROOT_INODE, "gone.txt").unwrap();
-        let handle = || OpenedFile::new(12, Box::new(crate::storage::file::NullFile), false, None);
+        let handle = || OpenedFile::new(12, Box::new(crate::storage::file::NullFile), false);
 
         let fh = vfs.register_handle(handle()).expect("named and present");
         vfs.open_files.lock().remove(&fh);
@@ -1241,7 +1207,7 @@ mod tests {
         let closes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         vfs.open_files.lock().insert(
             7,
-            OpenedFile::new(10, Box::new(CountingFile(syncs.clone(), closes.clone())), false, None),
+            OpenedFile::new(10, Box::new(CountingFile(syncs.clone(), closes.clone())), false),
         );
         vfs.flush_open_file(10, 7).unwrap();
         vfs.flush_open_file(10, 7).unwrap();
@@ -1280,7 +1246,6 @@ mod tests {
         let child = VirtualFS::new_inode(
             2,
             "child".to_string(),
-            None,
             crate::common::inode::FileKind::File,
             1,
             0,
@@ -1289,7 +1254,6 @@ mod tests {
             0o644,
             0,
             Some(&parent_acl),
-            crate::common::inode::StorageMode::Object,
         );
 
         assert!(child.acl.inherit);
@@ -1348,8 +1312,16 @@ mod tests {
         // Nor does it open a folder through a public file below it.
         let make = |ino: u64, parent: u64, name: &str, kind: crate::common::inode::FileKind, acl: HashMap<String, Vec<Permission>>| {
             let mut inode = VirtualFS::new_inode(
-                ino, name.to_string(), None, kind, parent, 0, 1001, 1001, 0o700, 0, None,
-                crate::common::inode::StorageMode::Object,
+                ino,
+                name.to_string(),
+                kind,
+                parent,
+                0,
+                1001,
+                1001,
+                0o700,
+                0,
+                None,
             );
             inode.acl.entries = acl;
             vfs.metadata.create_linked_inode(Arc::new(inode), parent, name).unwrap();
@@ -1375,16 +1347,15 @@ mod tests {
         let child = VirtualFS::new_inode(
             3,
             "child_public".to_string(),
-            None,
             crate::common::inode::FileKind::File,
-            1, // parent
+            1,
+            // parent
             0,
             1000,
             1000,
             0o644,
             0,
             Some(&parent_acl),
-            crate::common::inode::StorageMode::Object,
         );
 
         // Child should have *:[Read, Write]
@@ -1416,7 +1387,6 @@ mod tests {
         let mut c = VirtualFS::new_inode(
             4,
             "C".to_string(),
-            None,
             crate::common::inode::FileKind::File,
             3,
             0,
@@ -1425,13 +1395,11 @@ mod tests {
             0o644,
             0,
             None,
-            crate::common::inode::StorageMode::Object,
         );
         c.acl = acl_c;
         let b = VirtualFS::new_inode(
             3,
             "B".to_string(),
-            None,
             crate::common::inode::FileKind::Directory,
             2,
             0,
@@ -1440,12 +1408,10 @@ mod tests {
             0o755,
             0,
             None,
-            crate::common::inode::StorageMode::Object,
         );
         let a = VirtualFS::new_inode(
             2,
             "A".to_string(),
-            None,
             crate::common::inode::FileKind::Directory,
             1,
             0,
@@ -1454,7 +1420,6 @@ mod tests {
             0o755,
             0,
             None,
-            crate::common::inode::StorageMode::Object,
         );
         store.save_inode(Arc::new(a)).unwrap();
         store.link_child(1, "A", 2).unwrap();
@@ -1485,7 +1450,6 @@ mod tests {
         let mut c2 = VirtualFS::new_inode(
             5,
             "C2".to_string(),
-            None,
             crate::common::inode::FileKind::File,
             3,
             0,
@@ -1494,7 +1458,6 @@ mod tests {
             0o644,
             0,
             None,
-            crate::common::inode::StorageMode::Object,
         );
         c2.acl
             .entries
@@ -1529,80 +1492,6 @@ mod tests {
         assert!(!vfs.check_acl(&a_ref, 1001, Permission::Write));
     }
 
-    /// `read` / `write` used to spend a `get_inode()` (3 SQL queries) per
-    /// 128 KiB chunk on an `inline_pattern` check that misses for every file
-    /// with real content. The answer now lives on the handle, resolved once
-    /// (settled-limits-and-non-issues-2026-10-13.md) — these pin the two halves of that resolution.
-    #[test]
-    fn a_handle_answers_the_inline_pattern_without_touching_the_inode() {
-        let (vfs, _temp) = create_test_vfs();
-        let inline = VirtualFS::new_inode(
-            10,
-            "empty.bin".to_string(),
-            None,
-            FileKind::File,
-            ROOT_INODE,
-            0,
-            1000,
-            1000,
-            0o644,
-            0,
-            None,
-            crate::common::inode::StorageMode::Object,
-        );
-        let mut inline = inline;
-        inline.inline_pattern = Some(0);
-        vfs.metadata.save_inode(Arc::new(inline)).unwrap();
-
-        let solid = VirtualFS::new_inode(
-            11,
-            "real.bin".to_string(),
-            Some("uuid-real".to_string()),
-            FileKind::File,
-            ROOT_INODE,
-            4096,
-            1000,
-            1000,
-            0o644,
-            0,
-            None,
-            crate::common::inode::StorageMode::Object,
-        );
-        vfs.metadata.save_inode(Arc::new(solid)).unwrap();
-
-        // Handles as `open` would record them: the inline file read-only keeps
-        // its pattern, the same inode opened for write is materialized by the
-        // backend and so carries none.
-        vfs.open_files.lock().insert(
-            1,
-            OpenedFile::new(
-                10,
-                Box::new(crate::storage::file::NullFile),
-                false,
-                Some(0),
-            ),
-        );
-        vfs.open_files.lock().insert(
-            2,
-            OpenedFile::new(10, Box::new(crate::storage::file::NullFile), true, None),
-        );
-        vfs.open_files.lock().insert(
-            3,
-            OpenedFile::new(11, Box::new(crate::storage::file::NullFile), false, None),
-        );
-
-        assert_eq!(vfs.handle_inline_pattern(1, 10), Some(0));
-        assert_eq!(vfs.handle_inline_pattern(2, 10), None);
-        assert_eq!(vfs.handle_inline_pattern(3, 11), None);
-
-        // An unknown handle still answers from the inode, the way this behaved
-        // before the pattern became handle-local.
-        assert_eq!(vfs.handle_inline_pattern(99, 10), Some(0));
-        assert_eq!(vfs.handle_inline_pattern(99, 11), None);
-        // ... including for an inode that does not exist at all.
-        assert_eq!(vfs.handle_inline_pattern(99, 4242), None);
-    }
-
     /// PA-129: a handle that wrote and went quiet has its size written by
     /// the idle-size pass; one that wrote just now, and one with nothing
     /// pending, are left alone.
@@ -1611,14 +1500,21 @@ mod tests {
         let (vfs, _temp) = create_test_vfs();
         for (ino, name) in [(15, "quiet.bin"), (16, "busy.bin")] {
             let file = VirtualFS::new_inode(
-                ino, name.to_string(), None, FileKind::File, ROOT_INODE,
-                0, 1000, 1000, 0o644, 0, None,
-                crate::common::inode::StorageMode::Object,
+                ino,
+                name.to_string(),
+                FileKind::File,
+                ROOT_INODE,
+                0,
+                1000,
+                1000,
+                0o644,
+                0,
+                None,
             );
             vfs.metadata.create_linked_inode(Arc::new(file), ROOT_INODE, name).unwrap();
         }
         let handle = |ino: u64, pending: u64, age: Duration| {
-            let mut opened = OpenedFile::new(ino, Box::new(crate::storage::file::NullFile), true, None);
+            let mut opened = OpenedFile::new(ino, Box::new(crate::storage::file::NullFile), true);
             opened.pending_size = Some(pending);
             opened.last_meta_flush = Instant::now() - age;
             opened
@@ -1639,9 +1535,16 @@ mod tests {
     fn attribute_writes_keep_the_other_columns() {
         let (vfs, _temp) = create_test_vfs();
         let mut file = VirtualFS::new_inode(
-            14, "kept.txt".to_string(), None, FileKind::File, ROOT_INODE,
-            0, 1000, 1000, 0o644, 0, None,
-            crate::common::inode::StorageMode::Object,
+            14,
+            "kept.txt".to_string(),
+            FileKind::File,
+            ROOT_INODE,
+            0,
+            1000,
+            1000,
+            0o644,
+            0,
+            None,
         );
         file.acl.entries.insert("1001".to_string(), vec![Permission::Read]);
         file.xattrs.insert("user.tag".to_string(), b"x".to_vec());
@@ -1661,73 +1564,6 @@ mod tests {
         assert_eq!(vfs.update_content_metadata(999, Some(1)), Err(libc::ENOENT));
     }
 
-    /// PA-128: a read-only handle opened while the file was inline reads
-    /// what another handle wrote after materializing it, not the pattern.
-    #[test]
-    fn an_inline_handle_reads_the_file_once_it_is_materialized() {
-        use std::io::Write;
-        let (vfs, _temp) = create_test_vfs();
-        let mut inline = VirtualFS::new_inode(
-            13, "grown.bin".to_string(), None, FileKind::File, ROOT_INODE,
-            0, 1000, 1000, 0o644, 0, None,
-            crate::common::inode::StorageMode::Object,
-        );
-        inline.inline_pattern = Some(0);
-        inline.size = 4;
-        vfs.metadata.create_linked_inode(Arc::new(inline), ROOT_INODE, "grown.bin").unwrap();
-        let reader = vfs.native.open(13, libc::O_RDONLY).unwrap();
-        let pattern = vfs.resolve_open_inline_pattern(13, &vfs.metadata.get_inode(13).unwrap().unwrap());
-        assert_eq!(pattern, Some(0));
-        vfs.open_files.lock().insert(1, OpenedFile::new(13, reader, false, pattern));
-        assert_eq!(vfs.read_handle(0, 0, 1, 13, 0, 16).unwrap(), vec![0; 4]);
-
-        // A writer opens it (the backend materializes it) and writes.
-        let mut writer = vfs.native.open(13, libc::O_WRONLY).unwrap();
-        writer.write_all(b"real").unwrap();
-        drop(writer);
-
-        assert_eq!(vfs.read_handle(0, 0, 1, 13, 0, 16).unwrap(), b"real");
-        assert_eq!(vfs.handle_inline_pattern(1, 13), None, "an ordinary handle from here on");
-    }
-
-    #[test]
-    fn open_resolves_the_pattern_after_the_backend_may_have_materialized() {
-        let (vfs, _temp) = create_test_vfs();
-        let mut inline = VirtualFS::new_inode(
-            12,
-            "empty.bin".to_string(),
-            None,
-            FileKind::File,
-            ROOT_INODE,
-            0,
-            1000,
-            1000,
-            0o644,
-            0,
-            None,
-            crate::common::inode::StorageMode::Object,
-        );
-        inline.inline_pattern = Some(0);
-        vfs.metadata.save_inode(Arc::new(inline.clone())).unwrap();
-
-        // Still inline in the store: the handle keeps the pattern.
-        assert_eq!(vfs.resolve_open_inline_pattern(12, &inline), Some(0));
-
-        // The backend materialized it during `open` (this is what a write open
-        // does). The pre-open inode still says inline, but the handle must not.
-        let mut materialized = inline.clone();
-        materialized.inline_pattern = None;
-        materialized.file_uuid = Some("uuid-materialized".to_string());
-        vfs.metadata.save_inode(Arc::new(materialized)).unwrap();
-        assert_eq!(vfs.resolve_open_inline_pattern(12, &inline), None);
-
-        // A file that was never inline is answered without reading the store,
-        // which is the whole point: no query on the common path.
-        let mut solid = inline.clone();
-        solid.inline_pattern = None;
-        assert_eq!(vfs.resolve_open_inline_pattern(9999, &solid), None);
-    }
-
     // --- SE-19: a request acts on what it authorized, not on what the name
     // points at by then ----------------------------------------------------
 
@@ -1743,7 +1579,6 @@ mod tests {
         let inode = VirtualFS::new_inode(
             ino,
             name.to_string(),
-            None,
             kind,
             parent,
             0,
@@ -1752,7 +1587,6 @@ mod tests {
             mode,
             0,
             None,
-            crate::common::inode::StorageMode::Object,
         );
         metadata.create_linked_inode(Arc::new(inode), parent, name).unwrap();
     }
@@ -1949,9 +1783,6 @@ mod tests {
         put(&vfs.metadata, 21, "page.html", 20, FileKind::File, OWNER, 0o644);
         let mut page = (*vfs.metadata.get_inode(21).unwrap().unwrap()).clone();
         page.acl.entries.insert(STRANGER.to_string(), vec![Permission::Read, Permission::Write]);
-        // Empty and inline, like a file `create` made: the first open for
-        // writing materializes it.
-        page.inline_pattern = Some(0);
         vfs.metadata.save_inode(Arc::new(page)).unwrap();
     }
 

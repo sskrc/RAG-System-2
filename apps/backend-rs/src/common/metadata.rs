@@ -102,8 +102,6 @@ pub struct DescendantFile {
     /// Absolute virtual path (one of them, for a hard-linked file).
     pub path: String,
     pub file_uuid: Option<String>,
-    /// Inline (no fetchable content) — the RAG pipelines skip these.
-    pub inline: bool,
 }
 
 /// One row of `rag_index_state`: how a blob was last indexed and what the
@@ -172,16 +170,6 @@ pub struct InodeUpdate {
     pub set_xattrs: Vec<(String, Vec<u8>)>,
     /// Extended attributes to remove; the others stay.
     pub remove_xattrs: Vec<String>,
-    /// New content location: the blob, or the inline pattern (both are
-    /// written, one of them `None`).
-    pub content: Option<InodeContent>,
-}
-
-/// Where an inode's bytes are.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct InodeContent {
-    pub file_uuid: Option<String>,
-    pub inline_pattern: Option<u8>,
 }
 
 impl InodeUpdate {
@@ -248,14 +236,9 @@ impl InodeUpdate {
         for name in &self.remove_xattrs {
             inode.xattrs.remove(name);
         }
-        if let Some(content) = &self.content {
-            inode.file_uuid = content.file_uuid.clone();
-            inode.inline_pattern = content.inline_pattern;
-        }
     }
 }
 
-/// Abstract interface for metadata storage
 #[cfg(test)]
 mod save_inode_sites {
     use crate::common::source_scan::{production_lines, rust_sources};

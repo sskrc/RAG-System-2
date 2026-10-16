@@ -528,18 +528,14 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                             })()}
 
 
-                            {(() => {
-                                const isPhysicalStorage = selectedFile.storage_mode === 'FileSystem';
-                                return (user?.is_admin || (user && user.uid === selectedFile.owner_uid)) && (
+                            {(user?.is_admin || (user && user.uid === selectedFile.owner_uid)) && (
                                     <div className={styles.accessSections}>
-                                        {!isPhysicalStorage && (
-                                            <div className={styles.section}>
-                                                <h5 className={styles.sectionTitle}>
-                                                    {t('sidebar.restrictionsTitle') || 'Restrictions'}
-                                                </h5>
-                                                <AclSection file={selectedFile} onEdit={onEditAcl} />
-                                            </div>
-                                        )}
+                                        <div className={styles.section}>
+                                            <h5 className={styles.sectionTitle}>
+                                                {t('sidebar.restrictionsTitle') || 'Restrictions'}
+                                            </h5>
+                                            <AclSection file={selectedFile} onEdit={onEditAcl} />
+                                        </div>
 
                                     {allowSharing && <ShareSection key={selectedFile.id} file={selectedFile} />}
 
@@ -623,8 +619,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                         </div>
                                     )}
                                     </div>
-                                );
-                            })()}
+                            )}
 
                             {selectedFile.kind === 'File' && showAiSummary && (
                             <AiSummarySection

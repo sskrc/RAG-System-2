@@ -28,7 +28,6 @@ interface VideoPlayerProps {
     onPlayStateChange?: (playing: boolean) => void;
     onVolumeChange?: (volume: number) => void;
     initialVolume?: number;
-    storageMode?: 'Object' | 'FileSystem' | 'GoogleDrive';
     sourceUrl?: string;
     originalSourceUrl?: string;
     posterUrl?: string;
@@ -99,7 +98,6 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
     onPlayStateChange,
     onVolumeChange,
     initialVolume = 1.0,
-    storageMode,
     sourceUrl,
     originalSourceUrl,
     posterUrl,
@@ -155,8 +153,6 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
     const [volumeMenuOpen, setVolumeMenuOpen] = useState(false);
     const volumeMenuRef = useRef<HTMLDivElement>(null);
 
-    const isPhysicalStorage = storageMode === 'FileSystem';
-
     const isSlimTransport = isNarrowLayout;
     const isFullscreen = useIsFullscreen(() => wrapperRef.current);
 
@@ -168,7 +164,6 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
             if (deferOriginalLoad) return '';
         }
         if (type === 'thumbnail' && posterUrl) return posterUrl;
-        if (type === 'thumbnail' && isPhysicalStorage) return '';
         return type === 'thumbnail'
             ? buildThumbnailUrl(fileUuid, shareToken)
             : buildContentUrl(fileUuid, shareToken);

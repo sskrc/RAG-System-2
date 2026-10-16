@@ -67,7 +67,7 @@ lib.rs が外に出すのは、バイナリの入口の関数だけにする。�
    - 派生物 (サムネイル・写真のプレビュー・顔の切り抜き) は、どのマウントのファイルでもネイティブのプールに uuid の名で置く。サムネイル・写真・インデックス・アーカイブ・公開ページ・ZIP が外部のファイルにも効く。
    - 書き込みの口は `create`・`replace(ino, src, KeepMtime)`・`open_write` の 3 つ。EXIF の回転は「exiftool を 1 回 → replace」になり、独自のロックと mtime の付け直しが消える。
    - 指紋は `content_version` (中身を書くと +1) にする。回転のあとに状態を手で捨てる処理が要らなくなる。
-4. **消えるもの。** `RoutingMetadataStore`、2^48 の ino の区画と仮想ディレクトリ、`MetadataStore` トレイト (74 メソッド・既定の実装 44)、`StorageBackend`、転送の 2 段、`blobs` 表 (AR-21)、`StorageMode` と「数字だけの uuid」の判定と `FS_PHYSICAL_STORAGE_ACL_BYPASS` (AR-22)、inline のファイル (AR-23。FUSE の作成でも uuid を振り、blob は最初の書き込みで作る)、写真の foreign 系と `photo_assets.owner_uid`。FUSE の ino は `inodes.ino` そのものになる。
+4. **消えるもの。** `RoutingMetadataStore`、2^48 の ino の区画と仮想ディレクトリ、`MetadataStore` トレイト (74 メソッド・既定の実装 44)、`StorageBackend`、転送の 2 段、`blobs` 表 (AR-21)、`StorageMode` と「数字だけの uuid」の判定と `FS_PHYSICAL_STORAGE_ACL_BYPASS` (AR-22)、inline のファイル (AR-23。FUSE の作成でも uuid を振り、空の blob をその場で作る。ファイルの inode には必ず blob がある)、写真の foreign 系と `photo_assets.owner_uid`。FUSE の ino は `inodes.ino` そのものになる。
 5. **docs/backends.md の制限の表を縮める。** 残る制限は 3 つ: 外部の側の変更は照合するまで見えない、Drive につながらない間は一覧だけ出て中身は読めない、Drive には symlink と特殊ファイルが無い。ファイルごとの ACL と chown は外部のファイルにも効く (DB の acls を使い、ホストのファイルの mode は触らない)。
 6. **プール (AR-18)** は `PoolSet` (不変の一覧・識別・オフラインの集合・読む順)、`PoolArea` (Blob・Thumbnail・PhotoPreview・HeicHq・FaceCrop・ChatAttachment・ChatUpload) と置き場所を決める関数 1 つ、`Benchmarks` (数値だけを持ち、プールの集合は変えない) に分ける。
 7. **アルバムの共有 (AR-31)** は `enum ShareRoot { Tree(Arc<Inode>), Album { album, owner } }` にし、応答の根は偽の Inode ではなく DTO にする。
@@ -292,13 +292,14 @@ lib.rs が外に出すのは、バイナリの入口の関数だけにする。�
 | S4 | `staging::receive` と `plan_create`・`commit_create`・`replace_contents`。受信のループを 1 つに | 19・11 |✅ |
 | S5 | ファイルを作る全部の入口 (run_code・変換・高解像度化・yt-dlp・AI・WebDAV・WOPI・共同編集) を FileOps に。監査の形を揃える | 10 |✅ |
 | S6 | copy・rename・delete を FileOps に移し、写しを消す | 13 |✅ |
-| S7 | スキーマ: mounts・inodes.mount_id・uuid・content_version・external_entries。blobs を消し、全体のデータから inodes へ外部キー。DB をプールの外へ | 1・2・21 | |
+| S7a | スキーマ: inodes に `uuid` (NOT NULL UNIQUE) を持たせ、`blobs` 表と inline の列を消す。メディアの派生物は `inodes(uuid)` への外部キー。FUSE の作成でも uuid と空の blob を作る。フロントの `storage_mode` の分岐を消す | 21・22・23 |✅ |
+| S7b | 全体のデータから inodes への外部キー (写真の資産・RAG の状態・写真の索引の規則)。写真の foreign 系と `photo_assets.owner_uid` を消す。DB をプールの外 (データディレクトリ) へ | 1・2 | |
 | S8 | TreeStore・SystemStore・Mounts・ContentSource (Native)。Routing・トレイト・StorageBackend を消し、具体型にする | 1・2・3・4 | |
-| S9 | 読み出しを `FileOps::read` の 1 本、書き込みを create・replace・open_write に。inline のファイルを消す。EXIF の回転を replace に | 3・17・23 | |
+| S9 | 読み出しを `FileOps::read` の 1 本、書き込みを create・replace・open_write に。指紋を `content_version` に。EXIF の回転を replace に | 3・17 | |
 | S10 | `InodeLifecycle` (開いているハンドルの下では消さない、を全入口に) | 12 | |
 | S11 | ACL の評価器を 1 つにし、SQL・Qdrant・compute_visibility を派生にする。一致の表駆動テスト | 15 | |
 | S12 | FUSE の名前の操作を FileOps に | 10・12 | |
-| S13 | LocalDir の ContentSource と Reconciler | 1・3 | |
+| S13 | スキーマ (mounts・`inodes.mount_id`・external_entries)、LocalDir の ContentSource と Reconciler | 1・3 | |
 | S14 | Drive の ContentSource と changes API | 1・3 | |
 | S15 | `PoolSet`・`PoolArea`・`Benchmarks` | 18 | |
 | S16 | アルバムの共有の `ShareRoot`、FUSE のベンチマークの予約ディレクトリ、docs/backends.md の制限の表 | 31・23 | |
@@ -306,8 +307,9 @@ lib.rs が外に出すのは、バイナリの入口の関数だけにする。�
 S7〜S9 は、次の順に進める (2026-10-17)。外部マウントを新しい形で戻すのは S13・S14 で、その間の版は fs・gdrive の設定を起動時に断る (今の 2 つのバックエンドの挙動は、作り直しの前に調べて S13・S14 の材料にする)。
 
 1. **S8 の前半** ✅ (2026-10-17): Routing・fs・gdrive・`StorageBackend` を外し、木を 1 つの `TreeStore` (今の SQLite のストア) に、中身をネイティブの `Native` 1 つにする。`MetadataStore` トレイトを消し、呼び手は具体型を持つ。後半 (SystemStore への分け方・`ContentSource`) は S13 と一緒に。
-2. **S7**: スキーマ (mounts・mount_id・uuid・content_version・external_entries、blobs と inline の列を消す、全体のデータから inodes への外部キー)。DB はデータディレクトリに置く。
-3. **S9**: 読み出しを `FileOps::read`、書き込みを create・replace・open_write に。inline のファイルを消し、EXIF の回転を replace にする。
+2. **S7a** ✅ (2026-10-17): inodes の `uuid` を木の外での名前にし、`blobs` 表と inline の列を消す。マウントの列 (mounts・mount_id・external_entries) は使い道ができる S13 で、`content_version` は読み書きの口を作る S9 で入れる。
+   **S7b**: 全体のデータから inodes への外部キー、写真の foreign 系と `photo_assets.owner_uid` を消す。DB はデータディレクトリに置く。
+3. **S9**: 読み出しを `FileOps::read`、書き込みを create・replace・open_write に。EXIF の回転を replace にし、指紋を `content_version` にする。
 4. **S13・S14** を S10〜S12 より先に行い、外部マウントを戻す間を短くする。
 
 ### 段 H: HTTP API と認証

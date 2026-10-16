@@ -16,7 +16,6 @@ export interface Inode {
     owner_uid: number;
     owner_gid: number;
     mode: number;
-    storage_mode?: 'Object' | 'FileSystem' | 'GoogleDrive';
     mime?: string | null;
     mime_type?: string | null;
     thumbnail_url?: string | null;

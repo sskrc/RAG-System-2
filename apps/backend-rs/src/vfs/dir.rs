@@ -195,7 +195,6 @@ impl VirtualFS {
             let new_inode = Self::new_inode(
                 ino,
                 name_str.clone(),
-                Some(uuid::Uuid::new_v4().to_string()),
                 FileKind::Directory,
                 parent,
                 0,
@@ -204,7 +203,6 @@ impl VirtualFS {
                 mode,
                 umask,
                 parent_acl.as_ref(),
-                crate::common::inode::StorageMode::Object,
             );
 
             // Inode and name in one transaction; a name taken in a race is EEXIST

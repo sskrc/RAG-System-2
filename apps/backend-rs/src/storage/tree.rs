@@ -290,9 +290,7 @@ impl TreeStore {
                 crtime: now,
                 nlink: 1,
                 xattrs: HashMap::new(),
-                inline_pattern: None,
                 symlink_target: None,
-                storage_mode: Some(crate::common::inode::StorageMode::Object),
             };
             // Guests may read and traverse the root by default.
             root.acl.entries.insert(
@@ -362,7 +360,7 @@ impl TreeStore {
             let sql = format!(
                 "SELECT i.ino, i.kind, i.mode, i.uid, i.gid, i.size,
                         i.atime_ns, i.mtime_ns, i.ctime_ns, i.crtime_ns,
-                        i.blob_id, i.inline_data,
+                        i.uuid,
                         i.acl_inherit, i.acl_inherit_owner, i.symlink_target,
                         (SELECT d.parent_ino FROM dir_entries d WHERE d.child_ino = i.ino
                            ORDER BY d.parent_ino, d.name LIMIT 1),
@@ -375,13 +373,12 @@ impl TreeStore {
             let rows = stmt.query_map(params_from_iter(chunk.iter()), |row| {
                 let id: i64 = row.get(0)?;
                 let kind = Self::int_to_kind(row.get(1)?);
-                let inline_data: Option<Vec<u8>> = row.get(11)?;
-                let parent_id: Option<i64> = row.get(15)?;
-                let name: Option<String> = row.get(16)?;
-                let link_count: i64 = row.get(17)?;
+                let parent_id: Option<i64> = row.get(14)?;
+                let name: Option<String> = row.get(15)?;
+                let link_count: i64 = row.get(16)?;
                 let acl = Acl {
-                    inherit: row.get::<_, i64>(12)? != 0,
-                    inherit_owner: row.get::<_, i64>(13)? != 0,
+                    inherit: row.get::<_, i64>(11)? != 0,
+                    inherit_owner: row.get::<_, i64>(12)? != 0,
                     ..Acl::default()
                 };
                 let nlink = if kind == FileKind::Directory {
@@ -412,9 +409,7 @@ impl TreeStore {
                     crtime: Self::int_to_time(row.get(9)?),
                     nlink,
                     xattrs: HashMap::new(),
-                    inline_pattern: inline_data.and_then(|d| d.first().copied()),
-                    symlink_target: row.get(14)?,
-                    storage_mode: Some(crate::common::inode::StorageMode::Object),
+                    symlink_target: row.get(13)?,
                 })
             })?;
             for row in rows {
@@ -851,21 +846,14 @@ impl TreeStore {
     }
     /// `save_inode`'s writes, inside the caller's transaction.
     fn save_inode_in(tx: &rusqlite::Transaction<'_>, inode: &Inode) -> Result<(), BoxError> {
-        let inline_data: Option<Vec<u8>> = inode.inline_pattern.map(|p| vec![p]);
-        // The blob row must exist before the inode can reference it. Size is
-        // kept in step with the inode.
-        if let Some(blob_id) = &inode.file_uuid {
-            tx.execute(
-                "INSERT INTO blobs (blob_id, size, created_at) VALUES (?1, ?2, ?3)
-                 ON CONFLICT(blob_id) DO UPDATE SET size = excluded.size",
-                params![blob_id, inode.size as i64, now_secs()],
-            )?;
-        }
+        // Every inode has a uuid from its first write, and keeps it: an
+        // existing row's is not rewritten.
+        let uuid = inode.file_uuid.clone().unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         tx.execute(
             "INSERT INTO inodes
-                (ino, kind, mode, uid, gid, size, atime_ns, mtime_ns, ctime_ns, crtime_ns,
-                 blob_id, inline_data, acl_inherit, acl_inherit_owner, symlink_target)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+                (ino, uuid, kind, mode, uid, gid, size, atime_ns, mtime_ns, ctime_ns, crtime_ns,
+                 acl_inherit, acl_inherit_owner, symlink_target)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
              ON CONFLICT(ino) DO UPDATE SET
                 kind = excluded.kind,
                 mode = excluded.mode,
@@ -876,13 +864,12 @@ impl TreeStore {
                 mtime_ns = excluded.mtime_ns,
                 ctime_ns = excluded.ctime_ns,
                 crtime_ns = excluded.crtime_ns,
-                blob_id = excluded.blob_id,
-                inline_data = excluded.inline_data,
                 acl_inherit = excluded.acl_inherit,
                 acl_inherit_owner = excluded.acl_inherit_owner,
                 symlink_target = excluded.symlink_target",
             params![
                 inode.id as i64,
+                uuid,
                 Self::kind_to_int(&inode.kind),
                 inode.mode as i64,
                 inode.owner_uid as i64,
@@ -892,8 +879,6 @@ impl TreeStore {
                 Self::time_to_int(inode.mtime),
                 Self::time_to_int(inode.ctime),
                 Self::time_to_int(inode.crtime),
-                inode.file_uuid,
-                inline_data,
                 inode.acl.inherit as i64,
                 inode.acl.inherit_owner as i64,
                 inode.symlink_target,
@@ -983,28 +968,16 @@ impl TreeStore {
         update: &crate::common::metadata::InodeUpdate,
     ) -> Result<bool, BoxError> {
         use rusqlite::types::Value;
-        let current_size: Option<i64> = tx
-            .query_row("SELECT size FROM inodes WHERE ino = ?1", params![ino as i64], |row| row.get(0))
-            .optional()?;
-        let Some(current_size) = current_size else {
+        let exists = tx
+            .query_row("SELECT 1 FROM inodes WHERE ino = ?1", params![ino as i64], |_| Ok(()))
+            .optional()?
+            .is_some();
+        if !exists {
             return Ok(false);
-        };
+        }
 
         let mut columns: Vec<&str> = Vec::new();
         let mut values: Vec<Value> = Vec::new();
-        if let Some(content) = &update.content {
-            // The blob row must exist before the inode can reference it.
-            if let Some(blob_id) = &content.file_uuid {
-                tx.execute(
-                    "INSERT OR IGNORE INTO blobs (blob_id, size, created_at) VALUES (?1, ?2, ?3)",
-                    params![blob_id, update.size.map_or(current_size, |size| size as i64), now_secs()],
-                )?;
-            }
-            columns.push("blob_id");
-            values.push(content.file_uuid.clone().map_or(Value::Null, Value::Text));
-            columns.push("inline_data");
-            values.push(content.inline_pattern.map_or(Value::Null, |pattern| Value::Blob(vec![pattern])));
-        }
         let integer = Value::Integer;
         let mut set = |column: &'static str, value: Option<Value>| {
             if let Some(value) = value {
@@ -1030,12 +1003,6 @@ impl TreeStore {
             tx.execute(
                 &format!("UPDATE inodes SET {} WHERE ino = ?", assignments.join(", ")),
                 params_from_iter(values),
-            )?;
-        }
-        if let Some(size) = update.size {
-            tx.execute(
-                "UPDATE blobs SET size = ?1 WHERE blob_id = (SELECT blob_id FROM inodes WHERE ino = ?2)",
-                params![size as i64, ino as i64],
             )?;
         }
         if let Some(acl) = &update.acl {
@@ -1166,7 +1133,7 @@ impl TreeStore {
         let conn = self.reader();
         let ino: Option<i64> = conn
             .query_row(
-                "SELECT ino FROM inodes WHERE blob_id = ?1 ORDER BY ino LIMIT 1",
+                "SELECT ino FROM inodes WHERE uuid = ?1",
                 params![uuid],
                 |row| row.get(0),
             )
@@ -1277,28 +1244,12 @@ impl TreeStore {
     }
 
     pub fn remove_inode(&self, ino: u64) -> Result<(), BoxError> {
-        // dir_entries (both sides), inode_paths, acls, xattrs and the
-        // visibility set cascade from this row. The blob (and with it the
-        // media metadata) goes when no inode references it any more.
+        // dir_entries (both sides), inode_paths, acls, xattrs, the visibility
+        // set and the media metadata cascade from this row.
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
-        let blob: Option<String> = tx
-            .query_row(
-                "SELECT blob_id FROM inodes WHERE ino = ?1",
-                params![ino as i64],
-                |row| row.get(0),
-            )
-            .optional()?
-            .flatten();
         let parents = Self::parents_of(&tx, ino)?;
         tx.execute("DELETE FROM inodes WHERE ino = ?1", params![ino as i64])?;
-        if let Some(blob) = blob {
-            tx.execute(
-                "DELETE FROM blobs
-                 WHERE blob_id = ?1 AND NOT EXISTS (SELECT 1 FROM inodes WHERE blob_id = ?1)",
-                params![blob],
-            )?;
-        }
         let changed = Self::visibility_after_change(&tx, parents)?;
         tx.commit()?;
         drop(conn);
@@ -1671,7 +1622,7 @@ impl TreeStore {
     ) -> Result<Vec<String>, BoxError> {
         let conn = self.reader();
         let mut stmt = conn.prepare_cached(
-            "SELECT blob_id FROM blobs WHERE blob_id > ?1 ORDER BY blob_id LIMIT ?2",
+            "SELECT uuid FROM inodes WHERE kind = 0 AND uuid > ?1 ORDER BY uuid LIMIT ?2",
         )?;
         let after = start_after.unwrap_or_default();
         let rows = stmt.query_map(params![after, limit as i64], |row| row.get::<_, String>(0))?;
@@ -1727,7 +1678,7 @@ impl TreeStore {
         let upper = format!("{}0", prefix.trim_end_matches('/'));
         let conn = self.reader();
         let mut stmt = conn.prepare_cached(
-            "SELECT ip.ino, ip.path, i.blob_id, i.inline_data IS NOT NULL
+            "SELECT ip.ino, ip.path, i.uuid
                FROM inode_paths ip
                JOIN inodes i ON i.ino = ip.ino
               WHERE i.kind = 0 AND ip.path > ?1 AND ip.path < ?2
@@ -1739,7 +1690,6 @@ impl TreeStore {
                 ino: row.get::<_, i64>(0)? as u64,
                 path: row.get(1)?,
                 file_uuid: row.get(2)?,
-                inline: row.get::<_, i64>(3)? != 0,
             })
         })?;
         Ok(Some(rows.collect::<Result<Vec<_>, _>>()?))
@@ -1771,7 +1721,7 @@ impl TreeStore {
         // kind 0 = FileKind::File (see kind_to_int).
         let mut stmt = conn.prepare_cached(
             "SELECT ino FROM inodes
-              WHERE kind = 0 AND blob_id IS NOT NULL AND ino > ?1
+              WHERE kind = 0 AND ino > ?1
               ORDER BY ino
               LIMIT ?2",
         )?;
@@ -1800,9 +1750,8 @@ impl TreeStore {
         let mut stmt = conn.prepare_cached(
             "SELECT i.ino, r.blob_id IS NOT NULL AS had_state
                FROM inodes i
-               LEFT JOIN rag_index_state r ON r.blob_id = i.blob_id
+               LEFT JOIN rag_index_state r ON r.blob_id = i.uuid
               WHERE i.kind = 0
-                AND i.blob_id IS NOT NULL
                 AND i.mtime_ns < ?1
                 AND (r.blob_id IS NULL
                      OR r.indexed_size <> i.size
@@ -2161,9 +2110,7 @@ mod tests {
             crtime: SystemTime::now(),
             nlink: 1,
             xattrs: HashMap::new(),
-            inline_pattern: None,
             symlink_target: None,
-            storage_mode: Some(crate::common::inode::StorageMode::Object),
         }
     }
 
@@ -2178,7 +2125,7 @@ mod tests {
     /// stay, and each touches only its own columns, ACL rows and xattrs.
     #[test]
     fn column_updates_do_not_undo_each_other() {
-        use crate::common::metadata::{InodeContent, InodeUpdate};
+        use crate::common::metadata::InodeUpdate;
         let store = store();
         let mut file = create_test_inode(10);
         file.file_uuid = Some("blob-10".to_string());
@@ -2212,23 +2159,8 @@ mod tests {
         let mut names: Vec<&str> = now.xattrs.keys().map(String::as_str).collect();
         names.sort();
         assert_eq!(names, vec!["user.keep", "user.new"]);
-        let blob_size: i64 = store
-            .reader()
-            .query_row("SELECT size FROM blobs WHERE blob_id = 'blob-10'", [], |row| row.get(0))
-            .unwrap();
-        assert_eq!(blob_size, 42, "the blob row follows the size");
-
-        // New content location: blob in, inline out.
-        store
-            .update_inode(
-                10,
-                &InodeUpdate {
-                    content: Some(InodeContent { file_uuid: Some("blob-11".to_string()), inline_pattern: None }),
-                    ..Default::default()
-                },
-            )
-            .unwrap();
-        assert_eq!(store.get_inode(10).unwrap().unwrap().file_uuid.as_deref(), Some("blob-11"));
+        // The uuid is the inode's for good.
+        assert_eq!(now.file_uuid.as_deref(), Some("blob-10"));
         assert!(!store.update_inode(999, &InodeUpdate { size: Some(1), ..Default::default() }).unwrap());
     }
 
@@ -2966,17 +2898,14 @@ mod tests {
         let store = store();
         let conn = store.writer();
         let mut stmt = conn
-            .prepare("EXPLAIN QUERY PLAN SELECT ino FROM inodes WHERE blob_id = 'x'")
+            .prepare("EXPLAIN QUERY PLAN SELECT ino FROM inodes WHERE uuid = 'x'")
             .unwrap();
         let plan: Vec<String> = stmt
             .query_map([], |row| row.get::<_, String>(3))
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap();
-        assert!(
-            plan.iter().any(|line| line.contains("idx_inodes_blob")),
-            "{plan:?}"
-        );
+        assert!(plan.iter().any(|line| line.contains("INDEX")), "{plan:?}");
     }
 
     #[test]
@@ -3014,32 +2943,25 @@ mod tests {
     }
 
     #[test]
-    fn blobs_follow_inodes_and_symlinks_keep_their_target() {
+    fn every_inode_has_its_own_uuid_and_symlinks_keep_their_target() {
         let store = store();
         let mut f = create_test_inode(20);
         f.file_uuid = Some("blob-20".to_string());
-        f.size = 123;
         store.save_inode(Arc::new(f)).unwrap();
-        let blob_size: i64 = store
-            .writer()
-            .query_row("SELECT size FROM blobs WHERE blob_id = 'blob-20'", [], |r| r.get(0))
-            .unwrap();
-        assert_eq!(blob_size, 123);
 
-        // One blob, one inode: a second inode pointing at the same blob is
-        // refused (idx_inodes_blob is UNIQUE), so in-place writes can never
-        // leak into another file.
+        // One uuid, one inode: a second inode with the same uuid is refused,
+        // so in-place writes can never leak into another file.
         let mut g = create_test_inode(21);
         g.file_uuid = Some("blob-20".to_string());
         assert!(store.save_inode(Arc::new(g)).is_err());
         assert!(store.get_inode(21).unwrap().is_none());
-        assert!(store.get_inode_by_uuid("blob-20").unwrap().is_some());
-        store.remove_inode(20).unwrap();
-        let blobs: i64 = store
-            .writer()
-            .query_row("SELECT COUNT(*) FROM blobs WHERE blob_id = 'blob-20'", [], |r| r.get(0))
-            .unwrap();
-        assert_eq!(blobs, 0, "orphan blob removed with its last inode");
+        // One saved without one is given one, and keeps it.
+        let mut h = create_test_inode(22);
+        h.file_uuid = None;
+        store.save_inode(Arc::new(h.clone())).unwrap();
+        let given = store.get_inode(22).unwrap().unwrap().file_uuid.clone().expect("a uuid");
+        store.save_inode(Arc::new(h)).unwrap();
+        assert_eq!(store.get_inode(22).unwrap().unwrap().file_uuid, Some(given));
 
         let mut link = create_test_inode(30);
         link.kind = FileKind::Symlink;

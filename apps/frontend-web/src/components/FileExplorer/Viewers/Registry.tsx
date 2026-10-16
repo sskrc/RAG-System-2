@@ -12,7 +12,6 @@ export interface ViewerProps {
     shareParentUuid?: string;
     richMetadata?: any;
     parentIno?: number;
-    storageMode?: 'Object' | 'FileSystem' | 'GoogleDrive';
     // For text editor
     value?: string;
     onChange?: (val: string) => void;
@@ -203,14 +202,14 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('dds'),
         test: (name) => utils.isDdsFile(name),
         component: DdsPreview,
-        propsMapper: (c) => ({ fileUuid: c.actualFileUuid, filename: c.actualFilename, storageMode: c.file?.storage_mode })
+        propsMapper: (c) => ({ fileUuid: c.actualFileUuid, filename: c.actualFilename })
     },
     {
         id: 'tga',
         extensions: fromKinds('tga'),
         test: (name) => utils.isTgaFile(name),
         component: TgaPreview,
-        propsMapper: (c) => ({ fileUuid: c.actualFileUuid, filename: c.actualFilename, storageMode: c.file?.storage_mode })
+        propsMapper: (c) => ({ fileUuid: c.actualFileUuid, filename: c.actualFilename })
     },
     {
         id: 'torrent',
@@ -697,8 +696,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath,
-            storageMode: c.file?.storage_mode
+            shareSubPath: c.shareSubPath
         })
     },
     {
@@ -758,8 +756,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid, 
             filename: c.actualFilename, 
             shareToken: c.shareToken, 
-            shareSubPath: c.shareSubPath,
-            storageMode: c.file?.storage_mode
+            shareSubPath: c.shareSubPath
         })
     },
     {
@@ -774,7 +771,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             shareSubPath: c.shareSubPath,
             onPlayStateChange: c.setSidebarMediaPlaying,
             initialVolume: c.fullscreenVolume,
-            storageMode: c.file?.storage_mode,
             sourceUrl: c.isPreview ? c.photoPreviewUrl || undefined : undefined,
             originalSourceUrl: buildContentUrl(c.actualFileUuid, c.shareToken),
             posterUrl: c.photoPreviewPosterUrl || undefined,

@@ -87,7 +87,6 @@ impl VirtualFS {
         let mut new_inode = Self::new_inode(
             ino,
             name_str.clone(),
-            None,
             FileKind::Symlink,
             parent,
             0,
@@ -96,7 +95,6 @@ impl VirtualFS {
             0o777,
             0,
             Some(&parent_inode.acl),
-            crate::common::inode::StorageMode::Object,
         );
         new_inode.symlink_target = Some(link_str);
 

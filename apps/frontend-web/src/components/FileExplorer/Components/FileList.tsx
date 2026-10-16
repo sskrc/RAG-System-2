@@ -194,7 +194,7 @@ const FileListRow = React.memo<FileListRowProps>(({
             </div>
             <div className={`file-list-cell-kind ${styles.kindCell}`}>{file.kind}</div>
             <div className="file-list-cell-size">
-                {file.kind === 'Directory' && file.storage_mode !== 'Object' ? '--' : formatSize(file.size)}
+                {formatSize(file.size)}
             </div>
                 <div className={`file-list-cell-modified ${styles.modifiedCell}`}>
                     {new Date(file.mtime).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}

@@ -8,18 +8,16 @@ import styles from './TgaPreview.module.css';
 interface TgaPreviewProps {
     fileUuid: string;
     filename?: string;
-    storageMode?: 'Object' | 'FileSystem' | 'GoogleDrive';
     shareToken?: string;
 }
 
-const TgaPreview: React.FC<TgaPreviewProps> = ({ fileUuid, filename, storageMode, shareToken }) => {
+const TgaPreview: React.FC<TgaPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const urls = useFileUrls({ shareToken });
     const [imageUrl, setImageUrl] = useState<string | null>(null);
-    const isPhysicalStorage = storageMode === 'FileSystem';
     const [error, setError] = useState(false);
     const [loading, setLoading] = useState(true);
-    const thumbnailUrl = useMemo(() => isPhysicalStorage ? '' : urls.thumbnailUrl(fileUuid), [fileUuid, isPhysicalStorage, urls]);
+    const thumbnailUrl = useMemo(() => urls.thumbnailUrl(fileUuid), [fileUuid, urls]);
 
     useEffect(() => {
         let alive = true;

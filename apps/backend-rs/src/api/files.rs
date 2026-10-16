@@ -1258,7 +1258,7 @@ mod archive_listing_limit_tests {
 #[cfg(test)]
 mod acl_update_tests {
     use super::*;
-    use crate::common::inode::{Acl, FileKind, Inode, Permission, StorageMode};
+    use crate::common::inode::{Acl, FileKind, Inode, Permission};
     use crate::common::metadata::ROOT_INODE;
     use crate::storage::tree::TreeStore;
     use crate::stores::db::Database;
@@ -1284,9 +1284,7 @@ mod acl_update_tests {
             crtime: SystemTime::now(),
             nlink: 1,
             xattrs: Default::default(),
-            inline_pattern: None,
             symlink_target: None,
-            storage_mode: Some(StorageMode::Object),
         }
     }
 
@@ -2909,8 +2907,6 @@ fn collect_directory(
     }
     let dir_path = state.metadata.get_path(dir.id).map_err(internal)?.unwrap_or_default();
     let below = format!("{}/", dir_path.trim_end_matches('/'));
-    // Inline files have no stored content to archive.
-    let files: Vec<_> = files.into_iter().filter(|file| !file.inline).collect();
     let mut inodes = std::collections::HashMap::with_capacity(files.len());
     for chunk in files.chunks(512) {
         let inos: Vec<u64> = chunk.iter().map(|file| file.ino).collect();

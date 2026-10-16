@@ -43,13 +43,6 @@ pub struct Acl {
     pub inherit_owner: bool,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, Copy, PartialEq, Eq)]
-pub enum StorageMode {
-    Object,
-    FileSystem,
-    GoogleDrive,
-}
-
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub enum FileKind {
     File,
@@ -80,7 +73,8 @@ pub struct Inode {
     pub owner_gid: u32,
     pub mode: u32,                    // Unix 9-bit permissions used by getattr
     pub acl: Acl,                     // New ACL field
-    /// Storage blob id (`blobs.blob_id`) for files; None for inline files.
+    /// The inode's uuid (`inodes.uuid`): its name outside the tree, and for
+    /// a file its blob. Every stored inode has one.
     pub file_uuid: Option<String>,
     pub size: u64,
     #[serde(with = "system_time_format")]
@@ -95,11 +89,8 @@ pub struct Inode {
     /// directories report 1, as btrfs does, instead of 2 + subdirectories.
     pub nlink: u32,
     pub xattrs: HashMap<String, Vec<u8>>,
-    pub inline_pattern: Option<u8>, // Some(0) for all zeros, Some(1) for all ones (conceptually)
     /// Target path of a symbolic link (only for `FileKind::Symlink`).
     pub symlink_target: Option<String>,
-    #[serde(default)]
-    pub storage_mode: Option<StorageMode>,
 }
 
 /// Longest attribute name (Linux's XATTR_NAME_MAX).
@@ -398,9 +389,7 @@ mod tests {
             crtime: now,
             nlink: 1,
             xattrs: HashMap::new(),
-            inline_pattern: None,
             symlink_target: None,
-            storage_mode: None,
         }
     }
 

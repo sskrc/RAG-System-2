@@ -3724,11 +3724,6 @@ input:checked+.slider:before {
   width: auto;
 }
 
-.settings-acl-note {
-  text-align: right;
-  max-width: 200px;
-}
-
 .settings-header {
   flex-wrap: nowrap;
 }
@@ -3961,11 +3956,6 @@ input:checked+.slider:before {
 
   .settings-acl-button {
     width: 100%;
-  }
-
-  .settings-acl-note {
-    text-align: left;
-    max-width: none;
   }
 
   .settings-header {

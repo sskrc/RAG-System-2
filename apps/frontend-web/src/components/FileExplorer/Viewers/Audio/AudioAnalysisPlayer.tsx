@@ -25,7 +25,6 @@ interface AudioAnalysisPlayerProps {
     onClose?: () => void;
     shareToken?: string;
     shareSubPath?: string;
-    storageMode?: 'Object' | 'FileSystem' | 'GoogleDrive';
 }
 
 const EQ_BANDS = [
@@ -76,7 +75,7 @@ const getFreqMagnitude = (
     return data[i0] * (1 - t) + data[i1] * t;
 };
 
-const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, filename, compact = false, shareToken, shareSubPath, storageMode }) => {
+const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, filename, compact = false, shareToken, shareSubPath }) => {
     const { t } = useTranslation();
     // --- State ---
     const [isPlaying, setIsPlaying] = useState(false);
@@ -164,12 +163,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
         return () => observer.disconnect();
     }, []);
 
-    const isPhysicalStorage = storageMode === 'FileSystem';
-
-    const resolveThumbnailUrl = () => {
-        if (isPhysicalStorage) return '';
-        return buildThumbnailUrl(fileUuid, shareToken);
-    };
+    const resolveThumbnailUrl = () => buildThumbnailUrl(fileUuid, shareToken);
 
     // The audio graph below is built once per source; later volume changes are
     // applied to the live GainNode by the Volume Updates effect, so the setup only

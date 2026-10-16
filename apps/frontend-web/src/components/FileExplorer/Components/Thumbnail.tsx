@@ -27,7 +27,6 @@ const ThumbnailInner: React.FC<ThumbnailProps> = ({ file, size = 100, fallbackIc
     const imgRef = useRef<HTMLImageElement | null>(null);
     const iconSize = fallbackIconSize ?? (typeof size === 'number' ? Math.floor(size * 0.4) : 40);
 
-    const isPhysicalStorage = file.storage_mode === 'FileSystem';
     // Version by inode mtime so a listing refresh after an in-place file change
     // (e.g. EXIF rotation) swaps the src and re-fetches the regenerated thumbnail.
     const thumbnailVersion = file.mtime ? `?v=${encodeURIComponent(String(file.mtime))}` : '';
@@ -46,7 +45,7 @@ const ThumbnailInner: React.FC<ThumbnailProps> = ({ file, size = 100, fallbackIc
     // failure every time the row is drawn (dev-live-check-findings-2026-10-14.md).
     // That table also covers DICOM, EPS and torrents, which used to be listed here.
     const thumbnailDisabled = !thumbnailSrc
-        || (!file.thumbnail_url && (!file.file_uuid || isPhysicalStorage || file.file_uuid === 'null' || file.file_uuid === 'undefined'))
+        || (!file.thumbnail_url && (!file.file_uuid || file.file_uuid === 'null' || file.file_uuid === 'undefined'))
         || (!file.thumbnail_url && (file.kind === 'Directory' || !hasServerThumbnail(file.name)));
 
     // Reset during render, not in an effect. Doing it in the effect below left

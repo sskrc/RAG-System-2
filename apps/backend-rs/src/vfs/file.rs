@@ -117,10 +117,9 @@ impl VirtualFS {
         };
 
         // Create new inode
-        let mut new_inode = Self::new_inode(
+        let new_inode = Self::new_inode(
             ino,
             name_str.clone(),
-            None,
             kind.clone(),
             parent,
             0,
@@ -129,17 +128,17 @@ impl VirtualFS {
             mode,
             umask,
             Some(&parent_inode.acl),
-            crate::common::inode::StorageMode::Object,
         );
-        // A regular file starts empty, like one from create(): with neither a
-        // blob nor an inline pattern, every open of it was ENOENT (PA-131).
-        if kind == FileKind::File {
-            new_inode.inline_pattern = Some(0);
-        }
 
         // Inode and name in one transaction; a name taken in a race is EEXIST
-        // and leaves no unreachable inode (PA-78).
-        if let Err(e) = self.metadata.create_linked_inode(Arc::new(new_inode), parent, &name_str) {
+        // and leaves no unreachable inode (PA-78). A regular file gets its
+        // empty blob with it, so every open of it finds one (PA-131).
+        let made = if kind == FileKind::File {
+            self.native.create_empty_file(Arc::new(new_inode), parent, &name_str)
+        } else {
+            self.metadata.create_linked_inode(Arc::new(new_inode), parent, &name_str)
+        };
+        if let Err(e) = made {
             self.log_error(parent, None, None, &format!("mknod: create_linked_inode failed: {}", e));
             reply.error(crate::common::fs_error::FsError::errno_of(&*e));
             return;
@@ -262,10 +261,9 @@ impl VirtualFS {
         };
 
         // Create new inode
-        let mut new_inode = Self::new_inode(
+        let new_inode = Self::new_inode(
             ino,
             name_str.clone(),
-            None,
             FileKind::File,
             parent,
             0,
@@ -274,16 +272,11 @@ impl VirtualFS {
             mode,
             umask,
             Some(&parent_inode.acl),
-            crate::common::inode::StorageMode::Object,
         );
 
-        // Optimization: Initialize as inline_pattern=0 (size 0)
-        // No physical file creation needed!
-        new_inode.inline_pattern = Some(0);
-
-        // Inode and name in one transaction; a name taken in a race is EEXIST
-        // and leaves no unreachable inode (PA-78).
-        if let Err(e) = self.metadata.create_linked_inode(Arc::new(new_inode.clone()), parent, &name_str) {
+        // Inode, name and empty blob in one step; a name taken in a race is
+        // EEXIST and leaves no unreachable inode (PA-78).
+        if let Err(e) = self.native.create_empty_file(Arc::new(new_inode), parent, &name_str) {
             self.log_error(parent, None, None, &format!("create: create_linked_inode failed: {}", e));
             reply.error(crate::common::fs_error::FsError::errno_of(&*e));
             return;
@@ -314,14 +307,8 @@ impl VirtualFS {
         match self.native.open(ino, flags) {
             Ok(backend_file) => {
                 let writable = (flags & libc::O_ACCMODE) != libc::O_RDONLY;
-                let inline_pattern = self.resolve_open_inline_pattern(ino, &inode);
                 // An unlink on another thread can already have taken the name.
-                match self.register_handle(crate::vfs::def::OpenedFile::new(
-                    ino,
-                    backend_file,
-                    writable,
-                    inline_pattern,
-                )) {
+                match self.register_handle(crate::vfs::def::OpenedFile::new(ino, backend_file, writable)) {
                     Ok(fh) => reply.created(
                         &ttl_for(&inode),
                         &attr,
@@ -380,7 +367,6 @@ impl VirtualFS {
             return Err(libc::EACCES);
         }
 
-        // Delegate to RoutingMetadataStore
         let backend_file = self.native.open(ino, flags)?;
         // Opening for writing writes nothing: the author is recorded where
         // the content changes (`write`, `fallocate`, a size change in
@@ -395,49 +381,7 @@ impl VirtualFS {
         }
 
         let writable = (access_mask & WRITE_MASK) != 0;
-        let inline_pattern = self.resolve_open_inline_pattern(ino, &inode);
-        self.register_handle(crate::vfs::def::OpenedFile::new(
-            ino,
-            backend_file,
-            writable,
-            inline_pattern,
-        ))
-    }
-
-    /// The `inline_pattern` a freshly opened handle should carry.
-    ///
-    /// `before` is the inode as it looked *before* `MetadataStore::open`, which
-    /// materializes an inline file when it is opened for write. An inode that
-    /// was not inline then cannot have become inline (only `create` sets a
-    /// pattern), so the common case costs nothing; only a file that was inline
-    /// is read back to see whether the backend materialized it.
-    pub(super) fn resolve_open_inline_pattern(&self, ino: u64, before: &Inode) -> Option<u8> {
-        before.inline_pattern?;
-        self.metadata
-            .get_inode(ino)
-            .ok()
-            .flatten()
-            .and_then(|after| after.inline_pattern)
-    }
-
-    /// `inline_pattern` for the handle `fh`. An `fh` that is not open falls
-    /// back to the inode, so a stray handle still answers the way it did
-    /// before the pattern moved onto the handle (`read` / `write` go on to
-    /// reply `EBADF` for it either way).
-    pub(super) fn handle_inline_pattern(&self, fh: u64, ino: u64) -> Option<u8> {
-        let known = {
-            let open_files = self.open_files.lock();
-            open_files.get(&fh).map(|opened| opened.inline_pattern)
-        };
-        match known {
-            Some(pattern) => pattern,
-            None => self
-                .metadata
-                .get_inode(ino)
-                .ok()
-                .flatten()
-                .and_then(|inode| inode.inline_pattern),
-        }
+        self.register_handle(crate::vfs::def::OpenedFile::new(ino, backend_file, writable))
     }
 
     pub fn read(
@@ -467,29 +411,6 @@ impl VirtualFS {
         offset: i64,
         size: u32,
     ) -> Result<Vec<u8>, i32> {
-        // Inline files are served from the pattern instead of the backend
-        // handle (which is a `NullFile` for them). The answer was resolved when
-        // the handle was opened, so a file with real content no longer pays a
-        // `get_inode()` — 3 SQL queries — per chunk (settled-limits-and-non-issues-2026-10-13.md).
-        if let Some(pattern) = self.handle_inline_pattern(fh, ino) {
-            // The size still comes from the inode: a write of matching bytes on
-            // another handle grows an inline file without materializing it.
-            if let Ok(Some(inode)) = self.metadata.get_inode(ino) {
-                if inode.inline_pattern.is_some() {
-                    let file_size = inode.size as i64;
-                    if offset >= file_size {
-                        return Ok(Vec::new());
-                    }
-                    let read_len = std::cmp::min(size as i64, file_size - offset) as usize;
-                    return Ok(vec![pattern; read_len]);
-                }
-                // Another handle materialized and wrote the file since this
-                // one opened it inline: it has no real file under it yet, and
-                // went on answering the pattern (PA-128).
-                self.attach_materialized_file(fh, ino)?;
-            }
-        }
-
         let file = {
             let mut open_files = self.open_files.lock();
             let Some(opened) = open_files.get_mut(&fh) else {
@@ -509,17 +430,6 @@ impl VirtualFS {
         let n = file.read(&mut data).map_err(|e| e.raw_os_error().unwrap_or(libc::EIO))?;
         data.truncate(n);
         Ok(data)
-    }
-
-    /// Gives the inline handle `fh` the real file of `ino`, now that it has
-    /// one, and has it read like any other handle from then on.
-    fn attach_materialized_file(&self, fh: u64, ino: u64) -> Result<(), i32> {
-        let file = self.native.open(ino, libc::O_RDONLY)?;
-        if let Some(opened) = self.open_files.lock().get_mut(&fh) {
-            opened.file = std::sync::Arc::new(parking_lot::Mutex::new(file));
-            opened.inline_pattern = None;
-        }
-        Ok(())
     }
 
     pub fn write(
@@ -550,26 +460,6 @@ impl VirtualFS {
         offset: i64,
         data: &[u8],
     ) -> Result<u32, i32> {
-        // Same as `read`: the handle already knows (settled-limits-and-non-issues-2026-10-13.md). A
-        // writable handle is never inline, because the backend materializes on
-        // a write open — this fires for the `mknod` + read-only-open shape.
-        if let Some(pattern) = self.handle_inline_pattern(fh, ino) {
-            if let Ok(Some(inode)) = self.metadata.get_inode(ino) {
-                let matches = data.iter().all(|&b| b == pattern);
-                if matches {
-                    if !data.is_empty() {
-                        let far_end = (offset as u64) + (data.len() as u64);
-                        let new_size = inode.size.max(far_end);
-                        self.update_content_metadata(ino, Some(new_size))?;
-                        self.note_content_writer(ino, req.uid());
-                    }
-                    return Ok(data.len() as u32);
-                }
-                // Materialization should be handled by backend or VirtualFS
-                // For now, if it doesn't match, we fall through to backend write
-            }
-        }
-
         let (file, pending) = {
             let mut open_files = self.open_files.lock();
             let Some(opened) = open_files.get_mut(&fh) else {
