@@ -145,8 +145,6 @@ impl VirtualFS {
             return;
         }
 
-        self.refresh_visibility_from(parent);
-
         let Some(inode) = self.read_back_created(parent, ino, "mknod") else {
             reply.error(libc::EIO);
             return;
@@ -296,8 +294,6 @@ impl VirtualFS {
         if owner_uid != req.uid() {
             self.note_content_writer(ino, req.uid());
         }
-
-        self.refresh_visibility_from(parent);
 
         let Some(inode) = self.read_back_created(parent, ino, "create") else {
             reply.error(libc::EIO);
@@ -862,8 +858,6 @@ impl VirtualFS {
             self.remove_unnamed_inode(ino);
         }
 
-        self.refresh_visibility_from(parent);
-
         // The uuid tells the RAG event worker to queue rag_delete. While other
         // hard links keep the inode alive the content still exists, so the
         // uuid must not be announced as deleted.
@@ -1096,13 +1090,6 @@ impl VirtualFS {
                     readers: existing_inode.readers_for_event(),
                 });
             }
-        }
-
-
-        // Visibility follows the subtree: refresh both sides of the move.
-        self.refresh_visibility_from(parent);
-        if parent != newparent {
-            self.refresh_visibility_from(newparent);
         }
 
         self.send_event(FsEvent::Renamed {

@@ -1,3 +1,4 @@
+pub mod admin;
 pub mod admin_grants;
 pub mod admin_groups;
 pub mod ai_unit_storage;

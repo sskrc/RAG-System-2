@@ -134,8 +134,12 @@ fn state_over_with_storage(
     // Beside the test database, so it goes when the database is dropped.
     let config_dir = db.path().parent().expect("a temp database has a directory").to_path_buf();
 
+    let admins = Arc::new(crate::common::admin::AdminResolver::new(Arc::new(
+        crate::common::admin_grants::OidcAdminGrants::default(),
+    )));
     Arc::new(ApiState {
         metadata: metadata.clone(),
+        files: Arc::new(crate::fsops::FileOps::new(metadata.clone(), event_tx.clone(), admins.clone())),
         config_store: Arc::new(
             crate::stores::config_store::ConfigStore::new(config_dir.join("config.db")).unwrap(),
         ),
@@ -156,7 +160,7 @@ fn state_over_with_storage(
             Arc::new(crate::workers::rag_index_state::RagIndexOutcomes::new(metadata.clone())),
         )),
         admin_uids: std::collections::HashSet::new(),
-        oidc_admin_uids: Arc::new(crate::common::admin_grants::OidcAdminGrants::default()),
+        admins,
         db_type: "sqlite".to_string(),
         mount_point: "/mnt/rag".to_string(),
         conversion_manager: Arc::new(crate::workers::ffmpeg_worker::ConversionManager::new(

@@ -186,6 +186,25 @@ impl From<crate::common::disk_floor::StorageFull> for AppError {
     }
 }
 
+/// A file operation's failure as the answer: not there or not visible is a
+/// 404, visible but not allowed a 403, a name taken or a name that changed
+/// under the request a 409, a refused name or kind a 400.
+impl From<crate::common::fs_error::FsError> for AppError {
+    fn from(error: crate::common::fs_error::FsError) -> Self {
+        use crate::common::fs_error::FsError;
+        let status = match &error {
+            FsError::NotFound => StatusCode::NOT_FOUND,
+            FsError::Denied(_) => StatusCode::FORBIDDEN,
+            FsError::AlreadyExists { .. } | FsError::NotEmpty | FsError::Changed => StatusCode::CONFLICT,
+            FsError::PathTooLong | FsError::NotADirectory | FsError::IsADirectory | FsError::InvalidName(_) => {
+                StatusCode::BAD_REQUEST
+            }
+            FsError::Io(_) => StatusCode::INTERNAL_SERVER_ERROR,
+        };
+        Self::new(status, error.to_string())
+    }
+}
+
 impl From<crate::common::heavy_read::Busy> for AppError {
     fn from(busy: crate::common::heavy_read::Busy) -> Self {
         Self::new(StatusCode::SERVICE_UNAVAILABLE, busy.to_string())

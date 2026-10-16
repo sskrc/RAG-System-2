@@ -142,6 +142,28 @@ fn is_env_config_explicitly_complete() -> bool {
     env_var_json_non_empty_array("FS_BACKENDS") || env_var_non_empty("RAG_DATA_DIR")
 }
 
+/// The folders' visibility sets are kept right by each change to the tree;
+/// this checks that they are, off the start's path, and rebuilds them when
+/// they are not (a database written before, or around the store) (AR-16).
+fn check_visibility_in_background(metadata: Arc<SqliteMetadataStore>) {
+    let spawned = std::thread::Builder::new().name("visibility-check".into()).spawn(move || {
+        match metadata.verify_visibility() {
+            Ok(wrong) if wrong.is_empty() => {}
+            Ok(wrong) => {
+                tracing::warn!(folders = wrong.len(), "the visibility sets were out of step with the tree; rebuilding them");
+                match metadata.rebuild_visibility() {
+                    Ok(rewritten) => tracing::info!(rewritten, "visibility sets rebuilt"),
+                    Err(error) => tracing::error!(%error, "could not rebuild the visibility sets"),
+                }
+            }
+            Err(error) => tracing::error!(%error, "could not check the visibility sets"),
+        }
+    });
+    if let Err(error) = spawned {
+        tracing::error!(%error, "could not start the visibility check");
+    }
+}
+
 fn main() {
     // Before anything is started: a child of the same user (an MCP server
     // run by hand, a tool) cannot read the backend's keys through /proc
@@ -460,6 +482,9 @@ fn main() {
         db
     }
 
+    // The event bus: the stores announce on it too.
+    let (event_tx, _) = tokio::sync::broadcast::channel(1024);
+
     // Initialize Backends
     let mut backend_list = Vec::new();
     let mut storage_opt = None;
@@ -506,6 +531,8 @@ fn main() {
                     tracing::info!(db_path = ?db_path, "using metadata DB");
                     let db = open_database(&mut databases, &db_path);
                     let metadata = Arc::new(SqliteMetadataStore::new(db).unwrap());
+                    metadata.announce_visibility_to(event_tx.clone());
+                    check_visibility_in_background(metadata.clone());
                     // Before anything uses the pools: one whose disk is not
                     // mounted takes no writes, copies or benchmark (PA-98).
                     storage.adopt_pool_identities(metadata.as_ref());
@@ -654,7 +681,9 @@ fn main() {
     // OIDC-derived admin uids, shared between the API server (which populates it
     // from session claims) and the FUSE layer, so SMB/FUSE access gets the same
     // admin bypass as the Web API.
-    let oidc_admin_uids = Arc::new(fs::common::admin_grants::OidcAdminGrants::default());
+    let admins = Arc::new(fs::common::admin::AdminResolver::new(Arc::new(
+        fs::common::admin_grants::OidcAdminGrants::default(),
+    )));
 
     // FUSE audit level (FS_AUDIT_LEVEL / audit_level): write (default), all, off.
     // Read-side auditing means one row per lookup/read, so it is opt-in. The
@@ -680,9 +709,6 @@ fn main() {
         )),
     ));
 
-    // Initialize Event Bus
-    let (event_tx, _) = tokio::sync::broadcast::channel(1024);
-
     // Conversion Manager
     let conversion_manager = Arc::new(fs::workers::ffmpeg_worker::ConversionManager::new(
         metadata_store.clone(),
@@ -704,7 +730,7 @@ fn main() {
     let api_share_uploads = share_uploads.clone();
     let api_task_queue = task_queue.clone();
     let api_admin_uids = admin_uids.clone();
-    let api_oidc_admin_uids = oidc_admin_uids.clone();
+    let api_admins = admins.clone();
     let api_db_type = db_type.clone();
     let api_mount_point = mountpoint.clone();
     let api_audit_level = audit_level.clone();
@@ -899,7 +925,7 @@ fn main() {
                     share_uploads: api_share_uploads,
                     task_queue: api_task_queue,
                     admin_uids: api_admin_uids,
-                    oidc_admin_uids: api_oidc_admin_uids,
+                    admins: api_admins,
                     db_type: api_db_type,
                     mount_point: api_mount_point,
                     conversion_manager: api_conversion_manager,
@@ -926,7 +952,7 @@ fn main() {
 
     let fs = VirtualFS::new(
         routing_store,
-        oidc_admin_uids,
+        admins,
         event_tx,
         audit_level,
     );

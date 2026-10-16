@@ -2300,7 +2300,6 @@ mod index_freshness_tests {
             .metadata
             .link_child(crate::common::metadata::ROOT_INODE, "plan.txt", 10)
             .unwrap();
-        state.metadata.refresh_visibility(10).unwrap();
         let mtime_ns = |inode: &crate::common::inode::Inode| {
             inode.mtime.duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos() as i64
         };
@@ -2370,7 +2369,6 @@ mod index_freshness_tests {
             .metadata
             .link_child(crate::common::metadata::ROOT_INODE, "plan.txt", 10)
             .unwrap();
-        state.metadata.refresh_visibility(10).unwrap();
         let mtime_ns = target
             .mtime
             .duration_since(std::time::UNIX_EPOCH)
@@ -2442,7 +2440,6 @@ mod index_freshness_tests {
             .metadata
             .link_child(crate::common::metadata::ROOT_INODE, "plan.txt", 10)
             .unwrap();
-        state.metadata.refresh_visibility(10).unwrap();
         let mtime_ns = inode.mtime.duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos() as i64;
         state
             .metadata

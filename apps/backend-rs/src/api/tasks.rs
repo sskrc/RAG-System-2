@@ -613,7 +613,7 @@ mod tests {
     async fn the_queue_stream_ends_when_its_caller_stops_being_an_admin() {
         let state = crate::api::test_support::test_state();
         let admin = 20_103;
-        state.oidc_admin_uids.grant(admin, u64::MAX);
+        state.admins.grants().grant(admin, u64::MAX);
         let mut headers = axum::http::HeaderMap::new();
         headers.insert("X-User-ID", admin.to_string().parse().unwrap());
         let response = task_events(headers, State(state.clone())).await.into_response();
@@ -621,7 +621,7 @@ mod tests {
         let mut frames = response.into_body().into_data_stream();
         let first = tokio::time::timeout(Duration::from_secs(5), frames.next()).await.unwrap();
         assert!(first.is_some(), "an admin's stream sends the queue");
-        state.oidc_admin_uids.revoke(admin);
+        state.admins.grants().revoke(admin);
         let ended = tokio::time::timeout(Duration::from_secs(10), async {
             while let Some(frame) = frames.next().await {
                 frame.unwrap();

@@ -91,6 +91,9 @@ pub struct SqliteMetadataStore {
     /// [`Database`] (shared with every other store on the same file).
     db: Arc<Database>,
     audit: AuditWriter,
+    /// Where the folders whose visibility set changed are announced, as
+    /// `AclUpdated` (the pages listing them look again).
+    visibility_events: std::sync::OnceLock<tokio::sync::broadcast::Sender<crate::common::event::FsEvent>>,
 }
 
 enum AuditMessage {
@@ -258,6 +261,7 @@ impl SqliteMetadataStore {
         let store = Self {
             audit: AuditWriter::spawn(db.clone()),
             db,
+            visibility_events: std::sync::OnceLock::new(),
         };
 
         if store.get_inode(ROOT_INODE)?.is_none() {
@@ -691,43 +695,135 @@ impl SqliteMetadataStore {
         rows.collect()
     }
 
-    /// Recompute the sets from `starts` (a node and whether it pushes its
-    /// parents whatever happens) upward. `starts` is built inside the write
-    /// transaction, so the parents it names are the ones the rows hold now.
-    fn refresh_visibility_of(
-        &self,
-        starts: impl FnOnce(&Transaction<'_>) -> rusqlite::Result<VecDeque<(u64, bool)>>,
-    ) -> Result<Vec<(u64, u64)>, BoxError> {
-        let mut conn = self.writer();
-        let tx = crate::stores::db::begin_write(&mut conn)?;
+    /// What `child` puts into its folder's set: its owner, its ACL's readers,
+    /// and what can be seen below it ([`Self::compute_visibility`] for one
+    /// child).
+    fn principals_of(conn: &Connection, child: u64) -> rusqlite::Result<BTreeSet<String>> {
+        let mut stmt = conn.prepare_cached(
+            "SELECT CAST(uid AS TEXT) FROM inodes WHERE ino = ?1
+             UNION SELECT principal FROM acls WHERE ino = ?1 AND permission = 'read'
+             UNION SELECT principal FROM inode_visibility WHERE ino = ?1",
+        )?;
+        let rows = stmt.query_map(params![child as i64], |row| row.get::<_, String>(0))?;
+        rows.collect()
+    }
+
+    /// `child` was named in `parent`: add what it puts in to `parent`'s set
+    /// and, as far as anything was new, to the folders above. A new name can
+    /// only add, so nothing is recomputed: a create used to rescan every entry
+    /// of its folder, which made a flat import quadratic.
+    fn visibility_after_naming(tx: &Transaction<'_>, parent: u64, child: u64) -> rusqlite::Result<Vec<(u64, u64)>> {
+        let mut changed = Vec::new();
+        let mut added = Self::principals_of(tx, child)?;
+        let mut node = parent;
+        let mut seen = HashSet::new();
+        while seen.insert(node) {
+            let stored = Self::stored_visibility(tx, node)?;
+            let new: BTreeSet<String> = added.difference(&stored).cloned().collect();
+            if new.is_empty() {
+                break;
+            }
+            let mut insert = tx.prepare_cached("INSERT INTO inode_visibility (ino, principal) VALUES (?1, ?2)")?;
+            for principal in &new {
+                insert.execute(params![node as i64, principal])?;
+            }
+            // A folder has one name (the root none).
+            let above = Self::parents_of(tx, node)?.first().copied();
+            changed.push((node, above.unwrap_or(0)));
+            let Some(above) = above else {
+                break;
+            };
+            node = above;
+            added = new;
+        }
+        Ok(changed)
+    }
+
+    /// Something left `starts` or changed what it puts in (an owner, an ACL):
+    /// recompute their sets and, where one changed, the folders above.
+    fn visibility_after_change(
+        tx: &Transaction<'_>,
+        starts: impl IntoIterator<Item = u64>,
+    ) -> rusqlite::Result<Vec<(u64, u64)>> {
         let mut changed = Vec::new();
         let mut seen: HashSet<u64> = HashSet::new();
-        // (node, must_propagate): the starting node of `refresh_visibility`
-        // always pushes its parents, because the change may be in its own
-        // direct visibility rather than in the set stored for it.
-        let mut queue = starts(&tx)?;
-        while let Some((node, force)) = queue.pop_front() {
+        let mut queue: VecDeque<u64> = starts.into_iter().collect();
+        while let Some(node) = queue.pop_front() {
             if !seen.insert(node) {
                 continue;
             }
-            let new = Self::compute_visibility(&tx, node)?;
-            let old = Self::stored_visibility(&tx, node)?;
-            let differs = new != old;
-            if differs {
-                Self::write_visibility(&tx, node, &new)?;
+            let new = Self::compute_visibility(tx, node)?;
+            if new == Self::stored_visibility(tx, node)? {
+                continue;
             }
-            if differs || force {
-                let parents = Self::parents_of(&tx, node)?;
-                if differs {
-                    changed.push((node, parents.first().copied().unwrap_or(0)));
-                }
-                for parent in parents {
-                    queue.push_back((parent, false));
-                }
+            Self::write_visibility(tx, node, &new)?;
+            let parents = Self::parents_of(tx, node)?;
+            changed.push((node, parents.first().copied().unwrap_or(0)));
+            queue.extend(parents);
+        }
+        Ok(changed)
+    }
+
+    /// Send `AclUpdated` for each folder whose set changed, once the change
+    /// is committed.
+    fn announce_visibility(&self, changed: Vec<(u64, u64)>) {
+        let Some(events) = self.visibility_events.get() else {
+            return;
+        };
+        for (ino, parent_ino) in changed {
+            let _ = events.send(crate::common::event::FsEvent::AclUpdated { ino, parent_ino });
+        }
+    }
+
+    /// Where folders whose visibility set changed are announced. Set once,
+    /// by the process that owns the event bus.
+    pub fn announce_visibility_to(&self, events: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>) {
+        let _ = self.visibility_events.set(events);
+    }
+
+    /// The folders whose stored set is not what their entries give. Each
+    /// change keeps the sets right in its own transaction; this is the check
+    /// that they are, for the start (AR-16).
+    pub fn verify_visibility(&self) -> Result<Vec<u64>, BoxError> {
+        let conn = self.reader();
+        let mut wrong = Vec::new();
+        for folder in Self::folders_deepest_first(&conn)? {
+            if Self::compute_visibility(&conn, folder)? != Self::stored_visibility(&conn, folder)? {
+                wrong.push(folder);
+            }
+        }
+        Ok(wrong)
+    }
+
+    /// Recompute every folder's set, the deepest first so each folder reads
+    /// the final sets of the ones below it. Returns how many changed.
+    pub fn rebuild_visibility(&self) -> Result<usize, BoxError> {
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
+        let mut rewritten = 0;
+        for folder in Self::folders_deepest_first(&tx)? {
+            let new = Self::compute_visibility(&tx, folder)?;
+            if new != Self::stored_visibility(&tx, folder)? {
+                Self::write_visibility(&tx, folder, &new)?;
+                rewritten += 1;
             }
         }
         tx.commit()?;
-        Ok(changed)
+        Ok(rewritten)
+    }
+
+    fn folders_deepest_first(conn: &Connection) -> rusqlite::Result<Vec<u64>> {
+        let mut stmt = conn.prepare(
+            "SELECT p.ino FROM inode_paths p JOIN inodes i ON i.ino = p.ino
+             WHERE i.kind = ?1
+             GROUP BY p.ino
+             ORDER BY MAX(CASE WHEN p.path = '/' THEN 0
+                               ELSE LENGTH(p.path) - LENGTH(REPLACE(p.path, '/', '')) END) DESC, p.ino",
+        )?;
+        let rows = stmt.query_map(params![Self::kind_to_int(&FileKind::Directory)], |row| {
+            row.get::<_, i64>(0).map(|ino| ino as u64)
+        })?;
+        rows.collect()
     }
 
     fn write_visibility(
@@ -1087,7 +1183,11 @@ impl MetadataStore for SqliteMetadataStore {
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
         Self::save_inode_in(&tx, &inode)?;
+        // Its owner and ACL may be new: the folders it is named in look again.
+        let changed = Self::visibility_after_change(&tx, Self::parents_of(&tx, inode.id)?)?;
         tx.commit()?;
+        drop(conn);
+        self.announce_visibility(changed);
         Ok(())
     }
 
@@ -1097,7 +1197,14 @@ impl MetadataStore for SqliteMetadataStore {
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
         let found = Self::update_inode_in(&tx, ino, update)?;
+        let changed = if update.owner_uid.is_some() || update.acl.is_some() {
+            Self::visibility_after_change(&tx, Self::parents_of(&tx, ino)?)?
+        } else {
+            Vec::new()
+        };
         tx.commit()?;
+        drop(conn);
+        self.announce_visibility(changed);
         Ok(found)
     }
 
@@ -1124,7 +1231,10 @@ impl MetadataStore for SqliteMetadataStore {
         }
         Self::save_inode_in(&tx, &inode)?;
         Self::link_child_in(&tx, parent, name, inode.id)?;
+        let changed = Self::visibility_after_naming(&tx, parent, inode.id)?;
         tx.commit()?;
+        drop(conn);
+        self.announce_visibility(changed);
         Ok(())
     }
 
@@ -1135,7 +1245,10 @@ impl MetadataStore for SqliteMetadataStore {
             return Err(crate::common::fs_error::FsError::already_exists(name).into());
         }
         Self::link_child_in(&tx, parent, name, child)?;
+        let changed = Self::visibility_after_naming(&tx, parent, child)?;
         tx.commit()?;
+        drop(conn);
+        self.announce_visibility(changed);
         Ok(())
     }
 
@@ -1149,7 +1262,10 @@ impl MetadataStore for SqliteMetadataStore {
             return Ok(false);
         }
         Self::link_child_in(&tx, parent, name, child)?;
+        let changed = Self::visibility_after_naming(&tx, parent, child)?;
         tx.commit()?;
+        drop(conn);
+        self.announce_visibility(changed);
         Ok(true)
     }
 
@@ -1167,6 +1283,7 @@ impl MetadataStore for SqliteMetadataStore {
             )
             .optional()?
             .flatten();
+        let parents = Self::parents_of(&tx, ino)?;
         tx.execute("DELETE FROM inodes WHERE ino = ?1", params![ino as i64])?;
         if let Some(blob) = blob {
             tx.execute(
@@ -1175,7 +1292,10 @@ impl MetadataStore for SqliteMetadataStore {
                 params![blob],
             )?;
         }
+        let changed = Self::visibility_after_change(&tx, parents)?;
         tx.commit()?;
+        drop(conn);
+        self.announce_visibility(changed);
         Ok(())
     }
 
@@ -1208,7 +1328,10 @@ impl MetadataStore for SqliteMetadataStore {
             return Ok(None);
         };
         Self::unlink_entry_in(&tx, parent, name)?;
+        let changed = Self::visibility_after_change(&tx, [parent])?;
         tx.commit()?;
+        drop(conn);
+        self.announce_visibility(changed);
         Ok(Some(child))
     }
 
@@ -1232,7 +1355,10 @@ impl MetadataStore for SqliteMetadataStore {
         // Counted after the name went, in the same transaction: a name added
         // or removed by anything else is in the number or cannot be.
         let last_name = Self::names_of(&tx, expected)? == 0;
+        let changed = Self::visibility_after_change(&tx, [parent])?;
         tx.commit()?;
+        drop(conn);
+        self.announce_visibility(changed);
         Ok(UnlinkOutcome::Removed { last_name })
     }
 
@@ -1255,7 +1381,10 @@ impl MetadataStore for SqliteMetadataStore {
         }
         Self::unlink_entry_in(&tx, parent, name)?;
         Self::delete_inode_row(&tx, expected)?;
+        let changed = Self::visibility_after_change(&tx, [parent])?;
         tx.commit()?;
+        drop(conn);
+        self.announce_visibility(changed);
         Ok(RemoveDirOutcome::Removed)
     }
 
@@ -1278,7 +1407,10 @@ impl MetadataStore for SqliteMetadataStore {
             return Err(crate::common::fs_error::FsError::already_exists(new_name).into());
         }
         Self::rename_in(&tx, child, (old_parent, old_name), (new_parent, new_name))?;
+        let changed = Self::visibility_after_change(&tx, [old_parent, new_parent])?;
         tx.commit()?;
+        drop(conn);
+        self.announce_visibility(changed);
         Ok(())
     }
 
@@ -1330,7 +1462,10 @@ impl MetadataStore for SqliteMetadataStore {
             }
             Err(error) => return Err(error),
         }
+        let changed = Self::visibility_after_change(&tx, [old_parent, new_parent])?;
         tx.commit()?;
+        drop(conn);
+        self.announce_visibility(changed);
         Ok(RenameOutcome::Renamed { replaced })
     }
 
@@ -1402,23 +1537,6 @@ impl MetadataStore for SqliteMetadataStore {
             )
             .optional()?;
         Ok(hit.is_some())
-    }
-
-    fn refresh_visibility(&self, from: u64) -> Result<Vec<(u64, u64)>, BoxError> {
-        self.refresh_visibility_of(|_| Ok(VecDeque::from([(from, true)])))
-    }
-
-    fn refresh_visibility_above(&self, ino: u64) -> Result<Vec<(u64, u64)>, BoxError> {
-        // Every directory the inode is named in: a hard-linked file has one
-        // per name, and `parent_id` is only the first (SD-55). Each of them
-        // sums the inode's owner and ACL into its set, so each is computed
-        // anew and pushes further up only when its set changed.
-        self.refresh_visibility_of(|tx| {
-            Ok(Self::parents_of(tx, ino)?
-                .into_iter()
-                .map(|parent| (parent, false))
-                .collect())
-        })
     }
 
     // --- Rich metadata ----------------------------------------------------
@@ -2664,61 +2782,67 @@ mod tests {
         assert_eq!(path_rows(&store), before);
     }
 
+    /// AR-16: every change to the tree keeps the visibility sets right in its
+    /// own transaction, and says which folders' sets changed. Nothing has to
+    /// be refreshed after it.
     #[test]
-    fn descendant_visibility_propagates_and_retracts() {
+    fn descendant_visibility_follows_every_change_of_the_tree() {
         let store = store();
+        let (events, mut heard) = tokio::sync::broadcast::channel(64);
+        store.announce_visibility_to(events);
+        let mut announced = || {
+            let mut inos = Vec::new();
+            while let Ok(crate::common::event::FsEvent::AclUpdated { ino, .. }) = heard.try_recv() {
+                inos.push(ino);
+            }
+            inos
+        };
         // Root(1) -> A(2) -> B(3) -> C(4); only C is readable by 1001.
         let a = add(&store, create_test_dir(2), ROOT_INODE, "A");
         let b = add(&store, create_test_dir(3), a, "B");
+        announced();
         let mut c = create_test_inode(4);
-        c.acl
-            .entries
-            .insert("1001".to_string(), vec![Permission::Read]);
+        c.acl.entries.insert("1001".to_string(), vec![Permission::Read]);
         let c = add(&store, c, b, "C");
-
-        let changed = store.refresh_visibility(b).unwrap();
-        assert!(changed.iter().any(|(ino, parent)| *ino == b && *parent == a));
-        assert!(changed.iter().any(|(ino, _)| *ino == a));
-        assert!(store.is_visible_via_descendants(b, 1001).unwrap());
-        assert!(store.is_visible_via_descendants(a, 1001).unwrap());
-        assert!(store.is_visible_via_descendants(ROOT_INODE, 1001).unwrap());
+        let changed = announced();
+        assert!(changed.contains(&b) && changed.contains(&a), "{changed:?}");
+        for dir in [b, a, ROOT_INODE] {
+            assert!(store.is_visible_via_descendants(dir, 1001).unwrap());
+        }
         assert!(!store.is_visible_via_descendants(a, 1002).unwrap());
         // The owner (1000) is a direct principal of every node too.
         assert!(store.is_visible_via_descendants(a, 1000).unwrap());
 
-        // Revoke: the set retracts all the way up.
+        // Read taken away: the set retracts all the way up.
         let mut c_inode = (*store.get_inode(c).unwrap().unwrap()).clone();
         c_inode.acl.entries.clear();
-        store.save_inode(Arc::new(c_inode)).unwrap();
-        store.refresh_visibility(b).unwrap();
+        store.save_inode(Arc::new(c_inode.clone())).unwrap();
         assert!(!store.is_visible_via_descendants(b, 1001).unwrap());
         assert!(!store.is_visible_via_descendants(ROOT_INODE, 1001).unwrap());
 
-        // A second visible child keeps the parent visible after one is removed.
+        // A second visible child keeps the folder visible after one is gone.
         let mut d = create_test_inode(5);
-        d.acl
-            .entries
-            .insert("1001".to_string(), vec![Permission::Read]);
+        d.acl.entries.insert("1001".to_string(), vec![Permission::Read]);
         add(&store, d, b, "D");
-        let mut c_inode = (*store.get_inode(c).unwrap().unwrap()).clone();
-        c_inode
-            .acl
-            .entries
-            .insert("1001".to_string(), vec![Permission::Read]);
+        c_inode.acl.entries.insert("1001".to_string(), vec![Permission::Read]);
         store.save_inode(Arc::new(c_inode)).unwrap();
-        store.refresh_visibility(b).unwrap();
         store.unlink_child(b, "C").unwrap();
         store.remove_inode(c).unwrap();
-        store.refresh_visibility(b).unwrap();
         assert!(store.is_visible_via_descendants(b, 1001).unwrap());
         assert!(store.is_visible_via_descendants(a, 1001).unwrap());
         assert!(!store.is_visible_via_descendants(a, 4242).unwrap());
+
+        // A move takes it out of one folder and into another.
+        let e = add(&store, create_test_dir(6), ROOT_INODE, "E");
+        store.rename_entry(b, "D", e, "D").unwrap();
+        assert!(!store.is_visible_via_descendants(b, 1001).unwrap());
+        assert!(store.is_visible_via_descendants(e, 1001).unwrap());
+        assert!(store.verify_visibility().unwrap().is_empty());
     }
 
-    /// SD-55: a file named in two folders. Taking Read away from it is
-    /// refreshed from the first name's folder only by `refresh_visibility`
-    /// (what `Inode::parent_id` gives), so the other folder and its
-    /// ancestors kept the principal; `refresh_visibility_above` reaches both.
+    /// SD-55: a file named in two folders. Read taken away from it is taken
+    /// out of both folders and everything above them, not only from the
+    /// folder of its first name.
     #[test]
     fn a_hard_linked_file_is_refreshed_above_every_name() {
         let store = store();
@@ -2731,34 +2855,37 @@ mod tests {
         f.acl.entries.insert("1001".to_string(), vec![Permission::Read]);
         let f = add(&store, f, b, "f");
         store.link_child(d, "g", f).unwrap();
-        store.refresh_visibility_above(f).unwrap();
         for dir in [b, a, d, c] {
             assert!(store.is_visible_via_descendants(dir, 1001).unwrap());
         }
-
-        // Read taken away. The first name's folder alone leaves the other.
         let mut inode = (*store.get_inode(f).unwrap().unwrap()).clone();
         inode.acl.entries.clear();
         store.save_inode(Arc::new(inode)).unwrap();
-        let first = store.get_inode(f).unwrap().unwrap().parent_id;
-        store.refresh_visibility(first).unwrap();
-        let stale = if first == b { d } else { b };
-        assert!(
-            store.is_visible_via_descendants(stale, 1001).unwrap(),
-            "the folder of the other name is not reached from the first"
-        );
-
-        let changed = store.refresh_visibility_above(f).unwrap();
         for dir in [b, a, d, c, ROOT_INODE] {
             assert!(!store.is_visible_via_descendants(dir, 1001).unwrap());
         }
-        assert!(changed.iter().any(|(ino, _)| *ino == stale));
         // The owner stays: the file is still theirs.
         assert!(store.is_visible_via_descendants(c, 1000).unwrap());
+    }
 
-        // A file with one name, and the root, are handled too.
-        assert!(store.refresh_visibility_above(ROOT_INODE).unwrap().is_empty());
-        assert!(store.refresh_visibility_above(9999).unwrap().is_empty());
+    /// AR-16: sets that went wrong (a store from before, a write made around
+    /// the store) are found, and rebuilt from the deepest folder up.
+    #[test]
+    fn wrong_visibility_sets_are_found_and_rebuilt() {
+        let store = store();
+        let a = add(&store, create_test_dir(2), ROOT_INODE, "A");
+        let b = add(&store, create_test_dir(3), a, "B");
+        let mut f = create_test_inode(4);
+        f.acl.entries.insert("1001".to_string(), vec![Permission::Read]);
+        add(&store, f, b, "f");
+        assert!(store.verify_visibility().unwrap().is_empty());
+        store.writer().execute("DELETE FROM inode_visibility", []).unwrap();
+        let mut wrong = store.verify_visibility().unwrap();
+        wrong.sort();
+        assert_eq!(wrong, vec![ROOT_INODE, a, b]);
+        assert_eq!(store.rebuild_visibility().unwrap(), 3);
+        assert!(store.verify_visibility().unwrap().is_empty());
+        assert!(store.is_visible_via_descendants(ROOT_INODE, 1001).unwrap());
     }
 
     #[test]

@@ -1720,7 +1720,6 @@ async fn handle_mkcol(
         return (StatusCode::METHOD_NOT_ALLOWED, "Collection already exists").into_response();
     }
 
-    let user_default_gid = super::upload::resolve_user_default_gid(uid);
     let (parent, dirname) = match resolve_parent(&state, &segments, uid) {
         Ok(result) => result,
         Err(err) if err.status == StatusCode::NOT_FOUND => {
@@ -1729,56 +1728,15 @@ async fn handle_mkcol(
         Err(err) => return err.response(),
     };
 
-    if !check_writable(&state, &parent, uid) {
-        return (StatusCode::FORBIDDEN, "Write access denied").into_response();
-    }
-    if matches!(state.metadata.lookup(parent.id, &dirname), Ok(Some(_))) {
-        return (StatusCode::METHOD_NOT_ALLOWED, "Collection already exists").into_response();
-    }
-    if let Err(message) = super::util::ensure_new_folder_fits(&state, parent.id, &dirname) {
-        return (StatusCode::BAD_REQUEST, message).into_response();
-    }
-
-    let acl = super::upload::inherited_acl(&parent);
-    let (owner_uid, owner_gid) = super::upload::resolve_owner(&parent, uid, user_default_gid);
-    let mode = if (parent.mode & 0o2000) != 0 {
-        0o2755
-    } else {
-        0o755
-    };
-    let new_inode = match state
-        .metadata
-        .create_directory(parent.id, &dirname, owner_uid, owner_gid, mode, acl)
-    {
-        Ok(inode) => inode,
-        Err(e) => {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Failed to create collection: {}", e),
-            )
-                .into_response()
+    let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::WebDav);
+    match state.files.mkdir(&ctx, parent.id, &dirname, None) {
+        Ok(_) => {}
+        // RFC 4918 9.3.1: MKCOL on a mapped name is 405.
+        Err(crate::common::fs_error::FsError::AlreadyExists { .. }) => {
+            return (StatusCode::METHOD_NOT_ALLOWED, "Collection already exists").into_response()
         }
-    };
-
-    propagate_visibility(&state, parent.id, &new_inode);
-    let _ = state
-        .event_tx
-        .send(crate::common::event::FsEvent::DirectoryCreated {
-            ino: new_inode.id,
-            parent_ino: parent.id,
-            name: dirname.clone(),
-        });
-    let _ = state.metadata.log_audit(crate::common::audit::AuditEntry {
-        id: None,
-        timestamp: SystemTime::now(),
-        uid,
-        gid: owner_gid,
-        action: "WebDAV MKCOL".to_string(),
-        path: dirname,
-        status: 0,
-        detail: Some(format!("Created collection, ino={}", new_inode.id)),
-    });
-
+        Err(error) => return super::error::AppError::from(error).into_parts().into_response(),
+    }
     empty_response(StatusCode::CREATED)
 }
 
@@ -2075,11 +2033,6 @@ async fn handle_copy_move(
             if let Err(e) = super::files::delete_name(&state, dest_parent.id, staging.clone(), replaced, uid).await {
                 tracing::warn!(error = %e, staging, "WebDAV: the replaced destination could not be removed");
             }
-            crate::vfs::def::propagate_visibility_and_notify(
-                state.metadata.as_ref(),
-                &state.event_tx,
-                dest_parent.id,
-            );
             empty_response(created_status)
         }
         (Err(err), None) => err.response(),
@@ -2248,11 +2201,6 @@ fn move_inode_to_destination(
             ));
         }
     }
-    if old_parent_ino != dest_parent_ino {
-        crate::vfs::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, old_parent_ino);
-        crate::vfs::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, dest_parent_ino);
-    }
-
     let _ = state.event_tx.send(crate::common::event::FsEvent::Renamed {
         ino: source.id,
         old_parent_ino,
@@ -2450,7 +2398,6 @@ fn copy_entry_to_destination(
                 .metadata
                 .save_inode(copied_dir.clone())
                 .map_err(|e| DavError::internal(e.to_string()))?;
-            propagate_visibility(state, dest_parent_ino, &copied_dir);
             let _ = state
                 .event_tx
                 .send(crate::common::event::FsEvent::DirectoryCreated {
@@ -2493,15 +2440,6 @@ fn is_descendant_or_same(state: &Arc<super::ApiState>, ancestor_ino: u64, child_
         cursor = inode.parent_id;
     }
     false
-}
-
-fn propagate_visibility(state: &Arc<super::ApiState>, parent_id: u64, inode: &Arc<Inode>) {
-    let direct_users = crate::vfs::def::VirtualFS::get_direct_visible_users(inode);
-    if direct_users.is_empty() {
-        return;
-    }
-
-    crate::vfs::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, parent_id);
 }
 
 #[cfg(test)]
@@ -3163,7 +3101,6 @@ mod tests {
             .metadata
             .import_file(projects.id, "plan.txt", &source, 1001, 1001, 0o600, acl_of(&[("1002", &[Read])]), None)
             .unwrap();
-        state.metadata.refresh_visibility(projects.id).unwrap();
         state
             .metadata
             .create_directory(ROOT_INODE, "mine", 1002, 1002, 0o755, Acl::default())

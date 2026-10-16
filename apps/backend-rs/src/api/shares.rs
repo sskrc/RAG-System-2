@@ -2315,15 +2315,18 @@ pub async fn create_public_share_directory(
         Ok(false) => return Err(share_upload_quota_spent()),
         Err(e) => return Err(AppError::internal(e.to_string())),
     }
+    let visitor = crate::fsops::OpCtx::new(
+        crate::fsops::Actor::ShareVisitor { creator: scope.owner_uid(), token: share.token.clone() },
+        crate::fsops::Source::Share,
+    );
     let response = crate::api::files::create_directory_as(
         &state,
-        scope.owner_uid(),
+        &visitor,
         crate::api::files::CreateDirectoryRequest {
             parent_id: parent.id,
             name: payload.name,
             overwrite: payload.overwrite,
         },
-        &crate::common::audit::Attribution::ShareVisitor { token: share.token.clone() },
     )
     .await;
     if !response.status().is_success() {
@@ -7594,7 +7597,7 @@ mod share_visitor_audit_tests {
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
         actions.sort();
-        assert_eq!(actions, ["Delete (Share)", "Mkdir (Share)", "Rename (Share)"]);
+        assert_eq!(actions, ["Delete (Share)", "Rename (Share)", "mkdir (share)"]);
         let _ = std::fs::remove_dir_all(&pool);
     }
 }

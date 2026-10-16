@@ -2,6 +2,7 @@ pub mod ai_chat;
 pub mod api;
 pub mod bootstrap;
 pub mod common;
+pub mod fsops;
 pub mod storage;
 pub mod stores;
 pub mod util;

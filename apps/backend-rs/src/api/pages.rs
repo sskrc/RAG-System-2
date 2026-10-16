@@ -818,7 +818,6 @@ mod tests {
             // The ghost-traversal index, so ROOT and bob's home are visible
             // to alice the way they are in a running system: a folder she
             // cannot see at all is 404, not 403 (SR-54).
-            state.metadata.refresh_visibility(id).unwrap();
         }
     }
 
@@ -1084,7 +1083,6 @@ mod tests {
         // A folder with no index: the generated listing.
         state.metadata.save_inode(Arc::new(make_inode(10, 2, "plain", FileKind::Directory, 1000))).unwrap();
         state.metadata.link_child(2, "plain", 10).unwrap();
-        state.metadata.refresh_visibility(10).unwrap();
         let publish_as = |slug: &'static str, inode_id: u64, password: Option<&'static str>, expires: Option<u64>| {
             let state = state.clone();
             async move {

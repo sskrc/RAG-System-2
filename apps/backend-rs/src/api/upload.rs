@@ -44,12 +44,12 @@ pub async fn upload_file(
                     .into_response();
             };
 
+            let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::Web);
             let final_parent_id = match resolve_upload_parent(
                 &state,
+                &ctx,
                 root_parent_id,
                 relative_path.as_deref(),
-                uid,
-                user_default_gid,
             )
             .await
             {
@@ -228,42 +228,27 @@ pub async fn create_upload_dirs(
     Json(payload): Json<CreateUploadDirsRequest>,
 ) -> impl IntoResponse {
     let uid = extract_uid(&headers);
-    let user_default_gid = resolve_user_default_gid(uid);
-
-    if let Err(error) = load_writable_parent(&state, payload.parent_id, uid) {
-        return error.into_response();
-    }
-
+    let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::Web);
     let mut created: Vec<Inode> = Vec::new();
     let mut reported: std::collections::HashSet<u64> = std::collections::HashSet::new();
 
     for path in &payload.paths {
         let parts: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
-        if parts.is_empty() {
+        let Some(first) = parts.first() else {
             continue;
+        };
+        let top = match state.files.mkdir_p(&ctx, payload.parent_id, &[first]) {
+            Ok(top) => top.folder,
+            Err(error) => return AppError::from(error).into_response(),
+        };
+        if let Err(error) = state.files.mkdir_p(&ctx, top.id, &parts[1..]) {
+            return AppError::from(error).into_response();
         }
-
-        let mut current = payload.parent_id;
-        let mut top: Option<u64> = None;
-        for name in parts {
-            current = match create_dir_if_not_exists(&state, current, name, uid, user_default_gid)
-                .await
-            {
-                Ok(ino) => ino,
-                Err(response) => return response.into_response(),
-            };
-            top.get_or_insert(current);
-        }
-
         // Only the directory sitting directly under the upload target is
         // reported back: that is the one the explorer listing has to show.
-        if let Some(top) = top {
-            if reported.insert(top) {
-                if let Ok(Some(inode)) = state.metadata.get_inode(top) {
-                    // As any listing shows it to this caller (SR-53).
-                    created.push(super::files::inode_for_viewer(&state, &inode, uid));
-                }
-            }
+        if reported.insert(top.id) {
+            // As any listing shows it to this caller (SR-53).
+            created.push(super::files::inode_for_viewer(&state, &top, uid));
         }
     }
 
@@ -583,12 +568,12 @@ pub async fn upload_finish(
             .into_response();
     }
 
+    let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::Web);
     let final_parent_id = match resolve_upload_parent(
         &state,
+        &ctx,
         payload.parent_id,
         payload.path.as_deref(),
-        uid,
-        user_default_gid,
     )
     .await
     {
@@ -702,99 +687,18 @@ pub async fn upload_finish(
 /// stops syncing on; it used to be a 500 like any other error (PA-182).
 async fn resolve_upload_parent(
     state: &Arc<super::ApiState>,
+    ctx: &crate::fsops::OpCtx,
     parent_id: u64,
     relative_path: Option<&str>,
-    uid: u32,
-    user_default_gid: u32,
 ) -> Result<u64, AppError> {
-    let mut current_parent = parent_id;
     let Some(path_str) = relative_path else {
-        return Ok(current_parent);
+        return Ok(parent_id);
     };
-
     let parts: Vec<&str> = path_str.split('/').filter(|s| !s.is_empty()).collect();
-    if parts.len() <= 1 {
-        return Ok(current_parent);
-    }
-
-    for dir_name in &parts[..parts.len() - 1] {
-        current_parent =
-            create_dir_if_not_exists(state, current_parent, dir_name, uid, user_default_gid)
-                .await?;
-    }
-
-    Ok(current_parent)
-}
-
-async fn create_dir_if_not_exists(
-    state: &Arc<super::ApiState>,
-    parent_id: u64,
-    name: &str,
-    uid: u32,
-    user_default_gid: u32,
-) -> Result<u64, AppError> {
-    let internal = |e: String| AppError::internal(e);
-    crate::common::names::validate_component_name(name)
-        .map_err(AppError::bad_request)?;
-    let parent = load_writable_parent(state, parent_id, uid)?;
-
-    if let Ok(Some(ino)) = state.metadata.lookup(parent_id, name) {
-        let child = state
-            .metadata
-            .get_inode(ino)
-            .map_err(|e| internal(e.to_string()))?
-            .ok_or_else(|| internal("Child inode not found".to_string()))?;
-        // A folder the caller cannot see is only a name taken, as mkdir
-        // says; it is not used, and nothing of it goes back. It used to be
-        // reused and returned whole - owner, ACL, xattrs, uuid
-        // (security-review-fixes-2026-10-07.md SC-34).
-        if child.kind == FileKind::Directory && super::util::check_visible(state, &child, uid) {
-            return Ok(ino);
-        }
-        return Err(AppError::conflict(format!("'{}' already exists", name)));
-    }
-
-    super::util::ensure_new_folder_fits(state, parent_id, name)
-        .map_err(AppError::bad_request)?;
-
-    let acl = inherited_acl(&parent);
-    let (owner_uid, owner_gid) = resolve_owner(&parent, uid, user_default_gid);
-    let mode = if (parent.mode & 0o2000) != 0 {
-        0o2755
-    } else {
-        0o755
+    let Some((_, folders)) = parts.split_last() else {
+        return Ok(parent_id);
     };
-
-    let new_inode = state
-        .metadata
-        .create_directory(parent_id, name, owner_uid, owner_gid, mode, acl)
-        .map_err(|e| internal(e.to_string()))?;
-
-    propagate_visibility(state, parent_id, &new_inode);
-
-    let _ = state
-        .event_tx
-        .send(crate::common::event::FsEvent::FileCreated {
-            ino: new_inode.id,
-            parent_ino: parent_id,
-            name: name.to_string(),
-        });
-
-    let _ = state.metadata.log_audit(crate::common::audit::AuditEntry {
-        id: None,
-        timestamp: std::time::SystemTime::now(),
-        uid,
-        gid: owner_gid,
-        action: "Mkdir (Auto)".to_string(),
-        path: name.to_string(),
-        status: 0,
-        detail: Some(format!(
-            "Auto-created intermediate directory, ino={}",
-            new_inode.id
-        )),
-    });
-
-    Ok(new_inode.id)
+    Ok(state.files.mkdir_p(ctx, parent_id, folders)?.folder.id)
 }
 
 pub(crate) fn load_writable_parent(
@@ -1164,7 +1068,6 @@ pub(crate) async fn finalize_uploaded_file(
             parent_ino: parent_id,
         }
     } else {
-        propagate_visibility(state, parent_id, inode);
         crate::common::event::FsEvent::FileCreated {
             ino: inode.id,
             parent_ino: parent_id,
@@ -1188,19 +1091,6 @@ pub(crate) async fn finalize_uploaded_file(
         status: 0,
         detail: Some(format!("{verb} file via {via}, ino={}", inode.id)),
     });
-}
-
-fn propagate_visibility(state: &Arc<super::ApiState>, parent_id: u64, inode: &Arc<Inode>) {
-    let direct_users = crate::vfs::def::VirtualFS::get_direct_visible_users(inode);
-    if direct_users.is_empty() {
-        return;
-    }
-
-    crate::vfs::def::propagate_visibility_and_notify(
-        state.metadata.as_ref(),
-        &state.event_tx,
-        parent_id,
-    );
 }
 
 pub(crate) fn upload_temp_dir(upload_id: &str) -> PathBuf {
@@ -1533,7 +1423,6 @@ mod overwrite_tests {
             let (id, name) = (inode.id, inode.name.clone());
             state.metadata.save_inode(Arc::new(inode)).unwrap();
             state.metadata.link_child(parent, &name, id).unwrap();
-            state.metadata.refresh_visibility(id).unwrap();
         }
         let mut alice = axum::http::HeaderMap::new();
         alice.insert("x-user-id", "1000".parse().unwrap());
@@ -1568,29 +1457,30 @@ mod overwrite_tests {
         let (state, pool) = test_state_with_pool();
         let status = |r: Result<u64, AppError>| r.err().map(|e| e.status());
         // The root is uid 0's, and everyone else may only read it.
-        let stranger = 4242;
+        let stranger = crate::fsops::OpCtx::user(4242, crate::fsops::Source::Web);
+        let root = crate::fsops::OpCtx::user(0, crate::fsops::Source::Web);
         assert_eq!(
-            status(resolve_upload_parent(&state, ROOT_INODE, Some("2026/09/a.jpg"), stranger, stranger).await),
+            status(resolve_upload_parent(&state, &stranger, ROOT_INODE, Some("2026/09/a.jpg")).await),
             Some(StatusCode::FORBIDDEN)
         );
         assert_eq!(state.metadata.lookup(ROOT_INODE, "2026").unwrap(), None);
         assert_eq!(
-            status(resolve_upload_parent(&state, 999_999, Some("2026/a.jpg"), 0, 0).await),
+            status(resolve_upload_parent(&state, &root, 999_999, Some("2026/a.jpg")).await),
             Some(StatusCode::NOT_FOUND)
         );
         assert_eq!(
-            status(resolve_upload_parent(&state, ROOT_INODE, Some("../a.jpg"), 0, 0).await),
+            status(resolve_upload_parent(&state, &root, ROOT_INODE, Some("../a.jpg")).await),
             Some(StatusCode::BAD_REQUEST)
         );
         let source = pool.join("upload-file");
         std::fs::write(&source, b"x").unwrap();
         import(&state, "taken", &source).unwrap();
         assert_eq!(
-            status(resolve_upload_parent(&state, ROOT_INODE, Some("taken/a.jpg"), 0, 0).await),
+            status(resolve_upload_parent(&state, &root, ROOT_INODE, Some("taken/a.jpg")).await),
             Some(StatusCode::CONFLICT)
         );
         // And the chain is still made where the caller may write.
-        let made = resolve_upload_parent(&state, ROOT_INODE, Some("2026/09/a.jpg"), 0, 0)
+        let made = resolve_upload_parent(&state, &root, ROOT_INODE, Some("2026/09/a.jpg"))
             .await
             .unwrap();
         let year = state.metadata.lookup(ROOT_INODE, "2026").unwrap().unwrap();

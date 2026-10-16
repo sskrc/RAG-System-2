@@ -290,18 +290,6 @@ impl MetadataStore for ObjectStorageBackend {
     ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
         self.metadata.is_visible_via_descendants_named(ino, uid)
     }
-    fn refresh_visibility(
-        &self,
-        from: u64,
-    ) -> Result<Vec<(u64, u64)>, Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.refresh_visibility(from)
-    }
-    fn refresh_visibility_above(
-        &self,
-        ino: u64,
-    ) -> Result<Vec<(u64, u64)>, Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.refresh_visibility_above(ino)
-    }
     fn get_rich_metadata(
         &self,
         ino: u64,

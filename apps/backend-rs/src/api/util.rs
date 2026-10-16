@@ -1,7 +1,6 @@
 use crate::api::error::AppError;
 use super::ApiState;
 use crate::common::env::env_opt_in;
-use crate::common::inode::Permission;
 
 /// Has an `expires_at` (UNIX seconds, `None` = never) passed?
 ///
@@ -32,7 +31,7 @@ pub fn is_expired(expires_at: Option<u64>) -> bool {
 /// out for this uid (SE-17).
 /// New handlers should take [`AuthUid`], which turns the same condition into
 /// a 401 before the handler body runs.
-pub const NOBODY_UID: u32 = u32::MAX;
+pub use crate::fsops::policy::NOBODY_UID;
 
 /// The caller's uid from `X-User-ID`, if present and well-formed.
 pub fn try_extract_uid(headers: &axum::http::HeaderMap) -> Option<u32> {
@@ -163,65 +162,19 @@ impl VisibleInode {
     }
 }
 
+/// [`crate::fsops::Policy::may_see`].
 pub fn check_visible(state: &ApiState, inode: &crate::common::inode::Inode, uid: u32) -> bool {
-    if state.is_admin_uid(uid) {
-        return true;
-    }
-    // `*` speaks for the app's users, not for nobody: a caller with no
-    // identity (or a page nobody wrote, files.rs get_file_relative_content)
-    // reads what its owner or an ACL names, never what `*` grants (SE-17;
-    // FUSE's wildcard_applies is the same rule).
-    let wildcard = uid != NOBODY_UID;
-    if inode.is_visible_by_owner_or_acl_as(uid, wildcard) {
-        return true;
-    }
-    // Ghost traversal: a directory is visible when something below it is.
-    if inode.kind == crate::common::inode::FileKind::Directory
-        && if wildcard {
-            state.metadata.is_visible_via_descendants(inode.id, uid)
-        } else {
-            state.metadata.is_visible_via_descendants_named(inode.id, uid)
-        }
-        .unwrap_or(false)
-    {
-        return true;
-    }
-    false
+    state.files.policy().may_see(inode, uid)
 }
 
-/// For an inode [`check_visible`] already passed: whether `uid` sees it only
-/// through ghost traversal (something below it is visible), not as an admin,
-/// its owner or a reader its ACL names. Such a directory's ACL and xattrs
-/// describe what the caller cannot read (security-review-2026-10-06.md
-/// SR-53).
-pub fn seen_only_through_descendants(
-    state: &ApiState,
-    inode: &crate::common::inode::Inode,
-    uid: u32,
-) -> bool {
-    !state.is_admin_uid(uid) && !inode.is_visible_by_owner_or_acl(uid)
+/// [`crate::fsops::Policy::sees_only_through_descendants`].
+pub fn seen_only_through_descendants(state: &ApiState, inode: &crate::common::inode::Inode, uid: u32) -> bool {
+    state.files.policy().sees_only_through_descendants(inode, uid)
 }
 
+/// [`crate::fsops::Policy::may_write`].
 pub fn check_writable(state: &ApiState, inode: &crate::common::inode::Inode, uid: u32) -> bool {
-    if state.is_admin_uid(uid) {
-        return true;
-    }
-    // Owner check for Unix write bit
-    if inode.owner_uid == uid && (inode.mode & 0o200) != 0 {
-        return true;
-    }
-    // ACL check
-    if let Some(perms) = inode.acl.entries.get(&uid.to_string()) {
-        if perms.contains(&Permission::Write) {
-            return true;
-        }
-    }
-    if let Some(perms) = inode.acl.entries.get("*") {
-        if perms.contains(&Permission::Write) {
-            return true;
-        }
-    }
-    false
+    state.files.policy().may_write(inode, uid)
 }
 /// Records `uid` as the last to write `ino`'s content
 /// (security-review-fixes-2026-10-06.md SR-12), once the write is in. A failure is
@@ -232,61 +185,18 @@ pub fn note_content_writer(state: &ApiState, ino: u64, uid: u32) {
     }
 }
 
-/// Why `uid` may not write `inode`, as the status to answer: `None` when it
-/// may, 403 when it can see the inode, 404 when it cannot
-/// (security-review-fixes-2026-10-06.md SR-54). Asking for Write alone answered 403
-/// for what the caller cannot see, and inode numbers are sequential, so the
-/// 403 / 404 told which ones exist. Write without Read (a drop box) is still
-/// Write.
+/// Why `uid` may not write `inode`, as the status to answer
+/// ([`crate::fsops::Policy::require_write`]): `None` when it may, 403 when it
+/// can see the inode, 404 when it cannot.
 pub fn write_denial(
     state: &ApiState,
     inode: &crate::common::inode::Inode,
     uid: u32,
 ) -> Option<axum::http::StatusCode> {
-    if check_writable(state, inode, uid) {
-        return None;
-    }
-    Some(if check_visible(state, inode, uid) {
-        axum::http::StatusCode::FORBIDDEN
-    } else {
-        axum::http::StatusCode::NOT_FOUND
-    })
+    state.files.policy().require_write(inode, uid).err().map(|denied| AppError::from(denied).status())
 }
 
-/// Whether `uid` may take one name out of `parent`: Write on the directory, and
-/// for a sticky one (1777) being its owner, the item's owner or an admin. The
-/// rule FUSE applies to unlink / rmdir.
-fn may_take_name_out(
-    state: &ApiState,
-    parent: &crate::common::inode::Inode,
-    child: &crate::common::inode::Inode,
-    uid: u32,
-) -> Result<(), &'static str> {
-    if !check_writable(state, parent, uid) {
-        return Err("Write access denied on the parent directory");
-    }
-    if parent.mode & 0o1000 != 0
-        && !state.is_admin_uid(uid)
-        && uid != parent.owner_uid
-        && uid != child.owner_uid
-    {
-        return Err("Only the owner can remove this item from a sticky directory");
-    }
-    Ok(())
-}
-
-/// Whether `uid` may take `target` out of `parent` - delete it, move it away,
-/// rename it, overwrite it (PA-8). Every such entrance calls this, so the Web
-/// API, WebDAV and the AI chat cannot do what FUSE refuses:
-///
-/// - `target` is visible to `uid` (inode numbers are sequential, so a caller
-///   could otherwise name what it cannot see);
-/// - `parent` is writable, and if sticky, `uid` owns it or `target` or is an
-///   admin;
-/// - with `with_contents` (a delete or an overwrite of a directory), the same
-///   for every entry below it, checked before anything is removed. FUSE's
-///   `rm -rf` needs Write on each directory, passes each sticky check, and
-///   cannot remove what it cannot list.
+/// [`crate::fsops::Policy::authorize_unlink`].
 pub fn authorize_unlink(
     state: &ApiState,
     parent: &crate::common::inode::Inode,
@@ -294,54 +204,20 @@ pub fn authorize_unlink(
     uid: u32,
     with_contents: bool,
 ) -> Result<(), AppError> {
-    if !check_visible(state, target, uid) {
-        return Err(AppError::not_found("File not found".to_string()));
-    }
-    may_take_name_out(state, parent, target, uid).map_err(|m| AppError::forbidden(m.to_string()))?;
-    if !with_contents || target.kind != crate::common::inode::FileKind::Directory {
-        return Ok(());
-    }
-
-    let mut directories = vec![target.clone()];
-    while let Some(directory) = directories.pop() {
-        let entries = state
-            .metadata
-            .readdir(directory.id)
-            .map_err(|e| AppError::internal(e.to_string()))?;
-        for entry in entries {
-            let Some(child) = state
-                .metadata
-                .get_inode(entry.ino)
-                .map_err(|e| AppError::internal(e.to_string()))?
-            else {
-                continue;
-            };
-            authorize_entry_below(state, &directory, &child, uid)?;
-            if child.kind == crate::common::inode::FileKind::Directory {
-                directories.push((*child).clone());
-            }
-        }
-    }
-    Ok(())
+    state.files.policy().authorize_unlink(parent, target, uid, with_contents).map_err(|denied| match denied {
+        crate::common::fs_error::FsError::NotFound => AppError::not_found("File not found"),
+        other => other.into(),
+    })
 }
 
-/// Whether `uid` may take `child` out of `directory` as part of deleting the
-/// folder above it: `child` is visible to `uid` (FUSE's `rm -rf` cannot remove
-/// what it cannot list), and `uid` may take its name out of `directory`. Asked
-/// by [`authorize_unlink`] before anything is removed, and again by the delete
-/// itself for each entry it reaches (`files::delete_name`, SE-20): what moved
-/// into the folder in between was not in the first look.
+/// [`crate::fsops::Policy::authorize_entry_below`].
 pub fn authorize_entry_below(
     state: &ApiState,
     directory: &crate::common::inode::Inode,
     child: &crate::common::inode::Inode,
     uid: u32,
 ) -> Result<(), AppError> {
-    if !check_visible(state, child, uid) {
-        return Err(AppError::forbidden("The folder contains items you cannot see".to_string()));
-    }
-    may_take_name_out(state, directory, child, uid)
-        .map_err(|m| AppError::forbidden(format!("{m}: {}", directory.name)))
+    state.files.policy().authorize_entry_below(directory, child, uid).map_err(AppError::from)
 }
 
 /// Whether the request carries the configured `X-Internal-Token`. Comparison is
@@ -969,7 +845,6 @@ mod authorize_unlink_tests {
     fn put(state: &Arc<ApiState>, inode: Inode) -> Inode {
         state.metadata.save_inode(Arc::new(inode.clone())).unwrap();
         state.metadata.link_child(inode.parent_id, &inode.name, inode.id).unwrap();
-        state.metadata.refresh_visibility(inode.id).unwrap();
         inode
     }
 

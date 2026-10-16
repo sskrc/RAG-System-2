@@ -173,7 +173,7 @@ pub struct VirtualFS {
     next_fh: AtomicU64,
     // Shared with the API server, which populates it from OIDC session claims.
     // Reading it live keeps FUSE/SMB admin bypass identical to the Web API.
-    pub admin_uids: Arc<crate::common::admin_grants::OidcAdminGrants>,
+    pub admins: Arc<crate::common::admin::AdminResolver>,
     pub event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
     /// Shared with the config API so a change applies without a remount.
     audit_level: Arc<AuditLevelHandle>,
@@ -187,7 +187,7 @@ pub struct VirtualFS {
 impl VirtualFS {
     pub fn new(
         metadata: Arc<crate::storage::routing_metadata_store::RoutingMetadataStore>,
-        admin_uids: Arc<crate::common::admin_grants::OidcAdminGrants>,
+        admins: Arc<crate::common::admin::AdminResolver>,
         event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
         audit_level: Arc<AuditLevelHandle>,
     ) -> Self {
@@ -233,7 +233,7 @@ impl VirtualFS {
             removing,
             removal_tx,
             next_fh: AtomicU64::new(1),
-            admin_uids,
+            admins,
             event_tx,
             audit_level,
             #[cfg(test)]
@@ -334,24 +334,6 @@ impl VirtualFS {
         // Queued for the store's audit thread: a FUSE callback never
         // performs a synchronous `INSERT`.
         let _ = self.metadata.log_audit(entry);
-    }
-
-    /// Broadcast `AclUpdated` for every directory whose descendant-visibility
-    /// set changed (the return value of `propagate_visibility`).
-    pub fn notify_visibility_changes(&self, affected: Vec<(u64, u64)>) {
-        broadcast_visibility_changes(&self.event_tx, affected);
-    }
-
-    /// `propagate_visibility` + `notify_visibility_changes` in one call.
-    pub fn refresh_visibility_from(&self, from: u64) {
-        let affected = Self::propagate_visibility(&*self.metadata, from);
-        self.notify_visibility_changes(affected);
-    }
-
-    /// `propagate_visibility_above` + `notify_visibility_changes`.
-    pub fn refresh_visibility_above_from(&self, ino: u64) {
-        let affected = Self::propagate_visibility_above(&*self.metadata, ino);
-        self.notify_visibility_changes(affected);
     }
 
     pub fn send_event(&self, event: FsEvent) {
@@ -704,15 +686,7 @@ impl VirtualFS {
     }
 
     pub fn is_admin_uid(&self, uid: u32) -> bool {
-        let in_session_set = self.admin_uids.is_admin(uid);
-        // Fall back to NSS group membership so admin works over SMB/FUSE
-        // without requiring a prior Web login to populate the session set, and
-        // to the no-auth operator so a single-user deployment can write through
-        // the mount for the same reason it can through the API
-        // (common::no_auth).
-        in_session_set
-            || crate::common::admin_groups::resolver().is_admin(uid)
-            || crate::common::no_auth::is_operator(uid)
+        self.admins.is_admin(uid)
     }
 
     /// Whether an ACL's `*` speaks for `uid` here. The mount is `allow_other`
@@ -730,13 +704,8 @@ impl VirtualFS {
     /// Check if a node is visible to the user: directly (owner/ACL/admin) or,
     /// for directories, because something below it is visible to them.
     pub fn is_visible(&self, inode: &Inode, uid: u32, _gid: u32) -> bool {
-        // Admins are handled by `is_admin_uid` right below, so the inode
-        // check only needs owner/ACL.
         let wildcard = Self::wildcard_applies(uid);
-        if uid == 0 || inode.is_visible_by_owner_or_acl_as(uid, wildcard) {
-            return true;
-        }
-        if self.is_admin_uid(uid) {
+        if inode.is_visible_by_owner_or_acl_as(uid, wildcard) || self.is_admin_uid(uid) {
             return true;
         }
         inode.kind == FileKind::Directory
@@ -753,15 +722,12 @@ impl VirtualFS {
     /// its owner or a reader its ACL names. The FUSE twin of the Web's
     /// `seen_only_through_descendants` (security-review-fixes-2026-10-06.md SR-53).
     pub fn sees_only_through_descendants(&self, inode: &Inode, uid: u32) -> bool {
-        !(uid == 0
-            || inode.is_visible_by_owner_or_acl_as(uid, Self::wildcard_applies(uid))
-            || self.is_admin_uid(uid))
+        !(inode.is_visible_by_owner_or_acl_as(uid, Self::wildcard_applies(uid)) || self.is_admin_uid(uid))
     }
 
-    /// [`Inode::can_change_acl`] for a FUSE caller (root counts as admin).
+    /// [`Inode::can_change_acl`] for a FUSE caller.
     pub fn can_change_acl(&self, inode: &Inode, uid: u32) -> bool {
-        let is_admin = uid == 0 || self.is_admin_uid(uid);
-        is_admin
+        self.is_admin_uid(uid)
             || inode.owner_uid == uid
             || self.check_acl(inode, uid, crate::common::inode::Permission::Admin)
     }
@@ -856,60 +822,10 @@ impl VirtualFS {
         inode.direct_visible_principals()
     }
 
-    /// Recompute the descendant-visibility index from `from` up to the root
-    /// after a change below `from` (create, delete, move, ACL edit).
-    /// Returns `(ino, parent_ino)` of every directory whose set changed so
-    /// callers can broadcast `AclUpdated`.
-    pub fn propagate_visibility(metadata: &dyn MetadataStore, from: u64) -> Vec<(u64, u64)> {
-        match metadata.refresh_visibility(from) {
-            Ok(changed) => changed,
-            Err(e) => {
-                tracing::warn!("visibility refresh from {} failed: {}", from, e);
-                Vec::new()
-            }
-        }
-    }
-
-    /// [`Self::propagate_visibility`] for a change to `ino` itself (ACL,
-    /// owner, mode): from every directory it is named in, not only the one
-    /// `Inode::parent_id` names (security-review-2026-10-10.md SD-55).
-    pub fn propagate_visibility_above(metadata: &dyn MetadataStore, ino: u64) -> Vec<(u64, u64)> {
-        match metadata.refresh_visibility_above(ino) {
-            Ok(changed) => changed,
-            Err(e) => {
-                tracing::warn!("visibility refresh above {} failed: {}", ino, e);
-                Vec::new()
-            }
-        }
-    }
-
     /// Convert an inline pattern virtual file to a real storage file.
     pub fn materialize_inline_file(&self, inode: &mut Inode) -> Result<(), i32> {
         self.metadata.materialize(inode.id).map_err(|_| libc::EIO)
     }
-}
-
-/// Broadcast `AclUpdated` for every `(ino, parent_ino)` pair returned by
-/// `VirtualFS::propagate_visibility`. Shared by the FUSE layer and the Web /
-/// WebDAV / AI-chat code paths so that shrinking ghost visibility is announced
-/// exactly like growing it.
-pub fn broadcast_visibility_changes(
-    event_tx: &tokio::sync::broadcast::Sender<FsEvent>,
-    affected: Vec<(u64, u64)>,
-) {
-    for (ino, parent_ino) in affected {
-        let _ = event_tx.send(FsEvent::AclUpdated { ino, parent_ino });
-    }
-}
-
-/// `propagate_visibility` followed by `broadcast_visibility_changes`.
-pub fn propagate_visibility_and_notify(
-    metadata: &dyn MetadataStore,
-    event_tx: &tokio::sync::broadcast::Sender<FsEvent>,
-    from: u64,
-) {
-    let affected = VirtualFS::propagate_visibility(metadata, from);
-    broadcast_visibility_changes(event_tx, affected);
 }
 
 #[cfg(test)]
@@ -980,7 +896,7 @@ mod tests {
 
         let vfs = VirtualFS::new(
             routing_store,
-            Arc::new(crate::common::admin_grants::OidcAdminGrants::default()),
+            Arc::new(crate::common::admin::AdminResolver::new(Arc::new(crate::common::admin_grants::OidcAdminGrants::default()))),
             event_tx,
             Arc::new(AuditLevelHandle::new(AuditLevel::Off)),
         );
@@ -1182,7 +1098,6 @@ mod tests {
         entry(20, ROOT_INODE, "private", crate::common::inode::FileKind::Directory, HashMap::new());
         let shared = HashMap::from([("1002".to_string(), vec![Permission::Read])]);
         entry(21, 20, "shared.txt", crate::common::inode::FileKind::File, shared);
-        vfs.refresh_visibility_from(20);
         let folder = vfs.metadata.get_inode(20).unwrap().unwrap();
         let file = vfs.metadata.get_inode(21).unwrap().unwrap();
 
@@ -1456,7 +1371,6 @@ mod tests {
         make(30, ROOT_INODE, "private", crate::common::inode::FileKind::Directory, HashMap::new());
         let everyone = HashMap::from([("*".to_string(), vec![Permission::Read])]);
         make(31, 30, "public.txt", crate::common::inode::FileKind::File, everyone);
-        vfs.refresh_visibility_from(30);
         let private = vfs.metadata.get_inode(30).unwrap().unwrap();
         assert!(vfs.is_visible(&private, 20_000, 20_000), "an app user sees the way down");
         assert!(!vfs.is_visible(&private, 999, 999), "a local account does not");
@@ -1563,10 +1477,7 @@ mod tests {
         store.save_inode(Arc::new(c)).unwrap();
         store.link_child(3, "C", 4).unwrap();
 
-        // Propagate from C's parent (B) up to the root.
-        let changed = VirtualFS::propagate_visibility(&*store, 3);
-        assert!(changed.iter().any(|(ino, _)| *ino == 3));
-        assert!(changed.iter().any(|(ino, _)| *ino == 2));
+        // Each write brought B, A and the root along.
         assert!(store.is_visible_via_descendants(3, 1001).unwrap(), "B missing 1001");
         assert!(store.is_visible_via_descendants(2, 1001).unwrap(), "A missing 1001");
         assert!(store.is_visible_via_descendants(1, 1001).unwrap());
@@ -1575,7 +1486,6 @@ mod tests {
         let mut c_revoked = (*store.get_inode(4).unwrap().unwrap()).clone();
         c_revoked.acl = Acl::default();
         store.save_inode(Arc::new(c_revoked)).unwrap();
-        VirtualFS::propagate_visibility(&*store, 3);
         assert!(!store.is_visible_via_descendants(3, 1001).unwrap());
         assert!(!store.is_visible_via_descendants(2, 1001).unwrap());
 
@@ -1605,10 +1515,8 @@ mod tests {
             .insert("1001".to_string(), vec![Permission::Read]);
         store.save_inode(Arc::new(c2)).unwrap();
         store.link_child(3, "C2", 5).unwrap();
-        VirtualFS::propagate_visibility(&*store, 3);
         store.unlink_child(3, "C2").unwrap();
         store.remove_inode(5).unwrap();
-        VirtualFS::propagate_visibility(&*store, 3);
         assert!(store.is_visible_via_descendants(3, 1001).unwrap());
 
         // Setup VFS for check methods
@@ -1625,7 +1533,7 @@ mod tests {
         ));
         let vfs = VirtualFS::new(
             routing_store,
-            Arc::new(crate::common::admin_grants::OidcAdminGrants::default()),
+            Arc::new(crate::common::admin::AdminResolver::new(Arc::new(crate::common::admin_grants::OidcAdminGrants::default()))),
             event_tx,
             Arc::new(AuditLevelHandle::new(AuditLevel::Off)),
         );

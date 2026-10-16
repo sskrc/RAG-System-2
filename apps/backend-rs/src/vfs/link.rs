@@ -108,7 +108,6 @@ impl VirtualFS {
             reply.error(crate::common::fs_error::FsError::errno_of(&*e));
             return;
         }
-        self.refresh_visibility_from(parent);
 
         // A new name appeared in the directory: same announcement as mknod /
         // create so listing clients refresh (symlinks carry no content, so
@@ -229,8 +228,6 @@ impl VirtualFS {
                 return;
             }
         }
-
-        self.refresh_visibility_from(newparent);
 
         // The existing inode gained a name in `newparent`.
         self.send_event(crate::common::event::FsEvent::FileCreated {

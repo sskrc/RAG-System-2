@@ -264,7 +264,7 @@ impl VirtualFS {
 
             // The owner may not give the file to another uid, only move it to
             // one of its own groups; that is for root and admins (PA-68).
-            let is_admin = req.uid() == 0 || self.is_admin_uid(req.uid());
+            let is_admin = self.is_admin_uid(req.uid());
             if (uid.is_some() || gid.is_some())
                 && !inode.can_change_owner(req.uid(), is_admin, uid, gid, |gid| {
                     crate::common::admin_groups::uid_is_member_of(req.uid(), gid)
@@ -347,9 +347,6 @@ impl VirtualFS {
         let parent_ino = inode.parent_id;
 
         if permission_changed {
-            // mode / owner feed is_visible(); refresh the ghost-visibility
-            // index exactly like setxattr(system.acl) does.
-            self.refresh_visibility_above_from(ino);
             self.send_event(FsEvent::AclUpdated { ino, parent_ino });
         }
         if content_changed {

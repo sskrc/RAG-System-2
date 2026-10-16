@@ -44,6 +44,9 @@ pub mod wopi;
 
 pub struct ApiState {
     pub metadata: Arc<dyn MetadataStore>,
+    /// The one way the tree and file contents change, and who may see or
+    /// change what (`fsops`).
+    pub files: Arc<crate::fsops::FileOps>,
     pub config_store: Arc<crate::stores::config_store::ConfigStore>,
     pub storage: Storage,
     pub media_metadata_store: Arc<crate::stores::media_metadata::MediaMetadataStore>,
@@ -65,7 +68,7 @@ pub struct ApiState {
         tokio::sync::mpsc::Sender<crate::workers::photo_search_index_worker::PhotoSearchIndexJob>,
     pub task_queue: Arc<crate::workers::task_queue::TaskQueue>,
     pub admin_uids: std::collections::HashSet<u32>,
-    pub oidc_admin_uids: Arc<crate::common::admin_grants::OidcAdminGrants>,
+    pub admins: Arc<crate::common::admin::AdminResolver>,
     pub db_type: String,
     pub mount_point: String,
     pub conversion_manager: Arc<crate::workers::ffmpeg_worker::ConversionManager>,
@@ -104,24 +107,14 @@ impl ApiState {
     /// when that admin session expires), or none at all.
     pub fn set_oidc_admin_uid(&self, uid: u32, is_admin: bool, admin_until: u64) {
         if is_admin {
-            self.oidc_admin_uids.grant(uid, admin_until);
+            self.admins.grants().grant(uid, admin_until);
         } else {
-            self.oidc_admin_uids.revoke(uid);
+            self.admins.grants().revoke(uid);
         }
     }
 
     pub fn is_admin_uid(&self, uid: u32) -> bool {
-        uid == 0
-            // Single-user no-auth mode: the uid the middleware attributes every
-            // request to is the deployment's only operator, so it has to be one
-            // (common::no_auth). Without this the mode cannot upload, mkdir or
-            // open the settings page at all.
-            || crate::common::no_auth::is_operator(uid)
-            || self.admin_uids.contains(&uid)
-            || self.oidc_admin_uids.is_admin(uid)
-            // NSS group fallback: covers sessions that never carry OIDC claims
-            // (WebDAV), matching the FUSE/SMB layer's admin resolution.
-            || crate::common::admin_groups::resolver().is_admin(uid)
+        self.admins.is_admin(uid) || self.admin_uids.contains(&uid)
     }
 }
 
@@ -196,7 +189,7 @@ pub struct ServerDeps {
     pub share_uploads: Arc<crate::stores::share_uploads::ShareUploadStore>,
     pub task_queue: Arc<crate::workers::task_queue::TaskQueue>,
     pub admin_uids: std::collections::HashSet<u32>,
-    pub oidc_admin_uids: Arc<crate::common::admin_grants::OidcAdminGrants>,
+    pub admins: Arc<crate::common::admin::AdminResolver>,
     pub db_type: String,
     pub mount_point: String,
     pub conversion_manager: Arc<crate::workers::ffmpeg_worker::ConversionManager>,
@@ -241,7 +234,7 @@ pub async fn start_api_server(
         share_uploads,
         task_queue,
         admin_uids,
-        oidc_admin_uids,
+        admins,
         db_type,
         mount_point,
         conversion_manager,
@@ -277,8 +270,10 @@ pub async fn start_api_server(
         });
     let branding_assets = Arc::new(branding::BrandingAssets::new(config_store.branding_dir()));
     let editor_collab = Arc::new(editor_collab::CollabManager::new());
+    let files = Arc::new(crate::fsops::FileOps::new(metadata.clone(), event_tx.clone(), admins.clone()));
     let state = Arc::new(ApiState {
         metadata,
+        files,
         config_store,
         storage,
         media_metadata_store,
@@ -290,7 +285,7 @@ pub async fn start_api_server(
         photo_search_index_tx: photo_search_index_tx.clone(),
         task_queue,
         admin_uids,
-        oidc_admin_uids,
+        admins,
         db_type,
         mount_point,
         conversion_manager,
@@ -2832,7 +2827,7 @@ mod auth_middleware_tests {
         let reader = tokio::spawn(ends_within(body, std::time::Duration::from_secs(5)));
         tokio::time::sleep(std::time::Duration::from_millis(300)).await;
         assert!(!reader.is_finished());
-        state.oidc_admin_uids.revoke(20_001);
+        state.admins.grants().revoke(20_001);
         assert!(reader.await.unwrap(), "the admin stream ended with the admin's rights");
 
         // A plain answer is the same as before.
@@ -2859,7 +2854,7 @@ mod auth_middleware_tests {
         // authentication is turned on: the task queue's own look at the
         // caller's rights would end its stream by itself, hiding whether the
         // stream is held to authentication staying off.
-        state.oidc_admin_uids.grant(crate::common::no_auth::uid(), u64::MAX / 2);
+        state.admins.grants().grant(crate::common::no_auth::uid(), u64::MAX / 2);
         let open = |uri: &'static str| {
             let request = Request::get(uri).header("x-rag-proxy", PROXY_KEY).body(Body::empty()).unwrap();
             let router = build_router(state.clone());

@@ -1345,18 +1345,21 @@ mod acl_update_tests {
         store.save_inode(Arc::new(file)).unwrap();
         store.link_child(3, "f", 6).unwrap();
         store.link_child(5, "g", 6).unwrap();
-        store.refresh_visibility_above(6).unwrap();
         assert!(store.is_visible_via_descendants(4, 1001).unwrap());
+        let (events, mut heard) = tokio::sync::broadcast::channel(64);
+        store.announce_visibility_to(events);
 
-        let outcome =
-            apply_acl_update(&store, 6, &Acl::default(), OwnerChange::default(), false, &|_| true, &|_| true)
-                .unwrap();
+        apply_acl_update(&store, 6, &Acl::default(), OwnerChange::default(), false, &|_| true, &|_| true).unwrap();
 
         for dir in [2, 3, 4, 5, ROOT_INODE] {
             assert!(!store.is_visible_via_descendants(dir, 1001).unwrap(), "folder {dir}");
         }
+        let mut announced = Vec::new();
+        while let Ok(crate::common::event::FsEvent::AclUpdated { ino, .. }) = heard.try_recv() {
+            announced.push(ino);
+        }
         for dir in [3, 5] {
-            assert!(outcome.visibility.iter().any(|(ino, _)| *ino == dir), "folder {dir} is announced");
+            assert!(announced.contains(&dir), "folder {dir} is announced: {announced:?}");
         }
     }
 
@@ -3637,142 +3640,52 @@ pub async fn create_directory(
     State(state): State<Arc<super::ApiState>>,
     Json(payload): Json<CreateDirectoryRequest>,
 ) -> axum::response::Response {
-    create_directory_as(&state, extract_uid(&headers), payload, &Attribution::User).await
+    let ctx = crate::fsops::OpCtx::user(extract_uid(&headers), crate::fsops::Source::Web);
+    create_directory_as(&state, &ctx, payload).await
 }
 
-/// [`create_directory`] with `uid`'s rights, recorded as `attribution` (a
-/// share's visitor creates folders with the creator's rights).
+/// [`create_directory`] for `ctx` (a share's visitor makes folders with the
+/// creator's rights).
 pub(crate) async fn create_directory_as(
     state: &Arc<super::ApiState>,
-    uid: u32,
+    ctx: &crate::fsops::OpCtx,
     payload: CreateDirectoryRequest,
-    attribution: &Attribution,
 ) -> axum::response::Response {
-    let state = state.clone();
-    let user_default_gid = users::get_user_by_uid(uid)
-        .map(|u| u.primary_group_id())
-        .unwrap_or(uid);
-
+    let uid = ctx.actor.authority();
     if let Err(message) = crate::common::names::validate_component_name(&payload.name) {
         return AppError::bad_request(message).into_response();
     }
-
-    // 1. Check parent permission
-    let parent_arc = match state.metadata.get_inode(payload.parent_id) {
-        Ok(Some(i)) => i,
-        Ok(None) => return AppError::not_found("Parent directory not found").into_response(),
-        Err(e) => return AppError::internal(e.to_string()).into_response(),
-    };
-    let parent = (*parent_arc).clone();
-
-    match super::util::write_denial(&state, &parent, uid) {
-        None => {}
-        Some(StatusCode::FORBIDDEN) => {
-            return AppError::forbidden("Write access denied").into_response()
-        }
-        Some(status) => return (status, "Parent directory not found").into_response(),
-    }
-
-    if parent.kind != FileKind::Directory {
-        return AppError::bad_request("Parent is not a directory").into_response();
-    }
-
-    if let Err(message) = super::util::ensure_new_folder_fits(&state, payload.parent_id, &payload.name) {
-        return AppError::bad_request(message).into_response();
-    }
-
-    if let Ok(Some(existing_ino)) = state.metadata.lookup(payload.parent_id, &payload.name) {
-        if payload.overwrite.unwrap_or(false) {
-            // Overwriting deletes what was there, contents and all (PA-8).
-            match state.metadata.get_inode(existing_ino) {
-                Ok(Some(existing)) => {
-                    if let Err(error) =
-                        crate::api::util::authorize_unlink(&state, &parent, &existing, uid, true)
-                    {
-                        return error.into_response();
-                    }
-                }
-                Ok(None) => {}
-                Err(e) => return AppError::internal(e.to_string()).into_response(),
-            }
-            if let Err(e) =
-                delete_name(&state, payload.parent_id, payload.name.clone(), existing_ino, uid).await
-            {
-                return (delete_failure_status(&e), format!("Failed to overwrite: {e}"))
-                    .into_response();
-            }
-        } else {
-            return AppError::conflict("Directory already exists").into_response();
+    if payload.overwrite.unwrap_or(false) {
+        if let Err(error) = clear_name_for_folder(state, uid, payload.parent_id, &payload.name).await {
+            return error.into_response();
         }
     }
-
-    // Inherit ACL if parent says so
-    let mut acl = crate::common::inode::Acl::default();
-    if parent.acl.inherit {
-        acl.entries = parent.acl.entries.clone();
-        acl.inherit = true;
-        acl.inherit_owner = parent.acl.inherit_owner;
+    match state.files.mkdir(ctx, payload.parent_id, &payload.name, None) {
+        Ok(folder) => (StatusCode::CREATED, Json(inode_for_response(state, &folder, uid))).into_response(),
+        Err(error) => AppError::from(error).into_response(),
     }
+}
 
-    // Match FUSE behavior: inherit parent GID when SGID bit is set on parent dir.
-    let inherit_parent_gid = (parent.mode & 0o2000) != 0;
-    let (owner_uid, owner_gid) = if parent.acl.inherit_owner {
-        (parent.owner_uid, parent.owner_gid)
-    } else {
-        let owner_gid = if inherit_parent_gid {
-            parent.owner_gid
-        } else {
-            user_default_gid
-        };
-        (uid, owner_gid)
+/// Overwriting with a folder deletes what holds the name, contents and all
+/// (PA-8), with the same rights a delete asks for.
+async fn clear_name_for_folder(
+    state: &Arc<super::ApiState>,
+    uid: u32,
+    parent_id: u64,
+    name: &str,
+) -> Result<(), AppError> {
+    let parent = state.files.inode(parent_id)?;
+    state.files.policy().require_write(&parent, uid)?;
+    let Some(existing_ino) = state.metadata.lookup(parent_id, name).map_err(|e| AppError::internal(e.to_string()))?
+    else {
+        return Ok(());
     };
-    let mode = if inherit_parent_gid { 0o2755 } else { 0o755 };
-
-    let new_inode_arc = match state.metadata.create_directory(
-        payload.parent_id,
-        &payload.name,
-        owner_uid,
-        owner_gid,
-        mode,
-        acl,
-    ) {
-        Ok(inode) => inode,
-        Err(e) => {
-            return AppError::internal(format!("Failed to create directory: {}", e))
-                .into_response()
-        }
-    };
-
-    // 5. Propagate Visibility
-    let direct_users = crate::vfs::def::VirtualFS::get_direct_visible_users(&new_inode_arc);
-    if !direct_users.is_empty() {
-        crate::vfs::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, payload.parent_id);
+    if let Some(existing) = state.metadata.get_inode(existing_ino).map_err(|e| AppError::internal(e.to_string()))? {
+        crate::api::util::authorize_unlink(state, &parent, &existing, uid, true)?;
     }
-
-    // 5. Broadcast Event
-    let _ = state
-        .event_tx
-        .send(crate::common::event::FsEvent::DirectoryCreated {
-            ino: new_inode_arc.id,
-            parent_ino: payload.parent_id,
-            name: payload.name.clone(),
-        });
-
-    let response_inode = inode_for_response(&state, &new_inode_arc, uid);
-
-    // Log Audit
-    let _ = state.metadata.log_audit(crate::common::audit::AuditEntry {
-        id: None,
-        timestamp: std::time::SystemTime::now(),
-        uid,
-        gid: owner_gid,
-        action: attribution.action("Mkdir"),
-        path: payload.name,
-        status: 0,
-        detail: Some(attribution.detail(format!("Created directory, ino={}", new_inode_arc.id))),
-    });
-
-    (StatusCode::CREATED, Json(response_inode)).into_response()
+    delete_name(state, parent_id, name.to_string(), existing_ino, uid)
+        .await
+        .map_err(|e| AppError::new(delete_failure_status(&e), format!("Failed to overwrite: {e}")))
 }
 
 #[derive(serde::Deserialize)]
@@ -3816,7 +3729,6 @@ pub struct BatchCopyResponse {
 #[derive(Default)]
 struct AclUpdateOutcome {
     modified: Vec<(u64, u64)>,
-    visibility: Vec<(u64, u64)>,
     /// Entries below the target the caller may not change, left as they were.
     skipped: usize,
 }
@@ -3896,8 +3808,6 @@ fn apply_acl_update(
             continue;
         }
 
-        let old_direct_users = crate::vfs::def::VirtualFS::get_direct_visible_users(&inode);
-
         let mut update = crate::common::metadata::InodeUpdate {
             acl: Some(acl.clone()),
             ctime: Some(std::time::SystemTime::now()),
@@ -3909,7 +3819,6 @@ fn apply_acl_update(
         }
         update.apply_to(&mut inode);
 
-        let new_direct_users = crate::vfs::def::VirtualFS::get_direct_visible_users(&inode);
         let parent_ino = inode.parent_id;
 
         // The ACL and owner columns alone: the rest of this copy was read
@@ -3925,12 +3834,6 @@ fn apply_acl_update(
             return Err(AclUpdateFailure::Failed(error.to_string()));
         }
         outcome.modified.push((inode.id, parent_ino));
-
-        if new_direct_users != old_direct_users {
-            outcome
-                .visibility
-                .extend(crate::vfs::def::VirtualFS::propagate_visibility_above(metadata, inode.id));
-        }
 
         stack.extend(children_of(&inode)?);
     }
@@ -4044,7 +3947,7 @@ pub async fn update_acl(
     };
 
     let mut sent_events = std::collections::HashSet::new();
-    for (a_ino, a_parent_ino) in outcome.modified.into_iter().chain(outcome.visibility) {
+    for (a_ino, a_parent_ino) in outcome.modified {
         if sent_events.insert((a_ino, a_parent_ino)) {
             let _ = state
                 .event_tx
@@ -4162,7 +4065,6 @@ pub(crate) async fn delete_and_announce(
 ) -> Result<(), String> {
     if inode.parent_id != 0 {
         delete_name(state, inode.parent_id, inode.name.clone(), inode.id, uid).await?;
-        crate::vfs::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, inode.parent_id);
     } else {
         state.metadata.remove_inode_data(inode.id).map_err(|e| e.to_string())?;
     }
@@ -4859,8 +4761,6 @@ pub async fn batch_move_files(
             ) {
                 continue;
             }
-            crate::vfs::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, old_parent_ino);
-            crate::vfs::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, dest_parent_ino);
 
             // Broadcast Event
             let _ = state.event_tx.send(crate::common::event::FsEvent::Renamed {
@@ -5339,7 +5239,6 @@ mod relative_reference_tests {
             state.metadata.save_inode(Arc::new(inode)).unwrap();
             state.metadata.link_child(2, name, id).unwrap();
             // What the upload path does: 2000 now sees `project` through them.
-            state.metadata.refresh_visibility(id).unwrap();
         }
         let resolve_as = |viewers: &[u32], relative: &str| {
             resolve_relative_inode(&state, 2, relative, viewers, |parent, name| {
@@ -5435,7 +5334,6 @@ mod content_guard_tests {
     }
 }
 
-
 #[cfg(test)]
 mod rename_move_authz_tests {
     use super::*;
@@ -5463,7 +5361,6 @@ mod rename_move_authz_tests {
         for inode in [folder, file, drop_box] {
             state.metadata.save_inode(Arc::new(inode.clone())).unwrap();
             state.metadata.link_child(inode.parent_id, &inode.name, inode.id).unwrap();
-            state.metadata.refresh_visibility(inode.id).unwrap();
         }
         state
     }
@@ -5529,7 +5426,6 @@ mod recursive_acl_owner_tests {
         ] {
             state.metadata.save_inode(Arc::new(inode.clone())).unwrap();
             state.metadata.link_child(inode.parent_id, &inode.name, inode.id).unwrap();
-            state.metadata.refresh_visibility(inode.id).unwrap();
         }
         state
     }
@@ -5679,7 +5575,6 @@ mod delete_name_tests {
     fn put(state: &Arc<crate::api::ApiState>, inode: crate::common::inode::Inode) -> crate::common::inode::Inode {
         state.metadata.save_inode(Arc::new(inode.clone())).unwrap();
         state.metadata.link_child(inode.parent_id, &inode.name, inode.id).unwrap();
-        state.metadata.refresh_visibility(inode.id).unwrap();
         inode
     }
 
@@ -6013,7 +5908,6 @@ mod unseen_inode_tests {
         for inode in [private, secret, projects, plan, readme] {
             state.metadata.save_inode(Arc::new(inode.clone())).unwrap();
             state.metadata.link_child(inode.parent_id, &inode.name, inode.id).unwrap();
-            state.metadata.refresh_visibility(inode.id).unwrap();
         }
         state
             .metadata
@@ -6204,9 +6098,6 @@ mod relative_author_tests {
         let report = file(shared, "report.html", b"<img src=../private/secret.txt>", acl(&[("1002", &write)]));
         file(shared, "logo.png", b"png", acl(&[("1002", &read)]));
         file(private, "secret.txt", b"salary", Acl::default());
-        for ino in [top, shared, private] {
-            state.metadata.refresh_visibility(ino).unwrap();
-        }
         let uuid = report.file_uuid.clone().unwrap();
 
         let fetch = |path: &str| {
@@ -6288,9 +6179,6 @@ mod relative_author_tests {
         file(private, "secret.txt", 1001, Acl::default());
         file(drop_dir, "logo.png", 1001, acl(&[("*", &[Permission::Read])]));
         file(team, "roster.csv", 2000, acl(&[("*", &[Permission::Read])]));
-        for ino in [alice, drop_dir, private, team] {
-            state.metadata.refresh_visibility(ino).unwrap();
-        }
         let source = pool.join("upload");
         std::fs::write(&source, b"<img src=../../team/roster.csv>").unwrap();
         let page = crate::api::upload::import_uploaded_file(
@@ -6754,7 +6642,6 @@ mod link_status_tests {
             let (id, name) = (inode.id, inode.name.clone());
             state.metadata.save_inode(Arc::new(inode)).unwrap();
             state.metadata.link_child(parent, &name, id).unwrap();
-            state.metadata.refresh_visibility(id).unwrap();
         }
         let share = |token: &str, ino: u64, by: u32| Share {
             token: token.into(),

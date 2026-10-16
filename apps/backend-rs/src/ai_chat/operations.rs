@@ -299,60 +299,27 @@ pub(super) async fn plan_create_directory(
     })
 }
 
-/// Owner, group, mode and ACL follow the Web mkdir and folder uploads
-/// (`resolve_owner`, `inherited_acl`, the parent's SGID bit).
+/// The folders are made as the Web makes them ([`crate::fsops::FileOps::mkdir_p`]):
+/// owner, group, mode and ACL by the folder they are made in, and Write
+/// asked again at each level, since what a new folder inherits is not always
+/// a grant to the caller.
 pub(super) async fn execute_create_directory(
     state: &Arc<ApiState>,
     uid: u32,
     args: &Value,
 ) -> Result<Value, String> {
     let plan = plan_create_directory(state, uid, directory_target(args)?).await?;
-    let created = plan.created_paths();
-    let user_default_gid = get_user_default_gid(uid);
-    let mut parent = plan.base.clone();
-    for (name, path) in plan.missing.iter().zip(&created) {
-        // The plan checked the existing parent; each level created here is
-        // checked again, since what it inherits is not always a grant to
-        // the caller (same as a folder upload).
-        if !check_writable(state, &parent, uid) {
-            return Err(format!("{path} を作成する書き込み権限がありません"));
-        }
-        // The parent may have moved since the plan was made.
-        crate::api::util::ensure_new_folder_fits(state, parent.id, name)?;
-        let (owner_uid, owner_gid) =
-            crate::api::upload::resolve_owner(&parent, uid, user_default_gid);
-        let mode = if (parent.mode & 0o2000) != 0 {
-            0o2755
-        } else {
-            0o755
-        };
-        let dir = state
-            .metadata
-            .create_directory(
-                parent.id,
-                name,
-                owner_uid,
-                owner_gid,
-                mode,
-                inherited_acl(&parent),
-            )
-            .map_err(|e| format!("{path} を作成できませんでした: {e}"))?;
-        if !crate::vfs::def::VirtualFS::get_direct_visible_users(&dir).is_empty() {
-            crate::vfs::def::propagate_visibility_and_notify(
-                state.metadata.as_ref(),
-                &state.event_tx,
-                parent.id,
-            );
-        }
-        let _ = state
-            .event_tx
-            .send(crate::common::event::FsEvent::DirectoryCreated {
-                ino: dir.id,
-                parent_ino: parent.id,
-                name: name.clone(),
-            });
-        parent = dir;
-    }
+    let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::Chat);
+    let names: Vec<&str> = plan.missing.iter().map(String::as_str).collect();
+    let chain = state
+        .files
+        .mkdir_p(&ctx, plan.base.id, &names)
+        .map_err(|e| format!("{} を作成できませんでした: {e}", plan.path))?;
+    let created: Vec<String> = chain
+        .created
+        .iter()
+        .map(|dir| state.metadata.get_path(dir.id).ok().flatten().unwrap_or_else(|| dir.name.clone()))
+        .collect();
     let context = if created.is_empty() {
         format!("{} は既にあります。", plan.path)
     } else {
@@ -415,10 +382,6 @@ pub(super) async fn execute_move_file(
         .get_inode(inode.id)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "moved inode not found".to_string())?;
-    if inode.parent_id != dest_parent_ino {
-        crate::vfs::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, inode.parent_id);
-        crate::vfs::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, dest_parent_ino);
-    }
     let _ = state.event_tx.send(crate::common::event::FsEvent::Renamed {
         ino: moved.id,
         old_parent_ino: inode.parent_id,
@@ -1523,14 +1486,17 @@ mod image_upscale_source_tests {
 
     /// `/bob/pic.png` that everyone may read, inside `/bob` that only bob
     /// may enter when `bob_closed`.
+    /// bob's folder and picture, open to everyone or (`bob_closed`) to bob
+    /// alone. A picture everyone may read cannot sit in a folder hidden from
+    /// them: the folder is seen through what is below it.
     fn state_with_picture(bob_closed: bool) -> Arc<ApiState> {
         let state = test_state();
         let mut folder = make_inode(2, ROOT_INODE, "bob", FileKind::Directory, 2000);
+        let mut picture = make_inode(3, 2, "pic.png", FileKind::File, 2000);
         if !bob_closed {
             folder.acl.entries.insert("*".into(), vec![Permission::Read, Permission::Execute]);
+            picture.acl.entries.insert("*".into(), vec![Permission::Read]);
         }
-        let mut picture = make_inode(3, 2, "pic.png", FileKind::File, 2000);
-        picture.acl.entries.insert("*".into(), vec![Permission::Read]);
         for inode in [folder, picture] {
             let (parent, name, id) = (inode.parent_id, inode.name.clone(), inode.id);
             state.metadata.save_inode(Arc::new(inode)).unwrap();

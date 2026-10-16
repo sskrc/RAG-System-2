@@ -3,9 +3,9 @@
 named with them.
 
 Code points at documents by file name only (CLAUDE.md: documents move between
-open/ and done/), e.g. `security-review-2026-10-06.md SR-54`. A name that no
+open/ and done/), e.g. `security-review-fixes-2026-10-06.md SR-54`. A name that no
 file under docs/ has, or an id that the named document does not contain, is a
-reference that leads nowhere (architecture-review-2026-10-10.md AR-9).
+reference that leads nowhere (architecture-review-foundation-2026-10-17.md AR-9).
 
 usage: scripts/check-code-doc-refs.py      (exit 1 when something is wrong)
 """

@@ -334,32 +334,25 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 - 影響: SMB で開いているファイルを Web から消すと、ハンドルの下で blob が消える。API の削除は要求の中で blob を消す (既知: remaining.md 4)。
 - 過去の決定: `api/files.rs:3651-3655`「The rule is FUSE's unlink」。規則は写したが、実装は共有していない。
 
-### AR-13 フォルダの作成・コピー・移動を、API の中で 2〜3 回ずつ別に実装している
+### AR-13 フォルダのコピー・移動を、API の中で 2〜3 回ずつ別に実装している
 
 - 分類: 複数経路・拡張性 / 重さ: 中 / 確度: 確認済み
 - 根拠:
-  - mkdir が 3 本ある。
-    - `api/files.rs:3120-3247`: 監査は "Mkdir"、イベントは DirectoryCreated
-    - `api/webdav.rs:1644-1720`: 監査は "WebDAV MKCOL"、イベントは DirectoryCreated
-    - `api/upload.rs:709-778`: 監査は "Mkdir (Auto)"。ディレクトリなのに FileCreated を送る (757)
   - コピーが 2 本ある: `api/files.rs:3813-3941` と `api/webdav.rs:2144-2283`。
     - WebDAV だけがすること: xattr の複製、ctime の更新、行全体の書き直し、ディレクトリの可視性の更新 (2242)
     - Web だけがすること: 名前の自動変更
   - 移動は `api/files.rs:3943-4110`、`api/webdav.rs:2103-2142`、`ai_chat/operations.rs:382` にある。
   - 同じ関数の写し: `is_descendant_or_same` (`files.rs:3744`・`webdav.rs:2297`)、`source_file` (`files.rs:3804`・`webdav.rs:2091`)。
   - 監査の gid を 1000 に固定している所がある: `api/files.rs:3550,4004,4097,4170`、`api/config.rs:713`、`api/logs.rs:168`。webdav と upload は `resolve_user_default_gid` を使う。
-- 影響:
-  - Web のコピーはディレクトリの可視性を更新しない。
-  - アップロードで途中のフォルダを自動で作ると、ファイル用のワーカー 5 本に FileCreated として届く。
-  - コピーの規則 (書いた人の引き継ぎ SR-12 など) を変えるときは、2 か所を揃える必要がある。
-- 過去の決定: 削除は PA-112 で一本化したが、作成・コピー・移動には及んでいない。
+- 影響: コピーの規則 (書いた人の引き継ぎ SR-12 など) を変えるときは、2 か所を揃える必要がある。
+- 過去の決定: 削除は PA-112 で一本化したが、コピー・移動には及んでいない。
 
 ### AR-14 新しい子の所有者と ACL の継承が約 12 か所にあり、規則がずれている
 
 - 分類: 複数経路・一時しのぎ / 重さ: 中 / 確度: 確認済み
 - 根拠:
   - VFS: `vfs/def.rs:611-647` の new_inode と、所有者を決める 4 か所 (`file.rs:105,249`、`dir.rs:169`、`link.rs:78`)。
-  - API: `api/files.rs:3176-3195` (mkdir)、`api/files.rs:3770` と `api/webdav.rs:2285` (inherited_child_metadata の 2 つの写し)、`api/upload.rs:1010-1031` (共通の関数)。
+  - API: `api/files.rs:3770` と `api/webdav.rs:2285` (inherited_child_metadata の 2 つの写し)、`api/upload.rs:1010-1031` (ファイルの作成が使う共通の関数)。
   - AI: `ai_chat/fs_helpers.rs:890` (`upload.rs` の inherited_acl の写し)、`ai_chat/operations.rs:994-1001,1164-1172`、`ai_chat/run_code.rs:328-337`。
   - ワーカー: `ffmpeg_worker.rs:505-519` (gid の既定に 1000 を直書き、`:517`・`:586`)。
 - 何が起きているか: 規則が入口でずれている。
@@ -389,16 +382,6 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
   - 一覧は「SQL で絞る → Rust で行ごとに確かめ直す」の 2 段。一致はテスト (`catalog_count_applies_the_same_acl_rules_as_check_visible` など) で守っている。ファイル全般の ACL の SQL が写真のストアにあり、`stores/media_metadata.rs:885` はそれを使う。
 - 影響: ACL の意味を 1 つ足す (例: グループの principal) と、Rust・SQL の読み取り・SQL の書き込み・Qdrant・FUSE の 5 表現を直す必要がある。「見えない inode には 404」のような規則を変えると、手書きの 30 か所以上を探すことになる。メディアのメタデータの検索が写真のストアに依存しているので、写真を切り離せない。
 - 過去の決定: SR-61 で FUSE だけ `*` を絞った。SR-21・SC-9・W-3 で性能と件数の漏れを防ぐために SQL 版を足した (正しさの理由は妥当だが、二重実装が恒久化した)。`api/util.rs:86-89` (remaining.md 13) は「3 つの実装が食い違う」と認めて抽出子を作ったが、移行が止まっている。
-
-### AR-16 `inode_visibility` の維持が呼び手任せで、全体を作り直す経路が本番に無い
-
-- 分類: 破綻・一時しのぎ / 重さ: 中 / 確度: 確認済み
-- 根拠:
-  - inode_paths は dir_entries と同じトランザクションで直す (`metadata_store_sqlite.rs:802-818`)。
-  - inode_visibility は、別のトランザクションの `refresh_visibility` (`:1088-1119`) でしか直らない。それを呼ぶのは呼び手 (AR-10 の約 30 か所)。
-  - `rebuild_visibility` を本番で呼ぶ所は無い。`VirtualFS::rebuild_visibility_cache` (`vfs/def.rs:841`) は呼び手が 0。
-- 影響: どれかの入口が更新を漏らすと (Web のコピーが実例、AR-13)、ずれたまま直す手段が無い。
-- 過去の決定: remaining.md の「問題ではないと判断したもの」は、マテリアライズ自体を良しとしている。それには同意する。問題は、2 つの表で維持の仕方が非対称なことと、修復の経路が無いこと。
 
 ### AR-17 object の blob への書き込みが 5 系統以上あり、ミラー・原子性・指紋の扱いがそれぞれ違う
 

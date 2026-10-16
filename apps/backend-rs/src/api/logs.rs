@@ -210,7 +210,7 @@ mod tests {
         use axum::response::IntoResponse;
         let state = test_state();
         let admin = 20_101;
-        state.oidc_admin_uids.grant(admin, u64::MAX);
+        state.admins.grants().grant(admin, u64::MAX);
         let mut headers = HeaderMap::new();
         headers.insert("X-User-ID", admin.to_string().parse().unwrap());
         let response = stream_logs(headers, State(state.clone()), Query(LogQuery { limit: 50, since_id: None }))
@@ -230,7 +230,7 @@ mod tests {
             seen = next_frame(&mut frames).await;
         }
 
-        state.oidc_admin_uids.revoke(admin);
+        state.admins.grants().revoke(admin);
         // A frame in flight may still carry the row written before; the one
         // after the change must not carry this one.
         state.metadata.log_audit(entry(20_102, "after-the-change")).unwrap();

@@ -645,30 +645,6 @@ pub trait MetadataStore: Send + Sync {
         Ok(false)
     }
 
-    /// Recompute the descendant-visibility sets of `from` and its ancestors
-    /// after a change below `from` (create, delete, move, ACL edit). Returns
-    /// `(ino, parent_ino)` for every directory whose set changed so callers
-    /// can broadcast `AclUpdated`.
-    fn refresh_visibility(
-        &self,
-        _from: u64,
-    ) -> Result<Vec<(u64, u64)>, Box<dyn std::error::Error + Send + Sync>> {
-        Ok(Vec::new())
-    }
-
-    /// [`Self::refresh_visibility`] for a change to `ino` itself (its ACL or
-    /// owner): every directory `ino` is named in is computed anew, not only
-    /// the one `Inode::parent_id` names. A hard-linked file has a parent per
-    /// name, and the others kept the principal whose Read was taken away
-    /// (security-review-2026-10-10.md SD-55). A store that keeps no index
-    /// has nothing to refresh.
-    fn refresh_visibility_above(
-        &self,
-        _ino: u64,
-    ) -> Result<Vec<(u64, u64)>, Box<dyn std::error::Error + Send + Sync>> {
-        Ok(Vec::new())
-    }
-
     // --- Who wrote the content -----------------------------------------------
     //
     // The owner is not always the author: a file anyone with Write may

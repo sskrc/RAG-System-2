@@ -1,0 +1,185 @@
+//! The one way the file tree and file contents change
+//! (architecture-review-2026-10-16.md 段 S).
+//!
+//! Every entrance (the Web API, a share's visitors, WebDAV, WOPI, the editor,
+//! the AI chat, the jobs, and the mount) changes the tree through
+//! [`FileOps`]. Each operation runs the same steps: [`Policy`] authorizes, the
+//! store changes the tree in one transaction, and the effects follow (the
+//! event by the inode's kind, the content's writer, one audit row, the
+//! visibility above it). The entrances used to put those steps together
+//! themselves, and each new one copied them with something missing (AR-10).
+
+pub mod actor;
+mod effects;
+pub mod mkdir;
+pub mod new_child;
+pub mod policy;
+
+pub use actor::{Actor, OpCtx, Source};
+pub use effects::Op;
+pub use mkdir::FolderChain;
+pub use new_child::NewChild;
+pub use policy::Policy;
+
+use crate::common::admin::AdminResolver;
+use crate::common::event::FsEvent;
+use crate::common::metadata::MetadataStore;
+use std::sync::Arc;
+use tokio::sync::broadcast;
+
+pub struct FileOps {
+    metadata: Arc<dyn MetadataStore>,
+    events: broadcast::Sender<FsEvent>,
+    policy: Policy,
+}
+
+impl FileOps {
+    pub fn new(
+        metadata: Arc<dyn MetadataStore>,
+        events: broadcast::Sender<FsEvent>,
+        admins: Arc<AdminResolver>,
+    ) -> Self {
+        Self { policy: Policy::new(admins, metadata.clone()), metadata, events }
+    }
+
+    pub fn policy(&self) -> &Policy {
+        &self.policy
+    }
+
+    pub(crate) fn metadata(&self) -> &dyn MetadataStore {
+        self.metadata.as_ref()
+    }
+
+    pub(crate) fn events(&self) -> &broadcast::Sender<FsEvent> {
+        &self.events
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::common::source_scan::{production_lines, rust_sources};
+    use std::collections::BTreeMap;
+
+    /// Where the tree's writes and the file events belong: here, and in the
+    /// stores under it.
+    const HOME: &[&str] = &["src/fsops/", "src/storage/", "src/stores/", "src/common/metadata.rs", "src/api/test_support.rs"];
+
+    /// The entrances that still change the tree themselves, each until the
+    /// stage of the plan (architecture-review-2026-10-16.md) that moves it
+    /// here. A file leaves the list when it moves; the test fails while a
+    /// listed file no longer needs to be listed.
+    const NOT_YET: &[(&str, &str)] = &[
+        ("src/ai_chat/operations.rs", "S5 write_file, S6 move"),
+        ("src/ai_chat/run_code.rs", "S5"),
+        ("src/api/editor_collab.rs", "S5"),
+        ("src/api/files.rs", "S4 create, S6 copy, rename and delete"),
+        ("src/api/upload.rs", "S4"),
+        ("src/api/util.rs", "S4"),
+        ("src/api/webdav.rs", "S5 PUT, S6 COPY and MOVE"),
+        ("src/api/wopi.rs", "S5"),
+        ("src/vfs/attr.rs", "S12"),
+        ("src/vfs/def.rs", "S12"),
+        ("src/vfs/dir.rs", "S12"),
+        ("src/vfs/file.rs", "S12"),
+        ("src/vfs/link.rs", "S12"),
+        ("src/workers/ffmpeg_worker.rs", "S5"),
+        ("src/workers/image_upscale_worker.rs", "S5"),
+    ];
+
+    /// Files that build a file event for something other than the bus.
+    const REBUILDS_EVENTS: &[(&str, &str)] =
+        &[("src/api/system.rs", "the browser's event stream sends a deletion without its name")];
+
+    /// The store's functions that change the tree or a file's content.
+    const TREE_WRITES: &[&str] = &[
+        "import_file",
+        "import_temp_file",
+        "create_directory",
+        "replace_file_contents",
+        "replace_file_contents_from_file",
+        "remove_inode_data",
+        "note_content_writer",
+        "create_linked_inode",
+        "link_child",
+        "link_existing_child",
+        "unlink_child_if",
+        "remove_empty_directory",
+        "rename_entry_if",
+    ];
+
+    /// The events that say the tree or a file changed. Effects sends them,
+    /// by the inode's kind (AR-13).
+    const TREE_EVENTS: &[&str] = &["FileCreated", "DirectoryCreated", "FileModified", "FileDeleted", "DirectoryDeleted", "Renamed"];
+
+    /// Where `text` builds one of [`TREE_EVENTS`]: `FsEvent::X { .. }` with
+    /// no `..` in it that is not a pattern (followed by `=>`, `|`, `=` or a
+    /// guard).
+    fn built_events(text: &str) -> Vec<usize> {
+        let event = regex::Regex::new(&format!(r"FsEvent::(?:{})\s*\{{", TREE_EVENTS.join("|"))).unwrap();
+        let mut found = Vec::new();
+        for hit in event.find_iter(text) {
+            let mut depth = 0;
+            let mut end = hit.end();
+            for (offset, c) in text[hit.end() - 1..].char_indices() {
+                match c {
+                    '{' => depth += 1,
+                    '}' => depth -= 1,
+                    _ => {}
+                }
+                if depth == 0 {
+                    end = hit.end() - 1 + offset + 1;
+                    break;
+                }
+            }
+            let fields = &text[hit.end()..end];
+            let after = text[end..].trim_start_matches(|c: char| c.is_whitespace() || c == ')');
+            let pattern = fields.contains("..")
+                || after.starts_with("=>")
+                || after.starts_with('|')
+                || (after.starts_with('=') && !after.starts_with("=="))
+                || after.starts_with("if ");
+            if !pattern {
+                found.push(hit.start());
+            }
+        }
+        found
+    }
+
+    #[test]
+    fn the_tree_changes_only_through_file_ops() {
+        let call = regex::Regex::new(&format!(r"\.(?:{})\(", TREE_WRITES.join("|"))).unwrap();
+        let mut outside: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for (rel, path) in rust_sources() {
+            if HOME.iter().any(|home| rel.starts_with(home)) {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            let lines = production_lines(&text);
+            let joined: String = lines.iter().map(|(_, line)| *line).collect::<Vec<_>>().join("\n");
+            let line_of = |offset: usize| lines[joined[..offset].matches('\n').count()].0 + 1;
+            let mut hits: Vec<String> = call.find_iter(&joined).map(|hit| format!("{}: {}", line_of(hit.start()), hit.as_str())).collect();
+            if !REBUILDS_EVENTS.iter().any(|(listed, _)| *listed == rel) {
+                hits.extend(built_events(&joined).into_iter().map(|offset| format!("{}: builds a file event", line_of(offset))));
+            }
+            if !hits.is_empty() {
+                outside.insert(rel, hits);
+            }
+        }
+        let new: Vec<String> = outside
+            .iter()
+            .filter(|(rel, _)| !NOT_YET.iter().any(|(listed, _)| listed == rel))
+            .flat_map(|(rel, hits)| hits.iter().map(move |hit| format!("{rel}:{hit}")))
+            .collect();
+        assert!(new.is_empty(), "change the tree through FileOps:\n{}", new.join("\n"));
+        let moved: Vec<&str> = NOT_YET.iter().map(|(rel, _)| *rel).filter(|rel| !outside.contains_key(*rel)).collect();
+        assert!(moved.is_empty(), "these go through FileOps now; take them off NOT_YET: {moved:?}");
+    }
+
+    #[test]
+    fn a_pattern_is_not_a_built_event() {
+        let text = "match e {\n    FsEvent::FileCreated { ino, .. } => {}\n    FsEvent::Renamed { ino, old_parent_ino, new_parent_ino, old_name, new_name } | FsEvent::FileModified { ino, parent_ino } => {}\n}\nif let FsEvent::FileDeleted { ino } = e {}\nsend(FsEvent::DirectoryCreated { ino: 1, parent_ino: 2, name })";
+        let built = built_events(text);
+        assert_eq!(built.len(), 1);
+        assert!(text[built[0]..].starts_with("FsEvent::DirectoryCreated"));
+    }
+}

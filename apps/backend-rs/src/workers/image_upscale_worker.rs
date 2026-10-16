@@ -5,7 +5,7 @@ use crate::common::image_upscale::{
     default_image_upscale_model_id, image_upscale_model_spec, image_upscale_native_model_name,
     IMAGE_UPSCALE_INPUT_EXTENSIONS, IMAGE_UPSCALE_MODELS, IMAGE_UPSCALE_OUTPUT_FORMAT,
 };
-use crate::common::inode::{FileKind, Inode};
+use crate::common::inode::FileKind;
 use crate::common::metadata::MetadataStore;
 use image::imageops::FilterType;
 use image::{DynamicImage, GrayImage, ImageFormat};
@@ -501,26 +501,6 @@ fn image_upscale_capabilities() -> ImageUpscaleCapabilities {
                 native_model_name: spec.native_model_name,
             })
             .collect(),
-    }
-}
-
-fn propagate_visibility(
-    metadata: &Arc<dyn MetadataStore>,
-    event_tx: &tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
-    parent_id: u64,
-    inode: &Arc<Inode>,
-) {
-    let direct_users = crate::vfs::def::VirtualFS::get_direct_visible_users(inode);
-    if direct_users.is_empty() {
-        return;
-    }
-
-    let affected = crate::vfs::def::VirtualFS::propagate_visibility(metadata.as_ref(), parent_id);
-    for (a_ino, a_parent_ino) in affected {
-        let _ = event_tx.send(crate::common::event::FsEvent::AclUpdated {
-            ino: a_ino,
-            parent_ino: a_parent_ino,
-        });
     }
 }
 
@@ -1156,7 +1136,6 @@ impl ImageUpscaleManager {
                 }
             };
             output_uuid = new_inode.file_uuid.clone();
-            propagate_visibility(&metadata, &event_tx, params.parent_ino, &new_inode);
 
             let _ = event_tx.send(crate::common::event::FsEvent::FileCreated {
                 ino: new_inode.id,

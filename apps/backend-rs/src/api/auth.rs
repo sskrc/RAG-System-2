@@ -436,7 +436,7 @@ pub(crate) fn end_streams_with_no_auth(
 /// there were.
 pub(crate) fn end_sessions_of(state: &ApiState, uid: u32) -> Result<usize, String> {
     let ended = state.session_store.delete_by_uid(uid).map_err(|error| error.to_string())?;
-    state.oidc_admin_uids.revoke(uid);
+    state.admins.grants().revoke(uid);
     announce_sessions_ended();
     // The WebDAV logins the cache still answers for go first, or the next
     // /dav request with the old password would not reach the directory; and
@@ -1183,7 +1183,7 @@ pub async fn logout_handler(
         .get(COOKIE_SESSION.name())
         .and_then(|cookie| end_session(&state.api_state, cookie.value()))
     {
-        state.api_state.oidc_admin_uids.revoke(uid);
+        state.api_state.admins.grants().revoke(uid);
         // Its streams and sockets end now, not at their next look (SC-26).
         announce_sessions_ended();
     }
@@ -1230,7 +1230,7 @@ pub async fn frontchannel_logout_handler(
         return StatusCode::NO_CONTENT.into_response();
     }
     for uid in uids {
-        state.api_state.oidc_admin_uids.revoke(uid);
+        state.api_state.admins.grants().revoke(uid);
     }
     announce_sessions_ended();
     (clear_auth_cookies(jar), StatusCode::NO_CONTENT).into_response()
@@ -1417,7 +1417,7 @@ mod tests {
         assert_eq!(response.status(), StatusCode::OK);
         assert!(resolve_session(&state, &a).is_none() && resolve_session(&state, &b).is_none());
         assert!(resolve_session(&state, &other).is_some());
-        assert!(!state.oidc_admin_uids.is_admin(20_000));
+        assert!(!state.admins.grants().is_admin(20_000));
 
     }
 
@@ -1458,7 +1458,7 @@ mod tests {
         let state = crate::api::test_support::test_state();
         let value = issue_session(&state, 20_010, true, None).unwrap();
         state.set_oidc_admin_uid(20_010, true, unix_now_secs() + 3600);
-        assert!(state.oidc_admin_uids.is_admin(20_010));
+        assert!(state.admins.grants().is_admin(20_010));
         let cookie = PrivateCookieJar::new(state.cookie_key.clone())
             .add(Cookie::new(COOKIE_SESSION.name(), value.clone()))
             .into_response()
@@ -1484,7 +1484,7 @@ mod tests {
         assert_eq!(response.status(), StatusCode::NO_CONTENT);
         assert!(response.headers().get(axum::http::header::SET_COOKIE).is_none());
         assert!(resolve_session(&state, &value).is_some());
-        assert!(state.oidc_admin_uids.is_admin(20_010));
+        assert!(state.admins.grants().is_admin(20_010));
     }
 
     #[test]

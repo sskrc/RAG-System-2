@@ -151,10 +151,8 @@ impl VirtualFS {
                 reply.error(libc::EINVAL);
                 return;
             };
-            let old_visible = inode.direct_visible_principals();
             let mut changed = inode.clone();
             changed.acl = new_acl;
-            let new_visible = changed.direct_visible_principals();
 
             // The ACL alone, not the rest of the row as read above (PA-86).
             let update = InodeUpdate {
@@ -174,11 +172,8 @@ impl VirtualFS {
                 }
             }
 
-            if new_visible != old_visible {
-                self.refresh_visibility_above_from(ino);
-            }
-            // The inode's own permissions changed even when the
-            // visible-principal set did not (e.g. Write granted).
+            // The inode's own permissions changed (the store brought the
+            // folders' visibility along in the same write).
             self.send_event(crate::common::event::FsEvent::AclUpdated {
                 ino,
                 parent_ino: inode.parent_id,
@@ -287,11 +282,7 @@ impl VirtualFS {
                 }
                 let mut inode = (*inode_arc).clone();
                 let parent_id = inode.parent_id;
-                let old_visible = inode.direct_visible_principals();
-
-                // Clear ACL
                 inode.acl = crate::common::inode::Acl::default();
-                let new_visible = inode.direct_visible_principals();
 
                 let update = InodeUpdate {
                     acl: Some(inode.acl),
@@ -303,9 +294,6 @@ impl VirtualFS {
                     return;
                 }
 
-                if new_visible != old_visible {
-                    self.refresh_visibility_above_from(ino);
-                }
                 self.send_event(crate::common::event::FsEvent::AclUpdated {
                     ino,
                     parent_ino: parent_id,

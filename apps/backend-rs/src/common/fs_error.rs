@@ -14,6 +14,23 @@ pub enum FsError {
     /// The folders a move would make are longer than [`MAX_PATH_BYTES`].
     /// Nothing was changed.
     PathTooLong,
+    /// Not there, or there but not visible to the actor: the two get the same
+    /// answer, so the answer does not tell what exists
+    /// (security-review-fixes-2026-10-06.md SR-54).
+    NotFound,
+    /// Visible, but the actor may not do this; the text says what is missing.
+    Denied(String),
+    NotADirectory,
+    IsADirectory,
+    /// A folder that still has entries.
+    NotEmpty,
+    /// A name a file may not have; the text says why.
+    InvalidName(String),
+    /// The name now points at something other than what was authorized, so
+    /// nothing was done (SE-19).
+    Changed,
+    /// The store or the disk failed; the text is for the log.
+    Io(String),
 }
 
 impl FsError {
@@ -21,10 +38,22 @@ impl FsError {
         Self::AlreadyExists { name: name.to_string() }
     }
 
+    pub fn io(error: impl std::fmt::Display) -> Self {
+        Self::Io(error.to_string())
+    }
+
     pub fn errno(&self) -> libc::c_int {
         match self {
             Self::AlreadyExists { .. } => libc::EEXIST,
             Self::PathTooLong => libc::ENAMETOOLONG,
+            Self::NotFound => libc::ENOENT,
+            Self::Denied(_) => libc::EACCES,
+            Self::NotADirectory => libc::ENOTDIR,
+            Self::IsADirectory => libc::EISDIR,
+            Self::NotEmpty => libc::ENOTEMPTY,
+            Self::InvalidName(_) => libc::EINVAL,
+            Self::Changed => libc::EAGAIN,
+            Self::Io(_) => libc::EIO,
         }
     }
 
@@ -39,6 +68,15 @@ impl FsError {
             .and_then(std::io::Error::raw_os_error)
             .unwrap_or(libc::EIO)
     }
+
+    /// The error a store returned, typed: its own [`FsError`] when it is one,
+    /// [`FsError::Io`] otherwise.
+    pub fn from_store(error: Box<dyn std::error::Error + Send + Sync>) -> Self {
+        match error.downcast::<FsError>() {
+            Ok(typed) => *typed,
+            Err(other) => Self::Io(other.to_string()),
+        }
+    }
 }
 
 impl std::fmt::Display for FsError {
@@ -46,6 +84,14 @@ impl std::fmt::Display for FsError {
         match self {
             Self::AlreadyExists { name } => write!(f, "'{name}' already exists"),
             Self::PathTooLong => write!(f, "Path too long: more than {MAX_PATH_BYTES} bytes"),
+            Self::NotFound => write!(f, "Not found"),
+            Self::Denied(why) => write!(f, "{why}"),
+            Self::NotADirectory => write!(f, "Not a directory"),
+            Self::IsADirectory => write!(f, "Is a directory"),
+            Self::NotEmpty => write!(f, "The folder is not empty"),
+            Self::InvalidName(why) => write!(f, "{why}"),
+            Self::Changed => write!(f, "The name now refers to something else; nothing was changed"),
+            Self::Io(error) => write!(f, "{error}"),
         }
     }
 }
@@ -68,5 +114,13 @@ mod tests {
         assert_eq!(FsError::errno_of(&*io), libc::ENOSPC);
         let long: BoxError = FsError::PathTooLong.into();
         assert_eq!(FsError::errno_of(&*long), libc::ENAMETOOLONG);
+    }
+
+    #[test]
+    fn a_store_error_comes_back_typed() {
+        let taken: BoxError = FsError::already_exists("a").into();
+        assert_eq!(FsError::from_store(taken), FsError::already_exists("a"));
+        let other: BoxError = "disk on fire".into();
+        assert_eq!(FsError::from_store(other), FsError::Io("disk on fire".to_string()));
     }
 }
