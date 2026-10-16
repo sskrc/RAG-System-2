@@ -455,6 +455,8 @@ pub async fn update_config(
                 .into_response()
         }
     };
+    let photo_index_settings_before =
+        crate::workers::photo_reconcile::PhotoIndexSettings::of(Some(&cfg));
     let preview_settings_changed = preview_settings_changed(&cfg, &payload);
     let heic_high_quality_changed = payload.photo_heic_high_quality_enabled.is_some()
         && cfg.photo_heic_high_quality_enabled != payload.photo_heic_high_quality_enabled;
@@ -685,6 +687,15 @@ pub async fn update_config(
             format!("Failed to save config: {}", e),
         )
             .into_response();
+    }
+
+    // A switch turned on asks for what the photos indexed before lack (faces,
+    // vectors); the catch-up pass finds them with the check the startup scan
+    // uses. Off needs nothing done: the index reads the switches per task.
+    if crate::workers::photo_reconcile::PhotoIndexSettings::of(Some(&cfg))
+        != photo_index_settings_before
+    {
+        crate::workers::photo_event_worker::request_photo_catch_up();
     }
 
     // The storage the admin set is out of the converters' sight from now on,

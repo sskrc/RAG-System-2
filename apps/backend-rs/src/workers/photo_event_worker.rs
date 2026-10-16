@@ -1,5 +1,5 @@
 use crate::common::event::{FsEvent, PhotoEvent};
-use crate::common::inode::{FileKind, Inode, StorageMode};
+use crate::common::inode::{FileKind, StorageMode};
 use crate::common::media_types::media_kind_for_name;
 use crate::common::metadata::MetadataStore;
 use crate::stores::config_store::ConfigStore;
@@ -7,7 +7,8 @@ use crate::stores::media_metadata::{ensure_media_metadata, MediaMetadataStore};
 use crate::stores::photo_store::{PhotoAsset, PhotoAssetUpsert, PhotoStore};
 use crate::storage::Storage;
 use crate::workers::catch_up::CatchUp;
-use crate::workers::task_queue::{Task, TaskQueue};
+use crate::workers::photo_reconcile::{asset_is_current, queue_photo_index};
+use crate::workers::task_queue::TaskQueue;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use tokio::sync::{broadcast, mpsc};
@@ -24,6 +25,12 @@ static PHOTO_CATCH_UP: CatchUp = CatchUp::new("photo event worker");
 /// Quiet time on the bus before that pass runs, so an import that keeps
 /// lagging the bus is scanned once, after it.
 const PHOTO_CATCH_UP_SETTLE: Duration = Duration::from_secs(30);
+
+/// Ask for a catch-up pass: the photo index switches changed, and assets
+/// indexed before may lack what is asked of them now.
+pub fn request_photo_catch_up() {
+    PHOTO_CATCH_UP.request();
+}
 /// Inodes listed per page by the catch-up pass.
 const CATCH_UP_PAGE: usize = 500;
 
@@ -91,6 +98,7 @@ pub async fn start_photo_event_worker(
         let metadata = metadata.clone();
         let photo_store = photo_store.clone();
         let config_store = config_store.clone();
+        let task_queue = task_queue.clone();
         let queue_tx = queue_tx.clone();
         tokio::spawn(async move {
             loop {
@@ -98,9 +106,11 @@ pub async fn start_photo_event_worker(
                 if !photo_config_enabled(&config_store) {
                     continue;
                 }
-                let (metadata, photo_store) = (metadata.clone(), photo_store.clone());
+                let (metadata, photo_store, task_queue) =
+                    (metadata.clone(), photo_store.clone(), task_queue.clone());
+                let config = config_store.load().ok().flatten();
                 let items = match tokio::task::spawn_blocking(move || {
-                    catch_up_items(metadata.as_ref(), &photo_store)
+                    catch_up_items(metadata.as_ref(), &photo_store, &task_queue, config.as_ref())
                 })
                 .await
                 {
@@ -386,6 +396,8 @@ async fn process_photo_queue(
 fn catch_up_items(
     metadata: &(dyn MetadataStore + Send + Sync),
     photo_store: &PhotoStore,
+    task_queue: &TaskQueue,
+    config: Option<&crate::common::config::Config>,
 ) -> Vec<PhotoWorkItem> {
     let assets = match photo_store.list_all_assets() {
         Ok(assets) => assets,
@@ -429,7 +441,7 @@ fn catch_up_items(
                 continue;
             }
             match unseen.remove(&ino) {
-                Some(asset) if asset_describes(asset, &inode) => {}
+                Some(asset) if asset_is_current(config, photo_store, task_queue, asset, &inode) => {}
                 _ => items.push(PhotoWorkItem::Upsert(ino)),
             }
         }
@@ -438,20 +450,6 @@ fn catch_up_items(
     gone.sort_unstable();
     items.extend(gone.into_iter().map(PhotoWorkItem::Delete));
     items
-}
-
-/// Whether `asset` was made from the content `inode` holds now: same blob,
-/// size, modification time and name.
-fn asset_describes(asset: &PhotoAsset, inode: &Inode) -> bool {
-    let mtime = inode
-        .mtime
-        .duration_since(std::time::UNIX_EPOCH)
-        .ok()
-        .map(|d| d.as_secs() as i64);
-    inode.file_uuid.as_deref() == Some(asset.file_uuid.as_str())
-        && asset.size == inode.size
-        && asset.modified_at == mtime
-        && asset.filename == inode.name
 }
 
 async fn run_photo_work_item(
@@ -652,63 +650,6 @@ fn photo_config_enabled(config_store: &ConfigStore) -> bool {
         .unwrap_or(true)
 }
 
-async fn queue_photo_index(
-    config_store: &ConfigStore,
-    photo_store: &PhotoStore,
-    task_queue: &TaskQueue,
-    asset: &PhotoAsset,
-) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    if !photo_index_has_enabled_work(config_store, asset) {
-        return Ok(());
-    }
-
-    // Per-user directory/extension rules are display filters, not processing
-    // filters. We still analyze hidden assets so face clusters, duplicate
-    // groups, and previews are already populated if the user later changes
-    // the visibility rules.
-    let task_id = crate::workers::task_queue::photo_index_task_id(&asset.file_uuid);
-    let task = Task {
-        id: task_id.clone(),
-        task_type: "photo_index".to_string(),
-        payload: serde_json::json!({
-            "asset_id": asset.id,
-            "uuid": asset.file_uuid,
-            "ino": asset.ino,
-            "filename": asset.filename,
-            "path": asset.virtual_path,
-            "media_type": asset.media_type,
-            "extension": asset.extension,
-            "size": asset.size,
-            "modified_at": asset.modified_at,
-            "captured_at": asset.captured_at,
-        }),
-    };
-    task_queue.enqueue(&task).await?;
-    photo_store.mark_asset_index_queued(asset.id, &task_id)?;
-    Ok(())
-}
-
-fn photo_index_has_enabled_work(config_store: &ConfigStore, asset: &PhotoAsset) -> bool {
-    let config = config_store.load().ok().flatten();
-    // Like the start-up scan's queue: nothing to analyze while AI processing
-    // is off. This one queued regardless, and the coordinator then skipped
-    // each task (AR-37).
-    if !crate::common::app_config::ai_processing_enabled(config.as_ref()) {
-        return false;
-    }
-    let photo_explorer_enabled = config
-        .as_ref()
-        .and_then(|cfg| cfg.photo_explorer_enabled)
-        .unwrap_or(true);
-    if !photo_explorer_enabled {
-        return false;
-    }
-    let switches =
-        crate::workers::photo_index_worker::PhotoIndexSwitches::from_config(config.as_ref());
-    crate::workers::photo_index_worker::photo_index_work_for_media_type(&asset.media_type, switches)
-        .any()
-}
-
 fn emit_photo_event(event_tx: &broadcast::Sender<FsEvent>, event: PhotoEvent) {
     let _ = event_tx.send(FsEvent::PhotoUpdate { event });
 }
@@ -788,15 +729,20 @@ mod tests {
                 })
                 .unwrap()
         };
+        let wanted = || {
+            let config = state.config_store.load().unwrap();
+            crate::workers::photo_reconcile::wanted_work(config.as_ref(), &asset.media_type).any()
+        };
         save(true);
-        assert!(photo_index_has_enabled_work(&state.config_store, &asset));
+        assert!(wanted());
         save(false);
-        assert!(!photo_index_has_enabled_work(&state.config_store, &asset));
+        assert!(!wanted());
     }
 
     /// PA-64: the catch-up pass finds, without events, a media file with no
     /// asset, one whose asset describes older content and an asset whose
     /// file is gone — and leaves a current asset and a non-media file alone.
+    /// With AI processing off, so that the content is all there is to check.
     #[test]
     fn the_catch_up_pass_finds_what_the_dropped_events_named() {
         use crate::api::test_support::make_inode;
@@ -822,7 +768,11 @@ mod tests {
             state.metadata.link_child(1, name, ino).unwrap();
         }
 
-        let items = catch_up_items(metadata.as_ref(), &state.photo_store);
+        let ai_off = crate::common::config::Config {
+            ai_processing_enabled: Some(false),
+            ..Default::default()
+        };
+        let items = catch_up_items(metadata.as_ref(), &state.photo_store, &state.task_queue, Some(&ai_off));
         assert_eq!(
             items,
             vec![
@@ -830,6 +780,56 @@ mod tests {
                 PhotoWorkItem::Upsert(20),
                 PhotoWorkItem::Delete(12),
             ]
+        );
+    }
+
+    /// AR-71: the catch-up pass asks what the startup scan asks. Unchanged
+    /// files are redone when their analysis is not what the switches ask for
+    /// now: a vector of another model, faces never looked for while face
+    /// detection is on, a queued state with no task behind it.
+    #[test]
+    fn the_catch_up_pass_redoes_what_the_switches_ask_for_now() {
+        let (state, metadata) = test_state_for_workers();
+        let model = crate::common::photo_embedding::model_id();
+        let indexed = |ino: u64, vector_model: &str, faces: bool| {
+            seed_photo_asset(&state, ino, &format!("{ino}.jpg"), "image", None);
+            match_mtime(&state, ino);
+            let mut result = serde_json::json!({
+                "status": "ready",
+                "image_embedding_model": vector_model,
+                "image_embedding": [0.6, 0.8],
+                "clip_analyzed": true,
+            });
+            if faces {
+                result["faces"] = serde_json::json!([]);
+            }
+            state
+                .photo_store
+                .apply_index_result(ino as i64, serde_json::from_value(result).unwrap())
+                .unwrap();
+        };
+        indexed(30, &model, true);
+        indexed(31, "an-older-model", true);
+        indexed(32, &model, false);
+        seed_photo_asset(&state, 33, "33.jpg", "image", None);
+        match_mtime(&state, 33);
+
+        let pass = |face: bool| {
+            let config = crate::common::config::Config {
+                ai_processing_enabled: Some(true),
+                photo_face_detection_enabled: Some(face),
+                ..Default::default()
+            };
+            catch_up_items(metadata.as_ref(), &state.photo_store, &state.task_queue, Some(&config))
+        };
+        assert_eq!(
+            pass(true),
+            vec![PhotoWorkItem::Upsert(31), PhotoWorkItem::Upsert(32), PhotoWorkItem::Upsert(33)]
+        );
+        assert_eq!(
+            pass(false),
+            vec![PhotoWorkItem::Upsert(31), PhotoWorkItem::Upsert(33)],
+            "nobody asks for faces"
         );
     }
 

@@ -285,6 +285,10 @@ CREATE TABLE photo_assets (
     photo_index_task_id   TEXT,
     has_faces             INTEGER NOT NULL DEFAULT 0 CHECK (has_faces IN (0, 1)),
     face_count            INTEGER NOT NULL DEFAULT 0,
+    -- Whether face detection has looked at this asset. One indexed while it
+    -- was switched off has no faces because nobody looked, which the
+    -- reconcile tells apart from one with nobody in it (photo_reconcile).
+    faces_analyzed        INTEGER NOT NULL DEFAULT 0 CHECK (faces_analyzed IN (0, 1)),
     photo_index_status    TEXT    NOT NULL DEFAULT 'metadata'
                           CHECK (photo_index_status IN ('metadata', 'queued', 'ready', 'error', 'skipped')),
     last_indexed_at       INTEGER,

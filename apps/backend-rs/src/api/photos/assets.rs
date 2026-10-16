@@ -362,6 +362,7 @@ pub(crate) async fn run_photo_index_scan(state: Arc<crate::api::ApiState>) {
         .map(|asset| (asset.ino, asset))
         .collect();
 
+    let config = state.config_store.load().ok().flatten();
     let mut indexed = 0usize;
     let mut queued = 0usize;
     let mut skipped = 0usize;
@@ -373,7 +374,13 @@ pub(crate) async fn run_photo_index_scan(state: Arc<crate::api::ApiState>) {
         // fresh face/CLIP run for the whole library
         // (efficiency-fixes-2026-09-19.md 段 2).
         if let Some(existing) = existing_by_ino.get(&inode.id) {
-            if photo_asset_is_current(&state, existing, &inode) {
+            if crate::workers::photo_reconcile::asset_is_current(
+                config.as_ref(),
+                &state.photo_store,
+                &state.task_queue,
+                existing,
+                &inode,
+            ) {
                 seen_file_uuids.insert(existing.file_uuid.clone());
                 unchanged += 1;
                 // The owner column came with 0008, after rows that nothing
@@ -561,80 +568,6 @@ pub(crate) fn collect_media_inodes(
     }
 }
 
-/// Whether the boot scan can skip this asset: same blob, size and mtime as
-/// when it was recorded, and either already analysed or still queued with a
-/// live task. `error` is deliberately not terminal here so a transient
-/// failure is retried on the next start, as before.
-fn photo_asset_is_current(
-    state: &crate::api::ApiState,
-    existing: &PhotoAsset,
-    inode: &Arc<Inode>,
-) -> bool {
-    let Some(file_uuid) = inode.file_uuid.as_deref() else {
-        return false;
-    };
-    if existing.file_uuid != file_uuid || existing.size != inode.size {
-        return false;
-    }
-    let mtime = inode
-        .mtime
-        .duration_since(std::time::UNIX_EPOCH)
-        .ok()
-        .map(|d| d.as_secs() as i64);
-    if existing.modified_at != mtime || existing.filename != inode.name {
-        return false;
-    }
-    // A vector produced by a different model is not comparable to the ones
-    // the search asks about, and the publisher skips it — so the asset would
-    // quietly vanish from vector search with nothing marking it stale. The
-    // file has not changed, but the answer about it has.
-    if existing.photo_index_status == "ready" && embedding_is_stale(state, existing) {
-        return false;
-    }
-    match existing.photo_index_status.as_str() {
-        "ready" | "skipped" => true,
-        "queued" | "metadata" => state
-            .task_queue
-            .is_active(&crate::workers::task_queue::photo_index_task_id(file_uuid))
-            .unwrap_or(false),
-        _ => false,
-    }
-}
-
-/// Does this asset's stored image vector still answer today's question?
-///
-/// Two ways it can stop: the configured model changed, or the asset was
-/// indexed while embeddings were switched off and they have since been turned
-/// on. An asset with no vector *and* no reason to have one is not stale —
-/// re-queueing it forever would be the worse failure.
-fn embedding_is_stale(state: &crate::api::ApiState, existing: &PhotoAsset) -> bool {
-    let config = crate::api::config::resolve_app_config(state);
-    let switches = crate::workers::photo_index_worker::PhotoIndexSwitches {
-        face: config.photo_face_detection_enabled,
-        similarity: config.photo_similarity_detection_enabled,
-        semantic_search: config.photo_semantic_search_enabled,
-        video: config.photo_video_analysis_enabled,
-    };
-    // Only an asset the photo index would give a vector can lack one. The
-    // index and this check read the same rule, so a switch that stops the
-    // one stops the other.
-    if !crate::workers::photo_index_worker::photo_index_work_for_media_type(
-        &existing.media_type,
-        switches,
-    )
-    .clip
-    {
-        return false;
-    }
-    match state.photo_store.embedding_model_for(existing.id) {
-        Ok(Some(model)) => model != crate::common::photo_embedding::model_id(),
-        Ok(None) => true,
-        // A read failure is not evidence of staleness; re-queueing the whole
-        // library because SQLite hiccuped would be the worse answer.
-        Err(_) => false,
-    }
-}
-
 pub(crate) async fn build_asset_upsert(
     state: &crate::api::ApiState,
     inode: &Arc<Inode>,
@@ -651,63 +584,17 @@ pub(crate) async fn build_asset_upsert(
 }
 
 pub(crate) async fn queue_photo_index(state: &Arc<crate::api::ApiState>, asset: &PhotoAsset) -> bool {
-    // As saved now, not at startup (PA-71).
-    if !state.config_store.ai_processing_enabled() {
-        return false;
-    }
-    let config = state.config_store.load().ok().flatten();
-    let photo_explorer_enabled = config
-        .as_ref()
-        .and_then(|cfg| cfg.photo_explorer_enabled)
-        .unwrap_or(true);
-    if !photo_explorer_enabled {
-        return false;
-    }
-    let switches =
-        crate::workers::photo_index_worker::PhotoIndexSwitches::from_config(config.as_ref());
-    if !crate::workers::photo_index_worker::photo_index_work_for_media_type(
-        &asset.media_type,
-        switches,
+    match crate::workers::photo_reconcile::queue_photo_index(
+        &state.config_store,
+        &state.photo_store,
+        &state.task_queue,
+        asset,
     )
-    .any()
+    .await
     {
-        return false;
-    }
-
-    // Folder and extension visibility rules only decide what the user sees in
-    // Photo Explorer. Background photo analysis still runs for assets under a
-    // photo root so face clusters, duplicate groups, and previews are ready if
-    // the asset later becomes visible. RAG image/OCR indexing is handled by the
-    // separate rag_index task and does not depend on Photo Explorer settings.
-    let task_id = crate::workers::task_queue::photo_index_task_id(&asset.file_uuid);
-    let task = crate::workers::task_queue::Task {
-        id: task_id.clone(),
-        task_type: "photo_index".to_string(),
-        payload: serde_json::json!({
-            "asset_id": asset.id,
-            "uuid": asset.file_uuid,
-            "ino": asset.ino,
-            "filename": asset.filename,
-            "path": asset.virtual_path,
-            "media_type": asset.media_type,
-            "extension": asset.extension,
-            "size": asset.size,
-            "modified_at": asset.modified_at,
-            "captured_at": asset.captured_at,
-        }),
-    };
-    match state.task_queue.enqueue(&task).await {
-        Ok(()) => {
-            if let Err(e) = state
-                .photo_store
-                .mark_asset_index_queued(asset.id, &task_id)
-            {
-                tracing::error!(asset_id = asset.id, error = %e, "failed to mark a photo asset queued");
-            }
-            true
-        }
+        Ok(queued) => queued,
         Err(e) => {
-            tracing::error!(error = %e, "failed to enqueue a photo index task");
+            tracing::error!(asset_id = asset.id, error = %e, "failed to queue a photo index task");
             false
         }
     }

@@ -228,6 +228,13 @@ pub struct PhotoIndexResult {
     pub clip_analyzed: Option<bool>,
 }
 
+/// See [`PhotoStore::analysis_on_record`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AnalysisOnRecord {
+    pub image_embedding_model: Option<String>,
+    pub faces_analyzed: bool,
+}
+
 /// The most faces taken from one image's analysis. A crowd has hundreds; the
 /// result of an AI worker that was taken over could have millions, each one
 /// matched against every cluster of its owner inside the one write

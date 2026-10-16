@@ -1164,12 +1164,12 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 - 影響: manual_status に値を 1 つ足す (例:「保留」) と、50 か所以上の文字列を直す必要がある。1 か所でも漏れると、その画面だけ件数や代表の顔が変わる。式の索引 `idx_photo_asset_faces_effective_cluster` に当たるには式が一字一句同じである必要があるので、書き方の揺れがそのまま性能の差になる。
 - 過去の決定: なし。
 
-### AR-71 起動時の走査と取りこぼしの回収で、突き合わせが 2 種類あり、判定の基準も削除の副作用も違う
+### AR-71 起動時の走査と取りこぼしの回収が別の実装で、削除の副作用も違う
 
 - 分類: 複数経路 / 重さ: 中 / 確度: 確認済み
-- 根拠: 起動時は `api/photos/assets.rs:339-430` の `run_photo_index_scan` (木全体を readdir で辿ってメモリに集める、`:499-543`)。回収は `photo_event_worker.rs:369-426` の `catch_up_items` (ページごとに読む)。「最新か」の判定は `photo_asset_is_current` (`assets.rs:545-585`) と `asset_describes` (`photo_event_worker.rs:428-439`)。削除は `assets.rs:396-413` と `photo_event_worker.rs:480-515`。
-- 何が起きているか: 起動時だけが「ベクトルのモデルが古い」(`embedding_is_stale`) とタスクの状態を見る。削除のとき、起動時は `AssetDeleted` だけを出し、回収は `AssetDeleted`・`PeopleChanged`・`SimilarityChanged` を出す。
-- 影響: モデルを替えた後に取りこぼしが起きると、回収は「最新」と見なして解析し直さない。同じ削除なのに、人物と類似のタブが更新されるかどうかが経路で変わる。
+- 根拠: 起動時は `api/photos/assets.rs` の `run_photo_index_scan` (木全体を readdir で辿ってメモリに集める `collect_media_inodes`)。回収は `photo_event_worker.rs` の `catch_up_items` (ページごとに読む)。「最新か」の判定は両方とも `photo_reconcile::asset_is_current`。削除は `run_photo_index_scan` の後半と `photo_event_worker.rs` の `run_photo_work_item` の 2 か所。持ち主の列の埋め直し (`sync_asset_owner`) は起動時だけ。
+- 何が起きているか: 削除のとき、起動時は `AssetDeleted` だけを出し、回収は `AssetDeleted`・`PeopleChanged`・`SimilarityChanged` を出す。
+- 影響: 同じ削除なのに、人物と類似のタブが更新されるかどうかが経路で変わる。木を辿る処理が 2 つあり、対象の決め方 (オブジェクトのストレージだけ・メディアの名前) を両方に書いている。
 - 過去の決定: efficiency-fixes-2026-09-19.md の段 2、PA-64。どちらも「もう 1 本足す」形で直してきた。
 
 ### AR-72 写真 1 枚が変わるたびに AssetChanged が 4 回出て、受け手が reason の文字列の接頭辞で処理を振り分けている

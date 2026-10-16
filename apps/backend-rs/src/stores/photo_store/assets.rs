@@ -227,6 +227,27 @@ impl PhotoStore {
         Ok(count.max(0) as usize)
     }
 
+    /// What the photo index left on record for an asset: the model of its
+    /// vector and whether faces were looked for. `None` when it is gone.
+    pub fn analysis_on_record(
+        &self,
+        ino: i64,
+    ) -> Result<Option<AnalysisOnRecord>, Box<dyn std::error::Error + Send + Sync>> {
+        Ok(self
+            .reader()
+            .query_row(
+                "SELECT image_embedding_model, faces_analyzed FROM photo_assets WHERE ino = ?1",
+                params![ino],
+                |row| {
+                    Ok(AnalysisOnRecord {
+                        image_embedding_model: row.get(0)?,
+                        faces_analyzed: row.get::<_, i64>(1)? != 0,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
     pub fn mark_asset_index_queued(
         &self,
         asset_id: i64,
@@ -448,6 +469,7 @@ impl PhotoStore {
                 photo_index_task_id = COALESCE(?4, photo_index_task_id),
                 has_faces = COALESCE(?5, has_faces),
                 face_count = COALESCE(?6, face_count),
+                faces_analyzed = CASE WHEN ?6 IS NULL THEN faces_analyzed ELSE 1 END,
                 photo_index_status = ?7,
                 last_indexed_at = ?8,
                 last_error = ?9,
