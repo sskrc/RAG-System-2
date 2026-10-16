@@ -182,8 +182,6 @@ export const applyMetadata = (message: Message, event: ChatStreamPayload): Messa
         rawDetails: {
             ...(raw || {}),
             raw_outputs: event.raw_outputs ?? raw?.raw_outputs,
-            tool_plan: event.tool_plan ?? raw?.tool_plan,
-            query_profile: event.query_profile ?? raw?.query_profile,
             tool_trace: event.tool_trace ?? raw?.tool_trace,
             context: context ?? message.context,
             sources: Array.isArray(event.sources) ? event.sources : (message.sources || []),

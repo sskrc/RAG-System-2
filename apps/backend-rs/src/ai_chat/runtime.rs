@@ -633,8 +633,6 @@ pub(super) async fn send_metadata_and_done(tx: &mpsc::Sender<Value>, ctx: &ChatS
         "presented_files": ctx.presented_files,
         "context": ctx.final_context,
         "tool_trace": ctx.tool_trace,
-        "query_profile": {},
-        "tool_plan": null,
         "raw_outputs": ctx.raw_outputs,
         "mode": ctx.mode,
         "context_usage": ctx.context_usage.map(ContextUsage::to_json),

@@ -1600,7 +1600,6 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 - 調べ方: 写しのクレートで `pub` を `pub(crate)` にし、`src/main.rs` と `src/bin/*` を lib の公開のモジュールとして足して (`main` を根にする) build すると、rustc の dead_code が使われない項目を挙げる。2026-10-16 にこの方法で数え、参照の無い項目とテストからしか呼ばれない項目は消すか `#[cfg(test)]` にした。残るのは次のもの。
 - 根拠:
   - `MediaGate` トレイト・`LocalGate`・`run_gated`・`run_media_command`・`run_media_command_blocking`・`run`・`run_blocking_with_input` (`common/process.rs`。実装は 1 つだけで、呼び手が無い)
-  - `ChatRequest.top_k` (`ai_chat/mod.rs`)、`runtime.rs` の `query_profile` と `tool_plan`、ai-worker の `/api/ai/device-status`
   - 使われないフィールドと列:
     - `Inode.rdev` (保存されないので mknod の rdev が失われる、`vfs/file.rs:119` → `metadata_store_sqlite.rs:407`)
     - `photo_assets.photo_index_task_id` (書く所が 2 か所で、SELECT は無い)

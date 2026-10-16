@@ -255,7 +255,6 @@ describe('buildMessageRawDetails', () => {
                         { step: 2, llm_raw_response: 'r2' },
                     ],
                 },
-                tool_plan: ['search_files'],
             },
         };
         const details = buildMessageRawDetails(message);
@@ -266,7 +265,6 @@ describe('buildMessageRawDetails', () => {
         });
         expect(details.tool_calls).toEqual([{ name: 'search_files' }]);
         expect(details.tool_results).toEqual([{ ok: true }]);
-        expect(details.tool_plan).toEqual(['search_files']);
         expect((details.raw_outputs as Record<string, unknown>).answer).toEqual({ mode: 'streamed_tokens', content: 'answer' });
     });
 

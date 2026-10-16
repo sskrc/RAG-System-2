@@ -348,8 +348,6 @@ export const buildMessageRawDetails = (message: Message): Raw => {
         tool_calls: rawOutputs?.tool_calls ?? transcriptToolCalls,
         tool_results: rawOutputs?.tool_results ?? transcriptToolResults,
         raw_outputs: rawOutputs ? { ...rawOutputs, answer } : null,
-        tool_plan: raw?.tool_plan ?? null,
-        query_profile: raw?.query_profile ?? null,
         tool_trace: message.toolTrace || raw?.tool_trace || [],
         thinking: message.thinking || timelineThinking || raw?.thinking || rawOutputs?.thinking || '',
         context: message.context || raw?.context || '',

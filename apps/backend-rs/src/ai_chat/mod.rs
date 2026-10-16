@@ -69,7 +69,6 @@ pub struct ChatAttachment {
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct ChatRequest {
     pub text: String,
-    pub top_k: Option<usize>,
     /// Images come as attachments, like every other file. A separate
     /// `image` field carried the first one again, and it was described twice
     /// (AR-64).
