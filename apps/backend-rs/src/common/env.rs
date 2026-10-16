@@ -128,32 +128,27 @@ pub fn parse_bool(value: &str) -> Option<bool> {
     }
 }
 
-/// Opt **in**: true only for `1` / `true` / `yes` / `on`. Any other value —
-/// including a typo — is false. Use for switches that are off by default and
-/// must be turned on deliberately.
-pub fn env_opt_in(name: &str, default: bool) -> bool {
+/// Opt **in**: a switch that is off unless turned on. True only for `1` /
+/// `true` / `yes` / `on`; unset, blank, or anything else — a typo
+/// included — is off.
+///
+/// The two take no default: the default is what the kind of switch means.
+/// An "opt-out read with default off" (any set value turns it on, even a
+/// typo or a blank) once guarded the yt-dlp private-network check and the
+/// chat trace log (AR-39).
+pub fn env_opt_in(name: &str) -> bool {
     env_raw(name)
-        .map(|value| {
-            matches!(
-                value.trim().to_ascii_lowercase().as_str(),
-                "1" | "true" | "yes" | "on"
-            )
-        })
-        .unwrap_or(default)
+        .and_then(|value| parse_bool(&value))
+        .unwrap_or(false)
 }
 
-/// Opt **out**: false only for `0` / `false` / `no` / `off`; any other set
-/// value is true. Use for switches that are on by default, where a typo
-/// should not silently disable the feature.
-pub fn env_opt_out(name: &str, default: bool) -> bool {
+/// Opt **out**: a switch that is on unless turned off. False only for `0` /
+/// `false` / `no` / `off`; unset, blank, or anything else is on, so a typo
+/// does not silently disable the feature.
+pub fn env_opt_out(name: &str) -> bool {
     env_raw(name)
-        .map(|value| {
-            !matches!(
-                value.trim().to_ascii_lowercase().as_str(),
-                "0" | "false" | "no" | "off"
-            )
-        })
-        .unwrap_or(default)
+        .and_then(|value| parse_bool(&value))
+        .unwrap_or(true)
 }
 
 pub fn env_u64(name: &str, default: u64) -> u64 {
@@ -217,17 +212,17 @@ mod tests {
     fn opt_in_and_opt_out_disagree_on_purpose() {
         // The distinction this module exists to make legible: a typo turns an
         // opt-in switch off and leaves an opt-out switch on.
-        with_env_var("RAG_TEST_FLAG", Some("ture"), || {
-            assert!(!env_opt_in("RAG_TEST_FLAG", false));
-            assert!(env_opt_out("RAG_TEST_FLAG", true));
+        for unset_or_typo in [None, Some(""), Some("ture")] {
+            with_env_var("RAG_TEST_FLAG", unset_or_typo, || {
+                assert!(!env_opt_in("RAG_TEST_FLAG"), "{unset_or_typo:?}");
+                assert!(env_opt_out("RAG_TEST_FLAG"), "{unset_or_typo:?}");
+            });
+        }
+        with_env_var("RAG_TEST_FLAG", Some(" ON "), || {
+            assert!(env_opt_in("RAG_TEST_FLAG"));
         });
         with_env_var("RAG_TEST_FLAG", Some("off"), || {
-            assert!(!env_opt_in("RAG_TEST_FLAG", true));
-            assert!(!env_opt_out("RAG_TEST_FLAG", true));
-        });
-        with_env_var("RAG_TEST_FLAG", None, || {
-            assert!(env_opt_in("RAG_TEST_FLAG", true));
-            assert!(!env_opt_out("RAG_TEST_FLAG", false));
+            assert!(!env_opt_out("RAG_TEST_FLAG"));
         });
     }
 

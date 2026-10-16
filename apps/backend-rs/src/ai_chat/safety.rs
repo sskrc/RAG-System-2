@@ -111,7 +111,7 @@ fn read_record_ttl() -> Duration {
 }
 
 pub(super) fn edit_require_read_enabled() -> bool {
-    env_flag_enabled("AI_EDIT_REQUIRE_READ", true)
+    env_flag_enabled("AI_EDIT_REQUIRE_READ")
 }
 
 pub(super) fn record_file_read(uid: u32, path: &str, sha256: &str) {
@@ -218,7 +218,7 @@ pub(super) fn verify_read_before_destructive(
 // ---------------------------------------------------------------------------
 
 pub(super) fn edit_backup_enabled() -> bool {
-    env_flag_enabled("AI_EDIT_BACKUP_ENABLED", true)
+    env_flag_enabled("AI_EDIT_BACKUP_ENABLED")
 }
 
 fn edit_backup_keep() -> usize {

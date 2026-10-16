@@ -186,7 +186,7 @@ pub fn is_physical_storage(inode: &crate::common::inode::Inode) -> bool {
 pub(crate) fn physical_storage_acl_bypass_enabled() -> bool {
     use std::sync::OnceLock;
     static ENABLED: OnceLock<bool> = OnceLock::new();
-    *ENABLED.get_or_init(|| env_opt_in("FS_PHYSICAL_STORAGE_ACL_BYPASS", false))
+    *ENABLED.get_or_init(|| env_opt_in("FS_PHYSICAL_STORAGE_ACL_BYPASS"))
 }
 
 pub fn check_visible(state: &ApiState, inode: &crate::common::inode::Inode, uid: u32) -> bool {
@@ -491,7 +491,7 @@ fn internal_caller_check_with(
 fn internal_token_allow_proxied() -> bool {
     use std::sync::OnceLock;
     static ALLOW: OnceLock<bool> = OnceLock::new();
-    *ALLOW.get_or_init(|| env_opt_in("FS_INTERNAL_TOKEN_ALLOW_PROXIED", false))
+    *ALLOW.get_or_init(|| env_opt_in("FS_INTERNAL_TOKEN_ALLOW_PROXIED"))
 }
 
 /// Loopback, RFC 1918, link-local, CGNAT (100.64/10 — what Tailscale hands

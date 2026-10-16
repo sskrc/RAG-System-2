@@ -337,18 +337,53 @@ async fn run_llama_embedding_server(
     Ok(embeddings)
 }
 
+/// The embedding model and llama.cpp's numbers for it, as the setup writes
+/// them to the env (the same values go into the server's `-m`, `-c`, `-b`,
+/// `-ub`, `-t` and `-ngl`). The index, the search and the benchmarks all
+/// read them here. Each used to read them its own way: `GPU_LAYERS=0` meant
+/// no layers on the GPU for the search and the default 999 for the index
+/// (AR-39), and the search alone fell back to a model name kept in the
+/// settings DB, so with no server the query and the documents could be
+/// embedded by different models (AR-55).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EmbeddingSettings {
+    /// A GGUF path or a Hugging Face reference; the setup picks the local
+    /// file when there is one.
+    pub model: String,
+    pub threads: usize,
+    pub context: usize,
+    pub batch: usize,
+    pub ubatch: usize,
+    /// `0` keeps every layer on the CPU.
+    pub gpu_layers: usize,
+}
+
+pub const DEFAULT_EMBEDDING_MODEL: &str = "ggml-org/bge-m3-Q8_0-GGUF:Q8_0";
+
+impl EmbeddingSettings {
+    pub fn from_env() -> Self {
+        use crate::common::env::{env_optional_string, env_positive_usize, env_usize};
+        Self {
+            model: env_optional_string("AI_EMBEDDING_NATIVE_MODEL")
+                .map(|model| model.trim().to_string())
+                .filter(|model| !model.is_empty())
+                .unwrap_or_else(|| DEFAULT_EMBEDDING_MODEL.to_string()),
+            threads: env_positive_usize("AI_EMBEDDING_NATIVE_THREADS", 4),
+            context: env_positive_usize("AI_EMBEDDING_NATIVE_CONTEXT", 8192),
+            batch: env_positive_usize("AI_EMBEDDING_NATIVE_BATCH", 8192),
+            ubatch: env_positive_usize("AI_EMBEDDING_NATIVE_UBATCH", 8192),
+            gpu_layers: env_usize("AI_EMBEDDING_NATIVE_GPU_LAYERS", 999),
+        }
+    }
+}
+
 /// Embed texts, falling back through the candidate binaries
 /// (CUDA/HIP/OpenVINO -> Vulkan -> CPU) when one fails to run. The binary that
 /// last succeeded is tried first on subsequent calls.
 pub async fn embed_texts_with_report(
     selections: &[NativeBinarySelection],
-    model: &str,
+    settings: &EmbeddingSettings,
     texts: &[String],
-    threads: usize,
-    context: usize,
-    batch: usize,
-    ubatch: usize,
-    gpu_layers: usize,
 ) -> Result<(Vec<Vec<f64>>, EmbeddingRunReport), String> {
     let normalized = texts
         .iter()
@@ -430,13 +465,13 @@ pub async fn embed_texts_with_report(
     for selection in ordered {
         let output = match run_llama_embedding_cli(
             selection,
-            model,
+            &settings.model,
             &normalized,
-            threads,
-            context,
-            batch,
-            ubatch,
-            gpu_layers,
+            settings.threads,
+            settings.context,
+            settings.batch,
+            settings.ubatch,
+            settings.gpu_layers,
         )
         .await
         {
@@ -514,19 +549,12 @@ pub async fn embed_texts_with_report(
 
 pub async fn embed_texts(
     selections: &[NativeBinarySelection],
-    model: &str,
+    settings: &EmbeddingSettings,
     texts: &[String],
-    threads: usize,
-    context: usize,
-    batch: usize,
-    ubatch: usize,
-    gpu_layers: usize,
 ) -> Result<Vec<Vec<f64>>, String> {
-    embed_texts_with_report(
-        selections, model, texts, threads, context, batch, ubatch, gpu_layers,
-    )
-    .await
-    .map(|(embeddings, _)| embeddings)
+    embed_texts_with_report(selections, settings, texts)
+        .await
+        .map(|(embeddings, _)| embeddings)
 }
 
 #[cfg(test)]

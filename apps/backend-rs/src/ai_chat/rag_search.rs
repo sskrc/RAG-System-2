@@ -1,5 +1,4 @@
 use super::*;
-use crate::common::env::env_optional_string;
 use crate::common::native_binaries;
 use std::sync::Mutex;
 
@@ -428,7 +427,7 @@ async fn search_units(
     // punctuation, which bge-m3 barely sees, so Qdrant is asked once per
     // materially distinct vector; every variant still takes part in the
     // lexical scoring below.
-    let embeddings = match embed_queries(state, &search_variants).await {
+    let embeddings = match embed_queries(&search_variants).await {
         Ok(vectors) => vectors,
         Err(error) => {
             variant_errors.push(json!({
@@ -945,7 +944,7 @@ async fn search_units_boolean(
 }
 
 /// Embeds all query variants in one request (embed_texts is batch-capable).
-async fn embed_queries(state: &Arc<ApiState>, texts: &[String]) -> Result<Vec<Vec<f64>>, String> {
+async fn embed_queries(texts: &[String]) -> Result<Vec<Vec<f64>>, String> {
     let inputs = texts
         .iter()
         .map(|text| {
@@ -956,17 +955,11 @@ async fn embed_queries(state: &Arc<ApiState>, texts: &[String]) -> Result<Vec<Ve
             }
         })
         .collect::<Vec<_>>();
-    let model = embedding_native_model(state);
     let selections = native_binaries::resolve_llama_embedding_candidates();
     let embeddings = crate::common::embedding_native::embed_texts(
         &selections,
-        &model,
+        &crate::common::embedding_native::EmbeddingSettings::from_env(),
         &inputs,
-        env_usize("AI_EMBEDDING_NATIVE_THREADS", 4),
-        env_usize("AI_EMBEDDING_NATIVE_CONTEXT", 8192),
-        env_usize("AI_EMBEDDING_NATIVE_BATCH", 8192),
-        env_usize("AI_EMBEDDING_NATIVE_UBATCH", 8192),
-        env_usize("AI_EMBEDDING_NATIVE_GPU_LAYERS", 999),
     )
     .await
     .map_err(|error| format!("native embedding failed: {error}"))?;
@@ -1067,27 +1060,6 @@ async fn qdrant_query_points(
         payload_fields,
     )
     .await
-}
-
-fn embedding_native_model(state: &Arc<ApiState>) -> String {
-    let local_model = native_binaries::llama_model_path();
-    if local_model.exists() {
-        return local_model.display().to_string();
-    }
-
-    env_optional_string("AI_EMBEDDING_NATIVE_MODEL")
-        .or_else(|| {
-            state
-                .config_store
-                .load()
-                .ok()
-                .flatten()
-                .and_then(|cfg| cfg.ai_embedding_model)
-        })
-        .or_else(|| env_optional_string("AI_EMBEDDING_MODEL"))
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| "ggml-org/bge-m3-Q8_0-GGUF:Q8_0".to_string())
 }
 
 /// uuid → (current filename, current path) for content the caller may see;

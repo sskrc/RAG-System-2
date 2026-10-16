@@ -70,7 +70,7 @@ pub fn ttl_for(_inode: &crate::common::inode::Inode) -> Duration {
 
 fn cache_private() -> bool {
     static CACHE_PRIVATE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *CACHE_PRIVATE.get_or_init(|| crate::common::env::env_opt_in("FS_ATTR_CACHE_PRIVATE", false))
+    *CACHE_PRIVATE.get_or_init(|| crate::common::env::env_opt_in("FS_ATTR_CACHE_PRIVATE"))
 }
 
 pub fn file_kind_to_file_type(kind: FileKind) -> FileType {

@@ -17,12 +17,6 @@ pub(super) fn default_internal_api_url() -> String {
 pub(super) const DEFAULT_QDRANT_URL: &str = "http://127.0.0.1:6333";
 pub(super) const DEFAULT_COLLECTION_NAME: &str = "rag_units_v3";
 pub(super) const DEFAULT_VECTOR_SIZE: usize = 1024;
-pub(super) const DEFAULT_EMBEDDING_NATIVE_MODEL: &str = "ggml-org/bge-m3-Q8_0-GGUF:Q8_0";
-pub(super) const DEFAULT_EMBEDDING_NATIVE_THREADS: usize = 4;
-pub(super) const DEFAULT_EMBEDDING_NATIVE_CONTEXT: usize = 8192;
-pub(super) const DEFAULT_EMBEDDING_NATIVE_BATCH: usize = 8192;
-pub(super) const DEFAULT_EMBEDDING_NATIVE_UBATCH: usize = 8192;
-pub(super) const DEFAULT_EMBEDDING_NATIVE_GPU_LAYERS: usize = 999;
 /// Inputs per embeddings request (see `EmbeddingRuntime::embed_texts`). At
 /// ~0.15 s per 1,800-char chunk this keeps a query's wait to a few seconds.
 pub(super) const EMBEDDING_REQUEST_INPUTS: usize = 16;

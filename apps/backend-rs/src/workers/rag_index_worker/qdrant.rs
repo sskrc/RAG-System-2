@@ -7,12 +7,7 @@ use super::*;
 #[derive(Debug, Clone)]
 pub(super) struct EmbeddingRuntime {
     pub(super) selections: Vec<native_binaries::NativeBinarySelection>,
-    pub(super) model: String,
-    pub(super) threads: usize,
-    pub(super) context: usize,
-    pub(super) batch: usize,
-    pub(super) ubatch: usize,
-    pub(super) gpu_layers: usize,
+    pub(super) settings: embedding_native::EmbeddingSettings,
 }
 
 #[derive(Debug, Clone)]
@@ -80,34 +75,9 @@ pub(super) fn make_point_id(file_uuid: &str, unit_index: usize, unit_type: &str)
 
 impl EmbeddingRuntime {
     pub(super) fn from_env() -> Self {
-        let env_model = env_string("AI_EMBEDDING_NATIVE_MODEL", DEFAULT_EMBEDDING_NATIVE_MODEL);
-        let local_model = native_binaries::llama_model_path();
-        let model = if local_model.exists() {
-            local_model.display().to_string()
-        } else {
-            env_model
-        };
-
         Self {
             selections: native_binaries::resolve_llama_embedding_candidates(),
-            model,
-            threads: env_usize(
-                "AI_EMBEDDING_NATIVE_THREADS",
-                DEFAULT_EMBEDDING_NATIVE_THREADS,
-            ),
-            context: env_usize(
-                "AI_EMBEDDING_NATIVE_CONTEXT",
-                DEFAULT_EMBEDDING_NATIVE_CONTEXT,
-            ),
-            batch: env_usize("AI_EMBEDDING_NATIVE_BATCH", DEFAULT_EMBEDDING_NATIVE_BATCH),
-            ubatch: env_usize(
-                "AI_EMBEDDING_NATIVE_UBATCH",
-                DEFAULT_EMBEDDING_NATIVE_UBATCH,
-            ),
-            gpu_layers: env_usize(
-                "AI_EMBEDDING_NATIVE_GPU_LAYERS",
-                DEFAULT_EMBEDDING_NATIVE_GPU_LAYERS,
-            ),
+            settings: embedding_native::EmbeddingSettings::from_env(),
         }
     }
 
@@ -116,7 +86,7 @@ impl EmbeddingRuntime {
     }
 
     pub(super) fn model_id(&self) -> &str {
-        self.model.as_str()
+        self.settings.model.as_str()
     }
 
     /// Embed in requests of `EMBEDDING_REQUEST_INPUTS`, never the whole file
@@ -131,17 +101,7 @@ impl EmbeddingRuntime {
         let mut embeddings = Vec::with_capacity(texts.len());
         for batch in texts.chunks(EMBEDDING_REQUEST_INPUTS) {
             embeddings.extend(
-                embedding_native::embed_texts(
-                    &self.selections,
-                    &self.model,
-                    batch,
-                    self.threads,
-                    self.context,
-                    self.batch,
-                    self.ubatch,
-                    self.gpu_layers,
-                )
-                .await?,
+                embedding_native::embed_texts(&self.selections, &self.settings, batch).await?,
             );
         }
         Ok(embeddings)

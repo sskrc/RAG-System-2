@@ -205,7 +205,7 @@ fn truncate_trace_text(text: &str, preview_chars: usize) -> String {
 fn trace_enabled() -> bool {
     // Off by default: this writes every chat event, and nothing prunes it but
     // the rotation below.
-    env_flag_enabled("AI_CHAT_TRACE_ENABLED", false)
+    crate::common::env::env_opt_in("AI_CHAT_TRACE_ENABLED")
 }
 
 /// Rotate once the file would pass this; `0` disables rotation.
@@ -214,7 +214,7 @@ fn trace_max_bytes() -> u64 {
 }
 
 fn trace_include_text() -> bool {
-    env_flag_enabled("AI_CHAT_TRACE_INCLUDE_TEXT", false)
+    crate::common::env::env_opt_in("AI_CHAT_TRACE_INCLUDE_TEXT")
 }
 
 fn trace_preview_chars() -> usize {

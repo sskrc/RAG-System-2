@@ -334,7 +334,7 @@ impl WhisperRuntime {
             threads: env_usize("WHISPER_CPP_THREADS", DEFAULT_WHISPER_CPP_THREADS),
             max_len: env_usize("WHISPER_CPP_MAX_LEN", DEFAULT_WHISPER_CPP_MAX_LEN),
             beam_size: env_usize("WHISPER_CPP_BEAM_SIZE", DEFAULT_WHISPER_CPP_BEAM_SIZE),
-            no_gpu: env_bool("WHISPER_CPP_NO_GPU", false),
+            no_gpu: env_bool("WHISPER_CPP_NO_GPU"),
             backend_state_dir: backend_runtime::state_dir_from_env(
                 "WHISPER_CPP_BACKEND_STATE_DIR",
                 Some("GGML_BACKEND_STATE_DIR"),

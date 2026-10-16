@@ -180,7 +180,7 @@ pub fn queue_wait(limits: &SandboxLimits) -> Duration {
 /// Off by default: the chat is useful without it, and a write is the one
 /// thing a sandbox escape would want.
 pub fn save_to_storage_enabled() -> bool {
-    env_opt_in("FS_CODE_SANDBOX_SAVE_ENABLED", false)
+    env_opt_in("FS_CODE_SANDBOX_SAVE_ENABLED")
 }
 
 /// `--cpus` goes onto a command line, so it may only look like a number.

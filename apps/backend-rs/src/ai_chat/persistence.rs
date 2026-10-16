@@ -467,7 +467,7 @@ pub(super) async fn begin_turn(
 /// model for a short title. Off by default — it is one more request on the
 /// GPU the answer just used, and the automatic title already exists.
 fn llm_titles_enabled() -> bool {
-    crate::common::env::env_opt_in("AI_CHAT_LLM_TITLES", false)
+    crate::common::env::env_opt_in("AI_CHAT_LLM_TITLES")
 }
 
 /// The answer is already on screen; this only holds back the "done". A model

@@ -290,7 +290,7 @@ pub async fn proxy_collabora_cool_html(
     // default. It can be relaxed only when the operator explicitly opts in
     // (e.g. a self-signed cert on a trusted localhost link) via
     // FS_COLLABORA_ACCEPT_INVALID_CERTS=1.
-    let accept_invalid_certs = env_opt_in("FS_COLLABORA_ACCEPT_INVALID_CERTS", false);
+    let accept_invalid_certs = env_opt_in("FS_COLLABORA_ACCEPT_INVALID_CERTS");
     let client = match reqwest::Client::builder()
         .danger_accept_invalid_certs(accept_invalid_certs)
         .connect_timeout(std::time::Duration::from_secs(3))

@@ -28,7 +28,7 @@ use std::sync::OnceLock;
 
 pub fn smb_enabled() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
-    *ENABLED.get_or_init(|| crate::common::env::env_opt_in("FS_SMB_ENABLED", false))
+    *ENABLED.get_or_init(|| crate::common::env::env_opt_in("FS_SMB_ENABLED"))
 }
 
 fn share_name() -> String {

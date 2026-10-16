@@ -8179,14 +8179,18 @@ mod share_similarity_groups_gate_tests {
     use crate::api::test_support::test_state;
     use crate::common::heavy_read::{enter, with_requester, Requester};
 
+    // One share per test: the heavy-read gate is process-wide and keyed by
+    // share, and the tests run in parallel, so a test that fills a share's
+    // slots must not be filling the share another test reads.
     const TOKEN: &str = "0123456789abcdef0123456789abcd0b";
+    const BUSY_TOKEN: &str = "0123456789abcdef0123456789abcd0c";
 
-    fn seed() -> Arc<ApiState> {
+    fn seed(token: &str) -> Arc<ApiState> {
         let state = test_state();
         state
             .metadata
             .create_share(Share {
-                token: TOKEN.to_string(),
+                token: token.to_string(),
                 inode_id: Some(crate::common::metadata::ROOT_INODE),
                 password_hash: None,
                 expires_at: None,
@@ -8200,10 +8204,10 @@ mod share_similarity_groups_gate_tests {
         state
     }
 
-    async fn list(state: &Arc<ApiState>) -> StatusCode {
+    async fn list(state: &Arc<ApiState>, token: &str) -> StatusCode {
         match list_public_photo_similarity_groups(
             State(state.clone()),
-            Path(TOKEN.to_string()),
+            Path(token.to_string()),
             axum::http::HeaderMap::new(),
             Query(crate::api::photos::SimilarityQuery { status: None, limit: Some(200), offset: None }),
         )
@@ -8214,14 +8218,14 @@ mod share_similarity_groups_gate_tests {
         }
     }
 
-    fn visitor() -> Requester {
-        Requester::from_address("192.0.2.69").in_share(TOKEN)
+    fn visitor(token: &str) -> Requester {
+        Requester::from_address("192.0.2.69").in_share(token)
     }
 
     #[tokio::test(start_paused = true)]
     async fn the_list_answers_while_the_visitor_holds_no_slot() {
-        let state = seed();
-        let status = with_requester(visitor(), list(&state)).await;
+        let state = seed(TOKEN);
+        let status = with_requester(visitor(TOKEN), list(&state, TOKEN)).await;
         assert_eq!(status, StatusCode::OK);
     }
 
@@ -8230,15 +8234,15 @@ mod share_similarity_groups_gate_tests {
     /// the gate and answered anyway.
     #[tokio::test(start_paused = true)]
     async fn the_list_waits_in_the_gate_with_the_other_scans_of_a_share() {
-        let state = seed();
-        let status = with_requester(visitor(), async {
+        let state = seed(BUSY_TOKEN);
+        let status = with_requester(visitor(BUSY_TOKEN), async {
             let mut held = Vec::new();
             while let Some(slot) = enter().await {
                 held.push(slot);
                 assert!(held.len() <= 8, "the gate gave one requester every slot");
             }
             assert!(!held.is_empty());
-            list(&state).await
+            list(&state, BUSY_TOKEN).await
         })
         .await;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);

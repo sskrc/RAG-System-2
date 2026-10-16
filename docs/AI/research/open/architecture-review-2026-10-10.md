@@ -131,8 +131,6 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 | 共有のリンクから削除すると、監査ログには作成者の操作 (uid は作成者、gid は 1000) として残る | AR-24 | 静的 |
 | `FS_PHYSICAL_STORAGE_ACL_BYPASS` を true にしても何も変わらない (数字だけの uuid を作るバックエンドが無い) | AR-22 | 静的 |
 | 画像付きのチャットで、1 枚目の画像を 2 回説明させる (クラウドの API なら 2 回課金) | AR-64 | 静的 |
-| `GPU_LAYERS=0` が、チャットの検索側では 0、インデックス側では既定の 999 になる | AR-39 | 静的 |
-| ローカルの GGUF も埋め込みサーバーも無い構成では、検索語と文書を別のモデルで埋め込む | AR-55 | 静的 (その構成があるかは推測) |
 | `ensure_loaded=true` の状態取得 (起動時のベンチマーク) で、OCR のプロセスが InsightFace を、顔のプロセスが YomiToku を読み込む | AR-104 | 静的 (VRAM は測っていない) |
 | 英語の画面でも、チャットに「日本語で最終回答」の指示と日本語の催促が入る | AR-35 | 静的 |
 | `.csv` と `.mhtml` は、本文を最大 8 MiB 読み終えるまで「読み込み中」を出し、読み終えた後で Collabora や MHTML のビューアが読み直す | AR-80 | 静的 |
@@ -769,7 +767,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 
     ほかに `config.rs:1001` に、厳密に読む自前の `env_bool` がある。
   - 同じ env を別の解釈で読む所がある。`AI_EMBEDDING_NATIVE_BATCH`・`GPU_LAYERS` などは、`rag_search.rs:946-950` が 0 を受け、`rag_index_worker/qdrant.rs:97-113` が 0 を断る。`WHISPER_CPP_NO_GPU` は `whisper.rs:294` と `native_binaries.rs:1003` で読む。
-- 影響: config.rs に実行時の env 読みを新しく書いても、規則のテストは通る。コードを別のモジュールへ移すと、見た目が同じ呼び出しの意味が黙って変わる。`GPU_LAYERS=0` は、チャットの検索側では 0、インデックス側では既定の 999 になる。
+- 影響: config.rs に実行時の env 読みを新しく書いても、規則のテストは通る。コードを別のモジュールへ移すと、見た目が同じ呼び出しの意味が黙って変わる (2026-10-16 に、埋め込みの数値は `EmbeddingSettings` の 1 つで読むようにし、`GPU_LAYERS=0` の食い違いは消えた。opt-in と opt-out のヘルパは既定値の引数を持たなくなり、既定 off のスイッチを opt-out で読んでいた 3 つ (yt-dlp の private URL・チャットの記録・その本文) は opt-in にした)。
 - 過去の決定: env.rs の規則 (remaining.md 26)。`rag_index_worker/config.rs:131-133`「別名でこのモジュールの意味を明示する」は、env.rs の狙いを打ち消している。
 
 ### AR-40 「入れる」スイッチと「使う」スイッチが別々で、互いを導かない
@@ -996,19 +994,15 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 - 影響: Ollama の API の変化 (エラーの文言・`think` の扱い) に追うには、最大 7 か所を直す必要がある。インデックスが始めた pull はチャットの進捗の表に載らないので、その間チャットは「読み込み中」を出し続け、同じモデルの pull が 2 本並ぶこともありうる。
 - 過去の決定: `openai_compat.rs:4-6` に「Ollama のクライアントは 2 つあり、ずれた」と書いたまま残っている。openai-compatible-chat-provider-2026-09-19.md の 19 行は「Ollama のネイティブ経路を残す」と決めた。残すこと自体は妥当で、問題は持ち主を作らなかったこと。
 
-### AR-55 埋め込みのモデルの決め方が 4 か所にあり、優先順位が違う。インデックスの側だけ DB の設定を見ない
+### AR-55 埋め込みのモデルの状態の表示が、別の決め方と DB の設定を残している
 
-- 分類: 破綻・複数経路 / 重さ: 高 / 確度: 不一致は確認済み。実害が出る構成は推測
+- 分類: 破綻・複数経路 / 重さ: 中 / 確度: 確認済み
 - 根拠:
-  - インデックス (`rag_index_worker/qdrant.rs:85-92`): ローカルの GGUF → env `AI_EMBEDDING_NATIVE_MODEL` → 既定値。DB は見ず、`RemoteFlags` にも欄が無い。
-  - 検索 (`ai_chat/rag_search.rs:1042-1061`): ローカル → env → DB の `ai_embedding_model` → env `AI_EMBEDDING_MODEL` → 直書き。
-  - ほかに `startup_benchmarks.rs:302-311` と `status_payload.rs:430-441`。
-  - 既定値の文字列 `"ggml-org/bge-m3-Q8_0-GGUF:Q8_0"` が 4 か所 (`rag_index_worker/config.rs:20`、`startup_benchmarks.rs:22`、`rag_search.rs:1060`、`status_payload.rs:440`)。threads・context・batch・ubatch・gpu_layers の読み方も 3 通り (`rag_index_worker/config.rs:21-25`、`startup_benchmarks.rs:23-27`、`rag_search.rs:946-950` は数字の直書き)。
-  - DB の既定値は `"BAAI/bge-m3"` (`common/app_config.rs:105`) で、セットアップが書く (`bootstrap/setup.rs:523-525`、`main.rs:312`)。llama.cpp 用のモデルの指定とも合わない。
-  - 「ローカルのファイルか HF の参照か」を決める判断も 6 か所にある。async-setup.sh:908-912 はホストで、コンテナのパス (`/opt/rag-system/...`) を native-stack の取得 (5373) より前に調べる。ユニットはその値を常に `-m` で渡す (4601)。Rust 側の `embedding_native.rs:182-192` は、存在するかで `-m` と `-hf` を選び分ける。
-- 何が起きているか: `embed_texts` はまず埋め込みサーバーを使い、モデルの名前を使うのは CLI に落ちたときだけ (`embedding_native.rs:367-398`)。そのため、ふだんは差が表に出ない。
-- 影響: ローカルの GGUF も埋め込みサーバーも無い構成では、検索語は DB の `BAAI/bge-m3` で、文書は GGUF の既定値で埋め込まれ、比べられないベクトル同士で検索が黙って劣化する。新しいホストでは、設定に明示しないと埋め込みサーバーが起動しない見込み (llama-server の `-m` が HF の参照を受け付けないことは推測)。モデルを替えるとき (embeddinggemma2-vs-bge-m3-2026-10-08.md) に直す所が 4 つと 3 つあるが、その文書の依存の一覧にこの点は入っていない。
-- 過去の決定: `common/qdrant.rs:1-8` は「コレクションの名前の写しが 2 つあるのはずれの元」として 1 か所にまとめた。同じ考えがモデルの名前には適用されていない。
+  - インデックス・検索・ベンチマークは、2026-10-16 から `common/embedding_native.rs` の `EmbeddingSettings::from_env` の 1 つで、モデルと llama.cpp の数値を決める (env `AI_EMBEDDING_NATIVE_MODEL` → 既定値)。
+  - `/ai/status` (`ai_chat/status_payload.rs`) だけは、ローカルの GGUF → env → DB の `ai_embedding_model` → 既定値の自前の決め方と、既定値の文字列の写しを持つ。DB の `ai_embedding_model` (既定 `"BAAI/bge-m3"`) と env `AI_EMBEDDING_MODEL` は、これのためだけに残っている。
+  - 「ローカルのファイルか HF の参照か」を決める判断がセットアップ (async-setup.sh) と `embedding_native.rs` (`-m` と `-hf` の選び分け) にある。
+- 影響: 状態の画面に出るモデルの名前が、実際に使うものと違いうる。モデルを替えるとき (embeddinggemma2-vs-bge-m3-2026-10-08.md) に、状態の表示とセットアップを別に直す必要がある。
+- 過去の決定: status_payload.rs は ai-liveness-polling-2026-10-16.md が作り直している最中なので、その後に `EmbeddingSettings` へ寄せ、DB の設定を消す (方針の段 Z12b)。
 
 ### AR-56 チャットのツールを 1 つ足すには、文字列の名前で書いた表を 10 か所前後直す必要がある。読み取りの分類は漏れても素通りになる
 

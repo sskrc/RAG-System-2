@@ -665,7 +665,7 @@ fn sanitize_return_to(value: Option<&str>) -> String {
 pub fn cookie_secure() -> bool {
     cookie_secure_from(
         env_optional_string("APP_PUBLIC_URL").as_deref(),
-        crate::common::env::env_opt_out("FS_COOKIE_SECURE", true),
+        crate::common::env::env_opt_out("FS_COOKIE_SECURE"),
     )
 }
 
@@ -684,7 +684,7 @@ fn is_https_url(url: &str) -> bool {
 /// host, which nothing in the app can fix.
 pub(crate) fn warn_if_cookies_are_not_secure(auth_enabled: bool) {
     let app_public_url = env_optional_string("APP_PUBLIC_URL");
-    let opted_out = !crate::common::env::env_opt_out("FS_COOKIE_SECURE", true);
+    let opted_out = !crate::common::env::env_opt_out("FS_COOKIE_SECURE");
     if app_public_url.as_deref().is_some_and(is_https_url) {
         if opted_out {
             tracing::warn!(

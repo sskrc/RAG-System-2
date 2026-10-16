@@ -1014,7 +1014,7 @@ fn resolve_component_binary(
 }
 
 fn whisper_force_cpu() -> bool {
-    crate::common::env::env_opt_in("WHISPER_CPP_NO_GPU", false)
+    crate::common::env::env_opt_in("WHISPER_CPP_NO_GPU")
 }
 
 pub fn resolve_whisper_binary() -> Option<NativeBinarySelection> {

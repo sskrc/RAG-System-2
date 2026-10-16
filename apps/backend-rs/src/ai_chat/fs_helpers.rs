@@ -721,7 +721,7 @@ pub(super) fn prepare_edit_lines_text(
 }
 
 pub(super) fn allow_private_ytdlp_urls() -> bool {
-    env_flag_enabled("AI_YTDLP_ALLOW_PRIVATE_URLS", false)
+    crate::common::env::env_opt_in("AI_YTDLP_ALLOW_PRIVATE_URLS")
 }
 
 pub(super) fn is_http_url_like(value: &str) -> bool {
@@ -1188,7 +1188,7 @@ pub(super) struct OriginalFileContent {
 }
 
 pub(super) fn direct_image_input_enabled() -> bool {
-    env_flag_enabled("AI_CHAT_DIRECT_IMAGE_INPUT", true)
+    env_flag_enabled("AI_CHAT_DIRECT_IMAGE_INPUT")
 }
 
 pub(super) fn direct_image_max_bytes() -> usize {

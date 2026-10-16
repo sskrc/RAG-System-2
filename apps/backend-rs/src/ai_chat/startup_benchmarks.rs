@@ -19,12 +19,6 @@ use uuid::Uuid;
 
 const DEFAULT_AI_WORKER_READY_TIMEOUT_SECONDS: u64 = 900;
 const DEFAULT_AI_WORKER_READY_POLL_SECONDS: u64 = 5;
-const DEFAULT_EMBEDDING_NATIVE_MODEL: &str = "ggml-org/bge-m3-Q8_0-GGUF:Q8_0";
-const DEFAULT_EMBEDDING_NATIVE_THREADS: usize = 4;
-const DEFAULT_EMBEDDING_NATIVE_CONTEXT: usize = 8192;
-const DEFAULT_EMBEDDING_NATIVE_BATCH: usize = 8192;
-const DEFAULT_EMBEDDING_NATIVE_UBATCH: usize = 8192;
-const DEFAULT_EMBEDDING_NATIVE_GPU_LAYERS: usize = 999;
 const DEFAULT_WHISPER_CPP_BIN: &str = "whisper-cli";
 const DEFAULT_WHISPER_CPP_THREADS: usize = 4;
 const DEFAULT_WHISPER_CPP_MAX_LEN: usize = 0;
@@ -101,14 +95,9 @@ const LLM_PLACEHOLDER_KEY: &str = "llm";
 #[derive(Clone)]
 struct EmbeddingBenchmarkConfig {
     enabled: bool,
-    model: String,
+    settings: embedding_native::EmbeddingSettings,
     selections: Vec<native_binaries::NativeBinarySelection>,
     backend_state_dir: Option<PathBuf>,
-    threads: usize,
-    context: usize,
-    batch: usize,
-    ubatch: usize,
-    gpu_layers: usize,
     detail: String,
 }
 
@@ -300,16 +289,7 @@ fn llm_placeholder_detail(app: &crate::common::app_config::AppConfig) -> String 
 }
 
 fn resolve_embedding_config(config: Option<&Config>) -> EmbeddingBenchmarkConfig {
-    let model = {
-        let local_model = native_binaries::llama_model_path();
-        if local_model.exists() {
-            local_model.display().to_string()
-        } else {
-            env_optional_string("AI_EMBEDDING_NATIVE_MODEL")
-                .or_else(|| config.and_then(|cfg| cfg.ai_embedding_model.clone()))
-                .unwrap_or_else(|| DEFAULT_EMBEDDING_NATIVE_MODEL.to_string())
-        }
-    };
+    let settings = embedding_native::EmbeddingSettings::from_env();
 
     let via_server = native_binaries::llama_embedding_server_url().is_some();
     let selections = if via_server {
@@ -327,7 +307,6 @@ fn resolve_embedding_config(config: Option<&Config>) -> EmbeddingBenchmarkConfig
         && crate::common::app_config::ai_processing_enabled(config);
     EmbeddingBenchmarkConfig {
         enabled,
-        model: model.clone(),
         selections,
         backend_state_dir: {
             let primary = env_optional_string("AI_EMBEDDING_NATIVE_BACKEND_STATE_DIR");
@@ -337,32 +316,16 @@ fn resolve_embedding_config(config: Option<&Config>) -> EmbeddingBenchmarkConfig
                 env_optional_string("GGML_BACKEND_STATE_DIR").map(PathBuf::from)
             }
         },
-        threads: env_usize(
-            "AI_EMBEDDING_NATIVE_THREADS",
-            DEFAULT_EMBEDDING_NATIVE_THREADS,
-        ),
-        context: env_usize(
-            "AI_EMBEDDING_NATIVE_CONTEXT",
-            DEFAULT_EMBEDDING_NATIVE_CONTEXT,
-        ),
-        batch: env_usize("AI_EMBEDDING_NATIVE_BATCH", DEFAULT_EMBEDDING_NATIVE_BATCH),
-        ubatch: env_usize(
-            "AI_EMBEDDING_NATIVE_UBATCH",
-            DEFAULT_EMBEDDING_NATIVE_UBATCH,
-        ),
-        gpu_layers: env_usize(
-            "AI_EMBEDDING_NATIVE_GPU_LAYERS",
-            DEFAULT_EMBEDDING_NATIVE_GPU_LAYERS,
-        ),
         detail: format!(
             "RAG-AI embedding · model {} · local llama.cpp{}",
-            model,
+            settings.model,
             if native_binaries::llama_embedding_server_url().is_some() {
                 " server"
             } else {
                 ""
             }
         ),
+        settings,
     }
 }
 
@@ -526,7 +489,7 @@ fn resolve_whisper_config() -> WhisperBenchmarkConfig {
         model,
         threads: env_usize("WHISPER_CPP_THREADS", DEFAULT_WHISPER_CPP_THREADS),
         max_len: env_usize("WHISPER_CPP_MAX_LEN", DEFAULT_WHISPER_CPP_MAX_LEN),
-        no_gpu: crate::common::env::env_opt_in("WHISPER_CPP_NO_GPU", false),
+        no_gpu: crate::common::env::env_opt_in("WHISPER_CPP_NO_GPU"),
         backend_state_dir: {
             let primary = env_optional_string("WHISPER_CPP_BACKEND_STATE_DIR");
             if primary.is_some() {
@@ -1073,29 +1036,11 @@ async fn run_embedding_benchmark(
     let unique_sentence = format!("RAG-AI startup benchmark sentence {}", Uuid::new_v4());
     let texts = vec![unique_sentence.clone()];
     // Warm up the embedding path once so lazy initialization does not affect the measured run.
-    embedding_native::embed_texts(
-        &config.selections,
-        &config.model,
-        &texts,
-        config.threads,
-        config.context,
-        config.batch,
-        config.ubatch,
-        config.gpu_layers,
-    )
-    .await?;
+    embedding_native::embed_texts(&config.selections, &config.settings, &texts).await?;
     let started = Instant::now();
-    let (_, report) = embedding_native::embed_texts_with_report(
-        &config.selections,
-        &config.model,
-        &texts,
-        config.threads,
-        config.context,
-        config.batch,
-        config.ubatch,
-        config.gpu_layers,
-    )
-    .await?;
+    let (_, report) =
+        embedding_native::embed_texts_with_report(&config.selections, &config.settings, &texts)
+            .await?;
     let duration_ms = started.elapsed().as_millis() as u64;
     let mut result = result_from_duration(
         duration_ms,

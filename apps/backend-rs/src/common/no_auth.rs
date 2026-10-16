@@ -136,7 +136,7 @@ pub fn auth_disabled() -> bool {
 /// Unset means not allowed: a backend that was not started by the setup has not
 /// had the address checked.
 pub fn switching_off_is_allowed() -> bool {
-    crate::common::env::env_opt_in("FS_NO_AUTH_ALLOWED", false)
+    crate::common::env::env_opt_in("FS_NO_AUTH_ALLOWED")
 }
 
 /// Whether a change of the authentication switch is refused. Turning it off
