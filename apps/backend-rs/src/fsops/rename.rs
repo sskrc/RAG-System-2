@@ -38,21 +38,54 @@ impl FileOps {
         if source.kind == FileKind::Directory && self.is_within(new_parent, source.id)? {
             return Err(FsError::IntoItself);
         }
+        self.not_holding_a_mount(source)?;
         let old_path = join(self.path_of(old_parent.id)?.as_deref(), &source.name);
-        match self
-            .metadata()
-            .rename_entry_if(source.parent_id, &source.name, source.id, new_parent, new_name, None)
-            .map_err(FsError::from_store)?
-        {
-            RenameOutcome::Renamed { .. } => {}
-            RenameOutcome::NameChanged => return Err(FsError::Changed),
-            RenameOutcome::TargetTaken => return Err(FsError::already_exists(new_name)),
-            RenameOutcome::TargetNotEmpty => return Err(FsError::NotEmpty),
-            RenameOutcome::PathTooLong => return Err(FsError::PathTooLong),
-        }
+        self.move_name(&old_parent, &source.name, source, &destination, new_name)?;
         self.renamed(source.id, (source.parent_id, &source.name), (new_parent, new_name));
         let new_path = join(self.path_of(new_parent)?.as_deref(), new_name);
         self.audit(ctx, Op::Rename, source.id, &new_path, Some(format!("from {old_path}")));
+        Ok(())
+    }
+
+    /// Move the name `old_parent/old_name` of `moving` to
+    /// `new_parent/new_name` (which must be free), in the source first and
+    /// the tree after; nothing is announced.
+    pub(crate) fn move_name(
+        &self,
+        old_parent: &Inode,
+        old_name: &str,
+        moving: &Inode,
+        new_parent: &Inode,
+        new_name: &str,
+    ) -> Result<(), FsError> {
+        if self.metadata().lookup(new_parent.id, new_name).map_err(FsError::from_store)?.is_some() {
+            return Err(FsError::already_exists(new_name));
+        }
+        self.sources().rename(old_parent, old_name, new_parent, new_name, moving, false)?;
+        match self
+            .metadata()
+            .rename_entry_if(old_parent.id, old_name, moving.id, new_parent.id, new_name, None)
+            .map_err(FsError::from_store)?
+        {
+            RenameOutcome::Renamed { .. } => Ok(()),
+            RenameOutcome::NameChanged => Err(FsError::Changed),
+            RenameOutcome::TargetTaken => Err(FsError::already_exists(new_name)),
+            RenameOutcome::TargetNotEmpty => Err(FsError::NotEmpty),
+            RenameOutcome::PathTooLong => Err(FsError::PathTooLong),
+        }
+    }
+
+    /// A folder that holds a mount's root does not move or go: the mount
+    /// stays where the settings put it ([`FsError::Busy`]).
+    pub(crate) fn not_holding_a_mount(&self, item: &Inode) -> Result<(), FsError> {
+        if item.kind != FileKind::Directory {
+            return Ok(());
+        }
+        for mount in self.metadata().list_mounts().map_err(FsError::from_store)? {
+            if mount.id != crate::common::inode::NATIVE_MOUNT && mount.attached && self.is_within(mount.root_ino, item.id)? {
+                return Err(FsError::Busy);
+            }
+        }
         Ok(())
     }
 

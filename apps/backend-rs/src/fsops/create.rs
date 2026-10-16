@@ -14,6 +14,7 @@ use crate::fsops::effects::Op;
 use crate::fsops::mkdir::join;
 use crate::fsops::{FileOps, NewChild, OpCtx};
 use crate::storage::native::Mtime;
+use crate::storage::sources::NewContents;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -167,13 +168,9 @@ impl FileOps {
                 self.policy().require_write(&parent, authority)?;
                 let child = NewChild::derive(&parent, &ctx.actor, &FileKind::File, None);
                 let (owner, gid, mode) = (child.owner_uid, child.owner_gid, child.mode);
-                let store = self.native();
-                let inode = if moved {
-                    store.import_temp_file(parent.id, &plan.name, source, owner, gid, mode, child.acl, rich_metadata)
-                } else {
-                    store.import_file(parent.id, &plan.name, source, owner, gid, mode, child.acl, rich_metadata)
-                }
-                .map_err(FsError::from_store)?;
+                let inode = self
+                    .sources()
+                    .import_file(&parent, &plan.name, source, moved, owner, gid, mode, child.acl, rich_metadata)?;
                 let path = join(self.path_of(parent.id)?.as_deref(), &plan.name);
                 self.announce_created(ctx, Op::Create, &inode, parent.id, &path);
                 Ok(Written { inode, replaced: false })
@@ -234,11 +231,11 @@ impl FileOps {
         rich_metadata: Option<String>,
         mtime: Mtime,
     ) -> Result<Arc<Inode>, FsError> {
-        let inode = match contents {
-            Contents::File(path) => self.native().replace_file_contents_from_file(existing.id, path, mtime),
-            Contents::Bytes(bytes) => self.native().replace_file_contents(existing.id, bytes, mtime),
-        }
-        .map_err(FsError::from_store)?;
+        let contents = match contents {
+            Contents::File(path) => NewContents::File(path),
+            Contents::Bytes(bytes) => NewContents::Bytes(bytes),
+        };
+        let inode = self.sources().replace(existing, contents, mtime)?;
         if let Err(error) = self.metadata().set_rich_metadata(existing.id, rich_metadata) {
             tracing::warn!(ino = existing.id, %error, "could not replace the description of a file's contents");
         }

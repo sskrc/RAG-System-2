@@ -1979,7 +1979,7 @@ mod tests {
         std::fs::write(&upload, b"x").unwrap();
         let put = |name: &str| {
             state
-                .files.native()
+                .files.sources().native()
                 .import_file(ROOT_INODE, name, &upload, 0, 0, 0o644, Acl::default(), None)
                 .unwrap()
         };
@@ -2009,7 +2009,7 @@ mod tests {
         let (state, pool) = crate::api::test_support::test_state_with_pool();
         let dir = |parent: u64, name: &str| {
             state
-                .files.native()
+                .files.sources().native()
                 .create_directory(parent, name, 0, 0, 0o755, Acl::default())
                 .unwrap()
                 .id
@@ -2019,7 +2019,7 @@ mod tests {
         let source = pool.join("upload");
         std::fs::write(&source, b"photo").unwrap();
         state
-            .files.native()
+            .files.sources().native()
             .import_file(inner, "a.jpg", &source, 0, 0, 0o644, Acl::default(), None)
             .unwrap();
 
@@ -2037,11 +2037,11 @@ mod tests {
         // and the file it would have replaced is still there.
         std::fs::write(&source, b"keep me").unwrap();
         let kept = state
-            .files.native()
+            .files.sources().native()
             .import_file(ROOT_INODE, "kept.txt", &source, 0, 0, 0o644, Acl::default(), None)
             .unwrap();
         let broken = state
-            .files.native()
+            .files.sources().native()
             .import_file(ROOT_INODE, "broken.txt", &source, 0, 0, 0o644, Acl::default(), None)
             .unwrap();
         std::fs::remove_file(pool.join(&broken.file_uuid)).unwrap();
@@ -2112,17 +2112,17 @@ mod tests {
             ..acl_of(&[("*", &[Read, Write, Execute])])
         };
         let shared = state
-            .files.native()
+            .files.sources().native()
             .create_directory(ROOT_INODE, "shared", 1001, 1001, 0o1777, shared_acl.clone())
             .unwrap();
         state
-            .files.native()
+            .files.sources().native()
             .create_directory(ROOT_INODE, "mine", 1002, 1002, 0o755, Acl::default())
             .unwrap();
         let source = pool.join("upload");
         std::fs::write(&source, b"theirs").unwrap();
         let theirs = state
-            .files.native()
+            .files.sources().native()
             .import_file(shared.id, "a.txt", &source, 1003, 1003, 0o644, shared_acl, None)
             .unwrap();
         assert!(check_writable(&state, &theirs, 1002), "Write comes with the folder");
@@ -2158,17 +2158,17 @@ mod tests {
         use crate::common::metadata::ROOT_INODE;
         let (state, pool) = crate::api::test_support::test_state_with_pool();
         let theirs = state
-            .files.native()
+            .files.sources().native()
             .create_directory(ROOT_INODE, "a", 1001, 1001, 0o755, acl_of(&[("1002", &[Read, Write])]))
             .unwrap();
         let mine = state
-            .files.native()
+            .files.sources().native()
             .create_directory(ROOT_INODE, "b", 1002, 1002, 0o755, Acl::default())
             .unwrap();
         let source = pool.join("upload");
         std::fs::write(&source, b"shared").unwrap();
         let file = state
-            .files.native()
+            .files.sources().native()
             .import_file(theirs.id, "x.txt", &source, 1001, 1001, 0o644, acl_of(&[("1002", &[Read, Write])]), None)
             .unwrap();
         state.metadata.link_child(mine.id, "link.txt", file.id).unwrap();
@@ -2295,7 +2295,7 @@ mod tests {
         let source = pool.join("upload");
         std::fs::write(&source, b"note").unwrap();
         state
-            .files.native()
+            .files.sources().native()
             .import_file(crate::common::metadata::ROOT_INODE, "note.txt", &source, 0, 0, 0o644, Acl::default(), None)
             .unwrap();
         let send = |method: &'static [u8], body: String| {
@@ -2356,7 +2356,7 @@ mod tests {
         std::fs::write(&source, b"note").unwrap();
         let import = |name: &str| {
             state
-                .files.native()
+                .files.sources().native()
                 .import_file(ROOT_INODE, name, &source, 0, 0, 0o644, Acl::default(), None)
                 .unwrap()
         };
@@ -2565,7 +2565,7 @@ mod tests {
         use crate::common::metadata::ROOT_INODE;
         let (state, pool) = crate::api::test_support::test_state_with_pool();
         let projects = state
-            .files.native()
+            .files.sources().native()
             .create_directory(ROOT_INODE, "projects", 1001, 1001, 0o700, Acl::default())
             .unwrap();
         let mut noted = (*projects).clone();
@@ -2576,11 +2576,11 @@ mod tests {
         let source = pool.join("upload");
         std::fs::write(&source, b"plan").unwrap();
         state
-            .files.native()
+            .files.sources().native()
             .import_file(projects.id, "plan.txt", &source, 1001, 1001, 0o600, acl_of(&[("1002", &[Read])]), None)
             .unwrap();
         state
-            .files.native()
+            .files.sources().native()
             .create_directory(ROOT_INODE, "mine", 1002, 1002, 0o755, Acl::default())
             .unwrap();
 
@@ -2882,7 +2882,7 @@ mod deep_tree_tests {
         let source = pool.join("upload");
         std::fs::write(&source, b"copy me").unwrap();
         let file = state
-            .files.native()
+            .files.sources().native()
             .import_file(ROOT_INODE, "a.txt", &source, 0, 0, 0o644, Acl::default(), None)
             .unwrap();
         let _floor = crate::common::disk_floor::FloorUnderForTest::set(&pool, 1 << 60);

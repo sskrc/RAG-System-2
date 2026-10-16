@@ -64,7 +64,8 @@ fn state_over_with_storage(
         crate::common::admin_grants::OidcAdminGrants::default(),
     )));
     let native = Arc::new(crate::storage::native::Native::new(metadata.clone(), storage.clone()));
-    let files = Arc::new(crate::fsops::FileOps::new(native, event_tx.clone(), admins.clone()));
+    let sources = Arc::new(crate::storage::sources::Sources::new(native));
+    let files = Arc::new(crate::fsops::FileOps::new(sources, event_tx.clone(), admins.clone()));
     Arc::new(ApiState {
         metadata: metadata.clone(),
         files: files.clone(),
@@ -124,7 +125,7 @@ pub(crate) fn folder_chain(state: &ApiState, parent: u64, name: &str, depth: usi
     let mut cursor = parent;
     for _ in 0..depth {
         let folder = state
-            .files.native()
+            .files.sources().native()
             .create_directory(cursor, name, 0, 0, 0o755, crate::common::inode::Acl::default())
             .unwrap();
         inos.push(folder.id);

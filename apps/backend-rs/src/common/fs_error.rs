@@ -36,6 +36,9 @@ pub enum FsError {
     CrossDevice,
     /// The disk would be left below its floor (or is full).
     NoSpace,
+    /// A mount's root: it stays where the settings put it, and goes when
+    /// they no longer name it.
+    Busy,
     /// The store or the disk failed; the text is for the log.
     Io(String),
 }
@@ -63,7 +66,31 @@ impl FsError {
             Self::IntoItself => libc::EINVAL,
             Self::CrossDevice => libc::EXDEV,
             Self::NoSpace => libc::ENOSPC,
+            Self::Busy => libc::EBUSY,
             Self::Io(_) => libc::EIO,
+        }
+    }
+
+    /// The error of a call to the host's file system, typed by its kind.
+    /// A name in use is [`FsError::AlreadyExists`] with `name`.
+    pub fn from_host(error: std::io::Error, name: &str) -> Self {
+        use std::io::ErrorKind;
+        match error.raw_os_error() {
+            Some(libc::ENOTEMPTY) => return Self::NotEmpty,
+            Some(libc::EISDIR) => return Self::IsADirectory,
+            Some(libc::ENOTDIR) => return Self::NotADirectory,
+            Some(libc::EXDEV) => return Self::CrossDevice,
+            Some(libc::ENOSPC) => return Self::NoSpace,
+            Some(libc::ELOOP) => return Self::Denied("A symbolic link is not followed".to_string()),
+            Some(libc::ENXIO) => return Self::Denied("Not a regular file".to_string()),
+            _ => {}
+        }
+        match error.kind() {
+            ErrorKind::NotFound => Self::NotFound,
+            ErrorKind::AlreadyExists => Self::already_exists(name),
+            ErrorKind::StorageFull => Self::NoSpace,
+            ErrorKind::PermissionDenied => Self::Denied(error.to_string()),
+            _ => Self::Io(error.to_string()),
         }
     }
 
@@ -107,6 +134,7 @@ impl std::fmt::Display for FsError {
             Self::IntoItself => write!(f, "A folder cannot go into itself"),
             Self::CrossDevice => write!(f, "Moving between storage backends is not supported"),
             Self::NoSpace => write!(f, "Not enough free disk space"),
+            Self::Busy => write!(f, "A mount's root stays where the settings put it"),
             Self::Io(error) => write!(f, "{error}"),
         }
     }

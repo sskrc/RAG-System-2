@@ -1324,7 +1324,7 @@ mod image_upscale_start_tests {
         let upload = pool.join("upload");
         std::fs::write(&upload, b"x").unwrap();
         let picture = state
-            .files.native()
+            .files.sources().native()
             .import_file(ROOT_INODE, "a.png", &upload, 1000, 1000, 0o644, crate::common::inode::Acl::default(), None)
             .unwrap();
         let mut headers = HeaderMap::new();

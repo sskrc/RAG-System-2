@@ -727,7 +727,7 @@ mod rich_metadata_extraction_tests {
         let source = pool.join("upload");
         std::fs::write(&source, bytes).unwrap();
         let inode = state
-            .files.native()
+            .files.sources().native()
             .import_file(ROOT_INODE, name, &source, 1000, 1000, 0o644, Acl::default(), None)
             .unwrap();
         let blob = pool.join(&inode.file_uuid);

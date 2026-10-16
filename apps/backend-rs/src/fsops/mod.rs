@@ -34,7 +34,7 @@ pub use policy::Policy;
 
 use crate::common::admin::AdminResolver;
 use crate::common::event::FsEvent;
-use crate::storage::native::Native;
+use crate::storage::sources::Sources;
 use crate::storage::tree::TreeStore;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -42,8 +42,9 @@ use tokio::sync::broadcast;
 
 pub struct FileOps {
     metadata: Arc<TreeStore>,
-    /// Where the bytes of the files are.
-    native: Arc<Native>,
+    /// Where the content of each inode is: the native store, or a mount's
+    /// source.
+    sources: Arc<Sources>,
     events: broadcast::Sender<FsEvent>,
     policy: Policy,
     /// One turn per file whose content is being written ([`Self::content_turn`]).
@@ -51,9 +52,13 @@ pub struct FileOps {
 }
 
 impl FileOps {
-    pub fn new(native: Arc<Native>, events: broadcast::Sender<FsEvent>, admins: Arc<AdminResolver>) -> Self {
-        let metadata = native.tree().clone();
-        Self { policy: Policy::new(admins, metadata.clone()), metadata, native, events, turns: Default::default() }
+    pub fn new(sources: Arc<Sources>, events: broadcast::Sender<FsEvent>, admins: Arc<AdminResolver>) -> Self {
+        let metadata = sources.tree().clone();
+        Self { policy: Policy::new(admins, metadata.clone()), metadata, sources, events, turns: Default::default() }
+    }
+
+    pub fn sources(&self) -> &Arc<Sources> {
+        &self.sources
     }
 
     /// The turn of `ino`'s content. The writes of one file's content (a
@@ -72,10 +77,6 @@ impl FileOps {
 
     pub(crate) fn metadata(&self) -> &TreeStore {
         self.metadata.as_ref()
-    }
-
-    pub(crate) fn native(&self) -> &Native {
-        self.native.as_ref()
     }
 
     pub(crate) fn events(&self) -> &broadcast::Sender<FsEvent> {

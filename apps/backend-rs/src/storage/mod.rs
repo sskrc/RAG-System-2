@@ -3,6 +3,7 @@ pub mod file;
 pub mod local_dir;
 pub mod local_read;
 pub mod native;
+pub mod sources;
 pub mod tree;
 
 use crate::common::config::StoragePool;

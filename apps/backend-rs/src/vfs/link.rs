@@ -48,6 +48,10 @@ impl VirtualFS {
             reply.error(ENOTDIR);
             return;
         }
+        if let Err(errno) = self.names_writable_in(&parent_inode) {
+            reply.error(errno);
+            return;
+        }
 
         // 親ディレクトリの書き込み権限チェック (ACL-based)
         if !self.check_acl(
@@ -173,6 +177,10 @@ impl VirtualFS {
 
         if parent_inode.kind != FileKind::Directory {
             reply.error(ENOTDIR);
+            return;
+        }
+        if let Err(errno) = self.names_writable_in(&parent_inode) {
+            reply.error(errno);
             return;
         }
 

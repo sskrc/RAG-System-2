@@ -2066,7 +2066,7 @@ mod auth_middleware_tests {
         let mut acl = Acl::default();
         acl.entries.insert("20000".to_string(), vec![Permission::Read]);
         let file = state
-            .files.native()
+            .files.sources().native()
             .import_file(crate::common::metadata::ROOT_INODE, "notes.txt", &source, 1001, 1001, 0o644, acl, None)
             .unwrap();
         let uuid = file.file_uuid.clone();
@@ -2118,7 +2118,7 @@ mod auth_middleware_tests {
         // thumbnail of an image that has none made yet says `no-store`
         // itself; the layer must neither replace it nor add a second.
         let image = state
-            .files.native()
+            .files.sources().native()
             .import_file(
                 crate::common::metadata::ROOT_INODE,
                 "a.jpg",
@@ -2404,7 +2404,7 @@ mod auth_middleware_tests {
         std::fs::write(&source, b"notes\n").unwrap();
         let operator = crate::common::no_auth::uid();
         let file = state
-            .files.native()
+            .files.sources().native()
             .import_file(
                 crate::common::metadata::ROOT_INODE,
                 "notes.txt",
@@ -2466,7 +2466,7 @@ mod auth_middleware_tests {
         acl.entries
             .insert("20000".to_string(), vec![Permission::Read, Permission::Write]);
         let file = state
-            .files.native()
+            .files.sources().native()
             .import_file(crate::common::metadata::ROOT_INODE, "notes.txt", &source, 1001, 1001, 0o644, acl, None)
             .unwrap();
         let file_uuid = file.file_uuid.clone();
@@ -2532,7 +2532,7 @@ mod auth_middleware_tests {
         acl.entries
             .insert("20000".to_string(), vec![Permission::Read, Permission::Write]);
         let file = state
-            .files.native()
+            .files.sources().native()
             .import_file(crate::common::metadata::ROOT_INODE, "notes.txt", &source, 1001, 1001, 0o644, acl, None)
             .unwrap();
         let file_uuid = file.file_uuid.clone();
@@ -2596,7 +2596,7 @@ mod auth_middleware_tests {
         acl.entries
             .insert("20000".to_string(), vec![Permission::Read, Permission::Write]);
         let file = state
-            .files.native()
+            .files.sources().native()
             .import_file(crate::common::metadata::ROOT_INODE, "notes.txt", &source, 1001, 1001, 0o644, acl, None)
             .unwrap();
         let file_uuid = file.file_uuid.clone();

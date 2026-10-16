@@ -575,7 +575,7 @@ mod overwrite_tests {
 
     fn import(state: &Arc<super::super::ApiState>, name: &str, source: &FsPath) -> Result<Arc<Inode>, String> {
         state
-            .files.native()
+            .files.sources().native()
             .import_file(ROOT_INODE, name, source, 1000, 1000, 0o644, Acl::default(), None)
             .map_err(|e| e.to_string())
     }
@@ -654,12 +654,12 @@ mod overwrite_tests {
         std::fs::write(&source, b"body").unwrap();
         let alice = 1001;
         let work = state
-            .files.native()
+            .files.sources().native()
             .create_directory(ROOT_INODE, "work", alice, alice, 0o755, Acl::default())
             .unwrap()
             .id;
         let mine = state
-            .files.native()
+            .files.sources().native()
             .import_file(work, "doc.txt", &source, alice, alice, 0o644, Acl::default(), None)
             .unwrap();
         let blob = pool.join(&mine.file_uuid);

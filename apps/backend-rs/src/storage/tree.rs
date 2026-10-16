@@ -1203,6 +1203,72 @@ impl TreeStore {
     }
 }
 
+/// What a mount's source last said about one of its inodes
+/// (`external_entries`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExternalEntry {
+    pub ino: u64,
+    pub mount_id: u64,
+    pub key: String,
+    pub version: String,
+}
+
+impl TreeStore {
+    fn record_external_in(tx: &Transaction<'_>, ino: u64, mount: i64, key: &str, version: &str) -> rusqlite::Result<()> {
+        tx.execute(
+            "INSERT INTO external_entries (ino, mount_id, source_key, source_version, checked_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(ino) DO UPDATE SET
+                 source_key = excluded.source_key,
+                 source_version = excluded.source_version,
+                 checked_at = excluded.checked_at",
+            params![ino as i64, mount, key, version, now_secs()],
+        )?;
+        Ok(())
+    }
+
+    /// Record what the source of `ino`'s mount says about it now.
+    pub fn record_external(&self, ino: u64, key: &str, version: &str) -> Result<(), BoxError> {
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
+        let mount: i64 = tx.query_row("SELECT mount_id FROM inodes WHERE ino = ?1", params![ino as i64], |row| row.get(0))?;
+        Self::record_external_in(&tx, ino, mount, key, version)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn external_entry(&self, ino: u64) -> Result<Option<ExternalEntry>, BoxError> {
+        let conn = self.reader();
+        Ok(conn
+            .query_row(
+                "SELECT ino, mount_id, source_key, source_version FROM external_entries WHERE ino = ?1",
+                params![ino as i64],
+                |row| {
+                    Ok(ExternalEntry {
+                        ino: row.get::<_, i64>(0)? as u64,
+                        mount_id: row.get::<_, i64>(1)? as u64,
+                        key: row.get(2)?,
+                        version: row.get(3)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    /// The inode of mount `mount_id` its source knows by `key`.
+    pub fn external_by_key(&self, mount_id: u64, key: &str) -> Result<Option<u64>, BoxError> {
+        let conn = self.reader();
+        Ok(conn
+            .query_row(
+                "SELECT ino FROM external_entries WHERE mount_id = ?1 AND source_key = ?2",
+                params![mount_id as i64, key],
+                |row| row.get::<_, i64>(0),
+            )
+            .optional()?
+            .map(|ino| ino as u64))
+    }
+}
+
 /// How long a `partial` index rests before the reconcile pass runs it again.
 const PARTIAL_RETRY_AFTER_SECS: i64 = 6 * 60 * 60;
 
@@ -1351,6 +1417,23 @@ impl TreeStore {
     /// children comes from where the folder's does (a mount's root is made
     /// by `create_mount_root`).
     pub fn create_linked_inode(&self, inode: Arc<Inode>, parent: u64, name: &str) -> Result<(), BoxError> {
+        self.create_linked(inode, parent, name, None)
+    }
+
+    /// [`Self::create_linked_inode`] for an entry of a mount's source, with
+    /// what the source knows it by (`external_entries`).
+    pub fn create_linked_external(
+        &self,
+        inode: Arc<Inode>,
+        parent: u64,
+        name: &str,
+        key: &str,
+        version: &str,
+    ) -> Result<(), BoxError> {
+        self.create_linked(inode, parent, name, Some((key, version)))
+    }
+
+    fn create_linked(&self, inode: Arc<Inode>, parent: u64, name: &str, external: Option<(&str, &str)>) -> Result<(), BoxError> {
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
         if Self::entry_child(&tx, parent, name)?.is_some() {
@@ -1360,6 +1443,9 @@ impl TreeStore {
         let mut inode = (*inode).clone();
         inode.mount_id = mount as u64;
         Self::save_inode_in(&tx, &inode)?;
+        if let Some((key, version)) = external {
+            Self::record_external_in(&tx, inode.id, mount, key, version)?;
+        }
         Self::link_child_in(&tx, parent, name, inode.id)?;
         let changed = Self::visibility_after_naming(&tx, parent, inode.id)?;
         tx.commit()?;

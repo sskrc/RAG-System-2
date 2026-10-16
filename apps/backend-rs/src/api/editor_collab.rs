@@ -2346,7 +2346,7 @@ mod tests {
         let mut uuids = Vec::new();
         for name in ["a.txt", "b.txt"] {
             let file = state
-                .files.native()
+                .files.sources().native()
                 .import_file(crate::common::metadata::ROOT_INODE, name, &source, 1001, 1001, 0o644, Default::default(), None)
                 .unwrap();
             uuids.push(file.file_uuid.clone());
@@ -2689,7 +2689,7 @@ mod tests {
         std::fs::write(&source, b"old").unwrap();
         let import = |name: &str, acl: Acl| {
             state
-                .files.native()
+                .files.sources().native()
                 .import_file(crate::common::metadata::ROOT_INODE, name, &source, 1001, 1001, 0o644, acl, None)
                 .unwrap()
         };

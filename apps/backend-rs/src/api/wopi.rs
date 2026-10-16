@@ -722,7 +722,7 @@ mod tests {
         let source = pool.join("upload");
         std::fs::write(&source, b"old").unwrap();
         let file = state
-            .files.native()
+            .files.sources().native()
             .import_file(ROOT_INODE, "mine.docx", &source, 1000, 1000, 0o644, Default::default(), None)
             .unwrap();
         let uuid = file.file_uuid.clone();

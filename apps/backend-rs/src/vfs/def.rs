@@ -134,8 +134,9 @@ pub(super) type AuthorizedHook = Arc<dyn Fn(&str) + Send + Sync>;
 
 pub struct VirtualFS {
     pub metadata: Arc<TreeStore>,
-    /// Where the bytes of the files are.
-    pub native: Arc<crate::storage::native::Native>,
+    /// Where the content of each inode is: the native store, or a mount's
+    /// source.
+    pub sources: Arc<crate::storage::sources::Sources>,
     pub open_files: Arc<Mutex<HashMap<u64, OpenedFile>>>, // Key: fh
     /// Held around every write of a handle's pending size to the inode row
     /// (here, at release, and by the idle-size thread), so an older size is
@@ -171,7 +172,7 @@ pub struct VirtualFS {
 
 impl VirtualFS {
     pub fn new(
-        native: Arc<crate::storage::native::Native>,
+        sources: Arc<crate::storage::sources::Sources>,
         admins: Arc<crate::common::admin::AdminResolver>,
         event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
         audit_level: Arc<AuditLevelHandle>,
@@ -179,14 +180,14 @@ impl VirtualFS {
         let (removal_tx, removal_rx) =
             std::sync::mpsc::sync_channel::<RemovalRequest>(REMOVAL_QUEUE_CAPACITY);
         let removing = Arc::new(Mutex::new(std::collections::HashSet::new()));
-        let metadata = native.tree().clone();
+        let metadata = sources.tree().clone();
         {
-            let native = native.clone();
+            let sources = sources.clone();
             let removing = removing.clone();
             std::thread::Builder::new()
                 .name("fuse-removals".into())
                 // Ends with the filesystem (the last sender).
-                .spawn(move || Self::run_removals(native, removing, removal_rx))
+                .spawn(move || Self::run_removals(sources, removing, removal_rx))
                 .expect("failed to spawn the FUSE removal thread");
         }
 
@@ -212,7 +213,7 @@ impl VirtualFS {
 
         Self {
             metadata,
-            native,
+            sources,
             open_files,
             size_writes,
             open_dirs: Mutex::new(HashMap::new()),
@@ -244,14 +245,14 @@ impl VirtualFS {
     /// Remove the queued nameless inodes one by one, in the order they lost
     /// their last name.
     fn run_removals(
-        native: Arc<crate::storage::native::Native>,
+        sources: Arc<crate::storage::sources::Sources>,
         removing: Arc<Mutex<std::collections::HashSet<u64>>>,
         rx: std::sync::mpsc::Receiver<RemovalRequest>,
     ) {
         while let Ok(request) = rx.recv() {
             match request {
                 RemovalRequest::Inode(ino) => {
-                    Self::remove_inode_now(&native, ino);
+                    Self::remove_inode_now(&sources, ino);
                     removing.lock().remove(&ino);
                 }
                 #[cfg(test)]
@@ -262,9 +263,23 @@ impl VirtualFS {
         }
     }
 
-    fn remove_inode_now(native: &crate::storage::native::Native, ino: u64) {
+    fn remove_inode_now(sources: &crate::storage::sources::Sources, ino: u64) {
         // The blob, then the row (it needs the row to find the blob).
-        let _ = native.remove_inode_data(ino);
+        let _ = sources.remove_inode_data(ino);
+    }
+
+    /// The mount's name operations (mkdir, symlink, link, unlink, rmdir,
+    /// rename, a special file) change the tree here, not the source: in a
+    /// host folder's mount they are refused until they go through FileOps
+    /// (architecture-review-2026-10-16.md 段 S12), rather than done to the
+    /// tree alone. A file's own content (create, write, truncate) goes to
+    /// the source already.
+    pub(crate) fn names_writable_in(&self, folder: &Inode) -> Result<(), i32> {
+        if folder.mount_id == crate::common::inode::NATIVE_MOUNT {
+            Ok(())
+        } else {
+            Err(libc::EROFS)
+        }
     }
 
     pub fn update_content_metadata(&self, ino: u64, size: Option<u64>) -> Result<(), i32> {
@@ -457,7 +472,7 @@ impl VirtualFS {
     /// instead of letting the queue grow.
     fn queue_removal(&self, ino: u64) {
         if self.removal_tx.try_send(RemovalRequest::Inode(ino)).is_err() {
-            Self::remove_inode_now(&self.native, ino);
+            Self::remove_inode_now(&self.sources, ino);
             self.removing.lock().remove(&ino);
         }
     }
@@ -866,7 +881,7 @@ mod tests {
         let (event_tx, _) = tokio::sync::broadcast::channel(1);
 
         let vfs = VirtualFS::new(
-            native,
+            Arc::new(crate::storage::sources::Sources::new(native)),
             Arc::new(crate::common::admin::AdminResolver::new(Arc::new(crate::common::admin_grants::OidcAdminGrants::default()))),
             event_tx,
             Arc::new(AuditLevelHandle::new(AuditLevel::Off)),
@@ -1491,7 +1506,7 @@ mod tests {
             }]),
         ));
         let vfs = VirtualFS::new(
-            native,
+            Arc::new(crate::storage::sources::Sources::new(native)),
             Arc::new(crate::common::admin::AdminResolver::new(Arc::new(crate::common::admin_grants::OidcAdminGrants::default()))),
             event_tx,
             Arc::new(AuditLevelHandle::new(AuditLevel::Off)),

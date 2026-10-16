@@ -102,6 +102,14 @@ impl VirtualFS {
             }
             _ => FileKind::File, // Default
         };
+        // A regular file's content goes to the source; the other kinds are
+        // names alone.
+        if kind != FileKind::File {
+            if let Err(errno) = self.names_writable_in(&parent_inode) {
+                reply.error(errno);
+                return;
+            }
+        }
 
         // GID inheritance
         let parent_gid = if (parent_inode.mode & 0o2000) != 0 {
@@ -134,7 +142,10 @@ impl VirtualFS {
         // and leaves no unreachable inode (PA-78). A regular file gets its
         // empty blob with it, so every open of it finds one (PA-131).
         let made = if kind == FileKind::File {
-            self.native.create_empty_file(Arc::new(new_inode), parent, &name_str)
+            self.sources
+                .create_empty_file(Arc::new(new_inode), &parent_inode, &name_str)
+                .map(|_| ())
+                .map_err(|error| Box::new(error) as Box<dyn std::error::Error + Send + Sync>)
         } else {
             self.metadata.create_linked_inode(Arc::new(new_inode), parent, &name_str)
         };
@@ -276,9 +287,9 @@ impl VirtualFS {
 
         // Inode, name and empty blob in one step; a name taken in a race is
         // EEXIST and leaves no unreachable inode (PA-78).
-        if let Err(e) = self.native.create_empty_file(Arc::new(new_inode), parent, &name_str) {
+        if let Err(e) = self.sources.create_empty_file(Arc::new(new_inode), &parent_inode, &name_str) {
             self.log_error(parent, None, None, &format!("create: create_linked_inode failed: {}", e));
-            reply.error(crate::common::fs_error::FsError::errno_of(&*e));
+            reply.error(e.errno());
             return;
         }
         // The handle create returns writes as the caller. In an
@@ -304,7 +315,11 @@ impl VirtualFS {
             });
 
         // Open the newly created file
-        match self.native.open(ino, flags) {
+        let opened = match self.metadata.get_inode(ino) {
+            Ok(Some(created)) => self.sources.open(&created, flags),
+            _ => Err(libc::ENOENT),
+        };
+        match opened {
             Ok(backend_file) => {
                 let writable = (flags & libc::O_ACCMODE) != libc::O_RDONLY;
                 // An unlink on another thread can already have taken the name.
@@ -367,7 +382,7 @@ impl VirtualFS {
             return Err(libc::EACCES);
         }
 
-        let backend_file = self.native.open(ino, flags)?;
+        let backend_file = self.sources.open(&inode, flags)?;
         // Opening for writing writes nothing: the author is recorded where
         // the content changes (`write`, `fallocate`, a size change in
         // `setattr`), and here only for the truncation, which empties the
@@ -714,6 +729,7 @@ impl VirtualFS {
             _ => return Err(ENOENT),
         };
         let parent_inode = (*parent_inode_arc).clone();
+        self.names_writable_in(&parent_inode)?;
 
         let ino = match self.metadata.lookup(parent, &name_str) {
             Ok(Some(i)) => i,
@@ -833,6 +849,7 @@ impl VirtualFS {
         if old_parent.kind != FileKind::Directory {
             return Err(ENOTDIR);
         }
+        self.names_writable_in(&old_parent)?;
 
         let ino = match self.metadata.lookup(parent, &name_str) {
             Ok(Some(i)) => i,
@@ -858,6 +875,7 @@ impl VirtualFS {
                 }
             }
         };
+        self.names_writable_in(&new_parent)?;
 
         if !self.check_acl(
             &new_parent,

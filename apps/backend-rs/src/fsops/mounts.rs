@@ -211,6 +211,62 @@ mod tests {
         assert_eq!(state.metadata.list_mounts().unwrap().len(), 1, "only the native store");
     }
 
+    /// 段 S13c: what FileOps does in a host folder's mount is done to the
+    /// folder first, and the tree records it: folders, files, new contents,
+    /// renames and deletes. A name does not move to another mount, and a
+    /// mount's root (and a folder holding one) neither moves nor goes.
+    #[tokio::test]
+    async fn file_ops_in_a_host_folder_change_the_folder() {
+        use crate::fsops::{Contents, OpCtx, Origin, Source};
+        use crate::storage::local_dir::LocalDir;
+        use crate::storage::sources::LocalMount;
+        use std::sync::Arc;
+        let (state, pool) = crate::api::test_support::test_state_with_pool();
+        let host = std::env::temp_dir().join(format!("rag-mount-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&host).unwrap();
+        let row = state.files.attach_mounts(&[local("/host")]).remove(0);
+        let dir = Arc::new(LocalDir::new(&host).unwrap());
+        state.files.sources().set_local(row.id, Some(LocalMount { dir, root_ino: row.root_ino }));
+        let root = OpCtx::user(0, Source::Web);
+
+        let folder = state.files.mkdir(&root, row.root_ino, "docs", None).unwrap();
+        assert!(host.join("docs").is_dir());
+        assert_eq!(folder.mount_id, row.id);
+        let source = pool.join("hello.txt");
+        std::fs::write(&source, "hello").unwrap();
+        let plan = state.files.plan_create(&root, folder.id, "a.txt", false).unwrap();
+        let written = state.files.commit_create(&root, &plan, Origin::Kept(&source)).await.unwrap();
+        assert_eq!(std::fs::read_to_string(host.join("docs/a.txt")).unwrap(), "hello");
+        let entry = state.metadata.external_entry(written.inode.id).unwrap().unwrap();
+        assert_eq!(entry.mount_id, row.id);
+        let read = state.files.read(&written.inode).unwrap();
+        assert_eq!(std::fs::read_to_string(read.path()).unwrap(), "hello");
+
+        let replaced = state.files.replace_contents(&root, written.inode.id, Contents::Bytes(b"bye".to_vec())).await.unwrap();
+        assert_eq!(std::fs::read_to_string(host.join("docs/a.txt")).unwrap(), "bye");
+        assert_eq!((replaced.content_version, replaced.size), (1, 3));
+        assert_ne!(state.metadata.external_entry(replaced.id).unwrap().unwrap().key, entry.key, "renamed into place");
+
+        let file = state.metadata.get_inode(written.inode.id).unwrap().unwrap();
+        state.files.rename(&root, &file, folder.id, "b.txt").unwrap();
+        assert!(host.join("docs/b.txt").exists() && !host.join("docs/a.txt").exists());
+        let file = state.metadata.get_inode(written.inode.id).unwrap().unwrap();
+        let native = state.files.mkdir(&root, ROOT_INODE, "native", None).unwrap();
+        assert_eq!(state.files.rename(&root, &file, native.id, "b.txt").unwrap_err(), FsError::CrossDevice);
+
+        let mount_root = state.metadata.get_inode(row.root_ino).unwrap().unwrap();
+        assert_eq!(state.files.rename(&root, &mount_root, native.id, "moved").unwrap_err(), FsError::Busy);
+        assert_eq!(state.files.delete(&root, &mount_root).await.unwrap_err(), FsError::Busy);
+        assert!(host.join("docs/b.txt").exists(), "nothing below the root went");
+
+        let docs = state.metadata.get_inode(folder.id).unwrap().unwrap();
+        state.files.delete(&root, &docs).await.unwrap();
+        assert!(!host.join("docs").exists());
+        assert_eq!(state.metadata.lookup(row.root_ino, "docs").unwrap(), None);
+        let _ = std::fs::remove_dir_all(&host);
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
     /// The settings' ACL: a mistyped principal grants nothing at all.
     #[test]
     fn a_mistyped_principal_makes_the_mount_grant_nothing() {

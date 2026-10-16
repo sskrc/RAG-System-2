@@ -1070,7 +1070,7 @@ mod rom_detection_tests {
         std::fs::copy(&zipped, &source).unwrap();
         let _ = std::fs::remove_file(&zipped);
         let inode = state
-            .files.native()
+            .files.sources().native()
             .import_file(
                 crate::common::metadata::ROOT_INODE,
                 "game.zip",
@@ -4457,7 +4457,7 @@ mod delete_name_tests {
         let (state, pool) = test_state_with_pool();
         let dir = |name: &str| {
             state
-                .files.native()
+                .files.sources().native()
                 .create_directory(ROOT_INODE, name, 1000, 1000, 0o755, Acl::default())
                 .unwrap()
                 .id
@@ -4466,7 +4466,7 @@ mod delete_name_tests {
         let source = pool.join("object");
         std::fs::write(&source, b"git object").unwrap();
         let object = state
-            .files.native()
+            .files.sources().native()
             .import_file(repo, "object", &source, 1000, 1000, 0o644, Acl::default(), None)
             .unwrap();
         state.metadata.link_child(clone, "object", object.id).unwrap();
@@ -4491,7 +4491,7 @@ mod delete_name_tests {
         let (state, pool) = test_state_with_pool();
         let dir = |parent: u64, name: &str, owner: u32| {
             state
-                .files.native()
+                .files.sources().native()
                 .create_directory(parent, name, owner, owner, 0o755, Acl::default())
                 .unwrap()
                 .id
@@ -4502,7 +4502,7 @@ mod delete_name_tests {
         let a = dir(shared, "x", 1001);
         let theirs = dir(shared, "d", 1002);
         let secret = state
-            .files.native()
+            .files.sources().native()
             .import_file(theirs, "secret", &source, 1002, 1002, 0o600, Acl::default(), None)
             .unwrap();
         // The move the delete races with: `a` steps aside, `theirs` takes its name.
@@ -4635,11 +4635,11 @@ mod batch_copy_tests {
         let source = pool.join("upload");
         std::fs::write(&source, b"copy me").unwrap();
         let file = state
-            .files.native()
+            .files.sources().native()
             .import_file(ROOT_INODE, "a.txt", &source, 0, 0, 0o644, Acl::default(), None)
             .unwrap();
         let dest = state
-            .files.native()
+            .files.sources().native()
             .create_directory(ROOT_INODE, "dest", 0, 0, 0o755, Acl::default())
             .unwrap();
         let mut headers = axum::http::HeaderMap::new();
@@ -4666,11 +4666,11 @@ mod batch_copy_tests {
         let source = pool.join("upload");
         std::fs::write(&source, vec![b'x'; 4096]).unwrap();
         let file = state
-            .files.native()
+            .files.sources().native()
             .import_file(ROOT_INODE, "a.txt", &source, 0, 0, 0o644, Acl::default(), None)
             .unwrap();
         let dest = state
-            .files.native()
+            .files.sources().native()
             .create_directory(ROOT_INODE, "dest", 0, 0, 0o755, Acl::default())
             .unwrap();
         (state, pool, (*file).clone(), (*dest).clone())
@@ -5030,7 +5030,7 @@ mod relative_author_tests {
         let write = [Permission::Read, Permission::Write, Permission::Execute];
         let dir = |parent: u64, name: &str, acl: Acl| {
             state
-                .files.native()
+                .files.sources().native()
                 .create_directory(parent, name, 1001, 1001, 0o750, acl)
                 .unwrap()
                 .id
@@ -5042,7 +5042,7 @@ mod relative_author_tests {
             let source = pool.join(format!("src-{name}"));
             std::fs::write(&source, body).unwrap();
             state
-                .files.native()
+                .files.sources().native()
                 .import_file(parent, name, &source, 1001, 1001, 0o640, acl, None)
                 .unwrap()
         };
@@ -5115,7 +5115,7 @@ mod relative_author_tests {
         let everyone = [Permission::Read, Permission::Execute];
         let dir = |parent: u64, name: &str, owner: u32, acl: Acl| {
             state
-                .files.native()
+                .files.sources().native()
                 .create_directory(parent, name, owner, owner, 0o750, acl)
                 .unwrap()
                 .id
@@ -5128,7 +5128,7 @@ mod relative_author_tests {
             let source = pool.join(format!("src-{name}"));
             std::fs::write(&source, b"body").unwrap();
             state
-                .files.native()
+                .files.sources().native()
                 .import_file(parent, name, &source, owner, owner, 0o644, acl, None)
                 .unwrap()
         };
@@ -5212,7 +5212,7 @@ mod put_body_tests {
         std::fs::write(&source, b"old").unwrap();
         let import = |name: &str, acl: Acl| {
             state
-                .files.native()
+                .files.sources().native()
                 .import_file(ROOT_INODE, name, &source, 1001, 1001, 0o644, acl, None)
                 .unwrap()
         };
@@ -5276,7 +5276,7 @@ mod put_body_tests {
         let source = pool.join("upload");
         std::fs::write(&source, b"old").unwrap();
         let file = state
-            .files.native()
+            .files.sources().native()
             .import_file(ROOT_INODE, "doc.txt", &source, 1001, 1001, 0o644, Acl::default(), None)
             .unwrap();
         let uuid = file.file_uuid.clone();
@@ -5493,7 +5493,7 @@ mod zip_stream_tests {
         let source = pool.join("upload");
         std::fs::write(&source, b"zipped bytes").unwrap();
         let file = state
-            .files.native()
+            .files.sources().native()
             .import_file(ROOT_INODE, "a.txt", &source, 1000, 1000, 0o644, Acl::default(), None)
             .unwrap();
         let uuid = file.file_uuid.clone();

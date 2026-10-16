@@ -162,17 +162,24 @@ impl FileOps {
             FileKind::File => {
                 let content = self.read(source)?;
                 let description = store.get_rich_metadata(source.id).ok().flatten();
-                self.native()
-                    .import_file(folder.id, name, content.path(), child.owner_uid, child.owner_gid, child.mode, child.acl, description)
-                    .map_err(FsError::from_store)?
+                self.sources().import_file(
+                    folder,
+                    name,
+                    content.path(),
+                    false,
+                    child.owner_uid,
+                    child.owner_gid,
+                    child.mode,
+                    child.acl,
+                    description,
+                )?
             }
             FileKind::Directory => {
                 if let Some(folder_path) = self.path_of(folder.id)? {
                     crate::common::names::ensure_path_fits(&folder_path, name).map_err(|_| FsError::PathTooLong)?;
                 }
-                self.native()
-                    .create_directory(folder.id, name, child.owner_uid, child.owner_gid, child.mode, child.acl)
-                    .map_err(FsError::from_store)?
+                self.sources()
+                    .create_directory(folder, name, child.owner_uid, child.owner_gid, child.mode, child.acl)?
             }
             _ => return Err(FsError::Denied("This kind of entry cannot be copied".to_string())),
         };

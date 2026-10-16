@@ -7350,7 +7350,7 @@ mod share_visitor_audit_tests {
     async fn a_visitors_folder_rename_and_delete_are_recorded_as_the_shares() {
         let (state, pool) = test_state_with_pool();
         let shared = state
-            .files.native()
+            .files.sources().native()
             .create_directory(ROOT_INODE, "shared", 1000, 1000, 0o755, Acl::default())
             .unwrap()
             .id;
@@ -7454,7 +7454,7 @@ mod public_upload_revalidation_tests {
         let (state, pool) = test_state_with_pool();
         let make_dir = |parent: u64, name: &str| {
             state
-                .files.native()
+                .files.sources().native()
                 .create_directory(parent, name, OWNER, OWNER, 0o755, Acl::default())
                 .unwrap()
                 .id
@@ -7554,7 +7554,7 @@ mod public_upload_revalidation_tests {
         let source = pool.join("old-source");
         std::fs::write(&source, b"old").unwrap();
         let old = state
-            .files.native()
+            .files.sources().native()
             .import_file(sub, "doc.txt", &source, OWNER, OWNER, 0o644, Acl::default(), None)
             .unwrap();
         let status = upload_with(&state, "sub", true, |state| {
@@ -7602,7 +7602,7 @@ mod public_upload_revalidation_tests {
         let status = upload_with(&state, "sub", false, |state| {
             state.metadata.rename_entry(shared, "sub", shared, "sub-moved").unwrap();
             state
-                .files.native()
+                .files.sources().native()
                 .create_directory(shared, "sub", OWNER, OWNER, 0o755, Acl::default())
                 .unwrap();
         })

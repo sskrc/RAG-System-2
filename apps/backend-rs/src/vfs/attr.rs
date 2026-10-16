@@ -153,7 +153,7 @@ impl VirtualFS {
             return Ok(false);
         }
 
-        self.native.truncate(ino, size).map_err(|_| libc::EIO)?;
+        self.sources.truncate(&inode, size).map_err(|error| error.errno())?;
         self.update_content_metadata(ino, Some(size))?;
         Ok(true)
     }

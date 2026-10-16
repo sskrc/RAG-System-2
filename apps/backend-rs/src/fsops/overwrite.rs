@@ -5,7 +5,6 @@
 
 use crate::common::fs_error::FsError;
 use crate::common::inode::{FileKind, Inode};
-use crate::common::metadata::RenameOutcome;
 use crate::fsops::effects::Op;
 use crate::fsops::mkdir::join;
 use crate::fsops::{FileOps, OpCtx};
@@ -29,16 +28,8 @@ impl FileOps {
         let folder = self.inode(parent)?;
         self.policy().authorize_unlink(&folder, existing, ctx.actor.authority(), true)?;
         let hidden = format!(".dav-replaced-{}", uuid::Uuid::new_v4());
-        match self
-            .metadata()
-            .rename_entry_if(parent, name, existing.id, parent, &hidden, None)
-            .map_err(FsError::from_store)?
-        {
-            RenameOutcome::Renamed { .. } => {}
-            RenameOutcome::NameChanged => return Err(FsError::Changed),
-            RenameOutcome::PathTooLong => return Err(FsError::PathTooLong),
-            RenameOutcome::TargetTaken | RenameOutcome::TargetNotEmpty => return Err(FsError::already_exists(&hidden)),
-        }
+        self.not_holding_a_mount(existing)?;
+        self.move_name(&folder, name, existing, &folder, &hidden)?;
         let mut inode = existing.clone();
         inode.parent_id = parent;
         inode.name = hidden.clone();
@@ -64,13 +55,8 @@ impl FileOps {
 
     /// What was to replace the entry failed: it comes back under its name.
     pub fn restore(&self, aside: SetAside) -> Result<(), FsError> {
-        match self
-            .metadata()
-            .rename_entry_if(aside.parent, &aside.hidden, aside.inode.id, aside.parent, &aside.name, None)
-            .map_err(FsError::from_store)?
-        {
-            RenameOutcome::Renamed { .. } => Ok(()),
-            _ => Err(FsError::Changed),
-        }
+        let folder = self.inode(aside.parent)?;
+        self.move_name(&folder, &aside.hidden, &aside.inode, &folder, &aside.name)
+            .map_err(|_| FsError::Changed)
     }
 }

@@ -478,6 +478,8 @@ fn main() {
     storage.adopt_pool_identities(metadata_store.as_ref());
     storage.start_benchmarks();
     let native = Arc::new(fs::storage::native::Native::new(metadata_store.clone(), storage.clone()));
+    // Where each inode's content is: the native store, or a mount's source.
+    let sources = Arc::new(fs::storage::sources::Sources::new(native.clone()));
 
     // Before anything is served: inodes no name reaches (a file that was open
     // when its last name went, then a crash) take space forever otherwise
@@ -553,7 +555,7 @@ fn main() {
 
     // The one way the tree and file contents change, for the API and the
     // jobs that write files (architecture-review-2026-10-16.md 段 S).
-    let files = Arc::new(fs::fsops::FileOps::new(native.clone(), event_tx.clone(), admins.clone()));
+    let files = Arc::new(fs::fsops::FileOps::new(sources.clone(), event_tx.clone(), admins.clone()));
     let conversion_manager = Arc::new(fs::workers::ffmpeg_worker::ConversionManager::new(
         metadata_store.clone(),
         files.clone(),
@@ -803,7 +805,7 @@ fn main() {
     });
 
     let fs = VirtualFS::new(
-        native.clone(),
+        sources.clone(),
         admins,
         event_tx,
         audit_level,

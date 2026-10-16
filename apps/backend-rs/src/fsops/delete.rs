@@ -40,13 +40,14 @@ impl FileOps {
                     FsError::NotFound
                 });
             }
-            self.native().remove_inode_data(target.id).map_err(FsError::from_store)?;
+            self.sources().remove_inode_data(target.id)?;
             self.unnamed(target, 0, &target.name, true);
             self.audit(ctx, Op::Delete, target.id, &target.name, Some("unnamed".to_string()));
             return Ok(());
         }
         let parent = self.inode(target.parent_id)?;
         self.policy().authorize_unlink(&parent, target, authority, true)?;
+        self.not_holding_a_mount(target)?;
         let path = join(self.path_of(parent.id)?.as_deref(), &target.name);
         self.remove_name(ctx, parent.id, &target.name, target.id)?;
         // Each file below announced itself as it went; the folder itself is
@@ -150,6 +151,9 @@ impl FileOps {
     /// of the tree, and its data with it when this was the last name.
     fn remove_entry(&self, parent: u64, name: &str, inode: &Inode) -> Result<(), FsError> {
         let store = self.metadata();
+        // The source first (a host folder's name), the tree after.
+        let folder = self.inode(parent)?;
+        self.sources().remove_name(&folder, name, inode)?;
         let is_directory = inode.kind == FileKind::Directory;
         let last_name = if is_directory {
             match store.remove_empty_directory(parent, name, inode.id).map_err(FsError::from_store)? {
@@ -167,7 +171,7 @@ impl FileOps {
         };
         if last_name {
             let _ = store.delete_pages_for_inode(inode.id);
-            self.native().remove_inode_data(inode.id).map_err(FsError::from_store)?;
+            self.sources().remove_inode_data(inode.id)?;
         }
         // Per-file FileDeleted is the one word of a deletion the workers
         // act on; the top folder is announced by the caller.

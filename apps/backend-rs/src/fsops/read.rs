@@ -4,24 +4,17 @@
 //! source, which is why the readers ask here and not the pools.
 
 use crate::common::fs_error::FsError;
-use crate::common::inode::{FileKind, Inode};
+use crate::common::inode::Inode;
 use crate::fsops::FileOps;
 use crate::storage::local_read::LocalRead;
 
 impl FileOps {
-    /// Where to read `inode`'s content on this host. `NotFound` when no
-    /// online pool holds it (its disk is not mounted).
+    /// Where to read `inode`'s content on this host: a pool's copy, or the
+    /// host folder's file opened beneath its mount's root. `NotFound` when
+    /// no online pool holds it (its disk is not mounted), or its mount is
+    /// not attached.
     pub fn read(&self, inode: &Inode) -> Result<LocalRead, FsError> {
-        match inode.kind {
-            FileKind::File => {}
-            FileKind::Directory => return Err(FsError::IsADirectory),
-            _ => return Err(FsError::NotFound),
-        }
-        self.native()
-            .storage()
-            .get_read_path(&inode.file_uuid)
-            .map(LocalRead::at)
-            .ok_or(FsError::NotFound)
+        self.sources().read(inode)
     }
 
     /// [`Self::read`] of the file named by `uuid`, for a reader that holds

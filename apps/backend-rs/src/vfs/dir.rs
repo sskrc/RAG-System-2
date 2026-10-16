@@ -139,6 +139,10 @@ impl VirtualFS {
                 reply.error(ENOTDIR);
                 return;
             }
+            if let Err(errno) = self.names_writable_in(&parent_inode) {
+                reply.error(errno);
+                return;
+            }
             // A folder's path is kept whole in a row of its own (SD-12).
             if let Ok(Some(parent_path)) = self.metadata.get_path(parent) {
                 if crate::common::names::ensure_path_fits(&parent_path, &name_str).is_err() {
@@ -252,6 +256,7 @@ impl VirtualFS {
             if parent_inode.kind != FileKind::Directory {
                 return Err(ENOTDIR);
             }
+            self.names_writable_in(&parent_inode)?;
             let ino = match self.metadata.lookup(parent, &name_str) {
                 Ok(Some(ino)) => ino,
                 _ => return Err(ENOENT),
@@ -298,7 +303,7 @@ impl VirtualFS {
             }
         }
 
-        let _ = self.native.remove_inode_data(child_ino);
+        let _ = self.sources.remove_inode_data(child_ino);
 
         // Broadcast Event
         let _ = self
