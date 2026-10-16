@@ -127,7 +127,6 @@ pub(super) async fn run_chat_request(
         // A turn that brings an attachment, or answers a card (its result is
         // in the prompt), has read; so has a conversation that did before.
         has_read: !request.attachments.is_empty()
-            || request.image.is_some()
             || followup.is_some()
             || turn
                 .as_ref()

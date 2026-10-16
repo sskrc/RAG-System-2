@@ -2276,8 +2276,7 @@
             "unsupported": "「{{name}}」は対応していないバイナリファイルです。",
             "readFailed": "「{{name}}」を読み込めませんでした。",
             "tooLarge": "「{{name}}」は添付サイズ上限を超えています。",
-            "extraImageIgnored": "画像は4枚まで対応しています。「{{name}}」は追加しませんでした。",
-            "userUploadAlt": "ユーザーのアップロード"
+            "extraImageIgnored": "画像は4枚まで対応しています。「{{name}}」は追加しませんでした。"
         },
         "progress": {
             "ytdlpRunning": "yt-dlpを実行中...",

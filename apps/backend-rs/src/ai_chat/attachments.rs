@@ -49,8 +49,7 @@ pub(super) async fn prepare_attachment_context(
 ) -> ChatAttachmentContext {
     let mut text_blocks = Vec::new();
     let mut total_text_chars = 0usize;
-    let needs_image_analysis =
-        request.image.is_some() || request.attachments.iter().any(is_image_attachment);
+    let needs_image_analysis = request.attachments.iter().any(is_image_attachment);
     let caption_model = if needs_image_analysis {
         match resolve_image_model(state, request.model_id.as_deref()).await {
             Ok(model) => Some(model),
@@ -62,28 +61,6 @@ pub(super) async fn prepare_attachment_context(
     } else {
         None
     };
-
-    if let Some(image_data) = request.image.as_ref() {
-        if let Some((mime, bytes)) = parse_data_url(image_data) {
-            if mime.starts_with("image/") {
-                if let Some(model) = caption_model.as_ref() {
-                    // A converted copy, not the bytes sent (SC-25).
-                    let copy = super::image_copy::from_bytes(bytes, &mime).await;
-                    if let Ok(caption) = match copy {
-                        Ok(copy) => analyze_image(state, model, &copy.bytes, copy.mime, query_text).await,
-                        Err(error) => Err(error),
-                    } {
-                        if !caption.trim().is_empty() {
-                            text_blocks.push(format!("添付画像の解析結果:\n{}", caption.trim()));
-                        }
-                    }
-                } else {
-                    text_blocks
-                        .push("添付画像の解析結果:\n画像を読み取れませんでした。".to_string());
-                }
-            }
-        }
-    }
 
     for att in &request.attachments {
         // Audio / video went ahead of the request; its block is the words,

@@ -96,11 +96,6 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
             <div className={`chat-bubble-wrap ${styles.bubbleColumn} ${assistant ? styles.bubbleColumnAssistant : styles.bubbleColumnUser}`}>
                 <div className={`markdown-content chat-bubble ${styles.messageBubble} ${assistant ? styles.messageBubbleAssistant : styles.messageBubbleUser}`}>
                     {attachments && <MessageAttachments items={attachments} />}
-                    {!message.attachments && message.image && (
-                        <div className={styles.legacyImageFrame}>
-                            <img src={message.image} alt={t('chat.attachments.userUploadAlt')} className={styles.legacyImage} />
-                        </div>
-                    )}
                     {assistant && !messageHasTimelineThinking(message) && <ThinkingStream message={message} />}
                     {assistant && <TodoList message={message} />}
                     {assistant && message.toolTrace && message.toolTrace.length > 0 && (

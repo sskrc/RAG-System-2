@@ -70,7 +70,9 @@ pub struct ChatAttachment {
 pub struct ChatRequest {
     pub text: String,
     pub top_k: Option<usize>,
-    pub image: Option<String>,
+    /// Images come as attachments, like every other file. A separate
+    /// `image` field carried the first one again, and it was described twice
+    /// (AR-64).
     #[serde(default)]
     pub attachments: Vec<ChatAttachment>,
     /// The conversation this turn belongs to. The history is read from its

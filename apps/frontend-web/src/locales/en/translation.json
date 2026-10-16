@@ -2276,8 +2276,7 @@
             "unsupported": "\"{{name}}\" is an unsupported binary file.",
             "readFailed": "Could not read \"{{name}}\".",
             "tooLarge": "\"{{name}}\" exceeds the attachment size limit.",
-            "extraImageIgnored": "Up to four images are supported. \"{{name}}\" was not added.",
-            "userUploadAlt": "User upload"
+            "extraImageIgnored": "Up to four images are supported. \"{{name}}\" was not added."
         },
         "progress": {
             "ytdlpRunning": "Running yt-dlp...",

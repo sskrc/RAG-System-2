@@ -374,7 +374,6 @@ export const useChatThread = ({ sessions, agent, jobs, conversionRows, selectedF
     /** The body of `POST /ai/chat`. */
     const chatRequestBody = (fields: {
         text: string;
-        image?: string | null;
         attachments: ChatAttachmentPayload[];
         sessionId: string;
         operationFollowUp?: OperationFollowUp;
@@ -385,7 +384,6 @@ export const useChatThread = ({ sessions, agent, jobs, conversionRows, selectedF
         const settings = agent.current();
         return JSON.stringify({
             text: fields.text,
-            image: fields.image ?? null,
             attachments: fields.attachments,
             session_id: fields.sessionId,
             operation_followup: fields.operationFollowUp ?? null,
@@ -452,14 +450,12 @@ export const useChatThread = ({ sessions, agent, jobs, conversionRows, selectedF
         }
         const sessionId = view.sessionId as string;
 
-        const image = attachments.find((attachment) => attachment.kind === 'image')?.dataUrl || null;
         const requestText = request.requestText ?? requestTextWithAttachments(text, attachments, t);
         const suppressUserBubble = request.suppressUserBubble ?? false;
         const userMsg: Message = {
             role: 'user',
             rowKey: randomUUID(),
             content: text,
-            image: image || undefined,
             attachments: sentAttachments(attachments),
         };
         const initialAssistantMsg: Message = { role: 'assistant', rowKey: randomUUID(), content: '', sources: [], presentedFiles: [], toolTrace: [], isStreaming: true };
@@ -499,7 +495,6 @@ export const useChatThread = ({ sessions, agent, jobs, conversionRows, selectedF
                 signal: turn.controller.signal,
                 body: chatRequestBody({
                     text: requestText,
-                    image,
                     attachments: attachmentPayloads(attachments),
                     sessionId,
                     operationFollowUp,

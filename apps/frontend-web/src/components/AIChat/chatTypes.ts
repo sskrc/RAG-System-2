@@ -85,7 +85,6 @@ export interface Message {
     role: 'user' | 'assistant';
     content: string;
     thinking?: string;
-    image?: string; // Base64 data URI of the image
     attachments?: ChatAttachment[];
     presentedFiles?: PresentedFileItem[];
     sources?: SourceItem[];
