@@ -204,7 +204,26 @@ pub async fn list_place_options(
             .into_iter()
             .filter(|asset| asset_visible_in_photo_index(&state, asset, uid)),
     );
+    let response = place_options(
+        &state,
+        assets,
+        |asset| format!("/api/fs/files/{}/thumbnail", asset.file_uuid),
+        asset_response,
+    );
+    (StatusCode::OK, Json(response)).into_response()
+}
 
+/// The places and the map points of `assets`: what the places tab and the
+/// map area picker read. `thumbnail_url` and `cover` address an asset the
+/// way the caller reads assets, so the owner's gallery and a shared one
+/// answer from the same code; a share used to have no places at all, and
+/// its map picker's request was a 404 (AR-24).
+pub(crate) fn place_options<C>(
+    state: &Arc<crate::api::ApiState>,
+    assets: impl Iterator<Item = PhotoAsset>,
+    thumbnail_url: impl Fn(&PhotoAsset) -> String,
+    cover: impl Fn(PhotoAsset) -> C,
+) -> PhotoPlacesResponse<C> {
     struct PlaceAccumulator {
         label: String,
         raw_labels: std::collections::BTreeSet<String>,
@@ -232,7 +251,7 @@ pub async fn list_place_options(
     let mut geo_asset_total: i64 = 0;
     let mut pending_geocode: HashSet<String> = HashSet::new();
     // Off, a missing name is not "pending": nothing will resolve it (SR-85).
-    let geocoder = configured_reverse_geocoder(&state);
+    let geocoder = configured_reverse_geocoder(state);
 
     for asset in assets {
         let gps = asset
@@ -271,7 +290,7 @@ pub async fn list_place_options(
                     media_type: asset.media_type.clone(),
                     captured_at: asset.captured_at.clone(),
                     place_label: geocoded_label.or(asset.place_label.clone()),
-                    thumbnail_url: format!("/api/fs/files/{}/thumbnail", asset.file_uuid),
+                    thumbnail_url: thumbnail_url(&asset),
                 });
             }
         }
@@ -345,7 +364,7 @@ pub async fn list_place_options(
             lon,
             date_from: entry.date_from,
             date_to: entry.date_to,
-            cover: Some(asset_response(entry.cover)),
+            cover: Some(cover(entry.cover)),
         });
     }
     responses.sort_by(|left, right| {
@@ -360,17 +379,14 @@ pub async fn list_place_options(
             .then_with(|| left.label.to_lowercase().cmp(&right.label.to_lowercase()))
     });
 
-    (
-        StatusCode::OK,
-        Json(PhotoPlacesResponse {
-            places: responses,
-            geo_assets,
-            geo_asset_total,
-            pending_geocode: pending_geocode.len() as i64,
-        }),
-    )
-        .into_response()
+    PhotoPlacesResponse {
+        places: responses,
+        geo_assets,
+        geo_asset_total,
+        pending_geocode: pending_geocode.len() as i64,
+    }
 }
+
 
 pub(crate) fn normalize_camera_text(value: Option<&str>) -> Option<String> {
     let text = value

@@ -740,7 +740,7 @@ pub async fn update_config(
         id: None,
         timestamp: std::time::SystemTime::now(),
         uid,
-        gid: 1000,
+        gid: crate::api::upload::resolve_user_default_gid(uid),
         action: "Config Update".to_string(),
         path: "System Configuration".to_string(),
         status: 0,

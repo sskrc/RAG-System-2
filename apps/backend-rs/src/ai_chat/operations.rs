@@ -459,8 +459,14 @@ pub(super) async fn execute_delete_file(
     let normalized_target = normalize_virtual_path(target);
     let backup = backup_tree_for_delete(state, inode_arc.as_ref(), &normalized_target)?;
     forget_file_read(uid, &normalized_target);
-    let gid = crate::api::upload::resolve_user_default_gid(uid);
-    delete_and_announce(state, inode_arc.as_ref(), uid, gid, "AI Chat Delete").await?;
+    delete_and_announce(
+        state,
+        inode_arc.as_ref(),
+        uid,
+        "AI Chat Delete",
+        &crate::common::audit::Attribution::User,
+    )
+    .await?;
     Ok(json!({
         "status": "executed",
         "action": "delete_file",

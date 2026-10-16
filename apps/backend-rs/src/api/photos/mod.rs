@@ -109,7 +109,7 @@ pub struct PhotoCameraOptionResponse {
     pub asset_count: i64,
 }
 #[derive(Debug, Serialize)]
-pub struct PhotoPlaceOptionResponse {
+pub struct PhotoPlaceOptionResponse<C = PhotoAssetResponse> {
     pub key: String,
     pub label: String,
     pub display_label: String,
@@ -122,7 +122,9 @@ pub struct PhotoPlaceOptionResponse {
     pub lon: Option<f64>,
     pub date_from: Option<String>,
     pub date_to: Option<String>,
-    pub cover: Option<PhotoAssetResponse>,
+    /// The newest photo of the place, addressed the way the caller reads
+    /// assets: the owner's API, or a share's public one.
+    pub cover: Option<C>,
 }
 #[derive(Debug, Serialize)]
 pub struct PhotoGeoAssetResponse {
@@ -135,8 +137,8 @@ pub struct PhotoGeoAssetResponse {
     pub thumbnail_url: String,
 }
 #[derive(Debug, Serialize)]
-pub struct PhotoPlacesResponse {
-    pub places: Vec<PhotoPlaceOptionResponse>,
+pub struct PhotoPlacesResponse<C = PhotoAssetResponse> {
+    pub places: Vec<PhotoPlaceOptionResponse<C>>,
     pub geo_assets: Vec<PhotoGeoAssetResponse>,
     pub geo_asset_total: i64,
     // GPS coordinates still waiting on background reverse geocoding; the

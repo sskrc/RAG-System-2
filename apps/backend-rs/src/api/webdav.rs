@@ -1817,13 +1817,20 @@ async fn handle_delete(
         return (status, message).into_response();
     }
 
-    let gid = super::upload::resolve_user_default_gid(uid);
     let named = Inode {
         parent_id: parent.id,
         name,
         ..(*inode).clone()
     };
-    if let Err(e) = super::files::delete_and_announce(&state, &named, uid, gid, "WebDAV DELETE").await {
+    if let Err(e) = super::files::delete_and_announce(
+        &state,
+        &named,
+        uid,
+        "WebDAV DELETE",
+        &crate::common::audit::Attribution::User,
+    )
+    .await
+    {
         return (
             super::files::delete_failure_status(&e),
             format!("Failed to delete: {}", e),

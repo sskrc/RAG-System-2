@@ -2199,6 +2199,10 @@ pub fn public_router() -> Router<Arc<ApiState>> {
             get(list_public_photo_camera_options),
         )
         .route(
+            "/api/v1/public/shares/:token/photos/places",
+            get(list_public_photo_places),
+        )
+        .route(
             "/api/v1/public/shares/:token/photos/events",
             get(stream_public_photo_events),
         )
@@ -2443,17 +2447,17 @@ pub async fn create_public_share_directory(
         Ok(false) => return Err(share_upload_quota_spent()),
         Err(e) => return Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string())),
     }
-    let response = crate::api::files::create_directory(
-        scope.owner_headers(),
-        State(state.clone()),
-        Json(crate::api::files::CreateDirectoryRequest {
+    let response = crate::api::files::create_directory_as(
+        &state,
+        scope.owner_uid(),
+        crate::api::files::CreateDirectoryRequest {
             parent_id: parent.id,
             name: payload.name,
             overwrite: payload.overwrite,
-        }),
+        },
+        &crate::common::audit::Attribution::ShareVisitor { token: share.token.clone() },
     )
-    .await
-    .into_response();
+    .await;
     if !response.status().is_success() {
         if let Err(error) = state.share_uploads.release(&share.token, 0) {
             tracing::warn!(source = "API", %error, "could not give back a share's upload allowance");
@@ -2492,6 +2496,7 @@ pub async fn delete_public_share_path(
         &state,
         scope.owner_uid(),
         (*entry.target).clone(),
+        &crate::common::audit::Attribution::ShareVisitor { token: share.token.clone() },
     )
     .await)
 }
@@ -2526,6 +2531,7 @@ pub async fn rename_public_share_path(
         scope.owner_uid(),
         entry.target,
         payload.new_name,
+        &crate::common::audit::Attribution::ShareVisitor { token: share.token.clone() },
     )
     .await)
 }
@@ -3337,6 +3343,44 @@ pub async fn get_public_photo_summary(
         asset_count,
         clip_pending: None,
     }))
+}
+
+/// The shared gallery's places and map points: what its map area picker
+/// reads. The owner's `/photos/places` from the same code, over the photos
+/// the share shows, addressed through the share; the picker used to ask for
+/// a route the share did not have and got a 404 (AR-24). It reads every
+/// photo of the share, so it runs in the heavy-read gate (SD-29).
+pub async fn list_public_photo_places(
+    State(state): State<Arc<ApiState>>,
+    Path(token): Path<String>,
+    headers: axum::http::HeaderMap,
+) -> Result<impl IntoResponse, (StatusCode, String)> {
+    let (share, root) = ensure_photo_share_context(&state, &token, &headers)?;
+    let creator = share.created_by;
+    let response = share_heavy_read(move || {
+        let catalog = state
+            .photo_store
+            .list_assets_for_index_catalog_visible(
+                Some(creator),
+                crate::api::photos::asset_visibility_filter(&state, creator),
+                &root.as_catalog_scope(),
+            )
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        let assets = catalog.rows.into_iter().chain(
+            catalog
+                .foreign
+                .into_iter()
+                .filter(|asset| photo_asset_visible_for_share(&state, &root, asset, creator)),
+        );
+        Ok(crate::api::photos::place_options(
+            &state,
+            assets,
+            |asset| public_share_uuid_url(&token, "thumbnail", &asset.file_uuid),
+            |asset| public_photo_asset_response(&token, &root, asset),
+        ))
+    })
+    .await?;
+    Ok(Json(response))
 }
 
 pub async fn list_public_photo_camera_options(
@@ -6443,6 +6487,54 @@ mod share_search_scope_tests {
         let page = search(serde_json::json!({"dir_prefixes": ["/private-41.jpg"], "limit": 5})).await;
         assert_eq!((page["assets"].as_array().map(Vec::len), page["next_offset"].as_i64()), (Some(0), Some(0)), "{page}");
     }
+
+    /// AR-24: a shared gallery has the places of the photos it shows — and
+    /// only of those — addressed through the share. Its map picker asked for
+    /// this and got a 404.
+    #[tokio::test]
+    async fn a_shared_folder_has_the_places_of_its_own_photos() {
+        let state = test_state();
+        state.metadata.save_inode(Arc::new(make_inode(30, ROOT_INODE, "trips", FileKind::Directory, 1000))).unwrap();
+        state.metadata.link_child(ROOT_INODE, "trips", 30).unwrap();
+        seed_photo_asset(&state, 31, "beach.jpg", "image", Some("海"));
+        state.metadata.unlink_child(ROOT_INODE, "beach.jpg").unwrap();
+        state.metadata.link_child(30, "beach.jpg", 31).unwrap();
+        seed_photo_asset(&state, 41, "private.jpg", "image", Some("山"));
+        state
+            .metadata
+            .create_share(Share {
+                token: "tok".into(),
+                inode_id: Some(30),
+                password_hash: None,
+                expires_at: None,
+                created_at: 0,
+                created_by: 1000,
+                allow_write: false,
+                allow_photo_mode: true,
+                photo_album_id: None,
+            })
+            .unwrap();
+        let response = list_public_photo_places(
+            State(state.clone()),
+            Path("tok".to_string()),
+            axum::http::HeaderMap::new(),
+        )
+        .await
+        .unwrap()
+        .into_response();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let places: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        let labels: Vec<&str> = places["places"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|place| place["display_label"].as_str())
+            .collect();
+        assert_eq!(labels, ["海"], "{places}");
+        let cover = places["places"][0]["cover"]["thumbnail_url"].as_str().unwrap();
+        assert!(cover.starts_with("/api/v1/public/shares/tok/"), "{cover}");
+    }
 }
 
 #[cfg(test)]
@@ -7908,6 +8000,101 @@ mod share_shown_path_tests {
         assert_eq!(below(SHARED, SHARED), None);
         assert_eq!(below(OUTSIDE_ONLY, SHARED), None);
         assert_eq!(below(9999, SHARED), None);
+    }
+}
+
+/// AR-24: what a share's visitor does is recorded as coming through the
+/// share — the creator's row, marked "(Share)" and naming the link — not as
+/// the creator's own operation with the group 1000.
+#[cfg(test)]
+mod share_visitor_audit_tests {
+    use super::*;
+    use crate::api::test_support::test_state_with_pool;
+    use crate::common::inode::Acl;
+    use crate::common::metadata::ROOT_INODE;
+
+    const TOKEN: &str = "0123456789abcdef0123456789abcd77";
+
+    #[tokio::test]
+    async fn a_visitors_folder_rename_and_delete_are_recorded_as_the_shares() {
+        let (state, pool) = test_state_with_pool();
+        let shared = state
+            .metadata
+            .create_directory(ROOT_INODE, "shared", 1000, 1000, 0o755, Acl::default())
+            .unwrap()
+            .id;
+        state
+            .metadata
+            .create_share(Share {
+                token: TOKEN.to_string(),
+                inode_id: Some(shared),
+                password_hash: None,
+                expires_at: None,
+                created_at: 0,
+                created_by: 1000,
+                allow_write: true,
+                allow_photo_mode: false,
+                photo_album_id: None,
+            })
+            .unwrap();
+        let made = create_public_share_directory(
+            State(state.clone()),
+            Path(TOKEN.to_string()),
+            axum::http::HeaderMap::new(),
+            Json(PublicCreateDirectoryRequest {
+                parent_uuid: None,
+                path: None,
+                name: "made".to_string(),
+                overwrite: None,
+            }),
+        )
+        .await
+        .unwrap()
+        .into_response();
+        assert!(made.status().is_success(), "{}", made.status());
+        let renamed = rename_public_share_path(
+            State(state.clone()),
+            Path(TOKEN.to_string()),
+            axum::http::HeaderMap::new(),
+            Json(PublicRenameRequest {
+                uuid: None,
+                path: Some("/made".to_string()),
+                new_name: "renamed".to_string(),
+            }),
+        )
+        .await
+        .unwrap()
+        .into_response();
+        assert!(renamed.status().is_success(), "{}", renamed.status());
+        let query = std::collections::HashMap::from([("path".to_string(), "/renamed".to_string())]);
+        let deleted = delete_public_share_path(
+            State(state.clone()),
+            Path(TOKEN.to_string()),
+            Query(query),
+            axum::http::HeaderMap::new(),
+        )
+        .await
+        .unwrap()
+        .into_response();
+        assert!(deleted.status().is_success(), "{}", deleted.status());
+
+        // The audit rows are written by their own thread.
+        let mut actions = Vec::new();
+        for _ in 0..100 {
+            let rows = state.metadata.get_audit_logs(50, None, Some(1000)).unwrap();
+            actions = rows
+                .iter()
+                .filter(|row| row.detail.as_deref().is_some_and(|detail| detail.contains(TOKEN)))
+                .map(|row| row.action.clone())
+                .collect::<Vec<_>>();
+            if actions.len() >= 3 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        actions.sort();
+        assert_eq!(actions, ["Delete (Share)", "Mkdir (Share)", "Rename (Share)"]);
+        let _ = std::fs::remove_dir_all(&pool);
     }
 }
 

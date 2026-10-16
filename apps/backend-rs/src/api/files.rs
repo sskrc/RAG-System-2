@@ -1,5 +1,6 @@
 use crate::common::inode::Permission;
 
+use crate::common::audit::Attribution;
 use axum::body::Body;
 use axum::{
     extract::{Path, Query, State},
@@ -3657,8 +3658,19 @@ pub async fn create_directory(
     headers: axum::http::HeaderMap,
     State(state): State<Arc<super::ApiState>>,
     Json(payload): Json<CreateDirectoryRequest>,
-) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
+) -> axum::response::Response {
+    create_directory_as(&state, extract_uid(&headers), payload, &Attribution::User).await
+}
+
+/// [`create_directory`] with `uid`'s rights, recorded as `attribution` (a
+/// share's visitor creates folders with the creator's rights).
+pub(crate) async fn create_directory_as(
+    state: &Arc<super::ApiState>,
+    uid: u32,
+    payload: CreateDirectoryRequest,
+    attribution: &Attribution,
+) -> axum::response::Response {
+    let state = state.clone();
     let user_default_gid = users::get_user_by_uid(uid)
         .map(|u| u.primary_group_id())
         .unwrap_or(uid);
@@ -3779,10 +3791,10 @@ pub async fn create_directory(
         timestamp: std::time::SystemTime::now(),
         uid,
         gid: owner_gid,
-        action: "Mkdir".to_string(),
+        action: attribution.action("Mkdir"),
         path: payload.name,
         status: 0,
-        detail: Some(format!("Created directory, ino={}", new_inode_arc.id)),
+        detail: Some(attribution.detail(format!("Created directory, ino={}", new_inode_arc.id))),
     });
 
     (StatusCode::CREATED, Json(response_inode)).into_response()
@@ -4096,7 +4108,7 @@ pub async fn delete_file(
         Ok(None) => return (StatusCode::NOT_FOUND, "Inode not found").into_response(),
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     };
-    delete_named_inode(&state, uid, (*inode_arc).clone()).await
+    delete_named_inode(&state, uid, (*inode_arc).clone(), &Attribution::User).await
 }
 
 /// [`delete_file`] for `inode` under its `parent_id` and `name`: the name that
@@ -4107,9 +4119,9 @@ pub(crate) async fn delete_named_inode(
     state: &Arc<super::ApiState>,
     uid: u32,
     inode: Inode,
+    attribution: &Attribution,
 ) -> axum::response::Response {
     let ino = inode.id;
-    let gid = 1000;
 
     // Check permissions: the parent's Write and sticky bit, and everything
     // below a directory, before anything is removed (PA-8).
@@ -4150,7 +4162,7 @@ pub(crate) async fn delete_named_inode(
         }
     }
 
-    if let Err(e) = delete_and_announce(state, &inode, uid, gid, "Delete").await {
+    if let Err(e) = delete_and_announce(state, &inode, uid, "Delete", attribution).await {
         return (delete_failure_status(&e), format!("Failed to delete: {}", e)).into_response();
     }
 
@@ -4172,13 +4184,14 @@ pub(crate) fn delete_failure_status(error: &str) -> StatusCode {
 /// chat alike: take the name out ([`delete_name`]; an inode without a parent
 /// is removed outright), recompute the ghost visibility of the parent,
 /// announce a directory (each file announced itself), and audit it. WebDAV's
-/// DELETE had its own copy, which skipped the visibility (PA-112).
+/// DELETE had its own copy, which skipped the visibility (PA-112). Recorded
+/// with `uid`'s primary group.
 pub(crate) async fn delete_and_announce(
     state: &Arc<super::ApiState>,
     inode: &Inode,
     uid: u32,
-    gid: u32,
     action: &str,
+    attribution: &Attribution,
 ) -> Result<(), String> {
     if inode.parent_id != 0 {
         delete_name(state, inode.parent_id, inode.name.clone(), inode.id, uid).await?;
@@ -4199,11 +4212,11 @@ pub(crate) async fn delete_and_announce(
         id: None,
         timestamp: std::time::SystemTime::now(),
         uid,
-        gid,
-        action: action.to_string(),
+        gid: super::upload::resolve_user_default_gid(uid),
+        action: attribution.action(action),
         path: inode.name.clone(),
         status: 0,
-        detail: Some(format!("Deleted item, ino={}", inode.id)),
+        detail: Some(attribution.detail(format!("Deleted item, ino={}", inode.id))),
     });
     Ok(())
 }
@@ -4733,7 +4746,7 @@ pub async fn rename_file(
         Ok(Some(i)) => i,
         _ => return (StatusCode::NOT_FOUND, "File not found").into_response(),
     };
-    rename_named_inode(&state, uid, inode_arc, payload.new_name).await
+    rename_named_inode(&state, uid, inode_arc, payload.new_name, &Attribution::User).await
 }
 
 /// [`rename_file`] for `inode_arc` under its `parent_id` and `name`: the name
@@ -4745,6 +4758,7 @@ pub(crate) async fn rename_named_inode(
     uid: u32,
     inode_arc: Arc<Inode>,
     new_name: String,
+    attribution: &Attribution,
 ) -> axum::response::Response {
     let ino = inode_arc.id;
 
@@ -4807,11 +4821,11 @@ pub(crate) async fn rename_named_inode(
         id: None,
         timestamp: std::time::SystemTime::now(),
         uid,
-        gid: 1000,
-        action: "Rename".to_string(),
+        gid: super::upload::resolve_user_default_gid(uid),
+        action: attribution.action("Rename"),
         path: new_name,
         status: 0,
-        detail: Some(format!("Renamed from {}", old_name)),
+        detail: Some(attribution.detail(format!("Renamed from {}", old_name))),
     });
 
     StatusCode::OK.into_response()
@@ -4903,7 +4917,7 @@ pub async fn batch_move_files(
             id: None,
             timestamp: std::time::SystemTime::now(),
             uid,
-            gid: 1000,
+            gid: super::upload::resolve_user_default_gid(uid),
             action: "Batch Move".to_string(),
             path: format!("{} items moved to parent {}", moved_count, dest_parent_ino),
             status: 0,
@@ -5005,7 +5019,7 @@ pub async fn batch_copy_files(
             id: None,
             timestamp: std::time::SystemTime::now(),
             uid,
-            gid: 1000,
+            gid: super::upload::resolve_user_default_gid(uid),
             action: "Batch Copy".to_string(),
             path: format!(
                 "{} items copied to parent {}",

@@ -166,11 +166,12 @@ pub async fn post_log(
     if let Err(response) = ensure_internal_request(&headers, &state) {
         return response;
     }
+    let uid = audit_row_uid(&state, &req);
     let entry = crate::common::audit::AuditEntry {
         id: None,
         timestamp: std::time::SystemTime::now(),
-        uid: audit_row_uid(&state, &req),
-        gid: 1000, // Default group
+        uid,
+        gid: crate::api::upload::resolve_user_default_gid(uid),
         action: req.action,
         path: req.path,
         status: req.status,

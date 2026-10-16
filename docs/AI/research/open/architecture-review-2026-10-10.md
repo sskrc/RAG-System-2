@@ -126,9 +126,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 | 何が起きるか | AR | 確度 |
 | --- | --- | --- |
 | エクスプローラで Office 文書を開いて編集する。閉じるときに「保存して閉じる」を選ぶと、FileExplorer の `handleSave` が `PUT files/:uuid {content: ""}` を送り、文書を空にする筋がある (本文を読まないビューアなので `editContent` が `""`。Collabora が自分で保存するので、どちらが後に書くかで結果が変わる) | AR-81 | 手 (静的)。実機で未確認。**最優先で確かめる** |
-| 共有ギャラリーの地図のボタンが、公開側に無い `photos/places` を GET して 404 になる。catch が握りつぶす | AR-24 | 手 |
 | 設定画面でルートの ACL を保存した後の再読込 `files/1/metadata` が、`files/:uuid/:filename` に誤って当たる | AR-83 | 手 |
-| 共有のリンクから削除すると、監査ログには作成者の操作 (uid は作成者、gid は 1000) として残る | AR-24 | 静的 |
 | `FS_PHYSICAL_STORAGE_ACL_BYPASS` を true にしても何も変わらない (数字だけの uuid を作るバックエンドが無い) | AR-22 | 静的 |
 | `.csv` と `.mhtml` は、本文を最大 8 MiB 読み終えるまで「読み込み中」を出し、読み終えた後で Collabora や MHTML のビューアが読み直す | AR-80 | 静的 |
 | `.musicxml` は保存の処理を登録しているのに、保存ボタンも Ctrl+S も出ない | AR-81 | 静的 |
@@ -540,12 +538,9 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
     - 写真は `PhotoExplorer.tsx:153` で apiBase を差し替える。`${apiBasePath}/…` が Photos の中に 54 か所あり、共有の判定 (`isSharedGallery` 32、`canEditPeople` 7、PeopleWorkspace の `groupsAvailable`・`canEdit` 37) が散らばっている。
     - ファイル一覧は `fe/pages/SharedView.tsx` が自前で書く (AR-84)。
     - ビューアへの共有トークンの渡し方は 3 経路ある (ShareProvider のコンテキスト、`resolveViewerProps` が自動で混ぜる、propsMapper が明示で渡す。最後のものは 66 行のうち 52 行)。生の URL の組み立て関数を import するファイルが 54、`useFileUrls` を使うファイルが 19。
-- 何が起きているか: 写しはすでにずれている。
-  - 共有ギャラリーの地図のボタン (`PhotoFilterBar.tsx:426`) は、`MapAreaPicker.tsx:101` で `${apiBasePath}/places` を GET する。公開側に `photos/places` は無いので 404 になり、`:108` の catch が握りつぶす。
-  - 所有者側の `GET photos/assets` は W-5 で外したが、公開側の GET (`shares.rs:1773`) は呼び手の無いまま残る。
-  - 合成したヘッダで内部の削除を呼ぶので、共有の訪問者の削除が、監査に作成者の操作 (uid は作成者、gid は 1000) として残る (`api/files.rs:3550,3599`)。アップロードは "Upload (Share)" と token を残す。
+- 何が起きているか: 写しはすでにずれている。所有者側の `GET photos/assets` は W-5 で外したが、公開側の GET は呼び手の無いまま残る。
 - 影響: ビューアや写真のエンドポイントを 1 本足すと、内部のルート・公開のルートかダミーのハンドラ・ラッパ・フロントの対応表 2 か所・コンポーネントの共有の判定を直す必要がある。どれか 1 つを忘れると、共有のビューでだけ黙って 404 になる。
-- 過去の決定: `shares.rs:1777-1778`「所有者のギャラリーと同じ形にして、1 つの PhotoExplorer が送れるようにする」。`shares.rs:1304-1316` (W-15) の ScopedShare で範囲の確認の漏れはコンパイルエラーになった。ただ、身元をヘッダで渡す方式と URL の二重の構造は残った。
+- 過去の決定: `shares.rs:1777-1778`「所有者のギャラリーと同じ形にして、1 つの PhotoExplorer が送れるようにする」。2026-10-16 に、実害の 2 つを直した: 共有に `photos/places` を足し (場所の集計は `photos::place_options` の 1 つにして、所有者と共有で使い回す。地図のボタンの 404 が無くなった)、訪問者のフォルダの作成・改名・削除は `audit::Attribution::ShareVisitor` で「(Share)」と共有のリンクを付けて記録する (gid の 1000 の直書きもやめ、利用者の主グループにした)。`shares.rs:1304-1316` (W-15) の ScopedShare で範囲の確認の漏れはコンパイルエラーになった。ただ、身元をヘッダで渡す方式と URL の二重の構造は残った。
 
 ### AR-25 呼び手の身元をリクエストのヘッダ X-User-ID で渡し、取り出し方が 4 系統ある。公開のルーターはミドルウェアの外にある
 
