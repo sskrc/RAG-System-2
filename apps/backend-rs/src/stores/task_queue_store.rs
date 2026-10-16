@@ -46,6 +46,35 @@ pub enum EnqueueOutcome {
     Revived,
 }
 
+/// A top-level task the queue parked as `failed`: by its worker's ack, or
+/// on its own (out of attempts at a claim or a worker's restart, a lease
+/// that kept expiring, a payload it cannot read). Every one of them is
+/// reported to the caller, which hands it to [`crate::workers::task_queue::TaskOutcomes`],
+/// so what a failure means for the task's kind is recorded whichever way it
+/// failed (AR-47).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FailedTask {
+    pub id: String,
+    pub task_type: String,
+    /// The task as queued (serialized [`Task`]), possibly unreadable.
+    pub payload: String,
+}
+
+/// What a claim did: the tasks it handed out, and the ones it parked on the
+/// way.
+#[derive(Debug, Default)]
+pub struct Claimed {
+    pub tasks: Vec<Task>,
+    pub failed: Vec<FailedTask>,
+}
+
+impl Claimed {
+    /// The one task a single claim took, if any.
+    pub fn into_task(self) -> Option<Task> {
+        self.tasks.into_iter().next()
+    }
+}
+
 pub struct TaskQueueStore {
     /// Writes go through the process-wide writer connection owned by
     /// [`Database`] (shared with every other store on the same file).
@@ -94,6 +123,26 @@ impl TaskQueueStore {
         self.writer()
             .execute("UPDATE task_queue SET available_at = 0 WHERE status = 'pending'", [])
             .unwrap();
+    }
+
+    /// Tests only: set one row's attempts, and with `lease_expired` make it a
+    /// running row whose lease has run out.
+    #[cfg(test)]
+    pub fn force_attempts_for_tests(&self, task_id: &str, attempts: i64, lease_expired: bool) {
+        let conn = self.writer();
+        conn.execute(
+            "UPDATE task_queue SET attempts = ?2 WHERE id = ?1",
+            params![task_id, attempts],
+        )
+        .unwrap();
+        if lease_expired {
+            conn.execute(
+                "UPDATE task_queue SET status = 'running', claimed_by = 'gone', lease_expires_at = 1
+                 WHERE id = ?1",
+                params![task_id],
+            )
+            .unwrap();
+        }
     }
 
     /// Tests only: (status, attempts) of one row.
@@ -223,9 +272,8 @@ impl TaskQueueStore {
         queues: &[String],
         worker: &str,
         lease_seconds: u64,
-    ) -> Result<Option<Task>, rusqlite::Error> {
-        let mut claimed = self.claim_up_to(queues, worker, lease_seconds, 1)?;
-        Ok(claimed.pop())
+    ) -> Result<Claimed, rusqlite::Error> {
+        self.claim_up_to(queues, worker, lease_seconds, 1)
     }
 
     /// Claim up to `limit` tasks from one queue in a single transaction.
@@ -238,7 +286,7 @@ impl TaskQueueStore {
         worker: &str,
         lease_seconds: u64,
         limit: usize,
-    ) -> Result<Vec<Task>, rusqlite::Error> {
+    ) -> Result<Claimed, rusqlite::Error> {
         self.claim_up_to(
             std::slice::from_ref(&queue.to_string()),
             worker,
@@ -253,18 +301,20 @@ impl TaskQueueStore {
         worker: &str,
         lease_seconds: u64,
         limit: usize,
-    ) -> Result<Vec<Task>, rusqlite::Error> {
+    ) -> Result<Claimed, rusqlite::Error> {
+        let mut failed = Vec::new();
         if queues.is_empty() {
-            return Ok(Vec::new());
+            return Ok(Claimed::default());
         }
         let now = now_epoch();
         if !self.claim_has_work(queues, now)? {
-            return Ok(Vec::new());
+            return Ok(Claimed::default());
         }
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
 
-        let mut claimed = Self::claim_in_tx(&tx, queues, worker, lease_seconds, now, limit)?;
+        let mut claimed =
+            Self::claim_in_tx(&tx, queues, worker, lease_seconds, now, limit, &mut failed)?;
         if claimed.is_empty() {
             // Nothing pending: this is the moment to give expired leases back
             // (and park tasks that keep expiring), then look once more. Doing
@@ -288,6 +338,17 @@ impl TaskQueueStore {
             for child_id in &expired_children {
                 Self::complete_child_in_tx(&tx, child_id, &expired_result, now)?;
             }
+            let expired_parents = {
+                let mut stmt = tx.prepare(
+                    "SELECT id FROM task_queue
+                     WHERE status = 'running' AND lease_expires_at < ?1 AND attempts >= ?2
+                       AND parent_id IS NULL",
+                )?;
+                let ids = stmt
+                    .query_map(params![now, DEFAULT_MAX_ATTEMPTS], |row| row.get::<_, String>(0))?
+                    .collect::<Result<Vec<_>, _>>()?;
+                ids
+            };
             tx.execute(
                 "UPDATE task_queue SET status = 'failed', updated_at = ?1,
                         last_error = COALESCE(last_error, 'lease expired repeatedly')
@@ -295,6 +356,9 @@ impl TaskQueueStore {
                    AND parent_id IS NULL",
                 params![now, DEFAULT_MAX_ATTEMPTS],
             )?;
+            for id in &expired_parents {
+                failed.extend(Self::failed_task_in_tx(&tx, id)?);
+            }
             // A parent still waiting with no child left to report (the
             // children the old path parked) runs again with what it has.
             tx.execute(
@@ -315,11 +379,41 @@ impl TaskQueueStore {
                 params![now],
             )?;
             if reclaimed > 0 {
-                claimed = Self::claim_in_tx(&tx, queues, worker, lease_seconds, now, limit)?;
+                claimed = Self::claim_in_tx(
+                    &tx,
+                    queues,
+                    worker,
+                    lease_seconds,
+                    now,
+                    limit,
+                    &mut failed,
+                )?;
             }
         }
         tx.commit()?;
-        Ok(claimed)
+        Ok(Claimed {
+            tasks: claimed,
+            failed,
+        })
+    }
+
+    /// The row of a task just parked, as reported to the outcomes.
+    fn failed_task_in_tx(
+        tx: &rusqlite::Transaction<'_>,
+        id: &str,
+    ) -> Result<Option<FailedTask>, rusqlite::Error> {
+        tx.query_row(
+            "SELECT task_type, payload FROM task_queue WHERE id = ?1 AND status = 'failed'",
+            params![id],
+            |row| {
+                Ok(FailedTask {
+                    id: id.to_string(),
+                    task_type: row.get(0)?,
+                    payload: row.get(1)?,
+                })
+            },
+        )
+        .optional()
     }
 
     /// Whether a claim on `queues` has anything to do: a pending row that is
@@ -356,8 +450,9 @@ impl TaskQueueStore {
     }
 
     /// The claim itself: oldest pending rows of the first queue that has any,
-    /// marked running for `worker`. Poison rows (unparsable payload) are
-    /// parked and skipped.
+    /// marked running for `worker`. Poison rows (unparsable payload) and rows
+    /// out of attempts are parked and skipped; the top-level ones go into
+    /// `failed`.
     fn claim_in_tx(
         tx: &rusqlite::Transaction<'_>,
         queues: &[String],
@@ -365,6 +460,7 @@ impl TaskQueueStore {
         lease_seconds: u64,
         now: i64,
         limit: usize,
+        failed: &mut Vec<FailedTask>,
     ) -> Result<Vec<Task>, rusqlite::Error> {
         let mut claimed = Vec::new();
         for queue in queues {
@@ -389,6 +485,9 @@ impl TaskQueueStore {
                 for (id, payload, attempts, is_child) in rows {
                     if attempts >= DEFAULT_MAX_ATTEMPTS {
                         Self::park_exhausted_in_tx(tx, &id, is_child, now)?;
+                        if !is_child {
+                            failed.extend(Self::failed_task_in_tx(tx, &id)?);
+                        }
                         parked_any = true;
                         continue;
                     }
@@ -408,6 +507,9 @@ impl TaskQueueStore {
                                  WHERE id = ?1",
                                 params![id, format!("unparsable payload: {error}"), now],
                             )?;
+                            if !is_child {
+                                failed.extend(Self::failed_task_in_tx(tx, &id)?);
+                            }
                         }
                     }
                 }
@@ -625,12 +727,14 @@ impl TaskQueueStore {
     /// Record a processing failure. The task is retried with linear backoff
     /// until it runs out of attempts (or immediately parked when
     /// `requeue = false`).
+    /// Returns the task when it is now parked as `failed` (a top-level task
+    /// out of attempts, or one failed without a retry).
     pub fn fail(
         &self,
         task_id: &str,
         error_message: &str,
         requeue: bool,
-    ) -> Result<(), rusqlite::Error> {
+    ) -> Result<Option<FailedTask>, rusqlite::Error> {
         let now = now_epoch();
         let mut conn = self.writer();
         // A child task that is out of retries must not be parked as 'failed'
@@ -649,10 +753,11 @@ impl TaskQueueStore {
                 let result = serde_json::json!({"error": error_message}).to_string();
                 Self::complete_child_in_tx(&tx, task_id, &result, now)?;
                 tx.commit()?;
-                return Ok(());
+                return Ok(None);
             }
         }
-        let conn = &*conn;
+        let tx = crate::stores::db::begin_write(&mut conn)?;
+        let conn = &*tx;
         if requeue {
             conn.execute(
                 "UPDATE task_queue SET
@@ -680,7 +785,12 @@ impl TaskQueueStore {
                AND EXISTS (SELECT 1 FROM task_queue WHERE id = ?1 AND status = 'failed')",
             params![task_id],
         )?;
-        Ok(())
+        let failed = match child {
+            Some((None, _)) => Self::failed_task_in_tx(&tx, task_id)?,
+            _ => None,
+        };
+        tx.commit()?;
+        Ok(failed)
     }
 
     /// Return a claimed task to the queue without counting an attempt
@@ -1113,10 +1223,10 @@ impl TaskQueueStore {
     /// A task that has already been claimed `DEFAULT_MAX_ATTEMPTS` times is
     /// parked instead: the worker died with it in hand that many times, and
     /// handing it back is how one crashing input stopped the queue for
-    /// good (security-review-2026-10-06.md SR-35). Returns the ids of the
-    /// top-level tasks parked as `failed`, so the caller can record them
-    /// against their files the way a failed ack does.
-    pub fn reset_worker(&self, worker: &str) -> Result<Vec<String>, rusqlite::Error> {
+    /// good (security-review-2026-10-06.md SR-35). Returns the top-level
+    /// tasks parked as `failed`, so their failure is recorded the way a
+    /// failed ack's is.
+    pub fn reset_worker(&self, worker: &str) -> Result<Vec<FailedTask>, rusqlite::Error> {
         let now = now_epoch();
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
@@ -1134,7 +1244,7 @@ impl TaskQueueStore {
         for (id, is_child) in exhausted {
             Self::park_exhausted_in_tx(&tx, &id, is_child, now)?;
             if !is_child {
-                parked.push(id);
+                parked.extend(Self::failed_task_in_tx(&tx, &id)?);
             }
         }
         tx.execute(
@@ -1177,6 +1287,44 @@ mod tests {
             task_type: task_type.to_string(),
             payload: json!({"uuid": id}),
         }
+    }
+
+    /// AR-47: a claim reports every top-level task it parks — out of
+    /// attempts when it is due, its lease run out once too often, a payload
+    /// it cannot read — so their end is recorded like a failed ack's. A child
+    /// is not named: its failure is its parent's to report.
+    #[test]
+    fn a_claim_reports_every_task_it_parks() {
+        let store = TaskQueueStore::new_in_memory().unwrap();
+        let queue = "tasks:rag_index";
+        for id in ["exhausted", "expired", "poison", "fine"] {
+            store.enqueue(queue, &make_task(id, "rag_index")).unwrap();
+        }
+        store.force_attempts_for_tests("exhausted", DEFAULT_MAX_ATTEMPTS, false);
+        store.force_attempts_for_tests("expired", DEFAULT_MAX_ATTEMPTS, true);
+        store
+            .writer()
+            .execute("UPDATE task_queue SET payload = 'not json' WHERE id = 'poison'", [])
+            .unwrap();
+        let mut failed = Vec::new();
+        // The first claim parks what is due before "fine"; the empty one at
+        // the end finds the expired lease.
+        loop {
+            let claimed = store.claim(&[queue.to_string()], "w", 60).unwrap();
+            failed.extend(claimed.failed.into_iter().map(|task| task.id));
+            if claimed.tasks.is_empty() {
+                break;
+            }
+        }
+        failed.sort();
+        assert_eq!(failed, ["exhausted", "expired", "poison"]);
+        assert_eq!(
+            store
+                .fail("fine", "boom", false)
+                .unwrap()
+                .map(|task| (task.id, task.task_type)),
+            Some(("fine".to_string(), "rag_index".to_string()))
+        );
     }
 
     /// PA-84: the dashboard's snapshot reads without the writer, so a long
@@ -1231,20 +1379,17 @@ mod tests {
                 .unwrap();
         }
         let batch = store
-            .claim_many("tasks:photo_index", "w1", 60, 2)
-            .unwrap();
+            .claim_many("tasks:photo_index", "w1", 60, 2).unwrap().tasks;
         assert_eq!(
             batch.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
             vec!["p1", "p2"]
         );
         let rest = store
-            .claim_many("tasks:photo_index", "w1", 60, 10)
-            .unwrap();
+            .claim_many("tasks:photo_index", "w1", 60, 10).unwrap().tasks;
         assert_eq!(rest.len(), 1);
         assert_eq!(rest[0].id, "p3");
         assert!(store
-            .claim_many("tasks:photo_index", "w1", 60, 10)
-            .unwrap()
+            .claim_many("tasks:photo_index", "w1", 60, 10).unwrap().tasks
             .is_empty());
     }
 
@@ -1262,8 +1407,8 @@ mod tests {
         );
         assert!(store.is_active("rag_index:f1").unwrap());
         let queues = ["tasks:rag_index".to_string()];
-        assert!(store.claim(&queues, "w1", 60).unwrap().is_some());
-        assert!(store.claim(&queues, "w1", 60).unwrap().is_none());
+        assert!(store.claim(&queues, "w1", 60).unwrap().into_task().is_some());
+        assert!(store.claim(&queues, "w1", 60).unwrap().into_task().is_none());
     }
 
     #[test]
@@ -1272,17 +1417,17 @@ mod tests {
         let task = make_task("rag_index:f2", "rag_index");
         let queues = ["tasks:rag_index".to_string()];
         store.enqueue("tasks:rag_index", &task).unwrap();
-        let running = store.claim(&queues, "w1", 60).unwrap().unwrap();
+        let running = store.claim(&queues, "w1", 60).unwrap().into_task().unwrap();
         assert_eq!(
             store.enqueue_with_outcome("tasks:rag_index", &task).unwrap(),
             EnqueueOutcome::RerunRequested
         );
         // Still only one row, still running: no second claim while in flight.
-        assert!(store.claim(&queues, "w2", 60).unwrap().is_none());
+        assert!(store.claim(&queues, "w2", 60).unwrap().into_task().is_none());
         // Ack → back to pending once.
         assert!(store.complete(&running.id).unwrap());
         assert!(store.is_active("rag_index:f2").unwrap());
-        let again = store.claim(&queues, "w1", 60).unwrap().unwrap();
+        let again = store.claim(&queues, "w1", 60).unwrap().into_task().unwrap();
         assert_eq!(again.id, "rag_index:f2");
         // Second ack deletes for good.
         assert!(!store.complete(&again.id).unwrap());
@@ -1296,14 +1441,14 @@ mod tests {
         let task = make_task("rag_index:f3", "rag_index");
         let queues = ["tasks:rag_index".to_string()];
         store.enqueue("tasks:rag_index", &task).unwrap();
-        let running = store.claim(&queues, "w1", 60).unwrap().unwrap();
+        let running = store.claim(&queues, "w1", 60).unwrap().into_task().unwrap();
         store.fail(&running.id, "boom", false).unwrap();
         assert!(!store.is_active("rag_index:f3").unwrap());
         assert_eq!(
             store.enqueue_with_outcome("tasks:rag_index", &task).unwrap(),
             EnqueueOutcome::Revived
         );
-        let revived = store.claim(&queues, "w1", 60).unwrap().unwrap();
+        let revived = store.claim(&queues, "w1", 60).unwrap().into_task().unwrap();
         assert_eq!(revived.id, "rag_index:f3");
     }
 
@@ -1318,18 +1463,15 @@ mod tests {
             .unwrap();
 
         let first = store
-            .claim(&["tasks:rag_index".to_string()], "w1", 60)
-            .unwrap()
+            .claim(&["tasks:rag_index".to_string()], "w1", 60).unwrap().into_task()
             .unwrap();
         assert_eq!(first.id, "a");
         let second = store
-            .claim(&["tasks:rag_index".to_string()], "w1", 60)
-            .unwrap()
+            .claim(&["tasks:rag_index".to_string()], "w1", 60).unwrap().into_task()
             .unwrap();
         assert_eq!(second.id, "b");
         assert!(store
-            .claim(&["tasks:rag_index".to_string()], "w1", 60)
-            .unwrap()
+            .claim(&["tasks:rag_index".to_string()], "w1", 60).unwrap().into_task()
             .is_none());
 
         store.complete("a").unwrap();
@@ -1351,7 +1493,7 @@ mod tests {
             "tasks:rag_delete".to_string(),
             "tasks:rag_index".to_string(),
         ];
-        let first = store.claim(&queues, "w1", 60).unwrap().unwrap();
+        let first = store.claim(&queues, "w1", 60).unwrap().into_task().unwrap();
         assert_eq!(first.id, "del");
     }
 
@@ -1362,16 +1504,14 @@ mod tests {
             .enqueue("tasks:rag_index", &make_task("a", "rag_index"))
             .unwrap();
         let claimed = store
-            .claim(&["tasks:rag_index".to_string()], "w1", 0)
-            .unwrap();
+            .claim(&["tasks:rag_index".to_string()], "w1", 0).unwrap().into_task();
         assert!(claimed.is_some());
 
         // Lease of 0 seconds is already expired; a different worker can
         // reclaim the task on its next poll.
         std::thread::sleep(std::time::Duration::from_millis(1100));
         let reclaimed = store
-            .claim(&["tasks:rag_index".to_string()], "w2", 60)
-            .unwrap();
+            .claim(&["tasks:rag_index".to_string()], "w2", 60).unwrap().into_task();
         assert!(reclaimed.is_some());
         assert_eq!(reclaimed.unwrap().id, "a");
     }
@@ -1387,7 +1527,7 @@ mod tests {
         let claimer = Arc::clone(&store);
         std::thread::spawn(move || {
             let claimed = claimer.claim(&["tasks:rag_index".to_string()], "w1", 60);
-            let _ = sender.send(claimed.map(|task| task.is_none()));
+            let _ = sender.send(claimed.map(|claimed| claimed.tasks.is_empty()));
         });
         let outcome = receiver.recv_timeout(std::time::Duration::from_secs(5));
         drop(held);
@@ -1404,14 +1544,12 @@ mod tests {
             .enqueue("tasks:rag_index", &make_task("a", "rag_index"))
             .unwrap();
         assert!(store
-            .claim(&["tasks:rag_index".to_string()], "w1", 0)
-            .unwrap()
+            .claim(&["tasks:rag_index".to_string()], "w1", 0).unwrap().into_task()
             .is_some());
         std::thread::sleep(std::time::Duration::from_millis(1100));
 
         assert!(store
-            .claim(&["tasks:ollama".to_string()], "w2", 60)
-            .unwrap()
+            .claim(&["tasks:ollama".to_string()], "w2", 60).unwrap().into_task()
             .is_none());
         let (_, _, status) = store.peek("a").unwrap().unwrap();
         assert_eq!(status, "pending");
@@ -1428,7 +1566,7 @@ mod tests {
             .enqueue("tasks:rag_index", &make_task("parent", "rag_index"))
             .unwrap();
         let index = vec!["tasks:rag_index".to_string()];
-        let parent = store.claim(&index, "w", 60).unwrap().unwrap();
+        let parent = store.claim(&index, "w", 60).unwrap().into_task().unwrap();
         store
             .spawn_children(
                 &parent.id,
@@ -1437,14 +1575,14 @@ mod tests {
             .unwrap();
         let ollama = vec!["tasks:ollama".to_string()];
         for attempt in 1..=DEFAULT_MAX_ATTEMPTS {
-            let child = store.claim(&ollama, "w", 60).unwrap();
+            let child = store.claim(&ollama, "w", 60).unwrap().into_task();
             assert_eq!(child.unwrap().id, "parent:caption", "attempt {attempt}");
             let parked = store.reset_worker("w").unwrap();
             // Only top-level tasks are named: a child's failure is its
             // parent's to report.
             assert!(parked.is_empty());
         }
-        assert!(store.claim(&ollama, "w", 60).unwrap().is_none());
+        assert!(store.claim(&ollama, "w", 60).unwrap().into_task().is_none());
         let results = store.child_results("parent").unwrap();
         assert_eq!(results.len(), 1);
         assert!(results[0].1.contains(EXHAUSTED_ERROR), "{results:?}");
@@ -1470,7 +1608,7 @@ mod tests {
                 params![DEFAULT_MAX_ATTEMPTS],
             )
             .unwrap();
-        let batch = store.claim_many("tasks:rag_index", "w", 60, 2).unwrap();
+        let batch = store.claim_many("tasks:rag_index", "w", 60, 2).unwrap().tasks;
         assert_eq!(
             batch.iter().map(|task| task.id.as_str()).collect::<Vec<_>>(),
             vec!["b-fresh", "c-fresh"]
@@ -1492,10 +1630,10 @@ mod tests {
             .unwrap();
         let queues = vec!["tasks:rag_index".to_string()];
 
-        let task = store.claim(&queues, "w1", 60).unwrap().unwrap();
+        let task = store.claim(&queues, "w1", 60).unwrap().into_task().unwrap();
         store.fail(&task.id, "boom", false).unwrap();
         // Parked as failed: not claimable, not listed as active.
-        assert!(store.claim(&queues, "w1", 60).unwrap().is_none());
+        assert!(store.claim(&queues, "w1", 60).unwrap().into_task().is_none());
         assert!(store.list_active().unwrap().is_empty());
     }
 
@@ -1506,9 +1644,9 @@ mod tests {
             .enqueue("tasks:photo_index", &make_task("p", "photo_index"))
             .unwrap();
         let queues = vec!["tasks:photo_index".to_string()];
-        let task = store.claim(&queues, "w1", 60).unwrap().unwrap();
+        let task = store.claim(&queues, "w1", 60).unwrap().into_task().unwrap();
         store.release(&task.id, 0).unwrap();
-        let again = store.claim(&queues, "w1", 60).unwrap().unwrap();
+        let again = store.claim(&queues, "w1", 60).unwrap().into_task().unwrap();
         assert_eq!(again.id, "p");
     }
 
@@ -1552,7 +1690,7 @@ mod tests {
             .enqueue("tasks:rag_index", &make_task("parent", "rag_index"))
             .unwrap();
         let queues = vec!["tasks:rag_index".to_string()];
-        let parent = store.claim(&queues, "w1", 60).unwrap().unwrap();
+        let parent = store.claim(&queues, "w1", 60).unwrap().into_task().unwrap();
 
         let children = vec![
             (
@@ -1567,25 +1705,25 @@ mod tests {
         store.spawn_children(&parent.id, &children).unwrap();
 
         // Parent is waiting: not claimable, but still listed as active.
-        assert!(store.claim(&queues, "w1", 60).unwrap().is_none());
+        assert!(store.claim(&queues, "w1", 60).unwrap().into_task().is_none());
         assert_eq!(store.list_active().unwrap().len(), 3);
 
         let ollama_queues = vec!["tasks:ollama".to_string()];
-        let child = store.claim(&ollama_queues, "w1", 60).unwrap().unwrap();
+        let child = store.claim(&ollama_queues, "w1", 60).unwrap().into_task().unwrap();
         store
             .complete_child(&child.id, "{\"caption_text\":\"a cat\"}")
             .unwrap();
         // One child left: parent still waiting.
-        assert!(store.claim(&queues, "w1", 60).unwrap().is_none());
+        assert!(store.claim(&queues, "w1", 60).unwrap().into_task().is_none());
 
         let yomitoku_queues = vec!["tasks:yomitoku".to_string()];
-        let child = store.claim(&yomitoku_queues, "w1", 60).unwrap().unwrap();
+        let child = store.claim(&yomitoku_queues, "w1", 60).unwrap().into_task().unwrap();
         store
             .complete_child(&child.id, "{\"text\":\"ocr\"}")
             .unwrap();
 
         // All children done: parent is claimable again with its results.
-        let reactivated = store.claim(&queues, "w2", 60).unwrap().unwrap();
+        let reactivated = store.claim(&queues, "w2", 60).unwrap().into_task().unwrap();
         assert_eq!(reactivated.id, "parent");
         let results = store.child_results(&reactivated.id).unwrap();
         assert_eq!(results.len(), 2);
@@ -1603,12 +1741,12 @@ mod tests {
         let store = TaskQueueStore::new_in_memory().unwrap();
         let parents = ["tasks:rag_index".to_string()];
         store.enqueue("tasks:rag_index", &make_task("rag:a", "rag_index")).unwrap();
-        let parent = store.claim(&parents, "w", 60).unwrap().unwrap();
+        let parent = store.claim(&parents, "w", 60).unwrap().into_task().unwrap();
         store
             .spawn_children(&parent.id, &[("tasks:ollama".to_string(), make_task("rag:a-ollama", "ollama"))])
             .unwrap();
         store.complete_child("rag:a-ollama", r#"{"caption_text":"old"}"#).unwrap();
-        let again = store.claim(&parents, "w", 60).unwrap().unwrap();
+        let again = store.claim(&parents, "w", 60).unwrap().into_task().unwrap();
         assert_eq!(store.child_results(&again.id).unwrap().len(), 1);
 
         store.fail(&again.id, "embedding server down", false).unwrap();
@@ -1627,7 +1765,7 @@ mod tests {
         let store = TaskQueueStore::new_in_memory().unwrap();
         let parents = ["tasks:photo_index".to_string()];
         store.enqueue("tasks:photo_index", &make_task("photo:a", "photo_index")).unwrap();
-        let parent = store.claim(&parents, "w", 60).unwrap().unwrap();
+        let parent = store.claim(&parents, "w", 60).unwrap().into_task().unwrap();
         store
             .spawn_children(&parent.id, &[("tasks:clip".to_string(), make_task("photo:a-clip", "clip"))])
             .unwrap();
@@ -1651,7 +1789,7 @@ mod tests {
         let children = ["tasks:ollama".to_string()];
         for id in ["parent-a", "parent-b"] {
             store.enqueue("tasks:rag_index", &make_task(id, "rag_index")).unwrap();
-            let claimed = store.claim(&parents, "w", 60).unwrap().unwrap();
+            let claimed = store.claim(&parents, "w", 60).unwrap().into_task().unwrap();
             store
                 .spawn_children(
                     &claimed.id,
@@ -1660,7 +1798,7 @@ mod tests {
                 .unwrap();
         }
         // parent-a's child: claimed and its lease run out on the last attempt.
-        let child = store.claim(&children, "w", 60).unwrap().unwrap();
+        let child = store.claim(&children, "w", 60).unwrap().into_task().unwrap();
         assert_eq!(child.id, "parent-a:caption");
         // parent-b's child: parked the way the old reclaim parked it.
         {
@@ -1675,12 +1813,12 @@ mod tests {
         }
 
         // Nothing pending on the child queue: this claim runs the reclaim.
-        assert!(store.claim(&children, "w", 60).unwrap().is_none());
+        assert!(store.claim(&children, "w", 60).unwrap().into_task().is_none());
         let results = store.child_results("parent-a").unwrap();
         assert_eq!(results.len(), 1);
         assert!(results[0].1.contains("lease expired"), "{results:?}");
         let mut again = Vec::new();
-        while let Some(task) = store.claim(&parents, "w", 60).unwrap() {
+        while let Some(task) = store.claim(&parents, "w", 60).unwrap().into_task() {
             again.push(task.id);
         }
         again.sort();
@@ -1694,7 +1832,7 @@ mod tests {
             .enqueue("tasks:rag_index", &make_task("p2", "rag_index"))
             .unwrap();
         let queues = vec!["tasks:rag_index".to_string()];
-        let parent = store.claim(&queues, "w1", 60).unwrap().unwrap();
+        let parent = store.claim(&queues, "w1", 60).unwrap().into_task().unwrap();
         store
             .spawn_children(
                 &parent.id,
@@ -1706,12 +1844,12 @@ mod tests {
             .unwrap();
 
         let whisper_queues = vec!["tasks:whisper".to_string()];
-        let child = store.claim(&whisper_queues, "w1", 60).unwrap().unwrap();
+        let child = store.claim(&whisper_queues, "w1", 60).unwrap().into_task().unwrap();
         // Non-retryable failure: the parent must still reactivate, with the
         // error recorded as the child's result.
         store.fail(&child.id, "model exploded", false).unwrap();
 
-        let reactivated = store.claim(&queues, "w1", 60).unwrap().unwrap();
+        let reactivated = store.claim(&queues, "w1", 60).unwrap().into_task().unwrap();
         assert_eq!(reactivated.id, "p2");
         let results = store.child_results("p2").unwrap();
         assert_eq!(results.len(), 1);

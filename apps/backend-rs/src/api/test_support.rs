@@ -153,9 +153,10 @@ fn state_over_with_storage(
         share_uploads: Arc::new(crate::stores::share_uploads::ShareUploadStore::new(db.clone())),
         photo_similarity_tx,
         photo_search_index_tx,
-        task_queue: Arc::new(crate::workers::task_queue::TaskQueue::new(Arc::new(
-            crate::stores::task_queue_store::TaskQueueStore::new(db.clone()).unwrap(),
-        ))),
+        task_queue: Arc::new(crate::workers::task_queue::TaskQueue::new(
+            Arc::new(crate::stores::task_queue_store::TaskQueueStore::new(db.clone()).unwrap()),
+            Arc::new(crate::workers::rag_index_state::RagIndexOutcomes::new(metadata.clone())),
+        )),
         admin_uids: std::collections::HashSet::new(),
         oidc_admin_uids: Arc::new(crate::common::admin_grants::OidcAdminGrants::default()),
         db_type: "sqlite".to_string(),

@@ -686,7 +686,12 @@ fn main() {
         fs::stores::task_queue_store::TaskQueueStore::new(runtime_db.clone())
             .expect("Failed to initialize task queue store"),
     );
-    let task_queue = Arc::new(fs::workers::task_queue::TaskQueue::new(task_queue_store));
+    let task_queue = Arc::new(fs::workers::task_queue::TaskQueue::new(
+        task_queue_store,
+        Arc::new(fs::workers::rag_index_state::RagIndexOutcomes::new(
+            metadata_store.clone(),
+        )),
+    ));
 
     // Initialize Event Bus
     let (event_tx, _) = tokio::sync::broadcast::channel(1024);

@@ -281,7 +281,10 @@ mod tests {
         let store = store();
         let long_ago = SystemTime::now() - Duration::from_secs(3600);
         add_file(&store, 30, "queued.txt", 5, long_ago);
-        let queue = TaskQueue::new(Arc::new(TaskQueueStore::new_in_memory().unwrap()));
+        let queue = TaskQueue::new(
+            Arc::new(TaskQueueStore::new_in_memory().unwrap()),
+            Arc::new(crate::workers::task_queue::NoOutcomes),
+        );
 
         // First pass: nothing queued yet → queued.
         assert!(matches!(

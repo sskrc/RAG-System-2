@@ -12,6 +12,7 @@ use std::{convert::Infallible, sync::Arc, time::Duration};
 use tokio_stream::StreamExt;
 
 use super::util::ensure_internal_request;
+use crate::workers::rag_index_state;
 
 // Every mutating endpoint in this module is part of the worker protocol
 // (claim / lease / ack) and must only be driven by trusted workers carrying
@@ -135,8 +136,8 @@ pub async fn complete_task(
     match state.task_queue.complete(&request.id) {
         Ok(_requeued) => {
             match rag_task {
-                Some((RagTaskKind::Index, uuid)) => record_index_ack(
-                    &state,
+                Some((RagTaskKind::Index, uuid)) => rag_index_state::record_index_ack(
+                    state.metadata.as_ref(),
                     &uuid,
                     request.status.as_deref(),
                     request.indexed_size.zip(request.indexed_mtime_ns),
@@ -165,57 +166,7 @@ fn rag_task_target(state: &super::ApiState, task_id: &str) -> Option<(RagTaskKin
         "rag_delete" => RagTaskKind::Delete,
         _ => return None,
     };
-    let task: serde_json::Value = serde_json::from_str(&payload).ok()?;
-    let uuid = task
-        .get("payload")?
-        .get("uuid")?
-        .as_str()
-        .filter(|uuid| !uuid.is_empty())?
-        .to_string();
-    Some((kind, uuid))
-}
-
-/// What an index ack records: `skipped` (AI processing was off and nothing
-/// was indexed) records nothing, so the file is found again once it is on
-/// (PA-36); `partial` (a stage failed) is recorded as such and retried later
-/// (PA-95); anything else is `ok`.
-fn record_index_ack(state: &super::ApiState, uuid: &str, status: Option<&str>, indexed: Option<(u64, i64)>) {
-    match status {
-        Some("skipped") => {}
-        Some("partial") => record_rag_index_state(state, uuid, "partial", indexed),
-        _ => record_rag_index_state(state, uuid, "ok", indexed),
-    }
-}
-
-/// Stamp the file's current size and mtime against `status`, so the reconcile
-/// worker can tell "indexed, and still current" from "indexed, then written
-/// again".
-fn record_rag_index_state(
-    state: &super::ApiState,
-    uuid: &str,
-    status: &str,
-    indexed: Option<(u64, i64)>,
-) {
-    let (size, mtime_ns) = match indexed {
-        Some(fingerprint) => fingerprint,
-        None => {
-            let Ok(Some(inode)) = state.metadata.get_inode_by_uuid(uuid) else {
-                return;
-            };
-            let mtime_ns = inode
-                .mtime
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_nanos() as i64;
-            (inode.size, mtime_ns)
-        }
-    };
-    if let Err(error) = state
-        .metadata
-        .record_rag_index_state(uuid, status, size, mtime_ns)
-    {
-        tracing::error!(uuid, %error, "failed to record the RAG index state");
-    }
+    Some((kind, rag_index_state::task_file_uuid(&payload)?))
 }
 
 #[derive(Deserialize)]
@@ -239,30 +190,13 @@ pub async fn fail_task(
     if let Err(response) = ensure_internal_request(&headers, &state) {
         return response;
     }
-    let rag_task = rag_task_target(&state, &request.id);
+    // A task that used up its retries is parked; what that says about its
+    // file is recorded by the queue's outcomes (rag_index_state.rs).
     match state
         .task_queue
         .fail(&request.id, &request.error, request.requeue)
     {
-        Ok(()) => {
-            // A task that has used up its retries stays in the queue as
-            // 'failed'. Record that against the content so the reconcile
-            // worker does not queue the same doomed file every cycle — it
-            // becomes eligible again only when the file is written.
-            if let Some((RagTaskKind::Index, uuid)) = rag_task {
-                let exhausted = state
-                    .task_queue
-                    .peek(&request.id)
-                    .ok()
-                    .flatten()
-                    .map(|(_, _, status)| status == "failed")
-                    .unwrap_or(false);
-                if exhausted {
-                    record_rag_index_state(&state, &uuid, "failed", None);
-                }
-            }
-            StatusCode::OK.into_response()
-        }
+        Ok(()) => StatusCode::OK.into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     }
 }
@@ -379,22 +313,12 @@ pub async fn reset_worker(
     }
 }
 
-/// Give a restarted worker's tasks back, and record the ones it kept dying on
-/// (parked by the store for being out of attempts) against their files like a
-/// failed ack, so the reconcile pass does not revive them every cycle for the
-/// worker to die on again (security-review-2026-10-06.md SR-35).
+/// Give a restarted worker's tasks back. The ones it kept dying on are parked
+/// by the queue, and recorded against their files like a failed ack, so the
+/// reconcile pass does not revive them every cycle for the worker to die on
+/// again (security-review-2026-10-06.md SR-35).
 fn recover_worker(state: &super::ApiState, worker_id: &str) -> Result<(), rusqlite::Error> {
-    for task_id in state.task_queue.reset_worker(worker_id)? {
-        if let Some((RagTaskKind::Index, uuid)) = rag_task_target(state, &task_id) {
-            record_rag_index_state(state, &uuid, "failed", None);
-        }
-        tracing::warn!(
-            task_id,
-            worker = worker_id,
-            "a task was parked: its worker stopped while running it on every attempt"
-        );
-    }
-    Ok(())
+    state.task_queue.reset_worker(worker_id)
 }
 
 #[derive(Deserialize)]
@@ -784,11 +708,11 @@ mod tests {
         let recorded = |uuid: &str| {
             state.metadata.get_rag_index_state(uuid).unwrap().map(|row| row.status)
         };
-        record_index_ack(&state, "blob-a", Some("skipped"), Some((1, 1)));
+        rag_index_state::record_index_ack(state.metadata.as_ref(), "blob-a", Some("skipped"), Some((1, 1)));
         assert_eq!(recorded("blob-a"), None);
-        record_index_ack(&state, "blob-b", Some("partial"), Some((1, 1)));
+        rag_index_state::record_index_ack(state.metadata.as_ref(), "blob-b", Some("partial"), Some((1, 1)));
         assert_eq!(recorded("blob-b").as_deref(), Some("partial"));
-        record_index_ack(&state, "blob-c", None, Some((1, 1)));
+        rag_index_state::record_index_ack(state.metadata.as_ref(), "blob-c", None, Some((1, 1)));
         assert_eq!(recorded("blob-c").as_deref(), Some("ok"));
     }
 

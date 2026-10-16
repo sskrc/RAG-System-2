@@ -3094,7 +3094,7 @@ mod photo_service_loss_tests {
         let service = FakeService::start(Duration::from_millis(700)).await;
         let client = PhotoIndexAiClient::new(service.url.clone(), None).unwrap();
         let store = Arc::new(TaskQueueStore::new_in_memory().unwrap());
-        let queue = TaskQueue::new(store.clone());
+        let queue = TaskQueue::new(store.clone(), Arc::new(crate::workers::task_queue::NoOutcomes));
 
         let names = ["p1", "p2", "p3", "p4"];
         for name in names {
@@ -3105,7 +3105,7 @@ mod photo_service_loss_tests {
             };
             store.enqueue("tasks:photo_index", &parent).unwrap();
         }
-        let parents = store.claim_many("tasks:photo_index", "parent", 60, 10).unwrap();
+        let parents = store.claim_many("tasks:photo_index", "parent", 60, 10).unwrap().tasks;
         assert_eq!(parents.len(), 4);
         for name in names {
             let bytes: &[u8] = if name == "p2" { POISON } else { b"fine-image" };
@@ -3157,7 +3157,7 @@ mod photo_service_loss_tests {
         *service.down_until.lock().unwrap() = Instant::now() + Duration::from_secs(3600);
         let client = PhotoIndexAiClient::new(service.url.clone(), None).unwrap();
         let store = Arc::new(TaskQueueStore::new_in_memory().unwrap());
-        let queue = TaskQueue::new(store.clone());
+        let queue = TaskQueue::new(store.clone(), Arc::new(crate::workers::task_queue::NoOutcomes));
         for name in ["p1", "p2"] {
             store
                 .enqueue(
@@ -3197,7 +3197,7 @@ mod photo_service_loss_tests {
         let service = FakeService::start(Duration::from_millis(700)).await;
         let client = PhotoIndexAiClient::new(service.url.clone(), None).unwrap();
         let store = Arc::new(TaskQueueStore::new_in_memory().unwrap());
-        let queue = TaskQueue::new(store.clone());
+        let queue = TaskQueue::new(store.clone(), Arc::new(crate::workers::task_queue::NoOutcomes));
         for (name, bytes) in [("p1", BROKEN), ("p2", POISON)] {
             store
                 .enqueue(

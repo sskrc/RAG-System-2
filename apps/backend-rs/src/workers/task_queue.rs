@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
-use crate::stores::task_queue_store::{EnqueueOutcome, TaskQueueStore};
+use crate::stores::task_queue_store::{Claimed, EnqueueOutcome, FailedTask, TaskQueueStore};
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct Task {
@@ -39,11 +39,24 @@ pub fn photo_index_task_id(file_uuid: &str) -> String {
     format!("photo_index:{file_uuid}")
 }
 
+/// What a task's end means beyond the queue, by kind. The queue is generic;
+/// what a parked `rag_index` task says about its file is not, and lives
+/// with the kind ([`crate::workers::rag_index_state::RagIndexOutcomes`]).
+/// Every way a top-level task ends up `failed` reaches [`Self::failed`],
+/// including the ones the queue decides itself — a claim finding it out of
+/// attempts, a lease that kept expiring, a worker's restart. Before, only
+/// the HTTP ack handlers recorded anything, and a task the queue parked on
+/// its own was revived by the reconcile pass every half hour (AR-47).
+pub trait TaskOutcomes: Send + Sync {
+    fn failed(&self, task: &FailedTask);
+}
+
 /// Durable task queue facade shared by API handlers and in-process workers.
 /// All state lives in SQLite (see `TaskQueueStore`), so tasks survive
 /// crashes and forced reboots.
 pub struct TaskQueue {
     store: Arc<TaskQueueStore>,
+    outcomes: Arc<dyn TaskOutcomes>,
     /// Woken whenever a row may have become claimable (enqueue, release,
     /// retry, child completion, rerun). Consumers wait on it instead of
     /// polling `claim()` — the API long-poll used to run a writer
@@ -52,15 +65,28 @@ pub struct TaskQueue {
 }
 
 impl TaskQueue {
-    pub fn new(store: Arc<TaskQueueStore>) -> Self {
+    pub fn new(store: Arc<TaskQueueStore>, outcomes: Arc<dyn TaskOutcomes>) -> Self {
         Self {
             store,
+            outcomes,
             work_available: tokio::sync::Notify::new(),
         }
     }
 
     fn signal_work(&self) {
         self.work_available.notify_waiters();
+    }
+
+    fn report_failed(&self, failed: &[FailedTask]) {
+        for task in failed {
+            tracing::warn!(task_id = task.id, task_type = task.task_type, "a task was parked as failed");
+            self.outcomes.failed(task);
+        }
+    }
+
+    fn handed_out(&self, claimed: Claimed) -> Vec<Task> {
+        self.report_failed(&claimed.failed);
+        claimed.tasks
     }
 
     /// Claim once; when the queues are empty, wait up to `timeout` for a
@@ -77,14 +103,16 @@ impl TaskQueue {
         let notified = self.work_available.notified();
         tokio::pin!(notified);
         notified.as_mut().enable();
-        if let Some(task) = self.store.claim(queues, worker, lease_seconds)? {
+        let claimed = self.store.claim(queues, worker, lease_seconds)?;
+        if let Some(task) = self.handed_out(claimed).into_iter().next() {
             return Ok(Some(task));
         }
         tokio::select! {
             _ = &mut notified => {}
             _ = tokio::time::sleep(timeout) => {}
         }
-        self.store.claim(queues, worker, lease_seconds)
+        let claimed = self.store.claim(queues, worker, lease_seconds)?;
+        Ok(self.handed_out(claimed).into_iter().next())
     }
 
     /// Sleep up to `timeout`, returning early when work is signalled.
@@ -106,7 +134,8 @@ impl TaskQueue {
         lease_seconds: u64,
         limit: usize,
     ) -> Result<Vec<Task>, rusqlite::Error> {
-        self.store.claim_many(queue, worker, lease_seconds, limit)
+        let claimed = self.store.claim_many(queue, worker, lease_seconds, limit)?;
+        Ok(self.handed_out(claimed))
     }
 
     pub async fn enqueue(&self, task: &Task) -> Result<(), rusqlite::Error> {
@@ -151,7 +180,8 @@ impl TaskQueue {
         worker: &str,
         lease_seconds: u64,
     ) -> Result<Option<Task>, rusqlite::Error> {
-        self.store.claim(queues, worker, lease_seconds)
+        let claimed = self.store.claim(queues, worker, lease_seconds)?;
+        Ok(self.handed_out(claimed).into_iter().next())
     }
 
     /// See [`TaskQueueStore::complete`]; `true` means the task was re-queued
@@ -170,7 +200,8 @@ impl TaskQueue {
         error_message: &str,
         requeue: bool,
     ) -> Result<(), rusqlite::Error> {
-        self.store.fail(task_id, error_message, requeue)?;
+        let failed = self.store.fail(task_id, error_message, requeue)?;
+        self.report_failed(failed.as_slice());
         // A retry is scheduled with a delay; waking now costs one claim that
         // finds nothing, which is cheaper than a consumer sleeping past it.
         self.signal_work();
@@ -257,15 +288,25 @@ impl TaskQueue {
         outcome
     }
 
-    /// Returns the ids of the tasks parked as `failed` for being out of
-    /// attempts (see `TaskQueueStore::reset_worker`).
-    pub fn reset_worker(&self, worker: &str) -> Result<Vec<String>, rusqlite::Error> {
-        let outcome = self.store.reset_worker(worker);
+    /// Give a restarted worker's tasks back; the ones it kept dying on are
+    /// parked and reported (see `TaskQueueStore::reset_worker`).
+    pub fn reset_worker(&self, worker: &str) -> Result<(), rusqlite::Error> {
+        let parked = self.store.reset_worker(worker)?;
+        self.report_failed(&parked);
         self.signal_work();
-        outcome
+        Ok(())
     }
 
     pub fn child_results(&self, parent_id: &str) -> Result<Vec<(String, String)>, rusqlite::Error> {
         self.store.child_results(parent_id)
     }
+}
+
+/// Outcomes that record nothing, for tests of the queue itself.
+#[cfg(test)]
+pub struct NoOutcomes;
+
+#[cfg(test)]
+impl TaskOutcomes for NoOutcomes {
+    fn failed(&self, _task: &FailedTask) {}
 }
