@@ -13,7 +13,7 @@ pub(super) async fn process_ingestion(
     task: &Task,
     remote_flags: &RemoteFlags,
     precomputed: Option<PrecomputedMedia>,
-    indexed_fingerprint: &mut Option<(u64, i64)>,
+    indexed_fingerprint: &mut Option<u64>,
 ) -> bool {
     let mut precomputed = precomputed.unwrap_or_default();
     let task_id = task.id.as_str();
@@ -66,7 +66,7 @@ pub(super) async fn process_ingestion(
         }
     };
 
-    *indexed_fingerprint = Some((resolved.size, resolved.mtime_ns));
+    *indexed_fingerprint = Some(resolved.content_version);
     let force = file.force;
     let already_current = resolved.is_indexed_and_current();
     let filename = resolved.filename;

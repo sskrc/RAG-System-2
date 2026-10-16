@@ -59,11 +59,6 @@ pub struct InodeMetadataResponse {
     #[serde(flatten)]
     pub inode: Inode,
     pub virtual_path: String,
-    /// The inode's mtime in nanoseconds. `Inode` serializes times in
-    /// milliseconds, which is too coarse to echo back into `rag_index_state`
-    /// (the reconcile pass compares nanoseconds); the RAG worker reads this
-    /// and returns it with its ack.
-    pub mtime_ns: i64,
     /// How this blob was last indexed, when known. Lets the RAG worker skip a
     /// task whose file is unchanged since the last successful run
     /// (efficiency-fixes-2026-09-19.md 段 1).
@@ -214,16 +209,10 @@ fn metadata_response(
                 format!("/{}", inode.name)
             }
         });
-    let mtime_ns = inode
-        .mtime
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos() as i64)
-        .unwrap_or(0);
     let rag_index_state = state.metadata.get_rag_index_state(&inode.file_uuid).ok().flatten();
     InodeMetadataResponse {
         inode,
         virtual_path,
-        mtime_ns,
         rag_index_state,
     }
 }
@@ -1275,6 +1264,7 @@ mod acl_update_tests {
             acl: Acl::default(),
             file_uuid: format!("uuid-{id}"),
             size: 0,
+            content_version: 0,
             atime: SystemTime::now(),
             mtime: SystemTime::now(),
             ctime: SystemTime::now(),

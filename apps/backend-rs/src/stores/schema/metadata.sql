@@ -44,6 +44,12 @@ CREATE TABLE inodes (
     -- principal a relative reference in the file must be readable by. NULL =
     -- not recorded; the owner stands in.
     content_writer_uid INTEGER,
+    -- How many times the content was written: +1 on every write that changes
+    -- it (InodeUpdate::content_written). What everything derived from the
+    -- content records it was made from: nobody sets it by hand, and a
+    -- rewrite in the same second with the same size still moves it, where
+    -- `(size, mtime)` did neither.
+    content_version INTEGER NOT NULL DEFAULT 0,
     CHECK ((kind = 2) = (symlink_target IS NOT NULL))
 );
 
@@ -215,23 +221,23 @@ CREATE TABLE media_metadata (
     orientation TEXT,
     raw_metadata TEXT,
     extracted_at INTEGER,
-    updated_at INTEGER NOT NULL
+    updated_at INTEGER NOT NULL,
+    -- The inode's content_version the row was read from.
+    source_version INTEGER NOT NULL DEFAULT -1
 );
 CREATE INDEX idx_media_metadata_capture ON media_metadata(captured_at DESC, modified_at DESC);
 CREATE INDEX idx_media_metadata_camera ON media_metadata(camera_make, camera_model, lens_model);
 CREATE INDEX idx_media_metadata_type ON media_metadata(media_type);
 
--- Whisper output, keyed by content. `source_size` / `source_mtime` are the
--- inode's size and mtime when the text was stored: blob:inode is 1:1 and
--- overwriting a file keeps its uuid, so the row alone cannot say whether the
--- text still describes what is in the file. A reader compares
--- them before reusing the text, and media_metadata_event_worker deletes rows
--- whose fingerprint no longer matches.
+-- Whisper output, keyed by content. `source_version` is the inode's
+-- content_version when the text was stored: overwriting a file keeps its
+-- uuid, so the row alone cannot say whether the text still describes what is
+-- in the file. A reader compares it before reusing the text, and
+-- media_metadata_event_worker deletes rows whose version is not the file's.
 CREATE TABLE media_transcriptions (
     blob_id TEXT PRIMARY KEY REFERENCES inodes(uuid) ON DELETE CASCADE,
     transcription_json TEXT NOT NULL,
-    source_size INTEGER NOT NULL DEFAULT -1,
-    source_mtime INTEGER NOT NULL DEFAULT -1
+    source_version INTEGER NOT NULL DEFAULT -1
 );
 
 -- Vision-model captions for sampled video frames, with the same fingerprint
@@ -241,8 +247,7 @@ CREATE TABLE media_transcriptions (
 CREATE TABLE media_frame_captions (
     blob_id TEXT PRIMARY KEY REFERENCES inodes(uuid) ON DELETE CASCADE,
     units_json TEXT NOT NULL,
-    source_size INTEGER NOT NULL DEFAULT -1,
-    source_mtime INTEGER NOT NULL DEFAULT -1
+    source_version INTEGER NOT NULL DEFAULT -1
 );
 
 -- The vision caption for a still image, with the same fingerprint rule as the
@@ -258,8 +263,7 @@ CREATE TABLE media_image_captions (
     caption_model TEXT NOT NULL DEFAULT '',
     caption_provider TEXT NOT NULL DEFAULT '',
     keywords_json TEXT NOT NULL DEFAULT '[]',
-    source_size INTEGER NOT NULL DEFAULT -1,
-    source_mtime INTEGER NOT NULL DEFAULT -1
+    source_version INTEGER NOT NULL DEFAULT -1
 );
 
 ------------------------------------------------------------------------
@@ -398,7 +402,8 @@ SELECT a.ino                                            AS id,
        a.face_count, a.photo_index_status, a.last_indexed_at, a.last_error,
        a.derivative_status, a.derivative_error, a.derivative_updated_at,
        a.geocode_cache_key, a.image_embedding_model, a.image_embedding, a.perceptual_hash,
-       a.created_at, a.updated_at
+       a.created_at, a.updated_at,
+       COALESCE(m.source_version, -1)                   AS source_version
 FROM photo_assets a
 JOIN inodes i              ON i.ino = a.ino
 LEFT JOIN media_metadata m ON m.blob_id = i.uuid;
@@ -693,10 +698,9 @@ CREATE TABLE rag_index_state (
     --             the reconcile pass runs it again after a while (PA-95).
     status           TEXT    NOT NULL CHECK (status IN ('ok', 'failed', 'partial')),
     indexed_at       INTEGER NOT NULL,
-    -- The inode's size / mtime when the task finished. A later write changes
-    -- one of them, which is what makes the file stale again.
-    indexed_size     INTEGER NOT NULL,
-    indexed_mtime_ns INTEGER NOT NULL
+    -- The inode's content_version the task read. A later write moves the
+    -- inode's, which is what makes the file stale again.
+    indexed_version  INTEGER NOT NULL
 );
 
 ------------------------------------------------------------------------

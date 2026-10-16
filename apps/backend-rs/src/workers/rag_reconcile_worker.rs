@@ -149,14 +149,7 @@ async fn adopt_if_already_indexed(
     let file_uuid = &inode.file_uuid;
     match crate::common::qdrant::has_vectors_for(http, file_uuid).await {
         Ok(true) => {
-            let mtime_ns = inode
-                .mtime
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_nanos() as i64;
-            if let Err(error) =
-                metadata.record_rag_index_state(file_uuid, "ok", inode.size, mtime_ns)
-            {
+            if let Err(error) = metadata.record_rag_index_state(file_uuid, "ok", inode.content_version) {
                 tracing::warn!(uuid = file_uuid, %error, "RAG reconcile could not record adopted index state");
                 return false;
             }
@@ -241,6 +234,7 @@ mod tests {
             acl: Acl::default(),
             file_uuid: format!("blob-{ino}"),
             size,
+            content_version: 0,
             atime: mtime,
             mtime,
             ctime: mtime,
@@ -299,17 +293,14 @@ mod tests {
         add_file(&store, 12, "rewritten.txt", 5, long_ago);
         add_file(&store, 13, "permanently-broken.txt", 5, long_ago);
 
+        store.record_rag_index_state("blob-11", "ok", 0).unwrap();
+        // Indexed, then written again.
+        store.record_rag_index_state("blob-12", "ok", 0).unwrap();
         store
-            .record_rag_index_state("blob-11", "ok", 5, ns(long_ago))
-            .unwrap();
-        // Indexed at an older size: the file has been written since.
-        store
-            .record_rag_index_state("blob-12", "ok", 4, ns(long_ago))
+            .update_inode(12, &crate::common::metadata::InodeUpdate::content_written(Some(5), long_ago))
             .unwrap();
         // Failed for good against exactly this content.
-        store
-            .record_rag_index_state("blob-13", "failed", 5, ns(long_ago))
-            .unwrap();
+        store.record_rag_index_state("blob-13", "failed", 0).unwrap();
 
         let cutoff = ns(SystemTime::now());
         let stale = store.list_rag_stale_inos(cutoff, 100).unwrap();
@@ -320,9 +311,7 @@ mod tests {
         );
 
         // Once it is recorded as current, the rewritten file drops out.
-        store
-            .record_rag_index_state("blob-12", "ok", 5, ns(long_ago))
-            .unwrap();
+        store.record_rag_index_state("blob-12", "ok", 1).unwrap();
         assert_eq!(store.list_rag_stale_inos(cutoff, 100).unwrap(), vec![(10, false)]);
 
         // Deleting the state makes it eligible again (what rag_delete does).
@@ -359,6 +348,7 @@ mod tests {
             acl: Acl::default(),
             file_uuid: "blob-31".to_string(),
             size: 0,
+            content_version: 0,
             atime: long_ago,
             mtime: long_ago,
             ctime: long_ago,

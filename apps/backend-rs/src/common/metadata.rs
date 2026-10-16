@@ -104,13 +104,12 @@ pub struct DescendantFile {
     pub file_uuid: String,
 }
 
-/// One row of `rag_index_state`: how a blob was last indexed and what the
-/// inode looked like at that moment.
+/// One row of `rag_index_state`: how a file was last indexed, and from which
+/// content version.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RagIndexState {
     pub status: String,
-    pub indexed_size: u64,
-    pub indexed_mtime_ns: i64,
+    pub indexed_version: u64,
 }
 
 /// `path` below the folder path `dir_path`, with no leading `/`: `None` when
@@ -127,8 +126,8 @@ pub fn strip_dir_prefix(path: &str, dir_path: &str) -> Option<String> {
 }
 
 /// Whether the index's points for `inode`'s blob were made from the bytes it
-/// has now: the last run that wrote them (`ok` or `partial`) read this size
-/// and mtime. Anything else (written since, a run that failed, nothing
+/// has now: the last run that wrote them (`ok` or `partial`) read this
+/// content version. Anything else (written since, a run that failed, nothing
 /// recorded) and the points may hold text the owner has since overwritten.
 /// The old points stay until a new run succeeds, which with AI processing off
 /// or a run that keeps failing is never, so search and the summary leave them
@@ -137,14 +136,7 @@ pub fn rag_index_is_current(metadata: &crate::storage::tree::TreeStore, inode: &
     let Ok(Some(state)) = metadata.get_rag_index_state(&inode.file_uuid) else {
         return false;
     };
-    let mtime_ns = inode
-        .mtime
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|since| since.as_nanos() as i64)
-        .unwrap_or(0);
-    matches!(state.status.as_str(), "ok" | "partial")
-        && state.indexed_size == inode.size
-        && state.indexed_mtime_ns == mtime_ns
+    matches!(state.status.as_str(), "ok" | "partial") && state.indexed_version == inode.content_version
 }
 
 /// The columns of one inode to change, and only those: every column left
@@ -167,15 +159,27 @@ pub struct InodeUpdate {
     pub set_xattrs: Vec<(String, Vec<u8>)>,
     /// Extended attributes to remove; the others stay.
     pub remove_xattrs: Vec<String>,
+    /// The content was written: `content_version` goes up by one.
+    pub new_content: bool,
 }
 
 impl InodeUpdate {
-    /// Size, mtime and ctime, as a write of new content changes them.
+    /// Size, mtime and ctime, as a write of new content changes them, and
+    /// the next content version.
     pub fn content_written(size: Option<u64>, at: std::time::SystemTime) -> Self {
         Self {
-            size,
             mtime: Some(at),
+            ..Self::content_rewritten(size, at)
+        }
+    }
+
+    /// [`Self::content_written`] keeping the mtime: a rewrite that leaves
+    /// the file's date where it was (an EXIF rotation).
+    pub fn content_rewritten(size: Option<u64>, at: std::time::SystemTime) -> Self {
+        Self {
+            size,
             ctime: Some(at),
+            new_content: true,
             ..Self::default()
         }
     }
@@ -226,6 +230,9 @@ impl InodeUpdate {
         }
         if let Some(acl) = &self.acl {
             inode.acl = acl.clone();
+        }
+        if self.new_content {
+            inode.content_version += 1;
         }
         for (name, value) in &self.set_xattrs {
             inode.xattrs.insert(name.clone(), value.clone());

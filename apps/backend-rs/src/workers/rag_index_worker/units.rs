@@ -606,8 +606,8 @@ pub(super) struct PrecomputedMedia {
     /// Phase 2: the child tasks ran the models (or gave up on them), so
     /// nothing runs them again inline (PA-94).
     pub(super) from_children: bool,
-    /// The (size, mtime_ns) the children were spawned for (PA-35).
-    pub(super) analyzed_fingerprint: Option<(u64, i64)>,
+    /// The content version the children were spawned for (PA-35).
+    pub(super) analyzed_version: Option<u64>,
 }
 
 pub(super) async fn build_image_units(

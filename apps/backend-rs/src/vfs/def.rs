@@ -654,6 +654,7 @@ impl VirtualFS {
             acl,
             file_uuid: uuid::Uuid::new_v4().to_string(),
             size,
+            content_version: 0,
             atime: now,
             mtime: now,
             ctime: now,
@@ -889,6 +890,7 @@ mod tests {
             acl,
             file_uuid: "uuid-1".to_string(),
             size: 0,
+            content_version: 0,
             atime: std::time::SystemTime::now(),
             mtime: std::time::SystemTime::now(),
             ctime: std::time::SystemTime::now(),
@@ -1533,6 +1535,7 @@ mod tests {
 
         VirtualFS::flush_idle_sizes(&vfs.open_files, &vfs.size_writes, &vfs.metadata);
         assert_eq!(vfs.metadata.get_inode(15).unwrap().unwrap().size, 123);
+        assert_eq!(vfs.metadata.get_inode(15).unwrap().unwrap().content_version, 1, "new content");
         assert_eq!(vfs.open_files.lock()[&1].pending_size, None);
         assert_eq!(vfs.metadata.get_inode(16).unwrap().unwrap().size, 0, "written just now: next pass");
         assert_eq!(vfs.open_files.lock()[&2].pending_size, Some(456));

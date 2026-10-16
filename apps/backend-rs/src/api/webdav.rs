@@ -1936,6 +1936,7 @@ mod tests {
             acl: Acl::default(),
             file_uuid: "uuid-42".to_string(),
             size: 12,
+            content_version: 0,
             atime: now,
             mtime: now,
             ctime: now,

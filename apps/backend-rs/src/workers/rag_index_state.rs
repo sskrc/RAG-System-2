@@ -19,7 +19,7 @@ pub fn record_index_ack(
     metadata: &TreeStore,
     uuid: &str,
     status: Option<&str>,
-    indexed: Option<(u64, i64)>,
+    indexed: Option<u64>,
 ) {
     match status {
         Some("skipped") => {}
@@ -28,26 +28,21 @@ pub fn record_index_ack(
     }
 }
 
-/// Stamp the file's size and mtime against `status`, so the reconcile
+/// Stamp the file's content version against `status`, so the reconcile
 /// worker can tell "indexed, and still current" from "indexed, then written
-/// again". `indexed` is the fingerprint the worker read; without one, the
+/// again". `indexed` is the version the worker read; without one, the
 /// file's current one is used.
-pub fn record(metadata: &TreeStore, uuid: &str, status: &str, indexed: Option<(u64, i64)>) {
-    let (size, mtime_ns) = match indexed {
-        Some(fingerprint) => fingerprint,
+pub fn record(metadata: &TreeStore, uuid: &str, status: &str, indexed: Option<u64>) {
+    let version = match indexed {
+        Some(version) => version,
         None => {
             let Ok(Some(inode)) = metadata.get_inode_by_uuid(uuid) else {
                 return;
             };
-            let mtime_ns = inode
-                .mtime
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_nanos() as i64;
-            (inode.size, mtime_ns)
+            inode.content_version
         }
     };
-    if let Err(error) = metadata.record_rag_index_state(uuid, status, size, mtime_ns) {
+    if let Err(error) = metadata.record_rag_index_state(uuid, status, version) {
         tracing::error!(uuid, %error, "failed to record the RAG index state");
     }
 }

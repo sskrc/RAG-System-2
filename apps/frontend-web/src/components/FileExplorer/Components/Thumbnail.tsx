@@ -27,9 +27,11 @@ const ThumbnailInner: React.FC<ThumbnailProps> = ({ file, size = 100, fallbackIc
     const imgRef = useRef<HTMLImageElement | null>(null);
     const iconSize = fallbackIconSize ?? (typeof size === 'number' ? Math.floor(size * 0.4) : 40);
 
-    // Version by inode mtime so a listing refresh after an in-place file change
-    // (e.g. EXIF rotation) swaps the src and re-fetches the regenerated thumbnail.
-    const thumbnailVersion = file.mtime ? `?v=${encodeURIComponent(String(file.mtime))}` : '';
+    // Version by the content version (and the mtime) so a listing refresh
+    // after an in-place change — an EXIF rotation keeps the mtime — swaps
+    // the src and re-fetches the regenerated thumbnail.
+    const versionKey = [file.content_version, file.mtime].filter((part) => part !== undefined && part !== '').join('-');
+    const thumbnailVersion = versionKey ? `?v=${encodeURIComponent(versionKey)}` : '';
     // ...and by the nonce, for the case the mtime cannot cover: the thumbnail
     // arriving after the file did. Generation belongs to the upload pipeline,
     // so a just-uploaded file 404s here until the worker is done and says so.

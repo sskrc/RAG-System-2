@@ -152,6 +152,7 @@ pub(crate) fn make_inode(
         acl: Acl::default(),
         file_uuid: format!("uuid-{id}"),
         size: 0,
+        content_version: 0,
         atime: SystemTime::now(),
         mtime: SystemTime::now(),
         ctime: SystemTime::now(),
@@ -206,6 +207,7 @@ pub(crate) fn seed_photo_asset(
         raw_metadata: None,
         extracted_at: None,
         updated_at: 0,
+        source_version: 0,
     };
     state.media_metadata_store.upsert(&metadata).unwrap();
     state

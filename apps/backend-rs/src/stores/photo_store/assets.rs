@@ -1066,7 +1066,7 @@ pub(super) fn append_asset_unwritable_filter(
     params.push(Box::new(filter.uid.to_string()));
 }
 
-pub(super) const ASSET_SELECT_COLUMNS: [&str; 35] = [
+pub(super) const ASSET_SELECT_COLUMNS: [&str; 36] = [
     "id",
     "file_uuid",
     "ino",
@@ -1102,6 +1102,7 @@ pub(super) const ASSET_SELECT_COLUMNS: [&str; 35] = [
     "derivative_status",
     "derivative_error",
     "derivative_updated_at",
+    "source_version",
 ];
 
 
@@ -1257,5 +1258,6 @@ pub(super) fn map_asset(row: &rusqlite::Row<'_>) -> rusqlite::Result<PhotoAsset>
         derivative_status: row.get(32)?,
         derivative_error: row.get::<_, Option<String>>(33)?.as_deref().map(stored_failure),
         derivative_updated_at: row.get(34)?,
+        source_version: row.get(35)?,
     })
 }

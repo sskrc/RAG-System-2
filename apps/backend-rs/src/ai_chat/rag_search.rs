@@ -2300,9 +2300,6 @@ mod index_freshness_tests {
             .metadata
             .link_child(crate::common::metadata::ROOT_INODE, "plan.txt", 10)
             .unwrap();
-        let mtime_ns = |inode: &crate::common::inode::Inode| {
-            inode.mtime.duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos() as i64
-        };
         let hit = json!({
             "id": crate::common::qdrant::rag_point_id("u-plan", 0, "text_chunk"),
             "score": 0.9,
@@ -2331,19 +2328,19 @@ mod index_freshness_tests {
         assert!(search().is_empty(), "nothing recorded");
         state
             .metadata
-            .record_rag_index_state("u-plan", "ok", 5, mtime_ns(&inode))
+            .record_rag_index_state("u-plan", "ok", inode.content_version)
             .unwrap();
         let found = search();
         assert_eq!(found.len(), 1);
         assert!(found[0]["source_text"].as_str().unwrap().contains("acme"));
 
-        inode.size = 7;
-        inode.mtime += std::time::Duration::from_secs(5);
-        state.metadata.save_inode(Arc::new(inode.clone())).unwrap();
+        let written = crate::common::metadata::InodeUpdate::content_written(Some(7), std::time::SystemTime::now());
+        state.metadata.update_inode(10, &written).unwrap();
+        let inode = state.metadata.get_inode(10).unwrap().unwrap();
         assert!(search().is_empty(), "overwritten");
         state
             .metadata
-            .record_rag_index_state("u-plan", "failed", 7, mtime_ns(&inode))
+            .record_rag_index_state("u-plan", "failed", inode.content_version)
             .unwrap();
         assert!(search().is_empty(), "the new bytes' run failed");
     }
@@ -2369,14 +2366,9 @@ mod index_freshness_tests {
             .metadata
             .link_child(crate::common::metadata::ROOT_INODE, "plan.txt", 10)
             .unwrap();
-        let mtime_ns = target
-            .mtime
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos() as i64;
         state
             .metadata
-            .record_rag_index_state("u-target", "ok", 5, mtime_ns)
+            .record_rag_index_state("u-target", "ok", target.content_version)
             .unwrap();
         let hit = |id: String| {
             json!({
@@ -2440,10 +2432,9 @@ mod index_freshness_tests {
             .metadata
             .link_child(crate::common::metadata::ROOT_INODE, "plan.txt", 10)
             .unwrap();
-        let mtime_ns = inode.mtime.duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos() as i64;
         state
             .metadata
-            .record_rag_index_state("u-plan", "ok", 5, mtime_ns)
+            .record_rag_index_state("u-plan", "ok", inode.content_version)
             .unwrap();
         let hit = json!({
             "id": crate::common::qdrant::rag_point_id("u-plan", 0, "text_chunk"),

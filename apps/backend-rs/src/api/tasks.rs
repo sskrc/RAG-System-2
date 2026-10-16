@@ -95,13 +95,11 @@ pub async fn claim_task(
 #[derive(Deserialize)]
 pub struct CompleteRequest {
     pub id: String,
-    /// Size and mtime of the file *as the worker read it*. Stamping the
-    /// inode's current values instead would mark a file rewritten during the
+    /// The content version of the file *as the worker read it*. Stamping
+    /// the inode's current one instead would mark a file rewritten during the
     /// run as "indexed and current" (see `record_rag_index_state`).
     #[serde(default)]
-    pub indexed_size: Option<u64>,
-    #[serde(default)]
-    pub indexed_mtime_ns: Option<i64>,
+    pub indexed_version: Option<u64>,
     /// `partial`: indexed with a stage that failed (a caption, OCR or
     /// transcription that errored). Recorded as such, so the reconcile pass
     /// runs it again later rather than calling the gap current (PA-95).
@@ -128,7 +126,7 @@ pub async fn complete_task(
                     state.metadata.as_ref(),
                     &uuid,
                     request.status.as_deref(),
-                    request.indexed_size.zip(request.indexed_mtime_ns),
+                    request.indexed_version,
                 ),
                 Some((RagTaskKind::Delete, uuid)) => {
                     let _ = state.metadata.clear_rag_index_state(&uuid);
@@ -651,13 +649,13 @@ mod tests {
         let recorded = |uuid: &str| {
             state.metadata.get_rag_index_state(uuid).unwrap().map(|row| row.status)
         };
-        rag_index_state::record_index_ack(state.metadata.as_ref(), "blob-gone", None, Some((1, 1)));
+        rag_index_state::record_index_ack(state.metadata.as_ref(), "blob-gone", None, Some(0));
         assert_eq!(recorded("blob-gone"), None);
-        rag_index_state::record_index_ack(state.metadata.as_ref(), "blob-a", Some("skipped"), Some((1, 1)));
+        rag_index_state::record_index_ack(state.metadata.as_ref(), "blob-a", Some("skipped"), Some(0));
         assert_eq!(recorded("blob-a"), None);
-        rag_index_state::record_index_ack(state.metadata.as_ref(), "blob-b", Some("partial"), Some((1, 1)));
+        rag_index_state::record_index_ack(state.metadata.as_ref(), "blob-b", Some("partial"), Some(0));
         assert_eq!(recorded("blob-b").as_deref(), Some("partial"));
-        rag_index_state::record_index_ack(state.metadata.as_ref(), "blob-c", None, Some((1, 1)));
+        rag_index_state::record_index_ack(state.metadata.as_ref(), "blob-c", None, Some(0));
         assert_eq!(recorded("blob-c").as_deref(), Some("ok"));
         state.metadata.remove_inode(12).unwrap();
         assert_eq!(recorded("blob-c"), None, "the state goes with the file");

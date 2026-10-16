@@ -73,14 +73,15 @@ pub(crate) fn asset_is_current(
     describes_content(asset, inode) && analysis_is_current(config, photo_store, task_queue, asset)
 }
 
+/// Whether the asset's media metadata was read from the file's content as
+/// it is now, and still carries its date and name.
 fn describes_content(asset: &PhotoAsset, inode: &Inode) -> bool {
     let mtime = inode
         .mtime
         .duration_since(std::time::UNIX_EPOCH)
         .ok()
         .map(|d| d.as_secs() as i64);
-    inode.file_uuid == asset.file_uuid
-        && asset.size == inode.size
+    asset.source_version == inode.content_version as i64
         && asset.modified_at == mtime
         && asset.filename == inode.name
 }

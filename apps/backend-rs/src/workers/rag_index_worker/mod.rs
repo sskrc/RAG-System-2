@@ -4,7 +4,7 @@ use crate::common::embedding_native;
 use crate::common::media_types;
 use crate::common::native_binaries;
 use crate::workers::task_kind::{
-    FileFingerprint, RagDeletePayload, RagFilePayload, RagStagePayload, Stage, StageMedia, TaskKind,
+    RagDeletePayload, RagFilePayload, RagStagePayload, Stage, StageMedia, TaskKind,
 };
 use crate::workers::task_queue::Task;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
@@ -108,12 +108,8 @@ fn precomputed_from_results(results: Vec<(String, Value)>) -> PrecomputedMedia {
         }
     };
     for (kind, result) in results {
-        if let Some(fingerprint) = result.get("analyzed_fingerprint") {
-            let size = fingerprint.get("size").and_then(Value::as_u64);
-            let mtime_ns = fingerprint.get("mtime_ns").and_then(Value::as_i64);
-            if let (Some(size), Some(mtime_ns)) = (size, mtime_ns) {
-                pre.analyzed_fingerprint = Some((size, mtime_ns));
-            }
+        if let Some(version) = result.get("analyzed_version").and_then(Value::as_u64) {
+            pre.analyzed_version = Some(version);
         }
         // A child that gave up (out of attempts) reports `error`; a caption
         // whose model call failed says so itself (PA-95).
@@ -200,12 +196,12 @@ fn precomputed_from_results(results: Vec<(String, Value)>) -> PrecomputedMedia {
 }
 
 enum CoordinationOutcome {
-    /// Done: whether it worked, the (size, mtime_ns) the file had when read
+    /// Done: whether it worked, the content version the file had when read
     /// (for the ack to stamp into `rag_index_state`), and what the ack says
     /// about it.
     Finalized {
         success: bool,
-        indexed: Option<(u64, i64)>,
+        indexed: Option<u64>,
         status: IndexAckStatus,
     },
     SpawnedChildren,
@@ -274,9 +270,9 @@ async fn coordinate_or_finalize(
     // The children read bytes the file no longer has (it was written while
     // they ran): nothing of theirs is persisted or acked as current; phase 1
     // below spawns them again for the new content (PA-35).
-    if let Some(analyzed) = pre.as_ref().and_then(|pre| pre.analyzed_fingerprint) {
+    if let Some(analyzed) = pre.as_ref().and_then(|pre| pre.analyzed_version) {
         if let Ok(Some(live)) = backend.resolve_virtual_metadata(&file.uuid).await {
-            if analyzed.1 != 0 && (live.size, live.mtime_ns) != analyzed {
+            if live.content_version != analyzed {
                 tracing::info!(
                     task_id = task.id,
                     "RAG index worker: the file changed while its children ran; analysing it again"
@@ -364,7 +360,7 @@ async fn coordinate_or_finalize(
                         force: file.force,
                     },
                     media,
-                    analyzed_fingerprint: FileFingerprint { size: resolved.size, mtime_ns: resolved.mtime_ns },
+                    analyzed_version: resolved.content_version,
                 };
                 match kind {
                     Some("image") => {
@@ -458,12 +454,12 @@ async fn finalize_inline(
     }
 }
 
-/// Report a child's result with the file fingerprint its task was spawned
+/// Report a child's result with the content version its task was spawned
 /// for, so phase 2 can tell a result of since-overwritten bytes (PA-35).
 async fn complete_child_for(backend: &BackendClient, task: &Task, result: &Value) -> Result<(), String> {
     let mut result = result.clone();
     if let (Some(object), Ok(staged)) = (result.as_object_mut(), task.payload::<RagStagePayload>()) {
-        object.insert("analyzed_fingerprint".to_string(), json!(staged.analyzed_fingerprint));
+        object.insert("analyzed_version".to_string(), json!(staged.analyzed_version));
     }
     backend.complete_child(&task.id, &result).await
 }
@@ -1134,13 +1130,13 @@ mod tests {
         // again inline when theirs gave up.
         assert!(pre.from_children);
         assert!(!super::PrecomputedMedia::default().from_children);
-        // PA-35: the fingerprint the children were spawned for comes back
-        // with their results, for phase 2 to compare with the live file.
+        // PA-35: the content version the children were spawned for comes
+        // back with their results, for phase 2 to compare with the live file.
         let pre = super::precomputed_from_results(vec![(
             "transcription".to_string(),
-            json!({"disabled": true, "analyzed_fingerprint": {"size": 42, "mtime_ns": 7}}),
+            json!({"disabled": true, "analyzed_version": 7}),
         )]);
-        assert_eq!(pre.analyzed_fingerprint, Some((42, 7)));
+        assert_eq!(pre.analyzed_version, Some(7));
         let pre = super::precomputed_from_results(vec![
             ("caption".to_string(), json!({"caption_text": "a cat", "caption_failed": false})),
             ("ocr".to_string(), json!({"text": "hello", "provider": "yomitoku"})),

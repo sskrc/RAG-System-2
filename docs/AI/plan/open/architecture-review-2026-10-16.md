@@ -296,7 +296,10 @@ lib.rs が外に出すのは、バイナリの入口の関数だけにする。�
 | S7b | 全体のデータから inodes への外部キー (写真の資産・RAG の状態・写真の索引の規則)。写真の foreign 系と `photo_assets.owner_uid`・`photo_assets.blob_id` を消す。消えた写真の通知は墓標 (`photo_assets_removed`) から。DB をデータディレクトリに固定 | 1・2 |✅ |
 | S7c | `Inode.file_uuid` を `String` に (列の NOT NULL と型を揃える。API の `file_uuid` も null にならない) | 21 |✅ |
 | S8 | TreeStore・SystemStore・Mounts・ContentSource (Native)。Routing・トレイト・StorageBackend を消し、具体型にする | 1・2・3・4 | |
-| S9 | 読み出しを `FileOps::read` の 1 本、書き込みを create・replace・open_write に。指紋を `content_version` に。EXIF の回転を replace に | 3・17 | |
+| S9a | `inodes.content_version` (中身を書くたびに +1)。メディアの派生物・RAG の状態・写真の現在の判定の指紋を `(size, mtime)` から版に。FUSE の書き込みも、大きさを書き戻すときに上げる | 17 |✅ |
+| S9b | 読み出しを `FileOps::read` の 1 本に (`get_read_path`・`local_read` を呼ぶ約 40 か所)。番人のテストで、storage・fsops の外からプールのパスを引くことを断る | 3 | |
+| S9c | EXIF の回転を「写しに exiftool → `replace_contents` (版を確かめて置き換え、mtime は保つ)」に。独自のロック・mtime の付け直し・キャプションと RAG の状態を手で捨てる処理を消す。番人の NOT_YET から回転を外す | 17・10 | |
+| S9d | ミラーの書き込みの経路を数え直し、`rebuild_worker` の古い説明を直す。プールの派生物の新しさは blob のファイルの mtime (内部の値で、書くたびに動く) で見ると決めて書く | 17 | |
 | S10 | `InodeLifecycle` (開いているハンドルの下では消さない、を全入口に) | 12 | |
 | S11 | ACL の評価器を 1 つにし、SQL・Qdrant・compute_visibility を派生にする。一致の表駆動テスト | 15 | |
 | S12 | FUSE の名前の操作を FileOps に | 10・12 | |

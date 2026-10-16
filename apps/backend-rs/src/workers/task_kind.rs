@@ -173,10 +173,9 @@ pub struct RagStagePayload {
     #[serde(flatten)]
     pub file: RagFilePayload,
     pub media: StageMedia,
-    /// The size and mtime of the content phase 1 saw. The child's result
-    /// carries it back, and phase 2 drops a result of bytes the file no
-    /// longer has (PA-35).
-    pub analyzed_fingerprint: FileFingerprint,
+    /// The content version phase 1 saw. The child's result carries it back,
+    /// and phase 2 drops a result of bytes the file no longer has (PA-35).
+    pub analyzed_version: u64,
 }
 
 /// What a staged file is.
@@ -186,12 +185,6 @@ pub enum StageMedia {
     Image,
     Video,
     Audio,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
-pub struct FileFingerprint {
-    pub size: u64,
-    pub mtime_ns: i64,
 }
 
 /// A `rag_delete` task.

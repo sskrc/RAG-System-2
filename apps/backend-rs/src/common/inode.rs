@@ -78,6 +78,13 @@ pub struct Inode {
     /// `<pool>/<uuid>`. Set when the inode is made and never changed.
     pub file_uuid: String,
     pub size: u64,
+    /// How many times the content was written (`inodes.content_version`):
+    /// what derived state records it was made from (`ContentFingerprint`).
+    /// Moved by the store only, on [`InodeUpdate::new_content`].
+    ///
+    /// [`InodeUpdate::new_content`]: crate::common::metadata::InodeUpdate::new_content
+    #[serde(default)]
+    pub content_version: u64,
     #[serde(with = "system_time_format")]
     pub atime: SystemTime,
     #[serde(with = "system_time_format")]
@@ -384,6 +391,7 @@ mod tests {
             acl: Acl::default(),
             file_uuid: "uuid-2".to_string(),
             size: 0,
+            content_version: 0,
             atime: now,
             mtime: now,
             ctime: now,

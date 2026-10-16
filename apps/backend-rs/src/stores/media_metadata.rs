@@ -9,37 +9,27 @@ use crate::storage::Storage;
 use crate::stores::db::Database;
 use rusqlite::{params, Connection, OptionalExtension};
 
-/// Which content a derived artefact was computed from.
+/// Which content a derived artefact was computed from: the inode's
+/// `content_version` (`inodes.content_version`).
 ///
-/// A blob and an inode are 1:1 and overwriting a file in place keeps its uuid
-/// (see [[vfs-fsevent-sqlite-writer]]), so "same uuid" does not mean "same
-/// bytes". Size plus mtime is the same evidence rsync settles for: it misses a
-/// rewrite that keeps both, which for media files written through the mount
-/// does not happen — the mount stamps mtime on every write.
+/// Overwriting a file in place keeps its uuid, so "same uuid" does not mean
+/// "same bytes". The version moves on every write of the content and on
+/// nothing else, where `(size, mtime)` missed a rewrite in the same second
+/// with the same size (an EXIF rotation) and moved on a touch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ContentFingerprint {
-    pub size: u64,
-    /// Seconds since the epoch; `mtime` before 1970 clamps to 0.
-    pub mtime: i64,
+    pub version: u64,
 }
 
 impl ContentFingerprint {
     pub fn of(inode: &Inode) -> Self {
-        Self {
-            size: inode.size,
-            mtime: inode
-                .mtime
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_secs() as i64)
-                .unwrap_or(0),
-        }
+        Self { version: inode.content_version }
     }
 
-    /// Whether a stored `(size, mtime)` pair describes this same content.
-    /// A row written before the columns existed carries `-1`, which never
-    /// matches — such a row is treated as unusable rather than trusted.
-    fn matches(self, size: i64, mtime: i64) -> bool {
-        size >= 0 && mtime >= 0 && size == self.size as i64 && mtime == self.mtime
+    /// Whether a stored version describes this same content. A row with no
+    /// version carries `-1`, which never matches.
+    fn matches(self, version: i64) -> bool {
+        version >= 0 && version == self.version as i64
     }
 }
 use serde::{Deserialize, Serialize};
@@ -82,6 +72,9 @@ pub struct MediaMetadata {
     pub raw_metadata: Option<String>,
     pub extracted_at: Option<i64>,
     pub updated_at: i64,
+    /// The inode's `content_version` the row was read from.
+    #[serde(skip)]
+    pub source_version: i64,
 }
 
 /// The vision caption of one still image, as it is stored and handed back.
@@ -155,11 +148,12 @@ impl MediaMetadataStore {
                 width, height, duration_ms, captured_at, modified_at, gps_lat, gps_lon,
                 gps_alt, place_label, full_address, postal_code,
                 camera_make, camera_model, lens_model, iso, f_number,
-                exposure_time, focal_length, orientation, raw_metadata, extracted_at, updated_at
+                exposure_time, focal_length, orientation, raw_metadata, extracted_at, updated_at,
+                source_version
             ) VALUES (
                 ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13,
                 ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25,
-                ?26, ?27
+                ?26, ?27, ?28
             )
             ON CONFLICT(blob_id) DO UPDATE SET
                 media_type = excluded.media_type,
@@ -187,7 +181,8 @@ impl MediaMetadataStore {
                 orientation = excluded.orientation,
                 raw_metadata = excluded.raw_metadata,
                 extracted_at = excluded.extracted_at,
-                updated_at = excluded.updated_at
+                updated_at = excluded.updated_at,
+                source_version = excluded.source_version
             "#,
             params![
                 metadata.file_uuid,
@@ -217,6 +212,7 @@ impl MediaMetadataStore {
                 metadata.raw_metadata,
                 metadata.extracted_at,
                 metadata.updated_at,
+                metadata.source_version,
             ],
         )?;
         Ok(())
@@ -280,18 +276,16 @@ impl MediaMetadataStore {
         }
         conn.execute(
             r#"
-            INSERT INTO media_transcriptions (blob_id, transcription_json, source_size, source_mtime)
-            VALUES (?1, ?2, ?3, ?4)
+            INSERT INTO media_transcriptions (blob_id, transcription_json, source_version)
+            VALUES (?1, ?2, ?3)
             ON CONFLICT(blob_id) DO UPDATE SET
                 transcription_json = excluded.transcription_json,
-                source_size = excluded.source_size,
-                source_mtime = excluded.source_mtime
+                source_version = excluded.source_version
             "#,
             params![
                 file_uuid,
                 transcription_json.to_string(),
-                source.size as i64,
-                source.mtime
+                source.version as i64
             ],
         )?;
         Ok(())
@@ -329,22 +323,21 @@ impl MediaMetadataStore {
         let conn = self.reader();
         let row = conn
             .query_row(
-                "SELECT transcription_json, source_size, source_mtime
+                "SELECT transcription_json, source_version
                  FROM media_transcriptions WHERE blob_id = ?1",
                 params![file_uuid],
                 |row| {
                     Ok((
                         row.get::<_, String>(0)?,
                         row.get::<_, i64>(1)?,
-                        row.get::<_, i64>(2)?,
                     ))
                 },
             )
             .optional()?;
-        let Some((raw, size, mtime)) = row else {
+        let Some((raw, version)) = row else {
             return Ok(None);
         };
-        if !current.matches(size, mtime) {
+        if !current.matches(version) {
             return Ok(None);
         }
         Ok(serde_json::from_str::<Value>(&raw).ok())
@@ -364,18 +357,16 @@ impl MediaMetadataStore {
         }
         conn.execute(
             r#"
-            INSERT INTO media_frame_captions (blob_id, units_json, source_size, source_mtime)
-            VALUES (?1, ?2, ?3, ?4)
+            INSERT INTO media_frame_captions (blob_id, units_json, source_version)
+            VALUES (?1, ?2, ?3)
             ON CONFLICT(blob_id) DO UPDATE SET
                 units_json = excluded.units_json,
-                source_size = excluded.source_size,
-                source_mtime = excluded.source_mtime
+                source_version = excluded.source_version
             "#,
             params![
                 file_uuid,
                 units_json.to_string(),
-                source.size as i64,
-                source.mtime
+                source.version as i64
             ],
         )?;
         Ok(())
@@ -391,22 +382,21 @@ impl MediaMetadataStore {
         let conn = self.reader();
         let row = conn
             .query_row(
-                "SELECT units_json, source_size, source_mtime
+                "SELECT units_json, source_version
                  FROM media_frame_captions WHERE blob_id = ?1",
                 params![file_uuid],
                 |row| {
                     Ok((
                         row.get::<_, String>(0)?,
                         row.get::<_, i64>(1)?,
-                        row.get::<_, i64>(2)?,
                     ))
                 },
             )
             .optional()?;
-        let Some((raw, size, mtime)) = row else {
+        let Some((raw, version)) = row else {
             return Ok(None);
         };
-        if !current.matches(size, mtime) {
+        if !current.matches(version) {
             return Ok(None);
         }
         Ok(serde_json::from_str::<Value>(&raw).ok())
@@ -421,8 +411,8 @@ impl MediaMetadataStore {
         let conn = self.writer();
         let removed = conn.execute(
             "DELETE FROM media_frame_captions
-             WHERE blob_id = ?1 AND (source_size != ?2 OR source_mtime != ?3)",
-            params![file_uuid, current.size as i64, current.mtime],
+             WHERE blob_id = ?1 AND source_version != ?2",
+            params![file_uuid, current.version as i64],
         )?;
         Ok(removed > 0)
     }
@@ -447,16 +437,15 @@ impl MediaMetadataStore {
             r#"
             INSERT INTO media_image_captions (
                 blob_id, caption_text, caption_model, caption_provider,
-                keywords_json, source_size, source_mtime
+                keywords_json, source_version
             )
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6)
             ON CONFLICT(blob_id) DO UPDATE SET
                 caption_text = excluded.caption_text,
                 caption_model = excluded.caption_model,
                 caption_provider = excluded.caption_provider,
                 keywords_json = excluded.keywords_json,
-                source_size = excluded.source_size,
-                source_mtime = excluded.source_mtime
+                source_version = excluded.source_version
             "#,
             params![
                 file_uuid,
@@ -464,8 +453,7 @@ impl MediaMetadataStore {
                 caption.caption_model,
                 caption.caption_provider,
                 keywords_json,
-                source.size as i64,
-                source.mtime
+                source.version as i64
             ],
         )?;
         Ok(())
@@ -482,7 +470,7 @@ impl MediaMetadataStore {
         let row = conn
             .query_row(
                 "SELECT caption_text, caption_model, caption_provider, keywords_json,
-                        source_size, source_mtime
+                        source_version
                  FROM media_image_captions WHERE blob_id = ?1",
                 params![file_uuid],
                 |row| {
@@ -497,15 +485,14 @@ impl MediaMetadataStore {
                                 .unwrap_or_default(),
                         },
                         row.get::<_, i64>(4)?,
-                        row.get::<_, i64>(5)?,
                     ))
                 },
             )
             .optional()?;
-        let Some((caption, size, mtime)) = row else {
+        let Some((caption, version)) = row else {
             return Ok(None);
         };
-        if !current.matches(size, mtime) {
+        if !current.matches(version) {
             return Ok(None);
         }
         Ok(Some(caption))
@@ -540,8 +527,8 @@ impl MediaMetadataStore {
         let conn = self.writer();
         let removed = conn.execute(
             "DELETE FROM media_image_captions
-             WHERE blob_id = ?1 AND (source_size != ?2 OR source_mtime != ?3)",
-            params![file_uuid, current.size as i64, current.mtime],
+             WHERE blob_id = ?1 AND source_version != ?2",
+            params![file_uuid, current.version as i64],
         )?;
         Ok(removed > 0)
     }
@@ -556,8 +543,8 @@ impl MediaMetadataStore {
         let conn = self.writer();
         let removed = conn.execute(
             "DELETE FROM media_transcriptions
-             WHERE blob_id = ?1 AND (source_size != ?2 OR source_mtime != ?3)",
-            params![file_uuid, current.size as i64, current.mtime],
+             WHERE blob_id = ?1 AND source_version != ?2",
+            params![file_uuid, current.version as i64],
         )?;
         Ok(removed > 0)
     }
@@ -573,12 +560,12 @@ impl MediaMetadataStore {
         let current = ContentFingerprint::of(inode);
         let stale: bool = self.reader().query_row(
             "SELECT EXISTS (SELECT 1 FROM media_transcriptions
-                            WHERE blob_id = ?1 AND (source_size != ?2 OR source_mtime != ?3))
+                            WHERE blob_id = ?1 AND source_version != ?2)
                  OR EXISTS (SELECT 1 FROM media_frame_captions
-                            WHERE blob_id = ?1 AND (source_size != ?2 OR source_mtime != ?3))
+                            WHERE blob_id = ?1 AND source_version != ?2)
                  OR EXISTS (SELECT 1 FROM media_image_captions
-                            WHERE blob_id = ?1 AND (source_size != ?2 OR source_mtime != ?3))",
-            params![file_uuid, current.size as i64, current.mtime],
+                            WHERE blob_id = ?1 AND source_version != ?2)",
+            params![file_uuid, current.version as i64],
             |row| row.get(0),
         )?;
         if stale {
@@ -713,14 +700,15 @@ pub async fn ensure_media_metadata(
         raw_metadata,
         extracted_at: Some(now),
         updated_at: now,
+        source_version: inode.content_version as i64,
     };
     store.upsert(&record)?;
     Ok(Some(record))
 }
 
 /// Whether `existing` was extracted from `inode` as it is now — the same
-/// size, mtime and kind of name — so [`ensure_media_metadata`] can skip the
-/// probe.
+/// content version, the same mtime (the row keeps it as the file's date)
+/// and kind of name — so [`ensure_media_metadata`] can skip the probe.
 fn metadata_is_fresh(existing: &MediaMetadata, inode: &Inode) -> bool {
     let (Some(extension), Some(media_type)) =
         (extension_lower(&inode.name), media_kind_for_name(&inode.name))
@@ -728,7 +716,7 @@ fn metadata_is_fresh(existing: &MediaMetadata, inode: &Inode) -> bool {
         return false;
     };
     existing.ino == inode.id
-        && existing.size == inode.size
+        && existing.source_version == inode.content_version as i64
         && existing.modified_at == system_time_to_unix(inode.mtime)
         && existing.extension == extension
         && existing.media_type == media_type
@@ -1032,7 +1020,8 @@ fn media_metadata_select(filter: &str) -> String {
                m.width, m.height, m.duration_ms, m.captured_at, m.modified_at, m.gps_lat, m.gps_lon,
                m.gps_alt, m.place_label, m.full_address, m.postal_code,
                m.camera_make, m.camera_model, m.lens_model, m.iso, m.f_number,
-               m.exposure_time, m.focal_length, m.orientation, m.raw_metadata, m.extracted_at, m.updated_at
+               m.exposure_time, m.focal_length, m.orientation, m.raw_metadata, m.extracted_at, m.updated_at,
+               m.source_version
         FROM media_metadata m
         {filter}
         "#
@@ -1071,6 +1060,7 @@ fn map_media_metadata(row: &rusqlite::Row<'_>) -> rusqlite::Result<MediaMetadata
         raw_metadata: row.get(25)?,
         extracted_at: row.get(26)?,
         updated_at: row.get(27)?,
+        source_version: row.get(28)?,
     })
 }
 
@@ -1154,6 +1144,7 @@ mod tests {
             acl: Acl::default(),
             file_uuid: uuid.to_string(),
             size: 1,
+            content_version: 0,
             atime: SystemTime::UNIX_EPOCH,
             mtime: SystemTime::UNIX_EPOCH,
             ctime: SystemTime::UNIX_EPOCH,
@@ -1172,7 +1163,7 @@ mod tests {
     fn derivatives_of_a_deleted_file_are_not_kept() {
         let db = Arc::new(Database::open_temp().unwrap());
         let store = MediaMetadataStore::new(db.clone()).unwrap();
-        let fp = ContentFingerprint { size: 1, mtime: 0 };
+        let fp = ContentFingerprint { version: 0 };
         let text = serde_json::json!({"text": "gone", "chunks": []});
         store.upsert_transcription("deleted", 5, &text, fp).unwrap();
         assert_eq!(store.get_transcription_by_uuid("deleted").unwrap(), None);
@@ -1250,7 +1241,7 @@ mod tests {
         seed_file(&db, 10, "file-1");
         seed_file(&db, 11, "file-2");
         let text = serde_json::json!({"text": "hello", "chunks": []});
-        let original = ContentFingerprint { size: 4096, mtime: 1_700_000_000 };
+        let original = ContentFingerprint { version: 1 };
         store
             .upsert_transcription("file-1", 10, &text, original)
             .unwrap();
@@ -1263,12 +1254,9 @@ mod tests {
             Some(text.clone())
         );
 
-        // Overwritten with different bytes, or touched: not reusable, even
-        // though the uuid and the row are unchanged.
-        for changed in [
-            ContentFingerprint { size: 8192, mtime: 1_700_000_000 },
-            ContentFingerprint { size: 4096, mtime: 1_700_000_900 },
-        ] {
+        // Written again (whatever the size and the date say): not reusable,
+        // even though the uuid and the row are unchanged.
+        for changed in [ContentFingerprint { version: 2 }, ContentFingerprint { version: 3 }] {
             assert_eq!(
                 store
                     .get_fresh_transcription_by_uuid("file-1", changed)
@@ -1292,7 +1280,7 @@ mod tests {
         let stale = store
             .delete_stale_transcription(
                 "file-1",
-                ContentFingerprint { size: 8192, mtime: 1_700_000_000 },
+                ContentFingerprint { version: 2 },
             )
             .unwrap();
         assert!(stale);
@@ -1311,8 +1299,8 @@ mod tests {
             {"unit_type": "video_frame_caption", "source_text": "a cat"}
         ]);
         let text = serde_json::json!({"text": "meow", "chunks": []});
-        let original = ContentFingerprint { size: 512, mtime: 1_700_000_000 };
-        let changed = ContentFingerprint { size: 512, mtime: 1_700_000_001 };
+        let original = ContentFingerprint { version: 1 };
+        let changed = ContentFingerprint { version: 2 };
 
         store
             .upsert_frame_captions("file-1", &units, original)
@@ -1363,8 +1351,8 @@ mod tests {
             keywords: vec!["猫".to_string(), "ソファ".to_string()],
         };
         let text = serde_json::json!({"text": "meow", "chunks": []});
-        let original = ContentFingerprint { size: 512, mtime: 1_700_000_000 };
-        let changed = ContentFingerprint { size: 512, mtime: 1_700_000_001 };
+        let original = ContentFingerprint { version: 1 };
+        let changed = ContentFingerprint { version: 2 };
 
         store
             .upsert_image_caption("file-1", &caption, original)
@@ -1441,7 +1429,7 @@ mod tests {
             store
                 .get_fresh_transcription_by_uuid(
                     "legacy",
-                    ContentFingerprint { size: 0, mtime: 0 }
+                    ContentFingerprint { version: 0 }
                 )
                 .unwrap(),
             None
@@ -1470,7 +1458,7 @@ mod tests {
             ]
         });
 
-        let fp = ContentFingerprint { size: 1, mtime: 0 };
+        let fp = ContentFingerprint { version: 0 };
         store.upsert_transcription("file-1", 10, &first, fp).unwrap();
         assert_eq!(
             store.get_transcription_by_uuid("file-1").unwrap(),
@@ -1501,6 +1489,7 @@ mod tests {
             acl: Acl::default(),
             file_uuid: "file-2".to_string(),
             size: 1,
+            content_version: 0,
             atime: SystemTime::UNIX_EPOCH,
             mtime: SystemTime::UNIX_EPOCH,
             ctime: SystemTime::UNIX_EPOCH,

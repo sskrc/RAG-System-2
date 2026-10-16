@@ -5160,7 +5160,7 @@ mod public_disclosure_tests {
                 "uuid-4",
                 4,
                 &serde_json::json!({"transcription": {"text": "hello", "chunks": [{"start": 0.0, "end": 1.0, "text": "hello"}]}}),
-                crate::stores::media_metadata::ContentFingerprint { size: 1, mtime: 1 },
+                crate::stores::media_metadata::ContentFingerprint { version: 0 },
             )
             .unwrap();
         state

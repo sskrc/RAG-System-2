@@ -10,6 +10,8 @@ export interface Inode {
     name: string;
     kind: 'File' | 'Directory' | string;
     size: number;
+    /** How many times the content was written: moves with every write, a rewrite that keeps the date included. */
+    content_version?: number;
     mtime: string;
     file_uuid: string;
     acl: Acl;

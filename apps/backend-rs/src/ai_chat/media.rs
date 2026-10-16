@@ -603,7 +603,7 @@ pub(super) async fn obtain_transcript(
     }
     let content_key = match (&source.origin, started_from) {
         (MediaOrigin::Storage { .. }, Some(fingerprint)) => {
-            format!("{}:{}:{}", source.flight_key(), fingerprint.size, fingerprint.mtime)
+            format!("{}:{}", source.flight_key(), fingerprint.version)
         }
         _ => source.flight_key(),
     };

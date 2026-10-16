@@ -284,6 +284,7 @@ impl TreeStore {
                 acl: Acl::default(),
                 file_uuid: uuid::Uuid::new_v4().to_string(),
                 size: 0,
+                content_version: 0,
                 atime: now,
                 mtime: now,
                 ctime: now,
@@ -362,6 +363,7 @@ impl TreeStore {
                         i.atime_ns, i.mtime_ns, i.ctime_ns, i.crtime_ns,
                         i.uuid,
                         i.acl_inherit, i.acl_inherit_owner, i.symlink_target,
+                        i.content_version,
                         (SELECT d.parent_ino FROM dir_entries d WHERE d.child_ino = i.ino
                            ORDER BY d.parent_ino, d.name LIMIT 1),
                         (SELECT d.name FROM dir_entries d WHERE d.child_ino = i.ino
@@ -373,9 +375,9 @@ impl TreeStore {
             let rows = stmt.query_map(params_from_iter(chunk.iter()), |row| {
                 let id: i64 = row.get(0)?;
                 let kind = Self::int_to_kind(row.get(1)?);
-                let parent_id: Option<i64> = row.get(14)?;
-                let name: Option<String> = row.get(15)?;
-                let link_count: i64 = row.get(16)?;
+                let parent_id: Option<i64> = row.get(15)?;
+                let name: Option<String> = row.get(16)?;
+                let link_count: i64 = row.get(17)?;
                 let acl = Acl {
                     inherit: row.get::<_, i64>(11)? != 0,
                     inherit_owner: row.get::<_, i64>(12)? != 0,
@@ -403,6 +405,7 @@ impl TreeStore {
                     acl,
                     file_uuid: row.get(10)?,
                     size: row.get::<_, i64>(5)?.max(0) as u64,
+                    content_version: row.get::<_, i64>(14)?.max(0) as u64,
                     atime: Self::int_to_time(row.get(6)?),
                     mtime: Self::int_to_time(row.get(7)?),
                     ctime: Self::int_to_time(row.get(8)?),
@@ -846,16 +849,17 @@ impl TreeStore {
     }
     /// `save_inode`'s writes, inside the caller's transaction.
     fn save_inode_in(tx: &rusqlite::Transaction<'_>, inode: &Inode) -> Result<(), BoxError> {
-        // The uuid goes in with the first write and stays: an existing
-        // row's is not rewritten.
+        // The uuid and the content version go in with the first write and
+        // stay: an existing row's uuid is not rewritten, and its version
+        // moves only on `InodeUpdate::new_content`.
         if inode.file_uuid.is_empty() {
             return Err(format!("inode {} has no uuid", inode.id).into());
         }
         tx.execute(
             "INSERT INTO inodes
                 (ino, uuid, kind, mode, uid, gid, size, atime_ns, mtime_ns, ctime_ns, crtime_ns,
-                 acl_inherit, acl_inherit_owner, symlink_target)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+                 acl_inherit, acl_inherit_owner, symlink_target, content_version)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
              ON CONFLICT(ino) DO UPDATE SET
                 kind = excluded.kind,
                 mode = excluded.mode,
@@ -884,6 +888,7 @@ impl TreeStore {
                 inode.acl.inherit as i64,
                 inode.acl.inherit_owner as i64,
                 inode.symlink_target,
+                inode.content_version as i64,
             ],
         )?;
 
@@ -999,8 +1004,11 @@ impl TreeStore {
             set("acl_inherit", Some(integer(acl.inherit as i64)));
             set("acl_inherit_owner", Some(integer(acl.inherit_owner as i64)));
         }
-        if !columns.is_empty() {
-            let assignments: Vec<String> = columns.iter().map(|column| format!("{column} = ?")).collect();
+        if !columns.is_empty() || update.new_content {
+            let mut assignments: Vec<String> = columns.iter().map(|column| format!("{column} = ?")).collect();
+            if update.new_content {
+                assignments.push("content_version = content_version + 1".to_string());
+            }
             values.push(integer(ino as i64));
             tx.execute(
                 &format!("UPDATE inodes SET {} WHERE ino = ?", assignments.join(", ")),
@@ -1638,19 +1646,17 @@ impl TreeStore {
         &self,
         blob_id: &str,
         status: &str,
-        size: u64,
-        mtime_ns: i64,
+        version: u64,
     ) -> Result<(), BoxError> {
         let conn = self.writer();
         conn.execute(
-            "INSERT INTO rag_index_state (blob_id, status, indexed_at, indexed_size, indexed_mtime_ns)
-             SELECT ?1, ?2, ?3, ?4, ?5 WHERE EXISTS (SELECT 1 FROM inodes WHERE uuid = ?1)
+            "INSERT INTO rag_index_state (blob_id, status, indexed_at, indexed_version)
+             SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM inodes WHERE uuid = ?1)
              ON CONFLICT(blob_id) DO UPDATE SET
                  status = excluded.status,
                  indexed_at = excluded.indexed_at,
-                 indexed_size = excluded.indexed_size,
-                 indexed_mtime_ns = excluded.indexed_mtime_ns",
-            params![blob_id, status, now_secs(), size as i64, mtime_ns],
+                 indexed_version = excluded.indexed_version",
+            params![blob_id, status, now_secs(), version as i64],
         )?;
         Ok(())
     }
@@ -1707,13 +1713,12 @@ impl TreeStore {
         let conn = self.reader();
         let row = conn
             .query_row(
-                "SELECT status, indexed_size, indexed_mtime_ns FROM rag_index_state WHERE blob_id = ?1",
+                "SELECT status, indexed_version FROM rag_index_state WHERE blob_id = ?1",
                 params![blob_id],
                 |row| {
                     Ok(crate::common::metadata::RagIndexState {
                         status: row.get(0)?,
-                        indexed_size: row.get::<_, i64>(1)?.max(0) as u64,
-                        indexed_mtime_ns: row.get(2)?,
+                        indexed_version: row.get::<_, i64>(1)?.max(0) as u64,
                     })
                 },
             )
@@ -1746,8 +1751,8 @@ impl TreeStore {
         limit: usize,
     ) -> Result<Vec<(u64, bool)>, BoxError> {
         let conn = self.reader();
-        // kind 0 = FileKind::File (see kind_to_int). A row whose recorded size
-        // and mtime still match is current, whether it succeeded or failed for
+        // kind 0 = FileKind::File (see kind_to_int). A row whose recorded
+        // content version is still the file's is current, whether it succeeded or failed for
         // good; anything else needs the index task run again. So does a
         // 'partial' one once it has rested `PARTIAL_RETRY_AFTER_SECS`: a stage
         // of it failed, and the service may be back (PA-95).
@@ -1759,8 +1764,7 @@ impl TreeStore {
               WHERE i.kind = 0
                 AND i.mtime_ns < ?1
                 AND (r.blob_id IS NULL
-                     OR r.indexed_size <> i.size
-                     OR r.indexed_mtime_ns <> i.mtime_ns
+                     OR r.indexed_version <> i.content_version
                      OR (r.status = 'partial' AND r.indexed_at < ?3))
               ORDER BY i.ino
               LIMIT ?2",
@@ -2109,6 +2113,7 @@ mod tests {
             acl: Acl::default(),
             file_uuid: uuid::Uuid::new_v4().to_string(),
             size: 0,
+            content_version: 0,
             atime: SystemTime::now(),
             mtime: SystemTime::now(),
             ctime: SystemTime::now(),
@@ -2178,14 +2183,13 @@ mod tests {
         file.file_uuid = "blob-10".to_string();
         file.mtime = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1);
         store.create_linked_inode(Arc::new(file.clone()), ROOT_INODE, "a.jpg").unwrap();
-        let mtime_ns = TreeStore::time_to_int(file.mtime);
         let stale = |store: &TreeStore| {
             store.list_rag_stale_inos(i64::MAX, 10).unwrap().into_iter().map(|(ino, _)| ino).collect::<Vec<_>>()
         };
 
-        store.record_rag_index_state("blob-10", "ok", 0, mtime_ns).unwrap();
+        store.record_rag_index_state("blob-10", "ok", 0).unwrap();
         assert!(stale(&store).is_empty(), "ok and current");
-        store.record_rag_index_state("blob-10", "partial", 0, mtime_ns).unwrap();
+        store.record_rag_index_state("blob-10", "partial", 0).unwrap();
         assert!(stale(&store).is_empty(), "partial, but resting");
         store
             .writer()
@@ -2195,6 +2199,29 @@ mod tests {
             )
             .unwrap();
         assert_eq!(stale(&store), vec![10], "partial and rested");
+    }
+
+    /// The content version moves on a write of the content and on nothing
+    /// else: not a touch, a chmod, or a whole row saved again from a copy.
+    #[test]
+    fn the_content_version_moves_with_the_content_only() {
+        use crate::common::metadata::InodeUpdate;
+        let store = store();
+        let file = create_test_inode(10);
+        store.create_linked_inode(Arc::new(file.clone()), ROOT_INODE, "a.txt").unwrap();
+        let version = |store: &TreeStore| store.get_inode(10).unwrap().unwrap().content_version;
+        assert_eq!(version(&store), 0);
+        store.update_inode(10, &InodeUpdate::content_written(Some(3), SystemTime::now())).unwrap();
+        assert_eq!(version(&store), 1);
+        let dated = store.get_inode(10).unwrap().unwrap().mtime;
+        store.update_inode(10, &InodeUpdate::content_rewritten(Some(3), SystemTime::now())).unwrap();
+        assert_eq!(version(&store), 2);
+        assert_eq!(store.get_inode(10).unwrap().unwrap().mtime, dated, "a rewrite keeps the date");
+        let touch = InodeUpdate { mtime: Some(SystemTime::UNIX_EPOCH), mode: Some(0o600), ..Default::default() };
+        store.update_inode(10, &touch).unwrap();
+        assert_eq!(version(&store), 2, "a touch and a chmod");
+        store.save_inode(Arc::new(file)).unwrap();
+        assert_eq!(version(&store), 2, "a stale copy saved again");
     }
 
     /// PA-78: the inode and its name go in together. When the name is taken,

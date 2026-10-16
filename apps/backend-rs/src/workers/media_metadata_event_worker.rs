@@ -352,7 +352,7 @@ mod tests {
             keywords: Vec::new(),
         };
         store
-            .upsert_image_caption("uuid-12", &caption, ContentFingerprint { size: 1, mtime: 1 })
+            .upsert_image_caption("uuid-12", &caption, ContentFingerprint { version: 1 })
             .unwrap();
         // No row at all.
         let mut new = make_inode(13, 1, "new.mp4", FileKind::File, 1000);
@@ -410,9 +410,8 @@ mod tests {
             files.push(inode);
         }
         // talk.mp3 is overwritten in place: same uuid, other bytes.
-        let mut rewritten = (*files[2]).clone();
-        rewritten.size = 8192;
-        state.metadata.save_inode(Arc::new(rewritten)).unwrap();
+        let written = crate::common::metadata::InodeUpdate::content_written(Some(8192), std::time::SystemTime::now());
+        state.metadata.update_inode(22, &written).unwrap();
 
         // The catch-up pass lists only the file whose content changed.
         let metadata = state.metadata.clone();

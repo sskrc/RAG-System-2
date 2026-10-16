@@ -75,6 +75,10 @@ pub struct PhotoAsset {
     pub derivative_status: String,
     pub derivative_error: Option<String>,
     pub derivative_updated_at: Option<i64>,
+    /// The content version its media metadata was read from; -1 when there
+    /// is none yet.
+    #[serde(default, skip_serializing)]
+    pub source_version: i64,
 }
 
 #[derive(Debug, Clone)]
@@ -700,6 +704,7 @@ mod tests {
             acl: Acl::default(),
             file_uuid,
             size,
+            content_version: 0,
             atime: SystemTime::UNIX_EPOCH,
             mtime: SystemTime::UNIX_EPOCH,
             ctime: SystemTime::UNIX_EPOCH,
@@ -783,6 +788,7 @@ mod tests {
                 raw_metadata: None,
                 extracted_at: Some(now),
                 updated_at: now,
+                source_version: 0,
             })?;
             self.store.upsert_asset(asset.upsert())
         }
@@ -1019,13 +1025,13 @@ mod tests {
                 .execute(
                     "INSERT OR REPLACE INTO media_image_captions
                      (blob_id, caption_text, caption_model, caption_provider, keywords_json,
-                      source_size, source_mtime)
-                     VALUES ('uuid-cap', ?1, 'm', 'p', ?2, ?3, ?4)",
-                    params![text, format!("[\"{keyword}\"]"), fingerprint.size as i64, fingerprint.mtime],
+                      source_version)
+                     VALUES ('uuid-cap', ?1, 'm', 'p', ?2, ?3)",
+                    params![text, format!("[\"{keyword}\"]"), fingerprint.version as i64],
                 )
                 .unwrap();
         };
-        let mut inode = (*fx.inodes.get_inode(41).unwrap().unwrap()).clone();
+        let inode = (*fx.inodes.get_inode(41).unwrap().unwrap()).clone();
         caption("夜の展望台から見た街の明かり", "夜景", ContentFingerprint::of(&inode));
         let text = fx.store.search_text_for_asset(41).unwrap().unwrap();
         fx.store.update_search_text(41, &text).unwrap();
@@ -1035,9 +1041,9 @@ mod tests {
         // AR-74: overwritten in place (same uuid, other bytes). The caption
         // of the picture it used to be is no word of its document any more,
         // even before the media worker drops the row.
-        inode.size += 1;
-        inode.mtime += std::time::Duration::from_secs(5);
-        fx.inodes.save_inode(Arc::new(inode.clone())).unwrap();
+        let written = crate::common::metadata::InodeUpdate::content_written(Some(inode.size + 1), std::time::SystemTime::now());
+        fx.inodes.update_inode(41, &written).unwrap();
+        let inode = (*fx.inodes.get_inode(41).unwrap().unwrap()).clone();
         let text = fx.store.search_text_for_asset(41).unwrap().unwrap();
         fx.store.update_search_text(41, &text).unwrap();
         assert!(fx.store.search_fts("展望台", 10, None).unwrap().is_empty());

@@ -1403,9 +1403,6 @@ mod report_audience_tests {
             .metadata
             .link_child(crate::common::metadata::ROOT_INODE, "notes.txt", 10)
             .unwrap();
-        let mtime_ns = |inode: &crate::common::inode::Inode| {
-            inode.mtime.duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos() as i64
-        };
         let point: QdrantPoint = serde_json::from_value(json!({
             "id": "p1",
             "payload": {
@@ -1439,25 +1436,25 @@ mod report_audience_tests {
         assert!(hides(report()), "nothing recorded");
         state
             .metadata
-            .record_rag_index_state("u-76", "ok", 5, mtime_ns(&inode))
+            .record_rag_index_state("u-76", "ok", inode.content_version)
             .unwrap();
         let shown = report();
         assert!(shown.to_string().contains("the old secret"), "{shown}");
         assert_eq!(shown["index_stale"], Value::Null);
 
-        inode.size = 9;
-        inode.mtime += std::time::Duration::from_secs(5);
-        state.metadata.save_inode(Arc::new(inode.clone())).unwrap();
+        let written = crate::common::metadata::InodeUpdate::content_written(Some(9), std::time::SystemTime::now());
+        state.metadata.update_inode(10, &written).unwrap();
+        let inode = state.metadata.get_inode(10).unwrap().unwrap();
         assert!(hides(report()), "overwritten");
 
         state
             .metadata
-            .record_rag_index_state("u-76", "failed", 9, mtime_ns(&inode))
+            .record_rag_index_state("u-76", "failed", inode.content_version)
             .unwrap();
         assert!(hides(report()), "the new bytes' run failed");
         state
             .metadata
-            .record_rag_index_state("u-76", "partial", 9, mtime_ns(&inode))
+            .record_rag_index_state("u-76", "partial", inode.content_version)
             .unwrap();
         assert!(!hides(report()), "the new bytes' run wrote its points");
     }
