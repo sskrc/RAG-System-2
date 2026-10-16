@@ -17,6 +17,7 @@ import {
     Zap
 } from 'lucide-react';
 import { api, apiClient, publishedPagePath, publishedPageUrl } from '../../lib/api';
+import { AI_STATUS_TIMEOUT_MS } from '../../services/aiStatus';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import { useReconnectingEventSource } from '../../hooks/useReconnectingEventSource';
 import { useTranslation } from 'react-i18next';
@@ -448,7 +449,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
         // of the dashboard behind it.
         const fetchAiStatus = async () => {
             try {
-                const resp = await apiClient.get(api.fs('ai/status'), { timeout: 2000 });
+                const resp = await apiClient.get(api.fs('ai/status'), { timeout: AI_STATUS_TIMEOUT_MS });
                 setStatus(resp.data);
                 // The chat LLM, whichever provider serves it (ollama or an
                 // OpenAI-compatible server). Older backends only have `ollama`.

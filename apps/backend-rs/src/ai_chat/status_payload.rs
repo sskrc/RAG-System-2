@@ -467,9 +467,12 @@ pub(super) async fn status_payload(state: &Arc<ApiState>, admin: bool) -> Value 
         .map(|endpoint| endpoint.url.clone())
         .or_else(|| crate::common::config::default_service_url("yomitoku"))
         .unwrap_or_default();
-    // All three probes carry their own 2s timeout; run them concurrently so
+    // All the probes carry their own 2s timeout; run them concurrently so
     // the endpoint's worst case stays one timeout instead of their sum. The
-    // dashboard gives this call 2s in total.
+    // app waits 5s for this call (`AI_STATUS_TIMEOUT_MS`, held above these
+    // timeouts by its test): it waited 2s, and one unreachable model row lost
+    // the whole reply (chat-model-switcher-missing-2026-10-16.md). The probes
+    // are to move out of the request (ai-liveness-polling-2026-10-16.md).
     let disabled_probe = |base_url: &str, error: &str| {
         json!({
             "status": "disabled",

@@ -35,6 +35,7 @@ AI エージェントとの作業記録。運用規約はリポジトリ直下�
 | --- | --- |
 | [project-audit-fixes-remaining-2026-09-28.md](plan/done/project-audit-fixes-remaining-2026-09-28.md) | 全体監査の修正の残り 段 4〜21 (1 件)。済んだ段 0〜3 は [plan/done](plan/done/project-audit-fixes-2026-09-26.md) |
 | [frontend-structure-followups-2026-10-15.md](plan/open/frontend-structure-followups-2026-10-15.md) | 分割のあとの改善 段 A1〜G1: 確かめる仕組みをリポジトリへ、エクスプローラの一覧とダイアログの持ち主を 1 つに、共有フォルダ、顔の API、SSE、使われないコード、28 の外の調査、AR-81 |
+| [ai-liveness-polling-2026-10-16.md](plan/open/ai-liveness-polling-2026-10-16.md) | AI のサービスの死活を、要求の中ではなく定期の調べで取り、`/ai/status`・`/system/services`・モデルの一覧はそれを読むだけにする。段 1 (当座の直し) は済み |
 
 ## remaining.md の廃止 (2026-10-13)
 

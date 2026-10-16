@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { apiClient, api } from '../../lib/api';
+import { AI_STATUS_TIMEOUT_MS } from '../../services/aiStatus';
 import useEventCallback from '../../hooks/useEventCallback';
 import { useConfig } from '../../contexts/ConfigContext';
 import { useUser } from '../UserContext';
@@ -61,10 +62,11 @@ export const useChatAgentSettings = (
         let mounted = true;
         const fetchStatus = async () => {
             try {
-                const resp = await apiClient.get<AiStatus>(api.fs('ai/status'), { timeout: 2000 });
+                const resp = await apiClient.get<AiStatus>(api.fs('ai/status'), { timeout: AI_STATUS_TIMEOUT_MS });
                 if (mounted) setStatus(resp.data);
             } catch {
-                if (mounted) setStatus(null);
+                // A failed read keeps the rows read before: dropping them took
+                // the model switcher away (chat-model-switcher-missing-2026-10-16.md).
             }
         };
         void fetchStatus();
