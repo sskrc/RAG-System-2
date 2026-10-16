@@ -87,7 +87,6 @@ pub(super) fn chat_group(state: &ApiState, model_id: Option<&str>) -> String {
 /// One model step of the agent loop. While streaming, answer text goes to
 /// `content_tx` as `draft_token` and reasoning to `thinking_tx` as
 /// `thinking`, both tagged with `step`.
-#[allow(clippy::too_many_arguments)]
 pub(super) async fn chat_once(
     state: &ApiState,
     backend: &ChatBackend,

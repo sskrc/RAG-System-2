@@ -1146,7 +1146,6 @@ impl AiChatStore {
     /// An attachment under an id the caller already handed out: a media
     /// file uploaded ahead of its message keeps the id the model was told
     /// about (chat-media-input-2026-09-25.md 3-A).
-    #[allow(clippy::too_many_arguments)]
     pub fn add_attachment_with_id(
         &self,
         id: &str,
@@ -1160,7 +1159,6 @@ impl AiChatStore {
         self.insert_attachment(id, message_id, Some(position), kind, name, mime, size, false, None)
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn insert_attachment(
         &self,
         id: &str,

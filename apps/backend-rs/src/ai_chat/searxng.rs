@@ -509,7 +509,6 @@ fn field_clean_any(obj: &Map<String, Value>, keys: &[&str], limit: usize) -> Str
         .unwrap_or_default()
 }
 
-#[allow(clippy::too_many_arguments)]
 fn searxng_summary(
     query: &str,
     categories: &str,

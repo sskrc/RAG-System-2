@@ -4,18 +4,11 @@
 
 use super::*;
 
-#[allow(dead_code)]
 #[derive(Debug, Clone, Deserialize)]
 pub(super) struct ImageOcrResponse {
     pub(super) text: String,
     pub(super) provider: String,
     pub(super) device: String,
-    #[serde(default)]
-    pub(super) layout: Value,
-    #[serde(default)]
-    pub(super) coordinate_space: String,
-    #[serde(default)]
-    pub(super) image_size: Value,
     #[serde(default)]
     pub(super) warnings: Vec<String>,
 }

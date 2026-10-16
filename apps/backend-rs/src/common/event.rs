@@ -120,8 +120,8 @@ pub enum PhotoEvent {
         queued: usize,
         skipped: usize,
     },
-    /// A directory was renamed or moved and the denormalized `virtual_path`
-    /// of every asset below it was rewritten. Clients should reload any
+    /// A directory was renamed or moved, so the path of every asset below it
+    /// changed (paths come from the inode tree). Clients should reload any
     /// path-scoped listing instead of patching assets one by one. `count`
     /// is what the worker found below the folder; a photo stream sends 0
     /// (the signal alone, SD-27).

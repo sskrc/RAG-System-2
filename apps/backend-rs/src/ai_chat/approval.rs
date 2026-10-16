@@ -310,7 +310,6 @@ pub(super) fn read_confirmation_card(
 /// node names the parent's row, not its own (SD-69). `seen_by` are the ids
 /// that key "always allow": the child's too, since without the card the
 /// child's own model reads the result (SD-73).
-#[allow(clippy::too_many_arguments)]
 pub(super) fn read_confirmation_card_seen_by(
     row: &crate::common::config::LlmModel,
     seen_by: &[&str],

@@ -240,7 +240,6 @@ fn child_task(parent: &Task, model: &str, extra: Value) -> (String, Task) {
 /// yomitoku / whisper). Phase 2 (when child results exist): finalize with
 /// the collected results — chunking, embedding and the Qdrant upsert, which
 /// only need the always-resident embedding server.
-#[allow(clippy::too_many_arguments)]
 async fn coordinate_or_finalize(
     config: &RuntimeConfig,
     backend: &BackendClient,

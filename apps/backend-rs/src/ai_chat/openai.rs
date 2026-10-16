@@ -157,7 +157,6 @@ fn assistant_reply_from(reply: oai::ChatReply, context_length: Option<u64>) -> A
 
 /// One `POST /chat/completions`, streaming the deltas out as the same
 /// `draft_token` / `thinking` events the Ollama path emits.
-#[allow(clippy::too_many_arguments)]
 pub(super) async fn openai_chat_once(
     cfg: &OpenAiConfig,
     messages: Vec<Value>,

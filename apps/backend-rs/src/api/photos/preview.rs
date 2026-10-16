@@ -1260,7 +1260,6 @@ pub(crate) async fn ensure_cached_photo_preview(
 // One argument over the limit since the media-job class rides along; the
 // alternative (folding it into `PhotoPreviewSettings`) would mix a queue
 // concern into an encoder-settings struct.
-#[allow(clippy::too_many_arguments)]
 pub(crate) async fn generate_photo_preview_file(
     read_path: std::path::PathBuf,
     output_path: std::path::PathBuf,

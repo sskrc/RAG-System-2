@@ -923,7 +923,6 @@ pub(crate) async fn reject_trailing_control_field(
 /// always `owner_uid` (an `inherit_owner` folder gives the file to the
 /// folder's owner, a share upload to the share's creator), and a reference
 /// in the file has to be readable by its author (SR-12).
-#[allow(clippy::too_many_arguments)]
 pub(crate) async fn import_uploaded_file(
     state: &Arc<super::ApiState>,
     parent: u64,
@@ -1038,7 +1037,6 @@ pub(crate) struct StoredUpload {
 /// again here: the name must still hold the planned file, and the caller
 /// must still be able to write it (SD-10). A new file goes to its name only
 /// if the name is still free (the import refuses a taken one).
-#[allow(clippy::too_many_arguments)]
 pub(crate) async fn store_upload(
     state: &Arc<super::ApiState>,
     target: &UploadTarget,
@@ -1207,7 +1205,6 @@ async fn combine_chunks(
 /// Announce an upload put in place: a new file is created (and may change
 /// who sees its folder), a replaced one modified. `via` says how it came in,
 /// for the audit record.
-#[allow(clippy::too_many_arguments)]
 pub(crate) async fn finalize_uploaded_file(
     state: &Arc<super::ApiState>,
     uid: u32,

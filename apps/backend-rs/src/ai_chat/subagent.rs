@@ -561,7 +561,6 @@ const TASK_DELEGATE_APPROVED: &str = "task_delegate_approved";
 /// and it went to that row with no click: the read card stopped the child's
 /// own reads only. The card shows each prompt and the row, and pins the rows
 /// so that what runs after the click is what it showed.
-#[allow(clippy::too_many_arguments)]
 fn delegation_card(
     call: &ParsedToolCall,
     step: usize,
@@ -694,7 +693,6 @@ pub(super) async fn execute_task_delegate_operation(
 
 /// Runs every task in `call`, at most `MAX_PARALLEL_TASKS` at once, and
 /// folds the reports into one tool result for the parent.
-#[allow(clippy::too_many_arguments)]
 pub(super) async fn run_task_tool(
     state: &Arc<ApiState>,
     uid: u32,
@@ -820,7 +818,6 @@ pub(super) async fn run_task_tool(
 /// The parent loop's dispatcher: the two tools that need the turn's state
 /// (`task` streams child events, `todo_write` edits the checklist) and then
 /// everything else through `dispatch_tool`.
-#[allow(clippy::too_many_arguments)]
 pub(super) async fn dispatch_parent_tool(
     state: &Arc<ApiState>,
     uid: u32,

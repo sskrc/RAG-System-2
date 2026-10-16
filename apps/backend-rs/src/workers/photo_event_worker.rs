@@ -39,8 +39,8 @@ enum PhotoWorkItem {
     Upsert(u64),
     Delete(u64),
     /// A rename/move whose subject may be a directory. Directories are not
-    /// assets, but every asset below them stores a denormalized virtual_path
-    /// that has to follow the rename.
+    /// assets, but the path of every asset below them changes with it, and
+    /// clients that list by path are told.
     DirectoryMoved {
         ino: u64,
         old_parent_ino: u64,
@@ -531,10 +531,10 @@ fn join_virtual_path(parent: &str, name: &str) -> String {
     format!("{}/{}", parent.trim_end_matches('/'), name)
 }
 
-/// Fix the denormalized `photo_assets.virtual_path` under a directory that
-/// was renamed or moved. The inode tree has already been updated when the
-/// event arrives, so the new path comes from the inode and the old path from
-/// the (unchanged) old parent plus the old name.
+/// Tell clients that the assets under a directory that was renamed or moved
+/// have a new path. The paths come from the inode tree, which has already
+/// been updated when the event arrives: the new path from the inode, the old
+/// one from the (unchanged) old parent plus the old name.
 fn handle_directory_moved(
     metadata: &Arc<dyn MetadataStore + Send + Sync>,
     photo_store: &Arc<PhotoStore>,

@@ -610,7 +610,6 @@ pub(super) struct PrecomputedMedia {
     pub(super) analyzed_fingerprint: Option<(u64, i64)>,
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) async fn build_image_units(
     backend: &BackendClient,
     ocr_client: &BackendClient,

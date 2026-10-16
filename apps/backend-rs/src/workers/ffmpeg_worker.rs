@@ -493,7 +493,6 @@ impl ConversionManager {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     async fn register_to_vfs(
         jobs: Arc<Mutex<HashMap<String, ConversionJob>>>,
         job_id: &str,

@@ -269,7 +269,6 @@ pub(super) async fn ollama_model_supports_images(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) async fn ollama_chat_once(
     state: &ApiState,
     cfg: &OllamaConfig,

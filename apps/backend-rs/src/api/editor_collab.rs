@@ -1564,7 +1564,6 @@ async fn send_json_message<T: Serialize>(
 /// receiving and sending edits until it disconnected (SR-52). It closes when
 /// the login session it was opened with ends, too: a logout used to leave it
 /// open (security-review-2026-10-07.md SC-26).
-#[allow(clippy::too_many_arguments)]
 async fn handle_editor_socket(
     socket: WebSocket,
     state: Arc<ApiState>,

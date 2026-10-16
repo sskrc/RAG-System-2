@@ -34,11 +34,6 @@ impl ConfigStore {
             )",
             [],
         )?;
-        conn.execute(
-            "DELETE FROM config WHERE key = ?1",
-            params!["ai_transformers_model_id"],
-        )?;
-
         Ok(Self {
             path,
             cache: std::sync::RwLock::new(None),
@@ -185,18 +180,6 @@ impl ConfigStore {
         };
 
         upsert("mount_point", Some(config.mount_point.clone()))?;
-        // Redis has been replaced by the SQLite-backed task queue.
-        tx.execute("DELETE FROM config WHERE key = 'redis_url'", params![])?;
-        // Content-addressed dedup was removed (2026-09-12); drop its knob.
-        tx.execute(
-            "DELETE FROM config WHERE key = 'dedup_secure_verify'",
-            params![],
-        )?;
-        const LEGACY_INDEX_CONFIG_KEY: &str = concat!("auto", "_", "index");
-        tx.execute(
-            "DELETE FROM config WHERE key = ?1",
-            params![LEGACY_INDEX_CONFIG_KEY],
-        )?;
         upsert("auth_enabled", config.auth_enabled.map(|b| b.to_string()))?;
         upsert("allow_sharing", config.allow_sharing.map(|b| b.to_string()))?;
         upsert(

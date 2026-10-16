@@ -1344,7 +1344,6 @@ async fn store_frames(
     stored
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) async fn video_frames_impl(
     state: &Arc<ApiState>,
     uid: u32,

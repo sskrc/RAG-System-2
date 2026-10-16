@@ -109,7 +109,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 6. **移行の名残が主経路になっている (AR-38)。**
    「旧:」と書かれた LLM の設定 7 個から、新規の導入の既定のチャットモデルが合成されている。
    「稼働系は dev だけなので、移行や互換は書かない」という方針 (2026-09-20) と食い違う。
-7. **使われていないコードが大きい (AR-115〜AR-119)。**
+7. **使われていないコードが大きい (AR-115・AR-116・AR-118)。**
    - SidebarPreview (282 行): 最初のコミットから一度も描かれていない。38 ビューアの `compact` 分岐 184 か所もその前提で書かれている
    - PeopleWorkspace.tsx の 867 行 (34%)
    - Dashboard の約 250 行
@@ -152,7 +152,6 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 | キーボードは単一のディスパッチャで | `fe/shortcuts/registry.ts:1-6` | エクスプローラ系にしか適用されていない。'photos'・'chat' のスコープは宣言だけで、定義は 0 行 | AR-92 |
 | SidebarPreview が渡す `compact` は配置の variant | style-responsive-single-mechanism-2026-09-19.md:256、style-system-audit-2026-09-18.md:201、remaining.md の「固定色のまま残すもの」 | SidebarPreview は一度も描かれていないので、前提が誤り | AR-115 |
 | remaining.md の番号は振り直さず、直した節は削除する | CLAUDE.md、remaining.md の「番号の規約」 | 2 つの規則を組み合わせると、コードからの参照先が必ず消える。参照 131 件のうち 120 件が消えた節を指す | AR-9 |
-| clippy `-D warnings` を 0 件に保つ | W-21、ci.yml | lib クレートで全部が `pub mod` なので、pub の死蔵は検出されない | AR-117 |
 | 静的な管理者の指定は無効にする | `main.rs:649-650` | 無効にした後も、常に空の `admin_uids` が型と引数として全層に残る | AR-6 |
 | 旧い JSON の画像の受け渡しを受け続ける | `apps/ai-worker/main.py:162-166` | 「いつまで」の基準が無い。415 からの戻り方を、クライアントごとに別に持っている | AR-108 |
 
@@ -174,7 +173,6 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 | `api/files.rs:1489`「same ETag」 | ETag を付けるのは WebDAV だけ | AR-29 |
 | docs/setup.md:272「onnxruntime-openvino を選べる」 | インストーラは CUDA 版か CPU 版しか入れない | AR-100 |
 | `apps/ai-worker/requirements-torch-pypi.txt:2-4` | 使われ方の説明が古い | AR-102 |
-| `photo_store/mod.rs:126-128`「ローカルに持つと速い」 | `PhotoAssetUpsert` の 29 欄のうち保存されるのは 7 欄 | AR-117 |
 
 ---
 
@@ -251,7 +249,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
     - Google Drive は仮の ino を振る。
     - fs の ino とパスの対応は上限の無い HashMap で、コメントは「for now this works」(`local_fs_backend.rs:41-44`)。
 - 影響: メソッドを 1 つ足すと、object と Routing の 2 か所への転送と、振り分けの判断が要る。忘れると、no-op・遅い経路・エラー文字列のどれかに黙って落ちる。バックエンドを 1 種類足すときは、2 つの作成の手順と 2 段の削除のそれぞれに意味を当てはめる必要がある。
-- 過去の決定: なし。`save_metadata` は JSON のストアの時代の名残 (AR-117)。
+- 過去の決定: なし。
 
 ### AR-5 API 層がサービス層を兼ねていて、ワーカー・AI チャット・VFS・common から呼ばれる (層の逆転)
 
@@ -1503,7 +1501,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
   - Python の依存の監査 (`scripts/audit-deps.sh` も cargo と pnpm だけ)
   - shellcheck
   - vite build (ci.yml:3-5)
-  - pub の死蔵 (AR-117)
+  - pub の死蔵 (`scripts/dead-pub-scan.sh` はあるが、CI では回していない)
   - フロントとバックエンドのルートの対応 (AR-83)
   - コードのコメントからの文書の参照 (AR-9)
 - 何が起きているか: ai-worker のテストは全部の venv (数 GB) が要る作りで、dev のコンテナでしか回らない。Flutter には実行環境が無い。
@@ -1594,15 +1592,6 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 - 影響: 読み手が生きた経路と誤認する。
 - 過去の決定: なし。
 
-### AR-117 バックエンドの未使用のトレイトのメソッド・欄・列 (lib クレートで全部が `pub mod` なので、rustc も clippy も検出しない)
-
-- 分類: 未使用 / 重さ: 低 / 確度: 確認済み
-- 調べ方: 写しのクレートで `pub` を `pub(crate)` にし、`src/main.rs` と `src/bin/*` を lib の公開のモジュールとして足して (`main` を根にする) build すると、rustc の dead_code が使われない項目を挙げる。2026-10-16 にこの方法で数え、参照の無い項目とテストからしか呼ばれない項目は消すか `#[cfg(test)]` にした。残るのは次のもの。
-- 根拠:
-  - 古い説明: `photo_event_worker.rs:34-37,519-522` と `event.rs:123-125` は、`virtual_path` を非正規化した列で持っていた頃の説明のまま。
-- 影響: 読み手の誤解と、転送の層の行数。
-- 過去の決定: W-21 (clippy -D warnings で 0 件) は pub には効かない。db-redesign の段 3 (slim な photo_assets と view) のときに掃除しきれていない。
-
 ### AR-118 セットアップの未使用の設定・関数・ファイル
 
 - 分類: 未使用・複数経路 / 重さ: 低 / 確度: 確認済み
@@ -1619,15 +1608,11 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 - 影響: 「CUDA Toolkit を入れる」という設定を書いても何も起きない。死んだ CUDA のビルドの関数は、「native をビルドできる」という誤解を招く。
 - 過去の決定: git-history-prune.sh は remaining.md の旧 11 (本文からは消えている)。
 
-### AR-119 一時しのぎの残骸と、モジュールをまたぐ関数の写し
+### AR-119 モジュールをまたぐ関数の写しと、一時しのぎの実装
 
 - 分類: 一時しのぎ・未使用・複数経路 / 重さ: 低 / 確度: 確認済み (同一かどうかはスクリプトで判定。手で見たのは Ollama と queue_photo_index)
 - 根拠:
-  - 残骸:
-    - `main.rs:231` のコメントアウトしたコードと、`main.rs:604-605` の古い独り言 ("Actually, … is hardcoded.")
-    - `auto_index` を `concat!("auto", "_", "index")` (`config_store.rs:199`) と書いて、リテラルが grep に引っかからないようにしている
-    - Cargo.toml:16-20 で `too_many_arguments` をクレート全体で allow にした後も、局所の `#[allow(clippy::too_many_arguments)]` が 19 個残る。`rag_index_worker/ocr.rs:7` に `#[allow(dead_code)]`
-    - 「for now」のまま残る実装: `local_fs_backend.rs:43`、`:826-832` (statfs の固定値)、`routing_metadata_store.rs:651,1057`、`vfs/file.rs:559`
+  - 「for now」のまま残る実装: `local_fs_backend.rs` の inode と path の対応 (メモリだけ) と statfs の固定値、`vfs/file.rs` の inline の書き込み。どちらも段 S で、実装ごと置き換わる (AR-1・AR-23)。
   - 本体が同一の写し (空白とコメントを除いて一致): `ensure_ollama_model_available`・`ollama_show_response_supports_images`・`ollama_values_include_vision` (AR-54)、`inherited_acl` (AR-14)、`sanitize_filename_piece` (AR-50)、`source_file` (AR-13)、`photo_asset_changed_event` (AR-72)。
   - 同じ名前で中身を写したもの: Ollama のクライアントの一式 6 組、`emit_photo_*` 3 組、`queue_photo_index` (AR-37)、`video_duration_seconds`・`video_frame_timestamps` (AR-75)、`unload_ollama_model` (`startup_benchmarks.rs:1048`・`gpu_group.rs:46`)。
 - 影響: 小さいものが多いが、写しの片方だけを直すと、チャットとインデックスで同じモデルの扱いが割れる (Ollama の vision の判定など)。

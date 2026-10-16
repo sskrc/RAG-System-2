@@ -228,7 +228,6 @@ fn main() {
 
         if let Some(payload) = ui_config {
             tracing::info!("setup finished; applying the configuration and booting");
-            // let _setup_performed = true;
 
             // Enforce absolute paths for mount point
             if !payload.mount_point.starts_with('/') {
@@ -615,9 +614,6 @@ fn main() {
             Err(e) => tracing::warn!(error = %e, "failed to remove nameless inodes"),
         }
     }
-
-    // Check ROOT Inode (Virtual Root always exists in RoutingMetadataStore, but we might need to initialize backends)
-    // Actually, RoutingMetadataStore::get_inode(1) is hardcoded.
 
     let runtime_metadata_db = db_paths
         .first()

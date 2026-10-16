@@ -945,7 +945,6 @@ pub async fn chat_completion(
 /// analysis and the index worker's caption batches so the two cannot drift.
 /// Falls back to `reasoning_content` when a thinking model put everything in
 /// its thoughts and left `content` empty.
-#[allow(clippy::too_many_arguments)]
 pub async fn caption_image(
     client: &reqwest::Client,
     endpoint: &Endpoint,

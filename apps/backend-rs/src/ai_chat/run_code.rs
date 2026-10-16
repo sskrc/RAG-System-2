@@ -408,7 +408,6 @@ async fn figure_copies_for_model(outputs: &[crate::common::code_sandbox::Sandbox
     (images, skipped)
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) async fn run_code_impl(
     state: &Arc<ApiState>,
     uid: u32,
