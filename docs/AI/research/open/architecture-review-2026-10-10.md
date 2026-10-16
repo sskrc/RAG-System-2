@@ -309,19 +309,20 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 
 ## 書き込み・権限・ストレージ
 
-### AR-10 書き込みの副作用 (FsEvent・書いた人の記録・監査・可視性) を、入口ごとに組み立てている
+### AR-10 書き込みの副作用 (FsEvent・書いた人の記録・監査) を、まだ入口ごとに組み立てている所がある
 
 - 分類: 破綻・複数経路 / 重さ: 高 / 確度: 確認済み
-- 根拠:
-  - `FsEvent::FileCreated` を作る所は 9 ファイル 13 か所: `ai_chat/run_code.rs:342`、`ai_chat/operations.rs:1016,1180`、`api/upload.rs:757,1122`、`vfs/file.rs:148,301`、`api/webdav.rs:2222`、`image_upscale_worker.rs:1117`、`vfs/link.rs:114,222`、`ffmpeg_worker.rs:575`、`api/files.rs:3892`。
-  - `FileModified` は 7 ファイル 9 か所: `api/files.rs:2024,2505`、`api/wopi.rs:552`、`api/editor_collab.rs:1603`、`ai_chat/operations.rs:31`、`api/webdav.rs:1556`、`vfs/file.rs:683,793`、`vfs/attr.rs:347`。
-  - `note_content_writer` は、各入口が自分で呼ぶ前提をトレイトのコメントで列挙している (`common/metadata.rs:393-407`)。run_code の保存 (`ai_chat/run_code.rs:280-350`) は `state.metadata.import_file` を直接呼び、書いた人を記録しない。
-  - 監査の有無が入口で違う。
-    - FUSE は書き込みを全部記録する (`vfs/def.rs:280`)。Web は Mkdir・Delete・Rename・Batch だけ、WebDAV は MKCOL と MOVE だけ。
-    - PUT `/files`・WOPI の PutFile・共同編集の保存・AI チャットの編集・WebDAV の PUT は、log_audit を呼ばない。
-  - 可視性の更新を呼ぶ所は本番に約 30 (10 ファイル)。`propagate_visibility` の private な写しが `api/upload.rs:1141` と `api/webdav.rs:2312` にある。`api/files.rs:3610-3614` には、WebDAV の DELETE が可視性の更新を漏らした前例 (PA-112) が書かれている。
-- 何が起きているか: ストアは行を書くだけで、イベント・書いた人・監査・ghost の可視性の 3〜5 手順は、呼ぶ側が揃える。
-- 影響: 入口を 1 つ足すたびに手順を写す必要がある。1 つ漏れると、インデックスやサムネイルが古いまま残る、監査が欠ける、`/relative` の作者が違う、ghost traversal が古いまま、のどれかになる。
+- 根拠 (2026-10-17 の時点。フォルダの作成・アップロード・共有のアップロード・WebDAV の PUT と MKCOL・WOPI・Web の PUT は `fsops::FileOps` を通るようになった):
+  - FileOps を通らずにストアへ書き、イベント・書いた人・監査を自分で揃えている入口:
+    - AI チャットの編集・write_file・yt-dlp の取り込み (`ai_chat/operations.rs`)、run_code の保存 (`ai_chat/run_code.rs`)
+    - 共同編集の保存 (`api/editor_collab.rs`)
+    - 画像の回転・コピー・移動・削除 (`api/files.rs`)、WebDAV の COPY と MOVE (`api/webdav.rs`)
+    - 変換と高解像度化の出力 (`workers/ffmpeg_worker.rs`・`workers/image_upscale_worker.rs`)
+    - FUSE の名前の操作と書き込み (`vfs/`)
+  - `note_content_writer` は、各入口が自分で呼ぶ前提をトレイトのコメントで列挙している (`common/metadata.rs`)。run_code の保存は `state.metadata.import_file` を直接呼び、書いた人を記録しない。
+  - 監査が無い入口: 共同編集の保存・AI チャットの操作・画像の回転・WebDAV の COPY と PROPPATCH・ACL の変更。ffmpeg と高解像度化は gid 1000 を直書きした行を残す。
+- 何が起きているか: 上の入口では、ストアは行を書くだけで、イベント・書いた人・監査の手順は呼ぶ側が揃える。
+- 影響: 1 つ漏れると、インデックスやサムネイルが古いまま残る、監査が欠ける、`/relative` の作者が違う、のどれかになる。
 - 過去の決定: 「ファイルの副作用は原則 FsEvent 駆動のワーカーで」は受け手の側の方針で、送る側を 1 か所に置く決まりは無い。削除だけは PA-112 で `delete_and_announce` に寄せた。
 
 ### AR-12 削除と置き換えの実装が FUSE と API で 2 本あり、「開いているハンドルの下では消さない」は FUSE にしか無い
@@ -409,18 +410,6 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
   - 掃除の関数 (get_all_photo_preview_paths・get_all_photo_heic_high_quality_paths・photo_face_thumbnail_dirs、preview.rs の clear_*_cache) は、オフラインのプールも含めた一覧を回る。
 - 影響: 派生物の種類を 1 つ足すと、4〜5 か所を直す必要がある。
 - 過去の決定: PA-98 (プールの識別)。2026-10-16 に、ベンチマークがオフラインのプールを一覧から外して戻さなくなる件と、チャットの添付・受け取り・バックアップがオフラインのプールのマウントポイントに書く件は直した (一覧は並べ替えるだけ、自分で書く先は `online_pool_paths`)。
-
-### AR-19 アップロードの受け取りの手順を 4 つの入口がそれぞれ並べ、一時保存の実装も 3 つある
-
-- 分類: 複数経路 / 重さ: 中 / 確度: 確認済み
-- 根拠:
-  - 入口: multipart (`api/upload.rs:15-225`)、チャンクの finish (`:536-680`)、共有のアップロード (`api/shares.rs:2088-2290`)、WebDAV の PUT (`api/webdav.rs:1567-1642`)。
-  - 一時保存: combine_chunks (`upload.rs:1033-1105`)、StagedBody (`:1252-1325`)、共有の受信ループ。
-  - 共有のアップロードは upload_file の受信ループ (約 60 行) の写しで、違いは sync_all の代わりに flush であること。
-  - WebDAV の新規の PUT は plan と commit を通らない。
-  - finalize_uploaded_file の `_is_binary` 引数 (`upload.rs:1116`) は使われていない。それなのに、この値のために 4 か所で先頭のバイトを判定している。
-- 影響: ディスクの残量の確認などを変えるとき、3 つの受信の実装を直す必要がある。
-- 過去の決定: なし。
 
 ### AR-21 `blobs` 表に、中身の id とディレクトリの URL の id の 2 つの意味が重なっている
 

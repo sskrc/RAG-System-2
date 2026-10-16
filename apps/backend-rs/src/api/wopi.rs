@@ -1,5 +1,5 @@
 use crate::api::error::AppError;
-use crate::api::upload::StagedBody;
+use crate::fsops::staging::{Cap, Staged};
 use crate::api::util::{check_visible, check_writable};
 use crate::api::ApiState;
 use axum::body::Body;
@@ -471,13 +471,14 @@ pub async fn put_file(
         Err(error) => return error.into_response(),
     };
 
+    let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::Wopi);
     let inode = match state.metadata.get_inode_by_uuid(&identifier) {
         Ok(Some(inode)) => inode,
         Ok(None) => return AppError::not_found("File not found").into_response(),
         Err(e) => return AppError::internal(e.to_string()).into_response(),
     };
-    if !check_writable(&state, &inode, uid) {
-        return AppError::forbidden("Write access denied").into_response();
+    if let Err(error) = state.files.plan_replace(&ctx, inode.id) {
+        return AppError::from(error).into_response();
     }
     // Someone saved it another way (the editor, WebDAV, another
     // Collabora) since this document was opened: say so, and
@@ -500,40 +501,23 @@ pub async fn put_file(
         return AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "Request body is too large").into_response();
     }
 
-    let staged = match StagedBody::receive(request.into_body(), Some(limit)).await {
+    let staged = match Staged::receive(request.into_body().into_data_stream(), Cap::at_most(limit)).await {
         Ok(staged) => staged,
-        Err(response) => return response,
+        Err(error) => return AppError::from(error).into_response(),
     };
-    // Copied into the blob in place (the uuid stays), off the async threads.
-    let metadata = state.metadata.clone();
-    let (ino, payload) = (inode.id, staged.payload.clone());
-    let replaced = tokio::task::spawn_blocking(move || {
-        metadata
-            .replace_file_contents_from_file(ino, &payload)
-            .map_err(|e| e.to_string())
-    })
-    .await
-    .unwrap_or_else(|e| Err(e.to_string()));
+    // Written into the blob in place: the uuid stays.
+    let replaced = state
+        .files
+        .replace_contents(&ctx, inode.id, crate::fsops::Contents::File(staged.path().to_path_buf()))
+        .await;
     staged.discard().await;
     let updated = match replaced {
         Ok(updated) => updated,
-        Err(e) => {
-            log_wopi(
-                "ERROR",
-                format!("PutFile failed for {identifier} (uid {uid}): {e}"),
-            );
-            return AppError::internal(format!("Failed to replace file contents: {}", e))
-                .into_response();
+        Err(error) => {
+            log_wopi("ERROR", format!("PutFile failed for {identifier} (uid {uid}): {error}"));
+            return AppError::from(error).into_response();
         }
     };
-    crate::api::util::note_content_writer(&state, updated.id, uid);
-
-    let _ = state
-        .event_tx
-        .send(crate::common::event::FsEvent::FileModified {
-            ino: updated.id,
-            parent_ino: updated.parent_id,
-        });
 
     // The new timestamp, or Collabora's next save would conflict with
     // this one.
@@ -718,9 +702,10 @@ mod tests {
             put("/api/wopi/files/share_abc/contents".to_string()).await,
             (StatusCode::FORBIDDEN, false)
         );
+        // A file the token's user cannot see is not there for it (SR-54).
         assert_eq!(
             put(format!("{contents}?access_token={}", token_for(3000))).await,
-            (StatusCode::FORBIDDEN, false)
+            (StatusCode::NOT_FOUND, false)
         );
 
         // The owner, but a body declared past the cap.

@@ -1,0 +1,240 @@
+//! Taking a file's bytes from a request: one loop for every entrance (an
+//! upload, a share's visitor, a chunk of a chunked upload, WebDAV's PUT,
+//! WOPI's PutFile, the Web's save).
+//!
+//! There were three loops, and the share's was a copy of the upload's that
+//! only flushed where the others synced; a check added to one was missing in
+//! the others (AR-19). The loop keeps to the entrance's cap (413), the disk's
+//! floor (507) and a share's allowance, and a body that stops half way leaves
+//! nothing behind: the staged body is removed when it is dropped.
+
+use crate::common::disk_floor::{upload_temp_root, DiskFloor};
+use crate::stores::share_uploads::ShareReservation;
+use bytes::Bytes;
+use futures::{Stream, StreamExt};
+use std::path::{Path, PathBuf};
+use tokio::io::AsyncWriteExt;
+
+/// Why a body was not taken.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReceiveError {
+    /// Longer than the entrance takes.
+    TooLarge,
+    /// Taking it would leave the disk below its floor.
+    DiskFull,
+    /// The share it came through has taken all it allows (SC-40).
+    AllowanceSpent,
+    /// The sender stopped half way, or a chunk of a chunked upload is
+    /// missing: the request's fault.
+    Broken(String),
+    /// The staging area failed: the server's.
+    Io(String),
+}
+
+impl std::fmt::Display for ReceiveError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::TooLarge => write!(f, "Request body is too large"),
+            Self::DiskFull => write!(f, "Not enough free disk space"),
+            Self::AllowanceSpent => write!(f, "This share has taken all the uploads it allows"),
+            Self::Broken(why) => write!(f, "Failed to read the request body: {why}"),
+            Self::Io(why) => write!(f, "Failed to stage the request body: {why}"),
+        }
+    }
+}
+
+impl std::error::Error for ReceiveError {}
+
+fn io(error: std::io::Error) -> ReceiveError {
+    ReceiveError::Io(error.to_string())
+}
+
+/// What a body may take besides the disk's floor.
+#[derive(Default)]
+pub struct Cap<'a> {
+    /// The most bytes; `None` takes any length (WebDAV: a filesystem has no
+    /// cap of its own).
+    pub max_bytes: Option<u64>,
+    /// A share's allowance, grown as the bytes arrive, so parallel uploads
+    /// through one share split what is left instead of each taking all of
+    /// it (SD-50).
+    pub allowance: Option<&'a mut ShareReservation>,
+}
+
+impl Cap<'_> {
+    pub fn at_most(max_bytes: u64) -> Self {
+        Self { max_bytes: Some(max_bytes), allowance: None }
+    }
+}
+
+/// A body received into its own directory in the staging area. Dropped, it
+/// takes the directory with it.
+#[derive(Debug)]
+pub struct Staged {
+    dir: Option<PathBuf>,
+    payload: PathBuf,
+    size: u64,
+}
+
+impl Staged {
+    /// Receive `body` whole, as the entrance's `cap` allows.
+    pub async fn receive<S, E>(body: S, cap: Cap<'_>) -> Result<Self, ReceiveError>
+    where
+        S: Stream<Item = Result<Bytes, E>> + Unpin,
+        E: std::fmt::Display,
+    {
+        let mut floor = DiskFloor::enter(0).map_err(|_| ReceiveError::DiskFull)?;
+        let dir = upload_temp_root().join(uuid::Uuid::new_v4().to_string());
+        tokio::fs::create_dir_all(&dir).await.map_err(io)?;
+        let mut staged = Self { payload: dir.join("payload"), dir: Some(dir), size: 0 };
+        staged.size = write_stream(body, &staged.payload, cap, &mut floor).await?;
+        Ok(staged)
+    }
+
+    /// The chunks `0..count` of a chunked upload's session directory, joined
+    /// in order. The session directory becomes the body's, and goes with it.
+    pub async fn join_chunks(session: PathBuf, count: u32) -> Result<Self, ReceiveError> {
+        let mut staged = Self { payload: session.join("payload"), dir: Some(session.clone()), size: 0 };
+        // The joined copy is written beside the chunks, so it needs their
+        // size again on the disk.
+        let mut chunks = Vec::with_capacity(count as usize);
+        let mut total = 0u64;
+        for index in 0..count {
+            let chunk = session.join(index.to_string());
+            let length = tokio::fs::metadata(&chunk)
+                .await
+                .map_err(|_| ReceiveError::Broken(format!("chunk {index} is missing")))?
+                .len();
+            total += length;
+            chunks.push(chunk);
+        }
+        DiskFloor::enter(total).map_err(|_| ReceiveError::DiskFull)?;
+        let mut out = tokio::fs::File::create(&staged.payload).await.map_err(io)?;
+        for chunk in &chunks {
+            let mut part = tokio::fs::File::open(chunk).await.map_err(io)?;
+            staged.size += tokio::io::copy(&mut part, &mut out).await.map_err(io)?;
+        }
+        out.sync_all().await.map_err(io)?;
+        Ok(staged)
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.payload
+    }
+
+    pub fn size(&self) -> u64 {
+        self.size
+    }
+
+    /// Remove the body now, and wait for it.
+    pub async fn discard(mut self) {
+        if let Some(dir) = self.dir.take() {
+            let _ = tokio::fs::remove_dir_all(&dir).await;
+        }
+    }
+}
+
+impl Drop for Staged {
+    fn drop(&mut self) {
+        let Some(dir) = self.dir.take() else {
+            return;
+        };
+        let remove = move || {
+            let _ = std::fs::remove_dir_all(&dir);
+        };
+        match tokio::runtime::Handle::try_current() {
+            Ok(runtime) => drop(runtime.spawn_blocking(remove)),
+            Err(_) => remove(),
+        }
+    }
+}
+
+/// Write `body` to `path` as it arrives: the receive loop. Returns the
+/// length; on an error what was written is the caller's to remove (a
+/// [`Staged`] removes its own).
+pub(crate) async fn write_stream<S, E>(
+    mut body: S,
+    path: &Path,
+    mut cap: Cap<'_>,
+    floor: &mut DiskFloor,
+) -> Result<u64, ReceiveError>
+where
+    S: Stream<Item = Result<Bytes, E>> + Unpin,
+    E: std::fmt::Display,
+{
+    let mut file = tokio::fs::File::create(path).await.map_err(io)?;
+    let mut received: u64 = 0;
+    while let Some(piece) = body.next().await {
+        let piece = piece.map_err(|e| ReceiveError::Broken(e.to_string()))?;
+        received += piece.len() as u64;
+        if cap.max_bytes.is_some_and(|max| received > max) {
+            return Err(ReceiveError::TooLarge);
+        }
+        if let Some(allowance) = cap.allowance.as_deref_mut() {
+            match allowance.grow_to(received) {
+                Ok(true) => {}
+                Ok(false) => return Err(ReceiveError::AllowanceSpent),
+                Err(error) => return Err(ReceiveError::Io(error.to_string())),
+            }
+        }
+        floor.wrote(piece.len() as u64).map_err(|_| ReceiveError::DiskFull)?;
+        file.write_all(&piece).await.map_err(io)?;
+    }
+    file.sync_all().await.map_err(io)?;
+    Ok(received)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Cap, ReceiveError, Staged};
+    use bytes::Bytes;
+
+    fn body(pieces: Vec<Result<&'static [u8], &'static str>>) -> impl futures::Stream<Item = Result<Bytes, String>> + Unpin {
+        futures::stream::iter(pieces.into_iter().map(|piece| piece.map(Bytes::from_static).map_err(str::to_string)))
+    }
+
+    #[tokio::test]
+    async fn a_body_is_taken_up_to_its_cap_and_goes_with_its_handle() {
+        let staged = Staged::receive(body(vec![Ok(b"12345"), Ok(b"67890")]), Cap::at_most(10)).await.unwrap();
+        assert_eq!((std::fs::read(staged.path()).unwrap(), staged.size()), (b"1234567890".to_vec(), 10));
+        let dir = staged.path().parent().unwrap().to_path_buf();
+        staged.discard().await;
+        assert!(!dir.exists());
+
+        // A refused body is dropped half written, and the drop removes it
+        // on a blocking thread.
+        let dropped = Staged::receive(body(vec![Ok(b"12")]), Cap::default()).await.unwrap();
+        let dir = dropped.path().parent().unwrap().to_path_buf();
+        drop(dropped);
+        for _ in 0..100 {
+            if !dir.exists() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert!(!dir.exists());
+
+        let refused = Staged::receive(body(vec![Ok(b"12345"), Ok(b"678901")]), Cap::at_most(10)).await.unwrap_err();
+        assert_eq!(refused, ReceiveError::TooLarge);
+        let broken = Staged::receive(body(vec![Ok(b"12"), Err("reset")]), Cap::default()).await.unwrap_err();
+        assert_eq!(broken, ReceiveError::Broken("reset".to_string()));
+    }
+
+    #[tokio::test]
+    async fn chunks_are_joined_in_order_and_a_missing_one_is_the_requests_fault() {
+        let session = crate::common::disk_floor::upload_temp_root().join(uuid::Uuid::new_v4().to_string());
+        std::fs::create_dir_all(&session).unwrap();
+        for (index, text) in ["a", "bc", "def"].iter().enumerate() {
+            std::fs::write(session.join(index.to_string()), text).unwrap();
+        }
+        let joined = Staged::join_chunks(session.clone(), 3).await.unwrap();
+        assert_eq!(std::fs::read(joined.path()).unwrap(), b"abcdef");
+        joined.discard().await;
+        assert!(!session.exists());
+
+        std::fs::create_dir_all(&session).unwrap();
+        std::fs::write(session.join("0"), "a").unwrap();
+        let missing = Staged::join_chunks(session.clone(), 2).await.unwrap_err();
+        assert_eq!(missing, ReceiveError::Broken("chunk 1 is missing".to_string()));
+    }
+}

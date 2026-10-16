@@ -2449,9 +2449,6 @@ pub async fn upload_public_share_file(
 
         let filename = field.file_name().unwrap_or("uploaded_file").to_string();
         ensure_safe_child_name(&filename)?;
-        // This one imports the file itself instead of delegating to an
-        // internal handler, so it wants the owner's uid rather than headers —
-        // but it still has to come from the scope check.
         let (_share, parent, scope) = ensure_share_writable_dir(
             &state,
             &token,
@@ -2459,11 +2456,14 @@ pub async fn upload_public_share_file(
             target_uuid.as_ref(),
             target_path.as_ref(),
         )?;
-        let owner = scope.owner_uid();
-
-        let target =
-            crate::api::upload::plan_upload_target(&state, &parent, &filename, overwrite, owner)
-                .await?;
+        // The share's creator's rights, and written by nobody: a reference in
+        // it is resolved for no one (files.rs `get_file_relative_content`,
+        // SR-12).
+        let visitor = crate::fsops::OpCtx::new(
+            crate::fsops::Actor::ShareVisitor { creator: scope.owner_uid(), token: share.token.clone() },
+            crate::fsops::Source::Share,
+        );
+        let plan = state.files.plan_create(&visitor, parent.id, &filename, overwrite)?;
 
         // What this share may still take, and the disk's floor (SC-40): the
         // file is taken before the body is staged and the bytes as it is, a
@@ -2479,138 +2479,26 @@ pub async fn upload_public_share_file(
             Ok(None) => return Err(share_upload_quota_spent()),
             Err(e) => return Err(AppError::internal(e.to_string())),
         };
-        let mut floor = crate::common::disk_floor::DiskFloor::enter(0)?;
-
-        let upload_id = Uuid::new_v4().to_string();
-        let temp_dir = crate::api::upload::upload_temp_dir(&upload_id);
-        tokio::fs::create_dir_all(&temp_dir).await.map_err(|e| {
-            AppError::internal(format!("Failed to create upload temp dir: {}", e))
-        })?;
-        let temp_file = temp_dir.join("payload");
-        let mut out = tokio::fs::File::create(&temp_file).await.map_err(|e| {
-            AppError::internal(format!("Failed to create upload temp file: {}", e))
-        })?;
-
-        let mut total_size: u64 = 0;
-        let mut is_binary = false;
-        let mut sampled = false;
-        loop {
-            match field.chunk().await {
-                Ok(Some(chunk)) => {
-                    if !sampled {
-                        is_binary = !crate::common::util::is_text_content(&chunk);
-                        sampled = true;
-                    }
-                    total_size += chunk.len() as u64;
-                    match hold.grow_to(total_size) {
-                        Ok(true) => {}
-                        Ok(false) => {
-                            crate::api::upload::cleanup_temp_dir(&temp_dir).await;
-                            return Err(share_upload_quota_spent());
-                        }
-                        Err(e) => {
-                            crate::api::upload::cleanup_temp_dir(&temp_dir).await;
-                            return Err(AppError::internal(e.to_string()));
-                        }
-                    }
-                    if let Err(full) = floor.wrote(chunk.len() as u64) {
-                        crate::api::upload::cleanup_temp_dir(&temp_dir).await;
-                        return Err(full.into());
-                    }
-                    if let Err(e) = tokio::io::AsyncWriteExt::write_all(&mut out, &chunk).await {
-                        crate::api::upload::cleanup_temp_dir(&temp_dir).await;
-                        return Err(AppError::internal(format!("Failed to write upload temp file: {}", e)));
-                    }
-                }
-                Ok(None) => break,
-                Err(e) => {
-                    crate::api::upload::cleanup_temp_dir(&temp_dir).await;
-                    return Err(AppError::bad_request(format!("Failed to read upload field: {}", e)));
-                }
-            }
-        }
-        let _ = tokio::io::AsyncWriteExt::flush(&mut out).await;
-        drop(out);
-        drop(field);
-        if let Err(error) = crate::api::upload::reject_trailing_control_field(&mut multipart).await {
-            crate::api::upload::cleanup_temp_dir(&temp_dir).await;
-            return Err(error);
-        }
+        let cap = crate::fsops::staging::Cap { max_bytes: None, allowance: Some(&mut hold) };
+        let staged = crate::fsops::staging::Staged::receive(field, cap).await?;
+        crate::api::upload::reject_trailing_control_field(&mut multipart).await?;
         // The body took as long as its sender liked: the share is asked again
         // (deleted, expired, its creator gone, its folder moved out of it,
-        // the name now another folder), then the folder is read and the share
-        // creator's Write on it asked again before anything is put in
-        // (SD-10, SE-35).
-        match ensure_share_writable_dir(
-            &state,
-            &token,
-            &headers,
-            target_uuid.as_ref(),
-            target_path.as_ref(),
-        ) {
+        // the name now another folder) before anything is put in; the
+        // folder's Write is asked again by the commit (SD-10, SE-35).
+        match ensure_share_writable_dir(&state, &token, &headers, target_uuid.as_ref(), target_path.as_ref()) {
             Ok((_, again, _)) if again.id == parent.id => {}
-            Ok(_) => {
-                crate::api::upload::cleanup_temp_dir(&temp_dir).await;
-                return Err(AppError::conflict("The target folder changed during the upload".to_string()));
-            }
-            Err(error) => {
-                crate::api::upload::cleanup_temp_dir(&temp_dir).await;
-                return Err(error);
-            }
+            Ok(_) => return Err(AppError::conflict("The target folder changed during the upload".to_string())),
+            Err(error) => return Err(error),
         }
-        let parent = match crate::api::upload::load_writable_parent(&state, parent.id, owner) {
-            Ok(parent) => Arc::new(parent),
-            Err(error) => {
-                crate::api::upload::cleanup_temp_dir(&temp_dir).await;
-                return Err(error);
-            }
-        };
         // The part of the last block the body did not fill goes back.
-        if let Err(e) = hold.settle(total_size) {
-            crate::api::upload::cleanup_temp_dir(&temp_dir).await;
-            return Err(AppError::internal(e.to_string()));
-        }
-
-        let user_default_gid = crate::api::upload::resolve_user_default_gid(owner);
-        let acl = crate::api::upload::inherited_acl(&parent);
-        let (owner_uid, owner_gid) =
-            crate::api::upload::resolve_owner(&parent, owner, user_default_gid);
-        let rich_metadata =
-            crate::common::metadata_extractor::extract_inode_rich_metadata_metered(&temp_file, &filename).await;
-        // Written by a visitor without an account: no reference in it is
-        // resolved for anyone (files.rs `get_file_relative_content`, SR-12).
-        let stored = crate::api::upload::store_upload(
-            &state,
-            &target,
-            &parent,
-            &filename,
-            &temp_file,
-            owner,
-            crate::api::upload::NewFile { owner_uid, owner_gid, acl },
-            rich_metadata,
-            crate::api::util::NOBODY_UID,
-        )
-        .await;
-        crate::api::upload::cleanup_temp_dir(&temp_dir).await;
+        hold.settle(staged.size()).map_err(|e| AppError::internal(e.to_string()))?;
         // Not in: the reservation is dropped with the error, and gives the
         // share back what it held.
-        let stored = stored?;
+        let written = state.files.commit_create(&visitor, &plan, &staged).await?;
+        staged.discard().await;
         hold.keep();
-        crate::api::upload::finalize_uploaded_file(
-            &state,
-            owner,
-            owner_gid,
-            &stored,
-            parent.id,
-            &filename,
-            "Upload (Share)",
-            format!("writable share {token}, size={total_size} bytes"),
-            is_binary,
-        )
-        .await;
-
-        let status = if stored.replaced { StatusCode::OK } else { StatusCode::CREATED };
-        return Ok((status, Json((*stored.inode).clone())).into_response());
+        return Ok(crate::api::upload::written_response(Ok(written)));
     }
 
     Err(AppError::bad_request("No file field found".to_string()))

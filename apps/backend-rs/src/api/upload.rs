@@ -8,18 +8,17 @@ use axum::{
     Json,
 };
 use crate::common::disk_floor::{upload_temp_root, DiskFloor};
+use crate::fsops::staging::{Cap, Staged};
+use crate::fsops::{OpCtx, Source, Written};
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
-use tokio::fs::File;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 pub async fn upload_file(
     headers: axum::http::HeaderMap,
     State(state): State<Arc<super::ApiState>>,
     mut multipart: Multipart,
 ) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
-    let user_default_gid = resolve_user_default_gid(uid);
+    let ctx = OpCtx::user(extract_uid(&headers), Source::Web);
 
     let mut parent_id: Option<u64> = None;
     let mut overwrite = false;
@@ -43,167 +42,42 @@ pub async fn upload_file(
                 return AppError::bad_request("parent_id must be sent before file".to_string())
                     .into_response();
             };
-
-            let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::Web);
-            let final_parent_id = match resolve_upload_parent(
-                &state,
-                &ctx,
-                root_parent_id,
-                relative_path.as_deref(),
-            )
-            .await
-            {
-                Ok(id) => id,
-                Err(response) => return response.into_response(),
-            };
-
-            let parent = match load_writable_parent(&state, final_parent_id, uid) {
-                Ok(parent) => parent,
-                Err(response) => return response.into_response(),
-            };
-
             let filename = field.file_name().unwrap_or("uploaded_file").to_string();
-            if let Err(message) = crate::common::names::validate_component_name(&filename) {
-                return AppError::bad_request(message).into_response();
+            let plan = async {
+                let folder = resolve_upload_parent(&state, &ctx, root_parent_id, relative_path.as_deref()).await?;
+                Ok::<_, AppError>(state.files.plan_create(&ctx, folder, &filename, overwrite)?)
             }
-            let target =
-                match plan_upload_target(&state, &parent, &filename, overwrite, uid).await {
-                    Ok(target) => target,
-                    Err(response) => return response.into_response(),
-                };
-
-            let mut floor = match DiskFloor::enter(0) {
-                Ok(floor) => floor,
-                Err(full) => return AppError::from(full).into_response(),
-            };
-            let upload_id = uuid::Uuid::new_v4().to_string();
-            let temp_dir = upload_temp_dir(&upload_id);
-            if let Err(e) = tokio::fs::create_dir_all(&temp_dir).await {
-                return AppError::internal(format!("Failed to create upload temp dir: {}", e))
-                    .into_response();
-            }
-            let temp_file = temp_dir.join("payload");
-            let mut out = match File::create(&temp_file).await {
-                Ok(file) => file,
-                Err(e) => {
-                    cleanup_temp_dir(&temp_dir).await;
-                    return AppError::internal(format!("Failed to create upload temp file: {}", e))
-                        .into_response();
-                }
-            };
-
-            let mut total_size: u64 = 0;
-            let mut is_binary = false;
-            let mut sampled = false;
-
-            loop {
-                match field.chunk().await {
-                    Ok(Some(chunk)) => {
-                        if !sampled {
-                            is_binary = !crate::common::util::is_text_content(&chunk);
-                            sampled = true;
-                        }
-                        total_size += chunk.len() as u64;
-                        if let Err(full) = floor.wrote(chunk.len() as u64) {
-                            cleanup_temp_dir(&temp_dir).await;
-                            return AppError::from(full).into_response();
-                        }
-                        if let Err(e) = out.write_all(&chunk).await {
-                            cleanup_temp_dir(&temp_dir).await;
-                            return AppError::internal(format!("Failed to write upload temp file: {}", e))
-                                .into_response();
-                        }
-                    }
-                    Ok(None) => break,
-                    Err(e) => {
-                        cleanup_temp_dir(&temp_dir).await;
-                        return AppError::bad_request(format!("Failed to read upload field: {}", e))
-                            .into_response();
-                    }
-                }
-            }
-
-            if let Err(e) = out.sync_all().await {
-                crate::api::util::log_api_error(
-                    0,
-                    None,
-                    Some(&temp_file.to_string_lossy()),
-                    &format!("UPLOAD: Failed to sync temp file: {}", e),
-                );
-            }
-            drop(out);
-            drop(field);
-            if let Err(response) = reject_trailing_control_field(&mut multipart).await {
-                cleanup_temp_dir(&temp_dir).await;
-                return response.into_response();
-            }
-
-            // The body took as long as its sender liked: the folder is read
-            // and its Write asked again before anything is put in it (SD-10).
-            let parent = match load_writable_parent(&state, final_parent_id, uid) {
-                Ok(parent) => parent,
-                Err(response) => {
-                    cleanup_temp_dir(&temp_dir).await;
-                    return response.into_response();
-                }
-            };
-            let acl = inherited_acl(&parent);
-            let (owner_uid, owner_gid) = resolve_owner(&parent, uid, user_default_gid);
-            let rich_metadata =
-                crate::common::metadata_extractor::extract_inode_rich_metadata_metered(&temp_file, &filename).await;
-
-            let stored = store_upload(
-                &state,
-                &target,
-                &parent,
-                &filename,
-                &temp_file,
-                uid,
-                NewFile { owner_uid, owner_gid, acl },
-                rich_metadata,
-                uid,
-            )
             .await;
-            cleanup_temp_dir(&temp_dir).await;
-            let stored = match stored {
-                Ok(stored) => stored,
-                Err(response) => return response.into_response(),
+            let plan = match plan {
+                Ok(plan) => plan,
+                Err(error) => return error.into_response(),
             };
-
-            finalize_uploaded_file(
-                &state,
-                uid,
-                owner_gid,
-                &stored,
-                final_parent_id,
-                &filename,
-                "Upload",
-                "normal upload".to_string(),
-                is_binary,
-            )
-            .await;
-            let new_inode = stored.inode.clone();
-
-            crate::util::log_event(
-                state.metadata.as_ref(),
-                "UPLOAD",
-                "COMPLETE",
-                "INFO",
-                new_inode.id,
-                new_inode.file_uuid.as_deref(),
-                Some(&filename),
-                &format!(
-                    "Imported uploaded file via backend-aware path, size={} bytes",
-                    total_size
-                ),
-            );
-
-            let status = if stored.replaced { StatusCode::OK } else { StatusCode::CREATED };
-            return (status, Json((*new_inode).clone())).into_response();
+            let staged = match Staged::receive(field, Cap::default()).await {
+                Ok(staged) => staged,
+                Err(error) => return AppError::from(error).into_response(),
+            };
+            if let Err(error) = reject_trailing_control_field(&mut multipart).await {
+                return error.into_response();
+            }
+            let written = state.files.commit_create(&ctx, &plan, &staged).await.map_err(AppError::from);
+            staged.discard().await;
+            return written_response(written);
         }
     }
 
     AppError::bad_request("No file field found").into_response()
+}
+
+/// An upload's answer: the file, 200 when it replaced the contents of one
+/// that was there and 201 when it is new.
+pub(crate) fn written_response(written: Result<Written, AppError>) -> axum::response::Response {
+    match written {
+        Ok(written) => {
+            let status = if written.replaced { StatusCode::OK } else { StatusCode::CREATED };
+            (status, Json((*written.inode).clone())).into_response()
+        }
+        Err(error) => error.into_response(),
+    }
 }
 
 #[derive(serde::Deserialize)]
@@ -487,53 +361,30 @@ pub async fn upload_chunk(
     };
 
     // Written beside the chunk under another name and renamed when whole, so
-    // a body that stops half way never leaves a short chunk to be combined.
+    // a body that stops half way never leaves a short chunk to be joined.
     let chunk_path = temp_dir.join(query.index.to_string());
     let partial = temp_dir.join(format!("{}.part", query.index));
-    let written = write_body_to_file(request.into_body(), &partial, limit, &mut floor).await;
+    let written = crate::fsops::staging::write_stream(
+        request.into_body().into_data_stream(),
+        &partial,
+        Cap::at_most(limit),
+        &mut floor,
+    )
+    .await
+    .map_err(AppError::from);
     let refusal = match written {
-        Ok(_) => tokio::fs::rename(&partial, &chunk_path).await.err().map(|e| {
-            AppError::internal(format!("Failed to write chunk: {e}")).into_response()
-        }),
-        Err(response) => Some(response),
+        Ok(_) => tokio::fs::rename(&partial, &chunk_path)
+            .await
+            .err()
+            .map(|e| AppError::internal(format!("Failed to write chunk: {e}"))),
+        Err(error) => Some(error),
     };
-    if let Some(response) = refusal {
+    if let Some(error) = refusal {
         let _ = tokio::fs::remove_file(&partial).await;
-        return response;
+        return error.into_response();
     }
 
     StatusCode::OK.into_response()
-}
-
-/// A request body written to `path` as it arrives, past `limit` bytes refused
-/// with 413 (what is written is the caller's to remove). Returns the length.
-async fn write_body_to_file(
-    body: axum::body::Body,
-    path: &FsPath,
-    limit: u64,
-    floor: &mut DiskFloor,
-) -> Result<u64, axum::response::Response> {
-    use tokio_stream::StreamExt;
-    let internal = |e: std::io::Error| {
-        AppError::internal(format!("Failed to write chunk: {e}")).into_response()
-    };
-    let mut file = File::create(path).await.map_err(internal)?;
-    let mut stream = body.into_data_stream();
-    let mut received: u64 = 0;
-    while let Some(piece) = stream.next().await {
-        // A client that stops half way is not a server error.
-        let piece = piece.map_err(|e| {
-            AppError::bad_request(format!("Failed to read the request body: {e}")).into_response()
-        })?;
-        received += piece.len() as u64;
-        if received > limit {
-            return Err(AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "Chunk too large").into_response());
-        }
-        floor.wrote(piece.len() as u64).map_err(|full| AppError::from(full).into_response())?;
-        file.write_all(&piece).await.map_err(internal)?;
-    }
-    file.sync_all().await.map_err(internal)?;
-    Ok(received)
 }
 
 #[derive(serde::Deserialize)]
@@ -552,133 +403,28 @@ pub async fn upload_finish(
     Json(payload): Json<UploadFinishRequest>,
 ) -> impl IntoResponse {
     let uid = extract_uid(&headers);
-    let user_default_gid = resolve_user_default_gid(uid);
-    let filename = payload.filename;
-    if let Err(message) = crate::common::names::validate_component_name(&filename) {
-        return AppError::bad_request(message).into_response();
-    }
+    let ctx = OpCtx::user(uid, Source::Web);
     let temp_dir = upload_temp_dir(&upload_id);
-
     if let Err(response) = ensure_upload_session_owner(&temp_dir, uid).await {
         return response;
     }
-    if payload.total_chunks > MAX_UPLOAD_CHUNKS {
-        cleanup_temp_dir(&temp_dir).await;
-        return AppError::bad_request(format!("total_chunks exceeds the limit of {MAX_UPLOAD_CHUNKS}"))
-            .into_response();
+    let written = async {
+        if payload.total_chunks > MAX_UPLOAD_CHUNKS {
+            return Err(AppError::bad_request(format!("total_chunks exceeds the limit of {MAX_UPLOAD_CHUNKS}")));
+        }
+        let folder = resolve_upload_parent(&state, &ctx, payload.parent_id, payload.path.as_deref()).await?;
+        let plan = state.files.plan_create(&ctx, folder, &payload.filename, payload.overwrite.unwrap_or(false))?;
+        // The session's directory goes with the joined body.
+        let staged = Staged::join_chunks(temp_dir.clone(), payload.total_chunks).await?;
+        let written = state.files.commit_create(&ctx, &plan, &staged).await?;
+        staged.discard().await;
+        Ok(written)
     }
-
-    let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::Web);
-    let final_parent_id = match resolve_upload_parent(
-        &state,
-        &ctx,
-        payload.parent_id,
-        payload.path.as_deref(),
-    )
-    .await
-    {
-        Ok(id) => id,
-        Err(response) => {
-            cleanup_temp_dir(&temp_dir).await;
-            return response.into_response();
-        }
-    };
-
-    let parent = match load_writable_parent(&state, final_parent_id, uid) {
-        Ok(parent) => parent,
-        Err(response) => {
-            cleanup_temp_dir(&temp_dir).await;
-            return response.into_response();
-        }
-    };
-
-    let target = match plan_upload_target(
-        &state,
-        &parent,
-        &filename,
-        payload.overwrite.unwrap_or(false),
-        uid,
-    )
-    .await
-    {
-        Ok(target) => target,
-        Err(response) => {
-            cleanup_temp_dir(&temp_dir).await;
-            return response.into_response();
-        }
-    };
-
-    let payload_path = temp_dir.join("payload");
-    let (total_size, is_binary) =
-        match combine_chunks(&temp_dir, &payload_path, payload.total_chunks).await {
-            Ok(result) => result,
-            Err(response) => {
-                cleanup_temp_dir(&temp_dir).await;
-                return response.into_response();
-            }
-        };
-
-    // Joining the chunks took time too: the folder's Write is asked again
-    // before anything is put in it (SD-10).
-    let parent = match load_writable_parent(&state, final_parent_id, uid) {
-        Ok(parent) => parent,
-        Err(response) => {
-            cleanup_temp_dir(&temp_dir).await;
-            return response.into_response();
-        }
-    };
-    let acl = inherited_acl(&parent);
-    let (owner_uid, owner_gid) = resolve_owner(&parent, uid, user_default_gid);
-    let rich_metadata =
-        crate::common::metadata_extractor::extract_inode_rich_metadata_metered(&payload_path, &filename).await;
-
-    let stored = store_upload(
-        &state,
-        &target,
-        &parent,
-        &filename,
-        &payload_path,
-        uid,
-        NewFile { owner_uid, owner_gid, acl },
-        rich_metadata,
-        uid,
-    )
     .await;
-    cleanup_temp_dir(&temp_dir).await;
-    let stored = match stored {
-        Ok(stored) => stored,
-        Err(response) => return response.into_response(),
-    };
-
-    finalize_uploaded_file(
-        &state,
-        uid,
-        owner_gid,
-        &stored,
-        final_parent_id,
-        &filename,
-        "Upload Chunked",
-        "chunked upload".to_string(),
-        is_binary,
-    )
-    .await;
-    let new_inode = stored.inode.clone();
-
-    crate::util::log_event(
-        state.metadata.as_ref(),
-        "UPLOAD",
-        "COMPLETE",
-        "INFO",
-        new_inode.id,
-        new_inode.file_uuid.as_deref(),
-        Some(&filename),
-        &format!(
-            "Imported chunked upload via backend-aware path, size={} bytes",
-            total_size
-        ),
-    );
-
-    (StatusCode::OK, Json((*new_inode).clone())).into_response()
+    if written.is_err() {
+        cleanup_temp_dir(&temp_dir).await;
+    }
+    written_response(written)
 }
 
 /// The directory an upload lands in: `relative_path` minus the file name,
@@ -699,35 +445,6 @@ async fn resolve_upload_parent(
         return Ok(parent_id);
     };
     Ok(state.files.mkdir_p(ctx, parent_id, folders)?.folder.id)
-}
-
-pub(crate) fn load_writable_parent(
-    state: &Arc<super::ApiState>,
-    parent_id: u64,
-    uid: u32,
-) -> Result<Inode, AppError> {
-    let parent_arc = match state.metadata.get_inode(parent_id) {
-        Ok(Some(i)) => i,
-        Ok(None) => {
-            return Err(AppError::not_found("Parent directory not found".to_string()))
-        }
-        Err(e) => return Err(AppError::internal(e.to_string())),
-    };
-    let parent = (*parent_arc).clone();
-
-    // Unseen is missing, before anything else tells it apart (SR-54).
-    match super::util::write_denial(state, &parent, uid) {
-        None => {}
-        Some(StatusCode::FORBIDDEN) => {
-            return Err(AppError::forbidden("Write access denied".to_string()))
-        }
-        Some(status) => return Err(AppError::new(status, "Parent directory not found")),
-    }
-    if parent.kind != FileKind::Directory {
-        return Err(AppError::bad_request("Parent is not a directory".to_string()));
-    }
-
-    Ok(parent)
 }
 
 /// The multipart fields that steer an upload (`parent_uuid` is the public
@@ -817,154 +534,6 @@ pub(crate) async fn import_uploaded_file(
     .map_err(|e| e.to_string())?
 }
 
-/// What an upload into `parent/filename` does about a name already taken.
-/// Decided before the upload is read, and decided again once it is in
-/// ([`store_upload`]; SD-10).
-pub(crate) enum UploadTarget {
-    /// The name is free: a new file is imported under it.
-    Free,
-    /// The name holds this file: the upload replaces its contents in place,
-    /// the way a PUT, a WebDAV PUT or an editor's save does. The file keeps
-    /// its ino and uuid, and with them its owner, ACL, shares, public pages,
-    /// album entries and photo asset. Deleting it and importing a new one,
-    /// as this used to, dropped all of those (AR-11). The bytes are staged
-    /// beside every mirror and renamed over it, so a failed upload leaves the
-    /// old contents whole (PA-44).
-    Replace { ino: u64 },
-}
-
-pub(crate) async fn plan_upload_target(
-    state: &Arc<super::ApiState>,
-    parent: &Inode,
-    filename: &str,
-    overwrite: bool,
-    uid: u32,
-) -> Result<UploadTarget, AppError> {
-    let Ok(Some(existing_ino)) = state.metadata.lookup(parent.id, filename) else {
-        return Ok(UploadTarget::Free);
-    };
-    if !overwrite {
-        return Err(AppError::conflict("File already exists".to_string()));
-    }
-    let existing = state
-        .metadata
-        .get_inode(existing_ino)
-        .map_err(|e| AppError::internal(e.to_string()))?
-        .ok_or_else(|| AppError::conflict("The name changed during the upload".to_string()))?;
-    authorize_replacing_contents(state, &existing, uid)?;
-    Ok(UploadTarget::Replace { ino: existing.id })
-}
-
-/// Replacing a file's contents is writing to that file: Write on it, as for
-/// any other way of saving it. One the caller cannot see is not found
-/// (SR-54). A folder of that name is not a file to write to.
-fn authorize_replacing_contents(
-    state: &Arc<super::ApiState>,
-    existing: &Inode,
-    uid: u32,
-) -> Result<(), AppError> {
-    if let Some(status) = crate::api::util::write_denial(state, existing, uid) {
-        let message = if status == StatusCode::NOT_FOUND {
-            "File not found"
-        } else {
-            "Write access denied"
-        };
-        return Err(AppError::new(status, message));
-    }
-    if existing.kind != FileKind::File {
-        return Err(AppError::conflict("A folder of that name is already there".to_string()));
-    }
-    Ok(())
-}
-
-/// Who a new file belongs to, for an upload into a free name.
-pub(crate) struct NewFile {
-    pub(crate) owner_uid: u32,
-    pub(crate) owner_gid: u32,
-    pub(crate) acl: Acl,
-}
-
-/// An upload put in place: the file, and whether it replaced the contents
-/// of one that was there.
-pub(crate) struct StoredUpload {
-    pub(crate) inode: Arc<Inode>,
-    pub(crate) replaced: bool,
-}
-
-/// Put a received upload where `target` planned. `uid` is whose rights the
-/// upload is authorized with (a share's creator for a share upload);
-/// `writer` is who wrote the bytes, recorded as the content's author
-/// (SR-12).
-///
-/// The body took as long as its sender liked, so a replacement is decided
-/// again here: the name must still hold the planned file, and the caller
-/// must still be able to write it (SD-10). A new file goes to its name only
-/// if the name is still free (the import refuses a taken one).
-pub(crate) async fn store_upload(
-    state: &Arc<super::ApiState>,
-    target: &UploadTarget,
-    parent: &Inode,
-    filename: &str,
-    source: &FsPath,
-    uid: u32,
-    new_file: NewFile,
-    rich_metadata: Option<String>,
-    writer: u32,
-) -> Result<StoredUpload, AppError> {
-    let internal = |e: String| AppError::internal(e);
-    match target {
-        UploadTarget::Free => {
-            let inode = import_uploaded_file(
-                state,
-                parent.id,
-                filename,
-                source,
-                new_file.owner_uid,
-                new_file.owner_gid,
-                0o644,
-                new_file.acl,
-                rich_metadata,
-                writer,
-            )
-            .await
-            .map_err(|e| internal(format!("Failed to import uploaded file: {e}")))?;
-            Ok(StoredUpload { inode, replaced: false })
-        }
-        UploadTarget::Replace { ino } => {
-            let moved = || {
-                AppError::conflict("The file was moved or replaced during the upload".to_string())
-            };
-            if !matches!(state.metadata.lookup(parent.id, filename), Ok(Some(current)) if current == *ino) {
-                return Err(moved());
-            }
-            let existing = state
-                .metadata
-                .get_inode(*ino)
-                .map_err(|e| internal(e.to_string()))?
-                .ok_or_else(moved)?;
-            authorize_replacing_contents(state, &existing, uid)?;
-            let (metadata, ino, source) = (state.metadata.clone(), *ino, source.to_path_buf());
-            let inode = tokio::task::spawn_blocking(move || {
-                let inode = metadata
-                    .replace_file_contents_from_file(ino, &source)
-                    .map_err(|e| e.to_string())?;
-                // The description of the old bytes would answer for the new.
-                if let Err(error) = metadata.set_rich_metadata(ino, rich_metadata) {
-                    tracing::warn!(ino, %error, "could not replace the rich metadata of an overwritten upload");
-                }
-                if let Err(error) = metadata.note_content_writer(ino, writer) {
-                    tracing::warn!(source = "API", ino, writer, %error, "could not record who wrote the content");
-                }
-                Ok::<_, String>(inode)
-            })
-            .await
-            .map_err(|e| internal(e.to_string()))?
-            .map_err(|e| internal(format!("Failed to replace file contents: {e}")))?;
-            Ok(StoredUpload { inode, replaced: true })
-        }
-    }
-}
-
 pub(crate) fn inherited_acl(parent: &Inode) -> Acl {
     let mut acl = Acl::default();
     if parent.acl.inherit {
@@ -988,111 +557,6 @@ pub(crate) fn resolve_owner(parent: &Inode, uid: u32, user_default_gid: u32) -> 
     (uid, owner_gid)
 }
 
-async fn combine_chunks(
-    temp_dir: &FsPath,
-    payload_path: &FsPath,
-    total_chunks: u32,
-) -> Result<(u64, bool), AppError> {
-    // The merged copy is written beside the chunks, so it needs their size
-    // again on the disk.
-    let mut staged = 0u64;
-    for i in 0..total_chunks {
-        if let Ok(meta) = tokio::fs::metadata(temp_dir.join(i.to_string())).await {
-            staged += meta.len();
-        }
-    }
-    DiskFloor::enter(staged)?;
-    let mut dest_file = File::create(payload_path).await.map_err(|e| {
-        AppError::internal(format!("Failed to create upload payload: {}", e))
-    })?;
-    let mut total_size = 0;
-    let mut is_binary = false;
-
-    for i in 0..total_chunks {
-        let chunk_path = temp_dir.join(i.to_string());
-        let mut chunk_file = File::open(&chunk_path).await.map_err(|e| {
-            AppError::internal(format!("Missing chunk {}: {}", i, e))
-        })?;
-
-        if i == 0 {
-            let mut sample = vec![0; 8192];
-            let sample_len = chunk_file.read(&mut sample).await.map_err(|e| {
-                AppError::internal(format!("Failed to read chunk {}: {}", i, e))
-            })?;
-            sample.truncate(sample_len);
-            is_binary = !crate::common::util::is_text_content(&sample);
-            dest_file.write_all(&sample).await.map_err(|e| {
-                AppError::internal(format!("Failed to write upload payload: {}", e))
-            })?;
-            total_size += sample_len as u64;
-        }
-
-        let copied = tokio::io::copy(&mut chunk_file, &mut dest_file)
-            .await
-            .map_err(|e| {
-                AppError::internal(format!("Failed to append chunk {}: {}", i, e))
-            })?;
-        total_size += copied;
-    }
-
-    if let Err(e) = dest_file.sync_all().await {
-        crate::api::util::log_api_error(
-            0,
-            None,
-            Some(&payload_path.to_string_lossy()),
-            &format!("UPLOAD: Failed to sync chunked payload: {}", e),
-        );
-    }
-
-    Ok((total_size, is_binary))
-}
-
-/// Announce an upload put in place: a new file is created (and may change
-/// who sees its folder), a replaced one modified. `via` says how it came in,
-/// for the audit record.
-pub(crate) async fn finalize_uploaded_file(
-    state: &Arc<super::ApiState>,
-    uid: u32,
-    audit_gid: u32,
-    stored: &StoredUpload,
-    parent_id: u64,
-    filename: &str,
-    action: &str,
-    via: String,
-    _is_binary: bool,
-) {
-    let inode = &stored.inode;
-    let event = if stored.replaced {
-        crate::common::event::FsEvent::FileModified {
-            ino: inode.id,
-            parent_ino: parent_id,
-        }
-    } else {
-        crate::common::event::FsEvent::FileCreated {
-            ino: inode.id,
-            parent_ino: parent_id,
-            name: filename.to_string(),
-        }
-    };
-    let _ = state.event_tx.send(event);
-
-    let (action, verb) = if stored.replaced {
-        (format!("{action} (Overwrite)"), "Replaced the contents of")
-    } else {
-        (action.to_string(), "Created")
-    };
-    let _ = state.metadata.log_audit(crate::common::audit::AuditEntry {
-        id: None,
-        timestamp: std::time::SystemTime::now(),
-        uid,
-        gid: audit_gid,
-        action,
-        path: filename.to_string(),
-        status: 0,
-        detail: Some(format!("{verb} file via {via}, ino={}", inode.id)),
-    });
-}
-
 pub(crate) fn upload_temp_dir(upload_id: &str) -> PathBuf {
     upload_temp_root().join(sanitize_upload_id(upload_id))
 }
@@ -1111,84 +575,6 @@ fn sanitize_upload_id(upload_id: &str) -> String {
 
 pub(crate) async fn cleanup_temp_dir(path: &FsPath) {
     let _ = tokio::fs::remove_dir_all(path).await;
-}
-
-/// A request body written to a private temp directory as it arrives
-/// (PA-46): WebDAV's PUT and Collabora's PutFile. The caller checks the
-/// token and the target first; reading the body is the last refusal
-/// (SR-2).
-pub(crate) struct StagedBody {
-    dir: PathBuf,
-    pub(crate) payload: PathBuf,
-    /// The first bytes, to tell text from binary without reading the file.
-    pub(crate) head: Vec<u8>,
-}
-
-impl StagedBody {
-    /// Past `limit` bytes the body is refused with 413 and nothing is kept.
-    /// `None` is WebDAV's PUT: a filesystem has no cap.
-    pub(crate) async fn receive(
-        body: axum::body::Body,
-        limit: Option<u64>,
-    ) -> Result<Self, axum::response::Response> {
-        use tokio_stream::StreamExt;
-        let internal = |what: &str, e: &dyn std::fmt::Display| {
-            AppError::internal(format!("Failed to {what}: {e}")).into_response()
-        };
-        let mut floor = DiskFloor::enter(0).map_err(|full| AppError::from(full).into_response())?;
-        let dir = upload_temp_dir(&uuid::Uuid::new_v4().to_string());
-        if let Err(e) = tokio::fs::create_dir_all(&dir).await {
-            return Err(internal("create upload temp dir", &e));
-        }
-        let mut staged = Self {
-            payload: dir.join("payload"),
-            dir,
-            head: Vec::new(),
-        };
-        let written = async {
-            let mut file = File::create(&staged.payload)
-                .await
-                .map_err(|e| internal("write request body", &e))?;
-            let mut stream = body.into_data_stream();
-            let mut received: u64 = 0;
-            while let Some(chunk) = stream.next().await {
-                // A client that stops half way is not a server error.
-                let chunk = chunk.map_err(|e| {
-                    AppError::bad_request(format!("Failed to read the request body: {e}"))
-                        .into_response()
-                })?;
-                received += chunk.len() as u64;
-                if limit.is_some_and(|limit| received > limit) {
-                    return Err(
-                        AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "Request body is too large").into_response()
-                    );
-                }
-                floor.wrote(chunk.len() as u64).map_err(|full| AppError::from(full).into_response())?;
-                if staged.head.len() < 8192 {
-                    let take = (8192 - staged.head.len()).min(chunk.len());
-                    staged.head.extend_from_slice(&chunk[..take]);
-                }
-                file.write_all(&chunk)
-                    .await
-                    .map_err(|e| internal("write request body", &e))?;
-            }
-            file.sync_all()
-                .await
-                .map_err(|e| internal("write request body", &e))
-        }
-        .await;
-        match written {
-            Ok(()) => Ok(staged),
-            Err(response) => {
-                staged.discard().await;
-                Err(response)
-            }
-        }
-    }
-
-    pub(crate) async fn discard(&self) {
-        cleanup_temp_dir(&self.dir).await;
-    }
 }
 
 pub(crate) fn resolve_user_default_gid(uid: u32) -> u32 {
@@ -1224,23 +610,6 @@ mod overwrite_tests {
         assert_eq!(refused.status(), StatusCode::PAYLOAD_TOO_LARGE);
     }
 
-    /// SR-2: a staged body past its cap is refused with 413; one at the cap
-    /// is kept whole until it is discarded.
-    #[tokio::test]
-    async fn a_staged_body_past_its_limit_is_refused() {
-        let staged = StagedBody::receive(axum::body::Body::from(vec![b'x'; 10]), Some(10))
-            .await
-            .ok()
-            .unwrap();
-        assert_eq!(std::fs::read(&staged.payload).unwrap().len(), 10);
-        assert!(staged.dir.starts_with(upload_temp_root()));
-        staged.discard().await;
-        assert!(!staged.dir.exists());
-
-        let refused = StagedBody::receive(axum::body::Body::from(vec![b'x'; 11]), Some(10)).await;
-        assert_eq!(refused.err().unwrap().status(), StatusCode::PAYLOAD_TOO_LARGE);
-    }
-
     /// PA-201: an upload's temp file is moved into the pool when it can be
     /// (same filesystem), and a plain import still copies.
     #[tokio::test]
@@ -1267,15 +636,16 @@ mod overwrite_tests {
     }
     use crate::common::metadata::ROOT_INODE;
 
-    fn root(state: &Arc<super::super::ApiState>) -> Inode {
-        (*state.metadata.get_inode(ROOT_INODE).unwrap().unwrap()).clone()
-    }
-
     fn import(state: &Arc<super::super::ApiState>, name: &str, source: &FsPath) -> Result<Arc<Inode>, String> {
         state
             .metadata
             .import_file(ROOT_INODE, name, source, 1000, 1000, 0o644, Acl::default(), None)
             .map_err(|e| e.to_string())
+    }
+
+    async fn staged(bytes: &'static [u8]) -> Staged {
+        let body = futures::stream::iter([Ok::<_, String>(bytes::Bytes::from_static(bytes))]);
+        Staged::receive(body, Cap::default()).await.unwrap()
     }
 
     /// AR-11: an overwriting upload replaces the contents of the file that
@@ -1303,31 +673,26 @@ mod overwrite_tests {
                 photo_album_id: None,
             })
             .unwrap();
-        let parent = root(&state);
-        let target = plan_upload_target(&state, &parent, "doc.txt", true, 0).await.unwrap();
-        assert!(matches!(target, UploadTarget::Replace { ino } if ino == old.id));
+        let ctx = OpCtx::user(0, Source::Web);
+        let plan = state.files.plan_create(&ctx, ROOT_INODE, "doc.txt", true).unwrap();
+        assert!(plan.replaces());
 
-        let new_file = || NewFile { owner_uid: 0, owner_gid: 0, acl: Acl::default() };
-        let failed = store_upload(&state, &target, &parent, "doc.txt", &pool.join("missing"), 0, new_file(), None, 0).await;
+        let failed = state
+            .files
+            .replace_contents(&ctx, old.id, crate::fsops::Contents::File(pool.join("missing")))
+            .await;
         assert!(failed.is_err());
         assert_eq!(std::fs::read(&blob).unwrap(), b"old contents");
 
-        let source = pool.join("upload-new");
-        std::fs::write(&source, b"new").unwrap();
-        let stored = store_upload(&state, &target, &parent, "doc.txt", &source, 0, new_file(), None, 0)
-            .await
-            .unwrap();
-        assert!(stored.replaced);
-        assert_eq!(stored.inode.id, old.id);
-        assert_eq!(stored.inode.file_uuid, old.file_uuid);
+        let written = state.files.commit_create(&ctx, &plan, &staged(b"new").await).await.unwrap();
+        assert!(written.replaced);
+        assert_eq!((written.inode.id, &written.inode.file_uuid), (old.id, &old.file_uuid));
         assert_eq!(state.metadata.lookup(ROOT_INODE, "doc.txt").unwrap(), Some(old.id));
         assert_eq!(std::fs::read(&blob).unwrap(), b"new");
         assert!(state.metadata.get_share("tok").unwrap().is_some(), "the share link still works");
 
-        assert_eq!(
-            plan_upload_target(&state, &parent, "doc.txt", false, 0).await.err().map(|e| e.status()),
-            Some(StatusCode::CONFLICT)
-        );
+        let refused = state.files.plan_create(&ctx, ROOT_INODE, "doc.txt", false).unwrap_err();
+        assert_eq!(AppError::from(refused).status(), StatusCode::CONFLICT);
         let _ = std::fs::remove_dir_all(&pool);
     }
 
@@ -1335,22 +700,16 @@ mod overwrite_tests {
     #[tokio::test]
     async fn an_overwrite_of_a_folder_is_refused() {
         let (state, pool) = test_state_with_pool();
-        state
-            .metadata
-            .create_directory(ROOT_INODE, "doc.txt", 0, 0, 0o755, Acl::default())
-            .unwrap();
-        let refused = plan_upload_target(&state, &root(&state), "doc.txt", true, 0)
-            .await
-            .err()
-            .map(|e| e.status());
-        assert_eq!(refused, Some(StatusCode::CONFLICT));
+        let ctx = OpCtx::user(0, Source::Web);
+        state.files.mkdir(&ctx, ROOT_INODE, "doc.txt", None).unwrap();
+        let refused = state.files.plan_create(&ctx, ROOT_INODE, "doc.txt", true).unwrap_err();
+        assert_eq!(AppError::from(refused).status(), StatusCode::CONFLICT);
         let _ = std::fs::remove_dir_all(&pool);
     }
 
     /// SD-10: what was decided before the body was read is decided again when
     /// the upload is put in place. A file the caller lost Write on is not
-    /// written, and a name that holds another file by now is not either; the
-    /// contents stay as they were.
+    /// written; the contents stay as they were.
     #[tokio::test]
     async fn an_overwrite_is_authorized_again_once_the_body_is_in() {
         let (state, pool) = test_state_with_pool();
@@ -1362,48 +721,25 @@ mod overwrite_tests {
             .create_directory(ROOT_INODE, "work", alice, alice, 0o755, Acl::default())
             .unwrap()
             .id;
-        let parent_of = |id: u64| (*state.metadata.get_inode(id).unwrap().unwrap()).clone();
         let mine = state
             .metadata
             .import_file(work, "doc.txt", &source, alice, alice, 0o644, Acl::default(), None)
             .unwrap();
         let blob = pool.join(mine.file_uuid.as_deref().unwrap());
-        let new_file = || NewFile { owner_uid: alice, owner_gid: alice, acl: Acl::default() };
-        let replacement = pool.join("upload-new");
-        std::fs::write(&replacement, b"new").unwrap();
 
         // Planned while alice could write the file; then it is bob's.
-        let parent = parent_of(work);
-        let target = plan_upload_target(&state, &parent, "doc.txt", true, alice).await.unwrap();
-        let mut taken = (*mine).clone();
-        taken.owner_uid = 1002;
-        state.metadata.save_inode(Arc::new(taken.clone())).unwrap();
-        let refused = store_upload(&state, &target, &parent, "doc.txt", &replacement, alice, new_file(), None, alice)
-            .await
-            .err()
-            .expect("alice no longer writes the file");
-        assert!(matches!(refused.status(), StatusCode::FORBIDDEN | StatusCode::NOT_FOUND), "{refused:?}");
-        assert_eq!(std::fs::read(&blob).unwrap(), b"body");
-
-        // Planned over one file; by the time the body is in, the name holds
-        // another.
-        taken.owner_uid = alice;
-        state.metadata.save_inode(Arc::new(taken)).unwrap();
-        let target = plan_upload_target(&state, &parent, "doc.txt", true, alice).await.unwrap();
-        state.metadata.rename_entry(work, "doc.txt", work, "aside.txt").unwrap();
-        let other = state
+        let ctx = OpCtx::user(alice, Source::Web);
+        let plan = state.files.plan_create(&ctx, work, "doc.txt", true).unwrap();
+        state
             .metadata
-            .import_file(work, "doc.txt", &source, alice, alice, 0o644, Acl::default(), None)
+            .update_inode(mine.id, &crate::common::metadata::InodeUpdate { owner_uid: Some(1002), ..Default::default() })
             .unwrap();
-        let refused = store_upload(&state, &target, &parent, "doc.txt", &replacement, alice, new_file(), None, alice)
-            .await
-            .err()
-            .expect("the name holds another file");
-        assert_eq!(refused.status(), StatusCode::CONFLICT);
-        assert_eq!(
-            std::fs::read(pool.join(other.file_uuid.as_deref().unwrap())).unwrap(),
-            b"body"
+        let refused = state.files.commit_create(&ctx, &plan, &staged(b"new").await).await.unwrap_err();
+        assert!(
+            matches!(AppError::from(refused.clone()).status(), StatusCode::FORBIDDEN | StatusCode::NOT_FOUND),
+            "{refused:?}"
         );
+        assert_eq!(std::fs::read(&blob).unwrap(), b"body");
         let _ = std::fs::remove_dir_all(&pool);
     }
 
@@ -1562,12 +898,18 @@ mod chunk_upload_tests {
         assert_eq!(std::fs::read(dir.join("3")).unwrap(), b"chunk three");
         assert!(!dir.join("3.part").exists());
 
-        // A body past the limit while it is written is 413 and leaves no chunk.
-        let mut floor = DiskFloor::enter(0).unwrap();
-        let refused = write_body_to_file(axum::body::Body::from(vec![b'x'; 11]), &dir.join("9.part"), 10, &mut floor).await;
+        // A body past the limit while it is written is 413.
+        let write = |bytes: Vec<u8>, name: &'static str| {
+            let path = dir.join(name);
+            async move {
+                let mut floor = DiskFloor::enter(0).unwrap();
+                let body = axum::body::Body::from(bytes).into_data_stream();
+                crate::fsops::staging::write_stream(body, &path, Cap::at_most(10), &mut floor).await
+            }
+        };
+        let refused = write(vec![b'x'; 11], "9.part").await.map_err(AppError::from);
         assert_eq!(refused.err().unwrap().status(), StatusCode::PAYLOAD_TOO_LARGE);
-        let written = write_body_to_file(axum::body::Body::from(vec![b'x'; 10]), &dir.join("8.part"), 10, &mut floor).await;
-        assert_eq!(written.ok(), Some(10));
+        assert_eq!(write(vec![b'x'; 10], "8.part").await.ok(), Some(10));
 
         cleanup_temp_dir(&dir).await;
         let _ = std::fs::remove_dir_all(&pool);

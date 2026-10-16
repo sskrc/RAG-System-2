@@ -199,7 +199,23 @@ impl From<crate::common::fs_error::FsError> for AppError {
             FsError::PathTooLong | FsError::NotADirectory | FsError::IsADirectory | FsError::InvalidName(_) => {
                 StatusCode::BAD_REQUEST
             }
+            FsError::NoSpace => StatusCode::INSUFFICIENT_STORAGE,
             FsError::Io(_) => StatusCode::INTERNAL_SERVER_ERROR,
+        };
+        Self::new(status, error.to_string())
+    }
+}
+
+/// A body not taken: too long 413, the disk's floor or a share's allowance
+/// 507, a sender that stopped half way 400.
+impl From<crate::fsops::staging::ReceiveError> for AppError {
+    fn from(error: crate::fsops::staging::ReceiveError) -> Self {
+        use crate::fsops::staging::ReceiveError;
+        let status = match &error {
+            ReceiveError::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
+            ReceiveError::DiskFull | ReceiveError::AllowanceSpent => StatusCode::INSUFFICIENT_STORAGE,
+            ReceiveError::Broken(_) => StatusCode::BAD_REQUEST,
+            ReceiveError::Io(_) => StatusCode::INTERNAL_SERVER_ERROR,
         };
         Self::new(status, error.to_string())
     }

@@ -29,6 +29,8 @@ pub enum FsError {
     /// The name now points at something other than what was authorized, so
     /// nothing was done (SE-19).
     Changed,
+    /// The disk would be left below its floor (or is full).
+    NoSpace,
     /// The store or the disk failed; the text is for the log.
     Io(String),
 }
@@ -53,6 +55,7 @@ impl FsError {
             Self::NotEmpty => libc::ENOTEMPTY,
             Self::InvalidName(_) => libc::EINVAL,
             Self::Changed => libc::EAGAIN,
+            Self::NoSpace => libc::ENOSPC,
             Self::Io(_) => libc::EIO,
         }
     }
@@ -70,8 +73,11 @@ impl FsError {
     }
 
     /// The error a store returned, typed: its own [`FsError`] when it is one,
-    /// [`FsError::Io`] otherwise.
+    /// [`FsError::NoSpace`] for the disk's floor, [`FsError::Io`] otherwise.
     pub fn from_store(error: Box<dyn std::error::Error + Send + Sync>) -> Self {
+        if crate::common::disk_floor::is_storage_full(&*error) {
+            return Self::NoSpace;
+        }
         match error.downcast::<FsError>() {
             Ok(typed) => *typed,
             Err(other) => Self::Io(other.to_string()),
@@ -91,6 +97,7 @@ impl std::fmt::Display for FsError {
             Self::NotEmpty => write!(f, "The folder is not empty"),
             Self::InvalidName(why) => write!(f, "{why}"),
             Self::Changed => write!(f, "The name now refers to something else; nothing was changed"),
+            Self::NoSpace => write!(f, "Not enough free disk space"),
             Self::Io(error) => write!(f, "{error}"),
         }
     }

@@ -2,6 +2,7 @@ use crate::api::error::{AppError, ErrorCode};
 use crate::common::inode::Permission;
 
 use crate::common::audit::Attribution;
+use crate::fsops::staging::{Cap, Staged};
 use axum::body::Body;
 use axum::{
     extract::{Path, Query, State},
@@ -2238,19 +2239,14 @@ pub async fn update_file_content(
         })
         .unwrap_or(false);
 
-    // Look up inode to check permissions
+    let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::Web);
     let inode = match state.metadata.get_inode_by_uuid(&uuid) {
         Ok(Some(i)) => i,
         Ok(None) => return AppError::not_found("File not found").into_response(),
         Err(e) => return AppError::internal(e.to_string()).into_response(),
     };
-
-    match super::util::write_denial(&state, &inode, uid) {
-        None => {}
-        Some(StatusCode::FORBIDDEN) => {
-            return AppError::forbidden("Write access denied").into_response()
-        }
-        Some(status) => return (status, "File not found").into_response(),
+    if let Err(error) = state.files.plan_replace(&ctx, inode.id) {
+        return AppError::from(error).into_response();
     }
 
     // The JSON form is a text editor's save: the same size the editor opens
@@ -2268,61 +2264,47 @@ pub async fn update_file_content(
     if declared.is_some_and(|length| length > limit) {
         return AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "Request body is too large").into_response();
     }
-    let staged = match super::upload::StagedBody::receive(request.into_body(), Some(limit)).await {
+    let staged = match Staged::receive(request.into_body().into_data_stream(), Cap::at_most(limit)).await {
         Ok(staged) => staged,
-        Err(response) => return response,
+        Err(error) => return AppError::from(error).into_response(),
     };
 
-    // Off the async threads: the JSON form is parsed from the staged file,
-    // the raw form is copied from it into the blob in place. Only a few
-    // parses run at once, each holding the text it makes.
+    // The JSON form is parsed from the staged file off the async threads,
+    // and only a few at once, each holding the text it makes until it is
+    // written; the raw form is copied from the file into the blob in place.
     let _parse_slot = if is_json {
         match json_content_slots().acquire().await {
             Ok(permit) => Some(permit),
-            Err(_) => {
-                staged.discard().await;
-                return AppError::new(StatusCode::SERVICE_UNAVAILABLE, "Try again").into_response();
-            }
+            Err(_) => return AppError::new(StatusCode::SERVICE_UNAVAILABLE, "Try again").into_response(),
         }
     } else {
         None
     };
-    let metadata = state.metadata.clone();
-    let (ino, payload) = (inode.id, staged.payload.clone());
-    let replaced = tokio::task::spawn_blocking(move || {
-        if is_json {
+    let contents = if is_json {
+        let payload = staged.path().to_path_buf();
+        let parsed = tokio::task::spawn_blocking(move || {
             // Read from the file as it is parsed: reading it whole first
             // held the body twice.
-            let file = std::fs::File::open(&payload)
-                .map_err(|e| AppError::internal(e.to_string()))?;
-            let parsed = serde_json::from_reader::<_, UpdateFileRequest>(std::io::BufReader::new(file))
-                .map_err(|e| AppError::bad_request(format!("Invalid JSON payload: {}", e)))?;
-            metadata.replace_file_contents(ino, parsed.content.as_bytes())
-        } else {
-            metadata.replace_file_contents_from_file(ino, &payload)
-        }
-        .map_err(|e| {
-            AppError::internal(format!("Failed to replace file contents: {}", e))
+            let file = std::fs::File::open(&payload).map_err(|e| AppError::internal(e.to_string()))?;
+            serde_json::from_reader::<_, UpdateFileRequest>(std::io::BufReader::new(file))
+                .map_err(|e| AppError::bad_request(format!("Invalid JSON payload: {}", e)))
         })
-    })
-    .await
-    .unwrap_or_else(|e| Err(AppError::internal(e.to_string())));
-    staged.discard().await;
-    let updated_inode = match replaced {
-        Ok(updated) => updated,
-        Err(refusal) => return refusal.into_response(),
+        .await
+        .unwrap_or_else(|e| Err(AppError::internal(e.to_string())));
+        match parsed {
+            Ok(parsed) => crate::fsops::Contents::Bytes(parsed.content.into_bytes()),
+            Err(refusal) => return refusal.into_response(),
+        }
+    } else {
+        crate::fsops::Contents::File(staged.path().to_path_buf())
     };
-
-    super::util::note_content_writer(&state, updated_inode.id, uid);
-
-    // Broadcast Event (the collab watcher pulls the new content into any
-    // open editor session)
-    let _ = state
-        .event_tx
-        .send(crate::common::event::FsEvent::FileModified {
-            ino: updated_inode.id,
-            parent_ino: updated_inode.parent_id,
-        });
+    // The collab watcher pulls the new content into any open editor
+    // session on the FileModified this sends.
+    let replaced = state.files.replace_contents(&ctx, inode.id, contents).await;
+    staged.discard().await;
+    if let Err(error) = replaced {
+        return AppError::from(error).into_response();
+    }
 
     (StatusCode::OK, "File updated successfully").into_response()
 }

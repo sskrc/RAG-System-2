@@ -10,12 +10,15 @@
 //! themselves, and each new one copied them with something missing (AR-10).
 
 pub mod actor;
+pub mod create;
 mod effects;
 pub mod mkdir;
 pub mod new_child;
 pub mod policy;
+pub mod staging;
 
 pub use actor::{Actor, OpCtx, Source};
+pub use create::{Contents, CreatePlan, Written};
 pub use effects::Op;
 pub use mkdir::FolderChain;
 pub use new_child::NewChild;
@@ -72,11 +75,10 @@ mod tests {
         ("src/ai_chat/operations.rs", "S5 write_file, S6 move"),
         ("src/ai_chat/run_code.rs", "S5"),
         ("src/api/editor_collab.rs", "S5"),
-        ("src/api/files.rs", "S4 create, S6 copy, rename and delete"),
-        ("src/api/upload.rs", "S4"),
-        ("src/api/util.rs", "S4"),
-        ("src/api/webdav.rs", "S5 PUT, S6 COPY and MOVE"),
-        ("src/api/wopi.rs", "S5"),
+        ("src/api/files.rs", "S5 rotate, S6 copy, rename and delete"),
+        ("src/api/upload.rs", "S5 the AI chat's imports"),
+        ("src/api/util.rs", "S5"),
+        ("src/api/webdav.rs", "S6 COPY and MOVE"),
         ("src/vfs/attr.rs", "S12"),
         ("src/vfs/def.rs", "S12"),
         ("src/vfs/dir.rs", "S12"),

@@ -286,13 +286,15 @@ pub async fn extract_inode_rich_metadata_metered(path: &Path, filename: &str) ->
 mod tests {
     use super::*;
 
-    /// Every upload entrance extracts through the gate, none past it.
+    /// The writes of a file's bytes extract through the gate, none past it,
+    /// and the entrances leave it to them.
     #[test]
     fn uploads_extract_through_the_heavy_read_gate() {
         let sources = [
-            ("api/upload.rs", include_str!("../api/upload.rs"), 2),
-            ("api/shares.rs", include_str!("../api/shares.rs"), 1),
-            ("api/webdav.rs", include_str!("../api/webdav.rs"), 1),
+            ("fsops/create.rs", include_str!("../fsops/create.rs"), 2),
+            ("api/upload.rs", include_str!("../api/upload.rs"), 0),
+            ("api/shares.rs", include_str!("../api/shares.rs"), 0),
+            ("api/webdav.rs", include_str!("../api/webdav.rs"), 0),
         ];
         for (name, source, metered) in sources {
             let production = source.split("#[cfg(test)]\nmod ").next().unwrap();

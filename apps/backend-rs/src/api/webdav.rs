@@ -1,4 +1,4 @@
-use super::upload::StagedBody;
+use crate::fsops::staging::{Cap, Staged};
 use super::util::{check_visible, check_writable, extract_uid};
 use crate::common::inode::{Acl, FileKind, Inode};
 use axum::{
@@ -1574,64 +1574,7 @@ async fn handle_put(
     }
 
     let uid = extract_uid(headers);
-    match resolve_existing(&state, &segments, uid) {
-        Ok(existing) => {
-            if existing.kind != FileKind::File {
-                return (StatusCode::CONFLICT, "PUT target is not a file").into_response();
-            }
-            if !check_writable(&state, &existing, uid) {
-                return (StatusCode::FORBIDDEN, "Write access denied").into_response();
-            }
-            // Checked before the body is read, like every refusal above.
-            let staged = match StagedBody::receive(body, None).await {
-                Ok(staged) => staged,
-                Err(response) => return response,
-            };
-            // Copied into the blob's mirrors in place (the uuid stays, so
-            // shares and links keep working), off the async threads.
-            let metadata = state.metadata.clone();
-            let ino = existing.id;
-            let payload = staged.payload.clone();
-            let replaced = tokio::task::spawn_blocking(move || {
-                metadata
-                    .replace_file_contents_from_file(ino, &payload)
-                    .map_err(|e| e.to_string())
-            })
-            .await
-            .unwrap_or_else(|e| Err(e.to_string()));
-            staged.discard().await;
-            let updated = match replaced {
-                Ok(updated) => updated,
-                Err(e) => {
-                    return (
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        format!("Failed to replace file contents: {}", e),
-                    )
-                        .into_response()
-                }
-            };
-            super::util::note_content_writer(&state, updated.id, uid);
-            let _ = state
-                .event_tx
-                .send(crate::common::event::FsEvent::FileModified {
-                    ino: updated.id,
-                    parent_ino: updated.parent_id,
-                });
-            empty_response(StatusCode::NO_CONTENT)
-        }
-        Err(err) if err.status != StatusCode::NOT_FOUND => err.response(),
-        Err(_) => create_put_file(headers, state, segments, body).await,
-    }
-}
-
-async fn create_put_file(
-    headers: &HeaderMap,
-    state: Arc<super::ApiState>,
-    segments: Vec<String>,
-    body: Body,
-) -> Response {
-    let uid = extract_uid(headers);
-    let user_default_gid = super::upload::resolve_user_default_gid(uid);
+    let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::WebDav);
     let (parent, filename) = match resolve_parent(&state, &segments, uid) {
         Ok(result) => result,
         Err(err) if err.status == StatusCode::NOT_FOUND => {
@@ -1639,66 +1582,29 @@ async fn create_put_file(
         }
         Err(err) => return err.response(),
     };
-
-    if !check_writable(&state, &parent, uid) {
-        return (StatusCode::FORBIDDEN, "Write access denied").into_response();
-    }
-    if matches!(state.metadata.lookup(parent.id, &filename), Ok(Some(_))) {
-        return (StatusCode::CONFLICT, "Target already exists").into_response();
-    }
-
-    let staged = match StagedBody::receive(body, None).await {
+    // A PUT over a file writes its contents in place: the uuid stays, so
+    // shares and links keep working. Decided before the body is read, like
+    // every refusal above.
+    let plan = match state.files.plan_create(&ctx, parent.id, &filename, true) {
+        Ok(plan) => plan,
+        Err(error) => return refused(error),
+    };
+    let staged = match Staged::receive(body.into_data_stream(), Cap::default()).await {
         Ok(staged) => staged,
-        Err(response) => return response,
+        Err(error) => return refused(error),
     };
-    let payload_path = staged.payload.clone();
-
-    let is_binary = !crate::common::util::is_text_content(&staged.head);
-    let acl = super::upload::inherited_acl(&parent);
-    let (owner_uid, owner_gid) = super::upload::resolve_owner(&parent, uid, user_default_gid);
-    let rich_metadata =
-        crate::common::metadata_extractor::extract_inode_rich_metadata_metered(&payload_path, &filename).await;
-
-    let new_inode = match super::upload::import_uploaded_file(
-        &state,
-        parent.id,
-        &filename,
-        &payload_path,
-        owner_uid,
-        owner_gid,
-        0o644,
-        acl,
-        rich_metadata,
-        uid,
-    )
-    .await
-    {
-        Ok(inode) => inode,
-        Err(e) => {
-            staged.discard().await;
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Failed to import WebDAV file: {}", e),
-            )
-                .into_response();
-        }
-    };
-
+    let written = state.files.commit_create(&ctx, &plan, &staged).await;
     staged.discard().await;
-    super::upload::finalize_uploaded_file(
-        &state,
-        uid,
-        owner_gid,
-        &super::upload::StoredUpload { inode: new_inode, replaced: false },
-        parent.id,
-        &filename,
-        "WebDAV PUT",
-        "WebDAV PUT".to_string(),
-        is_binary,
-    )
-    .await;
+    match written {
+        Ok(written) if written.replaced => empty_response(StatusCode::NO_CONTENT),
+        Ok(_) => empty_response(StatusCode::CREATED),
+        Err(error) => refused(error),
+    }
+}
 
-    empty_response(StatusCode::CREATED)
+/// A refusal in WebDAV's own form: the status and the words.
+fn refused(error: impl Into<super::error::AppError>) -> Response {
+    error.into().into_parts().into_response()
 }
 
 async fn handle_mkcol(
@@ -1735,7 +1641,7 @@ async fn handle_mkcol(
         Err(crate::common::fs_error::FsError::AlreadyExists { .. }) => {
             return (StatusCode::METHOD_NOT_ALLOWED, "Collection already exists").into_response()
         }
-        Err(error) => return super::error::AppError::from(error).into_parts().into_response(),
+        Err(error) => return refused(error),
     }
     empty_response(StatusCode::CREATED)
 }

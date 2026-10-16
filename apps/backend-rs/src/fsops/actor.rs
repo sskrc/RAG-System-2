@@ -1,5 +1,7 @@
 //! Who a change to the tree is for, and where it came in.
 
+use crate::fsops::policy::NOBODY_UID;
+
 /// Who acts. Permissions are checked for [`Actor::authority`]; the content
 /// is recorded as written by [`Actor::author`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,11 +40,13 @@ impl Actor {
 
     /// Who wrote the content, as the file's writer records it
     /// (security-review-fixes-2026-10-06.md SR-12). A share's visitor is
-    /// nobody: the share's creator did not write it.
-    pub fn author(&self) -> Option<u32> {
+    /// [`NOBODY_UID`]: the share's creator did not write it, and a reference
+    /// in it is resolved for nobody. Recording no writer would fall back to
+    /// the owner, the creator.
+    pub fn author(&self) -> u32 {
         match self {
-            Actor::User { uid } | Actor::Local { uid, .. } => Some(*uid),
-            Actor::ShareVisitor { .. } => None,
+            Actor::User { uid } | Actor::Local { uid, .. } => *uid,
+            Actor::ShareVisitor { .. } => NOBODY_UID,
         }
     }
 }
@@ -108,10 +112,10 @@ mod tests {
     #[test]
     fn a_share_visitor_acts_as_the_creator_and_writes_as_nobody() {
         let visitor = Actor::ShareVisitor { creator: 1000, token: "t".to_string() };
-        assert_eq!((visitor.authority(), visitor.author()), (1000, None));
+        assert_eq!((visitor.authority(), visitor.author()), (1000, crate::fsops::policy::NOBODY_UID));
         let user = Actor::User { uid: 1001 };
-        assert_eq!((user.authority(), user.author()), (1001, Some(1001)));
+        assert_eq!((user.authority(), user.author()), (1001, 1001));
         let local = Actor::Local { uid: 1002, gid: 50 };
-        assert_eq!((local.authority(), local.author(), local.gid()), (1002, Some(1002), 50));
+        assert_eq!((local.authority(), local.author(), local.gid()), (1002, 1002, 50));
     }
 }
