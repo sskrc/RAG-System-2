@@ -121,6 +121,18 @@ impl Storage {
             .collect()
     }
 
+    /// The roots of the pools in use, in read order. Everything this
+    /// process writes into a pool on its own (chat attachments, staged chat
+    /// uploads, edit backups, derivative sweeps) goes through here: a pool
+    /// that is not mounted is the empty mount point on the disk below, and a
+    /// write there lands on the root filesystem (PA-98).
+    pub fn online_pool_paths(&self) -> Vec<PathBuf> {
+        self.online_pools()
+            .into_iter()
+            .map(|pool| PathBuf::from(pool.path))
+            .collect()
+    }
+
     /// Settles which pool is which, against the identities recorded in
     /// `metadata` from earlier runs. A pool with the identity file it had
     /// before is online. A known pool without it — its disk not mounted, so
@@ -461,38 +473,31 @@ impl Storage {
     /// name carries no extension — the row's `mime` is what the download
     /// endpoint serves it as.
     pub fn ai_chat_attachment_paths(&self, session_id: &str, attachment_id: &str) -> Vec<PathBuf> {
-        self.pools
-            .read()
-            .iter()
+        self.online_pool_paths()
+            .into_iter()
             .map(|pool| {
-                PathBuf::from(&pool.path)
-                    .join("ai-chat-attachments")
+                pool.join("ai-chat-attachments")
                     .join(session_id)
                     .join(attachment_id)
             })
             .collect()
     }
 
-    /// Every pool's directory for one session's attachments, for cleanup.
+    /// Every online pool's directory for one session's attachments, for
+    /// cleanup.
     pub fn ai_chat_attachment_dirs(&self, session_id: &str) -> Vec<PathBuf> {
-        self.pools
-            .read()
-            .iter()
-            .map(|pool| {
-                PathBuf::from(&pool.path)
-                    .join("ai-chat-attachments")
-                    .join(session_id)
-            })
+        self.online_pool_paths()
+            .into_iter()
+            .map(|pool| pool.join("ai-chat-attachments").join(session_id))
             .collect()
     }
 
-    /// Every pool's directory for one derivative kind (`photo-previews`,
-    /// `photo-heic-high-quality`, ...). Used to sweep interrupted writes.
+    /// Every online pool's directory for one derivative kind
+    /// (`photo-previews`, `ai-chat-uploads`, ...), in read order.
     pub fn derivative_dirs(&self, kind: &str) -> Vec<PathBuf> {
-        self.pools
-            .read()
-            .iter()
-            .map(|pool| PathBuf::from(&pool.path).join(kind))
+        self.online_pool_paths()
+            .into_iter()
+            .map(|pool| pool.join(kind))
             .collect()
     }
 
@@ -831,30 +836,13 @@ impl Storage {
             *perf_lock = temporary_stats.clone();
         }
 
-        // Sort pools based on read mbps DESC (primary) and latency ASC (secondary)
-        let mut latencies: Vec<(usize, f64, u128)> = Vec::new();
-        for (i, pool) in pools_snapshot.iter().enumerate() {
-            if let Some(s) = temporary_stats.get(&pool.path) {
-                latencies.push((i, s.seq_read_mbps, s.latency_us));
-            } else {
-                latencies.push((i, 0.0, u128::MAX));
-            }
-        }
-
-        latencies.sort_by(|a, b| {
-            b.1.partial_cmp(&a.1)
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then_with(|| a.2.cmp(&b.2))
-        });
-
-        let mut sorted_pools = Vec::new();
-        for (index, _, _) in latencies {
-            sorted_pools.push(pools_snapshot[index].clone());
-        }
-
+        // Reorder, never shrink: the measured pools are only the online ones,
+        // and a pool offline right now has to stay in the list to come back
+        // when its disk does (refresh_pool_health looks only at the list).
         {
             let mut pools_lock = self.pools.write();
-            *pools_lock = sorted_pools;
+            let ranked = rank_pools(&pools_lock, &temporary_stats);
+            *pools_lock = ranked;
         }
         tracing::info!("storage pools sorted by performance profile");
     }
@@ -1020,6 +1008,30 @@ pub fn create_mount_point(path: &Path) -> std::io::Result<()> {
 }
 
 /// The id in `pool`'s identity file, if it has one.
+/// `pools` in read order: the measured ones by sequential read speed
+/// (fastest first) and then latency, the rest (offline, or a benchmark that
+/// failed) after them in the order they had. Every pool is kept.
+fn rank_pools(
+    pools: &[StoragePool],
+    stats: &HashMap<String, PerformanceStats>,
+) -> Vec<StoragePool> {
+    let mut measured: Vec<(&StoragePool, &PerformanceStats)> = pools
+        .iter()
+        .filter_map(|pool| stats.get(&pool.path).map(|stats| (pool, stats)))
+        .collect();
+    measured.sort_by(|(_, a), (_, b)| {
+        b.seq_read_mbps
+            .partial_cmp(&a.seq_read_mbps)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| a.latency_us.cmp(&b.latency_us))
+    });
+    measured
+        .into_iter()
+        .map(|(pool, _)| pool.clone())
+        .chain(pools.iter().filter(|pool| !stats.contains_key(&pool.path)).cloned())
+        .collect()
+}
+
 fn read_pool_id(pool: &str) -> Option<String> {
     let id = std::fs::read_to_string(Path::new(pool).join(POOL_ID_FILE)).ok()?;
     let id = id.trim();
@@ -1059,6 +1071,75 @@ mod face_crop_tests {
         assert!(storage.photo_face_thumbnail_dirs("uuid-1").iter().all(|dir| !dir.exists()));
         // Nothing left to remove is not an error.
         storage.remove_photo_face_thumbnails("uuid-1").await;
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+#[cfg(test)]
+mod pool_tests {
+    use super::*;
+
+    fn pools(root: &Path, names: &[&str]) -> Vec<StoragePool> {
+        names
+            .iter()
+            .map(|name| StoragePool {
+                path: root.join(name).to_string_lossy().into_owned(),
+                group: (*name).to_string(),
+            })
+            .collect()
+    }
+
+    fn stats(read: f64, latency: u128) -> PerformanceStats {
+        PerformanceStats {
+            latency_us: latency,
+            seq_read_mbps: read,
+            seq_write_mbps: 0.0,
+            rand_read_iops: 0.0,
+        }
+    }
+
+    /// AR-18: the benchmark measures the online pools only. A pool that was
+    /// offline then stays in the list, after the measured ones, so it is
+    /// used again once its disk is back.
+    #[test]
+    fn the_ranking_keeps_pools_it_did_not_measure() {
+        let all = pools(Path::new("/p"), &["slow", "offline", "fast"]);
+        let measured = HashMap::from([
+            ("/p/slow".to_string(), stats(100.0, 900)),
+            ("/p/fast".to_string(), stats(900.0, 100)),
+        ]);
+        let order: Vec<String> = rank_pools(&all, &measured)
+            .into_iter()
+            .map(|pool| pool.path)
+            .collect();
+        assert_eq!(order, ["/p/fast", "/p/slow", "/p/offline"]);
+    }
+
+    /// A pool whose disk is not mounted gets none of the files this process
+    /// writes on its own, and comes back when the disk does.
+    #[test]
+    fn nothing_is_written_to_an_offline_pool_and_it_returns_with_its_disk() {
+        let root = std::env::temp_dir().join(format!("rag-pools-{}", uuid::Uuid::new_v4()));
+        let storage = Storage::new_with_pools(pools(&root, &["a", "b"]));
+        let id_a = write_pool_id(&root.join("a").to_string_lossy()).unwrap();
+        let id_b = write_pool_id(&root.join("b").to_string_lossy()).unwrap();
+        *storage.identities.write() = HashMap::from([
+            (root.join("a").to_string_lossy().into_owned(), id_a),
+            (root.join("b").to_string_lossy().into_owned(), id_b.clone()),
+        ]);
+        // b's disk goes away: its directory loses the identity file.
+        std::fs::remove_file(root.join("b").join(POOL_ID_FILE)).unwrap();
+        *storage.health_checked.lock() = None;
+
+        let only_a = |paths: Vec<PathBuf>| paths.iter().all(|path| path.starts_with(root.join("a")));
+        assert!(only_a(storage.ai_chat_attachment_paths("s", "att")));
+        assert!(only_a(storage.ai_chat_attachment_dirs("s")));
+        assert!(only_a(storage.derivative_dirs("ai-chat-uploads")));
+        assert_eq!(storage.online_pool_paths(), vec![root.join("a")]);
+
+        std::fs::write(root.join("b").join(POOL_ID_FILE), &id_b).unwrap();
+        *storage.health_checked.lock() = None;
+        assert_eq!(storage.online_pool_paths(), vec![root.join("a"), root.join("b")]);
         let _ = std::fs::remove_dir_all(&root);
     }
 }

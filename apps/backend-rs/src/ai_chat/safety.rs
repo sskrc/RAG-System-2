@@ -235,17 +235,17 @@ fn edit_backup_max_total_bytes() -> u64 {
 
 /// The directory backups go to, and whether it is the fallback below the data
 /// directory (which the backend makes its own, [`prepare_backup_root`]). One
-/// named by the operator, or a pool's, is made as before.
+/// named by the operator, or the first online pool's, is made as before.
 pub(super) fn edit_backup_root(state: &ApiState) -> (std::path::PathBuf, bool) {
     backup_root_choice(
         env_optional_string("AI_EDIT_BACKUP_DIR"),
-        state.storage.get_pools().first().map(|pool| std::path::PathBuf::from(&pool.path)),
+        state.storage.online_pool_paths().into_iter().next(),
         crate::common::env::env_path("RAG_DATA_DIR"),
     )
 }
 
 /// [`edit_backup_root`] over what it reads: the operator's directory, the
-/// first pool's path, the data directory.
+/// first online pool's path, the data directory.
 fn backup_root_choice(
     configured: Option<String>,
     pool: Option<std::path::PathBuf>,

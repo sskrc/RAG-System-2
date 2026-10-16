@@ -55,8 +55,8 @@ fn valid_upload_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.chars().all(|ch| ch.is_ascii_hexdigit())
 }
 
-/// One pool is enough for a file that is either sent within the day or
-/// thrown away.
+/// One pool (the first online one) is enough for a file that is either sent
+/// within the day or thrown away.
 fn upload_dir(state: &ApiState, uid: u32) -> Option<PathBuf> {
     state
         .storage
