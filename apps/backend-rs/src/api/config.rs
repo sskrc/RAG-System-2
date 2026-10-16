@@ -614,16 +614,11 @@ pub async fn update_config(
     crate::ai_chat::spawn_startup_benchmarks(state.clone());
 
     // Log Audit
-    let _ = state.metadata.log_audit(crate::common::audit::AuditEntry {
-        id: None,
-        timestamp: std::time::SystemTime::now(),
-        uid,
-        gid: crate::api::upload::resolve_user_default_gid(uid),
-        action: "Config Update".to_string(),
-        path: "System Configuration".to_string(),
-        status: 0,
-        detail: Some("Updated one or more system configuration entries".to_string()),
-    });
+    let _ = state.metadata.log_audit(
+        crate::common::audit::AuditEntry::by(uid, "web", "config", "settings")
+            .gid(crate::fsops::actor::primary_gid(uid))
+            .detail("Updated one or more system configuration entries"),
+    );
 
     (axum::http::StatusCode::OK, "Config updated").into_response()
 }

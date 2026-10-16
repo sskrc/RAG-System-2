@@ -44,6 +44,16 @@ impl Actor {
         }
     }
 
+    /// The account that acted, for the audit log: none for a share's
+    /// visitor.
+    pub fn account(&self) -> Option<u32> {
+        match self {
+            Actor::User { uid } | Actor::Local { uid, .. } => Some(*uid),
+            Actor::Collaboration { saver, .. } => Some(*saver),
+            Actor::ShareVisitor { .. } => None,
+        }
+    }
+
     /// Who wrote the content, as the file's writer records it
     /// (security-review-fixes-2026-10-06.md SR-12). A share's visitor is
     /// [`NOBODY_UID`]: the share's creator did not write it, and a reference

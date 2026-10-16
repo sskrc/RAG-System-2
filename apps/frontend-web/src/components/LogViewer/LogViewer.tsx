@@ -8,18 +8,24 @@ import { useReconnectingEventSource } from '../../hooks/useReconnectingEventSour
 import styles from './LogViewer.module.css';
 import DrawerMenuButton from '../common/DrawerMenuButton';
 
+/** One row of the audit log (the backend's `AuditEntry`). */
 interface AuditEntry {
     id: number;
-    timestamp: string | number;
-    uid: number;
-    gid: number;
+    /** serde's form of a SystemTime. */
+    timestamp: { secs_since_epoch: number; nanos_since_epoch: number };
+    /** Where it came in (web, share, webdav, wopi, editor, chat, conversion, upscale, mount) or the job (index). */
+    source: string;
     action: string;
-    path: string;
+    /** Whose log the row is in: the rights it used. */
+    authority_uid: number;
+    /** Who did it; null for a share's visitor or a job. */
+    actor_uid: number | null;
+    actor_gid: number | null;
+    ino: number | null;
+    full_path: string;
     status: number;
     detail: string | null;
 }
-
-const KNOWN_ACTIONS = new Set(['UPLOAD', 'LOOKUP', 'DELETE', 'START', 'ERROR', 'STOP']);
 
 /* One string for the header and the rows: they have to agree, and they did not
    once the action column was widened on only one of them. The action track was
@@ -29,20 +35,20 @@ const KNOWN_ACTIONS = new Set(['UPLOAD', 'LOOKUP', 'DELETE', 'START', 'ERROR', '
    the backend will overrun any width chosen here. */
 const LOG_COLUMNS = '120px 80px 110px 136px 1fr 100px';
 
-const parseServiceAction = (log: AuditEntry): { service: string; action: string } => {
-    const serviceInDetail = log.detail?.match(/(?:^|;\s*)service=([^;]+)/)?.[1]?.trim();
-    const actionUpper = (log.action || '').toUpperCase().trim();
-    if (serviceInDetail) {
-        return {
-            service: serviceInDetail,
-            action: KNOWN_ACTIONS.has(actionUpper) ? actionUpper : actionUpper || 'LOOKUP',
-        };
+/** One status role per action, so the chip follows the theme instead of
+    staying a dark-theme green on a light row. */
+const actionTone = (action: string): 'danger' | 'warning' | 'success' | 'info' => {
+    switch (action.toLowerCase()) {
+        case 'error':
+            return 'danger';
+        case 'delete':
+            return 'warning';
+        case 'stop':
+        case 'complete':
+            return 'success';
+        default:
+            return 'info';
     }
-
-    return {
-        service: 'FS',
-        action: KNOWN_ACTIONS.has(actionUpper) ? actionUpper : actionUpper || 'LOOKUP',
-    };
 };
 
 const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
@@ -138,18 +144,7 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
         },
     });
 
-    const formatTime = (ts: any) => {
-        // Handle { secs_since_epoch: n, nanos_since_epoch: n } or primitive number
-        let d: Date;
-        if (typeof ts === 'object' && ts !== null && 'secs_since_epoch' in ts) {
-            d = new Date(ts.secs_since_epoch * 1000);
-        } else if (typeof ts === 'number') {
-            d = new Date(ts * 1000);
-        } else {
-            d = new Date(ts);
-        }
-        return d.toLocaleString();
-    };
+    const formatTime = (ts: AuditEntry['timestamp']) => new Date(ts.secs_since_epoch * 1000).toLocaleString();
 
     return (
         <div className={`animate-fade ui-stack-fill app-gutter ${styles.logView}`}>
@@ -186,20 +181,12 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
 
                 <div ref={logScrollRef} className={`ui-list-scroll ui-oscroll ${styles.logList}`}>
                     {logs.map((log, i) => {
-                        const parsed = parseServiceAction(log);
-                        const action = parsed.action;
-                        const service = parsed.service;
-                        // One status role per action, so the chip follows the theme
-                        // instead of staying a dark-theme green on a light row.
-                        const tone =
-                            action === 'ERROR' ? 'danger' :
-                                action === 'DELETE' ? 'warning' :
-                                    action === 'STOP' ? 'success' : 'info';
+                        const tone = actionTone(log.action);
                         const actionBg = `var(--${tone}-soft)`;
                         const actionColor = `var(--${tone})`;
                         return (
                             <motion.div
-                                key={log.id ?? `${String(log.timestamp)}-${log.uid}-${log.path}-${i}`}
+                                key={log.id ?? `${log.timestamp.secs_since_epoch}-${log.authority_uid}-${log.full_path}-${i}`}
                                 initial={{ opacity: 0, x: -10 }}
                                 animate={{ opacity: 1, x: 0 }}
                                 className={`ui-list-row ui-hover-soft ${styles.logRow}`}
@@ -211,23 +198,23 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                     <Clock size={12} />
                                     {formatTime(log.timestamp)}
                                 </div>
-                                <div className={styles.uidCell}>
+                                <div className={styles.uidCell} title={log.actor_uid === null ? undefined : String(log.actor_uid)}>
                                     <User size={12} />
-                                    {log.uid}
+                                    {log.authority_uid}
                                 </div>
                                 <div className={styles.serviceCell}>
-                                    {service}
+                                    {log.source}
                                 </div>
                                 <div className={styles.actionCell}>
-                                    <span className={`ui-text-ellipsis ${styles.actionChip}`} title={action} style={{
+                                    <span className={`ui-text-ellipsis ${styles.actionChip}`} title={log.action} style={{
                                         background: actionBg,
                                         color: actionColor
                                     }}>
-                                        {action}
+                                        {log.action.toUpperCase()}
                                     </span>
                                 </div>
-                                <div className={`ui-text-ellipsis ${styles.pathCell}`}>
-                                    {log.path}
+                                <div className={`ui-text-ellipsis ${styles.pathCell}`} title={log.detail ?? undefined}>
+                                    {log.full_path}
                                 </div>
                                 <div className={styles.statusCell}>
                                     <span className={`${styles.statusIndicator} ${(log.status === 0) ? styles.statusIndicatorOk : styles.statusIndicatorError}`}>

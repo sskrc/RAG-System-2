@@ -200,8 +200,8 @@ fn write_audit_batch(
     let tx = crate::stores::db::begin_write(&mut conn)?;
     {
         let mut stmt = tx.prepare_cached(
-            "INSERT INTO audit_logs (timestamp, uid, gid, action, path, status, detail)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            "INSERT INTO audit_logs (timestamp, source, action, authority_uid, actor_uid, actor_gid, ino, full_path, status, detail)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         )?;
         for entry in entries {
             let ts = entry
@@ -211,10 +211,13 @@ fn write_audit_batch(
                 .as_secs() as i64;
             stmt.execute(params![
                 ts,
-                entry.uid,
-                entry.gid,
+                entry.source,
                 entry.action,
-                entry.path,
+                entry.authority_uid,
+                entry.actor_uid,
+                entry.actor_gid,
+                entry.ino.map(|ino| ino as i64),
+                entry.full_path,
                 entry.status,
                 entry.detail,
             ])?;
@@ -1826,7 +1829,7 @@ impl MetadataStore for SqliteMetadataStore {
         }
         if let Some(uid) = uid {
             values.push(i64::from(uid).into());
-            conditions.push(format!("uid = ?{}", values.len()));
+            conditions.push(format!("authority_uid = ?{}", values.len()));
         }
         // A usize past i64 used to become -1, which SQLite reads as no limit.
         values.push(i64::try_from(limit).unwrap_or(i64::MAX).into());
@@ -1836,21 +1839,24 @@ impl MetadataStore for SqliteMetadataStore {
             format!("WHERE {}", conditions.join(" AND "))
         };
         let sql = format!(
-            "SELECT timestamp, uid, gid, action, path, status, detail, id FROM audit_logs
-             {filter} ORDER BY id DESC LIMIT ?{}",
+            "SELECT id, timestamp, source, action, authority_uid, actor_uid, actor_gid, ino, full_path, status, detail
+             FROM audit_logs {filter} ORDER BY id DESC LIMIT ?{}",
             values.len()
         );
         let map_row = |row: &rusqlite::Row<'_>| {
-            let ts_secs: i64 = row.get(0)?;
+            let ts_secs: i64 = row.get(1)?;
             Ok(crate::common::audit::AuditEntry {
-                id: Some(row.get(7)?),
+                id: Some(row.get(0)?),
                 timestamp: UNIX_EPOCH + std::time::Duration::from_secs(ts_secs.max(0) as u64),
-                uid: row.get(1)?,
-                gid: row.get(2)?,
+                source: row.get(2)?,
                 action: row.get(3)?,
-                path: row.get(4)?,
-                status: row.get(5)?,
-                detail: row.get(6)?,
+                authority_uid: row.get(4)?,
+                actor_uid: row.get(5)?,
+                actor_gid: row.get(6)?,
+                ino: row.get::<_, Option<i64>>(7)?.map(|ino| ino as u64),
+                full_path: row.get(8)?,
+                status: row.get(9)?,
+                detail: row.get(10)?,
             })
         };
         let mut stmt = conn.prepare(&sql)?;
@@ -3137,8 +3143,8 @@ mod tests {
         {
             let conn = store.writer();
             conn.execute(
-                "INSERT INTO audit_logs (timestamp, uid, gid, action, path, status, detail)
-                 VALUES (?1, 0, 0, 'old', '/', 0, NULL), (?2, 0, 0, 'new', '/', 0, NULL)",
+                "INSERT INTO audit_logs (timestamp, source, action, authority_uid, full_path, status)
+                 VALUES (?1, 'web', 'old', 0, '/', 0), (?2, 'web', 'new', 0, '/', 0)",
                 params![
                     now_secs() - (DEFAULT_AUDIT_LOG_RETENTION_DAYS + 1) * 86_400,
                     now_secs()
@@ -3158,16 +3164,7 @@ mod tests {
     #[test]
     fn audit_rows_are_written_off_the_caller() {
         let store = Arc::new(store());
-        let entry = |i: usize| crate::common::audit::AuditEntry {
-            id: None,
-            timestamp: SystemTime::now(),
-            uid: 1000,
-            gid: 1000,
-            action: "START".to_string(),
-            path: format!("f{i}"),
-            status: 0,
-            detail: None,
-        };
+        let entry = |i: usize| crate::common::audit::AuditEntry::by(1000, "web", "create", format!("f{i}"));
         let held = store.writer();
         let (done_tx, done_rx) = std::sync::mpsc::channel();
         let logger = {
@@ -3215,8 +3212,8 @@ mod tests {
             let conn = store.writer();
             for i in 0..10 {
                 conn.execute(
-                    "INSERT INTO audit_logs (timestamp, uid, gid, action, path, status, detail)
-                     VALUES (?1, ?2, 0, 'WRITE', ?3, 0, NULL)",
+                    "INSERT INTO audit_logs (timestamp, source, action, authority_uid, full_path, status)
+                     VALUES (?1, 'mount', 'write', ?2, ?3, 0)",
                     params![now_secs(), if i % 2 == 0 { 1000 } else { 2000 }, format!("f{i}")],
                 )
                 .unwrap();
@@ -3224,12 +3221,12 @@ mod tests {
         }
         let mine = store.get_audit_logs(3, None, Some(2000)).unwrap();
         assert_eq!(
-            mine.iter().map(|entry| entry.path.as_str()).collect::<Vec<_>>(),
+            mine.iter().map(|entry| entry.full_path.as_str()).collect::<Vec<_>>(),
             ["f9", "f7", "f5"]
         );
         let after = store.get_audit_logs(100, mine[1].id, Some(2000)).unwrap();
         assert_eq!(after.len(), 1);
-        assert_eq!(after[0].path, "f9");
+        assert_eq!(after[0].full_path, "f9");
         assert_eq!(store.get_audit_logs(usize::MAX, None, None).unwrap().len(), 10);
         assert!(store.get_audit_logs(100, None, Some(3000)).unwrap().is_empty());
     }

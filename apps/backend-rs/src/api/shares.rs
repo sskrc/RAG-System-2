@@ -7465,22 +7465,26 @@ mod share_visitor_audit_tests {
         .into_response();
         assert!(deleted.status().is_success(), "{}", deleted.status());
 
-        // The audit rows are written by their own thread.
-        let mut actions = Vec::new();
+        // The audit rows are written by their own thread. They are the
+        // creator's, through the share, by nobody with an account.
+        let mut rows = Vec::new();
         for _ in 0..100 {
-            let rows = state.metadata.get_audit_logs(50, None, Some(1000)).unwrap();
-            actions = rows
-                .iter()
+            rows = state
+                .metadata
+                .get_audit_logs(50, None, Some(1000))
+                .unwrap()
+                .into_iter()
                 .filter(|row| row.detail.as_deref().is_some_and(|detail| detail.contains(TOKEN)))
-                .map(|row| row.action.clone())
                 .collect::<Vec<_>>();
-            if actions.len() >= 3 {
+            if rows.len() >= 3 {
                 break;
             }
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
+        assert!(rows.iter().all(|row| row.source == "share" && row.actor_uid.is_none()), "{rows:?}");
+        let mut actions = rows.iter().map(|row| row.action.as_str()).collect::<Vec<_>>();
         actions.sort();
-        assert_eq!(actions, ["delete (share)", "mkdir (share)", "rename (share)"]);
+        assert_eq!(actions, ["delete", "mkdir", "rename"]);
         let _ = std::fs::remove_dir_all(&pool);
     }
 }

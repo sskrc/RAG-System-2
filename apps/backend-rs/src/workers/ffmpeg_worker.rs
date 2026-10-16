@@ -272,19 +272,11 @@ impl ConversionManager {
 
         // Log job start. The owner reads this row: the name of what is
         // made, not the server path it is made from (SC-37).
-        let _ = self.metadata.log_audit(crate::common::audit::AuditEntry {
-            id: None,
-            timestamp: std::time::SystemTime::now(),
-            uid: owner_uid,
-            gid: 1000,
-            action: "START".to_string(),
-            path: output_filename.clone(),
-            status: 0,
-            detail: Some(format!(
-                "service=FFMPEG; Job ID: {}, Format: {}",
-                job_id, format
-            )),
-        });
+        let _ = self.metadata.log_audit(
+            crate::common::audit::AuditEntry::by(owner_uid, "conversion", "start", output_filename.clone())
+                .gid(crate::fsops::actor::primary_gid(owner_uid))
+                .detail(format!("Job ID: {job_id}, Format: {format}")),
+        );
 
         let jobs_clone = self.jobs.clone();
         let active_tasks_clone = self.active_tasks.clone();
@@ -896,20 +888,17 @@ impl ConversionManager {
             if matches!(&attempt_kind, Some(std::io::ErrorKind::StorageFull)) {
                 let _ = std::fs::remove_file(&target);
             }
-            // Log failure, as the row of the user who started the job (like
-            // its START row): it names the source blob and ffmpeg's error,
-            // and was written as uid 1000 for anyone with that uid to read
-            // (security-review-2026-10-06.md SR-34).
-            let _ = metadata.log_audit(crate::common::audit::AuditEntry {
-                id: None,
-                timestamp: std::time::SystemTime::now(),
-                uid: owner_uid,
-                gid: 1000,
-                action: "ERROR".to_string(),
-                path: source.clone(),
-                status: exit_code,
-                detail: Some(format!("service=FFMPEG; {}", err_msg)),
-            });
+            // Log failure, as the row of the user who started the job, under
+            // the output it was to make (like its start row), with ffmpeg's
+            // error. It was written as uid 1000 for anyone with that uid to
+            // read (security-review-2026-10-06.md SR-34).
+            let output = jobs.lock().get(&job_id).and_then(|job| job.output_filename.clone()).unwrap_or_default();
+            let _ = metadata.log_audit(
+                crate::common::audit::AuditEntry::by(owner_uid, "conversion", "error", output)
+                    .gid(crate::fsops::actor::primary_gid(owner_uid))
+                    .status(exit_code)
+                    .detail(err_msg),
+            );
             return;
         }
     }
@@ -1451,7 +1440,7 @@ mod tests {
                 .get_audit_logs(50, None, None)
                 .unwrap()
                 .into_iter()
-                .filter(|row| row.action == "ERROR")
+                .filter(|row| row.action == "error")
                 .collect();
             if !rows.is_empty() {
                 break rows;
@@ -1460,7 +1449,7 @@ mod tests {
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         };
         assert!(matches!(manager.get_job(&job_id).unwrap().status, super::JobStatus::Failed(_)));
-        assert!(error_rows.iter().all(|row| row.uid == 2000), "{error_rows:?}");
+        assert!(error_rows.iter().all(|row| row.authority_uid == 2000), "{error_rows:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

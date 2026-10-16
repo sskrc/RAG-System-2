@@ -290,7 +290,7 @@ lib.rs が外に出すのは、バイナリの入口の関数だけにする。�
 | S2 | 可視性を木の変更と同じトランザクションで直し、検査と作り直しの経路を置く | 16 |✅ |
 | S3 | mkdir を `FileOps::mkdir`・`mkdir_p` の 1 つに (アップロードの途中のフォルダが FileCreated を出さない) | 13 |✅ |
 | S4 | `staging::receive` と `plan_create`・`commit_create`・`replace_contents`。受信のループを 1 つに | 19・11 |✅ |
-| S5 | ファイルを作る全部の入口 (run_code・変換・高解像度化・yt-dlp・AI・WebDAV・WOPI・共同編集) を FileOps に。監査の形を揃える | 10 | |
+| S5 | ファイルを作る全部の入口 (run_code・変換・高解像度化・yt-dlp・AI・WebDAV・WOPI・共同編集) を FileOps に。監査の形を揃える | 10 |✅ |
 | S6 | copy・rename・delete を FileOps に移し、写しを消す | 13 |✅ |
 | S7 | スキーマ: mounts・inodes.mount_id・uuid・content_version・external_entries。blobs を消し、全体のデータから inodes へ外部キー。DB をプールの外へ | 1・2・21 | |
 | S8 | TreeStore・SystemStore・Mounts・ContentSource (Native)。Routing・トレイト・StorageBackend を消し、具体型にする | 1・2・3・4 | |

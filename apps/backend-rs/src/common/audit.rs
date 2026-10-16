@@ -1,16 +1,75 @@
 use serde::{Deserialize, Serialize};
 use std::time::SystemTime;
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
+/// One row of the audit log, the same shape from every entrance
+/// (architecture-review-2026-10-16.md 段 S5).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct AuditEntry {
     pub id: Option<i64>,
     pub timestamp: SystemTime,
-    pub uid: u32,
-    pub gid: u32,
+    /// Where it came in (`web`, `share`, `webdav`, `wopi`, `editor`,
+    /// `chat`, `conversion`, `upscale`, `mount`), or the job that wrote it
+    /// (`index`).
+    pub source: String,
     pub action: String,
-    pub path: String,
-    pub status: i32, // 0 for success, or errno
+    /// Whose rights it used, and whose log shows it: a share's creator for
+    /// its visitor, a file's owner for a job's row about the file.
+    pub authority_uid: u32,
+    /// Who did it, when someone with an account did (not a share's visitor,
+    /// not a job).
+    pub actor_uid: Option<u32>,
+    pub actor_gid: Option<u32>,
+    pub ino: Option<u64>,
+    pub full_path: String,
+    /// 0 for success, or the errno.
+    pub status: i32,
     pub detail: Option<String>,
+}
+
+impl AuditEntry {
+    /// `action` through `source` on `full_path`, done by `uid` with its own
+    /// rights.
+    pub fn by(uid: u32, source: &str, action: &str, full_path: impl Into<String>) -> Self {
+        Self {
+            id: None,
+            timestamp: SystemTime::now(),
+            source: source.to_string(),
+            action: action.to_string(),
+            authority_uid: uid,
+            actor_uid: Some(uid),
+            actor_gid: None,
+            ino: None,
+            full_path: full_path.into(),
+            status: 0,
+            detail: None,
+        }
+    }
+
+    /// A row in `uid`'s log that nobody with an account is behind: a job's,
+    /// or a share's visitor's.
+    pub fn on_behalf_of(uid: u32, source: &str, action: &str, full_path: impl Into<String>) -> Self {
+        Self { actor_uid: None, ..Self::by(uid, source, action, full_path) }
+    }
+
+    pub fn gid(mut self, gid: u32) -> Self {
+        self.actor_gid = Some(gid);
+        self
+    }
+
+    pub fn ino(mut self, ino: u64) -> Self {
+        self.ino = Some(ino);
+        self
+    }
+
+    pub fn status(mut self, status: i32) -> Self {
+        self.status = status;
+        self
+    }
+
+    pub fn detail(mut self, detail: impl Into<String>) -> Self {
+        self.detail = Some(detail.into());
+        self
+    }
 }
 
 /// Which FUSE operations are written to `audit_logs`.

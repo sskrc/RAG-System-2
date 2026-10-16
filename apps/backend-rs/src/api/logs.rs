@@ -129,30 +129,34 @@ pub async fn stream_logs(
     Sse::new(stream).keep_alive(axum::response::sse::KeepAlive::default())
 }
 
+/// A row a job writes about a file (the RAG index worker's steps).
 #[derive(Deserialize)]
 pub struct InternalLogRequest {
-    pub uid: u32,
+    /// The job, as the log's source column names it (`index`).
+    pub source: String,
     pub action: String,
     pub path: String,
     pub status: i32,
     pub detail: Option<String>,
-    /// The file the row is about. When given, the row belongs to the file's
-    /// owner, whatever `uid` says.
+    /// The file the row is about: the row is its owner's.
     #[serde(default)]
     pub file_uuid: Option<String>,
 }
 
-/// Whose row a worker's log entry becomes: the owner of the file it names,
-/// or the system's when that file is gone. The index worker used to write
-/// every row as uid 1000, and a user with that uid saw every user's file
-/// names and paths in their log (security-review-2026-10-06.md SR-34).
-fn audit_row_uid(state: &ApiState, req: &InternalLogRequest) -> u32 {
-    match req.file_uuid.as_deref().filter(|uuid| !uuid.is_empty()) {
-        Some(uuid) => match state.metadata.get_inode_by_uuid(uuid) {
-            Ok(Some(inode)) => inode.owner_uid,
-            _ => SYSTEM_AUDIT_UID,
-        },
-        None => req.uid,
+/// Whose row a job's log entry becomes, and the file's ino: the owner of the
+/// file it names, or the system's when there is no such file. The index
+/// worker used to write every row as uid 1000, and a user with that uid saw
+/// every user's file names and paths in their log
+/// (security-review-2026-10-06.md SR-34).
+fn audit_row_owner(state: &ApiState, req: &InternalLogRequest) -> (u32, Option<u64>) {
+    let file = req
+        .file_uuid
+        .as_deref()
+        .filter(|uuid| !uuid.is_empty())
+        .and_then(|uuid| state.metadata.get_inode_by_uuid(uuid).ok().flatten());
+    match file {
+        Some(inode) => (inode.owner_uid, Some(inode.id)),
+        None => (SYSTEM_AUDIT_UID, None),
     }
 }
 
@@ -167,16 +171,11 @@ pub async fn post_log(
     if let Err(response) = ensure_internal_request(&headers, &state) {
         return response;
     }
-    let uid = audit_row_uid(&state, &req);
+    let (owner, ino) = audit_row_owner(&state, &req);
     let entry = crate::common::audit::AuditEntry {
-        id: None,
-        timestamp: std::time::SystemTime::now(),
-        uid,
-        gid: crate::api::upload::resolve_user_default_gid(uid),
-        action: req.action,
-        path: req.path,
-        status: req.status,
+        ino,
         detail: req.detail,
+        ..crate::common::audit::AuditEntry::on_behalf_of(owner, &req.source, &req.action, req.path).status(req.status)
     };
 
     let _ = state.metadata.log_audit(entry);
@@ -189,16 +188,7 @@ mod tests {
     use crate::api::test_support::test_state;
 
     fn entry(uid: u32, path: &str) -> crate::common::audit::AuditEntry {
-        crate::common::audit::AuditEntry {
-            id: None,
-            timestamp: std::time::SystemTime::now(),
-            uid,
-            gid: uid,
-            action: "WRITE".to_string(),
-            path: path.to_string(),
-            status: 0,
-            detail: None,
-        }
+        crate::common::audit::AuditEntry::by(uid, "mount", "write", path).gid(uid)
     }
 
     /// SE-30: the stream asks again at every tick whether the caller is an
@@ -279,7 +269,7 @@ mod tests {
         assert_eq!(response.status(), axum::http::StatusCode::OK);
         let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let rows: Vec<serde_json::Value> = serde_json::from_slice(&body).unwrap();
-        let paths: Vec<&str> = rows.iter().map(|row| row["path"].as_str().unwrap()).collect();
+        let paths: Vec<&str> = rows.iter().map(|row| row["full_path"].as_str().unwrap()).collect();
         assert_eq!(paths, ["f3", "f0"]);
     }
 
@@ -301,27 +291,23 @@ mod tests {
             state.metadata.save_inode(Arc::new(inode)).unwrap();
         }
         let request = |file_uuid: Option<&str>| InternalLogRequest {
-            // What the index worker sends: the system, and the file.
-            uid: SYSTEM_AUDIT_UID,
-            action: "INDEXED".to_string(),
+            // What the index worker sends: the file, and no user.
+            source: "index".to_string(),
+            action: "indexed".to_string(),
             path: file_uuid.unwrap_or("worker").to_string(),
             status: 0,
             detail: None,
             file_uuid: file_uuid.map(str::to_string),
         };
-        assert_eq!(audit_row_uid(&state, &request(Some("blob-10"))), 1000);
-        assert_eq!(audit_row_uid(&state, &request(Some("blob-11"))), 2000);
-        assert_eq!(audit_row_uid(&state, &request(Some("deleted"))), SYSTEM_AUDIT_UID);
-        assert_eq!(audit_row_uid(&state, &request(None)), SYSTEM_AUDIT_UID);
-        // A caller that names a user and no file keeps its uid.
-        let named = InternalLogRequest { uid: 3000, ..request(None) };
-        assert_eq!(audit_row_uid(&state, &named), 3000);
+        assert_eq!(audit_row_owner(&state, &request(Some("blob-10"))), (1000, Some(10)));
+        assert_eq!(audit_row_owner(&state, &request(Some("blob-11"))), (2000, Some(11)));
+        assert_eq!(audit_row_owner(&state, &request(Some("deleted"))), (SYSTEM_AUDIT_UID, None));
+        assert_eq!(audit_row_owner(&state, &request(None)), (SYSTEM_AUDIT_UID, None));
 
         for file_uuid in [Some("blob-10"), Some("blob-11"), Some("deleted"), None] {
             let req = request(file_uuid);
-            let mut row = entry(audit_row_uid(&state, &req), &req.path);
-            row.action = req.action;
-            state.metadata.log_audit(row).unwrap();
+            let (owner, _) = audit_row_owner(&state, &req);
+            state.metadata.log_audit(entry(owner, &req.path)).unwrap();
         }
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
         while state.metadata.get_audit_logs(10, None, None).unwrap().len() < 4 {
@@ -342,7 +328,7 @@ mod tests {
                 let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
                 let rows: Vec<serde_json::Value> = serde_json::from_slice(&body).unwrap();
                 let mut paths: Vec<String> =
-                    rows.iter().map(|row| row["path"].as_str().unwrap().to_string()).collect();
+                    rows.iter().map(|row| row["full_path"].as_str().unwrap().to_string()).collect();
                 paths.sort();
                 paths
             }

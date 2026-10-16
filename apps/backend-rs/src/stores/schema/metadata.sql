@@ -117,19 +117,26 @@ CREATE TABLE inode_sequence (
     next INTEGER NOT NULL
 );
 
+-- One shape for every entrance (common/audit.rs AuditEntry). `source` is
+-- where the change came in or the job that wrote the row; `authority_uid`
+-- whose rights it used and whose log shows it; `actor_uid` who did it, NULL
+-- when nobody with an account did (a share's visitor, a job).
 CREATE TABLE audit_logs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     timestamp INTEGER NOT NULL,
-    uid INTEGER NOT NULL,
-    gid INTEGER NOT NULL,
+    source TEXT NOT NULL,
     action TEXT NOT NULL,
-    path TEXT NOT NULL,
+    authority_uid INTEGER NOT NULL,
+    actor_uid INTEGER,
+    actor_gid INTEGER,
+    ino INTEGER,
+    full_path TEXT NOT NULL,
     status INTEGER NOT NULL,
     detail TEXT
 );
 CREATE INDEX idx_audit_timestamp ON audit_logs(timestamp DESC);
 -- An ordinary user's log view reads only its own rows (SR-13).
-CREATE INDEX idx_audit_uid ON audit_logs(uid, id);
+CREATE INDEX idx_audit_uid ON audit_logs(authority_uid, id);
 
 -- A share exposes either an inode subtree or a photo album, never both.
 CREATE TABLE shares (

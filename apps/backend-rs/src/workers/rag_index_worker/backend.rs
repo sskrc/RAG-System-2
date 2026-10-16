@@ -38,7 +38,7 @@ pub(super) fn build_index_log_detail(
     stage: Option<&str>,
     extra: Option<&str>,
 ) -> String {
-    let mut parts = vec!["service=AI_index".to_string()];
+    let mut parts = Vec::new();
     if let Some(stage) = stage {
         parts.push(format!("stage={stage}"));
     }
@@ -637,7 +637,7 @@ impl BackendClient {
         detail: &str,
     ) {
         let payload = json!({
-            "uid": 0,
+            "source": "index",
             "file_uuid": file_uuid,
             "action": action,
             "path": path,
@@ -819,15 +819,18 @@ pub(super) async fn log_index_event(
     status: i32,
     extra: Option<&str>,
 ) {
-    let target = normalized_target(filename, file_uuid);
+    // The row names the file by its path when the worker knows it, as every
+    // other row does.
+    let target = path.map(str::to_string).unwrap_or_else(|| normalized_target(filename, file_uuid));
     let detail = build_index_log_detail(file_uuid, filename, path, task_id, stage, extra);
+    let action = action.to_lowercase();
     if status == 0 {
-        tracing::info!(action = action.to_lowercase(), "AI index: {detail}");
+        tracing::info!(action, "AI index: {detail}");
     } else {
-        tracing::error!(action = action.to_lowercase(), status, "AI index: {detail}");
+        tracing::error!(action, status, "AI index: {detail}");
     }
     backend
-        .post_log(file_uuid, action, &target, status, &detail)
+        .post_log(file_uuid, &action, &target, status, &detail)
         .await;
 }
 

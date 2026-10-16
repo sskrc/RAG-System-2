@@ -42,7 +42,7 @@ impl FileOps {
             }
             self.metadata().remove_inode_data(target.id).map_err(FsError::from_store)?;
             self.unnamed(target, 0, &target.name, true);
-            self.audit(ctx, Op::Delete, &target.name, format!("ino={}, unnamed", target.id));
+            self.audit(ctx, Op::Delete, target.id, &target.name, Some("unnamed".to_string()));
             return Ok(());
         }
         let parent = self.inode(target.parent_id)?;
@@ -54,7 +54,7 @@ impl FileOps {
         if target.kind == FileKind::Directory {
             self.unnamed(target, parent.id, &target.name, true);
         }
-        self.audit(ctx, Op::Delete, &path, format!("ino={}", target.id));
+        self.audit(ctx, Op::Delete, target.id, &path, None);
         Ok(())
     }
 

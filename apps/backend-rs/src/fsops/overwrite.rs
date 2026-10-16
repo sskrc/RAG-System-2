@@ -55,7 +55,7 @@ impl FileOps {
                 this.unnamed(&aside.inode, aside.parent, &aside.name, true);
             }
             let path = join(this.path_of(aside.parent)?.as_deref(), &aside.name);
-            this.audit(&ctx, Op::Delete, &path, format!("ino={}, replaced", aside.inode.id));
+            this.audit(&ctx, Op::Delete, aside.inode.id, &path, Some("replaced".to_string()));
             Ok(())
         })
         .await

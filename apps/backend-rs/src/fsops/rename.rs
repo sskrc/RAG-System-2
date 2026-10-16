@@ -55,7 +55,7 @@ impl FileOps {
         }
         self.renamed(source.id, (source.parent_id, &source.name), (new_parent, new_name));
         let new_path = join(self.path_of(new_parent)?.as_deref(), new_name);
-        self.audit(ctx, Op::Rename, &new_path, format!("ino={}, from {old_path}", source.id));
+        self.audit(ctx, Op::Rename, source.id, &new_path, Some(format!("from {old_path}")));
         Ok(())
     }
 

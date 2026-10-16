@@ -117,7 +117,7 @@ impl FileOps {
             }
         }
         let source_path = self.path_of(source.id)?.unwrap_or_else(|| source.name.clone());
-        self.audit(ctx, Op::Copy, &join(folder_path.as_deref(), &name), format!("ino={}, from {source_path}", top.id));
+        self.audit(ctx, Op::Copy, top.id, &join(folder_path.as_deref(), &name), Some(format!("from {source_path}")));
         self.inode(top.id)
     }
 

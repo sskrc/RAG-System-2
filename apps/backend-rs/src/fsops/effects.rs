@@ -36,7 +36,7 @@ impl FileOps {
     /// writer, and its audit row.
     pub(crate) fn announce_created(&self, ctx: &OpCtx, op: Op, inode: &Inode, parent: u64, path: &str) {
         self.made(inode, parent, ctx.actor.author());
-        self.audit(ctx, op, path, format!("ino={}", inode.id));
+        self.audit(ctx, op, inode.id, path, None);
     }
 
     /// `inode` was made under `parent`: its event by its kind (so a folder
@@ -57,7 +57,7 @@ impl FileOps {
     pub(crate) fn announce_modified(&self, ctx: &OpCtx, inode: &Inode, path: &str) {
         self.note_writer(inode.id, ctx.actor.author());
         let _ = self.events().send(FsEvent::FileModified { ino: inode.id, parent_ino: inode.parent_id });
-        self.audit(ctx, Op::Replace, path, format!("ino={}, size={}", inode.id, inode.size));
+        self.audit(ctx, Op::Replace, inode.id, path, Some(format!("size={}", inode.size)));
     }
 
     /// The name `parent/name` of `inode` was taken out. A file's event
@@ -97,22 +97,23 @@ impl FileOps {
         }
     }
 
-    /// One row of the audit log for `op` on `path`. The row is the
-    /// authority's; a share's visitor's row says which link it came through.
-    pub(crate) fn audit(&self, ctx: &OpCtx, op: Op, path: &str, detail: String) {
+    /// One row of the audit log for `op` on `ino` at `path`, in the
+    /// authority's log. A share's visitor is nobody with an account; its row
+    /// says which link it came through.
+    pub(crate) fn audit(&self, ctx: &OpCtx, op: Op, ino: u64, path: &str, detail: Option<String>) {
         let detail = match &ctx.actor {
-            Actor::ShareVisitor { token, .. } => format!("{detail}, via share {token}"),
+            Actor::ShareVisitor { token, .. } => {
+                Some(detail.map_or(format!("share {token}"), |detail| format!("{detail}, share {token}")))
+            }
             _ => detail,
         };
-        let _ = self.metadata().log_audit(AuditEntry {
-            id: None,
-            timestamp: std::time::SystemTime::now(),
-            uid: ctx.actor.authority(),
-            gid: ctx.actor.gid(),
-            action: format!("{} ({})", op.as_str(), ctx.source.as_str()),
-            path: path.to_string(),
-            status: 0,
-            detail: Some(detail),
-        });
+        let entry = AuditEntry {
+            actor_uid: ctx.actor.account(),
+            actor_gid: ctx.actor.account().map(|_| ctx.actor.gid()),
+            ino: Some(ino),
+            detail,
+            ..AuditEntry::by(ctx.actor.authority(), ctx.source.as_str(), op.as_str(), path)
+        };
+        let _ = self.metadata().log_audit(entry);
     }
 }

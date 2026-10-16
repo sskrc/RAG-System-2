@@ -321,16 +321,7 @@ impl VirtualFS {
     }
 
     fn enqueue_audit(&self, uid: u32, gid: u32, action: &str, path: &str, status: i32) {
-        let entry = AuditEntry {
-            id: None,
-            timestamp: SystemTime::now(),
-            uid,
-            gid,
-            action: action.to_string(),
-            path: path.to_string(),
-            status,
-            detail: None,
-        };
+        let entry = AuditEntry::by(uid, "mount", action, path).gid(gid).status(status);
         // Queued for the store's audit thread: a FUSE callback never
         // performs a synchronous `INSERT`.
         let _ = self.metadata.log_audit(entry);
