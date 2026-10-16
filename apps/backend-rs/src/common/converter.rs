@@ -1085,9 +1085,10 @@ impl Converter {
         self
     }
 
-    /// What [`Self::limit_stdout`] set.
-    pub fn stdout_max(&self) -> usize {
-        self.stdout_max
+    /// The workspace the converter runs in (none if it will not start).
+    #[cfg(test)]
+    pub(crate) fn workspace(&self) -> Option<&Arc<Workspace>> {
+        self.workspace.as_ref()
     }
 
     /// This converter uses the GPU: it keeps the container's `/dev` (the
@@ -1151,28 +1152,6 @@ impl Converter {
         self
     }
 
-    pub fn env(&mut self, name: impl AsRef<OsStr>, value: impl AsRef<OsStr>) -> &mut Self {
-        if self.brokered.is_some() {
-            if let (Some(name), Some(value)) = (self.text(name.as_ref()), self.text(value.as_ref())) {
-                let env = &mut self.job().expect("brokered").request.env;
-                env.retain(|(set, _)| *set != name);
-                env.push((name, value));
-            }
-            return self;
-        }
-        self.command.env(name, value);
-        self
-    }
-
-    /// Through the broker, only [`Converter::stdin_file`] and the input of
-    /// [`Converter::run_blocking_with_input`] give a stdin; stdout and
-    /// stderr are always read back.
-    pub fn stdin(&mut self, stdin: Stdio) -> &mut Self {
-        self.not_brokered("a stdin of the caller's");
-        self.command.stdin(stdin);
-        self
-    }
-
     pub fn stdout(&mut self, stdout: Stdio) -> &mut Self {
         self.not_brokered("a stdout of the caller's");
         self.command.stdout(stdout);
@@ -1183,11 +1162,6 @@ impl Converter {
         self.not_brokered("a stderr of the caller's");
         self.command.stderr(stderr);
         self
-    }
-
-    /// The workspace the converter runs in (none if it will not start).
-    pub fn workspace(&self) -> Option<&Arc<Workspace>> {
-        self.workspace.as_ref()
     }
 
     /// Hand `file` over: the converter inherits it under the number

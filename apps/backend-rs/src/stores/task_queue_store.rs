@@ -69,6 +69,7 @@ pub struct Claimed {
 }
 
 impl Claimed {
+    #[cfg(test)]
     /// The one task a single claim took, if any.
     pub fn into_task(self) -> Option<Task> {
         self.tasks.into_iter().next()
@@ -828,6 +829,7 @@ impl TaskQueueStore {
         Ok(())
     }
 
+    #[cfg(test)]
     /// Pending + running tasks, oldest first (dashboard / SSE feed).
     pub fn list_active(&self) -> Result<Vec<Task>, rusqlite::Error> {
         let conn = self.reader();

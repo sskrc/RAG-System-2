@@ -286,9 +286,7 @@ pub async fn create_upload_dirs(
 
 #[derive(serde::Deserialize)]
 pub struct UploadInitRequest {
-    pub filename: String,
     pub parent_id: u64,
-    pub path: Option<String>,
 }
 
 #[derive(serde::Serialize)]
@@ -1694,7 +1692,7 @@ mod chunk_upload_tests {
         let init = upload_init(
             as_user(0),
             State(state.clone()),
-            Json(UploadInitRequest { filename: "big.bin".into(), parent_id: crate::common::metadata::ROOT_INODE, path: None }),
+            Json(UploadInitRequest { parent_id: crate::common::metadata::ROOT_INODE }),
         )
         .await
         .into_response();

@@ -12,7 +12,6 @@ use uuid::Uuid;
 /// How the last successful embedding run was executed, for status reporting.
 #[derive(Debug, Clone)]
 pub struct EmbeddingRunReport {
-    pub via_server: bool,
     pub selection: Option<NativeBinarySelection>,
     /// Backend detected from the process output of the run, when available.
     pub device: Option<String>,
@@ -399,7 +398,6 @@ pub async fn embed_texts_with_report(
         return Ok((
             Vec::new(),
             EmbeddingRunReport {
-                via_server: false,
                 selection: None,
                 device: None,
             },
@@ -417,7 +415,6 @@ pub async fn embed_texts_with_report(
                 return Ok((
                     embeddings,
                     EmbeddingRunReport {
-                        via_server: true,
                         selection: None,
                         device: launcher.and_then(|record| record.device.or(Some(record.backend))),
                     },
@@ -524,7 +521,6 @@ pub async fn embed_texts_with_report(
                 return Ok((
                     embeddings,
                     EmbeddingRunReport {
-                        via_server: false,
                         selection: Some(selection.clone()),
                         device,
                     },

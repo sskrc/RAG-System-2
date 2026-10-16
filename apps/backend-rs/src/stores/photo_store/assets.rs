@@ -807,53 +807,6 @@ impl PhotoStore {
         Ok(CatalogAggregate { rows, foreign })
     }
 
-    /// `(directory path, asset_count)` over the visible catalog, one row per
-    /// distinct directory rather than per file. The caller expands each into
-    /// its ancestor chain.
-    ///
-    /// `rtrim(path, replace(path, '/', ''))` keeps the path up to and
-    /// including its last `/`: `replace` strips every slash, so no slash is in
-    /// the trim set and `rtrim` stops at the last one.
-    pub fn group_catalog_directories(
-        &self,
-        index_uid: Option<u32>,
-        visibility: AssetVisibilityFilter,
-        scope: &CatalogScope,
-    ) -> Result<CatalogAggregate<(String, i64)>, Box<dyn std::error::Error + Send + Sync>> {
-        let mut sql = "SELECT rtrim(virtual_path, replace(virtual_path, '/', '')), COUNT(*) \
-                       FROM photo_asset_view WHERE 1 = 1"
-            .to_string();
-        self.group_catalog_text(&mut sql, index_uid, visibility, scope, "1")
-    }
-
-    /// Shared tail of the single-text-column groupings above.
-    fn group_catalog_text(
-        &self,
-        sql: &mut String,
-        index_uid: Option<u32>,
-        visibility: AssetVisibilityFilter,
-        scope: &CatalogScope,
-        group_by: &str,
-    ) -> Result<CatalogAggregate<(String, i64)>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.reader();
-        let mut params: Vec<Box<dyn ToSql>> = Vec::new();
-        if let Some(uid) = index_uid {
-            append_user_index_filter(sql, &mut params, uid, "");
-        }
-        append_asset_visibility_filter(sql, &mut params, visibility);
-        append_catalog_scope(sql, &mut params, scope);
-        sql.push_str(&format!(" GROUP BY {group_by}"));
-        let params_ref = params.iter().map(|p| &**p);
-        let mut stmt = conn.prepare(sql)?;
-        let rows = stmt
-            .query_map(params_from_iter(params_ref), |row| {
-                Ok((row.get(0)?, row.get(1)?))
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
-        let foreign = self.undecidable_catalog_assets(&conn, index_uid, visibility, scope)?;
-        Ok(CatalogAggregate { rows, foreign })
-    }
-
     /// The catalog assets whose inode row is not in this database, so the SQL
     /// visibility predicate could not judge them. Empty for an unrestricted
     /// filter, which emits no predicate at all.
@@ -1198,25 +1151,6 @@ pub(super) fn undecided_by_sql(visibility: AssetVisibilityFilter) -> String {
                           WHERE own.ino = photo_asset_view.ino AND own.owner_uid = {}))",
         visibility.uid
     )
-}
-
-/// [`append_asset_visibility_filter`] for a table other than
-/// `photo_asset_view`: `inode_match` picks the file's row of `inodes` (as
-/// `i`). Rows whose inode is not in this database are dropped. Searches
-/// that counted their offset and limit over every user's rows and filtered
-/// afterwards told how many of others' files matched
-/// (security-review-2026-10-07.md SC-9).
-pub(crate) fn append_file_visibility_filter(
-    sql: &mut String,
-    params: &mut Vec<Box<dyn ToSql>>,
-    visibility: AssetVisibilityFilter,
-    inode_match: &str,
-) {
-    if visibility.unrestricted {
-        return;
-    }
-    sql.push_str(" AND ");
-    push_file_visibility_predicate(sql, params, visibility, inode_match);
 }
 
 fn push_file_visibility_predicate(

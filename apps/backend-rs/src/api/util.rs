@@ -90,7 +90,6 @@ where
 /// implementations that disagree on OIDC admins and ghost traversal). Unknown or invisible inodes are both `404`,
 /// so callers cannot probe for existence.
 pub struct VisibleInode {
-    pub uid: u32,
     pub inode: std::sync::Arc<crate::common::inode::Inode>,
 }
 
@@ -167,7 +166,7 @@ impl VisibleInode {
         if !check_visible(state, &inode, uid) {
             return Err((StatusCode::NOT_FOUND, "Not found".to_string()));
         }
-        Ok(VisibleInode { uid, inode })
+        Ok(VisibleInode { inode })
     }
 }
 

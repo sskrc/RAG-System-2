@@ -8,5 +8,5 @@ mod lock;
 mod statfs;
 mod xattr;
 
-pub use def::{DirEntrySnapshot, OpenedDir, OpenedFile, VirtualFS};
+pub use def::VirtualFS;
 pub use fuse::FuseDispatcher;

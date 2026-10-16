@@ -7,7 +7,7 @@ use super::*;
 pub async fn list_face_clusters(
     headers: axum::http::HeaderMap,
     State(state): State<Arc<crate::api::ApiState>>,
-    Query(query): Query<ListAssetsQuery>,
+    Query(query): Query<PageQuery>,
 ) -> impl IntoResponse {
     if let Err(response) = ensure_enabled(&state) {
         return response;

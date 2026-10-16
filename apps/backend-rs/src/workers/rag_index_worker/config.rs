@@ -233,10 +233,6 @@ pub(super) async fn fetch_remote_flags(backend: &BackendClient, current: &Remote
     flags
 }
 
-pub(super) async fn refresh_remote_flags(backend: &BackendClient, current: &RemoteFlags) -> RemoteFlags {
-    fetch_remote_flags(backend, current).await
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -63,14 +63,6 @@ pub fn capture_text(epoch: i64) -> String {
         .unwrap_or_default()
 }
 
-/// RFC 3339 text of a UTC epoch, for logs and event feeds.
-pub fn rfc3339_text(epoch: i64) -> String {
-    Utc.timestamp_opt(epoch, 0)
-        .single()
-        .map(|dt| dt.to_rfc3339())
-        .unwrap_or_default()
-}
-
 /// First number in an EXIF text value. Fractions ("1/250") are evaluated,
 /// units ("50 mm", "f/2.8", "ISO 100") are ignored.
 pub fn exif_number(text: &str) -> Option<f64> {

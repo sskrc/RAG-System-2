@@ -10,16 +10,15 @@ impl PhotoStore {
         uid: u32,
     ) -> Result<PhotoUserIndexSettings, Box<dyn std::error::Error + Send + Sync>> {
         let conn = self.reader();
-        let row = conn
+        let mode = conn
             .query_row(
-                "SELECT mode, updated_at FROM photo_user_index_settings WHERE uid = ?1",
+                "SELECT mode FROM photo_user_index_settings WHERE uid = ?1",
                 params![uid as i64],
-                |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
+                |row| row.get::<_, String>(0),
             )
-            .optional()?;
-        let (mode, updated_at) = row
-            .map(|(mode, updated_at)| (normalize_index_mode(&mode), Some(updated_at)))
-            .unwrap_or_else(|| ("blacklist".to_string(), None));
+            .optional()?
+            .map(|mode| normalize_index_mode(&mode))
+            .unwrap_or_else(|| "blacklist".to_string());
 
         let mut directory_rules = HashMap::new();
         // Rules are keyed by inode; the path is whatever the tree says today.
@@ -48,11 +47,9 @@ impl PhotoStore {
         }
 
         Ok(PhotoUserIndexSettings {
-            uid,
             mode,
             directory_rules,
             extension_rules,
-            updated_at,
         })
     }
 

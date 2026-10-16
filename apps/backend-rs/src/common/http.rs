@@ -10,8 +10,6 @@
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use std::time::Duration;
 
-pub const INTERNAL_TOKEN_HEADER: &str = "X-Internal-Token";
-
 /// Upper bound for one non-streaming inference call. Generation can take
 /// minutes, so this is deliberately generous — the point is only that a
 /// wedged service eventually releases the caller instead of pinning the

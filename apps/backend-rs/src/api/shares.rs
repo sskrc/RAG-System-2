@@ -2727,11 +2727,6 @@ pub struct PublicPhotoAssetResponse {
 }
 
 #[derive(Serialize)]
-pub struct PublicPhotoAssetListResponse {
-    pub assets: Vec<PublicPhotoAssetResponse>,
-}
-
-#[derive(Serialize)]
 pub struct PublicPhotoAssetDetailResponse {
     pub asset: PublicPhotoAssetResponse,
     pub faces: Vec<crate::stores::photo_store::PhotoAssetFace>,
@@ -2746,17 +2741,6 @@ pub struct PublicPhotoSearchResponse {
     /// page the way it had to when this route returned neither.
     pub next_offset: i64,
     pub has_more: bool,
-}
-
-#[derive(Serialize)]
-pub struct PublicPhotoClusterFaceResponse {
-    pub face: crate::stores::photo_store::PhotoAssetFace,
-    pub asset: PublicPhotoAssetResponse,
-}
-
-#[derive(Serialize)]
-pub struct PublicPhotoClusterFacesResponse {
-    pub faces: Vec<PublicPhotoClusterFaceResponse>,
 }
 
 #[derive(Serialize)]
@@ -3599,7 +3583,7 @@ pub async fn list_public_photo_face_clusters(
     State(state): State<Arc<ApiState>>,
     Path(token): Path<String>,
     headers: axum::http::HeaderMap,
-    Query(query): Query<crate::api::photos::ListAssetsQuery>,
+    Query(query): Query<crate::api::photos::PageQuery>,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     let (share, root) = ensure_photo_share_context(&state, &token, &headers)?;
     // Paged like the owner's list (PA-59): filtering a SQL page made short

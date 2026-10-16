@@ -9,7 +9,7 @@
 //! cannot both take the last of it; an upload that then fails gives its
 //! share back.
 
-use rusqlite::{params, OptionalExtension};
+use rusqlite::params;
 use std::sync::Arc;
 
 use crate::stores::db::{begin_write, Database};
@@ -43,8 +43,10 @@ impl ShareUploadStore {
         Self { db }
     }
 
+    #[cfg(test)]
     /// What `token` has taken so far: (bytes, files).
     pub fn usage(&self, token: &str) -> StoreResult<(u64, u64)> {
+        use rusqlite::OptionalExtension;
         let conn = self.db.writer();
         let row = conn
             .query_row(

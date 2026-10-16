@@ -56,8 +56,6 @@ pub struct ApiState {
     pub directory: Arc<crate::common::directory_accounts::Directory>,
     /// What visitors have put into each writable share (SC-40).
     pub share_uploads: Arc<crate::stores::share_uploads::ShareUploadStore>,
-    pub photo_similarity_tx:
-        tokio::sync::mpsc::Sender<crate::workers::photo_similarity_worker::PhotoSimilarityJob>,
     /// Rebuilds of the photo vector points and the lexical index. Bounded and
     /// lossy on purpose: every job is recomputable and the worker's startup
     /// reconcile picks up whatever a full queue dropped.
@@ -203,8 +201,6 @@ pub struct ServerDeps {
     pub image_upscale_manager: Arc<crate::workers::image_upscale_worker::ImageUpscaleManager>,
     pub event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
     pub audit_level: Arc<crate::common::audit::AuditLevelHandle>,
-    pub photo_similarity_tx:
-        tokio::sync::mpsc::Sender<crate::workers::photo_similarity_worker::PhotoSimilarityJob>,
     pub photo_search_index_tx:
         tokio::sync::mpsc::Sender<crate::workers::photo_search_index_worker::PhotoSearchIndexJob>,
     pub photo_search_index_rx:
@@ -250,7 +246,6 @@ pub async fn start_api_server(
         image_upscale_manager,
         event_tx,
         audit_level,
-        photo_similarity_tx,
         photo_search_index_tx,
         photo_search_index_rx,
     } = deps;
@@ -290,7 +285,6 @@ pub async fn start_api_server(
         session_store,
         directory: Arc::new(crate::common::directory_accounts::Directory::new()),
         share_uploads,
-        photo_similarity_tx,
         photo_search_index_tx: photo_search_index_tx.clone(),
         task_queue,
         admin_uids,

@@ -111,7 +111,6 @@ pub struct ChatRequest {
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct ExecuteOperationRequest {
     pub operation: Value,
-    pub user_id: Option<String>,
 }
 
 #[derive(Debug, Clone)]

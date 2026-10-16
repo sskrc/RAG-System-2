@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
-use crate::stores::task_queue_store::{Claimed, EnqueueOutcome, FailedTask, TaskQueueStore};
+use crate::stores::task_queue_store::{Claimed, FailedTask, TaskQueueStore};
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct Task {
@@ -145,8 +145,12 @@ impl TaskQueue {
         Ok(())
     }
 
+    #[cfg(test)]
     /// See [`TaskQueueStore::enqueue_with_outcome`].
-    pub fn enqueue_with_outcome(&self, task: &Task) -> Result<EnqueueOutcome, rusqlite::Error> {
+    pub fn enqueue_with_outcome(
+        &self,
+        task: &Task,
+    ) -> Result<crate::stores::task_queue_store::EnqueueOutcome, rusqlite::Error> {
         let outcome = self
             .store
             .enqueue_with_outcome(&queue_name_for_type(&task.task_type), task)?;
@@ -159,13 +163,6 @@ impl TaskQueue {
         self.store.is_active(task_id)
     }
 
-    pub fn enqueue_sync(&self, task: &Task) -> Result<(), rusqlite::Error> {
-        self.store
-            .enqueue(&queue_name_for_type(&task.task_type), task)?;
-        self.signal_work();
-        Ok(())
-    }
-
     /// See [`TaskQueueStore::peek`].
     pub fn peek(
         &self,
@@ -174,6 +171,7 @@ impl TaskQueue {
         self.store.peek(task_id)
     }
 
+    #[cfg(test)]
     pub fn claim(
         &self,
         queues: &[String],
@@ -223,6 +221,7 @@ impl TaskQueue {
         self.store.heartbeat(task_ids, worker, lease_seconds)
     }
 
+    #[cfg(test)]
     pub async fn list_pending_tasks(&self) -> Result<Vec<Task>, rusqlite::Error> {
         self.store.list_active()
     }

@@ -72,6 +72,7 @@ pub const DEMUXERS: &[&str] = &[
     "xpm_pipe", "xvag", "xwd_pipe", "xwma", "yop", "yuv4mpegpipe",
 ];
 
+#[cfg(test)]
 /// The demuxers ffmpeg has that are not in [`DEMUXERS`].
 pub const LEFT_OUT: &[&str] = &[
     // Open other files or URLs that the input names, or that its own name

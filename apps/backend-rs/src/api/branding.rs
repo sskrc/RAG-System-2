@@ -3,7 +3,7 @@ use image::{
     DynamicImage, ImageBuffer, ImageFormat, Rgba, RgbaImage,
 };
 use std::io::Cursor;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 const DEFAULT_SOURCE_NAME: &str = "favicon-source.bin";
 const FAVICON_ICO_NAME: &str = "favicon.ico";
@@ -27,7 +27,8 @@ impl BrandingAssets {
         Self { root_dir }
     }
 
-    pub fn root_dir(&self) -> &Path {
+    #[cfg(test)]
+    pub fn root_dir(&self) -> &std::path::Path {
         &self.root_dir
     }
 

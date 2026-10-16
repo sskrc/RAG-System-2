@@ -130,7 +130,6 @@ fn state_over_with_storage(
     storage: Storage,
 ) -> Arc<ApiState> {
     let (event_tx, _rx) = tokio::sync::broadcast::channel(16);
-    let (photo_similarity_tx, _prx) = tokio::sync::mpsc::channel(16);
     let (photo_search_index_tx, _psx) = tokio::sync::mpsc::channel(16);
     // Beside the test database, so it goes when the database is dropped.
     let config_dir = db.path().parent().expect("a temp database has a directory").to_path_buf();
@@ -151,7 +150,6 @@ fn state_over_with_storage(
         session_store: Arc::new(crate::stores::session_store::SessionStore::new(db.clone())),
         directory: crate::common::directory_accounts::ScriptedDirectory::everyone().directory(),
         share_uploads: Arc::new(crate::stores::share_uploads::ShareUploadStore::new(db.clone())),
-        photo_similarity_tx,
         photo_search_index_tx,
         task_queue: Arc::new(crate::workers::task_queue::TaskQueue::new(
             Arc::new(crate::stores::task_queue_store::TaskQueueStore::new(db.clone()).unwrap()),

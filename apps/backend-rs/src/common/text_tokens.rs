@@ -48,18 +48,6 @@ pub fn fts_document(text: &str) -> String {
     tokens(text).join(" ")
 }
 
-/// The `MATCH` expression for a user's query, or `None` when nothing in it is
-/// searchable (a lone kana, a single Latin letter, punctuation only).
-///
-/// Each whitespace-separated word becomes one quoted phrase so its bi-grams
-/// must appear consecutively, and the words are ANDed.
-pub fn fts_match_query(query: &str) -> Option<String> {
-    let phrases: Vec<String> = word_tokens(query)
-        .map(|tokens| format!("\"{}\"", tokens.join(" ")))
-        .collect();
-    (!phrases.is_empty()).then(|| phrases.join(" AND "))
-}
-
 /// The text to store in the lone-kanji column of an index that has one
 /// beside [`fts_document`]'s (`photo_search_fts.kanji`): every kanji of the
 /// text, repeats kept so the ranking can tell a caption about a dog from one
@@ -194,51 +182,6 @@ mod tests {
         // next to ワー, so the phrase for 東京駅 would no longer match.
         let document = fts_document("東京タワー 東京駅");
         assert_eq!(document, "東京 京タ タワ ワー 東京 京駅");
-        let query = fts_match_query("東京駅").unwrap();
-        assert_eq!(query, "\"東京 京駅\"");
     }
 
-    #[test]
-    fn each_word_becomes_its_own_anded_phrase() {
-        assert_eq!(fts_match_query("東京 夜景").unwrap(), "\"東京\" AND \"夜景\"");
-        assert_eq!(fts_match_query("IMG_0001.jpg").unwrap(), "\"img_0001.jpg\"");
-        assert_eq!(
-            fts_match_query("渋谷区 神南").unwrap(),
-            "\"渋谷 谷区\" AND \"神南\""
-        );
-    }
-
-    #[test]
-    fn an_unsearchable_query_has_no_expression() {
-        assert!(fts_match_query("の").is_none());
-        assert!(fts_match_query("  ").is_none());
-        assert!(fts_match_query("!!").is_none());
-    }
-
-    /// PA-137: a one-kanji word goes to the kanji column, which holds every
-    /// kanji of the text; anything longer stays a phrase of bigrams.
-    #[test]
-    fn a_one_kanji_word_is_looked_up_among_the_kanji() {
-        assert_eq!(fts_kanji("犬の散歩、犬小屋 IMG_1.jpg"), "犬 散 歩 犬 小 屋");
-        assert_eq!(
-            fts_match_query_with_kanji("犬 散歩", "grams", "kanji").unwrap(),
-            "kanji : \"犬\" AND grams : \"散歩\""
-        );
-        assert_eq!(
-            fts_match_query_with_kanji("IMG_0001.jpg", "grams", "kanji").unwrap(),
-            "grams : \"img_0001.jpg\""
-        );
-        assert!(fts_match_query_with_kanji("の", "grams", "kanji").is_none());
-        // The chat's index has no kanji column and keeps the plain form.
-        assert_eq!(fts_match_query("犬").unwrap(), "\"犬\"");
-    }
-
-    #[test]
-    fn quotes_cannot_escape_the_phrase() {
-        // The quote is a token separator, so it never reaches a phrase body;
-        // the assertion guards that property rather than the exact output.
-        let expression = fts_match_query("東京\" OR \"夜景").unwrap();
-        assert_eq!(expression.matches('"').count() % 2, 0, "{expression}");
-        assert!(!expression.contains("\"\""), "{expression}");
-    }
 }

@@ -29,6 +29,7 @@ impl LocalRead {
         &self.path
     }
 
+    #[cfg(test)]
     /// For a file its backend opened, so a reader that wants a descriptor
     /// can have one without going through the path.
     pub fn opened(&self) -> Option<&std::fs::File> {

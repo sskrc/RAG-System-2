@@ -49,6 +49,7 @@ impl PhotoStore {
         Ok(creator.and_then(|uid| u32::try_from(uid).ok()))
     }
 
+    #[cfg(test)]
     pub fn set_person_creator(
         &self,
         person_id: i64,
@@ -104,6 +105,7 @@ impl PhotoStore {
         Ok(groups)
     }
 
+    #[cfg(test)]
     pub fn create_person_group(
         &self,
         name: String,
@@ -121,6 +123,7 @@ impl PhotoStore {
         )
     }
 
+    #[cfg(test)]
     pub fn create_person_group_with_exclusive_members(
         &self,
         name: String,
@@ -321,6 +324,7 @@ impl PhotoStore {
         )? > 0)
     }
 
+    #[cfg(test)]
     pub fn create_person(
         &self,
         display_name: String,
@@ -342,6 +346,7 @@ impl PhotoStore {
         self.create_person_with_unnamed_state(creator, display_name, aliases, cluster_ids, false)
     }
 
+    #[cfg(test)]
     pub fn create_unnamed_person(
         &self,
         display_name: String,
@@ -578,14 +583,6 @@ impl PhotoStore {
         let person = load_person(&tx, person_id)?;
         tx.commit()?;
         Ok(person)
-    }
-
-    pub fn merge_people(
-        &self,
-        source_person_id: i64,
-        target_person_id: i64,
-    ) -> Result<Option<PhotoPerson>, Box<dyn std::error::Error + Send + Sync>> {
-        self.merge_people_moving(source_person_id, target_person_id, None)
     }
 
     /// [`Self::merge_people`], moving only `moving` of the source's clusters
@@ -901,6 +898,7 @@ pub(super) fn replace_person_group_members(
 #[derive(Debug, Clone, Copy)]
 pub enum GroupsToLeave<'a> {
     /// Every group the people are in.
+    #[cfg(test)]
     All,
     /// These groups only; the people stay in the rest.
     Only(&'a HashSet<i64>),
@@ -909,6 +907,7 @@ pub enum GroupsToLeave<'a> {
 impl GroupsToLeave<'_> {
     fn includes(self, group_id: i64) -> bool {
         match self {
+            #[cfg(test)]
             GroupsToLeave::All => true,
             GroupsToLeave::Only(groups) => groups.contains(&group_id),
         }

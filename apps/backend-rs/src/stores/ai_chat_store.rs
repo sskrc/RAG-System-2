@@ -128,8 +128,6 @@ pub struct ChatMessage {
     pub seq: i64,
     pub role: MessageRole,
     pub content: String,
-    #[serde(skip)]
-    pub model_content: Option<String>,
     pub thinking: Option<String>,
     pub tool_trace: Option<Value>,
     pub sources: Option<Value>,
@@ -345,7 +343,7 @@ fn map_session(row: &rusqlite::Row<'_>) -> rusqlite::Result<ChatSession> {
     })
 }
 
-const MESSAGE_COLUMNS: &str = "id, seq, role, content, model_content, thinking, tool_trace, \
+const MESSAGE_COLUMNS: &str = "id, seq, role, content, thinking, tool_trace, \
      sources, presented_files, todos, hidden, status, created_at, updated_at";
 
 fn map_message(row: &rusqlite::Row<'_>) -> rusqlite::Result<ChatMessage> {
@@ -354,16 +352,15 @@ fn map_message(row: &rusqlite::Row<'_>) -> rusqlite::Result<ChatMessage> {
         seq: row.get(1)?,
         role: MessageRole::from_str(&row.get::<_, String>(2)?),
         content: row.get(3)?,
-        model_content: row.get(4)?,
-        thinking: row.get(5)?,
-        tool_trace: parse_json_column(row.get(6)?),
-        sources: parse_json_column(row.get(7)?),
-        presented_files: parse_json_column(row.get(8)?),
-        todos: parse_json_column(row.get(9)?),
-        hidden: row.get::<_, i64>(10)? != 0,
-        status: MessageStatus::from_str(&row.get::<_, String>(11)?),
-        created_at: row.get(12)?,
-        updated_at: row.get(13)?,
+        thinking: row.get(4)?,
+        tool_trace: parse_json_column(row.get(5)?),
+        sources: parse_json_column(row.get(6)?),
+        presented_files: parse_json_column(row.get(7)?),
+        todos: parse_json_column(row.get(8)?),
+        hidden: row.get::<_, i64>(9)? != 0,
+        status: MessageStatus::from_str(&row.get::<_, String>(10)?),
+        created_at: row.get(11)?,
+        updated_at: row.get(12)?,
         attachments: Vec::new(),
     })
 }

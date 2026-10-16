@@ -27,6 +27,7 @@ impl PhotoStore {
         Ok(similarity_group_id)
     }
 
+    #[cfg(test)]
     /// The newest groups, read-only. The upkeep this used to run on every
     /// pending listing - pruning, then up to 1,000 full-table candidate scans
     /// with the shared writer held - is photo_similarity_worker's now
@@ -178,29 +179,7 @@ impl PhotoStore {
         Ok(SimilarityUpkeep { pruned, created })
     }
 
-    pub fn update_similarity_group_status(
-        &self,
-        group_id: i64,
-        status: String,
-    ) -> Result<Option<PhotoSimilarityGroup>, Box<dyn std::error::Error + Send + Sync>> {
-        let status = match status.as_str() {
-            "pending" | "notified" | "accepted" | "dismissed" => status,
-            _ => return Err("invalid similarity group status".into()),
-        };
-        let conn = self.writer();
-        let changed = conn.execute(
-            "UPDATE photo_similarity_groups SET status = ?1, updated_at = ?2 WHERE id = ?3",
-            params![status, unix_now(), group_id],
-        )?;
-        if changed == 0 {
-            return Ok(None);
-        }
-        drop(conn);
-        // One row, not the newest 500 groups (with their prune and backfill)
-        // searched for this one (PA-25).
-        self.get_similarity_group(group_id)
-    }
-
+    #[cfg(test)]
     /// One similarity group with its items, from a reader.
     pub fn get_similarity_group(
         &self,

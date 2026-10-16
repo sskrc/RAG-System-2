@@ -923,7 +923,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         if last_remote_refresh.elapsed()
             >= Duration::from_secs(config.remote_config_refresh_seconds)
         {
-            remote_flags = refresh_remote_flags(&backend, &remote_flags).await;
+            remote_flags = fetch_remote_flags(&backend, &remote_flags).await;
             last_remote_refresh = Instant::now();
         }
 

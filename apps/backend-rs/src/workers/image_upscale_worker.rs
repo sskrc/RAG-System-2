@@ -62,14 +62,6 @@ pub struct ImageUpscaleJob {
 }
 
 #[derive(Debug, Clone, Serialize)]
-pub struct ImageUpscaleActivity {
-    pub pending: usize,
-    pub running: usize,
-    pub active: usize,
-    pub total: usize,
-}
-
-#[derive(Debug, Clone, Serialize)]
 pub struct ImageUpscaleModelSpecPublic {
     pub id: &'static str,
     pub scale: u32,
@@ -533,6 +525,12 @@ fn propagate_visibility(
 }
 
 impl ImageUpscaleManager {
+    /// How many jobs the manager holds, whatever their state.
+    #[cfg(test)]
+    pub(crate) fn job_count(&self) -> usize {
+        self.jobs.lock().len()
+    }
+
     pub fn new(
         metadata: Arc<dyn MetadataStore>,
         event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
@@ -546,10 +544,6 @@ impl ImageUpscaleManager {
             event_tx,
             config,
         }
-    }
-
-    pub fn capabilities(&self) -> ImageUpscaleCapabilities {
-        image_upscale_capabilities()
     }
 
     pub fn spawn_background_tasks(&self) {
@@ -566,25 +560,6 @@ impl ImageUpscaleManager {
                     .await;
             }
         });
-    }
-
-    pub fn get_activity(&self) -> ImageUpscaleActivity {
-        let jobs = self.jobs.lock();
-        let pending = jobs
-            .values()
-            .filter(|entry| matches!(entry.job.status, ImageUpscaleJobStatus::Pending))
-            .count();
-        let running = jobs
-            .values()
-            .filter(|entry| matches!(entry.job.status, ImageUpscaleJobStatus::Running))
-            .count();
-
-        ImageUpscaleActivity {
-            pending,
-            running,
-            active: pending + running,
-            total: jobs.len(),
-        }
     }
 
     pub fn get_job(&self, job_id: &str) -> Option<ImageUpscaleJob> {
@@ -1659,7 +1634,7 @@ mod tests {
             let _floor = crate::common::disk_floor::FloorForTest::set(1 << 60);
             assert_eq!(manager.start_job(params()).unwrap_err(), StartError::DiskFull);
         }
-        assert_eq!(manager.get_activity().total, 0, "no job was made");
+        assert_eq!(manager.job_count(), 0, "no job was made");
     }
 
     /// SE-59: the output of the model is admitted with its real size when it

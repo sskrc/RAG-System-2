@@ -1364,7 +1364,7 @@ mod image_upscale_start_tests {
                 .into_response();
             assert_eq!(response.status(), StatusCode::INSUFFICIENT_STORAGE);
         }
-        assert_eq!(state.image_upscale_manager.get_activity().total, 0, "no job was made");
+        assert_eq!(state.image_upscale_manager.job_count(), 0, "no job was made");
         let _ = std::fs::remove_dir_all(&pool);
     }
 }

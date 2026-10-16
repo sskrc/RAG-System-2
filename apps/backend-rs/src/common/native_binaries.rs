@@ -12,8 +12,6 @@ use std::os::unix::fs::PermissionsExt;
 const PREBUILT_ROOT_ENV: &str = "RAG_NATIVE_BINARY_ROOT";
 const STACK_ROOT_ENV: &str = "RAG_NATIVE_STACK_ROOT";
 const SOURCE_ROOT_ENV: &str = "RAG_NATIVE_SOURCE_ROOT";
-const BUILD_ROOT_ENV: &str = "RAG_NATIVE_BUILD_ROOT";
-const WORK_ROOT_ENV: &str = "RAG_NATIVE_WORK_ROOT";
 const RAG_BACKEND_ENV: &str = "RAG_NATIVE_BACKEND";
 const WHISPER_BIN_ENV: &str = "WHISPER_CPP_BIN";
 const WHISPER_BACKEND_ENV: &str = "WHISPER_CPP_BACKEND";
@@ -91,14 +89,6 @@ pub fn native_stack_root() -> PathBuf {
 
 pub fn native_source_root() -> PathBuf {
     env_path(SOURCE_ROOT_ENV).unwrap_or_else(|| native_stack_root().join("native"))
-}
-
-pub fn native_build_root() -> PathBuf {
-    env_path(BUILD_ROOT_ENV).unwrap_or_else(|| native_stack_root().join("build"))
-}
-
-pub fn native_work_root() -> PathBuf {
-    env_path(WORK_ROOT_ENV).unwrap_or_else(|| native_stack_root().join("work"))
 }
 
 pub fn default_binary_root() -> PathBuf {

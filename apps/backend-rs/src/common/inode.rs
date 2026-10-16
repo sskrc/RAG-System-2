@@ -255,13 +255,6 @@ impl Inode {
             && perms.contains(&Permission::Read)
     }
 
-    /// Whether `uid` can see this inode from its own owner/ACL alone.
-    /// Visibility inherited from visible descendants ("ghost traversal") lives
-    /// in the metadata store: see `MetadataStore::is_visible_via_descendants`.
-    pub fn is_visible(&self, uid: u32, admin_uids: &std::collections::HashSet<u32>) -> bool {
-        uid == 0 || admin_uids.contains(&uid) || self.is_visible_by_owner_or_acl(uid)
-    }
-
     /// The owner, or an ACL Read for `uid` or `*`. The owner sees its own
     /// entries and attributes whatever the mode: after `chmod 000` it could
     /// otherwise neither see the file nor chmod or delete it again, over FUSE

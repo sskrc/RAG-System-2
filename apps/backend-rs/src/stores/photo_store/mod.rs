@@ -29,13 +29,10 @@ use settings::*;
 use similarity::*;
 use sql::*;
 
-pub use albums::AlbumShareRow;
-pub use assets::{AssetCatalogCount, AssetVisibilityFilter, CatalogAggregate, CatalogScope};
-pub(crate) use assets::append_file_visibility_filter;
-pub use faces::{ScopedFace, SeenFaceCounts, SeenFaces, VisibleIds, FACE_CLUSTERS_PAGE_MAX};
-pub use similarity::{SimilarityUpkeep, SIMILARITY_GROUPS_PAGE_MAX};
+pub use assets::{AssetVisibilityFilter, CatalogScope};
+pub use faces::{SeenFaceCounts, SeenFaces, VisibleIds, FACE_CLUSTERS_PAGE_MAX};
+pub use similarity::SIMILARITY_GROUPS_PAGE_MAX;
 pub use people::GroupsToLeave;
-pub use search::ClipPublishRow;
 pub use places::geocode_cache_key;
 
 
@@ -467,11 +464,9 @@ pub struct PhotoGpsBounds {
 
 #[derive(Debug, Clone)]
 pub struct PhotoUserIndexSettings {
-    pub uid: u32,
     pub mode: String,
     pub directory_rules: HashMap<String, bool>,
     pub extension_rules: HashMap<String, bool>,
-    pub updated_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1983,18 +1978,6 @@ mod tests {
             .unwrap();
         assert_eq!(moved.effective_cluster_id, Some(cluster_ids[1]));
 
-        let merged = store
-            .merge_clusters(cluster_ids[1], vec![cluster_ids[2]], 1000, None)
-            .unwrap()
-            .unwrap();
-        assert_eq!(merged.id, cluster_ids[1]);
-
-        let split = store
-            .split_faces(vec![face_ids[0]], 1000, None)
-            .unwrap()
-            .unwrap();
-        assert_ne!(split.id, cluster_ids[1]);
-        assert_eq!(split.face_count, 1);
         assert_eq!(store.list_asset_faces(asset.id).unwrap().len(), 3);
     }
 
@@ -3011,43 +2994,6 @@ mod tests {
         assert!(fx.store.gated_asset_refs(&gate, 2).unwrap().is_none(), "one too many");
     }
 
-    /// SD-24: the faces of a cluster are cut in pages over the faces the gate
-    /// lets through. Cut over all of them, a page of one face at each offset
-    /// came back empty for every face the caller could not see, which counted
-    /// them.
-    #[test]
-    fn a_page_of_a_clusters_faces_counts_only_the_faces_the_gate_shows() {
-        let fx = fixture();
-        let store = &fx.store;
-        let mut cluster = 0;
-        for (ino, owner) in [(41u64, 1000u32), (42, 2000), (43, 2000), (44, 1000)] {
-            fx.seed(test_asset_upsert(&format!("pg-{ino}"), ino, &format!("{ino}.jpg"))).unwrap();
-            let mut inode = (*fx.inodes.get_inode(ino).unwrap().unwrap()).clone();
-            inode.owner_uid = owner;
-            inode.mode = 0o600;
-            fx.inodes.save_inode(Arc::new(inode)).unwrap();
-            cluster = store.seed_face_for_tests(ino as i64, "pg-cluster");
-        }
-        let gate = AssetGate {
-            index_uid: Some(1000),
-            visibility: AssetVisibilityFilter { unrestricted: false, uid: 1000 },
-            visible_foreign: Vec::new(),
-            scope: CatalogScope::Everything,
-        };
-        let page = |limit: i64, offset: i64| {
-            store
-                .list_faces_for_cluster(cluster, &gate, limit, offset)
-                .unwrap()
-                .into_iter()
-                .map(|face| face.asset_id)
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(page(1, 0), vec![41]);
-        assert_eq!(page(1, 1), vec![44], "no gap where 2000's two faces are");
-        assert!(page(1, 2).is_empty());
-        assert_eq!(page(10, 0), vec![41, 44]);
-    }
-
     /// The catalog aggregates replaced "load every row, filter in Rust, count
     /// in a BTreeMap", so they have to agree with that loop
     /// — including which rows the visibility predicate drops.
@@ -3102,25 +3048,6 @@ mod tests {
             ]
         );
 
-        // Directories: one row per directory, path kept up to the last '/' so
-        // the caller's `directory_ancestors` sees the same chain as before.
-        let dirs = fx
-            .store
-            .group_catalog_directories(Some(1000), visibility, &CatalogScope::Everything)
-            .unwrap();
-        let mut got = dirs.rows;
-        got.sort();
-        assert_eq!(
-            got,
-            vec![
-                ("/".to_string(), 1),               // /root.jpg
-                ("/other/".to_string(), 1),         // /other/d.jpg
-                ("/trips/2026/".to_string(), 2),    // a.jpg, b.jpg
-                ("/trips/2026/day1/".to_string(), 1),
-            ],
-            "the hidden asset's directory must not appear at all"
-        );
-
         // The row list uses the same predicate, so the totals line up.
         let rows = fx
             .store
@@ -3147,16 +3074,6 @@ mod tests {
                 .unwrap()
                 .rows
                 .len(),
-            6
-        );
-        assert_eq!(
-            fx.store
-                .group_catalog_directories(Some(1000), unrestricted, &CatalogScope::Everything)
-                .unwrap()
-                .rows
-                .iter()
-                .map(|(_, count)| count)
-                .sum::<i64>(),
             6
         );
     }
@@ -3325,8 +3242,8 @@ mod tests {
     /// face-cluster-match-outside-writer-2026-10-13.md: a photo's faces are
     /// matched against the owner's clusters on a read connection before the
     /// write lock, and under it only what may have changed since is read. A
-    /// cluster made in between is joined, a best cluster a merge hid is not,
-    /// a photo that changed owners is matched again in full, and otherwise
+    /// cluster made in between is joined, a photo that changed owners is
+    /// matched again in full, and otherwise
     /// the clusters the prematch saw are not read again.
     #[test]
     fn a_face_matched_before_the_lock_sees_what_changed_under_it() {
@@ -3395,26 +3312,17 @@ mod tests {
         let bob_cluster = index(bob_photo.id, vec![face(0, &bob)])[0];
         assert_eq!(under_lock(photo.id, &bob, before_bob.for_face(0)), bob_cluster);
 
-        // The prematch's best, hidden by a merge before the lock, is not
-        // joined: the face is matched again against what is still active.
-        let before_merge = prematch(photo.id, &alice);
-        assert_eq!(before_merge.best[0].map(|(cluster, _)| cluster), Some(alice_cluster));
-        store.merge_clusters(bob_cluster, vec![alice_cluster], 1000, None).unwrap();
-        let after_merge = under_lock(photo.id, &alice, before_merge.for_face(0));
-        assert_ne!(after_merge, alice_cluster, "a hidden cluster takes no face");
-        assert_ne!(after_merge, bob_cluster, "bob's embedding is not alice's");
-
         // Otherwise the clusters up to `seen_up_to` are not read under the
         // lock: a prematch that found nothing for carol stands, though
-        // alice's active cluster (`after_merge`) is up there too.
+        // alice's cluster is up there too.
         let none_for_carol = prematch(photo.id, &carol);
         assert!(none_for_carol.best[0].is_some_and(|(_, score)| score < 0.5));
         let stale = PriorFaceMatch { best: None, ..none_for_carol.for_face(0).unwrap() };
-        assert!(stale.seen_up_to >= after_merge);
+        assert!(stale.seen_up_to >= alice_cluster);
         let trusted = under_lock(photo.id, &alice, Some(stale));
         assert!(trusted > stale.seen_up_to, "a new cluster, not alice's");
         // ...unless the photo's owner is not the one it was matched for.
         let other_owner = PriorFaceMatch { owner: Some(2000), ..stale };
-        assert_eq!(under_lock(photo.id, &alice, Some(other_owner)), after_merge, "the oldest of alice's");
+        assert_eq!(under_lock(photo.id, &alice, Some(other_owner)), alice_cluster, "the oldest of alice's");
     }
 }

@@ -4,13 +4,12 @@ use axum::{
     response::IntoResponse,
     Json,
 };
-use serde::Serialize;
 use serde_json::{Map, Value};
 use std::sync::Arc;
 
 use super::util::{check_visible, extract_uid, VisibleInode};
 use crate::stores::media_metadata::{
-    ensure_media_metadata, ImageCaptionRecord, MediaMetadata,
+    ensure_media_metadata, ImageCaptionRecord,
 };
 
 /// Ask for this file's lexical photo document to be rebuilt.
@@ -28,11 +27,6 @@ pub(crate) fn enqueue_photo_search_text(state: &Arc<super::ApiState>, uuid: &str
             crate::workers::photo_search_index_worker::PhotoSearchIndexJob::Text { ino: asset.id },
         );
     }
-}
-
-#[derive(Debug, Serialize)]
-pub struct SearchMediaMetadataResponse {
-    pub assets: Vec<MediaMetadata>,
 }
 
 fn parse_json_string(raw: Option<&String>) -> Option<Value> {
@@ -613,7 +607,7 @@ mod tests {
             async move {
                 let mut inode = crate::api::test_support::make_inode(10, 1, "clip.mkv", crate::common::inode::FileKind::File, 1000);
                 inode.file_uuid = Some(uuid.to_string());
-                let visible = VisibleInode { uid: 0, inode: Arc::new(inode) };
+                let visible = VisibleInode { inode: Arc::new(inode) };
                 get_subtitles(visible, Path(uuid.to_string()), State(state)).await.into_response()
             }
         };

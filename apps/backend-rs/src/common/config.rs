@@ -633,30 +633,6 @@ pub fn resolve_ai_endpoints(spec: Option<&str>) -> Vec<AiEndpoint> {
     }
 }
 
-/// The endpoint the chat / caption LLM uses for `provider`: always the FIRST
-/// row of that service (batch scheduling prefers other rows when several
-/// exist). Ollama falls back to localhost when no row exists; an `openai`
-/// provider without a row yields an empty `url`, which callers report as
-/// "no openai endpoint configured".
-pub fn chat_endpoint(spec: Option<&str>, provider: LlmProvider) -> AiEndpoint {
-    let service = provider.service();
-    resolve_ai_endpoints(spec)
-        .into_iter()
-        .find(|endpoint| endpoint.service == service)
-        .unwrap_or_else(|| match provider {
-            LlmProvider::Ollama => {
-                AiEndpoint::new("ollama", "http://127.0.0.1:11434", DEFAULT_AI_ENDPOINT_GROUP)
-            }
-            LlmProvider::OpenAi => AiEndpoint::new("openai", "", DEFAULT_OPENAI_ENDPOINT_GROUP),
-        })
-}
-
-/// The Ollama endpoint AI chat uses (`chat_endpoint` for `Ollama`). Kept for
-/// the Ollama-only paths: model pull, `keep_alive` unloads, `/api/ps`.
-pub fn chat_ollama_endpoint(spec: Option<&str>) -> AiEndpoint {
-    chat_endpoint(spec, LlmProvider::Ollama)
-}
-
 pub fn endpoints_for_service(endpoints: &[AiEndpoint], service: &str) -> Vec<AiEndpoint> {
     endpoints
         .iter()
@@ -1122,28 +1098,6 @@ mod ai_endpoint_tests {
         assert_eq!(LlmProvider::parse(Some(" OpenAI ")), LlmProvider::OpenAi);
         assert_eq!(LlmProvider::parse(Some("llama-server")), LlmProvider::OpenAi);
         assert_eq!(LlmProvider::OpenAi.service(), "openai");
-    }
-
-    #[test]
-    fn chat_endpoint_picks_the_first_row_of_the_provider_service() {
-        let spec = r#"[
-            {"service":"openai","url":"https://api.openai.com/v1","group":"cloud","api_key":"k1"},
-            {"service":"ollama","url":"http://a:11434","group":"gpu1"},
-            {"service":"openai","url":"http://b:8080/v1","group":"gpu1"}
-        ]"#;
-        let openai = chat_endpoint(Some(spec), LlmProvider::OpenAi);
-        assert_eq!(openai.url, "https://api.openai.com/v1");
-        assert_eq!(openai.group, "cloud");
-        let ollama = chat_endpoint(Some(spec), LlmProvider::Ollama);
-        assert_eq!(ollama.url, "http://a:11434");
-        assert_eq!(chat_ollama_endpoint(Some(spec)).url, "http://a:11434");
-
-        // No openai row: an empty url the caller turns into a clear error,
-        // never a silent fall back to Ollama.
-        let none = chat_endpoint(Some(r#"[{"service":"ollama","url":"http://a:11434","group":"gpu1"}]"#), LlmProvider::OpenAi);
-        assert_eq!(none.service, "openai");
-        assert!(none.url.is_empty());
-        assert_eq!(none.group, DEFAULT_OPENAI_ENDPOINT_GROUP);
     }
 
     #[test]

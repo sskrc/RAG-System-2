@@ -154,7 +154,6 @@ pub fn internal_router() -> Router<Arc<ApiState>> {
 pub struct PublishRequest {
     pub slug: String,
     pub inode_id: u64,
-    pub is_dir: Option<bool>,
     pub password: Option<String>,
     pub expires_in_seconds: Option<u64>,
 }
@@ -874,7 +873,6 @@ mod tests {
             Json(PublishRequest {
                 slug: slug.to_string(),
                 inode_id: ino,
-                is_dir: None,
                 password: None,
                 expires_in_seconds: None,
             }),
@@ -1032,7 +1030,6 @@ mod tests {
             Json(PublishRequest {
                 slug: "locked".to_string(),
                 inode_id: 3,
-                is_dir: None,
                 password: Some("pw".to_string()),
                 expires_in_seconds: None,
             }),
@@ -1141,7 +1138,6 @@ mod tests {
                     Json(PublishRequest {
                         slug: slug.to_string(),
                         inode_id,
-                        is_dir: None,
                         password: password.map(str::to_string),
                         expires_in_seconds: expires,
                     }),

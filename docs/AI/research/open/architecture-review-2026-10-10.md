@@ -1594,31 +1594,25 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 - 影響: 読み手が生きた経路と誤認する。
 - 過去の決定: なし。
 
-### AR-117 バックエンドの未使用の pub 項目・トレイトのメソッド・列 (lib クレートで全部が `pub mod` なので、rustc も clippy も検出しない)
+### AR-117 バックエンドの未使用のトレイトのメソッド・欄・列 (lib クレートで全部が `pub mod` なので、rustc も clippy も検出しない)
 
-- 分類: 未使用 / 重さ: 低 / 確度: 確認済み (マクロ・serde・trait の実装・src/bin・テストを含めて手で確かめた)
+- 分類: 未使用 / 重さ: 低 / 確度: 確認済み
+- 調べ方: 写しのクレートで `pub` を `pub(crate)` にし、`src/main.rs` と `src/bin/*` を lib の公開のモジュールとして足して (`main` を根にする) build すると、rustc の dead_code が使われない項目を挙げる。2026-10-16 にこの方法で数え、参照の無い項目とテストからしか呼ばれない項目は消すか `#[cfg(test)]` にした。残るのは次のもの。
 - 根拠:
-  - 参照が無いもの:
-    - `AuditStore` (`common/audit.rs:16`)、`INTERNAL_TOKEN_HEADER` (`common/http.rs:13`)、`PhotoAssetListResponse` (`api/photos/mod.rs:96`)
-    - `TaskQueue::enqueue_sync`・`enqueue_with_outcome` (`workers/task_queue.rs:119-138`)、`ConversionManager::get_all_jobs` (`ffmpeg_worker.rs:613`)、`ImageUpscaleManager::capabilities` (`image_upscale_worker.rs:497`)、`MediaJobPermit::class` (`media_jobs.rs:99`)
-    - `image_upscale_model_scale`・`supported_image_upscale_model_ids` (`image_upscale.rs:78,99`)、`is_uniform` (`src/util.rs:97`)、`openai_compat::list_models` (`:817`)
-    - `PhotoStore::merge_people` (`people.rs:518`)、`native_build_root`・`native_work_root` (`native_binaries.rs:96,100`)、`orientation_string_to_numeric` (`exif_orientation.rs:190`)、`password_rate_limited` (`common/util.rs:33`)、`rfc3339_text` (`media_values.rs:67`)
-    - `MediaGate` トレイト・`LocalGate`・`run_gated`・`run_media_command`・`run_media_command_blocking` (`common/process.rs:173-193,329-357,398`。実装は 1 つだけ)
-    - `ChatRequest.top_k` (`ai_chat/mod.rs:69`)、`runtime.rs:647-648` の `query_profile` と `tool_plan`、ai-worker の `/api/ai/device-status`
-    - `refresh_remote_flags` (`rag_index_worker/config.rs:241-243`。`fetch_remote_flags` をそのまま呼ぶだけ)
-  - 鎖ごと死んでいるもの: `VirtualFS::rebuild_visibility_cache` (`vfs/def.rs:841`) が `MetadataStore::rebuild_visibility` の唯一の本番の呼び手で、鎖全体がテストからしか呼ばれない。
-  - 呼ばれないトレイトのメソッド: `MetadataStore::list_inodes` (定義と実装 5 つ)、`StorageBackend::as_metadata` (実装 3 つ)、`set_next_inode` (トレイト経由の呼び手 0)。`save_metadata` は全実装が no-op なのに、VFS から 9 か所で呼ぶ。
-  - テストからしか呼ばれない本番の pub: `chat_endpoint`・`chat_ollama_endpoint` (`config.rs:641,656`)、`create_person_group_with_exclusive_members`・`create_person_group` (`people.rs:107-140`)、`list_similarity_groups` (`similarity.rs:34`)、`tokens_per_second`・`error_indicates_no_vision` (`openai_compat.rs:403,802`)、`fts_match_query` (`text_tokens.rs:56`)、`LeaseTable::lent` (`media_jobs.rs:424`)、`MediaJobGate::snapshot`、`TaskQueue::claim`。
+  - `MediaGate` トレイト・`LocalGate`・`run_gated`・`run_media_command`・`run_media_command_blocking`・`run`・`run_blocking_with_input` (`common/process.rs`。実装は 1 つだけで、呼び手が無い)
+  - `ChatRequest.top_k` (`ai_chat/mod.rs`)、`runtime.rs` の `query_profile` と `tool_plan`、ai-worker の `/api/ai/device-status`
+  - 鎖ごと死んでいるもの: `VirtualFS::rebuild_visibility_cache` が `MetadataStore::rebuild_visibility` の唯一の本番の呼び手で、鎖全体がテストからしか呼ばれない。
+  - 呼ばれないトレイトのメソッド: `MetadataStore::list_inodes`、`StorageBackend::as_metadata`、`set_next_inode`。`save_metadata` は全実装が no-op なのに、VFS から 9 か所で呼ぶ。
   - 使われないフィールドと列:
-    - `VirtualFS.metadata_path` (`vfs/def.rs:138`)
-    - `Storage::path` (「DEPRECATED」、`storage/mod.rs:568-584`)
+    - `VirtualFS.metadata_path` (`vfs/def.rs`)
+    - `Storage::path` (「DEPRECATED」、`storage/mod.rs`)
     - `Inode.flags` (スキーマに無く常に 0)
     - `Inode.rdev` (保存されないので mknod の rdev が失われる、`vfs/file.rs:119` → `metadata_store_sqlite.rs:407`)
     - `photo_assets.photo_index_task_id` (書く所が 2 か所で、SELECT は無い)
     - `has_faces` (読む所が無い)
     - `photo_face_corrections` (4 か所から INSERT され、SELECT は無い)
     - `PhotoAssetUpsert` の 29 欄 (`upsert_asset` が使うのは 7 欄)
-    - `PhotoIndexApplySummary` の `cluster_keys` と `similarity_group_id` (呼び手の無いルートの応答だけ)
+    - `PhotoIndexApplySummary` の `cluster_keys` と `similarity_group_id` (呼び手の無いルートの応答だけだった)
   - 古い説明: `photo_event_worker.rs:34-37,519-522` と `event.rs:123-125` は、`virtual_path` を非正規化した列で持っていた頃の説明のまま。
 - 影響: 読み手の誤解と、転送の層の行数。新しい欄を `PhotoAssetUpsert` に足しても、保存されない。
 - 過去の決定: W-21 (clippy -D warnings で 0 件) は pub には効かない。`save_metadata` は JSON のストアの時代の名残。db-redesign の段 3 (slim な photo_assets と view) のときに掃除しきれていない。

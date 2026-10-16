@@ -104,6 +104,7 @@ impl MediaJobPermit {
         }
     }
 
+    #[cfg(test)]
     pub fn class(&self) -> MediaJobClass {
         self.class
     }
@@ -196,7 +197,6 @@ impl GateState {
 }
 
 pub struct MediaJobGate {
-    slots: usize,
     /// The most slots conversions may hold at once, however many are free:
     /// half the gate, one at least. They outrank the upload pipeline and the
     /// indexers for a slot, and a long video holds one for hours, so with no
@@ -207,10 +207,10 @@ pub struct MediaJobGate {
     state: Mutex<GateState>,
 }
 
+#[cfg(test)]
 /// What the gate is doing right now, for status endpoints and logs.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct MediaJobSnapshot {
-    pub slots: usize,
     pub running: usize,
     pub queued: usize,
     pub by_class: Vec<(String, usize, usize)>,
@@ -233,7 +233,6 @@ fn configured_slot_count() -> usize {
 impl MediaJobGate {
     fn new(slots: usize) -> Self {
         Self {
-            slots,
             convert_cap: (slots / 2).max(1),
             state: Mutex::new(GateState {
                 available: slots,
@@ -328,10 +327,10 @@ impl MediaJobGate {
         }
     }
 
+    #[cfg(test)]
     pub fn snapshot(&self) -> MediaJobSnapshot {
         let state = self.state.lock();
         MediaJobSnapshot {
-            slots: self.slots,
             running: state.running.iter().sum(),
             queued: state.queued.iter().sum(),
             by_class: MediaJobClass::ALL
@@ -464,6 +463,7 @@ impl LeaseTable {
         expired.len()
     }
 
+    #[cfg(test)]
     pub fn lent(&self) -> usize {
         self.leases.lock().len()
     }

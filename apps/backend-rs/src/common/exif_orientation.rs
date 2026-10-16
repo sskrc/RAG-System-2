@@ -185,21 +185,6 @@ pub fn apply_orientation(image: DynamicImage, orientation: u16) -> DynamicImage 
     }
 }
 
-/// Converts exiftool's human-readable Orientation string (as stored in
-/// media_metadata/photo_assets `orientation` columns) into the numeric 1-8 value.
-pub fn orientation_string_to_numeric(s: &str) -> u16 {
-    match s.trim() {
-        "Rotate 90 CW" => 6,
-        "Rotate 180" => 3,
-        "Rotate 270 CW" => 8,
-        "Mirror horizontal" => 2,
-        "Mirror vertical" => 4,
-        "Mirror horizontal and rotate 270 CW" => 5,
-        "Mirror horizontal and rotate 90 CW" => 7,
-        _ => 1,
-    }
-}
-
 /// Converts a numeric 1-8 Orientation value back into exiftool's descriptive string,
 /// so DB storage stays in the same format `exiftool -j` reads would produce.
 pub fn numeric_to_orientation_string(n: u16) -> &'static str {

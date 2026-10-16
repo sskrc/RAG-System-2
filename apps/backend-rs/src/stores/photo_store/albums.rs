@@ -313,7 +313,7 @@ impl PhotoStore {
         gate: &AssetGate,
     ) -> Result<Vec<AlbumShareRow>, Box<dyn std::error::Error + Send + Sync>> {
         let conn = self.reader();
-        let mut sql = "SELECT id, ino, filename, size FROM photo_asset_view WHERE 1 = 1".to_string();
+        let mut sql = "SELECT id, ino, filename FROM photo_asset_view WHERE 1 = 1".to_string();
         let mut params: Vec<Box<dyn ToSql>> = Vec::new();
         append_gate_conditions(&mut sql, &mut params, gate);
         sql.push_str(
@@ -329,7 +329,6 @@ impl PhotoStore {
                     asset_id: row.get(0)?,
                     ino: row.get::<_, i64>(1)? as u64,
                     filename: row.get(2)?,
-                    size: row.get::<_, i64>(3)?.max(0) as u64,
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;
@@ -379,7 +378,6 @@ pub struct AlbumShareRow {
     pub asset_id: i64,
     pub ino: u64,
     pub filename: String,
-    pub size: u64,
 }
 
 pub(super) fn map_album(row: &rusqlite::Row<'_>) -> rusqlite::Result<PhotoAlbum> {

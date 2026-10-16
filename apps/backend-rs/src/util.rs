@@ -94,18 +94,6 @@ pub fn get_full_path(
     Ok(metadata.get_path(ino)?.unwrap_or_else(|| "/".to_string()))
 }
 
-pub fn is_uniform(data: &[u8]) -> Option<u8> {
-    if data.is_empty() {
-        return None;
-    }
-    let first = data[0];
-    if data.iter().all(|&b| b == first) {
-        Some(first)
-    } else {
-        None
-    }
-}
-
 /// Whether some inode still points at the blob `uuid`. Used by subscribers of
 /// `FileDeleted { file_uuid }` before discarding per-uuid state (vectors,
 /// thumbnail / preview caches): a hard-linked inode outlives the name that

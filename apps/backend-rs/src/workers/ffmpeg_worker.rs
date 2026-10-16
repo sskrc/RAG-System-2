@@ -713,9 +713,9 @@ impl ConversionManager {
         jobs.get(job_id).cloned()
     }
 
-    pub fn get_all_jobs(&self) -> Vec<ConversionJob> {
-        let jobs = self.jobs.lock();
-        jobs.values().cloned().collect()
+    #[cfg(test)]
+    pub(crate) fn get_all_jobs(&self) -> Vec<ConversionJob> {
+        self.jobs.lock().values().cloned().collect()
     }
 
     async fn get_duration(source: &str) -> Option<f64> {

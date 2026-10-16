@@ -75,10 +75,6 @@ pub fn image_upscale_model_spec(model_id: &str) -> Option<&'static ImageUpscaleM
         .find(|spec| spec.id == normalized)
 }
 
-pub fn image_upscale_model_scale(model_id: &str) -> Option<u32> {
-    image_upscale_model_spec(model_id).map(|spec| spec.scale)
-}
-
 pub fn image_upscale_native_model_name(model_id: &str) -> Option<&'static str> {
     image_upscale_model_spec(model_id).map(|spec| spec.native_model_name)
 }
@@ -94,10 +90,6 @@ pub fn default_image_upscale_model_id() -> &'static str {
         .first()
         .map(|spec| spec.id)
         .unwrap_or("caidas/swin2SR-lightweight-x2-64")
-}
-
-pub fn supported_image_upscale_model_ids() -> Vec<&'static str> {
-    IMAGE_UPSCALE_MODELS.iter().map(|spec| spec.id).collect()
 }
 
 pub fn image_upscale_model_catalog() -> String {

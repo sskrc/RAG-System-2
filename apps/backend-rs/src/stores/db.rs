@@ -528,6 +528,7 @@ impl Database {
         })
     }
 
+    #[cfg(test)]
     /// A fresh database in a unique temporary file. For tests: several stores
     /// can share it exactly as they share the production file.
     pub fn open_temp() -> Result<Self, DatabaseError> {
@@ -542,6 +543,7 @@ impl Database {
         Ok(db)
     }
 
+    #[cfg(test)]
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -589,11 +591,13 @@ impl Database {
         self.readers[start].lock()
     }
 
+    #[cfg(test)]
     /// Number of pooled read connections.
     pub fn reader_pool_len(&self) -> usize {
         self.readers.len()
     }
 
+    #[cfg(test)]
     /// A new read/write connection with the standard PRAGMAs. Production
     /// stores do not use this any more (they write through `writer()`); it is
     /// kept for tests and one-off tooling that need an independent writer.
@@ -603,6 +607,7 @@ impl Database {
         Ok(conn)
     }
 
+    #[cfg(test)]
     /// A new, unpooled read-only connection. Stores use `reader()`; this is
     /// for tests and tooling that want a connection of their own.
     pub fn open_reader(&self) -> Result<Connection, DatabaseError> {
@@ -701,6 +706,7 @@ impl Database {
         Ok(())
     }
 
+    #[cfg(test)]
     /// Current `PRAGMA user_version` of the file.
     pub fn schema_version(&self) -> rusqlite::Result<i32> {
         self.writer()

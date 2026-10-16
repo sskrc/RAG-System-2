@@ -76,9 +76,7 @@ export const FileUploadProvider: React.FC<{ children: ReactNode }> = ({ children
         const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
 
         const initRes = await apiClient.post<{ upload_id: string }>(api.fs('fs/upload/init'), {
-            filename: file.name,
             parent_id: parentIno,
-            path: path
         }, { signal });
         const uploadId = initRes.data.upload_id;
 

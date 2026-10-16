@@ -142,7 +142,6 @@ enum RemovalRequest {
 }
 
 pub struct OpenedDir {
-    pub ino: u64,
     pub entries: Vec<DirEntrySnapshot>,
 }
 

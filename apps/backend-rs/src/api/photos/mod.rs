@@ -57,19 +57,9 @@ pub use events::*;
 pub use settings::*;
 pub(crate) use visibility::*;
 
+/// A page of a list: how many, from where.
 #[derive(Debug, Deserialize)]
-pub struct ListAssetsQuery {
-    pub media_type: Option<String>,
-    pub q: Option<String>,
-    pub camera: Option<String>,
-    pub place: Option<String>,
-    pub date_from: Option<String>,
-    pub date_to: Option<String>,
-    pub dir_prefix: Option<String>,
-    pub person_id: Option<String>,
-    pub person_match: Option<String>,
-    pub cluster_id: Option<String>,
-    pub cluster_key: Option<String>,
+pub struct PageQuery {
     pub limit: Option<i64>,
     pub offset: Option<i64>,
 }
@@ -90,10 +80,6 @@ pub struct PhotoAssetResponse {
     /// image vectors, because only those carry a timestamp.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub match_frame_ms: Option<i64>,
-}
-#[derive(Debug, Serialize)]
-pub struct PhotoAssetListResponse {
-    pub assets: Vec<PhotoAssetResponse>,
 }
 #[derive(Debug, Serialize)]
 pub struct PhotoAssetDetailResponse {
@@ -143,15 +129,6 @@ pub struct PhotoPlacesResponse<C = PhotoAssetResponse> {
     // GPS coordinates still waiting on background reverse geocoding; the
     // client can refetch until this drops to zero.
     pub pending_geocode: i64,
-}
-#[derive(Debug, Serialize)]
-pub struct PhotoClusterFaceResponse {
-    pub face: PhotoAssetFace,
-    pub asset: PhotoAssetResponse,
-}
-#[derive(Debug, Serialize)]
-pub struct PhotoClusterFacesResponse {
-    pub faces: Vec<PhotoClusterFaceResponse>,
 }
 #[derive(Debug, Deserialize, Default)]
 pub struct SearchPhotosRequest {
@@ -361,19 +338,6 @@ pub struct FaceActionRequest {
     pub note: Option<String>,
 }
 #[derive(Debug, Deserialize)]
-pub struct MergeClustersRequest {
-    pub target_cluster_id: i64,
-    #[serde(default)]
-    pub source_cluster_ids: Vec<i64>,
-    pub note: Option<String>,
-}
-#[derive(Debug, Deserialize)]
-pub struct SplitFacesRequest {
-    #[serde(default)]
-    pub face_ids: Vec<i64>,
-    pub note: Option<String>,
-}
-#[derive(Debug, Deserialize)]
 pub struct SimilarityQuery {
     pub status: Option<String>,
     pub limit: Option<i64>,
@@ -473,18 +437,6 @@ pub struct PhotoEventsQuery {
     /// path-bearing event must fall under it, whatever the prefixes say.
     #[serde(skip)]
     pub scope_root: Option<String>,
-}
-#[derive(Debug, Deserialize)]
-pub struct PatchSimilarityGroupRequest {
-    pub status: String,
-}
-#[derive(Debug, Serialize)]
-pub struct PhotoDirectoryNode {
-    pub path: String,
-    pub parent_path: Option<String>,
-    pub name: String,
-    pub depth: usize,
-    pub asset_count: usize,
 }
 #[derive(Debug, Serialize)]
 pub struct PhotoIndexDirectorySetting {
@@ -796,9 +748,9 @@ mod tests {
         }
     }
 
-    /// SE-1: a person that lost its last cluster (its owner merged the
-    /// cluster into another person's, gave it to another person, or took
-    /// another's by a new cluster list) is its creator's and the admins',
+    /// SE-1: a person that lost its last cluster (its owner gave it to
+    /// another person, or took another's by a new cluster list) is its
+    /// creator's and the admins',
     /// not everyone's: 1000 has no right to 2000's photos, and read the
     /// person's name and aliases, its groups' names and the news of it
     /// anyway. The ones nobody made are the admins'.
@@ -814,35 +766,28 @@ mod tests {
         let store = &state.photo_store;
         let on_hers = |key: &str| store.seed_face_for_tests(11, key);
 
-        // 1. merge_clusters: the source's person is left with no cluster.
-        let merged_away = on_hers("face_merged_away");
-        let merged_person = store
-            .create_person_as(Some(2000), "統合された人".into(), vec!["統合の別名".into()], vec![merged_away])
-            .unwrap()
-            .id;
-        store.merge_clusters(fx.theirs, vec![merged_away], 2000, None).unwrap();
-        // 2. assign_cluster_to_person: the previous owner of the cluster.
+        // 1. assign_cluster_to_person: the previous owner of the cluster.
         let given = on_hers("face_given");
         let given_person = store
             .create_person_as(Some(2000), "渡した人".into(), vec!["渡しの別名".into()], vec![given])
             .unwrap()
             .id;
         store.assign_cluster_to_person(fx.hanako, given, "confirmed").unwrap();
-        // 3. a person made with (or updated to) a list that has the cluster.
+        // 2. a person made with (or updated to) a list that has the cluster.
         let taken = on_hers("face_taken");
         let taken_person = store
             .create_person_as(Some(2000), "取られた人".into(), vec!["取られの別名".into()], vec![taken])
             .unwrap()
             .id;
         store.create_person_as(Some(2000), "取った人".into(), Vec::new(), vec![taken]).unwrap();
-        // 4. one made outside the API, with a name and no cluster.
+        // 3. one made outside the API, with a name and no cluster.
         let nobodys = store.create_person("誰のでもない人".into(), vec!["誰の別名".into()], Vec::new()).unwrap().id;
-        let emptied = [merged_person, given_person, taken_person];
+        let emptied = [given_person, taken_person];
         for id in emptied {
             assert!(store.get_person(id).unwrap().unwrap().cluster_ids.is_empty(), "person {id} still has a cluster");
         }
         let group = store
-            .create_person_group_by(2000, "2000 の整理済み".into(), None, Vec::new(), vec![merged_person], None)
+            .create_person_group_by(2000, "2000 の整理済み".into(), None, Vec::new(), vec![given_person], None)
             .unwrap()
             .id;
 
@@ -893,7 +838,7 @@ mod tests {
             grouped(1000).await.iter().all(|g| g["id"].as_i64() != Some(group)),
             "the group of 2000's emptied person is listed for 1000"
         );
-        for name in ["統合された人", "渡しの別名", "取られた人", "誰のでもない人"] {
+        for name in ["渡した人", "渡しの別名", "取られた人", "誰のでもない人"] {
             assert!(super::resolve_people_from_query(&state, name, 1000).is_empty(), "{name} resolves for 1000");
         }
 
@@ -902,8 +847,8 @@ mod tests {
         assert!(emptied.into_iter().all(|id| seen.contains(&id)), "the creator lost its people");
         assert!(!seen.contains(&nobodys), "one nobody made is not 2000's");
         assert!(grouped(2000).await.iter().any(|g| g["id"].as_i64() == Some(group)));
-        assert!(heard(2000, merged_person));
-        assert_eq!(super::resolve_people_from_query(&state, "統合された人", 2000).len(), 1);
+        assert!(heard(2000, given_person));
+        assert_eq!(super::resolve_people_from_query(&state, "渡した人", 2000).len(), 1);
         let seen = ids(&listed(0).await);
         assert!(emptied.into_iter().chain([nobodys]).all(|id| seen.contains(&id)), "an admin sees all");
         assert!(super::require_person_visible(&state, nobodys, 0).is_ok());
@@ -1559,7 +1504,7 @@ mod tests {
         let mut seen = Vec::new();
         let mut offset = 0;
         for _ in 0..10 {
-            let query: super::ListAssetsQuery =
+            let query: super::PageQuery =
                 serde_json::from_value(serde_json::json!({"limit": 1, "offset": offset})).unwrap();
             let response = axum::response::IntoResponse::into_response(
                 super::list_face_clusters(as_uid(1000), State(fx.state.clone()), Query(query)).await,

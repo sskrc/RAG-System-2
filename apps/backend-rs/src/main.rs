@@ -852,7 +852,7 @@ fn main() {
                     api_photo_index_storage,
                     api_conversion_manager.clone(),
                     api_photo_index_event_tx,
-                    photo_similarity_tx.clone(),
+                    photo_similarity_tx,
                 ));
                 tokio::spawn(fs::workers::photo_preview_worker::start_photo_preview_worker(
                     api_photo_preview_metadata,
@@ -919,7 +919,6 @@ fn main() {
                     image_upscale_manager: api_image_upscale_manager,
                     event_tx: api_event_tx,
                     audit_level: api_audit_level,
-                    photo_similarity_tx,
                     photo_search_index_tx,
                     photo_search_index_rx,
                 })

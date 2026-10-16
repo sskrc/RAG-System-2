@@ -50,39 +50,6 @@ impl PhotoStore {
         Ok(faces)
     }
 
-    /// The faces of `cluster_id` on photos `gate` lets through, one page of
-    /// them. The page is cut in SQL from those, so its offsets count no one
-    /// else's: cut over every face and filtered afterwards, an empty page at
-    /// `limit=1` was a count of the faces the caller may not see (SD-24).
-    pub fn list_faces_for_cluster(
-        &self,
-        cluster_id: i64,
-        gate: &AssetGate,
-        limit: i64,
-        offset: i64,
-    ) -> Result<Vec<PhotoAssetFace>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.reader();
-        let mut params: Vec<Box<dyn ToSql>> = vec![Box::new(cluster_id)];
-        let mut tail = r#"
-            WHERE COALESCE(f.manual_cluster_id, f.cluster_id) = ?
-              AND f.manual_status NOT IN ('not_a_face', 'ignored')
-              AND f.asset_id IN "#
-            .to_string();
-        push_gated_asset_ids(&mut tail, &mut params, gate);
-        tail.push_str(
-            "
-            ORDER BY COALESCE(f.frame_ms, 0), f.updated_at DESC, f.id ASC
-            LIMIT ? OFFSET ?",
-        );
-        params.push(Box::new(limit.clamp(1, 1000)));
-        params.push(Box::new(offset.max(0)));
-        let mut stmt = conn.prepare(asset_face_select_sql(&tail).as_str())?;
-        let faces = stmt
-            .query_map(params_from_iter(params.iter().map(|p| &**p)), map_asset_face)?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(faces)
-    }
-
     pub fn get_face(
         &self,
         face_id: i64,
@@ -127,6 +94,7 @@ impl PhotoStore {
         Ok(clusters)
     }
 
+    #[cfg(test)]
     pub fn get_face_cluster(
         &self,
         cluster_id: i64,
@@ -254,140 +222,6 @@ impl PhotoStore {
             .map(|faces| faces.into_iter().find(|face| face.id == face_id))
     }
 
-    pub fn merge_clusters(
-        &self,
-        target_cluster_id: i64,
-        source_cluster_ids: Vec<i64>,
-        uid: u32,
-        note: Option<String>,
-    ) -> Result<Option<PhotoFaceCluster>, Box<dyn std::error::Error + Send + Sync>> {
-        let mut source_cluster_ids = source_cluster_ids
-            .into_iter()
-            .filter(|id| *id != target_cluster_id)
-            .collect::<Vec<_>>();
-        source_cluster_ids.sort_unstable();
-        source_cluster_ids.dedup();
-        if source_cluster_ids.is_empty() {
-            return self.get_face_cluster(target_cluster_id);
-        }
-
-        let mut conn = self.writer();
-        let tx = crate::stores::db::begin_write(&mut conn)?;
-        ensure_cluster_exists(&tx, target_cluster_id)?;
-        let now = unix_now();
-        for source_id in &source_cluster_ids {
-            ensure_cluster_exists(&tx, *source_id)?;
-            let mut stmt = tx.prepare(
-                r#"
-                SELECT id
-                FROM photo_asset_faces
-                WHERE COALESCE(manual_cluster_id, cluster_id) = ?1
-                  AND manual_status NOT IN ('not_a_face', 'ignored')
-                "#,
-            )?;
-            let face_ids = stmt
-                .query_map(params![source_id], |row| row.get::<_, i64>(0))?
-                .collect::<Result<Vec<_>, _>>()?;
-            drop(stmt);
-            for face_id in face_ids {
-                tx.execute(
-                    "UPDATE photo_asset_faces SET manual_cluster_id = ?1, manual_status = 'moved', updated_at = ?2 WHERE id = ?3",
-                    params![target_cluster_id, now, face_id],
-                )?;
-                record_face_correction(
-                    &tx,
-                    face_id,
-                    Some(*source_id),
-                    Some(target_cluster_id),
-                    "merge",
-                    uid,
-                    note.as_deref(),
-                    now,
-                )?;
-            }
-            tx.execute(
-                r#"
-                INSERT OR IGNORE INTO photo_person_clusters (person_id, cluster_id, relation, created_at)
-                SELECT person_id, ?1, relation, ?2 FROM photo_person_clusters WHERE cluster_id = ?3
-                "#,
-                params![target_cluster_id, now, source_id],
-            )?;
-            tx.execute(
-                "DELETE FROM photo_person_clusters WHERE cluster_id = ?1",
-                params![source_id],
-            )?;
-            tx.execute(
-                "UPDATE photo_face_clusters SET status = 'hidden', updated_at = ?1 WHERE id = ?2",
-                params![now, source_id],
-            )?;
-            recalculate_face_cluster(&tx, *source_id, now)?;
-        }
-        recalculate_face_cluster(&tx, target_cluster_id, now)?;
-        tx.commit()?;
-        drop(conn);
-        self.get_face_cluster(target_cluster_id)
-    }
-
-    pub fn split_faces(
-        &self,
-        face_ids: Vec<i64>,
-        uid: u32,
-        note: Option<String>,
-    ) -> Result<Option<PhotoFaceCluster>, Box<dyn std::error::Error + Send + Sync>> {
-        let mut face_ids = face_ids;
-        face_ids.sort_unstable();
-        face_ids.dedup();
-        if face_ids.is_empty() {
-            return Ok(None);
-        }
-        let mut conn = self.writer();
-        let tx = crate::stores::db::begin_write(&mut conn)?;
-        let Some((asset_id, first_cluster_id, embedding_model, embedding_blob)) =
-            load_face_move_context(&tx, face_ids[0])?
-        else {
-            return Ok(None);
-        };
-        let now = unix_now();
-        let new_cluster_id = create_face_cluster(
-            &tx,
-            embedding_model.as_deref(),
-            embedding_blob.as_deref().unwrap_or(&[]),
-            asset_id,
-            now,
-        )?;
-        let mut affected = HashSet::new();
-        if let Some(cluster_id) = first_cluster_id {
-            affected.insert(cluster_id);
-        }
-        for face_id in &face_ids {
-            if let Some((_, from_cluster_id)) = load_face_cluster_context(&tx, *face_id)? {
-                if let Some(cluster_id) = from_cluster_id {
-                    affected.insert(cluster_id);
-                }
-                tx.execute(
-                    "UPDATE photo_asset_faces SET manual_cluster_id = ?1, manual_status = 'moved', updated_at = ?2 WHERE id = ?3",
-                    params![new_cluster_id, now, face_id],
-                )?;
-                record_face_correction(
-                    &tx,
-                    *face_id,
-                    from_cluster_id,
-                    Some(new_cluster_id),
-                    "split",
-                    uid,
-                    note.as_deref(),
-                    now,
-                )?;
-            }
-        }
-        for cluster_id in affected {
-            recalculate_face_cluster(&tx, cluster_id, now)?;
-        }
-        recalculate_face_cluster(&tx, new_cluster_id, now)?;
-        tx.commit()?;
-        drop(conn);
-        self.get_face_cluster(new_cluster_id)
-    }
 }
 
 pub(super) fn extract_face_keys(query: &str) -> Vec<String> {

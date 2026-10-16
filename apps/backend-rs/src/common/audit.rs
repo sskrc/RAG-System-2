@@ -43,10 +43,6 @@ impl Attribution {
     }
 }
 
-pub trait AuditStore: Send + Sync {
-    fn log_action(&self, entry: AuditEntry) -> Result<(), Box<dyn std::error::Error>>;
-}
-
 /// Which FUSE operations are written to `audit_logs`.
 ///
 /// `Write` (default) records operations that change the tree or content

@@ -410,26 +410,6 @@ impl ChatReply {
             .and_then(Value::as_u64)
     }
 
-    /// Generation speed: llama-server's own measurement when present, else
-    /// completion tokens over the wall-clock time of the call.
-    pub fn tokens_per_second(&self, elapsed: Duration) -> Option<f64> {
-        if let Some(rate) = self
-            .timings
-            .as_ref()
-            .and_then(|timings| timings.get("predicted_per_second"))
-            .and_then(Value::as_f64)
-            .filter(|rate| *rate > 0.0)
-        {
-            return Some(rate);
-        }
-        let tokens = self.completion_tokens()? as f64;
-        let seconds = elapsed.as_secs_f64();
-        if tokens > 0.0 && seconds > 0.0 {
-            Some(tokens / seconds)
-        } else {
-            None
-        }
-    }
 }
 
 pub fn arguments_from_str(text: &str) -> Value {
@@ -862,57 +842,7 @@ pub fn error_indicates_missing_model(status: StatusCode, body: &str) -> bool {
     (status == StatusCode::NOT_FOUND && mentions_model) || (mentions_model && missing)
 }
 
-/// A 4xx/5xx that says the model cannot take an image, so the caller can
-/// fall back to the configured vision model instead of failing the turn.
-pub fn error_indicates_no_vision(status: StatusCode, body: &str) -> bool {
-    if status.is_success() {
-        return false;
-    }
-    let text = error_message(body).to_ascii_lowercase();
-    text.contains("image")
-        || text.contains("vision")
-        || text.contains("multimodal")
-        || text.contains("mmproj")
-}
-
 // ------------------------------------------------------------------ probes
-
-/// `GET /models` → the ids. `Err` carries the HTTP status text so the health
-/// probe can tell "unauthorized" from "unreachable".
-pub async fn list_models(
-    client: &reqwest::Client,
-    endpoint: &Endpoint,
-    timeout: Duration,
-) -> Result<Vec<String>, String> {
-    let response = request(client, reqwest::Method::GET, endpoint, "models")
-        .timeout(timeout)
-        .send()
-        .await
-        .map_err(|error| error.to_string())?;
-    let status = response.status();
-    let body = if status.is_success() {
-        crate::common::http::read_text_capped(response, crate::common::http::AI_RESPONSE_MAX_BYTES)
-            .await?
-    } else {
-        crate::common::http::read_error_body(response).await
-    };
-    if !status.is_success() {
-        return Err(format!("HTTP {status}: {}", error_message(&body)));
-    }
-    let payload: Value = serde_json::from_str(&body)
-        .map_err(|error| format!("invalid /models JSON: {error}"))?;
-    Ok(payload
-        .get("data")
-        .and_then(Value::as_array)
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(|item| item.get("id").and_then(Value::as_str))
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default())
-}
 
 /// llama-server's `GET /props` (context size, `modalities.vision`). `None`
 /// for anything that is not a llama-server, including every cloud API.
@@ -1264,7 +1194,6 @@ mod tests {
         assert_eq!(reply.reasoning, "The user asks about files.");
         assert_eq!(reply.content, "Here you go.");
         assert_eq!(reply.finish_reason.as_deref(), Some("stop"));
-        assert_eq!(reply.tokens_per_second(Duration::from_secs(10)), Some(41.5));
         assert!(reply.tool_calls.is_empty());
     }
 
@@ -1325,10 +1254,6 @@ mod tests {
         assert_eq!(reply.tool_calls[0].arguments, json!({"people": ["太郎"]}));
         assert_eq!(reply.finish_reason.as_deref(), Some("tool_calls"));
         assert_eq!(reply.completion_tokens(), Some(12));
-        assert_eq!(
-            reply.tokens_per_second(Duration::from_secs(4)),
-            Some(3.0)
-        );
         // Ollama-style object arguments and a missing id are tolerated too.
         let call = parse_tool_call_value(&json!({
             "function": {"name": "f", "arguments": {"a": 1}}
@@ -1364,11 +1289,6 @@ mod tests {
         assert!(route.contains("version segment"));
         assert!(!error_indicates_missing_model(StatusCode::NOT_FOUND, "<html>404 Not Found</html>"));
 
-        assert!(error_indicates_no_vision(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            r#"{"error":{"message":"image input is not supported by this server"}}"#
-        ));
-        assert!(!error_indicates_no_vision(StatusCode::OK, "ok"));
         assert_eq!(error_message("plain text"), "plain text");
         assert_eq!(error_message(r#"{"detail":"Not Found"}"#), "Not Found");
     }

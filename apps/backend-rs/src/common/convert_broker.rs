@@ -58,6 +58,7 @@ const MAX_FRAME: usize = 1 << 20;
 const MAX_ARGS: usize = 4096;
 const MAX_ENV: usize = 128;
 
+#[cfg(test)]
 /// The group that may connect to the socket (the setup makes it: rag-index
 /// and rag-ai are its members), and so the group the socket belongs to
 /// (`SocketGroup=`, mode 0660). It was open to every local user, who could

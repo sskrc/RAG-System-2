@@ -2113,7 +2113,6 @@ mod approved_operation_session_tests {
                 None,
                 Json(ExecuteOperationRequest {
                     operation: json!({"operation_id": operation_id}),
-                    user_id: None,
                 }),
             )
             .await

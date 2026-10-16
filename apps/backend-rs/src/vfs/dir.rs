@@ -50,7 +50,7 @@ impl VirtualFS {
 
             self.open_dirs
                 .lock()
-                .insert(fh, crate::vfs::def::OpenedDir { ino, entries });
+                .insert(fh, crate::vfs::def::OpenedDir { entries });
 
             reply.opened(fh, crate::vfs::def::OPEN_REPLY_FLAGS);
         } else {
