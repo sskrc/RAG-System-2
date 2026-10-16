@@ -4,13 +4,13 @@ use axum::{
     response::IntoResponse,
     Json,
 };
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{Map, Value};
 use std::sync::Arc;
 
 use super::util::{check_visible, extract_uid, VisibleInode};
 use crate::stores::media_metadata::{
-    ensure_media_metadata, ImageCaptionRecord, MediaMetadata, MediaMetadataQuery,
+    ensure_media_metadata, ImageCaptionRecord, MediaMetadata,
 };
 
 /// Ask for this file's lexical photo document to be rebuilt.
@@ -28,28 +28,6 @@ pub(crate) fn enqueue_photo_search_text(state: &Arc<super::ApiState>, uuid: &str
             crate::workers::photo_search_index_worker::PhotoSearchIndexJob::Text { ino: asset.id },
         );
     }
-}
-
-#[derive(Debug, Deserialize)]
-pub struct SearchMediaMetadataRequest {
-    pub query: Option<String>,
-    #[serde(default)]
-    pub file_uuids: Vec<String>,
-    pub media_type: Option<String>,
-    pub camera: Option<String>,
-    #[serde(default)]
-    pub cameras: Vec<String>,
-    pub camera_match: Option<String>,
-    pub place: Option<String>,
-    #[serde(default)]
-    pub places: Vec<String>,
-    pub place_match: Option<String>,
-    pub date_from: Option<String>,
-    pub date_to: Option<String>,
-    #[serde(default)]
-    pub dir_prefixes: Vec<String>,
-    pub limit: Option<i64>,
-    pub offset: Option<i64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -81,18 +59,6 @@ fn empty_extraction_marker(inode: &crate::common::inode::Inode) -> Value {
 /// Whether `stored` is the empty-extraction row (and nothing else).
 fn is_empty_extraction_marker(stored: &Value) -> bool {
     stored.as_object().is_some_and(|map| map.len() == 1 && map.contains_key(EMPTY_EXTRACTION_KEY))
-}
-
-/// Without the marker key, which other keys can end up beside (a posted
-/// payload merged into the row): it is for this module, not the client.
-fn strip_extraction_marker(raw: Option<Value>) -> Option<Value> {
-    raw.map(|value| match value {
-        Value::Object(mut map) => {
-            map.remove(EMPTY_EXTRACTION_KEY);
-            Value::Object(map)
-        }
-        other => other,
-    })
 }
 
 fn strip_rich_metadata_ocr(raw: Option<Value>) -> Option<Value> {
@@ -187,18 +153,6 @@ fn load_ocr_payload(state: &Arc<super::ApiState>, uuid: &str) -> Option<Value> {
     parse_json_string(stored.as_ref()).and_then(|raw| extract_ocr_payload(Some(&raw)))
 }
 
-fn merge_rich_metadata_payload(existing: Option<Value>, incoming: Value) -> Value {
-    match (existing, incoming) {
-        (Some(Value::Object(mut existing_map)), Value::Object(incoming_map)) => {
-            for (key, value) in incoming_map {
-                existing_map.insert(key, value);
-            }
-            Value::Object(existing_map)
-        }
-        (_, incoming) => incoming,
-    }
-}
-
 fn merge_rich_metadata(raw: Option<Value>, extra: Option<Value>) -> Option<Value> {
     match (raw, extra) {
         (None, None) => None,
@@ -228,33 +182,6 @@ fn merge_rich_metadata(raw: Option<Value>, extra: Option<Value>) -> Option<Value
             merged.insert("ocr".to_string(), extra);
             Some(Value::Object(merged))
         }
-    }
-}
-
-pub async fn post_rich_metadata(
-    headers: axum::http::HeaderMap,
-    Path(uuid): Path<String>,
-    State(state): State<Arc<super::ApiState>>,
-    Json(payload): Json<Value>,
-) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
-    let inode = match state.metadata.get_inode_by_uuid(&uuid) {
-        Ok(Some(i)) => i,
-        _ => return (StatusCode::NOT_FOUND, "File not found").into_response(),
-    };
-
-    if !super::util::check_writable(&state, &inode, uid) {
-        return (StatusCode::NOT_FOUND, "Not found").into_response();
-    }
-
-    let stored = state.metadata.get_rich_metadata(inode.id).ok().flatten();
-    let existing_rich_metadata =
-        strip_extraction_marker(strip_rich_metadata_ocr(parse_json_string(stored.as_ref())));
-    let payload = strip_rich_metadata_ocr(Some(payload)).unwrap_or(Value::Null);
-    let merged = merge_rich_metadata_payload(existing_rich_metadata, payload).to_string();
-    match state.metadata.set_rich_metadata(inode.id, Some(merged)) {
-        Ok(()) => (StatusCode::NO_CONTENT, "").into_response(),
-        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
     }
 }
 
@@ -543,7 +470,6 @@ pub async fn get_rich_metadata(
             } else if json.get("archive_type").and_then(|v| v.as_str()) != Some("gerber")
                 || json.get("gerber_files").is_some()
             {
-                let json = strip_extraction_marker(Some(json)).unwrap_or(Value::Null);
                 return (StatusCode::OK, Json(json)).into_response();
             }
         } else {
@@ -655,121 +581,9 @@ pub async fn get_media_metadata(
     }
 }
 
-/// Whether `uid` sees the folder `ino`, for a search scoped to it (SC-9).
-pub(crate) fn folder_visible(state: &super::ApiState, ino: u64, uid: u32) -> bool {
-    state
-        .metadata
-        .get_inode(ino)
-        .ok()
-        .flatten()
-        .is_some_and(|inode| check_visible(state, &inode, uid))
-}
-
-pub async fn search_media_metadata(
-    headers: axum::http::HeaderMap,
-    State(state): State<Arc<super::ApiState>>,
-    Json(payload): Json<SearchMediaMetadataRequest>,
-) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
-    let requested_limit = payload.limit.unwrap_or(20).clamp(1, 320);
-    let query = MediaMetadataQuery {
-        q: payload.query,
-        file_uuids: payload.file_uuids,
-        media_type: payload.media_type,
-        camera: payload.camera,
-        cameras: payload.cameras,
-        camera_match_all: crate::api::photos::is_match_all(payload.camera_match.as_deref()),
-        place: payload.place,
-        places: payload.places,
-        place_match_all: crate::api::photos::is_match_all(payload.place_match.as_deref()),
-        date_from: payload.date_from,
-        date_to: payload.date_to,
-        dir_prefixes: payload.dir_prefixes,
-        // Counted over the files the caller sees, in SQL (SC-9).
-        limit: requested_limit,
-        offset: payload.offset.unwrap_or(0),
-    };
-    // A pass over the table with a path lookup per row it reads: off the
-    // async threads (PA-87).
-    let searching = state.clone();
-    let found = tokio::task::spawn_blocking(move || {
-        let records = searching
-            .media_metadata_store
-            .search(
-                searching.metadata.as_ref(),
-                query,
-                crate::api::photos::asset_visibility_filter(&searching, uid),
-                &|ino| folder_visible(&searching, ino, uid),
-            )
-            .map_err(|error| error.to_string())?;
-        Ok::<Vec<_>, String>(
-            records
-                .into_iter()
-                .filter(|record| {
-                    searching
-                        .metadata
-                        .get_inode(record.ino)
-                        .ok()
-                        .flatten()
-                        .is_some_and(|inode| check_visible(&searching, &inode, uid))
-                })
-                .take(requested_limit as usize)
-                .collect(),
-        )
-    })
-    .await
-    .unwrap_or_else(|error| Err(error.to_string()));
-    match found {
-        Ok(assets) => (StatusCode::OK, Json(SearchMediaMetadataResponse { assets })).into_response(),
-        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error).into_response(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// SC-9: the offset and the limit count the files the caller sees. Two
-    /// of the four photos taken in Kyoto are another user's; an offset past
-    /// the caller's own two used to land on theirs and return the caller's
-    /// last one, telling how many of theirs came first.
-    #[tokio::test]
-    async fn a_search_pages_over_the_callers_files_only() {
-        let state = crate::api::test_support::test_state();
-        for ino in 10..=13 {
-            crate::api::test_support::seed_photo_asset(&state, ino, &format!("p{ino}.jpg"), "image", Some("Kyoto"));
-        }
-        for ino in [11, 12] {
-            let mut theirs = (*state.metadata.get_inode(ino).unwrap().unwrap()).clone();
-            theirs.owner_uid = 2000;
-            theirs.mode = 0o600;
-            state.metadata.save_inode(Arc::new(theirs)).unwrap();
-        }
-        let page = |uid: u32, offset: i64, limit: i64| {
-            let state = state.clone();
-            async move {
-                let mut headers = axum::http::HeaderMap::new();
-                headers.insert("X-User-ID", uid.to_string().parse().unwrap());
-                let request: SearchMediaMetadataRequest = serde_json::from_value(serde_json::json!({
-                    "place": "Kyoto", "offset": offset, "limit": limit,
-                }))
-                .unwrap();
-                let response = search_media_metadata(headers, State(state), Json(request)).await.into_response();
-                let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
-                let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
-                body["assets"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|asset| asset["file_uuid"].as_str().unwrap().to_string())
-                    .collect::<Vec<_>>()
-            }
-        };
-        assert_eq!(page(1000, 0, 2).await, ["uuid-13", "uuid-10"]);
-        assert_eq!(page(1000, 1, 1).await, ["uuid-10"]);
-        assert!(page(1000, 2, 1).await.is_empty(), "past the caller's own");
-        assert_eq!(page(2000, 0, 5).await, ["uuid-12", "uuid-11"]);
-    }
 
     /// PA-92: the index asks the backend for a video's subtitle track, read
     /// from the stored blob; a file without one answers 204.
@@ -814,28 +628,6 @@ mod tests {
         // Not on this node's disk: nothing to read, and no error either.
         assert_eq!(ask("elsewhere").await.status(), StatusCode::NO_CONTENT);
         let _ = std::fs::remove_dir_all(&pool);
-    }
-
-    #[test]
-    fn post_merges_rich_metadata_without_clobbering_existing_keys() {
-        let existing = serde_json::json!({
-            "ocr": {
-                "text": "hello"
-            },
-            "preserved": true
-        });
-        let merged = merge_rich_metadata_payload(
-            Some(existing),
-            serde_json::json!({
-                "transcription": {
-                    "text": "world"
-                }
-            }),
-        );
-
-        assert_eq!(merged["ocr"]["text"], "hello");
-        assert_eq!(merged["preserved"], true);
-        assert_eq!(merged["transcription"]["text"], "world");
     }
 
     #[test]
@@ -1009,14 +801,4 @@ mod rich_metadata_extraction_tests {
         let _ = std::fs::remove_dir_all(&pool);
     }
 
-    #[test]
-    fn the_record_is_only_for_this_module() {
-        let marker = serde_json::json!({ EMPTY_EXTRACTION_KEY: { "size": 1, "mtime_ms": 2 } });
-        assert!(is_empty_extraction_marker(&marker));
-        // A posted payload merged beside it makes it a row of its own.
-        let merged = merge_rich_metadata_payload(Some(marker.clone()), serde_json::json!({ "note": 1 }));
-        assert!(!is_empty_extraction_marker(&merged));
-        let shown = strip_extraction_marker(Some(merged)).unwrap();
-        assert_eq!(shown, serde_json::json!({ "note": 1 }));
-    }
 }

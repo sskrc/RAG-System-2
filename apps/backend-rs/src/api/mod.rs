@@ -24,7 +24,6 @@ pub mod db;
 pub mod editor_collab;
 pub mod files;
 pub mod logs;
-pub mod media;
 pub mod media_jobs;
 pub mod media_meta;
 pub mod pages;
@@ -474,10 +473,6 @@ pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
             get(files::get_file_content_with_filename),
         )
         .route(
-            "/api/v1/internal/files/:uuid/zip/list",
-            get(files::list_archive_contents),
-        )
-        .route(
             "/api/v1/internal/files/:uuid/archive/list",
             get(files::list_archive_contents),
         )
@@ -507,7 +502,7 @@ pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
         )
         .route(
             "/api/v1/internal/files/:uuid/metadata/rich",
-            get(media_meta::get_rich_metadata).post(media_meta::post_rich_metadata),
+            get(media_meta::get_rich_metadata),
         )
         .route(
             "/api/v1/internal/files/:uuid/metadata/ocr",
@@ -545,18 +540,6 @@ pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
             "/api/v1/internal/files/:uuid/metadata/media",
             get(media_meta::get_media_metadata),
         )
-        .route(
-            "/api/v1/internal/media-metadata/search",
-            post(media_meta::search_media_metadata),
-        )
-        // POST only: the GET variant filtered visibility *after* LIMIT/OFFSET,
-        // so pages came back short and page boundaries dropped rows. No client
-        // ever used it — every caller posts the search payload, which pages
-        // correctly.
-        .route(
-            "/api/v1/internal/photos/assets",
-            post(photos::search_assets),
-        )
         // The one photo search: the image vector, the caption/OCR vectors and
         // the lexical index, fused by rank, then the filter bar as SQL. It
         // replaced `/photos/semantic-search`, which reached only the caption
@@ -591,10 +574,6 @@ pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
         .route(
             "/api/v1/internal/photos/places",
             get(photos::list_place_options),
-        )
-        .route(
-            "/api/v1/internal/photos/directories",
-            get(photos::list_directories),
         )
         .route(
             "/api/v1/internal/photos/index-settings",
@@ -633,14 +612,6 @@ pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
             post(photos::regenerate_asset_preview),
         )
         .route(
-            "/api/v1/internal/photos/assets/:id/reindex",
-            post(photos::reindex_asset),
-        )
-        .route(
-            "/api/v1/internal/photos/assets/:id/index-result",
-            post(photos::apply_asset_index_result),
-        )
-        .route(
             "/api/v1/internal/photos/people",
             get(photos::list_people).post(photos::create_person),
         )
@@ -677,32 +648,12 @@ pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
             post(photos::assign_cluster_to_person),
         )
         .route(
-            "/api/v1/internal/photos/face-clusters/:id/faces",
-            get(photos::list_cluster_faces),
-        )
-        .route(
-            "/api/v1/internal/photos/face-clusters/merge",
-            post(photos::merge_face_clusters),
-        )
-        .route(
-            "/api/v1/internal/photos/face-clusters/split",
-            post(photos::split_faces),
-        )
-        .route(
             "/api/v1/internal/photos/faces/:id/move",
             post(photos::move_face),
         )
         .route(
-            "/api/v1/internal/photos/faces/:id/ignore",
-            post(photos::ignore_face),
-        )
-        .route(
             "/api/v1/internal/photos/faces/:id/not-a-face",
             post(photos::mark_not_a_face),
-        )
-        .route(
-            "/api/v1/internal/photos/faces/:id/confirm",
-            post(photos::confirm_face),
         )
         .route(
             "/api/v1/internal/photos/faces/:id/thumbnail",
@@ -711,10 +662,6 @@ pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
         .route(
             "/api/v1/internal/photos/similarity/groups",
             get(photos::list_similarity_groups),
-        )
-        .route(
-            "/api/v1/internal/photos/similarity/groups/:id",
-            axum::routing::patch(photos::patch_similarity_group),
         )
         .route(
             "/api/v1/internal/files/:uuid/sqlite/tables",
@@ -768,7 +715,6 @@ pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
             get(files::get_link_status),
         )
         .route("/api/v1/internal/files/:ino/acl", put(files::update_acl))
-        .route("/api/v1/internal/tasks", post(tasks::enqueue_task))
         .route("/api/v1/internal/tasks/claim", post(tasks::claim_task))
         .route(
             "/api/v1/internal/tasks/complete",
@@ -811,10 +757,6 @@ pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
         .route(
             "/api/v1/internal/tasks/results",
             get(tasks::get_child_results),
-        )
-        .route(
-            "/api/v1/internal/tasks/pending",
-            get(tasks::get_pending_tasks),
         )
         .route(
             "/api/v1/internal/tasks/status",
@@ -874,14 +816,6 @@ pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
         .route(
             "/api/v1/internal/convert/capabilities",
             get(convert::get_capabilities),
-        )
-        .route(
-            "/api/v1/internal/media/capabilities",
-            get(media::get_capabilities),
-        )
-        .route(
-            "/api/v1/internal/convert/activity",
-            get(convert::get_activity),
         )
         .route(
             "/api/v1/internal/convert/jobs/:job_id",
@@ -969,10 +903,6 @@ pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
         .route(
             "/api/v1/internal/ai/image-upscale/capabilities",
             get(ai::proxy_image_upscale_capabilities),
-        )
-        .route(
-            "/api/v1/internal/ai/image-upscale/activity",
-            get(ai::proxy_image_upscale_activity),
         )
         .route(
             "/api/v1/internal/ai/image-upscale/jobs/:job_id",

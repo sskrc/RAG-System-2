@@ -259,7 +259,7 @@ lib.rs が外に出すのは、バイナリの入口の関数だけにする。�
 
 | 段 | 内容 | AR | 状態 |
 | --- | --- | --- | --- |
-| U1 | 呼び手の無いバックエンドのルート (内部 18 本・公開 14 本と、403 だけのハンドラ) を消す。フロントの対応する関数も | 114 | |
+| U1 | 呼び手の無いバックエンドのルート (内部 18 本・公開 14 本と、403 だけのハンドラ) を消す。フロントの対応する関数も | 114 |✅ |
 | U2 | common・workers・API の呼び手の無い pub 項目と、テストからしか呼ばれない pub (`#[cfg(test)]` にするか消す) | 117 | |
 | U3 | `MetadataStore` の何もしない・呼ばれないメソッド (save_metadata・list_inodes・as_metadata・set_next_inode・可視性の作り直しの鎖)、`VirtualFS.metadata_path`・`Storage::path`・`Inode.flags` | 117 | |
 | U4 | チャットの `top_k`・`query_profile`・`tool_plan`、ai-worker の `/api/ai/device-status` | 117 | |

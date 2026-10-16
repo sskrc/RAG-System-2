@@ -164,14 +164,6 @@ pub async fn proxy_image_upscale_capabilities(
     Json(build_capabilities()).into_response()
 }
 
-pub async fn proxy_image_upscale_activity(State(state): State<Arc<ApiState>>) -> impl IntoResponse {
-    if !image_upscale_enabled(&state) {
-        return (StatusCode::FORBIDDEN, "Image upscaling is disabled").into_response();
-    }
-
-    Json(state.image_upscale_manager.get_activity()).into_response()
-}
-
 pub async fn proxy_image_upscale_start(
     headers: HeaderMap,
     State(state): State<Arc<ApiState>>,

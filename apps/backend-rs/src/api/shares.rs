@@ -22,7 +22,7 @@ use uuid::Uuid;
 use crate::api::files::inode_for_response;
 use crate::api::ApiState;
 use crate::stores::photo_store::{
-    CatalogScope, PathMatch, PhotoAsset, PhotoAssetQuery, PhotoFaceCluster, PhotoPerson,
+    CatalogScope, PathMatch, PhotoAsset, PhotoFaceCluster, PhotoPerson,
     PhotoSimilarityGroup,
 };
 
@@ -44,13 +44,6 @@ struct SharePersonSummary {
     cluster_keys: Vec<String>,
     asset_count: i64,
     face_count: i64,
-}
-
-fn public_photo_mutation_denied() -> (StatusCode, String) {
-    (
-        StatusCode::FORBIDDEN,
-        "Shared photo galleries are read-only".to_string(),
-    )
 }
 
 // ------------------------------------------------------------------
@@ -2153,10 +2146,6 @@ pub fn public_router() -> Router<Arc<ApiState>> {
             get(get_public_share_ocr_metadata),
         )
         .route(
-            "/api/v1/public/shares/:token/ai/summary",
-            get(get_public_share_ai_summary),
-        )
-        .route(
             "/api/v1/public/shares/:token/ai/transcript",
             get(get_public_share_ai_transcript),
         )
@@ -2179,10 +2168,6 @@ pub fn public_router() -> Router<Arc<ApiState>> {
         .route(
             "/api/v1/public/shares/:token/rom/detect",
             get(detect_public_share_rom_type),
-        )
-        .route(
-            "/api/v1/public/shares/:token/photos/assets",
-            get(list_public_photo_assets).post(search_public_photo_assets),
         )
         // Same path shape as the owner's gallery so the one Photo Explorer
         // component posts to `${apiBase}/search` either way.
@@ -2224,51 +2209,11 @@ pub fn public_router() -> Router<Arc<ApiState>> {
         )
         .route(
             "/api/v1/public/shares/:token/photos/people",
-            get(list_public_photo_people).post(create_public_photo_person),
-        )
-        .route(
-            "/api/v1/public/shares/:token/photos/people/:id",
-            axum::routing::patch(patch_public_photo_person),
-        )
-        .route(
-            "/api/v1/public/shares/:token/photos/people/:id/merge",
-            post(merge_public_photo_person),
+            get(list_public_photo_people),
         )
         .route(
             "/api/v1/public/shares/:token/photos/face-clusters",
             get(list_public_photo_face_clusters),
-        )
-        .route(
-            "/api/v1/public/shares/:token/photos/face-clusters/:id/person",
-            post(assign_public_photo_cluster_to_person),
-        )
-        .route(
-            "/api/v1/public/shares/:token/photos/face-clusters/:id/faces",
-            get(list_public_photo_cluster_faces),
-        )
-        .route(
-            "/api/v1/public/shares/:token/photos/face-clusters/merge",
-            post(merge_public_photo_face_clusters),
-        )
-        .route(
-            "/api/v1/public/shares/:token/photos/face-clusters/split",
-            post(split_public_photo_faces),
-        )
-        .route(
-            "/api/v1/public/shares/:token/photos/faces/:id/move",
-            post(move_public_photo_face),
-        )
-        .route(
-            "/api/v1/public/shares/:token/photos/faces/:id/ignore",
-            post(ignore_public_photo_face),
-        )
-        .route(
-            "/api/v1/public/shares/:token/photos/faces/:id/not-a-face",
-            post(mark_public_photo_not_a_face),
-        )
-        .route(
-            "/api/v1/public/shares/:token/photos/faces/:id/confirm",
-            post(confirm_public_photo_face),
         )
         .route(
             "/api/v1/public/shares/:token/photos/faces/:id/thumbnail",
@@ -2277,10 +2222,6 @@ pub fn public_router() -> Router<Arc<ApiState>> {
         .route(
             "/api/v1/public/shares/:token/photos/similarity/groups",
             get(list_public_photo_similarity_groups),
-        )
-        .route(
-            "/api/v1/public/shares/:token/photos/similarity/groups/:id",
-            axum::routing::patch(patch_public_photo_similarity_group),
         )
         .route_layer(axum::middleware::from_fn(refuse_cross_site_share_change))
         // The heavy-read gate counts a visitor's slots against the share as
@@ -2983,34 +2924,6 @@ fn public_search_hit(
     }
 }
 
-fn list_share_photo_assets(
-    state: &ApiState,
-    root: &SharePhotoScope,
-    uid: u32,
-    query: PhotoAssetQuery,
-) -> Result<Vec<PhotoAsset>, (StatusCode, String)> {
-    let mut query = query;
-    // Scope and visibility in SQL (SR-21): a page cut before them came back
-    // short, with rows of the creator's whole library behind its offset.
-    let gate = crate::api::photos::asset_gate(state, uid, root.as_catalog_scope(), |asset| {
-        photo_asset_visible_for_share(state, root, asset, uid)
-    });
-    query.index_uid = Some(uid);
-    query.scope = gate.scope;
-    query.visibility = Some(gate.visibility);
-    query.visible_foreign = gate.visible_foreign;
-    state
-        .photo_store
-        .list_assets(query)
-        .map(|assets| {
-            assets
-                .into_iter()
-                .filter(|asset| photo_asset_visible_for_share(state, root, asset, uid))
-                .collect::<Vec<_>>()
-        })
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
-}
-
 /// What a share's photo listing may show, as SQL: the creator's index rules
 /// and visibility, the share's scope, and the photos on another backend the
 /// share admits (judged one by one, here, once).
@@ -3250,72 +3163,6 @@ fn public_similarity_group_response(
         updated_at: group.updated_at,
         items,
     })
-}
-
-pub async fn list_public_photo_assets(
-    State(state): State<Arc<ApiState>>,
-    Path(token): Path<String>,
-    headers: axum::http::HeaderMap,
-    Query(query): Query<crate::api::photos::ListAssetsQuery>,
-) -> Result<impl IntoResponse, (StatusCode, String)> {
-    let (share, root) = ensure_photo_share_context(&state, &token, &headers)?;
-    let assets = list_share_photo_assets(
-        &state,
-        &root,
-        share.created_by,
-        PhotoAssetQuery {
-            media_type: query.media_type,
-            q: query.q,
-            file_uuids: Vec::new(),
-            inos: Vec::new(),
-                camera: query.camera,
-            cameras: Vec::new(),
-            camera_match_all: false,
-            place: query.place,
-            places: Vec::new(),
-            place_match_all: false,
-            gps_bounds: None,
-            date_from: query.date_from,
-            date_to: query.date_to,
-            dir_prefixes: root.dir_prefixes_for_visitor(
-                query.dir_prefix.map(|value| vec![value]).unwrap_or_default(),
-            ),
-            person_ids: query
-                .person_id
-                .unwrap_or_default()
-                .split(',')
-                .filter_map(|part| part.trim().parse::<i64>().ok())
-                .collect(),
-            person_match_all: crate::api::photos::is_match_all(query.person_match.as_deref()),
-            person_id_groups: Vec::new(),
-            cluster_ids: query
-                .cluster_id
-                .unwrap_or_default()
-                .split(',')
-                .filter_map(|part| part.trim().parse::<i64>().ok())
-                .collect(),
-            cluster_keys: query
-                .cluster_key
-                .unwrap_or_default()
-                .split(',')
-                .map(|part| part.trim().to_string())
-                .filter(|part| !part.is_empty())
-                .collect(),
-            scope: CatalogScope::Everything,
-            path_match: root.path_match(),
-            index_uid: Some(share.created_by),
-            visibility: None,
-            visible_foreign: Vec::new(),
-            limit: query.limit.unwrap_or(120),
-            offset: query.offset.unwrap_or(0),
-        },
-    )?;
-    Ok(Json(PublicPhotoAssetListResponse {
-        assets: assets
-            .into_iter()
-            .map(|asset| public_photo_asset_response(&token, &root, asset))
-            .collect(),
-    }))
 }
 
 pub async fn get_public_photo_summary(
@@ -3801,61 +3648,6 @@ pub async fn list_public_photo_face_clusters(
     }))
 }
 
-pub async fn list_public_photo_cluster_faces(
-    State(state): State<Arc<ApiState>>,
-    Path((token, cluster_id)): Path<(String, i64)>,
-    headers: axum::http::HeaderMap,
-    Query(query): Query<crate::api::photos::ListAssetsQuery>,
-) -> Result<impl IntoResponse, (StatusCode, String)> {
-    let (share, root) = ensure_photo_share_context(&state, &token, &headers)?;
-    let creator = share.created_by;
-    let (limit, offset) = (query.limit.unwrap_or(300), query.offset.unwrap_or(0));
-    let (work_state, work_root) = (state.clone(), root.clone());
-    let shown = share_heavy_read(move || {
-        let (state, root) = (work_state, work_root);
-        // The page is cut in SQL from the faces the share shows (SD-24).
-        let gate = share_asset_gate(&state, &root, creator);
-        let store_error = |e: Box<dyn std::error::Error + Send + Sync>| {
-            (StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
-        };
-        let mut faces = state
-            .photo_store
-            .list_faces_for_cluster(cluster_id, &gate, limit, offset)
-            .map_err(store_error)?;
-        if faces.is_empty() {
-            // Past the last page, or a cluster the share shows no face of.
-            let first = state
-                .photo_store
-                .list_faces_for_cluster(cluster_id, &gate, 1, 0)
-                .map_err(store_error)?;
-            if first.is_empty() {
-                return Err((StatusCode::NOT_FOUND, "Face cluster not found".to_string()));
-            }
-            faces = Vec::new();
-        }
-        let mut shown = Vec::new();
-        for face in faces {
-            let asset = match state.photo_store.get_asset(face.asset_id) {
-                Ok(Some(asset)) => asset,
-                Ok(None) => continue,
-                Err(e) => return Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string())),
-            };
-            shown.push((face, asset));
-        }
-        Ok(shown)
-    })
-    .await?;
-    Ok(Json(PublicPhotoClusterFacesResponse {
-        faces: shown
-            .into_iter()
-            .map(|(face, asset)| PublicPhotoClusterFaceResponse {
-                face,
-                asset: public_photo_asset_response(&token, &root, asset),
-            })
-            .collect(),
-    }))
-}
-
 pub async fn list_public_photo_similarity_groups(
     State(state): State<Arc<ApiState>>,
     Path(token): Path<String>,
@@ -3902,134 +3694,6 @@ pub async fn list_public_photo_similarity_groups(
         has_more,
         enabled: true,
     }))
-}
-
-pub async fn create_public_photo_person(
-    State(state): State<Arc<ApiState>>,
-    Path(token): Path<String>,
-    headers: axum::http::HeaderMap,
-    Json(payload): Json<crate::api::photos::CreatePersonRequest>,
-) -> Result<impl IntoResponse, (StatusCode, String)> {
-    let _ = payload;
-    ensure_photo_share_context(&state, &token, &headers)?;
-    Ok(public_photo_mutation_denied())
-}
-
-pub async fn patch_public_photo_person(
-    State(state): State<Arc<ApiState>>,
-    Path((token, person_id)): Path<(String, i64)>,
-    headers: axum::http::HeaderMap,
-    Json(payload): Json<crate::api::photos::PatchPersonRequest>,
-) -> Result<impl IntoResponse, (StatusCode, String)> {
-    let _ = (person_id, payload);
-    ensure_photo_share_context(&state, &token, &headers)?;
-    Ok(public_photo_mutation_denied())
-}
-
-pub async fn merge_public_photo_person(
-    State(state): State<Arc<ApiState>>,
-    Path((token, person_id)): Path<(String, i64)>,
-    headers: axum::http::HeaderMap,
-    Json(payload): Json<crate::api::photos::MergePersonRequest>,
-) -> Result<impl IntoResponse, (StatusCode, String)> {
-    let _ = (person_id, payload);
-    ensure_photo_share_context(&state, &token, &headers)?;
-    Ok(public_photo_mutation_denied())
-}
-
-pub async fn assign_public_photo_cluster_to_person(
-    State(state): State<Arc<ApiState>>,
-    Path((token, cluster_id)): Path<(String, i64)>,
-    headers: axum::http::HeaderMap,
-    Json(payload): Json<crate::api::photos::AssignClusterRequest>,
-) -> Result<impl IntoResponse, (StatusCode, String)> {
-    let _ = (cluster_id, payload);
-    ensure_photo_share_context(&state, &token, &headers)?;
-    Ok(public_photo_mutation_denied())
-}
-
-pub async fn move_public_photo_face(
-    State(state): State<Arc<ApiState>>,
-    Path((token, face_id)): Path<(String, i64)>,
-    headers: axum::http::HeaderMap,
-    Json(payload): Json<crate::api::photos::FaceMoveRequest>,
-) -> Result<impl IntoResponse, (StatusCode, String)> {
-    let _ = (face_id, payload);
-    ensure_photo_share_context(&state, &token, &headers)?;
-    Ok(public_photo_mutation_denied())
-}
-
-async fn public_photo_face_status_action(
-    state: Arc<ApiState>,
-    token: String,
-    face_id: i64,
-    headers: axum::http::HeaderMap,
-    payload: crate::api::photos::FaceActionRequest,
-    action: &str,
-) -> Result<axum::response::Response, (StatusCode, String)> {
-    let _ = (face_id, payload, action);
-    ensure_photo_share_context(&state, &token, &headers)?;
-    Ok(public_photo_mutation_denied().into_response())
-}
-
-pub async fn ignore_public_photo_face(
-    State(state): State<Arc<ApiState>>,
-    Path((token, face_id)): Path<(String, i64)>,
-    headers: axum::http::HeaderMap,
-    Json(payload): Json<crate::api::photos::FaceActionRequest>,
-) -> Result<impl IntoResponse, (StatusCode, String)> {
-    public_photo_face_status_action(state, token, face_id, headers, payload, "ignore").await
-}
-
-pub async fn mark_public_photo_not_a_face(
-    State(state): State<Arc<ApiState>>,
-    Path((token, face_id)): Path<(String, i64)>,
-    headers: axum::http::HeaderMap,
-    Json(payload): Json<crate::api::photos::FaceActionRequest>,
-) -> Result<impl IntoResponse, (StatusCode, String)> {
-    public_photo_face_status_action(state, token, face_id, headers, payload, "not-a-face").await
-}
-
-pub async fn confirm_public_photo_face(
-    State(state): State<Arc<ApiState>>,
-    Path((token, face_id)): Path<(String, i64)>,
-    headers: axum::http::HeaderMap,
-    Json(payload): Json<crate::api::photos::FaceActionRequest>,
-) -> Result<impl IntoResponse, (StatusCode, String)> {
-    public_photo_face_status_action(state, token, face_id, headers, payload, "confirm").await
-}
-
-pub async fn merge_public_photo_face_clusters(
-    State(state): State<Arc<ApiState>>,
-    Path(token): Path<String>,
-    headers: axum::http::HeaderMap,
-    Json(payload): Json<crate::api::photos::MergeClustersRequest>,
-) -> Result<impl IntoResponse, (StatusCode, String)> {
-    let _ = payload;
-    ensure_photo_share_context(&state, &token, &headers)?;
-    Ok(public_photo_mutation_denied())
-}
-
-pub async fn split_public_photo_faces(
-    State(state): State<Arc<ApiState>>,
-    Path(token): Path<String>,
-    headers: axum::http::HeaderMap,
-    Json(payload): Json<crate::api::photos::SplitFacesRequest>,
-) -> Result<impl IntoResponse, (StatusCode, String)> {
-    let _ = payload;
-    ensure_photo_share_context(&state, &token, &headers)?;
-    Ok(public_photo_mutation_denied())
-}
-
-pub async fn patch_public_photo_similarity_group(
-    State(state): State<Arc<ApiState>>,
-    Path((token, group_id)): Path<(String, i64)>,
-    headers: axum::http::HeaderMap,
-    Json(payload): Json<crate::api::photos::PatchSimilarityGroupRequest>,
-) -> Result<impl IntoResponse, (StatusCode, String)> {
-    let _ = (group_id, payload);
-    ensure_photo_share_context(&state, &token, &headers)?;
-    Ok(public_photo_mutation_denied())
 }
 
 /// How often a public stream looks at its share again. A deleted share also
@@ -4854,28 +4518,6 @@ fn resolve_public_share_report_target(
     ))?;
     let shown = share_relative_path(state, &root_inode, &inode)?;
     Ok((uuid, format!("/{}", shown.trim_start_matches('/'))))
-}
-
-pub async fn get_public_share_ai_summary(
-    State(state): State<Arc<ApiState>>,
-    Path(token): Path<String>,
-    Query(query): Query<std::collections::HashMap<String, String>>,
-    headers: axum::http::HeaderMap,
-) -> Result<impl IntoResponse, (StatusCode, String)> {
-    let (uuid, shown_path) = resolve_public_share_report_target(&state, &token, &headers, &query)?;
-
-    let summary_query = crate::api::ai::SummaryQuery {
-        mode: query.get("mode").cloned(),
-    };
-
-    // Share access was already validated above; skip the session visibility check.
-    Ok(crate::api::ai::summary_response(
-        &state,
-        &uuid,
-        summary_query,
-        crate::api::ai::ReportAudience::Share { path: &shown_path },
-    )
-    .await)
 }
 
 pub async fn get_public_share_ai_transcript(
@@ -6765,32 +6407,6 @@ mod share_photo_path_oracle_tests {
         serde_json::from_slice(&body).unwrap()
     }
 
-    /// The ids a visitor's GET with these filters returns.
-    async fn listed(state: &Arc<ApiState>, token: &str, filter: &[(&str, &str)]) -> Vec<i64> {
-        let mut query = serde_json::Map::new();
-        for (key, value) in filter {
-            query.insert(key.to_string(), serde_json::json!(value));
-        }
-        let query: crate::api::photos::ListAssetsQuery = serde_json::from_value(query.into()).unwrap();
-        let response = list_public_photo_assets(
-            State(state.clone()),
-            Path(token.to_string()),
-            axum::http::HeaderMap::new(),
-            Query(query),
-        )
-        .await
-        .unwrap()
-        .into_response();
-        let mut ids: Vec<i64> = body_json(response).await["assets"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|asset| asset["id"].as_i64().unwrap())
-            .collect();
-        ids.sort_unstable();
-        ids
-    }
-
     /// The ids a visitor's search with this body returns.
     async fn searched(state: &Arc<ApiState>, token: &str, body: serde_json::Value) -> Vec<i64> {
         let response = search_public_photo_assets(
@@ -6830,28 +6446,17 @@ mod share_photo_path_oracle_tests {
         assert_eq!(searched(&state, "tok", serde_json::json!({})).await, vec![21, 22]);
     }
 
-    /// SE-5: `q`, `place` and `dir_prefix` are matched against the path the
-    /// response shows, so a word naming a folder above the share finds
-    /// nothing, whatever its case.
+    /// SE-5: words, places and folders are matched against the path the
+    /// response shows, so one naming a folder above the share finds nothing,
+    /// whatever its case. An album's photos show their file name alone, so no
+    /// folder name matches, and a folder filter has nothing to name.
     #[tokio::test]
-    async fn a_shared_folders_filters_do_not_see_the_folders_above_it() {
+    async fn a_shared_searchs_filters_do_not_see_the_folders_above_the_share() {
         let state = seeded();
-        // Above the share, and the share's own folder name: not visible.
-        for hidden in ["secret-project", "SECRET-PROJECT", "alice", "alice/", "trip", "/alice/secret-project"] {
-            assert!(listed(&state, "tok", &[("q", hidden)]).await.is_empty(), "q={hidden}");
-            assert!(listed(&state, "tok", &[("place", hidden)]).await.is_empty(), "place={hidden}");
+        for hidden in ["secret-project", "alice", "trip"] {
+            assert!(searched(&state, "tok", serde_json::json!({"places": [hidden]})).await.is_empty());
+            assert!(searched(&state, "album", serde_json::json!({"places": [hidden]})).await.is_empty());
         }
-        // What the visitor sees: the file name and the path inside the share.
-        assert_eq!(listed(&state, "tok", &[("q", "beach")]).await, vec![21]);
-        assert_eq!(listed(&state, "tok", &[("q", "sub/deep")]).await, vec![22]);
-        assert_eq!(listed(&state, "tok", &[("q", "sub")]).await, vec![22]);
-        assert_eq!(listed(&state, "tok", &[("place", "sub")]).await, vec![22]);
-        assert_eq!(listed(&state, "tok", &[("q", ".jpg")]).await, vec![21, 22]);
-
-        // A folder filter is a path inside the share.
-        assert_eq!(listed(&state, "tok", &[("dir_prefix", "/")]).await, vec![21, 22]);
-        assert_eq!(listed(&state, "tok", &[("dir_prefix", "/sub")]).await, vec![22]);
-        assert_eq!(listed(&state, "tok", &[("dir_prefix", "sub/")]).await, vec![22]);
         for hidden in [
             "/alice",
             "/alice/secret-project",
@@ -6861,38 +6466,9 @@ mod share_photo_path_oracle_tests {
             "/sub/../../trip",
             "/other",
         ] {
-            assert!(
-                listed(&state, "tok", &[("dir_prefix", hidden)]).await.is_empty(),
-                "dir_prefix={hidden}"
-            );
+            assert!(searched(&state, "tok", serde_json::json!({"dir_prefixes": [hidden]})).await.is_empty(), "{hidden}");
         }
-    }
-
-    /// An album's photos show their file name alone, so no folder name
-    /// matches, and a folder filter has nothing to name.
-    #[tokio::test]
-    async fn an_album_shares_filters_do_not_see_any_folder() {
-        let state = seeded();
-        for hidden in ["secret-project", "alice", "trip", "sub/deep"] {
-            assert!(listed(&state, "album", &[("q", hidden)]).await.is_empty(), "q={hidden}");
-            assert!(listed(&state, "album", &[("place", hidden)]).await.is_empty(), "place={hidden}");
-        }
-        assert_eq!(listed(&state, "album", &[("q", "deep")]).await, vec![22]);
-        assert_eq!(listed(&state, "album", &[("place", "deep")]).await, vec![22]);
-        assert_eq!(listed(&state, "album", &[("dir_prefix", "/alice")]).await, vec![21, 22]);
-    }
-
-    /// The same for the search the gallery's box sends.
-    #[tokio::test]
-    async fn a_shared_searchs_filters_do_not_see_the_folders_above_the_share() {
-        let state = seeded();
-        for hidden in ["secret-project", "alice"] {
-            assert!(searched(&state, "tok", serde_json::json!({"places": [hidden]})).await.is_empty());
-            assert!(searched(&state, "album", serde_json::json!({"places": [hidden]})).await.is_empty());
-        }
-        for hidden in ["/alice", "/alice/secret-project/trip/sub", "/../trip"] {
-            assert!(searched(&state, "tok", serde_json::json!({"dir_prefixes": [hidden]})).await.is_empty());
-        }
+        assert_eq!(searched(&state, "tok", serde_json::json!({"dir_prefixes": ["/"]})).await, vec![21, 22]);
         // Words reach the lexical index, which holds the folders above each
         // photo (the vector retrievers have no index here to answer).
         for hidden in ["secret-project", "SECRET-PROJECT"] {

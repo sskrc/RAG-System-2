@@ -1,4 +1,3 @@
-use serde::Serialize;
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -55,10 +54,6 @@ pub const THUMBNAIL_IMAGEMAGICK_EXTENSIONS: &[&str] = &[
     "psd", "raf", "rw2", "svg", "xbm", "xcf", "xpm",
 ];
 
-pub const BROWSER_IMAGE_EXTENSIONS: &[&str] =
-    &["jpg", "jpeg", "jfif", "png", "gif", "webp", "bmp", "svg"];
-pub const BROWSER_VIDEO_EXTENSIONS: &[&str] = &["mp4", "webm", "ogg", "mov", "mkv"];
-
 /// Formats whose EXIF Orientation tag can be rewritten via exiftool, and for which
 /// the full-preview rotate gesture/buttons are shown.
 pub const EXIF_ROTATABLE_EXTENSIONS: &[&str] =
@@ -66,42 +61,6 @@ pub const EXIF_ROTATABLE_EXTENSIONS: &[&str] =
 
 pub fn is_exif_rotatable_extension(extension: &str) -> bool {
     contains_extension(EXIF_ROTATABLE_EXTENSIONS, extension)
-}
-
-#[derive(Debug, Serialize)]
-pub struct MediaCapabilities {
-    pub photo: PhotoMediaCapabilities,
-    pub thumbnail: ThumbnailCapabilities,
-    pub conversion: ConversionCapabilities,
-    pub browser: BrowserCapabilities,
-}
-
-#[derive(Debug, Serialize)]
-pub struct PhotoMediaCapabilities {
-    pub image_extensions: Vec<&'static str>,
-    pub video_extensions: Vec<&'static str>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct ThumbnailCapabilities {
-    pub image_extensions: Vec<&'static str>,
-    pub video_extensions: Vec<&'static str>,
-    pub audio_extensions: Vec<&'static str>,
-    pub three_d_extensions: Vec<&'static str>,
-    pub executable_extensions: Vec<&'static str>,
-    pub generated_format: &'static str,
-}
-
-#[derive(Debug, Serialize)]
-pub struct ConversionCapabilities {
-    pub extensions: HashMap<String, String>,
-    pub formats: HashMap<String, Vec<&'static str>>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct BrowserCapabilities {
-    pub image_extensions: Vec<&'static str>,
-    pub video_extensions: Vec<&'static str>,
 }
 
 pub fn extension_lower(name: &str) -> Option<String> {
@@ -226,14 +185,6 @@ fn contains_extension(values: &[&str], extension: &str) -> bool {
     values.contains(&extension.as_str())
 }
 
-fn push_unique(out: &mut Vec<&'static str>, values: &[&'static str]) {
-    for value in values {
-        if !out.contains(value) {
-            out.push(value);
-        }
-    }
-}
-
 pub fn media_kind_for_extension(extension: &str) -> Option<&'static str> {
     let extension = extension.trim_start_matches('.').to_ascii_lowercase();
     if contains_extension(PHOTO_IMAGE_EXTENSIONS, &extension) {
@@ -321,20 +272,6 @@ pub fn is_imagemagick_thumbnail_extension(extension: &str) -> bool {
     contains_extension(THUMBNAIL_IMAGEMAGICK_EXTENSIONS, extension)
 }
 
-pub fn thumbnail_image_extensions() -> Vec<&'static str> {
-    let mut values = Vec::new();
-    push_unique(&mut values, PHOTO_IMAGE_EXTENSIONS);
-    push_unique(&mut values, CONVERSION_IMAGE_INPUT_EXTENSIONS);
-    values
-}
-
-pub fn thumbnail_video_extensions() -> Vec<&'static str> {
-    let mut values = Vec::new();
-    push_unique(&mut values, PHOTO_VIDEO_EXTENSIONS);
-    push_unique(&mut values, CONVERSION_VIDEO_INPUT_EXTENSIONS);
-    values
-}
-
 pub fn conversion_extensions_map() -> HashMap<String, String> {
     let mut extensions = HashMap::new();
     for ext in CONVERSION_AUDIO_INPUT_EXTENSIONS {
@@ -364,31 +301,6 @@ pub fn conversion_formats_map() -> HashMap<String, Vec<&'static str>> {
             CONVERSION_IMAGE_TARGET_FORMATS.to_vec(),
         ),
     ])
-}
-
-pub fn media_capabilities() -> MediaCapabilities {
-    MediaCapabilities {
-        photo: PhotoMediaCapabilities {
-            image_extensions: PHOTO_IMAGE_EXTENSIONS.to_vec(),
-            video_extensions: PHOTO_VIDEO_EXTENSIONS.to_vec(),
-        },
-        thumbnail: ThumbnailCapabilities {
-            image_extensions: thumbnail_image_extensions(),
-            video_extensions: thumbnail_video_extensions(),
-            audio_extensions: CONVERSION_AUDIO_INPUT_EXTENSIONS.to_vec(),
-            three_d_extensions: THUMBNAIL_3D_EXTENSIONS.to_vec(),
-            executable_extensions: THUMBNAIL_EXECUTABLE_EXTENSIONS.to_vec(),
-            generated_format: "webp",
-        },
-        conversion: ConversionCapabilities {
-            extensions: conversion_extensions_map(),
-            formats: conversion_formats_map(),
-        },
-        browser: BrowserCapabilities {
-            image_extensions: BROWSER_IMAGE_EXTENSIONS.to_vec(),
-            video_extensions: BROWSER_VIDEO_EXTENSIONS.to_vec(),
-        },
-    }
 }
 
 #[cfg(test)]

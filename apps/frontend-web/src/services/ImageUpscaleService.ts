@@ -46,12 +46,6 @@ export interface ImageUpscaleCapabilities {
     models: ImageUpscaleModelSpec[];
 }
 
-export interface ImageUpscaleActivity {
-    pending: number;
-    running: number;
-    active: number;
-    total: number;
-}
 
 export interface ImageUpscaleStartResponse {
     job_id: string;
@@ -104,11 +98,6 @@ export const cancelJob = async (jobId: string): Promise<void> => {
 
 export const getCapabilities = async (): Promise<ImageUpscaleCapabilities> => {
     const response = await apiClient.get(api.fs('ai/image-upscale/capabilities'));
-    return response.data;
-};
-
-export const getActivity = async (): Promise<ImageUpscaleActivity> => {
-    const response = await apiClient.get(api.fs('ai/image-upscale/activity'));
     return response.data;
 };
 

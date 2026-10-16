@@ -25,20 +25,6 @@ use crate::workers::rag_index_state;
 const DEFAULT_CLAIM_LEASE_SECONDS: u64 = 600;
 const MAX_LEASE_SECONDS: u64 = 4 * 3600;
 
-pub async fn enqueue_task(
-    headers: HeaderMap,
-    State(state): State<Arc<super::ApiState>>,
-    Json(task): Json<crate::workers::task_queue::Task>,
-) -> axum::response::Response {
-    if let Err(response) = ensure_internal_request(&headers, &state) {
-        return response;
-    }
-    match state.task_queue.enqueue(&task).await {
-        Ok(_) => StatusCode::ACCEPTED.into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
-    }
-}
-
 #[derive(Deserialize)]
 pub struct ClaimRequest {
     pub queues: Vec<String>,
@@ -598,34 +584,6 @@ pub async fn get_queue_status(
         Err(e) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(serde_json::json!({"error": e})),
-        )
-            .into_response(),
-    }
-}
-
-pub async fn get_pending_tasks(
-    headers: axum::http::HeaderMap,
-    State(state): State<Arc<super::ApiState>>,
-) -> impl IntoResponse {
-    // Basic admin check
-    let Some(uid) = super::util::try_extract_uid(&headers) else {
-        return StatusCode::UNAUTHORIZED.into_response();
-    };
-    let is_admin = state.is_admin_uid(uid);
-
-    if !is_admin {
-        return (
-            StatusCode::FORBIDDEN,
-            Json(serde_json::json!({"error": "Admin only"})),
-        )
-            .into_response();
-    }
-
-    match state.task_queue.list_pending_tasks().await {
-        Ok(tasks) => Json(tasks).into_response(),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({"error": e.to_string()})),
         )
             .into_response(),
     }

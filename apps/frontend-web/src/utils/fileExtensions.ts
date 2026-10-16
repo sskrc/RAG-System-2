@@ -267,10 +267,9 @@ export const FILE_KINDS = Object.keys(FILE_KIND_EXTENSIONS) as FileKind[];
  * 3D models, Windows executables). For anything else the thumbnail API answers
  * 415, so asking is a wasted request and a console error every time.
  *
- * A copy rather than a fetch of `/media/capabilities`, so the list and grid
- * need not wait on a request before drawing, and shared pages, which cannot
- * call that API, behave the same. `serverThumbnailExtensions.test.ts` reads
- * the Rust source and fails when the two drift apart.
+ * A copy rather than a request, so the list and grid need not wait before
+ * drawing, and shared pages behave the same. `serverThumbnailExtensions.test.ts`
+ * reads the Rust source and fails when the two drift apart.
  */
 export const SERVER_THUMBNAIL_EXTENSIONS: ReadonlySet<string> = new Set([
     '264', '265', '3ds', '3g2', '3gp', '3gpp', '3mf', 'aa', 'aac', 'aax', 'ac3', 'aif', 'aifc',

@@ -1,4 +1,4 @@
-use super::util::{check_visible, ensure_internal_request, extract_uid};
+use super::util::{check_visible, extract_uid};
 use crate::common::config::{
     Config, DEFAULT_PHOTO_HEIC_HIGH_QUALITY_ENABLED, DEFAULT_PHOTO_PREVIEW_MAX_EDGE,
     DEFAULT_PHOTO_PREVIEW_VIDEO_CRF, DEFAULT_PHOTO_PREVIEW_WEBP_QUALITY,
@@ -8,10 +8,9 @@ use crate::common::inode::{FileKind, Inode};
 use crate::common::media_types::media_kind_for_name;
 use crate::stores::config_store::ConfigStore;
 use crate::stores::media_metadata::ensure_media_metadata;
-use crate::workers::photo_similarity_worker::PhotoSimilarityJob;
 use crate::stores::photo_store::{
     geocode_cache_key, AssetGate, GroupsToLeave, AssetVisibilityFilter, CatalogScope, PhotoAlbum, PhotoAsset, PhotoAssetFace,
-    PhotoAssetQuery, PhotoAssetUpsert, PhotoGeocodeMetadata, PhotoGpsBounds, PhotoIndexResult,
+    PhotoAssetUpsert, PhotoGeocodeMetadata, PhotoGpsBounds,
     PhotoPerson, PhotoSimilarityGroup, PhotoStore,
 };
 use axum::{
@@ -689,7 +688,6 @@ mod tests {
         mixed: i64,
         mixed_mine: i64,
         mixed_theirs: i64,
-        their_similarity: i64,
         their_group: i64,
     }
 
@@ -713,7 +711,6 @@ mod tests {
             .create_person("混在".into(), Vec::new(), vec![mixed_mine, mixed_theirs])
             .unwrap()
             .id;
-        let their_similarity = store.seed_similarity_group_for_tests("theirs", &[11]);
         let their_group = store
             .create_person_group("2000 の家族".into(), None, Vec::new(), vec![hanako])
             .unwrap()
@@ -727,7 +724,6 @@ mod tests {
             mixed,
             mixed_mine,
             mixed_theirs,
-            their_similarity,
             their_group,
         }
     }
@@ -1163,13 +1159,6 @@ mod tests {
         assert_eq!(status_of(patch(1000, fx.hanako, serde_json::json!({"display_name": "x"})).await).await, StatusCode::FORBIDDEN);
         assert_eq!(status_of(merge(1000, fx.taro, fx.hanako).await).await, StatusCode::FORBIDDEN, "into her");
         assert_eq!(status_of(merge(1000, fx.hanako, fx.taro).await).await, StatusCode::FORBIDDEN, "her into another");
-        let merged_clusters = super::merge_face_clusters(
-            as_uid(1000),
-            State(state.clone()),
-            json_body(serde_json::json!({"target_cluster_id": fx.mine, "source_cluster_ids": [fx.theirs]})),
-        )
-        .await;
-        assert_eq!(status_of(merged_clusters).await, StatusCode::FORBIDDEN);
         let hanako = state.photo_store.get_person(fx.hanako).unwrap().unwrap();
         assert_eq!((hanako.display_name.as_str(), hanako.cluster_ids.clone()), ("田中花子", vec![fx.theirs]));
         assert_eq!(
@@ -1181,10 +1170,10 @@ mod tests {
         // Her face on 2000's photo: seen, not 1000's to mark or move. 1000's
         // own face is.
         let face_on = |asset_id: i64| state.photo_store.list_asset_faces(asset_id).unwrap()[0].id;
-        let ignore = |uid: u32, face: i64| {
-            super::ignore_face(as_uid(uid), Path(face), State(state.clone()), json_body(serde_json::json!({})))
+        let not_a_face = |uid: u32, face: i64| {
+            super::mark_not_a_face(as_uid(uid), Path(face), State(state.clone()), json_body(serde_json::json!({})))
         };
-        assert_eq!(status_of(ignore(1000, face_on(11)).await).await, StatusCode::FORBIDDEN);
+        assert_eq!(status_of(not_a_face(1000, face_on(11)).await).await, StatusCode::FORBIDDEN);
         let own_face_in_her_cluster = state
             .photo_store
             .list_asset_faces(10)
@@ -1193,14 +1182,7 @@ mod tests {
             .find(|face| face.cluster_id == Some(fx.theirs))
             .unwrap()
             .id;
-        assert_eq!(status_of(ignore(1000, own_face_in_her_cluster).await).await, StatusCode::OK);
-        let split = super::split_faces(
-            as_uid(1000),
-            State(state.clone()),
-            json_body(serde_json::json!({"face_ids": [face_on(11)]})),
-        )
-        .await;
-        assert_eq!(status_of(split).await, StatusCode::FORBIDDEN);
+        assert_eq!(status_of(not_a_face(1000, own_face_in_her_cluster).await).await, StatusCode::OK);
 
         // A person with no cluster is visible to, and changeable by, its
         // creator (and admins) only (SE-1; SR-22); one made outside the API
@@ -1316,39 +1298,13 @@ mod tests {
         assert_eq!((shared[0].face_count, shared[0].representative_face_id), (0, None));
     }
 
-    /// PA-57, SC-62: a similarity group's status is changed only by one who
-    /// sees two of its photos (404, as the list) and may write all of them
-    /// (403): 2000's photo and 1000's, shared read-only with 1000, are 1000's
-    /// to look at, not to dismiss. The key and the score are made from the
-    /// photos the viewer sees.
+    /// SC-62: a similarity group's key and score are made from the photos
+    /// the viewer sees.
     #[tokio::test]
-    async fn a_similarity_group_is_changed_only_by_who_may_write_its_photos() {
-        use axum::extract::{Path, State};
+    async fn a_similarity_groups_key_and_score_are_made_from_what_the_viewer_sees() {
         let fx = photo_people_fixture();
         let state = fx.state.clone();
-        let patch = |uid: u32, group: i64| {
-            super::patch_similarity_group(
-                as_uid(uid),
-                Path(group),
-                State(state.clone()),
-                json_body(serde_json::json!({"status": "dismissed"})),
-            )
-        };
-        assert_eq!(status_of(patch(1000, fx.their_similarity).await).await, StatusCode::NOT_FOUND);
-        assert_eq!(status_of(patch(2000, fx.their_similarity).await).await, StatusCode::NOT_FOUND, "one photo is no group");
-        assert_eq!(state.photo_store.get_similarity_group(fx.their_similarity).unwrap().unwrap().status, "pending");
-
         let pair = state.photo_store.seed_similarity_group_for_tests("similar_11_abcd", &[11, 10]);
-        assert_eq!(status_of(patch(1000, pair).await).await, StatusCode::NOT_FOUND, "1000 sees one of them");
-        let mut shared = (*state.metadata.get_inode(11).unwrap().unwrap()).clone();
-        shared
-            .acl
-            .entries
-            .insert("1000".to_string(), vec![crate::common::inode::Permission::Read]);
-        state.metadata.save_inode(std::sync::Arc::new(shared)).unwrap();
-        assert_eq!(status_of(patch(1000, pair).await).await, StatusCode::FORBIDDEN);
-        assert_eq!(state.photo_store.get_similarity_group(pair).unwrap().unwrap().status, "pending");
-        assert_eq!(status_of(patch(0, pair).await).await, StatusCode::OK, "an admin");
 
         // Made from 11 (the anchor) with 10 and 12 as matches.
         let group = state.photo_store.get_similarity_group(pair).unwrap().unwrap();
@@ -1557,7 +1513,7 @@ mod tests {
     }
 
     /// PA-204: someone 2000 shared a photo with read-only cannot make the
-    /// server rebuild its preview or index; 2000 can; a stranger gets 404.
+    /// server rebuild its preview; 2000 can; a stranger gets 404.
     #[tokio::test]
     async fn rebuilding_what_a_photo_derives_needs_write() {
         use axum::extract::{Path, State};
@@ -1572,9 +1528,7 @@ mod tests {
         let regenerate = |uid: u32| {
             super::regenerate_asset_preview(as_uid(uid), Path(11), State(fx.state.clone()))
         };
-        let reindex = |uid: u32| super::reindex_asset(as_uid(uid), Path(11), State(fx.state.clone()));
         assert_eq!(status_of(regenerate(1000).await).await, StatusCode::FORBIDDEN);
-        assert_eq!(status_of(reindex(1000).await).await, StatusCode::FORBIDDEN);
         assert_eq!(status_of(regenerate(3000).await).await, StatusCode::NOT_FOUND);
         assert_eq!(status_of(regenerate(2000).await).await, StatusCode::ACCEPTED);
     }
@@ -1629,8 +1583,7 @@ mod tests {
     /// SE-55: a query that is longer than the CLIP encoder takes (512
     /// characters), or holds more distinct tokens than anyone types, is
     /// refused at the door instead of being tokenised, matched against every
-    /// retriever and scanned through the transcripts of 60 videos. Both
-    /// searches, the gallery's and the unified one.
+    /// retriever and scanned through the transcripts of 60 videos.
     #[tokio::test]
     async fn a_query_past_the_limits_is_refused_at_the_door() {
         use crate::api::test_support::{seed_photo_asset, test_state};
@@ -1652,34 +1605,22 @@ mod tests {
                 ))
             }
         };
-        let gallery = |query: String| {
-            let state = state.clone();
-            async move {
-                status_of(axum::response::IntoResponse::into_response(
-                    super::search_assets(as_uid(1000), State(state), json_body(serde_json::json!({ "query": query })))
-                        .await,
-                ))
-            }
-        };
         let long_chars = "あ".repeat(513);
         // 301 different kanji in a row are 300 different bi-grams.
         let many_tokens: String = (0..301u32).filter_map(|n| char::from_u32(0x4E00 + n)).collect();
         assert!(many_tokens.chars().count() <= 512);
         for query in [long_chars, many_tokens, "x".repeat(200_000)] {
-            assert_eq!(unified(query.clone()).await, axum::http::StatusCode::BAD_REQUEST);
-            assert_eq!(gallery(query).await, axum::http::StatusCode::BAD_REQUEST);
+            assert_eq!(unified(query).await, axum::http::StatusCode::BAD_REQUEST);
         }
         // A query at the limit still searches.
-        let at_limit = "a".repeat(512);
-        assert_ne!(unified(at_limit.clone()).await, axum::http::StatusCode::BAD_REQUEST);
-        assert_ne!(gallery(at_limit).await, axum::http::StatusCode::BAD_REQUEST);
+        assert_ne!(unified("a".repeat(512)).await, axum::http::StatusCode::BAD_REQUEST);
     }
 
     /// security-review-2026-10-06.md SR-21: a page and its next_offset
     /// count only the photos the caller sees. 2000 keeps 30 private photos
-    /// named "secret"; 1000 asking for that name, by the gallery's search
-    /// or the unified one, gets nothing and an offset of 0, not 30. The
-    /// face clusters and similarity groups page the same way.
+    /// named "secret"; 1000 asking for that name gets nothing and an offset
+    /// of 0, not 30. The face clusters and similarity groups page the same
+    /// way.
     #[tokio::test]
     async fn a_search_does_not_count_photos_the_caller_cannot_see() {
         use crate::api::test_support::{seed_photo_asset, test_state};
@@ -1701,7 +1642,8 @@ mod tests {
             let state = state.clone();
             async move {
                 axum::response::IntoResponse::into_response(
-                    super::search_assets(as_uid(uid), State(state), json_body(body)).await,
+                    super::search_unified::search_photos(as_uid(uid), State(state), Query(Default::default()), json_body(body))
+                        .await,
                 )
             }
         };

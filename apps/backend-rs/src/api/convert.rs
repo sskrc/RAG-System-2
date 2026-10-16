@@ -190,14 +190,6 @@ pub async fn convert_media(
     Json(json!({ "job_id": job_id })).into_response()
 }
 
-pub async fn get_activity(State(state): State<Arc<ApiState>>) -> impl IntoResponse {
-    if !media_conversion_enabled(&state) {
-        return (StatusCode::FORBIDDEN, "Media conversion is disabled").into_response();
-    }
-
-    Json(json!(state.conversion_manager.get_activity())).into_response()
-}
-
 /// Look up a job and make sure the caller owns it (or is an admin). Unknown and
 /// foreign jobs both yield 404 so job ids of other users cannot be probed.
 fn load_owned_job(

@@ -109,8 +109,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 6. **移行の名残が主経路になっている (AR-38)。**
    「旧:」と書かれた LLM の設定 7 個から、新規の導入の既定のチャットモデルが合成されている。
    「稼働系は dev だけなので、移行や互換は書かない」という方針 (2026-09-20) と食い違う。
-7. **使われていないコードが大きい (AR-114〜AR-119)。**
-   - 呼び手の無いバックエンドのルート: 約 30 本
+7. **使われていないコードが大きい (AR-115〜AR-119)。**
    - SidebarPreview (282 行): 最初のコミットから一度も描かれていない。38 ビューアの `compact` 分岐 184 か所もその前提で書かれている
    - PeopleWorkspace.tsx の 867 行 (34%)
    - Dashboard の約 250 行
@@ -148,14 +147,12 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 | media_jobs の門を 1 つにまとめる (PA-203) | media-job-gate-shared-2026-09-30.md | 借りに来るのはインデックスワーカーだけ。whisper サービスと高解像度化は外にある | AR-42 |
 | グループ単位のスケジューリング (RAG だけが対象) | index-group-aware-scheduling-2026-09-21.md | 同じスロット表を写真のワーカーも使うのに、共通の土台が無い | AR-43 |
 | API のパスは `paths.ts` で組み立てる (ESLint) | `fe/lib/api/paths.ts:1-12` | ESLint が禁じるのは `/api/` の接頭辞だけ。名前付きの関数を通るのは 28 件で、外に 157 件ある | AR-83 |
-| `fileExtensions.ts` が形式の唯一の出所 | `fe/utils/fileExtensions.ts:1-20` | 表の外に 8 系統の拡張子の一覧がある。バックエンドが公開する形式の表 (`/media/capabilities`) は誰も読まない | AR-82 |
+| `fileExtensions.ts` が形式の唯一の出所 | `fe/utils/fileExtensions.ts:1-20` | 表の外に 8 系統の拡張子の一覧がある | AR-82 |
 | 新しい形式を足す手順は 3 段 | preview-extension-conflicts の手順 | 実際の配線は 10 か所。手順が要ること自体が、表になっていないことの表れ | AR-82 |
 | キーボードは単一のディスパッチャで | `fe/shortcuts/registry.ts:1-6` | エクスプローラ系にしか適用されていない。'photos'・'chat' のスコープは宣言だけで、定義は 0 行 | AR-92 |
 | SidebarPreview が渡す `compact` は配置の variant | style-responsive-single-mechanism-2026-09-19.md:256、style-system-audit-2026-09-18.md:201、remaining.md の「固定色のまま残すもの」 | SidebarPreview は一度も描かれていないので、前提が誤り | AR-115 |
-| 写真の検索は融合の 1 本、人名で自動の AND はしない | image-search-unified-2026-09-20.md の 4-A | 公開共有の検索は人名で AND する。古い `search_assets` も残る | AR-67 |
 | remaining.md の番号は振り直さず、直した節は削除する | CLAUDE.md、remaining.md の「番号の規約」 | 2 つの規則を組み合わせると、コードからの参照先が必ず消える。参照 131 件のうち 120 件が消えた節を指す | AR-9 |
 | clippy `-D warnings` を 0 件に保つ | W-21、ci.yml | lib クレートで全部が `pub mod` なので、pub の死蔵は検出されない | AR-117 |
-| `tasks/pending` は FileExplorer が使うので旧い形で残す | task-queue の方針 | PA-106 で呼び手が無くなり、残す理由が消えている | AR-114 |
 | 静的な管理者の指定は無効にする | `main.rs:649-650` | 無効にした後も、常に空の `admin_uids` が型と引数として全層に残る | AR-6 |
 | 旧い JSON の画像の受け渡しを受け続ける | `apps/ai-worker/main.py:162-166` | 「いつまで」の基準が無い。415 からの戻り方を、クライアントごとに別に持っている | AR-108 |
 
@@ -1103,18 +1100,12 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 
 ## 写真
 
-### AR-67 写真の検索の入口が 5 本あり、同じパスでも本人用と公開の共有用で意味が違う
+### AR-67 写真の検索の入口が本人用と共有用の 2 本あり、要求から問い合わせへの変換を別々に書いている
 
-- 分類: 複数経路・破綻 / 重さ: 高 / 確度: 確認済み
-- 根拠:
-  - 本人用の `POST /photos/assets` (`api/photos/assets.rs:126-231` の `search_assets`): 8 列の SQL の LIKE、`face=` タグの解析、名前から解決した人物を AND で足す。
-  - 本人用の `POST /photos/search` (`search_unified.rs:360-429`): 解決した人物はチップとして返すだけで、条件には入れない (`:370-374`)。
-  - 公開の共有の `POST /assets` と `POST /search` は同じハンドラ。融合の検索で、2026-10-16 から人名はチップだけにした (本人の検索と同じ)。
-  - 公開の共有の `GET /assets` (`shares.rs:2773-2837`) は呼び手が無い。
-  - `POST /media-metadata/search` (`api/mod.rs:539`、`media_meta.rs:607`) は外部からの呼び手が無く、テストだけ。同じ検索の本体 `MediaMetadataStore::search` は、チャットの `media_search` が直接呼ぶ (`tools.rs:1520-1560`)。
-- 何が起きているか: 人物のビューと場所のビューは 2026-10-16 から `${apiBasePath}/search` に送る (本人も共有も融合の検索の経路)。本人用の `POST /assets` (`search_assets` の LIKE と人物の AND) は呼び手が無くなった。
-- 影響: 「名前で検索」の挙動を変えると、本人用と共有用で別々に直す必要がある (入口が 2 つあるので)。
-- 過去の決定: image-search-unified-2026-09-20.md の段 4-A の 7 は「自動の AND はしない」と決めたが、公開の共有はこれに反する。同じ文書の 1 は「クエリが空なら既存の `search_assets` に委譲する」としたが、実装は `paged_sql_search` という写しを作った。
+- 分類: 複数経路 / 重さ: 中 / 確度: 確認済み
+- 根拠: 本人用の `POST /photos/search` (`search_unified.rs` の `search_photos`) と、公開の共有の `POST /shares/:token/photos/search` (`shares.rs` の `search_public_photo_assets`)。どちらも融合の検索で、人名はチップだけにする。違うのは範囲 (`SearchScope`) と応答の形だけだが、ハンドラは別々に書いてあり、クエリの検査も両方にある。クエリが空のときは `paged_sql_search` に落ちる。
+- 影響: 「名前で検索」の挙動を変えると、2 つのハンドラを合わせて直す必要がある。
+- 過去の決定: image-search-unified-2026-09-20.md の 1 は「クエリが空なら既存の `search_assets` に委譲する」としたが、実装は `paged_sql_search` という写しを作った (`search_assets` は 2026-10-16 に消した)。
 
 ### AR-68 写真の絞り込みを 1 つ足すのに、10 か所以上を直す必要がある
 
@@ -1260,7 +1251,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
   6. 名指しの特例: `FullPreviewOverlay.tsx:680` (.mid)、`:698,1514` (.drawio)、`:877` (heic)、`:1114` (.zip)、`:1931,1935` (.dat)、`FileDetailsSidebar.tsx:239,327` (.zip)
   7. サムネイルを出すか: `FileGrid.tsx:113,120`、`FileList.tsx:197`
   8. 変換できるか: `FileDetailsSidebar.tsx:74-76` は種別で決め、`ConversionModal.tsx:69` はバックエンドの表で決める
-  - バックエンドは `/api/v1/internal/media/capabilities` (`api/mod.rs:866`、`common/media_types.rs:370-393`) で、ブラウザでの表示・サムネイル・写真の拡張子の表を返す。フロントからの参照は 0 件で、代わりに `fileExtensions.ts:66,110` の「keep in sync」のコメントで同期している。
+  - バックエンドの拡張子の表 (`common/media_types.rs`) とフロントの表は、`fileExtensions.ts` の「keep in sync」のコメントと、Rust のソースを読む試験 (`serverThumbnailExtensions.test.ts`) で合わせている。
 - 影響: バイナリの形式のビューアを 1 つ足すとき、触る場所は最低でも 10 か所ある。FileIcon を忘れても汎用のアイコンになるだけで、テストは落ちない。
   1. 表の行
   2. `isXxxFile`
@@ -1566,36 +1557,6 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 ---
 
 ## 使われていないコード
-
-### AR-114 どのクライアントからも呼ばれないバックエンドのルートが約 30 本ある
-
-- 分類: 未使用・複数経路 / 重さ: 中 / 確度: 確認済み
-- 根拠: フロント (src と public)・モバイル・ai-worker・rag_index_worker・workers・ai_chat・scripts・async-setup.sh を探した。文字列の連結 (`${apiBasePath}/…`、`format!`、オーバーレイの sub) は手で読んで確かめた。
-
-  | ルート | 定義 | 状況 |
-  | --- | --- | --- |
-  | GET `files/:uuid/zip/list` | `api/mod.rs:466` | 同じハンドラの別名が 3 つ。`archive/list` は FileExplorer.tsx:1707、`archive/contents` は fileUrls.ts:120 が使い、フロントも 2 つを使い分ける |
-  | POST `media-metadata/search` | `api/mod.rs:538` | テストだけ。チャットはストアを直接呼んで同じ検索を書く |
-  | GET `photos/directories` | `api/mod.rs:585` | 呼び手 0 |
-  | POST `photos/assets/:id/reindex` | `api/mod.rs:625` | 呼び手 0 |
-  | POST `photos/assets/:id/index-result` | `api/mod.rs:629` | 呼び手 0。類似のジョブは photo_index_worker が直接送る |
-  | POST `photos/face-clusters/merge` | `api/mod.rs:673` と公開の空のハンドラ (`shares.rs:1835`) | 呼び手 0 |
-  | POST `photos/faces/:id/confirm` | `api/mod.rs:693` と公開の空のハンドラ (1855) | 呼び手 0 |
-  | PATCH `photos/similarity/groups/:id` | `api/mod.rs:705` と公開の空のハンドラ (1867) | 呼び手 0 |
-  | GET `face-clusters/:id/faces`・POST `split`・POST `faces/:id/ignore` (所有者と公開) | `api/mod.rs:669,677,685`、`shares.rs:1831,1839,1847` | 呼び手は `FaceOrganizer` だけだった (2026-10-15 に消した。ルートは残る。AR-115) |
-  | GET `shares/:token/photos/assets` | `shares.rs:1773` | 所有者側の GET は W-5 で外したが、公開側が残る |
-  | GET `tasks/pending` | `api/mod.rs:802` | 唯一の呼び手を PA-106 で外した |
-  | GET `media/capabilities` | `api/mod.rs:865` | 呼び手 0 (AR-82) |
-  | GET `convert/activity` | `api/mod.rs:869` | 呼び手 0 |
-  | GET `ai/image-upscale/activity` | `api/mod.rs:960` | 未使用の `ImageUpscaleService.getActivity` だけ |
-  | GET `shares/:token/ai/summary` | `shares.rs:1745` | 呼び手 0 (所有者側は使われている) |
-  | POST `files/:uuid/metadata/rich` | `api/mod.rs:500` | 呼び手 0 |
-  | POST `tasks` | `api/mod.rs:758` | 呼び手 0 (インデックスワーカーが使うのは tasks/* だけ) |
-  | 公開の写真の書き込み 11 本 | `shares.rs:3327-3453` | 403 を返すだけ。共有では UI が出さない |
-
-  DELETE `admin/sessions/:uid` (`api/mod.rs:832`) も UI は無いが、SC-33 の管理用の API で curl から使う前提なので、意図どおり。
-- 影響: 使われていないルートも、認可の見直し・ルートの表の写し・セキュリティの精査の対象になり続ける。別名が 3 つあると、引数の扱いを変えるときにどの別名の呼び手を確かめればよいか分からない。
-- 過去の決定: `tasks/pending` は「FileExplorer が使うので旧い形で残す」とされたが、今は呼び手が無い。
 
 ### AR-115 フロントに、描かれないコンポーネントと相手のいない配線が大きく残っている
 
