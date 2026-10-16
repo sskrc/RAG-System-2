@@ -13,6 +13,7 @@
 //! Rust, exactly as the SQL-only path decides it, because that check is the
 //! authority and a vector payload is only a hint.
 
+use crate::api::error::AppError;
 use super::*;
 use crate::common::{photo_embedding, qdrant, rank_fusion};
 use crate::stores::photo_store::{PathMatch, PhotoAsset, PhotoAssetQuery};
@@ -325,23 +326,17 @@ pub(crate) const QUERY_TOKENS_MAX: usize = 256;
 /// Refuse a query too long to search, before anything is tokenised, embedded
 /// or matched. Every way into the search calls this first: the owner's two
 /// searches, a share's, and the chat tool's.
-pub(crate) fn check_query(query: Option<&str>) -> Result<(), (StatusCode, String)> {
+pub(crate) fn check_query(query: Option<&str>) -> Result<(), AppError> {
     let Some(query) = query else {
         return Ok(());
     };
     let query = query.trim();
     // `take` so that a body-sized query is not counted to its end.
     if query.chars().take(QUERY_CHARS_MAX + 1).count() > QUERY_CHARS_MAX {
-        return Err((
-            StatusCode::BAD_REQUEST,
-            format!("検索語は {QUERY_CHARS_MAX} 文字までです"),
-        ));
+        return Err(AppError::bad_request(format!("検索語は {QUERY_CHARS_MAX} 文字までです")));
     }
     if crate::common::text_tokens::unique_tokens(query).len() > QUERY_TOKENS_MAX {
-        return Err((
-            StatusCode::BAD_REQUEST,
-            format!("検索語に含められる語は {QUERY_TOKENS_MAX} 個までです"),
-        ));
+        return Err(AppError::bad_request(format!("検索語に含められる語は {QUERY_TOKENS_MAX} 個までです")));
     }
     Ok(())
 }
@@ -361,7 +356,7 @@ pub async fn search_photos(
     let debug = matches!(debug_query.debug.as_deref(), Some("1" | "true")) && state.is_admin_uid(uid);
     match run(&state, &scope, payload, debug).await {
         Ok(response) => (StatusCode::OK, Json(response)).into_response(),
-        Err((status, message)) => (status, message).into_response(),
+        Err(error) => error.into_response(),
     }
 }
 
@@ -371,7 +366,7 @@ async fn run(
     scope: &SearchScope<'_>,
     payload: SearchPhotosRequest,
     debug: bool,
-) -> Result<UnifiedSearchResponse, (StatusCode, String)> {
+) -> Result<UnifiedSearchResponse, AppError> {
     let page = run_page_with_debug(state, scope, payload, debug).await?;
     Ok(UnifiedSearchResponse {
         page: PhotoSearchResponse {
@@ -417,7 +412,7 @@ pub(crate) async fn run_page(
     state: &Arc<crate::api::ApiState>,
     scope: &SearchScope<'_>,
     payload: SearchPhotosRequest,
-) -> Result<SearchPage, (StatusCode, String)> {
+) -> Result<SearchPage, AppError> {
     run_page_with_debug(state, scope, payload, false).await
 }
 
@@ -426,7 +421,7 @@ async fn run_page_with_debug(
     scope: &SearchScope<'_>,
     payload: SearchPhotosRequest,
     debug: bool,
-) -> Result<SearchPage, (StatusCode, String)> {
+) -> Result<SearchPage, AppError> {
     check_query(payload.query.as_deref())?;
     let query_text = payload.query.clone().unwrap_or_default().trim().to_string();
     let page_size = payload.limit.unwrap_or(60).clamp(1, 200);
@@ -499,7 +494,7 @@ pub(crate) fn filtered_newest_first(
     payload: &SearchPhotosRequest,
     page_size: i64,
     offset: i64,
-) -> Result<(Vec<PhotoAsset>, i64, bool), (StatusCode, String)> {
+) -> Result<(Vec<PhotoAsset>, i64, bool), AppError> {
     paged_sql_search(state, scope, base_query(scope, payload), page_size, offset)
 }
 
@@ -513,7 +508,7 @@ pub(crate) async fn ranked_assets(
     state: &Arc<crate::api::ApiState>,
     scope: &SearchScope<'_>,
     payload: &SearchPhotosRequest,
-) -> Result<(Vec<RankedAsset>, SearchMeta), (StatusCode, String)> {
+) -> Result<(Vec<RankedAsset>, SearchMeta), AppError> {
     ranked_assets_with_debug(state, scope, payload, false).await
 }
 
@@ -522,7 +517,7 @@ async fn ranked_assets_with_debug(
     scope: &SearchScope<'_>,
     payload: &SearchPhotosRequest,
     debug: bool,
-) -> Result<(Vec<RankedAsset>, SearchMeta), (StatusCode, String)> {
+) -> Result<(Vec<RankedAsset>, SearchMeta), AppError> {
     check_query(payload.query.as_deref())?;
     let query_text = payload.query.clone().unwrap_or_default().trim().to_string();
     let media_type = normalized_media_type(payload.media_type.as_deref());
@@ -549,10 +544,7 @@ async fn ranked_assets_with_debug(
     let text = unwrap_retriever(text, "text", &mut meta);
     let lexical = unwrap_retriever(lexical, "lexical", &mut meta);
     if meta.degraded.len() == 3 {
-        return Err((
-            StatusCode::SERVICE_UNAVAILABLE,
-            "写真検索の索引にアクセスできませんでした".to_string(),
-        ));
+        return Err(AppError::new(StatusCode::SERVICE_UNAVAILABLE, "写真検索の索引にアクセスできませんでした".to_string()));
     }
 
     let answers = [&clip, &text, &lexical];
@@ -603,7 +595,7 @@ fn filter_in_fused_order(
     payload: &SearchPhotosRequest,
     ranked: &[i64],
     moments: &HashMap<i64, i64>,
-) -> Result<Vec<RankedAsset>, (StatusCode, String)> {
+) -> Result<Vec<RankedAsset>, AppError> {
     let mut base_query = base_query(scope, payload);
     // The filter bar, as SQL, over the fused candidates only.
     base_query.limit = SQL_CHUNK as i64;
@@ -615,7 +607,7 @@ fn filter_in_fused_order(
         let batch = state
             .photo_store
             .list_assets(query)
-            .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+            .map_err(|error| AppError::internal(error.to_string()))?;
         for asset in batch {
             kept.insert(asset.id);
             rows.insert(asset.id, asset);
@@ -811,7 +803,7 @@ pub(crate) fn paged_sql_search(
     base_query: PhotoAssetQuery,
     page_size: i64,
     start_offset: i64,
-) -> Result<(Vec<PhotoAsset>, i64, bool), (StatusCode, String)> {
+) -> Result<(Vec<PhotoAsset>, i64, bool), AppError> {
     const MAX_SCAN_ROWS: i64 = 10_000;
     let mut next_offset = start_offset.max(0);
     let mut scanned: i64 = 0;
@@ -824,7 +816,7 @@ pub(crate) fn paged_sql_search(
         let batch = state
             .photo_store
             .list_assets(query)
-            .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+            .map_err(|error| AppError::internal(error.to_string()))?;
         let batch_len = batch.len() as i64;
         for (index, asset) in batch.into_iter().enumerate() {
             if !scope.allows(&asset) {
@@ -1286,7 +1278,7 @@ mod tests {
     /// distinct tokens; no query and a short one pass.
     #[test]
     fn check_query_refuses_what_is_too_long_to_search() {
-        let refused = |query: &str| check_query(Some(query)).map_err(|(status, _)| status);
+        let refused = |query: &str| check_query(Some(query)).map_err(|error| error.status());
         assert!(check_query(None).is_ok());
         assert!(refused("東京タワー").is_ok());
         assert!(refused(&format!("  {}  ", "a".repeat(QUERY_CHARS_MAX))).is_ok(), "the spaces around it do not count");

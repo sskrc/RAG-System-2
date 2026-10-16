@@ -260,7 +260,7 @@ pub(super) async fn write_attachment_bytes(
             // attachment the disk has no room for is not written.
             let mut floor = match DiskFloor::enter_at(parent.to_path_buf(), bytes.len() as u64) {
                 Ok(floor) => floor,
-                Err((_, reason)) => {
+                Err(reason) => {
                     tracing::warn!(?path, %reason, "AI chat: an attachment was not written");
                     continue;
                 }

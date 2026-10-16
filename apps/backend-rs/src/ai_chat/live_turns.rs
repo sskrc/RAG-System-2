@@ -10,6 +10,7 @@
 //! The events are the same ones the first reader got, in order, so the
 //! client rebuilds the bubble with the code that drew it the first time.
 
+use crate::api::error::AppError;
 use super::*;
 use std::sync::Mutex;
 use tokio::sync::broadcast;
@@ -126,9 +127,9 @@ pub async fn follow_turn(
     let uid = extract_uid(&headers);
     match state.ai_chat_store.get_session(&session_id, uid) {
         Ok(Some(_)) => {}
-        Ok(None) => return (StatusCode::NOT_FOUND, "Chat session not found").into_response(),
+        Ok(None) => return AppError::not_found("Chat session not found").into_response(),
         Err(error) => {
-            return (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response()
+            return AppError::internal(error.to_string()).into_response()
         }
     }
     let Some((replay, mut live)) = follow(&session_id) else {

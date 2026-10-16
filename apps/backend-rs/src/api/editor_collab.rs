@@ -1,3 +1,4 @@
+use crate::api::error::AppError;
 use super::util::extract_uid;
 use crate::api::ApiState;
 use crate::common::util::is_text_content;
@@ -1740,19 +1741,19 @@ pub async fn websocket_events(
     let uid = extract_uid(&headers);
     let client_id = query.client_id.trim();
     if client_id.is_empty() {
-        return (StatusCode::BAD_REQUEST, "client_id is required").into_response();
+        return AppError::bad_request("client_id is required").into_response();
     }
 
     let inode = match state.metadata.get_inode_by_uuid(&file_uuid) {
         Ok(Some(inode)) => inode,
-        Ok(None) => return (StatusCode::NOT_FOUND, "File not found").into_response(),
-        Err(err) => return (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response(),
+        Ok(None) => return AppError::not_found("File not found").into_response(),
+        Err(err) => return AppError::internal(err.to_string()).into_response(),
     };
     // Write, and Read too: the session hands out the whole text (SC-35).
     match collab_denial(&state, &inode, uid) {
         None => {}
         Some(StatusCode::FORBIDDEN) => {
-            return (StatusCode::FORBIDDEN, "Write access denied").into_response()
+            return AppError::forbidden("Write access denied").into_response()
         }
         Some(status) => return (status, "File not found").into_response(),
     }
@@ -1794,12 +1795,12 @@ pub async fn websocket_events(
     // A session made from another file than the one the uuid names now
     // hands out that file's text (SE-22).
     if session.ino != inode.id {
-        return (StatusCode::CONFLICT, "The file behind this session changed").into_response();
+        return AppError::conflict("The file behind this session changed").into_response();
     }
 
     // An id another user is connected under is refused, not shared (SR-89).
     if session.client_id_held_by_another(client_id, uid).await {
-        return (StatusCode::CONFLICT, CLIENT_ID_IN_USE).into_response();
+        return AppError::conflict(CLIENT_ID_IN_USE).into_response();
     }
 
     let client_id = client_id.to_string();
@@ -1855,14 +1856,14 @@ pub async fn save_document(
     // (security-review-2026-10-06.md SR-90).
     let inode = match state.metadata.get_inode_by_uuid(&file_uuid) {
         Ok(Some(inode)) => inode,
-        Ok(None) => return (StatusCode::NOT_FOUND, "File not found").into_response(),
-        Err(err) => return (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response(),
+        Ok(None) => return AppError::not_found("File not found").into_response(),
+        Err(err) => return AppError::internal(err.to_string()).into_response(),
     };
     // Write, and Read too: the session hands out the whole text (SC-35).
     match collab_denial(&state, &inode, uid) {
         None => {}
         Some(StatusCode::FORBIDDEN) => {
-            return (StatusCode::FORBIDDEN, "Write access denied").into_response()
+            return AppError::forbidden("Write access denied").into_response()
         }
         Some(status) => return (status, "File not found").into_response(),
     }
@@ -1873,30 +1874,30 @@ pub async fn save_document(
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.parse::<u64>().ok());
     if declared.is_some_and(|length| length > limit) {
-        return (StatusCode::PAYLOAD_TOO_LARGE, "Request body is too large").into_response();
+        return AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "Request body is too large").into_response();
     }
     let body = match axum::body::to_bytes(request.into_body(), limit as usize).await {
         Ok(body) => body,
         Err(_) => {
-            return (StatusCode::PAYLOAD_TOO_LARGE, "Request body is too large").into_response()
+            return AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "Request body is too large").into_response()
         }
     };
     let payload = match serde_json::from_slice::<CollabSaveRequest>(&body) {
         Ok(payload) => payload,
         Err(err) => {
-            return (StatusCode::BAD_REQUEST, format!("Invalid JSON payload: {err}")).into_response()
+            return AppError::bad_request(format!("Invalid JSON payload: {err}")).into_response()
         }
     };
     drop(body);
     if payload.client_id.trim().is_empty() {
-        return (StatusCode::BAD_REQUEST, "client_id is required").into_response();
+        return AppError::bad_request("client_id is required").into_response();
     }
 
     // Neither the live document nor the saver's edits cross to the file the
     // uuid names now, if that is not the one the session was made from (SE-22).
     if let Some(session) = state.editor_collab.existing_session(&file_uuid).await {
         if session.ino != inode.id {
-            return (StatusCode::CONFLICT, "The file behind this session changed").into_response();
+            return AppError::conflict("The file behind this session changed").into_response();
         }
     }
 
@@ -1908,10 +1909,7 @@ pub async fn save_document(
     if let Some(update) = payload.update.as_deref() {
         if let Some(session) = state.editor_collab.existing_session(&file_uuid).await {
             if payload.session_id.as_deref() != Some(session.id.as_str()) {
-                return (
-                    StatusCode::CONFLICT,
-                    "The collaborative session changed; reconnect before saving",
-                )
+                return AppError::conflict("The collaborative session changed; reconnect before saving")
                     .into_response();
             }
             if let Err(err) = session.merge_client_state(&payload.client_id, uid, update).await {
@@ -1943,10 +1941,7 @@ pub async fn save_document(
                 uid,
             ),
             None => {
-                return (
-                    StatusCode::BAD_REQUEST,
-                    "No active session and no content provided",
-                )
+                return AppError::bad_request("No active session and no content provided")
                     .into_response();
             }
         },
@@ -1959,10 +1954,7 @@ pub async fn save_document(
     {
         Ok(updated) => updated,
         Err(err) => {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Failed to replace file contents: {}", err),
-            )
+            return AppError::internal(format!("Failed to replace file contents: {}", err))
                 .into_response();
         }
     };

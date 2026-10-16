@@ -122,20 +122,17 @@ export const classifyStatus = (status: number | undefined): ApiFailureKind => {
 };
 
 /**
- * Pull a message out of whatever the backend returned.
+ * The backend's words for a failure, or `fallback`.
  *
- * The API answers with a bare string in some places, `{ error }` in others
- * and `{ detail }` in a third set. Every caller that did this by hand handled
- * a different subset and fell back to "[object Object]" for the rest.
+ * Every API error has one shape, `{ error: <code>, message }`
+ * (architecture-review-2026-10-10.md AR-8): the words are `message`, empty
+ * when the status says it all. Anything else (a proxy's HTML page, an empty
+ * body) has no words of the backend's.
  */
 export const extractMessage = (data: unknown, fallback: string): string => {
-    if (typeof data === 'string' && data.trim()) return data;
     if (data && typeof data === 'object') {
-        const record = data as Record<string, unknown>;
-        for (const key of ['detail', 'error', 'message'] as const) {
-            const value = record[key];
-            if (typeof value === 'string' && value.trim()) return value;
-        }
+        const value = (data as Record<string, unknown>).message;
+        if (typeof value === 'string' && value.trim()) return value;
     }
     return fallback;
 };

@@ -387,7 +387,7 @@ pub(super) async fn execute_move_file(
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "parent not found".to_string())?;
     crate::api::util::authorize_unlink(state, &source_parent, &inode_arc, uid, false)
-        .map_err(|(_, message)| message)?;
+        .map_err(|error| error.message().to_string())?;
     let inode = (*inode_arc).clone();
     let destination = resolve_move_destination(state, uid, &inode, args).await?;
     let dest_parent_ino = destination.parent.id;
@@ -455,7 +455,7 @@ pub(super) async fn execute_delete_file(
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "parent not found".to_string())?;
     crate::api::util::authorize_unlink(state, &parent, &inode_arc, uid, true)
-        .map_err(|(_, message)| message)?;
+        .map_err(|error| error.message().to_string())?;
     let normalized_target = normalize_virtual_path(target);
     let backup = backup_tree_for_delete(state, inode_arc.as_ref(), &normalized_target)?;
     forget_file_read(uid, &normalized_target);

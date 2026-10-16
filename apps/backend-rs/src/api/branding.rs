@@ -1,3 +1,4 @@
+use crate::api::error::AppError;
 use image::{
     imageops::{overlay, FilterType},
     DynamicImage, ImageBuffer, ImageFormat, Rgba, RgbaImage,
@@ -175,11 +176,11 @@ impl BrandingAssets {
 pub async fn read_asset_response(
     branding: &BrandingAssets,
     name: &str,
-) -> Result<axum::response::Response, (axum::http::StatusCode, String)> {
+) -> Result<axum::response::Response, AppError> {
     let (bytes, mime) = branding
         .read_asset(name)
         .await
-        .map_err(|message| (axum::http::StatusCode::NOT_FOUND, message))?;
+        .map_err(AppError::not_found)?;
 
     axum::response::Response::builder()
         .status(axum::http::StatusCode::OK)
@@ -190,10 +191,7 @@ pub async fn read_asset_response(
         )
         .body(axum::body::Body::from(bytes))
         .map_err(|e| {
-            (
-                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Failed to build branding response: {}", e),
-            )
+            AppError::internal(format!("Failed to build branding response: {}", e))
         })
 }
 

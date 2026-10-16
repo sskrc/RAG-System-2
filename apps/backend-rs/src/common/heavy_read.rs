@@ -312,16 +312,22 @@ async fn enter_within(gate: &Gate, requester: &Requester, wait: Duration) -> Opt
     }
 }
 
-/// The answer when [`enter`] gave no slot.
-pub fn busy() -> axum::response::Response {
-    use axum::response::IntoResponse;
-    (
-        axum::http::StatusCode::SERVICE_UNAVAILABLE,
-        [(axum::http::header::RETRY_AFTER, "5")],
-        "Too many large reads at once; try again shortly",
-    )
-        .into_response()
+/// What a request that [`enter`] gave no slot is refused with: the server
+/// is busy, and the client may try again after [`Busy::RETRY_AFTER_SECONDS`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Busy;
+
+impl Busy {
+    pub const RETRY_AFTER_SECONDS: u64 = 5;
 }
+
+impl std::fmt::Display for Busy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Too many large reads at once; try again shortly")
+    }
+}
+
+impl std::error::Error for Busy {}
 
 /// The share a request came in through, from the path of a public share route
 /// (`/api/v1/public/shares/<token>/...`).
@@ -697,13 +703,6 @@ mod tests {
         drop(claim);
         assert!(gate.held.lock().unwrap().shares.is_empty());
         assert!(gate.held.lock().unwrap().sources.is_empty());
-    }
-
-    #[test]
-    fn busy_says_when_to_try_again() {
-        let response = busy();
-        assert_eq!(response.status(), axum::http::StatusCode::SERVICE_UNAVAILABLE);
-        assert_eq!(response.headers()[axum::http::header::RETRY_AFTER], "5");
     }
 
     /// A client that reads nothing frees the thread after the stall limit,

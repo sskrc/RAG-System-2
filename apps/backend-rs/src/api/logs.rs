@@ -1,3 +1,4 @@
+use crate::api::error::AppError;
 use crate::api::ApiState;
 use axum::{
     extract::{Query, State},
@@ -80,7 +81,7 @@ pub async fn get_logs(
     match load_audit_logs(&state, query.limit, query.since_id, uid_filter).await {
         Ok(logs) => Json(logs).into_response(),
         Err(error) => {
-            (axum::http::StatusCode::INTERNAL_SERVER_ERROR, error).into_response()
+            AppError::internal(error).into_response()
         }
     }
 }

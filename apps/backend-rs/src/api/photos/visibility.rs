@@ -2,6 +2,7 @@
 //!
 //! Split out of the former single `api/photos.rs` (5,364 lines).
 
+use crate::api::error::AppError;
 use super::*;
 use axum::response::Response;
 use crate::stores::photo_store::PhotoPersonGroup;
@@ -324,11 +325,11 @@ pub(crate) fn group_members_visible(state: &crate::api::ApiState, members: &[i64
 }
 
 fn not_found(what: &'static str) -> Response {
-    (StatusCode::NOT_FOUND, what).into_response()
+    AppError::not_found(what).into_response()
 }
 
 fn store_error(error: Box<dyn std::error::Error + Send + Sync>) -> Response {
-    (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response()
+    AppError::internal(error.to_string()).into_response()
 }
 
 /// The person `person_id` if `uid` can see it ([`person_has_visible_assets`]),
@@ -482,7 +483,7 @@ pub(crate) fn person_writable(state: &crate::api::ApiState, person: &PhotoPerson
 }
 
 fn write_denied() -> Response {
-    (StatusCode::FORBIDDEN, "Write access denied").into_response()
+    AppError::forbidden("Write access denied").into_response()
 }
 
 /// [`require_person_visible`] (404), then [`person_writable`] (403).
@@ -547,14 +548,12 @@ pub(crate) fn require_face_writable(
 /// share asked nothing past seeing each photo (security-review-2026-10-06.md
 /// SR-57). The code lets the screen say why.
 pub(crate) fn album_photo_not_writable() -> Response {
-    (
+    AppError::coded(
         StatusCode::FORBIDDEN,
-        axum::Json(serde_json::json!({
-            "error": "album_photo_not_writable",
-            "detail": "A shared album can hold only photos its owner may write",
-        })),
+        crate::api::error::ErrorCode::AlbumPhotoNotWritable,
+        "A shared album can hold only photos its owner may write",
     )
-        .into_response()
+    .into_response()
 }
 
 /// For a request that throws away or rebuilds what was derived from a photo
@@ -577,7 +576,7 @@ pub(crate) fn require_asset_writable(
         {
             Ok(())
         }
-        Ok(_) => Err((StatusCode::FORBIDDEN, "Write access denied").into_response()),
+        Ok(_) => Err(AppError::forbidden("Write access denied").into_response()),
         Err(e) => Err(store_error(e)),
     }
 }

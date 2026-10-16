@@ -2,6 +2,7 @@
 //!
 //! Split out of the former single `api/photos.rs` (5,364 lines).
 
+use crate::api::error::AppError;
 use super::*;
 
 /// Held while sharing an album and while adding photos to one, from the check
@@ -43,7 +44,7 @@ pub async fn list_albums(
     let mut albums = match state.photo_store.list_albums(uid, page_size + 1, offset) {
         Ok(albums) => albums,
         Err(error) => {
-            return (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response()
+            return AppError::internal(error.to_string()).into_response()
         }
     };
     let has_more = albums.len() as i64 > page_size;
@@ -74,11 +75,11 @@ pub async fn create_album(
     }
     let title = match normalize_album_title(&payload.title) {
         Ok(title) => title,
-        Err(message) => return (StatusCode::BAD_REQUEST, message).into_response(),
+        Err(message) => return AppError::bad_request(message).into_response(),
     };
     let description = match normalize_album_description(payload.description) {
         Ok(description) => description,
-        Err(message) => return (StatusCode::BAD_REQUEST, message).into_response(),
+        Err(message) => return AppError::bad_request(message).into_response(),
     };
     let uid = extract_uid(&headers);
     match state.photo_store.create_album(uid, title, description) {
@@ -87,7 +88,7 @@ pub async fn create_album(
             Json(album_response(&state, album, uid)),
         )
             .into_response(),
-        Err(error) => (StatusCode::BAD_REQUEST, error.to_string()).into_response(),
+        Err(error) => AppError::bad_request(error.to_string()).into_response(),
     }
 }
 
@@ -103,9 +104,9 @@ pub async fn get_album(
     let uid = extract_uid(&headers);
     let album = match state.photo_store.get_album(album_id, uid) {
         Ok(Some(album)) => album,
-        Ok(None) => return (StatusCode::NOT_FOUND, "Photo album not found").into_response(),
+        Ok(None) => return AppError::not_found("Photo album not found").into_response(),
         Err(error) => {
-            return (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response()
+            return AppError::internal(error.to_string()).into_response()
         }
     };
 
@@ -122,7 +123,7 @@ pub async fn get_album(
         {
             Ok(batch) => batch,
             Err(error) => {
-                return (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response()
+                return AppError::internal(error.to_string()).into_response()
             }
         };
         let batch_len = batch.len() as i64;
@@ -173,22 +174,22 @@ pub async fn patch_album(
     let uid = extract_uid(&headers);
     let current = match state.photo_store.get_album(album_id, uid) {
         Ok(Some(album)) => album,
-        Ok(None) => return (StatusCode::NOT_FOUND, "Photo album not found").into_response(),
+        Ok(None) => return AppError::not_found("Photo album not found").into_response(),
         Err(error) => {
-            return (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response()
+            return AppError::internal(error.to_string()).into_response()
         }
     };
     let title = match payload.title {
         Some(title) => match normalize_album_title(&title) {
             Ok(title) => title,
-            Err(message) => return (StatusCode::BAD_REQUEST, message).into_response(),
+            Err(message) => return AppError::bad_request(message).into_response(),
         },
         None => current.title,
     };
     let description = match payload.description {
         Some(description) => match normalize_album_description(Some(description)) {
             Ok(description) => description,
-            Err(message) => return (StatusCode::BAD_REQUEST, message).into_response(),
+            Err(message) => return AppError::bad_request(message).into_response(),
         },
         None => current.description,
     };
@@ -199,8 +200,8 @@ pub async fn patch_album(
         Ok(Some(album)) => {
             (StatusCode::OK, Json(album_response(&state, album, uid))).into_response()
         }
-        Ok(None) => (StatusCode::NOT_FOUND, "Photo album not found").into_response(),
-        Err(error) => (StatusCode::BAD_REQUEST, error.to_string()).into_response(),
+        Ok(None) => AppError::not_found("Photo album not found").into_response(),
+        Err(error) => AppError::bad_request(error.to_string()).into_response(),
     }
 }
 
@@ -218,8 +219,8 @@ pub async fn delete_album(
             crate::api::shares::delete_photo_album_shares(&state, album_id);
             StatusCode::NO_CONTENT.into_response()
         }
-        Ok(false) => (StatusCode::NOT_FOUND, "Photo album not found").into_response(),
-        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
+        Ok(false) => AppError::not_found("Photo album not found").into_response(),
+        Err(error) => AppError::internal(error.to_string()).into_response(),
     }
 }
 
@@ -234,19 +235,19 @@ pub async fn add_album_items(
     }
     let uid = extract_uid(&headers);
     if !album_exists_for_user(&state, album_id, uid) {
-        return (StatusCode::NOT_FOUND, "Photo album not found").into_response();
+        return AppError::not_found("Photo album not found").into_response();
     }
     let asset_ids = match normalize_album_asset_ids(payload.asset_ids) {
         Ok(asset_ids) => asset_ids,
-        Err(message) => return (StatusCode::BAD_REQUEST, message).into_response(),
+        Err(message) => return AppError::bad_request(message).into_response(),
     };
     for asset_id in &asset_ids {
         let asset = match state.photo_store.get_asset(*asset_id) {
             Ok(Some(asset)) => asset,
-            _ => return (StatusCode::NOT_FOUND, "Photo asset not found").into_response(),
+            _ => return AppError::not_found("Photo asset not found").into_response(),
         };
         if !asset_visible_in_photo_index(&state, &asset, uid) {
-            return (StatusCode::NOT_FOUND, "Photo asset not found").into_response();
+            return AppError::not_found("Photo asset not found").into_response();
         }
     }
     // A shared album is a public link to every photo in it: what goes in
@@ -254,7 +255,7 @@ pub async fn add_album_items(
     let _sharing = lock_album_sharing(album_id).await;
     let shared = match state.metadata.list_shares_for_photo_album(album_id) {
         Ok(shares) => !shares.is_empty(),
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Err(e) => return AppError::internal(e.to_string()).into_response(),
     };
     if shared {
         for asset_id in &asset_ids {
@@ -269,7 +270,7 @@ pub async fn add_album_items(
     }
     let changed_count = match state.photo_store.add_album_items(album_id, uid, &asset_ids) {
         Ok(changed_count) => changed_count,
-        Err(error) => return (StatusCode::BAD_REQUEST, error.to_string()).into_response(),
+        Err(error) => return AppError::bad_request(error.to_string()).into_response(),
     };
     album_mutation_response(&state, album_id, uid, changed_count)
 }
@@ -285,18 +286,18 @@ pub async fn remove_album_items(
     }
     let uid = extract_uid(&headers);
     if !album_exists_for_user(&state, album_id, uid) {
-        return (StatusCode::NOT_FOUND, "Photo album not found").into_response();
+        return AppError::not_found("Photo album not found").into_response();
     }
     let asset_ids = match normalize_album_asset_ids(payload.asset_ids) {
         Ok(asset_ids) => asset_ids,
-        Err(message) => return (StatusCode::BAD_REQUEST, message).into_response(),
+        Err(message) => return AppError::bad_request(message).into_response(),
     };
     let changed_count = match state
         .photo_store
         .remove_album_items(album_id, uid, &asset_ids)
     {
         Ok(changed_count) => changed_count,
-        Err(error) => return (StatusCode::BAD_REQUEST, error.to_string()).into_response(),
+        Err(error) => return AppError::bad_request(error.to_string()).into_response(),
     };
     album_mutation_response(&state, album_id, uid, changed_count)
 }
@@ -314,10 +315,10 @@ pub async fn set_album_cover(
     if let Some(asset_id) = payload.asset_id {
         let asset = match state.photo_store.get_asset(asset_id) {
             Ok(Some(asset)) => asset,
-            _ => return (StatusCode::NOT_FOUND, "Photo asset not found").into_response(),
+            _ => return AppError::not_found("Photo asset not found").into_response(),
         };
         if !asset_visible_in_photo_index(&state, &asset, uid) {
-            return (StatusCode::NOT_FOUND, "Photo asset not found").into_response();
+            return AppError::not_found("Photo asset not found").into_response();
         }
     }
     match state
@@ -327,8 +328,8 @@ pub async fn set_album_cover(
         Ok(Some(album)) => {
             (StatusCode::OK, Json(album_response(&state, album, uid))).into_response()
         }
-        Ok(None) => (StatusCode::NOT_FOUND, "Photo album not found").into_response(),
-        Err(error) => (StatusCode::BAD_REQUEST, error.to_string()).into_response(),
+        Ok(None) => AppError::not_found("Photo album not found").into_response(),
+        Err(error) => AppError::bad_request(error.to_string()).into_response(),
     }
 }
 
@@ -347,8 +348,8 @@ pub(crate) fn album_mutation_response(
             }),
         )
             .into_response(),
-        Ok(None) => (StatusCode::NOT_FOUND, "Photo album not found").into_response(),
-        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
+        Ok(None) => AppError::not_found("Photo album not found").into_response(),
+        Err(error) => AppError::internal(error.to_string()).into_response(),
     }
 }
 

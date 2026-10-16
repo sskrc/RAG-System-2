@@ -1,3 +1,4 @@
+use crate::api::error::AppError;
 use crate::api::ApiState;
 use crate::stores::session_store::{SessionRow, SessionSweep};
 use crate::common::env::{env_optional_string, env_optional_u64, env_string};
@@ -25,7 +26,7 @@ use std::time::{Duration, Instant};
 
 const ENV_OIDC_ADMIN_ROLES: &str = "FS_OIDC_ADMIN_ROLES";
 
-fn build_oidc_http_client() -> Result<Client, (StatusCode, String)> {
+fn build_oidc_http_client() -> Result<Client, AppError> {
     static CLIENT: OnceLock<Client> = OnceLock::new();
     if let Some(client) = CLIENT.get() {
         return Ok(client.clone());
@@ -36,10 +37,7 @@ fn build_oidc_http_client() -> Result<Client, (StatusCode, String)> {
         .timeout(Duration::from_secs(10))
         .build()
         .map_err(|e| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Failed to initialize OIDC HTTP client: {}", e),
-            )
+            AppError::internal(format!("Failed to initialize OIDC HTTP client: {}", e))
         })?;
     Ok(CLIENT.get_or_init(|| client).clone())
 }
@@ -469,7 +467,7 @@ pub async fn end_user_sessions(
             tracing::info!(source = "API", uid, ended, "an admin logged a user out of every session");
             axum::Json(serde_json::json!({ "uid": uid, "ended": ended })).into_response()
         }
-        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error).into_response(),
+        Err(error) => AppError::internal(error).into_response(),
     }
 }
 
@@ -588,20 +586,17 @@ use crate::common::directory_accounts::directory_uid_allowed_from;
 /// The host uid an OIDC login with `username` (preferred_username) becomes:
 /// the directory account of exactly that name (SE-12), through
 /// `directory_uid_for_name`.
-fn host_uid_for_login(username: &str) -> Result<u32, (StatusCode, String)> {
+fn host_uid_for_login(username: &str) -> Result<u32, AppError> {
     use crate::common::directory_accounts::{directory_uid_for_name, NameRefusal};
     directory_uid_for_name(username).map_err(|refusal| match refusal {
         NameRefusal::Malformed => {
             tracing::warn!(username = ?username, "refused a login whose name has @, a backslash or a control character");
-            (StatusCode::FORBIDDEN, "The user name is not a plain account name.".to_string())
+            AppError::forbidden("The user name is not a plain account name.".to_string())
         }
-        NameRefusal::NotFound => (
-            StatusCode::FORBIDDEN,
-            format!("User '{}' is not registered on the host system.", username),
-        ),
+        NameRefusal::NotFound => AppError::forbidden(format!("User '{}' is not registered on the host system.", username)),
         NameRefusal::OtherAccount => {
             tracing::warn!(username, "refused a login whose name the host resolves to an account of another name");
-            (StatusCode::FORBIDDEN, format!("User '{}' is not the host's account of that name.", username))
+            AppError::forbidden(format!("User '{}' is not the host's account of that name.", username))
         }
         NameRefusal::NotDirectory(uid) => {
             tracing::warn!(
@@ -609,7 +604,7 @@ fn host_uid_for_login(username: &str) -> Result<u32, (StatusCode, String)> {
                 uid,
                 "refused a login whose name is a local or system account, not a directory one"
             );
-            (StatusCode::FORBIDDEN, format!("User '{}' is not a directory account.", username))
+            AppError::forbidden(format!("User '{}' is not a directory account.", username))
         }
     })
 }
@@ -820,7 +815,7 @@ fn get_oidc_param(
     db_key: &str,
     env_key: &str,
     missing_message: &str,
-) -> Result<String, (StatusCode, String)> {
+) -> Result<String, AppError> {
     if let Ok(Some(cfg)) = state.api_state.config_store.load() {
         let from_cfg = match db_key {
             OIDC_ISSUER_URL => cfg.oidc_issuer_url,
@@ -839,10 +834,7 @@ fn get_oidc_param(
     if let Some(trimmed) = env_optional_string(env_key) {
         return Ok(trimmed);
     }
-    Err((
-        StatusCode::INTERNAL_SERVER_ERROR,
-        missing_message.to_string(),
-    ))
+    Err(AppError::internal(missing_message.to_string()))
 }
 
 #[derive(Deserialize)]
@@ -854,7 +846,7 @@ pub async fn login_handler(
     State(state): State<AuthState>,
     jar: PrivateCookieJar,
     Query(query): Query<LoginQuery>,
-) -> Result<(PrivateCookieJar, Redirect), (StatusCode, String)> {
+) -> Result<(PrivateCookieJar, Redirect), AppError> {
     // Check if auth is actually enabled
     // Discovery and Client setup
     let issuer_url = get_oidc_param(
@@ -864,7 +856,7 @@ pub async fn login_handler(
         "Missing issuer URL",
     )?;
     let issuer_url = IssuerUrl::new(issuer_url)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        .map_err(|e| AppError::internal(e.to_string()))?;
     let client_id = ClientId::new(get_oidc_param(
         &state,
         OIDC_CLIENT_ID,
@@ -883,14 +875,14 @@ pub async fn login_handler(
         ENV_OIDC_REDIRECT_URL,
         "Missing redirect URL",
     )?)
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    .map_err(|e| AppError::internal(e.to_string()))?;
 
     let oidc_http_client = build_oidc_http_client()?;
     let provider_metadata = discover_provider_metadata(issuer_url, &oidc_http_client)
         .await
         .map_err(|err| {
             tracing::error!(error = %err, "OIDC provider metadata discovery failed");
-            (StatusCode::INTERNAL_SERVER_ERROR, err)
+            AppError::internal(err)
         })?;
 
     let client = openidconnect::core::CoreClient::from_provider_metadata(
@@ -1010,22 +1002,22 @@ pub async fn callback_handler(
     State(state): State<AuthState>,
     jar: PrivateCookieJar,
     Query(query): Query<AuthCallbackQuery>,
-) -> Result<(PrivateCookieJar, Redirect), (StatusCode, String)> {
+) -> Result<(PrivateCookieJar, Redirect), AppError> {
     let csrf_cookie = jar
         .get(COOKIE_CSRF.name())
-        .ok_or((StatusCode::BAD_REQUEST, "Missing CSRF cookie".to_string()))?;
+        .ok_or(AppError::bad_request("Missing CSRF cookie".to_string()))?;
     let nonce_cookie = jar
         .get(COOKIE_NONCE.name())
-        .ok_or((StatusCode::BAD_REQUEST, "Missing Nonce cookie".to_string()))?;
+        .ok_or(AppError::bad_request("Missing Nonce cookie".to_string()))?;
     let pkce_cookie = jar
         .get(COOKIE_PKCE.name())
-        .ok_or((StatusCode::BAD_REQUEST, "Missing PKCE cookie".to_string()))?;
+        .ok_or(AppError::bad_request("Missing PKCE cookie".to_string()))?;
 
     if !crate::common::util::constant_time_eq(
         query.state.as_bytes(),
         csrf_cookie.value().as_bytes(),
     ) {
-        return Err((StatusCode::BAD_REQUEST, "CSRF token mismatch".to_string()));
+        return Err(AppError::bad_request("CSRF token mismatch".to_string()));
     }
 
     // Discovery and Client setup
@@ -1036,7 +1028,7 @@ pub async fn callback_handler(
         "Missing issuer URL",
     )?;
     let issuer_url = IssuerUrl::new(issuer_url)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        .map_err(|e| AppError::internal(e.to_string()))?;
     let client_id = ClientId::new(get_oidc_param(
         &state,
         OIDC_CLIENT_ID,
@@ -1055,14 +1047,14 @@ pub async fn callback_handler(
         ENV_OIDC_REDIRECT_URL,
         "Missing redirect URL",
     )?)
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    .map_err(|e| AppError::internal(e.to_string()))?;
 
     let oidc_http_client = build_oidc_http_client()?;
     let provider_metadata = discover_provider_metadata(issuer_url, &oidc_http_client)
         .await
         .map_err(|err| {
             tracing::error!(error = %err, "OIDC provider metadata discovery failed");
-            (StatusCode::INTERNAL_SERVER_ERROR, err)
+            AppError::internal(err)
         })?;
 
     let client = openidconnect::core::CoreClient::from_provider_metadata(
@@ -1076,10 +1068,7 @@ pub async fn callback_handler(
     let token_request = client
         .exchange_code(AuthorizationCode::new(query.code))
         .map_err(|e| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("OIDC client error: {}", e),
-            )
+            AppError::internal(format!("OIDC client error: {}", e))
         })?
         .set_pkce_verifier(PkceCodeVerifier::new(pkce_cookie.value().to_string()));
 
@@ -1089,13 +1078,10 @@ pub async fn callback_handler(
         .map_err(|e| {
             let err = format!("OIDC Token exchange failed: {:?}", e);
             tracing::error!(error = %err, "OIDC token exchange failed");
-            (StatusCode::INTERNAL_SERVER_ERROR, err)
+            AppError::internal(err)
         })?;
 
-    let id_token = token_response.id_token().ok_or((
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Server did not return an ID token".to_string(),
-    ))?;
+    let id_token = token_response.id_token().ok_or(AppError::internal("Server did not return an ID token".to_string()))?;
 
     // Verify the claims
     let claims = id_token
@@ -1103,7 +1089,7 @@ pub async fn callback_handler(
             &client.id_token_verifier(),
             &Nonce::new(nonce_cookie.value().to_string()),
         )
-        .map_err(|e| (StatusCode::UNAUTHORIZED, e.to_string()))?;
+        .map_err(|e| AppError::new(StatusCode::UNAUTHORIZED, e.to_string()))?;
 
     // Extract the login identity. We map to a host uid by name, so the claim used
     // here MUST be the immutable, unique account identifier the directory (authentik
@@ -1120,11 +1106,8 @@ pub async fn callback_handler(
     let username = if let Some(u) = claims.preferred_username() {
         u.to_string()
     } else {
-        return Err((
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "ID token has no preferred_username claim; refusing to map identity by a mutable claim"
-                .to_string(),
-        ));
+        return Err(AppError::internal("ID token has no preferred_username claim; refusing to map identity by a mutable claim"
+                .to_string()));
     };
 
     // Get the corresponding system UID: only a directory account (SR-8).
@@ -1134,17 +1117,14 @@ pub async fn callback_handler(
     // nonce are checked again (cheap: keys are cached with the provider
     // metadata), so admin status is derived only from verified claims.
     let role_token: RoleIdToken = id_token.to_string().parse().map_err(|e| {
-        (
-            StatusCode::UNAUTHORIZED,
-            format!("ID token could not be re-parsed for role claims: {e}"),
-        )
+        AppError::new(StatusCode::UNAUTHORIZED, format!("ID token could not be re-parsed for role claims: {e}"))
     })?;
     let role_claims = role_token
         .claims(
             &client.id_token_verifier(),
             &Nonce::new(nonce_cookie.value().to_string()),
         )
-        .map_err(|e| (StatusCode::UNAUTHORIZED, e.to_string()))?;
+        .map_err(|e| AppError::new(StatusCode::UNAUTHORIZED, e.to_string()))?;
     let oidc_admin = has_oidc_admin_role(role_claims.additional_claims());
     // The session row first: the admin grant follows only a session that
     // exists (SR-48).
@@ -1156,10 +1136,7 @@ pub async fn callback_handler(
     )
     .map_err(|error| {
         tracing::error!(error = %error, "could not record the session");
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Could not start the session".to_string(),
-        )
+        AppError::internal("Could not start the session".to_string())
     })?;
     state
         .api_state
@@ -1193,7 +1170,7 @@ pub async fn logout_handler(
     jar: PrivateCookieJar,
 ) -> axum::response::Response {
     if !crate::api::util::request_is_from_this_site(&headers) {
-        return (StatusCode::FORBIDDEN, "Cross-origin request refused").into_response();
+        return AppError::forbidden("Cross-origin request refused").into_response();
     }
     let id_token_hint = jar
         .get(COOKIE_ID_TOKEN.name())
@@ -1552,15 +1529,15 @@ mod tests {
 
         // Through the real NSS: these names exist in /etc/passwd.
         for local in ["root", "nobody", "daemon"] {
-            let (status, message) = host_uid_for_login(local).unwrap_err();
+            let (status, message) = host_uid_for_login(local).unwrap_err().into_parts();
             assert_eq!(status, StatusCode::FORBIDDEN, "{local}");
             assert!(message.contains("not a directory account"), "{local}: {message}");
         }
-        let (status, _) = host_uid_for_login("no-such-user-sr8").unwrap_err();
+        let (status, _) = host_uid_for_login("no-such-user-sr8").unwrap_err().into_parts();
         assert_eq!(status, StatusCode::FORBIDDEN);
         // SE-12: a name sssd would split (`name@domain`) never reaches NSS.
         for split in ["root@authentik", "authentik\\root", "root\n"] {
-            let (status, message) = host_uid_for_login(split).unwrap_err();
+            let (status, message) = host_uid_for_login(split).unwrap_err().into_parts();
             assert_eq!(status, StatusCode::FORBIDDEN, "{split:?}");
             assert!(message.contains("not a plain account name"), "{split:?}: {message}");
         }

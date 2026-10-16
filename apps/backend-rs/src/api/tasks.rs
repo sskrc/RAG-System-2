@@ -1,3 +1,4 @@
+use crate::api::error::AppError;
 use axum::{
     extract::State,
     http::{HeaderMap, StatusCode},
@@ -82,7 +83,7 @@ pub async fn claim_task(
                 return Json(serde_json::to_value(task).unwrap_or_default()).into_response()
             }
             Ok(None) => {}
-            Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+            Err(e) => return AppError::internal(e.to_string()).into_response(),
         }
         if std::time::Instant::now() >= deadline {
             return StatusCode::NO_CONTENT.into_response();
@@ -135,7 +136,7 @@ pub async fn complete_task(
             }
             StatusCode::OK.into_response()
         }
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Err(e) => AppError::internal(e.to_string()).into_response(),
     }
 }
 
@@ -183,7 +184,7 @@ pub async fn fail_task(
         .fail(&request.id, &request.error, request.requeue)
     {
         Ok(()) => StatusCode::OK.into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Err(e) => AppError::internal(e.to_string()).into_response(),
     }
 }
 
@@ -208,7 +209,7 @@ pub async fn release_task(
     }
     match state.task_queue.release(&request.id, request.delay_seconds) {
         Ok(()) => StatusCode::OK.into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Err(e) => AppError::internal(e.to_string()).into_response(),
     }
 }
 
@@ -237,7 +238,7 @@ pub async fn heartbeat_tasks(
         .heartbeat(&request.ids, &request.worker_id, lease)
     {
         Ok(()) => StatusCode::OK.into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Err(e) => AppError::internal(e.to_string()).into_response(),
     }
 }
 
@@ -273,7 +274,7 @@ pub async fn acquire_queue_slot(
         Ok(None) => {
             Json(serde_json::json!({"granted": false, "group": request.group})).into_response()
         }
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Err(e) => AppError::internal(e.to_string()).into_response(),
     }
 }
 
@@ -295,7 +296,7 @@ pub async fn reset_worker(
     }
     match recover_worker(&state, &request.worker_id) {
         Ok(()) => StatusCode::OK.into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Err(e) => AppError::internal(e.to_string()).into_response(),
     }
 }
 
@@ -337,7 +338,7 @@ pub async fn spawn_children(
         .spawn_children(&request.parent_id, &children)
     {
         Ok(()) => StatusCode::OK.into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Err(e) => AppError::internal(e.to_string()).into_response(),
     }
 }
 
@@ -360,7 +361,7 @@ pub async fn complete_child_task(
         .complete_child(&request.id, &request.result.to_string())
     {
         Ok(()) => StatusCode::OK.into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Err(e) => AppError::internal(e.to_string()).into_response(),
     }
 }
 
@@ -391,7 +392,7 @@ pub async fn get_child_results(
                 .collect();
             Json(payload).into_response()
         }
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Err(e) => AppError::internal(e.to_string()).into_response(),
     }
 }
 
@@ -431,7 +432,7 @@ pub async fn set_gpu_yield(
     };
     match result {
         Ok(()) => StatusCode::OK.into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Err(e) => AppError::internal(e.to_string()).into_response(),
     }
 }
 
@@ -457,7 +458,7 @@ pub async fn get_queue_priority(
     });
     match state.task_queue.group_priority_active(&group) {
         Ok(active) => Json(serde_json::json!({"active": active, "group": group})).into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Err(e) => AppError::internal(e.to_string()).into_response(),
     }
 }
 
@@ -474,7 +475,7 @@ pub async fn release_queue_slot(
         .release_slot(&request.group, &request.holder)
     {
         Ok(()) => StatusCode::OK.into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Err(e) => AppError::internal(e.to_string()).into_response(),
     }
 }
 
@@ -570,22 +571,14 @@ pub async fn get_queue_status(
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
     let Some(uid) = super::util::try_extract_uid(&headers) else {
-        return StatusCode::UNAUTHORIZED.into_response();
+        return AppError::from(StatusCode::UNAUTHORIZED).into_response();
     };
     if !state.is_admin_uid(uid) {
-        return (
-            StatusCode::FORBIDDEN,
-            Json(serde_json::json!({"error": "Admin only"})),
-        )
-            .into_response();
+        return AppError::forbidden("Admin only").into_response();
     }
     match queue_status_snapshot(&state).await {
         Ok(status) => Json(status).into_response(),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({"error": e})),
-        )
-            .into_response(),
+        Err(e) => AppError::internal(e).into_response(),
     }
 }
 
@@ -595,12 +588,12 @@ pub async fn task_events(
 ) -> impl IntoResponse {
     // Basic admin check
     let Some(uid) = super::util::try_extract_uid(&headers) else {
-        return StatusCode::UNAUTHORIZED.into_response();
+        return AppError::from(StatusCode::UNAUTHORIZED).into_response();
     };
     let is_admin = state.is_admin_uid(uid);
 
     if !is_admin {
-        return (StatusCode::FORBIDDEN, "Admin only").into_response();
+        return AppError::forbidden("Admin only").into_response();
     }
     let state_for_check = Arc::clone(&state);
 

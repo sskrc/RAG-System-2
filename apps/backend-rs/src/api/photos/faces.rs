@@ -2,6 +2,7 @@
 //!
 //! Split out of the former single `api/photos.rs` (5,364 lines).
 
+use crate::api::error::AppError;
 use super::*;
 
 pub async fn list_face_clusters(
@@ -55,7 +56,7 @@ pub async fn list_face_clusters(
             }),
         )
             .into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Err(e) => AppError::internal(e.to_string()).into_response(),
     }
 }
 
@@ -96,8 +97,8 @@ pub async fn assign_cluster_to_person(
             );
             (StatusCode::OK, Json(person_as_seen_by(&state, person, uid))).into_response()
         }
-        Ok(None) => (StatusCode::NOT_FOUND, "Person not found").into_response(),
-        Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
+        Ok(None) => AppError::not_found("Person not found").into_response(),
+        Err(e) => AppError::bad_request(e.to_string()).into_response(),
     }
 }
 
@@ -127,8 +128,8 @@ pub async fn move_face(
             emit_photo_people_changed_for_asset(&state, Some(face.asset_id), "face_moved");
             (StatusCode::OK, Json(face)).into_response()
         }
-        Ok(None) => (StatusCode::NOT_FOUND, "Face not found").into_response(),
-        Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
+        Ok(None) => AppError::not_found("Face not found").into_response(),
+        Err(e) => AppError::bad_request(e.to_string()).into_response(),
     }
 }
 
@@ -152,8 +153,8 @@ pub async fn mark_not_a_face(
             emit_photo_people_changed_for_asset(&state, Some(face.asset_id), "face_status_changed");
             (StatusCode::OK, Json(face)).into_response()
         }
-        Ok(None) => (StatusCode::NOT_FOUND, "Face not found").into_response(),
-        Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
+        Ok(None) => AppError::not_found("Face not found").into_response(),
+        Err(e) => AppError::bad_request(e.to_string()).into_response(),
     }
 }
 
@@ -207,6 +208,6 @@ pub async fn list_similarity_groups(
             }),
         )
             .into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Err(e) => AppError::internal(e.to_string()).into_response(),
     }
 }

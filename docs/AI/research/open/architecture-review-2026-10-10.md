@@ -295,17 +295,16 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 - 影響: `auth_enabled` を変えても、次の HTTP 要求が来るまで FUSE には届かない。管理者の判定を変えるときは 2 か所を揃える必要がある。
 - 過去の決定: `no_auth.rs:21-27` (要求ごとに更新する設計)。
 
-### AR-8 エラーが文字列で、HTTP の応答の形も揃っていない
+### AR-8 エラーの種類を文言で表している所が残っている
 
-- 分類: 破綻・一時しのぎ / 重さ: 中 / 確度: 確認済み
+- 分類: 一時しのぎ / 重さ: 低 / 確度: 確認済み
 - 根拠:
-  - 型の内訳: `Box<dyn Error + Send + Sync>` 396、`Result<_, String>` 352、`io::Result` 127、`Result<_, Response>` 24。独自のエラー型は 4 つで、同じ型の別名が 7 つある (`BoxError` 3、`StoreResult` 3、`BackendResult`)。
+  - 型の内訳: `Box<dyn Error + Send + Sync>` 396、`Result<_, String>` 352。ストアとバックエンドは、型の付いた失敗 (`FsError` など) も `Box<dyn Error>` に包んで返し、受け手は downcast で見分ける。
   - 文言で分岐する所が残っている。
     - チャットのツールの失敗が「再試行しても無駄か」を、`ai_chat/util.rs` の `error_is_permanent` が文言の印 21 個で決める。`ai_chat/tools.rs` は "path not found" で始まる失敗を言い換える。
     - 写真の子タスクの結果は、失敗の文の接頭辞 (`INPUT_UNAVAILABLE`・`FACES_SKIPPED`、`photo_index_worker.rs`) で種類を表す。
-  - HTTP の応答は、型で数えると `impl IntoResponse` 101・`Result<_, (StatusCode, String)>` 51・`Response` 27。大半は平文で、smb だけが `{"error":"<code>"}`、tasks は `{"error": 文言}` を返す。フロントの `fe/lib/api/errors.ts:120-127` は「bare string / { error } / { detail }」の 3 通りを吸収している。
-- 影響: 文言を直したり訳したりすると、チャットの再試行の扱いが黙って変わる。フロントは、状態コードか文言でしか分岐できない。
-- 過去の決定: なし。2026-10-17 に、FUSE の EEXIST・写真の「消えた」・7z の見出しの断り方を型 (`FsError`・`PhotoStoreError`・`HeaderError`) で決めるようにし、Qdrant の Query API が無いときの旧い経路 (404 の文言で切り替えていた) は消した。
+- 影響: 文言を直したり訳したりすると、チャットの再試行の扱いが黙って変わる。
+- 過去の決定: 2026-10-17 に、FUSE の EEXIST・写真の「消えた」・7z の見出しの断り方を型で決め、HTTP の失敗の答えを `{"error": <コード>, "message"}` の 1 つ (`api::error::AppError`) にした。残りは、チャットのツールの結果の型 (段 L7) と子タスクの結果の型 (段 J2) で直す。`Box<dyn Error>` の型付けは、ストアを作り直す段 S で行う。
 
 ### AR-9 コードのコメントにある設計の理由の多くが外部の文書の番号で、remaining.md への参照の 92% は消えた節を指す
 

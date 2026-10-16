@@ -16,6 +16,8 @@
 // everywhere or leaves the directory, and in any case [`PASSDB_MAX_AGE`] after
 // it was written (security-review-2026-10-10.md SD-41; the passdb section below).
 
+use crate::api::error::{AppError, ErrorCode};
+use axum::http::StatusCode;
 use crate::common::env::env_optional_string;
 use axum::extract::Json;
 use axum::http::HeaderMap;
@@ -182,10 +184,7 @@ pub async fn get_status(headers: HeaderMap) -> impl IntoResponse {
         return Json(serde_json::json!({ "enabled": false })).into_response();
     }
     let Some(username) = username_from_headers(&headers) else {
-        return (
-            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({ "error": "user_lookup_failed" })),
-        )
+        return AppError::coded(StatusCode::INTERNAL_SERVER_ERROR, ErrorCode::UserLookupFailed, "")
             .into_response();
     };
     let provisioned = {
@@ -216,17 +215,10 @@ enum SmbEnableFailure {
 
 pub async fn enable(headers: HeaderMap, Json(req): Json<EnableSmbRequest>) -> impl IntoResponse {
     if !smb_enabled() {
-        return (
-            axum::http::StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({ "error": "smb_disabled" })),
-        )
-            .into_response();
+        return AppError::coded(StatusCode::BAD_REQUEST, ErrorCode::SmbDisabled, "").into_response();
     }
     let Some(username) = username_from_headers(&headers) else {
-        return (
-            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({ "error": "user_lookup_failed" })),
-        )
+        return AppError::coded(StatusCode::INTERNAL_SERVER_ERROR, ErrorCode::UserLookupFailed, "")
             .into_response();
     };
 
@@ -264,27 +256,20 @@ pub async fn enable(headers: HeaderMap, Json(req): Json<EnableSmbRequest>) -> im
         // 400, not 401: the session is fine, the password typed into the form
         // is not. The web client reads any 401 as an expired session and
         // redirects to sign-in, which hid this error (PA-244).
-        Err(SmbEnableFailure::InvalidCredentials) => (
-            axum::http::StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({ "error": "invalid_credentials" })),
-        )
-            .into_response(),
-        Err(SmbEnableFailure::Throttled(retry_after_secs)) => (
-            axum::http::StatusCode::TOO_MANY_REQUESTS,
-            [(axum::http::header::RETRY_AFTER, retry_after_secs.max(1).to_string())],
-            Json(serde_json::json!({ "error": "too_many_attempts" })),
-        )
-            .into_response(),
+        Err(SmbEnableFailure::InvalidCredentials) => {
+            AppError::coded(StatusCode::BAD_REQUEST, ErrorCode::InvalidCredentials, "").into_response()
+        }
+        Err(SmbEnableFailure::Throttled(retry_after_secs)) => {
+            AppError::coded(StatusCode::TOO_MANY_REQUESTS, ErrorCode::TooManyAttempts, "")
+                .retry_after(retry_after_secs.max(1))
+                .into_response()
+        }
         Err(SmbEnableFailure::Sync(message)) => {
             log_smb(
                 "ERROR",
                 format!("SMB credential sync failed for '{username}': {message}"),
             );
-            (
-                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({ "error": "sync_failed" })),
-            )
-                .into_response()
+            AppError::coded(StatusCode::INTERNAL_SERVER_ERROR, ErrorCode::SyncFailed, "").into_response()
         }
     }
 }

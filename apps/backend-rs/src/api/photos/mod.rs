@@ -1,3 +1,4 @@
+use crate::api::error::AppError;
 use super::util::{check_visible, extract_uid};
 use crate::common::config::{
     Config, DEFAULT_PHOTO_HEIC_HIGH_QUALITY_ENABLED, DEFAULT_PHOTO_PREVIEW_MAX_EDGE,
@@ -482,7 +483,7 @@ fn ensure_enabled(state: &super::ApiState) -> Result<(), axum::response::Respons
     if enabled {
         Ok(())
     } else {
-        Err((StatusCode::NOT_FOUND, "Photo Explorer is disabled").into_response())
+        Err(AppError::not_found("Photo Explorer is disabled").into_response())
     }
 }
 fn asset_response(asset: PhotoAsset) -> PhotoAssetResponse {
@@ -944,7 +945,8 @@ mod tests {
         let body_of = |response: axum::response::Response| async move {
             let status = response.status();
             let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
-            (status, String::from_utf8_lossy(&body).to_string())
+            let json = serde_json::from_slice::<serde_json::Value>(&body).unwrap();
+            (status, json["message"].as_str().unwrap().to_string())
         };
         let first = axum::response::IntoResponse::into_response(create(1000, "Mother").await);
         assert_eq!(first.status(), StatusCode::CREATED);

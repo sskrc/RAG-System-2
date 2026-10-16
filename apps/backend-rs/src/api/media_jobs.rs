@@ -2,6 +2,7 @@
 //! (the RAG index worker) so there is one queue and one bound for every
 //! ffmpeg / ImageMagick job (PA-203). See `workers::media_jobs`.
 
+use crate::api::error::AppError;
 use crate::workers::media_jobs::{self, LeaseGrant, LeaseRef, LeaseRequest, MediaJobClass};
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
@@ -20,7 +21,7 @@ pub async fn acquire(
         return rejection;
     }
     let Some(class) = MediaJobClass::parse(&request.class) else {
-        return (StatusCode::BAD_REQUEST, "unknown media job class").into_response();
+        return AppError::bad_request("unknown media job class").into_response();
     };
     match media_jobs::leases().lend(class, media_jobs::LEASE_WAIT).await {
         Some(lease_id) => Json(LeaseGrant {
@@ -43,7 +44,7 @@ pub async fn heartbeat(
     if media_jobs::leases().renew(&lease.lease_id) {
         StatusCode::NO_CONTENT.into_response()
     } else {
-        StatusCode::NOT_FOUND.into_response()
+        AppError::from(StatusCode::NOT_FOUND).into_response()
     }
 }
 

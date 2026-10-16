@@ -2,6 +2,7 @@
 //!
 //! Split out of the former single `api/photos.rs` (5,364 lines).
 
+use crate::api::error::AppError;
 use super::*;
 
 pub async fn list_people(
@@ -14,7 +15,7 @@ pub async fn list_people(
     let uid = extract_uid(&headers);
     match state.photo_store.list_people() {
         Ok(people) => (StatusCode::OK, Json(visible_people(&state, people, uid))).into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Err(e) => AppError::internal(e.to_string()).into_response(),
     }
 }
 
@@ -28,7 +29,7 @@ pub async fn list_person_groups(
     let uid = extract_uid(&headers);
     let people = match state.photo_store.list_people() {
         Ok(people) => people,
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Err(e) => return AppError::internal(e.to_string()).into_response(),
     };
     let visible_person_ids = visible_people(&state, people, uid)
         .into_iter()
@@ -56,7 +57,7 @@ pub async fn list_person_groups(
                 .collect::<Vec<_>>();
             (StatusCode::OK, Json(groups)).into_response()
         }
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Err(e) => AppError::internal(e.to_string()).into_response(),
     }
 }
 
@@ -70,7 +71,7 @@ pub async fn create_person_group(
     }
     let uid = extract_uid(&headers);
     if !group_members_visible(&state, &payload.members, uid) {
-        return (StatusCode::NOT_FOUND, "Person not found").into_response();
+        return AppError::not_found("Person not found").into_response();
     }
     if let Err(response) = require_person_groups_writable(&state, &payload.parent_group_ids, uid) {
         return response;
@@ -106,7 +107,7 @@ pub async fn create_person_group(
             );
             (StatusCode::CREATED, Json(group)).into_response()
         }
-        Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
+        Err(e) => AppError::bad_request(e.to_string()).into_response(),
     }
 }
 
@@ -124,7 +125,7 @@ pub async fn move_people_to_person_group(
         return response;
     }
     if !group_members_visible(&state, &payload.person_ids, uid) {
-        return (StatusCode::NOT_FOUND, "Person not found").into_response();
+        return AppError::not_found("Person not found").into_response();
     }
     let leaving = match person_groups_to_leave(&state, &payload.person_ids, uid) {
         Ok(leaving) => leaving,
@@ -147,8 +148,8 @@ pub async fn move_people_to_person_group(
             );
             (StatusCode::OK, Json(group)).into_response()
         }
-        Ok(None) => (StatusCode::NOT_FOUND, "Person group not found").into_response(),
-        Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
+        Ok(None) => AppError::not_found("Person group not found").into_response(),
+        Err(e) => AppError::bad_request(e.to_string()).into_response(),
     }
 }
 
@@ -162,7 +163,7 @@ pub async fn unassign_people_from_person_groups(
     }
     let uid = extract_uid(&headers);
     if !group_members_visible(&state, &payload.person_ids, uid) {
-        return (StatusCode::NOT_FOUND, "Person not found").into_response();
+        return AppError::not_found("Person not found").into_response();
     }
     let leaving = match person_groups_to_leave(&state, &payload.person_ids, uid) {
         Ok(leaving) => leaving,
@@ -184,7 +185,7 @@ pub async fn unassign_people_from_person_groups(
             );
             StatusCode::NO_CONTENT.into_response()
         }
-        Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
+        Err(e) => AppError::bad_request(e.to_string()).into_response(),
     }
 }
 
@@ -205,7 +206,7 @@ pub async fn patch_person_group(
     }
     if let Some(members) = payload.members.as_ref() {
         if !group_members_visible(&state, members, uid) {
-            return (StatusCode::NOT_FOUND, "Person not found").into_response();
+            return AppError::not_found("Person not found").into_response();
         }
     }
     if let Some(parents) = payload.parent_group_ids.as_ref() {
@@ -251,8 +252,8 @@ pub async fn patch_person_group(
             );
             (StatusCode::OK, Json(group)).into_response()
         }
-        Ok(None) => (StatusCode::NOT_FOUND, "Person group not found").into_response(),
-        Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
+        Ok(None) => AppError::not_found("Person group not found").into_response(),
+        Err(e) => AppError::bad_request(e.to_string()).into_response(),
     }
 }
 
@@ -287,8 +288,8 @@ pub async fn delete_person_group(
             );
             StatusCode::NO_CONTENT.into_response()
         }
-        Ok(false) => (StatusCode::NOT_FOUND, "Person group not found").into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Ok(false) => AppError::not_found("Person group not found").into_response(),
+        Err(e) => AppError::internal(e.to_string()).into_response(),
     }
 }
 
@@ -297,7 +298,7 @@ pub async fn delete_person_group(
 /// asking first (among the people `uid` can see) or by the store's unique
 /// index, so a refusal says nothing of anyone else's people (SD-26).
 fn name_taken() -> axum::response::Response {
-    (StatusCode::CONFLICT, "A person with that name already exists").into_response()
+    AppError::conflict("A person with that name already exists").into_response()
 }
 
 /// Whether `creator` has a person named `display_name` (other than `except`)
@@ -325,7 +326,7 @@ fn person_store_error(error: Box<dyn std::error::Error + Send + Sync>) -> axum::
     if PhotoStoreError::is(&*error, PhotoStoreError::PersonNameTaken) {
         return name_taken();
     }
-    (StatusCode::BAD_REQUEST, error.to_string()).into_response()
+    AppError::bad_request(error.to_string()).into_response()
 }
 
 pub async fn create_person(
@@ -447,7 +448,7 @@ pub async fn patch_person(
             );
             (StatusCode::OK, Json(person_as_seen_by(&state, person, uid))).into_response()
         }
-        Ok(None) => (StatusCode::NOT_FOUND, "Person not found").into_response(),
+        Ok(None) => AppError::not_found("Person not found").into_response(),
         Err(e) => person_store_error(e),
     }
 }
@@ -499,7 +500,7 @@ pub async fn merge_person(
             );
             (StatusCode::OK, Json(person_as_seen_by(&state, person, uid))).into_response()
         }
-        Ok(None) => (StatusCode::NOT_FOUND, "Person not found").into_response(),
-        Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
+        Ok(None) => AppError::not_found("Person not found").into_response(),
+        Err(e) => AppError::bad_request(e.to_string()).into_response(),
     }
 }

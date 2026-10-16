@@ -46,6 +46,19 @@ void main() {
     expect(http.requests.length, 1);
   });
 
+  test('a failure carries the server\'s message, not its code (AR-8)', () async {
+    final http = FakeHttp((_) => FakeHttp.json(
+        {'error': 'forbidden', 'message': 'Write access denied'},
+        status: 403));
+    final api = ApiClient(baseUrl: 'http://server', httpClientAdapter: http);
+    await expectLater(
+      api.listChildren(10),
+      throwsA(isA<ApiException>()
+          .having((e) => e.statusCode, 'statusCode', 403)
+          .having((e) => e.message, 'message', 'Write access denied')),
+    );
+  });
+
   test('serverIdentity reads the uid and the root creation time', () async {
     final http = FakeHttp((options) {
       expect(options.path, '/api/fs/metadata/1');

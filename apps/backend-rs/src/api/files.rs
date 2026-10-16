@@ -1,3 +1,4 @@
+use crate::api::error::{AppError, ErrorCode};
 use crate::common::inode::Permission;
 
 use crate::common::audit::Attribution;
@@ -576,12 +577,12 @@ pub async fn get_link_status(
     let uid = extract_uid(&headers);
     let inode = match state.metadata.get_inode(ino) {
         Ok(Some(i)) => i,
-        Ok(None) => return (StatusCode::NOT_FOUND, "File not found").into_response(),
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Ok(None) => return AppError::not_found("File not found").into_response(),
+        Err(e) => return AppError::internal(e.to_string()).into_response(),
     };
     // 404 like a missing inode: the number is sequential (SR-54).
     if !check_visible(&state, &inode, uid) {
-        return (StatusCode::NOT_FOUND, "File not found").into_response();
+        return AppError::not_found("File not found").into_response();
     }
 
     let allow_sharing = state
@@ -1403,7 +1404,7 @@ mod acl_update_tests {
         let body = axum::body::to_bytes(response.into_body(), 4096).await.unwrap();
         let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(body["error"], "backend_access_fixed");
-        assert!(body["detail"].as_str().unwrap().contains("settings"), "{body}");
+        assert!(body["message"].as_str().unwrap().contains("settings"), "{body}");
         assert_eq!(backend.get_inode(ino).unwrap().unwrap().acl.entries.len(), 1, "unchanged");
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -1605,11 +1606,11 @@ pub async fn get_metadata(
             if check_visible(&state, &inode_arc, uid) {
                 (StatusCode::OK, Json(metadata_response(&state, &inode_arc, uid))).into_response()
             } else {
-                (StatusCode::NOT_FOUND, "Inode not found").into_response()
+                AppError::not_found("Inode not found").into_response()
             }
         }
-        Ok(None) => (StatusCode::NOT_FOUND, "Inode not found").into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Ok(None) => AppError::not_found("Inode not found").into_response(),
+        Err(e) => AppError::internal(e.to_string()).into_response(),
     }
 }
 
@@ -1642,14 +1643,14 @@ pub struct RelativeAssetQuery {
 /// and too-long references are refused here, before any walk, so the answer
 /// does not depend on what the walk would have found. `.` and empty segments
 /// are dropped; `..` stays for the caller to apply.
-pub(crate) fn relative_steps(relative: &str) -> Result<Vec<&str>, (StatusCode, String)> {
+pub(crate) fn relative_steps(relative: &str) -> Result<Vec<&str>, AppError> {
     if relative.trim().is_empty() {
-        return Err((StatusCode::BAD_REQUEST, "Empty path".to_string()));
+        return Err(AppError::bad_request("Empty path".to_string()));
     }
     // A root-absolute reference has no meaning here: only the caller knows what
     // its root is, so it sends a path relative to the base file.
     if relative.starts_with('/') {
-        return Err((StatusCode::BAD_REQUEST, "Path must be relative".to_string()));
+        return Err(AppError::bad_request("Path must be relative".to_string()));
     }
 
     // Counted before walking, so "this reference is malformed" does not depend
@@ -1659,10 +1660,10 @@ pub(crate) fn relative_steps(relative: &str) -> Result<Vec<&str>, (StatusCode, S
         .filter(|part| !part.is_empty() && *part != ".")
         .collect();
     if steps.is_empty() {
-        return Err((StatusCode::BAD_REQUEST, "Empty path".to_string()));
+        return Err(AppError::bad_request("Empty path".to_string()));
     }
     if steps.len() > RELATIVE_PATH_MAX_STEPS {
-        return Err((StatusCode::BAD_REQUEST, "Path too deep".to_string()));
+        return Err(AppError::bad_request("Path too deep".to_string()));
     }
     Ok(steps)
 }
@@ -1688,17 +1689,17 @@ pub(crate) fn resolve_relative_inode<F>(
     relative: &str,
     viewers: &[u32],
     mut lookup: F,
-) -> Result<Arc<Inode>, (StatusCode, String)>
+) -> Result<Arc<Inode>, AppError>
 where
-    F: FnMut(&Inode, &str) -> Result<Option<u64>, (StatusCode, String)>,
+    F: FnMut(&Inode, &str) -> Result<Option<u64>, AppError>,
 {
-    let missing = || (StatusCode::NOT_FOUND, "File not found".to_string());
+    let missing = || AppError::not_found("File not found".to_string());
     let visible = |inode: &Inode| viewers.iter().all(|uid| check_visible(state, inode, *uid));
-    let load = |ino: u64| -> Result<Arc<Inode>, (StatusCode, String)> {
+    let load = |ino: u64| -> Result<Arc<Inode>, AppError> {
         state
             .metadata
             .get_inode(ino)
-            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+            .map_err(|e| AppError::internal(e.to_string()))?
             .ok_or_else(missing)
     };
 
@@ -1722,10 +1723,7 @@ where
         }
 
         if current.kind != FileKind::Directory {
-            return Err((
-                StatusCode::BAD_REQUEST,
-                "Cannot navigate into a file".to_string(),
-            ));
+            return Err(AppError::bad_request("Cannot navigate into a file".to_string()));
         }
         let child_ino = lookup(&current, part)?.ok_or_else(missing)?;
         let child = load(child_ino)?;
@@ -1759,10 +1757,10 @@ pub async fn get_file_relative_content(
 
     let base = match state.metadata.get_inode_by_uuid(&uuid) {
         Ok(Some(inode)) => inode,
-        _ => return (StatusCode::NOT_FOUND, "File not found").into_response(),
+        _ => return AppError::not_found("File not found").into_response(),
     };
     if !check_visible(&state, &base, uid) {
-        return (StatusCode::NOT_FOUND, "File not found").into_response();
+        return AppError::not_found("File not found").into_response();
     }
 
     // References are relative to the directory *holding* the base file.
@@ -1772,7 +1770,7 @@ pub async fn get_file_relative_content(
         base.parent_id
     };
     if start == 0 {
-        return (StatusCode::NOT_FOUND, "File not found").into_response();
+        return AppError::not_found("File not found").into_response();
     }
 
     // The reference was written by whoever last wrote the base file, and the
@@ -1800,14 +1798,14 @@ pub async fn get_file_relative_content(
         state
             .metadata
             .lookup(parent.id, name)
-            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+            .map_err(|e| AppError::internal(e.to_string()))
     }) {
         Ok(inode) => inode,
-        Err((status, message)) => return (status, message).into_response(),
+        Err(error) => return error.into_response(),
     };
 
     let Some(target_uuid) = target.file_uuid.clone() else {
-        return (StatusCode::NOT_FOUND, "File not found").into_response();
+        return AppError::not_found("File not found").into_response();
     };
 
     get_file_content_impl(headers, target_uuid, state)
@@ -1825,12 +1823,12 @@ pub async fn get_file_content_impl(
     let inode = match state.metadata.get_inode_by_uuid(&uuid) {
         Ok(Some(inode)) => inode,
         _ => {
-            return (StatusCode::NOT_FOUND, "File not found").into_response();
+            return AppError::not_found("File not found").into_response();
         }
     };
 
     if !check_visible(&state, &inode, uid) {
-        return (StatusCode::NOT_FOUND, "File not found").into_response();
+        return AppError::not_found("File not found").into_response();
     }
 
     let filename = inode.name.clone();
@@ -1851,7 +1849,7 @@ pub async fn get_file_content_impl(
         // Get file size for Range support
         let file_size = match tokio::fs::metadata(&path).await {
             Ok(m) => m.len(),
-            Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+            Err(e) => return AppError::internal(e.to_string()).into_response(),
         };
 
         // The shared parser: this one read `bytes=-N` as the first N+1 bytes
@@ -1874,7 +1872,7 @@ pub async fn get_file_content_impl(
                     Ok(mut file) => {
                         use tokio::io::{AsyncReadExt, AsyncSeekExt};
                         if let Err(e) = file.seek(std::io::SeekFrom::Start(start)).await {
-                            return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
+                            return AppError::internal(e.to_string())
                                 .into_response();
                         }
                         let limited = file.take(content_length);
@@ -1895,7 +1893,7 @@ pub async fn get_file_content_impl(
                             .into_response();
                     }
                     Err(e) => {
-                        return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response()
+                        return AppError::internal(e.to_string()).into_response()
                     }
                 }
             }
@@ -1916,10 +1914,10 @@ pub async fn get_file_content_impl(
                     .unwrap()
                     .into_response()
             }
-            Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+            Err(e) => AppError::internal(e.to_string()).into_response(),
         }
     } else {
-        (StatusCode::NOT_FOUND, "File not found in any storage pool").into_response()
+        AppError::not_found("File not found in any storage pool").into_response()
     }
 }
 
@@ -1952,18 +1950,18 @@ pub async fn list_archive_contents(
     // 1. Get inode by UUID to check permission
     let inode = match state.metadata.get_inode_by_uuid(&uuid) {
         Ok(Some(i)) => i,
-        _ => return StatusCode::NOT_FOUND.into_response(),
+        _ => return AppError::from(StatusCode::NOT_FOUND).into_response(),
     };
 
     if !check_visible(&state, &inode, uid) {
-        return StatusCode::NOT_FOUND.into_response();
+        return AppError::from(StatusCode::NOT_FOUND).into_response();
     }
 
     // 2. Open physical file (as its backend opened it: SR-91)
     let Some(readable) =
         crate::storage::local_read::local_read(&state.storage, state.metadata.as_ref(), Some(&uuid), inode.id)
     else {
-        return StatusCode::NOT_FOUND.into_response();
+        return AppError::from(StatusCode::NOT_FOUND).into_response();
     };
     let path = readable.path().to_path_buf();
 
@@ -1975,7 +1973,7 @@ pub async fn list_archive_contents(
     // decompression - used to run on with the slot already given back
     // (SD-1). It is told to stop instead.
     let Some(slot) = crate::common::heavy_read::enter().await else {
-        return crate::common::heavy_read::busy();
+        return AppError::from(crate::common::heavy_read::Busy).into_response();
     };
     let cancel = crate::common::heavy_read::Cancel::default();
     let _stop_when_dropped = cancel.on_drop();
@@ -1993,8 +1991,8 @@ pub async fn list_archive_contents(
         )
             .into_response(),
         Ok(Ok(listing)) => (StatusCode::OK, Json(listing.entries)).into_response(),
-        Ok(Err(e)) => (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Ok(Err(e)) => AppError::internal(e).into_response(),
+        Err(e) => AppError::internal(e.to_string()).into_response(),
     }
 }
 
@@ -2007,11 +2005,11 @@ pub async fn detect_rom_type(
 
     let inode = match state.metadata.get_inode_by_uuid(&uuid) {
         Ok(Some(i)) => i,
-        _ => return (StatusCode::NOT_FOUND, "File not found").into_response(),
+        _ => return AppError::not_found("File not found").into_response(),
     };
 
     if !check_visible(&state, &inode, uid) {
-        return (StatusCode::NOT_FOUND, "File not found").into_response();
+        return AppError::not_found("File not found").into_response();
     }
 
     let filename = inode.name.to_ascii_lowercase();
@@ -2032,7 +2030,7 @@ pub async fn detect_rom_type(
     let Some(readable) =
         crate::storage::local_read::local_read(&state.storage, state.metadata.as_ref(), Some(&uuid), inode.id)
     else {
-        return (StatusCode::NOT_FOUND, "File not found in any storage pool").into_response();
+        return AppError::not_found("File not found in any storage pool").into_response();
     };
     let path = readable.path().to_path_buf();
 
@@ -2040,7 +2038,7 @@ pub async fn detect_rom_type(
     // reaches this without an account): one of a few heavy reads at a time,
     // the slot held by the thread that reads (SD-8).
     let Some(slot) = crate::common::heavy_read::enter().await else {
-        return crate::common::heavy_read::busy();
+        return AppError::from(crate::common::heavy_read::Busy).into_response();
     };
     let result = tokio::task::spawn_blocking(move || {
         let _slot = slot;
@@ -2049,8 +2047,8 @@ pub async fn detect_rom_type(
     .await;
     match result {
         Ok(Ok(detection)) => (StatusCode::OK, Json(detection)).into_response(),
-        Ok(Err(e)) => (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Ok(Err(e)) => AppError::internal(e).into_response(),
+        Err(e) => AppError::internal(e.to_string()).into_response(),
     }
 }
 
@@ -2068,11 +2066,11 @@ fn resolve_visible_children(
     ino: u64,
     uid: u32,
 ) -> Result<Vec<Arc<Inode>>, axum::response::Response> {
-    let not_found = || (StatusCode::NOT_FOUND, "Directory not found").into_response();
+    let not_found = || AppError::not_found("Directory not found").into_response();
     let inode = match state.metadata.get_inode(ino) {
         Ok(Some(inode)) => inode,
         Ok(None) => return Err(not_found()),
-        Err(e) => return Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response()),
+        Err(e) => return Err(AppError::internal(e.to_string()).into_response()),
     };
     if !check_visible(state, &inode, uid) {
         return Err(not_found());
@@ -2082,7 +2080,7 @@ fn resolve_visible_children(
             .into_iter()
             .filter(|child| check_visible(state, child, uid))
             .collect()),
-        Err(e) => Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response()),
+        Err(e) => Err(AppError::internal(e.to_string()).into_response()),
     }
 }
 
@@ -2186,11 +2184,11 @@ pub async fn get_metadata_by_uuid(
             if check_visible(&state, &inode_arc, uid) {
                 (StatusCode::OK, Json(metadata_response(&state, &inode_arc, uid))).into_response()
             } else {
-                (StatusCode::NOT_FOUND, "Inode not found").into_response()
+                AppError::not_found("Inode not found").into_response()
             }
         }
-        Ok(None) => (StatusCode::NOT_FOUND, "Inode not found").into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Ok(None) => AppError::not_found("Inode not found").into_response(),
+        Err(e) => AppError::internal(e.to_string()).into_response(),
     }
 }
 
@@ -2240,14 +2238,14 @@ pub async fn update_file_content(
     // Look up inode to check permissions
     let inode = match state.metadata.get_inode_by_uuid(&uuid) {
         Ok(Some(i)) => i,
-        Ok(None) => return (StatusCode::NOT_FOUND, "File not found").into_response(),
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Ok(None) => return AppError::not_found("File not found").into_response(),
+        Err(e) => return AppError::internal(e.to_string()).into_response(),
     };
 
     match super::util::write_denial(&state, &inode, uid) {
         None => {}
         Some(StatusCode::FORBIDDEN) => {
-            return (StatusCode::FORBIDDEN, "Write access denied").into_response()
+            return AppError::forbidden("Write access denied").into_response()
         }
         Some(status) => return (status, "File not found").into_response(),
     }
@@ -2265,7 +2263,7 @@ pub async fn update_file_content(
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.parse::<u64>().ok());
     if declared.is_some_and(|length| length > limit) {
-        return (StatusCode::PAYLOAD_TOO_LARGE, "Request body is too large").into_response();
+        return AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "Request body is too large").into_response();
     }
     let staged = match super::upload::StagedBody::receive(request.into_body(), Some(limit)).await {
         Ok(staged) => staged,
@@ -2280,7 +2278,7 @@ pub async fn update_file_content(
             Ok(permit) => Some(permit),
             Err(_) => {
                 staged.discard().await;
-                return (StatusCode::SERVICE_UNAVAILABLE, "Try again").into_response();
+                return AppError::new(StatusCode::SERVICE_UNAVAILABLE, "Try again").into_response();
             }
         }
     } else {
@@ -2293,22 +2291,19 @@ pub async fn update_file_content(
             // Read from the file as it is parsed: reading it whole first
             // held the body twice.
             let file = std::fs::File::open(&payload)
-                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+                .map_err(|e| AppError::internal(e.to_string()))?;
             let parsed = serde_json::from_reader::<_, UpdateFileRequest>(std::io::BufReader::new(file))
-                .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid JSON payload: {}", e)))?;
+                .map_err(|e| AppError::bad_request(format!("Invalid JSON payload: {}", e)))?;
             metadata.replace_file_contents(ino, parsed.content.as_bytes())
         } else {
             metadata.replace_file_contents_from_file(ino, &payload)
         }
         .map_err(|e| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Failed to replace file contents: {}", e),
-            )
+            AppError::internal(format!("Failed to replace file contents: {}", e))
         })
     })
     .await
-    .unwrap_or_else(|e| Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string())));
+    .unwrap_or_else(|e| Err(AppError::internal(e.to_string())));
     staged.discard().await;
     let updated_inode = match replaced {
         Ok(updated) => updated,
@@ -2629,29 +2624,26 @@ pub async fn rotate_image_file(
 
     let inode = match state.metadata.get_inode_by_uuid(&uuid) {
         Ok(Some(i)) => i,
-        Ok(None) => return (StatusCode::NOT_FOUND, "File not found").into_response(),
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Ok(None) => return AppError::not_found("File not found").into_response(),
+        Err(e) => return AppError::internal(e.to_string()).into_response(),
     };
 
     match super::util::write_denial(&state, &inode, uid) {
         None => {}
         Some(StatusCode::FORBIDDEN) => {
-            return (StatusCode::FORBIDDEN, "Write access denied").into_response()
+            return AppError::forbidden("Write access denied").into_response()
         }
         Some(status) => return (status, "File not found").into_response(),
     }
 
     let ext = inode.name.rsplit('.').next().unwrap_or("").to_lowercase();
     if !crate::common::media_types::is_exif_rotatable_extension(&ext) {
-        return (
-            StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            "This file format does not support EXIF rotation",
-        )
+        return AppError::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, "This file format does not support EXIF rotation")
             .into_response();
     }
 
     let Some(read_path) = state.storage.get_read_path(&uuid) else {
-        return (StatusCode::NOT_FOUND, "Original file not found").into_response();
+        return AppError::not_found("Original file not found").into_response();
     };
 
     // Read the tag, add, write it back: two rotations of one file at once both
@@ -2704,8 +2696,8 @@ pub async fn rotate_image_file(
 
     let (new_orientation, mirrors_written) = match write_result {
         Ok(Ok(outcome)) => outcome,
-        Ok(Err(e)) => return (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Ok(Err(e)) => return AppError::internal(e).into_response(),
+        Err(e) => return AppError::internal(e.to_string()).into_response(),
     };
     let orientation_string =
         crate::common::exif_orientation::numeric_to_orientation_string(new_orientation);
@@ -2838,13 +2830,13 @@ pub async fn get_file_thumbnail(
         Ok(Some(i)) => i,
         _ => {
             tracing::debug!(uuid, "inode not found");
-            return StatusCode::NOT_FOUND.into_response();
+            return AppError::from(StatusCode::NOT_FOUND).into_response();
         }
     };
 
     if !check_visible(&state, &inode, uid) {
         tracing::debug!(uuid, "permission denied for thumbnail");
-        return StatusCode::NOT_FOUND.into_response();
+        return AppError::from(StatusCode::NOT_FOUND).into_response();
     }
 
     let ext = inode.name.rsplit('.').next().unwrap_or("").to_lowercase();
@@ -2905,7 +2897,7 @@ pub async fn get_file_thumbnail(
     }
 
     if !is_thumbnail_supported_ext(&ext) {
-        return StatusCode::UNSUPPORTED_MEDIA_TYPE.into_response();
+        return AppError::from(StatusCode::UNSUPPORTED_MEDIA_TYPE).into_response();
     }
 
     // Nothing cached yet. Thumbnails are produced by `thumbnail_worker` as part
@@ -2940,7 +2932,7 @@ struct ZipCollection {
 }
 
 impl ZipCollection {
-    fn add(&mut self, path: String, inode: &crate::common::inode::Inode) -> Result<(), (StatusCode, String)> {
+    fn add(&mut self, path: String, inode: &crate::common::inode::Inode) -> Result<(), AppError> {
         let Some(uuid) = &inode.file_uuid else {
             return Ok(());
         };
@@ -2952,15 +2944,12 @@ impl ZipCollection {
         Ok(())
     }
 
-    fn too_large(&self) -> (StatusCode, String) {
-        (
-            StatusCode::PAYLOAD_TOO_LARGE,
-            format!(
+    fn too_large(&self) -> AppError {
+        AppError::new(StatusCode::PAYLOAD_TOO_LARGE, format!(
                 "Too much for one ZIP (at most {} files and {} MiB); download fewer folders at a time",
                 self.max_files,
                 self.max_bytes >> 20
-            ),
-        )
+            ))
     }
 }
 
@@ -2972,7 +2961,7 @@ pub(crate) fn collect_zip_entries(
     state: &super::ApiState,
     roots: &[(u64, Option<String>)],
     uid: u32,
-) -> Result<Vec<(String, String)>, (StatusCode, String)> {
+) -> Result<Vec<(String, String)>, AppError> {
     collect_zip_entries_within(state, roots, uid, ZIP_MAX_FILES, ZIP_MAX_BYTES)
 }
 
@@ -2982,7 +2971,7 @@ fn collect_zip_entries_within(
     uid: u32,
     max_files: usize,
     max_bytes: u64,
-) -> Result<Vec<(String, String)>, (StatusCode, String)> {
+) -> Result<Vec<(String, String)>, AppError> {
     let mut collection = ZipCollection { entries: Vec::new(), bytes: 0, max_files, max_bytes };
     for (ino, path) in roots {
         let Ok(Some(inode)) = state.metadata.get_inode(*ino) else {
@@ -3010,9 +2999,9 @@ fn collect_directory(
     prefix: &str,
     uid: u32,
     collection: &mut ZipCollection,
-) -> Result<(), (StatusCode, String)> {
+) -> Result<(), AppError> {
     let internal = |error: Box<dyn std::error::Error + Send + Sync>| {
-        (StatusCode::INTERNAL_SERVER_ERROR, error.to_string())
+        AppError::internal(error.to_string())
     };
     // Files the user cannot see do not count against the limit, but reading
     // them is work too: bounded at a few times the limit.
@@ -3060,7 +3049,7 @@ fn walk_directory(
     prefix: &str,
     uid: u32,
     collection: &mut ZipCollection,
-) -> Result<(), (StatusCode, String)> {
+) -> Result<(), AppError> {
     // Entries to visit, the next one last.
     let mut work: Vec<(u64, String)> = Vec::new();
     let push_entries = |work: &mut Vec<(u64, String)>, folder: u64, prefix: &str| {
@@ -3140,9 +3129,9 @@ mod zip_collection_tests {
     fn a_zip_past_its_bounds_is_refused() {
         let state = tree();
         let too_many = collect_zip_entries_within(&state, &[(10, None)], 1000, 1, 1 << 30).unwrap_err();
-        assert_eq!(too_many.0, StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(too_many.status(), StatusCode::PAYLOAD_TOO_LARGE);
         let too_big = collect_zip_entries_within(&state, &[(10, None)], 1000, 10, 11).unwrap_err();
-        assert_eq!(too_big.0, StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(too_big.status(), StatusCode::PAYLOAD_TOO_LARGE);
         assert!(collect_zip_entries_within(&state, &[(10, None)], 1000, 2, 12).is_ok());
     }
 }
@@ -3223,12 +3212,12 @@ pub async fn download_batch(
 ) -> impl IntoResponse {
     let uid = extract_uid(&headers);
     if payload.ids.len() > ZIP_MAX_SELECTION {
-        return (StatusCode::PAYLOAD_TOO_LARGE, "Too many items selected for one ZIP").into_response();
+        return AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "Too many items selected for one ZIP").into_response();
     }
     let roots: Vec<(u64, Option<String>)> = payload.ids.into_iter().map(|id| (id, None)).collect();
     // One of a few ZIP streams at a time per requester (SD-3).
     let Some(slot) = crate::common::heavy_read::enter_stream().await else {
-        return crate::common::heavy_read::busy();
+        return AppError::from(crate::common::heavy_read::Busy).into_response();
     };
     let collect_state = state.clone();
     let files_to_zip = match tokio::task::spawn_blocking(move || {
@@ -3238,11 +3227,11 @@ pub async fn download_batch(
     {
         Ok(Ok(files)) => files,
         Ok(Err(rejection)) => return rejection.into_response(),
-        Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
+        Err(error) => return AppError::internal(error.to_string()).into_response(),
     };
 
     if files_to_zip.is_empty() {
-        return (StatusCode::NOT_FOUND, "No accessible files found").into_response();
+        return AppError::not_found("No accessible files found").into_response();
     }
 
     stream_zip_response(
@@ -3665,31 +3654,31 @@ pub(crate) async fn create_directory_as(
         .unwrap_or(uid);
 
     if let Err(message) = crate::common::names::validate_component_name(&payload.name) {
-        return (StatusCode::BAD_REQUEST, message).into_response();
+        return AppError::bad_request(message).into_response();
     }
 
     // 1. Check parent permission
     let parent_arc = match state.metadata.get_inode(payload.parent_id) {
         Ok(Some(i)) => i,
-        Ok(None) => return (StatusCode::NOT_FOUND, "Parent directory not found").into_response(),
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Ok(None) => return AppError::not_found("Parent directory not found").into_response(),
+        Err(e) => return AppError::internal(e.to_string()).into_response(),
     };
     let parent = (*parent_arc).clone();
 
     match super::util::write_denial(&state, &parent, uid) {
         None => {}
         Some(StatusCode::FORBIDDEN) => {
-            return (StatusCode::FORBIDDEN, "Write access denied").into_response()
+            return AppError::forbidden("Write access denied").into_response()
         }
         Some(status) => return (status, "Parent directory not found").into_response(),
     }
 
     if parent.kind != FileKind::Directory {
-        return (StatusCode::BAD_REQUEST, "Parent is not a directory").into_response();
+        return AppError::bad_request("Parent is not a directory").into_response();
     }
 
     if let Err(message) = super::util::ensure_new_folder_fits(&state, payload.parent_id, &payload.name) {
-        return (StatusCode::BAD_REQUEST, message).into_response();
+        return AppError::bad_request(message).into_response();
     }
 
     if let Ok(Some(existing_ino)) = state.metadata.lookup(payload.parent_id, &payload.name) {
@@ -3697,14 +3686,14 @@ pub(crate) async fn create_directory_as(
             // Overwriting deletes what was there, contents and all (PA-8).
             match state.metadata.get_inode(existing_ino) {
                 Ok(Some(existing)) => {
-                    if let Err((status, message)) =
+                    if let Err(error) =
                         crate::api::util::authorize_unlink(&state, &parent, &existing, uid, true)
                     {
-                        return (status, message).into_response();
+                        return error.into_response();
                     }
                 }
                 Ok(None) => {}
-                Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+                Err(e) => return AppError::internal(e.to_string()).into_response(),
             }
             if let Err(e) =
                 delete_name(&state, payload.parent_id, payload.name.clone(), existing_ino, uid).await
@@ -3713,7 +3702,7 @@ pub(crate) async fn create_directory_as(
                     .into_response();
             }
         } else {
-            return (StatusCode::CONFLICT, "Directory already exists").into_response();
+            return AppError::conflict("Directory already exists").into_response();
         }
     }
 
@@ -3749,10 +3738,7 @@ pub(crate) async fn create_directory_as(
     ) {
         Ok(inode) => inode,
         Err(e) => {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Failed to create directory: {}", e),
-            )
+            return AppError::internal(format!("Failed to create directory: {}", e))
                 .into_response()
         }
     };
@@ -3962,8 +3948,8 @@ pub async fn update_acl(
 
     let inode_arc = match state.metadata.get_inode(ino) {
         Ok(Some(i)) => i,
-        Ok(None) => return (StatusCode::NOT_FOUND, "Inode not found").into_response(),
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Ok(None) => return AppError::not_found("Inode not found").into_response(),
+        Err(e) => return AppError::internal(e.to_string()).into_response(),
     };
     let inode = (*inode_arc).clone();
 
@@ -3972,9 +3958,9 @@ pub async fn update_acl(
     let is_admin = state.is_admin_uid(uid);
     if !inode.can_change_acl(uid, is_admin, &state.admin_uids) {
         if !check_visible(&state, &inode, uid) {
-            return (StatusCode::NOT_FOUND, "Inode not found").into_response();
+            return AppError::not_found("Inode not found").into_response();
         }
-        return (StatusCode::FORBIDDEN, "Permission denied").into_response();
+        return AppError::forbidden("Permission denied").into_response();
     }
 
     // The owner fields count only when they change: the ACL editor sends the
@@ -3985,10 +3971,7 @@ pub async fn update_acl(
     let new_owner_gid = payload.owner_gid.filter(|new_gid| *new_gid != inode.owner_gid);
     let member_of = |gid: u32| crate::common::admin_groups::uid_is_member_of(uid, gid);
     if !inode.can_change_owner(uid, is_admin, new_owner_uid, new_owner_gid, member_of) {
-        return (
-            StatusCode::FORBIDDEN,
-            "Only system administrators can change ownership",
-        )
+        return AppError::forbidden("Only system administrators can change ownership")
             .into_response();
     }
 
@@ -4006,7 +3989,7 @@ pub async fn update_acl(
                 match users::get_user_by_name(&key) {
                     Some(u) => u.uid().to_string(),
                     None => {
-                        return (StatusCode::BAD_REQUEST, format!("User '{}' not found", key))
+                        return AppError::bad_request(format!("User '{}' not found", key))
                             .into_response()
                     }
                 }
@@ -4047,20 +4030,15 @@ pub async fn update_acl(
         Ok(outcome) => outcome,
         // The settings decide; a 500 said only that something broke.
         Err(AclUpdateFailure::FixedBySettings) => {
-            return (
+            return AppError::coded(
                 StatusCode::CONFLICT,
-                Json(serde_json::json!({
-                    "error": "backend_access_fixed",
-                    "detail": crate::storage::backend_access::AccessFixedBySettings.to_string(),
-                })),
+                ErrorCode::BackendAccessFixed,
+                crate::storage::backend_access::AccessFixedBySettings.to_string(),
             )
-                .into_response();
+            .into_response();
         }
         Err(AclUpdateFailure::Failed(e)) => {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Failed to update ACL: {}", e),
-            )
+            return AppError::internal(format!("Failed to update ACL: {}", e))
                 .into_response();
         }
     };
@@ -4094,8 +4072,8 @@ pub async fn delete_file(
     // 1. Get Inode to check permissions
     let inode_arc = match state.metadata.get_inode(ino) {
         Ok(Some(i)) => i,
-        Ok(None) => return (StatusCode::NOT_FOUND, "Inode not found").into_response(),
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Ok(None) => return AppError::not_found("Inode not found").into_response(),
+        Err(e) => return AppError::internal(e.to_string()).into_response(),
     };
     delete_named_inode(&state, uid, (*inode_arc).clone(), &Attribution::User).await
 }
@@ -4117,25 +4095,25 @@ pub(crate) async fn delete_named_inode(
     if inode.parent_id != 0 {
         match state.metadata.get_inode(inode.parent_id) {
             Ok(Some(parent)) => {
-                if let Err((status, message)) =
+                if let Err(error) =
                     crate::api::util::authorize_unlink(state, &parent, &inode, uid, true)
                 {
-                    return (status, message).into_response();
+                    return error.into_response();
                 }
             }
             _ => {
                 // Parent not found? Proceed if admin/owner
                 if !state.is_admin_uid(uid) && inode.owner_uid != uid {
                     if !check_visible(state, &inode, uid) {
-                        return (StatusCode::NOT_FOUND, "Inode not found").into_response();
+                        return AppError::not_found("Inode not found").into_response();
                     }
-                    return (StatusCode::FORBIDDEN, "Access denied").into_response();
+                    return AppError::forbidden("Access denied").into_response();
                 }
             }
         }
     } else {
         if ino == crate::common::metadata::ROOT_INODE {
-            return (StatusCode::BAD_REQUEST, "Cannot delete root directory").into_response();
+            return AppError::bad_request("Cannot delete root directory").into_response();
         }
         // No name: a file unlinked while still open (PA-69), kept until its
         // last handle closes, or a leftover. No parent decides who may remove
@@ -4144,9 +4122,9 @@ pub(crate) async fn delete_named_inode(
         // (security-review-2026-10-06.md SR-50).
         if !state.is_admin_uid(uid) {
             if !check_visible(state, &inode, uid) {
-                return (StatusCode::NOT_FOUND, "Inode not found").into_response();
+                return AppError::not_found("Inode not found").into_response();
             }
-            return (StatusCode::FORBIDDEN, "Only an administrator can remove an unnamed file")
+            return AppError::forbidden("Only an administrator can remove an unnamed file")
                 .into_response();
         }
     }
@@ -4289,10 +4267,10 @@ pub async fn delete_name(
                 // saw. An entry that is gone since the listing is not ours
                 // to refuse.
                 if let Some(child) = state.metadata.get_inode(entry.ino).map_err(|e| e.to_string())? {
-                    if let Err((_, message)) =
+                    if let Err(error) =
                         crate::api::util::authorize_entry_below(state, &frame.inode, &child, uid)
                     {
-                        return Err(format!("{DELETE_REFUSED}: {message}"));
+                        return Err(format!("{DELETE_REFUSED}: {}", error.message()));
                     }
                 }
                 next = Some((frame.inode.id, entry.name, entry.ino));
@@ -4733,7 +4711,7 @@ pub async fn rename_file(
 
     let inode_arc = match state.metadata.get_inode(ino) {
         Ok(Some(i)) => i,
-        _ => return (StatusCode::NOT_FOUND, "File not found").into_response(),
+        _ => return AppError::not_found("File not found").into_response(),
     };
     rename_named_inode(&state, uid, inode_arc, payload.new_name, &Attribution::User).await
 }
@@ -4755,21 +4733,21 @@ pub(crate) async fn rename_named_inode(
     // sticky bit, as FUSE's rename, not the item's own Write (PA-42).
     let parent = match state.metadata.get_inode(inode_arc.parent_id) {
         Ok(Some(parent)) => parent,
-        Ok(None) => return (StatusCode::BAD_REQUEST, "Cannot rename the root").into_response(),
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Ok(None) => return AppError::bad_request("Cannot rename the root").into_response(),
+        Err(e) => return AppError::internal(e.to_string()).into_response(),
     };
-    if let Err((status, message)) = crate::api::util::authorize_unlink(state, &parent, &inode_arc, uid, false) {
-        return (status, message).into_response();
+    if let Err(error) = crate::api::util::authorize_unlink(state, &parent, &inode_arc, uid, false) {
+        return error.into_response();
     }
 
     let parent_ino = inode_arc.parent_id;
     if let Err(message) = crate::common::names::validate_component_name(&new_name) {
-        return (StatusCode::BAD_REQUEST, message).into_response();
+        return AppError::bad_request(message).into_response();
     }
 
     // Check if target name already exists in parent
     if matches!(state.metadata.lookup(parent_ino, &new_name), Ok(Some(_))) {
-        return (StatusCode::CONFLICT, "Target name already exists").into_response();
+        return AppError::conflict("Target name already exists").into_response();
     }
 
     let old_name = inode_arc.name.clone();
@@ -4781,17 +4759,14 @@ pub(crate) async fn rename_named_inode(
     {
         Ok(RenameOutcome::Renamed { .. }) => {}
         Ok(RenameOutcome::NameChanged) => {
-            return (StatusCode::CONFLICT, NAME_CHANGED).into_response();
+            return AppError::conflict(NAME_CHANGED).into_response();
         }
         Ok(RenameOutcome::PathTooLong) => {
-            return (StatusCode::BAD_REQUEST, crate::common::fs_error::FsError::PathTooLong.to_string()).into_response();
+            return AppError::bad_request(crate::common::fs_error::FsError::PathTooLong.to_string()).into_response();
         }
-        Ok(_) => return (StatusCode::CONFLICT, "Target name already exists").into_response(),
+        Ok(_) => return AppError::conflict("Target name already exists").into_response(),
         Err(e) => {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Failed to rename: {}", e),
-            )
+            return AppError::internal(format!("Failed to rename: {}", e))
                 .into_response();
         }
     }
@@ -4830,7 +4805,7 @@ pub async fn batch_move_files(
 
     let dest_parent_arc = match state.metadata.get_inode(dest_parent_ino) {
         Ok(Some(i)) if i.kind == crate::common::inode::FileKind::Directory => i,
-        _ => return (StatusCode::BAD_REQUEST, "Invalid destination").into_response(),
+        _ => return AppError::bad_request("Invalid destination").into_response(),
     };
     let dest_parent = (*dest_parent_arc).clone();
 
@@ -4839,9 +4814,9 @@ pub async fn batch_move_files(
     match super::util::write_denial(&state, &dest_parent, uid) {
         None => {}
         Some(StatusCode::FORBIDDEN) => {
-            return (StatusCode::FORBIDDEN, "Destination forbidden").into_response()
+            return AppError::forbidden("Destination forbidden").into_response()
         }
-        Some(_) => return (StatusCode::BAD_REQUEST, "Invalid destination").into_response(),
+        Some(_) => return AppError::bad_request("Invalid destination").into_response(),
     }
 
     let mut moved_count = 0;
@@ -4931,25 +4906,22 @@ pub async fn batch_copy_files(
 
     let dest_parent_arc = match state.metadata.get_inode(dest_parent_ino) {
         Ok(Some(i)) if i.kind == crate::common::inode::FileKind::Directory => i,
-        _ => return (StatusCode::BAD_REQUEST, "Invalid destination").into_response(),
+        _ => return AppError::bad_request("Invalid destination").into_response(),
     };
 
     match super::util::write_denial(&state, &dest_parent_arc, uid) {
         None => {}
         Some(StatusCode::FORBIDDEN) => {
-            return (StatusCode::FORBIDDEN, "Destination forbidden").into_response()
+            return AppError::forbidden("Destination forbidden").into_response()
         }
-        Some(_) => return (StatusCode::BAD_REQUEST, "Invalid destination").into_response(),
+        Some(_) => return AppError::bad_request("Invalid destination").into_response(),
     }
 
     // One copy of each: the same ino named again was copied again under
     // another name, so a request of a few bytes made as many copies as it
     // had room for, and the number of entries is held (SE-59).
     if payload.inos.len() > MAX_BATCH_COPY_INOS {
-        return (
-            StatusCode::PAYLOAD_TOO_LARGE,
-            format!("At most {MAX_BATCH_COPY_INOS} items can be copied at once"),
-        )
+        return AppError::new(StatusCode::PAYLOAD_TOO_LARGE, format!("At most {MAX_BATCH_COPY_INOS} items can be copied at once"))
             .into_response();
     }
     let inos: Vec<u64> = {
@@ -4993,14 +4965,14 @@ pub async fn batch_copy_files(
     let (copied, skipped, full) = match copied_or_not {
         Ok(result) => result,
         Err(e) => {
-            return (StatusCode::INTERNAL_SERVER_ERROR, format!("Batch copy failed: {e}")).into_response()
+            return AppError::internal(format!("Batch copy failed: {e}")).into_response()
         }
     };
     // Nothing was copied because the disk is at its floor: say so, instead
     // of a 200 that skipped every entry. A batch that copied some answers
     // with what it copied, and the rest is in `skipped`.
     if full && copied.is_empty() {
-        return (StatusCode::INSUFFICIENT_STORAGE, "Not enough free disk space to copy").into_response();
+        return AppError::new(StatusCode::INSUFFICIENT_STORAGE, "Not enough free disk space to copy").into_response();
     }
 
     if !copied.is_empty() {
@@ -5039,23 +5011,23 @@ pub async fn get_archive_file_content(
     let uid = extract_uid(&headers);
     let target_path = match params.get("path") {
         Some(p) => p.clone(),
-        None => return (StatusCode::BAD_REQUEST, "Missing path parameter").into_response(),
+        None => return AppError::bad_request("Missing path parameter").into_response(),
     };
 
     // 1. Get inode to check permission
     let inode = match state.metadata.get_inode_by_uuid(&uuid) {
         Ok(Some(i)) => i,
-        _ => return StatusCode::NOT_FOUND.into_response(),
+        _ => return AppError::from(StatusCode::NOT_FOUND).into_response(),
     };
 
     if !check_visible(&state, &inode, uid) {
-        return StatusCode::NOT_FOUND.into_response();
+        return AppError::from(StatusCode::NOT_FOUND).into_response();
     }
 
     // 2. Open physical file
     let physical_path = match state.storage.get_read_path(&uuid) {
         Some(p) => p,
-        None => return StatusCode::NOT_FOUND.into_response(),
+        None => return AppError::from(StatusCode::NOT_FOUND).into_response(),
     };
 
     let filename = inode.name.to_lowercase();
@@ -5063,7 +5035,7 @@ pub async fn get_archive_file_content(
     // 3. Extract content (bounded: see archive_extract_max_bytes), one of a
     // few heavy reads at a time, streamed out as it is decompressed (SC-2).
     let Some(slot) = crate::common::heavy_read::enter().await else {
-        return crate::common::heavy_read::busy();
+        return AppError::from(crate::common::heavy_read::Busy).into_response();
     };
     let target_path_for_mime = target_path.clone();
     let limit = archive_extract_max_bytes();
@@ -5094,36 +5066,27 @@ pub async fn get_archive_file_content(
         }
         Ok(Err(e)) => {
             if e == ARCHIVE_SKIP_TOO_LARGE {
-                (
-                    StatusCode::PAYLOAD_TOO_LARGE,
-                    format!(
+                AppError::new(StatusCode::PAYLOAD_TOO_LARGE, format!(
                         "This solid archive would have to be decompressed past {} bytes to reach the entry",
                         ARCHIVE_SOLID_SKIP_MAX_BYTES
-                    ),
-                )
+                    ))
                     .into_response()
             } else if e.starts_with("FILE_NOT_FOUND:") {
-                (StatusCode::NOT_FOUND, e).into_response()
+                AppError::not_found(e).into_response()
             } else if e == ARCHIVE_ENTRY_ENCRYPTED {
-                (
-                    StatusCode::UNPROCESSABLE_ENTITY,
-                    "Archive entry is encrypted; opening it needs a password",
-                )
+                AppError::new(StatusCode::UNPROCESSABLE_ENTITY, "Archive entry is encrypted; opening it needs a password")
                     .into_response()
             } else if e == ARCHIVE_ENTRY_TOO_LARGE {
-                (
-                    StatusCode::PAYLOAD_TOO_LARGE,
-                    format!(
+                AppError::new(StatusCode::PAYLOAD_TOO_LARGE, format!(
                         "Archive entry exceeds the preview limit of {} bytes",
                         limit
-                    ),
-                )
+                    ))
                     .into_response()
             } else {
-                (StatusCode::INTERNAL_SERVER_ERROR, e).into_response()
+                AppError::internal(e).into_response()
             }
         }
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Err(e) => AppError::internal(e.to_string()).into_response(),
     }
 }
 
@@ -5313,12 +5276,12 @@ mod relative_reference_tests {
         state: &Arc<super::super::ApiState>,
         start: u64,
         relative: &str,
-    ) -> Result<Arc<Inode>, (StatusCode, String)> {
+    ) -> Result<Arc<Inode>, AppError> {
         resolve_relative_inode(state, start, relative, &[1000], |parent, name| {
             state
                 .metadata
                 .lookup(parent.id, name)
-                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+                .map_err(|e| AppError::internal(e.to_string()))
         })
     }
 
@@ -5351,12 +5314,12 @@ mod relative_reference_tests {
             let err = resolve(&state, 2, attempt)
                 .err()
                 .unwrap_or_else(|| panic!("{attempt} must not resolve"));
-            assert_eq!(err.0, StatusCode::NOT_FOUND, "{attempt}");
+            assert_eq!(err.status(), StatusCode::NOT_FOUND, "{attempt}");
         }
 
         // Past the top there is nowhere to go.
         let err = resolve(&state, 2, "../../../../x.png").expect_err("no such file");
-        assert_eq!(err.0, StatusCode::NOT_FOUND);
+        assert_eq!(err.status(), StatusCode::NOT_FOUND);
     }
 
     /// PA-38: `report.html` written by 2000 and shared with 1000. Resolved for
@@ -5383,13 +5346,13 @@ mod relative_reference_tests {
                 state
                     .metadata
                     .lookup(parent.id, name)
-                    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+                    .map_err(|e| AppError::internal(e.to_string()))
             })
         };
 
         assert_eq!(resolve_as(&[1000], "textures/body.png").unwrap().id, 5);
         let err = resolve_as(&[1000, 2000], "textures/body.png").expect_err("the author cannot read it");
-        assert_eq!(err.0, StatusCode::NOT_FOUND);
+        assert_eq!(err.status(), StatusCode::NOT_FOUND);
         assert_eq!(resolve_as(&[1000, 2000], "shared.png").unwrap().id, 13);
     }
 
@@ -5400,22 +5363,22 @@ mod relative_reference_tests {
 
         // Root-absolute: only the caller knows what its root is.
         assert_eq!(
-            resolve(&state, 2, "/textures/body.png").err().unwrap().0,
+            resolve(&state, 2, "/textures/body.png").err().unwrap().status(),
             StatusCode::BAD_REQUEST
         );
-        assert_eq!(resolve(&state, 2, "   ").err().unwrap().0, StatusCode::BAD_REQUEST);
+        assert_eq!(resolve(&state, 2, "   ").err().unwrap().status(), StatusCode::BAD_REQUEST);
         // A file is not a directory.
         assert_eq!(
-            resolve(&state, 2, "model.obj/body.png").err().unwrap().0,
+            resolve(&state, 2, "model.obj/body.png").err().unwrap().status(),
             StatusCode::BAD_REQUEST
         );
         // A handful of segments is a texture path; hundreds is a malformed
         // reference, not a deep folder.
         let deep = vec!["a"; RELATIVE_PATH_MAX_STEPS + 1].join("/");
-        assert_eq!(resolve(&state, 2, &deep).err().unwrap().0, StatusCode::BAD_REQUEST);
+        assert_eq!(resolve(&state, 2, &deep).err().unwrap().status(), StatusCode::BAD_REQUEST);
         // A name that is simply not there.
         assert_eq!(
-            resolve(&state, 2, "textures/missing.png").err().unwrap().0,
+            resolve(&state, 2, "textures/missing.png").err().unwrap().status(),
             StatusCode::NOT_FOUND
         );
     }

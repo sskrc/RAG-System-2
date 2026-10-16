@@ -1,3 +1,4 @@
+use crate::api::error::{AppError, ErrorCode};
 use crate::common::app_config::AppConfig;
 use crate::common::config::{
     DEFAULT_AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS, DEFAULT_PHOTO_PREVIEW_MAX_EDGE,
@@ -71,13 +72,10 @@ async fn require_setup_token(
         .map(str::trim)
         .unwrap_or("");
     if !crate::common::util::constant_time_eq(presented.as_bytes(), state.setup_token.as_bytes()) {
-        return (
-            StatusCode::FORBIDDEN,
-            format!(
+        return AppError::forbidden(format!(
                 "Setup token required: the value in {} on the server",
                 state.setup_token_file.display()
-            ),
-        )
+            ))
             .into_response();
     }
     next.run(request).await
@@ -237,29 +235,22 @@ fn setup_router(state: Arc<SetupState>) -> Router {
         .merge(crate::bootstrap::google_oauth::callback_router())
         .route(
             "/api/fs/config",
-            get(|| async {
-                (
-                    StatusCode::NOT_FOUND,
-                    Json(serde_json::json!({"error": "setup_required"})),
-                )
-            }),
+            get(|| async { setup_required() }),
         )
         .route(
             "/api/v1/public/config/shell",
-            get(|| async {
-                (
-                    StatusCode::NOT_FOUND,
-                    Json(serde_json::json!({"error": "setup_required"})),
-                )
-            }),
+            get(|| async { setup_required() }),
         )
         .fallback(|| async {
-            (
-                StatusCode::SERVICE_UNAVAILABLE,
-                Json(serde_json::json!({"error": "setup_in_progress"})),
-            )
+            AppError::coded(StatusCode::SERVICE_UNAVAILABLE, ErrorCode::SetupInProgress, "")
         })
         .with_state(state)
+}
+
+/// What the app's own config routes answer before setup: the page shows the
+/// setup screen on this code.
+fn setup_required() -> AppError {
+    AppError::coded(StatusCode::NOT_FOUND, ErrorCode::SetupRequired, "")
 }
 
 async fn handle_setup(
@@ -286,7 +277,7 @@ async fn get_branding_asset(
 ) -> impl IntoResponse {
     match crate::api::branding::read_asset_response(&state.branding_assets, &name).await {
         Ok(response) => response,
-        Err((status, message)) => (status, message).into_response(),
+        Err(error) => error.into_response(),
     }
 }
 
@@ -299,10 +290,7 @@ async fn handle_favicon_upload(
         let next_field = match multipart.next_field().await {
             Ok(field) => field,
             Err(e) => {
-                return (
-                    StatusCode::BAD_REQUEST,
-                    format!("Failed to read favicon upload: {}", e),
-                )
+                return AppError::bad_request(format!("Failed to read favicon upload: {}", e))
                     .into_response()
             }
         };
@@ -320,10 +308,7 @@ async fn handle_favicon_upload(
                 Ok(Some(chunk)) => bytes.extend_from_slice(&chunk),
                 Ok(None) => break,
                 Err(e) => {
-                    return (
-                        StatusCode::BAD_REQUEST,
-                        format!("Failed to read favicon upload: {}", e),
-                    )
+                    return AppError::bad_request(format!("Failed to read favicon upload: {}", e))
                         .into_response()
                 }
             }
@@ -333,7 +318,7 @@ async fn handle_favicon_upload(
     }
 
     let Some(bytes) = image_bytes else {
-        return (StatusCode::BAD_REQUEST, "No file field found").into_response();
+        return AppError::bad_request("No file field found").into_response();
     };
 
     match state.branding_assets.update_from_source(bytes).await {
@@ -341,7 +326,7 @@ async fn handle_favicon_upload(
             "updated_at_ms": result.updated_at_ms
         }))
         .into_response(),
-        Err(message) => (StatusCode::BAD_REQUEST, message).into_response(),
+        Err(message) => AppError::bad_request(message).into_response(),
     }
 }
 

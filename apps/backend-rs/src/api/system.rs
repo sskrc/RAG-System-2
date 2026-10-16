@@ -1,3 +1,4 @@
+use crate::api::error::AppError;
 use crate::api::ApiState;
 use crate::common::env::env_opt_in;
 use axum::body::Bytes;
@@ -299,10 +300,7 @@ pub async fn proxy_collabora_cool_html(
     {
         Ok(client) => client,
         Err(error) => {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Failed to create Collabora client: {}", error),
-            )
+            return AppError::internal(format!("Failed to create Collabora client: {}", error))
                 .into_response();
         }
     };
@@ -373,13 +371,10 @@ pub async fn proxy_collabora_cool_html(
             headers = %header_names.join(", "),
             "Collabora proxy: all attempts failed"
         );
-        return (
-            StatusCode::BAD_GATEWAY,
-            format!(
+        return AppError::new(StatusCode::BAD_GATEWAY, format!(
                 "Failed to fetch Collabora HTML: {}",
                 attempt_errors.join("; ")
-            ),
-        )
+            ))
             .into_response();
     };
 
@@ -389,10 +384,7 @@ pub async fn proxy_collabora_cool_html(
     let mut bytes = match response.bytes().await {
         Ok(bytes) => bytes,
         Err(error) => {
-            return (
-                StatusCode::BAD_GATEWAY,
-                format!("Failed to read Collabora HTML: {}", error),
-            )
+            return AppError::new(StatusCode::BAD_GATEWAY, format!("Failed to read Collabora HTML: {}", error))
                 .into_response();
         }
     };
@@ -744,12 +736,12 @@ pub async fn get_disk_usage(
     .await
     {
         Ok(node) => node,
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Err(e) => return AppError::internal(e.to_string()).into_response(),
     };
 
     let body = match serde_json::to_vec(&root_node) {
         Ok(bytes) => Bytes::from(bytes),
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Err(e) => return AppError::internal(e.to_string()).into_response(),
     };
     disk_usage_cache().store(uid, body.clone());
     disk_usage_response(body)

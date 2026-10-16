@@ -8,6 +8,7 @@
 
 pub use crate::ai_chat::{chat, chat_activity, execute_operation, follow_turn, status, stop};
 
+use crate::api::error::AppError;
 use crate::api::util::AuthUid;
 use crate::api::ApiState;
 use crate::stores::ai_chat_store::{ChatMessage, ChatSearchHit, ChatSession, SessionPatch};
@@ -51,11 +52,11 @@ pub struct TruncateRequest {
 }
 
 fn internal_error(error: impl std::fmt::Display) -> axum::response::Response {
-    (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response()
+    AppError::internal(error.to_string()).into_response()
 }
 
 fn not_found() -> axum::response::Response {
-    (StatusCode::NOT_FOUND, "Chat session not found").into_response()
+    AppError::not_found("Chat session not found").into_response()
 }
 
 pub async fn list_sessions(
@@ -253,7 +254,7 @@ pub async fn get_attachment(
 
     let (session_id, attachment) = match state.ai_chat_store.get_attachment(&attachment_id, uid) {
         Ok(Some(found)) => found,
-        Ok(None) => return (StatusCode::NOT_FOUND, "Attachment not found").into_response(),
+        Ok(None) => return AppError::not_found("Attachment not found").into_response(),
         Err(error) => return internal_error(error),
     };
     let (content_type, disposition) = attachment_headers(&attachment.mime, &attachment.name);
@@ -266,7 +267,7 @@ pub async fn get_attachment(
         };
         let size = match file.metadata().await {
             Ok(metadata) => metadata.len(),
-            Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
+            Err(error) => return AppError::internal(error.to_string()).into_response(),
         };
         let builder = axum::response::Response::builder()
             .header("Content-Type", &content_type)
@@ -287,7 +288,7 @@ pub async fn get_attachment(
                 .into_response(),
             PreviewRange::Partial { start, end } => {
                 if let Err(error) = file.seek(std::io::SeekFrom::Start(start)).await {
-                    return (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response();
+                    return AppError::internal(error.to_string()).into_response();
                 }
                 let length = end - start + 1;
                 builder
@@ -308,7 +309,7 @@ pub async fn get_attachment(
                 .into_response(),
         };
     }
-    (StatusCode::NOT_FOUND, "Attachment bytes are gone").into_response()
+    AppError::not_found("Attachment bytes are gone").into_response()
 }
 
 /// `POST /ai/chat/uploads`: an audio / video file for the next message,
@@ -321,7 +322,7 @@ pub async fn upload_media(
 ) -> impl IntoResponse {
     match crate::ai_chat::receive_upload(state, uid, multipart).await {
         Ok(body) => (StatusCode::OK, Json(body)).into_response(),
-        Err((status, message)) => (status, message).into_response(),
+        Err(error) => error.into_response(),
     }
 }
 
@@ -334,7 +335,7 @@ pub async fn upload_media_status(
 ) -> impl IntoResponse {
     match crate::ai_chat::upload_status(&state, uid, &upload_id) {
         Some(body) => (StatusCode::OK, Json(body)).into_response(),
-        None => (StatusCode::NOT_FOUND, "Upload not found").into_response(),
+        None => AppError::not_found("Upload not found").into_response(),
     }
 }
 

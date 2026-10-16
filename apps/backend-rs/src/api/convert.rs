@@ -1,3 +1,4 @@
+use crate::api::error::AppError;
 use crate::api::ApiState;
 use crate::common::config::Config;
 use crate::common::inode::FileKind;
@@ -45,7 +46,7 @@ pub async fn convert_media(
     Json(payload): Json<ConvertRequest>,
 ) -> impl IntoResponse {
     if !media_conversion_enabled(&state) {
-        return (StatusCode::FORBIDDEN, "Media conversion is disabled").into_response();
+        return AppError::forbidden("Media conversion is disabled").into_response();
     }
 
     let uid = extract_uid(&headers);
@@ -56,11 +57,11 @@ pub async fn convert_media(
         let uuid = &payload.source[5..];
         let inode = match state.metadata.get_inode_by_uuid(uuid) {
             Ok(Some(i)) => i,
-            _ => return (StatusCode::NOT_FOUND, "Source file not found").into_response(),
+            _ => return AppError::not_found("Source file not found").into_response(),
         };
 
         if !check_visible(&state, &inode, uid) {
-            return (StatusCode::FORBIDDEN, "Read access denied").into_response();
+            return AppError::forbidden("Read access denied").into_response();
         }
 
         // Opened now and held by the job: a path checked here and opened
@@ -74,16 +75,13 @@ pub async fn convert_media(
             inode.id,
         ) {
             Some(source) => source,
-            None => return (StatusCode::NOT_FOUND, "Physical file not found").into_response(),
+            None => return AppError::not_found("Physical file not found").into_response(),
         };
 
         (source, inode.parent_id, inode.name.clone())
     } else {
         if !state.is_admin_uid(uid) {
-            return (
-                StatusCode::FORBIDDEN,
-                "Direct path usage restricted to admins",
-            )
+            return AppError::forbidden("Direct path usage restricted to admins")
                 .into_response();
         }
         let p = std::path::Path::new(&payload.source);
@@ -102,34 +100,25 @@ pub async fn convert_media(
     let source_ext = match extension_lower(&source_filename) {
         Some(ext) => ext,
         None => {
-            return (
-                StatusCode::UNSUPPORTED_MEDIA_TYPE,
-                "Source file has no extension",
-            )
+            return AppError::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, "Source file has no extension")
                 .into_response()
         }
     };
     let source_media_type = match conversion_media_type_for_extension(&source_ext) {
         Some(media_type) => media_type,
         None => {
-            return (
-                StatusCode::UNSUPPORTED_MEDIA_TYPE,
-                format!("Unsupported conversion input extension: {source_ext}"),
-            )
+            return AppError::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, format!("Unsupported conversion input extension: {source_ext}"))
                 .into_response()
         }
     };
     let target_format = match normalize_conversion_target_format(&payload.target_format) {
         Some(format) => format,
-        None => return (StatusCode::BAD_REQUEST, "Unsupported target format").into_response(),
+        None => return AppError::bad_request("Unsupported target format").into_response(),
     };
     if !conversion_target_allowed(source_media_type, &target_format) {
-        return (
-            StatusCode::BAD_REQUEST,
-            format!(
+        return AppError::bad_request(format!(
                 "Target format {target_format} is not supported for {source_media_type} inputs"
-            ),
-        )
+            ))
             .into_response();
     }
 
@@ -145,24 +134,21 @@ pub async fn convert_media(
         let parent = match state.metadata.get_inode(parent_ino) {
             Ok(Some(parent)) => parent,
             Ok(None) => {
-                return (StatusCode::NOT_FOUND, "Output directory not found").into_response();
+                return AppError::not_found("Output directory not found").into_response();
             }
-            Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+            Err(e) => return AppError::internal(e.to_string()).into_response(),
         };
 
         match super::util::write_denial(&state, &parent, uid) {
             None => {}
             Some(StatusCode::FORBIDDEN) => {
-                return (StatusCode::FORBIDDEN, "Write access denied").into_response()
+                return AppError::forbidden("Write access denied").into_response()
             }
             Some(status) => return (status, "Output directory not found").into_response(),
         }
 
         if parent.kind != FileKind::Directory {
-            return (
-                StatusCode::BAD_REQUEST,
-                "Output destination is not a directory",
-            )
+            return AppError::bad_request("Output destination is not a directory")
                 .into_response();
         }
     }
@@ -180,11 +166,11 @@ pub async fn convert_media(
         Ok(job_id) => job_id,
         // The disk is at its floor: 507, as an upload is (SE-59).
         Err(refused @ crate::workers::ffmpeg_worker::StartRefused::DiskFull) => {
-            return (StatusCode::INSUFFICIENT_STORAGE, refused.to_string()).into_response()
+            return AppError::new(StatusCode::INSUFFICIENT_STORAGE, refused.to_string()).into_response()
         }
         // As many as this user (or the server) may have: not started
         // (security-review-2026-10-10.md SD-19).
-        Err(refused) => return (StatusCode::TOO_MANY_REQUESTS, refused.to_string()).into_response(),
+        Err(refused) => return AppError::new(StatusCode::TOO_MANY_REQUESTS, refused.to_string()).into_response(),
     };
 
     Json(json!({ "job_id": job_id })).into_response()
@@ -200,7 +186,7 @@ fn load_owned_job(
     let uid = extract_uid(headers);
     match state.conversion_manager.get_job(job_id) {
         Some(job) if job.owner_uid == uid || state.is_admin_uid(uid) => Ok(job),
-        _ => Err((StatusCode::NOT_FOUND, "Job not found").into_response()),
+        _ => Err(AppError::not_found("Job not found").into_response()),
     }
 }
 
@@ -210,7 +196,7 @@ pub async fn get_job_status(
     Path(job_id): Path<String>,
 ) -> impl IntoResponse {
     if !media_conversion_enabled(&state) {
-        return (StatusCode::FORBIDDEN, "Media conversion is disabled").into_response();
+        return AppError::forbidden("Media conversion is disabled").into_response();
     }
 
     match load_owned_job(&state, &headers, &job_id) {
@@ -225,7 +211,7 @@ pub async fn cancel_job(
     Path(job_id): Path<String>,
 ) -> impl IntoResponse {
     if !media_conversion_enabled(&state) {
-        return (StatusCode::FORBIDDEN, "Media conversion is disabled").into_response();
+        return AppError::forbidden("Media conversion is disabled").into_response();
     }
 
     if let Err(response) = load_owned_job(&state, &headers, &job_id) {
@@ -243,7 +229,7 @@ pub struct Capabilities {
 
 pub async fn get_capabilities(State(state): State<Arc<ApiState>>) -> impl IntoResponse {
     if !media_conversion_enabled(&state) {
-        return (StatusCode::FORBIDDEN, "Media conversion is disabled").into_response();
+        return AppError::forbidden("Media conversion is disabled").into_response();
     }
 
     let extensions = conversion_extensions_map();
@@ -270,7 +256,7 @@ pub async fn download_job_result(
     Path(job_id): Path<String>,
 ) -> impl IntoResponse {
     if !media_conversion_enabled(&state) {
-        return (StatusCode::FORBIDDEN, "Media conversion is disabled").into_response();
+        return AppError::forbidden("Media conversion is disabled").into_response();
     }
 
     let job = match load_owned_job(&state, &headers, &job_id) {
@@ -279,18 +265,18 @@ pub async fn download_job_result(
     };
 
     if job.status != crate::workers::ffmpeg_worker::JobStatus::Completed {
-        return (StatusCode::BAD_REQUEST, "Job not completed").into_response();
+        return AppError::bad_request("Job not completed").into_response();
     }
 
     // Check if file exists at target (temp path)
     if !std::path::Path::new(&job.target).exists() {
-        return (StatusCode::NOT_FOUND, "Result file expired or deleted").into_response();
+        return AppError::not_found("Result file expired or deleted").into_response();
     }
 
     let file = match tokio::fs::File::open(&job.target).await {
         Ok(f) => f,
         Err(_) => {
-            return (StatusCode::INTERNAL_SERVER_ERROR, "Failed to open file").into_response();
+            return AppError::internal("Failed to open file").into_response();
         }
     };
 

@@ -2,6 +2,7 @@
 //!
 //! Split out of the former single `api/photos.rs` (5,364 lines).
 
+use crate::api::error::AppError;
 use super::*;
 
 pub async fn get_index_settings(
@@ -14,7 +15,7 @@ pub async fn get_index_settings(
     let uid = extract_uid(&headers);
     match build_index_settings_response(&state, uid) {
         Ok(response) => (StatusCode::OK, Json(response)).into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Err(e) => AppError::internal(e.to_string()).into_response(),
     }
 }
 
@@ -29,7 +30,7 @@ pub async fn patch_index_settings(
     let uid = extract_uid(&headers);
     let current = match state.photo_store.get_user_index_settings(uid) {
         Ok(settings) => settings,
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Err(e) => return AppError::internal(e.to_string()).into_response(),
     };
     let mode = payload.mode.unwrap_or(current.mode);
     let directory_paths = payload
@@ -73,12 +74,12 @@ pub async fn patch_index_settings(
         .photo_store
         .save_user_index_settings(uid, mode, directories, extensions)
     {
-        return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response();
+        return AppError::internal(e.to_string()).into_response();
     }
 
     match build_index_settings_response(&state, uid) {
         Ok(response) => (StatusCode::OK, Json(response)).into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Err(e) => AppError::internal(e.to_string()).into_response(),
     }
 }
 

@@ -1,3 +1,4 @@
+use crate::api::error::AppError;
 use axum::{
     extract::{Path, State},
     http::StatusCode,
@@ -54,15 +55,15 @@ fn resolve_visible_db_path(
     let uid = extract_uid(headers);
     let inode = match state.metadata.get_inode_by_uuid(uuid) {
         Ok(Some(inode)) => inode,
-        Ok(None) => return Err((StatusCode::NOT_FOUND, "File not found").into_response()),
-        Err(e) => return Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response()),
+        Ok(None) => return Err(AppError::not_found("File not found").into_response()),
+        Err(e) => return Err(AppError::internal(e.to_string()).into_response()),
     };
     if !check_visible(state, &inode, uid) {
-        return Err((StatusCode::NOT_FOUND, "File not found").into_response());
+        return Err(AppError::not_found("File not found").into_response());
     }
     // As its backend opened it (security-review-2026-10-06.md SR-91).
     crate::storage::local_read::local_read(&state.storage, state.metadata.as_ref(), Some(uuid), inode.id)
-        .ok_or_else(|| (StatusCode::NOT_FOUND, "File not found").into_response())
+        .ok_or_else(|| AppError::not_found("File not found").into_response())
 }
 
 /// Open a user-supplied SQLite file for preview. Besides read-only, the
@@ -112,12 +113,12 @@ async fn with_user_database<T: Send + 'static>(
     // One of a few heavy reads at a time (SC-7), held by the thread that
     // reads, so a client that goes away does not free the slot early.
     let Some(slot) = crate::common::heavy_read::enter().await else {
-        return Err(crate::common::heavy_read::busy());
+        return Err(AppError::from(crate::common::heavy_read::Busy).into_response());
     };
     let task = tokio::task::spawn_blocking(move || {
         let _slot = slot;
         let conn = open_user_database_readonly(&db_path).map_err(|e| {
-            (StatusCode::BAD_REQUEST, format!("Failed to open database: {e}")).into_response()
+            AppError::bad_request(format!("Failed to open database: {e}")).into_response()
         })?;
         let _ = handle_tx.send(conn.get_interrupt_handle());
         work(&conn)
@@ -132,7 +133,7 @@ async fn with_user_database<T: Send + 'static>(
     let outcome = task.await;
     watchdog.abort();
     outcome.unwrap_or_else(|e| {
-        Err((StatusCode::INTERNAL_SERVER_ERROR, format!("database preview failed: {e}")).into_response())
+        Err(AppError::internal(format!("database preview failed: {e}")).into_response())
     })
 }
 
@@ -140,20 +141,14 @@ async fn with_user_database<T: Send + 'static>(
 /// file, not the server, so it is 422 and says so.
 fn query_error(error: rusqlite::Error) -> axum::response::Response {
     if error.sqlite_error_code() == Some(rusqlite::ErrorCode::OperationInterrupted) {
-        return (
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "The query took too long and was stopped",
-        )
+        return AppError::new(StatusCode::UNPROCESSABLE_ENTITY, "The query took too long and was stopped")
             .into_response();
     }
     if error.sqlite_error_code() == Some(rusqlite::ErrorCode::TooBig) {
-        return (
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "A value in the table is too large to preview",
-        )
+        return AppError::new(StatusCode::UNPROCESSABLE_ENTITY, "A value in the table is too large to preview")
             .into_response();
     }
-    (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response()
+    AppError::internal(error.to_string()).into_response()
 }
 
 /// The names of the file's ordinary tables — the only things a preview
@@ -221,7 +216,7 @@ pub async fn get_table_data(
         Err(response) => return response,
     };
     if table.is_empty() || table.contains('\0') {
-        return (StatusCode::BAD_REQUEST, "Invalid table name").into_response();
+        return AppError::bad_request("Invalid table name").into_response();
     }
     match with_user_database(db.path().to_path_buf(), move |conn| read_table(conn, &table)).await {
         Ok(content) => (StatusCode::OK, Json(content)).into_response(),
@@ -242,7 +237,7 @@ fn read_table_within(
     // A view would run the uploader's SQL (PA-12); only ordinary tables are
     // read. 404 like an unknown table.
     if !table_names(conn).map_err(query_error)?.iter().any(|name| name == table) {
-        return Err((StatusCode::NOT_FOUND, "No such table").into_response());
+        return Err(AppError::not_found("No such table").into_response());
     }
     let mut columns = table_columns(conn, table).map_err(query_error)?;
     let mut truncated = columns.len() > PREVIEW_MAX_COLUMNS;

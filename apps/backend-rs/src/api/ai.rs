@@ -1,3 +1,4 @@
+use crate::api::error::AppError;
 use super::media_meta::load_transcription_payload;
 use super::util::extract_uid;
 use crate::api::upload::resolve_user_default_gid;
@@ -158,7 +159,7 @@ pub async fn proxy_image_upscale_capabilities(
     State(state): State<Arc<ApiState>>,
 ) -> impl IntoResponse {
     if !image_upscale_enabled(&state) {
-        return (StatusCode::FORBIDDEN, "Image upscaling is disabled").into_response();
+        return AppError::forbidden("Image upscaling is disabled").into_response();
     }
 
     Json(build_capabilities()).into_response()
@@ -170,7 +171,7 @@ pub async fn proxy_image_upscale_start(
     Json(payload): Json<ImageUpscaleStartRequest>,
 ) -> impl IntoResponse {
     if !image_upscale_enabled(&state) {
-        return (StatusCode::FORBIDDEN, "Image upscaling is disabled").into_response();
+        return AppError::forbidden("Image upscaling is disabled").into_response();
     }
 
     let uid = extract_uid(&headers);
@@ -181,30 +182,27 @@ pub async fn proxy_image_upscale_start(
         payload.model_id.trim().to_string()
     };
     if image_upscale_model_spec(&model_id).is_none() {
-        return (StatusCode::BAD_REQUEST, "Unsupported image upscale model").into_response();
+        return AppError::bad_request("Unsupported image upscale model").into_response();
     }
 
     let source = payload.source.trim().to_string();
     if !source.starts_with("uuid:") {
-        return (
-            StatusCode::BAD_REQUEST,
-            "Image upscale source must use the uuid: prefix",
-        )
+        return AppError::bad_request("Image upscale source must use the uuid: prefix")
             .into_response();
     }
 
     let source_uuid = source[5..].trim().to_string();
     if source_uuid.is_empty() {
-        return (StatusCode::BAD_REQUEST, "Source UUID is required").into_response();
+        return AppError::bad_request("Source UUID is required").into_response();
     }
 
     let inode = match state.metadata.get_inode_by_uuid(&source_uuid) {
         Ok(Some(inode)) => inode,
-        Ok(None) => return (StatusCode::NOT_FOUND, "Source file not found").into_response(),
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Ok(None) => return AppError::not_found("Source file not found").into_response(),
+        Err(e) => return AppError::internal(e.to_string()).into_response(),
     };
     if !super::util::check_visible(&state, &inode, uid) {
-        return (StatusCode::FORBIDDEN, "Read access denied").into_response();
+        return AppError::forbidden("Read access denied").into_response();
     }
 
     let source_name = inode.name.clone();
@@ -214,10 +212,7 @@ pub async fn proxy_image_upscale_start(
         .map(is_image_upscale_supported_extension)
         != Some(true)
     {
-        return (
-            StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            "Unsupported image file for high resolution",
-        )
+        return AppError::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, "Unsupported image file for high resolution")
             .into_response();
     }
 
@@ -226,22 +221,19 @@ pub async fn proxy_image_upscale_start(
         let parent = match state.metadata.get_inode(parent_ino) {
             Ok(Some(parent)) => parent,
             Ok(None) => {
-                return (StatusCode::NOT_FOUND, "Output directory not found").into_response();
+                return AppError::not_found("Output directory not found").into_response();
             }
-            Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+            Err(e) => return AppError::internal(e.to_string()).into_response(),
         };
         match super::util::write_denial(&state, &parent, uid) {
             None => {}
             Some(StatusCode::FORBIDDEN) => {
-                return (StatusCode::FORBIDDEN, "Write access denied").into_response()
+                return AppError::forbidden("Write access denied").into_response()
             }
             Some(status) => return (status, "Output directory not found").into_response(),
         }
         if parent.kind != crate::common::inode::FileKind::Directory {
-            return (
-                StatusCode::BAD_REQUEST,
-                "Output destination is not a directory",
-            )
+            return AppError::bad_request("Output destination is not a directory")
                 .into_response();
         }
     }
@@ -256,7 +248,7 @@ pub async fn proxy_image_upscale_start(
         inode.id,
     ) {
         Some(source_read) => source_read,
-        None => return (StatusCode::NOT_FOUND, "Physical file not found").into_response(),
+        None => return AppError::not_found("Physical file not found").into_response(),
     };
 
     let output_filename = upscale_output_filename(&source_name, &model_id);
@@ -281,12 +273,9 @@ pub async fn proxy_image_upscale_start(
     match state.image_upscale_manager.start_job(params) {
         Ok(response) => Json(response).into_response(),
         Err(error @ crate::workers::image_upscale_worker::StartError::DiskFull) => {
-            (StatusCode::INSUFFICIENT_STORAGE, error.to_string()).into_response()
+            AppError::new(StatusCode::INSUFFICIENT_STORAGE, error.to_string()).into_response()
         }
-        Err(error) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("Failed to start image upscale job: {}", error),
-        )
+        Err(error) => AppError::internal(format!("Failed to start image upscale job: {}", error))
             .into_response(),
     }
 }
@@ -301,13 +290,13 @@ pub async fn proxy_image_upscale_job(
     State(state): State<Arc<ApiState>>,
 ) -> impl IntoResponse {
     if !image_upscale_enabled(&state) {
-        return (StatusCode::FORBIDDEN, "Image upscaling is disabled").into_response();
+        return AppError::forbidden("Image upscaling is disabled").into_response();
     }
 
     let uid = extract_uid(&headers);
     match state.image_upscale_manager.get_job(&job_id) {
         Some(job) if image_upscale_job_accessible(&state, &job, uid) => Json(job).into_response(),
-        _ => (StatusCode::NOT_FOUND, "Job not found").into_response(),
+        _ => AppError::not_found("Job not found").into_response(),
     }
 }
 
@@ -317,7 +306,7 @@ pub async fn proxy_image_upscale_job_events(
     State(state): State<Arc<ApiState>>,
 ) -> impl IntoResponse {
     if !image_upscale_enabled(&state) {
-        return (StatusCode::FORBIDDEN, "Image upscaling is disabled").into_response();
+        return AppError::forbidden("Image upscaling is disabled").into_response();
     }
 
     let uid = extract_uid(&headers);
@@ -327,11 +316,11 @@ pub async fn proxy_image_upscale_job_events(
         .map(|job| image_upscale_job_accessible(&state, &job, uid))
         .unwrap_or(false);
     if !accessible {
-        return (StatusCode::NOT_FOUND, "Job not found").into_response();
+        return AppError::not_found("Job not found").into_response();
     }
 
     let Some(rx) = state.image_upscale_manager.subscribe_job(&job_id) else {
-        return (StatusCode::NOT_FOUND, "Job not found").into_response();
+        return AppError::not_found("Job not found").into_response();
     };
 
     let stream = image_upscale_event_stream(rx);
@@ -355,7 +344,7 @@ pub async fn proxy_image_upscale_cancel(
     State(state): State<Arc<ApiState>>,
 ) -> impl IntoResponse {
     if !image_upscale_enabled(&state) {
-        return (StatusCode::FORBIDDEN, "Image upscaling is disabled").into_response();
+        return AppError::forbidden("Image upscaling is disabled").into_response();
     }
 
     let uid = extract_uid(&headers);
@@ -365,7 +354,7 @@ pub async fn proxy_image_upscale_cancel(
         .map(|job| image_upscale_job_accessible(&state, &job, uid))
         .unwrap_or(false);
     if !accessible {
-        return (StatusCode::NOT_FOUND, "Job not found").into_response();
+        return AppError::not_found("Job not found").into_response();
     }
 
     state.image_upscale_manager.cancel_job(&job_id);
@@ -378,23 +367,23 @@ pub async fn proxy_image_upscale_download(
     State(state): State<Arc<ApiState>>,
 ) -> impl IntoResponse {
     if !image_upscale_enabled(&state) {
-        return (StatusCode::FORBIDDEN, "Image upscaling is disabled").into_response();
+        return AppError::forbidden("Image upscaling is disabled").into_response();
     }
 
     let uid = extract_uid(&headers);
     let Some(job) = state.image_upscale_manager.get_job(&job_id) else {
-        return (StatusCode::NOT_FOUND, "Job not found").into_response();
+        return AppError::not_found("Job not found").into_response();
     };
     if !image_upscale_job_accessible(&state, &job, uid) {
-        return (StatusCode::NOT_FOUND, "Job not found").into_response();
+        return AppError::not_found("Job not found").into_response();
     }
     if !matches!(job.status, ImageUpscaleJobStatus::Completed) {
-        return (StatusCode::BAD_REQUEST, "Job not completed").into_response();
+        return AppError::bad_request("Job not completed").into_response();
     }
 
     let target = PathBuf::from(&job.target);
     if !target.exists() {
-        return (StatusCode::NOT_FOUND, "Result file expired or deleted").into_response();
+        return AppError::not_found("Result file expired or deleted").into_response();
     }
 
     let filename = job
@@ -404,10 +393,7 @@ pub async fn proxy_image_upscale_download(
     let file = match tokio::fs::File::open(&target).await {
         Ok(file) => file,
         Err(err) => {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Failed to open result file: {}", err),
-            )
+            return AppError::internal(format!("Failed to open result file: {}", err))
                 .into_response();
         }
     };
@@ -1270,8 +1256,8 @@ pub(crate) fn ensure_file_visible(
     let uid = extract_uid(headers);
     match state.metadata.get_inode_by_uuid(file_uuid) {
         Ok(Some(inode)) if super::util::check_visible(state, &inode, uid) => Ok(()),
-        Ok(Some(_)) | Ok(None) => Err((StatusCode::NOT_FOUND, "File not found").into_response()),
-        Err(e) => Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response()),
+        Ok(Some(_)) | Ok(None) => Err(AppError::not_found("File not found").into_response()),
+        Err(e) => Err(AppError::internal(e.to_string()).into_response()),
     }
 }
 
@@ -1302,10 +1288,7 @@ pub(crate) async fn summary_response(
         "preview" | "sidebar" | "compact" => Some(1),
         "full" | "all" | "" => None,
         _ => {
-            return (
-                StatusCode::BAD_REQUEST,
-                format!("Invalid summary mode: {mode}"),
-            )
+            return AppError::bad_request(format!("Invalid summary mode: {mode}"))
                 .into_response();
         }
     };

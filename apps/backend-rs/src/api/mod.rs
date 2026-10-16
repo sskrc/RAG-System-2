@@ -1,3 +1,4 @@
+use crate::api::error::AppError;
 use crate::common::env::env_optional_string;
 use crate::common::metadata::MetadataStore;
 use crate::storage::Storage;
@@ -22,6 +23,7 @@ pub mod config;
 pub mod convert;
 pub mod db;
 pub mod editor_collab;
+pub mod error;
 pub mod files;
 pub mod logs;
 pub mod media_jobs;
@@ -1057,7 +1059,7 @@ async fn get_user_info(
     State(state): axum::extract::State<Arc<ApiState>>,
 ) -> impl IntoResponse {
     let Some(uid) = util::try_extract_uid(&headers) else {
-        return axum::http::StatusCode::UNAUTHORIZED.into_response();
+        return AppError::from(axum::http::StatusCode::UNAUTHORIZED).into_response();
     };
 
     let is_admin = state.is_admin_uid(uid);
@@ -1083,7 +1085,7 @@ async fn get_branding_asset(
 ) -> impl IntoResponse {
     match branding::read_asset_response(&state.branding_assets, &name).await {
         Ok(response) => response,
-        Err((status, message)) => (status, message).into_response(),
+        Err(error) => error.into_response(),
     }
 }
 
@@ -1094,10 +1096,7 @@ async fn upload_branding_favicon(
 ) -> impl IntoResponse {
     let uid = crate::api::util::extract_uid(&headers);
     if !state.is_admin_uid(uid) {
-        return (
-            axum::http::StatusCode::FORBIDDEN,
-            "Admin privileges required",
-        )
+        return AppError::forbidden("Admin privileges required")
             .into_response();
     }
 
@@ -1106,10 +1105,7 @@ async fn upload_branding_favicon(
         let next_field = match multipart.next_field().await {
             Ok(field) => field,
             Err(e) => {
-                return (
-                    axum::http::StatusCode::BAD_REQUEST,
-                    format!("Failed to read favicon upload: {}", e),
-                )
+                return AppError::bad_request(format!("Failed to read favicon upload: {}", e))
                     .into_response()
             }
         };
@@ -1127,10 +1123,7 @@ async fn upload_branding_favicon(
                 Ok(Some(chunk)) => bytes.extend_from_slice(&chunk),
                 Ok(None) => break,
                 Err(e) => {
-                    return (
-                        axum::http::StatusCode::BAD_REQUEST,
-                        format!("Failed to read favicon upload: {}", e),
-                    )
+                    return AppError::bad_request(format!("Failed to read favicon upload: {}", e))
                         .into_response()
                 }
             }
@@ -1140,7 +1133,7 @@ async fn upload_branding_favicon(
     }
 
     let Some(bytes) = image_bytes else {
-        return (axum::http::StatusCode::BAD_REQUEST, "No file field found").into_response();
+        return AppError::bad_request("No file field found").into_response();
     };
 
     match state.branding_assets.update_from_source(bytes).await {
@@ -1148,7 +1141,7 @@ async fn upload_branding_favicon(
             "updated_at_ms": result.updated_at_ms
         }))
         .into_response(),
-        Err(message) => (axum::http::StatusCode::BAD_REQUEST, message).into_response(),
+        Err(message) => AppError::bad_request(message).into_response(),
     }
 }
 
@@ -1682,7 +1675,7 @@ fn unauthorized_response(path: &str) -> axum::response::Response {
             .body(axum::body::Body::empty())
             .unwrap()
     } else {
-        axum::http::StatusCode::UNAUTHORIZED.into_response()
+        AppError::from(axum::http::StatusCode::UNAUTHORIZED).into_response()
     }
 }
 
@@ -1730,7 +1723,7 @@ fn refuse_cross_site_change(req: &axum::extract::Request) -> Option<axum::respon
         sec_fetch_site = ?req.headers().get("sec-fetch-site"),
         "refused a state-changing request from another origin"
     );
-    Some((axum::http::StatusCode::FORBIDDEN, "Cross-origin request refused").into_response())
+    Some(AppError::forbidden("Cross-origin request refused").into_response())
 }
 
 pub async fn auth_middleware(
@@ -1790,7 +1783,7 @@ pub async fn auth_middleware(
                 path = req.uri().path(),
                 "refused X-Internal-Token from untrusted caller"
             );
-            return Err(axum::http::StatusCode::FORBIDDEN.into_response());
+            return Err(AppError::from(axum::http::StatusCode::FORBIDDEN).into_response());
         }
         let user_header_is_valid = req
             .headers()
@@ -1822,7 +1815,7 @@ pub async fn auth_middleware(
                 path = req.uri().path(),
                 "refused AI X-Internal-Token from untrusted caller"
             );
-            return Err(axum::http::StatusCode::FORBIDDEN.into_response());
+            return Err(AppError::from(axum::http::StatusCode::FORBIDDEN).into_response());
         }
         let path = req.uri().path().to_string();
         if !util::ai_token_path_allowed(&path) {
@@ -1832,7 +1825,7 @@ pub async fn auth_middleware(
                 path = %path,
                 "refused AI X-Internal-Token outside its allowlist"
             );
-            return Err(axum::http::StatusCode::FORBIDDEN.into_response());
+            return Err(AppError::from(axum::http::StatusCode::FORBIDDEN).into_response());
         }
         // Not "set to nobody": removed, so a handler that does look at the
         // caller falls to `NOBODY_UID` and fails closed instead of inheriting
@@ -1856,7 +1849,7 @@ pub async fn auth_middleware(
                 path = req.uri().path(),
                 "refused a request that did not come through the proxy (no-auth mode)"
             );
-            return Err((axum::http::StatusCode::FORBIDDEN, "Not through the proxy").into_response());
+            return Err(AppError::forbidden("Not through the proxy").into_response());
         }
         // Only under this site's own name: with no credential, a page whose
         // name was pointed at this server would be the admin (SC-6). Reads
@@ -1867,7 +1860,7 @@ pub async fn auth_middleware(
                 host = ?req.headers().get(axum::http::header::HOST),
                 "refused a request under a name that is not this site's (no-auth mode)"
             );
-            return Err((axum::http::StatusCode::FORBIDDEN, "Host not allowed").into_response());
+            return Err(AppError::forbidden("Host not allowed").into_response());
         }
         // Running unauthenticated is a deliberate single-user mode, but it is also
         // what a misconfigured deployment falls into. Warn loudly (once) so an

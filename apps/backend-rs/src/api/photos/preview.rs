@@ -9,6 +9,7 @@
 //! retry (media-job-queue-2026-09-16.md); the client learns the
 //! derivative is ready from the `preview_ready` photo event instead.
 
+use crate::api::error::AppError;
 use super::*;
 use crate::workers::media_jobs::{self, MediaJobClass};
 
@@ -33,18 +34,15 @@ pub async fn regenerate_asset_preview(
         .and_then(|cfg| cfg.photo_derivative_generation_enabled)
         .unwrap_or(true);
     if !derivative_enabled {
-        return (
-            StatusCode::NOT_FOUND,
-            "Photo derivative generation is disabled",
-        )
+        return AppError::not_found("Photo derivative generation is disabled")
             .into_response();
     }
 
     let uid = extract_uid(&headers);
     let asset = match state.photo_store.get_asset(asset_id) {
         Ok(Some(asset)) => asset,
-        Ok(None) => return (StatusCode::NOT_FOUND, "Photo asset not found").into_response(),
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Ok(None) => return AppError::not_found("Photo asset not found").into_response(),
+        Err(e) => return AppError::internal(e.to_string()).into_response(),
     };
     if let Err(response) = require_asset_writable(&state, &asset, uid) {
         return response;
@@ -90,26 +88,23 @@ pub async fn preview_asset(
         .and_then(|cfg| cfg.photo_derivative_generation_enabled)
         .unwrap_or(true);
     if !derivative_enabled {
-        return (
-            StatusCode::NOT_FOUND,
-            "Photo derivative generation is disabled",
-        )
+        return AppError::not_found("Photo derivative generation is disabled")
             .into_response();
     }
 
     let uid = extract_uid(&headers);
     let asset = match state.photo_store.get_asset(asset_id) {
         Ok(Some(asset)) => asset,
-        Ok(None) => return (StatusCode::NOT_FOUND, "Photo asset not found").into_response(),
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Ok(None) => return AppError::not_found("Photo asset not found").into_response(),
+        Err(e) => return AppError::internal(e.to_string()).into_response(),
     };
     if !asset_visible_in_photo_index(&state, &asset, uid) {
-        return (StatusCode::NOT_FOUND, "Photo asset not found").into_response();
+        return AppError::not_found("Photo asset not found").into_response();
     }
     let content_type = match photo_preview_content_type(&asset.media_type) {
         Some(content_type) => content_type,
         None => {
-            return (StatusCode::UNSUPPORTED_MEDIA_TYPE, "Unsupported media type").into_response()
+            return AppError::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, "Unsupported media type").into_response()
         }
     };
 
@@ -118,7 +113,7 @@ pub async fn preview_asset(
     };
     match serve_preview_file(&headers, path.as_path(), content_type, "private, no-cache").await {
         Ok(response) => response.into_response(),
-        Err((status, message)) => (status, message).into_response(),
+        Err(error) => error.into_response(),
     }
 }
 
@@ -160,29 +155,23 @@ pub async fn high_quality_asset(
         return response;
     }
     if !photo_heic_high_quality_enabled(&state.config_store) {
-        return (
-            StatusCode::NOT_FOUND,
-            "HEIC high-quality PNG generation is disabled",
-        )
+        return AppError::not_found("HEIC high-quality PNG generation is disabled")
             .into_response();
     }
 
     let uid = extract_uid(&headers);
     let asset = match state.photo_store.get_asset(asset_id) {
         Ok(Some(asset)) => asset,
-        Ok(None) => return (StatusCode::NOT_FOUND, "Photo asset not found").into_response(),
+        Ok(None) => return AppError::not_found("Photo asset not found").into_response(),
         Err(error) => {
-            return (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response()
+            return AppError::internal(error.to_string()).into_response()
         }
     };
     if !asset_visible_in_photo_index(&state, &asset, uid) {
-        return (StatusCode::NOT_FOUND, "Photo asset not found").into_response();
+        return AppError::not_found("Photo asset not found").into_response();
     }
     if !is_heic_asset(&asset) {
-        return (
-            StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            "High-quality PNG is only available for HEIC images",
-        )
+        return AppError::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, "High-quality PNG is only available for HEIC images")
             .into_response();
     }
 
@@ -194,7 +183,7 @@ pub async fn high_quality_asset(
     };
     match serve_preview_file(&headers, &path, "image/png", "private, no-cache").await {
         Ok(response) => response.into_response(),
-        Err((status, message)) => (status, message).into_response(),
+        Err(error) => error.into_response(),
     }
 }
 
@@ -209,16 +198,16 @@ pub async fn get_face_thumbnail(
     let uid = extract_uid(&headers);
     let face = match state.photo_store.get_face(face_id) {
         Ok(Some(face)) => face,
-        Ok(None) => return (StatusCode::NOT_FOUND, "Face not found").into_response(),
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Ok(None) => return AppError::not_found("Face not found").into_response(),
+        Err(e) => return AppError::internal(e.to_string()).into_response(),
     };
     let asset = match state.photo_store.get_asset(face.asset_id) {
         Ok(Some(asset)) => asset,
-        Ok(None) => return (StatusCode::NOT_FOUND, "Photo asset not found").into_response(),
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Ok(None) => return AppError::not_found("Photo asset not found").into_response(),
+        Err(e) => return AppError::internal(e.to_string()).into_response(),
     };
     if !asset_visible_in_photo_index(&state, &asset, uid) {
-        return (StatusCode::NOT_FOUND, "Face not found").into_response();
+        return AppError::not_found("Face not found").into_response();
     }
     let is_heic = asset.media_type == "image"
         && matches!(
@@ -490,12 +479,12 @@ pub(crate) async fn serve_preview_file(
     path: &FsPath,
     content_type: &'static str,
     cache_control: &'static str,
-) -> Result<axum::response::Response, (StatusCode, String)> {
+) -> Result<axum::response::Response, AppError> {
     // Opened once, as the backend's own file, and served from that handle.
-    let opened = open_derivative(path).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let opened = open_derivative(path).map_err(|e| AppError::internal(e.to_string()))?;
     let file_meta = opened
         .metadata()
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        .map_err(|e| AppError::internal(e.to_string()))?;
     let file_size = file_meta.len();
     // Preview files are regenerated in place (e.g. after an EXIF rotation), so tag
     // responses with an mtime/size ETag and answer conditional requests with 304.
@@ -522,7 +511,7 @@ pub(crate) async fn serve_preview_file(
                     .header(header::ETAG, etag)
                     .header(header::CACHE_CONTROL, cache_control)
                     .body(Body::empty())
-                    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()));
+                    .map_err(|e| AppError::internal(e.to_string()));
             }
         }
     }
@@ -533,14 +522,14 @@ pub(crate) async fn serve_preview_file(
             .header(header::CONTENT_RANGE, format!("bytes */{}", file_size))
             .header(header::ACCEPT_RANGES, "bytes")
             .body(Body::empty())
-            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string())),
+            .map_err(|e| AppError::internal(e.to_string())),
         PreviewRange::Partial { start, end } => {
             let content_length = end - start + 1;
             let mut file = File::from_std(opened);
             use tokio::io::{AsyncReadExt, AsyncSeekExt};
             file.seek(std::io::SeekFrom::Start(start))
                 .await
-                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+                .map_err(|e| AppError::internal(e.to_string()))?;
             let limited = file.take(content_length);
             let stream = ReaderStream::new(limited);
             axum::response::Response::builder()
@@ -554,7 +543,7 @@ pub(crate) async fn serve_preview_file(
                 .header(header::CONTENT_TYPE, content_type)
                 .header(header::CACHE_CONTROL, cache_control)
                 .body(Body::from_stream(stream))
-                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+                .map_err(|e| AppError::internal(e.to_string()))
         }
         PreviewRange::Full => {
             let file = File::from_std(opened);
@@ -567,7 +556,7 @@ pub(crate) async fn serve_preview_file(
                 .header(header::CACHE_CONTROL, cache_control)
                 .header(header::ETAG, etag)
                 .body(Body::from_stream(stream))
-                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+                .map_err(|e| AppError::internal(e.to_string()))
         }
     }
 }

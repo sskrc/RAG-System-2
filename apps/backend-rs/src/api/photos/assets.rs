@@ -2,6 +2,7 @@
 //!
 //! Split out of the former single `api/photos.rs` (5,364 lines).
 
+use crate::api::error::AppError;
 use super::*;
 
 pub async fn get_asset(
@@ -15,15 +16,15 @@ pub async fn get_asset(
     let uid = extract_uid(&headers);
     let asset = match state.photo_store.get_asset(asset_id) {
         Ok(Some(asset)) => asset,
-        Ok(None) => return (StatusCode::NOT_FOUND, "Photo asset not found").into_response(),
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Ok(None) => return AppError::not_found("Photo asset not found").into_response(),
+        Err(e) => return AppError::internal(e.to_string()).into_response(),
     };
     if !asset_visible_in_photo_index(&state, &asset, uid) {
-        return (StatusCode::NOT_FOUND, "Photo asset not found").into_response();
+        return AppError::not_found("Photo asset not found").into_response();
     }
     let faces = match state.photo_store.list_asset_faces(asset.id) {
         Ok(faces) => faces,
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Err(e) => return AppError::internal(e.to_string()).into_response(),
     };
     (
         StatusCode::OK,
@@ -46,17 +47,17 @@ pub async fn get_asset_by_file_uuid(
     let uid = extract_uid(&headers);
     let assets = match state.photo_store.list_assets_by_file_uuid(&file_uuid) {
         Ok(assets) => assets,
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Err(e) => return AppError::internal(e.to_string()).into_response(),
     };
     let Some(asset) = assets
         .into_iter()
         .find(|asset| asset_visible_in_photo_index(&state, asset, uid))
     else {
-        return (StatusCode::NOT_FOUND, "Photo asset not found").into_response();
+        return AppError::not_found("Photo asset not found").into_response();
     };
     let faces = match state.photo_store.list_asset_faces(asset.id) {
         Ok(faces) => faces,
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Err(e) => return AppError::internal(e.to_string()).into_response(),
     };
     (
         StatusCode::OK,
@@ -89,7 +90,7 @@ pub async fn get_summary(
         )
     {
         Ok(counted) => counted,
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Err(e) => return AppError::internal(e.to_string()).into_response(),
     };
     // Assets whose inode belongs to another backend cannot be resolved in SQL;
     // normally there are none.

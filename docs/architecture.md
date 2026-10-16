@@ -47,6 +47,8 @@ backend-rs は 1 プロセスで次の役割を兼ねる Rust モノリスです
 | smb | SMB 資格情報の Samba 同期と有効化 API (`FS_SMB_ENABLED`、[sharing.md](sharing.md) 参照) |
 | auth / config / system / tasks / logs | OIDC ログイン、システム設定、統計とサービスの死活、タスクキュー、ログ (system・tasks・logs は SSE 対応) |
 
+失敗した要求には、どの API も同じ形で答えます: `{"error": <コード>, "message": <文>}`。`error` はクライアントが分岐し訳すためのコード (`not_found`・`turn_in_progress`・`setup_required` など、一覧は `api/error.rs` の `ErrorCode`)、`message` は人に見せるサーバーの文で、状態コードだけで足りるときは空です。ハンドラは `AppError` を返し、状態コードと文の組や、状態コードだけで答えることはテスト (`api_errors_are_app_errors`) が禁じます。WebDAV だけは、そのプロトコルの答え方をします。フロントは `lib/api/errors.ts`、モバイルは `api_client.dart` がこの形を読みます。
+
 ### 3. バックグラウンドワーカー
 
 ワーカーは、ファイルシステムのイベントと、SQLite の耐久タスクキュー (`task_queue` テーブル、claim/lease/ack 方式) を起点に動きます。

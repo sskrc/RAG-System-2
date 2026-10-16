@@ -1,3 +1,4 @@
+use crate::api::error::AppError;
 use axum::{
     extract::{Path, State},
     http::StatusCode,
@@ -187,20 +188,17 @@ pub async fn post_transcription(
 ) -> impl IntoResponse {
     let uid = extract_uid(&headers);
     let Some(normalized_payload) = extract_transcription_payload(Some(&payload)) else {
-        return (
-            StatusCode::BAD_REQUEST,
-            "Transcription payload must be a JSON object",
-        )
+        return AppError::bad_request("Transcription payload must be a JSON object")
             .into_response();
     };
 
     let inode = match state.metadata.get_inode_by_uuid(&uuid) {
         Ok(Some(i)) => (*i).clone(),
-        _ => return (StatusCode::NOT_FOUND, "File not found").into_response(),
+        _ => return AppError::not_found("File not found").into_response(),
     };
 
     if !super::util::check_writable(&state, &inode, uid) {
-        return (StatusCode::NOT_FOUND, "Not found").into_response();
+        return AppError::not_found("Not found").into_response();
     }
 
     // Stamp the content the text was produced from, so a later reader can
@@ -220,7 +218,7 @@ pub async fn post_transcription(
             enqueue_photo_search_text(&state, &uuid);
             (StatusCode::NO_CONTENT, "").into_response()
         }
-        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
+        Err(error) => AppError::internal(error.to_string()).into_response(),
     }
 }
 
@@ -246,7 +244,7 @@ pub async fn get_fresh_transcription(
             None => (StatusCode::NO_CONTENT, "").into_response(),
         },
         Ok(None) => (StatusCode::NO_CONTENT, "").into_response(),
-        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
+        Err(error) => AppError::internal(error.to_string()).into_response(),
     }
 }
 
@@ -266,7 +264,7 @@ pub async fn get_fresh_frame_captions(
     {
         Ok(Some(units)) => (StatusCode::OK, Json(units)).into_response(),
         Ok(None) => (StatusCode::NO_CONTENT, "").into_response(),
-        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
+        Err(error) => AppError::internal(error.to_string()).into_response(),
     }
 }
 
@@ -280,18 +278,15 @@ pub async fn post_frame_captions(
 ) -> impl IntoResponse {
     let uid = extract_uid(&headers);
     if !payload.is_array() {
-        return (
-            StatusCode::BAD_REQUEST,
-            "Frame captions payload must be a JSON array of units",
-        )
+        return AppError::bad_request("Frame captions payload must be a JSON array of units")
             .into_response();
     }
     let inode = match state.metadata.get_inode_by_uuid(&uuid) {
         Ok(Some(i)) => (*i).clone(),
-        _ => return (StatusCode::NOT_FOUND, "File not found").into_response(),
+        _ => return AppError::not_found("File not found").into_response(),
     };
     if !super::util::check_writable(&state, &inode, uid) {
-        return (StatusCode::NOT_FOUND, "Not found").into_response();
+        return AppError::not_found("Not found").into_response();
     }
     let source = crate::stores::media_metadata::ContentFingerprint::of(&inode);
     match state
@@ -305,7 +300,7 @@ pub async fn post_frame_captions(
             enqueue_photo_search_text(&state, &uuid);
             (StatusCode::NO_CONTENT, "").into_response()
         }
-        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
+        Err(error) => AppError::internal(error.to_string()).into_response(),
     }
 }
 
@@ -325,7 +320,7 @@ pub async fn get_fresh_image_caption(
     {
         Ok(Some(caption)) => (StatusCode::OK, Json(caption)).into_response(),
         Ok(None) => (StatusCode::NO_CONTENT, "").into_response(),
-        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
+        Err(error) => AppError::internal(error.to_string()).into_response(),
     }
 }
 
@@ -377,14 +372,14 @@ pub async fn post_image_caption(
     // storing one would pin the file to no text forever — the reuse path
     // would keep finding a fresh row and keep skipping the vision model.
     if payload.caption_text.trim().is_empty() {
-        return (StatusCode::BAD_REQUEST, "Image caption must not be empty").into_response();
+        return AppError::bad_request("Image caption must not be empty").into_response();
     }
     let inode = match state.metadata.get_inode_by_uuid(&uuid) {
         Ok(Some(i)) => (*i).clone(),
-        _ => return (StatusCode::NOT_FOUND, "File not found").into_response(),
+        _ => return AppError::not_found("File not found").into_response(),
     };
     if !super::util::check_writable(&state, &inode, uid) {
-        return (StatusCode::NOT_FOUND, "Not found").into_response();
+        return AppError::not_found("Not found").into_response();
     }
     // Stamped here, not by the worker: the worker captioned a downloaded copy
     // and has no view of the live inode (see [`post_transcription`]).
@@ -400,7 +395,7 @@ pub async fn post_image_caption(
             enqueue_photo_search_text(&state, &uuid);
             (StatusCode::NO_CONTENT, "").into_response()
         }
-        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
+        Err(error) => AppError::internal(error.to_string()).into_response(),
     }
 }
 
@@ -440,7 +435,7 @@ pub async fn get_rich_metadata(
                 .clone()
                 .map(|json| (StatusCode::OK, Json(json)).into_response())
                 .unwrap_or_else(|| (StatusCode::NO_CONTENT, "").into_response()),
-            Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
+            Err(error) => AppError::internal(error.to_string()).into_response(),
         };
     }
 
@@ -481,7 +476,7 @@ pub async fn get_rich_metadata(
     let Some(readable) =
         crate::storage::local_read::local_read(&state.storage, state.metadata.as_ref(), Some(&uuid), inode.id)
     else {
-        return (StatusCode::NOT_FOUND, "File not found").into_response();
+        return AppError::not_found("File not found").into_response();
     };
     let path = readable.path().to_path_buf();
 
@@ -490,7 +485,7 @@ pub async fn get_rich_metadata(
     // without an account - so it is one of a few heavy reads at a time, the
     // slot held by the thread that scans (SD-8).
     let Some(slot) = crate::common::heavy_read::enter().await else {
-        return crate::common::heavy_read::busy();
+        return AppError::from(crate::common::heavy_read::Busy).into_response();
     };
     match crate::common::metadata_extractor::extract_inode_rich_metadata_holding(&path, &inode.name, slot).await {
         Some(new_meta) => {
@@ -552,9 +547,9 @@ pub async fn get_media_metadata(
     let uid = extract_uid(&headers);
     let inode = match state.metadata.get_inode_by_uuid(&uuid) {
         Ok(Some(inode)) if check_visible(&state, &inode, uid) => inode,
-        Ok(_) => return (StatusCode::NOT_FOUND, "File not found").into_response(),
+        Ok(_) => return AppError::not_found("File not found").into_response(),
         Err(error) => {
-            return (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response()
+            return AppError::internal(error.to_string()).into_response()
         }
     };
 
@@ -570,8 +565,8 @@ pub async fn get_media_metadata(
     .await
     {
         Ok(Some(metadata)) => (StatusCode::OK, Json(metadata)).into_response(),
-        Ok(None) => (StatusCode::NOT_FOUND, "Media metadata not available").into_response(),
-        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
+        Ok(None) => AppError::not_found("Media metadata not available").into_response(),
+        Err(error) => AppError::internal(error.to_string()).into_response(),
     }
 }
 

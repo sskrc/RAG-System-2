@@ -1,3 +1,4 @@
+use crate::api::error::AppError;
 use crate::api::ApiState;
 use crate::common::app_config::AppConfig;
 use crate::common::config::{BackendConfig, Config};
@@ -170,10 +171,7 @@ pub async fn get_config(
 ) -> impl IntoResponse {
     let uid = extract_uid(&headers);
     if !state.is_admin_uid(uid) {
-        return (
-            axum::http::StatusCode::FORBIDDEN,
-            "Admin privileges required",
-        )
+        return AppError::forbidden("Admin privileges required")
             .into_response();
     }
     Json(resolve_app_config(&state)).into_response()
@@ -367,10 +365,7 @@ pub async fn update_config(
 ) -> impl IntoResponse {
     let uid = extract_uid(&headers);
     if !state.is_admin_uid(uid) {
-        return (
-            axum::http::StatusCode::FORBIDDEN,
-            "Admin privileges required",
-        )
+        return AppError::forbidden("Admin privileges required")
             .into_response();
     }
 
@@ -379,10 +374,7 @@ pub async fn update_config(
         Ok(None) => crate::common::config::Config::load_from_env()
             .unwrap_or_else(|_| crate::common::config::Config::default()),
         Err(e) => {
-            return (
-                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Failed to load config: {}", e),
-            )
+            return AppError::internal(format!("Failed to load config: {}", e))
                 .into_response()
         }
     };
@@ -399,10 +391,7 @@ pub async fn update_config(
         payload.auth_enabled,
         crate::common::no_auth::switching_off_is_allowed(),
     ) {
-        return (
-            axum::http::StatusCode::FORBIDDEN,
-            "Authentication cannot be turned off here: this deployment is served on an address other than the loopback, and the setup was not told to allow no authentication there (ALLOW_NO_AUTH_REMOTE)",
-        )
+        return AppError::forbidden("Authentication cannot be turned off here: this deployment is served on an address other than the loopback, and the setup was not told to allow no authentication there (ALLOW_NO_AUTH_REMOTE)")
             .into_response();
     }
     if let Some(val) = payload.auth_enabled {
@@ -487,20 +476,14 @@ pub async fn update_config(
     }
     if let Some(val) = payload.ai_index_video_frame_interval_seconds {
         if val == 0 {
-            return (
-                axum::http::StatusCode::BAD_REQUEST,
-                "Video frame interval seconds must be at least 1".to_string(),
-            )
+            return AppError::bad_request("Video frame interval seconds must be at least 1".to_string())
                 .into_response();
         }
         cfg.ai_index_video_frame_interval_seconds = Some(val);
     }
     if let Some(val) = payload.ai_index_batch_size {
         if val == 0 {
-            return (
-                axum::http::StatusCode::BAD_REQUEST,
-                "Index batch size must be at least 1".to_string(),
-            )
+            return AppError::bad_request("Index batch size must be at least 1".to_string())
                 .into_response();
         }
         cfg.ai_index_batch_size = Some(val);
@@ -509,11 +492,8 @@ pub async fn update_config(
         let trimmed = val.trim().to_string();
         let parsed = crate::common::config::parse_ai_endpoints(&trimmed);
         if parsed.is_empty() {
-            return (
-                axum::http::StatusCode::BAD_REQUEST,
-                "AI endpoints must contain at least one valid {service, url, group} entry"
-                    .to_string(),
-            )
+            return AppError::bad_request("AI endpoints must contain at least one valid {service, url, group} entry"
+                    .to_string())
                 .into_response();
         }
         cfg.ai_endpoints = serde_json::to_string(&parsed).ok();
@@ -530,10 +510,7 @@ pub async fn update_config(
                     cfg.external_services = serde_json::to_string(&value).ok();
                 }
                 _ => {
-                    return (
-                        axum::http::StatusCode::BAD_REQUEST,
-                        "External services must be a JSON object".to_string(),
-                    )
+                    return AppError::bad_request("External services must be a JSON object".to_string())
                         .into_response();
                 }
             }
@@ -568,20 +545,14 @@ pub async fn update_config(
     }
     if let Some(backends) = payload.backends {
         if root_mount_count(&backends) > 1 {
-            return (
-                axum::http::StatusCode::BAD_REQUEST,
-                "Only one backend can be mounted at /".to_string(),
-            )
+            return AppError::bad_request("Only one backend can be mounted at /".to_string())
                 .into_response();
         }
         cfg.backends = Some(backends);
     }
 
     if let Err(e) = state.config_store.save(&cfg) {
-        return (
-            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
-            format!("Failed to save config: {}", e),
-        )
+        return AppError::internal(format!("Failed to save config: {}", e))
             .into_response();
     }
 

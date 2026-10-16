@@ -1,3 +1,4 @@
+use crate::api::error::AppError;
 use super::util::extract_uid;
 use crate::common::inode::{Acl, FileKind, Inode};
 use axum::{
@@ -39,10 +40,7 @@ pub async fn upload_file(
             }
         } else if name == "file" {
             let Some(root_parent_id) = parent_id else {
-                return (
-                    StatusCode::BAD_REQUEST,
-                    "parent_id must be sent before file".to_string(),
-                )
+                return AppError::bad_request("parent_id must be sent before file".to_string())
                     .into_response();
             };
 
@@ -66,7 +64,7 @@ pub async fn upload_file(
 
             let filename = field.file_name().unwrap_or("uploaded_file").to_string();
             if let Err(message) = crate::common::names::validate_component_name(&filename) {
-                return (StatusCode::BAD_REQUEST, message).into_response();
+                return AppError::bad_request(message).into_response();
             }
             let target =
                 match plan_upload_target(&state, &parent, &filename, overwrite, uid).await {
@@ -76,15 +74,12 @@ pub async fn upload_file(
 
             let mut floor = match DiskFloor::enter(0) {
                 Ok(floor) => floor,
-                Err(response) => return response.into_response(),
+                Err(full) => return AppError::from(full).into_response(),
             };
             let upload_id = uuid::Uuid::new_v4().to_string();
             let temp_dir = upload_temp_dir(&upload_id);
             if let Err(e) = tokio::fs::create_dir_all(&temp_dir).await {
-                return (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    format!("Failed to create upload temp dir: {}", e),
-                )
+                return AppError::internal(format!("Failed to create upload temp dir: {}", e))
                     .into_response();
             }
             let temp_file = temp_dir.join("payload");
@@ -92,10 +87,7 @@ pub async fn upload_file(
                 Ok(file) => file,
                 Err(e) => {
                     cleanup_temp_dir(&temp_dir).await;
-                    return (
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        format!("Failed to create upload temp file: {}", e),
-                    )
+                    return AppError::internal(format!("Failed to create upload temp file: {}", e))
                         .into_response();
                 }
             };
@@ -112,26 +104,20 @@ pub async fn upload_file(
                             sampled = true;
                         }
                         total_size += chunk.len() as u64;
-                        if let Err(response) = floor.wrote(chunk.len() as u64) {
+                        if let Err(full) = floor.wrote(chunk.len() as u64) {
                             cleanup_temp_dir(&temp_dir).await;
-                            return response.into_response();
+                            return AppError::from(full).into_response();
                         }
                         if let Err(e) = out.write_all(&chunk).await {
                             cleanup_temp_dir(&temp_dir).await;
-                            return (
-                                StatusCode::INTERNAL_SERVER_ERROR,
-                                format!("Failed to write upload temp file: {}", e),
-                            )
+                            return AppError::internal(format!("Failed to write upload temp file: {}", e))
                                 .into_response();
                         }
                     }
                     Ok(None) => break,
                     Err(e) => {
                         cleanup_temp_dir(&temp_dir).await;
-                        return (
-                            StatusCode::BAD_REQUEST,
-                            format!("Failed to read upload field: {}", e),
-                        )
+                        return AppError::bad_request(format!("Failed to read upload field: {}", e))
                             .into_response();
                     }
                 }
@@ -217,7 +203,7 @@ pub async fn upload_file(
         }
     }
 
-    (StatusCode::BAD_REQUEST, "No file field found").into_response()
+    AppError::bad_request("No file field found").into_response()
 }
 
 #[derive(serde::Deserialize)]
@@ -244,8 +230,8 @@ pub async fn create_upload_dirs(
     let uid = extract_uid(&headers);
     let user_default_gid = resolve_user_default_gid(uid);
 
-    if let Err((status, message)) = load_writable_parent(&state, payload.parent_id, uid) {
-        return (status, message).into_response();
+    if let Err(error) = load_writable_parent(&state, payload.parent_id, uid) {
+        return error.into_response();
     }
 
     let mut created: Vec<Inode> = Vec::new();
@@ -302,29 +288,26 @@ pub async fn upload_init(
     let uid = extract_uid(&headers);
     let parent = match state.metadata.get_inode(payload.parent_id) {
         Ok(Some(parent)) => parent,
-        Ok(None) => return (StatusCode::NOT_FOUND, "Parent directory not found").into_response(),
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Ok(None) => return AppError::not_found("Parent directory not found").into_response(),
+        Err(e) => return AppError::internal(e.to_string()).into_response(),
     };
 
     // Unseen is missing, before anything else tells it apart (SR-54).
     match super::util::write_denial(&state, &parent, uid) {
         None => {}
         Some(StatusCode::FORBIDDEN) => {
-            return (StatusCode::FORBIDDEN, "Write access denied").into_response()
+            return AppError::forbidden("Write access denied").into_response()
         }
         Some(status) => return (status, "Parent directory not found").into_response(),
     }
     if parent.kind != FileKind::Directory {
-        return (StatusCode::BAD_REQUEST, "Parent is not a directory").into_response();
+        return AppError::bad_request("Parent is not a directory").into_response();
     }
 
     let upload_id = uuid::Uuid::new_v4().to_string();
     let temp_dir = upload_temp_dir(&upload_id);
     if let Err(e) = tokio::fs::create_dir_all(&temp_dir).await {
-        return (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("Failed to create temp dir: {}", e),
-        )
+        return AppError::internal(format!("Failed to create temp dir: {}", e))
             .into_response();
     }
     let manifest = UploadSessionManifest {
@@ -334,10 +317,7 @@ pub async fn upload_init(
     };
     if let Err(e) = write_upload_manifest(&temp_dir, &manifest).await {
         cleanup_temp_dir(&temp_dir).await;
-        return (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("Failed to record upload session: {}", e),
-        )
+        return AppError::internal(format!("Failed to record upload session: {}", e))
             .into_response();
     }
 
@@ -407,7 +387,7 @@ async fn ensure_upload_session_owner(
     temp_dir: &FsPath,
     uid: u32,
 ) -> Result<UploadSessionManifest, axum::response::Response> {
-    let not_found = || (StatusCode::NOT_FOUND, "Upload session not found").into_response();
+    let not_found = || AppError::not_found("Upload session not found").into_response();
     if !temp_dir.is_dir() {
         return Err(not_found());
     }
@@ -420,7 +400,7 @@ async fn ensure_upload_session_owner(
     let age = unix_now_secs().saturating_sub(manifest.created_at_secs);
     if age > upload_session_ttl().as_secs() {
         cleanup_temp_dir(temp_dir).await;
-        return Err((StatusCode::GONE, "Upload session expired").into_response());
+        return Err(AppError::new(StatusCode::GONE, "Upload session expired").into_response());
     }
     Ok(manifest)
 }
@@ -505,10 +485,7 @@ pub async fn upload_chunk(
         return response;
     }
     if query.index >= MAX_UPLOAD_CHUNKS {
-        return (
-            StatusCode::BAD_REQUEST,
-            format!("Chunk index must be below {MAX_UPLOAD_CHUNKS}"),
-        )
+        return AppError::bad_request(format!("Chunk index must be below {MAX_UPLOAD_CHUNKS}"))
             .into_response();
     }
     let limit = chunk_body_limit();
@@ -517,11 +494,11 @@ pub async fn upload_chunk(
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.parse::<u64>().ok());
     if declared.is_some_and(|length| length > limit) {
-        return (StatusCode::PAYLOAD_TOO_LARGE, "Chunk too large").into_response();
+        return AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "Chunk too large").into_response();
     }
     let mut floor = match DiskFloor::enter(declared.unwrap_or(0)) {
         Ok(floor) => floor,
-        Err(response) => return response.into_response(),
+        Err(full) => return AppError::from(full).into_response(),
     };
 
     // Written beside the chunk under another name and renamed when whole, so
@@ -531,7 +508,7 @@ pub async fn upload_chunk(
     let written = write_body_to_file(request.into_body(), &partial, limit, &mut floor).await;
     let refusal = match written {
         Ok(_) => tokio::fs::rename(&partial, &chunk_path).await.err().map(|e| {
-            (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to write chunk: {e}")).into_response()
+            AppError::internal(format!("Failed to write chunk: {e}")).into_response()
         }),
         Err(response) => Some(response),
     };
@@ -553,7 +530,7 @@ async fn write_body_to_file(
 ) -> Result<u64, axum::response::Response> {
     use tokio_stream::StreamExt;
     let internal = |e: std::io::Error| {
-        (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to write chunk: {e}")).into_response()
+        AppError::internal(format!("Failed to write chunk: {e}")).into_response()
     };
     let mut file = File::create(path).await.map_err(internal)?;
     let mut stream = body.into_data_stream();
@@ -561,13 +538,13 @@ async fn write_body_to_file(
     while let Some(piece) = stream.next().await {
         // A client that stops half way is not a server error.
         let piece = piece.map_err(|e| {
-            (StatusCode::BAD_REQUEST, format!("Failed to read the request body: {e}")).into_response()
+            AppError::bad_request(format!("Failed to read the request body: {e}")).into_response()
         })?;
         received += piece.len() as u64;
         if received > limit {
-            return Err((StatusCode::PAYLOAD_TOO_LARGE, "Chunk too large").into_response());
+            return Err(AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "Chunk too large").into_response());
         }
-        floor.wrote(piece.len() as u64).map_err(IntoResponse::into_response)?;
+        floor.wrote(piece.len() as u64).map_err(|full| AppError::from(full).into_response())?;
         file.write_all(&piece).await.map_err(internal)?;
     }
     file.sync_all().await.map_err(internal)?;
@@ -593,7 +570,7 @@ pub async fn upload_finish(
     let user_default_gid = resolve_user_default_gid(uid);
     let filename = payload.filename;
     if let Err(message) = crate::common::names::validate_component_name(&filename) {
-        return (StatusCode::BAD_REQUEST, message).into_response();
+        return AppError::bad_request(message).into_response();
     }
     let temp_dir = upload_temp_dir(&upload_id);
 
@@ -602,10 +579,7 @@ pub async fn upload_finish(
     }
     if payload.total_chunks > MAX_UPLOAD_CHUNKS {
         cleanup_temp_dir(&temp_dir).await;
-        return (
-            StatusCode::BAD_REQUEST,
-            format!("total_chunks exceeds the limit of {MAX_UPLOAD_CHUNKS}"),
-        )
+        return AppError::bad_request(format!("total_chunks exceeds the limit of {MAX_UPLOAD_CHUNKS}"))
             .into_response();
     }
 
@@ -732,7 +706,7 @@ async fn resolve_upload_parent(
     relative_path: Option<&str>,
     uid: u32,
     user_default_gid: u32,
-) -> Result<u64, (StatusCode, String)> {
+) -> Result<u64, AppError> {
     let mut current_parent = parent_id;
     let Some(path_str) = relative_path else {
         return Ok(current_parent);
@@ -758,10 +732,10 @@ async fn create_dir_if_not_exists(
     name: &str,
     uid: u32,
     user_default_gid: u32,
-) -> Result<u64, (StatusCode, String)> {
-    let internal = |e: String| (StatusCode::INTERNAL_SERVER_ERROR, e);
+) -> Result<u64, AppError> {
+    let internal = |e: String| AppError::internal(e);
     crate::common::names::validate_component_name(name)
-        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+        .map_err(AppError::bad_request)?;
     let parent = load_writable_parent(state, parent_id, uid)?;
 
     if let Ok(Some(ino)) = state.metadata.lookup(parent_id, name) {
@@ -777,14 +751,11 @@ async fn create_dir_if_not_exists(
         if child.kind == FileKind::Directory && super::util::check_visible(state, &child, uid) {
             return Ok(ino);
         }
-        return Err((
-            StatusCode::CONFLICT,
-            format!("'{}' already exists", name),
-        ));
+        return Err(AppError::conflict(format!("'{}' already exists", name)));
     }
 
     super::util::ensure_new_folder_fits(state, parent_id, name)
-        .map_err(|message| (StatusCode::BAD_REQUEST, message))?;
+        .map_err(AppError::bad_request)?;
 
     let acl = inherited_acl(&parent);
     let (owner_uid, owner_gid) = resolve_owner(&parent, uid, user_default_gid);
@@ -830,16 +801,13 @@ pub(crate) fn load_writable_parent(
     state: &Arc<super::ApiState>,
     parent_id: u64,
     uid: u32,
-) -> Result<Inode, (StatusCode, String)> {
+) -> Result<Inode, AppError> {
     let parent_arc = match state.metadata.get_inode(parent_id) {
         Ok(Some(i)) => i,
         Ok(None) => {
-            return Err((
-                StatusCode::NOT_FOUND,
-                "Parent directory not found".to_string(),
-            ))
+            return Err(AppError::not_found("Parent directory not found".to_string()))
         }
-        Err(e) => return Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string())),
+        Err(e) => return Err(AppError::internal(e.to_string())),
     };
     let parent = (*parent_arc).clone();
 
@@ -847,15 +815,12 @@ pub(crate) fn load_writable_parent(
     match super::util::write_denial(state, &parent, uid) {
         None => {}
         Some(StatusCode::FORBIDDEN) => {
-            return Err((StatusCode::FORBIDDEN, "Write access denied".to_string()))
+            return Err(AppError::forbidden("Write access denied".to_string()))
         }
-        Some(status) => return Err((status, "Parent directory not found".to_string())),
+        Some(status) => return Err(AppError::new(status, "Parent directory not found")),
     }
     if parent.kind != FileKind::Directory {
-        return Err((
-            StatusCode::BAD_REQUEST,
-            "Parent is not a directory".to_string(),
-        ));
+        return Err(AppError::bad_request("Parent is not a directory".to_string()));
     }
 
     Ok(parent)
@@ -874,24 +839,24 @@ pub(crate) const UPLOAD_CONTROL_FIELD_LIMIT: usize = 8 * 1024;
 /// A steering field's value, read up to [`UPLOAD_CONTROL_FIELD_LIMIT`].
 pub(crate) async fn read_control_field(
     field: &mut axum::extract::multipart::Field<'_>,
-) -> Result<String, (StatusCode, String)> {
+) -> Result<String, AppError> {
     let name = field.name().unwrap_or("").to_string();
     let mut value = Vec::new();
     loop {
         match field.chunk().await {
             Ok(Some(chunk)) => {
                 if value.len() + chunk.len() > UPLOAD_CONTROL_FIELD_LIMIT {
-                    return Err((StatusCode::PAYLOAD_TOO_LARGE, format!("'{name}' is too long")));
+                    return Err(AppError::new(StatusCode::PAYLOAD_TOO_LARGE, format!("'{name}' is too long")));
                 }
                 value.extend_from_slice(&chunk);
             }
             Ok(None) => break,
             Err(e) => {
-                return Err((StatusCode::BAD_REQUEST, format!("Failed to read '{name}': {e}")))
+                return Err(AppError::bad_request(format!("Failed to read '{name}': {e}")))
             }
         }
     }
-    String::from_utf8(value).map_err(|_| (StatusCode::BAD_REQUEST, format!("'{name}' is not UTF-8")))
+    String::from_utf8(value).map_err(|_| AppError::bad_request(format!("'{name}' is not UTF-8")))
 }
 
 /// After `file`: refuse a steering field that came too late, instead of
@@ -899,14 +864,11 @@ pub(crate) async fn read_control_field(
 /// "overwrite" in the conflict dialog never took effect (PA-11).
 pub(crate) async fn reject_trailing_control_field(
     multipart: &mut Multipart,
-) -> Result<(), (StatusCode, String)> {
+) -> Result<(), AppError> {
     if let Ok(Some(field)) = multipart.next_field().await {
         let name = field.name().unwrap_or("").to_string();
         if UPLOAD_CONTROL_FIELDS.contains(&name.as_str()) {
-            return Err((
-                StatusCode::BAD_REQUEST,
-                format!("'{name}' must be sent before 'file'"),
-            ));
+            return Err(AppError::bad_request(format!("'{name}' must be sent before 'file'")));
         }
     }
     Ok(())
@@ -973,18 +935,18 @@ pub(crate) async fn plan_upload_target(
     filename: &str,
     overwrite: bool,
     uid: u32,
-) -> Result<UploadTarget, (StatusCode, String)> {
+) -> Result<UploadTarget, AppError> {
     let Ok(Some(existing_ino)) = state.metadata.lookup(parent.id, filename) else {
         return Ok(UploadTarget::Free);
     };
     if !overwrite {
-        return Err((StatusCode::CONFLICT, "File already exists".to_string()));
+        return Err(AppError::conflict("File already exists".to_string()));
     }
     let existing = state
         .metadata
         .get_inode(existing_ino)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .ok_or_else(|| (StatusCode::CONFLICT, "The name changed during the upload".to_string()))?;
+        .map_err(|e| AppError::internal(e.to_string()))?
+        .ok_or_else(|| AppError::conflict("The name changed during the upload".to_string()))?;
     authorize_replacing_contents(state, &existing, uid)?;
     Ok(UploadTarget::Replace { ino: existing.id })
 }
@@ -996,20 +958,17 @@ fn authorize_replacing_contents(
     state: &Arc<super::ApiState>,
     existing: &Inode,
     uid: u32,
-) -> Result<(), (StatusCode, String)> {
+) -> Result<(), AppError> {
     if let Some(status) = crate::api::util::write_denial(state, existing, uid) {
         let message = if status == StatusCode::NOT_FOUND {
             "File not found"
         } else {
             "Write access denied"
         };
-        return Err((status, message.to_string()));
+        return Err(AppError::new(status, message));
     }
     if existing.kind != FileKind::File {
-        return Err((
-            StatusCode::CONFLICT,
-            "A folder of that name is already there".to_string(),
-        ));
+        return Err(AppError::conflict("A folder of that name is already there".to_string()));
     }
     Ok(())
 }
@@ -1047,8 +1006,8 @@ pub(crate) async fn store_upload(
     new_file: NewFile,
     rich_metadata: Option<String>,
     writer: u32,
-) -> Result<StoredUpload, (StatusCode, String)> {
-    let internal = |e: String| (StatusCode::INTERNAL_SERVER_ERROR, e);
+) -> Result<StoredUpload, AppError> {
+    let internal = |e: String| AppError::internal(e);
     match target {
         UploadTarget::Free => {
             let inode = import_uploaded_file(
@@ -1069,10 +1028,7 @@ pub(crate) async fn store_upload(
         }
         UploadTarget::Replace { ino } => {
             let moved = || {
-                (
-                    StatusCode::CONFLICT,
-                    "The file was moved or replaced during the upload".to_string(),
-                )
+                AppError::conflict("The file was moved or replaced during the upload".to_string())
             };
             if !matches!(state.metadata.lookup(parent.id, filename), Ok(Some(current)) if current == *ino) {
                 return Err(moved());
@@ -1132,7 +1088,7 @@ async fn combine_chunks(
     temp_dir: &FsPath,
     payload_path: &FsPath,
     total_chunks: u32,
-) -> Result<(u64, bool), (StatusCode, String)> {
+) -> Result<(u64, bool), AppError> {
     // The merged copy is written beside the chunks, so it needs their size
     // again on the disk.
     let mut staged = 0u64;
@@ -1143,10 +1099,7 @@ async fn combine_chunks(
     }
     DiskFloor::enter(staged)?;
     let mut dest_file = File::create(payload_path).await.map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("Failed to create upload payload: {}", e),
-        )
+        AppError::internal(format!("Failed to create upload payload: {}", e))
     })?;
     let mut total_size = 0;
     let mut is_binary = false;
@@ -1154,27 +1107,18 @@ async fn combine_chunks(
     for i in 0..total_chunks {
         let chunk_path = temp_dir.join(i.to_string());
         let mut chunk_file = File::open(&chunk_path).await.map_err(|e| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Missing chunk {}: {}", i, e),
-            )
+            AppError::internal(format!("Missing chunk {}: {}", i, e))
         })?;
 
         if i == 0 {
             let mut sample = vec![0; 8192];
             let sample_len = chunk_file.read(&mut sample).await.map_err(|e| {
-                (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    format!("Failed to read chunk {}: {}", i, e),
-                )
+                AppError::internal(format!("Failed to read chunk {}: {}", i, e))
             })?;
             sample.truncate(sample_len);
             is_binary = !crate::common::util::is_text_content(&sample);
             dest_file.write_all(&sample).await.map_err(|e| {
-                (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    format!("Failed to write upload payload: {}", e),
-                )
+                AppError::internal(format!("Failed to write upload payload: {}", e))
             })?;
             total_size += sample_len as u64;
         }
@@ -1182,10 +1126,7 @@ async fn combine_chunks(
         let copied = tokio::io::copy(&mut chunk_file, &mut dest_file)
             .await
             .map_err(|e| {
-                (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    format!("Failed to append chunk {}: {}", i, e),
-                )
+                AppError::internal(format!("Failed to append chunk {}: {}", i, e))
             })?;
         total_size += copied;
     }
@@ -1302,9 +1243,9 @@ impl StagedBody {
     ) -> Result<Self, axum::response::Response> {
         use tokio_stream::StreamExt;
         let internal = |what: &str, e: &dyn std::fmt::Display| {
-            (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to {what}: {e}")).into_response()
+            AppError::internal(format!("Failed to {what}: {e}")).into_response()
         };
-        let mut floor = DiskFloor::enter(0).map_err(IntoResponse::into_response)?;
+        let mut floor = DiskFloor::enter(0).map_err(|full| AppError::from(full).into_response())?;
         let dir = upload_temp_dir(&uuid::Uuid::new_v4().to_string());
         if let Err(e) = tokio::fs::create_dir_all(&dir).await {
             return Err(internal("create upload temp dir", &e));
@@ -1323,16 +1264,16 @@ impl StagedBody {
             while let Some(chunk) = stream.next().await {
                 // A client that stops half way is not a server error.
                 let chunk = chunk.map_err(|e| {
-                    (StatusCode::BAD_REQUEST, format!("Failed to read the request body: {e}"))
+                    AppError::bad_request(format!("Failed to read the request body: {e}"))
                         .into_response()
                 })?;
                 received += chunk.len() as u64;
                 if limit.is_some_and(|limit| received > limit) {
                     return Err(
-                        (StatusCode::PAYLOAD_TOO_LARGE, "Request body is too large").into_response()
+                        AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "Request body is too large").into_response()
                     );
                 }
-                floor.wrote(chunk.len() as u64).map_err(IntoResponse::into_response)?;
+                floor.wrote(chunk.len() as u64).map_err(|full| AppError::from(full).into_response())?;
                 if staged.head.len() < 8192 {
                     let take = (8192 - staged.head.len()).min(chunk.len());
                     staged.head.extend_from_slice(&chunk[..take]);
@@ -1375,7 +1316,7 @@ mod overwrite_tests {
     #[tokio::test]
     async fn a_control_field_past_its_limit_is_refused() {
         use axum::extract::FromRequest;
-        async fn read_path_field(value: &str) -> Result<String, (StatusCode, String)> {
+        async fn read_path_field(value: &str) -> Result<String, AppError> {
             let body = format!(
                 "--b\r\nContent-Disposition: form-data; name=\"path\"\r\n\r\n{value}\r\n--b--\r\n"
             );
@@ -1390,7 +1331,7 @@ mod overwrite_tests {
         let longest = "a".repeat(UPLOAD_CONTROL_FIELD_LIMIT);
         assert_eq!(read_path_field(&longest).await.unwrap(), longest);
         let refused = read_path_field(&format!("{longest}a")).await.unwrap_err();
-        assert_eq!(refused.0, StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(refused.status(), StatusCode::PAYLOAD_TOO_LARGE);
     }
 
     /// SR-2: a staged body past its cap is refused with 413; one at the cap
@@ -1494,7 +1435,7 @@ mod overwrite_tests {
         assert!(state.metadata.get_share("tok").unwrap().is_some(), "the share link still works");
 
         assert_eq!(
-            plan_upload_target(&state, &parent, "doc.txt", false, 0).await.err().map(|e| e.0),
+            plan_upload_target(&state, &parent, "doc.txt", false, 0).await.err().map(|e| e.status()),
             Some(StatusCode::CONFLICT)
         );
         let _ = std::fs::remove_dir_all(&pool);
@@ -1511,7 +1452,7 @@ mod overwrite_tests {
         let refused = plan_upload_target(&state, &root(&state), "doc.txt", true, 0)
             .await
             .err()
-            .map(|e| e.0);
+            .map(|e| e.status());
         assert_eq!(refused, Some(StatusCode::CONFLICT));
         let _ = std::fs::remove_dir_all(&pool);
     }
@@ -1551,7 +1492,7 @@ mod overwrite_tests {
             .await
             .err()
             .expect("alice no longer writes the file");
-        assert!(matches!(refused.0, StatusCode::FORBIDDEN | StatusCode::NOT_FOUND), "{refused:?}");
+        assert!(matches!(refused.status(), StatusCode::FORBIDDEN | StatusCode::NOT_FOUND), "{refused:?}");
         assert_eq!(std::fs::read(&blob).unwrap(), b"body");
 
         // Planned over one file; by the time the body is in, the name holds
@@ -1568,7 +1509,7 @@ mod overwrite_tests {
             .await
             .err()
             .expect("the name holds another file");
-        assert_eq!(refused.0, StatusCode::CONFLICT);
+        assert_eq!(refused.status(), StatusCode::CONFLICT);
         assert_eq!(
             std::fs::read(pool.join(other.file_uuid.as_deref().unwrap())).unwrap(),
             b"body"
@@ -1625,7 +1566,7 @@ mod overwrite_tests {
     #[tokio::test]
     async fn the_directory_chain_of_an_upload_answers_with_its_own_status() {
         let (state, pool) = test_state_with_pool();
-        let status = |r: Result<u64, (StatusCode, String)>| r.err().map(|e| e.0);
+        let status = |r: Result<u64, AppError>| r.err().map(|e| e.status());
         // The root is uid 0's, and everyone else may only read it.
         let stranger = 4242;
         assert_eq!(

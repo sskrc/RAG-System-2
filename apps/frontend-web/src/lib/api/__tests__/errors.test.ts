@@ -24,24 +24,20 @@ describe('classifyStatus', () => {
 });
 
 describe('extractMessage', () => {
-    it('reads every response shape the backend actually uses', () => {
-        // These three shapes are why 44 files each had their own unwrapping,
-        // and why several of them ended up rendering "[object Object]".
-        expect(extractMessage('plain text', 'fallback')).toBe('plain text');
-        expect(extractMessage({ error: 'setup_required' }, 'fallback')).toBe('setup_required');
-        expect(extractMessage({ detail: 'no such file' }, 'fallback')).toBe('no such file');
-        expect(extractMessage({ message: 'boom' }, 'fallback')).toBe('boom');
+    it('reads the message of the one error shape', () => {
+        expect(extractMessage({ error: 'not_found', message: 'File not found' }, 'fallback')).toBe('File not found');
     });
 
-    it('prefers detail over error when both are present', () => {
-        expect(extractMessage({ error: 'code', detail: 'human readable' }, 'x'))
-            .toBe('human readable');
+    it('takes no code for words, and an empty message for none', () => {
+        expect(extractMessage({ error: 'setup_required', message: '' }, 'fallback')).toBe('fallback');
+        expect(extractMessage({ error: 'forbidden' }, 'fallback')).toBe('fallback');
     });
 
-    it('falls back rather than stringifying an object', () => {
+    it('shows nothing that is not the backend\'s error shape', () => {
+        // A proxy's error page is no message for a person.
+        expect(extractMessage('<html><body>502 Bad Gateway</body></html>', 'fallback')).toBe('fallback');
         expect(extractMessage({ nested: { a: 1 } }, 'fallback')).toBe('fallback');
         expect(extractMessage(null, 'fallback')).toBe('fallback');
-        expect(extractMessage('   ', 'fallback')).toBe('fallback');
         expect(extractMessage(undefined, 'fallback')).toBe('fallback');
     });
 });
@@ -53,7 +49,7 @@ describe('extractCode', () => {
     });
 
     it('is undefined when there is no code', () => {
-        expect(extractCode({ detail: 'human readable' })).toBeUndefined();
+        expect(extractCode({ message: 'human readable' })).toBeUndefined();
         expect(extractCode('plain text')).toBeUndefined();
         expect(extractCode(null)).toBeUndefined();
     });

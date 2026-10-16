@@ -1,3 +1,4 @@
+use crate::api::error::AppError;
 use axum::{
     extract::{OriginalUri, Path, Query, State},
     http::{HeaderMap, StatusCode},
@@ -68,11 +69,11 @@ async fn published_file_response(
     use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
     let Ok(mut file) = tokio::fs::File::open(path).await else {
-        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        return AppError::from(StatusCode::INTERNAL_SERVER_ERROR).into_response();
     };
     // The size of the file opened, not of whatever the path names later.
     let Ok(size) = file.metadata().await.map(|meta| meta.len()) else {
-        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        return AppError::from(StatusCode::INTERNAL_SERVER_ERROR).into_response();
     };
     let range = headers.get(axum::http::header::RANGE).and_then(|value| value.to_str().ok());
     match parse_byte_range(range, size) {
@@ -88,7 +89,7 @@ async fn published_file_response(
             .unwrap(),
         ByteRange::Partial { start, end } => {
             if file.seek(std::io::SeekFrom::Start(start)).await.is_err() {
-                return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+                return AppError::from(StatusCode::INTERNAL_SERVER_ERROR).into_response();
             }
             let length = end - start + 1;
             published_file_builder(content_type, page)
@@ -183,10 +184,7 @@ pub async fn publish_page(
     Json(payload): Json<PublishRequest>,
 ) -> impl IntoResponse {
     if !publishing_enabled(&state) {
-        return (
-            StatusCode::FORBIDDEN,
-            "Publishing is disabled by administrator",
-        )
+        return AppError::forbidden("Publishing is disabled by administrator")
             .into_response();
     }
 
@@ -205,21 +203,15 @@ pub async fn publish_page(
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
     if !slug_is_valid {
-        return (
-            StatusCode::BAD_REQUEST,
-            "Invalid slug: use letters, digits, '.', '_' and '-'",
-        )
+        return AppError::bad_request("Invalid slug: use letters, digits, '.', '_' and '-'")
             .into_response();
     }
 
     let inode = match state.metadata.get_inode(payload.inode_id) {
         Ok(Some(i)) => i,
-        Ok(None) => return (StatusCode::NOT_FOUND, "Target inode not found").into_response(),
+        Ok(None) => return AppError::not_found("Target inode not found").into_response(),
         Err(e) => {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Failed to load target inode: {}", e),
-            )
+            return AppError::internal(format!("Failed to load target inode: {}", e))
                 .into_response()
         }
     };
@@ -231,7 +223,7 @@ pub async fn publish_page(
     match crate::api::util::write_denial(&state, &inode, uid) {
         None => {}
         Some(StatusCode::FORBIDDEN) => {
-            return (StatusCode::FORBIDDEN, "Write permission required").into_response()
+            return AppError::forbidden("Write permission required").into_response()
         }
         Some(status) => return (status, "Target inode not found").into_response(),
     }
@@ -241,28 +233,19 @@ pub async fn publish_page(
         // Re-publishing replaces owner, password and expiry, so only the
         // current owner (or an admin) may do it.
         Ok(Some(existing)) if existing.owner_uid != uid && !state.is_admin_uid(uid) => {
-            return (
-                StatusCode::CONFLICT,
-                format!("Slug '{}' is already used", normalized_slug),
-            )
+            return AppError::conflict(format!("Slug '{}' is already used", normalized_slug))
                 .into_response()
         }
         Ok(Some(existing)) if existing.inode_id != payload.inode_id => {
-            return (
-                StatusCode::CONFLICT,
-                format!(
+            return AppError::conflict(format!(
                     "Slug '{}' is already used by another file or directory",
                     normalized_slug
-                ),
-            )
+                ))
                 .into_response()
         }
         Ok(_) => {}
         Err(e) => {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Failed to check existing publish mapping: {}", e),
-            )
+            return AppError::internal(format!("Failed to check existing publish mapping: {}", e))
                 .into_response()
         }
     }
@@ -292,10 +275,7 @@ pub async fn publish_page(
     };
 
     if let Err(e) = state.metadata.upsert_page(page) {
-        return (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("Failed to save publish mapping: {}", e),
-        )
+        return AppError::internal(format!("Failed to save publish mapping: {}", e))
             .into_response();
     }
 
@@ -318,10 +298,7 @@ pub async fn unpublish_page(
     Path(slug): Path<String>,
 ) -> impl IntoResponse {
     if !publishing_enabled(&state) {
-        return (
-            StatusCode::FORBIDDEN,
-            "Publishing is disabled by administrator",
-        )
+        return AppError::forbidden("Publishing is disabled by administrator")
             .into_response();
     }
 
@@ -331,29 +308,20 @@ pub async fn unpublish_page(
     if !is_admin {
         let page = match state.metadata.get_page(&slug) {
             Ok(Some(p)) => p,
-            Ok(None) => return (StatusCode::NOT_FOUND, "Not found").into_response(),
+            Ok(None) => return AppError::not_found("Not found").into_response(),
             Err(e) => {
-                return (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    format!("Failed to load publish mapping: {}", e),
-                )
+                return AppError::internal(format!("Failed to load publish mapping: {}", e))
                     .into_response()
             }
         };
         if page.owner_uid != uid {
-            return (
-                StatusCode::FORBIDDEN,
-                "Not allowed to unpublish this mapping",
-            )
+            return AppError::forbidden("Not allowed to unpublish this mapping")
                 .into_response();
         }
     }
 
     if let Err(e) = state.metadata.delete_page(&slug) {
-        return (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("Failed to delete publish mapping: {}", e),
-        )
+        return AppError::internal(format!("Failed to delete publish mapping: {}", e))
             .into_response();
     }
 
@@ -397,10 +365,7 @@ pub async fn list_pages(
                 .collect();
             Json(safe_list).into_response()
         }
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("Failed to load list: {}", e),
-        )
+        Err(e) => AppError::internal(format!("Failed to load list: {}", e))
             .into_response(),
     }
 }
@@ -412,32 +377,32 @@ pub async fn serve_page(
     Path(path): Path<String>,
 ) -> impl IntoResponse {
     if fetched_as_app_script(&headers) {
-        return (StatusCode::FORBIDDEN, "Published files are not scripts of this site").into_response();
+        return AppError::forbidden("Published files are not scripts of this site").into_response();
     }
     if !publishing_enabled(&state) {
-        return StatusCode::NOT_FOUND.into_response();
+        return AppError::from(StatusCode::NOT_FOUND).into_response();
     }
 
     let mut parts = path.split('/').filter(|s| !s.is_empty());
     let slug = if let Some(s) = parts.next() {
         s
     } else {
-        return StatusCode::NOT_FOUND.into_response();
+        return AppError::from(StatusCode::NOT_FOUND).into_response();
     };
     let remaining: Vec<String> = parts.map(|s| s.to_string()).collect();
 
     let page = match state.metadata.get_page(slug) {
         Ok(Some(p)) => p,
-        _ => return StatusCode::NOT_FOUND.into_response(),
+        _ => return AppError::from(StatusCode::NOT_FOUND).into_response(),
     };
     // Served as its owner: an owner the identity provider no longer has serves
     // nothing (security-review-2026-10-10.md SD-43).
     if state.directory.account_is_gone(page.owner_uid) {
-        return StatusCode::NOT_FOUND.into_response();
+        return AppError::from(StatusCode::NOT_FOUND).into_response();
     }
 
-    if let Err((status, msg)) = ensure_page_authorized(&page, slug, &headers) {
-        if status == StatusCode::UNAUTHORIZED {
+    if let Err(error) = ensure_page_authorized(&page, slug, &headers) {
+        if error.status() == StatusCode::UNAUTHORIZED {
             let default_language = state
                 .config_store
                 .load()
@@ -455,7 +420,7 @@ pub async fn serve_page(
                 .body(axum::body::Body::from(html))
                 .unwrap();
         }
-        return (status, msg).into_response();
+        return error.into_response();
     }
 
     // Everything below is served anonymously *as the page's owner*, the way a
@@ -465,7 +430,7 @@ pub async fn serve_page(
     let owner = page.owner_uid;
     let mut current_inode = match state.metadata.get_inode(page.inode_id) {
         Ok(Some(i)) if check_visible(&state, &i, owner) => i,
-        _ => return StatusCode::NOT_FOUND.into_response(),
+        _ => return AppError::from(StatusCode::NOT_FOUND).into_response(),
     };
 
     // Traverse path if directory publish
@@ -474,14 +439,14 @@ pub async fn serve_page(
             let next = match state.metadata.lookup(current_inode.id, segment) {
                 Ok(Some(child_id)) => match state.metadata.get_inode(child_id) {
                     Ok(Some(child)) if check_visible(&state, &child, owner) => child,
-                    _ => return StatusCode::NOT_FOUND.into_response(),
+                    _ => return AppError::from(StatusCode::NOT_FOUND).into_response(),
                 },
-                _ => return StatusCode::NOT_FOUND.into_response(),
+                _ => return AppError::from(StatusCode::NOT_FOUND).into_response(),
             };
             current_inode = next;
         }
     } else if !remaining.is_empty() {
-        return StatusCode::NOT_FOUND.into_response();
+        return AppError::from(StatusCode::NOT_FOUND).into_response();
     }
 
     // Directory handling: redirect to trailing slash for relative asset resolution
@@ -587,7 +552,7 @@ pub async fn serve_page(
         }
     }
 
-    StatusCode::NOT_FOUND.into_response()
+    AppError::from(StatusCode::NOT_FOUND).into_response()
 }
 
 #[derive(Deserialize)]
@@ -602,26 +567,23 @@ pub async fn verify_public_page(
     Json(payload): Json<VerifyPageRequest>,
 ) -> impl IntoResponse {
     if !publishing_enabled(&state) {
-        return (StatusCode::NOT_FOUND, "Published page not found").into_response();
+        return AppError::not_found("Published page not found").into_response();
     }
 
     let page = match state.metadata.get_page(&slug) {
         Ok(Some(p)) => p,
-        Ok(None) => return (StatusCode::NOT_FOUND, "Published page not found").into_response(),
+        Ok(None) => return AppError::not_found("Published page not found").into_response(),
         Err(e) => {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Failed to load publish mapping: {}", e),
-            )
+            return AppError::internal(format!("Failed to load publish mapping: {}", e))
                 .into_response()
         }
     };
 
     if state.directory.account_is_gone(page.owner_uid) {
-        return (StatusCode::NOT_FOUND, "Published page not found").into_response();
+        return AppError::not_found("Published page not found").into_response();
     }
     if crate::api::util::is_expired(page.expires_at) {
-        return (StatusCode::GONE, "Published page has expired").into_response();
+        return AppError::new(StatusCode::GONE, "Published page has expired").into_response();
     }
 
     // Someone who already holds the unlock cookie is not asked again, and
@@ -632,13 +594,10 @@ pub async fn verify_public_page(
             match check_link_password("page", &slug, &headers, hash, payload.password).await {
                 LinkPasswordCheck::Right => {}
                 LinkPasswordCheck::Wrong => {
-                    return (StatusCode::UNAUTHORIZED, "Invalid password").into_response()
+                    return AppError::new(StatusCode::UNAUTHORIZED, "Invalid password").into_response()
                 }
                 LinkPasswordCheck::Throttled(retry) => {
-                    return (
-                        StatusCode::TOO_MANY_REQUESTS,
-                        format!("Too many attempts. Retry in {retry}s."),
-                    )
+                    return AppError::new(StatusCode::TOO_MANY_REQUESTS, format!("Too many attempts. Retry in {retry}s."))
                         .into_response()
                 }
             }
@@ -669,9 +628,9 @@ fn ensure_page_authorized(
     page: &PublishedPage,
     slug: &str,
     headers: &HeaderMap,
-) -> Result<(), (StatusCode, String)> {
+) -> Result<(), AppError> {
     if crate::api::util::is_expired(page.expires_at) {
-        return Err((StatusCode::GONE, "Published page has expired".to_string()));
+        return Err(AppError::new(StatusCode::GONE, "Published page has expired".to_string()));
     }
 
     if let Some(password_hash) = page.password_hash.as_deref() {
@@ -686,10 +645,7 @@ fn ensure_page_authorized(
             .unwrap_or(false);
 
         if !verified {
-            return Err((
-                StatusCode::UNAUTHORIZED,
-                "Password verification required".to_string(),
-            ));
+            return Err(AppError::new(StatusCode::UNAUTHORIZED, "Password verification required".to_string()));
         }
     }
 

@@ -111,13 +111,15 @@ class ApiClient {
     }
   }
 
+  /// サーバーのエラーは `{"error": <コード>, "message": <文>}` の 1 つの形。
+  /// 文が空ならステータスがすべてを言っている (architecture-review AR-8)。
   Never _convert(DioException e) {
     final status = e.response?.statusCode;
     var message = e.message ?? '通信エラー';
     final data = e.response?.data;
-    if (data is String && data.isNotEmpty) message = data;
-    if (data is Map && data['error'] != null) {
-      message = data['error'].toString();
+    if (data is Map) {
+      final text = data['message'];
+      if (text is String && text.isNotEmpty) message = text;
     }
     throw ApiException(status, message);
   }

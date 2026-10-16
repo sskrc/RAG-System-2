@@ -13,6 +13,7 @@
 //! never by a request for it). By the time the message is typed the words
 //! are usually ready.
 
+use crate::api::error::AppError;
 use super::*;
 use crate::common::media_probe::probe_media;
 use axum::extract::Multipart;
@@ -213,20 +214,20 @@ pub(crate) async fn receive_upload(
     state: Arc<ApiState>,
     uid: u32,
     mut multipart: Multipart,
-) -> Result<Value, (StatusCode, String)> {
+) -> Result<Value, AppError> {
     let dir = upload_dir(&state, uid).ok_or_else(|| {
-        (StatusCode::SERVICE_UNAVAILABLE, "no storage pool for uploads".to_string())
+        AppError::new(StatusCode::SERVICE_UNAVAILABLE, "no storage pool for uploads".to_string())
     })?;
     fs::create_dir_all(&dir)
         .await
-        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+        .map_err(|error| AppError::internal(error.to_string()))?;
     sweep_stale_uploads(&dir).await;
 
     let limit = max_upload_bytes();
     while let Some(mut field) = multipart
         .next_field()
         .await
-        .map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?
+        .map_err(|error| AppError::bad_request(error.to_string()))?
     {
         if field.name() != Some("file") {
             continue;
@@ -243,10 +244,7 @@ pub(crate) async fn receive_upload(
             .or_else(|| crate::common::media_types::content_type_for_name_opt(&name))
             .unwrap_or_else(|| "application/octet-stream".to_string());
         let Some(kind) = media_kind_of(&name, Some(&mime)) else {
-            return Err((
-                StatusCode::UNSUPPORTED_MEDIA_TYPE,
-                format!("{name} は音声・動画ファイルではありません"),
-            ));
+            return Err(AppError::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, format!("{name} は音声・動画ファイルではありません")));
         };
         let id = Uuid::new_v4().simple().to_string();
         // Removed however the upload ends — a dropped connection drops this
@@ -257,37 +255,34 @@ pub(crate) async fn receive_upload(
         let mut floor = crate::common::disk_floor::DiskFloor::enter_at(dir.clone(), 0)?;
         let mut file = fs::File::create(partial.path())
             .await
-            .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+            .map_err(|error| AppError::internal(error.to_string()))?;
         let mut size: u64 = 0;
         loop {
             let chunk = match field.chunk().await {
                 Ok(Some(chunk)) => chunk,
                 Ok(None) => break,
                 Err(error) => {
-                    return Err((StatusCode::BAD_REQUEST, error.to_string()));
+                    return Err(AppError::bad_request(error.to_string()));
                 }
             };
             size += chunk.len() as u64;
             if size > limit {
                 drop(file);
-                return Err((
-                    StatusCode::PAYLOAD_TOO_LARGE,
-                    format!("添付できる音声・動画は {} バイトまでです", limit),
-                ));
+                return Err(AppError::new(StatusCode::PAYLOAD_TOO_LARGE, format!("添付できる音声・動画は {} バイトまでです", limit)));
             }
             floor.wrote(chunk.len() as u64)?;
             if let Err(error) = file.write_all(&chunk).await {
-                return Err((StatusCode::INTERNAL_SERVER_ERROR, error.to_string()));
+                return Err(AppError::internal(error.to_string()));
             }
         }
         file.flush()
             .await
-            .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+            .map_err(|error| AppError::internal(error.to_string()))?;
         drop(file);
         let path = dir.join(&id);
         fs::rename(partial.path(), &path)
             .await
-            .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+            .map_err(|error| AppError::internal(error.to_string()))?;
         // Renamed into place: nothing left for the guard.
         let _ = partial.keep();
         let meta = UploadMeta {
@@ -299,7 +294,7 @@ pub(crate) async fn receive_upload(
         };
         fs::write(meta_path(&dir, &id), serde_json::to_vec(&meta).unwrap_or_default())
             .await
-            .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+            .map_err(|error| AppError::internal(error.to_string()))?;
 
         let probe = probe_media(&path).await;
         spawn_upload_transcription(state.clone(), uid, id.clone());
@@ -313,7 +308,7 @@ pub(crate) async fn receive_upload(
             "has_video": probe.as_ref().map(|probe| probe.has_video()),
         }));
     }
-    Err((StatusCode::BAD_REQUEST, "multipart field 'file' is required".to_string()))
+    Err(AppError::bad_request("multipart field 'file' is required".to_string()))
 }
 
 /// Move a staged upload under its conversation and give it its row.
@@ -470,7 +465,7 @@ mod tests {
         state: &Arc<ApiState>,
         uid: u32,
         size: usize,
-    ) -> Result<Value, (StatusCode, String)> {
+    ) -> Result<Value, AppError> {
         use axum::extract::FromRequest;
         let mut body = b"--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.mp3\"\r\nContent-Type: audio/mpeg\r\n\r\n".to_vec();
         body.extend(std::iter::repeat_n(0u8, size));
@@ -492,7 +487,7 @@ mod tests {
         {
             let _floor = crate::common::disk_floor::FloorForTest::set(1 << 60);
             let refused = media_upload(&state, 1000, 1024).await.unwrap_err();
-            assert_eq!(refused.0, StatusCode::INSUFFICIENT_STORAGE);
+            assert_eq!(refused.status(), StatusCode::INSUFFICIENT_STORAGE);
             let left: Vec<_> = std::fs::read_dir(pool.join("ai-chat-uploads/1000"))
                 .map(|entries| entries.flatten().map(|entry| entry.file_name()).collect())
                 .unwrap_or_default();
@@ -516,7 +511,7 @@ mod tests {
         let _floor = crate::common::disk_floor::FloorForTest::set(1);
         let _looks = crate::common::disk_floor::LooksForTest::set(1, &[1 << 40, 0]);
         let refused = media_upload(&state, 1000, 4096).await.unwrap_err();
-        assert_eq!(refused.0, StatusCode::INSUFFICIENT_STORAGE);
+        assert_eq!(refused.status(), StatusCode::INSUFFICIENT_STORAGE);
         let left: Vec<_> = std::fs::read_dir(pool.join("ai-chat-uploads/1000"))
             .map(|entries| entries.flatten().map(|entry| entry.file_name()).collect())
             .unwrap_or_default();

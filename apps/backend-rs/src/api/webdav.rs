@@ -1813,8 +1813,8 @@ async fn handle_delete(
 
     // The parent's Write and sticky bit, and everything below a collection
     // (PA-8).
-    if let Err((status, message)) = super::util::authorize_unlink(&state, &parent, &inode, uid, true) {
-        return (status, message).into_response();
+    if let Err(error) = super::util::authorize_unlink(&state, &parent, &inode, uid, true) {
+        return error.into_parts().into_response();
     }
 
     let named = Inode {
@@ -1900,10 +1900,10 @@ async fn handle_copy_move(
     // another user's file out and then delete it
     // (security-review-2026-10-06.md SR-15).
     if is_move {
-        if let Err((status, message)) =
+        if let Err(error) =
             super::util::authorize_unlink(&state, &source_parent, &source, uid, false)
         {
-            return (status, message).into_response();
+            return error.into_parts().into_response();
         }
     }
 
@@ -1961,10 +1961,10 @@ async fn handle_copy_move(
         // Overwriting deletes the destination: the same checks as a DELETE (PA-8).
         match state.metadata.get_inode(existing_ino) {
             Ok(Some(existing)) => {
-                if let Err((status, message)) =
+                if let Err(error) =
                     super::util::authorize_unlink(&state, &dest_parent, &existing, uid, true)
                 {
-                    return (status, message).into_response();
+                    return error.into_parts().into_response();
                 }
             }
             Ok(None) => {}

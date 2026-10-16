@@ -1,3 +1,4 @@
+use crate::api::error::{AppError, ErrorCode};
 use super::*;
 
 pub(super) async fn run_chat_request(
@@ -1611,36 +1612,26 @@ pub async fn chat(
         match state.ai_chat_store.get_session(session_id, uid) {
             Ok(Some(_)) => {}
             Ok(None) => {
-                return (
+                return AppError::coded(
                     StatusCode::NOT_FOUND,
-                    Json(json!({
-                        "error": "session_not_found",
-                        "detail": "Chat session not found",
-                    })),
+                    ErrorCode::SessionNotFound,
+                    "Chat session not found",
                 )
-                    .into_response();
+                .into_response();
             }
-            Err(error) => {
-                return (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    Json(json!({"detail": error.to_string()})),
-                )
-                    .into_response();
-            }
+            Err(error) => return AppError::internal(error.to_string()).into_response(),
         }
     }
     let Some(turn_guard) = SessionTurnGuard::acquire(request.session_id.as_deref(), uid) else {
         // A code the page tells apart from a failed connection, so it can say
         // the previous answer is still being written and keep the message
         // (PA-194).
-        return (
+        return AppError::coded(
             StatusCode::CONFLICT,
-            Json(json!({
-                "error": "turn_in_progress",
-                "detail": "This conversation is already answering",
-            })),
+            ErrorCode::TurnInProgress,
+            "This conversation is already answering",
         )
-            .into_response();
+        .into_response();
     };
     // Never both: the middleware sets the one that its branch made.
     let binding = match (session, no_auth) {
@@ -1693,13 +1684,8 @@ pub async fn execute_operation(
     // session's end. It was a turn outside both, and went on as the user
     // after the logout (security-review-2026-10-12.md SE-31).
     let Some(turn_guard) = SessionTurnGuard::acquire(None, uid) else {
-        return (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({
-                "detail": "turn registry is unavailable",
-                "status": "error",
-            })),
-        );
+        return AppError::new(StatusCode::SERVICE_UNAVAILABLE, "turn registry is unavailable")
+            .into_response();
     };
     let binding = match (session, no_auth) {
         (Some(session), _) => Some(TurnBinding::Session(session.0)),
@@ -1713,15 +1699,7 @@ pub async fn execute_operation(
         .to_string();
     let stored = match take_pending_operation(&state, &operation_id, uid) {
         Ok(stored) => stored,
-        Err(error) => {
-            return (
-                StatusCode::CONFLICT,
-                Json(json!({
-                    "detail": error,
-                    "status": "error",
-                })),
-            );
-        }
+        Err(error) => return AppError::conflict(error).into_response(),
     };
     // On its own task: a reload or a closed tab drops this request, and with
     // it the operation (a yt-dlp download runs for minutes) was cut off half
@@ -1760,17 +1738,10 @@ pub async fn execute_operation(
     })
     .await
     .unwrap_or_else(|error| Err(format!("the operation stopped: {error}")));
-    let (status, result) = match outcome {
-        Ok(value) => (StatusCode::OK, value),
-        Err(error) => (
-            StatusCode::BAD_REQUEST,
-            json!({
-                "detail": shown_error(&error),
-                "status": "error",
-            }),
-        ),
-    };
-    (status, Json(result))
+    match outcome {
+        Ok(value) => Json(value).into_response(),
+        Err(error) => AppError::bad_request(shown_error(&error)).into_response(),
+    }
 }
 
 #[cfg(test)]

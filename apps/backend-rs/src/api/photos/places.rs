@@ -2,6 +2,7 @@
 //!
 //! Split out of the former single `api/photos.rs` (5,364 lines).
 
+use crate::api::error::AppError;
 use super::*;
 
 pub(crate) const NOMINATIM_USER_AGENT: &str = "RAG-System photo places reverse geocoder";
@@ -104,7 +105,7 @@ pub async fn list_camera_options(
         )
     {
         Ok(grouped) => grouped,
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Err(e) => return AppError::internal(e.to_string()).into_response(),
     };
     let mut camera_counts: Vec<(Option<String>, Option<String>, i64)> = grouped.rows;
     // Assets whose inode belongs to another backend are counted the old way.
@@ -195,7 +196,7 @@ pub async fn list_place_options(
         )
     {
         Ok(catalog) => catalog,
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Err(e) => return AppError::internal(e.to_string()).into_response(),
     };
     // Assets whose inode belongs to another backend still go the old way.
     let assets = catalog.rows.into_iter().chain(

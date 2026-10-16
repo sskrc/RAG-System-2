@@ -1,3 +1,4 @@
+use crate::api::error::AppError;
 use super::ApiState;
 use crate::common::env::env_opt_in;
 use crate::common::inode::Permission;
@@ -73,10 +74,7 @@ where
     ) -> Result<Self, Self::Rejection> {
         use axum::response::IntoResponse;
         try_extract_uid(&parts.headers).map(AuthUid).ok_or_else(|| {
-            (
-                axum::http::StatusCode::UNAUTHORIZED,
-                "Missing or invalid X-User-ID",
-            )
+            AppError::new(axum::http::StatusCode::UNAUTHORIZED, "Missing or invalid X-User-ID")
                 .into_response()
         })
     }
@@ -106,7 +104,6 @@ where
         state: &S,
     ) -> Result<Self, Self::Rejection> {
         use axum::extract::{FromRef, RawPathParams};
-        use axum::http::StatusCode;
         use axum::response::IntoResponse;
         use std::sync::Arc;
 
@@ -124,10 +121,7 @@ where
             }
         }
         let Some(target) = target else {
-            return Err((
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "route has no :uuid / :ino parameter for VisibleInode",
-            )
+            return Err(AppError::internal("route has no :uuid / :ino parameter for VisibleInode")
                 .into_response());
         };
         VisibleInode::resolve(&api_state, uid, &target).map_err(|e| e.into_response())
@@ -144,7 +138,7 @@ impl VisibleInode {
     /// Resolve + authorize outside the extractor path — for the public share
     /// handlers, which act as the share's creator rather than as a logged-in
     /// caller and therefore have no `X-User-ID` to extract.
-    pub fn for_uid(state: &ApiState, uid: u32, uuid: &str) -> Result<Self, (axum::http::StatusCode, String)> {
+    pub fn for_uid(state: &ApiState, uid: u32, uuid: &str) -> Result<Self, AppError> {
         Self::resolve(state, uid, &InodeRef::Uuid(uuid.to_string()))
     }
 
@@ -152,19 +146,18 @@ impl VisibleInode {
         state: &ApiState,
         uid: u32,
         target: &InodeRef,
-    ) -> Result<Self, (axum::http::StatusCode, String)> {
-        use axum::http::StatusCode;
+    ) -> Result<Self, AppError> {
         let looked_up = match target {
             InodeRef::Uuid(uuid) => state.metadata.get_inode_by_uuid(uuid),
             InodeRef::Ino(ino) => state.metadata.get_inode(*ino),
         };
         let inode = match looked_up {
             Ok(Some(inode)) => inode,
-            Ok(None) => return Err((StatusCode::NOT_FOUND, "Not found".to_string())),
-            Err(e) => return Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string())),
+            Ok(None) => return Err(AppError::not_found("Not found".to_string())),
+            Err(e) => return Err(AppError::internal(e.to_string())),
         };
         if !check_visible(state, &inode, uid) {
-            return Err((StatusCode::NOT_FOUND, "Not found".to_string()));
+            return Err(AppError::not_found("Not found".to_string()));
         }
         Ok(VisibleInode { inode })
     }
@@ -300,12 +293,11 @@ pub fn authorize_unlink(
     target: &crate::common::inode::Inode,
     uid: u32,
     with_contents: bool,
-) -> Result<(), (axum::http::StatusCode, String)> {
-    use axum::http::StatusCode;
+) -> Result<(), AppError> {
     if !check_visible(state, target, uid) {
-        return Err((StatusCode::NOT_FOUND, "File not found".to_string()));
+        return Err(AppError::not_found("File not found".to_string()));
     }
-    may_take_name_out(state, parent, target, uid).map_err(|m| (StatusCode::FORBIDDEN, m.to_string()))?;
+    may_take_name_out(state, parent, target, uid).map_err(|m| AppError::forbidden(m.to_string()))?;
     if !with_contents || target.kind != crate::common::inode::FileKind::Directory {
         return Ok(());
     }
@@ -315,12 +307,12 @@ pub fn authorize_unlink(
         let entries = state
             .metadata
             .readdir(directory.id)
-            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            .map_err(|e| AppError::internal(e.to_string()))?;
         for entry in entries {
             let Some(child) = state
                 .metadata
                 .get_inode(entry.ino)
-                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+                .map_err(|e| AppError::internal(e.to_string()))?
             else {
                 continue;
             };
@@ -344,16 +336,12 @@ pub fn authorize_entry_below(
     directory: &crate::common::inode::Inode,
     child: &crate::common::inode::Inode,
     uid: u32,
-) -> Result<(), (axum::http::StatusCode, String)> {
-    use axum::http::StatusCode;
+) -> Result<(), AppError> {
     if !check_visible(state, child, uid) {
-        return Err((
-            StatusCode::FORBIDDEN,
-            "The folder contains items you cannot see".to_string(),
-        ));
+        return Err(AppError::forbidden("The folder contains items you cannot see".to_string()));
     }
     may_take_name_out(state, directory, child, uid)
-        .map_err(|m| (StatusCode::FORBIDDEN, format!("{m}: {}", directory.name)))
+        .map_err(|m| AppError::forbidden(format!("{m}: {}", directory.name)))
 }
 
 /// Whether the request carries the configured `X-Internal-Token`. Comparison is
@@ -497,10 +485,7 @@ pub fn ensure_internal_request(
     use axum::http::StatusCode;
     use axum::response::IntoResponse;
     if state.internal_token.is_none() {
-        return Err((
-            StatusCode::SERVICE_UNAVAILABLE,
-            "Internal API token is not configured",
-        )
+        return Err(AppError::new(StatusCode::SERVICE_UNAVAILABLE, "Internal API token is not configured")
             .into_response());
     }
     // The middleware already refused proxied callers, but this is the last
@@ -509,7 +494,7 @@ pub fn ensure_internal_request(
     if internal_token_matches(headers, state) && internal_caller_check(headers, None).is_ok() {
         Ok(())
     } else {
-        Err(StatusCode::FORBIDDEN.into_response())
+        Err(AppError::from(StatusCode::FORBIDDEN).into_response())
     }
 }
 
@@ -527,10 +512,7 @@ pub fn ensure_internal_or_ai_request(
     use axum::http::StatusCode;
     use axum::response::IntoResponse;
     if state.internal_token.is_none() && state.ai_internal_token.is_none() {
-        return Err((
-            StatusCode::SERVICE_UNAVAILABLE,
-            "Internal API token is not configured",
-        )
+        return Err(AppError::new(StatusCode::SERVICE_UNAVAILABLE, "Internal API token is not configured")
             .into_response());
     }
     let presented =
@@ -538,7 +520,7 @@ pub fn ensure_internal_or_ai_request(
     if presented && internal_caller_check(headers, None).is_ok() {
         Ok(())
     } else {
-        Err(StatusCode::FORBIDDEN.into_response())
+        Err(AppError::from(StatusCode::FORBIDDEN).into_response())
     }
 }
 
@@ -787,7 +769,7 @@ pub async fn require_same_origin(
             path = request.uri().path(),
             "refused a WebSocket handshake from another origin"
         );
-        return (axum::http::StatusCode::FORBIDDEN, "Cross-origin request refused").into_response();
+        return AppError::forbidden("Cross-origin request refused").into_response();
     }
     next.run(request).await
 }
@@ -803,7 +785,7 @@ pub async fn require_admin(
     use axum::response::IntoResponse;
     let admin = try_extract_uid(request.headers()).is_some_and(|uid| state.is_admin_uid(uid));
     if !admin {
-        return (axum::http::StatusCode::FORBIDDEN, "Admin privileges required").into_response();
+        return AppError::forbidden("Admin privileges required").into_response();
     }
     next.run(request).await
 }
@@ -1007,7 +989,7 @@ mod authorize_unlink_tests {
         let private = put(&state, make_inode(3, 2, "A-private", FileKind::Directory, 1001));
         put(&state, make_inode(4, 3, "secret.txt", FileKind::File, 1001));
 
-        assert_eq!(authorize_unlink(&state, &shared, &private, 1002, true).unwrap_err().0, axum::http::StatusCode::NOT_FOUND);
+        assert_eq!(authorize_unlink(&state, &shared, &private, 1002, true).unwrap_err().status(), axum::http::StatusCode::NOT_FOUND);
         assert!(authorize_unlink(&state, &shared, &private, 1001, true).is_ok());
     }
 
@@ -1019,7 +1001,7 @@ mod authorize_unlink_tests {
         theirs.acl.entries.insert("1002".to_string(), vec![Permission::Read]);
         let theirs = put(&state, theirs);
 
-        assert_eq!(authorize_unlink(&state, &tmp, &theirs, 1002, false).unwrap_err().0, axum::http::StatusCode::FORBIDDEN);
+        assert_eq!(authorize_unlink(&state, &tmp, &theirs, 1002, false).unwrap_err().status(), axum::http::StatusCode::FORBIDDEN);
         assert!(authorize_unlink(&state, &tmp, &theirs, 1001, false).is_ok(), "the item's owner");
         assert!(authorize_unlink(&state, &tmp, &theirs, 0, false).is_ok(), "root");
     }
@@ -1037,7 +1019,7 @@ mod authorize_unlink_tests {
         // Someone else's file, hidden from 1002, inside 1002's folder.
         put(&state, make_inode(5, 3, "theirs.txt", FileKind::File, 1001));
         let err = authorize_unlink(&state, &shared, &mine, 1002, true).unwrap_err();
-        assert_eq!(err.0, axum::http::StatusCode::FORBIDDEN, "{}", err.1);
+        assert_eq!(err.status(), axum::http::StatusCode::FORBIDDEN, "{}", err.message());
         // Moving or renaming the folder does not touch what is inside.
         assert!(authorize_unlink(&state, &shared, &mine, 1002, false).is_ok());
     }

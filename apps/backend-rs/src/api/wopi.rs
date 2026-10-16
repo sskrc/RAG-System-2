@@ -1,3 +1,4 @@
+use crate::api::error::AppError;
 use crate::api::upload::StagedBody;
 use crate::api::util::{check_visible, check_writable};
 use crate::api::ApiState;
@@ -144,7 +145,7 @@ pub async fn get_wopi_src(Path(identifier): Path<String>) -> impl IntoResponse {
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'));
     if !valid {
-        return (StatusCode::BAD_REQUEST, "Invalid file identifier").into_response();
+        return AppError::bad_request("Invalid file identifier").into_response();
     }
     let wopi_src =
         wopi_callback_base().map(|base| format!("{}/api/wopi/files/{}", base, identifier));
@@ -189,10 +190,10 @@ fn decode_wopi_claims(
     state: &ApiState,
     token: Option<&str>,
     expected_identifier: &str,
-) -> Result<WopiClaims, (StatusCode, String)> {
+) -> Result<WopiClaims, AppError> {
     let token = token
         .filter(|t| !t.trim().is_empty())
-        .ok_or((StatusCode::UNAUTHORIZED, "Missing WOPI token".to_string()))?;
+        .ok_or(AppError::new(StatusCode::UNAUTHORIZED, "Missing WOPI token".to_string()))?;
     let mut validation = Validation::new(Algorithm::HS256);
     validation.validate_exp = true;
     let data = decode::<WopiClaims>(
@@ -200,12 +201,9 @@ fn decode_wopi_claims(
         &DecodingKey::from_secret(state.wopi_token_secret.as_bytes()),
         &validation,
     )
-    .map_err(|_| (StatusCode::UNAUTHORIZED, "Invalid WOPI token".to_string()))?;
+    .map_err(|_| AppError::new(StatusCode::UNAUTHORIZED, "Invalid WOPI token".to_string()))?;
     if data.claims.uuid != expected_identifier {
-        return Err((
-            StatusCode::FORBIDDEN,
-            "WOPI token UUID mismatch".to_string(),
-        ));
+        return Err(AppError::forbidden("WOPI token UUID mismatch".to_string()));
     }
     Ok(data.claims)
 }
@@ -216,18 +214,15 @@ fn validate_wopi_token(
     state: &ApiState,
     token: Option<&str>,
     expected_uuid: &str,
-) -> Result<u32, (StatusCode, String)> {
+) -> Result<u32, AppError> {
     let claims = decode_wopi_claims(state, token, expected_uuid)?;
     let uid = claims.sub.parse::<u32>().map_err(|_| {
-        (
-            StatusCode::UNAUTHORIZED,
-            "Invalid WOPI token subject".to_string(),
-        )
+        AppError::new(StatusCode::UNAUTHORIZED, "Invalid WOPI token subject".to_string())
     })?;
     if let Some(id_hash) = claims.sid {
         let session = crate::api::auth::SessionBinding { id_hash, uid, was_admin: false };
         if !session.still_holds(state) {
-            return Err((StatusCode::UNAUTHORIZED, "The session this token was issued in has ended".to_string()));
+            return Err(AppError::new(StatusCode::UNAUTHORIZED, "The session this token was issued in has ended".to_string()));
         }
     }
     Ok(uid)
@@ -242,16 +237,16 @@ pub async fn issue_wopi_token(
     let uid = crate::api::util::extract_uid(&headers);
     let inode = match state.metadata.get_inode_by_uuid(&uuid) {
         Ok(Some(inode)) => inode,
-        Ok(None) => return (StatusCode::NOT_FOUND, "File not found").into_response(),
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Ok(None) => return AppError::not_found("File not found").into_response(),
+        Err(e) => return AppError::internal(e.to_string()).into_response(),
     };
     if !check_visible(&state, &inode, uid) {
-        return (StatusCode::FORBIDDEN, "Access denied").into_response();
+        return AppError::forbidden("Access denied").into_response();
     }
 
     match issue_token(&state, uid.to_string(), uuid, session.as_ref().map(|axum::Extension(binding)| binding)) {
         Ok(response) => AxumJson(response).into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
+        Err(e) => AppError::internal(e).into_response(),
     }
 }
 
@@ -268,17 +263,17 @@ pub async fn issue_share_wopi_token(
 ) -> impl IntoResponse {
     let (share, root) = match crate::api::shares::load_public_share(&state, &token, Some(&headers)) {
         Ok(loaded) => loaded,
-        Err((status, message)) => return (status, message).into_response(),
+        Err(error) => return error.into_response(),
     };
     // A file inside a folder share (PA-81): the identifier used to be the
     // share alone, which always resolved to the folder, so no Office file in a
     // shared folder opened. It names the file now, checked to be in the share.
     let identifier = match query.uuid.as_deref().map(str::trim).filter(|uuid| !uuid.is_empty()) {
         Some(file_uuid) => {
-            if let Err((status, message)) =
+            if let Err(error) =
                 crate::api::shares::resolve_shared_inode_by_uuid(&state, root, file_uuid, share.created_by)
             {
-                return (status, message).into_response();
+                return error.into_response();
             }
             format!("{SHARE_IDENTIFIER_PREFIX}{token}_{file_uuid}")
         }
@@ -286,7 +281,7 @@ pub async fn issue_share_wopi_token(
     };
     match issue_token(&state, SHARE_TOKEN_SUBJECT.to_string(), identifier, None) {
         Ok(response) => AxumJson(response).into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
+        Err(e) => AppError::internal(e).into_response(),
     }
 }
 
@@ -298,36 +293,32 @@ struct ResolvedTarget {
     uid: Option<u32>,
 }
 
+/// PutFile's answer for a document changed since Collabora opened it: WOPI's
+/// own 409 body, which Collabora reads to offer a reload. Not an API error.
+fn document_changed() -> axum::response::Response {
+    let mut response =
+        Json(serde_json::json!({ "COOLStatusCode": 1010, "LOOLStatusCode": 1010 })).into_response();
+    *response.status_mut() = StatusCode::CONFLICT;
+    response
+}
+
 /// Resolve a WOPI identifier + access token to a readable file.
 ///
 /// * `share_<token>`: the access token must be a JWT issued by
-///   [`issue_share_wopi_token`] for this identifier. Shares without a password
-///   also accept the bare share token (older frontends passed it directly).
+///   [`issue_share_wopi_token`] for this identifier (Collabora is not the
+///   browser and has no share cookie: the JWT is the password check).
 /// * anything else is a file UUID and needs a user JWT from
 ///   [`issue_wopi_token`], plus visibility for that user.
 async fn resolve_target(
     state: &Arc<ApiState>,
     identifier: &str,
     access_token: Option<&str>,
-) -> Result<ResolvedTarget, (StatusCode, String)> {
+) -> Result<ResolvedTarget, AppError> {
     if let Some((share_token, file_uuid)) = parse_share_identifier(identifier) {
         let authorised_by_jwt = decode_wopi_claims(state, access_token, identifier)
             .is_ok_and(|claims| claims.sub == SHARE_TOKEN_SUBJECT);
         if !authorised_by_jwt {
-            // No cookie check here: Collabora is not the browser. The password
-            // gate is the JWT above; only password-less shares may fall back to
-            // presenting the (public) share token itself.
-            let share = crate::api::shares::load_public_share_record(state, share_token, None)?;
-            let bare_token_ok = share.password_hash.is_none()
-                && access_token.is_some_and(|provided| {
-                    crate::common::util::constant_time_eq(
-                        provided.as_bytes(),
-                        share_token.as_bytes(),
-                    )
-                });
-            if !bare_token_ok {
-                return Err((StatusCode::UNAUTHORIZED, "Invalid WOPI token".to_string()));
-            }
+            return Err(AppError::new(StatusCode::UNAUTHORIZED, "Invalid WOPI token"));
         }
         let (file_uuid, inode) = match file_uuid {
             Some(file_uuid) => {
@@ -339,7 +330,7 @@ async fn resolve_target(
                     share.created_by,
                 )?;
                 if inode.kind == crate::common::inode::FileKind::Directory {
-                    return Err((StatusCode::BAD_REQUEST, "Item is a directory".to_string()));
+                    return Err(AppError::bad_request("Item is a directory".to_string()));
                 }
                 (file_uuid.to_string(), (*inode).clone())
             }
@@ -356,10 +347,10 @@ async fn resolve_target(
     let inode = state
         .metadata
         .get_inode_by_uuid(identifier)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .ok_or((StatusCode::NOT_FOUND, "File not found".to_string()))?;
+        .map_err(|e| AppError::internal(e.to_string()))?
+        .ok_or(AppError::not_found("File not found".to_string()))?;
     if !check_visible(state, &inode, uid) {
-        return Err((StatusCode::FORBIDDEN, "Access denied".to_string()));
+        return Err(AppError::forbidden("Access denied".to_string()));
     }
     Ok(ResolvedTarget {
         file_uuid: identifier.to_string(),
@@ -376,12 +367,9 @@ pub async fn check_file_info(
     let target = match resolve_target(&state, &identifier, query.access_token.as_deref()).await
     {
         Ok(target) => target,
-        Err((status, message)) => {
-            log_wopi(
-                "WARN",
-                format!("CheckFileInfo rejected for {identifier}: {message} ({status})"),
-            );
-            return (status, message).into_response();
+        Err(error) => {
+            log_wopi("WARN", format!("CheckFileInfo rejected for {identifier}: {error}"));
+            return error.into_response();
         }
     };
 
@@ -435,7 +423,7 @@ pub async fn get_file(
     let target = match resolve_target(&state, &identifier, query.access_token.as_deref()).await
     {
         Ok(target) => target,
-        Err((status, message)) => return (status, message).into_response(),
+        Err(error) => return error.into_response(),
     };
 
     // As its backend opened it (security-review-2026-10-06.md SR-91).
@@ -445,7 +433,7 @@ pub async fn get_file(
         Some(&target.file_uuid),
         target.inode.id,
     ) else {
-        return (StatusCode::NOT_FOUND, "Physical file not found").into_response();
+        return AppError::not_found("Physical file not found").into_response();
     };
     let read_path = readable.path();
 
@@ -460,7 +448,7 @@ pub async fn get_file(
             )
                 .into_response()
         }
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Err(e) => AppError::internal(e.to_string()).into_response(),
     }
 }
 
@@ -475,21 +463,21 @@ pub async fn put_file(
     request: axum::extract::Request,
 ) -> impl IntoResponse {
     if identifier.starts_with(SHARE_IDENTIFIER_PREFIX) {
-        return (StatusCode::FORBIDDEN, "Shared documents are read-only").into_response();
+        return AppError::forbidden("Shared documents are read-only").into_response();
     }
 
     let uid = match validate_wopi_token(&state, query.access_token.as_deref(), &identifier) {
         Ok(uid) => uid,
-        Err((status, msg)) => return (status, msg).into_response(),
+        Err(error) => return error.into_response(),
     };
 
     let inode = match state.metadata.get_inode_by_uuid(&identifier) {
         Ok(Some(inode)) => inode,
-        Ok(None) => return (StatusCode::NOT_FOUND, "File not found").into_response(),
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Ok(None) => return AppError::not_found("File not found").into_response(),
+        Err(e) => return AppError::internal(e.to_string()).into_response(),
     };
     if !check_writable(&state, &inode, uid) {
-        return (StatusCode::FORBIDDEN, "Write access denied").into_response();
+        return AppError::forbidden("Write access denied").into_response();
     }
     // Someone saved it another way (the editor, WebDAV, another
     // Collabora) since this document was opened: say so, and
@@ -500,11 +488,7 @@ pub async fn put_file(
             "WARN",
             format!("PutFile for {identifier} (uid {uid}) refused: changed since it was opened"),
         );
-        return (
-            StatusCode::CONFLICT,
-            Json(serde_json::json!({ "COOLStatusCode": 1010, "LOOLStatusCode": 1010 })),
-        )
-            .into_response();
+        return document_changed();
     }
     let limit = crate::api::BODY_LIMIT_FILE as u64;
     let declared = request
@@ -513,7 +497,7 @@ pub async fn put_file(
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.parse::<u64>().ok());
     if declared.is_some_and(|length| length > limit) {
-        return (StatusCode::PAYLOAD_TOO_LARGE, "Request body is too large").into_response();
+        return AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "Request body is too large").into_response();
     }
 
     let staged = match StagedBody::receive(request.into_body(), Some(limit)).await {
@@ -538,10 +522,7 @@ pub async fn put_file(
                 "ERROR",
                 format!("PutFile failed for {identifier} (uid {uid}): {e}"),
             );
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Failed to replace file contents: {}", e),
-            )
+            return AppError::internal(format!("Failed to replace file contents: {}", e))
                 .into_response();
         }
     };
@@ -639,7 +620,7 @@ mod tests {
 
         // A token issued for one file does not open another.
         assert_eq!(
-            resolve_target(&state, &inside, Some(&jwt_for(&outside))).await.err().unwrap().0,
+            resolve_target(&state, &inside, Some(&jwt_for(&outside))).await.err().unwrap().status(),
             StatusCode::UNAUTHORIZED
         );
         // The folder itself is not a document.
@@ -681,7 +662,7 @@ mod tests {
 
         assert_eq!(validate_wopi_token(&state, Some(&token), "uuid-2"), Ok(1000));
         crate::api::auth::end_session(&state, &value);
-        assert_eq!(validate_wopi_token(&state, Some(&token), "uuid-2").unwrap_err().0, StatusCode::UNAUTHORIZED);
+        assert_eq!(validate_wopi_token(&state, Some(&token), "uuid-2").unwrap_err().status(), StatusCode::UNAUTHORIZED);
 
         let unbound = issue_token(&state, "1000".to_string(), "uuid-2".to_string(), None).unwrap().access_token;
         assert_eq!(validate_wopi_token(&state, Some(&unbound), "uuid-2"), Ok(1000));

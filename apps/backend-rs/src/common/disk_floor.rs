@@ -9,7 +9,6 @@
 //! enters the floor for the directory it writes into and reports what it
 //! wrote.
 
-use axum::http::StatusCode;
 use std::path::PathBuf;
 
 /// `FS_UPLOAD_TEMP_DIR`, else `$RAG_DATA_DIR/tmp/uploads`: on the pool's
@@ -306,7 +305,7 @@ pub(crate) struct DiskFloor {
 impl DiskFloor {
     /// `incoming` is what is known to be on its way (0 when the size is not
     /// known up front).
-    pub(crate) fn enter(incoming: u64) -> Result<Self, (StatusCode, String)> {
+    pub(crate) fn enter(incoming: u64) -> Result<Self, StorageFull> {
         Self::enter_at(upload_temp_root(), incoming)
     }
 
@@ -315,13 +314,13 @@ impl DiskFloor {
     /// exist yet (a pool's derivative directories are not on the staging
     /// disk when the pools are on their own), and it is counted with the
     /// writes on that disk.
-    pub(crate) fn enter_at(dir: PathBuf, incoming: u64) -> Result<Self, (StatusCode, String)> {
+    pub(crate) fn enter_at(dir: PathBuf, incoming: u64) -> Result<Self, StorageFull> {
         let floor = min_free_bytes_for(&dir);
         let meter = meter_for(&dir);
         Self::at(dir, floor, incoming, meter)
     }
 
-    fn at(dir: PathBuf, floor: u64, incoming: u64, meter: &'static DiskMeter) -> Result<Self, (StatusCode, String)> {
+    fn at(dir: PathBuf, floor: u64, incoming: u64, meter: &'static DiskMeter) -> Result<Self, StorageFull> {
         let guard = Self { dir, floor, meter };
         guard.ensure(incoming)?;
         Ok(guard)
@@ -329,7 +328,7 @@ impl DiskFloor {
 
     /// What is free on the disk, less what the server's own writes have
     /// reserved, must stay above the floor with `incoming` more.
-    fn ensure(&self, incoming: u64) -> Result<(), (StatusCode, String)> {
+    fn ensure(&self, incoming: u64) -> Result<(), StorageFull> {
         if self.floor == 0 {
             return Ok(());
         }
@@ -337,10 +336,9 @@ impl DiskFloor {
         // existing ancestor is on the same disk.
         let reserved = self.meter.reserved.load(std::sync::atomic::Ordering::SeqCst);
         match free_under(&self.dir) {
-            Some(free) if free < self.floor.saturating_add(incoming).saturating_add(reserved) => Err((
-                StatusCode::INSUFFICIENT_STORAGE,
-                "Not enough free disk space to take this upload".to_string(),
-            )),
+            Some(free) if free < self.floor.saturating_add(incoming).saturating_add(reserved) => {
+                Err(StorageFull)
+            }
             // A disk that cannot be measured is not refused.
             _ => Ok(()),
         }
@@ -348,7 +346,7 @@ impl DiskFloor {
 
     /// Note `bytes` written; once all uploads on the disk have written past
     /// the recheck interval, look again.
-    pub(crate) fn wrote(&mut self, bytes: u64) -> Result<(), (StatusCode, String)> {
+    pub(crate) fn wrote(&mut self, bytes: u64) -> Result<(), StorageFull> {
         use std::sync::atomic::Ordering::Relaxed;
         let unchecked = &self.meter.unchecked;
         let total = unchecked.fetch_add(bytes, Relaxed).saturating_add(bytes);
@@ -381,7 +379,7 @@ mod disk_floor_tests {
         // Far past what is free: other tests write to and free the same
         // disk meanwhile, and one byte past it did not always stay past it.
         let refused = DiskFloor::at(dir.clone(), 1, free.saturating_mul(4).max(1 << 50), meter()).err().unwrap();
-        assert_eq!(refused.0, StatusCode::INSUFFICIENT_STORAGE);
+        assert_eq!(refused, StorageFull);
         // A directory not made yet is measured by the one above it.
         assert!(DiskFloor::at(dir.join("not-made-yet/below"), 1, 0, meter()).is_ok());
 
@@ -390,7 +388,7 @@ mod disk_floor_tests {
         floor.floor = u64::MAX;
         assert!(floor.wrote(1).is_ok(), "between checks");
         let refused = floor.wrote(DISK_FLOOR_RECHECK_BYTES).err().unwrap();
-        assert_eq!(refused.0, StatusCode::INSUFFICIENT_STORAGE);
+        assert_eq!(refused, StorageFull);
     }
 
     /// SD-50: the recheck interval is counted over every upload at once, so N
@@ -410,10 +408,10 @@ mod disk_floor_tests {
             assert!(upload.wrote(each).is_ok());
         }
         // The fourth brings them to the interval: it looks, and the disk is under the floor.
-        assert_eq!(uploads[3].wrote(each).err().unwrap().0, StatusCode::INSUFFICIENT_STORAGE);
+        assert_eq!(uploads[3].wrote(each).err(), Some(StorageFull));
         // Every one of them looks at its next write, not only after another 64 MiB.
         for upload in &mut uploads {
-            assert_eq!(upload.wrote(1).err().unwrap().0, StatusCode::INSUFFICIENT_STORAGE);
+            assert_eq!(upload.wrote(1).err(), Some(StorageFull));
         }
         // A disk that is fine resets the count: the next look is 64 MiB away.
         for upload in &mut uploads {
@@ -463,10 +461,7 @@ mod disk_floor_tests {
             "a refused one reserves nothing"
         );
         // An upload entering meanwhile counts it too.
-        assert_eq!(
-            DiskFloor::at(dir.clone(), floor, each, disk).err().unwrap().0,
-            StatusCode::INSUFFICIENT_STORAGE
-        );
+        assert_eq!(DiskFloor::at(dir.clone(), floor, each, disk).err(), Some(StorageFull));
         drop(first);
         assert_eq!(disk.reserved.load(std::sync::atomic::Ordering::SeqCst), 0);
         // Done: the next one has room again.

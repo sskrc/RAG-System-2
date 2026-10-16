@@ -2,6 +2,7 @@
 //!
 //! Split out of the former single `api/photos.rs` (5,364 lines).
 
+use crate::api::error::AppError;
 use super::*;
 
 pub async fn stream_photo_events(
@@ -54,10 +55,7 @@ impl PhotoStreamSlot {
         let mut counts = photo_stream_counts().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let open = counts.entry(uid).or_insert(0);
         if *open >= limit {
-            return Err((
-                StatusCode::TOO_MANY_REQUESTS,
-                "Too many event streams are open; close one and retry",
-            )
+            return Err(AppError::new(StatusCode::TOO_MANY_REQUESTS, "Too many event streams are open; close one and retry")
                 .into_response());
         }
         *open += 1;

@@ -1554,7 +1554,7 @@ async fn unified_photo_records(
         // the retrievers, which have nothing to rank by (PA-19).
         let (assets, _, _) =
             filtered_newest_first(state, &scope, &build(None), filters.limit_i64(), 0)
-                .map_err(|(_, message)| message)?;
+                .map_err(|error| error.message().to_string())?;
         return Ok((assets, 0));
     }
 
@@ -1562,7 +1562,7 @@ async fn unified_photo_records(
     for term in &filters.query_terms {
         let (rows, _) = ranked_assets(state, &scope, &build(Some(term.clone())))
             .await
-            .map_err(|(_, message)| message)?;
+            .map_err(|error| error.message().to_string())?;
         per_term.push(rows.into_iter().map(|row| row.asset).collect());
     }
     let candidate_count: usize = per_term.iter().map(Vec::len).sum();
