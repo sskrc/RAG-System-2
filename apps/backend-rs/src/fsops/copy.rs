@@ -160,8 +160,7 @@ impl FileOps {
         let store = self.metadata();
         let made = match source.kind {
             FileKind::File => {
-                let content = crate::storage::local_read::local_read(self.native().storage(), &source.file_uuid)
-                    .ok_or(FsError::NotFound)?;
+                let content = self.read(source)?;
                 let description = store.get_rich_metadata(source.id).ok().flatten();
                 self.native()
                     .import_file(folder.id, name, content.path(), child.owner_uid, child.owner_gid, child.mode, child.acl, description)

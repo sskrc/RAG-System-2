@@ -1914,7 +1914,7 @@ fn etag(inode: &Inode) -> String {
 /// The file's bytes as its backend opened them (SR-91): hold it while its
 /// path is read.
 fn source_file(state: &Arc<super::ApiState>, inode: &Inode) -> Option<crate::storage::local_read::LocalRead> {
-    crate::storage::local_read::local_read(&state.storage, &inode.file_uuid)
+    state.files.read(inode).ok()
 }
 
 #[cfg(test)]
@@ -2225,7 +2225,7 @@ mod tests {
         let content = |state: &Arc<super::super::ApiState>| {
             let ino = state.metadata.lookup(ROOT_INODE, "note.txt").unwrap().unwrap();
             let inode = state.metadata.get_inode(ino).unwrap().unwrap();
-            let bytes = std::fs::read(state.storage.get_read_path(&inode.file_uuid).unwrap()).unwrap();
+            let bytes = std::fs::read(state.files.read(&inode).unwrap().path()).unwrap();
             (inode.id, inode.file_uuid.clone(), inode.size, bytes)
         };
 

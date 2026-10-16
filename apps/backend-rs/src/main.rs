@@ -584,6 +584,8 @@ fn main() {
     let api_event_tx = event_tx.clone();
     let api_photo_event_metadata = metadata_store.clone();
     let api_photo_event_storage = storage.clone();
+    // The workers that read files' bytes read them through FileOps (AR-3).
+    let api_worker_files = files.clone();
     let api_photo_event_media_metadata_store = media_metadata_store.clone();
     let api_photo_event_config_store = config_store.clone();
     let api_photo_event_store = photo_store.clone();
@@ -591,7 +593,6 @@ fn main() {
     let api_photo_event_rx = event_tx.subscribe();
     let api_photo_event_tx = event_tx.clone();
     let api_media_event_metadata = metadata_store.clone();
-    let api_media_event_storage = storage.clone();
     let api_media_event_store = media_metadata_store.clone();
     let api_media_event_rx = event_tx.subscribe();
     let api_photo_preview_metadata = metadata_store.clone();
@@ -674,7 +675,7 @@ fn main() {
                 tokio::spawn(
                     fs::workers::media_metadata_event_worker::start_media_metadata_event_worker(
                         api_media_event_metadata,
-                        api_media_event_storage,
+                        api_worker_files.clone(),
                         api_media_event_store,
                         api_media_event_rx,
                         photo_search_index_tx.clone(),
@@ -683,6 +684,7 @@ fn main() {
                 tokio::spawn(fs::workers::photo_event_worker::start_photo_event_worker(
                     api_photo_event_metadata,
                     api_photo_event_storage,
+                    api_worker_files.clone(),
                     api_photo_event_media_metadata_store,
                     api_photo_event_config_store,
                     api_photo_event_store,
@@ -708,6 +710,7 @@ fn main() {
                     api_photo_index_config_store,
                     api_photo_index_store,
                     api_photo_index_storage,
+                    api_worker_files.clone(),
                     api_conversion_manager.clone(),
                     api_photo_index_event_tx,
                     photo_similarity_tx,
@@ -717,12 +720,14 @@ fn main() {
                     api_photo_preview_config_store,
                     api_photo_preview_store,
                     api_photo_preview_storage,
+                    api_worker_files.clone(),
                     api_photo_preview_event_tx,
                     api_photo_preview_rx,
                 ));
                 tokio::spawn(fs::workers::thumbnail_worker::start_thumbnail_worker(
                     api_thumbnail_metadata,
                     api_thumbnail_storage,
+                    api_worker_files.clone(),
                     api_thumbnail_tx,
                     api_thumbnail_rx,
                 ));
@@ -733,6 +738,7 @@ fn main() {
                     fs::workers::thumbnail_worker::start_thumbnail_reconcile_worker(
                         api_thumbnail_reconcile_metadata,
                         api_thumbnail_reconcile_storage,
+                        api_worker_files.clone(),
                         api_thumbnail_reconcile_tx,
                     ),
                 );

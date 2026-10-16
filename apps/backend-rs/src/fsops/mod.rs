@@ -18,6 +18,7 @@ pub mod mkdir;
 pub mod new_child;
 pub mod overwrite;
 pub mod policy;
+mod read;
 mod rename;
 pub mod staging;
 

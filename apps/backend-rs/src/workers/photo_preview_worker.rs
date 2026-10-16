@@ -2,6 +2,7 @@ use crate::common::event::{FsEvent, PhotoEvent};
 use crate::storage::tree::TreeStore;
 use crate::stores::config_store::ConfigStore;
 use crate::stores::photo_store::{derivative_status, PhotoAsset, PhotoStore};
+use crate::fsops::FileOps;
 use crate::storage::Storage;
 use crate::workers::catch_up::{CatchUp, Wake};
 use crate::workers::media_jobs::MediaJobClass;
@@ -78,6 +79,7 @@ async fn generate_for_asset(
     config_store: Arc<ConfigStore>,
     photo_store: Arc<PhotoStore>,
     storage: Storage,
+    files: Arc<FileOps>,
     event_tx: broadcast::Sender<FsEvent>,
     job: PreviewJob,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -95,6 +97,7 @@ async fn generate_for_asset(
     if heic_high_quality_enabled {
         match crate::api::photos::ensure_cached_photo_heic_high_quality(
             &storage,
+            &files,
             &asset,
             job.class,
         )
@@ -126,10 +129,7 @@ async fn generate_for_asset(
     // Most triggers (photo event + index result + index scan) arrive for an
     // asset whose preview already exists. Answer those with a stat, not with
     // two status writes and two broadcasts.
-    if let Some(path) = crate::api::photos::fresh_cached_photo_preview(
-        &storage,
-        &asset,
-    ) {
+    if let Some(path) = crate::api::photos::fresh_cached_photo_preview(&storage, &files, &asset) {
         if asset.derivative_status != derivative_status::READY {
             set_derivative_status(&photo_store, &asset, derivative_status::READY, None);
             if let Ok(Some(updated)) = photo_store.get_asset(asset.id) {
@@ -153,6 +153,7 @@ async fn generate_for_asset(
     let cache_generation = crate::api::photos::derivative_cache_generation();
     match crate::api::photos::ensure_cached_photo_preview(
         &storage,
+        &files,
         &config_store,
         &asset,
         job.class,
@@ -224,6 +225,7 @@ pub async fn start_photo_preview_worker(
     config_store: Arc<ConfigStore>,
     photo_store: Arc<PhotoStore>,
     storage: Storage,
+    files: Arc<FileOps>,
     event_tx: broadcast::Sender<FsEvent>,
     mut event_rx: broadcast::Receiver<FsEvent>,
 ) {
@@ -238,6 +240,7 @@ pub async fn start_photo_preview_worker(
         let config_store = config_store.clone();
         let photo_store = photo_store.clone();
         let storage = storage.clone();
+        let files = files.clone();
         let event_tx = event_tx.clone();
         tokio::spawn(async move {
             while let Some(job) = work_rx.recv().await {
@@ -247,6 +250,7 @@ pub async fn start_photo_preview_worker(
                 let config_store = config_store.clone();
                 let photo_store = photo_store.clone();
                 let storage = storage.clone();
+                let files = files.clone();
                 let event_tx = event_tx.clone();
                 tokio::spawn(async move {
                     let _permit = permit;
@@ -254,6 +258,7 @@ pub async fn start_photo_preview_worker(
                         config_store,
                         photo_store,
                         storage,
+                        files,
                         event_tx,
                         job,
                     )
@@ -273,6 +278,7 @@ pub async fn start_photo_preview_worker(
         config_store.clone(),
         photo_store.clone(),
         storage.clone(),
+        files.clone(),
         work_tx.clone(),
         reconcile_notify.clone(),
     ));
@@ -381,6 +387,7 @@ async fn run_reconcile_loop(
     config_store: Arc<ConfigStore>,
     photo_store: Arc<PhotoStore>,
     storage: Storage,
+    files: Arc<FileOps>,
     work_tx: mpsc::Sender<PreviewJob>,
     notify: Arc<Notify>,
 ) {
@@ -409,6 +416,7 @@ async fn run_reconcile_loop(
             &config_store,
             &photo_store,
             &storage,
+            &files,
             &work_tx,
             &mut cursor,
         )
@@ -445,6 +453,7 @@ async fn reconcile_pass(
     config_store: &ConfigStore,
     photo_store: &PhotoStore,
     storage: &Storage,
+    files: &FileOps,
     work_tx: &mpsc::Sender<PreviewJob>,
     cursor: &mut i64,
 ) -> ReconcileOutcome {
@@ -476,6 +485,7 @@ async fn reconcile_pass(
             };
             if !needs_derivatives(
                 storage,
+                files,
                 &asset,
                 preview_enabled,
                 heic_enabled,
@@ -522,6 +532,7 @@ fn unix_now() -> i64 {
 /// event when a missing original reappears).
 fn needs_derivatives(
     storage: &Storage,
+    files: &FileOps,
     asset: &PhotoAsset,
     preview_enabled: bool,
     heic_enabled: bool,
@@ -533,10 +544,10 @@ fn needs_derivatives(
     }
     let preview_missing = preview_enabled
         && crate::api::photos::photo_preview_extension(&asset.media_type).is_some()
-        && crate::api::photos::fresh_cached_photo_preview(storage, asset).is_none();
+        && crate::api::photos::fresh_cached_photo_preview(storage, files, asset).is_none();
     let heic_missing = heic_enabled
         && crate::api::photos::is_heic_asset(asset)
-        && crate::api::photos::fresh_cached_photo_heic_high_quality(storage, asset)
+        && crate::api::photos::fresh_cached_photo_heic_high_quality(storage, files, asset)
             .is_none();
     preview_missing || heic_missing
 }

@@ -333,11 +333,10 @@ pub async fn get_fresh_image_caption(
 /// downloaded just to find out that it carries no subtitles.
 pub async fn get_subtitles(
     visible: VisibleInode,
-    Path(uuid): Path<String>,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
     // As its backend opened it (SR-91).
-    let Some(readable) = crate::storage::local_read::local_read(&state.storage, &uuid) else {
+    let Some(readable) = state.files.read(&visible.inode).ok() else {
         return (StatusCode::NO_CONTENT, "").into_response();
     };
     let local_path = readable.path().to_path_buf();
@@ -396,7 +395,6 @@ pub async fn post_image_caption(
 
 pub async fn get_rich_metadata(
     visible: VisibleInode,
-    Path(uuid): Path<String>,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
     // Resolution and the visibility check (admin sets, ghost traversal)
@@ -410,7 +408,7 @@ pub async fn get_rich_metadata(
         return match ensure_media_metadata(
             state.media_metadata_store.as_ref(),
             state.metadata.as_ref(),
-            &state.storage,
+            &state.files,
             &Arc::new(inode),
         )
         .await
@@ -468,7 +466,7 @@ pub async fn get_rich_metadata(
     }
 
     // As its backend opened it (SR-91).
-    let Some(readable) = crate::storage::local_read::local_read(&state.storage, &uuid) else {
+    let Some(readable) = state.files.read(&inode).ok() else {
         return AppError::not_found("File not found").into_response();
     };
     let path = readable.path().to_path_buf();
@@ -552,7 +550,7 @@ pub async fn get_media_metadata(
     match ensure_media_metadata(
         state.media_metadata_store.as_ref(),
         state.metadata.as_ref(),
-        &state.storage,
+        &state.files,
         &inode,
     )
     .await
@@ -596,7 +594,7 @@ mod tests {
                 let mut inode = crate::api::test_support::make_inode(10, 1, "clip.mkv", crate::common::inode::FileKind::File, 1000);
                 inode.file_uuid = uuid.to_string();
                 let visible = VisibleInode { inode: Arc::new(inode) };
-                get_subtitles(visible, Path(uuid.to_string()), State(state)).await.into_response()
+                get_subtitles(visible, State(state)).await.into_response()
             }
         };
         let response = ask("with-subs").await;
@@ -739,7 +737,7 @@ mod rich_metadata_extraction_tests {
     async fn get(state: &Arc<crate::api::ApiState>, inode: &crate::common::inode::Inode) -> StatusCode {
         let uuid = inode.file_uuid.clone();
         let visible = VisibleInode::for_uid(state, 1000, &uuid).unwrap();
-        get_rich_metadata(visible, Path(uuid), State(state.clone())).await.into_response().status()
+        get_rich_metadata(visible, State(state.clone())).await.into_response().status()
     }
 
     #[tokio::test]

@@ -469,7 +469,8 @@ pub async fn serve_page(
                     if !check_visible(&state, &child, owner) {
                         continue;
                     }
-                    if let Some(path) = state.storage.get_read_path(&child.file_uuid) {
+                    if let Ok(readable) = state.files.read(&child) {
+                        let path = readable.path().to_path_buf();
                         let mime =
                             crate::common::media_types::content_type_for_name(&child.name);
                         // `/pages/<slug>/` lands here (the redirect above
@@ -542,7 +543,8 @@ pub async fn serve_page(
             .unwrap();
     }
 
-    if let Some(path) = state.storage.get_read_path(&current_inode.file_uuid) {
+    if let Ok(readable) = state.files.read(&current_inode) {
+        let path = readable.path().to_path_buf();
         let mime = crate::common::media_types::content_type_for_name(&current_inode.name);
         return published_file_response(&path, &mime, &headers, &page).await;
     }

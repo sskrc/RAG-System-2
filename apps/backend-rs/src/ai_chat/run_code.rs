@@ -61,7 +61,7 @@ async fn collect_inputs(
             return Err(format!("{target} はディレクトリです。ファイルを指定してください"));
         }
         // As its backend opened it (security-review-fixes-2026-10-06.md SR-91).
-        let readable = crate::storage::local_read::local_read(&state.storage, &inode.file_uuid)
+        let readable = state.files.read(&inode).ok()
             .ok_or_else(|| format!("{target} の実体が見つかりません"))?;
         let path = readable.path().to_path_buf();
         // The budget is checked before the read, and the read cannot exceed

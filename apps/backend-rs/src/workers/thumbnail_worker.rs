@@ -1,5 +1,6 @@
 use crate::common::event::FsEvent;
 use crate::common::inode::FileKind;
+use crate::fsops::FileOps;
 use crate::storage::tree::TreeStore;
 use crate::storage::Storage;
 use crate::workers::catch_up::{CatchUp, Wake};
@@ -136,6 +137,7 @@ fn thumbnail_ext(name: &str) -> String {
 pub(crate) async fn generate_for_inode(
     metadata: Arc<TreeStore>,
     storage: Storage,
+    files: &FileOps,
     event_tx: &broadcast::Sender<FsEvent>,
     ino: u64,
     class: MediaJobClass,
@@ -150,9 +152,12 @@ pub(crate) async fn generate_for_inode(
     let uuid = inode.file_uuid.as_str();
 
     let ext = thumbnail_ext(&inode.name);
-    let Some(read_path) = storage.get_read_path(uuid) else {
-        tracing::warn!(uuid, "thumbnail worker: read path not found");
-        return Ok(false);
+    let read_path = match files.read(&inode) {
+        Ok(readable) => readable.path().to_path_buf(),
+        Err(error) => {
+            tracing::warn!(uuid, %error, "thumbnail worker: the file cannot be read");
+            return Ok(false);
+        }
     };
 
     if ext == "zip" {
@@ -237,6 +242,7 @@ pub(crate) async fn generate_for_inode(
 pub async fn start_thumbnail_worker(
     metadata: Arc<TreeStore>,
     storage: Storage,
+    files: Arc<FileOps>,
     event_tx: broadcast::Sender<FsEvent>,
     mut event_rx: broadcast::Receiver<FsEvent>,
 ) {
@@ -260,6 +266,7 @@ pub async fn start_thumbnail_worker(
                 };
                 let metadata = metadata.clone();
                 let storage = storage.clone();
+                let files = files.clone();
                 let event_tx = event_tx.clone();
                 tokio::spawn(async move {
                     let _permit = permit;
@@ -271,6 +278,7 @@ pub async fn start_thumbnail_worker(
                         if let Err(e) = generate_for_inode(
                             metadata.clone(),
                             storage.clone(),
+                            &files,
                             &event_tx,
                             ino,
                             MediaJobClass::Thumbnail,
@@ -367,6 +375,7 @@ const RECONCILE_ATTEMPTS_PER_PASS: usize = 200;
 pub async fn start_thumbnail_reconcile_worker(
     metadata: Arc<TreeStore>,
     storage: Storage,
+    files: Arc<FileOps>,
     event_tx: broadcast::Sender<FsEvent>,
 ) {
     tracing::info!(
@@ -381,14 +390,14 @@ pub async fn start_thumbnail_reconcile_worker(
     loop {
         let outcome = match wake {
             Wake::Period => {
-                let outcome = reconcile_pass(&metadata, &storage, &event_tx, &mut cursor).await;
+                let outcome = reconcile_pass(&metadata, &storage, &files, &event_tx, &mut cursor).await;
                 save_reconcile_cursor(metadata.as_ref(), cursor);
                 outcome
             }
             // The files the dropped events named can be anywhere in the tree
             // (new ones at its far end), and a pass only looks at the next
             // window of it. So after a drop, walk all of it once (PA-64).
-            Wake::Requested => reconcile_sweep(&metadata, &storage, &event_tx).await,
+            Wake::Requested => reconcile_sweep(&metadata, &storage, &files, &event_tx).await,
         };
         if outcome.attempted > 0 {
             tracing::info!(
@@ -434,12 +443,13 @@ fn save_reconcile_cursor(metadata: &TreeStore, cursor: u64) {
 async fn reconcile_sweep(
     metadata: &Arc<TreeStore>,
     storage: &Storage,
+    files: &FileOps,
     event_tx: &broadcast::Sender<FsEvent>,
 ) -> ReconcileOutcome {
     let mut cursor = 0u64;
     let mut total = ReconcileOutcome::default();
     loop {
-        let outcome = reconcile_pass(metadata, storage, event_tx, &mut cursor).await;
+        let outcome = reconcile_pass(metadata, storage, files, event_tx, &mut cursor).await;
         total.attempted += outcome.attempted;
         total.generated += outcome.generated;
         if outcome.wrapped || outcome.failed {
@@ -467,6 +477,7 @@ struct ReconcileOutcome {
 async fn reconcile_pass(
     metadata: &Arc<TreeStore>,
     storage: &Storage,
+    files: &FileOps,
     event_tx: &broadcast::Sender<FsEvent>,
     cursor: &mut u64,
 ) -> ReconcileOutcome {
@@ -499,6 +510,7 @@ async fn reconcile_pass(
             match generate_for_inode(
                 metadata.clone(),
                 storage.clone(),
+                files,
                 event_tx,
                 ino,
                 MediaJobClass::Index,
@@ -585,15 +597,8 @@ mod tests {
     /// marker.
     #[tokio::test]
     async fn a_new_thumbnail_replaces_the_old_one_in_place() {
-        let pool = std::env::temp_dir().join(format!("rag-test-thumb-{}", uuid::Uuid::new_v4()));
-        let storage = Storage::new_with_pools(vec![crate::common::config::StoragePool {
-            path: pool.to_string_lossy().into_owned(),
-            group: "default".to_string(),
-        }]);
-        let db = Arc::new(crate::stores::db::Database::open_temp().unwrap());
-        let metadata: Arc<TreeStore> = Arc::new(
-            crate::storage::tree::TreeStore::new(db).unwrap(),
-        );
+        let (state, pool) = crate::api::test_support::test_state_with_pool();
+        let (metadata, storage) = (state.metadata.clone(), state.storage.clone());
         let mut inode = make_inode(10, 1, "a.png", FileKind::File, 1000);
         let image = image::RgbImage::from_pixel(64, 48, image::Rgb([200, 30, 30]));
         let mut png = std::io::Cursor::new(Vec::new());
@@ -611,7 +616,7 @@ mod tests {
 
         let (event_tx, _rx) = broadcast::channel(4);
         let written =
-            generate_for_inode(metadata, storage, &event_tx, 10, MediaJobClass::Thumbnail)
+            generate_for_inode(metadata, storage, &state.files, &event_tx, 10, MediaJobClass::Thumbnail)
                 .await
                 .unwrap();
         assert!(written);

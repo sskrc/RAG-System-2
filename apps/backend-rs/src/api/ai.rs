@@ -241,7 +241,7 @@ pub async fn proxy_image_upscale_start(
     // Opened now and held by the job: the path a later job opened again
     // could lead outside an fs backend's root by then
     // (security-review-fixes-2026-10-06.md SR-93).
-    let source_read = match crate::storage::local_read::local_read(&state.storage, &source_uuid) {
+    let source_read = match state.files.read_uuid(&source_uuid).ok() {
         Some(source_read) => source_read,
         None => return AppError::not_found("Physical file not found").into_response(),
     };

@@ -5,6 +5,7 @@ use crate::storage::tree::TreeStore;
 use crate::stores::config_store::ConfigStore;
 use crate::stores::media_metadata::{ensure_media_metadata, MediaMetadataStore};
 use crate::stores::photo_store::{PhotoAsset, PhotoAssetUpsert, PhotoStore, RemovedPhoto};
+use crate::fsops::FileOps;
 use crate::storage::Storage;
 use crate::workers::catch_up::CatchUp;
 use crate::workers::photo_reconcile::{asset_is_current, queue_photo_index};
@@ -89,6 +90,7 @@ impl DeletedFiles {
 pub async fn start_photo_event_worker(
     metadata: Arc<TreeStore>,
     storage: Storage,
+    files: Arc<FileOps>,
     media_metadata_store: Arc<MediaMetadataStore>,
     config_store: Arc<ConfigStore>,
     photo_store: Arc<PhotoStore>,
@@ -208,6 +210,7 @@ pub async fn start_photo_event_worker(
     process_photo_queue(
         metadata,
         storage,
+        files,
         media_metadata_store,
         config_store,
         photo_store,
@@ -258,6 +261,7 @@ impl ReadyInodes {
 async fn process_photo_queue(
     metadata: Arc<TreeStore>,
     storage: Storage,
+    files: Arc<FileOps>,
     media_metadata_store: Arc<MediaMetadataStore>,
     config_store: Arc<ConfigStore>,
     photo_store: Arc<PhotoStore>,
@@ -281,6 +285,7 @@ async fn process_photo_queue(
                 run_photo_work_item(
                     &metadata,
                     &storage,
+                    &files,
                     &media_metadata_store,
                     &config_store,
                     &photo_store,
@@ -450,6 +455,7 @@ fn catch_up_items(
 async fn run_photo_work_item(
     metadata: &Arc<TreeStore>,
     storage: &Storage,
+    files: &Arc<FileOps>,
     media_metadata_store: &Arc<MediaMetadataStore>,
     config_store: &Arc<ConfigStore>,
     photo_store: &Arc<PhotoStore>,
@@ -475,7 +481,7 @@ async fn run_photo_work_item(
         PhotoWorkKind::Upsert => {
             if let Err(e) = handle_photo_file_event(
                 metadata.clone(),
-                storage.clone(),
+                files.clone(),
                 media_metadata_store.clone(),
                 config_store.clone(),
                 photo_store.clone(),
@@ -576,7 +582,7 @@ fn handle_directory_moved(
 
 async fn handle_photo_file_event(
     metadata: Arc<TreeStore>,
-    storage: Storage,
+    files: Arc<FileOps>,
     media_metadata_store: Arc<MediaMetadataStore>,
     config_store: Arc<ConfigStore>,
     photo_store: Arc<PhotoStore>,
@@ -601,7 +607,7 @@ async fn handle_photo_file_event(
     let Some(shared_metadata) = ensure_media_metadata(
         media_metadata_store.as_ref(),
         metadata.as_ref(),
-        &storage,
+        &files,
         &inode,
     )
     .await?
@@ -736,6 +742,7 @@ mod tests {
         run_photo_work_item(
             metadata,
             &state.storage,
+            &state.files,
             &state.media_metadata_store,
             &state.config_store,
             &state.photo_store,
@@ -912,6 +919,7 @@ mod tests {
         run_photo_work_item(
             &metadata,
             &state.storage,
+            &state.files,
             &state.media_metadata_store,
             &state.config_store,
             &state.photo_store,

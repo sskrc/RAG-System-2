@@ -1,9 +1,8 @@
 //! Where to read a file's bytes on this host, for the readers that take a
-//! path: downloads, thumbnails, metadata extraction and indexing. A file in
-//! the storage pool is read by its path: the pool belongs to root and nobody
-//! else writes there.
+//! path: downloads, thumbnails, metadata extraction and indexing. Handed out
+//! by `FileOps::read` (AR-3). A file in the storage pool is read by its
+//! path: the pool belongs to root and nobody else writes there.
 
-use crate::storage::Storage;
 use std::path::{Path, PathBuf};
 
 /// A file to read by path.
@@ -24,38 +23,36 @@ impl LocalRead {
     }
 }
 
-/// The pool's copy of the file whose uuid is `file_uuid`.
-pub fn local_read(storage: &Storage, file_uuid: &str) -> Option<LocalRead> {
-    storage.get_read_path(file_uuid).map(LocalRead::at)
-}
-
 #[cfg(test)]
 mod tests {
     use crate::common::source_scan::{production_lines, rust_sources};
 
-    /// A file's path from its backend is for the backends themselves. A
-    /// reader or a job takes `local_read`, which opens the file once; a path
-    /// checked in a request and opened again later, by a job, could lead
-    /// outside an fs backend's root by then (SR-91, and the conversion,
-    /// high-resolution and chat media jobs of SR-93).
+    /// AR-3: the bytes of a file are found through `FileOps::read` alone, so
+    /// that a file of an external mount (段 S13・S14) is read through its
+    /// source and not looked for in the pools. The pools' own upkeep (the
+    /// mirror sweep) is the storage's, and lives with it.
     #[test]
-    fn no_reader_opens_a_checked_path_again() {
-        const ALLOWED: &[&str] = &[
-            // Photos sit in the object store only: the path is the pool's.
-            "src/api/photos/preview.rs",
+    fn readers_find_files_through_file_ops() {
+        const POOL_PATHS: &[&str] = &["get_read_path(", "get_existing_paths(", "get_mirrors_for_uuid("];
+        const ALLOWED: &[(&str, &str)] = &[
+            ("src/workers/rebuild_worker.rs", "the mirror sweep is the pools' own upkeep"),
+            ("src/api/files.rs", "S9c: the EXIF rotation still writes the mirrors itself"),
         ];
         let mut found = Vec::new();
         for (rel, path) in rust_sources() {
-            if rel.starts_with("src/storage/") || ALLOWED.contains(&rel.as_str()) {
+            if rel.starts_with("src/storage/")
+                || rel.starts_with("src/fsops/")
+                || ALLOWED.iter().any(|(file, _)| *file == rel)
+            {
                 continue;
             }
             let text = std::fs::read_to_string(&path).unwrap();
             for (n, line) in production_lines(&text) {
-                if line.contains("get_local_path(") && !line.contains("fn get_local_path(") {
+                if POOL_PATHS.iter().any(|call| line.contains(call)) && !line.contains("fn ") {
                     found.push(format!("{rel}:{}: {}", n + 1, line.trim()));
                 }
             }
         }
-        assert!(found.is_empty(), "paths opened again:\n{}", found.join("\n"));
+        assert!(found.is_empty(), "read through FileOps::read instead:\n{}", found.join("\n"));
     }
 }

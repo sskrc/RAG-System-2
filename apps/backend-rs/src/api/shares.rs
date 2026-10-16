@@ -4113,7 +4113,7 @@ pub async fn get_public_share_rich_metadata(
     let target = resolve_public_share_target(&state, &token, &headers, &query, SharePathKey::Path)?;
     let visible = crate::api::util::VisibleInode::for_uid(&state, target.owner_uid, &target.uuid)?;
     Ok(
-        crate::api::media_meta::get_rich_metadata(visible, Path(target.uuid), State(state))
+        crate::api::media_meta::get_rich_metadata(visible, State(state))
             .await
             .into_response(),
     )

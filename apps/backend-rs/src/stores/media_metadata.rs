@@ -5,7 +5,6 @@ use crate::common::media_values::{
     format_f_number, format_focal_length, format_iso,
 };
 use crate::storage::tree::TreeStore;
-use crate::storage::Storage;
 use crate::stores::db::Database;
 use rusqlite::{params, Connection, OptionalExtension};
 
@@ -617,7 +616,7 @@ fn probe_lock_for(file_uuid: &str) -> Arc<tokio::sync::Mutex<()>> {
 pub async fn ensure_media_metadata(
     store: &MediaMetadataStore,
     metadata_store: &TreeStore,
-    storage: &Storage,
+    files: &crate::fsops::FileOps,
     inode: &Arc<Inode>,
 ) -> Result<Option<MediaMetadata>, Box<dyn std::error::Error + Send + Sync>> {
     let file_uuid = inode.file_uuid.clone();
@@ -655,7 +654,7 @@ pub async fn ensure_media_metadata(
     // Rebuild missing or stale rows from the file itself so this layer never
     // depends on Photo Explorer, RAG, or another metadata projection.
     // As its backend opened it (SR-91).
-    let readable = crate::storage::local_read::local_read(storage, &file_uuid);
+    let readable = files.read(inode).ok();
     let raw_metadata = match &readable {
         Some(readable) => {
             crate::common::metadata_extractor::extract_metadata(readable.path(), &inode.name).await

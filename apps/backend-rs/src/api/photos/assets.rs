@@ -335,7 +335,7 @@ pub(crate) async fn build_asset_upsert(
     let metadata = ensure_media_metadata(
         state.media_metadata_store.as_ref(),
         state.metadata.as_ref(),
-        &state.storage,
+        &state.files,
         inode,
     )
     .await

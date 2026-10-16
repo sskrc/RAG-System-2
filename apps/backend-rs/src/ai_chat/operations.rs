@@ -507,7 +507,7 @@ pub(super) async fn execute_ffmpeg_operation(
         let uuid = inode.file_uuid.as_str();
         // Opened now and held by the job (security-review-2026-10-06.md
         // SR-93).
-        let source_read = crate::storage::local_read::local_read(&state.storage, uuid)
+        let source_read = state.files.read_uuid(uuid).ok()
             .ok_or_else(|| "Physical file not found".to_string())?;
         let source_ext = crate::common::media_types::extension_lower(&inode.name)
             .ok_or_else(|| "Source file has no extension".to_string())?;
@@ -600,7 +600,7 @@ pub(super) async fn execute_image_upscale_operation(
     }
 
     // Opened now and held by the job (security-review-fixes-2026-10-06.md SR-93).
-    let source_read = crate::storage::local_read::local_read(&state.storage, &source_uuid)
+    let source_read = state.files.read_uuid(&source_uuid).ok()
         .ok_or_else(|| "Physical file not found".to_string())?;
 
     let (parent_ino, output_filename, output_path) = if save_to_storage {

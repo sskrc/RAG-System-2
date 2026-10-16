@@ -411,7 +411,7 @@ pub(super) fn backup_inode_file(
     }
     let uuid = inode.file_uuid.as_str();
     // As its backend opened it (security-review-fixes-2026-10-06.md SR-91).
-    let Some(readable) = crate::storage::local_read::local_read(&state.storage, uuid) else {
+    let Some(readable) = state.files.read_uuid(uuid).ok() else {
         return Ok(None);
     };
     let source = readable.path();

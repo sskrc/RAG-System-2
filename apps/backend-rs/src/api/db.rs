@@ -62,7 +62,7 @@ fn resolve_visible_db_path(
         return Err(AppError::not_found("File not found").into_response());
     }
     // As its backend opened it (security-review-fixes-2026-10-06.md SR-91).
-    crate::storage::local_read::local_read(&state.storage, uuid)
+    state.files.read(&inode).ok()
         .ok_or_else(|| AppError::not_found("File not found").into_response())
 }
 

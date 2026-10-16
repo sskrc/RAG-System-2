@@ -76,7 +76,7 @@ pub(super) fn read_edit_text_for_inode(state: &ApiState, inode: &Inode) -> Resul
         ));
     }
     // As its backend opened it (security-review-fixes-2026-10-06.md SR-91).
-    let readable = crate::storage::local_read::local_read(&state.storage, &inode.file_uuid)
+    let readable = state.files.read(inode).ok()
         .ok_or_else(|| "file not found".to_string())?;
     let path = readable.path().to_path_buf();
     let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
@@ -1128,7 +1128,7 @@ pub(super) async fn read_file_content(
     max_chars: usize,
 ) -> Result<String, String> {
     // As its backend opened it (security-review-fixes-2026-10-06.md SR-91).
-    let readable = crate::storage::local_read::local_read(&state.storage, &inode.file_uuid)
+    let readable = state.files.read(inode).ok()
         .ok_or_else(|| "file not found".to_string())?;
     let path = readable.path().to_path_buf();
     let ext = file_ext_lower(&inode.name);
@@ -1182,7 +1182,7 @@ pub(super) async fn analyze_original_file(
     language: super::language::ReplyLanguage,
 ) -> Result<OriginalFileContent, String> {
     // As its backend opened it (security-review-fixes-2026-10-06.md SR-91).
-    let readable = crate::storage::local_read::local_read(&state.storage, &inode.file_uuid)
+    let readable = state.files.read(inode).ok()
         .ok_or_else(|| "file not found".to_string())?;
     let path = readable.path().to_path_buf();
     let ext = file_ext_lower(&inode.name);

@@ -68,7 +68,7 @@ pub async fn convert_media(
         // by ffmpeg later let a directory swapped for a symlink in between
         // send root's ffmpeg outside an fs backend's root
         // (security-review-fixes-2026-10-06.md SR-93).
-        let source = match crate::storage::local_read::local_read(&state.storage, uuid) {
+        let source = match state.files.read(&inode).ok() {
             Some(source) => source,
             None => return AppError::not_found("Physical file not found").into_response(),
         };

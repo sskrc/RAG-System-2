@@ -3,7 +3,7 @@ use crate::common::inode::FileKind;
 use crate::common::media_types::media_kind_for_name;
 use crate::storage::tree::TreeStore;
 use crate::stores::media_metadata::{ensure_media_metadata, ContentFingerprint, MediaMetadataStore};
-use crate::storage::Storage;
+use crate::fsops::FileOps;
 use crate::workers::catch_up::CatchUp;
 use crate::workers::photo_search_index_worker::PhotoSearchIndexJob;
 use std::collections::HashMap;
@@ -47,7 +47,7 @@ impl MediaWorkItem {
 
 pub async fn start_media_metadata_event_worker(
     metadata: Arc<TreeStore>,
-    storage: Storage,
+    files: Arc<FileOps>,
     media_metadata_store: Arc<MediaMetadataStore>,
     mut event_rx: broadcast::Receiver<FsEvent>,
     photo_search_index_tx: mpsc::Sender<PhotoSearchIndexJob>,
@@ -112,7 +112,7 @@ pub async fn start_media_metadata_event_worker(
         for item in pending.into_values() {
             if let Err(error) = process_media_event(
                 metadata.as_ref(),
-                &storage,
+                &files,
                 media_metadata_store.as_ref(),
                 &photo_search_index_tx,
                 item,
@@ -203,7 +203,7 @@ async fn collect_batch(
 
 async fn process_media_event(
     metadata: &TreeStore,
-    storage: &Storage,
+    files: &FileOps,
     media_metadata_store: &MediaMetadataStore,
     photo_search_index_tx: &mpsc::Sender<PhotoSearchIndexJob>,
     item: MediaWorkItem,
@@ -278,7 +278,7 @@ async fn process_media_event(
     // This worker has no AI or Photo Explorer settings gate. It maintains only
     // file-intrinsic RDB metadata; RAG and PhotoIndex independently decide
     // whether their own work should run.
-    ensure_media_metadata(media_metadata_store, metadata, storage, &inode).await?;
+    ensure_media_metadata(media_metadata_store, metadata, files, &inode).await?;
     Ok(())
 }
 
@@ -330,7 +330,7 @@ mod tests {
                 ensure_media_metadata(
                     state.media_metadata_store.as_ref(),
                     state.metadata.as_ref(),
-                    &state.storage,
+                    &state.files,
                     &inode,
                 )
                 .await
@@ -424,7 +424,7 @@ mod tests {
         for ino in [20, 21, 22] {
             process_media_event(
                 state.metadata.as_ref(),
-                &state.storage,
+                &state.files,
                 store,
                 &search_tx,
                 MediaWorkItem::Upsert(ino),
@@ -444,7 +444,7 @@ mod tests {
         // other, not a reason to drop what its content produced.
         process_media_event(
             state.metadata.as_ref(),
-            &state.storage,
+            &state.files,
             store,
             &search_tx,
             MediaWorkItem::Delete(20),

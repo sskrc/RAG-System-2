@@ -1728,7 +1728,7 @@ pub async fn get_file_content_impl(
 
     // The file its backend opened, not a path to open again (SR-91): this
     // serves the downloads, the previews and the index worker's reads.
-    let readable = crate::storage::local_read::local_read(&state.storage, &uuid);
+    let readable = state.files.read(&inode).ok();
 
     if let Some(readable) = readable {
         let path = readable.path();
@@ -1844,7 +1844,7 @@ pub async fn list_archive_contents(
     }
 
     // 2. Open physical file (as its backend opened it: SR-91)
-    let Some(readable) = crate::storage::local_read::local_read(&state.storage, &uuid) else {
+    let Some(readable) = state.files.read(&inode).ok() else {
         return AppError::from(StatusCode::NOT_FOUND).into_response();
     };
     let path = readable.path().to_path_buf();
@@ -1911,7 +1911,7 @@ pub async fn detect_rom_type(
     }
 
     // As its backend opened it (security-review-fixes-2026-10-06.md SR-91).
-    let Some(readable) = crate::storage::local_read::local_read(&state.storage, &uuid) else {
+    let Some(readable) = state.files.read(&inode).ok() else {
         return AppError::not_found("File not found in any storage pool").into_response();
     };
     let path = readable.path().to_path_buf();
@@ -3181,9 +3181,10 @@ pub(crate) fn stream_zip_response(
                 .unix_permissions(0o644);
             let mut taken = std::collections::HashSet::new();
             for (path, uuid) in files {
-                let Some(physical_path) = state.storage.get_read_path(&uuid) else {
+                let Ok(readable) = state.files.read_uuid(&uuid) else {
                     continue;
                 };
+                let physical_path = readable.path().to_path_buf();
                 let Ok(mut file) = std::fs::File::open(&physical_path) else {
                     continue;
                 };
@@ -4006,9 +4007,9 @@ pub async fn get_archive_file_content(
     }
 
     // 2. Open physical file
-    let physical_path = match state.storage.get_read_path(&uuid) {
-        Some(p) => p,
-        None => return AppError::from(StatusCode::NOT_FOUND).into_response(),
+    let physical_path = match state.files.read(&inode) {
+        Ok(readable) => readable.path().to_path_buf(),
+        Err(_) => return AppError::from(StatusCode::NOT_FOUND).into_response(),
     };
 
     let filename = inode.name.to_lowercase();
@@ -4789,7 +4790,7 @@ mod batch_copy_tests {
         let copy = state.metadata.lookup(dest.id, "a.txt").unwrap().unwrap();
         let copy = state.metadata.get_inode(copy).unwrap().unwrap();
         assert_ne!(copy.file_uuid, file.file_uuid);
-        let path = state.storage.get_read_path(&copy.file_uuid).unwrap();
+        let path = state.files.read(&copy).unwrap().path().to_path_buf();
         assert_eq!(std::fs::read(path).unwrap(), b"copy me");
         let _ = std::fs::remove_dir_all(&pool);
     }

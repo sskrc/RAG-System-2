@@ -176,7 +176,7 @@ pub(super) async fn resolve_media_source(
     let kind = media_kind_of(&inode.name, None)
         .ok_or_else(|| format!("{} は音声・動画ファイルではありません", inode.name))?;
     let uuid = inode.file_uuid.clone();
-    let read = crate::storage::local_read::local_read(&state.storage, &uuid)
+    let read = state.files.read_uuid(&uuid).ok()
         .ok_or_else(|| format!("{target} の実体が見つかりません"))?;
     let local_path = read.path().to_path_buf();
     let path = crate::util::get_full_path(state.metadata.as_ref(), inode.id)

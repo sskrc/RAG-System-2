@@ -6,6 +6,7 @@ use crate::common::event::{FsEvent, PhotoEvent};
 use crate::common::media_types::media_kind_for_name;
 use crate::stores::config_store::ConfigStore;
 use crate::stores::photo_store::{PhotoIndexFaceInput, PhotoIndexResult, PhotoStore, PhotoStoreError};
+use crate::fsops::FileOps;
 use crate::storage::Storage;
 use crate::workers::task_kind::{PhotoIndexPayload, Stage, TaskKind};
 use crate::workers::task_queue::{Task, TaskQueue};
@@ -596,6 +597,7 @@ async fn emit_photo_people_changed_for_asset(
 async fn apply_index_result(
     photo_store: Arc<PhotoStore>,
     storage: &Storage,
+    files: &FileOps,
     event_tx: &broadcast::Sender<FsEvent>,
     similarity_tx: &mpsc::Sender<PhotoSimilarityJob>,
     asset_id: i64,
@@ -622,7 +624,7 @@ async fn apply_index_result(
     if faces_replaced {
         storage.remove_photo_face_thumbnails(&summary.asset.file_uuid).await;
     }
-    generate_face_thumbnails(&photo_store, storage, &summary.asset).await;
+    generate_face_thumbnails(&photo_store, storage, files, &summary.asset).await;
 
     emit_photo_asset_changed(event_tx, &summary.asset, "index_result").await;
     emit_photo_people_changed_for_asset(
@@ -650,6 +652,7 @@ async fn apply_index_result(
 async fn generate_face_thumbnails(
     photo_store: &PhotoStore,
     storage: &Storage,
+    files: &FileOps,
     asset: &crate::stores::photo_store::PhotoAsset,
 ) {
     let faces = match photo_store.list_asset_faces(asset.id) {
@@ -663,7 +666,7 @@ async fn generate_face_thumbnails(
         return;
     }
 
-    let Some(read_path) = storage.get_read_path(&asset.file_uuid) else {
+    let Some(read_path) = files.read_uuid(&asset.file_uuid).ok().map(|readable| readable.path().to_path_buf()) else {
         return;
     };
     let is_heic = crate::api::photos::is_heic_asset(asset);
@@ -817,12 +820,11 @@ fn is_video_media(media_type: &str, filename: &str) -> bool {
 }
 
 async fn load_image_bytes_for_analysis(
-    storage: &Storage,
+    files: &FileOps,
     file_uuid: &str,
     extension: &str,
 ) -> Result<Vec<u8>, String> {
-    let read_path = storage
-        .get_read_path(file_uuid)
+    let read_path = files.read_uuid(file_uuid).ok().map(|readable| readable.path().to_path_buf())
         .ok_or_else(|| format!("photo file not found: {}", file_uuid))?;
     if thumbnail_required_extension(extension) {
         let _permit = crate::workers::media_jobs::acquire(
@@ -981,12 +983,11 @@ async fn extract_video_frames(path: &Path, max_frames: usize) -> Result<Vec<Phot
 
 /// 顔検出タスクの入力を用意する。動画はサンプリングした全フレームが対象。
 async fn prepare_face_inputs(
-    storage: &Storage,
+    files: &FileOps,
     context: &PhotoIndexTaskContext,
 ) -> Result<Vec<PhotoAnalyzeInput>, String> {
     if is_video_media(&context.media_type, &context.filename) {
-        let read_path = storage
-            .get_read_path(&context.file_uuid)
+        let read_path = files.read_uuid(&context.file_uuid).ok().map(|readable| readable.path().to_path_buf())
             .ok_or_else(|| format!("photo file not found: {}", context.file_uuid))?;
         let frames = extract_video_frames(&read_path, photo_video_max_frames()).await?;
         if frames.is_empty() {
@@ -996,7 +997,7 @@ async fn prepare_face_inputs(
     } else {
         Ok(vec![PhotoAnalyzeInput {
             frame_ms: None,
-            bytes: load_image_bytes_for_analysis(storage, &context.file_uuid, &context.extension)
+            bytes: load_image_bytes_for_analysis(files, &context.file_uuid, &context.extension)
                 .await?,
         }])
     }
@@ -1284,19 +1285,18 @@ async fn video_stream_present(path: &Path) -> Option<bool> {
 
 /// CLIP タスクの入力。画像そのもの、動画は全キーフレーム。
 async fn prepare_clip_inputs(
-    storage: &Storage,
+    files: &FileOps,
     context: &PhotoIndexTaskContext,
 ) -> Result<Vec<PhotoAnalyzeInput>, String> {
     if is_video_media(&context.media_type, &context.filename) {
-        let read_path = storage
-            .get_read_path(&context.file_uuid)
+        let read_path = files.read_uuid(&context.file_uuid).ok().map(|readable| readable.path().to_path_buf())
             .ok_or_else(|| format!("photo file not found: {}", context.file_uuid))?;
         return extract_video_keyframes(&read_path, photo_video_keyframe_max_fps()).await;
     }
     {
         Ok(vec![PhotoAnalyzeInput {
             frame_ms: None,
-            bytes: load_image_bytes_for_analysis(storage, &context.file_uuid, &context.extension)
+            bytes: load_image_bytes_for_analysis(files, &context.file_uuid, &context.extension)
                 .await?,
         }])
     }
@@ -1626,6 +1626,7 @@ async fn coordinate_photo_task(
     config_store: &ConfigStore,
     photo_store: Arc<PhotoStore>,
     storage: &Storage,
+    files: &FileOps,
     event_tx: &broadcast::Sender<FsEvent>,
     similarity_tx: &mpsc::Sender<PhotoSimilarityJob>,
     task: &Task,
@@ -1650,6 +1651,7 @@ async fn coordinate_photo_task(
         let applied = apply_index_result(
             photo_store,
             storage,
+            files,
             event_tx,
             similarity_tx,
             context.asset_id,
@@ -1665,6 +1667,7 @@ async fn coordinate_photo_task(
         apply_index_result(
             photo_store.clone(),
             storage,
+            files,
             event_tx,
             similarity_tx,
             context.asset_id,
@@ -1711,7 +1714,7 @@ async fn coordinate_photo_task(
     // Every frame extraction fails on it, so without this each start would
     // queue it again for a vector it can never have.
     if is_video {
-        if let Some(path) = storage.get_read_path(&context.file_uuid) {
+        if let Some(path) = files.read_uuid(&context.file_uuid).ok().map(|readable| readable.path().to_path_buf()) {
             if video_stream_present(&path).await == Some(false) {
                 return PhotoCoordinationOutcome::Completed(
                     apply_skip("no video stream".to_string()).await,
@@ -2075,6 +2078,7 @@ pub async fn start_photo_index_worker(
     config_store: Arc<ConfigStore>,
     photo_store: Arc<PhotoStore>,
     storage: Storage,
+    files: Arc<FileOps>,
     conversion_manager: Arc<crate::workers::ffmpeg_worker::ConversionManager>,
     event_tx: broadcast::Sender<FsEvent>,
     similarity_tx: mpsc::Sender<PhotoSimilarityJob>,
@@ -2144,6 +2148,7 @@ pub async fn start_photo_index_worker(
                 &config_store,
                 photo_store.clone(),
                 &storage,
+                &files,
                 &event_tx,
                 &similarity_tx,
                 &task,
@@ -2312,8 +2317,8 @@ pub async fn start_photo_index_worker(
                         }
                     };
                     let inputs = match stage {
-                        Stage::Face => prepare_face_inputs(&storage, &context).await,
-                        _ => prepare_clip_inputs(&storage, &context).await,
+                        Stage::Face => prepare_face_inputs(&files, &context).await,
+                        _ => prepare_clip_inputs(&files, &context).await,
                     };
                     match inputs {
                         Ok(inputs) => {

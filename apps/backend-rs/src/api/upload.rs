@@ -562,7 +562,7 @@ mod overwrite_tests {
         let moved = state.files.commit_create(&ctx, &plan, Origin::Spent(&temp)).await.unwrap().inode;
         assert!(!temp.exists(), "the temp file was moved, not copied");
         assert_eq!(moved.size, 8);
-        let blob = state.storage.get_read_path(&moved.file_uuid).unwrap();
+        let blob = state.files.read(&moved).unwrap().path().to_path_buf();
         assert_eq!(std::fs::read(&blob).unwrap(), b"uploaded");
 
         std::fs::write(&temp, b"kept").unwrap();

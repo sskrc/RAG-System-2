@@ -641,7 +641,7 @@ impl CollabManager {
         };
 
         // As its backend opened it (security-review-fixes-2026-10-06.md SR-91).
-        let Some(readable) = crate::storage::local_read::local_read(&state.storage, file_uuid) else {
+        let Some(readable) = state.files.read(&inode).ok() else {
             return Err("File not found in any storage pool".to_string());
         };
         let read_path = readable.path();

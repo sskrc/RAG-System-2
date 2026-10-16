@@ -198,7 +198,7 @@ fn walk_and_grep(
             return;
         }
         // As its backend opened it (security-review-fixes-2026-10-06.md SR-91).
-        let Some(readable) = crate::storage::local_read::local_read(&state.storage, &inode.file_uuid) else {
+        let Some(readable) = state.files.read(inode).ok() else {
             return;
         };
         let read_path = readable.path();
