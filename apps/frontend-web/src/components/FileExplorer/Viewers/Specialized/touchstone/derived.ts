@@ -24,12 +24,6 @@ export function dbTrace(t: Trace): Float64Array {
     return out;
 }
 
-export function magTrace(t: Trace): Float64Array {
-    const out = new Float64Array(t.re.length);
-    for (let k = 0; k < out.length; k++) out[k] = Math.hypot(t.re[k], t.im[k]);
-    return out;
-}
-
 /** Phase in radians, wrapped to (−π, π]. */
 export function phaseRad(t: Trace): Float64Array {
     const out = new Float64Array(t.re.length);

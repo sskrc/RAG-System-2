@@ -39,7 +39,7 @@ import {
 	RGB_ETC2_Format
 } from 'three';
 import { MMDToonShader } from '../shaders/MMDToonShader.js';
-import { TGALoader } from './TGALoader.js';
+import { TGALoader } from 'three/examples/jsm/loaders/TGALoader.js';
 import { MMDParser } from '../libs/mmdparser.module.js';
 
 /**

@@ -1572,25 +1572,12 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 - 影響: ビューアを足すたびに、使われない縮小表示の分岐を書いて保守し続けている。スタイルの機械検査 (styleConventions・dimensionScale) が、死んだコードを含めて回っている。「再生できない動画に MediaInfo を出す」挙動は、意図されていたが一度も出ていない。
 - 過去の決定: style-responsive-single-mechanism-2026-09-19.md:256、style-system-audit-2026-09-18.md:201、remaining.md の「固定色のまま残すもの」(:299) は、SidebarPreview が生きている前提で判断した。style-responsive-single-mechanism-2026-09-19.md:157 は「FaceOrganizer の isMobile は呼び出し元の無い export で、削除」とだけ書き、本体は残した (本体は 2026-10-15 に消した)。どれも再評価が要る。
 
-### AR-116 フロントの未使用のファイルと export
+### AR-116 フロントの、ファイルの中でしか使われない export
 
-- 分類: 未使用 / 重さ: 低 / 確度: 確認済み (src の 603 ファイルのうち 444 が到達できる)
-- 根拠:
-  - `fe/__which_viewer.ts`: 追跡されたデバッグ用のスクリプトで、import の元は 0。
-  - `fe/lib/webutau/UfData.ts`・`UfDataParser.ts`: 最初のコミットから到達できない。型は `lib/utaformatix-core/UtaformatixProcessor.ts:1-45` に、`tickToMs` は `TempoMap.ts` に重複している。
-  - `fe/lib/utaformatix-core/texts/` の 24 ファイル (約 440 KB): `public/dictionaries/` と 24/24 が同じ内容で、参照は 0。読まれているのは `/dictionaries/` の側。
-  - `kotlin-kotlinx-atomicfu-runtime-js-ir.mjs` (4 行の空の stub)。
-  - `fe/libs/mmd/loaders/TGALoader.js` は three の本体の TGALoader の複製で、TgaPreview が MMD のライブラリに依存する形になっている。
-  - 呼び手 0 の export:
-    - `paths.ts` の名前付き関数 10 個と、`client.ts` の `apiGet`・`apiPut`・`apiPatch`・`apiDelete` (AR-83)
-    - `ImageUpscaleService` の `getErrorMessage`・`getActivity`、`configService.getShellConfig`
-    - `useIsShareMode`、`useFileUrls()` の `metadataUrl`・`richMetadataUrl`・`childrenUrl`・`archiveListUrl`
-    - `fetchSiblingIndex` (テストだけ。相対パスで 1 回取得する設計 viewer-relative-asset-resolution-2026-09-21.md に置き換わった)
-    - `isSubtitleFile`
-    - PlaylistPreview の行の `shareParentUuid`
-  - FileExplorer の外で、ファイルの中でしか使われない export が約 180 個ある (大半は型か barrel の再 export で害は小さい)。FileExplorer の配下には、使われない小さな関数が 20 個ほどある。
-- 影響: 読み手が生きた経路と誤認する。
-- 過去の決定: なし。
+- 分類: 未使用 / 重さ: 低 / 確度: 確認済み
+- 根拠: 関数と定数の export のうち、ほかのファイルから参照されないものが約 300 ある。ほとんどはそのファイルの中では使われていて、`export` が要らないだけ (型と barrel の再 export は数えていない)。テストからだけ参照される export (`sameSubject`・`resetRowDragForTest`・`readEagleBinRecords` など 12 個) は、テストのための口として残している。
+- 影響: 読み手が、ほかのモジュールから使われる口だと誤認する。害は小さい。
+- 過去の決定: 2026-10-16 に、どこからも参照されないファイル・export・`api` の経路・`useFileUrls` の欄を消した (段 U8)。
 
 ### AR-118 セットアップの未使用の設定・関数・ファイル
 

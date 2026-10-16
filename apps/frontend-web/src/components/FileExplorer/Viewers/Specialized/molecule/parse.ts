@@ -13,8 +13,6 @@ import { parseSdf } from './mol';
 import { parseMol2 } from './mol2';
 import { parseGro } from './gro';
 
-export const MOLECULE_EXTENSIONS = ['pdb', 'ent', 'cif', 'mmcif', 'sdf', 'mol', 'mol2', 'pqr', 'gro'] as const;
-
 const ascii = (bytes: Uint8Array, n: number) => {
     let s = '';
     for (let i = 0; i < Math.min(n, bytes.length); i++) s += String.fromCharCode(bytes[i]);

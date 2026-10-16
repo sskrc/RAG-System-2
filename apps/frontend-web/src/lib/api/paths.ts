@@ -40,9 +40,6 @@ const query = (params: Record<string, string | number | boolean | undefined | nu
 export const fsPath = (suffix = '') => join(FS_ROOT, suffix);
 export const publicPath = (suffix = '') => join(PUBLIC_ROOT, suffix);
 export const setupPath = (suffix = '') => join(SETUP_ROOT, suffix);
-/** See `api.fsBase`. */
-const publicBase = publicPath;
-
 /**
  * Where a published page is served: the link a visitor opens, not an API
  * call. The slug is encoded here and in `api.page`: links and the DELETE path
@@ -72,10 +69,6 @@ export const api = {
     publicBase: publicPath,
     query,
 
-    /** Raw bytes of a file. */
-    fileContent: (uuid: string) => fsPath(`files/${encodeURIComponent(uuid)}`),
-    fileThumbnail: (uuid: string) => fsPath(`files/${encodeURIComponent(uuid)}/thumbnail`),
-
     /**
      * A reference written inside a file (`tex/body.png` in a model, `images/a.png`
      * in a markdown document), resolved against the directory holding `uuid`.
@@ -84,9 +77,6 @@ export const api = {
      */
     fileRelative: (uuid: string, relativePath: string) =>
         fsPath(`files/${encodeURIComponent(uuid)}/relative`) + query({ path: relativePath }),
-
-    metadataByUuid: (uuid: string) => fsPath(`metadata/uuid/${encodeURIComponent(uuid)}`),
-    children: (ino: number | string) => fsPath(`metadata/${ino}/children`),
 
     /** The chat's conversations, kept server-side since 2026-09-23. */
     chatSessions: (params?: { limit?: number; offset?: number }) =>
@@ -104,16 +94,8 @@ export const api = {
     chatUploads: () => fsPath('ai/chat/uploads'),
     chatUpload: (id: string) => fsPath(`ai/chat/uploads/${encodeURIComponent(id)}`),
 
-    userInfo: () => fsPath('user/info'),
-    config: () => fsPath('config'),
-    publicShellConfig: () => publicPath('config/shell'),
-    publicLanguage: () => publicPath('config/language'),
-
     /** A published page by slug: DELETE unpublishes it. */
     page: (slug: string) => fsPath(`pages/${encodeURIComponent(slug)}`),
-
-    share: (token: string, suffix = '') =>
-        join(publicBase(`shares/${encodeURIComponent(token)}`), suffix),
 
     // Not under /api/fs: these are handled by the auth layer and the OAuth
     // callback respectively, before the app API sees them.

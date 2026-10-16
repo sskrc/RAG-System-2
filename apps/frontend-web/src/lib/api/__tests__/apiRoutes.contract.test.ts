@@ -30,7 +30,6 @@ const backendRoutes: string[][] = walk(backendSrc, (path) => path.endsWith('.rs'
 const ROOTS: Record<string, string> = {
     'api.fsBase': '/api/v1/internal',
     'api.publicBase': '/api/v1/public',
-    publicBase: '/api/v1/public',
     'api.fs': '/api/v1/internal',
     fsPath: '/api/v1/internal',
     'api.public': '/api/v1/public',
@@ -60,7 +59,7 @@ const collect = () => {
     );
     for (const file of sources) {
         const text = readFileSync(file, 'utf8');
-        for (const match of text.matchAll(/\b(api\.fsBase|api\.publicBase|publicBase|api\.fs|api\.public|api\.setup|fsPath|publicPath|setupPath)\(\s*([^)]?)/g)) {
+        for (const match of text.matchAll(/\b(api\.fsBase|api\.publicBase|api\.fs|api\.public|api\.setup|fsPath|publicPath|setupPath)\(\s*([^)]?)/g)) {
             const root = ROOTS[match[1]];
             const rest = text.slice((match.index ?? 0) + match[0].length - match[2].length);
             if (rest.startsWith(')')) {

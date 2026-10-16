@@ -310,7 +310,6 @@ export type BB = [number, number, number, number];
 export const bbNew = (): BB => [Infinity, Infinity, -Infinity, -Infinity];
 export const bbOk = (b: BB | null | undefined): b is BB =>
     !!b && Number.isFinite(b[0]) && Number.isFinite(b[1]) && Number.isFinite(b[2]) && Number.isFinite(b[3]);
-export const bbPad = (b: BB, m: number): BB => [b[0] - m, b[1] - m, b[2] + m, b[3] + m];
 
 export function bbAdd(b: BB, x: number, y: number): void {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;

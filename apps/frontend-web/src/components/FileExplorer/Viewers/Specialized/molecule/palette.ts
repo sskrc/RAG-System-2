@@ -85,6 +85,3 @@ export function chargeColor(q: number, maxAbs: number): RGB {
 /** The CSS gradient for a ramp legend, built from the same stops. */
 export const RAMP_CSS = 'linear-gradient(90deg, #2c5bd8, #f2f2f2, #d8322c)';
 export const CHARGE_CSS = 'linear-gradient(90deg, #d8322c, #f2f2f2, #2c5bd8)';
-
-export const rgbCss = (c: RGB): string =>
-    `rgb(${Math.round(c[0] * 255)}, ${Math.round(c[1] * 255)}, ${Math.round(c[2] * 255)})`;

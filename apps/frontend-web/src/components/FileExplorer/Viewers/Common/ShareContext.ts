@@ -1,10 +1,7 @@
 import React from 'react';
 import {
     buildArchiveExtractUrl,
-    buildArchiveListUrl,
-    buildChildrenUrl,
     buildContentUrl,
-    buildMetadataUrl,
     buildRelativeAssetUrl,
     buildSqliteTableContentUrl,
     buildSqliteTablesUrl,
@@ -44,8 +41,6 @@ export const useShareContext = (overrides?: ShareContextValue): ShareContextValu
     };
 };
 
-export const useIsShareMode = () => Boolean(useShareContext().shareToken);
-
 /**
  * URL builders bound to the active share token. Prefer this over importing the
  * raw builders so a viewer can never forget the token.
@@ -59,16 +54,12 @@ export const useFileUrls = (overrides?: ShareContextValue) => {
         isShareMode: Boolean(shareToken),
         contentUrl: (fileUuid?: string) => buildContentUrl(fileUuid, shareToken),
         thumbnailUrl: (fileUuid?: string) => buildThumbnailUrl(fileUuid, shareToken),
-        metadataUrl: (fileUuid?: string) => buildMetadataUrl(fileUuid, shareToken),
         /** A reference inside `baseFileUuid`, resolved against its directory. */
         relativeAssetUrl: (baseFileUuid: string | undefined, relativePath: string) =>
             buildRelativeAssetUrl(baseFileUuid, relativePath, shareToken),
-        childrenUrl: (parentIno?: number, parentUuid?: string) =>
-            buildChildrenUrl(parentIno, shareToken, parentUuid ?? shareParentUuid),
         sqliteTablesUrl: (fileUuid?: string) => buildSqliteTablesUrl(fileUuid, shareToken),
         sqliteTableContentUrl: (fileUuid: string | undefined, table: string) =>
             buildSqliteTableContentUrl(fileUuid, table, shareToken),
-        archiveListUrl: (fileUuid?: string) => buildArchiveListUrl(fileUuid, shareToken),
         archiveExtractUrl: (fileUuid: string | undefined, entryPath: string) =>
             buildArchiveExtractUrl(fileUuid, entryPath, shareToken),
     }), [shareToken, shareSubPath, shareParentUuid]);

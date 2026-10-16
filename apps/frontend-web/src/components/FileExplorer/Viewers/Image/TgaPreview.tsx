@@ -1,8 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useFileUrls } from '../Common/ShareContext';
-// @ts-expect-error local JS loader has no bundled d.ts
-import { TGALoader } from '../../../../libs/mmd/loaders/TGALoader.js';
+import { TGALoader } from 'three/examples/jsm/loaders/TGALoader.js';
 import { apiFetch } from '../../../../lib/api';
 import styles from './TgaPreview.module.css';
 
@@ -35,7 +34,9 @@ const TgaPreview: React.FC<TgaPreviewProps> = ({ fileUuid, filename, storageMode
                 const buf = await res.arrayBuffer();
 
                 const loader = new TGALoader();
-                const parsed = loader.parse(buf);
+                // `parse` returns the decoded pixels, not the DataTexture its
+                // type names: DataTextureLoader makes the texture of them in `load`.
+                const parsed = loader.parse(buf) as unknown as { data?: Uint8Array; width?: number; height?: number };
                 const data = parsed?.data;
                 const width = parsed?.width;
                 const height = parsed?.height;

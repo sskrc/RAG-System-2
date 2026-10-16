@@ -240,7 +240,6 @@ const SC = {
     lab: '#8fd6ff', glab: '#ff9f9f', hlab: '#ffcf8f', sheet: '#c78fff',
     ref: '#66d9e8', val: '#a8d98a', field: '#8b98a8', frame: '#4a5361', text: '#7ea8ff', miss: '#ef9a9a',
 };
-export const SCH_COLORS = SC;
 
 const WIRE_W = 0.152, BUS_W = 0.34, BODY_W = 0.152;
 

@@ -285,6 +285,3 @@ export function evalFilter(node: FilterNode | null, s: Summary): boolean {
         }
     }
 }
-
-/** Every name the filter accepts, for the input's suggestions. */
-export const FILTER_NAMES: readonly string[] = [...PROTOCOLS, ...FIELDS].sort();

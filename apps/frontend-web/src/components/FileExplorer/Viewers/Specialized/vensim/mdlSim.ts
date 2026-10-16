@@ -450,8 +450,6 @@ export function compileModel(m: MdlModel): CompiledSim {
     return sim;
 }
 
-export const CONTROL_KEYS = ['initial time', 'final time', 'time step', 'saveper'] as const;
-
 function ctlValue(sim: CompiledSim, over: Map<string, number>, c: Ctx, key: string, dflt: number) {
     if (over.has(key)) return over.get(key)!;
     const v = sim.byKey.get(key);

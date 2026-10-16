@@ -266,7 +266,7 @@ lib.rs が外に出すのは、バイナリの入口の関数だけにする。�
 | U5 | 写真の書くだけの列 (`photo_index_task_id`・`has_faces`)、`photo_face_corrections`、`PhotoAssetUpsert` を保存する欄だけにする | 117 |✅ |
 | U6 | `MediaGate` トレイトを関数 1 つにする。mknod でデバイスを作らせず `Inode.rdev` を消す | 117 |✅ |
 | U7 | 残骸 (コメントアウト・`concat!` の旧キー・冗長な `allow`・`dead_code` のフィールド・古い「for now」) | 119 |✅ |
-| U8 | フロントの使われないファイルと export (`__which_viewer.ts`・`UfData*`・`utaformatix-core/texts/`・stub・paths/client の関数など) | 116 | |
+| U8 | フロントの使われないファイルと export (`__which_viewer.ts`・`UfData*`・`utaformatix-core/texts/`・stub・paths/client の関数など) | 116 |✅ |
 | U9 | セットアップの使われない設定・関数・ファイル (`INSTALL_NVIDIA_CUDA_TOOLKIT`・死んだ CUDA のビルド・searxng の例・git-history-prune.sh)。git-update.sh はパスを必須にする | 118 | |
 | U10 | 誰も読まない設定 (`AI_EMBEDDING_PROVIDER`・`AI_EMBEDDING_DEVICE`・`RAG_NATIVE_BUILD_ROOT`・`RAG_NATIVE_WORK_ROOT`) と、それを見逃す設定の表の検査を直す | 41 | |
 

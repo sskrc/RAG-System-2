@@ -2,7 +2,6 @@ import axios, {
     type AxiosError,
     type AxiosInstance,
     type AxiosRequestConfig,
-    type AxiosResponse,
 } from 'axios';
 import {
     ApiError,
@@ -161,17 +160,9 @@ export const onAuthFailure = (handler: AuthFailureHandler): (() => void) => {
 
 export const apiClient = createInstance();
 
-/** `axios.get` and friends, but rejecting with `ApiError`. */
-export const apiGet = <T>(url: string, config?: ApiRequestConfig): Promise<AxiosResponse<T>> =>
-    apiClient.get<T>(url, config);
+/** `axios.post`, but rejecting with `ApiError`. */
 export const apiPost = <T>(url: string, data?: unknown, config?: ApiRequestConfig) =>
     apiClient.post<T>(url, data, config);
-export const apiPut = <T>(url: string, data?: unknown, config?: ApiRequestConfig) =>
-    apiClient.put<T>(url, data, config);
-export const apiPatch = <T>(url: string, data?: unknown, config?: ApiRequestConfig) =>
-    apiClient.patch<T>(url, data, config);
-export const apiDelete = <T>(url: string, config?: ApiRequestConfig) =>
-    apiClient.delete<T>(url, config);
 
 /**
  * `fetch`, with the same error shape as the axios calls above.

@@ -7,7 +7,7 @@
 // Viewers kept re-implementing the normalization (and several only handled the
 // authenticated shape, so share links silently lost every texture).
 
-import { api, apiFetchOptional } from '../../../../lib/api';
+import { api } from '../../../../lib/api';
 import { buildRelativeAssetUrl } from './fileUrls';
 
 export interface SiblingEntry {
@@ -37,30 +37,6 @@ export const normalizeChildrenListing = (data: unknown): SiblingEntry[] => {
         });
     }
     return out;
-};
-
-/**
- * Fetch a directory listing and index its files by lower-cased name.
- * Best-effort: a failure yields an empty index rather than throwing, because
- * every caller treats missing siblings as "render without the extra asset".
- */
-export const fetchSiblingIndex = async (
-    url: string | null,
-    init?: RequestInit
-): Promise<Map<string, string>> => {
-    const byName = new Map<string, string>();
-    if (!url) return byName;
-    try {
-        const res = await apiFetchOptional(url, init);
-        if (!res) return byName;
-        for (const entry of normalizeChildrenListing(await res.json())) {
-            if (entry.isDir || !entry.fileUuid) continue;
-            byName.set(entry.name.toLowerCase(), entry.fileUuid);
-        }
-    } catch {
-        // Best-effort only.
-    }
-    return byName;
 };
 
 /**

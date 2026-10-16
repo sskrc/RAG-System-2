@@ -225,8 +225,6 @@ export const isUnityFile = (name: string) => hasKind(name, 'unity');
 
 export const isShaderFile = (name: string) => hasKind(name, 'shader');
 
-export const isWasmFile = (name: string) => hasKind(name, 'wasm');
-
 export const isDrawioFile = (name: string) => hasKind(name, 'drawio');
 
 export const isFontFile = (name: string) => hasKind(name, 'font');
@@ -264,8 +262,6 @@ export const isOfficeFile = (name: string) => hasKind(name, 'office');
 export const isPdfFile = (name: string) => hasKind(name, 'pdf');
 
 export const isComicArchiveFile = (name: string) => hasKind(name, 'comicArchive');
-
-export const isSubtitleFile = (name: string) => hasKind(name, 'subtitle');
 
 export const isEmbeddedPreviewFile = (name: string) => hasKind(name, 'embeddedPreview');
 

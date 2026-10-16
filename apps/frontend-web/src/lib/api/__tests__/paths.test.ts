@@ -24,16 +24,9 @@ describe('path roots', () => {
 });
 
 describe('named endpoints', () => {
-    it('encodes the uuid it is given', () => {
-        expect(api.fileContent('a b/c')).toBe('/api/fs/files/a%20b%2Fc');
-        expect(api.fileThumbnail('a b')).toBe('/api/fs/files/a%20b/thumbnail');
-        expect(api.metadataByUuid('x/y')).toBe('/api/fs/metadata/uuid/x%2Fy');
-    });
-
-    it('builds share URLs with and without a suffix', () => {
-        expect(api.share('tok')).toBe('/api/v1/public/shares/tok');
-        expect(api.share('tok', 'content')).toBe('/api/v1/public/shares/tok/content');
-        expect(api.share('a/b', 'content')).toBe('/api/v1/public/shares/a%2Fb/content');
+    it('encodes what it is given', () => {
+        expect(api.chatSession('a b/c')).toBe('/api/fs/ai/chat/sessions/a%20b%2Fc');
+        expect(api.wopiFiles('x/y')).toBe('/api/wopi/files/x%2Fy');
     });
 });
 

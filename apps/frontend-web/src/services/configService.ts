@@ -2,12 +2,10 @@ import { api, apiClient, apiPost, errorStatus } from '../lib/api';
 import type { ApiRequestConfig } from '../lib/api';
 import {
   defaultUnifiedConfig,
-  defaultShellConfig,
   normalizeConfig,
-  normalizeShellConfig,
   parseBackendsMaybeString,
 } from '../types/config';
-import type { BackendConfig, ShellConfig, UnifiedConfig } from '../types/config';
+import type { BackendConfig, UnifiedConfig } from '../types/config';
 import { externalServicesForSave } from '../config/externalServices';
 
 export interface GoogleDriveOAuthStartRequest {
@@ -124,15 +122,6 @@ export const submitSetup = async (config: UnifiedConfig): Promise<void> => {
 export const getRuntimeConfig = async (lang: string): Promise<UnifiedConfig> => {
   const response = await apiClient.get(api.fs('config'));
   return normalizeConfig(response.data, lang);
-};
-
-export const getShellConfig = async (lang: string): Promise<ShellConfig> => {
-  try {
-    const response = await apiClient.get(api.public('config/shell'));
-    return normalizeShellConfig(response.data, lang);
-  } catch {
-    return defaultShellConfig(lang);
-  }
 };
 
 export const saveRuntimeConfig = async (config: UnifiedConfig): Promise<void> => {

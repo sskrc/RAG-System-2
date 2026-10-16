@@ -69,11 +69,6 @@ export const getStatusString = (status: any): string => {
     return 'Unknown';
 };
 
-export const getErrorMessage = (status: any): string | undefined => {
-    if (typeof status === 'object' && status.Failed) return status.Failed;
-    return undefined;
-};
-
 export const startImageUpscale = async (
     source: string,
     modelId: string,

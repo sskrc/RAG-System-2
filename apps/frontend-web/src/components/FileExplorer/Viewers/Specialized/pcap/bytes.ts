@@ -6,7 +6,6 @@ export const u8 = (d: Uint8Array, o: number): number => (o < d.length && o >= 0 
 export const u16 = (d: Uint8Array, o: number): number => (o + 2 <= d.length && o >= 0 ? (d[o] << 8) | d[o + 1] : 0);
 export const u32 = (d: Uint8Array, o: number): number =>
     o + 4 <= d.length && o >= 0 ? ((d[o] << 24) | (d[o + 1] << 16) | (d[o + 2] << 8) | d[o + 3]) >>> 0 : 0;
-export const u16le = (d: Uint8Array, o: number): number => (o + 2 <= d.length && o >= 0 ? d[o] | (d[o + 1] << 8) : 0);
 export const u32le = (d: Uint8Array, o: number): number =>
     o + 4 <= d.length && o >= 0 ? (d[o] | (d[o + 1] << 8) | (d[o + 2] << 16) | (d[o + 3] << 24)) >>> 0 : 0;
 
