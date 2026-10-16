@@ -1,15 +1,23 @@
 //! Keeps mirrored storage pools in step with each other.
 //!
-//! A storage group is a set of pools that hold the same bytes. The API write
-//! paths (`import_file`, `replace_file_contents`, `truncate`) write every pool
-//! in the group themselves, but a write that arrives through FUSE or SMB opens
-//! **one** path (`ObjectStorageBackend::open`) — mirroring a byte stream across
-//! N file handles would multiply the cost of every write on the single-threaded
-//! FUSE dispatch thread. So those writes land in one pool and this worker
-//! copies them to the rest afterwards, driven by the same `FsEvent` bus as
-//! every other file side effect.
+//! A storage group is a set of pools that hold the same bytes. A file's
+//! content is written in one of two ways, and the group is kept whole
+//! differently for each:
 //!
-//! Two paths, deliberately:
+//! * whole contents — a new file (`Native::import_file`,
+//!   `create_empty_file`) and new contents for a file
+//!   (`Native::replace_file_contents`, which every save, overwrite and
+//!   `FileOps::rewrite` goes through) — are written to every pool of the
+//!   group at once, each staged beside its copy and renamed into place, so a
+//!   copy holds either the old content or the new;
+//! * the mount's writes — a byte range at a time through a FUSE or SMB handle
+//!   (`Native::open`), and a truncate (`Native::truncate`) — change **one**
+//!   copy and mark it pending: mirroring every range across N handles would
+//!   multiply the cost of every write. This worker copies the pending copy
+//!   over the others afterwards, driven by the same `FsEvent` bus as every
+//!   other file side effect.
+//!
+//! The copying runs two ways, deliberately:
 //!
 //! * event-driven — `FileCreated` / `FileModified` name the inode that just
 //!   changed, so its group is re-synced within moments of the handle closing;

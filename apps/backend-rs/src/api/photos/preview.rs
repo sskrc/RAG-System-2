@@ -417,6 +417,12 @@ pub(crate) fn current_photo_preview_paths(
     }
 }
 
+/// Whether the cached derivative at `path` was made after the content it was
+/// made from (`original_modified`: the mtime of the file `FileOps::read`
+/// handed out). That file's own mtime, not the inode's: every write of the
+/// content makes it new, a rewrite that keeps the file's date included
+/// (`Mtime::Keep`), and nobody sets it by hand. The rows made from the
+/// content compare the content version instead (`ContentFingerprint`).
 pub(crate) fn cached_preview_is_current(
     path: &std::path::Path,
     original_modified: Option<std::time::SystemTime>,

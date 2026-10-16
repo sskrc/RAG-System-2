@@ -149,7 +149,6 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | docs/frontend-preview.md:32「サイドバーにも縮小版のプレビューが出る」 | SidebarPreview は一度も描かれない | AR-115 |
 | docs/frontend-preview.md:56「dds tga はブラウザでデコード」 | DDS はサーバーのサムネイルを `<img>` で出すだけ | AR-89 |
-| `workers/rebuild_worker.rs:3-10` (truncate が全プールに書く、FUSE は単一スレッド) | どちらも今は違う | AR-17 |
 | `fe/hooks/useReconnectingEventSource.ts:24-33`「Both use this now」 | 2026-10-15 に「All four use this now」と直した。残りの 3 つの購読は使わない | AR-91 |
 | `fe/components/FileExplorer/Viewers/Registry.tsx:59`「サイドバーから全画面へ運ぶ」 | 運ぶ元のサイドバーが無い | AR-115 |
 | `api/upload.rs:866-877`「チャット自身の書き込みも含め、アップロードの入口は全部ここを通る」 | run_code の保存は通らない | AR-10 |
@@ -285,23 +284,6 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
   - 一覧は「SQL で絞る → Rust で行ごとに確かめ直す」の 2 段。一致はテスト (`catalog_count_applies_the_same_acl_rules_as_check_visible` など) で守っている。ファイル全般の ACL の SQL が写真のストアにあり、`stores/media_metadata.rs:885` はそれを使う。
 - 影響: ACL の意味を 1 つ足す (例: グループの principal) と、Rust・SQL の読み取り・SQL の書き込み・Qdrant・FUSE の 5 表現を直す必要がある。「見えない inode には 404」のような規則を変えると、手書きの 30 か所以上を探すことになる。メディアのメタデータの検索が写真のストアに依存しているので、写真を切り離せない。
 - 過去の決定: SR-61 で FUSE だけ `*` を絞った。SR-21・SC-9・W-3 で性能と件数の漏れを防ぐために SQL 版を足した (正しさの理由は妥当だが、二重実装が恒久化した)。`api/util.rs:86-89` (remaining.md 13) は「3 つの実装が食い違う」と認めて抽出子を作ったが、移行が止まっている。
-
-### AR-17 object の blob への書き込みが 5 系統以上あり、ミラー・原子性・指紋の扱いがそれぞれ違う
-
-- 分類: 複数経路・破綻 / 重さ: 中 / 確度: 確認済み
-- 根拠:
-  - `storage/object_storage_backend.rs:723-766` replace_blob: 全ミラーに staging してから rename し、pending を消す。
-  - `:362-440` と `:769-` の MirroredWrite: 1 つのコピーに書き、pending の印を付ける。
-  - `:562-583` truncate: 1 つのコピーと pending。
-  - `:585-618` materialize: `File::create` で全部の置き場所に書く。原子的でない。
-  - `api/files.rs:2322-2500` の EXIF の回転:
-    - exiftool で各ミラーをその場で書き換える
-    - uuid ごとの独自のロック TURNS を持つ
-    - rebuild_worker の mtime による判定を操るために、mtime を手で付け直す
-    - キャプションと rag_index_state を手で捨てる
-  - rebuild_worker の sync_mirrors。`workers/rebuild_worker.rs:3-10` の説明は古い (truncate が全プールに書く、FUSE は単一スレッド)。
-- 影響: ミラーの方針 (複製の種類やチェックサム) を変えると、5 か所以上を直す必要がある。EXIF の回転は rebuild_worker の内部の判定に依存している。
-- 過去の決定: `rebuild_worker.rs:12`「Two paths, deliberately」と rotate-touches-mtime-2026-09-21.md。FUSE と API の 2 本が意図的なのは分かるが、EXIF の回転は抽象を素通りしている。
 
 ### AR-18 `Storage` 構造体の責務が混ざり、派生物の種類が散らばっている
 
