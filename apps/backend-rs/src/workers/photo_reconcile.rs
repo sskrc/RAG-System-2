@@ -159,6 +159,6 @@ pub(crate) async fn queue_photo_index(
         }),
     };
     task_queue.enqueue(&task).await?;
-    photo_store.mark_asset_index_queued(asset.id, &task_id)?;
+    photo_store.mark_asset_index_queued(asset.id)?;
     Ok(true)
 }

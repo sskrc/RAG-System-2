@@ -154,7 +154,6 @@ fn photo_batch_is_full(prepared_tasks: usize, image_count: usize, byte_count: us
 
 #[derive(Debug, Clone)]
 struct PhotoIndexTaskContext {
-    task_id: String,
     asset_id: i64,
     file_uuid: String,
     filename: String,
@@ -506,7 +505,6 @@ fn resolve_task_context(task: &Task) -> Result<PhotoIndexTaskContext, String> {
     let media_type = normalize_media_type(payload.media_type.as_deref(), &filename);
 
     Ok(PhotoIndexTaskContext {
-        task_id: task.id.clone(),
         asset_id,
         file_uuid,
         filename,
@@ -520,7 +518,6 @@ fn resolve_task_context(task: &Task) -> Result<PhotoIndexTaskContext, String> {
 
 fn build_base_result(context: &PhotoIndexTaskContext) -> PhotoIndexResult {
     PhotoIndexResult {
-        task_id: Some(context.task_id.clone()),
         file_uuid: Some(context.file_uuid.clone()),
         ino: context.ino,
         size: context.size,
@@ -2483,7 +2480,6 @@ mod tests {
 
     fn context() -> PhotoIndexTaskContext {
         PhotoIndexTaskContext {
-            task_id: "photo_index:u".to_string(),
             asset_id: 1,
             file_uuid: "u".to_string(),
             filename: "a.svg".to_string(),
@@ -3025,7 +3021,6 @@ mod photo_service_loss_tests {
                 batch_index: index,
                 task_id: task.id.clone(),
                 context: PhotoIndexTaskContext {
-                    task_id: task.id.clone(),
                     asset_id: index as i64,
                     file_uuid: task.id.clone(),
                     filename: format!("{}.jpg", task.id),

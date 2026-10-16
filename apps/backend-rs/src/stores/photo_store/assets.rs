@@ -97,7 +97,7 @@ impl PhotoStore {
                 ino, blob_id, extension, geocode_cache_key,
                 photo_index_status, last_indexed_at, last_error, created_at, updated_at,
                 owner_uid
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8, ?9)
+            ) VALUES (?1, ?2, ?3, ?4, 'metadata', ?5, NULL, ?5, ?5, ?6)
             ON CONFLICT(ino) DO UPDATE SET
                 owner_uid = COALESCE(excluded.owner_uid, owner_uid),
                 blob_id = excluded.blob_id,
@@ -113,9 +113,6 @@ impl PhotoStore {
                 asset.file_uuid,
                 asset.extension,
                 geocode_key,
-                asset.photo_index_status,
-                Some(now),
-                asset.last_error,
                 now,
                 asset.owner_uid.map(i64::from),
             ],
@@ -251,19 +248,17 @@ impl PhotoStore {
     pub fn mark_asset_index_queued(
         &self,
         asset_id: i64,
-        task_id: &str,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let conn = self.writer();
         conn.execute(
             r#"
             UPDATE photo_assets
             SET photo_index_status = 'queued',
-                photo_index_task_id = ?1,
                 last_error = NULL,
-                updated_at = ?2
-            WHERE ino = ?3
+                updated_at = ?1
+            WHERE ino = ?2
             "#,
-            params![task_id, unix_now(), asset_id],
+            params![unix_now(), asset_id],
         )?;
         Ok(())
     }
@@ -462,26 +457,22 @@ impl PhotoStore {
         tx.execute(
             r#"
             UPDATE photo_assets
-            SET image_embedding_model = CASE WHEN ?11 THEN ?1 ELSE image_embedding_model END,
-                image_embedding = CASE WHEN ?11 THEN ?2 ELSE image_embedding END,
-                clip_published_model = CASE WHEN ?11 THEN NULL ELSE clip_published_model END,
-                perceptual_hash = CASE WHEN ?11 THEN ?3 ELSE perceptual_hash END,
-                photo_index_task_id = COALESCE(?4, photo_index_task_id),
-                has_faces = COALESCE(?5, has_faces),
-                face_count = COALESCE(?6, face_count),
-                faces_analyzed = CASE WHEN ?6 IS NULL THEN faces_analyzed ELSE 1 END,
-                photo_index_status = ?7,
-                last_indexed_at = ?8,
-                last_error = ?9,
-                updated_at = ?8
-            WHERE ino = ?10
+            SET image_embedding_model = CASE WHEN ?9 THEN ?1 ELSE image_embedding_model END,
+                image_embedding = CASE WHEN ?9 THEN ?2 ELSE image_embedding END,
+                clip_published_model = CASE WHEN ?9 THEN NULL ELSE clip_published_model END,
+                perceptual_hash = CASE WHEN ?9 THEN ?3 ELSE perceptual_hash END,
+                face_count = COALESCE(?4, face_count),
+                faces_analyzed = CASE WHEN ?4 IS NULL THEN faces_analyzed ELSE 1 END,
+                photo_index_status = ?5,
+                last_indexed_at = ?6,
+                last_error = ?7,
+                updated_at = ?6
+            WHERE ino = ?8
             "#,
             params![
                 clean_string(result.image_embedding_model),
                 image_embedding_blob,
                 perceptual_hash,
-                clean_string(result.task_id),
-                face_count.map(|count| bool_to_i64(count > 0)),
                 face_count,
                 status,
                 now,
@@ -491,7 +482,6 @@ impl PhotoStore {
             ],
         )?;
 
-        let cluster_keys = load_asset_cluster_keys(&tx, asset_id)?;
         tx.commit()?;
         drop(conn);
 
@@ -501,8 +491,6 @@ impl PhotoStore {
         Ok(PhotoIndexApplySummary {
             face_count: asset.face_count.max(0) as usize,
             asset,
-            cluster_keys,
-            similarity_group_id: None,
         })
     }
 
@@ -1215,7 +1203,7 @@ pub(super) fn append_asset_unwritable_filter(
     params.push(Box::new(filter.uid.to_string()));
 }
 
-pub(super) const ASSET_SELECT_COLUMNS: [&str; 36] = [
+pub(super) const ASSET_SELECT_COLUMNS: [&str; 35] = [
     "id",
     "file_uuid",
     "ino",
@@ -1244,7 +1232,6 @@ pub(super) const ASSET_SELECT_COLUMNS: [&str; 36] = [
     "exposure_time",
     "focal_length",
     "orientation",
-    "has_faces",
     "face_count",
     "photo_index_status",
     "last_indexed_at",
@@ -1398,14 +1385,13 @@ pub(super) fn map_asset(row: &rusqlite::Row<'_>) -> rusqlite::Result<PhotoAsset>
         exposure_time: row.get::<_, Option<f64>>(25)?.map(format_exposure_time),
         focal_length: row.get::<_, Option<f64>>(26)?.map(format_focal_length),
         orientation: row.get(27)?,
-        has_faces: row.get::<_, i64>(28)? != 0,
-        face_count: row.get(29)?,
-        photo_index_status: row.get(30)?,
-        last_indexed_at: row.get(31)?,
+        face_count: row.get(28)?,
+        photo_index_status: row.get(29)?,
+        last_indexed_at: row.get(30)?,
         // Rows written before SC-65 hold the text itself.
-        last_error: row.get::<_, Option<String>>(32)?.as_deref().map(stored_failure),
-        derivative_status: row.get(33)?,
-        derivative_error: row.get::<_, Option<String>>(34)?.as_deref().map(stored_failure),
-        derivative_updated_at: row.get(35)?,
+        last_error: row.get::<_, Option<String>>(31)?.as_deref().map(stored_failure),
+        derivative_status: row.get(32)?,
+        derivative_error: row.get::<_, Option<String>>(33)?.as_deref().map(stored_failure),
+        derivative_updated_at: row.get(34)?,
     })
 }

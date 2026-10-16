@@ -865,7 +865,6 @@ mod tests {
             .apply_index_result(
                 ino,
                 PhotoIndexResult {
-                    task_id: None,
                     file_uuid: None,
                     ino: None,
                     size: None,

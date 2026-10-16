@@ -1602,13 +1602,8 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
   - `MediaGate` トレイト・`LocalGate`・`run_gated`・`run_media_command`・`run_media_command_blocking`・`run`・`run_blocking_with_input` (`common/process.rs`。実装は 1 つだけで、呼び手が無い)
   - 使われないフィールドと列:
     - `Inode.rdev` (保存されないので mknod の rdev が失われる、`vfs/file.rs:119` → `metadata_store_sqlite.rs:407`)
-    - `photo_assets.photo_index_task_id` (書く所が 2 か所で、SELECT は無い)
-    - `has_faces` (読む所が無い)
-    - `photo_face_corrections` (4 か所から INSERT され、SELECT は無い)
-    - `PhotoAssetUpsert` の 29 欄 (`upsert_asset` が使うのは 7 欄)
-    - `PhotoIndexApplySummary` の `cluster_keys` と `similarity_group_id` (呼び手の無いルートの応答だけだった)
   - 古い説明: `photo_event_worker.rs:34-37,519-522` と `event.rs:123-125` は、`virtual_path` を非正規化した列で持っていた頃の説明のまま。
-- 影響: 読み手の誤解と、転送の層の行数。新しい欄を `PhotoAssetUpsert` に足しても、保存されない。
+- 影響: 読み手の誤解と、転送の層の行数。
 - 過去の決定: W-21 (clippy -D warnings で 0 件) は pub には効かない。db-redesign の段 3 (slim な photo_assets と view) のときに掃除しきれていない。
 
 ### AR-118 セットアップの未使用の設定・関数・ファイル

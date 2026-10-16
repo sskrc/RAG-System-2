@@ -29,7 +29,6 @@ export interface PhotoAsset {
   camera_make?: string | null;
   camera_model?: string | null;
   lens_model?: string | null;
-  has_faces?: boolean;
   face_count?: number;
   photo_index_status?: string;
   last_error?: string | null;

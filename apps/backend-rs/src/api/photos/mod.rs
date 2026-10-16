@@ -331,11 +331,6 @@ pub struct AssignClusterRequest {
 #[derive(Debug, Deserialize)]
 pub struct FaceMoveRequest {
     pub target_cluster_id: Option<i64>,
-    pub note: Option<String>,
-}
-#[derive(Debug, Deserialize)]
-pub struct FaceActionRequest {
-    pub note: Option<String>,
 }
 #[derive(Debug, Deserialize)]
 pub struct SimilarityQuery {
@@ -1116,7 +1111,7 @@ mod tests {
         // own face is.
         let face_on = |asset_id: i64| state.photo_store.list_asset_faces(asset_id).unwrap()[0].id;
         let not_a_face = |uid: u32, face: i64| {
-            super::mark_not_a_face(as_uid(uid), Path(face), State(state.clone()), json_body(serde_json::json!({})))
+            super::mark_not_a_face(as_uid(uid), Path(face), State(state.clone()))
         };
         assert_eq!(status_of(not_a_face(1000, face_on(11)).await).await, StatusCode::FORBIDDEN);
         let own_face_in_her_cluster = state

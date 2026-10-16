@@ -263,7 +263,7 @@ lib.rs が外に出すのは、バイナリの入口の関数だけにする。�
 | U2 | common・workers・API の呼び手の無い pub 項目と、テストからしか呼ばれない pub (`#[cfg(test)]` にするか消す) | 117 |✅ |
 | U3 | `MetadataStore` の何もしない・呼ばれないメソッド (save_metadata・list_inodes・as_metadata・set_next_inode・可視性の作り直しの鎖)、`VirtualFS.metadata_path`・`Storage::path`・`Inode.flags` | 117 |✅ |
 | U4 | チャットの `top_k`・`query_profile`・`tool_plan`、ai-worker の `/api/ai/device-status` | 117 |✅ |
-| U5 | 写真の書くだけの列 (`photo_index_task_id`・`has_faces`)、`photo_face_corrections`、`PhotoAssetUpsert` を保存する欄だけにする | 117 | |
+| U5 | 写真の書くだけの列 (`photo_index_task_id`・`has_faces`)、`photo_face_corrections`、`PhotoAssetUpsert` を保存する欄だけにする | 117 |✅ |
 | U6 | `MediaGate` トレイトを関数 1 つにする。mknod でデバイスを作らせず `Inode.rdev` を消す | 117 | |
 | U7 | 残骸 (コメントアウト・`concat!` の旧キー・冗長な `allow`・`dead_code` のフィールド・古い「for now」) | 119 | |
 | U8 | フロントの使われないファイルと export (`__which_viewer.ts`・`UfData*`・`utaformatix-core/texts/`・stub・paths/client の関数など) | 116 | |

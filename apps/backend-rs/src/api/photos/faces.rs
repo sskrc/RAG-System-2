@@ -122,12 +122,7 @@ pub async fn move_face(
             return response;
         }
     }
-    match state.photo_store.move_face_to_cluster(
-        face_id,
-        payload.target_cluster_id,
-        uid,
-        payload.note,
-    ) {
+    match state.photo_store.move_face_to_cluster(face_id, payload.target_cluster_id) {
         Ok(Some(face)) => {
             emit_photo_people_changed_for_asset(&state, Some(face.asset_id), "face_moved");
             (StatusCode::OK, Json(face)).into_response()
@@ -141,17 +136,6 @@ pub async fn mark_not_a_face(
     headers: axum::http::HeaderMap,
     Path(face_id): Path<i64>,
     State(state): State<Arc<crate::api::ApiState>>,
-    Json(payload): Json<FaceActionRequest>,
-) -> impl IntoResponse {
-    face_status_action(headers, face_id, state, "not_a_face", payload.note).await
-}
-
-pub(crate) async fn face_status_action(
-    headers: axum::http::HeaderMap,
-    face_id: i64,
-    state: Arc<crate::api::ApiState>,
-    status: &str,
-    note: Option<String>,
 ) -> axum::response::Response {
     if let Err(response) = ensure_enabled(&state) {
         return response;
@@ -162,7 +146,7 @@ pub(crate) async fn face_status_action(
     }
     match state
         .photo_store
-        .set_face_manual_status(face_id, status, uid, note)
+        .set_face_manual_status(face_id, "not_a_face")
     {
         Ok(Some(face)) => {
             emit_photo_people_changed_for_asset(&state, Some(face.asset_id), "face_status_changed");

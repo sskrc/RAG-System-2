@@ -94,10 +94,10 @@ export const usePreviewFaceActions = ({
     return siblings.some((candidate) => candidate.id === face.id) ? siblings : [face, ...siblings];
   });
 
-  const moveFace = (faceId: number, targetClusterId: number | null, note: string) => (
+  const moveFace = (faceId: number, targetClusterId: number | null) => (
     requestPhotoApi(`/faces/${faceId}/move`, {
       method: 'POST',
-      body: JSON.stringify({ target_cluster_id: targetClusterId, note }),
+      body: JSON.stringify({ target_cluster_id: targetClusterId }),
     }) as Promise<PreviewPhotoFace>
   );
 
@@ -141,10 +141,7 @@ export const usePreviewFaceActions = ({
 
   const onFaceMarkNotFace = useEventCallback(async (face: PreviewPhotoFace) => {
     for (const target of identitySiblings(face)) {
-      await requestPhotoApi(`/faces/${target.id}/not-a-face`, {
-        method: 'POST',
-        body: JSON.stringify({ note: 'full_preview_not_a_face' }),
-      });
+      await requestPhotoApi(`/faces/${target.id}/not-a-face`, { method: 'POST' });
     }
     await refreshAfterChange();
   });
@@ -154,7 +151,7 @@ export const usePreviewFaceActions = ({
     let targetClusterId: number | null = person.primary_cluster_id ?? person.cluster_ids[0] ?? null;
     if (targetClusterId == null) {
       // The person has no cluster yet: the face's own new cluster becomes theirs.
-      const moved = await moveFace(firstFace.id, null, 'full_preview_reassigned');
+      const moved = await moveFace(firstFace.id, null);
       targetClusterId = moved.effective_cluster_id ?? null;
       if (targetClusterId == null) throw new Error(t('preview.mediaInfo.faceActions.noCluster'));
       await requestPhotoApi(`/face-clusters/${targetClusterId}/person`, {
@@ -162,19 +159,19 @@ export const usePreviewFaceActions = ({
         body: JSON.stringify({ person_id: person.id, relation: 'confirmed' }),
       });
     } else {
-      await moveFace(firstFace.id, targetClusterId, 'full_preview_reassigned');
+      await moveFace(firstFace.id, targetClusterId);
     }
-    for (const target of restFaces) await moveFace(target.id, targetClusterId, 'full_preview_reassigned');
+    for (const target of restFaces) await moveFace(target.id, targetClusterId);
     await refreshAfterChange();
   });
 
   const onFaceUnassign = useEventCallback(async (face: PreviewPhotoFace) => {
     const [firstFace, ...restFaces] = identitySiblings(face);
-    const moved = await moveFace(firstFace.id, null, 'full_preview_unassigned');
+    const moved = await moveFace(firstFace.id, null);
     // Keep the sibling frame records together in the newly created cluster
     // instead of scattering them into one singleton cluster each.
     const newClusterId = moved.effective_cluster_id ?? null;
-    for (const target of restFaces) await moveFace(target.id, newClusterId, 'full_preview_unassigned');
+    for (const target of restFaces) await moveFace(target.id, newClusterId);
     await refreshAfterChange();
   });
 

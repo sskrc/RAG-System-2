@@ -68,7 +68,6 @@ pub struct PhotoAsset {
     pub exposure_time: Option<String>,
     pub focal_length: Option<String>,
     pub orientation: Option<String>,
-    pub has_faces: bool,
     pub face_count: i64,
     pub photo_index_status: String,
     pub last_indexed_at: Option<i64>,
@@ -100,40 +99,20 @@ impl std::fmt::Display for PersonNameTaken {
 
 impl std::error::Error for PersonNameTaken {}
 
+/// What `upsert_asset` stores of a photo. The row is keyed by the file's
+/// inode; everything else about the file (its name, size, EXIF) lives in
+/// `media_metadata` and the photo views read it there.
 #[derive(Debug, Clone)]
 pub struct PhotoAssetUpsert {
     pub file_uuid: String,
     pub ino: u64,
-    /// The uid that owns the file, from its inode (0008). `None` when the
-    /// caller has no inode at hand: the row then keeps the owner it had.
+    /// The uid that owns the file, from its inode. `None` when the caller
+    /// has no inode at hand: the row then keeps the owner it had.
     pub owner_uid: Option<u32>,
-    pub virtual_path: String,
-    pub filename: String,
-    pub media_type: String,
-    pub mime: Option<String>,
     pub extension: String,
-    pub size: u64,
-    pub width: Option<i64>,
-    pub height: Option<i64>,
-    pub duration_ms: Option<i64>,
-    pub captured_at: Option<String>,
-    pub modified_at: Option<i64>,
+    /// Where it was taken, for the place-name cache key.
     pub gps_lat: Option<f64>,
     pub gps_lon: Option<f64>,
-    pub gps_alt: Option<f64>,
-    pub place_label: Option<String>,
-    pub full_address: Option<String>,
-    pub postal_code: Option<String>,
-    pub camera_make: Option<String>,
-    pub camera_model: Option<String>,
-    pub lens_model: Option<String>,
-    pub iso: Option<String>,
-    pub f_number: Option<String>,
-    pub exposure_time: Option<String>,
-    pub focal_length: Option<String>,
-    pub orientation: Option<String>,
-    pub photo_index_status: String,
-    pub last_error: Option<String>,
 }
 
 impl PhotoAssetUpsert {
@@ -144,40 +123,13 @@ impl PhotoAssetUpsert {
     }
 
     pub fn from_media_metadata(metadata: &crate::stores::media_metadata::MediaMetadata) -> Self {
-        // photo_assets is a Photo Explorer projection, not the metadata source
-        // of truth. Keeping these columns locally makes timeline/filter queries
-        // fast while RAG remains free to read media_metadata directly.
         Self {
             file_uuid: metadata.file_uuid.clone(),
             ino: metadata.ino,
             owner_uid: None,
-            virtual_path: metadata.virtual_path.clone(),
-            filename: metadata.filename.clone(),
-            media_type: metadata.media_type.clone(),
-            mime: metadata.mime.clone(),
             extension: metadata.extension.clone(),
-            size: metadata.size,
-            width: metadata.width,
-            height: metadata.height,
-            duration_ms: metadata.duration_ms,
-            captured_at: metadata.captured_at.clone(),
-            modified_at: metadata.modified_at,
             gps_lat: metadata.gps_lat,
             gps_lon: metadata.gps_lon,
-            gps_alt: metadata.gps_alt,
-            place_label: metadata.place_label.clone(),
-            full_address: metadata.full_address.clone(),
-            postal_code: metadata.postal_code.clone(),
-            camera_make: metadata.camera_make.clone(),
-            camera_model: metadata.camera_model.clone(),
-            lens_model: metadata.lens_model.clone(),
-            iso: metadata.iso.clone(),
-            f_number: metadata.f_number.clone(),
-            exposure_time: metadata.exposure_time.clone(),
-            focal_length: metadata.focal_length.clone(),
-            orientation: metadata.orientation.clone(),
-            photo_index_status: "metadata".to_string(),
-            last_error: None,
         }
     }
 }
@@ -197,7 +149,6 @@ pub struct PhotoIndexFaceInput {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct PhotoIndexResult {
-    pub task_id: Option<String>,
     pub file_uuid: Option<String>,
     pub ino: Option<u64>,
     pub size: Option<u64>,
@@ -316,8 +267,6 @@ impl PhotoIndexResult {
 pub struct PhotoIndexApplySummary {
     pub asset: PhotoAsset,
     pub face_count: usize,
-    pub cluster_keys: Vec<String>,
-    pub similarity_group_id: Option<i64>,
 }
 
 /// The path a viewer can see for a photo, and so the one a word typed by
@@ -787,7 +736,7 @@ mod tests {
         /// the way ingest does in production.
         fn seed(
             &self,
-            asset: PhotoAssetUpsert,
+            asset: TestPhoto,
         ) -> Result<PhotoAsset, Box<dyn std::error::Error + Send + Sync>> {
             let dir = match asset.virtual_path.rfind('/') {
                 Some(0) | None => "/".to_string(),
@@ -837,12 +786,59 @@ mod tests {
                 extracted_at: Some(now),
                 updated_at: now,
             })?;
-            self.store.upsert_asset(asset)
+            self.store.upsert_asset(asset.upsert())
         }
     }
 
-    fn test_asset_upsert(file_uuid: &str, ino: u64, filename: &str) -> PhotoAssetUpsert {
-        PhotoAssetUpsert {
+    /// A photo for a test: the file, its metadata and its row, made by
+    /// `Fixture::seed`. The row alone is `TestPhoto::upsert`.
+    #[derive(Debug, Clone)]
+    struct TestPhoto {
+        file_uuid: String,
+        ino: u64,
+        owner_uid: Option<u32>,
+        virtual_path: String,
+        filename: String,
+        media_type: String,
+        mime: Option<String>,
+        extension: String,
+        size: u64,
+        width: Option<i64>,
+        height: Option<i64>,
+        duration_ms: Option<i64>,
+        captured_at: Option<String>,
+        modified_at: Option<i64>,
+        gps_lat: Option<f64>,
+        gps_lon: Option<f64>,
+        gps_alt: Option<f64>,
+        place_label: Option<String>,
+        full_address: Option<String>,
+        postal_code: Option<String>,
+        camera_make: Option<String>,
+        camera_model: Option<String>,
+        lens_model: Option<String>,
+        iso: Option<String>,
+        f_number: Option<String>,
+        exposure_time: Option<String>,
+        focal_length: Option<String>,
+        orientation: Option<String>,
+    }
+
+    impl TestPhoto {
+        fn upsert(&self) -> PhotoAssetUpsert {
+            PhotoAssetUpsert {
+                file_uuid: self.file_uuid.clone(),
+                ino: self.ino,
+                owner_uid: self.owner_uid,
+                extension: self.extension.clone(),
+                gps_lat: self.gps_lat,
+                gps_lon: self.gps_lon,
+            }
+        }
+    }
+
+    fn test_asset_upsert(file_uuid: &str, ino: u64, filename: &str) -> TestPhoto {
+        TestPhoto {
             file_uuid: file_uuid.to_string(),
             ino,
             owner_uid: None,
@@ -871,8 +867,6 @@ mod tests {
             exposure_time: None,
             focal_length: None,
             orientation: None,
-            photo_index_status: "metadata".to_string(),
-            last_error: None,
         }
     }
 
@@ -1563,7 +1557,7 @@ mod tests {
         // Another backend's photo, its owner only on the row.
         let mut far = test_asset_upsert("own-far", (1u64 << 48) + 604, "own-far.jpg");
         far.owner_uid = None;
-        let far = store.upsert_asset(far).unwrap();
+        let far = store.upsert_asset(far.upsert()).unwrap();
         store
             .writer()
             .execute("UPDATE photo_assets SET perceptual_hash = 'phash64:00000000000000ff'", [])
@@ -1966,13 +1960,13 @@ mod tests {
         };
 
         let confirmed = store
-            .set_face_manual_status(face_ids[0], "confirmed", 1000, None)
+            .set_face_manual_status(face_ids[0], "confirmed")
             .unwrap()
             .unwrap();
         assert_eq!(confirmed.manual_status, "confirmed");
 
         let moved = store
-            .move_face_to_cluster(face_ids[0], Some(cluster_ids[1]), 1000, None)
+            .move_face_to_cluster(face_ids[0], Some(cluster_ids[1]))
             .unwrap()
             .unwrap();
         assert_eq!(moved.effective_cluster_id, Some(cluster_ids[1]));
@@ -2175,7 +2169,7 @@ mod tests {
         // A photo on another backend has no inode row here: SQL cannot say,
         // so it comes back for the caller to judge.
         let foreign = store
-            .upsert_asset(test_asset_upsert("uuid-foreign", 131, "foreign.jpg"))
+            .upsert_asset(test_asset_upsert("uuid-foreign", 131, "foreign.jpg").upsert())
             .unwrap();
         add_face(foreign.id, theirs);
         let clusters = store
@@ -2205,7 +2199,7 @@ mod tests {
         private.owner_uid = 2000;
         private.mode = 0o600;
         fx.inodes.save_inode(Arc::new(private)).unwrap();
-        let foreign = store.upsert_asset(test_asset_upsert("uuid-302", 302, "foreign.jpg")).unwrap().id;
+        let foreign = store.upsert_asset(test_asset_upsert("uuid-302", 302, "foreign.jpg").upsert()).unwrap().id;
         let as_1000 = AssetVisibilityFilter {
             unrestricted: false,
             uid: 1000,
@@ -2367,7 +2361,6 @@ mod tests {
             embedding: None,
         };
         let result = PhotoIndexResult {
-            task_id: None,
             file_uuid: None,
             ino: None,
             size: None,
@@ -2416,7 +2409,6 @@ mod tests {
                 .apply_index_result(
                     asset.id,
                     PhotoIndexResult {
-                        task_id: None,
                         file_uuid: None,
                         ino: None,
                         size: None,
@@ -2482,7 +2474,6 @@ mod tests {
             embedding: Some(embedding),
         };
         let result = |faces: Vec<PhotoIndexFaceInput>| PhotoIndexResult {
-            task_id: None,
             file_uuid: None,
             ino: None,
             size: None,
@@ -2563,12 +2554,11 @@ mod tests {
         let indexed = |ino: u64, owner: Option<u32>| {
             let mut upsert = test_asset_upsert(&format!("global-{ino}"), ino, &format!("{ino}.jpg"));
             upsert.owner_uid = owner;
-            let asset = store.upsert_asset(upsert).unwrap();
+            let asset = store.upsert_asset(upsert.upsert()).unwrap();
             store
                 .apply_index_result(
                     asset.id,
                     PhotoIndexResult {
-                        task_id: None,
                         file_uuid: None,
                         ino: None,
                         size: None,
@@ -2616,7 +2606,7 @@ mod tests {
         fx.seed(test_asset_upsert("here", 31, "here.jpg")).unwrap();
         let mut elsewhere = test_asset_upsert("away", (1u64 << 48) + 32, "away.jpg");
         elsewhere.owner_uid = Some(1000);
-        store.upsert_asset(elsewhere).unwrap();
+        store.upsert_asset(elsewhere.upsert()).unwrap();
         let conn = store.writer();
         conn.execute("UPDATE photo_assets SET owner_uid = NULL", []).unwrap();
         let migration = include_str!("../migrations/0008_photo_asset_owner.sql");
@@ -2641,7 +2631,7 @@ mod tests {
         let ino = (1u64 << 48) + 9;
         let mut upsert = test_asset_upsert("owned", ino, "owned.jpg");
         upsert.owner_uid = Some(1000);
-        store.upsert_asset(upsert).unwrap();
+        store.upsert_asset(upsert.upsert()).unwrap();
         let owner = || {
             store
                 .reader()
@@ -2656,7 +2646,7 @@ mod tests {
         assert_eq!(owner(), Some(2000));
         assert!(!store.sync_asset_owner(ino + 1, 2000).unwrap(), "no such photo");
         // Saved again without an owner at hand: the row keeps the one it had.
-        store.upsert_asset(test_asset_upsert("owned", ino, "owned.jpg")).unwrap();
+        store.upsert_asset(test_asset_upsert("owned", ino, "owned.jpg").upsert()).unwrap();
         assert_eq!(owner(), Some(2000));
     }
 
@@ -2680,7 +2670,6 @@ mod tests {
             embedding: Some(embedding),
         };
         let result = |faces: Vec<PhotoIndexFaceInput>| PhotoIndexResult {
-            task_id: None,
             file_uuid: None,
             ino: None,
             size: None,
@@ -2701,8 +2690,8 @@ mod tests {
             .unwrap();
         let before = store.list_asset_faces(asset.id).unwrap();
         let id_of = |faces: &[PhotoAssetFace], x: f64| faces.iter().find(|f| (f.bbox_x - x).abs() < 1e-9).unwrap().id;
-        store.set_face_manual_status(id_of(&before, 0.1), "confirmed", 1000, None).unwrap();
-        store.set_face_manual_status(id_of(&before, 0.6), "not_a_face", 1000, None).unwrap();
+        store.set_face_manual_status(id_of(&before, 0.1), "confirmed").unwrap();
+        store.set_face_manual_status(id_of(&before, 0.6), "not_a_face").unwrap();
 
         // Rotated: the same two faces come back in the other order (and
         // other boxes), plus one new face.
@@ -2732,7 +2721,6 @@ mod tests {
         let store = &fx.store;
         let asset = fx.seed(test_asset_upsert("keep", 801, "keep.jpg")).unwrap();
         let base = PhotoIndexResult {
-            task_id: None,
             file_uuid: None,
             ino: None,
             size: None,
@@ -2758,7 +2746,7 @@ mod tests {
         };
         store.apply_index_result(asset.id, base.clone()).unwrap();
         let face = store.list_asset_faces(asset.id).unwrap()[0].clone();
-        store.set_face_manual_status(face.id, "confirmed", 1000, None).unwrap();
+        store.set_face_manual_status(face.id, "confirmed").unwrap();
 
         // Face detection off, clip failed: a skipped result.
         let skipped = PhotoIndexResult {
@@ -2855,7 +2843,7 @@ mod tests {
         // An asset whose inode belongs to another backend has no `inodes` row,
         // so SQL cannot decide it: it must come back for the caller to resolve.
         fx.store
-            .upsert_asset(test_asset_upsert("uuid-foreign", 21, "foreign.jpg"))
+            .upsert_asset(test_asset_upsert("uuid-foreign", 21, "foreign.jpg").upsert())
             .unwrap();
         let counted = fx
             .store
@@ -2883,7 +2871,7 @@ mod tests {
         for (local, owner) in [(1u64, Some(1000u32)), (2, Some(2000)), (3, None)] {
             let mut upsert = test_asset_upsert(&format!("far-{local}"), global(local), &format!("far{local}.jpg"));
             upsert.owner_uid = owner;
-            fx.store.upsert_asset(upsert).unwrap();
+            fx.store.upsert_asset(upsert.upsert()).unwrap();
         }
         let mine = AssetVisibilityFilter { unrestricted: false, uid: 1000 };
         let counted = fx
@@ -3265,7 +3253,6 @@ mod tests {
                 .apply_index_result(
                     asset_id,
                     PhotoIndexResult {
-                        task_id: None,
                         file_uuid: None,
                         ino: None,
                         size: None,

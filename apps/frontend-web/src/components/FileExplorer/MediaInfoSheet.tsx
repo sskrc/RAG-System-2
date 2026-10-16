@@ -114,7 +114,6 @@ export interface PreviewPhotoAsset {
     derivative_error?: string | null;
     derivative_updated_at?: number | null;
     face_count?: number | null;
-    has_faces?: boolean;
     preview_url?: string | null;
     thumbnail_url?: string | null;
     high_quality_url?: string | null;

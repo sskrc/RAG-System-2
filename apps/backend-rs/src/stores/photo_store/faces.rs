@@ -114,8 +114,6 @@ impl PhotoStore {
         &self,
         face_id: i64,
         status: &str,
-        uid: u32,
-        note: Option<String>,
     ) -> Result<Option<PhotoAssetFace>, Box<dyn std::error::Error + Send + Sync>> {
         let normalized_status = match status {
             "ignored" | "not_a_face" | "confirmed" => status,
@@ -142,16 +140,6 @@ impl PhotoStore {
             "#,
             params![manual_cluster_id, normalized_status, now, face_id],
         )?;
-        record_face_correction(
-            &tx,
-            face_id,
-            from_cluster_id,
-            manual_cluster_id,
-            normalized_status,
-            uid,
-            note.as_deref(),
-            now,
-        )?;
         if let Some(cluster_id) = from_cluster_id {
             recalculate_face_cluster(&tx, cluster_id, now)?;
         }
@@ -168,8 +156,6 @@ impl PhotoStore {
         &self,
         face_id: i64,
         target_cluster_id: Option<i64>,
-        uid: u32,
-        note: Option<String>,
     ) -> Result<Option<PhotoAssetFace>, Box<dyn std::error::Error + Send + Sync>> {
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
@@ -201,16 +187,6 @@ impl PhotoStore {
             WHERE id = ?3
             "#,
             params![to_cluster_id, now, face_id],
-        )?;
-        record_face_correction(
-            &tx,
-            face_id,
-            from_cluster_id,
-            Some(to_cluster_id),
-            "move",
-            uid,
-            note.as_deref(),
-            now,
         )?;
         if let Some(cluster_id) = from_cluster_id {
             recalculate_face_cluster(&tx, cluster_id, now)?;
@@ -525,35 +501,6 @@ pub(super) fn ensure_cluster_exists(conn: &Connection, cluster_id: i64) -> rusql
     }
 }
 
-pub(super) fn record_face_correction(
-    conn: &Connection,
-    face_id: i64,
-    from_cluster_id: Option<i64>,
-    to_cluster_id: Option<i64>,
-    action: &str,
-    uid: u32,
-    note: Option<&str>,
-    now: i64,
-) -> rusqlite::Result<()> {
-    conn.execute(
-        r#"
-        INSERT INTO photo_face_corrections (
-            face_id, from_cluster_id, to_cluster_id, action, created_by, created_at, note
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-        "#,
-        params![
-            face_id,
-            from_cluster_id,
-            to_cluster_id,
-            action,
-            uid as i64,
-            now,
-            clean_string_ref(note),
-        ],
-    )?;
-    Ok(())
-}
-
 pub(super) fn distinct_effective_cluster_ids(conn: &Connection, asset_id: i64) -> rusqlite::Result<Vec<i64>> {
     let mut stmt = conn.prepare(
         r#"
@@ -858,23 +805,6 @@ pub(super) fn recalculate_face_cluster(conn: &Connection, cluster_id: i64, now: 
         ],
     )?;
     Ok(())
-}
-
-pub(super) fn load_asset_cluster_keys(conn: &Connection, asset_id: i64) -> rusqlite::Result<Vec<String>> {
-    let mut stmt = conn.prepare(
-        r#"
-        SELECT DISTINCT c.cluster_key
-        FROM photo_asset_faces f
-        JOIN photo_face_clusters c ON c.id = COALESCE(f.manual_cluster_id, f.cluster_id)
-        WHERE f.asset_id = ?1
-          AND f.manual_status NOT IN ('not_a_face', 'ignored')
-        ORDER BY c.cluster_key ASC
-        "#,
-    )?;
-    let cluster_keys = stmt
-        .query_map(params![asset_id], |row| row.get::<_, String>(0))?
-        .collect();
-    cluster_keys
 }
 
 /// A face to show for a thumbnail request ([`PhotoStore::representative_face_in_scope`]):

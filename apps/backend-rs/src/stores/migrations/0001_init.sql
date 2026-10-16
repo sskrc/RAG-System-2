@@ -282,8 +282,6 @@ CREATE TABLE photo_assets (
     -- reconcile looks for after a dropped collection or a lost queue slot.
     clip_published_model  TEXT,
     perceptual_hash       TEXT,
-    photo_index_task_id   TEXT,
-    has_faces             INTEGER NOT NULL DEFAULT 0 CHECK (has_faces IN (0, 1)),
     face_count            INTEGER NOT NULL DEFAULT 0,
     -- Whether face detection has looked at this asset. One indexed while it
     -- was switched off has no faces because nobody looked, which the
@@ -366,10 +364,10 @@ SELECT a.ino                                            AS id,
        m.gps_lat, m.gps_lon, m.gps_alt, m.place_label, m.full_address, m.postal_code,
        m.camera_make, m.camera_model, m.lens_model, m.iso, m.f_number, m.exposure_time,
        m.focal_length, m.orientation,
-       a.has_faces, a.face_count, a.photo_index_status, a.last_indexed_at, a.last_error,
+       a.face_count, a.photo_index_status, a.last_indexed_at, a.last_error,
        a.derivative_status, a.derivative_error, a.derivative_updated_at,
        a.geocode_cache_key, a.image_embedding_model, a.image_embedding, a.perceptual_hash,
-       a.photo_index_task_id, a.created_at, a.updated_at
+       a.created_at, a.updated_at
 FROM photo_assets a
 LEFT JOIN inodes i         ON i.ino = a.ino
 LEFT JOIN blobs b          ON b.blob_id = a.blob_id
@@ -477,18 +475,6 @@ CREATE TABLE photo_person_group_memberships (
 );
 CREATE INDEX idx_photo_person_group_memberships_person
     ON photo_person_group_memberships(person_id);
-
-CREATE TABLE photo_face_corrections (
-    id INTEGER PRIMARY KEY,
-    face_id INTEGER NOT NULL,
-    from_cluster_id INTEGER,
-    to_cluster_id INTEGER,
-    action TEXT NOT NULL,
-    created_by INTEGER NOT NULL,
-    created_at INTEGER NOT NULL,
-    note TEXT,
-    FOREIGN KEY(face_id) REFERENCES photo_asset_faces(id) ON DELETE CASCADE
-);
 
 CREATE TABLE photo_similarity_groups (
     id INTEGER PRIMARY KEY,
@@ -792,10 +778,6 @@ CREATE INDEX idx_photo_asset_faces_cluster
     ON photo_asset_faces(cluster_id);
 CREATE INDEX idx_photo_asset_faces_manual_cluster
     ON photo_asset_faces(manual_cluster_id);
-
--- ON DELETE CASCADE from photo_asset_faces; scanned on every face delete.
-CREATE INDEX idx_photo_face_corrections_face
-    ON photo_face_corrections(face_id);
 
 -- ON DELETE CASCADE from photo_assets. The primary key is
 -- (group_id, asset_id), so asset_id alone is not searchable through it.
