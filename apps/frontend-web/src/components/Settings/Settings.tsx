@@ -789,7 +789,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
           onSave={async () => {
             setRootAclDialogOpen(false);
             try {
-              const resp = await apiClient.get(api.fs('files/1/metadata'));
+              const resp = await apiClient.get(api.fs('metadata/1'));
               setRootAcl(resp.data?.acl || { entries: {}, inherit: true, inherit_owner: false });
             } catch (e) {
               console.error('Failed to refresh root ACL', e);

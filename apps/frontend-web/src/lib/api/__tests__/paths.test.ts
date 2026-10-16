@@ -28,7 +28,6 @@ describe('named endpoints', () => {
         expect(api.fileContent('a b/c')).toBe('/api/fs/files/a%20b%2Fc');
         expect(api.fileThumbnail('a b')).toBe('/api/fs/files/a%20b/thumbnail');
         expect(api.metadataByUuid('x/y')).toBe('/api/fs/metadata/uuid/x%2Fy');
-        expect(api.richMetadataByUuid('x')).toBe('/api/fs/metadata/uuid/x/rich');
     });
 
     it('builds share URLs with and without a suffix', () => {

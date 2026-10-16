@@ -103,7 +103,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const {
         file, fileUuid, filename, onClose, onSave, saveLoading,
         editContent, setEditContent,
-        photoDetail, onPhotoFaceSelect, photoApiBase = api.fs('photos'), onPhotoFacesChanged,
+        photoDetail, onPhotoFaceSelect, photoApiBase = api.fsBase('photos'), onPhotoFacesChanged,
         forceEmulatorActive = false,
         midiHandoff, setMidiHandoff,
         richMetadata,

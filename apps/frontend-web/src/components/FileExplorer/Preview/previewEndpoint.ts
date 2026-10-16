@@ -32,5 +32,5 @@ export const previewEndpoint = (kind: PreviewEndpointKind, context: PreviewEndpo
     return uuid ? `${base}?uuid=${encodeURIComponent(uuid)}` : base;
   }
   const sub = kind === 'content' ? '' : kind === 'thumbnail' ? 'thumbnail' : SUB_PATHS[kind];
-  return api.fs(`files/${context.fileUuid}${sub ? `/${sub}` : ''}`);
+  return sub ? api.fs(`files/${context.fileUuid}/${sub}`) : api.fs(`files/${context.fileUuid}`);
 };

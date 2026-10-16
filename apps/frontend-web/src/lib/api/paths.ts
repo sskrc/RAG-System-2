@@ -40,6 +40,8 @@ const query = (params: Record<string, string | number | boolean | undefined | nu
 export const fsPath = (suffix = '') => join(FS_ROOT, suffix);
 export const publicPath = (suffix = '') => join(PUBLIC_ROOT, suffix);
 export const setupPath = (suffix = '') => join(SETUP_ROOT, suffix);
+/** See `api.fsBase`. */
+const publicBase = publicPath;
 
 /**
  * Where a published page is served: the link a visitor opens, not an API
@@ -60,6 +62,14 @@ export const api = {
     fs: fsPath,
     public: publicPath,
     setup: setupPath,
+    /**
+     * A prefix other paths are appended to (`photos`, a share's root), not a
+     * route of its own. Said apart from `fs` / `public` so the route contract
+     * test (apiRoutes.contract.test.ts) holds every other call to a whole
+     * route: a wrong path could otherwise pass as somebody's prefix.
+     */
+    fsBase: fsPath,
+    publicBase: publicPath,
     query,
 
     /** Raw bytes of a file. */
@@ -76,7 +86,6 @@ export const api = {
         fsPath(`files/${encodeURIComponent(uuid)}/relative`) + query({ path: relativePath }),
 
     metadataByUuid: (uuid: string) => fsPath(`metadata/uuid/${encodeURIComponent(uuid)}`),
-    richMetadataByUuid: (uuid: string) => fsPath(`metadata/uuid/${encodeURIComponent(uuid)}/rich`),
     children: (ino: number | string) => fsPath(`metadata/${ino}/children`),
 
     /** The chat's conversations, kept server-side since 2026-09-23. */
@@ -104,7 +113,7 @@ export const api = {
     page: (slug: string) => fsPath(`pages/${encodeURIComponent(slug)}`),
 
     share: (token: string, suffix = '') =>
-        join(publicPath(`shares/${encodeURIComponent(token)}`), suffix),
+        join(publicBase(`shares/${encodeURIComponent(token)}`), suffix),
 
     // Not under /api/fs: these are handled by the auth layer and the OAuth
     // callback respectively, before the app API sees them.

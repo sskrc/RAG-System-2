@@ -1,6 +1,6 @@
 import React, { useEffect, useEffectEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api, apiFetch, isApiError } from '../../../../lib/api';
+import { api, apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import styles from './DocumentPreview.module.css';
 
@@ -55,27 +55,14 @@ const DocumentPreview: React.FC<DocumentPreviewProps> = ({ fileUuid, filename, o
             if (shareToken) {
                 // Collabora fetches the document server-side without our share
                 // cookie, so obtain a signed token that proves this browser
-                // already passed the share's password check. Older backends
-                // without the endpoint accept the bare share token for
-                // password-less shares.
-                try {
-                    const tokenPath = `shares/${encodeURIComponent(shareToken)}/wopi-token`
-                        + (fileUuid ? `?uuid=${encodeURIComponent(fileUuid)}` : '');
-                    const response = await apiFetch(api.public(tokenPath), {
-                        credentials: 'include',
-                    });
-                    const data = await response.json();
-                    accessToken = data.access_token;
-                } catch (error) {
-                    // An older backend has no such route; a password-less
-                    // share accepts the bare token, so a 404 is a downgrade
-                    // path rather than a failure.
-                    if (isApiError(error) && error.status === 404) {
-                        accessToken = shareToken;
-                    } else {
-                        throw error;
-                    }
-                }
+                // already passed the share's password check.
+                const response = await apiFetch(
+                    api.public(`shares/${encodeURIComponent(shareToken)}/wopi-token`)
+                        + api.query({ uuid: fileUuid || undefined }),
+                    { credentials: 'include' },
+                );
+                const data = await response.json();
+                accessToken = data.access_token;
             } else {
                 // The share branch above uses the public wopi-token route; this is
                 // the private counterpart.

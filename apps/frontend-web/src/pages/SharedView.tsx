@@ -1035,7 +1035,7 @@ const SharedView: React.FC = () => {
                             <div className={`vw-stage ${styles.photosStage}`}>
                                 <React.Suspense fallback={<div className="ui-loading-note">{t('common.loading')}</div>}>
                                     <PhotoExplorer
-                                        apiBase={api.public(`shares/${token}/photos`)}
+                                        apiBase={api.publicBase(`shares/${token}/photos`)}
                                         shareToken={token}
                                     />
                                 </React.Suspense>

@@ -69,11 +69,6 @@ export const buildMetadataUrl = (fileUuid?: string, shareToken?: string) => {
     return api.fs(`metadata/uuid/${fileUuid}`);
 };
 
-export const buildRichMetadataUrl = (fileUuid?: string, shareToken?: string) => {
-    if (shareToken) return publicShareUrl(shareToken, 'metadata/rich', fileUuid);
-    return api.fs(`metadata/uuid/${fileUuid}/rich`);
-};
-
 /**
  * Sibling listing for viewers that resolve external references (textures,
  * includes, symbol libraries).

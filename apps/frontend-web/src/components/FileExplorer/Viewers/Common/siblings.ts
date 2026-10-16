@@ -194,4 +194,4 @@ export const createAssetResolver = ({
 export const isResolvedAssetUrl = (url: string) =>
     // A prefix test, not a URL being built: this asks whether a reference has
     // already been resolved against either API.
-    url.startsWith(api.fs('files/')) || url.startsWith(api.public('shares/'));
+    url.startsWith(api.fsBase('files/')) || url.startsWith(api.publicBase('shares/'));

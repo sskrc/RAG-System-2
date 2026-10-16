@@ -126,7 +126,6 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 | 何が起きるか | AR | 確度 |
 | --- | --- | --- |
 | エクスプローラで Office 文書を開いて編集する。閉じるときに「保存して閉じる」を選ぶと、FileExplorer の `handleSave` が `PUT files/:uuid {content: ""}` を送り、文書を空にする筋がある (本文を読まないビューアなので `editContent` が `""`。Collabora が自分で保存するので、どちらが後に書くかで結果が変わる) | AR-81 | 手 (静的)。実機で未確認。**最優先で確かめる** |
-| 設定画面でルートの ACL を保存した後の再読込 `files/1/metadata` が、`files/:uuid/:filename` に誤って当たる | AR-83 | 手 |
 | `FS_PHYSICAL_STORAGE_ACL_BYPASS` を true にしても何も変わらない (数字だけの uuid を作るバックエンドが無い) | AR-22 | 静的 |
 | `.csv` と `.mhtml` は、本文を最大 8 MiB 読み終えるまで「読み込み中」を出し、読み終えた後で Collabora や MHTML のビューアが読み直す | AR-80 | 静的 |
 | `.musicxml` は保存の処理を登録しているのに、保存ボタンも Ctrl+S も出ない | AR-81 | 静的 |
@@ -1301,7 +1300,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
   10. palette の許可の一覧
 - 過去の決定: `fileExtensions.ts:1-20`「何のファイルかの唯一の出所」。新しい形式を足す手順 (preview-extension-conflicts の 3 段) より、実際の配線は 3 倍ある。「`ROM_SYSTEMS` も grep する」という手順の補足は、表の外にあることを手順で補っている。
 
-### AR-83 「API のパスは paths.ts の 1 か所」が成り立っておらず、フロントとバックエンドの契約を検査するものも無い
+### AR-83 「API のパスは paths.ts の 1 か所」が成り立っておらず、応答の型も手書き
 
 - 分類: 破綻・拡張性・未使用・複数経路 / 重さ: 高 / 確度: 確認済み (AST で数えた。Settings の誤ったパスは手でも確認)
 - 根拠:
@@ -1309,16 +1308,13 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
   - 逃げ道の `api.fs()`・`fsPath()`・`api.public()`・`api.setup()` は、lib/api の外に 157 件・45 ファイルある。`files/{uuid}` は 9 ファイル、`config/shell` は 3 ファイルに書かれている。
   - ESLint (`eslint.config.js` の no-restricted-syntax) が禁じるのは `/api/` で始まるリテラルだけ。
   - HTTP の呼び方も 3 通りある (`apiClient.x` 150、`apiFetch` 76、`apiPost` 2)。`apiGet`・`apiPut`・`apiPatch`・`apiDelete` は呼び手が 0 (`fe/lib/api/client.ts:155-163`)。Photos (47 件) には API のラッパーの層が無く、チャットの送信 `api.fs('ai/chat')` は `AIChat.tsx:1167,1885` にその場で書かれている。
-  - 存在しないルートを呼ぶ所:
-    - `fe/components/Settings/Settings.tsx:857` の `GET files/1/metadata` (ルートの ACL の再読込) が、`files/:uuid/:filename` (`api/mod.rs:463`) に uuid="1" として当たる。同じファイルの 325 行は正しい `metadata/1` を使う。
-    - `paths.ts:79` の `richMetadataByUuid` と `fileUrls.ts:72-75` の `buildRichMetadataUrl` は、存在しない `metadata/uuid/:uuid/rich` を作る (正しくは `files/:uuid/metadata/rich`)。呼び手は 0 で、`fe/lib/api/__tests__/paths.test.ts:31` が誤ったパスを正として固定している。
   - バックエンドの応答の型を TS の側で手書きしている。snake_case のフィールドを 2 つ以上持つ interface が 69 個あり、コードの生成は無い。同じ応答を別々の型で書いている例:
     - `PhotoAssetDetailResponse`: `photoShared.ts`・`photoTypes.ts` の系統と、`MediaInfoSheet.tsx:87-145` の系統
     - 共有の項目: 3 通り (`Dashboard.tsx:187` の `token: string`、`ShareSection.tsx:17` の `token: string|null`、`AlbumShareModal.tsx:22`)
     - `ServiceState`: 2 つ
     - Dashboard は `useState<any>`
-- 影響: バックエンドでルートを改名すると、45 ファイルの文字列を grep で探す必要がある。漏れても lint もテストも落ちない (`files/1/metadata` が実例で、エラーはコンソールに出るだけ)。Rust の構造体を 1 つ変えると、TS の型を 2〜3 か所探して直す必要がある。共有の token が null を取りうるようになった変更は、ShareSection にしか反映されていない。
-- 過去の決定: `paths.ts:1-12,30-34`「ルートを変えるときは 1 行を直せばよい」と ESLint の規則。禁じているのは接頭辞だけなので、規則は「/api/ を直接書かない」にとどまり、「ルートの定義が 1 か所」にはなっていない。`scripts/check-proxy-routes.sh` は中継の表しか見ず、バックエンドのルートとの対応は誰も確かめていない。
+- 影響: バックエンドでルートを改名すると、45 ファイルの文字列を直す必要がある (2026-10-16 から、存在しないルートを呼ぶと契約のテスト `apiRoutes.contract.test.ts` が落ちる)。Rust の構造体を 1 つ変えると、TS の型を 2〜3 か所探して直す必要がある。共有の token が null を取りうるようになった変更は、ShareSection にしか反映されていない。
+- 過去の決定: `paths.ts:1-12,30-34`「ルートを変えるときは 1 行を直せばよい」と ESLint の規則。禁じているのは接頭辞だけなので、規則は「/api/ を直接書かない」にとどまり、「ルートの定義が 1 か所」にはなっていない。2026-10-16 に、設定画面の `files/1/metadata` (`files/:uuid/:filename` に当たっていた) を `metadata/1` に直し、存在しないパスを作る `richMetadataByUuid`・`buildRichMetadataUrl` と、それを正としていたテストを消した。フロントの `api.fs`・`api.public`・`api.setup` のリテラルの呼び出しを Rust の `.route("…")` と突き合わせる契約のテストを入れた (リテラルの語は Rust でもリテラルに当たること。接頭辞として使う呼び出しは `api.fsBase`・`api.publicBase` で書き分ける)。型付きのルートの表と応答の型の生成は段 W12。
 
 ### AR-84 FileExplorer と SharedView が、一覧の操作を別々に実装している
 

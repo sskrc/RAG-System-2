@@ -44,7 +44,7 @@ interface PhotoExplorerProps {
   shareToken?: string;
 }
 
-const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = api.fs('photos'), shareToken }) => {
+const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = api.fsBase('photos'), shareToken }) => {
   const { t } = useTranslation();
   // Gallery column counts and avatar sizes: these pick what to draw, and a
   // landscape phone (844x390) wants the compact answer even though every
