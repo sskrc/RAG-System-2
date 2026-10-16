@@ -15,6 +15,7 @@ pub mod create;
 mod delete;
 mod effects;
 pub mod mkdir;
+pub mod mounts;
 pub mod new_child;
 pub mod overwrite;
 pub mod policy;
@@ -122,6 +123,8 @@ mod tests {
         "unlink_child_if",
         "remove_empty_directory",
         "rename_entry_if",
+        "create_mount",
+        "place_mount",
     ];
 
     /// The events that say the tree or a file changed. Effects sends them,

@@ -705,6 +705,7 @@ mod tests {
             file_uuid,
             size,
             content_version: 0,
+            mount_id: crate::common::inode::NATIVE_MOUNT,
             atime: SystemTime::UNIX_EPOCH,
             mtime: SystemTime::UNIX_EPOCH,
             ctime: SystemTime::UNIX_EPOCH,

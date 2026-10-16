@@ -50,7 +50,49 @@ CREATE TABLE inodes (
     -- rewrite in the same second with the same size still moves it, where
     -- `(size, mtime)` did neither.
     content_version INTEGER NOT NULL DEFAULT 0,
+    -- Where the content lives (`mounts`): the native store's pools, or a
+    -- mount of a host folder or a Drive. A new inode takes its parent's; a
+    -- mount's root is the first of its mount.
+    mount_id          INTEGER NOT NULL DEFAULT 1 REFERENCES mounts(id),
     CHECK ((kind = 2) = (symlink_target IS NOT NULL))
+);
+
+CREATE INDEX idx_inodes_mount ON inodes(mount_id);
+
+-- The places in the tree whose content comes from one source. Row 1 is the
+-- native store and its root is the tree's (`/`); the others are the host
+-- folders and Drives the settings mount (`FS_BACKENDS`), one row per name
+-- (`config_id`, the place in the tree) ever configured. A mount taken out of
+-- the settings is detached (`attached = 0`, its root taken out of its
+-- folder), not deleted: a mistyped setting must not cost the shares, pages
+-- and photos of everything under it. Only an admin deletes the row.
+-- `root_ino` names an inode of this mount; it is not a foreign key, since
+-- the two refer to each other.
+CREATE TABLE mounts (
+    id          INTEGER PRIMARY KEY,
+    config_id   TEXT    NOT NULL UNIQUE,
+    kind        TEXT    NOT NULL CHECK (kind IN ('native', 'local_dir', 'drive')),
+    root_ino    INTEGER NOT NULL,
+    attached    INTEGER NOT NULL DEFAULT 1 CHECK (attached IN (0, 1)),
+    -- What the background walk does: everything (`full`), the names and
+    -- attributes only (`metadata`), or nothing (`none`).
+    background  TEXT    NOT NULL DEFAULT 'full' CHECK (background IN ('full', 'metadata', 'none')),
+    -- Where a source's own change feed stands (a Drive's page token).
+    sync_cursor TEXT
+);
+INSERT INTO mounts (id, config_id, kind, root_ino) VALUES (1, '', 'native', 1);
+
+-- What a mount's source says about each of its inodes, as last seen: the key
+-- the source knows it by (a host file's `st_dev:st_ino`, a Drive file's id)
+-- and its version (`size:mtime_ns`; a Drive file's version). A key seen under
+-- another name is the same inode moved; a version that moved is new content.
+CREATE TABLE external_entries (
+    ino            INTEGER PRIMARY KEY REFERENCES inodes(ino) ON DELETE CASCADE,
+    mount_id       INTEGER NOT NULL REFERENCES mounts(id),
+    source_key     TEXT    NOT NULL,
+    source_version TEXT    NOT NULL,
+    checked_at     INTEGER NOT NULL,
+    UNIQUE (mount_id, source_key)
 );
 
 CREATE TABLE dir_entries (

@@ -1937,6 +1937,7 @@ mod tests {
             file_uuid: "uuid-42".to_string(),
             size: 12,
             content_version: 0,
+            mount_id: crate::common::inode::NATIVE_MOUNT,
             atime: now,
             mtime: now,
             ctime: now,

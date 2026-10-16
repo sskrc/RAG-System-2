@@ -1265,6 +1265,7 @@ mod acl_update_tests {
             file_uuid: format!("uuid-{id}"),
             size: 0,
             content_version: 0,
+            mount_id: crate::common::inode::NATIVE_MOUNT,
             atime: SystemTime::now(),
             mtime: SystemTime::now(),
             ctime: SystemTime::now(),

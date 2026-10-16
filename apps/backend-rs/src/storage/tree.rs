@@ -285,6 +285,7 @@ impl TreeStore {
                 file_uuid: uuid::Uuid::new_v4().to_string(),
                 size: 0,
                 content_version: 0,
+                mount_id: crate::common::inode::NATIVE_MOUNT,
                 atime: now,
                 mtime: now,
                 ctime: now,
@@ -363,7 +364,7 @@ impl TreeStore {
                         i.atime_ns, i.mtime_ns, i.ctime_ns, i.crtime_ns,
                         i.uuid,
                         i.acl_inherit, i.acl_inherit_owner, i.symlink_target,
-                        i.content_version,
+                        i.content_version, i.mount_id,
                         (SELECT d.parent_ino FROM dir_entries d WHERE d.child_ino = i.ino
                            ORDER BY d.parent_ino, d.name LIMIT 1),
                         (SELECT d.name FROM dir_entries d WHERE d.child_ino = i.ino
@@ -375,9 +376,9 @@ impl TreeStore {
             let rows = stmt.query_map(params_from_iter(chunk.iter()), |row| {
                 let id: i64 = row.get(0)?;
                 let kind = Self::int_to_kind(row.get(1)?);
-                let parent_id: Option<i64> = row.get(15)?;
-                let name: Option<String> = row.get(16)?;
-                let link_count: i64 = row.get(17)?;
+                let parent_id: Option<i64> = row.get(16)?;
+                let name: Option<String> = row.get(17)?;
+                let link_count: i64 = row.get(18)?;
                 let acl = Acl {
                     inherit: row.get::<_, i64>(11)? != 0,
                     inherit_owner: row.get::<_, i64>(12)? != 0,
@@ -406,6 +407,7 @@ impl TreeStore {
                     file_uuid: row.get(10)?,
                     size: row.get::<_, i64>(5)?.max(0) as u64,
                     content_version: row.get::<_, i64>(14)?.max(0) as u64,
+                    mount_id: row.get::<_, i64>(15)? as u64,
                     atime: Self::int_to_time(row.get(6)?),
                     mtime: Self::int_to_time(row.get(7)?),
                     ctime: Self::int_to_time(row.get(8)?),
@@ -849,17 +851,17 @@ impl TreeStore {
     }
     /// `save_inode`'s writes, inside the caller's transaction.
     fn save_inode_in(tx: &rusqlite::Transaction<'_>, inode: &Inode) -> Result<(), BoxError> {
-        // The uuid and the content version go in with the first write and
-        // stay: an existing row's uuid is not rewritten, and its version
-        // moves only on `InodeUpdate::new_content`.
+        // The uuid, the content version and the mount go in with the first
+        // write and stay: an existing row's uuid and mount are not rewritten,
+        // and its version moves only on `InodeUpdate::new_content`.
         if inode.file_uuid.is_empty() {
             return Err(format!("inode {} has no uuid", inode.id).into());
         }
         tx.execute(
             "INSERT INTO inodes
                 (ino, uuid, kind, mode, uid, gid, size, atime_ns, mtime_ns, ctime_ns, crtime_ns,
-                 acl_inherit, acl_inherit_owner, symlink_target, content_version)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+                 acl_inherit, acl_inherit_owner, symlink_target, content_version, mount_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
              ON CONFLICT(ino) DO UPDATE SET
                 kind = excluded.kind,
                 mode = excluded.mode,
@@ -889,6 +891,7 @@ impl TreeStore {
                 inode.acl.inherit_owner as i64,
                 inode.symlink_target,
                 inode.content_version as i64,
+                inode.mount_id as i64,
             ],
         )?;
 
@@ -1064,6 +1067,142 @@ impl TreeStore {
     }
 }
 
+/// What a mount's content comes from (`mounts.kind`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MountKind {
+    /// The native store's pools.
+    Native,
+    /// A folder of the host.
+    LocalDir,
+    /// A Google Drive.
+    Drive,
+}
+
+impl MountKind {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            MountKind::Native => "native",
+            MountKind::LocalDir => "local_dir",
+            MountKind::Drive => "drive",
+        }
+    }
+
+    fn parse(text: &str) -> Option<Self> {
+        match text {
+            "native" => Some(MountKind::Native),
+            "local_dir" => Some(MountKind::LocalDir),
+            "drive" => Some(MountKind::Drive),
+            _ => None,
+        }
+    }
+}
+
+/// One row of `mounts`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MountRow {
+    pub id: u64,
+    /// The settings' name for it: its place in the tree.
+    pub config_id: String,
+    pub kind: MountKind,
+    pub root_ino: u64,
+    pub attached: bool,
+}
+
+impl TreeStore {
+    pub fn list_mounts(&self) -> Result<Vec<MountRow>, BoxError> {
+        let conn = self.reader();
+        let mut stmt = conn.prepare_cached("SELECT id, config_id, kind, root_ino, attached FROM mounts ORDER BY id")?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, i64>(3)?,
+                row.get::<_, i64>(4)?,
+            ))
+        })?;
+        let mut mounts = Vec::new();
+        for row in rows {
+            let (id, config_id, kind, root_ino, attached) = row?;
+            let kind = MountKind::parse(&kind).ok_or_else(|| format!("mount {id} has an unknown kind {kind}"))?;
+            mounts.push(MountRow { id: id as u64, config_id, kind, root_ino: root_ino as u64, attached: attached != 0 });
+        }
+        Ok(mounts)
+    }
+
+    /// Make the mount `config_id` of `kind`, with `root` (a folder) as its
+    /// root named `parent/name`: the row, the root and its name in one
+    /// transaction. The root is the first inode of the new mount.
+    pub fn create_mount(
+        &self,
+        config_id: &str,
+        kind: MountKind,
+        root: &Inode,
+        parent: u64,
+        name: &str,
+    ) -> Result<MountRow, BoxError> {
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
+        if Self::entry_child(&tx, parent, name)?.is_some() {
+            return Err(crate::common::fs_error::FsError::already_exists(name).into());
+        }
+        tx.execute(
+            "INSERT INTO mounts (config_id, kind, root_ino) VALUES (?1, ?2, ?3)",
+            params![config_id, kind.as_str(), root.id as i64],
+        )?;
+        let id = tx.last_insert_rowid() as u64;
+        let mut root = root.clone();
+        root.mount_id = id;
+        Self::save_inode_in(&tx, &root)?;
+        Self::link_child_in(&tx, parent, name, root.id)?;
+        let changed = Self::visibility_after_naming(&tx, parent, root.id)?;
+        tx.commit()?;
+        drop(conn);
+        self.announce_visibility(changed);
+        Ok(MountRow { id, config_id: config_id.to_string(), kind, root_ino: root.id, attached: true })
+    }
+
+    /// Name mount `id`'s root `parent/name` (attach), or take its name away
+    /// (detach): the inodes under it stay, with their shares, pages and
+    /// photos, until the mount is attached again.
+    pub fn place_mount(&self, id: u64, at: Option<(u64, &str)>) -> Result<(), BoxError> {
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
+        let root: i64 = tx.query_row("SELECT root_ino FROM mounts WHERE id = ?1", params![id as i64], |row| row.get(0))?;
+        let root = root as u64;
+        let named: Vec<(u64, String)> = {
+            let mut stmt = tx.prepare_cached("SELECT parent_ino, name FROM dir_entries WHERE child_ino = ?1")?;
+            let rows = stmt.query_map(params![root as i64], |row| Ok((row.get::<_, i64>(0)? as u64, row.get::<_, String>(1)?)))?;
+            rows.collect::<Result<_, _>>()?
+        };
+        let mut changed = Vec::new();
+        for (parent, name) in &named {
+            if at.is_some_and(|(to, to_name)| to == *parent && to_name == name) {
+                continue;
+            }
+            Self::unlink_entry_in(&tx, *parent, name)?;
+            changed.extend(Self::visibility_after_change(&tx, [*parent])?);
+        }
+        if let Some((parent, name)) = at {
+            if !named.iter().any(|(from, from_name)| *from == parent && from_name == name) {
+                if Self::entry_child(&tx, parent, name)?.is_some() {
+                    return Err(crate::common::fs_error::FsError::already_exists(name).into());
+                }
+                Self::link_child_in(&tx, parent, name, root)?;
+                changed.extend(Self::visibility_after_naming(&tx, parent, root)?);
+            }
+        }
+        tx.execute(
+            "UPDATE mounts SET attached = ?2 WHERE id = ?1",
+            params![id as i64, at.is_some() as i64],
+        )?;
+        tx.commit()?;
+        drop(conn);
+        self.announce_visibility(changed);
+        Ok(())
+    }
+}
+
 /// How long a `partial` index rests before the reconcile pass runs it again.
 const PARTIAL_RETRY_AFTER_SECS: i64 = 6 * 60 * 60;
 
@@ -1207,12 +1346,19 @@ impl TreeStore {
         Ok(inos)
     }
 
+    /// Make `inode` and name it `parent/name`, in one transaction. It is in
+    /// its folder's mount, whatever the caller set: the content of a folder's
+    /// children comes from where the folder's does (a mount's root is made
+    /// by `create_mount_root`).
     pub fn create_linked_inode(&self, inode: Arc<Inode>, parent: u64, name: &str) -> Result<(), BoxError> {
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
         if Self::entry_child(&tx, parent, name)?.is_some() {
             return Err(crate::common::fs_error::FsError::already_exists(name).into());
         }
+        let mount: i64 = tx.query_row("SELECT mount_id FROM inodes WHERE ino = ?1", params![parent as i64], |row| row.get(0))?;
+        let mut inode = (*inode).clone();
+        inode.mount_id = mount as u64;
         Self::save_inode_in(&tx, &inode)?;
         Self::link_child_in(&tx, parent, name, inode.id)?;
         let changed = Self::visibility_after_naming(&tx, parent, inode.id)?;
@@ -2114,6 +2260,7 @@ mod tests {
             file_uuid: uuid::Uuid::new_v4().to_string(),
             size: 0,
             content_version: 0,
+            mount_id: crate::common::inode::NATIVE_MOUNT,
             atime: SystemTime::now(),
             mtime: SystemTime::now(),
             ctime: SystemTime::now(),

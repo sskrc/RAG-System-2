@@ -60,6 +60,14 @@ pub enum FileKind {
 /// `rename_entry`. `parent_id`, `name` and `nlink` are *derived* from those
 /// entries when the inode is loaded (for a hard-linked file they describe its
 /// first link) and are ignored by `save_inode`.
+/// The native store's mount (`mounts` row 1): the tree's root and every
+/// inode not under a mount of a host folder or a Drive.
+pub const NATIVE_MOUNT: u64 = 1;
+
+fn native_mount() -> u64 {
+    NATIVE_MOUNT
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Inode {
     pub id: u64,
@@ -85,6 +93,10 @@ pub struct Inode {
     /// [`InodeUpdate::new_content`]: crate::common::metadata::InodeUpdate::new_content
     #[serde(default)]
     pub content_version: u64,
+    /// The mount whose source holds the content (`inodes.mount_id`):
+    /// [`NATIVE_MOUNT`], or a host folder or Drive the settings mount.
+    #[serde(default = "native_mount")]
+    pub mount_id: u64,
     #[serde(with = "system_time_format")]
     pub atime: SystemTime,
     #[serde(with = "system_time_format")]
@@ -392,6 +404,7 @@ mod tests {
             file_uuid: "uuid-2".to_string(),
             size: 0,
             content_version: 0,
+            mount_id: crate::common::inode::NATIVE_MOUNT,
             atime: now,
             mtime: now,
             ctime: now,
