@@ -241,12 +241,7 @@ pub async fn proxy_image_upscale_start(
     // Opened now and held by the job: the path a later job opened again
     // could lead outside an fs backend's root by then
     // (security-review-fixes-2026-10-06.md SR-93).
-    let source_read = match crate::storage::local_read::local_read(
-        &state.storage,
-        state.metadata.as_ref(),
-        Some(&source_uuid),
-        inode.id,
-    ) {
+    let source_read = match crate::storage::local_read::local_read(&state.storage, &source_uuid) {
         Some(source_read) => source_read,
         None => return AppError::not_found("Physical file not found").into_response(),
     };
@@ -1335,7 +1330,7 @@ mod image_upscale_start_tests {
         let mut headers = HeaderMap::new();
         headers.insert("X-User-ID", "1000".parse().unwrap());
         let request = ImageUpscaleStartRequest {
-            source: format!("uuid:{}", picture.file_uuid.clone().unwrap()),
+            source: format!("uuid:{}", picture.file_uuid),
             model_id: String::new(),
             save_to_storage: Some(false),
         };
@@ -1375,7 +1370,7 @@ mod report_audience_tests {
             state.metadata.link_child(parent, name, id).unwrap();
         }
         let mut file = crate::api::test_support::make_inode(60, 50, "report.pdf", FileKind::File, 1000);
-        file.file_uuid = Some("u-6".to_string());
+        file.file_uuid = "u-6".to_string();
         state.metadata.save_inode(Arc::new(file)).unwrap();
         state.metadata.link_child(50, "report.pdf", 60).unwrap();
         state.metadata.link_child(10, "draft-name.pdf", 60).unwrap();
@@ -1401,7 +1396,7 @@ mod report_audience_tests {
             crate::common::inode::FileKind::File,
             1000,
         );
-        inode.file_uuid = Some("u-76".to_string());
+        inode.file_uuid = "u-76".to_string();
         inode.size = 5;
         state.metadata.save_inode(Arc::new(inode.clone())).unwrap();
         state

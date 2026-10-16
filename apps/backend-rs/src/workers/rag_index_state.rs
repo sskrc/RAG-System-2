@@ -104,7 +104,7 @@ mod tests {
             crate::common::inode::FileKind::File,
             1000,
         );
-        inode.file_uuid = Some("blob-f".to_string());
+        inode.file_uuid = "blob-f".to_string();
         state.metadata.save_inode(Arc::new(inode)).unwrap();
         let outcomes = RagIndexOutcomes::new(state.metadata.clone());
         let parked = |task_type: &str| FailedTask {

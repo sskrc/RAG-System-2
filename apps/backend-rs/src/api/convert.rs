@@ -68,12 +68,7 @@ pub async fn convert_media(
         // by ffmpeg later let a directory swapped for a symlink in between
         // send root's ffmpeg outside an fs backend's root
         // (security-review-fixes-2026-10-06.md SR-93).
-        let source = match crate::storage::local_read::local_read(
-            &state.storage,
-            state.metadata.as_ref(),
-            Some(uuid),
-            inode.id,
-        ) {
+        let source = match crate::storage::local_read::local_read(&state.storage, uuid) {
             Some(source) => source,
             None => return AppError::not_found("Physical file not found").into_response(),
         };
@@ -320,7 +315,7 @@ mod tests {
         let mut headers = axum::http::HeaderMap::new();
         headers.insert("X-User-ID", "1000".parse().unwrap());
         let request = || ConvertRequest {
-            source: format!("uuid:{}", clip.file_uuid.clone().unwrap()),
+            source: format!("uuid:{}", clip.file_uuid),
             target_format: "webm".to_string(),
             save_to_storage: Some(false),
             options: None,

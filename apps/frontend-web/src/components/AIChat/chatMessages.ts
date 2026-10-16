@@ -100,7 +100,7 @@ export const presentedFileToInode = (file: PresentedFileItem): Inode => ({
     kind: file.is_dir ? 'Directory' : 'File',
     size: file.size ?? 0,
     mtime: '',
-    file_uuid: file.uuid?.trim() || null,
+    file_uuid: file.uuid?.trim() || '',
     acl: { entries: {}, inherit: false, inherit_owner: false },
     owner_uid: 0,
     owner_gid: 0,

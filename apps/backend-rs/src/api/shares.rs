@@ -832,14 +832,12 @@ fn build_public_share_info(
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_secs(),
-        file_uuid: inode.file_uuid.clone(),
+        // An album's root names no file.
+        file_uuid: share.photo_album_id.is_none().then(|| inode.file_uuid.clone()),
         preview_url: if inode.kind == crate::common::inode::FileKind::Directory {
             None
         } else {
-            inode
-                .file_uuid
-                .as_ref()
-                .map(|uuid| public_share_preview_url(token, uuid))
+            Some(public_share_preview_url(token, &inode.file_uuid))
         },
         has_password: share.password_hash.is_some(),
         expires_at: share.expires_at,
@@ -1132,7 +1130,8 @@ fn build_album_share_inode(
     inode.name = album.title;
     inode.kind = crate::common::inode::FileKind::Directory;
     inode.owner_uid = share.created_by;
-    inode.file_uuid = None;
+    // Names no file (architecture-review-2026-10-16.md 段 S16 makes the root a DTO).
+    inode.file_uuid = String::new();
     inode.size = 0;
     let album_time =
         std::time::UNIX_EPOCH + std::time::Duration::from_secs(album.updated_at.max(0) as u64);
@@ -1732,7 +1731,12 @@ pub(crate) fn resolve_public_share_target(
         query.get("uuid"),
         query.get(path_key.as_str()),
     )?;
-    let uuid = inode.file_uuid.clone().ok_or(AppError::bad_request("Item is a directory or missing UUID".to_string()))?;
+    // An album share's root is not a file and names none
+    // (architecture-review-2026-10-16.md 段 S16 makes the root a DTO).
+    if inode.file_uuid.is_empty() {
+        return Err(AppError::bad_request("Item is a directory"));
+    }
+    let uuid = inode.file_uuid.clone();
     Ok(PublicShareTarget {
         uuid,
         owner_uid: scope.owner_uid(),
@@ -3776,14 +3780,11 @@ pub async fn get_public_share_content(
                             .duration_since(std::time::UNIX_EPOCH)
                             .unwrap()
                             .as_secs(),
-                        file_uuid: child.file_uuid.clone(),
+                        file_uuid: Some(child.file_uuid.clone()),
                         preview_url: if is_dir {
                             None
                         } else {
-                            child
-                                .file_uuid
-                                .as_ref()
-                                .map(|uuid| public_share_preview_url(&token, uuid))
+                            Some(public_share_preview_url(&token, &child.file_uuid))
                         },
                         has_password: false,
                         expires_at: None,
@@ -3801,7 +3802,7 @@ pub async fn get_public_share_content(
         Ok(Json(children).into_response())
     } else {
         // Serve the file content
-        let uuid = inode.file_uuid.clone().ok_or(AppError::internal("File UUID missing".to_string()))?;
+        let uuid = inode.file_uuid.clone();
         Ok(
             crate::api::files::get_file_content_impl(scope.owner_headers(), uuid, state)
                 .await
@@ -3830,10 +3831,10 @@ pub async fn get_public_share_preview(
         None,
     )?;
     if inode.kind == crate::common::inode::FileKind::Directory {
-        return Err(AppError::bad_request("Item is a directory or missing UUID".to_string()));
+        return Err(AppError::bad_request("Item is a directory".to_string()));
     }
 
-    let file_uuid = inode.file_uuid.clone().ok_or(AppError::bad_request("Item is a directory or missing UUID".to_string()))?;
+    let file_uuid = inode.file_uuid.clone();
     let assets = state
         .photo_store
         .list_assets_by_file_uuid(&file_uuid)
@@ -3882,7 +3883,7 @@ pub async fn get_public_share_download(
 
     if inode.kind == crate::common::inode::FileKind::File {
         // Just Use the regular content endpoint logic for single file download
-        let uuid = inode.file_uuid.clone().ok_or(AppError::internal("File UUID missing".to_string()))?;
+        let uuid = inode.file_uuid.clone();
         let mut response =
             crate::api::files::get_file_content_impl(scope.owner_headers(), uuid, state)
                 .await
@@ -3914,9 +3915,7 @@ pub async fn get_public_share_download(
                     {
                         continue;
                     }
-                    if let Some(file_uuid) = &child.file_uuid {
-                        files_to_zip.push((name.clone(), file_uuid.clone()));
-                    }
+                    files_to_zip.push((name.clone(), child.file_uuid.clone()));
                 }
                 Ok(files_to_zip)
             })
@@ -4085,11 +4084,10 @@ pub(crate) async fn verify_and_get_inode_uuid(
     let inode = resolve_shared_inode(state, root_inode, query_path, share.created_by)?;
 
     if inode.kind == crate::common::inode::FileKind::Directory {
-        return Err(AppError::bad_request("Item is a directory or missing UUID".to_string()));
+        return Err(AppError::bad_request("Item is a directory".to_string()));
     }
 
-    let uuid = inode.file_uuid.clone().ok_or(AppError::bad_request("Item is a directory or missing UUID".to_string()))?;
-    Ok((uuid, (*inode).clone()))
+    Ok((inode.file_uuid.clone(), (*inode).clone()))
 }
 
 pub async fn get_public_share_thumbnail(
@@ -4192,7 +4190,7 @@ fn resolve_public_share_report_target(
         query.get("uuid"),
         query.get(SharePathKey::Path.as_str()),
     )?;
-    let uuid = inode.file_uuid.clone().ok_or(AppError::bad_request("Item is a directory or missing UUID".to_string()))?;
+    let uuid = inode.file_uuid.clone();
     let shown = share_relative_path(state, &root_inode, &inode)?;
     Ok((uuid, format!("/{}", shown.trim_start_matches('/'))))
 }

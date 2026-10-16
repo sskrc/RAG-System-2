@@ -569,9 +569,7 @@ impl MediaMetadataStore {
     /// worker asks it of every file after dropped events, and redoes the ones
     /// that answer no (PA-329).
     pub fn describes(&self, inode: &Inode) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
-        let Some(file_uuid) = inode.file_uuid.as_deref() else {
-            return Ok(true);
-        };
+        let file_uuid = inode.file_uuid.as_str();
         let current = ContentFingerprint::of(inode);
         let stale: bool = self.reader().query_row(
             "SELECT EXISTS (SELECT 1 FROM media_transcriptions
@@ -635,9 +633,7 @@ pub async fn ensure_media_metadata(
     storage: &Storage,
     inode: &Arc<Inode>,
 ) -> Result<Option<MediaMetadata>, Box<dyn std::error::Error + Send + Sync>> {
-    let Some(file_uuid) = inode.file_uuid.clone() else {
-        return Ok(None);
-    };
+    let file_uuid = inode.file_uuid.clone();
     let Some(extension) = extension_lower(&inode.name) else {
         return Ok(None);
     };
@@ -672,8 +668,7 @@ pub async fn ensure_media_metadata(
     // Rebuild missing or stale rows from the file itself so this layer never
     // depends on Photo Explorer, RAG, or another metadata projection.
     // As its backend opened it (SR-91).
-    let readable =
-        crate::storage::local_read::local_read(storage, metadata_store, Some(&file_uuid), inode.id);
+    let readable = crate::storage::local_read::local_read(storage, &file_uuid);
     let raw_metadata = match &readable {
         Some(readable) => {
             crate::common::metadata_extractor::extract_metadata(readable.path(), &inode.name).await
@@ -1157,7 +1152,7 @@ mod tests {
             owner_gid: 1000,
             mode: 0o644,
             acl: Acl::default(),
-            file_uuid: Some(uuid.to_string()),
+            file_uuid: uuid.to_string(),
             size: 1,
             atime: SystemTime::UNIX_EPOCH,
             mtime: SystemTime::UNIX_EPOCH,
@@ -1504,7 +1499,7 @@ mod tests {
             owner_gid: 1000,
             mode: 0o644,
             acl: Acl::default(),
-            file_uuid: Some("file-2".to_string()),
+            file_uuid: "file-2".to_string(),
             size: 1,
             atime: SystemTime::UNIX_EPOCH,
             mtime: SystemTime::UNIX_EPOCH,

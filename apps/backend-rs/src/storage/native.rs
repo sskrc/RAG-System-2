@@ -36,7 +36,7 @@ impl Native {
     /// an empty blob on every mirror: FUSE's create and mknod. Every file
     /// has its blob from the start, so every reader can open it.
     pub fn create_empty_file(&self, inode: Arc<Inode>, parent: u64, name: &str) -> BackendResult<()> {
-        let uuid = inode.file_uuid.clone().ok_or("a new file needs its uuid")?;
+        let uuid = inode.file_uuid.clone();
         let paths = self.storage.allocate_write_paths(&uuid);
         if paths.is_empty() {
             return Err("Failed to allocate object storage paths".into());
@@ -79,7 +79,7 @@ impl Native {
             .map_err(|_| libc::EIO)?
             .ok_or(libc::ENOENT)?;
 
-        let uuid = inode_arc.file_uuid.as_ref().ok_or(libc::ENOENT)?;
+        let uuid = &inode_arc.file_uuid;
 
         let writing = (flags & libc::O_ACCMODE) != libc::O_RDONLY;
         let path = if !writing {
@@ -158,12 +158,10 @@ impl Native {
     pub fn remove_inode_data(&self, ino: u64) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         if let Some(inode) = self.metadata.get_inode(ino)? {
             if inode.kind == FileKind::File {
-                if let Some(uuid) = &inode.file_uuid {
-                    // A blob belongs to exactly one inode (hard links share
-                    // the inode, not the blob; see `idx_inodes_blob`), so the
-                    // last name going away deletes the bytes.
-                    self.storage.delete_physical_file(uuid);
-                }
+                // A blob belongs to exactly one inode (hard links share
+                // the inode, not the blob; see `idx_inodes_blob`), so the
+                // last name going away deletes the bytes.
+                self.storage.delete_physical_file(&inode.file_uuid);
             }
         }
         self.metadata.remove_inode(ino)
@@ -241,7 +239,7 @@ impl Native {
             owner_gid,
             mode,
             acl,
-            file_uuid: Some(uuid::Uuid::new_v4().to_string()),
+            file_uuid: uuid::Uuid::new_v4().to_string(),
             size: 0,
             atime: now,
             mtime: now,
@@ -263,24 +261,23 @@ impl Native {
         size: u64,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         if let Some(inode) = self.metadata.get_inode(ino)? {
-            if let Some(uuid) = &inode.file_uuid {
-                // The copy FUSE writes, not every mirror: truncating a mirror
-                // that had not received the write yet left it the newest
-                // file, and the sync copied it over the write (PA-31). The
-                // mirror sync brings the others along.
-                let path = match self.storage.get_write_path(uuid) {
-                    Some(path) => path,
-                    None => self
-                        .storage
-                        .allocate_write_paths(uuid)
-                        .first()
-                        .cloned()
-                        .ok_or("Failed to allocate object storage paths")?,
-                };
-                self.storage.mark_pending(&path);
-                let file = std::fs::OpenOptions::new().write(true).create(true).truncate(false).open(&path)?;
-                file.set_len(size)?;
-            }
+            let uuid = &inode.file_uuid;
+            // The copy FUSE writes, not every mirror: truncating a mirror
+            // that had not received the write yet left it the newest
+            // file, and the sync copied it over the write (PA-31). The
+            // mirror sync brings the others along.
+            let path = match self.storage.get_write_path(uuid) {
+                Some(path) => path,
+                None => self
+                    .storage
+                    .allocate_write_paths(uuid)
+                    .first()
+                    .cloned()
+                    .ok_or("Failed to allocate object storage paths")?,
+            };
+            self.storage.mark_pending(&path);
+            let file = std::fs::OpenOptions::new().write(true).create(true).truncate(false).open(&path)?;
+            file.set_len(size)?;
         }
         Ok(())
     }
@@ -373,7 +370,7 @@ impl Native {
             owner_gid,
             mode,
             acl,
-            file_uuid: Some(uuid),
+            file_uuid: uuid,
             size,
             atime: now,
             mtime: now,
@@ -387,9 +384,7 @@ impl Native {
         // Inode and name together: a same-named import that won the race
         // leaves no unreachable inode, and its blob goes too (PA-78).
         if let Err(error) = self.metadata.create_linked_inode(inode.clone(), parent, name) {
-            if let Some(uuid) = &inode.file_uuid {
-                self.storage.delete_physical_file(uuid);
-            }
+            self.storage.delete_physical_file(&inode.file_uuid);
             return Err(error);
         }
         if rich_metadata.is_some() {
@@ -413,14 +408,11 @@ impl Native {
             .metadata
             .get_inode(ino)?
             .ok_or_else(|| format!("Inode {} not found", ino))?;
-        let uuid = inode_arc
-            .file_uuid
-            .clone()
-            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+        let uuid = &inode_arc.file_uuid;
 
-        let mut paths = self.storage.get_existing_paths(&uuid);
+        let mut paths = self.storage.get_existing_paths(uuid);
         if paths.is_empty() {
-            paths = self.storage.allocate_write_paths(&uuid);
+            paths = self.storage.allocate_write_paths(uuid);
         }
         if paths.is_empty() {
             return Err("Failed to allocate object storage paths".into());
@@ -433,7 +425,7 @@ impl Native {
         write(&paths)?;
         // Every mirror has this content now; a FUSE write recorded after it
         // started still counts (PA-100).
-        self.storage.clear_pending(&uuid, Some(written_at));
+        self.storage.clear_pending(uuid, Some(written_at));
 
         // The content columns alone: the inode was read before the (slow)
         // write, and a chmod or ACL change in between stays (PA-86).
@@ -576,7 +568,7 @@ mod tests {
         let _floor = crate::common::disk_floor::FloorUnderForTest::set(&root, 1 << 60);
         let moved = backend.import_temp_file(ROOT_INODE, "m.txt", &source, 1000, 1000, 0o644, Acl::default(), None)
             .expect("a move is not a write");
-        assert_eq!(fs::read(single.join(moved.file_uuid.as_deref().unwrap())).unwrap(), b"bytes");
+        assert_eq!(fs::read(single.join(&moved.file_uuid)).unwrap(), b"bytes");
         assert!(!source.exists(), "moved");
         let _ = fs::remove_dir_all(&root);
     }
@@ -596,7 +588,7 @@ mod tests {
         let kept = import("kept.txt");
         let lost = import("lost.txt");
         backend.tree().unlink_child(ROOT_INODE, "lost.txt").unwrap();
-        let lost_blob = root.join("a").join(lost.file_uuid.as_deref().unwrap());
+        let lost_blob = root.join("a").join(&lost.file_uuid);
         assert!(lost_blob.exists());
 
         assert_eq!(backend.tree().list_nameless_inodes().unwrap(), vec![lost.id]);
@@ -627,10 +619,10 @@ mod tests {
             None,
         )
         .unwrap();
-        let uuid = imported.file_uuid.clone().unwrap();
+        let uuid = imported.file_uuid.clone();
 
         let replaced = backend.replace_file_contents(imported.id, b"v2").unwrap();
-        assert_eq!(replaced.file_uuid.as_deref(), Some(uuid.as_str()));
+        assert_eq!(replaced.file_uuid, uuid);
         assert_eq!(replaced.size, 2);
         for pool in ["a", "b"] {
             assert_eq!(fs::read(root.join(pool).join(&uuid)).unwrap(), b"v2", "{pool}");
@@ -660,7 +652,7 @@ mod tests {
             None,
         )
         .unwrap();
-        let blob = root.join("a").join(imported.file_uuid.as_deref().unwrap());
+        let blob = root.join("a").join(&imported.file_uuid);
         assert_eq!(fs::read(&blob).unwrap(), b"some bytes");
 
         let file = backend.open(imported.id, libc::O_WRONLY | libc::O_TRUNC).unwrap();

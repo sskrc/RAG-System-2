@@ -1056,7 +1056,7 @@ impl ImageUpscaleManager {
                     return;
                 }
             };
-            output_uuid = new_inode.file_uuid.clone();
+            output_uuid = Some(new_inode.file_uuid.clone());
             output_filename = new_inode.name.clone();
 
             crate::util::log_event(
@@ -1065,7 +1065,7 @@ impl ImageUpscaleManager {
                 "STOP",
                 "INFO",
                 new_inode.id,
-                new_inode.file_uuid.as_deref(),
+                Some(&new_inode.file_uuid),
                 Some(&new_inode.name),
                 &format!(
                     "Image upscale job {} completed and registered to VFS in {} ms",

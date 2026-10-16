@@ -113,14 +113,9 @@ pub fn log_event(
     path: Option<&str>,
     message: &str,
 ) {
-    let final_uuid = if let Some(u) = uuid {
-        Some(u.to_string())
-    } else {
-        if let Ok(Some(inode)) = metadata.get_inode(ino) {
-            inode.file_uuid.clone()
-        } else {
-            None
-        }
+    let final_uuid = match uuid {
+        Some(u) => Some(u.to_string()),
+        None => metadata.get_inode(ino).ok().flatten().map(|inode| inode.file_uuid.clone()),
     };
 
     let final_path = if let Some(p) = path {

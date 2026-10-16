@@ -226,48 +226,47 @@ async fn process_media_event(
     // chat's media tools reuse it; the name only decides whether the file
     // also gets a metadata row below. Overwriting in place keeps the uuid, so
     // the fingerprint is what tells that the bytes changed.
-    if let Some(file_uuid) = inode.file_uuid.as_deref() {
-        let current = ContentFingerprint::of(&inode);
-        let dropped = [
-            (
-                "transcription",
-                media_metadata_store.delete_stale_transcription(file_uuid, current),
-            ),
-            (
-                "frame captions",
-                media_metadata_store.delete_stale_frame_captions(file_uuid, current),
-            ),
-            (
-                "image caption",
-                media_metadata_store.delete_stale_image_caption(file_uuid, current),
-            ),
-        ];
-        let mut any_dropped = false;
-        for (what, outcome) in dropped {
-            match outcome {
-                Ok(true) => {
-                    any_dropped = true;
-                    tracing::info!(
-                        ino,
-                        file_uuid = %file_uuid,
-                        "dropped the {what} of overwritten content"
-                    )
-                }
-                Ok(false) => {}
-                Err(error) => tracing::warn!(
+    let file_uuid = inode.file_uuid.as_str();
+    let current = ContentFingerprint::of(&inode);
+    let dropped = [
+        (
+            "transcription",
+            media_metadata_store.delete_stale_transcription(file_uuid, current),
+        ),
+        (
+            "frame captions",
+            media_metadata_store.delete_stale_frame_captions(file_uuid, current),
+        ),
+        (
+            "image caption",
+            media_metadata_store.delete_stale_image_caption(file_uuid, current),
+        ),
+    ];
+    let mut any_dropped = false;
+    for (what, outcome) in dropped {
+        match outcome {
+            Ok(true) => {
+                any_dropped = true;
+                tracing::info!(
                     ino,
-                    %error,
-                    "failed to check the stored {what} against the current content"
-                ),
+                    file_uuid = %file_uuid,
+                    "dropped the {what} of overwritten content"
+                )
             }
+            Ok(false) => {}
+            Err(error) => tracing::warn!(
+                ino,
+                %error,
+                "failed to check the stored {what} against the current content"
+            ),
         }
-        // All three are words of the photo's search document, which nothing
-        // else rebuilds when they go: an overwritten photo kept answering
-        // searches for the picture it used to be. A full queue leaves it to
-        // the search index's reconcile, as for every other enqueue.
-        if any_dropped {
-            let _ = photo_search_index_tx.try_send(PhotoSearchIndexJob::Text { ino: ino as i64 });
-        }
+    }
+    // All three are words of the photo's search document, which nothing
+    // else rebuilds when they go: an overwritten photo kept answering
+    // searches for the picture it used to be. A full queue leaves it to
+    // the search index's reconcile, as for every other enqueue.
+    if any_dropped {
+        let _ = photo_search_index_tx.try_send(PhotoSearchIndexJob::Text { ino: ino as i64 });
     }
 
     // The metadata row (EXIF and the like) is for the photo and video kinds

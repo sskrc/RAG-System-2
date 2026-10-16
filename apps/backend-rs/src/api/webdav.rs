@@ -1913,15 +1913,8 @@ fn etag(inode: &Inode) -> String {
 
 /// The file's bytes as its backend opened them (SR-91): hold it while its
 /// path is read.
-/// The file's bytes as its backend opened them (SR-91): hold it while its
-/// path is read.
 fn source_file(state: &Arc<super::ApiState>, inode: &Inode) -> Option<crate::storage::local_read::LocalRead> {
-    crate::storage::local_read::local_read(
-        &state.storage,
-        state.metadata.as_ref(),
-        inode.file_uuid.as_deref(),
-        inode.id,
-    )
+    crate::storage::local_read::local_read(&state.storage, &inode.file_uuid)
 }
 
 #[cfg(test)]
@@ -1941,7 +1934,7 @@ mod tests {
             owner_gid: 1000,
             mode: 0o644,
             acl: Acl::default(),
-            file_uuid: None,
+            file_uuid: "uuid-42".to_string(),
             size: 12,
             atime: now,
             mtime: now,
@@ -2049,7 +2042,7 @@ mod tests {
             .files.native()
             .import_file(ROOT_INODE, "broken.txt", &source, 0, 0, 0o644, Acl::default(), None)
             .unwrap();
-        std::fs::remove_file(pool.join(broken.file_uuid.as_deref().unwrap())).unwrap();
+        std::fs::remove_file(pool.join(&broken.file_uuid)).unwrap();
         let response = handle_copy_move(
             &dav_request("/kept.txt", true),
             state.clone(),
@@ -2231,7 +2224,7 @@ mod tests {
         let content = |state: &Arc<super::super::ApiState>| {
             let ino = state.metadata.lookup(ROOT_INODE, "note.txt").unwrap().unwrap();
             let inode = state.metadata.get_inode(ino).unwrap().unwrap();
-            let bytes = std::fs::read(state.storage.get_read_path(inode.file_uuid.as_deref().unwrap()).unwrap()).unwrap();
+            let bytes = std::fs::read(state.storage.get_read_path(&inode.file_uuid).unwrap()).unwrap();
             (inode.id, inode.file_uuid.clone(), inode.size, bytes)
         };
 

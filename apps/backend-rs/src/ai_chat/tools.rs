@@ -201,9 +201,7 @@ fn image_upscale_source_parts(
     if inode.kind == FileKind::Directory {
         return Err("source is a directory".to_string());
     }
-    let Some(source_uuid) = inode.file_uuid.clone() else {
-        return Err("source file_uuid is missing".to_string());
-    };
+    let source_uuid = inode.file_uuid.clone();
     let source_path = crate::util::get_full_path(state.metadata.as_ref(), inode.id)
         .unwrap_or_else(|_| requested.to_string());
     Ok((inode, source_uuid, source_path))
@@ -317,7 +315,7 @@ pub(super) async fn dispatch_tool(
                     build_file_source(
                         path,
                         filename,
-                        Some(uuid),
+                        uuid,
                         kind,
                         item.get("size").and_then(Value::as_u64),
                     )
@@ -384,7 +382,7 @@ pub(super) async fn dispatch_tool(
             result.sources = vec![build_file_source(
                 &path,
                 &inode.name,
-                inode.file_uuid.as_deref(),
+                &inode.file_uuid,
                 "file",
                 Some(inode.size),
             )];
@@ -420,7 +418,7 @@ pub(super) async fn dispatch_tool(
             result.sources = vec![build_file_source(
                 &path,
                 &inode.name,
-                inode.file_uuid.as_deref(),
+                &inode.file_uuid,
                 "file",
                 Some(inode.size),
             )];
@@ -439,7 +437,7 @@ pub(super) async fn dispatch_tool(
             result.sources = vec![build_file_source(
                 &path,
                 &inode.name,
-                inode.file_uuid.as_deref(),
+                &inode.file_uuid,
                 if inode.kind == FileKind::Directory {
                     "directory"
                 } else {

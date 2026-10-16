@@ -287,7 +287,7 @@ mod tests {
                 crate::common::inode::FileKind::File,
                 owner,
             );
-            inode.file_uuid = Some(format!("blob-{ino}"));
+            inode.file_uuid = format!("blob-{ino}");
             state.metadata.save_inode(Arc::new(inode)).unwrap();
         }
         let request = |file_uuid: Option<&str>| InternalLogRequest {

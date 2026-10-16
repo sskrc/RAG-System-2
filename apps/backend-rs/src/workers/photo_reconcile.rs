@@ -79,7 +79,7 @@ fn describes_content(asset: &PhotoAsset, inode: &Inode) -> bool {
         .duration_since(std::time::UNIX_EPOCH)
         .ok()
         .map(|d| d.as_secs() as i64);
-    inode.file_uuid.as_deref() == Some(asset.file_uuid.as_str())
+    inode.file_uuid == asset.file_uuid
         && asset.size == inode.size
         && asset.modified_at == mtime
         && asset.filename == inode.name

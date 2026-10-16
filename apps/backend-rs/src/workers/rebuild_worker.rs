@@ -145,10 +145,7 @@ pub fn start_rebuild_worker(
 
 fn uuid_for_ino(metadata: &TreeStore, ino: u64) -> Option<String> {
     let inode = metadata.get_inode(ino).ok().flatten()?;
-    if inode.kind != crate::common::inode::FileKind::File {
-        return None;
-    }
-    inode.file_uuid.clone()
+    (inode.kind == crate::common::inode::FileKind::File).then(|| inode.file_uuid.clone())
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -453,7 +450,7 @@ mod tests {
         let storage = Storage::new_with_pools(vec![pool_dir(&root, "a"), pool_dir(&root, "b")]);
         let (backend, _metadata) = backend_over(&storage);
         let file = import(&backend, &root, &[b'o'; 100]);
-        let uuid = file.file_uuid.clone().unwrap();
+        let uuid = file.file_uuid.clone();
 
         let mut handle = backend.open(file.id, libc::O_RDWR).unwrap();
         handle.seek(std::io::SeekFrom::Start(0)).unwrap();
@@ -480,7 +477,7 @@ mod tests {
         let storage = Storage::new_with_pools(vec![pool_dir(&root, "a"), pool_dir(&root, "b")]);
         let (backend, _metadata) = backend_over(&storage);
         let file = import(&backend, &root, b"old!");
-        let uuid = file.file_uuid.clone().unwrap();
+        let uuid = file.file_uuid.clone();
         // The write lands in the second pool, as if the pools had been
         // reordered since.
         let second = storage.get_existing_paths(&uuid)[1].clone();
@@ -505,7 +502,7 @@ mod tests {
         let storage = Storage::new_with_pools(vec![pool_dir(&root, "a"), pool_dir(&root, "b")]);
         let (backend, _metadata) = backend_over(&storage);
         let file = import(&backend, &root, b"first");
-        let uuid = file.file_uuid.clone().unwrap();
+        let uuid = file.file_uuid.clone();
         assert_eq!(sync_mirrors(&storage, &uuid).unwrap(), 0);
 
         // A FUSE write that the API then replaces: the replacement is on

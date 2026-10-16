@@ -562,7 +562,7 @@ mod overwrite_tests {
         let moved = state.files.commit_create(&ctx, &plan, Origin::Spent(&temp)).await.unwrap().inode;
         assert!(!temp.exists(), "the temp file was moved, not copied");
         assert_eq!(moved.size, 8);
-        let blob = state.storage.get_read_path(moved.file_uuid.as_deref().unwrap()).unwrap();
+        let blob = state.storage.get_read_path(&moved.file_uuid).unwrap();
         assert_eq!(std::fs::read(&blob).unwrap(), b"uploaded");
 
         std::fs::write(&temp, b"kept").unwrap();
@@ -595,7 +595,7 @@ mod overwrite_tests {
         let source = pool.join("upload-old");
         std::fs::write(&source, b"old contents").unwrap();
         let old = import(&state, "doc.txt", &source).unwrap();
-        let blob = pool.join(old.file_uuid.as_deref().unwrap());
+        let blob = pool.join(&old.file_uuid);
         state
             .metadata
             .create_share(crate::common::metadata::Share {
@@ -662,7 +662,7 @@ mod overwrite_tests {
             .files.native()
             .import_file(work, "doc.txt", &source, alice, alice, 0o644, Acl::default(), None)
             .unwrap();
-        let blob = pool.join(mine.file_uuid.as_deref().unwrap());
+        let blob = pool.join(&mine.file_uuid);
 
         // Planned while alice could write the file; then it is bob's.
         let ctx = OpCtx::user(alice, Source::Web);

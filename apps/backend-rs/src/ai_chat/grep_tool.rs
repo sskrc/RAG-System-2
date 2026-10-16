@@ -60,7 +60,7 @@ pub(super) struct GrepStats {
 pub(super) struct GrepHit {
     pub path: String,
     pub name: String,
-    pub uuid: Option<String>,
+    pub uuid: String,
     pub size: u64,
     pub line: usize,
     pub text: String,
@@ -197,13 +197,8 @@ fn walk_and_grep(
         if !file_is_greppable(inode) {
             return;
         }
-        let Some(uuid) = inode.file_uuid.as_deref() else {
-            return;
-        };
         // As its backend opened it (security-review-fixes-2026-10-06.md SR-91).
-        let Some(readable) =
-            crate::storage::local_read::local_read(&state.storage, state.metadata.as_ref(), Some(uuid), inode.id)
-        else {
+        let Some(readable) = crate::storage::local_read::local_read(&state.storage, &inode.file_uuid) else {
             return;
         };
         let read_path = readable.path();
@@ -385,7 +380,7 @@ pub(super) async fn grep_files_impl(
         .iter()
         .filter(|hit| seen.insert(hit.path.clone()))
         .take(20)
-        .map(|hit| build_file_source(&hit.path, &hit.name, hit.uuid.as_deref(), "file", Some(hit.size)))
+        .map(|hit| build_file_source(&hit.path, &hit.name, &hit.uuid, "file", Some(hit.size)))
         .collect();
     result.source_count = Some(stats.files_matched);
     result.file_count = Some(stats.files_scanned);
@@ -417,7 +412,7 @@ mod tests {
         GrepHit {
             path: "/a.txt".into(),
             name: "a.txt".into(),
-            uuid: None,
+            uuid: String::new(),
             size: 0,
             line,
             text,

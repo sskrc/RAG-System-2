@@ -60,11 +60,8 @@ async fn collect_inputs(
         if inode.kind == FileKind::Directory {
             return Err(format!("{target} はディレクトリです。ファイルを指定してください"));
         }
-        let Some(uuid) = inode.file_uuid.as_deref() else {
-            return Err(format!("{target} の file_uuid がありません"));
-        };
         // As its backend opened it (security-review-fixes-2026-10-06.md SR-91).
-        let readable = crate::storage::local_read::local_read(&state.storage, state.metadata.as_ref(), Some(uuid), inode.id)
+        let readable = crate::storage::local_read::local_read(&state.storage, &inode.file_uuid)
             .ok_or_else(|| format!("{target} の実体が見つかりません"))?;
         let path = readable.path().to_path_buf();
         // The budget is checked before the read, and the read cannot exceed
@@ -361,7 +358,7 @@ pub(super) async fn execute_code_sandbox_save(
         uploaded.push(json!({
             "path": path_str,
             "filename": row.name,
-            "uuid": imported.file_uuid.clone().unwrap_or_default(),
+            "uuid": imported.file_uuid,
             "size": imported.size,
             "is_dir": false,
         }));

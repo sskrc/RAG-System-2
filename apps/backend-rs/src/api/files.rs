@@ -219,10 +219,7 @@ fn metadata_response(
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos() as i64)
         .unwrap_or(0);
-    let rag_index_state = inode
-        .file_uuid
-        .as_deref()
-        .and_then(|uuid| state.metadata.get_rag_index_state(uuid).ok().flatten());
+    let rag_index_state = state.metadata.get_rag_index_state(&inode.file_uuid).ok().flatten();
     InodeMetadataResponse {
         inode,
         virtual_path,
@@ -1098,7 +1095,7 @@ mod rom_detection_tests {
             .unwrap();
         let mut headers = axum::http::HeaderMap::new();
         headers.insert("X-User-ID", "1000".parse().unwrap());
-        let response = detect_rom_type(headers, Path(inode.file_uuid.clone().unwrap()), State(state))
+        let response = detect_rom_type(headers, Path(inode.file_uuid.clone()), State(state))
             .await
             .into_response();
         assert_eq!(response.status(), StatusCode::OK);
@@ -1276,7 +1273,7 @@ mod acl_update_tests {
             owner_gid: owner_uid,
             mode: if is_dir { 0o755 } else { 0o644 },
             acl: Acl::default(),
-            file_uuid: None,
+            file_uuid: format!("uuid-{id}"),
             size: 0,
             atime: SystemTime::now(),
             mtime: SystemTime::now(),
@@ -1712,11 +1709,7 @@ pub async fn get_file_relative_content(
         Err(error) => return error.into_response(),
     };
 
-    let Some(target_uuid) = target.file_uuid.clone() else {
-        return AppError::not_found("File not found").into_response();
-    };
-
-    get_file_content_impl(headers, target_uuid, state)
+    get_file_content_impl(headers, target.file_uuid.clone(), state)
         .await
         .into_response()
 }
@@ -1745,12 +1738,7 @@ pub async fn get_file_content_impl(
 
     // The file its backend opened, not a path to open again (SR-91): this
     // serves the downloads, the previews and the index worker's reads.
-    let readable = crate::storage::local_read::local_read(
-        &state.storage,
-        state.metadata.as_ref(),
-        Some(&uuid),
-        inode.id,
-    );
+    let readable = crate::storage::local_read::local_read(&state.storage, &uuid);
 
     if let Some(readable) = readable {
         let path = readable.path();
@@ -1866,9 +1854,7 @@ pub async fn list_archive_contents(
     }
 
     // 2. Open physical file (as its backend opened it: SR-91)
-    let Some(readable) =
-        crate::storage::local_read::local_read(&state.storage, state.metadata.as_ref(), Some(&uuid), inode.id)
-    else {
+    let Some(readable) = crate::storage::local_read::local_read(&state.storage, &uuid) else {
         return AppError::from(StatusCode::NOT_FOUND).into_response();
     };
     let path = readable.path().to_path_buf();
@@ -1935,9 +1921,7 @@ pub async fn detect_rom_type(
     }
 
     // As its backend opened it (security-review-fixes-2026-10-06.md SR-91).
-    let Some(readable) =
-        crate::storage::local_read::local_read(&state.storage, state.metadata.as_ref(), Some(&uuid), inode.id)
-    else {
+    let Some(readable) = crate::storage::local_read::local_read(&state.storage, &uuid) else {
         return AppError::not_found("File not found in any storage pool").into_response();
     };
     let path = readable.path().to_path_buf();
@@ -2822,14 +2806,11 @@ struct ZipCollection {
 
 impl ZipCollection {
     fn add(&mut self, path: String, inode: &crate::common::inode::Inode) -> Result<(), AppError> {
-        let Some(uuid) = &inode.file_uuid else {
-            return Ok(());
-        };
         self.bytes = self.bytes.saturating_add(inode.size);
         if self.entries.len() >= self.max_files || self.bytes > self.max_bytes {
             return Err(self.too_large());
         }
-        self.entries.push((path, uuid.clone()));
+        self.entries.push((path, inode.file_uuid.clone()));
         Ok(())
     }
 
@@ -4633,7 +4614,7 @@ mod delete_name_tests {
             .import_file(repo, "object", &source, 1000, 1000, 0o644, Acl::default(), None)
             .unwrap();
         state.metadata.link_child(clone, "object", object.id).unwrap();
-        let blob = pool.join(object.file_uuid.as_deref().unwrap());
+        let blob = pool.join(&object.file_uuid);
 
         state.files.remove_name(&crate::fsops::OpCtx::user(1000, crate::fsops::Source::Web), ROOT_INODE, "repo", repo).unwrap();
         assert_eq!(state.metadata.lookup(ROOT_INODE, "repo").unwrap(), None);
@@ -4818,7 +4799,7 @@ mod batch_copy_tests {
         let copy = state.metadata.lookup(dest.id, "a.txt").unwrap().unwrap();
         let copy = state.metadata.get_inode(copy).unwrap().unwrap();
         assert_ne!(copy.file_uuid, file.file_uuid);
-        let path = state.storage.get_read_path(copy.file_uuid.as_deref().unwrap()).unwrap();
+        let path = state.storage.get_read_path(&copy.file_uuid).unwrap();
         assert_eq!(std::fs::read(path).unwrap(), b"copy me");
         let _ = std::fs::remove_dir_all(&pool);
     }
@@ -4941,7 +4922,7 @@ mod rotation_tests {
     async fn rotations_sent_together_all_count() {
         let (state, pool) = test_state_with_pool();
         let mut photo = make_inode(2, ROOT_INODE, "photo.jpg", FileKind::File, 1000);
-        photo.file_uuid = Some("rotate-me".to_string());
+        photo.file_uuid = "rotate-me".to_string();
         state.metadata.save_inode(Arc::new(photo.clone())).unwrap();
         state.metadata.link_child(ROOT_INODE, &photo.name, photo.id).unwrap();
         let target = state.storage.allocate_write_paths("rotate-me").remove(0);
@@ -5208,7 +5189,7 @@ mod relative_author_tests {
         let report = file(shared, "report.html", b"<img src=../private/secret.txt>", acl(&[("1002", &write)]));
         file(shared, "logo.png", b"png", acl(&[("1002", &read)]));
         file(private, "secret.txt", b"salary", Acl::default());
-        let uuid = report.file_uuid.clone().unwrap();
+        let uuid = report.file_uuid.clone();
 
         let fetch = |path: &str| {
             get_file_relative_content(
@@ -5303,7 +5284,7 @@ mod relative_author_tests {
         let plan = state.files.plan_create(&visitor, drop_dir, "page.html", false).unwrap();
         let page = state.files.commit_create(&visitor, &plan, crate::fsops::Origin::Spent(&source)).await.unwrap().inode;
         assert_eq!(state.metadata.get_content_writer(page.id).unwrap(), Some(NOBODY_UID));
-        let uuid = page.file_uuid.clone().unwrap();
+        let uuid = page.file_uuid.clone();
 
         let fetch = |reader: u32, path: &str| {
             get_file_relative_content(
@@ -5398,7 +5379,7 @@ mod put_body_tests {
                 (status, read.load(Ordering::SeqCst))
             }
         };
-        let uuid = |inode: &Arc<Inode>| inode.file_uuid.clone().unwrap();
+        let uuid = |inode: &Arc<Inode>| inode.file_uuid.clone();
 
         assert_eq!(put(1002, "no-such-uuid".into(), None, b"x").await, (StatusCode::NOT_FOUND, false));
         assert_eq!(put(1002, uuid(&private), None, b"x").await, (StatusCode::NOT_FOUND, false));
@@ -5438,7 +5419,7 @@ mod put_body_tests {
             .files.native()
             .import_file(ROOT_INODE, "doc.txt", &source, 1001, 1001, 0o644, Acl::default(), None)
             .unwrap();
-        let uuid = file.file_uuid.clone().unwrap();
+        let uuid = file.file_uuid.clone();
         let limit = crate::api::editor_collab::collab_save_body_limit();
         assert!(limit < super::super::BODY_LIMIT_FILE as u64);
 
@@ -5655,7 +5636,7 @@ mod zip_stream_tests {
             .files.native()
             .import_file(ROOT_INODE, "a.txt", &source, 1000, 1000, 0o644, Acl::default(), None)
             .unwrap();
-        let uuid = file.file_uuid.clone().unwrap();
+        let uuid = file.file_uuid.clone();
 
         let slot = enter_stream().await.expect("a free stream slot");
         let response = stream_zip_response(

@@ -427,12 +427,7 @@ pub async fn get_file(
     };
 
     // As its backend opened it (security-review-fixes-2026-10-06.md SR-91).
-    let Some(readable) = crate::storage::local_read::local_read(
-        &state.storage,
-        state.metadata.as_ref(),
-        Some(&target.file_uuid),
-        target.inode.id,
-    ) else {
+    let Some(readable) = crate::storage::local_read::local_read(&state.storage, &target.file_uuid) else {
         return AppError::not_found("Physical file not found").into_response();
     };
     let read_path = readable.path();
@@ -730,7 +725,7 @@ mod tests {
             .files.native()
             .import_file(ROOT_INODE, "mine.docx", &source, 1000, 1000, 0o644, Default::default(), None)
             .unwrap();
-        let uuid = file.file_uuid.clone().unwrap();
+        let uuid = file.file_uuid.clone();
         let token = issue_token(&state, "1000".to_string(), uuid.clone(), None).unwrap().access_token;
 
         let request = axum::http::Request::post("/").body(Body::from("new contents")).unwrap();

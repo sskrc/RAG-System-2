@@ -25,7 +25,7 @@ beforeAll(() => {
 });
 
 const inode = (id: number, name: string, kind: string): Inode =>
-    ({ id, parent_id: 1, name, kind, size: 1, mtime: '2026-01-01T00:00:00Z', file_uuid: null, acl: {}, owner_uid: 1, owner_gid: 1, mode: 0o644 }) as unknown as Inode;
+    ({ id, parent_id: 1, name, kind, size: 1, mtime: '2026-01-01T00:00:00Z', file_uuid: `u-${id}`, acl: {}, owner_uid: 1, owner_gid: 1, mode: 0o644 }) as unknown as Inode;
 
 const FILE = inode(11, 'notes.txt', 'File');
 const OTHER = inode(12, 'other.txt', 'File');

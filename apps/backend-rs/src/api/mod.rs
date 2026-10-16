@@ -2069,7 +2069,7 @@ mod auth_middleware_tests {
             .files.native()
             .import_file(crate::common::metadata::ROOT_INODE, "notes.txt", &source, 1001, 1001, 0o644, acl, None)
             .unwrap();
-        let uuid = file.file_uuid.clone().unwrap();
+        let uuid = file.file_uuid.clone();
         let cookie = session_cookie_for(&state, 20_000, false);
         let get = |uri: String, range: Option<&'static str>, cookie: Option<String>| {
             let mut request = Request::get(uri);
@@ -2134,7 +2134,7 @@ mod auth_middleware_tests {
                 None,
             )
             .unwrap();
-        let image_uuid = image.file_uuid.clone().unwrap();
+        let image_uuid = image.file_uuid.clone();
         let not_ready = get(format!("/api/v1/internal/files/{image_uuid}/thumbnail"), None, Some(cookie.clone())).await;
         assert_eq!(not_ready.status(), StatusCode::NOT_FOUND);
         assert_eq!(directive(&not_ready), vec!["no-store".to_string()]);
@@ -2416,7 +2416,7 @@ mod auth_middleware_tests {
                 None,
             )
             .unwrap();
-        let file_uuid = file.file_uuid.clone().unwrap();
+        let file_uuid = file.file_uuid.clone();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let app = build_router(state.clone());
@@ -2469,7 +2469,7 @@ mod auth_middleware_tests {
             .files.native()
             .import_file(crate::common::metadata::ROOT_INODE, "notes.txt", &source, 1001, 1001, 0o644, acl, None)
             .unwrap();
-        let file_uuid = file.file_uuid.clone().unwrap();
+        let file_uuid = file.file_uuid.clone();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let app = build_router(state.clone());
@@ -2535,7 +2535,7 @@ mod auth_middleware_tests {
             .files.native()
             .import_file(crate::common::metadata::ROOT_INODE, "notes.txt", &source, 1001, 1001, 0o644, acl, None)
             .unwrap();
-        let file_uuid = file.file_uuid.clone().unwrap();
+        let file_uuid = file.file_uuid.clone();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let app = build_router(state.clone());
@@ -2599,7 +2599,7 @@ mod auth_middleware_tests {
             .files.native()
             .import_file(crate::common::metadata::ROOT_INODE, "notes.txt", &source, 1001, 1001, 0o644, acl, None)
             .unwrap();
-        let file_uuid = file.file_uuid.clone().unwrap();
+        let file_uuid = file.file_uuid.clone();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let app = build_router(state.clone());

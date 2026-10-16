@@ -136,7 +136,7 @@ impl MediaSource {
             MediaOrigin::Storage { inode, uuid, path, .. } => Some(build_file_source(
                 path,
                 &inode.name,
-                Some(uuid),
+                uuid,
                 "file",
                 Some(inode.size),
             )),
@@ -175,17 +175,9 @@ pub(super) async fn resolve_media_source(
     }
     let kind = media_kind_of(&inode.name, None)
         .ok_or_else(|| format!("{} は音声・動画ファイルではありません", inode.name))?;
-    let uuid = inode
-        .file_uuid
-        .clone()
-        .ok_or_else(|| format!("{target} の file_uuid がありません"))?;
-    let read = crate::storage::local_read::local_read(
-        &state.storage,
-        state.metadata.as_ref(),
-        Some(&uuid),
-        inode.id,
-    )
-    .ok_or_else(|| format!("{target} の実体が見つかりません"))?;
+    let uuid = inode.file_uuid.clone();
+    let read = crate::storage::local_read::local_read(&state.storage, &uuid)
+        .ok_or_else(|| format!("{target} の実体が見つかりません"))?;
     let local_path = read.path().to_path_buf();
     let path = crate::util::get_full_path(state.metadata.as_ref(), inode.id)
         .unwrap_or_else(|_| target.to_string());
@@ -1591,7 +1583,7 @@ pub(super) async fn media_overview(
         lines.extend(chapters);
     }
     let fingerprint = ContentFingerprint::of(inode);
-    let uuid = inode.file_uuid.as_deref().unwrap_or("");
+    let uuid = inode.file_uuid.as_str();
     let transcript = state
         .media_metadata_store
         .get_fresh_transcription_by_uuid(uuid, fingerprint)

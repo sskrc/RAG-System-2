@@ -528,7 +528,7 @@ impl ConversionManager {
             }
         };
         if let Some(job) = jobs.lock().get_mut(job_id) {
-            job.output_uuid = written.inode.file_uuid.clone();
+            job.output_uuid = Some(written.inode.file_uuid.clone());
             job.output_filename = Some(written.inode.name.clone());
         }
         crate::util::log_event(
@@ -537,7 +537,7 @@ impl ConversionManager {
             "STOP",
             "INFO",
             written.inode.id,
-            written.inode.file_uuid.as_deref(),
+            Some(&written.inode.file_uuid),
             Some(&written.inode.name),
             &format!("Conversion job {} completed and registered to VFS", job_id),
         );

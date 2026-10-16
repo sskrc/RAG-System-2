@@ -3,7 +3,6 @@
 //! the storage pool is read by its path: the pool belongs to root and nobody
 //! else writes there.
 
-use crate::storage::tree::TreeStore;
 use crate::storage::Storage;
 use std::path::{Path, PathBuf};
 
@@ -25,19 +24,9 @@ impl LocalRead {
     }
 }
 
-/// The pool's copy of the file `ino` (whose uuid the caller may already
-/// know as `file_uuid`).
-pub fn local_read(
-    storage: &Storage,
-    metadata: &TreeStore,
-    file_uuid: Option<&str>,
-    ino: u64,
-) -> Option<LocalRead> {
-    let uuid = match file_uuid {
-        Some(uuid) => uuid.to_string(),
-        None => metadata.get_inode(ino).ok()??.file_uuid.clone()?,
-    };
-    storage.get_read_path(&uuid).map(LocalRead::at)
+/// The pool's copy of the file whose uuid is `file_uuid`.
+pub fn local_read(storage: &Storage, file_uuid: &str) -> Option<LocalRead> {
+    storage.get_read_path(file_uuid).map(LocalRead::at)
 }
 
 #[cfg(test)]

@@ -75,11 +75,8 @@ pub(super) fn read_edit_text_for_inode(state: &ApiState, inode: &Inode) -> Resul
             inode.size, max_bytes
         ));
     }
-    let Some(uuid) = inode.file_uuid.as_deref() else {
-        return Err("対象ファイルには更新用の内部IDがありません".to_string());
-    };
     // As its backend opened it (security-review-fixes-2026-10-06.md SR-91).
-    let readable = crate::storage::local_read::local_read(&state.storage, state.metadata.as_ref(), Some(uuid), inode.id)
+    let readable = crate::storage::local_read::local_read(&state.storage, &inode.file_uuid)
         .ok_or_else(|| "file not found".to_string())?;
     let path = readable.path().to_path_buf();
     let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
@@ -908,14 +905,14 @@ pub(super) fn ffmpeg_options_from_args(args: &Value) -> Option<HashMap<String, S
 pub(super) fn build_file_source(
     path: &str,
     filename: &str,
-    uuid: Option<&str>,
+    uuid: &str,
     kind: &str,
     size: Option<u64>,
 ) -> Value {
     json!({
         "source_key": format!("{path}:file_tool"),
         "filename": filename,
-        "uuid": uuid.unwrap_or(""),
+        "uuid": uuid,
         "path": path,
         "unit_index": Value::Null,
         "unit_type": kind,
@@ -937,7 +934,7 @@ pub(super) fn build_presented_file(
     json!({
         "path": path,
         "filename": inode.map(|i| i.name.clone()).unwrap_or_else(|| FsPath::new(path).file_name().and_then(|s| s.to_str()).unwrap_or(path).to_string()),
-        "uuid": inode.and_then(|i| i.file_uuid.clone()).unwrap_or_default(),
+        "uuid": inode.map(|i| i.file_uuid.as_str()).unwrap_or_default(),
         "kind": inode.map(|i| format!("{:?}", i.kind)).unwrap_or_else(|| "File".to_string()),
         "size": inode.map(|i| i.size).unwrap_or(0),
         "is_dir": inode.map(|i| i.kind == FileKind::Directory).unwrap_or(false),
@@ -1095,7 +1092,7 @@ pub(super) async fn list_children_as_values(
                     "name": child.name,
                     "kind": format!("{:?}", child.kind),
                     "is_dir": child.kind == FileKind::Directory,
-                    "uuid": child.file_uuid.clone().unwrap_or_default(),
+                    "uuid": child.file_uuid,
                     "size": child.size,
                     "path": path,
                 }));
@@ -1119,7 +1116,7 @@ fn inode_to_file_value(inode: &Inode, path: String) -> Value {
         "name": inode.name.clone(),
         "kind": format!("{:?}", inode.kind),
         "is_dir": inode.kind == FileKind::Directory,
-        "uuid": inode.file_uuid.clone().unwrap_or_default(),
+        "uuid": inode.file_uuid,
         "size": inode.size,
         "path": path,
     })
@@ -1130,11 +1127,8 @@ pub(super) async fn read_file_content(
     inode: &Inode,
     max_chars: usize,
 ) -> Result<String, String> {
-    let Some(uuid) = inode.file_uuid.as_deref() else {
-        return Err("file_uuid is missing".to_string());
-    };
     // As its backend opened it (security-review-fixes-2026-10-06.md SR-91).
-    let readable = crate::storage::local_read::local_read(&state.storage, state.metadata.as_ref(), Some(uuid), inode.id)
+    let readable = crate::storage::local_read::local_read(&state.storage, &inode.file_uuid)
         .ok_or_else(|| "file not found".to_string())?;
     let path = readable.path().to_path_buf();
     let ext = file_ext_lower(&inode.name);
@@ -1187,11 +1181,8 @@ pub(super) async fn analyze_original_file(
     chat_model_id: Option<&str>,
     language: super::language::ReplyLanguage,
 ) -> Result<OriginalFileContent, String> {
-    let Some(uuid) = inode.file_uuid.as_deref() else {
-        return Err("file_uuid is missing".to_string());
-    };
     // As its backend opened it (security-review-fixes-2026-10-06.md SR-91).
-    let readable = crate::storage::local_read::local_read(&state.storage, state.metadata.as_ref(), Some(uuid), inode.id)
+    let readable = crate::storage::local_read::local_read(&state.storage, &inode.file_uuid)
         .ok_or_else(|| "file not found".to_string())?;
     let path = readable.path().to_path_buf();
     let ext = file_ext_lower(&inode.name);

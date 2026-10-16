@@ -294,7 +294,7 @@ lib.rs が外に出すのは、バイナリの入口の関数だけにする。�
 | S6 | copy・rename・delete を FileOps に移し、写しを消す | 13 |✅ |
 | S7a | スキーマ: inodes に `uuid` (NOT NULL UNIQUE) を持たせ、`blobs` 表と inline の列を消す。メディアの派生物は `inodes(uuid)` への外部キー。FUSE の作成でも uuid と空の blob を作る。フロントの `storage_mode` の分岐を消す | 21・22・23 |✅ |
 | S7b | 全体のデータから inodes への外部キー (写真の資産・RAG の状態・写真の索引の規則)。写真の foreign 系と `photo_assets.owner_uid`・`photo_assets.blob_id` を消す。消えた写真の通知は墓標 (`photo_assets_removed`) から。DB をデータディレクトリに固定 | 1・2 |✅ |
-| S7c | `Inode.file_uuid` を `String` に (列の NOT NULL と型を揃える。API の `file_uuid` も null にならない) | 21 | |
+| S7c | `Inode.file_uuid` を `String` に (列の NOT NULL と型を揃える。API の `file_uuid` も null にならない) | 21 |✅ |
 | S8 | TreeStore・SystemStore・Mounts・ContentSource (Native)。Routing・トレイト・StorageBackend を消し、具体型にする | 1・2・3・4 | |
 | S9 | 読み出しを `FileOps::read` の 1 本、書き込みを create・replace・open_write に。指紋を `content_version` に。EXIF の回転を replace に | 3・17 | |
 | S10 | `InodeLifecycle` (開いているハンドルの下では消さない、を全入口に) | 12 | |
@@ -310,7 +310,7 @@ S7〜S9 は、次の順に進める (2026-10-17)。外部マウントを新し�
 1. **S8 の前半** ✅ (2026-10-17): Routing・fs・gdrive・`StorageBackend` を外し、木を 1 つの `TreeStore` (今の SQLite のストア) に、中身をネイティブの `Native` 1 つにする。`MetadataStore` トレイトを消し、呼び手は具体型を持つ。後半 (SystemStore への分け方・`ContentSource`) は S13 と一緒に。
 2. **S7a** ✅ (2026-10-17): inodes の `uuid` を木の外での名前にし、`blobs` 表と inline の列を消す。マウントの列 (mounts・mount_id・external_entries) は使い道ができる S13 で、`content_version` は読み書きの口を作る S9 で入れる。
    **S7b** ✅ (2026-10-17): 全体のデータから inodes への外部キー、写真の foreign 系と `photo_assets.owner_uid` を消す。DB はデータディレクトリに置く。
-   **S7c**: `Inode.file_uuid` の型を列に揃える。
+   **S7c** ✅ (2026-10-17): `Inode.file_uuid` の型を列に揃える。
 3. **S9**: 読み出しを `FileOps::read`、書き込みを create・replace・open_write に。EXIF の回転を replace にし、指紋を `content_version` にする。
 4. **S13・S14** を S10〜S12 より先に行い、外部マウントを戻す間を短くする。
 

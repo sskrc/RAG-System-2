@@ -397,7 +397,7 @@ fn write_backup_file(root: &FsPath, uuid: &str, source: &FsPath, keep: usize) ->
 }
 
 /// 単一ファイルの物理実体をバックアップする。
-/// バックアップ対象がない(uuid なし・物理ファイルなし)場合は Ok(None)。
+/// バックアップ対象がない(物理ファイルなし)場合は Ok(None)。
 /// サイズ上限超過は Ok(None)(バックアップなしで続行し、呼び出し側が注記する)。
 /// コピー失敗はErr(操作を中断する)。
 pub(super) fn backup_inode_file(
@@ -409,12 +409,9 @@ pub(super) fn backup_inode_file(
     if !edit_backup_enabled() {
         return Ok(None);
     }
-    let Some(uuid) = inode.file_uuid.as_deref() else {
-        return Ok(None);
-    };
+    let uuid = inode.file_uuid.as_str();
     // As its backend opened it (security-review-fixes-2026-10-06.md SR-91).
-    let Some(readable) = crate::storage::local_read::local_read(&state.storage, state.metadata.as_ref(), Some(uuid), inode.id)
-    else {
+    let Some(readable) = crate::storage::local_read::local_read(&state.storage, uuid) else {
         return Ok(None);
     };
     let source = readable.path();

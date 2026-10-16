@@ -645,7 +645,7 @@ mod tests {
                 crate::common::inode::FileKind::File,
                 1000,
             );
-            inode.file_uuid = Some(uuid.to_string());
+            inode.file_uuid = uuid.to_string();
             state.metadata.save_inode(Arc::new(inode)).unwrap();
         }
         let recorded = |uuid: &str| {
@@ -679,7 +679,7 @@ mod tests {
                 crate::common::inode::FileKind::File,
                 1000,
             );
-            inode.file_uuid = Some(uuid.to_string());
+            inode.file_uuid = uuid.to_string();
             state.metadata.save_inode(Arc::new(inode)).unwrap();
             state
                 .metadata

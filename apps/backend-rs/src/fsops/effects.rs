@@ -72,7 +72,7 @@ impl FileOps {
                 ino: inode.id,
                 parent_ino: parent,
                 name: name.to_string(),
-                file_uuid: if last_name { inode.file_uuid.clone() } else { None },
+                file_uuid: last_name.then(|| inode.file_uuid.clone()),
                 readers: inode.readers_for_event(),
                 // The folder is still there: a folder's tree goes from the
                 // bottom up.

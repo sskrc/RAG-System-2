@@ -641,9 +641,7 @@ impl CollabManager {
         };
 
         // As its backend opened it (security-review-fixes-2026-10-06.md SR-91).
-        let Some(readable) =
-            crate::storage::local_read::local_read(&state.storage, state.metadata.as_ref(), Some(file_uuid), inode.id)
-        else {
+        let Some(readable) = crate::storage::local_read::local_read(&state.storage, file_uuid) else {
             return Err("File not found in any storage pool".to_string());
         };
         let read_path = readable.path();
@@ -1974,14 +1972,7 @@ pub async fn handle_access_event(state: Arc<ApiState>, ino: u64) {
     let Ok(Some(inode)) = state.metadata.get_inode(ino) else {
         return;
     };
-    if let Some(file_uuid) = inode
-        .file_uuid
-        .as_deref()
-        .map(str::trim)
-        .filter(|uuid| !uuid.is_empty())
-    {
-        state.editor_collab.access_changed(file_uuid).await;
-    }
+    state.editor_collab.access_changed(&inode.file_uuid).await;
 }
 
 pub async fn handle_file_modified_event(state: Arc<ApiState>, ino: u64) {
@@ -1990,18 +1981,9 @@ pub async fn handle_file_modified_event(state: Arc<ApiState>, ino: u64) {
         _ => return,
     };
 
-    let Some(file_uuid) = inode
-        .file_uuid
-        .as_deref()
-        .map(str::trim)
-        .filter(|uuid| !uuid.is_empty())
-    else {
-        return;
-    };
-
     let _ = state
         .editor_collab
-        .sync_from_disk(&state, file_uuid, "external")
+        .sync_from_disk(&state, &inode.file_uuid, "external")
         .await;
 }
 
@@ -2367,7 +2349,7 @@ mod tests {
                 .files.native()
                 .import_file(crate::common::metadata::ROOT_INODE, name, &source, 1001, 1001, 0o644, Default::default(), None)
                 .unwrap();
-            uuids.push(file.file_uuid.clone().unwrap());
+            uuids.push(file.file_uuid.clone());
         }
         let manager = Arc::new(CollabManager {
             unjoined_grace: Duration::from_millis(30),
@@ -2741,7 +2723,7 @@ mod tests {
                 (status, read.load(Ordering::SeqCst))
             }
         };
-        let uuid = |inode: &Arc<crate::common::inode::Inode>| inode.file_uuid.clone().unwrap();
+        let uuid = |inode: &Arc<crate::common::inode::Inode>| inode.file_uuid.clone();
         let body = br#"{"client_id":"c1","content":"saved"}"#;
 
         assert_eq!(save(1002, "no-such-uuid".into(), None, body).await, (StatusCode::NOT_FOUND, false));

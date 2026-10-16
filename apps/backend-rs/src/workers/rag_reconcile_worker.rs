@@ -146,10 +146,8 @@ async fn adopt_if_already_indexed(
     let Ok(Some(inode)) = metadata.get_inode(ino) else {
         return false;
     };
-    let Some(file_uuid) = inode.file_uuid.clone() else {
-        return false;
-    };
-    match crate::common::qdrant::has_vectors_for(http, &file_uuid).await {
+    let file_uuid = &inode.file_uuid;
+    match crate::common::qdrant::has_vectors_for(http, file_uuid).await {
         Ok(true) => {
             let mtime_ns = inode
                 .mtime
@@ -157,7 +155,7 @@ async fn adopt_if_already_indexed(
                 .unwrap_or_default()
                 .as_nanos() as i64;
             if let Err(error) =
-                metadata.record_rag_index_state(&file_uuid, "ok", inode.size, mtime_ns)
+                metadata.record_rag_index_state(file_uuid, "ok", inode.size, mtime_ns)
             {
                 tracing::warn!(uuid = file_uuid, %error, "RAG reconcile could not record adopted index state");
                 return false;
@@ -190,7 +188,7 @@ async fn enqueue_index(
     if task_queue.is_active(&task.id).unwrap_or(false) {
         return EnqueueResult::InFlight;
     }
-    let file_uuid = inode.file_uuid.clone().unwrap_or_default();
+    let file_uuid = &inode.file_uuid;
     if let Err(error) = task_queue.enqueue(&task).await {
         tracing::error!(
             name = inode.name,
@@ -206,7 +204,7 @@ async fn enqueue_index(
         "RECONCILE",
         "INFO",
         ino,
-        Some(&file_uuid),
+        Some(file_uuid),
         Some(&inode.name),
         "Queued by the RAG reconcile pass (no current index state)",
     );
@@ -241,7 +239,7 @@ mod tests {
             owner_gid: 1000,
             mode: 0o644,
             acl: Acl::default(),
-            file_uuid: Some(format!("blob-{ino}")),
+            file_uuid: format!("blob-{ino}"),
             size,
             atime: mtime,
             mtime,
@@ -359,7 +357,7 @@ mod tests {
             owner_gid: 1000,
             mode: 0o755,
             acl: Acl::default(),
-            file_uuid: Some("blob-31".to_string()),
+            file_uuid: "blob-31".to_string(),
             size: 0,
             atime: long_ago,
             mtime: long_ago,

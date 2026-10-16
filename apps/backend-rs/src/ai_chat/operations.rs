@@ -13,9 +13,7 @@ pub(super) async fn apply_text_edit(
     }
     let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::Chat);
     state.files.plan_replace(&ctx, inode.id).map_err(|_| "write access denied".to_string())?;
-    let Some(uuid) = inode.file_uuid.as_deref() else {
-        return Err("file_uuid is missing".to_string());
-    };
+    let uuid = inode.file_uuid.as_str();
     let normalized_target = normalize_virtual_path(target);
     let backup_path = backup_inode_file(state, inode.as_ref(), &normalized_target, "edit")?;
     let hash = sha256_text(&content);
@@ -506,18 +504,11 @@ pub(super) async fn execute_ffmpeg_operation(
                     .to_string(),
             );
         }
-        let Some(uuid) = inode.file_uuid.as_deref() else {
-            return Err("source file_uuid is missing".to_string());
-        };
+        let uuid = inode.file_uuid.as_str();
         // Opened now and held by the job (security-review-2026-10-06.md
         // SR-93).
-        let source_read = crate::storage::local_read::local_read(
-            &state.storage,
-            state.metadata.as_ref(),
-            Some(uuid),
-            inode.id,
-        )
-        .ok_or_else(|| "Physical file not found".to_string())?;
+        let source_read = crate::storage::local_read::local_read(&state.storage, uuid)
+            .ok_or_else(|| "Physical file not found".to_string())?;
         let source_ext = crate::common::media_types::extension_lower(&inode.name)
             .ok_or_else(|| "Source file has no extension".to_string())?;
         let source_media_type =
@@ -609,13 +600,8 @@ pub(super) async fn execute_image_upscale_operation(
     }
 
     // Opened now and held by the job (security-review-fixes-2026-10-06.md SR-93).
-    let source_read = crate::storage::local_read::local_read(
-        &state.storage,
-        state.metadata.as_ref(),
-        Some(&source_uuid),
-        inode.id,
-    )
-    .ok_or_else(|| "Physical file not found".to_string())?;
+    let source_read = crate::storage::local_read::local_read(&state.storage, &source_uuid)
+        .ok_or_else(|| "Physical file not found".to_string())?;
 
     let (parent_ino, output_filename, output_path) = if save_to_storage {
         let source_parent_path = virtual_parent_and_name(&source_path).0;
@@ -1027,7 +1013,7 @@ pub(super) async fn execute_yt_dlp_operation(
         uploaded.push(json!({
             "path": path_str,
             "filename": filename,
-            "uuid": imported.file_uuid.clone().unwrap_or_default(),
+            "uuid": imported.file_uuid,
             "kind": format!("{:?}", imported.kind),
             "size": imported.size,
             "is_dir": false,
@@ -1055,7 +1041,7 @@ pub(super) async fn execute_yt_dlp_operation(
             build_file_source(
                 path,
                 filename,
-                Some(uuid),
+                uuid,
                 "yt_dlp_download",
                 item.get("size").and_then(Value::as_u64),
             )

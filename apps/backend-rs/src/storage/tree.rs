@@ -282,7 +282,7 @@ impl TreeStore {
                 owner_gid: 0,
                 mode: 0o755,
                 acl: Acl::default(),
-                file_uuid: None,
+                file_uuid: uuid::Uuid::new_v4().to_string(),
                 size: 0,
                 atime: now,
                 mtime: now,
@@ -846,9 +846,11 @@ impl TreeStore {
     }
     /// `save_inode`'s writes, inside the caller's transaction.
     fn save_inode_in(tx: &rusqlite::Transaction<'_>, inode: &Inode) -> Result<(), BoxError> {
-        // Every inode has a uuid from its first write, and keeps it: an
-        // existing row's is not rewritten.
-        let uuid = inode.file_uuid.clone().unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+        // The uuid goes in with the first write and stays: an existing
+        // row's is not rewritten.
+        if inode.file_uuid.is_empty() {
+            return Err(format!("inode {} has no uuid", inode.id).into());
+        }
         tx.execute(
             "INSERT INTO inodes
                 (ino, uuid, kind, mode, uid, gid, size, atime_ns, mtime_ns, ctime_ns, crtime_ns,
@@ -869,7 +871,7 @@ impl TreeStore {
                 symlink_target = excluded.symlink_target",
             params![
                 inode.id as i64,
-                uuid,
+                inode.file_uuid,
                 Self::kind_to_int(&inode.kind),
                 inode.mode as i64,
                 inode.owner_uid as i64,
@@ -2105,7 +2107,7 @@ mod tests {
             owner_gid: 1000,
             mode: 0o644,
             acl: Acl::default(),
-            file_uuid: None,
+            file_uuid: uuid::Uuid::new_v4().to_string(),
             size: 0,
             atime: SystemTime::now(),
             mtime: SystemTime::now(),
@@ -2131,7 +2133,7 @@ mod tests {
         use crate::common::metadata::InodeUpdate;
         let store = store();
         let mut file = create_test_inode(10);
-        file.file_uuid = Some("blob-10".to_string());
+        file.file_uuid = "blob-10".to_string();
         file.acl.entries.insert("1001".to_string(), vec![Permission::Read]);
         file.xattrs.insert("user.keep".to_string(), b"k".to_vec());
         file.xattrs.insert("user.drop".to_string(), b"d".to_vec());
@@ -2163,7 +2165,7 @@ mod tests {
         names.sort();
         assert_eq!(names, vec!["user.keep", "user.new"]);
         // The uuid is the inode's for good.
-        assert_eq!(now.file_uuid.as_deref(), Some("blob-10"));
+        assert_eq!(now.file_uuid, "blob-10");
         assert!(!store.update_inode(999, &InodeUpdate { size: Some(1), ..Default::default() }).unwrap());
     }
 
@@ -2173,7 +2175,7 @@ mod tests {
     fn a_partial_index_is_retried_after_it_rests() {
         let store = store();
         let mut file = create_test_inode(10);
-        file.file_uuid = Some("blob-10".to_string());
+        file.file_uuid = "blob-10".to_string();
         file.mtime = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1);
         store.create_linked_inode(Arc::new(file.clone()), ROOT_INODE, "a.jpg").unwrap();
         let mtime_ns = TreeStore::time_to_int(file.mtime);
@@ -2201,13 +2203,13 @@ mod tests {
     fn a_new_inode_and_its_name_go_in_together() {
         let store = store();
         let mut first = create_test_inode(10);
-        first.file_uuid = Some("blob-10".to_string());
+        first.file_uuid = "blob-10".to_string();
         store.create_linked_inode(Arc::new(first), ROOT_INODE, "a.txt").unwrap();
         assert_eq!(store.lookup(ROOT_INODE, "a.txt").unwrap(), Some(10));
         assert_eq!(store.get_path(10).unwrap().as_deref(), Some("/a.txt"));
 
         let mut second = create_test_inode(11);
-        second.file_uuid = Some("blob-11".to_string());
+        second.file_uuid = "blob-11".to_string();
         let error = store.create_linked_inode(Arc::new(second), ROOT_INODE, "a.txt").unwrap_err();
         assert_eq!(crate::common::fs_error::FsError::errno_of(&*error), libc::EEXIST, "{error}");
         assert!(store.get_inode(11).unwrap().is_none(), "no unreachable inode");
@@ -2228,14 +2230,14 @@ mod tests {
         let a = add(&store, create_test_dir(10), ROOT_INODE, "a");
         let b = add(&store, create_test_dir(11), a, "b");
         let mut x = create_test_inode(20);
-        x.file_uuid = Some("blob-x".to_string());
+        x.file_uuid = "blob-x".to_string();
         add(&store, x, a, "x.txt");
         let mut y = create_test_inode(21);
-        y.file_uuid = Some("blob-y".to_string());
+        y.file_uuid = "blob-y".to_string();
         add(&store, y, b, "y.txt");
         let c = add(&store, create_test_dir(12), ROOT_INODE, "ab"); // shares the "/a" prefix bytes
         let mut z = create_test_inode(22);
-        z.file_uuid = Some("blob-z".to_string());
+        z.file_uuid = "blob-z".to_string();
         add(&store, z, c, "z.txt");
 
         let under_a = store.list_descendant_files(a, 100).unwrap().unwrap();
@@ -2243,8 +2245,8 @@ mod tests {
         paths.sort();
         assert_eq!(paths, vec!["/a/b/y.txt", "/a/x.txt"], "no directories, nothing from /ab");
         assert_eq!(
-            under_a.iter().find(|f| f.path == "/a/x.txt").unwrap().file_uuid.as_deref(),
-            Some("blob-x")
+            under_a.iter().find(|f| f.path == "/a/x.txt").unwrap().file_uuid,
+            "blob-x"
         );
 
         let everything = store.list_descendant_files(ROOT_INODE, 100).unwrap().unwrap();
@@ -2915,7 +2917,7 @@ mod tests {
     fn get_inode_by_uuid_round_trips() {
         let store = store();
         let mut inode = create_test_inode(30);
-        inode.file_uuid = Some("uuid-30".to_string());
+        inode.file_uuid = "uuid-30".to_string();
         store.save_inode(Arc::new(inode)).unwrap();
         assert_eq!(store.get_inode_by_uuid("uuid-30").unwrap().unwrap().id, 30);
         assert!(store.get_inode_by_uuid("missing").unwrap().is_none());
@@ -2949,22 +2951,26 @@ mod tests {
     fn every_inode_has_its_own_uuid_and_symlinks_keep_their_target() {
         let store = store();
         let mut f = create_test_inode(20);
-        f.file_uuid = Some("blob-20".to_string());
+        f.file_uuid = "blob-20".to_string();
         store.save_inode(Arc::new(f)).unwrap();
 
         // One uuid, one inode: a second inode with the same uuid is refused,
         // so in-place writes can never leak into another file.
         let mut g = create_test_inode(21);
-        g.file_uuid = Some("blob-20".to_string());
+        g.file_uuid = "blob-20".to_string();
         assert!(store.save_inode(Arc::new(g)).is_err());
         assert!(store.get_inode(21).unwrap().is_none());
-        // One saved without one is given one, and keeps it.
+        // Saved again with another, it keeps its first; saved without one,
+        // it is refused.
         let mut h = create_test_inode(22);
-        h.file_uuid = None;
+        h.file_uuid = "blob-22".to_string();
         store.save_inode(Arc::new(h.clone())).unwrap();
-        let given = store.get_inode(22).unwrap().unwrap().file_uuid.clone().expect("a uuid");
+        h.file_uuid = "blob-22-again".to_string();
         store.save_inode(Arc::new(h)).unwrap();
-        assert_eq!(store.get_inode(22).unwrap().unwrap().file_uuid, Some(given));
+        assert_eq!(store.get_inode(22).unwrap().unwrap().file_uuid, "blob-22");
+        let mut nameless = create_test_inode(23);
+        nameless.file_uuid = String::new();
+        assert!(store.save_inode(Arc::new(nameless)).is_err());
 
         let mut link = create_test_inode(30);
         link.kind = FileKind::Symlink;
@@ -3082,7 +3088,7 @@ mod tests {
         let path = dir.join("metadata.db");
         let store = TreeStore::new(Arc::new(Database::open(&path, &crate::stores::db::METADATA).unwrap())).unwrap();
         let mut inode = create_test_inode(40);
-        inode.file_uuid = Some("uuid-40".to_string());
+        inode.file_uuid = "uuid-40".to_string();
         store.save_inode(Arc::new(inode)).unwrap();
         assert!(store.get_inode(40).unwrap().is_some());
         assert_eq!(store.get_inode_by_uuid("uuid-40").unwrap().unwrap().id, 40);

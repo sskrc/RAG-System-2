@@ -57,7 +57,7 @@ const keepSharedFileOpen = () => {};
 
 const toSharedInode = (item: SharedItemInfo, path: string, token: string): Inode => {
     const isDir = Boolean(item.is_dir);
-    const fileUuid = item.file_uuid?.trim() || null;
+    const fileUuid = item.file_uuid?.trim() || '';
     const inodeId = path || item.name || 'root';
     return {
         id: inodeId as any,

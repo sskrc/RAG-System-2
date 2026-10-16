@@ -469,15 +469,13 @@ pub async fn serve_page(
                     if !check_visible(&state, &child, owner) {
                         continue;
                     }
-                    if let Some(uuid) = &child.file_uuid {
-                        if let Some(path) = state.storage.get_read_path(uuid) {
-                            let mime =
-                                crate::common::media_types::content_type_for_name(&child.name);
-                            // `/pages/<slug>/` lands here (the redirect above
-                            // sends every directory page to it), so the index
-                            // needs the same sandbox as the single-file path.
-                            return published_file_response(&path, &mime, &headers, &page).await;
-                        }
+                    if let Some(path) = state.storage.get_read_path(&child.file_uuid) {
+                        let mime =
+                            crate::common::media_types::content_type_for_name(&child.name);
+                        // `/pages/<slug>/` lands here (the redirect above
+                        // sends every directory page to it), so the index
+                        // needs the same sandbox as the single-file path.
+                        return published_file_response(&path, &mime, &headers, &page).await;
                     }
                 }
             }
@@ -544,12 +542,9 @@ pub async fn serve_page(
             .unwrap();
     }
 
-    if let Some(uuid) = &current_inode.file_uuid {
-        if let Some(path) = state.storage.get_read_path(uuid) {
-            let mime =
-                crate::common::media_types::content_type_for_name(&current_inode.name);
-            return published_file_response(&path, &mime, &headers, &page).await;
-        }
+    if let Some(path) = state.storage.get_read_path(&current_inode.file_uuid) {
+        let mime = crate::common::media_types::content_type_for_name(&current_inode.name);
+        return published_file_response(&path, &mime, &headers, &page).await;
     }
 
     AppError::from(StatusCode::NOT_FOUND).into_response()

@@ -73,9 +73,10 @@ pub struct Inode {
     pub owner_gid: u32,
     pub mode: u32,                    // Unix 9-bit permissions used by getattr
     pub acl: Acl,                     // New ACL field
-    /// The inode's uuid (`inodes.uuid`): its name outside the tree, and for
-    /// a file its blob. Every stored inode has one.
-    pub file_uuid: Option<String>,
+    /// The inode's uuid (`inodes.uuid`): its name outside the tree (URLs,
+    /// derivatives, vectors) and, for a file, its native blob's name
+    /// `<pool>/<uuid>`. Set when the inode is made and never changed.
+    pub file_uuid: String,
     pub size: u64,
     #[serde(with = "system_time_format")]
     pub atime: SystemTime,
@@ -381,7 +382,7 @@ mod tests {
             owner_gid: 1001,
             mode: 0o644,
             acl: Acl::default(),
-            file_uuid: None,
+            file_uuid: "uuid-2".to_string(),
             size: 0,
             atime: now,
             mtime: now,

@@ -688,7 +688,7 @@ mod tests {
         }
     }
 
-    fn test_inode(id: u64, kind: FileKind, file_uuid: Option<String>, size: u64) -> Inode {
+    fn test_inode(id: u64, kind: FileKind, file_uuid: String, size: u64) -> Inode {
         Inode {
             id,
             parent_id: 0,
@@ -720,7 +720,7 @@ mod tests {
                     None => {
                         let ino = self.inodes.next_inode().unwrap();
                         self.inodes
-                            .save_inode(Arc::new(test_inode(ino, FileKind::Directory, None, 0)))
+                            .save_inode(Arc::new(test_inode(ino, FileKind::Directory, uuid::Uuid::new_v4().to_string(), 0)))
                             .unwrap();
                         self.inodes.link_child(current, part, ino).unwrap();
                         ino
@@ -745,7 +745,7 @@ mod tests {
                 self.inodes.save_inode(Arc::new(test_inode(
                     asset.ino,
                     FileKind::File,
-                    Some(asset.file_uuid.clone()),
+                    asset.file_uuid.clone(),
                     asset.size,
                 )))?;
                 self.inodes

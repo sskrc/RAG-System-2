@@ -337,12 +337,7 @@ pub async fn get_subtitles(
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
     // As its backend opened it (SR-91).
-    let Some(readable) = crate::storage::local_read::local_read(
-        &state.storage,
-        state.metadata.as_ref(),
-        Some(&uuid),
-        visible.inode.id,
-    ) else {
+    let Some(readable) = crate::storage::local_read::local_read(&state.storage, &uuid) else {
         return (StatusCode::NO_CONTENT, "").into_response();
     };
     let local_path = readable.path().to_path_buf();
@@ -473,9 +468,7 @@ pub async fn get_rich_metadata(
     }
 
     // As its backend opened it (SR-91).
-    let Some(readable) =
-        crate::storage::local_read::local_read(&state.storage, state.metadata.as_ref(), Some(&uuid), inode.id)
-    else {
+    let Some(readable) = crate::storage::local_read::local_read(&state.storage, &uuid) else {
         return AppError::not_found("File not found").into_response();
     };
     let path = readable.path().to_path_buf();
@@ -601,7 +594,7 @@ mod tests {
             let state = state.clone();
             async move {
                 let mut inode = crate::api::test_support::make_inode(10, 1, "clip.mkv", crate::common::inode::FileKind::File, 1000);
-                inode.file_uuid = Some(uuid.to_string());
+                inode.file_uuid = uuid.to_string();
                 let visible = VisibleInode { inode: Arc::new(inode) };
                 get_subtitles(visible, Path(uuid.to_string()), State(state)).await.into_response()
             }
@@ -739,12 +732,12 @@ mod rich_metadata_extraction_tests {
             .files.native()
             .import_file(ROOT_INODE, name, &source, 1000, 1000, 0o644, Acl::default(), None)
             .unwrap();
-        let blob = pool.join(inode.file_uuid.as_deref().unwrap());
+        let blob = pool.join(&inode.file_uuid);
         (state, pool, inode, blob)
     }
 
     async fn get(state: &Arc<crate::api::ApiState>, inode: &crate::common::inode::Inode) -> StatusCode {
-        let uuid = inode.file_uuid.clone().unwrap();
+        let uuid = inode.file_uuid.clone();
         let visible = VisibleInode::for_uid(state, 1000, &uuid).unwrap();
         get_rich_metadata(visible, Path(uuid), State(state.clone())).await.into_response().status()
     }

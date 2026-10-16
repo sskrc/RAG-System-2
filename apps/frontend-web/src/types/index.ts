@@ -11,7 +11,7 @@ export interface Inode {
     kind: 'File' | 'Directory' | string;
     size: number;
     mtime: string;
-    file_uuid: string | null;
+    file_uuid: string;
     acl: Acl;
     owner_uid: number;
     owner_gid: number;

@@ -101,7 +101,7 @@ pub struct DescendantFile {
     pub ino: u64,
     /// Absolute virtual path (one of them, for a hard-linked file).
     pub path: String,
-    pub file_uuid: Option<String>,
+    pub file_uuid: String,
 }
 
 /// One row of `rag_index_state`: how a blob was last indexed and what the
@@ -134,10 +134,7 @@ pub fn strip_dir_prefix(path: &str, dir_path: &str) -> Option<String> {
 /// or a run that keeps failing is never, so search and the summary leave them
 /// out (security-review-fixes-2026-10-06.md SR-76).
 pub fn rag_index_is_current(metadata: &crate::storage::tree::TreeStore, inode: &Inode) -> bool {
-    let Some(uuid) = inode.file_uuid.as_deref() else {
-        return false;
-    };
-    let Ok(Some(state)) = metadata.get_rag_index_state(uuid) else {
+    let Ok(Some(state)) = metadata.get_rag_index_state(&inode.file_uuid) else {
         return false;
     };
     let mtime_ns = inode

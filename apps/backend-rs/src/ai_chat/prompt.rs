@@ -643,7 +643,7 @@ mod tests {
         let mut result = ToolResult::ok("search_files", "call-1", 1, "- /docs/a.txt".to_string());
         result.sources = vec![
             chunk_source(&format!("{FILE_UUID}:0:text_chunk"), "本文"),
-            build_file_source("/docs/a.txt", "a.txt", Some(FILE_UUID), "file", Some(3)),
+            build_file_source("/docs/a.txt", "a.txt", FILE_UUID, "file", Some(3)),
         ];
         let mut pending = pending_operation(
             "image_upscale",

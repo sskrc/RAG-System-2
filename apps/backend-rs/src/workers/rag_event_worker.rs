@@ -235,10 +235,7 @@ async fn enqueue_rag_repath_for_subtree(
             let truncated = descendants.len() > REPATH_SUBTREE_LIMIT;
             let mut seen = std::collections::HashSet::new();
             for file in descendants.into_iter().take(REPATH_SUBTREE_LIMIT) {
-                let Some(file_uuid) = file.file_uuid else {
-                    continue;
-                };
-                if !seen.insert(file_uuid.clone()) {
+                if !seen.insert(file.file_uuid.clone()) {
                     continue;
                 }
                 let name = file
@@ -250,7 +247,7 @@ async fn enqueue_rag_repath_for_subtree(
                 if name.starts_with(".noscan_benchmark") {
                     continue;
                 }
-                enqueue_rag_repath_task(task_queue, &file_uuid, &name, &file.path).await;
+                enqueue_rag_repath_task(task_queue, &file.file_uuid, &name, &file.path).await;
             }
             truncated
         }
@@ -319,15 +316,12 @@ async fn enqueue_rag_repath_for_ino(
     if inode.kind != FileKind::File {
         return;
     }
-    let Some(file_uuid) = inode.file_uuid.clone() else {
-        return;
-    };
     if inode.name.starts_with(".noscan_benchmark") {
         return;
     }
     let full_path =
         crate::util::get_full_path(metadata, ino).unwrap_or_else(|_| inode.name.clone());
-    enqueue_rag_repath_task(task_queue, &file_uuid, &inode.name, &full_path).await;
+    enqueue_rag_repath_task(task_queue, &inode.file_uuid, &inode.name, &full_path).await;
 }
 
 /// The `rag_repath` task itself, for callers that already know the file's
@@ -424,7 +418,7 @@ async fn enqueue_rag_index_for_ino(
     let Some(task) = rag_index_task(metadata, &inode, force) else {
         return;
     };
-    let file_uuid = inode.file_uuid.clone().unwrap_or_default();
+    let file_uuid = &inode.file_uuid;
     if let Err(e) = task_queue.enqueue(&task).await {
         tracing::error!(
             name = inode.name,
@@ -439,7 +433,7 @@ async fn enqueue_rag_index_for_ino(
             "START",
             "INFO",
             ino,
-            Some(&file_uuid),
+            Some(file_uuid),
             Some(&inode.name),
             &format!(
                 "Auto-queued RAG index task for {} ({})",
@@ -450,8 +444,8 @@ async fn enqueue_rag_index_for_ino(
 }
 
 /// The `rag_index` task for `inode`, or `None` when the index does not take
-/// the file: not a regular file, inline or without content to fetch, or a
-/// benchmark file (they opt out of all background processing). The event
+/// the file: not a regular file, or a benchmark file (they opt out of all
+/// background processing). The event
 /// path and the reconcile pass both queue through this, so they take the
 /// same files (AR-48).
 pub(crate) fn rag_index_task(
@@ -462,7 +456,7 @@ pub(crate) fn rag_index_task(
     if inode.kind != FileKind::File || inode.name.starts_with(".noscan_benchmark") {
         return None;
     }
-    let uuid = inode.file_uuid.clone()?;
+    let uuid = inode.file_uuid.clone();
     let path = crate::util::get_full_path(metadata, inode.id).unwrap_or_else(|_| inode.name.clone());
     Some(Task::new(
         TaskKind::RagIndex,

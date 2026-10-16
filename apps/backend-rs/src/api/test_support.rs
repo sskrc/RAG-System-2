@@ -150,7 +150,7 @@ pub(crate) fn make_inode(
         owner_gid: owner_uid,
         mode: if is_dir { 0o755 } else { 0o644 },
         acl: Acl::default(),
-        file_uuid: Some(format!("uuid-{id}")),
+        file_uuid: format!("uuid-{id}"),
         size: 0,
         atime: SystemTime::now(),
         mtime: SystemTime::now(),

@@ -2293,7 +2293,7 @@ mod index_freshness_tests {
             crate::common::inode::FileKind::File,
             1000,
         );
-        inode.file_uuid = Some("u-plan".to_string());
+        inode.file_uuid = "u-plan".to_string();
         inode.size = 5;
         state.metadata.save_inode(Arc::new(inode.clone())).unwrap();
         state
@@ -2362,7 +2362,7 @@ mod index_freshness_tests {
             crate::common::inode::FileKind::File,
             1000,
         );
-        target.file_uuid = Some("u-target".to_string());
+        target.file_uuid = "u-target".to_string();
         target.size = 5;
         state.metadata.save_inode(Arc::new(target.clone())).unwrap();
         state
@@ -2433,7 +2433,7 @@ mod index_freshness_tests {
             crate::common::inode::FileKind::File,
             1000,
         );
-        inode.file_uuid = Some("u-plan".to_string());
+        inode.file_uuid = "u-plan".to_string();
         inode.size = 5;
         state.metadata.save_inode(Arc::new(inode.clone())).unwrap();
         state

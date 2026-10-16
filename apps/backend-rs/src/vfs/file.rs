@@ -751,11 +751,7 @@ impl VirtualFS {
         // The uuid tells the RAG event worker to queue rag_delete. While other
         // hard links keep the inode alive the content still exists, so the
         // uuid must not be announced as deleted.
-        let file_uuid = if last_name {
-            inode.file_uuid.clone()
-        } else {
-            None
-        };
+        let file_uuid = last_name.then(|| inode.file_uuid.clone());
         let path = self.path_in(parent, &name_str);
         self.send_event(FsEvent::FileDeleted {
             ino,
@@ -968,11 +964,7 @@ impl VirtualFS {
                     ino: replaced.ino,
                     parent_ino: newparent,
                     name: newname_str.clone(),
-                    file_uuid: if replaced.last_name {
-                        existing_inode.file_uuid.clone()
-                    } else {
-                        None
-                    },
+                    file_uuid: replaced.last_name.then(|| existing_inode.file_uuid.clone()),
                     readers: existing_inode.readers_for_event(),
                     path: self.path_in(newparent, &newname_str),
                 });
