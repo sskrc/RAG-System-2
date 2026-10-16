@@ -130,7 +130,6 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 | 設定画面でルートの ACL を保存した後の再読込 `files/1/metadata` が、`files/:uuid/:filename` に誤って当たる | AR-83 | 手 |
 | 共有のリンクから削除すると、監査ログには作成者の操作 (uid は作成者、gid は 1000) として残る | AR-24 | 静的 |
 | `ai_processing_enabled` が DB に無いと、RAG と写真の起動時の走査は「無効」、写真のアップロードと写真のインデックスワーカーは「有効」と判断する | AR-37 | 静的 (キーが無い構成がどれだけあるかは推測) |
-| 設定の表にある `AI_PHOTO_INDEX_QUEUE` を変えると、写真のタスクを誰も取らなくなる | AR-48 | 静的 |
 | `FS_PHYSICAL_STORAGE_ACL_BYPASS` を true にしても何も変わらない (数字だけの uuid を作るバックエンドが無い) | AR-22 | 静的 |
 | 画像付きのチャットで、1 枚目の画像を 2 回説明させる (クラウドの API なら 2 回課金) | AR-64 | 静的 |
 | チャットのメディアツールの GPU 優先権には、SR-68 の連続上限が掛からない。`AI_CHAT_GPU_PRIORITY=off` も効かない | AR-43 | 静的 |
@@ -903,11 +902,11 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 - 根拠:
   - モデルの段 (ollama・yomitoku・whisper) は約 10 か所の文字列の分岐で決まる: `rag_index_worker/mod.rs:122-237,373-401,906`、`scheduler.rs:203-210,236-238,250,436,453,524,590,596,622-640`、`api/tasks.rs:584-589` (既知のキューの一覧に "openai" を除く例外)。写真の側も同じ形 (`photo_index_worker.rs:1980,2087,2124,2221`)。
   - 「キャプションのキュー」は歴史的な事情で "ollama" という名前のまま (openai の行が担当しても)。子の結果は型の無い JSON で、キューが作る `{"error"}` はどの段の結果かを持たない (AR-44 の誤読の原因)。
-  - `workers/task_queue.rs:13-17`「Redis の頃の名前を保ち、`AI_PHOTO_INDEX_QUEUE` などの上書きを効かせる」。しかし、上書きの env を読むのは消費者 (`photo_index_worker.rs:20-21,402-404`) だけで、生産者 2 か所とダッシュボードは固定の名前を使う。
+  - キューの名前は `workers/task_queue.rs` の queue_name_for_type だけで決まる (2026-10-16 に、消費者だけが読んでいた `AI_PHOTO_INDEX_QUEUE` の上書きを消した)。
   - `"tasks:"` を組み立てる所が 6 か所以上。
   - payload をその場の `json!` で組む所が、rag_index で 2 か所 (`rag_event_worker.rs:436-445`、`rag_reconcile_worker.rs:199-207`)、photo_index で 2 か所 (同じ 10 項目)。
   - 除外の規則も手で写している (`rag_reconcile_worker.rs:175,188`「the same exclusions as the event path」。種類の判定が抜けている)。
-- 影響: 設定の表に載っている `AI_PHOTO_INDEX_QUEUE` を変えると、写真のタスクを誰も取らなくなる。段を 1 つ足す (例: 音声のタグ付け) と、8 か所以上を直す必要があり、1 つ漏れるとその段のタスクは誰にも claim されないか、結果が捨てられる。
+- 影響: 段を 1 つ足す (例: 音声のタグ付け) と、8 か所以上を直す必要があり、1 つ漏れるとその段のタスクは誰にも claim されないか、結果が捨てられる。
 - 過去の決定: `task_queue.rs:13-14` の Redis 互換のコメント。Redis は廃止済みで、互換を残す理由はもう無い。openai-compatible-chat-provider (キューの名前 tasks:ollama を残す)。
 
 ### AR-49 FsEvent の受け手の骨組みが 7 回手書きされ、溢れたときの方針がばらばら

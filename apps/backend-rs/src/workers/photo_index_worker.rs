@@ -17,8 +17,6 @@ use crate::common::converter::{Converter, Workspace};
 use tokio::sync::broadcast;
 use tokio::time::{sleep, Duration};
 
-const PHOTO_INDEX_QUEUE_NAME_ENV: &str = "AI_PHOTO_INDEX_QUEUE";
-const DEFAULT_PHOTO_INDEX_QUEUE_NAME: &str = "tasks:photo_index";
 const PHOTO_VIDEO_MAX_FRAMES_ENV: &str = "PHOTO_VIDEO_MAX_FRAMES";
 const DEFAULT_PHOTO_VIDEO_MAX_FRAMES: usize = 3;
 const PHOTO_ANALYSIS_TIMEOUT_SECS: u64 = 300;
@@ -408,11 +406,7 @@ impl PhotoIndexAiClient {
     }
 }
 
-use crate::common::env::{env_positive_usize as env_usize, env_string};
-
-fn photo_index_queue_name() -> String {
-    env_string(PHOTO_INDEX_QUEUE_NAME_ENV, DEFAULT_PHOTO_INDEX_QUEUE_NAME)
-}
+use crate::common::env::env_positive_usize as env_usize;
 
 /// Long edge for a frame shipped to the embedding service. The model resizes
 /// to its own input anyway; anything larger is bytes on the wire.
@@ -2140,7 +2134,9 @@ pub async fn start_photo_index_worker(
             return;
         }
     };
-    let queue_name = photo_index_queue_name();
+    // The one name every producer uses too: an override read only here left
+    // the producers writing to the old queue and nobody claiming (AR-48).
+    let queue_name = crate::workers::task_queue::queue_name_for_type("photo_index");
     let mut last_busy_end: Option<std::time::Instant> = None;
     // Stable across restarts so a new incarnation reclaims its
     // predecessor's tasks and slots immediately.

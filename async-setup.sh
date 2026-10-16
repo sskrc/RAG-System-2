@@ -390,7 +390,6 @@ AI_MCP_CONFIG_PATH|cb||MCP サーバ定義ファイルのパス
 AI_MCP_ROOTS_JSON|cb||MCP roots 定義 (JSON)
 AI_MCP_TOOL_CACHE_SECONDS|cb|60|MCP ツール一覧のキャッシュ秒数
 AI_MCP_TIMEOUT_SECONDS|cb|20|MCP 呼び出しのタイムアウト秒
-AI_PHOTO_INDEX_QUEUE|cb|tasks:photo_index|写真インデックスのキュー名
 RAG_WORKER_ID|cbi||task_queue のリース所有者名 (空=rag-index-worker。1 バックエンドに複数のインデックスワーカーをぶら下げるときだけ変える)
 SEARXNG_MCP_ENABLED|cb|true|SearXNG 検索ツールを有効にするか
 SEARXNG_VERSION|c|2026.9.20-2e624bed4@sha256:76f9ec5b3832921c8734c06c34248c9538d94a6cae0cf5e579fa5b41c8479789|SearXNG のイメージのタグ (tag@sha256:ダイジェスト。docker.io/searxng/searxng: の後ろに付く)
@@ -1849,7 +1848,6 @@ case "$INSTALL_PHASE" in
 esac
 
   : "${INSTALL_NVIDIA_CUDA_TOOLKIT:=false}"
-  : "${AI_PHOTO_INDEX_QUEUE:=tasks:photo_index}"
   : "${SSSD_WAIT_TIMEOUT_SECONDS:=900}"
   : "${CONTAINER_TIMEZONE:=UTC}"
   [[ "$SSSD_WAIT_TIMEOUT_SECONDS" =~ ^[0-9]+$ ]] || die "SSSD_WAIT_TIMEOUT_SECONDS must be numeric seconds: $SSSD_WAIT_TIMEOUT_SECONDS"

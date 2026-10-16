@@ -10,8 +10,8 @@ pub struct Task {
     pub payload: serde_json::Value,
 }
 
-/// Queue key for a task type (kept for compatibility with the former Redis
-/// key naming, so env overrides like AI_PHOTO_INDEX_QUEUE keep working).
+/// The queue a task type's rows go to. Producers and consumers both take the
+/// name from here, so there is nothing to keep in step.
 pub fn queue_name_for_type(task_type: &str) -> String {
     format!("tasks:{task_type}")
 }
