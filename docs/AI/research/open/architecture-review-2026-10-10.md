@@ -126,7 +126,6 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 | 何が起きるか | AR | 確度 |
 | --- | --- | --- |
 | エクスプローラで Office 文書を開いて編集する。閉じるときに「保存して閉じる」を選ぶと、FileExplorer の `handleSave` が `PUT files/:uuid {content: ""}` を送り、文書を空にする筋がある (本文を読まないビューアなので `editContent` が `""`。Collabora が自分で保存するので、どちらが後に書くかで結果が変わる) | AR-81 | 手 (静的)。実機で未確認。**最優先で確かめる** |
-| 音声ファイル (.mp3 など) を改名するか、FsEvent が溢れて見回りが走ると、メディアのメタデータのワーカーが RAG の保存した文字起こしを消す | AR-46 | 手 |
 | 起動時にオフラインだったプールは、ベンチマークがプールの一覧から外す。後で戻っても一覧に戻らない (`storage/mod.rs:717,857`) | AR-18 | 手 |
 | 共有ギャラリーの地図のボタンが、公開側に無い `photos/places` を GET して 404 になる。catch が握りつぶす | AR-24 | 手 |
 | 設定画面でルートの ACL を保存した後の再読込 `files/1/metadata` が、`files/:uuid/:filename` に誤って当たる | AR-83 | 手 |
@@ -903,19 +902,16 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 - 影響: キューの操作を 1 つ足すと、store・TaskQueue・`api/tasks.rs` のハンドラ・`api/mod.rs` のルート・`backend.rs` の 5 か所を直す必要がある。インデックスワーカーが見る設定を 1 つ足すと、さらに RemoteFlags の項目・既定値・解析を足す (忘れると AR-51 のように片方のワーカーにしか効かない)。
 - 過去の決定: プロセスを分けたのは権限を分けるため (SR-38・SC-18、remaining.md 12) で、妥当。W-21 は通知の代わりに長く待つ claim を足した。外して評価すると、問題は分けたことではなく、プロトコルを共通の型にせず手で写したこと。
 
-### AR-46 「メディアかどうか」の判定が 3 通りあり、メディアのメタデータのワーカーが、RAG の保存した音声の文字起こしを消す
+### AR-46 「メディアかどうか」の判定が 3 通りある
 
-- 分類: 破綻・複数経路 / 重さ: 高 / 確度: 確認済み (手でも確認。実機で消えるのは見ていない)
+- 分類: 破綻・複数経路 / 重さ: 高 / 確度: 確認済み (手でも確認)
 - 根拠:
   - 判定の表:
-    - `common/media_types.rs:238-251` の media_kind_for_extension: PHOTO_* の表で、音声が無く、動画は 13 種。
-    - `:253-264` の conversion_media_type_for_extension: 音声 57 種・動画 63 種。
-    - `rag_index_worker/config.rs:57-65`: RAG だけのテキスト・文書の拡張子の表。
-  - RAG は後者で音声と動画を判定し、文字起こしを blob 単位の行に保存する (`rag_index_worker/units.rs:1202-1215,1255-1272`、`ingestion.rs:1255-1260`)。
-  - メディアのメタデータのワーカーは、FileCreated・FileModified・Renamed を全部 Upsert として受ける (`media_metadata_event_worker.rs:54-105`)。`media_kind_for_name` が None なら `delete_transcription_by_ino` を呼ぶ (`:217-220`)。
-  - 見回りの `describes()` (`stores/media_metadata.rs:625-639`) は、メディアでないファイルに文字起こしの行があれば「古い」と答えるので、見回りが Upsert を積む。
-- 影響: .mp3・.flv・.mpg などを改名する (Renamed から Upsert) か、FsEvent のバスが一度でも溢れて見回りが走ると、保存済みの文字起こしが消える。再インデックスで whisper をやり直すことになり、チャットのメディアツールも行を再利用できない。新しい音声・動画の形式を 1 つ足すとき、どの表に足すかでワーカーごとの扱いが変わる。
-- 過去の決定: `media_metadata_event_worker.rs:264-266`「ファイル固有のメタデータだけを持つ」。remaining.md の「仕様として確定した制限」は、文字起こしを blob 単位で持って再利用すると定めている。この消去はその方針と矛盾し、原因は判定の表が 2 本あること。
+    - `common/media_types.rs` の media_kind_for_extension: PHOTO_* の表で、音声が無く、動画は 13 種。写真のワーカー (`photo_index_worker.rs`) も同じ系統の一覧を写している。
+    - 同じファイルの conversion_media_type_for_extension: 音声 57 種・動画 63 種。RAG (`rag_index_worker/units.rs`) とチャット (`ai_chat/media.rs`) が使う。
+    - `rag_index_worker/config.rs`: RAG だけのテキスト・文書の拡張子の表。
+- 影響: 新しい音声・動画の形式を 1 つ足すとき、どの表に足すかでワーカーごとの扱いが変わる。
+- 過去の決定: `media_metadata_event_worker.rs`「ファイル固有のメタデータだけを持つ」。2026-10-16 に、メディアのメタデータのワーカーが「写真の表に無い」ファイル (音声・.flv など) の文字起こしとキャプションを消していた実害は直した。中身由来の行の寿命は blob と指紋だけで決め、表の違いが削除に効かないようにした。表が複数あること自体は残る。
 
 ### AR-47 汎用のキューの ack ハンドラに rag_index に固有の状態の遷移が入っていて、キューが自分で終わらせた遷移は漏れる
 

@@ -128,9 +128,9 @@ pub async fn start_media_metadata_event_worker(
 
 /// The files whose derived rows no longer describe them — what the dropped
 /// events named, found by looking at every file instead. Each is redone as
-/// an upsert, which also drops the rows of a file that stopped being media.
-/// A file deleted meanwhile needs nothing: its blob went, and the rows with
-/// it.
+/// an upsert, which drops what describes other bytes and the metadata row of
+/// a file renamed out of the photo and video kinds. A file deleted meanwhile
+/// needs nothing: its blob went, and the rows with it.
 fn catch_up_items(
     metadata: &(dyn MetadataStore + Send + Sync),
     store: &MediaMetadataStore,
@@ -205,35 +205,33 @@ async fn process_media_event(
     item: MediaWorkItem,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let ino = item.ino();
-    if matches!(item, MediaWorkItem::Delete(_)) {
-        media_metadata_store.delete_transcription_by_ino(ino)?;
-        return media_metadata_store.delete_by_ino(ino);
-    }
-
+    // A deleted name whose inode is gone needs nothing: every row here hangs
+    // off the blob and goes with it. One whose inode is still there (another
+    // hard link) is checked like any other change.
     let Some(inode) = metadata.get_inode(ino)? else {
-        media_metadata_store.delete_transcription_by_ino(ino)?;
-        return media_metadata_store.delete_by_ino(ino);
+        return Ok(());
     };
-    if inode.kind != FileKind::File || media_kind_for_name(&inode.name).is_none() {
-        media_metadata_store.delete_transcription_by_ino(ino)?;
+    if inode.kind != FileKind::File {
         return media_metadata_store.delete_by_ino(ino);
     }
 
-    // Content changed => the stored transcription describes bytes that are
-    // gone. Nothing else notices: blob:inode is 1:1 and overwriting a file in
-    // place keeps its uuid, so without this the text would survive its own
-    // source and be reused on the next re-index.
-    let file_uuid = inode.file_uuid.clone();
-    if let Some(file_uuid) = file_uuid {
+    // What was derived from the content — the transcription, the frame
+    // captions, the image caption — lives exactly as long as those bytes,
+    // whatever the file is called. RAG keeps the transcription of an audio
+    // file or of a video the photo table does not list (.flv, .mpg), and the
+    // chat's media tools reuse it; the name only decides whether the file
+    // also gets a metadata row below. Overwriting in place keeps the uuid, so
+    // the fingerprint is what tells that the bytes changed.
+    if let Some(file_uuid) = inode.file_uuid.as_deref() {
         let current = ContentFingerprint::of(&inode);
         let dropped = [
             (
                 "transcription",
-                media_metadata_store.delete_stale_transcription(&file_uuid, current),
+                media_metadata_store.delete_stale_transcription(file_uuid, current),
             ),
             (
                 "frame captions",
-                media_metadata_store.delete_stale_frame_captions(&file_uuid, current),
+                media_metadata_store.delete_stale_frame_captions(file_uuid, current),
             ),
             (
                 // Load-bearing for search, not just for re-indexing: the
@@ -241,7 +239,7 @@ async fn process_media_event(
                 // fingerprint, so an overwritten photo would keep answering
                 // searches for the picture it used to be.
                 "image caption",
-                media_metadata_store.delete_stale_image_caption(&file_uuid, current),
+                media_metadata_store.delete_stale_image_caption(file_uuid, current),
             ),
         ];
         for (what, outcome) in dropped {
@@ -249,7 +247,7 @@ async fn process_media_event(
                 Ok(true) => tracing::info!(
                     ino,
                     file_uuid = %file_uuid,
-                    "dropped the {what} of overwritten media"
+                    "dropped the {what} of overwritten content"
                 ),
                 Ok(false) => {}
                 Err(error) => tracing::warn!(
@@ -259,6 +257,12 @@ async fn process_media_event(
                 ),
             }
         }
+    }
+
+    // The metadata row (EXIF and the like) is for the photo and video kinds
+    // only; a file renamed out of them loses it.
+    if media_kind_for_name(&inode.name).is_none() {
+        return media_metadata_store.delete_by_ino(ino);
     }
 
     // This worker has no AI or Photo Explorer settings gate. It maintains only
@@ -366,6 +370,72 @@ mod tests {
                 MediaWorkItem::Upsert(14),
             ]
         );
+    }
+
+    /// AR-46: a transcription belongs to the bytes, not to the name. An audio
+    /// file, or a video the photo table does not list, keeps the one RAG saved
+    /// through a rename (which reaches this worker as an upsert) and through
+    /// the catch-up pass; only a change of content drops it.
+    #[tokio::test]
+    async fn a_transcription_outlives_renames_and_goes_only_with_its_content() {
+        use crate::api::test_support::{make_inode, test_state};
+        let state = test_state();
+        let store = state.media_metadata_store.as_ref();
+        let text = serde_json::json!({"segments": [{"text": "こんにちは"}]});
+        let mut files = Vec::new();
+        for (ino, name) in [(20u64, "song.mp3"), (21, "clip.flv"), (22, "talk.mp3")] {
+            let mut inode = make_inode(ino, 1, name, FileKind::File, 1000);
+            inode.size = 4096;
+            let inode = Arc::new(inode);
+            state.metadata.save_inode(inode.clone()).unwrap();
+            state.metadata.link_child(1, name, ino).unwrap();
+            store
+                .upsert_transcription(
+                    &format!("uuid-{ino}"),
+                    ino,
+                    &text,
+                    ContentFingerprint::of(&inode),
+                )
+                .unwrap();
+            files.push(inode);
+        }
+        // talk.mp3 is overwritten in place: same uuid, other bytes.
+        let mut rewritten = (*files[2]).clone();
+        rewritten.size = 8192;
+        state.metadata.save_inode(Arc::new(rewritten)).unwrap();
+
+        // The catch-up pass lists only the file whose content changed.
+        let metadata = state.metadata.clone();
+        assert_eq!(
+            catch_up_items(metadata.as_ref(), store),
+            vec![MediaWorkItem::Upsert(22)]
+        );
+
+        for ino in [20, 21, 22] {
+            process_media_event(
+                state.metadata.as_ref(),
+                &state.storage,
+                store,
+                MediaWorkItem::Upsert(ino),
+            )
+            .await
+            .unwrap();
+        }
+        assert!(store.get_transcription_by_uuid("uuid-20").unwrap().is_some());
+        assert!(store.get_transcription_by_uuid("uuid-21").unwrap().is_some());
+        assert_eq!(store.get_transcription_by_uuid("uuid-22").unwrap(), None);
+
+        // A deleted name of an inode that is still there is a change like any
+        // other, not a reason to drop what its content produced.
+        process_media_event(
+            state.metadata.as_ref(),
+            &state.storage,
+            store,
+            MediaWorkItem::Delete(20),
+        )
+        .await
+        .unwrap();
+        assert!(store.get_transcription_by_uuid("uuid-20").unwrap().is_some());
     }
 
     /// A quiet stretch still ends the batch at the debounce, as before.

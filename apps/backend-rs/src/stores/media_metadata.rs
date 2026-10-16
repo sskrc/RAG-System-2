@@ -617,26 +617,16 @@ impl MediaMetadataStore {
         Ok(removed > 0)
     }
 
-    /// Whether the rows derived from `inode`'s content describe it as it is
-    /// now: for a media file, a fresh metadata row and no transcription or
-    /// caption of other content; for any other file, no rows at all. The
-    /// media event worker asks it of every file after dropped events, and
-    /// redoes the ones that answer no (PA-329).
+    /// Whether the rows derived from `inode` describe it as it is now: no
+    /// transcription or caption of other content (whatever the file is
+    /// called, since those rows belong to the bytes), and a fresh metadata
+    /// row exactly when the name is a photo or video kind. The media event
+    /// worker asks it of every file after dropped events, and redoes the ones
+    /// that answer no (PA-329).
     pub fn describes(&self, inode: &Inode) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
         let Some(file_uuid) = inode.file_uuid.as_deref() else {
             return Ok(true);
         };
-        if media_kind_for_name(&inode.name).is_none() {
-            let any_row: bool = self.reader().query_row(
-                "SELECT EXISTS (SELECT 1 FROM media_metadata WHERE blob_id = ?1)
-                     OR EXISTS (SELECT 1 FROM media_transcriptions WHERE blob_id = ?1)
-                     OR EXISTS (SELECT 1 FROM media_frame_captions WHERE blob_id = ?1)
-                     OR EXISTS (SELECT 1 FROM media_image_captions WHERE blob_id = ?1)",
-                params![file_uuid],
-                |row| row.get(0),
-            )?;
-            return Ok(!any_row);
-        }
         let current = ContentFingerprint::of(inode);
         let stale: bool = self.reader().query_row(
             "SELECT EXISTS (SELECT 1 FROM media_transcriptions
@@ -651,9 +641,11 @@ impl MediaMetadataStore {
         if stale {
             return Ok(false);
         }
-        Ok(self
-            .get_by_uuid(file_uuid)?
-            .is_some_and(|existing| metadata_is_fresh(&existing, inode)))
+        let row = self.get_by_uuid(file_uuid)?;
+        if media_kind_for_name(&inode.name).is_none() {
+            return Ok(row.is_none());
+        }
+        Ok(row.is_some_and(|existing| metadata_is_fresh(&existing, inode)))
     }
 
     pub fn get_transcription_by_ino(
@@ -670,33 +662,6 @@ impl MediaMetadataStore {
             )
             .optional()?;
         Ok(raw.and_then(|raw| serde_json::from_str::<Value>(&raw).ok()))
-    }
-
-    /// Forget everything derived from this inode's content: the transcription,
-    /// the frame captions, and the image caption.
-    ///
-    /// All three are reused to skip GPU work, so a file that
-    /// stops being media — or stops existing — has to take them with it, or
-    /// the next file to land on the same blob would inherit them.
-    pub fn delete_transcription_by_ino(
-        &self,
-        ino: u64,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.writer();
-        for table in [
-            "media_transcriptions",
-            "media_frame_captions",
-            "media_image_captions",
-        ] {
-            conn.execute(
-                &format!(
-                    "DELETE FROM {table}
-                     WHERE blob_id IN (SELECT blob_id FROM inodes WHERE ino = ?1)"
-                ),
-                params![ino as i64],
-            )?;
-        }
-        Ok(())
     }
 
     /// Media rows matching `query`, newest first.
@@ -2256,11 +2221,12 @@ mod tests {
             store.get_transcription_by_ino(10).unwrap(),
             Some(second.clone())
         );
-        // Everything derived from the content goes with it, not just the text.
+        // Removing the last inode of a blob takes everything derived from its
+        // content with it, not just the text.
         store
             .upsert_frame_captions("file-2", &serde_json::json!([{"source_text": "x"}]), fp)
             .unwrap();
-        store.delete_transcription_by_ino(10).unwrap();
+        inode_store.remove_inode(10).unwrap();
         assert_eq!(store.get_transcription_by_uuid("file-2").unwrap(), None);
         assert_eq!(
             store
@@ -2268,10 +2234,5 @@ mod tests {
                 .unwrap(),
             None
         );
-
-        // Removing the last inode of a blob takes the blob's rows with it.
-        store.upsert_transcription("file-2", 10, &second, fp).unwrap();
-        inode_store.remove_inode(10).unwrap();
-        assert_eq!(store.get_transcription_by_uuid("file-2").unwrap(), None);
     }
 }
