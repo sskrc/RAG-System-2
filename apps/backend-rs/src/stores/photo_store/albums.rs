@@ -335,9 +335,7 @@ impl PhotoStore {
         Ok(rows)
     }
 
-    /// The sum of the sizes of the photos `gate` lets through, in one query
-    /// (photos on another backend count 0 here: their inode is not in this
-    /// database).
+    /// The sum of the sizes of the photos `gate` lets through, in one query.
     pub fn album_share_total_size(
         &self,
         gate: &AssetGate,

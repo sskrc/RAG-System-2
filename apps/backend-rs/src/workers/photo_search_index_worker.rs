@@ -51,8 +51,9 @@ pub enum PhotoSearchIndexJob {
     /// Rewrite who may see this asset's points: its owner or ACL changed.
     /// The vector stays; only the payload the search pre-filters on moves.
     Visibility { ino: i64 },
-    /// Drop everything derived for an asset that no longer exists.
-    Delete { ino: i64, file_uuid: String },
+    /// Drop the vectors of an asset that no longer exists. Its rows,
+    /// the lexical one too, went with it.
+    Delete { file_uuid: String },
     /// Events were dropped, and nothing says which (PA-329): redo what any
     /// of them could have asked for, over the whole library.
     CatchUp,
@@ -360,9 +361,7 @@ async fn handle<I: PhotoVectorIndex>(
             Ok(())
         }
         PhotoSearchIndexJob::Visibility { ino } => refresh_visibility(state, worker, ino).await,
-        PhotoSearchIndexJob::Delete { ino, file_uuid } => {
-            forget(state, worker, ino, &file_uuid).await
-        }
+        PhotoSearchIndexJob::Delete { file_uuid } => worker.index.delete_asset(&file_uuid).await,
         PhotoSearchIndexJob::CatchUp => catch_up(state, queue_tx, worker).await,
     }
 }
@@ -383,21 +382,17 @@ async fn queue_catch_up_passes(queue_tx: mpsc::Sender<PhotoSearchIndexJob>) {
 
 /// What the dropped events would have done, for every asset, since nothing
 /// says which assets they named: every lexical document is rebuilt (moves,
-/// people, new assets), the rows of gone assets dropped, the visibility of
-/// every published asset rewritten (owner and ACL changes), and the vectors
-/// still unpublished queued as at startup. A gone asset's points stay: they
-/// cannot resolve to an asset, so they answer nothing (see [`forget`]).
+/// people, new assets), the visibility of every published asset rewritten
+/// (owner and ACL changes), and the vectors still unpublished queued as at
+/// startup. A gone asset's rows went with it; its points are dropped by the
+/// photo event worker's tombstone (`photo_assets_removed`), and until then
+/// they resolve to no asset, so they answer nothing.
 async fn catch_up<I: PhotoVectorIndex>(
     state: &Arc<ApiState>,
     queue_tx: &mpsc::Sender<PhotoSearchIndexJob>,
     worker: &WorkerState<I>,
 ) -> Result<(), String> {
     let rebuilt = rebuild_text_in(state, TextScope::Everything).await?;
-    let store = state.photo_store.clone();
-    let orphans = tokio::task::spawn_blocking(move || store.delete_orphan_search_text())
-        .await
-        .map_err(|error| error.to_string())?
-        .map_err(|error| error.to_string())?;
     let mut refreshed = 0;
     let mut after_ino = 0;
     loop {
@@ -424,7 +419,6 @@ async fn catch_up<I: PhotoVectorIndex>(
     reconcile(state, queue_tx).await;
     tracing::info!(
         rebuilt,
-        orphans,
         refreshed,
         "photo search index caught up with the dropped events"
     );
@@ -606,8 +600,8 @@ fn rebuild_text_now(
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     match store.search_text_for_asset(ino)? {
         Some(text) => store.update_search_text(ino, &text),
-        // The asset is gone; the row goes with it.
-        None => store.delete_search_text(ino),
+        // The asset is gone, and its row went with it (a trigger).
+        None => Ok(()),
     }
 }
 
@@ -635,23 +629,6 @@ async fn rebuild_text_in(state: &Arc<ApiState>, scope: TextScope) -> Result<usiz
     .await
     .map_err(|error| error.to_string())?
     .map_err(|error: Box<dyn std::error::Error + Send + Sync>| error.to_string())
-}
-
-async fn forget<I: PhotoVectorIndex>(
-    state: &Arc<ApiState>,
-    worker: &WorkerState<I>,
-    ino: i64,
-    file_uuid: &str,
-) -> Result<(), String> {
-    let store = state.photo_store.clone();
-    let sqlite = tokio::task::spawn_blocking(move || store.delete_search_text(ino))
-        .await
-        .map_err(|error| error.to_string())?;
-    // Qdrant is best-effort relative to SQLite: an orphan point is invisible
-    // (its asset no longer resolves) where a missing SQLite delete is not.
-    let vector = worker.index.delete_asset(file_uuid).await;
-    sqlite.map_err(|error| error.to_string())?;
-    vector
 }
 
 /// A stable point id: the same asset — and, for a video, the same moment of
@@ -700,15 +677,8 @@ async fn follow_photo_events(state: Arc<ApiState>, queue_tx: mpsc::Sender<PhotoS
                     // Clip chains into Text, so this covers both halves.
                     let _ = queue_tx.try_send(PhotoSearchIndexJob::Clip { ino: asset_id });
                 }
-                PhotoEvent::AssetDeleted {
-                    asset_id,
-                    file_uuid,
-                    ..
-                } => {
-                    let _ = queue_tx.try_send(PhotoSearchIndexJob::Delete {
-                        ino: asset_id,
-                        file_uuid,
-                    });
+                PhotoEvent::AssetDeleted { file_uuid, .. } => {
+                    let _ = queue_tx.try_send(PhotoSearchIndexJob::Delete { file_uuid });
                 }
                 PhotoEvent::PeopleChanged {
                     asset_id: Some(asset_id),
@@ -925,8 +895,9 @@ mod tests {
         assert_eq!(worker.index.frames_of("uuid-61"), vec![Some(0), Some(7_000)]);
     }
 
+    /// The file goes: its lexical row with it, its points with the job.
     #[tokio::test]
-    async fn forgetting_an_asset_drops_its_points_and_its_lexical_row() {
+    async fn a_deleted_photo_leaves_no_points_and_no_lexical_row() {
         let state = test_state();
         seed_photo_asset(&state, 62, "gone.jpg", "image", Some("松島"));
         index(&state, 62, vec![1.0, 0.0], &[]);
@@ -934,10 +905,12 @@ mod tests {
         publish_vector(&state, &mut worker, 62).await.unwrap();
         assert_eq!(state.photo_store.search_fts("松島", 10, None).unwrap(), vec![62]);
 
-        forget(&state, &worker, 62, "uuid-62").await.unwrap();
-
-        assert!(worker.index.frames_of("uuid-62").is_empty());
+        state.metadata.remove_inode(62).unwrap();
         assert!(state.photo_store.search_fts("松島", 10, None).unwrap().is_empty());
+        let (queue_tx, _queue_rx) = mpsc::channel(16);
+        let job = PhotoSearchIndexJob::Delete { file_uuid: "uuid-62".to_string() };
+        handle(&state, &queue_tx, &mut worker, job).await.unwrap();
+        assert!(worker.index.frames_of("uuid-62").is_empty());
     }
 
     /// PA-127: an `AssetChanged` for an asset whose vector is already there
@@ -1041,8 +1014,7 @@ mod tests {
             ..Default::default()
         };
         assert!(state.metadata.update_inode(70, &update).unwrap());
-        state.photo_store.delete_search_text(71).unwrap();
-        state.photo_store.update_search_text(99, "幽霊").unwrap();
+        state.photo_store.update_search_text(71, "").unwrap();
         assert!(state.photo_store.search_fts("松島", 10, None).unwrap().is_empty());
 
         let (queue_tx, _queue_rx) = mpsc::channel(16);
@@ -1054,7 +1026,6 @@ mod tests {
             worker.index.points.lock().values().next().unwrap()["payload"]["acl_principals"].clone();
         assert_eq!(principals, json!(["1000", "2000"]));
         assert_eq!(state.photo_store.search_fts("松島", 10, None).unwrap(), vec![71]);
-        assert!(state.photo_store.search_fts("幽霊", 10, None).unwrap().is_empty());
         assert_eq!(*worker.index.upserts.lock(), 1, "no vector is sent again");
     }
 

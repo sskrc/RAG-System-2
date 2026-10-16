@@ -2020,20 +2020,20 @@ mod tests {
     #[test]
     fn what_a_converter_needs_is_not_covered() {
         use crate::common::converter_sandbox::{hidden_for, Hidden};
-        let hidden = hidden_for("/mnt/rag", Some(Path::new("/srv/rag-data")), &[], None);
+        let hidden = hidden_for("/mnt/rag", Some(Path::new("/srv/rag-data")), &[], &[]);
         assert_eq!(hidden, Hidden { dirs: vec!["/mnt".into(), "/srv/rag-data".into()], ..Hidden::default() });
         // A mount point straight under `/` covers itself, not the root, and
         // so does one whose parent holds something the converters need; one
         // that lies in what they need is left alone.
         for (mount, covered) in [("/rag", "/rag"), ("/var/lib/rag", "/var/lib/rag"), ("/opt/mnt", "/opt/mnt")] {
-            let hidden = hidden_for(mount, None, &[], None);
+            let hidden = hidden_for(mount, None, &[], &[]);
             assert_eq!(hidden.dirs, vec![PathBuf::from(covered)], "{mount}");
         }
         for mount in ["/usr/local/rag", "/tmp/rag", "/proc/x"] {
-            assert!(hidden_for(mount, None, &[], None).dirs.is_empty(), "{mount}");
+            assert!(hidden_for(mount, None, &[], &[]).dirs.is_empty(), "{mount}");
         }
         for data in ["/", "/usr", "/opt", "/var/lib", "relative/path"] {
-            assert!(hidden_for("", Some(Path::new(data)), &[], None).dirs.is_empty(), "{data}");
+            assert!(hidden_for("", Some(Path::new(data)), &[], &[]).dirs.is_empty(), "{data}");
         }
     }
 

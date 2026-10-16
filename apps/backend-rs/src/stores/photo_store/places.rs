@@ -96,7 +96,8 @@ impl PhotoStore {
                  postal_code = COALESCE(?4, postal_code),
                  updated_at = strftime('%s', 'now')
              WHERE blob_id IN (
-                SELECT blob_id FROM photo_assets WHERE geocode_cache_key = ?1
+                SELECT i.uuid FROM photo_assets a JOIN inodes i ON i.ino = a.ino
+                WHERE a.geocode_cache_key = ?1
              )",
             params![
                 metadata.cache_key,

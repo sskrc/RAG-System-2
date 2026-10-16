@@ -188,14 +188,15 @@ fn world_writable_dirs_in(roots: &[PathBuf], workspace: &Path, places: &[PathBuf
 }
 
 /// The paths to cover, for this configuration: the data directory, the FUSE
-/// mount (its parent when that can go, else the mount point itself) and what
-/// the admin put outside the data directory: the fs backends' directories,
-/// the objects' pools and databases, the Google caches, the settings DB.
+/// mount (its parent when that can go, else the mount point itself), what
+/// the admin put outside the data directory (the fs backends' directories,
+/// the pools, the Google caches) and `databases` (the settings and the
+/// metadata, wherever they are).
 pub(crate) fn hidden_for(
     mount_point: &str,
     data_dir: Option<&Path>,
     backends: &[BackendConfig],
-    config_db: Option<&Path>,
+    databases: &[PathBuf],
 ) -> Hidden {
     let mut hidden = Hidden::default();
     let mut dir = |path: &str| {
@@ -217,7 +218,6 @@ pub(crate) fn hidden_for(
     if let Some(data) = data_dir {
         dir(&data.to_string_lossy());
     }
-    let mut file = Vec::new();
     for backend in backends {
         for path in [&backend.path, &backend.google_cache_dir].into_iter().flatten() {
             dir(path);
@@ -225,17 +225,8 @@ pub(crate) fn hidden_for(
         for pool in backend.storage_pools.iter().flatten() {
             dir(&pool.path);
         }
-        if let Some(database) = &backend.db_connection {
-            file.push(PathBuf::from(database.trim()));
-        }
     }
-    if let Some(database) = config_db {
-        file.push(database.to_path_buf());
-        if let Some(parent) = database.parent() {
-            file.push(parent.join("runtime_metadata.db"));
-        }
-    }
-    for database in file {
+    for database in databases {
         if !database.is_absolute() {
             continue;
         }
@@ -256,12 +247,15 @@ pub(crate) fn hidden_for(
 /// backend has its configuration, and again whenever the admin saves it.
 pub fn hide_from_converters(config: &Config) {
     let data_dir = crate::common::env::env_path("RAG_DATA_DIR");
-    let config_db = crate::common::env::env_path("FS_SYSTEM_CONFIG_DB");
+    let databases = [
+        crate::stores::config_store::system_config_db_path(),
+        crate::stores::db::metadata_db_path(),
+    ];
     let mut hidden = hidden_for(
         &config.mount_point,
         data_dir.as_deref(),
         config.backends.as_deref().unwrap_or_default(),
-        config_db.as_deref(),
+        &databases,
     );
     hidden.keep = ["AI_IMAGE_UPSCALE_BINARY", "AI_IMAGE_UPSCALE_MODEL_DIR"]
         .into_iter()
@@ -725,19 +719,20 @@ mod tests {
     }
 
     /// What the admin put outside the data directory is covered too: an fs
-    /// backend's directory, an object backend's pools and database (with the
-    /// files SQLite keeps beside it), a Google cache, the settings DB.
+    /// backend's directory, the pools, a Google cache, and the databases
+    /// with the files SQLite keeps beside them.
     #[test]
     fn the_storage_the_admin_set_is_covered() {
         let backends = backends(serde_json::json!([
             {"name": "files", "backend_type": "fs", "path": "/srv/files"},
-            {"name": "objects", "backend_type": "object", "db_connection": "/srv/objects/meta.db",
+            {"name": "objects", "backend_type": "object",
              "storage_pools": [{"path": "/srv/pool-a", "group": "a"}, {"path": "/srv/pool-b", "group": "b"}]},
             {"name": "drive", "backend_type": "gdrive", "google_cache_dir": "/srv/drive-cache"},
             {"name": "inside the system", "backend_type": "fs", "path": "/usr/share/docs"},
             {"name": "relative", "backend_type": "fs", "path": "relative/dir"},
         ]));
-        let hidden = hidden_for("/mnt/rag", Some(Path::new("/srv/rag-data")), &backends, Some(Path::new("/etc/rag/settings.db")));
+        let databases = [PathBuf::from("/etc/rag/settings.db"), PathBuf::from("/srv/meta/metadata.db"), PathBuf::from("relative.db")];
+        let hidden = hidden_for("/mnt/rag", Some(Path::new("/srv/rag-data")), &backends, &databases);
         let dirs: Vec<&str> = hidden.dirs.iter().map(|dir| dir.to_str().unwrap()).collect();
         assert_eq!(dirs[0], "/mnt", "the parents come first: {dirs:?}");
         for expected in ["/srv/rag-data", "/srv/files", "/srv/pool-a", "/srv/pool-b", "/srv/drive-cache"] {
@@ -746,17 +741,16 @@ mod tests {
         assert!(!dirs.contains(&"/usr/share/docs") && !dirs.contains(&"relative/dir"), "{dirs:?}");
         let files: Vec<&str> = hidden.files.iter().map(|file| file.to_str().unwrap()).collect();
         for expected in [
-            "/srv/objects/meta.db",
-            "/srv/objects/meta.db-wal",
-            "/srv/objects/meta.db-shm",
-            "/srv/objects/meta.db-journal",
+            "/srv/meta/metadata.db",
+            "/srv/meta/metadata.db-wal",
+            "/srv/meta/metadata.db-shm",
+            "/srv/meta/metadata.db-journal",
             "/etc/rag/settings.db",
             "/etc/rag/settings.db-wal",
-            "/etc/rag/runtime_metadata.db",
-            "/etc/rag/runtime_metadata.db-shm",
         ] {
             assert!(files.contains(&expected), "{expected} in {files:?}");
         }
+        assert!(!files.iter().any(|file| file.starts_with("relative")), "{files:?}");
     }
 
     /// A directory that holds a program a converter is set to run (the

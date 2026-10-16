@@ -19,50 +19,52 @@ impl PhotoStore {
         Ok(self.delete_asset_row(asset_id)? > 0)
     }
 
-    /// Delete one asset (its faces go by cascade) and recount the clusters
-    /// it had faces in, in one transaction. A cluster whose representative
-    /// face was on this photo used to keep pointing at the deleted face, so
-    /// the person's icon was a 404 (PA-121). The caller removes the face
-    /// crops (`Storage::remove_photo_face_thumbnails`).
+    /// Delete one asset, for a file that is still there but no longer a
+    /// photo. Its faces go by cascade, and the trigger
+    /// `photo_asset_faces_recount` recounts their clusters in the same
+    /// statement (PA-121); its search text goes by another. The caller
+    /// removes the face crops (`Storage::remove_photo_face_thumbnails`). A
+    /// deleted file's asset goes with its inode instead.
     fn delete_asset_row(&self, asset_id: i64) -> Result<usize, Box<dyn std::error::Error + Send + Sync>> {
-        let mut conn = self.writer();
-        let tx = crate::stores::db::begin_write(&mut conn)?;
-        let clusters = distinct_effective_cluster_ids(&tx, asset_id)?;
-        let changed = tx.execute("DELETE FROM photo_assets WHERE ino = ?1", params![asset_id])?;
-        let now = unix_now();
-        for cluster_id in clusters {
-            recalculate_face_cluster(&tx, cluster_id, now)?;
-        }
-        tx.commit()?;
-        Ok(changed)
+        Ok(self.writer().execute("DELETE FROM photo_assets WHERE ino = ?1", params![asset_id])?)
     }
 
-    /// Record `owner_uid` as the owner of photo `ino` when the row has a
-    /// different one (SD-25). Reads first, so the many files that already
-    /// agree take no write. Returns whether the row changed.
-    pub fn sync_asset_owner(
+    /// Take the tombstone of photo `ino`, if its file was deleted: what the
+    /// trigger `inodes_leave_photo_tombstone` kept of the row that went with
+    /// the inode.
+    pub fn take_removed_photo(
         &self,
         ino: u64,
-        owner_uid: u32,
-    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
-        let current: Option<Option<i64>> = self
-            .reader()
+    ) -> Result<Option<RemovedPhoto>, Box<dyn std::error::Error + Send + Sync>> {
+        Ok(self
+            .writer()
             .query_row(
-                "SELECT owner_uid FROM photo_assets WHERE ino = ?1",
+                "DELETE FROM photo_assets_removed WHERE ino = ?1
+                 RETURNING ino, file_uuid, extension, media_type, face_count",
                 params![ino as i64],
-                |row| row.get(0),
+                |row| {
+                    Ok(RemovedPhoto {
+                        ino: row.get::<_, i64>(0)? as u64,
+                        file_uuid: row.get(1)?,
+                        extension: row.get(2)?,
+                        media_type: row.get(3)?,
+                        face_count: row.get(4)?,
+                    })
+                },
             )
-            .optional()?;
-        match current {
-            Some(current) if current != Some(i64::from(owner_uid)) => {
-                self.writer().execute(
-                    "UPDATE photo_assets SET owner_uid = ?2 WHERE ino = ?1",
-                    params![ino as i64, i64::from(owner_uid)],
-                )?;
-                Ok(true)
-            }
-            _ => Ok(false),
-        }
+            .optional()?)
+    }
+
+    /// The photos whose tombstones nobody took: deletions whose events the
+    /// bus dropped, for the catch-up pass.
+    pub fn removed_photo_inos(&self) -> Result<Vec<u64>, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.reader();
+        let mut stmt = conn.prepare("SELECT ino FROM photo_assets_removed ORDER BY ino")?;
+        let inos = stmt
+            .query_map([], |row| row.get::<_, i64>(0))?
+            .map(|ino| ino.map(|ino| ino as u64))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(inos)
     }
 
     pub fn list_all_assets(
@@ -91,16 +93,17 @@ impl PhotoStore {
             .filter(|(lat, lon)| lat.is_finite() && lon.is_finite())
             .map(|(lat, lon)| geocode_cache_key(lat, lon));
         let conn = self.writer();
+        // Only for a file that is still there: one deleted while it was
+        // being read has nothing to come back to.
         conn.execute(
             r#"
             INSERT INTO photo_assets (
-                ino, blob_id, extension, geocode_cache_key,
-                photo_index_status, last_indexed_at, last_error, created_at, updated_at,
-                owner_uid
-            ) VALUES (?1, ?2, ?3, ?4, 'metadata', ?5, NULL, ?5, ?5, ?6)
+                ino, extension, geocode_cache_key,
+                photo_index_status, last_indexed_at, last_error, created_at, updated_at
+            )
+            SELECT ?1, ?2, ?3, 'metadata', ?4, NULL, ?4, ?4
+            WHERE EXISTS (SELECT 1 FROM inodes WHERE ino = ?1)
             ON CONFLICT(ino) DO UPDATE SET
-                owner_uid = COALESCE(excluded.owner_uid, owner_uid),
-                blob_id = excluded.blob_id,
                 extension = excluded.extension,
                 geocode_cache_key = excluded.geocode_cache_key,
                 photo_index_status = excluded.photo_index_status,
@@ -108,14 +111,7 @@ impl PhotoStore {
                 last_error = excluded.last_error,
                 updated_at = excluded.updated_at
             "#,
-            params![
-                asset.ino as i64,
-                asset.file_uuid,
-                asset.extension,
-                geocode_key,
-                now,
-                asset.owner_uid.map(i64::from),
-            ],
+            params![asset.ino as i64, asset.extension, geocode_key, now],
         )?;
         if let Some(key) = &geocode_key {
             conn.execute(
@@ -129,13 +125,13 @@ impl PhotoStore {
                      postal_code = COALESCE((
                         SELECT g.postal_code FROM photo_geocode_cache g WHERE g.cache_key = ?1
                      ), postal_code)
-                 WHERE blob_id = ?2",
-                params![key, asset.file_uuid],
+                 WHERE blob_id = (SELECT uuid FROM inodes WHERE ino = ?2)",
+                params![key, asset.ino as i64],
             )?;
         }
         drop(conn);
         self.get_asset(asset.ino as i64)?
-            .ok_or_else(|| "upserted photo asset not found".into())
+            .ok_or_else(|| format!("the file of photo {} is gone", asset.ino).into())
     }
 
     pub fn get_asset(
@@ -271,7 +267,7 @@ impl PhotoStore {
         let conn = self.writer();
         conn.execute(
             "UPDATE media_metadata SET orientation = ?1, updated_at = ?2
-             WHERE blob_id = (SELECT blob_id FROM photo_assets WHERE ino = ?3)",
+             WHERE blob_id = (SELECT uuid FROM inodes WHERE ino = ?3)",
             params![orientation, unix_now(), asset_id],
         )?;
         Ok(())
@@ -535,7 +531,7 @@ impl PhotoStore {
 
         append_catalog_scope(&mut sql, &mut params, &query.scope);
         if let Some(visibility) = query.visibility {
-            append_asset_visibility_admitting(&mut sql, &mut params, visibility, &query.visible_foreign);
+            append_asset_visibility_filter(&mut sql, &mut params, visibility);
         }
 
         if let Some(date_from) = clean_optional(query.date_from)
@@ -715,14 +711,6 @@ impl PhotoStore {
         Ok(assets)
     }
 
-    /// `list_assets_for_index_catalog(uid).filter(visible).count()`, without
-    /// materializing a single row: both the per-user index rules and the
-    /// visibility check run as SQL predicates.
-    ///
-    /// The visibility predicate needs an `inodes` row, so assets owned by
-    /// another `StorageBackend`'s database land in
-    /// [`AssetCatalogCount::foreign`] for the caller to resolve through the
-    /// routing `MetadataStore` (see [`AssetVisibilityFilter`]).
     /// The catalog rows visible to the user, filtered in SQL.
     ///
     /// The Rust-side `.filter(asset_visible)` that used to follow
@@ -735,7 +723,7 @@ impl PhotoStore {
         index_uid: Option<u32>,
         visibility: AssetVisibilityFilter,
         scope: &CatalogScope,
-    ) -> Result<CatalogAggregate<PhotoAsset>, Box<dyn std::error::Error + Send + Sync>> {
+    ) -> Result<Vec<PhotoAsset>, Box<dyn std::error::Error + Send + Sync>> {
         let conn = self.reader();
         let mut sql = asset_select_sql("WHERE 1 = 1");
         let mut params: Vec<Box<dyn ToSql>> = Vec::new();
@@ -750,8 +738,7 @@ impl PhotoStore {
         let rows = stmt
             .query_map(params_from_iter(params_ref), map_asset)?
             .collect::<Result<Vec<_>, _>>()?;
-        let foreign = self.undecidable_catalog_assets(&conn, index_uid, visibility, scope)?;
-        Ok(CatalogAggregate { rows, foreign })
+        Ok(rows)
     }
 
     /// `(camera_make, camera_model, asset_count)` over the visible catalog.
@@ -791,49 +778,7 @@ impl PhotoStore {
                 Ok((row.get(0)?, row.get(1)?, row.get(2)?))
             })?
             .collect::<Result<Vec<_>, _>>()?;
-        let foreign = self.undecidable_catalog_assets(&conn, index_uid, visibility, scope)?;
-        Ok(CatalogAggregate { rows, foreign })
-    }
-
-    /// The catalog assets whose inode row is not in this database, so the SQL
-    /// visibility predicate could not judge them. Empty for an unrestricted
-    /// filter, which emits no predicate at all.
-    fn undecidable_catalog_assets(
-        &self,
-        conn: &Connection,
-        index_uid: Option<u32>,
-        visibility: AssetVisibilityFilter,
-        scope: &CatalogScope,
-    ) -> Result<Vec<PhotoAsset>, Box<dyn std::error::Error + Send + Sync>> {
-        if visibility.unrestricted {
-            return Ok(Vec::new());
-        }
-        let mut sql = asset_select_sql(&format!("WHERE {}", undecided_by_sql(visibility)));
-        let mut params: Vec<Box<dyn ToSql>> = Vec::new();
-        if let Some(uid) = index_uid {
-            append_user_index_filter(&mut sql, &mut params, uid, "");
-        }
-        append_catalog_scope(&mut sql, &mut params, scope);
-        let params_ref = params.iter().map(|p| &**p);
-        let mut stmt = conn.prepare(&sql)?;
-        let foreign = stmt
-            .query_map(params_from_iter(params_ref), map_asset)?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(foreign)
-    }
-
-    /// The photos on another backend that `index_uid`'s index rules and
-    /// `scope` let through: the rows the SQL visibility cannot judge, for
-    /// the caller to (`api::photos::asset_gate`). Empty for an unrestricted
-    /// filter.
-    pub fn foreign_catalog_assets(
-        &self,
-        index_uid: Option<u32>,
-        visibility: AssetVisibilityFilter,
-        scope: &CatalogScope,
-    ) -> Result<Vec<PhotoAsset>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.reader();
-        self.undecidable_catalog_assets(&conn, index_uid, visibility, scope)
+        Ok(rows)
     }
 
     /// The `(ino, file uuid)` of every photo `gate` lets through, when there
@@ -859,12 +804,15 @@ impl PhotoStore {
         Ok((refs.len() <= max).then_some(refs))
     }
 
+    /// `list_assets_for_index_catalog_visible(..).len()`, without
+    /// materializing a single row: both the per-user index rules and the
+    /// visibility check run as SQL predicates.
     pub fn count_assets_for_index_catalog(
         &self,
         index_uid: Option<u32>,
         visibility: AssetVisibilityFilter,
         scope: &CatalogScope,
-    ) -> Result<AssetCatalogCount, Box<dyn std::error::Error + Send + Sync>> {
+    ) -> Result<usize, Box<dyn std::error::Error + Send + Sync>> {
         let conn = self.reader();
         let mut sql = "SELECT COUNT(*) FROM photo_asset_view WHERE 1 = 1".to_string();
         let mut params: Vec<Box<dyn ToSql>> = Vec::new();
@@ -875,11 +823,19 @@ impl PhotoStore {
         append_catalog_scope(&mut sql, &mut params, scope);
         let params_ref = params.iter().map(|p| &**p);
         let visible: i64 = conn.query_row(&sql, params_from_iter(params_ref), |row| row.get(0))?;
-
-        let foreign = self.undecidable_catalog_assets(&conn, index_uid, visibility, scope)?;
-        Ok(AssetCatalogCount { visible, foreign })
+        Ok(visible.max(0) as usize)
     }
+}
 
+/// What is left of a photo whose file was deleted (`photo_assets_removed`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct RemovedPhoto {
+    pub ino: u64,
+    pub file_uuid: String,
+    pub extension: String,
+    /// `media_metadata`'s, when the file had been read; else empty.
+    pub media_type: String,
+    pub face_count: i64,
 }
 
 /// The SQL form of `api::util::check_visible` for one user, so catalog-wide
@@ -893,10 +849,6 @@ pub struct AssetVisibilityFilter {
     pub uid: u32,
 }
 
-/// Outcome of a catalog-wide count. `visible` is what SQL decided on its own;
-/// `foreign` holds the assets whose inode row is *not* in this database, which
-/// only the routing `MetadataStore` can resolve. `foreign` is always empty for
-/// an unrestricted filter, because then the count needs no inode at all.
 /// An extra confinement on a catalog query, on top of the per-user index rules
 /// and the visibility predicate.
 ///
@@ -951,23 +903,7 @@ pub(super) fn append_catalog_scope(sql: &mut String, params: &mut Vec<Box<dyn To
 
 /// `(camera_make, camera_model, asset_count)` rows, as they come out of SQL:
 /// raw and ungrouped by normalization.
-pub type CameraGroups = CatalogAggregate<(Option<String>, Option<String>, i64)>;
-
-/// A catalog aggregate, plus the rows SQL could not decide the visibility of.
-/// `foreign` holds assets whose inode lives in another backend's database; the
-/// caller resolves those through the routing `MetadataStore` and folds them in.
-/// It is always empty for an unrestricted filter.
-#[derive(Debug, Default)]
-pub struct CatalogAggregate<T> {
-    pub rows: Vec<T>,
-    pub foreign: Vec<PhotoAsset>,
-}
-
-#[derive(Debug, Default)]
-pub struct AssetCatalogCount {
-    pub visible: i64,
-    pub foreign: Vec<PhotoAsset>,
-}
+pub type CameraGroups = Vec<(Option<String>, Option<String>, i64)>;
 
 /// What `last_error` and `derivative_error` keep of a failure: for each
 /// stage (`face: ...; clip: ...`), a short class. They held the text of a
@@ -1033,7 +969,9 @@ fn failure_class(text: &str) -> String {
     "failed".to_string()
 }
 
-/// SQL twin of `api::util::check_visible`, for photo assets only.
+/// SQL twin of `api::util::check_visible`, for photo assets only: the
+/// owner, or ACL Read for the uid or `*`. Emits nothing for an unrestricted
+/// filter.
 ///
 /// Photo assets are always files, so `check_visible`'s directory-only ghost
 /// traversal branch (`inode_visibility`) cannot apply and is not emitted.
@@ -1045,40 +983,30 @@ pub(super) fn append_asset_visibility_filter(
     if visibility.unrestricted {
         return;
     }
-    sql.push_str(" AND ");
-    push_asset_visibility_predicate(sql, params, visibility);
-}
-
-/// [`append_asset_visibility_filter`], letting through the photos on another
-/// backend named in `visible_foreign` (which it would drop: there is no
-/// inode row here to judge them by).
-pub(super) fn append_asset_visibility_admitting(
-    sql: &mut String,
-    params: &mut Vec<Box<dyn ToSql>>,
-    visibility: AssetVisibilityFilter,
-    visible_foreign: &[i64],
-) {
-    if visibility.unrestricted {
-        return;
-    }
-    if visible_foreign.is_empty() {
-        append_asset_visibility_filter(sql, params, visibility);
-        return;
-    }
-    sql.push_str(" AND (");
-    push_asset_visibility_predicate(sql, params, visibility);
     sql.push_str(
-        " OR (NOT EXISTS (SELECT 1 FROM inodes i WHERE i.ino = photo_asset_view.ino)
-              AND photo_asset_view.ino IN (SELECT value FROM json_each(?))))",
+        r#"
+        AND EXISTS (
+            SELECT 1
+            FROM inodes i
+            WHERE i.ino = photo_asset_view.ino
+              AND (
+                i.uid = ?
+                OR EXISTS (
+                    SELECT 1 FROM acls ac
+                    WHERE ac.ino = i.ino
+                      AND ac.principal IN (?, '*')
+                      AND ac.permission = 'read'
+                )
+              )
+        )
+        "#,
     );
-    params.push(Box::new(
-        serde_json::to_string(visible_foreign).unwrap_or_else(|_| "[]".to_string()),
-    ));
+    params.push(Box::new(visibility.uid as i64));
+    params.push(Box::new(visibility.uid.to_string()));
 }
 
 /// The conditions of a gate on `photo_asset_view`, as ` AND ...` terms:
-/// the user's index rules, the visibility predicate (letting the photos on
-/// another backend that the gate admits through) and the scope.
+/// the user's index rules, the visibility predicate and the scope.
 pub(super) fn append_gate_conditions(
     sql: &mut String,
     params: &mut Vec<Box<dyn ToSql>>,
@@ -1087,7 +1015,7 @@ pub(super) fn append_gate_conditions(
     if let Some(uid) = gate.index_uid {
         append_user_index_filter(sql, params, uid, "");
     }
-    append_asset_visibility_admitting(sql, params, gate.visibility, &gate.visible_foreign);
+    append_asset_visibility_filter(sql, params, gate.visibility);
     append_catalog_scope(sql, params, &gate.scope);
 }
 
@@ -1099,82 +1027,18 @@ pub(super) fn push_gated_asset_ids(sql: &mut String, params: &mut Vec<Box<dyn To
     if let Some(uid) = gate.index_uid {
         append_user_index_filter(sql, params, uid, "");
     }
-    append_asset_visibility_admitting(sql, params, gate.visibility, &gate.visible_foreign);
+    append_asset_visibility_filter(sql, params, gate.visibility);
     append_catalog_scope(sql, params, &gate.scope);
     sql.push(')');
-}
-
-/// The visibility predicate on `photo_asset_view`. A photo whose inode is not
-/// in this database (a second backend: its ino is a global number) is judged
-/// by the owner its row recorded, which is what `check_visible` lets through
-/// for an owner whatever the mode. The photos of others on another backend
-/// are left to the caller ([`undecided_by_sql`]).
-fn push_asset_visibility_predicate(
-    sql: &mut String,
-    params: &mut Vec<Box<dyn ToSql>>,
-    visibility: AssetVisibilityFilter,
-) {
-    sql.push('(');
-    push_file_visibility_predicate(sql, params, visibility, "i.ino = photo_asset_view.ino");
-    sql.push_str(
-        " OR (NOT EXISTS (SELECT 1 FROM inodes i WHERE i.ino = photo_asset_view.ino)
-              AND EXISTS (SELECT 1 FROM photo_assets own
-                          WHERE own.ino = photo_asset_view.ino AND own.owner_uid = ?)))",
-    );
-    params.push(Box::new(visibility.uid as i64));
 }
 
 /// Photos by `(ino, file uuid)`.
 pub type AssetRefs = Vec<(i64, String)>;
 
-/// The photos [`push_asset_visibility_predicate`] cannot judge and the
-/// caller has to ask the routing metadata about: those whose inode is not in
-/// this database and that are not the caller's own. A condition with no
-/// placeholder (the uid is a number), so it fits where a caller builds its
-/// parameters in another order (SD-29).
-pub(super) fn undecided_by_sql(visibility: AssetVisibilityFilter) -> String {
-    format!(
-        "(NOT EXISTS (SELECT 1 FROM inodes i WHERE i.ino = photo_asset_view.ino)
-          AND NOT EXISTS (SELECT 1 FROM photo_assets own
-                          WHERE own.ino = photo_asset_view.ino AND own.owner_uid = {}))",
-        visibility.uid
-    )
-}
-
-fn push_file_visibility_predicate(
-    sql: &mut String,
-    params: &mut Vec<Box<dyn ToSql>>,
-    visibility: AssetVisibilityFilter,
-    inode_match: &str,
-) {
-    sql.push_str(&format!(
-        r#"
-        EXISTS (
-            SELECT 1
-            FROM inodes i
-            WHERE {inode_match}
-              AND (
-                i.uid = ?
-                OR EXISTS (
-                    SELECT 1 FROM acls ac
-                    WHERE ac.ino = i.ino
-                      AND ac.principal IN (?, '*')
-                      AND ac.permission = 'read'
-                )
-              )
-        )
-        "#
-    ));
-    params.push(Box::new(visibility.uid as i64));
-    params.push(Box::new(visibility.uid.to_string()));
-}
-
-/// The rows whose photo `filter.uid` may *not* write, of those in this
-/// database: the SQL side of `api::photos::asset_writable_by` (the owner,
-/// ACL Write for the uid or `*`), negated. A
-/// photo whose inode is on another backend is left out (no row to judge);
-/// the caller asks about those itself. Emits nothing for an unrestricted
-/// filter, which may write everything: callers check that first.
+/// The rows whose photo `filter.uid` may *not* write: the SQL side of
+/// `api::photos::asset_writable_by` (the owner, ACL Write for the uid or
+/// `*`), negated. An unrestricted filter may write everything: callers
+/// check that first.
 pub(super) fn append_asset_unwritable_filter(
     sql: &mut String,
     params: &mut Vec<Box<dyn ToSql>>,
@@ -1182,7 +1046,6 @@ pub(super) fn append_asset_unwritable_filter(
 ) {
     sql.push_str(
         r#"
-        AND EXISTS (SELECT 1 FROM inodes i WHERE i.ino = photo_asset_view.ino)
         AND NOT EXISTS (
             SELECT 1
             FROM inodes i
@@ -1245,7 +1108,9 @@ pub(super) const ASSET_SELECT_COLUMNS: [&str; 35] = [
 /// The detector's faces for `asset_id` replace the ones on record; the
 /// manual work on the old ones (moves, confirmations, not-a-face) is carried
 /// over to the new ones, and every cluster that lost or gained a face is
-/// recounted. Only called when face detection actually ran (PA-24).
+/// recounted: the ones that lost one by the trigger
+/// `photo_asset_faces_recount`, the ones that gained one here. Only called
+/// when face detection actually ran (PA-24).
 /// `prematch` is [`prematch_face_clusters`] of the same `faces`.
 fn replace_asset_faces(
     tx: &rusqlite::Transaction<'_>,
@@ -1254,7 +1119,6 @@ fn replace_asset_faces(
     prematch: Option<&FaceClusterPrematch>,
     now: i64,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let old_cluster_ids = distinct_effective_cluster_ids(tx, asset_id)?;
     let manual_faces = load_manual_faces(tx, asset_id)?;
     let continued = match_manual_faces(&manual_faces, faces);
     tx.execute(
@@ -1262,7 +1126,7 @@ fn replace_asset_faces(
         params![asset_id],
     )?;
 
-    let mut affected_cluster_ids = old_cluster_ids;
+    let mut affected_cluster_ids = Vec::new();
     for (index, face) in faces.iter().enumerate() {
         let embedding_blob = face.embedding.as_ref().map(|v| f32_vec_to_blob(v));
         let cluster_id = if let Some(blob) = embedding_blob.as_ref() {

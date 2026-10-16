@@ -777,11 +777,6 @@ fn base_query(scope: &SearchScope<'_>, payload: &SearchPhotosRequest) -> PhotoAs
         path_match: scope.path_match.clone(),
         index_uid: Some(scope.index_uid),
         visibility: scope.gate.as_ref().map(|gate| gate.visibility),
-        visible_foreign: scope
-            .gate
-            .as_ref()
-            .map(|gate| gate.visible_foreign.clone())
-            .unwrap_or_default(),
         limit: 120,
         offset: 0,
     }

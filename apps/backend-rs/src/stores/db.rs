@@ -34,6 +34,18 @@ pub struct Schema {
 /// The runtime metadata database (`metadata.db`).
 pub const METADATA: Schema = Schema { name: "metadata", sql: include_str!("schema/metadata.sql") };
 
+/// Where the metadata database lives: `$RAG_DATA_DIR/metadata/metadata.db`,
+/// beside the settings and outside every pool, so adding, emptying or
+/// losing a pool never takes the tree with it. A bare `cargo run` without
+/// the data directory uses the user's state directory, as the settings do
+/// ([`crate::stores::config_store::system_config_db_path`]).
+pub fn metadata_db_path() -> PathBuf {
+    let root = crate::common::env::env_optional_string("RAG_DATA_DIR")
+        .map(|data_dir| PathBuf::from(data_dir.trim_end_matches('/')))
+        .unwrap_or_else(crate::stores::config_store::default_state_dir);
+    root.join("metadata").join("metadata.db")
+}
+
 /// The system settings database (`FS_SYSTEM_CONFIG_DB`).
 pub const CONFIG: Schema = Schema { name: "settings", sql: include_str!("schema/config.sql") };
 

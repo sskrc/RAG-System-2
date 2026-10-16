@@ -175,8 +175,8 @@ pub(crate) fn emit_photo_asset_changed(state: &crate::api::ApiState, asset: &Pho
     emit_photo_event(state, photo_asset_changed_event(asset, reason));
 }
 
-/// For an asset whose file is already gone (the rescan's leftovers): no one
-/// can say who saw it, so only admins hear of it (SR-62).
+/// For an asset whose file is no longer a photo (the rescan's leftovers): the
+/// rescan does not say who saw it, so only admins hear of it (SR-62).
 pub(crate) fn emit_photo_asset_deleted(state: &crate::api::ApiState, asset: &PhotoAsset) {
     emit_photo_event(
         state,

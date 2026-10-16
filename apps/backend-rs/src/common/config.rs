@@ -609,7 +609,6 @@ pub struct BackendConfig {
     pub name: String,
     pub backend_type: String,                    // "object", "fs", "gdrive"
     pub path: Option<String>,                    // For "fs"
-    pub db_connection: Option<String>,           // For "object"
     pub storage_pools: Option<Vec<StoragePool>>, // For "object"
     pub google_client_id: Option<String>,        // For "gdrive"
     pub google_client_secret: Option<String>,    // For "gdrive"
@@ -760,7 +759,6 @@ impl Config {
                         name: "".to_string(),
                         backend_type: "object".to_string(),
                         path: None,
-                        db_connection: Some(format!("{}/metadata/metadata.db", data_dir)),
                         storage_pools: Some(vec![StoragePool {
                             path: format!("{}/files", data_dir),
                             group: "default".to_string(),

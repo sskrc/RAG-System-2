@@ -141,19 +141,13 @@ pub(crate) fn build_index_settings_response(
     // same — visibility is a SQL predicate now. This is the
     // admin settings screen, and it deliberately counts the whole catalog
     // (index_uid = None) rather than the user's indexed subset.
-    let catalog = state
+    let assets = state
         .photo_store
         .list_assets_for_index_catalog_visible(
             None,
             asset_visibility_filter(state, uid),
             &CatalogScope::Everything,
         )?;
-    let assets = catalog.rows.into_iter().chain(
-        catalog
-            .foreign
-            .into_iter()
-            .filter(|asset| asset_visible(state, asset, uid)),
-    );
 
     let mut directory_counts: BTreeMap<String, usize> = BTreeMap::new();
     let mut extension_counts: BTreeMap<String, (String, usize)> = BTreeMap::new();

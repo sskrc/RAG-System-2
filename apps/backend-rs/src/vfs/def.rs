@@ -314,6 +314,15 @@ impl VirtualFS {
         let _ = self.event_tx.send(event);
     }
 
+    /// The path of `name` in folder `parent`, for an event about a name
+    /// that is gone (`FsEvent::FileDeleted::path`).
+    pub(crate) fn path_in(&self, parent: u64, name: &str) -> String {
+        match self.metadata.get_path(parent) {
+            Ok(Some(folder)) => format!("{}/{name}", folder.trim_end_matches('/')),
+            _ => name.to_string(),
+        }
+    }
+
     /// Writes the size reached by handles that wrote and then went quiet.
     /// The FUSE side writes it only on the next write, a stat or the close,
     /// so the Web listing, which reads the row, showed the old size for as

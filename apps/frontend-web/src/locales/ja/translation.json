@@ -2591,7 +2591,6 @@
         "save_error": "設定の更新に失敗しました",
         "logging_system": "ログとシステム設定",
         "audit_log": "操作ログの保存先パス",
-        "db_connection": "データベース接続先 (SQLiteファイル名等)",
         "storage_pools": "ストレージプールの構成",
         "infrastructure": "基盤・外部サービス設定",
         "network_status": "ネットワーク状態",

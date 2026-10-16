@@ -29,8 +29,8 @@ use settings::*;
 use similarity::*;
 use sql::*;
 
-pub use assets::{AssetVisibilityFilter, CatalogScope};
-pub use faces::{SeenFaceCounts, SeenFaces, VisibleIds, FACE_CLUSTERS_PAGE_MAX};
+pub use assets::{AssetVisibilityFilter, CatalogScope, RemovedPhoto};
+pub use faces::{SeenFaces, FACE_CLUSTERS_PAGE_MAX};
 pub use similarity::SIMILARITY_GROUPS_PAGE_MAX;
 pub use people::GroupsToLeave;
 pub use places::geocode_cache_key;
@@ -120,11 +120,7 @@ impl std::error::Error for PhotoStoreError {}
 /// `media_metadata` and the photo views read it there.
 #[derive(Debug, Clone)]
 pub struct PhotoAssetUpsert {
-    pub file_uuid: String,
     pub ino: u64,
-    /// The uid that owns the file, from its inode. `None` when the caller
-    /// has no inode at hand: the row then keeps the owner it had.
-    pub owner_uid: Option<u32>,
     pub extension: String,
     /// Where it was taken, for the place-name cache key.
     pub gps_lat: Option<f64>,
@@ -132,17 +128,9 @@ pub struct PhotoAssetUpsert {
 }
 
 impl PhotoAssetUpsert {
-    /// With the owner of the file the row is for (SD-25).
-    pub fn with_owner(mut self, owner_uid: u32) -> Self {
-        self.owner_uid = Some(owner_uid);
-        self
-    }
-
     pub fn from_media_metadata(metadata: &crate::stores::media_metadata::MediaMetadata) -> Self {
         Self {
-            file_uuid: metadata.file_uuid.clone(),
             ino: metadata.ino,
-            owner_uid: None,
             extension: metadata.extension.clone(),
             gps_lat: metadata.gps_lat,
             gps_lon: metadata.gps_lon,
@@ -390,25 +378,22 @@ pub struct PhotoAssetQuery {
     /// path inside the share (security-review-2026-10-12.md SE-5).
     pub path_match: PathMatch,
     pub index_uid: Option<u32>,
-    /// Who may see a row, decided in SQL with the photos on another backend
-    /// in `visible_foreign`. A page cut from the rows a viewer cannot see
-    /// counted them in its `next_offset`, which told how many of someone
-    /// else's photos matched any filter (security-review-2026-10-06.md
-    /// SR-21). `None`: every row.
+    /// Who may see a row, decided in SQL. A page cut from the rows a viewer
+    /// cannot see counted them in its `next_offset`, which told how many of
+    /// someone else's photos matched any filter
+    /// (security-review-fixes-2026-10-06.md SR-21). `None`: every row.
     pub visibility: Option<AssetVisibilityFilter>,
-    pub visible_foreign: Vec<i64>,
     pub limit: i64,
     pub offset: i64,
 }
 
 /// A listing's whole visibility rule, as SQL: the user's index rules, the
-/// visibility predicate, the photos on another backend the caller found
-/// visible, and the scope (SR-21). Built by `api::photos::asset_gate`.
+/// visibility predicate and the scope (SR-21). Built by
+/// `api::photos::asset_gate`.
 #[derive(Debug, Clone)]
 pub struct AssetGate {
     pub index_uid: Option<u32>,
     pub visibility: AssetVisibilityFilter,
-    pub visible_foreign: Vec<i64>,
     pub scope: CatalogScope,
 }
 
@@ -809,7 +794,6 @@ mod tests {
     struct TestPhoto {
         file_uuid: String,
         ino: u64,
-        owner_uid: Option<u32>,
         virtual_path: String,
         filename: String,
         media_type: String,
@@ -840,9 +824,7 @@ mod tests {
     impl TestPhoto {
         fn upsert(&self) -> PhotoAssetUpsert {
             PhotoAssetUpsert {
-                file_uuid: self.file_uuid.clone(),
                 ino: self.ino,
-                owner_uid: self.owner_uid,
                 extension: self.extension.clone(),
                 gps_lat: self.gps_lat,
                 gps_lon: self.gps_lon,
@@ -854,7 +836,6 @@ mod tests {
         TestPhoto {
             file_uuid: file_uuid.to_string(),
             ino,
-            owner_uid: None,
             virtual_path: format!("/photos/{filename}"),
             filename: filename.to_string(),
             media_type: "image".to_string(),
@@ -1017,12 +998,15 @@ mod tests {
         assert_eq!(fx.store.search_fts("gone.jpg", 10, None).unwrap(), vec![31]);
 
         fx.store.delete_asset(31).unwrap();
-        // The row is only dropped when the worker is told to; until then the
-        // asset is gone but the index still answers, which is exactly the
-        // state the Delete job exists to clean up.
+        // In the same statement, by the trigger: no job has to be told.
         assert!(fx.store.search_text_for_asset(31).unwrap().is_none());
-        fx.store.delete_search_text(31).unwrap();
         assert!(fx.store.search_fts("gone.jpg", 10, None).unwrap().is_empty());
+        // And when the file goes, the row goes with it.
+        fx.seed(test_asset_upsert("uuid-file", 32, "file.jpg")).unwrap();
+        let text = fx.store.search_text_for_asset(32).unwrap().unwrap();
+        fx.store.update_search_text(32, &text).unwrap();
+        fx.inodes.remove_inode(32).unwrap();
+        assert!(fx.store.search_fts("file.jpg", 10, None).unwrap().is_empty());
     }
 
     #[test]
@@ -1553,8 +1537,7 @@ mod tests {
     }
 
     /// SD-75: a similarity group is made of one owner's photos. The same
-    /// picture on 2000's photo is no member of 1000's group, and a photo
-    /// whose owner is not known has none.
+    /// picture on 2000's photo is no member of 1000's group.
     #[test]
     fn a_similarity_group_holds_one_owners_photos() {
         let fx = fixture();
@@ -1567,10 +1550,6 @@ mod tests {
             fx.inodes.save_inode(Arc::new(inode)).unwrap();
             ids.push(asset.id);
         }
-        // Another backend's photo, its owner only on the row.
-        let mut far = test_asset_upsert("own-far", (1u64 << 48) + 604, "own-far.jpg");
-        far.owner_uid = None;
-        let far = store.upsert_asset(far.upsert()).unwrap();
         store
             .writer()
             .execute("UPDATE photo_assets SET perceptual_hash = 'phash64:00000000000000ff'", [])
@@ -1578,9 +1557,8 @@ mod tests {
 
         let group = store.refresh_similarity_for_asset_by_id(ids[0]).unwrap().expect("1000 has two");
         let members = store.get_similarity_group(group).unwrap().unwrap().items.into_iter().map(|item| item.asset.id).collect::<HashSet<_>>();
-        assert_eq!(members, HashSet::from([ids[0], ids[2]]), "not 2000's photo, not the unowned one");
+        assert_eq!(members, HashSet::from([ids[0], ids[2]]), "not 2000's photo");
         assert!(store.refresh_similarity_for_asset_by_id(ids[1]).unwrap().is_none(), "2000 has no other photo");
-        assert!(store.refresh_similarity_for_asset_by_id(far.id).unwrap().is_none(), "no owner, no group");
     }
 
     #[test]
@@ -2163,12 +2141,11 @@ mod tests {
         let clusters = store
             .clusters_with_visible_assets(&[shared, theirs, 9999], Some(1000), as_1000)
             .unwrap();
-        assert_eq!(clusters.visible, HashSet::from([shared]));
-        assert!(clusters.foreign.is_empty());
+        assert_eq!(clusters, HashSet::from([shared]));
         let people = store
             .people_with_visible_assets(&[person.id, other.id], Some(1000), as_1000)
             .unwrap();
-        assert_eq!(people.visible, HashSet::from([person.id]));
+        assert_eq!(people, HashSet::from([person.id]));
 
         let admin = AssetVisibilityFilter {
             unrestricted: true,
@@ -2177,31 +2154,11 @@ mod tests {
         let clusters = store
             .clusters_with_visible_assets(&[shared, theirs], Some(1000), admin)
             .unwrap();
-        assert_eq!(clusters.visible, HashSet::from([shared, theirs]));
-
-        // A photo on another backend has no inode row here: SQL cannot say,
-        // so it comes back for the caller to judge.
-        let foreign = store
-            .upsert_asset(test_asset_upsert("uuid-foreign", 131, "foreign.jpg").upsert())
-            .unwrap();
-        add_face(foreign.id, theirs);
-        let clusters = store
-            .clusters_with_visible_assets(&[shared, theirs], Some(1000), as_1000)
-            .unwrap();
-        assert_eq!(clusters.visible, HashSet::from([shared]));
-        assert_eq!(
-            clusters
-                .foreign
-                .iter()
-                .map(|(id, asset)| (*id, asset.file_uuid.as_str()))
-                .collect::<Vec<_>>(),
-            vec![(theirs, "uuid-foreign")]
-        );
+        assert_eq!(clusters, HashSet::from([shared, theirs]));
     }
 
-    /// security-review-fixes-2026-10-06.md SR-21: a listing decides visibility in
-    /// SQL, letting through a photo on another backend only when the caller
-    /// judged it visible (there is no inode row here to judge it by).
+    /// security-review-fixes-2026-10-06.md SR-21: a listing decides
+    /// visibility in SQL.
     #[test]
     fn a_listing_shows_in_sql_only_what_the_user_sees() {
         let fx = fixture();
@@ -2212,16 +2169,14 @@ mod tests {
         private.owner_uid = 2000;
         private.mode = 0o600;
         fx.inodes.save_inode(Arc::new(private)).unwrap();
-        let foreign = store.upsert_asset(test_asset_upsert("uuid-302", 302, "foreign.jpg").upsert()).unwrap().id;
         let as_1000 = AssetVisibilityFilter {
             unrestricted: false,
             uid: 1000,
         };
-        let listed = |visibility: Option<AssetVisibilityFilter>, visible_foreign: Vec<i64>| {
+        let listed = |visibility: Option<AssetVisibilityFilter>| {
             let mut ids = store
                 .list_assets(PhotoAssetQuery {
                     visibility,
-                    visible_foreign,
                     limit: 50,
                     ..Default::default()
                 })
@@ -2232,16 +2187,10 @@ mod tests {
             ids.sort_unstable();
             ids
         };
-        assert_eq!(listed(None, Vec::new()), vec![mine, theirs, foreign]);
-        assert_eq!(listed(Some(as_1000), Vec::new()), vec![mine]);
-        assert_eq!(listed(Some(as_1000), vec![foreign]), vec![mine, foreign]);
-        assert_eq!(listed(Some(as_1000), vec![theirs]), vec![mine], "naming a local row admits nothing");
+        assert_eq!(listed(None), vec![mine, theirs]);
+        assert_eq!(listed(Some(as_1000)), vec![mine]);
         let admin = AssetVisibilityFilter { unrestricted: true, ..as_1000 };
-        assert_eq!(listed(Some(admin), Vec::new()), vec![mine, theirs, foreign]);
-        let foreign_rows = store
-            .foreign_catalog_assets(Some(1000), as_1000, &CatalogScope::Everything)
-            .unwrap();
-        assert_eq!(foreign_rows.iter().map(|asset| asset.id).collect::<Vec<_>>(), vec![foreign]);
+        assert_eq!(listed(Some(admin)), vec![mine, theirs]);
     }
 
     /// security-review-fixes-2026-10-06.md SR-58: the face a share's thumbnail
@@ -2277,11 +2226,9 @@ mod tests {
         };
         let trips = CatalogScope::Directory("/trips".to_string());
         let pick = |reference: i64, scope: &CatalogScope| {
-            let found = store
+            store
                 .representative_face_in_scope(reference, Some(1000), as_1000, scope)
-                .unwrap();
-            assert!(found.foreign.is_empty());
-            found.face_id
+                .unwrap()
         };
 
         assert_eq!(pick(face_of(c), &CatalogScope::Everything), Some(face_of(c)), "the representative");
@@ -2349,10 +2296,24 @@ mod tests {
         let kept_face = store.list_asset_faces(second.id).unwrap()[0].id;
 
         assert!(store.delete_asset(first.id).unwrap());
-        let cluster = store.get_face_cluster(cluster).unwrap().unwrap();
-        assert_eq!(cluster.face_count, 1);
-        assert_eq!(cluster.representative_face_id, Some(kept_face));
-        assert_ne!(cluster.representative_face_id, Some(deleted_face));
+        let counted = store.get_face_cluster(cluster).unwrap().unwrap();
+        assert_eq!(counted.face_count, 1);
+        assert_eq!(counted.representative_face_id, Some(kept_face));
+        assert_ne!(counted.representative_face_id, Some(deleted_face));
+
+        // Deleting the file does the same, in the deleting statement, and
+        // leaves the worker a tombstone to announce.
+        fx.inodes.remove_inode(second.ino).unwrap();
+        assert!(store.get_asset(second.id).unwrap().is_none());
+        let counted = store.get_face_cluster(cluster).unwrap().unwrap();
+        assert_eq!((counted.face_count, counted.representative_face_id), (0, None));
+        let removed = store.take_removed_photo(second.ino).unwrap().unwrap();
+        assert_eq!(
+            (removed.file_uuid.as_str(), removed.media_type.as_str(), removed.face_count),
+            ("second", "image", 1)
+        );
+        assert_eq!(store.removed_photo_inos().unwrap(), Vec::<u64>::new(), "taken");
+        assert!(store.take_removed_photo(first.ino).unwrap().is_none(), "not a deleted file");
     }
 
     /// PA-63: a re-detected face is a new id, never the one a deleted face
@@ -2520,13 +2481,11 @@ mod tests {
         assert!(fx.store.list_asset_faces(asset.id).unwrap().is_empty());
     }
 
-    /// SD-25: with two backends a photo's ino is a global number and its
-    /// inode is not in this database, so the owner comes from the row (SD-25).
-    /// Another user's photo of the same face makes its own cluster, and a
-    /// photo whose owner is not known joins none (a NULL cluster holds other
-    /// users' faces).
+    /// SD-25: a photo's faces go to the clusters of its file's owner as the
+    /// inode says now. After a chown, the photo's next faces join the new
+    /// owner's clusters, with nothing to bring up to date first.
     #[test]
-    fn a_photo_on_a_second_backend_keeps_its_owner_for_its_clusters() {
+    fn a_photos_faces_follow_a_chown_of_its_file() {
         let fx = fixture();
         let store = &fx.store;
         let face = PhotoIndexFaceInput {
@@ -2540,13 +2499,15 @@ mod tests {
             embedding_model: Some("arcface".to_string()),
             embedding: Some(vec![1.0, 0.0, 0.0]),
         };
-        let indexed = |ino: u64, owner: Option<u32>| {
-            let mut upsert = test_asset_upsert(&format!("global-{ino}"), ino, &format!("{ino}.jpg"));
-            upsert.owner_uid = owner;
-            let asset = store.upsert_asset(upsert.upsert()).unwrap();
+        let chown = |ino: u64, owner: u32| {
+            let mut inode = (*fx.inodes.get_inode(ino).unwrap().unwrap()).clone();
+            inode.owner_uid = owner;
+            fx.inodes.save_inode(Arc::new(inode)).unwrap();
+        };
+        let index = |asset_id: i64| {
             store
                 .apply_index_result(
-                    asset.id,
+                    asset_id,
                     PhotoIndexResult {
                         file_uuid: None,
                         ino: None,
@@ -2563,18 +2524,8 @@ mod tests {
                     },
                 )
                 .unwrap();
-            store.list_asset_faces(asset.id).unwrap()[0].cluster_id.unwrap()
+            store.list_asset_faces(asset_id).unwrap()[0].cluster_id.unwrap()
         };
-        let global = |local: u64| (1u64 << 48) + local;
-        let mine = indexed(global(1), Some(1000));
-        let theirs = indexed(global(2), Some(2000));
-        let mine_again = indexed(global(3), Some(1000));
-        let unknown = indexed(global(4), None);
-        let unknown_again = indexed(global(5), None);
-        assert_ne!(mine, theirs);
-        assert_eq!(mine, mine_again);
-        assert!(![mine, theirs].contains(&unknown), "no owner joins no cluster");
-        assert_ne!(unknown, unknown_again, "and none joins it");
         let owner_of = |cluster: i64| {
             store
                 .reader()
@@ -2583,35 +2534,16 @@ mod tests {
                 })
                 .unwrap()
         };
-        assert_eq!((owner_of(mine), owner_of(theirs), owner_of(unknown)), (Some(1000), Some(2000), None));
-    }
+        let moved = fx.seed(test_asset_upsert("moved", 921, "moved.jpg")).unwrap();
+        let theirs = fx.seed(test_asset_upsert("theirs", 922, "theirs.jpg")).unwrap();
+        chown(922, 2000);
+        let before = index(moved.id);
+        let their_cluster = index(theirs.id);
+        assert_ne!(before, their_cluster);
+        assert_eq!((owner_of(before), owner_of(their_cluster)), (Some(1000), Some(2000)));
 
-    /// SD-25: the row's owner follows a chown, and a row that already agrees
-    /// takes no write.
-    #[test]
-    fn the_owner_of_a_photo_row_follows_the_file() {
-        let fx = fixture();
-        let store = &fx.store;
-        let ino = (1u64 << 48) + 9;
-        let mut upsert = test_asset_upsert("owned", ino, "owned.jpg");
-        upsert.owner_uid = Some(1000);
-        store.upsert_asset(upsert.upsert()).unwrap();
-        let owner = || {
-            store
-                .reader()
-                .query_row("SELECT owner_uid FROM photo_assets WHERE ino = ?1", params![ino as i64], |row| {
-                    row.get::<_, Option<i64>>(0)
-                })
-                .unwrap()
-        };
-        assert_eq!(owner(), Some(1000));
-        assert!(!store.sync_asset_owner(ino, 1000).unwrap());
-        assert!(store.sync_asset_owner(ino, 2000).unwrap());
-        assert_eq!(owner(), Some(2000));
-        assert!(!store.sync_asset_owner(ino + 1, 2000).unwrap(), "no such photo");
-        // Saved again without an owner at hand: the row keeps the one it had.
-        store.upsert_asset(test_asset_upsert("owned", ino, "owned.jpg").upsert()).unwrap();
-        assert_eq!(owner(), Some(2000));
+        chown(921, 2000);
+        assert_eq!(index(moved.id), their_cluster, "the new owner's cluster");
     }
 
     /// PA-61: the detector's ids are its output order, which a rotation
@@ -2786,8 +2718,7 @@ mod tests {
             .unwrap();
         // own.jpg and write-only.jpg (the owner), acl.jpg (uid entry),
         // world.jpg ("*"); not other.jpg.
-        assert_eq!(counted.visible, 4);
-        assert!(counted.foreign.is_empty());
+        assert_eq!(counted, 4);
 
         // Admin: no predicate at all, so every row counts.
         let counted = fx
@@ -2801,76 +2732,7 @@ mod tests {
                 &CatalogScope::Everything,
             )
             .unwrap();
-        assert_eq!(counted.visible, 5);
-        assert!(counted.foreign.is_empty());
-
-        // An asset whose inode belongs to another backend has no `inodes` row,
-        // so SQL cannot decide it: it must come back for the caller to resolve.
-        fx.store
-            .upsert_asset(test_asset_upsert("uuid-foreign", 21, "foreign.jpg").upsert())
-            .unwrap();
-        let counted = fx
-            .store
-            .count_assets_for_index_catalog(Some(1000), restricted, &CatalogScope::Everything)
-            .unwrap();
-        assert_eq!(counted.visible, 4);
-        assert_eq!(
-            counted
-                .foreign
-                .iter()
-                .map(|asset| asset.file_uuid.as_str())
-                .collect::<Vec<_>>(),
-            vec!["uuid-foreign"]
-        );
-    }
-
-    /// SD-29: a photo on a second backend has no inode row here, so SQL could
-    /// not judge any of them and every one went back to the caller to be
-    /// asked about one by one. The owner its row recorded decides the owner's
-    /// own; only the others' stay for the caller.
-    #[test]
-    fn a_photo_on_a_second_backend_is_judged_by_its_recorded_owner() {
-        let fx = fixture();
-        let global = |local: u64| (1u64 << 48) + local;
-        for (local, owner) in [(1u64, Some(1000u32)), (2, Some(2000)), (3, None)] {
-            let mut upsert = test_asset_upsert(&format!("far-{local}"), global(local), &format!("far{local}.jpg"));
-            upsert.owner_uid = owner;
-            fx.store.upsert_asset(upsert.upsert()).unwrap();
-        }
-        let mine = AssetVisibilityFilter { unrestricted: false, uid: 1000 };
-        let counted = fx
-            .store
-            .count_assets_for_index_catalog(Some(1000), mine, &CatalogScope::Everything)
-            .unwrap();
-        assert_eq!(counted.visible, 1, "its own, decided in SQL");
-        let mut foreign =
-            counted.foreign.iter().map(|asset| asset.file_uuid.as_str()).collect::<Vec<_>>();
-        foreign.sort_unstable();
-        assert_eq!(foreign, vec!["far-2", "far-3"], "the others' are the caller's to judge");
-
-        // A listing under a gate shows its own and what the caller admitted.
-        let listed = |admitted: Vec<i64>| {
-            let gate = AssetGate {
-                index_uid: Some(1000),
-                visibility: mine,
-                visible_foreign: admitted,
-                scope: CatalogScope::Everything,
-            };
-            let mut sql = String::from("SELECT id FROM photo_asset_view WHERE 1 = 1");
-            let mut params: Vec<Box<dyn ToSql>> = Vec::new();
-            append_gate_conditions(&mut sql, &mut params, &gate);
-            let conn = fx.store.reader();
-            let mut stmt = conn.prepare(&sql).unwrap();
-            let mut ids = stmt
-                .query_map(params_from_iter(params.iter().map(|p| &**p)), |row| row.get::<_, i64>(0))
-                .unwrap()
-                .collect::<Result<Vec<_>, _>>()
-                .unwrap();
-            ids.sort_unstable();
-            ids
-        };
-        assert_eq!(listed(Vec::new()), vec![global(1) as i64]);
-        assert_eq!(listed(vec![global(2) as i64]), vec![global(1) as i64, global(2) as i64]);
+        assert_eq!(counted, 5);
     }
 
     /// SD-78: the 20 people a search word names are cut from the people the
@@ -2933,7 +2795,6 @@ mod tests {
         let gate = AssetGate {
             index_uid: Some(1000),
             visibility: AssetVisibilityFilter { unrestricted: true, uid: 1000 },
-            visible_foreign: Vec::new(),
             scope: CatalogScope::Everything,
         };
         let mut refs = fx.store.gated_asset_refs(&gate, 3).unwrap().expect("three fit");
@@ -2981,9 +2842,7 @@ mod tests {
         // Cameras: grouped on the raw columns, so "EOS R5" and "EOS  R5" stay
         // apart here and the hidden Leica is absent.
         let cameras = fx.store.group_catalog_cameras(Some(1000), visibility, &CatalogScope::Everything).unwrap();
-        assert!(cameras.foreign.is_empty());
         let mut got: Vec<(String, String, i64)> = cameras
-            .rows
             .into_iter()
             .map(|(make, model, count)| {
                 (make.unwrap_or_default(), model.unwrap_or_default(), count)
@@ -3004,13 +2863,12 @@ mod tests {
             .store
             .list_assets_for_index_catalog_visible(Some(1000), visibility, &CatalogScope::Everything)
             .unwrap();
-        assert_eq!(rows.rows.len(), 5);
-        assert!(!rows.rows.iter().any(|asset| asset.id == 25));
+        assert_eq!(rows.len(), 5);
+        assert!(!rows.iter().any(|asset| asset.id == 25));
         assert_eq!(
             fx.store
                 .count_assets_for_index_catalog(Some(1000), visibility, &CatalogScope::Everything)
-                .unwrap()
-                .visible,
+                .unwrap(),
             5
         );
 
@@ -3023,7 +2881,6 @@ mod tests {
             fx.store
                 .list_assets_for_index_catalog_visible(Some(1000), unrestricted, &CatalogScope::Everything)
                 .unwrap()
-                .rows
                 .len(),
             6
         );
@@ -3058,7 +2915,6 @@ mod tests {
                 .store
                 .list_assets_for_index_catalog_visible(Some(1000), visibility, scope)
                 .unwrap()
-                .rows
                 .into_iter()
                 .map(|asset| asset.id)
                 .collect::<Vec<_>>();
@@ -3101,15 +2957,13 @@ mod tests {
         assert_eq!(
             fx.store
                 .count_assets_for_index_catalog(Some(1000), visibility, &album_scope)
-                .unwrap()
-                .visible,
+                .unwrap(),
             2
         );
         let mut cameras = fx
             .store
             .group_catalog_cameras(Some(1000), visibility, &album_scope)
             .unwrap()
-            .rows
             .into_iter()
             .map(|(make, _, count)| (make.unwrap_or_default(), count))
             .collect::<Vec<_>>();

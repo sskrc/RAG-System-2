@@ -268,13 +268,12 @@ CREATE TABLE media_image_captions (
 
 -- Photo Explorer state for one file in the tree. Everything that describes
 -- the *content* (EXIF, dimensions, camera, place) lives in media_metadata and
--- everything that describes the *tree position* (path, name) in the inode
--- tables; photo_asset_view joins them back into the row shape the API uses.
--- `ino` is not a foreign key: a routing layer with several backends hands out
--- global inode numbers that do not exist in this file's `inodes`.
+-- everything that describes the *tree position* (path, name, uuid, owner) in
+-- the inode tables; photo_asset_view joins them back into the row shape the
+-- API uses. The row goes with its inode, and its faces, frames, album and
+-- similarity entries with it.
 CREATE TABLE photo_assets (
-    ino                   INTEGER PRIMARY KEY,
-    blob_id               TEXT    NOT NULL,
+    ino                   INTEGER PRIMARY KEY REFERENCES inodes(ino) ON DELETE CASCADE,
     extension             TEXT    NOT NULL,                -- name-derived, so it stays here
     geocode_cache_key     TEXT,
     image_embedding_model TEXT,
@@ -298,14 +297,8 @@ CREATE TABLE photo_assets (
     derivative_error      TEXT,
     derivative_updated_at INTEGER,
     created_at            INTEGER NOT NULL,
-    updated_at            INTEGER NOT NULL,
-    -- The file's owner (its inode's uid), set at upsert. A face is matched
-    -- only against clusters of the same owner (security-review-2026-10-10.md
-    -- SD-25, SD-29).
-    owner_uid             INTEGER
+    updated_at            INTEGER NOT NULL
 );
-CREATE INDEX idx_photo_assets_blob ON photo_assets(blob_id);
-CREATE INDEX idx_photo_assets_owner ON photo_assets(owner_uid);
 CREATE INDEX idx_photo_assets_index_status ON photo_assets(photo_index_status);
 CREATE INDEX idx_photo_assets_phash ON photo_assets(perceptual_hash);
 CREATE INDEX idx_photo_assets_geocode_key ON photo_assets(geocode_cache_key);
@@ -313,6 +306,39 @@ CREATE INDEX idx_photo_assets_geocode_key ON photo_assets(geocode_cache_key);
 -- published", so the partial index only carries the rows that can answer yes.
 CREATE INDEX idx_photo_assets_clip_unpublished ON photo_assets(ino)
     WHERE image_embedding IS NOT NULL AND clip_published_model IS NULL;
+
+-- What a photo whose file was deleted leaves for the photo event worker: the
+-- row went with the inode, in the deleting transaction, but the stream still
+-- has to say the photo went, the vectors have to go, and who could see it
+-- only `FileDeleted` knows (photo_event_worker). Written by the trigger below
+-- before the inode's row goes, while the photo's and the media's rows are
+-- still there; taken by the worker when it has said so.
+CREATE TABLE photo_assets_removed (
+    ino        INTEGER PRIMARY KEY,
+    file_uuid  TEXT    NOT NULL,
+    extension  TEXT    NOT NULL,
+    media_type TEXT    NOT NULL,
+    face_count INTEGER NOT NULL,
+    removed_at INTEGER NOT NULL
+);
+
+CREATE TRIGGER inodes_leave_photo_tombstone BEFORE DELETE ON inodes
+BEGIN
+    INSERT OR REPLACE INTO photo_assets_removed
+        (ino, file_uuid, extension, media_type, face_count, removed_at)
+    SELECT a.ino, OLD.uuid, a.extension,
+           COALESCE((SELECT m.media_type FROM media_metadata m WHERE m.blob_id = OLD.uuid), ''),
+           (SELECT COUNT(*) FROM photo_asset_faces f WHERE f.asset_id = a.ino),
+           CAST(strftime('%s', 'now') AS INTEGER)
+    FROM photo_assets a
+    WHERE a.ino = OLD.ino;
+END;
+
+-- The search text is a virtual table, which no foreign key reaches.
+CREATE TRIGGER photo_assets_drop_search_text AFTER DELETE ON photo_assets
+BEGIN
+    DELETE FROM photo_search_fts WHERE rowid = OLD.ino;
+END;
 
 -- One image vector per kept keyframe of a video, so a text query can reach
 -- any moment in it rather than only the instant the poster frame caught.
@@ -353,11 +379,9 @@ CREATE TABLE photo_asset_frames (
 CREATE VIRTUAL TABLE photo_search_fts USING fts5(grams, kanji, tokenize = 'unicode61');
 
 -- The row shape photo_store reads (`ASSET_SELECT_COLUMNS`). `id` is the ino.
--- LEFT JOINs keep assets listable even when their inode lives in another
--- backend's database (they then have an empty path).
 CREATE VIEW photo_asset_view AS
 SELECT a.ino                                            AS id,
-       a.blob_id                                        AS file_uuid,
+       i.uuid                                           AS file_uuid,
        a.ino                                            AS ino,
        COALESCE((SELECT MIN(p.path) FROM inode_paths p WHERE p.ino = a.ino), '') AS virtual_path,
        COALESCE((SELECT d.name FROM dir_entries d WHERE d.child_ino = a.ino
@@ -365,7 +389,7 @@ SELECT a.ino                                            AS id,
        COALESCE(m.media_type, '')                       AS media_type,
        m.mime                                           AS mime,
        a.extension                                      AS extension,
-       COALESCE(i.size, m.size, 0)                      AS size,
+       i.size                                           AS size,
        m.width, m.height, m.duration_ms, m.captured_at,
        COALESCE(m.modified_at, i.mtime_ns / 1000000000) AS modified_at,
        m.gps_lat, m.gps_lon, m.gps_alt, m.place_label, m.full_address, m.postal_code,
@@ -376,8 +400,8 @@ SELECT a.ino                                            AS id,
        a.geocode_cache_key, a.image_embedding_model, a.image_embedding, a.perceptual_hash,
        a.created_at, a.updated_at
 FROM photo_assets a
-LEFT JOIN inodes i         ON i.ino = a.ino
-LEFT JOIN media_metadata m ON m.blob_id = a.blob_id;
+JOIN inodes i              ON i.ino = a.ino
+LEFT JOIN media_metadata m ON m.blob_id = i.uuid;
 
 CREATE TABLE photo_face_clusters (
     id INTEGER PRIMARY KEY,
@@ -424,6 +448,32 @@ CREATE TABLE photo_asset_faces (
 CREATE INDEX idx_photo_asset_faces_asset ON photo_asset_faces(asset_id);
 CREATE INDEX idx_photo_asset_faces_effective_cluster
     ON photo_asset_faces(COALESCE(manual_cluster_id, cluster_id));
+
+-- A face that goes (its photo deleted, or detection run again) is counted out
+-- of its cluster at once, and a cluster whose representative it was gets
+-- the next one (PA-121): the same as `recalculate_face_cluster`, which the
+-- moves between clusters call.
+CREATE TRIGGER photo_asset_faces_recount AFTER DELETE ON photo_asset_faces
+WHEN COALESCE(OLD.manual_cluster_id, OLD.cluster_id) IS NOT NULL
+BEGIN
+    UPDATE photo_face_clusters
+    SET face_count = (
+            SELECT COUNT(*) FROM photo_asset_faces f
+            WHERE COALESCE(f.manual_cluster_id, f.cluster_id) = photo_face_clusters.id
+              AND f.manual_status NOT IN ('not_a_face', 'ignored')),
+        representative_face_id = (
+            SELECT f.id FROM photo_asset_faces f
+            WHERE COALESCE(f.manual_cluster_id, f.cluster_id) = photo_face_clusters.id
+              AND f.manual_status NOT IN ('not_a_face', 'ignored')
+            ORDER BY f.confidence DESC NULLS LAST, f.id ASC LIMIT 1),
+        representative_asset_id = (
+            SELECT f.asset_id FROM photo_asset_faces f
+            WHERE COALESCE(f.manual_cluster_id, f.cluster_id) = photo_face_clusters.id
+              AND f.manual_status NOT IN ('not_a_face', 'ignored')
+            ORDER BY f.confidence DESC NULLS LAST, f.id ASC LIMIT 1),
+        updated_at = CAST(strftime('%s', 'now') AS INTEGER)
+    WHERE id = COALESCE(OLD.manual_cluster_id, OLD.cluster_id);
+END;
 
 -- A name is unique per creator (idx_photo_people_creator_name), not over
 -- everyone: whether a create or a rename failed on the name told anyone
@@ -528,11 +578,12 @@ CREATE TABLE photo_user_index_settings (
 -- resolved through inode_paths when read.
 CREATE TABLE photo_user_index_dir_rules (
     uid INTEGER NOT NULL,
-    ino INTEGER NOT NULL,
+    ino INTEGER NOT NULL REFERENCES inodes(ino) ON DELETE CASCADE,
     enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
     updated_at INTEGER NOT NULL,
     PRIMARY KEY(uid, ino)
 );
+CREATE INDEX idx_photo_user_index_dir_rules_ino ON photo_user_index_dir_rules(ino);
 
 CREATE TABLE photo_user_index_extension_rules (
     uid INTEGER NOT NULL,
@@ -635,7 +686,7 @@ CREATE TABLE task_results (
 -- from one that failed for good, so a file that can never be indexed is not
 -- re-queued every cycle — its content has to change first.
 CREATE TABLE rag_index_state (
-    blob_id          TEXT    PRIMARY KEY,
+    blob_id          TEXT    PRIMARY KEY REFERENCES inodes(uuid) ON DELETE CASCADE,
     -- 'ok' = vectors are current for the recorded content.
     -- 'failed' = the task exhausted its retries for this content.
     -- 'partial' = indexed, but a stage failed (caption / OCR / transcription);

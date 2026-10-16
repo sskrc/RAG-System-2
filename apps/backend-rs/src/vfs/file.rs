@@ -756,12 +756,14 @@ impl VirtualFS {
         } else {
             None
         };
+        let path = self.path_in(parent, &name_str);
         self.send_event(FsEvent::FileDeleted {
             ino,
             parent_ino: parent,
             name: name_str,
             file_uuid,
             readers: inode.readers_for_event(),
+            path,
         });
 
         Ok(())
@@ -972,6 +974,7 @@ impl VirtualFS {
                         None
                     },
                     readers: existing_inode.readers_for_event(),
+                    path: self.path_in(newparent, &newname_str),
                 });
             }
         }

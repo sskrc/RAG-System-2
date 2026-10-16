@@ -241,7 +241,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
         ...next[index],
         backend_type: backendType,
         ...(backendType === 'object'
-          ? { db_connection: next[index].db_connection || 'metadata.db', storage_pools: next[index].storage_pools?.length ? next[index].storage_pools : [{ path: '', group: 'g1' }] }
+          ? { storage_pools: next[index].storage_pools?.length ? next[index].storage_pools : [{ path: '', group: 'g1' }] }
           : {}),
         ...(backendType === 'fs'
           ? { path: next[index].path || '/mnt/data' }

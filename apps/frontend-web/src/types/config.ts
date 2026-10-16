@@ -15,7 +15,6 @@ export interface BackendConfig {
   name: string;
   backend_type: BackendType;
   path?: string;
-  db_connection?: string;
   storage_pools?: StoragePool[];
   google_client_id?: string;
   google_client_secret?: string;
@@ -238,7 +237,6 @@ export const defaultUnifiedConfig = (lang: string): UnifiedConfig => ({
     {
       name: 'Default',
       backend_type: 'object',
-      db_connection: '/srv/rag-data/metadata/metadata.db',
       storage_pools: [{ path: '/srv/rag-data/files', group: 'default' }],
     },
   ],
@@ -255,7 +253,6 @@ export const normalizeConfig = (raw: Partial<UnifiedConfig> | null | undefined, 
     backends: backends.map((backend) => ({
       ...backend,
       backend_type: backend.backend_type === 'fs' || backend.backend_type === 'gdrive' ? backend.backend_type : 'object',
-      db_connection: backend.db_connection || 'metadata.db',
       storage_pools: backend.storage_pools || [],
       google_root_folder_id: backend.google_root_folder_id || 'root',
     })),

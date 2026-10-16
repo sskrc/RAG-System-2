@@ -1032,32 +1032,20 @@ fn album_share_gate(
     owner_uid: u32,
     album_id: i64,
 ) -> crate::stores::photo_store::AssetGate {
-    crate::api::photos::asset_gate(
-        state,
-        owner_uid,
-        CatalogScope::Album { album_id, owner_uid },
-        |asset| crate::api::photos::asset_visible(state, asset, owner_uid),
-    )
+    crate::api::photos::asset_gate(state, owner_uid, CatalogScope::Album { album_id, owner_uid })
 }
 
-/// The sum of the sizes of an album share's photos: one aggregate query, plus
-/// the photos on another backend (which SQL cannot size) by their inode.
+/// The sum of the sizes of an album share's photos: one aggregate query.
 fn album_share_total_size(
     state: &Arc<ApiState>,
     owner_uid: u32,
     album_id: i64,
 ) -> Result<u64, AppError> {
     let gate = album_share_gate(state, owner_uid, album_id);
-    let mut total = state
+    state
         .photo_store
         .album_share_total_size(&gate)
-        .map_err(|e| AppError::internal(e.to_string()))?;
-    for foreign in &gate.visible_foreign {
-        if let Ok(Some(inode)) = state.metadata.get_inode(*foreign as u64) {
-            total = total.saturating_add(inode.size);
-        }
-    }
-    Ok(total)
+        .map_err(|e| AppError::internal(e.to_string()))
 }
 
 /// Directory entries of a share root or any directory below it. Album shares
@@ -2692,16 +2680,13 @@ fn public_search_hit(
 }
 
 /// What a share's photo listing may show, as SQL: the creator's index rules
-/// and visibility, the share's scope, and the photos on another backend the
-/// share admits (judged one by one, here, once).
+/// and visibility, and the share's scope.
 fn share_asset_gate(
     state: &ApiState,
     root: &SharePhotoScope,
     uid: u32,
 ) -> crate::stores::photo_store::AssetGate {
-    crate::api::photos::asset_gate(state, uid, root.as_catalog_scope(), |asset| {
-        photo_asset_visible_for_share(state, root, asset, uid)
-    })
+    crate::api::photos::asset_gate(state, uid, root.as_catalog_scope())
 }
 
 /// Run `work` on a worker thread inside the heavy-read gate, for a photo
@@ -2766,7 +2751,7 @@ fn resolve_public_photo_face_thumbnail_id(
     // A cluster's representative, as SQL picks it within the share: the
     // scan of 500 clusters and 1,000 faces ran for every unauthenticated
     // request (security-review-fixes-2026-10-06.md SR-58).
-    let found = state
+    state
         .photo_store
         .representative_face_in_scope(
             face_ref_id,
@@ -2774,15 +2759,7 @@ fn resolve_public_photo_face_thumbnail_id(
             crate::api::photos::asset_visibility_filter(state, uid),
             &root.as_catalog_scope(),
         )
-        .map_err(|e| AppError::internal(e.to_string()))?;
-    if let Some(face_id) = found.face_id {
-        return Ok(Some(face_id));
-    }
-    // Photos on another backend, which SQL cannot judge; normally none.
-    Ok(found
-        .foreign
-        .into_iter()
-        .find(|face_id| face_visible_for_share(state, root, *face_id, uid)))
+        .map_err(|e| AppError::internal(e.to_string()))
 }
 
 fn build_share_person_summaries(
@@ -2792,22 +2769,17 @@ fn build_share_person_summaries(
 ) -> Result<HashMap<i64, SharePersonSummary>, AppError> {
     // 共有スコープと可視性は SQL 述語で落とす。顔は残った
     // 写真の分を 1 本の SQL でまとめて引く (SC-10)。
-    let catalog = state
+    let asset_ids: Vec<i64> = state
         .photo_store
         .list_assets_for_index_catalog_visible(
             Some(uid),
             crate::api::photos::asset_visibility_filter(state, uid),
             &root.as_catalog_scope(),
         )
-        .map_err(|e| AppError::internal(e.to_string()))?;
-    let assets = catalog.rows.into_iter().chain(
-        catalog
-            .foreign
-            .into_iter()
-            .filter(|asset| photo_asset_visible_for_share(state, root, asset, uid)),
-    );
-
-    let asset_ids: Vec<i64> = assets.map(|asset| asset.id).collect();
+        .map_err(|e| AppError::internal(e.to_string()))?
+        .into_iter()
+        .map(|asset| asset.id)
+        .collect();
     let mut faces_by_asset = state
         .photo_store
         .list_faces_for_assets(&asset_ids)
@@ -2939,7 +2911,7 @@ pub async fn get_public_photo_summary(
 ) -> Result<impl IntoResponse, AppError> {
     let (share, root) = ensure_photo_share_context(&state, &token, &headers)?;
     // 整数 1 個なので SQL で数える。
-    let counted = state
+    let asset_count = state
         .photo_store
         .count_assets_for_index_catalog(
             Some(share.created_by),
@@ -2947,12 +2919,6 @@ pub async fn get_public_photo_summary(
             &root.as_catalog_scope(),
         )
         .map_err(|e| AppError::internal(e.to_string()))?;
-    let asset_count = counted.visible.max(0) as usize
-        + counted
-            .foreign
-            .iter()
-            .filter(|asset| photo_asset_visible_for_share(&state, &root, asset, share.created_by))
-            .count();
     Ok(Json(crate::api::photos::PhotoSummaryResponse {
         asset_count,
         similarity_enabled: crate::workers::photo_similarity_worker::similarity_enabled(
@@ -2975,7 +2941,7 @@ pub async fn list_public_photo_places(
     let (share, root) = ensure_photo_share_context(&state, &token, &headers)?;
     let creator = share.created_by;
     let response = share_heavy_read(move || {
-        let catalog = state
+        let assets = state
             .photo_store
             .list_assets_for_index_catalog_visible(
                 Some(creator),
@@ -2983,15 +2949,9 @@ pub async fn list_public_photo_places(
                 &root.as_catalog_scope(),
             )
             .map_err(|e| AppError::internal(e.to_string()))?;
-        let assets = catalog.rows.into_iter().chain(
-            catalog
-                .foreign
-                .into_iter()
-                .filter(|asset| photo_asset_visible_for_share(&state, &root, asset, creator)),
-        );
         Ok(crate::api::photos::place_options(
             &state,
-            assets,
+            assets.into_iter(),
             |asset| public_share_uuid_url(&token, "thumbnail", &asset.file_uuid),
             |asset| public_photo_asset_response(&token, &root, asset),
         ))
@@ -3015,7 +2975,7 @@ pub async fn list_public_photo_camera_options(
 
     // SQL が生の (make, model) で束ね、このループは正規化後のマージだけをする
     // — 本体側の /photos/cameras と同じ形。
-    let grouped = state
+    let camera_counts = state
         .photo_store
         .group_catalog_cameras(
             Some(share.created_by),
@@ -3023,12 +2983,6 @@ pub async fn list_public_photo_camera_options(
             &root.as_catalog_scope(),
         )
         .map_err(|e| AppError::internal(e.to_string()))?;
-    let mut camera_counts = grouped.rows;
-    for asset in &grouped.foreign {
-        if photo_asset_visible_for_share(&state, &root, asset, share.created_by) {
-            camera_counts.push((asset.camera_make.clone(), asset.camera_model.clone(), 1));
-        }
-    }
 
     #[derive(Debug)]
     struct CameraOptionAccumulator {
@@ -3188,8 +3142,8 @@ pub async fn search_public_photo_assets(
     // library, and the offsets counted it (security-review-2026-10-06.md
     // SR-21). With words, the photos it shows are also named to the vector
     // indexes, so their best 300 and the cut taken from them are the share's
-    // own (SD-76). Built on a worker thread inside the gate: it judges the
-    // photos of another backend one by one.
+    // own (SD-76). Built on a worker thread inside the gate: naming the
+    // photos reads the share's rows.
     let has_words = payload.query.as_deref().is_some_and(|query| !query.trim().is_empty());
     let (work_state, work_root) = (state.clone(), root.clone());
     let (gate, within) = share_heavy_read(move || {
@@ -3381,9 +3335,7 @@ pub async fn list_public_photo_face_clusters(
         let (state, root) = (state, root);
         // Cut in SQL from the clusters the share shows (SR-21). The gate is
         // the share's whole rule, so a cluster it returns has a photo the
-        // share shows: asking again per cluster built the gate (and judged
-        // every photo of another backend) once for each of up to 500
-        // clusters (SD-29).
+        // share shows and is not asked about again (SD-29).
         let gate = share_asset_gate(&state, &root, creator);
         crate::api::photos::fill_page(
             offset,
@@ -3392,13 +3344,7 @@ pub async fn list_public_photo_face_clusters(
             |clusters: Vec<PhotoFaceCluster>| {
                 // Counted over the share, not the creator's whole library and
                 // everyone else's (security-review-2026-10-06.md SR-63).
-                crate::api::photos::clusters_as_seen_by(
-                    &state,
-                    clusters,
-                    creator,
-                    &root.as_catalog_scope(),
-                    |asset| photo_asset_visible_for_share(&state, &root, asset, creator),
-                )
+                crate::api::photos::clusters_as_seen_by(&state, clusters, creator, &root.as_catalog_scope())
                 .into_iter()
                 .map(Some)
                 .collect()

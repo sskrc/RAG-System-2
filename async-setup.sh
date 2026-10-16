@@ -900,7 +900,7 @@ source_config() {
     INSTALL_AI_WHISPER=false
   fi
   if [[ -z "${FS_BACKENDS:-}" ]]; then
-    FS_BACKENDS="[{\"name\":\"\",\"backend_type\":\"object\",\"db_connection\":\"$RAG_CONTAINER_DATA_DIR/metadata/metadata.db\",\"storage_pools\":[{\"path\":\"$RAG_CONTAINER_DATA_DIR/files\",\"group\":\"default\"}]}]"
+    FS_BACKENDS="[{\"name\":\"\",\"backend_type\":\"object\",\"storage_pools\":[{\"path\":\"$RAG_CONTAINER_DATA_DIR/files\",\"group\":\"default\"}]}]"
   fi
   if command -v python3 >/dev/null 2>&1; then
     local normalized_backends
@@ -2289,9 +2289,8 @@ prepare_data_dirs() {
   for sub in files metadata system qdrant search identity tmp/uploads; do
     install -d -o root -g root -m 0700 "$dir/$sub"
   done
-  # The databases themselves too, with their -wal / -shm (and the files the
-  # backend keeps beside the settings DB). Not the blobs under files/: there
-  # can be millions, and the directory already shuts them in.
+  # The databases themselves too, with their -wal / -shm. Not the blobs under
+  # files/: there can be millions, and the directory already shuts them in.
   find "$dir/metadata" "$dir/system" -maxdepth 1 -type f -perm /077 -exec chmod go-rwx {} +
 }
 
@@ -4540,16 +4539,12 @@ for backend in backends if isinstance(backends, list) else []:
     if not isinstance(backend, dict):
         continue
     add(backend.get("path"))
-    add(backend.get("db_connection"), database=True)
     add(backend.get("google_cache_dir"))
     for pool in backend.get("storage_pools") or []:
         if isinstance(pool, dict):
             add(pool.get("path"))
 config_db = sys.argv[2]
 add(config_db, database=True)
-if os.path.isabs(config_db):
-    # Beside the settings DB the backend keeps runtime_metadata.db.
-    add(os.path.join(os.path.dirname(config_db), "runtime_metadata.db"), database=True)
 for kind, path in dict.fromkeys(found):
     print(kind, path)
 PY

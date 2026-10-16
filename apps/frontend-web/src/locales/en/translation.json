@@ -2591,7 +2591,6 @@
         "save_error": "Failed to update settings",
         "logging_system": "Logging & System",
         "audit_log": "Audit Log File Path",
-        "db_connection": "DB Connection String / Filename",
         "storage_pools": "Storage Pool Configuration",
         "infrastructure": "Infrastructure & Services",
         "network_status": "Network Status",

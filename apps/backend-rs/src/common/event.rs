@@ -23,6 +23,11 @@ pub enum FsEvent {
         /// (security-review-fixes-2026-10-06.md SR-62). Never sent to a client.
         #[serde(default, skip_serializing)]
         readers: Vec<String>,
+        /// Where the file was (`/folder/name`), for what a subscriber files
+        /// by path: the photo stream's filters (`photo_basic_event_matches`).
+        /// Like the readers, never sent to a client.
+        #[serde(default, skip_serializing)]
+        path: String,
     },
     FileModified {
         ino: u64,

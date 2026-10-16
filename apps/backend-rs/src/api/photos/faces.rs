@@ -38,7 +38,6 @@ pub async fn list_face_clusters(
                 clusters.into_iter().filter(|cluster| visible.contains(&cluster.id)).collect(),
                 uid,
                 &CatalogScope::Everything,
-                |asset| asset_visible(&state, asset, uid),
             )
             .into_iter();
             keep.into_iter()

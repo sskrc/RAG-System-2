@@ -102,18 +102,13 @@ export const checkSetupStatus = async (): Promise<{ setupRequired: boolean; apiD
 };
 
 export const submitSetup = async (config: UnifiedConfig): Promise<void> => {
-  const processedBackends = config.backends.map((b) => ({
-    ...b,
-    db_connection: b.backend_type === 'object' ? b.db_connection || 'metadata.db' : b.db_connection,
-  }));
-
   await apiPost(
     api.setup(),
     {
       ...config,
       // The form keeps what is typed, spaces included (PA-291); trim here, once.
       external_services: externalServicesForSave(config.external_services),
-      backends: JSON.stringify(processedBackends),
+      backends: JSON.stringify(config.backends),
     },
     setupTokenConfig()
   );
@@ -125,16 +120,11 @@ export const getRuntimeConfig = async (lang: string): Promise<UnifiedConfig> => 
 };
 
 export const saveRuntimeConfig = async (config: UnifiedConfig): Promise<void> => {
-  const processedBackends = config.backends.map((b) => ({
-    ...b,
-    db_connection: b.backend_type === 'object' ? b.db_connection || 'metadata.db' : b.db_connection,
-  }));
-
   await apiClient.patch(api.fs('config'), {
     ...config,
     // The form keeps what is typed, spaces included (PA-291); trim here, once.
     external_services: externalServicesForSave(config.external_services),
-    backends: processedBackends,
+    backends: config.backends,
   });
 };
 

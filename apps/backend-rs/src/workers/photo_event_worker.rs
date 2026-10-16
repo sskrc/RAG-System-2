@@ -1,10 +1,10 @@
 use crate::common::event::{FsEvent, PhotoEvent};
 use crate::common::inode::FileKind;
-use crate::common::media_types::media_kind_for_name;
+use crate::common::media_types::{media_kind_for_extension, media_kind_for_name};
 use crate::storage::tree::TreeStore;
 use crate::stores::config_store::ConfigStore;
 use crate::stores::media_metadata::{ensure_media_metadata, MediaMetadataStore};
-use crate::stores::photo_store::{PhotoAsset, PhotoAssetUpsert, PhotoStore};
+use crate::stores::photo_store::{PhotoAsset, PhotoAssetUpsert, PhotoStore, RemovedPhoto};
 use crate::storage::Storage;
 use crate::workers::catch_up::CatchUp;
 use crate::workers::photo_reconcile::{asset_is_current, queue_photo_index};
@@ -54,22 +54,30 @@ enum PhotoWorkKind {
     Delete,
 }
 
-/// Who could see each file whose deletion is waiting to be processed, as its
-/// `FileDeleted` said. By the time the debounce runs out the inode is gone,
-/// and with it the owner and ACL that decide who may hear that the photo
-/// went (security-review-fixes-2026-10-06.md SR-62). Taken when the inode is
-/// processed, whichever way.
-#[derive(Default)]
-struct DeletedReaders(Mutex<HashMap<u64, Vec<String>>>);
+/// What a file's `FileDeleted` said that its photo's `AssetDeleted` needs.
+/// By the time the debounce runs out the inode is gone, and with it the
+/// owner and ACL that decide who may hear that the photo went
+/// (security-review-fixes-2026-10-06.md SR-62) and the path the stream's
+/// filters go by.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct DeletedFile {
+    readers: Vec<String>,
+    path: String,
+}
 
-impl DeletedReaders {
-    fn note(&self, ino: u64, readers: Vec<String>) {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).insert(ino, readers);
+/// [`DeletedFile`] of each file whose deletion is waiting to be processed.
+/// Taken when the inode is processed, whichever way.
+#[derive(Default)]
+struct DeletedFiles(Mutex<HashMap<u64, DeletedFile>>);
+
+impl DeletedFiles {
+    fn note(&self, ino: u64, file: DeletedFile) {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).insert(ino, file);
     }
 
     /// Empty when nothing was noted (a deletion the catch-up pass found):
-    /// then only admins hear of it.
-    fn take(&self, ino: u64) -> Vec<String> {
+    /// then only admins hear of it, and no path filter matches it.
+    fn take(&self, ino: u64) -> DeletedFile {
         self.0
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -90,7 +98,7 @@ pub async fn start_photo_event_worker(
 ) {
     tracing::info!("photo event worker started, listening for FsEvents");
     let (queue_tx, queue_rx) = mpsc::channel::<PhotoWorkItem>(PHOTO_EVENT_QUEUE_CAPACITY);
-    let deleted_readers = Arc::new(DeletedReaders::default());
+    let deleted_files = Arc::new(DeletedFiles::default());
 
     // What the bus dropped goes through the same queue as the events, so the
     // debounce folds a file found by both into one run.
@@ -133,9 +141,7 @@ pub async fn start_photo_event_worker(
         })
     };
 
-    let dispatcher_readers = deleted_readers.clone();
-    let owner_metadata = metadata.clone();
-    let owner_store = photo_store.clone();
+    let dispatcher_deleted = deleted_files.clone();
     let dispatcher = tokio::spawn(async move {
         while let Some(event) = PHOTO_CATCH_UP.recv(&mut event_rx).await {
             match event {
@@ -171,6 +177,7 @@ pub async fn start_photo_event_worker(
                     ino,
                     file_uuid,
                     readers,
+                    path,
                     ..
                 } => {
                     // No uuid: another hard link keeps the inode and its
@@ -178,7 +185,7 @@ pub async fn start_photo_event_worker(
                     // remaining name. Deleting it took its albums and manual
                     // face work with it (PA-26).
                     let item = if file_uuid.is_some() {
-                        dispatcher_readers.note(ino, readers);
+                        dispatcher_deleted.note(ino, DeletedFile { readers, path });
                         PhotoWorkItem::Delete(ino)
                     } else {
                         PhotoWorkItem::Upsert(ino)
@@ -189,21 +196,6 @@ pub async fn start_photo_event_worker(
                     if sent.is_err() {
                         break;
                     }
-                }
-                // A chown changes the owner the photo row kept (SD-25), which
-                // the visibility and the face clusters of a photo on a
-                // second backend are judged by. A light update, not an
-                // Upsert: nothing about the content changed.
-                FsEvent::AclUpdated { ino, .. } => {
-                    let (metadata, store) = (owner_metadata.clone(), owner_store.clone());
-                    let _ = tokio::task::spawn_blocking(move || {
-                        if let Ok(Some(inode)) = metadata.get_inode(ino) {
-                            if let Err(error) = store.sync_asset_owner(ino, inode.owner_uid) {
-                                tracing::warn!(ino, %error, "could not record the new owner of a photo");
-                            }
-                        }
-                    })
-                    .await;
                 }
                 _ => {}
             }
@@ -222,7 +214,7 @@ pub async fn start_photo_event_worker(
         task_queue,
         event_tx,
         queue_rx,
-        deleted_readers,
+        deleted_files,
     )
     .await;
 
@@ -272,7 +264,7 @@ async fn process_photo_queue(
     task_queue: Arc<TaskQueue>,
     event_tx: broadcast::Sender<FsEvent>,
     mut queue_rx: mpsc::Receiver<PhotoWorkItem>,
-    deleted_readers: Arc<DeletedReaders>,
+    deleted_files: Arc<DeletedFiles>,
 ) {
     let ready = Arc::new(ReadyInodes::default());
     let (ready_tx, mut ready_rx) = mpsc::unbounded_channel::<u64>();
@@ -296,7 +288,7 @@ async fn process_photo_queue(
                     &event_tx,
                     ino,
                     kind,
-                    deleted_readers.take(ino),
+                    deleted_files.take(ino),
                 )
                 .await;
             }
@@ -386,10 +378,11 @@ async fn process_photo_queue(
 }
 
 /// What the dropped events would have said, found from the tree: media
-/// files whose asset is missing or describes other content, and assets
-/// whose file is gone.
+/// files whose asset is missing or describes other content, assets of files
+/// that are no longer photos, and the tombstones of deleted photos nobody
+/// announced.
 ///
-/// Both go through the ordinary queue, which checks again when it gets to
+/// All go through the ordinary queue, which checks again when it gets to
 /// them — an Upsert re-reads the file, a Delete keeps the asset if the inode
 /// still has a name — so a file whose events were not lost only costs one
 /// more look.
@@ -444,7 +437,12 @@ fn catch_up_items(
         }
     }
     let mut gone: Vec<u64> = unseen.into_keys().collect();
+    match photo_store.removed_photo_inos() {
+        Ok(removed) => gone.extend(removed),
+        Err(error) => tracing::error!(%error, "photo catch-up pass could not list deleted photos"),
+    }
     gone.sort_unstable();
+    gone.dedup();
     items.extend(gone.into_iter().map(PhotoWorkItem::Delete));
     items
 }
@@ -459,7 +457,7 @@ async fn run_photo_work_item(
     event_tx: &broadcast::Sender<FsEvent>,
     ino: u64,
     kind: PhotoWorkKind,
-    readers: Vec<String>,
+    deleted: DeletedFile,
 ) {
     // A delete whose inode still has a name (a hard link survived, or the
     // name came back before the debounce ran out) keeps the asset and follows
@@ -491,34 +489,30 @@ async fn run_photo_work_item(
             }
         }
         PhotoWorkKind::Delete => {
-            let deleted_assets = photo_store.list_assets_by_ino(ino).unwrap_or_default();
-            if let Err(e) = photo_store.delete_assets_by_ino(ino) {
-                tracing::error!(ino, error = %e, "photo event worker failed to remove an ino");
-            } else {
-                for asset in &deleted_assets {
+            // A file still there without a name (unlinked while open, PA-69)
+            // or no longer a photo: its row is deleted here, its face crops
+            // with it.
+            let mut gone: Vec<GonePhoto> = Vec::new();
+            let assets = photo_store.list_assets_by_ino(ino).unwrap_or_default();
+            if !assets.is_empty() {
+                if let Err(e) = photo_store.delete_assets_by_ino(ino) {
+                    tracing::error!(ino, error = %e, "photo event worker failed to remove an ino");
+                    return;
+                }
+                for asset in &assets {
                     storage.remove_photo_face_thumbnails(&asset.file_uuid).await;
                 }
-                for asset in deleted_assets {
-                    emit_photo_event(event_tx, photo_asset_deleted_event(&asset, readers.clone()));
-                    emit_photo_event(
-                        event_tx,
-                        PhotoEvent::PeopleChanged {
-                            asset_id: Some(asset.id),
-                            person_ids: Vec::new(),
-                            cluster_ids: Vec::new(),
-                            reason: "asset_deleted".to_string(),
-                        },
-                    );
-                    emit_photo_event(
-                        event_tx,
-                        PhotoEvent::SimilarityChanged {
-                            asset_id: Some(asset.id),
-                            group_id: None,
-                            status: None,
-                            reason: "asset_deleted".to_string(),
-                        },
-                    );
-                }
+                gone.extend(assets.iter().map(GonePhoto::from_asset));
+            }
+            // A deleted file's row went with its inode; the tombstone says
+            // what it was, and its crops went with the blob.
+            match photo_store.take_removed_photo(ino) {
+                Ok(Some(removed)) => gone.push(GonePhoto::from_removed(removed, &deleted.path)),
+                Ok(None) => {}
+                Err(e) => tracing::error!(ino, error = %e, "photo event worker could not read a deleted photo"),
+            }
+            for photo in gone {
+                photo.announce(event_tx, &deleted.readers);
             }
         }
     }
@@ -615,9 +609,7 @@ async fn handle_photo_file_event(
         return Ok(());
     };
 
-    let asset = photo_store.upsert_asset(
-        PhotoAssetUpsert::from_media_metadata(&shared_metadata).with_owner(inode.owner_uid),
-    )?;
+    let asset = photo_store.upsert_asset(PhotoAssetUpsert::from_media_metadata(&shared_metadata))?;
     queue_photo_index(
         config_store.as_ref(),
         photo_store.as_ref(),
@@ -658,14 +650,75 @@ fn photo_asset_changed_event(asset: &PhotoAsset, reason: &str) -> PhotoEvent {
     }
 }
 
-fn photo_asset_deleted_event(asset: &PhotoAsset, readers: Vec<String>) -> PhotoEvent {
-    PhotoEvent::AssetDeleted {
-        asset_id: asset.id,
-        ino: asset.ino,
-        file_uuid: asset.file_uuid.clone(),
-        virtual_path: asset.virtual_path.clone(),
-        media_type: asset.media_type.clone(),
-        readers,
+/// A photo that went, from its row or its tombstone: what the stream, the
+/// search index and the people and similarity views are told.
+struct GonePhoto {
+    ino: u64,
+    file_uuid: String,
+    virtual_path: String,
+    media_type: String,
+    had_faces: bool,
+}
+
+impl GonePhoto {
+    fn from_asset(asset: &PhotoAsset) -> Self {
+        Self {
+            ino: asset.ino,
+            file_uuid: asset.file_uuid.clone(),
+            virtual_path: asset.virtual_path.clone(),
+            media_type: asset.media_type.clone(),
+            had_faces: asset.face_count > 0,
+        }
+    }
+
+    fn from_removed(removed: RemovedPhoto, path: &str) -> Self {
+        let media_type = if removed.media_type.is_empty() {
+            media_kind_for_extension(&removed.extension).unwrap_or_default().to_string()
+        } else {
+            removed.media_type
+        };
+        Self {
+            ino: removed.ino,
+            file_uuid: removed.file_uuid,
+            virtual_path: path.to_string(),
+            media_type,
+            had_faces: removed.face_count > 0,
+        }
+    }
+
+    fn announce(self, event_tx: &broadcast::Sender<FsEvent>, readers: &[String]) {
+        let asset_id = self.ino as i64;
+        emit_photo_event(
+            event_tx,
+            PhotoEvent::AssetDeleted {
+                asset_id,
+                ino: self.ino,
+                file_uuid: self.file_uuid,
+                virtual_path: self.virtual_path,
+                media_type: self.media_type,
+                readers: readers.to_vec(),
+            },
+        );
+        if self.had_faces {
+            emit_photo_event(
+                event_tx,
+                PhotoEvent::PeopleChanged {
+                    asset_id: Some(asset_id),
+                    person_ids: Vec::new(),
+                    cluster_ids: Vec::new(),
+                    reason: "asset_deleted".to_string(),
+                },
+            );
+        }
+        emit_photo_event(
+            event_tx,
+            PhotoEvent::SimilarityChanged {
+                asset_id: Some(asset_id),
+                group_id: None,
+                status: None,
+                reason: "asset_deleted".to_string(),
+            },
+        );
     }
 }
 
@@ -690,7 +743,7 @@ mod tests {
             &state.event_tx,
             ino,
             kind,
-            Vec::new(),
+            DeletedFile::default(),
         )
         .await;
     }
@@ -732,8 +785,9 @@ mod tests {
     }
 
     /// PA-64: the catch-up pass finds, without events, a media file with no
-    /// asset, one whose asset describes older content and an asset whose
-    /// file is gone — and leaves a current asset and a non-media file alone.
+    /// asset, one whose asset describes older content and a deleted photo
+    /// nobody announced — and leaves a current asset and a non-media file
+    /// alone.
     /// With AI processing off, so that the content is all there is to check.
     #[test]
     fn the_catch_up_pass_finds_what_the_dropped_events_named() {
@@ -837,20 +891,23 @@ mod tests {
         assert!(ready.offer(7, PhotoWorkKind::Upsert), "after processing it can wait again");
     }
 
-    /// SR-62: the readers a file's deletion named go on the photo's
-    /// `AssetDeleted`, which the stream uses to choose who hears of it; the
-    /// worker keeps them only until the inode is processed.
+    /// SR-62: the readers and the path a file's deletion named go on the
+    /// photo's `AssetDeleted`, which the stream uses to choose who hears of
+    /// it; the worker keeps them only until the inode is processed. The row
+    /// went with the inode; the tombstone it left is taken once.
     #[tokio::test]
     async fn a_photos_deletion_names_who_could_see_it() {
-        let readers = DeletedReaders::default();
-        readers.note(10, vec!["20001".to_string()]);
-        assert_eq!(readers.take(10), vec!["20001".to_string()]);
-        assert!(readers.take(10).is_empty(), "taken once");
+        let deleted = DeletedFile { readers: vec!["20001".to_string()], path: "/a.jpg".to_string() };
+        let files = DeletedFiles::default();
+        files.note(10, deleted.clone());
+        assert_eq!(files.take(10), deleted);
+        assert_eq!(files.take(10), DeletedFile::default(), "taken once");
 
         let (state, metadata) = test_state_for_workers();
         seed_photo_asset(&state, 10, "a.jpg", "image", None);
         state.metadata.unlink_child(1, "a.jpg").unwrap();
         state.metadata.remove_inode(10).unwrap();
+        assert!(state.photo_store.list_assets_by_ino(10).unwrap().is_empty(), "gone with the inode");
         let mut events = state.event_tx.subscribe();
         run_photo_work_item(
             &metadata,
@@ -862,19 +919,23 @@ mod tests {
             &state.event_tx,
             10,
             PhotoWorkKind::Delete,
-            vec!["20001".to_string()],
+            deleted,
         )
         .await;
         let mut named = None;
         while let Ok(event) = events.try_recv() {
             if let FsEvent::PhotoUpdate {
-                event: PhotoEvent::AssetDeleted { asset_id, readers, .. },
+                event: PhotoEvent::AssetDeleted { asset_id, file_uuid, virtual_path, media_type, readers, .. },
             } = event
             {
-                named = Some((asset_id, readers));
+                named = Some((asset_id, file_uuid, virtual_path, media_type, readers));
             }
         }
-        assert_eq!(named, Some((10, vec!["20001".to_string()])));
+        assert_eq!(
+            named,
+            Some((10, "uuid-10".to_string(), "/a.jpg".to_string(), "image".to_string(), vec!["20001".to_string()]))
+        );
+        assert_eq!(state.photo_store.take_removed_photo(10).unwrap(), None, "taken");
     }
 
     /// PA-26: a delete while another hard link keeps the inode leaves the
@@ -896,5 +957,8 @@ mod tests {
         assert!(state.metadata.get_inode(10).unwrap().is_some());
         run(&state, &metadata, 10, PhotoWorkKind::Delete).await;
         assert!(state.photo_store.list_assets_by_ino(10).unwrap().is_empty());
+        // Closed at last: nothing is left to announce twice.
+        state.metadata.remove_inode(10).unwrap();
+        assert_eq!(state.photo_store.take_removed_photo(10).unwrap(), None);
     }
 }

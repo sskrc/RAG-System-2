@@ -81,10 +81,11 @@ impl PhotoStore {
         }
         let conn = self.reader();
         let mut sql = String::from(
-            "SELECT a.ino, a.blob_id, a.image_embedding_model, a.image_embedding,
+            "SELECT a.ino, i.uuid, a.image_embedding_model, a.image_embedding,
                     COALESCE(m.media_type, ''), m.captured_at, a.clip_published_model
              FROM photo_assets a
-             LEFT JOIN media_metadata m ON m.blob_id = a.blob_id
+             JOIN inodes i ON i.ino = a.ino
+             LEFT JOIN media_metadata m ON m.blob_id = i.uuid
              WHERE a.image_embedding IS NOT NULL
                AND a.image_embedding_model IS NOT NULL
                AND a.ino IN (",
@@ -519,15 +520,6 @@ impl PhotoStore {
         Ok(after - before >= 2)
     }
 
-    pub fn delete_search_text(
-        &self,
-        ino: i64,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.writer();
-        conn.execute("DELETE FROM photo_search_fts WHERE rowid = ?1", params![ino])?;
-        Ok(())
-    }
-
     /// Inos best-match first, or an empty list when the query has nothing
     /// searchable in it (a lone kana, punctuation).
     ///
@@ -696,7 +688,9 @@ impl PhotoStore {
             return Ok(Vec::new());
         }
         let conn = self.reader();
-        let mut sql = String::from("SELECT blob_id, ino FROM photo_assets WHERE blob_id IN (");
+        let mut sql = String::from(
+            "SELECT i.uuid, a.ino FROM photo_assets a JOIN inodes i ON i.ino = a.ino WHERE i.uuid IN (",
+        );
         append_placeholders(&mut sql, file_uuids.len());
         sql.push(')');
         let mut stmt = conn.prepare(&sql)?;
@@ -849,17 +843,6 @@ impl PhotoStore {
             .query_map(params![after_ino, limit.max(1)], |row| row.get::<_, i64>(0))?
             .collect::<Result<Vec<_>, _>>()?;
         Ok(inos)
-    }
-
-    /// Drop the lexical rows of assets that are gone — what a dropped
-    /// `AssetDeleted` left (PA-329). Returns how many went.
-    pub fn delete_orphan_search_text(&self) -> Result<usize, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.writer();
-        let removed = conn.execute(
-            "DELETE FROM photo_search_fts WHERE rowid NOT IN (SELECT ino FROM photo_assets)",
-            [],
-        )?;
-        Ok(removed)
     }
 }
 

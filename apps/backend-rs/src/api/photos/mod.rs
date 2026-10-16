@@ -1235,7 +1235,6 @@ mod tests {
             vec![raw],
             2000,
             &CatalogScope::Directory("/elsewhere".to_string()),
-            |_| true,
         );
         assert_eq!((shared[0].face_count, shared[0].representative_face_id), (0, None));
     }

@@ -567,7 +567,8 @@ impl Storage {
         targets
     }
 
-    /// Deletes all physical mirrors and thumbnails for a given UUID.
+    /// Delete the blob `uuid` from every pool, and what was made of it there:
+    /// thumbnails, photo previews, HEIC copies, face crops.
     pub fn delete_physical_file(&self, uuid: &str) {
         let thumb_paths = self.get_thumbnail_paths(uuid);
         let preview_paths = self.get_all_photo_preview_paths(uuid);
@@ -591,6 +592,11 @@ impl Storage {
         }
         for path in heic_high_quality_paths {
             let _ = std::fs::remove_file(path);
+        }
+        // And the face crops: the photo's rows went with its inode, so
+        // nothing else would find them.
+        for dir in self.photo_face_thumbnail_dirs(uuid) {
+            let _ = std::fs::remove_dir_all(dir);
         }
     }
 

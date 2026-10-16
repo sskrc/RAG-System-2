@@ -2330,6 +2330,13 @@ pub async fn start_photo_index_worker(
                             });
                         }
                         Err(error) => {
+                            // A file deleted since it was queued (its photo
+                            // went with it): nothing to look at, now or later.
+                            if matches!(photo_store.get_asset(context.asset_id), Ok(None)) {
+                                tracing::debug!(queue = %stage, filename = context.filename, "photo deleted before its analysis");
+                                let _ = task_queue.fail(&task.id, "the file was deleted", false);
+                                continue;
+                            }
                             tracing::error!(
                                 queue = %stage,
                                 filename = context.filename,

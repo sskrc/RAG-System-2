@@ -6,7 +6,7 @@ use fs::stores::db::Database;
 use fs::vfs::{FuseDispatcher, VirtualFS};
 use fuser::MountOption;
 use std::fs as std_fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,17 +59,12 @@ fn is_config_complete(config: &Config) -> bool {
                 }
             }
             "object" => {
-                let has_db = backend
-                    .db_connection
-                    .as_ref()
-                    .map(|v| !v.trim().is_empty())
-                    .unwrap_or(false);
                 let has_pools = backend
                     .storage_pools
                     .as_ref()
                     .map(|v| !v.is_empty())
                     .unwrap_or(false);
-                if !has_db || !has_pools {
+                if !has_pools {
                     return false;
                 }
             }
@@ -456,26 +451,18 @@ fn main() {
         }
     };
     let storage = Storage::new_with_pools(pools.clone());
-    let runtime_metadata_db = {
-        let configured = native_config.db_connection.clone().unwrap_or_else(|| "metadata.db".to_string());
-        let configured = PathBuf::from(configured);
-        if configured.is_absolute() {
-            configured
-        } else {
-            PathBuf::from(&pools[0].path).join(configured)
-        }
-    };
-    if let Some(parent) = runtime_metadata_db.parent() {
+    let metadata_db = fs::stores::db::metadata_db_path();
+    if let Some(parent) = metadata_db.parent() {
         if let Err(e) = std_fs::create_dir_all(parent) {
             tracing::error!(dir = ?parent, error = %e, "failed to create the metadata DB directory");
             std::process::exit(1);
         }
     }
-    tracing::info!(db_path = ?runtime_metadata_db, "using metadata DB");
-    let runtime_db = match Database::open(&runtime_metadata_db, &fs::stores::db::METADATA) {
+    tracing::info!(db_path = ?metadata_db, "using metadata DB");
+    let runtime_db = match Database::open(&metadata_db, &fs::stores::db::METADATA) {
         Ok(db) => Arc::new(db),
         Err(e) => {
-            tracing::error!(path = ?runtime_metadata_db, error = %e, "failed to open the metadata database");
+            tracing::error!(path = ?metadata_db, error = %e, "failed to open the metadata database");
             std::process::exit(1);
         }
     };

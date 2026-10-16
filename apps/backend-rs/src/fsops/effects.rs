@@ -5,6 +5,7 @@
 use crate::common::audit::AuditEntry;
 use crate::common::event::FsEvent;
 use crate::common::inode::{FileKind, Inode};
+use crate::fsops::mkdir::join;
 use crate::fsops::{Actor, FileOps, OpCtx};
 
 /// The operations the audit log names.
@@ -73,6 +74,9 @@ impl FileOps {
                 name: name.to_string(),
                 file_uuid: if last_name { inode.file_uuid.clone() } else { None },
                 readers: inode.readers_for_event(),
+                // The folder is still there: a folder's tree goes from the
+                // bottom up.
+                path: join(self.path_of(parent).ok().flatten().as_deref(), name),
             },
         };
         let _ = self.events().send(event);

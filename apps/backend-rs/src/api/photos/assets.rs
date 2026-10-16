@@ -81,7 +81,7 @@ pub async fn get_summary(
     // catalog to `.filter(asset_visible).count()` it in Rust cost 36 columns
     // per asset plus one `get_inode()` (3 queries) each, on every mount of the
     // photo explorer.
-    let counted = match state
+    let asset_count = match state
         .photo_store
         .count_assets_for_index_catalog(
             Some(uid),
@@ -92,14 +92,6 @@ pub async fn get_summary(
         Ok(counted) => counted,
         Err(e) => return AppError::internal(e.to_string()).into_response(),
     };
-    // Assets whose inode belongs to another backend cannot be resolved in SQL;
-    // normally there are none.
-    let asset_count = counted.visible.max(0) as usize
-        + counted
-            .foreign
-            .iter()
-            .filter(|asset| asset_visible(&state, asset, uid))
-            .count();
     let clip_pending = state
         .is_admin_uid(uid)
         .then(|| state.photo_store.count_unpublished_clip().ok())
@@ -127,15 +119,14 @@ pub(crate) async fn run_photo_index_scan(state: Arc<crate::api::ApiState>) {
         return;
     }
     let mut media_inodes = Vec::new();
-    // VFS ルート (FUSE 慣習で ino 1) から再帰。オブジェクトストレージ以外の
-    // バックエンド (FS パススルー/Google Drive) は collect_media_inodes が枝刈りする。
+    // VFS ルート (FUSE 慣習で ino 1) から再帰。
     collect_media_inodes(&state, 1, 0, true, 0, &mut media_inodes);
     let scanned = media_inodes.len();
     let existing_assets = state.photo_store.list_all_assets().unwrap_or_else(|e| {
         tracing::error!(error = %e, "photo index scan failed to list existing assets");
         Vec::new()
     });
-    let mut seen_file_uuids = HashSet::new();
+    let mut seen_inos = HashSet::new();
     let existing_by_ino: std::collections::HashMap<u64, &PhotoAsset> = existing_assets
         .iter()
         .map(|asset| (asset.ino, asset))
@@ -160,19 +151,14 @@ pub(crate) async fn run_photo_index_scan(state: Arc<crate::api::ApiState>) {
                 existing,
                 &inode,
             ) {
-                seen_file_uuids.insert(existing.file_uuid.clone());
+                seen_inos.insert(existing.ino);
                 unchanged += 1;
-                // The owner column came with 0008, after rows that nothing
-                // else will touch (SD-25): fill it in here.
-                if let Err(e) = state.photo_store.sync_asset_owner(inode.id, inode.owner_uid) {
-                    tracing::warn!(ino = inode.id, error = %e, "photo index scan could not record an owner");
-                }
                 continue;
             }
         }
         match build_asset_upsert(&state, &inode).await {
             Some(asset) => {
-                seen_file_uuids.insert(asset.file_uuid.clone());
+                seen_inos.insert(asset.ino);
                 match state.photo_store.upsert_asset(asset) {
                     Ok(asset) => {
                         indexed += 1;
@@ -194,7 +180,7 @@ pub(crate) async fn run_photo_index_scan(state: Arc<crate::api::ApiState>) {
     }
     let mut deleted = 0usize;
     for asset in existing_assets {
-        if seen_file_uuids.contains(&asset.file_uuid) {
+        if seen_inos.contains(&asset.ino) {
             continue;
         }
         match state.photo_store.delete_asset(asset.id) {
@@ -354,7 +340,7 @@ pub(crate) async fn build_asset_upsert(
     )
     .await
     .ok()??;
-    Some(PhotoAssetUpsert::from_media_metadata(&metadata).with_owner(inode.owner_uid))
+    Some(PhotoAssetUpsert::from_media_metadata(&metadata))
 }
 
 pub(crate) async fn queue_photo_index(state: &Arc<crate::api::ApiState>, asset: &PhotoAsset) -> bool {

@@ -28,38 +28,21 @@ pub(crate) fn asset_visibility_filter(
 }
 
 /// What a listing for `uid` within `scope` may show, as SQL: its index
-/// rules and visibility, and the photos on another backend that `allows`
-/// lets in (SQL has no inode row to judge those by). Listings filtered in
-/// Rust after the SQL page counted the rows they dropped in `next_offset`,
-/// which told anyone how many of other users' photos matched a filter of
-/// their choosing (security-review-fixes-2026-10-06.md SR-21).
-pub(crate) fn asset_gate(
-    state: &crate::api::ApiState,
-    uid: u32,
-    scope: CatalogScope,
-    allows: impl Fn(&PhotoAsset) -> bool,
-) -> AssetGate {
-    let visibility = asset_visibility_filter(state, uid);
-    // A failed query admits none of them rather than all.
-    let visible_foreign = state
-        .photo_store
-        .foreign_catalog_assets(Some(uid), visibility, &scope)
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|asset| allows(asset))
-        .map(|asset| asset.id)
-        .collect();
+/// rules and visibility. Listings filtered in Rust after the SQL page
+/// counted the rows they dropped in `next_offset`, which told anyone how
+/// many of other users' photos matched a filter of their choosing
+/// (security-review-fixes-2026-10-06.md SR-21).
+pub(crate) fn asset_gate(state: &crate::api::ApiState, uid: u32, scope: CatalogScope) -> AssetGate {
     AssetGate {
         index_uid: Some(uid),
-        visibility,
-        visible_foreign,
+        visibility: asset_visibility_filter(state, uid),
         scope,
     }
 }
 
 /// [`asset_gate`] for a signed-in user's own library.
 pub(crate) fn owner_asset_gate(state: &crate::api::ApiState, uid: u32) -> AssetGate {
-    asset_gate(state, uid, CatalogScope::Everything, |asset| asset_visible(state, asset, uid))
+    asset_gate(state, uid, CatalogScope::Everything)
 }
 
 pub(crate) fn asset_visible_in_photo_index(state: &crate::api::ApiState, asset: &PhotoAsset, uid: u32) -> bool {
@@ -78,18 +61,17 @@ pub(crate) fn clusters_visible(state: &crate::api::ApiState, cluster_ids: &[i64]
 /// The ids of `cluster_ids` with a face on a photo `uid` can see (in its
 /// photo index and by `check_visible`). One query for the whole list: this
 /// used to list the newest 24 photos of each cluster and check those, which
-/// hid a cluster whose visible photos were all older (PA-58).
+/// hid a cluster whose visible photos were all older (PA-58). A failed query
+/// hides everything rather than showing it.
 pub(crate) fn visible_cluster_ids(
     state: &crate::api::ApiState,
     cluster_ids: &[i64],
     uid: u32,
 ) -> HashSet<i64> {
-    let found = state.photo_store.clusters_with_visible_assets(
-        cluster_ids,
-        Some(uid),
-        asset_visibility_filter(state, uid),
-    );
-    judge_foreign(state, uid, found)
+    state
+        .photo_store
+        .clusters_with_visible_assets(cluster_ids, Some(uid), asset_visibility_filter(state, uid))
+        .unwrap_or_default()
 }
 
 /// [`visible_cluster_ids`] for people.
@@ -98,32 +80,10 @@ pub(crate) fn visible_person_ids(
     person_ids: &[i64],
     uid: u32,
 ) -> HashSet<i64> {
-    let found = state.photo_store.people_with_visible_assets(
-        person_ids,
-        Some(uid),
-        asset_visibility_filter(state, uid),
-    );
-    judge_foreign(state, uid, found)
-}
-
-/// Add the ids SQL could not decide: those with a photo on another backend
-/// that `check_visible` lets `uid` see (the index rules were applied in SQL).
-/// A failed query hides everything rather than showing it.
-fn judge_foreign(
-    state: &crate::api::ApiState,
-    uid: u32,
-    found: Result<crate::stores::photo_store::VisibleIds, Box<dyn std::error::Error + Send + Sync>>,
-) -> HashSet<i64> {
-    let Ok(found) = found else {
-        return HashSet::new();
-    };
-    let mut visible = found.visible;
-    for (id, asset) in found.foreign {
-        if !visible.contains(&id) && asset_visible(state, &asset, uid) {
-            visible.insert(id);
-        }
-    }
-    visible
+    state
+        .photo_store
+        .people_with_visible_assets(person_ids, Some(uid), asset_visibility_filter(state, uid))
+        .unwrap_or_default()
 }
 
 /// Whether `uid` is an admin or the one who made person `person_id`: the
@@ -197,15 +157,11 @@ pub(crate) fn people_as_seen_by(
         .collect::<Vec<_>>();
     let visible_clusters = visible_cluster_ids(state, &all_clusters, uid);
     let ids = people.iter().map(|person| person.id).collect::<Vec<_>>();
-    let seen = seen_faces(
-        state.photo_store.seen_person_faces(
-            &ids,
-            Some(uid),
-            asset_visibility_filter(state, uid),
-            &CatalogScope::Everything,
-        ),
-        |asset| asset_visible(state, asset, uid),
-    );
+    // A failed query counts nothing.
+    let seen = state
+        .photo_store
+        .seen_person_faces(&ids, Some(uid), asset_visibility_filter(state, uid), &CatalogScope::Everything)
+        .unwrap_or_default();
     people
         .into_iter()
         .map(|mut person| {
@@ -239,29 +195,22 @@ pub(crate) fn person_as_seen_by(state: &crate::api::ApiState, person: PhotoPerso
 }
 
 /// Each cluster's counts and representative over the photos `uid` sees
-/// within `scope` (SR-63). `allows` judges a photo on another backend
-/// (the share's own rule for a share).
+/// within `scope` (SR-63). A failed query counts nothing.
 pub(crate) fn clusters_as_seen_by(
     state: &crate::api::ApiState,
     clusters: Vec<crate::stores::photo_store::PhotoFaceCluster>,
     uid: u32,
     scope: &CatalogScope,
-    allows: impl Fn(&PhotoAsset) -> bool,
 ) -> Vec<crate::stores::photo_store::PhotoFaceCluster> {
     let scoped = !matches!(scope, CatalogScope::Everything);
     if clusters.is_empty() || (!scoped && state.is_admin_uid(uid)) {
         return clusters;
     }
     let ids = clusters.iter().map(|cluster| cluster.id).collect::<Vec<_>>();
-    let seen = seen_faces(
-        state.photo_store.seen_cluster_faces(
-            &ids,
-            Some(uid),
-            asset_visibility_filter(state, uid),
-            scope,
-        ),
-        allows,
-    );
+    let seen = state
+        .photo_store
+        .seen_cluster_faces(&ids, Some(uid), asset_visibility_filter(state, uid), scope)
+        .unwrap_or_default();
     clusters
         .into_iter()
         .map(|mut cluster| {
@@ -273,34 +222,6 @@ pub(crate) fn clusters_as_seen_by(
             cluster
         })
         .collect()
-}
-
-/// The counts SQL made, with the faces on another backend's photos that
-/// `allows` lets in added. A failed query counts nothing.
-fn seen_faces(
-    found: Result<crate::stores::photo_store::SeenFaceCounts, Box<dyn std::error::Error + Send + Sync>>,
-    allows: impl Fn(&PhotoAsset) -> bool,
-) -> HashMap<i64, crate::stores::photo_store::SeenFaces> {
-    let Ok(found) = found else {
-        return HashMap::new();
-    };
-    let mut counts = found.counts;
-    let mut foreign_assets: HashMap<i64, HashSet<i64>> = HashMap::new();
-    for (id, face_id, asset) in found.foreign {
-        if !allows(&asset) {
-            continue;
-        }
-        let entry = counts.entry(id).or_default();
-        entry.faces += 1;
-        if foreign_assets.entry(id).or_default().insert(asset.id) {
-            entry.assets += 1;
-        }
-        if entry.representative_face_id.is_none() {
-            entry.representative_face_id = Some(face_id);
-            entry.representative_asset_id = Some(asset.id);
-        }
-    }
-    counts
 }
 
 pub(crate) fn group_members_visible(state: &crate::api::ApiState, members: &[i64], uid: u32) -> bool {
@@ -456,10 +377,7 @@ pub(crate) fn clusters_writable(state: &crate::api::ApiState, cluster_ids: &[i64
     state
         .photo_store
         .clusters_with_unwritable_assets(cluster_ids, asset_visibility_filter(state, uid))
-        .is_ok_and(|found| {
-            found.visible.is_empty()
-                && found.foreign.iter().all(|(_, asset)| asset_writable_by(state, asset, uid))
-        })
+        .is_ok_and(|unwritable| unwritable.is_empty())
 }
 
 /// Whether `uid` may change `person` (its name, its clusters, a merge either
@@ -476,10 +394,7 @@ pub(crate) fn person_writable(state: &crate::api::ApiState, person: &PhotoPerson
     state
         .photo_store
         .people_with_unwritable_assets(&[person.id], asset_visibility_filter(state, uid))
-        .is_ok_and(|found| {
-            found.visible.is_empty()
-                && found.foreign.iter().all(|(_, asset)| asset_writable_by(state, asset, uid))
-        })
+        .is_ok_and(|unwritable| unwritable.is_empty())
 }
 
 fn write_denied() -> Response {

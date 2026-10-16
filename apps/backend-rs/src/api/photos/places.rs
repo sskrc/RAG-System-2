@@ -96,7 +96,7 @@ pub async fn list_camera_options(
     // on each. The `index_uid` filter already applies the
     // per-user index rules, which is the other half of
     // `asset_visible_in_photo_index`, so the SQL predicate covers both.
-    let grouped = match state
+    let camera_counts = match state
         .photo_store
         .group_catalog_cameras(
             Some(uid),
@@ -107,13 +107,6 @@ pub async fn list_camera_options(
         Ok(grouped) => grouped,
         Err(e) => return AppError::internal(e.to_string()).into_response(),
     };
-    let mut camera_counts: Vec<(Option<String>, Option<String>, i64)> = grouped.rows;
-    // Assets whose inode belongs to another backend are counted the old way.
-    for asset in &grouped.foreign {
-        if asset_visible_in_photo_index(&state, asset, uid) {
-            camera_counts.push((asset.camera_make.clone(), asset.camera_model.clone(), 1));
-        }
-    }
 
     #[derive(Debug)]
     struct CameraOptionAccumulator {
@@ -187,7 +180,7 @@ pub async fn list_place_options(
     // asset per place, averages GPS and builds the geo-asset list, all of which
     // need the rows. What it no longer does is one `get_inode` per row — the
     // visibility check is a SQL predicate now.
-    let catalog = match state
+    let assets = match state
         .photo_store
         .list_assets_for_index_catalog_visible(
             Some(uid),
@@ -195,19 +188,12 @@ pub async fn list_place_options(
             &CatalogScope::Everything,
         )
     {
-        Ok(catalog) => catalog,
+        Ok(assets) => assets,
         Err(e) => return AppError::internal(e.to_string()).into_response(),
     };
-    // Assets whose inode belongs to another backend still go the old way.
-    let assets = catalog.rows.into_iter().chain(
-        catalog
-            .foreign
-            .into_iter()
-            .filter(|asset| asset_visible_in_photo_index(&state, asset, uid)),
-    );
     let response = place_options(
         &state,
-        assets,
+        assets.into_iter(),
         |asset| format!("/api/fs/files/{}/thumbnail", asset.file_uuid),
         asset_response,
     );

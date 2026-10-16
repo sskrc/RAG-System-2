@@ -1629,6 +1629,9 @@ impl TreeStore {
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
+    /// Record how the file `blob_id` was indexed. Nothing is recorded for a
+    /// file deleted while it was being indexed: the state goes with its
+    /// inode, and an ack that arrives later must not bring a row back.
     pub fn record_rag_index_state(
         &self,
         blob_id: &str,
@@ -1639,7 +1642,7 @@ impl TreeStore {
         let conn = self.writer();
         conn.execute(
             "INSERT INTO rag_index_state (blob_id, status, indexed_at, indexed_size, indexed_mtime_ns)
-             VALUES (?1, ?2, ?3, ?4, ?5)
+             SELECT ?1, ?2, ?3, ?4, ?5 WHERE EXISTS (SELECT 1 FROM inodes WHERE uuid = ?1)
              ON CONFLICT(blob_id) DO UPDATE SET
                  status = excluded.status,
                  indexed_at = excluded.indexed_at,

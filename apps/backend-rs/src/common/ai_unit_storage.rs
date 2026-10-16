@@ -5,8 +5,8 @@
 //! rag-whisper, rag-llama-embedding, rag-index-worker, Ollama, and the
 //! converter broker's `rag-convert@`) run with the data directory out of
 //! sight and, by a drop-in of each (`storage-hide.conf`), with the storage
-//! that lies outside it: the fs backends' directories, the objects' pools and
-//! databases, the Google caches, the settings DB. The setup writes the drop-ins
+//! that lies outside it: the fs backends' directories, the pools, the Google
+//! caches, the settings DB. The metadata DB is in the data directory. The setup writes the drop-ins
 //! from `FS_BACKENDS`. Storage the admin adds from the settings screen is
 //! not in that, so this runs the tool the setup installed
 //! (`apply-storage-hide`, the setup's own functions) when the settings are
@@ -61,7 +61,6 @@ fn storage_json(backends: &[BackendConfig]) -> String {
                 "name": backend.name,
                 "backend_type": backend.backend_type,
                 "path": backend.path,
-                "db_connection": backend.db_connection,
                 "google_cache_dir": backend.google_cache_dir,
                 "storage_pools": backend.storage_pools.iter().flatten().map(|pool| json!({"path": pool.path, "group": pool.group})).collect::<Vec<_>>(),
             })
@@ -161,7 +160,7 @@ mod tests {
         let backends = [
             backend(json!({"name": "files", "backend_type": "fs", "path": "/srv/a"})),
             backend(json!({
-                "name": "o", "backend_type": "object", "db_connection": "/srv/o/meta.db",
+                "name": "o", "backend_type": "object",
                 "storage_pools": [{"path": "/srv/o/pool", "group": "g"}],
             })),
             backend(json!({
@@ -173,7 +172,6 @@ mod tests {
         assert!(!text.contains("very-secret") && !text.contains("refresh-token"), "{text}");
         let parsed: Vec<serde_json::Value> = serde_json::from_str(&text).unwrap();
         assert_eq!(parsed[0]["path"], "/srv/a");
-        assert_eq!(parsed[1]["db_connection"], "/srv/o/meta.db");
         assert_eq!(parsed[1]["storage_pools"][0]["path"], "/srv/o/pool");
         assert_eq!(parsed[2]["google_cache_dir"], "/srv/cache");
         // `StoragePool` is the shape the tool's python reads a pool in.
@@ -287,7 +285,7 @@ mod tests {
         }
         let backends = json!([
             {"name": "a", "backend_type": "fs", "path": held.join("a")},
-            {"name": "o", "backend_type": "object", "db_connection": other.join("meta.db"), "storage_pools": [{"path": other.join("c"), "group": "g"}]},
+            {"name": "o", "backend_type": "object", "storage_pools": [{"path": other.join("c"), "group": "g"}]},
             {"name": "gone", "backend_type": "fs", "path": tree.path().join("not/yet/there")},
             {"name": "inside", "backend_type": "fs", "path": data.join("files")},
         ]);
@@ -325,13 +323,12 @@ mod tests {
         // The directory that is not there yet is hidden by its name; the
         // pool's own line does not repeat what its parent's covers.
         has(format!("InaccessiblePaths=-{}", tree.path().join("not/yet/there").display()));
-        assert!(!lines.iter().any(|line| line.contains("meta.db")), "a file under a hidden directory: {lines:#?}");
         assert!(!lines.iter().any(|line| line.contains(&data.to_string_lossy().to_string())), "{lines:#?}");
 
         // With no place in the table, nothing is hidden whole: by name.
         let lines = run("/nowhere");
         assert!(!lines.contains(&format!("TemporaryFileSystem={}:ro", held.display())), "{lines:#?}");
         assert!(lines.contains(&format!("InaccessiblePaths=-{}", held.join("a").display())), "{lines:#?}");
-        assert!(lines.contains(&format!("InaccessiblePaths=-{}", other.join("meta.db").display())), "{lines:#?}");
+        assert!(lines.contains(&format!("InaccessiblePaths=-{}", other.join("c").display())), "{lines:#?}");
     }
 }

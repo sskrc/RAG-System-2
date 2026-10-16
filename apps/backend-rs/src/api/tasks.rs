@@ -632,19 +632,35 @@ mod tests {
     }
 
     /// PA-36 / PA-95: a skipped ack leaves no record behind; a partial one
-    /// is recorded as partial, anything else as ok.
+    /// is recorded as partial, anything else as ok. An ack for a file deleted
+    /// meanwhile records nothing: the state went with the file.
     #[test]
     fn an_index_ack_records_what_the_worker_said() {
         let state = crate::api::test_support::test_state();
+        for (ino, uuid) in [(10, "blob-a"), (11, "blob-b"), (12, "blob-c")] {
+            let mut inode = crate::api::test_support::make_inode(
+                ino,
+                crate::common::metadata::ROOT_INODE,
+                uuid,
+                crate::common::inode::FileKind::File,
+                1000,
+            );
+            inode.file_uuid = Some(uuid.to_string());
+            state.metadata.save_inode(Arc::new(inode)).unwrap();
+        }
         let recorded = |uuid: &str| {
             state.metadata.get_rag_index_state(uuid).unwrap().map(|row| row.status)
         };
+        rag_index_state::record_index_ack(state.metadata.as_ref(), "blob-gone", None, Some((1, 1)));
+        assert_eq!(recorded("blob-gone"), None);
         rag_index_state::record_index_ack(state.metadata.as_ref(), "blob-a", Some("skipped"), Some((1, 1)));
         assert_eq!(recorded("blob-a"), None);
         rag_index_state::record_index_ack(state.metadata.as_ref(), "blob-b", Some("partial"), Some((1, 1)));
         assert_eq!(recorded("blob-b").as_deref(), Some("partial"));
         rag_index_state::record_index_ack(state.metadata.as_ref(), "blob-c", None, Some((1, 1)));
         assert_eq!(recorded("blob-c").as_deref(), Some("ok"));
+        state.metadata.remove_inode(12).unwrap();
+        assert_eq!(recorded("blob-c"), None, "the state goes with the file");
     }
 
     /// SR-35: a file the index worker dies on is claimed at most
