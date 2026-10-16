@@ -2726,51 +2726,38 @@ pub async fn upload_public_share_file(
             crate::common::metadata_extractor::extract_inode_rich_metadata_metered(&temp_file, &filename).await;
         // Written by a visitor without an account: no reference in it is
         // resolved for anyone (files.rs `get_file_relative_content`, SR-12).
-        let new_inode = crate::api::upload::import_uploaded_file(
+        let stored = crate::api::upload::store_upload(
             &state,
-            parent.id,
-            target.import_name(&filename),
+            &target,
+            &parent,
+            &filename,
             &temp_file,
-            owner_uid,
-            owner_gid,
-            0o644,
-            acl,
+            owner,
+            crate::api::upload::NewFile { owner_uid, owner_gid, acl },
             rich_metadata,
             crate::api::util::NOBODY_UID,
         )
-        .await
+        .await;
+        crate::api::upload::cleanup_temp_dir(&temp_dir).await;
         // Not in: the reservation is dropped with the error, and gives the
         // share back what it held.
-        .map_err(|e| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Failed to import uploaded file: {}", e),
-            )
-        })?;
+        let stored = stored?;
         hold.keep();
-
-        crate::api::upload::cleanup_temp_dir(&temp_dir).await;
-        let new_inode = crate::api::upload::commit_upload_target(
-            &state, &target, &parent, &filename, owner, new_inode,
-        )
-        .await?;
         crate::api::upload::finalize_uploaded_file(
             &state,
             owner,
             owner_gid,
-            &new_inode,
+            &stored,
             parent.id,
             &filename,
             "Upload (Share)",
-            format!(
-                "Created file via writable share {}, ino={}, size={} bytes",
-                token, new_inode.id, total_size
-            ),
+            format!("writable share {token}, size={total_size} bytes"),
             is_binary,
         )
         .await;
 
-        return Ok((StatusCode::CREATED, Json((*new_inode).clone())).into_response());
+        let status = if stored.replaced { StatusCode::OK } else { StatusCode::CREATED };
+        return Ok((status, Json((*stored.inode).clone())).into_response());
     }
 
     Err((StatusCode::BAD_REQUEST, "No file field found".to_string()))

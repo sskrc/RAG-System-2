@@ -1689,11 +1689,11 @@ async fn create_put_file(
         &state,
         uid,
         owner_gid,
-        &new_inode,
+        &super::upload::StoredUpload { inode: new_inode, replaced: false },
         parent.id,
         &filename,
         "WebDAV PUT",
-        format!("Created file via WebDAV PUT, ino={}", new_inode.id),
+        "WebDAV PUT".to_string(),
         is_binary,
     )
     .await;

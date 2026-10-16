@@ -128,7 +128,6 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 | エクスプローラで Office 文書を開いて編集する。閉じるときに「保存して閉じる」を選ぶと、FileExplorer の `handleSave` が `PUT files/:uuid {content: ""}` を送り、文書を空にする筋がある (本文を読まないビューアなので `editContent` が `""`。Collabora が自分で保存するので、どちらが後に書くかで結果が変わる) | AR-81 | 手 (静的)。実機で未確認。**最優先で確かめる** |
 | 共有ギャラリーの地図のボタンが、公開側に無い `photos/places` を GET して 404 になる。catch が握りつぶす | AR-24 | 手 |
 | 設定画面でルートの ACL を保存した後の再読込 `files/1/metadata` が、`files/:uuid/:filename` に誤って当たる | AR-83 | 手 |
-| Web から上書きアップロードすると inode が作り直され、公開ページが消える。WebDAV・PUT・WOPI での上書きでは消えない | AR-11 | 静的 (共有リンク・アルバム・共同編集が切れるのは推測) |
 | 子タスクが試行回数を使い切った動画のキャプションを、コーディネーターが GPU のスロットも試行回数の上限も無しに、その場でもう一度走らせる | AR-44 | 静的 |
 | 共有のリンクから削除すると、監査ログには作成者の操作 (uid は作成者、gid は 1000) として残る | AR-24 | 静的 |
 | `ai_processing_enabled` が DB に無いと、RAG と写真の起動時の走査は「無効」、写真のアップロードと写真のインデックスワーカーは「有効」と判断する | AR-37 | 静的 (キーが無い構成がどれだけあるかは推測) |
@@ -368,18 +367,6 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 - 何が起きているか: ストアは行を書くだけで、イベント・書いた人・監査・ghost の可視性の 3〜5 手順は、呼ぶ側が揃える。
 - 影響: 入口を 1 つ足すたびに手順を写す必要がある。1 つ漏れると、インデックスやサムネイルが古いまま残る、監査が欠ける、`/relative` の作者が違う、ghost traversal が古いまま、のどれかになる。
 - 過去の決定: 「ファイルの副作用は原則 FsEvent 駆動のワーカーで」は受け手の側の方針で、送る側を 1 か所に置く決まりは無い。削除だけは PA-112 で `delete_and_announce` に寄せた。
-
-### AR-11 「中身を置き換える」の意味が経路で違う。Web の上書きアップロードだけが inode を作り直す
-
-- 分類: 複数経路・破綻 / 重さ: 高 / 確度: 経路の違いは確認済み。共有リンク・アルバム・共同編集が切れるのは推測
-- 根拠:
-  - 作り直す側: `api/upload.rs:929-1008`。plan_upload_target で別名に取り込み、commit_upload_target で delete_name と rename を行う。対象は通常・チャンク・共有のアップロードの overwrite=true。
-  - uuid を保つ側: PUT (`api/files.rs:1942-2030`)、WOPI (`api/wopi.rs:470-560`)、WebDAV の PUT (`api/webdav.rs:1517-1561`)、共同編集の保存 (`api/editor_collab.rs:1579-1609`)、AI の編集 (`ai_chat/operations.rs:4-45`)。どれも replace_file_contents を使う。webdav.rs のコメントは「the uuid stays, so shares and links keep working」。
-  - Content-Length の事前の確認は、同じ 8 行が `api/files.rs:1977-1984` と `api/wopi.rs:506-513` にある。
-- 影響:
-  - ブラウザで上書きアップロードすると、公開ページが消える (delete_name が `delete_pages_for_inode` を呼ぶ、`api/files.rs:3685`)。共有リンク・アルバム・開いている共同編集も切れる見込み。
-  - WebDAV で上書きすると、これらは切れない。
-- 過去の決定: `api/upload.rs:904-910` (PA-44)「旧ファイルは新ファイルが入り切ってから消す」。同じ原子性は `replace_file_contents_from_file` でも得られているので、作り直しが必要な理由にはならない。
 
 ### AR-12 削除と置き換えの実装が FUSE と API で 2 本あり、「開いているハンドルの下では消さない」は FUSE にしか無い
 

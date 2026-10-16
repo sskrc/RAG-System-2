@@ -166,50 +166,37 @@ pub async fn upload_file(
             let rich_metadata =
                 crate::common::metadata_extractor::extract_inode_rich_metadata_metered(&temp_file, &filename).await;
 
-            let new_inode = match import_uploaded_file(
+            let stored = store_upload(
                 &state,
-                final_parent_id,
-                target.import_name(&filename),
+                &target,
+                &parent,
+                &filename,
                 &temp_file,
-                owner_uid,
-                owner_gid,
-                0o644,
-                acl,
+                uid,
+                NewFile { owner_uid, owner_gid, acl },
                 rich_metadata,
                 uid,
             )
-            .await
-            {
-                Ok(inode) => inode,
-                Err(e) => {
-                    cleanup_temp_dir(&temp_dir).await;
-                    return (
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        format!("Failed to import uploaded file: {}", e),
-                    )
-                        .into_response();
-                }
-            };
-
+            .await;
             cleanup_temp_dir(&temp_dir).await;
-            let new_inode =
-                match commit_upload_target(&state, &target, &parent, &filename, uid, new_inode).await {
-                    Ok(inode) => inode,
-                    Err(response) => return response.into_response(),
-                };
+            let stored = match stored {
+                Ok(stored) => stored,
+                Err(response) => return response.into_response(),
+            };
 
             finalize_uploaded_file(
                 &state,
                 uid,
                 owner_gid,
-                &new_inode,
+                &stored,
                 final_parent_id,
                 &filename,
                 "Upload",
-                format!("Created file via normal upload, ino={}", new_inode.id),
+                "normal upload".to_string(),
                 is_binary,
             )
             .await;
+            let new_inode = stored.inode.clone();
 
             crate::util::log_event(
                 state.metadata.as_ref(),
@@ -225,7 +212,8 @@ pub async fn upload_file(
                 ),
             );
 
-            return (StatusCode::CREATED, Json((*new_inode).clone())).into_response();
+            let status = if stored.replaced { StatusCode::OK } else { StatusCode::CREATED };
+            return (status, Json((*new_inode).clone())).into_response();
         }
     }
 
@@ -687,50 +675,37 @@ pub async fn upload_finish(
     let rich_metadata =
         crate::common::metadata_extractor::extract_inode_rich_metadata_metered(&payload_path, &filename).await;
 
-    let new_inode = match import_uploaded_file(
+    let stored = store_upload(
         &state,
-        final_parent_id,
-        target.import_name(&filename),
+        &target,
+        &parent,
+        &filename,
         &payload_path,
-        owner_uid,
-        owner_gid,
-        0o644,
-        acl,
+        uid,
+        NewFile { owner_uid, owner_gid, acl },
         rich_metadata,
         uid,
     )
-    .await
-    {
-        Ok(inode) => inode,
-        Err(e) => {
-            cleanup_temp_dir(&temp_dir).await;
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Failed to import uploaded file: {}", e),
-            )
-                .into_response();
-        }
-    };
-
+    .await;
     cleanup_temp_dir(&temp_dir).await;
-    let new_inode =
-        match commit_upload_target(&state, &target, &parent, &filename, uid, new_inode).await {
-            Ok(inode) => inode,
-            Err(response) => return response.into_response(),
-        };
+    let stored = match stored {
+        Ok(stored) => stored,
+        Err(response) => return response.into_response(),
+    };
 
     finalize_uploaded_file(
         &state,
         uid,
         owner_gid,
-        &new_inode,
+        &stored,
         final_parent_id,
         &filename,
         "Upload Chunked",
-        format!("Completed chunked upload, ino={}", new_inode.id),
+        "chunked upload".to_string(),
         is_binary,
     )
     .await;
+    let new_inode = stored.inode.clone();
 
     crate::util::log_event(
         state.metadata.as_ref(),
@@ -941,10 +916,10 @@ pub(crate) async fn reject_trailing_control_field(
 
 /// Bring a finished upload's temp file into the store, off the async
 /// threads: the store copies the whole body — or moves it, when the temp
-/// directory is on the pool's filesystem (PA-201). Every upload entrance
-/// goes through here: single and chunked uploads, WebDAV PUT, share
-/// uploads, the AI chat's own writes. The caller still removes the temp
-/// directory afterwards.
+/// directory is on the pool's filesystem (PA-201). Single, chunked and
+/// share uploads of a new file come here through [`store_upload`]; WebDAV
+/// PUT and the AI chat's uploads call it directly. The caller still removes
+/// the temp directory afterwards.
 ///
 /// `writer` is who wrote the bytes, recorded as the file's author: it is not
 /// always `owner_uid` (an `inherit_owner` folder gives the file to the
@@ -980,26 +955,19 @@ pub(crate) async fn import_uploaded_file(
 }
 
 /// What an upload into `parent/filename` does about a name already taken.
-/// Decided, and authorized like a delete (PA-8), before the upload is read;
-/// the old item goes only after the new one is fully in, so a failed upload
-/// or import leaves it as it was (PA-44). It used to be deleted first,
-/// contents and all.
+/// Decided before the upload is read, and decided again once it is in
+/// ([`store_upload`]; SD-10).
 pub(crate) enum UploadTarget {
-    /// The name is free: import straight to it.
+    /// The name is free: a new file is imported under it.
     Free,
-    /// Import under `staging_name` (hidden, same folder), then
-    /// [`commit_upload_target`] removes the old item and renames the new one.
-    Replace { staging_name: String },
-}
-
-impl UploadTarget {
-    /// The name `import_file` writes to.
-    pub(crate) fn import_name<'a>(&'a self, filename: &'a str) -> &'a str {
-        match self {
-            Self::Free => filename,
-            Self::Replace { staging_name, .. } => staging_name,
-        }
-    }
+    /// The name holds this file: the upload replaces its contents in place,
+    /// the way a PUT, a WebDAV PUT or an editor's save does. The file keeps
+    /// its ino and uuid, and with them its owner, ACL, shares, public pages,
+    /// album entries and photo asset. Deleting it and importing a new one,
+    /// as this used to, dropped all of those (AR-11). The bytes are staged
+    /// beside every mirror and renamed over it, so a failed upload leaves the
+    /// old contents whole (PA-44).
+    Replace { ino: u64 },
 }
 
 pub(crate) async fn plan_upload_target(
@@ -1015,96 +983,130 @@ pub(crate) async fn plan_upload_target(
     if !overwrite {
         return Err((StatusCode::CONFLICT, "File already exists".to_string()));
     }
-    authorize_replacing(state, parent, existing_ino, uid)?;
-    // Not derived from `filename`: a long name plus a suffix could pass the
-    // 255-byte limit a local backend has.
-    Ok(UploadTarget::Replace {
-        staging_name: format!(".upload-{}", uuid::Uuid::new_v4()),
-    })
-}
-
-/// Overwriting deletes what was there: the same checks as a delete (PA-8).
-fn authorize_replacing(
-    state: &Arc<super::ApiState>,
-    parent: &Inode,
-    existing_ino: u64,
-    uid: u32,
-) -> Result<(), (StatusCode, String)> {
-    if let Some(existing) = state
+    let existing = state
         .metadata
         .get_inode(existing_ino)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-    {
-        crate::api::util::authorize_unlink(state, parent, &existing, uid, true)?;
+        .ok_or_else(|| (StatusCode::CONFLICT, "The name changed during the upload".to_string()))?;
+    authorize_replacing_contents(state, &existing, uid)?;
+    Ok(UploadTarget::Replace { ino: existing.id })
+}
+
+/// Replacing a file's contents is writing to that file: Write on it, as for
+/// any other way of saving it. One the caller cannot see is not found
+/// (SR-54). A folder of that name is not a file to write to.
+fn authorize_replacing_contents(
+    state: &Arc<super::ApiState>,
+    existing: &Inode,
+    uid: u32,
+) -> Result<(), (StatusCode, String)> {
+    if let Some(status) = crate::api::util::write_denial(state, existing, uid) {
+        let message = if status == StatusCode::NOT_FOUND {
+            "File not found"
+        } else {
+            "Write access denied"
+        };
+        return Err((status, message.to_string()));
+    }
+    if existing.kind != FileKind::File {
+        return Err((
+            StatusCode::CONFLICT,
+            "A folder of that name is already there".to_string(),
+        ));
     }
     Ok(())
 }
 
-/// After a successful import, give the new item its name: delete whatever
-/// holds the name now, then rename the staged import. Returns the inode as it
-/// now reads. If the rename fails the upload is still there under its staging
-/// name.
+/// Who a new file belongs to, for an upload into a free name.
+pub(crate) struct NewFile {
+    pub(crate) owner_uid: u32,
+    pub(crate) owner_gid: u32,
+    pub(crate) acl: Acl,
+}
+
+/// An upload put in place: the file, and whether it replaced the contents
+/// of one that was there.
+pub(crate) struct StoredUpload {
+    pub(crate) inode: Arc<Inode>,
+    pub(crate) replaced: bool,
+}
+
+/// Put a received upload where `target` planned. `uid` is whose rights the
+/// upload is authorized with (a share's creator for a share upload);
+/// `writer` is who wrote the bytes, recorded as the content's author
+/// (SR-12).
 ///
-/// The body took as long as its sender liked, so what was decided before it
-/// was read is decided again here, whether the name still holds the planned
-/// inode or not: the caller's Write on the folder, and the delete of what
-/// holds the name, contents and all (what was put in the folder meanwhile may
-/// be something the caller cannot see; SD-10). A refusal removes the staged
-/// import, which the caller no longer has the right to leave there.
-pub(crate) async fn commit_upload_target(
+/// The body took as long as its sender liked, so a replacement is decided
+/// again here: the name must still hold the planned file, and the caller
+/// must still be able to write it (SD-10). A new file goes to its name only
+/// if the name is still free (the import refuses a taken one).
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn store_upload(
     state: &Arc<super::ApiState>,
     target: &UploadTarget,
     parent: &Inode,
     filename: &str,
+    source: &FsPath,
     uid: u32,
-    imported: Arc<Inode>,
-) -> Result<Arc<Inode>, (StatusCode, String)> {
-    let UploadTarget::Replace { staging_name } = target else {
-        return Ok(imported);
-    };
+    new_file: NewFile,
+    rich_metadata: Option<String>,
+    writer: u32,
+) -> Result<StoredUpload, (StatusCode, String)> {
     let internal = |e: String| (StatusCode::INTERNAL_SERVER_ERROR, e);
-    let refuse = |refusal: (StatusCode, String)| {
-        let (state, staging_name, parent_id, staged) =
-            (state.clone(), staging_name.clone(), parent.id, imported.id);
-        async move {
-            let _ = super::files::delete_name(&state, parent_id, staging_name, staged, uid).await;
-            refusal
-        }
-    };
-    let parent_now = match load_writable_parent(state, parent.id, uid) {
-        Ok(parent_now) => parent_now,
-        Err(refusal) => return Err(refuse(refusal).await),
-    };
-    if let Ok(Some(current)) = state.metadata.lookup(parent.id, filename) {
-        if let Err(refusal) = authorize_replacing(state, &parent_now, current, uid) {
-            return Err(refuse(refusal).await);
-        }
-        // What was authorized above, not whatever holds the name by now
-        // (SE-19).
-        super::files::delete_name(state, parent.id, filename.to_string(), current, uid)
+    match target {
+        UploadTarget::Free => {
+            let inode = import_uploaded_file(
+                state,
+                parent.id,
+                filename,
+                source,
+                new_file.owner_uid,
+                new_file.owner_gid,
+                0o644,
+                new_file.acl,
+                rich_metadata,
+                writer,
+            )
             .await
-            .map_err(|e| (super::files::delete_failure_status(&e), e))?;
-    }
-    // The staged import goes to the name only while it is still the staged
-    // import under its staging name, and the name is still free.
-    let kept = |message: &str| format!("The upload is kept as '{staging_name}' next to it: {message}");
-    match state
-        .metadata
-        .rename_entry_if(parent.id, staging_name, imported.id, parent.id, filename, None)
-    {
-        Ok(crate::common::metadata::RenameOutcome::Renamed { .. }) => {}
-        Ok(crate::common::metadata::RenameOutcome::NameChanged) => {
-            return Err((StatusCode::CONFLICT, kept("it was moved meanwhile")));
+            .map_err(|e| internal(format!("Failed to import uploaded file: {e}")))?;
+            Ok(StoredUpload { inode, replaced: false })
         }
-        Ok(_) => return Err((StatusCode::CONFLICT, kept("the name was taken meanwhile"))),
-        Err(e) => return Err(internal(kept(&e.to_string()))),
+        UploadTarget::Replace { ino } => {
+            let moved = || {
+                (
+                    StatusCode::CONFLICT,
+                    "The file was moved or replaced during the upload".to_string(),
+                )
+            };
+            if !matches!(state.metadata.lookup(parent.id, filename), Ok(Some(current)) if current == *ino) {
+                return Err(moved());
+            }
+            let existing = state
+                .metadata
+                .get_inode(*ino)
+                .map_err(|e| internal(e.to_string()))?
+                .ok_or_else(moved)?;
+            authorize_replacing_contents(state, &existing, uid)?;
+            let (metadata, ino, source) = (state.metadata.clone(), *ino, source.to_path_buf());
+            let inode = tokio::task::spawn_blocking(move || {
+                let inode = metadata
+                    .replace_file_contents_from_file(ino, &source)
+                    .map_err(|e| e.to_string())?;
+                // The description of the old bytes would answer for the new.
+                if let Err(error) = metadata.set_rich_metadata(ino, rich_metadata) {
+                    tracing::warn!(ino, %error, "could not replace the rich metadata of an overwritten upload");
+                }
+                if let Err(error) = metadata.note_content_writer(ino, writer) {
+                    tracing::warn!(source = "API", ino, writer, %error, "could not record who wrote the content");
+                }
+                Ok::<_, String>(inode)
+            })
+            .await
+            .map_err(|e| internal(e.to_string()))?
+            .map_err(|e| internal(format!("Failed to replace file contents: {e}")))?;
+            Ok(StoredUpload { inode, replaced: true })
+        }
     }
-    Ok(state
-        .metadata
-        .get_inode(imported.id)
-        .ok()
-        .flatten()
-        .unwrap_or(imported))
 }
 
 pub(crate) fn inherited_acl(parent: &Inode) -> Acl {
@@ -1204,38 +1206,52 @@ async fn combine_chunks(
     Ok((total_size, is_binary))
 }
 
+/// Announce an upload put in place: a new file is created (and may change
+/// who sees its folder), a replaced one modified. `via` says how it came in,
+/// for the audit record.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn finalize_uploaded_file(
     state: &Arc<super::ApiState>,
     uid: u32,
     audit_gid: u32,
-    inode: &Arc<Inode>,
+    stored: &StoredUpload,
     parent_id: u64,
     filename: &str,
     action: &str,
-    detail: String,
+    via: String,
     _is_binary: bool,
 ) {
-    propagate_visibility(state, parent_id, inode);
-
-    let _ = state
-        .event_tx
-        .send(crate::common::event::FsEvent::FileCreated {
+    let inode = &stored.inode;
+    let event = if stored.replaced {
+        crate::common::event::FsEvent::FileModified {
+            ino: inode.id,
+            parent_ino: parent_id,
+        }
+    } else {
+        propagate_visibility(state, parent_id, inode);
+        crate::common::event::FsEvent::FileCreated {
             ino: inode.id,
             parent_ino: parent_id,
             name: filename.to_string(),
-        });
+        }
+    };
+    let _ = state.event_tx.send(event);
 
+    let (action, verb) = if stored.replaced {
+        (format!("{action} (Overwrite)"), "Replaced the contents of")
+    } else {
+        (action.to_string(), "Created")
+    };
     let _ = state.metadata.log_audit(crate::common::audit::AuditEntry {
         id: None,
         timestamp: std::time::SystemTime::now(),
         uid,
         gid: audit_gid,
-        action: action.to_string(),
+        action,
         path: filename.to_string(),
         status: 0,
-        detail: Some(detail),
+        detail: Some(format!("{verb} file via {via}, ino={}", inode.id)),
     });
-
 }
 
 fn propagate_visibility(state: &Arc<super::ApiState>, parent_id: u64, inode: &Arc<Inode>) {
@@ -1436,41 +1452,51 @@ mod overwrite_tests {
             .map_err(|e| e.to_string())
     }
 
-    /// PA-44: overwriting keeps the old file until the new one is in. A
-    /// failed import leaves it whole; a good one replaces it under the same
-    /// name and leaves no staging entry behind.
+    /// AR-11: an overwriting upload replaces the contents of the file that
+    /// is there, like a PUT. The file keeps its ino and uuid, and with them
+    /// its share links and public pages; a failed replacement leaves the old
+    /// contents whole (PA-44).
     #[tokio::test]
-    async fn an_overwrite_removes_the_old_file_only_once_the_new_one_is_in() {
+    async fn an_overwrite_replaces_the_contents_and_keeps_the_file() {
         let (state, pool) = test_state_with_pool();
         let source = pool.join("upload-old");
         std::fs::write(&source, b"old contents").unwrap();
         let old = import(&state, "doc.txt", &source).unwrap();
+        let blob = pool.join(old.file_uuid.as_deref().unwrap());
+        state
+            .metadata
+            .create_share(crate::common::metadata::Share {
+                token: "tok".to_string(),
+                inode_id: Some(old.id),
+                password_hash: None,
+                expires_at: None,
+                created_at: 0,
+                created_by: 1000,
+                allow_write: false,
+                allow_photo_mode: false,
+                photo_album_id: None,
+            })
+            .unwrap();
         let parent = root(&state);
-
         let target = plan_upload_target(&state, &parent, "doc.txt", true, 0).await.unwrap();
-        assert!(matches!(target, UploadTarget::Replace { .. }));
-        assert_ne!(target.import_name("doc.txt"), "doc.txt");
-        assert!(import(&state, target.import_name("doc.txt"), &pool.join("missing")).is_err());
-        assert_eq!(state.metadata.lookup(ROOT_INODE, "doc.txt").unwrap(), Some(old.id));
-        let old_blob = pool.join(old.file_uuid.as_deref().unwrap());
-        assert_eq!(std::fs::read(&old_blob).unwrap(), b"old contents");
+        assert!(matches!(target, UploadTarget::Replace { ino } if ino == old.id));
 
-        let target = plan_upload_target(&state, &parent, "doc.txt", true, 0).await.unwrap();
-        let staging = target.import_name("doc.txt").to_string();
+        let new_file = || NewFile { owner_uid: 0, owner_gid: 0, acl: Acl::default() };
+        let failed = store_upload(&state, &target, &parent, "doc.txt", &pool.join("missing"), 0, new_file(), None, 0).await;
+        assert!(failed.is_err());
+        assert_eq!(std::fs::read(&blob).unwrap(), b"old contents");
+
         let source = pool.join("upload-new");
         std::fs::write(&source, b"new").unwrap();
-        let imported = import(&state, &staging, &source).unwrap();
-        let committed = commit_upload_target(&state, &target, &parent, "doc.txt", 0, imported.clone())
+        let stored = store_upload(&state, &target, &parent, "doc.txt", &source, 0, new_file(), None, 0)
             .await
             .unwrap();
-        assert_eq!(committed.id, imported.id);
-        assert_eq!(state.metadata.lookup(ROOT_INODE, "doc.txt").unwrap(), Some(imported.id));
-        assert_eq!(state.metadata.lookup(ROOT_INODE, &staging).unwrap(), None);
-        assert!(state.metadata.get_inode(old.id).unwrap().is_none(), "the old file is gone");
-        assert_eq!(
-            std::fs::read(pool.join(imported.file_uuid.as_deref().unwrap())).unwrap(),
-            b"new"
-        );
+        assert!(stored.replaced);
+        assert_eq!(stored.inode.id, old.id);
+        assert_eq!(stored.inode.file_uuid, old.file_uuid);
+        assert_eq!(state.metadata.lookup(ROOT_INODE, "doc.txt").unwrap(), Some(old.id));
+        assert_eq!(std::fs::read(&blob).unwrap(), b"new");
+        assert!(state.metadata.get_share("tok").unwrap().is_some(), "the share link still works");
 
         assert_eq!(
             plan_upload_target(&state, &parent, "doc.txt", false, 0).await.err().map(|e| e.0),
@@ -1479,99 +1505,79 @@ mod overwrite_tests {
         let _ = std::fs::remove_dir_all(&pool);
     }
 
-    /// SE-19: the staged import goes to the name only while it is still the
-    /// one under its staging name. A move that put another file there is a
-    /// 409; the other file is not renamed, and the name stays free.
+    /// A folder of the uploaded name is not a file to write to.
     #[tokio::test]
-    async fn a_staged_name_swapped_before_the_commit_is_not_renamed() {
+    async fn an_overwrite_of_a_folder_is_refused() {
         let (state, pool) = test_state_with_pool();
-        let source = pool.join("upload-source");
-        std::fs::write(&source, b"body").unwrap();
-        let old = import(&state, "doc.txt", &source).unwrap();
-        let parent = root(&state);
-        let target = plan_upload_target(&state, &parent, "doc.txt", true, 0).await.unwrap();
-        assert!(matches!(target, UploadTarget::Replace { .. }));
-        let staging = target.import_name("doc.txt").to_string();
-        let staged = import(&state, &staging, &source).unwrap();
-        // The staged import steps aside; another file takes the staging name.
-        state.metadata.rename_entry(ROOT_INODE, &staging, ROOT_INODE, "aside").unwrap();
-        let stranger = import(&state, &staging, &source).unwrap();
-
-        let refused = commit_upload_target(&state, &target, &parent, "doc.txt", 0, staged.clone())
+        state
+            .metadata
+            .create_directory(ROOT_INODE, "doc.txt", 0, 0, 0o755, Acl::default())
+            .unwrap();
+        let refused = plan_upload_target(&state, &root(&state), "doc.txt", true, 0)
             .await
-            .expect_err("the staging name is not the staged import any more");
-
-        assert_eq!(refused.0, StatusCode::CONFLICT);
-        assert_eq!(state.metadata.lookup(ROOT_INODE, &staging).unwrap(), Some(stranger.id), "the other file was not renamed");
-        assert_ne!(state.metadata.lookup(ROOT_INODE, "doc.txt").unwrap(), Some(staged.id), "nothing took the name");
-        assert_ne!(state.metadata.lookup(ROOT_INODE, "doc.txt").unwrap(), Some(stranger.id));
-        assert!(old.id != staged.id);
-        assert_eq!(state.metadata.lookup(ROOT_INODE, "aside").unwrap(), Some(staged.id));
+            .err()
+            .map(|e| e.0);
+        assert_eq!(refused, Some(StatusCode::CONFLICT));
         let _ = std::fs::remove_dir_all(&pool);
     }
 
     /// SD-10: what was decided before the body was read is decided again when
-    /// the upload is put in place, even when the name still holds the planned
-    /// inode: a folder that got something its caller cannot see meanwhile is
-    /// not deleted with it, and a folder the caller lost Write on takes
-    /// nothing. A refusal leaves the old item, and no staged import.
+    /// the upload is put in place. A file the caller lost Write on is not
+    /// written, and a name that holds another file by now is not either; the
+    /// contents stay as they were.
     #[tokio::test]
     async fn an_overwrite_is_authorized_again_once_the_body_is_in() {
         let (state, pool) = test_state_with_pool();
         let source = pool.join("upload-source");
         std::fs::write(&source, b"body").unwrap();
         let alice = 1001;
-        let make_dir = |parent: u64, name: &str| {
-            state
-                .metadata
-                .create_directory(parent, name, alice, alice, 0o755, Acl::default())
-                .unwrap()
-                .id
-        };
-        let work = make_dir(ROOT_INODE, "work");
-        let slot = make_dir(work, "slot");
-        let parent_of = |id: u64| (*state.metadata.get_inode(id).unwrap().unwrap()).clone();
-        let stage = |parent: &Inode, target: &UploadTarget| {
-            state
-                .metadata
-                .import_file(parent.id, target.import_name("slot"), &source, alice, alice, 0o644, Acl::default(), None)
-                .unwrap()
-        };
-
-        // Planned over an empty folder; meanwhile bob puts a private file in it.
-        let parent = parent_of(work);
-        let target = plan_upload_target(&state, &parent, "slot", true, alice).await.unwrap();
-        let staged = stage(&parent, &target);
-        state
+        let work = state
             .metadata
-            .import_file(slot, "secret.txt", &source, 1002, 1002, 0o600, Acl::default(), None)
+            .create_directory(ROOT_INODE, "work", alice, alice, 0o755, Acl::default())
+            .unwrap()
+            .id;
+        let parent_of = |id: u64| (*state.metadata.get_inode(id).unwrap().unwrap()).clone();
+        let mine = state
+            .metadata
+            .import_file(work, "doc.txt", &source, alice, alice, 0o644, Acl::default(), None)
             .unwrap();
-        let refused = commit_upload_target(&state, &target, &parent, "slot", alice, staged.clone())
-            .await
-            .expect_err("the folder now holds what alice cannot see");
-        assert_eq!(refused.0, StatusCode::FORBIDDEN);
-        assert_eq!(state.metadata.lookup(work, "slot").unwrap(), Some(slot), "the folder stays");
-        assert!(state.metadata.lookup(slot, "secret.txt").unwrap().is_some(), "and so does bob's file");
-        assert!(state.metadata.get_inode(staged.id).unwrap().is_none(), "the staged import is removed");
+        let blob = pool.join(mine.file_uuid.as_deref().unwrap());
+        let new_file = || NewFile { owner_uid: alice, owner_gid: alice, acl: Acl::default() };
+        let replacement = pool.join("upload-new");
+        std::fs::write(&replacement, b"new").unwrap();
 
-        // Planned while alice could write the folder; then she cannot.
-        let old = make_dir(work, "doc.txt");
+        // Planned while alice could write the file; then it is bob's.
         let parent = parent_of(work);
         let target = plan_upload_target(&state, &parent, "doc.txt", true, alice).await.unwrap();
-        let staged = state
-            .metadata
-            .import_file(work, target.import_name("doc.txt"), &source, alice, alice, 0o644, Acl::default(), None)
-            .unwrap();
-        let mut taken = parent_of(work);
+        let mut taken = (*mine).clone();
         taken.owner_uid = 1002;
-        taken.mode = 0o755;
-        state.metadata.save_inode(Arc::new(taken)).unwrap();
-        let refused = commit_upload_target(&state, &target, &parent, "doc.txt", alice, staged.clone())
+        state.metadata.save_inode(Arc::new(taken.clone())).unwrap();
+        let refused = store_upload(&state, &target, &parent, "doc.txt", &replacement, alice, new_file(), None, alice)
             .await
-            .expect_err("alice no longer writes the folder");
+            .err()
+            .expect("alice no longer writes the file");
         assert!(matches!(refused.0, StatusCode::FORBIDDEN | StatusCode::NOT_FOUND), "{refused:?}");
-        assert_eq!(state.metadata.lookup(work, "doc.txt").unwrap(), Some(old));
-        assert!(state.metadata.get_inode(staged.id).unwrap().is_none());
+        assert_eq!(std::fs::read(&blob).unwrap(), b"body");
+
+        // Planned over one file; by the time the body is in, the name holds
+        // another.
+        taken.owner_uid = alice;
+        state.metadata.save_inode(Arc::new(taken)).unwrap();
+        let target = plan_upload_target(&state, &parent, "doc.txt", true, alice).await.unwrap();
+        state.metadata.rename_entry(work, "doc.txt", work, "aside.txt").unwrap();
+        let other = state
+            .metadata
+            .import_file(work, "doc.txt", &source, alice, alice, 0o644, Acl::default(), None)
+            .unwrap();
+        let refused = store_upload(&state, &target, &parent, "doc.txt", &replacement, alice, new_file(), None, alice)
+            .await
+            .err()
+            .expect("the name holds another file");
+        assert_eq!(refused.0, StatusCode::CONFLICT);
+        assert_eq!(
+            std::fs::read(pool.join(other.file_uuid.as_deref().unwrap())).unwrap(),
+            b"body"
+        );
         let _ = std::fs::remove_dir_all(&pool);
     }
 
