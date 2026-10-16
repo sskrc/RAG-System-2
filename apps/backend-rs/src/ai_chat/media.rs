@@ -12,7 +12,7 @@
 //! each picture costs the model hundreds of tokens.
 
 use super::*;
-use super::runtime::gpu_busy_holders;
+use super::runtime::{wait_for_batch_to_yield, ChatGpuPriorityGuard};
 use crate::common::config::{endpoints_for_service, resolve_ai_endpoints, AiEndpoint};
 use crate::common::media_probe::{clamp_seek, extract_frame_jpeg, probe_media, MediaProbe};
 use crate::common::transcription::{
@@ -650,66 +650,97 @@ pub(super) async fn obtain_transcript(
     })
 }
 
-/// Batch work on `group` stands aside while this is alive.
-///
-/// The same claim a chat turn raises on its model's group, raised on the
-/// group whisper sits in -- which is often the same one, and then this only
-/// renews it. It lapses on its own if the process dies.
-struct GroupClaim {
+/// Whisper's turn on its GPU group. Whisper empties the group (it unloads
+/// the other models there) for the length of a transcription, so the batch
+/// work on the group stands aside first, by the rules a chat turn follows
+/// (AR-43): the chat's priority claim, with its switch
+/// (`AI_CHAT_GPU_PRIORITY`) and the group's break after a long run of claims
+/// (SR-68); and when that is off or on its break, a plain slot in the group,
+/// taken the way a batch worker takes one, so whisper waits for the batch
+/// instead of pulling its models out from under it. The tool used to raise a
+/// claim of its own with neither the switch nor the break.
+enum WhisperTurn {
+    /// Held for its drop, which lets the claim go.
+    Priority { _guard: ChatGpuPriorityGuard },
+    /// Held for its drop, which gives the slot back.
+    Slot { _slot: GroupSlot },
+}
+
+/// A slot in a GPU group, renewed while held and given back when dropped.
+struct GroupSlot {
     state: Arc<ApiState>,
     group: String,
     holder: String,
     refresher: tokio::task::JoinHandle<()>,
 }
 
-impl GroupClaim {
-    fn raise(state: &Arc<ApiState>, group: &str) -> Self {
-        const LEASE_SECONDS: u64 = 30;
-        let holder = format!("ai-chat-media-{}", Uuid::new_v4().simple());
-        let _ = state.task_queue.set_group_priority(group, &holder, LEASE_SECONDS);
-        let refresher = tokio::spawn({
-            let state = state.clone();
-            let group = group.to_string();
-            let holder = holder.clone();
-            async move {
-                loop {
-                    tokio::time::sleep(Duration::from_secs(10)).await;
-                    let _ = state.task_queue.set_group_priority(&group, &holder, LEASE_SECONDS);
-                }
-            }
-        });
-        Self {
-            state: state.clone(),
-            group: group.to_string(),
-            holder,
-            refresher,
-        }
-    }
-
-    /// Give a batch worker that holds the group the time to reach its next
-    /// item boundary and let go. Bounded: the whisper service serializes its
-    /// own work anyway, so this only protects the other models' VRAM.
-    async fn wait_for_batch(&self, progress: &Progress) {
-        if gpu_busy_holders(&self.state, &self.group) <= 0 {
-            return;
-        }
-        progress.say("インデックス処理が GPU を空けるのを待っています");
-        for _ in 0..240 {
-            tokio::time::sleep(Duration::from_millis(500)).await;
-            if gpu_busy_holders(&self.state, &self.group) <= 0 {
-                return;
-            }
-        }
+impl Drop for GroupSlot {
+    fn drop(&mut self) {
+        self.refresher.abort();
+        let _ = self.state.task_queue.release_slot(&self.group, &self.holder);
     }
 }
 
-impl Drop for GroupClaim {
-    fn drop(&mut self) {
-        self.refresher.abort();
-        let _ = self
-            .state
-            .task_queue
-            .clear_group_priority(&self.group, &self.holder, 0);
+const WHISPER_SLOT_LEASE_SECONDS: u64 = 60;
+
+impl WhisperTurn {
+    /// Take the turn, waiting at most `limit` for the batch work.
+    async fn take(
+        state: &Arc<ApiState>,
+        group: &str,
+        progress: &Progress,
+        limit: Duration,
+    ) -> Result<Self, String> {
+        let waiting = || progress.say("インデックス処理が GPU を空けるのを待っています");
+        if let Some(guard) = ChatGpuPriorityGuard::start_for_group(state.clone(), group.to_string()) {
+            if guard.claimed {
+                wait_for_batch_to_yield(state, group, limit, waiting).await;
+                return Ok(Self::Priority { _guard: guard });
+            }
+        }
+        let holder = format!("ai-chat-media-{}", Uuid::new_v4().simple());
+        let deadline = Instant::now() + limit;
+        let mut said = false;
+        loop {
+            match state
+                .task_queue
+                .acquire_slot(group, &holder, 1, WHISPER_SLOT_LEASE_SECONDS)
+            {
+                Ok(Some(_)) => break,
+                Ok(None) => {}
+                Err(error) => return Err(format!("GPU の順番を取れませんでした: {error}")),
+            }
+            if Instant::now() >= deadline {
+                return Err(
+                    "GPU をインデックス処理が使っています。しばらくしてからもう一度試してください"
+                        .to_string(),
+                );
+            }
+            if !said {
+                waiting();
+                said = true;
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+        let refresher = tokio::spawn({
+            let (state, group, holder) = (state.clone(), group.to_string(), holder.clone());
+            async move {
+                loop {
+                    tokio::time::sleep(Duration::from_secs(WHISPER_SLOT_LEASE_SECONDS / 3)).await;
+                    let _ = state
+                        .task_queue
+                        .acquire_slot(&group, &holder, 1, WHISPER_SLOT_LEASE_SECONDS);
+                }
+            }
+        });
+        Ok(Self::Slot {
+            _slot: GroupSlot {
+                state: state.clone(),
+                group: group.to_string(),
+                holder,
+                refresher,
+            },
+        })
     }
 }
 
@@ -769,8 +800,7 @@ async fn run_whisper(
     .await?;
     let extracted_seconds = probe_media(scratch.path()).await.and_then(|probe| probe.duration);
 
-    let claim = GroupClaim::raise(state, &whisper.group);
-    claim.wait_for_batch(progress).await;
+    let turn = WhisperTurn::take(state, &whisper.group, progress, Duration::from_secs(120)).await?;
     progress.say("GPU を空けています");
     crate::common::gpu_group::unload_group_endpoints(
         &state.ai_client,
@@ -809,7 +839,7 @@ async fn run_whisper(
         }
     };
     crate::common::gpu_group::unload_service(&state.ai_client, &None, &whisper.url).await;
-    drop(claim);
+    drop(turn);
     tracing::info!(
         target = %source.target,
         section = ?section,
@@ -1743,6 +1773,38 @@ mod tests {
             transcript_sidecar(Path::new("/pool/ai-chat-attachments/s/abc")),
             PathBuf::from("/pool/ai-chat-attachments/s/abc.transcript.json")
         );
+    }
+}
+
+#[cfg(test)]
+mod whisper_turn_tests {
+    use super::*;
+
+    /// AR-43: with the chat's GPU priority off, the media tool does not
+    /// raise a claim of its own. It waits for a plain slot in the group like
+    /// a batch worker, gives up when the batch keeps it, and gives the slot
+    /// back when done.
+    #[tokio::test]
+    async fn with_the_priority_off_whisper_takes_a_plain_slot() {
+        crate::common::env::set_for_test("AI_CHAT_GPU_PRIORITY", Some("off"));
+        let state = crate::api::test_support::test_state();
+        let group = "gpu-test";
+        let quick = Duration::from_millis(600);
+
+        // A batch worker holds the group: the tool waits, then gives up.
+        assert!(state.task_queue.acquire_slot(group, "batch", 1, 60).unwrap().is_some());
+        let refused = WhisperTurn::take(&state, group, &Progress::Silent, quick).await;
+        assert!(refused.is_err());
+        assert!(!state.task_queue.group_priority_active(group).unwrap(), "no claim was raised");
+        state.task_queue.release_slot(group, "batch").unwrap();
+
+        // Free: the tool holds the slot, so a batch worker cannot take it.
+        let turn = WhisperTurn::take(&state, group, &Progress::Silent, quick).await.unwrap();
+        assert!(matches!(turn, WhisperTurn::Slot { .. }));
+        assert!(state.task_queue.acquire_slot(group, "batch", 1, 60).unwrap().is_none());
+        drop(turn);
+        assert!(state.task_queue.acquire_slot(group, "batch", 1, 60).unwrap().is_some());
+        crate::common::env::set_for_test("AI_CHAT_GPU_PRIORITY", None);
     }
 }
 

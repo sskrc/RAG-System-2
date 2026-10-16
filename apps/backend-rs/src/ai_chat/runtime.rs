@@ -1160,6 +1160,16 @@ impl ChatGpuPriorityGuard {
             return None;
         }
         let group = chat_gpu_group(&state, model_id);
+        Self::start_for_group(state, group)
+    }
+
+    /// The same claim on `group`, under the same rules: off with
+    /// `AI_CHAT_GPU_PRIORITY=off`, and not raised during the group's break
+    /// (SR-68). The chat's media tools raise it on the group whisper runs in.
+    pub(super) fn start_for_group(state: Arc<ApiState>, group: String) -> Option<Self> {
+        if !chat_gpu_priority_enabled() {
+            return None;
+        }
         let holder = format!("ai-chat-{}", uuid::Uuid::new_v4());
         let claimed = chat_priority_admitted(&group);
         if claimed {
@@ -1297,7 +1307,7 @@ fn send_status_stage(tx: &mpsc::Sender<Value>, stage: &str) {
 /// GPU slot holders that have not yet yielded to the chat turn. A batch
 /// worker keeps its slot while paused (to resume in place) but publishes a
 /// "yield" marker, so busy = held - yielded.
-pub(super) fn gpu_busy_holders(state: &Arc<ApiState>, group: &str) -> i64 {
+fn gpu_busy_holders(state: &Arc<ApiState>, group: &str) -> i64 {
     let held = state.task_queue.group_slot_count(group).unwrap_or(0);
     let yielded = state
         .task_queue
@@ -1306,19 +1316,35 @@ pub(super) fn gpu_busy_holders(state: &Arc<ApiState>, group: &str) -> i64 {
     held - yielded
 }
 
-/// Report "queue_wait" while batch workers still hold the GPU, waiting
-/// (bounded) for them to reach an item boundary and yield.
-async fn wait_for_gpu_slots(state: &Arc<ApiState>, group: &str, tx: &mpsc::Sender<Value>) {
+/// Wait (at most `limit`) for the batch workers holding `group` to reach an
+/// item boundary and yield to a raised claim; `on_wait` is called once if
+/// there is anything to wait for.
+pub(super) async fn wait_for_batch_to_yield(
+    state: &Arc<ApiState>,
+    group: &str,
+    limit: Duration,
+    on_wait: impl FnOnce(),
+) {
     if gpu_busy_holders(state, group) <= 0 {
         return;
     }
-    send_status_stage(tx, "queue_wait");
-    for _ in 0..120 {
+    on_wait();
+    let deadline = Instant::now() + limit;
+    while Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(500)).await;
         if gpu_busy_holders(state, group) <= 0 {
             return;
         }
     }
+}
+
+/// Report "queue_wait" while batch workers still hold the GPU, waiting
+/// (bounded) for them to yield.
+async fn wait_for_gpu_slots(state: &Arc<ApiState>, group: &str, tx: &mpsc::Sender<Value>) {
+    wait_for_batch_to_yield(state, group, Duration::from_secs(60), || {
+        send_status_stage(tx, "queue_wait")
+    })
+    .await;
 }
 
 fn ollama_model_matches(loaded: &str, wanted: &str) -> bool {
