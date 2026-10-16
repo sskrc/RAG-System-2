@@ -1454,6 +1454,24 @@ impl TreeStore {
         Ok(())
     }
 
+    /// Take the name `parent/name` away from `expected`, keeping the inode
+    /// and everything below it (a host folder's entry that may have moved,
+    /// see `FileOps::reconcile_folder`). False when the name is not
+    /// `expected`'s.
+    pub fn detach_name(&self, parent: u64, name: &str, expected: u64) -> Result<bool, BoxError> {
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
+        if Self::entry_child(&tx, parent, name)? != Some(expected) {
+            return Ok(false);
+        }
+        Self::unlink_entry_in(&tx, parent, name)?;
+        let changed = Self::visibility_after_change(&tx, [parent])?;
+        tx.commit()?;
+        drop(conn);
+        self.announce_visibility(changed);
+        Ok(true)
+    }
+
     pub fn link_child(&self, parent: u64, name: &str, child: u64) -> Result<(), BoxError> {
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;

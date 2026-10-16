@@ -30,6 +30,8 @@ const SETTABLE_MODE_BITS: u32 = 0o1777;
 pub struct HostEntry {
     pub kind: FileKind,
     pub size: u64,
+    /// The permission bits (`st_mode & 0o7777`).
+    pub mode: u32,
     pub mtime: SystemTime,
     /// What the host knows the entry by while it lives: `st_dev:st_ino`. A
     /// key seen under another name is the same entry moved.
@@ -49,6 +51,7 @@ impl HostEntry {
         Some(Self {
             kind,
             size,
+            mode: meta.mode() & 0o7777,
             mtime,
             key: format!("{}:{}", meta.dev(), meta.ino()),
             version: format!("{size}:{mtime_ns}"),

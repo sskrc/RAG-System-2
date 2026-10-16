@@ -152,13 +152,16 @@ pub(crate) async fn generate_for_inode(
     let uuid = inode.file_uuid.as_str();
 
     let ext = thumbnail_ext(&inode.name);
-    let read_path = match files.read(&inode) {
-        Ok(readable) => readable.path().to_path_buf(),
+    // Held while the thumbnail is made (a host folder's file is read
+    // through its descriptor).
+    let readable = match files.read(&inode) {
+        Ok(readable) => readable,
         Err(error) => {
             tracing::warn!(uuid, %error, "thumbnail worker: the file cannot be read");
             return Ok(false);
         }
     };
+    let read_path = readable.path().to_path_buf();
 
     if ext == "zip" {
         refresh_zip_metadata(metadata, read_path, inode).await;

@@ -666,9 +666,12 @@ async fn generate_face_thumbnails(
         return;
     }
 
-    let Some(read_path) = files.read_uuid(&asset.file_uuid).ok().map(|readable| readable.path().to_path_buf()) else {
+    // Held while the crops are cut: a host folder's file is read through
+    // the descriptor it holds.
+    let Ok(readable) = files.read_uuid(&asset.file_uuid) else {
         return;
     };
+    let read_path = readable.path().to_path_buf();
     let is_heic = crate::api::photos::is_heic_asset(asset);
 
     for face in faces {
@@ -824,8 +827,8 @@ async fn load_image_bytes_for_analysis(
     file_uuid: &str,
     extension: &str,
 ) -> Result<Vec<u8>, String> {
-    let read_path = files.read_uuid(file_uuid).ok().map(|readable| readable.path().to_path_buf())
-        .ok_or_else(|| format!("photo file not found: {}", file_uuid))?;
+    let readable = files.read_uuid(file_uuid).map_err(|_| format!("photo file not found: {}", file_uuid))?;
+    let read_path = readable.path().to_path_buf();
     if thumbnail_required_extension(extension) {
         let _permit = crate::workers::media_jobs::acquire(
             crate::workers::media_jobs::MediaJobClass::Index,
@@ -987,8 +990,10 @@ async fn prepare_face_inputs(
     context: &PhotoIndexTaskContext,
 ) -> Result<Vec<PhotoAnalyzeInput>, String> {
     if is_video_media(&context.media_type, &context.filename) {
-        let read_path = files.read_uuid(&context.file_uuid).ok().map(|readable| readable.path().to_path_buf())
-            .ok_or_else(|| format!("photo file not found: {}", context.file_uuid))?;
+        let readable = files
+            .read_uuid(&context.file_uuid)
+            .map_err(|_| format!("photo file not found: {}", context.file_uuid))?;
+        let read_path = readable.path().to_path_buf();
         let frames = extract_video_frames(&read_path, photo_video_max_frames()).await?;
         if frames.is_empty() {
             return Err("no decodable frames".to_string());
@@ -1289,8 +1294,10 @@ async fn prepare_clip_inputs(
     context: &PhotoIndexTaskContext,
 ) -> Result<Vec<PhotoAnalyzeInput>, String> {
     if is_video_media(&context.media_type, &context.filename) {
-        let read_path = files.read_uuid(&context.file_uuid).ok().map(|readable| readable.path().to_path_buf())
-            .ok_or_else(|| format!("photo file not found: {}", context.file_uuid))?;
+        let readable = files
+            .read_uuid(&context.file_uuid)
+            .map_err(|_| format!("photo file not found: {}", context.file_uuid))?;
+        let read_path = readable.path().to_path_buf();
         return extract_video_keyframes(&read_path, photo_video_keyframe_max_fps()).await;
     }
     {
@@ -1714,8 +1721,8 @@ async fn coordinate_photo_task(
     // Every frame extraction fails on it, so without this each start would
     // queue it again for a vector it can never have.
     if is_video {
-        if let Some(path) = files.read_uuid(&context.file_uuid).ok().map(|readable| readable.path().to_path_buf()) {
-            if video_stream_present(&path).await == Some(false) {
+        if let Ok(readable) = files.read_uuid(&context.file_uuid) {
+            if video_stream_present(readable.path()).await == Some(false) {
                 return PhotoCoordinationOutcome::Completed(
                     apply_skip("no video stream".to_string()).await,
                 );

@@ -20,6 +20,7 @@ pub mod new_child;
 pub mod overwrite;
 pub mod policy;
 mod read;
+pub mod reconcile;
 mod rename;
 mod rewrite;
 pub mod staging;
@@ -49,12 +50,22 @@ pub struct FileOps {
     policy: Policy,
     /// One turn per file whose content is being written ([`Self::content_turn`]).
     turns: parking_lot::Mutex<HashMap<u64, Arc<parking_lot::Mutex<()>>>>,
+    /// The inodes of host folders whose name the host took away, waiting to
+    /// be found under another name ([`Self::reconcile_folder`]).
+    vanished: parking_lot::Mutex<HashMap<u64, reconcile::Vanished>>,
 }
 
 impl FileOps {
     pub fn new(sources: Arc<Sources>, events: broadcast::Sender<FsEvent>, admins: Arc<AdminResolver>) -> Self {
         let metadata = sources.tree().clone();
-        Self { policy: Policy::new(admins, metadata.clone()), metadata, sources, events, turns: Default::default() }
+        Self {
+            policy: Policy::new(admins, metadata.clone()),
+            metadata,
+            sources,
+            events,
+            turns: Default::default(),
+            vanished: Default::default(),
+        }
     }
 
     pub fn sources(&self) -> &Arc<Sources> {
@@ -126,6 +137,7 @@ mod tests {
         "rename_entry_if",
         "create_mount",
         "place_mount",
+        "detach_name",
     ];
 
     /// The events that say the tree or a file changed. Effects sends them,

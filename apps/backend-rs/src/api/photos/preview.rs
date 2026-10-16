@@ -1008,8 +1008,8 @@ pub(crate) fn fresh_cached_photo_heic_high_quality(
     if !is_heic_asset(asset) {
         return None;
     }
-    let read_path = files.read_uuid(&asset.file_uuid).ok()?.path().to_path_buf();
-    let original_modified = std::fs::metadata(&read_path)
+    let readable = files.read_uuid(&asset.file_uuid).ok()?;
+    let original_modified = std::fs::metadata(readable.path())
         .and_then(|meta| meta.modified())
         .ok();
     current_photo_heic_high_quality_paths(storage, &asset.file_uuid)
@@ -1117,8 +1117,8 @@ pub(crate) fn fresh_cached_photo_preview(
 ) -> Option<std::path::PathBuf> {
     let preview_extension = photo_preview_extension(&asset.media_type)?;
     let preview_paths = current_photo_preview_paths(storage, &asset.file_uuid, preview_extension);
-    let read_path = files.read_uuid(&asset.file_uuid).ok()?.path().to_path_buf();
-    let original_modified = std::fs::metadata(&read_path)
+    let readable = files.read_uuid(&asset.file_uuid).ok()?;
+    let original_modified = std::fs::metadata(readable.path())
         .and_then(|meta| meta.modified())
         .ok();
     let is_heic = is_heic_asset(asset);

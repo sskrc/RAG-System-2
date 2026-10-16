@@ -1987,6 +1987,7 @@ pub async fn get_children(
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
     let uid = extract_uid(&headers);
+    state.files.reconcile_before_listing(ino).await;
     let visible = match resolve_visible_children(&state, ino, uid) {
         Ok(visible) => visible,
         Err(response) => return response,
@@ -2031,6 +2032,7 @@ pub async fn get_children_stream(
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
     let uid = extract_uid(&headers);
+    state.files.reconcile_before_listing(ino).await;
     let visible = match resolve_visible_children(&state, ino, uid) {
         Ok(visible) => visible,
         Err(response) => return response,
@@ -3872,10 +3874,13 @@ pub async fn get_archive_file_content(
     }
 
     // 2. Open physical file
-    let physical_path = match state.files.read(&inode) {
-        Ok(readable) => readable.path().to_path_buf(),
+    // Held while the archive is read (a host folder's file is read through
+    // its descriptor).
+    let readable = match state.files.read(&inode) {
+        Ok(readable) => readable,
         Err(_) => return AppError::from(StatusCode::NOT_FOUND).into_response(),
     };
+    let physical_path = readable.path().to_path_buf();
 
     let filename = inode.name.to_lowercase();
 

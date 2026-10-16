@@ -34,6 +34,12 @@ impl VirtualFS {
                 }
             }
 
+            // A host folder's mount: what the host changed first (段 S13d).
+            if inode.mount_id != crate::common::inode::NATIVE_MOUNT {
+                if let Err(error) = self.files.reconcile_folder(&inode) {
+                    tracing::debug!(ino, %error, "a mount's folder could not be compared with its host");
+                }
+            }
             let mut entries = Vec::new();
             for child in self.metadata.get_children_metadata(ino).unwrap_or_default() {
                 // Filter: Only add visible children

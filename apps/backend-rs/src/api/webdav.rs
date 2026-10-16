@@ -1157,6 +1157,10 @@ fn collect_propfind_entries(
     }
 
     let next_depth = depth.child_depth();
+    // A host folder's mount: what the host changed first (段 S13d).
+    if inode.mount_id != crate::common::inode::NATIVE_MOUNT {
+        let _ = state.files.reconcile_folder(&inode);
+    }
     for child in state
         .metadata
         .get_children_metadata(inode.id)

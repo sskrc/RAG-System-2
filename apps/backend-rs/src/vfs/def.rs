@@ -137,6 +137,9 @@ pub struct VirtualFS {
     /// Where the content of each inode is: the native store, or a mount's
     /// source.
     pub sources: Arc<crate::storage::sources::Sources>,
+    /// The one way the tree changes, shared with the API: what the host
+    /// changed in a mount's folder comes in through it.
+    pub files: Arc<crate::fsops::FileOps>,
     pub open_files: Arc<Mutex<HashMap<u64, OpenedFile>>>, // Key: fh
     /// Held around every write of a handle's pending size to the inode row
     /// (here, at release, and by the idle-size thread), so an older size is
@@ -172,7 +175,7 @@ pub struct VirtualFS {
 
 impl VirtualFS {
     pub fn new(
-        sources: Arc<crate::storage::sources::Sources>,
+        files: Arc<crate::fsops::FileOps>,
         admins: Arc<crate::common::admin::AdminResolver>,
         event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
         audit_level: Arc<AuditLevelHandle>,
@@ -180,6 +183,7 @@ impl VirtualFS {
         let (removal_tx, removal_rx) =
             std::sync::mpsc::sync_channel::<RemovalRequest>(REMOVAL_QUEUE_CAPACITY);
         let removing = Arc::new(Mutex::new(std::collections::HashSet::new()));
+        let sources = files.sources().clone();
         let metadata = sources.tree().clone();
         {
             let sources = sources.clone();
@@ -214,6 +218,7 @@ impl VirtualFS {
         Self {
             metadata,
             sources,
+            files,
             open_files,
             size_writes,
             open_dirs: Mutex::new(HashMap::new()),
@@ -880,9 +885,15 @@ mod tests {
 
         let (event_tx, _) = tokio::sync::broadcast::channel(1);
 
-        let vfs = VirtualFS::new(
+        let admins = Arc::new(crate::common::admin::AdminResolver::new(Arc::new(crate::common::admin_grants::OidcAdminGrants::default())));
+        let files = Arc::new(crate::fsops::FileOps::new(
             Arc::new(crate::storage::sources::Sources::new(native)),
-            Arc::new(crate::common::admin::AdminResolver::new(Arc::new(crate::common::admin_grants::OidcAdminGrants::default()))),
+            event_tx.clone(),
+            admins.clone(),
+        ));
+        let vfs = VirtualFS::new(
+            files,
+            admins,
             event_tx,
             Arc::new(AuditLevelHandle::new(AuditLevel::Off)),
         );
@@ -1505,9 +1516,15 @@ mod tests {
                 group: "default".to_string(),
             }]),
         ));
-        let vfs = VirtualFS::new(
+        let admins = Arc::new(crate::common::admin::AdminResolver::new(Arc::new(crate::common::admin_grants::OidcAdminGrants::default())));
+        let files = Arc::new(crate::fsops::FileOps::new(
             Arc::new(crate::storage::sources::Sources::new(native)),
-            Arc::new(crate::common::admin::AdminResolver::new(Arc::new(crate::common::admin_grants::OidcAdminGrants::default()))),
+            event_tx.clone(),
+            admins.clone(),
+        ));
+        let vfs = VirtualFS::new(
+            files,
+            admins,
             event_tx,
             Arc::new(AuditLevelHandle::new(AuditLevel::Off)),
         );
