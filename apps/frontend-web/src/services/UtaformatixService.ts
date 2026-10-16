@@ -11,7 +11,9 @@ import {
 import { UtaformatixProcessor, JapaneseLyricsType } from '../lib/utaformatix-core/UtaformatixProcessor';
 import type { ReplacementRule, UfDataDocument } from '../lib/utaformatix-core/UtaformatixProcessor';
 
-export type SupportedFormat = 'mid' | 'vsqx' | 'vpr' | 'ust' | 'ustx' | 'ccs' | 'svp' | 's5p' | 'xml' | 'musicxml' | 'mxl' | 'dv' | 'vsq' | 'ppsf' | 'tssln' | 'ufdata';
+import { utaformatixInputFormat, type SupportedFormat } from './utaformatixFormats';
+
+export type { SupportedFormat };
 
 export interface ProcessorOptions {
     fillShortRests?: boolean;
@@ -164,12 +166,7 @@ export class UtaformatixService {
     }
 
     private static detectFormat(filename: string): SupportedFormat | null {
-        const ext = filename.split('.').pop()?.toLowerCase();
-        if (!ext) return null;
-        if (['mid', 'midi'].includes(ext)) return 'mid';
-        if (['xml', 'musicxml'].includes(ext)) return 'musicxml';
-        if (ext === 'mxl') return 'mxl';
-        return ext as SupportedFormat;
+        return utaformatixInputFormat(filename);
     }
 
     private static async parseInput(file: File, format: SupportedFormat): Promise<ProjectContainer> {

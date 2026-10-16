@@ -129,7 +129,6 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 | `FS_PHYSICAL_STORAGE_ACL_BYPASS` を true にしても何も変わらない (数字だけの uuid を作るバックエンドが無い) | AR-22 | 静的 |
 | `.csv` と `.mhtml` は、本文を最大 8 MiB 読み終えるまで「読み込み中」を出し、読み終えた後で Collabora や MHTML のビューアが読み直す | AR-80 | 静的 |
 | `.musicxml` は保存の処理を登録しているのに、保存ボタンも Ctrl+S も出ない | AR-81 | 静的 |
-| `.mxl` には変換のメニューが出ない (サービスは扱える) | AR-82 | 静的 |
 | 要約の進みは、HTTP エラーで切れると再読込まで止まる (PA-290 と同じ型。一覧の更新と写真の更新は 2026-10-15 につなぎ直すようにした。高解像度化はポーリングが拾う) | AR-91 | 推測 |
 | AI ノードの Python のサービスには、管理画面の OCR のデバイスや顔検出の on/off が届かない | AR-105 | 静的 |
 | 設定を `.env` 形式で書く経路は、存在しない雛形 `rag-deploy.env.example` を参照して止まる | AR-113 | 静的 |
@@ -1279,7 +1278,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 - 分類: 拡張性・複数経路 / 重さ: 高 / 確度: 確認済み
 - 根拠:
   1. アイコン: `fe/components/FileExplorer/Components/FileIcon.tsx:11-25,55-66,116-118,142,148`。アーカイブの行は `['zip','rar','tar','gz','7z','xz','ace','lzh','lha']` で、archive の種別にある tgz・cab・bz2・tbz2・osz が抜け、種別に無い xz が入っている
-  2. Utaformatix の対応判定 `isUtaformatixSupported` (`fe/utils/fileUtils.ts:101-106`): 16 の拡張子の直書きで、サービスが扱える `mxl` が無い
+  2. (2026-10-16 に直した: Utaformatix の対応判定は `services/utaformatixFormats.ts` の入力の表 1 つになり、メニューとサービスが共有する)
   3. Utaformatix の出力形式の表 (`UtaformatixModal.tsx:21-34`。アイコンのパスが 1 と重複)
   4. テキストエディタ: Monaco の言語の表 (`TextEditor.tsx:144-209`) と拡張子の配列 (`:232-240`)。`isSubtitle` は subtitle の種別の写し
   5. 動画: `isBrowserPlayableVideo` の MIME の表 (`fileUtils.ts:56-81`) と、`Registry.tsx:767` の 'video-native' の直書きの一覧
@@ -1287,7 +1286,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
   7. サムネイルを出すか: `FileGrid.tsx:113,120`、`FileList.tsx:197`
   8. 変換できるか: `FileDetailsSidebar.tsx:74-76` は種別で決め、`ConversionModal.tsx:69` はバックエンドの表で決める
   - バックエンドは `/api/v1/internal/media/capabilities` (`api/mod.rs:866`、`common/media_types.rs:370-393`) で、ブラウザでの表示・サムネイル・写真の拡張子の表を返す。フロントからの参照は 0 件で、代わりに `fileExtensions.ts:66,110` の「keep in sync」のコメントで同期している。
-- 影響: バイナリの形式のビューアを 1 つ足すとき、触る場所は最低でも 10 か所ある。FileIcon を忘れても汎用のアイコンになるだけで、テストは落ちない。2 の食い違いで、`.mxl` には変換のメニューが出ない。
+- 影響: バイナリの形式のビューアを 1 つ足すとき、触る場所は最低でも 10 か所ある。FileIcon を忘れても汎用のアイコンになるだけで、テストは落ちない。
   1. 表の行
   2. `isXxxFile`
   3. Registry の import と行 (kind を extensions と test に 2 回書く)

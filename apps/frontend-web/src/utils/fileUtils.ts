@@ -1,3 +1,4 @@
+import { utaformatixInputFormat } from '../services/utaformatixFormats';
 import { SERVER_THUMBNAIL_EXTENSIONS, extensionOf, hasKind } from './fileExtensions';
 
 export const isTextFile = (name: string) => hasKind(name, 'text');
@@ -98,12 +99,7 @@ export const isMidiFile = (name: string) => hasKind(name, 'midi');
 
 export const isMusicXmlFile = (name: string) => hasKind(name, 'musicXml');
 
-export const isUtaformatixSupported = (name: string) => {
-    if (!name) return false;
-    const ext = extensionOf(name);
-    // Supported import formats from Utaformatix README
-    return ['vsqx', 'vpr', 'vsq', 'mid', 'midi', 'ust', 'ustx', 'ccs', 'xml', 'musicxml', 'svp', 's5p', 'dv', 'ppsf', 'tssln', 'ufdata'].includes(ext);
-};
+export const isUtaformatixSupported = (name: string) => utaformatixInputFormat(name) !== null;
 
 export const isVocaloidFile = (name: string) => hasKind(name, 'vocaloid');
 
