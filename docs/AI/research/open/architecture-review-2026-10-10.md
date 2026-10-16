@@ -755,19 +755,6 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 - 影響: `INSTALL_AI_FACE=false` の構成でも、顔検出の仕事は存在しないサービスへ向かう。画面で run_code を on にしても、セットアップを流し直すまで動かない。
 - 過去の決定: なし。
 
-### AR-41 誰も読まない設定と、それを見逃す設定の表の検査
-
-- 分類: 未使用・一時しのぎ / 重さ: 低 / 確度: 確認済み
-- 根拠:
-  - `AI_EMBEDDING_PROVIDER` (既定 "flagembedding") と `AI_EMBEDDING_DEVICE` (async-setup.sh:345,347) は、設定の連鎖を全部通る (`config.rs:700,702,829,831`、ConfigStore、`app_config.rs:104,106`、PatchConfig、SetupPayload、`main.rs:311,313`)。しかし読む所が、バックエンド・フロント・ai-worker のどこにも無い。
-  - `RAG_NATIVE_BUILD_ROOT` と `RAG_NATIVE_WORK_ROOT` (async-setup.sh:307-308) は 5 つの env ファイルに書かれる。読む関数 (`native_binaries.rs:96,100`) は呼ばれない。
-  - `scripts/check-settings-registry.sh` の (b) は、これらを見逃す。
-    - `*_ENV`・`ENV_*` という名前の定数があれば「読んでいる」と見なす。
-    - `Config::load_from_env` が読む名前は、その値が使われるかを問わず参照と見なす。
-    - async-setup.sh のどこかに名前が出れば「消費あり」とする (136-152)。
-- 影響: 死んだ設定が、表・TOML のリファレンス・UI の型に残り続ける。
-- 過去の決定: config-registry の検査 (b)。
-
 ---
 
 ## ジョブ基盤とワーカー

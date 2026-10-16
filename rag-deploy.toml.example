@@ -70,14 +70,6 @@
 ## (Anthropic の互換層は公式に「比較・テスト用」。思考テキストは返らない。索引キャプションをクラウド行に付けると全画像が課金対象)
 #AI_ENDPOINTS = '[{"service":"ollama","url":"http://127.0.0.1:11434","group":"gpu1","model":"gemma4:e4b","chat_default":true,"caption":true},{"service":"openai","url":"http://127.0.0.1:8080/v1","group":"gpu1","model":"qwen3-vl-2b","caption":true},{"service":"whisper","url":"http://127.0.0.1:8604","group":"gpu1"},{"service":"yomitoku","url":"http://127.0.0.1:8601","group":"gpu1"},{"service":"face","url":"http://127.0.0.1:8602","group":"gpu1"},{"service":"clip","url":"http://127.0.0.1:8603","group":"gpu1"}]'
 #OPENAI_API_KEY = ""                  # 行の api_key が空の openai 行に使う
-## 旧: 行に model が 1 つも無いときだけ、行を合成するために読まれる (行に model を書いたら無視)
-#OLLAMA_CHAT_MODEL = "gemma4:e4b"
-#OLLAMA_VISION_MODEL = ""             # 空 = チャットモデルが RAG index も兼ねる (行は 1 つ)
-#OPENAI_CHAT_MODEL = ""
-#OPENAI_VISION_MODEL = ""
-#OPENAI_TEMPERATURE = "0.2"
-#AI_CHAT_PROVIDER = "ollama"
-#AI_CAPTION_PROVIDER = "ollama"
 
 [features]
 #FS_SMB_ENABLED = false

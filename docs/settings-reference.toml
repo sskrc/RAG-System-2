@@ -414,12 +414,6 @@
 ## native ソースツリーの場所
 #RAG_NATIVE_SOURCE_ROOT = "$RAG_NATIVE_STACK_ROOT/native"
 
-## native ビルド作業ディレクトリ
-#RAG_NATIVE_BUILD_ROOT = "$RAG_NATIVE_STACK_ROOT/build"
-
-## native 一時作業ディレクトリ
-#RAG_NATIVE_WORK_ROOT = "$RAG_NATIVE_STACK_ROOT/work"
-
 ## プレビルドバイナリのルート
 #RAG_NATIVE_BINARY_ROOT = "$RAG_NATIVE_STACK_ROOT/prebuilt-binaries"
 
@@ -522,20 +516,8 @@
 ## OCR (YomiToku) のデバイス (auto / cpu / cuda:<番号>)。auto は空きメモリの多い GPU、CUDA が無ければ CPU
 #AI_OCR_DEVICE = "auto"
 
-## 旧: AI_ENDPOINTS の LLM 行に model が 1 つも無いときだけ読み、その値のサービスの先頭行をチャット既定 (chat_default) にして行を合成する。行に model を書いたら無視
-#AI_CHAT_PROVIDER = "ollama"
-
-## 旧: 同上。その値のサービスの先頭行を RAG index (caption) にして行を合成する
-#AI_CAPTION_PROVIDER = "ollama"
-
-## 埋め込みのプロバイダ
-#AI_EMBEDDING_PROVIDER = "flagembedding"
-
 ## 埋め込みモデル名
 #AI_EMBEDDING_MODEL = "BAAI/bge-m3"
-
-## 埋め込みのデバイス (auto/cuda/cpu)
-#AI_EMBEDDING_DEVICE = "auto"
 
 ## AIサービスのエンドポイント表 (JSON配列: service/url/group。LLM 行 (ollama/openai) は 1 行 1 モデルで model/label/caption/chat_default/id、openai 行は任意で api_key/temperature。service は ollama/openai/whisper/yomitoku/face/clip。空=OLLAMA_BASE_URL 等から同居構成を生成)
 #AI_ENDPOINTS = ""
@@ -767,21 +749,6 @@
 
 ## バックエンドから見た Ollama のURL
 #OLLAMA_BASE_URL = "http://127.0.0.1:11434"
-
-## 旧: AI_ENDPOINTS の LLM 行に model が無いときだけ、ollama 行をこのモデルの行 (チャット既定 + RAG index) に合成するために読む
-#OLLAMA_CHAT_MODEL = "gemma4:e4b"
-
-## 旧: 同上。空ならチャットモデルが RAG index も兼ねて 1 行になる。別のモデルを書いたときだけ RAG index の行が分かれる
-#OLLAMA_VISION_MODEL = ""
-
-## 旧: AI_ENDPOINTS の LLM 行に model が無いときだけ、openai 行をこのモデルの行に合成するために読む。今は行の model に書く
-#OPENAI_CHAT_MODEL = ""
-
-## 旧: 同上 (RAG index の行)
-#OPENAI_VISION_MODEL = ""
-
-## 旧: 合成した openai 行の temperature。今は行の temperature に書く (空=送らない)
-#OPENAI_TEMPERATURE = "0.2"
 
 ## OpenAI 互換 API の鍵 (エンドポイント行の api_key が空の openai 行すべてに使う。ローカル llama-server だけなら不要)
 #OPENAI_API_KEY = ""

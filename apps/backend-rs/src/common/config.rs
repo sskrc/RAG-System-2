@@ -48,9 +48,8 @@ pub enum LlmProvider {
 }
 
 impl LlmProvider {
-    /// `ai_chat_provider` / `ai_caption_provider` value. Anything that is not
-    /// an OpenAI spelling is Ollama, so the historical stored value keeps
-    /// meaning what it always did.
+    /// An endpoint row's `service`. Anything that is not an OpenAI spelling
+    /// is Ollama.
     pub fn parse(value: Option<&str>) -> Self {
         match value
             .map(|value| value.trim().to_ascii_lowercase())
@@ -467,94 +466,15 @@ pub fn find_llm_model<'a>(models: &'a [LlmModel], id: &str) -> Option<&'a LlmMod
     models.iter().find(|model| model.id == id)
 }
 
-/// The per-provider settings that predate model rows. Read only to migrate.
-#[derive(Debug, Clone, Default)]
-pub struct LegacyLlmSettings {
-    pub chat_provider: LlmProvider,
-    pub caption_provider: LlmProvider,
-    pub ollama_chat_model: String,
-    pub ollama_vision_model: String,
-    pub openai_chat_model: String,
-    pub openai_vision_model: String,
-    pub openai_temperature: String,
-}
 
-
-/// Turn the pre-2026-09-20 shape (one chat model and one vision model per
-/// provider, provider switches) into model rows. Runs only while **no** LLM
-/// row carries a model, so it is a no-op the moment the table has been
-/// saved in the new shape. Per provider, the FIRST row gets the flags the
-/// old "first row of the provider" rule implied.
-pub fn migrate_legacy_llm_rows(
-    rows: Vec<AiEndpoint>,
-    legacy: &LegacyLlmSettings,
-) -> Vec<AiEndpoint> {
-    if rows
-        .iter()
-        .any(|row| row.is_llm() && row.model.as_deref().is_some_and(|m| !m.trim().is_empty()))
-    {
-        return rows;
-    }
-    let mut out = Vec::with_capacity(rows.len() + 2);
-    let mut seen_service: std::collections::HashSet<String> = std::collections::HashSet::new();
-    for row in rows {
-        if !row.is_llm() {
-            out.push(row);
-            continue;
-        }
-        let provider = LlmProvider::parse(Some(&row.service));
-        let first_of_service = seen_service.insert(row.service.clone());
-        let (chat_model, vision_model, temperature) = match provider {
-            LlmProvider::Ollama => (
-                legacy.ollama_chat_model.trim().to_string(),
-                legacy.ollama_vision_model.trim().to_string(),
-                None,
-            ),
-            LlmProvider::OpenAi => (
-                legacy.openai_chat_model.trim().to_string(),
-                legacy.openai_vision_model.trim().to_string(),
-                Some(legacy.openai_temperature.trim().to_string()),
-            ),
-        };
-        // No vision model configured (the default): the chat model captions
-        // too, so the provider keeps a single row instead of growing a second
-        // one for a model nobody asked for (vision-model-fallback-2026-09-21.md).
-        let vision_model = if vision_model.is_empty() {
-            chat_model.clone()
-        } else {
-            vision_model
-        };
-        let is_chat_provider = first_of_service && legacy.chat_provider == provider;
-        let is_caption_provider = first_of_service && legacy.caption_provider == provider;
-        if !chat_model.is_empty() {
-            let mut chat_row = row.clone();
-            chat_row.model = Some(chat_model.clone());
-            chat_row.id = Some(derive_llm_row_id(&row.service, &row.url, &chat_model));
-            chat_row.chat_default = is_chat_provider;
-            chat_row.caption = is_caption_provider && vision_model == chat_model;
-            chat_row.temperature = temperature.clone();
-            out.push(chat_row);
-        }
-        if !vision_model.is_empty() && vision_model != chat_model {
-            let mut vision_row = row.clone();
-            vision_row.model = Some(vision_model.clone());
-            vision_row.id = Some(derive_llm_row_id(&row.service, &row.url, &vision_model));
-            vision_row.chat_default = false;
-            vision_row.caption = is_caption_provider;
-            vision_row.temperature = temperature.clone();
-            out.push(vision_row);
-        }
-        if chat_model.is_empty() && vision_model.is_empty() {
-            // Nothing to name this row's model after; keep it so the admin
-            // can fill the model in.
-            out.push(row);
-        }
-    }
-    out
-}
+/// The model of the default endpoint table's Ollama row: the chat default and
+/// the RAG index's captions. Ollama pulls it on first use.
+pub const DEFAULT_OLLAMA_MODEL: &str = "gemma4:e4b";
 
 /// Default endpoint table: every service local, sharing one group. The URLs
-/// honor the classic env overrides so env-only deployments keep working.
+/// honor the classic env overrides so env-only deployments keep working. The
+/// Ollama row serves [`DEFAULT_OLLAMA_MODEL`] for chat and captions; any
+/// other model is a row of `AI_ENDPOINTS`.
 pub fn default_ai_endpoints() -> Vec<AiEndpoint> {
     let env_url = |name: &str, default: &str| {
         std::env::var(name)
@@ -564,11 +484,14 @@ pub fn default_ai_endpoints() -> Vec<AiEndpoint> {
             .unwrap_or_else(|| default.to_string())
     };
     let entry = |service: &str, url: String| AiEndpoint::new(service, &url, DEFAULT_AI_ENDPOINT_GROUP);
+    let ollama_url = env_url("OLLAMA_BASE_URL", "http://127.0.0.1:11434");
+    let mut ollama = entry("ollama", ollama_url.clone());
+    ollama.model = Some(DEFAULT_OLLAMA_MODEL.to_string());
+    ollama.id = Some(derive_llm_row_id("ollama", &ollama_url, DEFAULT_OLLAMA_MODEL));
+    ollama.chat_default = true;
+    ollama.caption = true;
     vec![
-        entry(
-            "ollama",
-            env_url("OLLAMA_BASE_URL", "http://127.0.0.1:11434"),
-        ),
+        ollama,
         entry(
             "whisper",
             env_url("WHISPER_SERVICE_URL", "http://127.0.0.1:8604"),
@@ -671,11 +594,7 @@ pub struct Config {
     pub whisper_transcription_enabled: Option<bool>,
     /// FUSE audit level: `off` / `write` (default) / `all`. See `AuditLevel`.
     pub audit_level: Option<String>,
-    pub ai_chat_provider: Option<String>,
-    pub ai_caption_provider: Option<String>,
-    pub ai_embedding_provider: Option<String>,
     pub ai_embedding_model: Option<String>,
-    pub ai_embedding_device: Option<String>,
     pub ai_ocr_device: Option<String>,
     pub ai_index_require_idle: Option<bool>,
     pub ai_index_idle_grace_seconds: Option<u64>,
@@ -686,16 +605,6 @@ pub struct Config {
     /// JSON blob describing which third-party hosts the web UI may contact.
     /// See `default_external_services_json`.
     pub external_services: Option<String>,
-    pub ollama_chat_model: Option<String>,
-    pub ollama_vision_model: Option<String>,
-    /// OpenAI-compatible provider: model names and sampling. Kept apart from
-    /// the `ollama_*` names so switching provider and back keeps both sets.
-    pub openai_chat_model: Option<String>,
-    /// Empty = same model as `openai_chat_model`.
-    pub openai_vision_model: Option<String>,
-    /// Stringly typed on purpose: an empty string means "do not send the
-    /// field", which is what reasoning models that reject `temperature` need.
-    pub openai_temperature: Option<String>,
     pub photo_preview_max_edge: Option<u32>,
     pub photo_preview_webp_quality: Option<u8>,
     pub photo_preview_video_crf: Option<u8>,
@@ -811,11 +720,7 @@ impl Config {
             .ok()
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
-        let ai_chat_provider = config_env("AI_CHAT_PROVIDER").ok();
-        let ai_caption_provider = config_env("AI_CAPTION_PROVIDER").ok();
-        let ai_embedding_provider = config_env("AI_EMBEDDING_PROVIDER").ok();
         let ai_embedding_model = config_env("AI_EMBEDDING_MODEL").ok();
-        let ai_embedding_device = config_env("AI_EMBEDDING_DEVICE").ok();
         let ai_ocr_device = config_env("AI_OCR_DEVICE").ok();
         let ai_index_require_idle = env_bool("AI_INDEX_REQUIRE_IDLE");
         let ai_index_idle_grace_seconds = config_env("AI_INDEX_IDLE_GRACE_SECONDS")
@@ -838,11 +743,6 @@ impl Config {
             .ok()
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
-        let ollama_chat_model = config_env("OLLAMA_CHAT_MODEL").ok();
-        let ollama_vision_model = config_env("OLLAMA_VISION_MODEL").ok();
-        let openai_chat_model = config_env("OPENAI_CHAT_MODEL").ok();
-        let openai_vision_model = config_env("OPENAI_VISION_MODEL").ok();
-        let openai_temperature = config_env("OPENAI_TEMPERATURE").ok();
         let photo_preview_max_edge = config_env("PHOTO_PREVIEW_MAX_EDGE")
             .ok()
             .and_then(|s| s.trim().parse::<u32>().ok());
@@ -914,11 +814,7 @@ impl Config {
             yomitoku_ocr_enabled,
             whisper_transcription_enabled,
             audit_level,
-            ai_chat_provider,
-            ai_caption_provider,
-            ai_embedding_provider,
             ai_embedding_model,
-            ai_embedding_device,
             ai_ocr_device,
             ai_index_require_idle,
             ai_index_idle_grace_seconds,
@@ -927,11 +823,6 @@ impl Config {
             ai_index_batch_size,
             ai_endpoints,
             external_services,
-            ollama_chat_model,
-            ollama_vision_model,
-            openai_chat_model,
-            openai_vision_model,
-            openai_temperature,
             photo_preview_max_edge,
             photo_preview_webp_quality,
             photo_preview_video_crf,
@@ -1165,70 +1056,17 @@ mod ai_endpoint_tests {
         assert_ne!(a, derive_llm_row_id("ollama", "http://h:11434", "n"));
     }
 
-    fn legacy(chat: LlmProvider, caption: LlmProvider) -> LegacyLlmSettings {
-        LegacyLlmSettings {
-            chat_provider: chat,
-            caption_provider: caption,
-            ollama_chat_model: "gemma4:e4b".to_string(),
-            ollama_vision_model: "llava:7b".to_string(),
-            openai_chat_model: "qwen3-vl-2b".to_string(),
-            openai_vision_model: String::new(),
-            openai_temperature: "0.2".to_string(),
-        }
-    }
-
+    /// With no endpoint table set, the Ollama row is a model row of its own:
+    /// chat and captions have a model without any other setting (the
+    /// per-provider model settings that used to supply it are gone).
     #[test]
-    fn legacy_settings_become_model_rows_once() {
-        let rows = parse_ai_endpoints(
-            r#"[
-                {"service":"ollama","url":"http://127.0.0.1:11434","group":"gpu1"},
-                {"service":"openai","url":"http://127.0.0.1:8081/v1","group":"gpu1"},
-                {"service":"whisper","url":"http://127.0.0.1:8604","group":"gpu1"}
-            ]"#,
-        );
-        // Chat on openai, captions on ollama: the old two switches.
-        let migrated = migrate_legacy_llm_rows(rows.clone(), &legacy(LlmProvider::OpenAi, LlmProvider::Ollama));
-        let models = llm_models(&migrated);
-        assert_eq!(
-            models.iter().map(|m| (m.service.as_str(), m.model.as_str(), m.chat_default, m.caption)).collect::<Vec<_>>(),
-            vec![
-                ("ollama", "gemma4:e4b", false, false),
-                ("ollama", "llava:7b", false, true),
-                ("openai", "qwen3-vl-2b", true, false),
-            ]
-        );
-        assert_eq!(migrated.len(), 4, "whisper row untouched");
-        assert_eq!(migrated[3].service, "whisper");
-        // Same vision and chat model: one row carrying both flags.
-        let mut same = legacy(LlmProvider::Ollama, LlmProvider::Ollama);
-        same.ollama_vision_model = "gemma4:e4b".to_string();
-        let one = llm_models(&migrate_legacy_llm_rows(rows.clone(), &same));
-        assert_eq!(one[0].model, "gemma4:e4b");
-        assert!(one[0].chat_default && one[0].caption);
-        assert_eq!(one.iter().filter(|m| m.service == "ollama").count(), 1);
-        // No vision model at all (the default): the chat model captions too,
-        // so the table stays one row per service instead of growing a second
-        // row for a model the admin never asked for.
-        let mut blank = legacy(LlmProvider::Ollama, LlmProvider::Ollama);
-        blank.ollama_vision_model = String::new();
-        let one = llm_models(&migrate_legacy_llm_rows(rows.clone(), &blank));
-        assert_eq!(one[0].model, "gemma4:e4b");
-        assert!(one[0].chat_default && one[0].caption);
-        assert_eq!(one.iter().filter(|m| m.service == "ollama").count(), 1);
-        // Idempotent: a table with models is left alone.
-        let again = migrate_legacy_llm_rows(migrated.clone(), &legacy(LlmProvider::Ollama, LlmProvider::OpenAi));
-        assert_eq!(again, migrated);
-        // Only the first row of a provider inherits the flags.
-        let two_ollama = parse_ai_endpoints(
-            r#"[
-                {"service":"ollama","url":"http://a:11434","group":"gpu1"},
-                {"service":"ollama","url":"http://b:11434","group":"remote1"}
-            ]"#,
-        );
-        let models = llm_models(&migrate_legacy_llm_rows(two_ollama, &legacy(LlmProvider::Ollama, LlmProvider::Ollama)));
-        assert_eq!(models.iter().filter(|m| m.chat_default).count(), 1);
-        assert_eq!(models.iter().filter(|m| m.caption).count(), 1);
-        assert!(models.iter().all(|m| m.url == "http://a:11434" || !(m.chat_default || m.caption)));
+    fn the_default_table_serves_one_ollama_model_for_chat_and_captions() {
+        let rows = resolve_ai_endpoints(None);
+        let ollama = rows.iter().find(|row| row.service == "ollama").expect("an ollama row");
+        assert_eq!(ollama.model.as_deref(), Some(DEFAULT_OLLAMA_MODEL));
+        assert!(ollama.chat_default && ollama.caption);
+        assert!(ollama.id.is_some());
+        assert_eq!(rows.iter().filter(|row| row.is_llm()).count(), 1);
     }
 
     #[test]
@@ -1236,19 +1074,19 @@ mod ai_endpoint_tests {
         let stored = Config {
             mount_point: "/mnt/db".to_string(),
             ai_endpoints: Some("[{\"service\":\"openai\",\"url\":\"http://x/v1\",\"group\":\"cloud\"}]".to_string()),
-            ollama_chat_model: Some("from-db".to_string()),
             api_port: Some(3000),
+            instance_name: Some("from-db".to_string()),
             ..Config::default()
         };
         let env = Config {
             mount_point: "/mnt/env".to_string(),
-            ollama_chat_model: Some("from-env".to_string()),
             default_language: Some("en".to_string()),
+            instance_name: Some("from-env".to_string()),
             ..Config::default()
         };
         let merged = Config::overlay(stored, env);
         assert_eq!(merged.mount_point, "/mnt/env");
-        assert_eq!(merged.ollama_chat_model.as_deref(), Some("from-env"));
+        assert_eq!(merged.instance_name.as_deref(), Some("from-env"));
         assert_eq!(merged.default_language.as_deref(), Some("en"));
         assert!(merged.ai_endpoints.as_deref().unwrap().contains("http://x/v1"));
         assert_eq!(merged.api_port, Some(3000));

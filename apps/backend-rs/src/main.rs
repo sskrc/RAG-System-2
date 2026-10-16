@@ -305,22 +305,13 @@ fn main() {
             if let Some(level) = payload.audit_level.clone() {
                 config.audit_level = Some(level);
             }
-            config.ai_chat_provider = Some(payload.ai_chat_provider);
-            config.ai_caption_provider = Some(payload.ai_caption_provider);
-            config.ai_embedding_provider = Some(payload.ai_embedding_provider);
             config.ai_embedding_model = Some(payload.ai_embedding_model);
-            config.ai_embedding_device = Some(payload.ai_embedding_device);
             config.ai_ocr_device = Some(payload.ai_ocr_device);
             config.ai_index_require_idle = Some(payload.ai_index_require_idle);
             config.ai_index_idle_grace_seconds = Some(payload.ai_index_idle_grace_seconds);
             config.ai_index_max_image_pixels = Some(payload.ai_index_max_image_pixels);
             config.ai_index_video_frame_interval_seconds =
                 Some(payload.ai_index_video_frame_interval_seconds.max(1));
-            config.ollama_chat_model = Some(payload.ollama_chat_model);
-            config.ollama_vision_model = Some(payload.ollama_vision_model);
-            config.openai_chat_model = Some(payload.openai_chat_model);
-            config.openai_vision_model = Some(payload.openai_vision_model);
-            config.openai_temperature = Some(payload.openai_temperature);
 
             // Backends
             if !payload.backends.is_empty() {

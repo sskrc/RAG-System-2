@@ -107,10 +107,6 @@ fn default_whisper_transcription_enabled() -> bool {
     true
 }
 
-fn default_openai_temperature() -> String {
-    crate::common::config::DEFAULT_OPENAI_TEMPERATURE.to_string()
-}
-
 #[derive(Deserialize, Serialize, Clone, Debug)]
 pub struct SetupPayload {
     pub mount_point: String,
@@ -145,26 +141,13 @@ pub struct SetupPayload {
     pub yomitoku_ocr_enabled: bool,
     #[serde(default = "default_whisper_transcription_enabled")]
     pub whisper_transcription_enabled: bool,
-    pub ai_chat_provider: String,
-    pub ai_caption_provider: String,
-    pub ai_embedding_provider: String,
     pub ai_embedding_model: String,
-    pub ai_embedding_device: String,
     pub ai_ocr_device: String,
     pub ai_index_require_idle: bool,
     pub ai_index_idle_grace_seconds: u64,
     pub ai_index_max_image_pixels: u64,
     #[serde(default = "default_ai_index_video_frame_interval_seconds")]
     pub ai_index_video_frame_interval_seconds: u64,
-    pub ollama_chat_model: String,
-    pub ollama_vision_model: String,
-    /// OpenAI-compatible provider settings; optional so older wizards still work.
-    #[serde(default)]
-    pub openai_chat_model: String,
-    #[serde(default)]
-    pub openai_vision_model: String,
-    #[serde(default = "default_openai_temperature")]
-    pub openai_temperature: String,
     #[serde(default = "default_photo_preview_max_edge")]
     pub photo_preview_max_edge: u32,
     #[serde(default = "default_photo_preview_webp_quality")]
@@ -385,21 +368,12 @@ struct SetupDefaultsResponse {
     image_ai_processing_enabled: bool,
     yomitoku_ocr_enabled: bool,
     whisper_transcription_enabled: bool,
-    ai_chat_provider: String,
-    ai_caption_provider: String,
-    ai_embedding_provider: String,
     ai_embedding_model: String,
-    ai_embedding_device: String,
     ai_ocr_device: String,
     ai_index_require_idle: bool,
     ai_index_idle_grace_seconds: u64,
     ai_index_max_image_pixels: u64,
     ai_index_video_frame_interval_seconds: u64,
-    ollama_chat_model: String,
-    ollama_vision_model: String,
-    openai_chat_model: String,
-    openai_vision_model: String,
-    openai_temperature: String,
     photo_preview_max_edge: u32,
     photo_preview_webp_quality: u8,
     photo_preview_video_crf: u8,
@@ -513,19 +487,9 @@ async fn get_setup_defaults() -> impl IntoResponse {
         whisper_transcription_enabled: cfg
             .whisper_transcription_enabled
             .unwrap_or(defaults.whisper_transcription_enabled),
-        ai_chat_provider: cfg.ai_chat_provider.unwrap_or(defaults.ai_chat_provider),
-        ai_caption_provider: cfg
-            .ai_caption_provider
-            .unwrap_or(defaults.ai_caption_provider),
-        ai_embedding_provider: cfg
-            .ai_embedding_provider
-            .unwrap_or(defaults.ai_embedding_provider),
         ai_embedding_model: cfg
             .ai_embedding_model
             .unwrap_or(defaults.ai_embedding_model),
-        ai_embedding_device: cfg
-            .ai_embedding_device
-            .unwrap_or(defaults.ai_embedding_device),
         ai_ocr_device: cfg
             .ai_ocr_device
             .unwrap_or(defaults.ai_ocr_device),
@@ -542,17 +506,6 @@ async fn get_setup_defaults() -> impl IntoResponse {
             .ai_index_video_frame_interval_seconds
             .filter(|value| *value > 0)
             .unwrap_or(defaults.ai_index_video_frame_interval_seconds),
-        ollama_chat_model: cfg.ollama_chat_model.unwrap_or(defaults.ollama_chat_model),
-        ollama_vision_model: cfg
-            .ollama_vision_model
-            .unwrap_or(defaults.ollama_vision_model),
-        openai_chat_model: cfg.openai_chat_model.unwrap_or(defaults.openai_chat_model),
-        openai_vision_model: cfg
-            .openai_vision_model
-            .unwrap_or(defaults.openai_vision_model),
-        openai_temperature: cfg
-            .openai_temperature
-            .unwrap_or(defaults.openai_temperature),
         photo_preview_max_edge: cfg
             .photo_preview_max_edge
             .unwrap_or(defaults.photo_preview_max_edge),
@@ -607,10 +560,9 @@ mod tests {
             "mount_point": "/mnt/rag", "auth_enabled": false, "allow_sharing": true,
             "allow_publishing": true, "photo_explorer_enabled": true, "code_sandbox_enabled": false,
             "api_port": 3000, "ai_processing_enabled": false, "image_ai_processing_enabled": false,
-            "yomitoku_ocr_enabled": false, "ai_chat_provider": "ollama", "ai_caption_provider": "ollama",
-            "ai_embedding_provider": "local", "ai_embedding_model": "m", "ai_embedding_device": "cpu",
+            "yomitoku_ocr_enabled": false, "ai_embedding_model": "m",
             "ai_ocr_device": "cpu", "ai_index_require_idle": false, "ai_index_idle_grace_seconds": 0,
-            "ai_index_max_image_pixels": 1, "ollama_chat_model": "", "ollama_vision_model": "",
+            "ai_index_max_image_pixels": 1,
             "default_language": "ja", "instance_name": "", "oidc_issuer_url": "", "oidc_client_id": "",
             "oidc_client_secret": "", "oidc_redirect_url": "", "backends": "[{\"name\":\"root\",\"path\":\"/\"}]"
         })

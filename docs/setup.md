@@ -150,7 +150,7 @@ AI ノード (`RAG_NODE_ROLE = "ai"`) では rag-llama-embedding・rag-backend�
 | バックエンド (`FS_*`) | API ポート、マウントポイント、認証の有効/無効、機能フラグ (OCR・サムネイル・写真・共有・公開・変換・高解像度化) |
 | 写真 / AI | `PHOTO_FACE_DETECTION_ENABLED` `PHOTO_AI_DEVICE_POLICY` `AI_OCR_DEVICE` `AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS` (動画フレーム取得間隔、既定60秒) `AI_INDEX_*` `AI_MCP_*` など |
 | ネイティブスタック | `WHISPER_CPP_*` `LLAMA_CPP_*` `AI_EMBEDDING_NATIVE_*` (モデル、GPU レイヤー数、サーバーポートなど) |
-| Ollama (任意) | `OLLAMA_VERSION` `OLLAMA_CHAT_MODEL` `OLLAMA_VISION_MODEL` など |
+| Ollama (任意) | `OLLAMA_VERSION` `OLLAMA_BASE_URL` など。使うモデルは `AI_ENDPOINTS` の行に書く |
 
 ## AI 専用ノード (AI サービスの分離ホスティング)
 
@@ -267,9 +267,7 @@ AI_ENDPOINTS = '[
 ]'
 ```
 
-旧設定 (`OLLAMA_CHAT_MODEL` / `OLLAMA_VISION_MODEL` / `OPENAI_CHAT_MODEL` / `OPENAI_VISION_MODEL` / `OPENAI_TEMPERATURE` /
-`AI_CHAT_PROVIDER` / `AI_CAPTION_PROVIDER`) は、行に `model` が 1 つも無いときだけ読まれ、その内容で行が合成されます
-(`OLLAMA_CHAT_MODEL` の行がチャット既定、`OLLAMA_VISION_MODEL` の行が RAG index)。行に `model` を書いた時点で無視されます。
+`AI_ENDPOINTS` が空なら、全部のサービスが同じ機械にある表になり、Ollama の行は `gemma4:e4b` をチャット既定と RAG index に使います (初めて使うときに Ollama が取りに行きます)。ほかのモデルを使うときは、行の `model` に書きます。
 
 llama-server の起動例 (ツール呼び出し・思考・画像を全部使う):
 

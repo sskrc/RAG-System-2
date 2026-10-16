@@ -123,11 +123,7 @@ impl ConfigStore {
             yomitoku_ocr_enabled: get_b("yomitoku_ocr_enabled"),
             whisper_transcription_enabled: get_b("whisper_transcription_enabled"),
             audit_level: get_s("audit_level"),
-            ai_chat_provider: get_s("ai_chat_provider"),
-            ai_caption_provider: get_s("ai_caption_provider"),
-            ai_embedding_provider: get_s("ai_embedding_provider"),
             ai_embedding_model: get_s("ai_embedding_model"),
-            ai_embedding_device: get_s("ai_embedding_device"),
             ai_ocr_device: get_s("ai_ocr_device"),
             ai_index_require_idle: get_b("ai_index_require_idle"),
             ai_index_idle_grace_seconds: get_u64("ai_index_idle_grace_seconds"),
@@ -136,11 +132,6 @@ impl ConfigStore {
             ai_index_batch_size: get_u64("ai_index_batch_size"),
             ai_endpoints: get_s("ai_endpoints"),
             external_services: get_s("external_services"),
-            ollama_chat_model: get_s("ollama_chat_model"),
-            ollama_vision_model: get_s("ollama_vision_model"),
-            openai_chat_model: get_s("openai_chat_model"),
-            openai_vision_model: get_s("openai_vision_model"),
-            openai_temperature: get_s("openai_temperature"),
             photo_preview_max_edge: get_s("photo_preview_max_edge")
                 .and_then(|s| s.parse::<u32>().ok()),
             photo_preview_webp_quality: get_s("photo_preview_webp_quality")
@@ -263,18 +254,8 @@ impl ConfigStore {
             config.whisper_transcription_enabled.map(|b| b.to_string()),
         )?;
         upsert("audit_level", config.audit_level.clone())?;
-        upsert("ai_chat_provider", config.ai_chat_provider.clone())?;
-        upsert("ai_caption_provider", config.ai_caption_provider.clone())?;
-        upsert(
-            "ai_embedding_provider",
-            config.ai_embedding_provider.clone(),
-        )?;
         upsert("ai_embedding_model", config.ai_embedding_model.clone())?;
-        upsert("ai_embedding_device", config.ai_embedding_device.clone())?;
-        upsert(
-            "ai_ocr_device",
-            config.ai_ocr_device.clone(),
-        )?;
+        upsert("ai_ocr_device", config.ai_ocr_device.clone())?;
         upsert(
             "ai_index_require_idle",
             config.ai_index_require_idle.map(|b| b.to_string()),
@@ -299,11 +280,6 @@ impl ConfigStore {
         )?;
         upsert("ai_endpoints", config.ai_endpoints.clone())?;
         upsert("external_services", config.external_services.clone())?;
-        upsert("ollama_chat_model", config.ollama_chat_model.clone())?;
-        upsert("ollama_vision_model", config.ollama_vision_model.clone())?;
-        upsert("openai_chat_model", config.openai_chat_model.clone())?;
-        upsert("openai_vision_model", config.openai_vision_model.clone())?;
-        upsert("openai_temperature", config.openai_temperature.clone())?;
         upsert(
             "photo_preview_max_edge",
             config.photo_preview_max_edge.map(|v| v.to_string()),

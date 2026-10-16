@@ -89,12 +89,16 @@ grep -h '^U	' "$tmp/rust-scan" "$tmp/py-scan" | cut -f2 | sed "s#^$root/##" | so
 grep -hc '^F	' "$tmp/rust-scan" >"$tmp/forward-count"
 
 # `*_ENV` / `ENV_*` という名前で env 名を持つ定数は、呼び出し側が match 式や
-# 局所変数を経由していて静的に追えなくても「読んでいる」とみなす。
+# 局所変数を経由していて静的に追えなくても「読んでいる」とみなす。定数そのものが
+# どこからも使われていなければ読まれていない (RAG_NATIVE_BUILD_ROOT の定数は、
+# 読む関数ごと呼ばれないまま「読んでいる」に数えられていた)。
 while IFS="$(printf '\t')" read -r cname cvalue; do
   case "$cname" in
     *_ENV|ENV_*) ;;
     *) continue ;;
   esac
+  uses="$(cat "$tmp/rust-files" | xargs grep -ow -- "$cname" 2>/dev/null | wc -l)"
+  (( uses > 1 )) || continue
   loc="$(grep -nE "(const|static)[[:space:]]+${cname}[[:space:]]*:" $(cat "$tmp/rust-files") |
     head -1 | sed "s#^$root/##" | cut -d: -f1,2)"
   printf '%s\t%s\n' "$cvalue" "${loc:-const $cname}" >>"$tmp/read-rust"
@@ -133,13 +137,18 @@ fi
 comm -23 "$tmp/read-names" "$tmp/table-names" >"$tmp/unregistered-all"
 comm -23 "$tmp/unregistered-all" "$tmp/allow-names" >"$tmp/unregistered"
 
-# (b) 表にあるがコードが読まないもの。async-setup.sh 本体 / scripts / apps の
-# どこかに名前が出ていれば (シェルや生成ファイルが消費する設定) 説明済みとみなす。
+# (b) 表にあるがコードが読まないもの。Rust と Python が読むかは 3. の走査だけで
+# 決める (ソースに名前の文字列があるだけでは読んでいない)。それ以外では、
+# async-setup.sh 本体 / scripts / 設定や systemd のファイルのどこかに名前が出ていれば
+# (シェルや生成ファイルが消費する設定) 説明済みとみなす。
 # 大文字トークンを 1 回で全部集めて集合演算する (--include に依存しない)。
-find "$root/scripts" "$rust_src" "$py_src" "$root/apps/frontend-web/src" -type f \
-  \( -name '*.sh' -o -name '*.py' -o -name '*.rs' -o -name '*.ts' -o -name '*.tsx' \
-     -o -name '*.toml' -o -name '*.service' -o -name '*.json' -o -name '*.yml' \) \
-  -not -path '*/__pycache__/*' >"$tmp/consumer-files"
+{
+  find "$root/scripts" -type f \( -name '*.sh' -o -name '*.py' -o -name '*.toml' -o -name '*.yml' \) \
+    -not -path '*/__pycache__/*'
+  find "$rust_src" "$py_src" "$root/apps/frontend-web/src" -type f \
+    \( -name '*.sh' -o -name '*.toml' -o -name '*.service' -o -name '*.json' -o -name '*.yml' \) \
+    -not -path '*/__pycache__/*'
+} >"$tmp/consumer-files"
 # settings_table の行は「名前の欄」だけ落とす (既定値や説明での $OTHER 参照は残す)
 awk '/^[A-Z][A-Z0-9_]*\|/ { sub(/^[A-Z][A-Z0-9_]*\|/, "|"); } { print }' \
   "$setup_sh" >"$tmp/setup-minus-names"
@@ -149,6 +158,29 @@ awk '/^[A-Z][A-Z0-9_]*\|/ { sub(/^[A-Z][A-Z0-9_]*\|/, "|"); } { print }' \
 } | sort -u >"$tmp/consumer-tokens"
 comm -23 "$tmp/table-names-live" "$tmp/read-names" >"$tmp/unread-candidates"
 comm -23 "$tmp/unread-candidates" "$tmp/consumer-tokens" >"$tmp/unread"
+
+# (b2) `Config::load_from_env` が読んで、設定の連鎖 (Config・ConfigStore・AppConfig・
+# PatchConfig・SetupPayload) を通るだけの名前。値を使う所が連鎖の外に無ければ、読んで
+# いないのと同じ (AI_EMBEDDING_PROVIDER と AI_EMBEDDING_DEVICE はこれで残っていた)。
+# 名前と欄は `let <欄> = config_env("<名前>")` で対応づける。値を使うとは、欄を
+# 読むこと (`.<欄>`)。連鎖が値を次の層へ写すだけの形は数えない: 代入 (`.<欄> = `)、
+# `if let Some(..) = cfg.<欄> {`、ストアへの保存 (`config.<欄>.clone()`)、初回
+# セットアップの既定 (`.<欄>` だけの行・`.unwrap_or(defaults.<欄>)`)。
+: >"$tmp/config-only"
+grep -oE 'let [a-z_][a-z0-9_]* = config_env\("[A-Z][A-Z0-9_]*"\)' "$rust_src/common/config.rs" |
+  sed -E 's/let ([a-z0-9_]+) = config_env\("([A-Z0-9_]+)"\)/\2 \1/' | sort -u |
+  while read -r name field; do
+    # Only a value that becomes a Config field of that name (`<欄>,` in the
+    # literal); one used to work out other fields (RAG_DATA_DIR) is read.
+    grep -qE "^[[:space:]]+$field,\$" "$rust_src/common/config.rs" || continue
+    users="$(grep -rnw --include='*.rs' -- "$field" "$rust_src" |
+      grep -E "\.$field\b" |
+      grep -vE "\.$field = |= (cfg|payload)\.$field \{|config\.$field\.clone\(\)|:[0-9]+:[[:space:]]*\.$field\$|\.unwrap_or\(defaults\.$field\)" |
+      head -1)"
+    [[ -n "$users" ]] || printf '%s\n' "$name" >>"$tmp/config-only"
+  done
+sort -u -o "$tmp/config-only" "$tmp/config-only"
+comm -23 "$tmp/config-only" "$tmp/allow-names" >"$tmp/config-only-unexplained"
 
 # 許可リストの整合性
 comm -12 "$tmp/allow-names" "$tmp/table-names" >"$tmp/allow-in-table"
@@ -296,6 +328,15 @@ if [[ -s "$tmp/unread" ]]; then
   sed 's/^/   /' "$tmp/unread"
 else
   printf 'OK (b) settings_table の設定はすべて実装かスクリプトから参照されている\n'
+fi
+
+if [[ -s "$tmp/config-only-unexplained" ]]; then
+  rc=1
+  printf '\nNG (b2) Config::load_from_env が読むが、値を設定の連鎖の外で誰も使わない: %s 件\n' \
+    "$(wc -l <"$tmp/config-only-unexplained")"
+  sed 's/^/   /' "$tmp/config-only-unexplained"
+else
+  printf 'OK (b2) Config::load_from_env が読む設定は、どれも連鎖の外で使われている\n'
 fi
 
 if [[ -s "$tmp/unresolved-unexplained" ]]; then

@@ -303,8 +303,6 @@ AI_WORKER_DROP_FILE_CACHE|ca|true|アンロード後にモデルファイルの�
 AI_WORKER_MODEL_CACHE_DIRS|ca||モデルキャッシュのディレクトリ (os.pathsep 区切り。空=~/.cache 配下の既定)
 RAG_NATIVE_STACK_ROOT|cbiwl|/opt/rag-system/native-stack|native-stack (プレビルドバイナリ+モデル) のルート
 RAG_NATIVE_SOURCE_ROOT|cbiwl|$RAG_NATIVE_STACK_ROOT/native|native ソースツリーの場所
-RAG_NATIVE_BUILD_ROOT|cbiwl|$RAG_NATIVE_STACK_ROOT/build|native ビルド作業ディレクトリ
-RAG_NATIVE_WORK_ROOT|cbiwl|$RAG_NATIVE_STACK_ROOT/work|native 一時作業ディレクトリ
 RAG_NATIVE_BINARY_ROOT|cbiwl|$RAG_NATIVE_STACK_ROOT/prebuilt-binaries|プレビルドバイナリのルート
 RAG_NATIVE_BACKEND|cbiwl|auto|native バイナリ (whisper.cpp / llama.cpp) の計算バックエンド既定 (auto/cuda/hip/vulkan/openvino/cpu。WHISPER_CPP_BACKEND / LLAMA_CPP_BACKEND が優先)
 RAG_NATIVE_PROBE|cbiwl|true|native バイナリを起動前に実プローブして使えるバックエンドを選ぶ (false で候補順のまま使う)
@@ -339,11 +337,7 @@ AI_EMBEDDING_NATIVE_BATCH|cbi|8192|埋め込みのバッチサイズ
 AI_EMBEDDING_NATIVE_UBATCH|cbi|8192|埋め込みのマイクロバッチサイズ
 AI_EMBEDDING_NATIVE_GPU_LAYERS|cbi|999|GPU に載せるレイヤ数 (999=全部)
 AI_OCR_DEVICE|cba|auto|OCR (YomiToku) のデバイス (auto / cpu / cuda:<番号>)。auto は空きメモリの多い GPU、CUDA が無ければ CPU
-AI_CHAT_PROVIDER|cb|ollama|旧: AI_ENDPOINTS の LLM 行に model が 1 つも無いときだけ読み、その値のサービスの先頭行をチャット既定 (chat_default) にして行を合成する。行に model を書いたら無視
-AI_CAPTION_PROVIDER|cb|ollama|旧: 同上。その値のサービスの先頭行を RAG index (caption) にして行を合成する
-AI_EMBEDDING_PROVIDER|cb|flagembedding|埋め込みのプロバイダ
 AI_EMBEDDING_MODEL|cb|BAAI/bge-m3|埋め込みモデル名
-AI_EMBEDDING_DEVICE|cb|auto|埋め込みのデバイス (auto/cuda/cpu)
 AI_ENDPOINTS|cb||AIサービスのエンドポイント表 (JSON配列: service/url/group。LLM 行 (ollama/openai) は 1 行 1 モデルで model/label/caption/chat_default/id、openai 行は任意で api_key/temperature。service は ollama/openai/whisper/yomitoku/face/clip。空=OLLAMA_BASE_URL 等から同居構成を生成)
 AI_VECTOR_SIZE|cbi|1024|埋め込みベクトルの次元数
 AI_YTDLP_ALLOW_PRIVATE_URLS|cb|false|yt-dlp でプライベートURLを許可するか。true なら URL の検査と、yt-dlp の通信を公開の web (80/443) だけに絞る中継の両方を外す
@@ -421,11 +415,6 @@ OLLAMA_HOST|c|127.0.0.1:11434|Ollama サーバのバインド (host:port)
 OLLAMA_MODELS|c|$RAG_CONTAINER_DATA_DIR/cache/ollama/models|Ollama モデルの保存先
 OLLAMA_NO_CLOUD|c|1|Ollama のクラウド機能を無効化
 OLLAMA_BASE_URL|cbi|http://127.0.0.1:11434|バックエンドから見た Ollama のURL
-OLLAMA_CHAT_MODEL|cb|gemma4:e4b|旧: AI_ENDPOINTS の LLM 行に model が無いときだけ、ollama 行をこのモデルの行 (チャット既定 + RAG index) に合成するために読む
-OLLAMA_VISION_MODEL|cb||旧: 同上。空ならチャットモデルが RAG index も兼ねて 1 行になる。別のモデルを書いたときだけ RAG index の行が分かれる
-OPENAI_CHAT_MODEL|cb||旧: AI_ENDPOINTS の LLM 行に model が無いときだけ、openai 行をこのモデルの行に合成するために読む。今は行の model に書く
-OPENAI_VISION_MODEL|cb||旧: 同上 (RAG index の行)
-OPENAI_TEMPERATURE|cb|0.2|旧: 合成した openai 行の temperature。今は行の temperature に書く (空=送らない)
 OPENAI_API_KEY|cbi||OpenAI 互換 API の鍵 (エンドポイント行の api_key が空の openai 行すべてに使う。ローカル llama-server だけなら不要)
 INTERNAL_BACKEND_API_URL|cbai|http://127.0.0.1:${FS_API_PORT}/api/v1/internal|インデックスワーカーと AI ワーカーから見たバックエンド内部API
 YOMITOKU_SERVICE_URL|cbi|http://127.0.0.1:8601|OCRサービスのURL (リモートノード可)

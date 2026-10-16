@@ -172,7 +172,7 @@ pub(super) async fn openai_chat_once(
     }
     let model = model.trim();
     if model.is_empty() {
-        return Err("OPENAI_CHAT_MODEL is empty".to_string());
+        return Err("the openai row has no model (AI_ENDPOINTS)".to_string());
     }
     let body = oai::build_chat_body(&oai::ChatBody {
         model,

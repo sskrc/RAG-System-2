@@ -60,20 +60,8 @@ fn apply_config_to_app(app: &mut AppConfig, cfg: Config) {
             .as_str()
             .to_string();
     }
-    if let Some(value) = cfg.ai_chat_provider {
-        app.ai_chat_provider = value;
-    }
-    if let Some(value) = cfg.ai_caption_provider {
-        app.ai_caption_provider = value;
-    }
-    if let Some(value) = cfg.ai_embedding_provider {
-        app.ai_embedding_provider = value;
-    }
     if let Some(value) = cfg.ai_embedding_model {
         app.ai_embedding_model = value;
-    }
-    if let Some(value) = cfg.ai_embedding_device {
-        app.ai_embedding_device = value;
     }
     if let Some(value) = cfg.ai_ocr_device {
         app.ai_ocr_device = value;
@@ -100,21 +88,6 @@ fn apply_config_to_app(app: &mut AppConfig, cfg: Config) {
     }
     if let Some(value) = cfg.external_services {
         app.external_services = value;
-    }
-    if let Some(value) = cfg.ollama_chat_model {
-        app.ollama_chat_model = value;
-    }
-    if let Some(value) = cfg.ollama_vision_model {
-        app.ollama_vision_model = value;
-    }
-    if let Some(value) = cfg.openai_chat_model {
-        app.openai_chat_model = value;
-    }
-    if let Some(value) = cfg.openai_vision_model {
-        app.openai_vision_model = value;
-    }
-    if let Some(value) = cfg.openai_temperature {
-        app.openai_temperature = value;
     }
     app.photo_preview_max_edge = cfg
         .photo_preview_max_edge
@@ -148,43 +121,11 @@ fn apply_config_to_app(app: &mut AppConfig, cfg: Config) {
     }
 }
 
-/// Rewrite `ai_endpoints` from the pre-2026-09-20 shape (one model per
-/// provider in `ollama_*` / `openai_*`, provider switches) into model rows.
-/// Idempotent: a table already carrying models is returned unchanged
-/// (llm-model-rows-2026-09-20.md). Every reader of the endpoint table goes
-/// through `resolve_app_config`, so the legacy settings are only ever read
-/// here.
-fn migrate_llm_rows(app: &mut AppConfig) {
-    use crate::common::config::{
-        migrate_legacy_llm_rows, parse_ai_endpoints, resolve_ai_endpoints, LegacyLlmSettings,
-        LlmProvider,
-    };
-    let legacy = LegacyLlmSettings {
-        chat_provider: LlmProvider::parse(Some(&app.ai_chat_provider)),
-        caption_provider: LlmProvider::parse(Some(&app.ai_caption_provider)),
-        ollama_chat_model: app.ollama_chat_model.clone(),
-        ollama_vision_model: app.ollama_vision_model.clone(),
-        openai_chat_model: app.openai_chat_model.clone(),
-        openai_vision_model: app.openai_vision_model.clone(),
-        openai_temperature: app.openai_temperature.clone(),
-    };
-    let rows = if parse_ai_endpoints(&app.ai_endpoints).is_empty() {
-        resolve_ai_endpoints(None)
-    } else {
-        parse_ai_endpoints(&app.ai_endpoints)
-    };
-    let migrated = migrate_legacy_llm_rows(rows, &legacy);
-    if let Ok(json) = serde_json::to_string(&migrated) {
-        app.ai_endpoints = json;
-    }
-}
-
 fn app_config_from_env() -> AppConfig {
     let mut app = AppConfig::default();
     if let Ok(cfg) = Config::load_from_env() {
         apply_config_to_app(&mut app, cfg);
     }
-    migrate_llm_rows(&mut app);
     app
 }
 
@@ -193,7 +134,6 @@ pub(crate) fn resolve_app_config(state: &ApiState) -> AppConfig {
     if let Ok(Some(cfg)) = state.config_store.load() {
         apply_config_to_app(&mut app, cfg);
     }
-    migrate_llm_rows(&mut app);
     app
 }
 
@@ -364,11 +304,7 @@ pub struct PatchConfig {
     pub yomitoku_ocr_enabled: Option<bool>,
     pub whisper_transcription_enabled: Option<bool>,
     pub audit_level: Option<String>,
-    pub ai_chat_provider: Option<String>,
-    pub ai_caption_provider: Option<String>,
-    pub ai_embedding_provider: Option<String>,
     pub ai_embedding_model: Option<String>,
-    pub ai_embedding_device: Option<String>,
     pub ai_ocr_device: Option<String>,
     pub ai_index_require_idle: Option<bool>,
     pub ai_index_idle_grace_seconds: Option<u64>,
@@ -377,11 +313,6 @@ pub struct PatchConfig {
     pub ai_index_batch_size: Option<u64>,
     pub ai_endpoints: Option<String>,
     pub external_services: Option<String>,
-    pub ollama_chat_model: Option<String>,
-    pub ollama_vision_model: Option<String>,
-    pub openai_chat_model: Option<String>,
-    pub openai_vision_model: Option<String>,
-    pub openai_temperature: Option<String>,
     pub photo_preview_max_edge: Option<u32>,
     pub photo_preview_webp_quality: Option<u8>,
     pub photo_preview_video_crf: Option<u8>,
@@ -539,20 +470,8 @@ pub async fn update_config(
                 .to_string(),
         );
     }
-    if let Some(val) = payload.ai_chat_provider {
-        cfg.ai_chat_provider = Some(val);
-    }
-    if let Some(val) = payload.ai_caption_provider {
-        cfg.ai_caption_provider = Some(val);
-    }
-    if let Some(val) = payload.ai_embedding_provider {
-        cfg.ai_embedding_provider = Some(val);
-    }
     if let Some(val) = payload.ai_embedding_model {
         cfg.ai_embedding_model = Some(val);
-    }
-    if let Some(val) = payload.ai_embedding_device {
-        cfg.ai_embedding_device = Some(val);
     }
     if let Some(val) = payload.ai_ocr_device {
         cfg.ai_ocr_device = Some(val);
@@ -619,29 +538,6 @@ pub async fn update_config(
                 }
             }
         }
-    }
-    if let Some(val) = payload.ollama_chat_model {
-        cfg.ollama_chat_model = Some(val);
-    }
-    if let Some(val) = payload.ollama_vision_model {
-        cfg.ollama_vision_model = Some(val);
-    }
-    if let Some(val) = payload.openai_chat_model {
-        cfg.openai_chat_model = Some(val.trim().to_string());
-    }
-    if let Some(val) = payload.openai_vision_model {
-        cfg.openai_vision_model = Some(val.trim().to_string());
-    }
-    if let Some(val) = payload.openai_temperature {
-        let trimmed = val.trim().to_string();
-        if !trimmed.is_empty() && trimmed.parse::<f64>().is_err() {
-            return (
-                axum::http::StatusCode::BAD_REQUEST,
-                "OpenAI temperature must be a number or empty".to_string(),
-            )
-                .into_response();
-        }
-        cfg.openai_temperature = Some(trimmed);
     }
     if let Some(val) = payload.photo_preview_max_edge {
         cfg.photo_preview_max_edge = Some(val);

@@ -142,15 +142,6 @@ export interface UnifiedConfig {
    * whole thing is one setting rather than five.
    */
   external_services: string;
-  /** 'ollama' | 'openai' — which API family serves chat / indexing captions. */
-  ai_chat_provider: string;
-  ai_caption_provider: string;
-  ollama_chat_model: string;
-  ollama_vision_model: string;
-  /** OpenAI-compatible provider. Empty vision model = chat model; empty temperature = not sent. */
-  openai_chat_model: string;
-  openai_vision_model: string;
-  openai_temperature: string;
   photo_preview_max_edge: number;
   photo_preview_webp_quality: number;
   photo_preview_video_crf: number;
@@ -226,20 +217,14 @@ export const defaultUnifiedConfig = (lang: string): UnifiedConfig => ({
   ai_index_video_frame_interval_seconds: 60,
   ai_index_batch_size: 128,
   ai_endpoints: JSON.stringify([
-    { service: 'ollama', url: 'http://127.0.0.1:11434', group: 'gpu1' },
+    // The backend's default too: Ollama serves gemma4:e4b for chat and captions.
+    { service: 'ollama', url: 'http://127.0.0.1:11434', group: 'gpu1', model: 'gemma4:e4b', chat_default: true, caption: true },
     { service: 'whisper', url: 'http://127.0.0.1:8604', group: 'gpu1' },
     { service: 'yomitoku', url: 'http://127.0.0.1:8601', group: 'gpu1' },
     { service: 'face', url: 'http://127.0.0.1:8602', group: 'gpu1' },
     { service: 'clip', url: 'http://127.0.0.1:8603', group: 'gpu1' },
   ]),
   external_services: JSON.stringify(DEFAULT_EXTERNAL_SERVICES),
-  ai_chat_provider: 'ollama',
-  ai_caption_provider: 'ollama',
-  ollama_chat_model: 'gemma4:e4b',
-  ollama_vision_model: '',
-  openai_chat_model: '',
-  openai_vision_model: '',
-  openai_temperature: '0.2',
   photo_preview_max_edge: 1280,
   photo_preview_webp_quality: 80,
   photo_preview_video_crf: 63,

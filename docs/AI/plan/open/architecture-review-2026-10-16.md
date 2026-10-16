@@ -268,7 +268,7 @@ lib.rs が外に出すのは、バイナリの入口の関数だけにする。�
 | U7 | 残骸 (コメントアウト・`concat!` の旧キー・冗長な `allow`・`dead_code` のフィールド・古い「for now」) | 119 |✅ |
 | U8 | フロントの使われないファイルと export (`__which_viewer.ts`・`UfData*`・`utaformatix-core/texts/`・stub・paths/client の関数など) | 116 |✅ |
 | U9 | セットアップの使われない設定・関数・ファイル (`INSTALL_NVIDIA_CUDA_TOOLKIT`・死んだ CUDA のビルド・searxng の例・git-history-prune.sh)。git-update.sh はパスを必須にする | 118 |✅ |
-| U10 | 誰も読まない設定 (`AI_EMBEDDING_PROVIDER`・`AI_EMBEDDING_DEVICE`・`RAG_NATIVE_BUILD_ROOT`・`RAG_NATIVE_WORK_ROOT`) と、それを見逃す設定の表の検査を直す | 41 | |
+| U10 | 誰も読まない設定 (`AI_EMBEDDING_PROVIDER`・`AI_EMBEDDING_DEVICE`・`RAG_NATIVE_BUILD_ROOT`・`RAG_NATIVE_WORK_ROOT`) と、それを見逃す設定の表の検査を直す | 41 |✅ |
 
 ### 段 F: 土台
 

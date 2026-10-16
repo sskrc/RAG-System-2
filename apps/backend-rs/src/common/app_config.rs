@@ -7,10 +7,6 @@ use crate::common::config::{
 };
 use serde::{Deserialize, Serialize};
 
-fn default_openai_temperature() -> String {
-    crate::common::config::DEFAULT_OPENAI_TEMPERATURE.to_string()
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
     pub auth_enabled: bool,
@@ -40,11 +36,7 @@ pub struct AppConfig {
     pub whisper_transcription_enabled: bool,
     /// FUSE audit level (`off` / `write` / `all`).
     pub audit_level: String,
-    pub ai_chat_provider: String,
-    pub ai_caption_provider: String,
-    pub ai_embedding_provider: String,
     pub ai_embedding_model: String,
-    pub ai_embedding_device: String,
     pub ai_ocr_device: String,
     pub ai_index_require_idle: bool,
     pub ai_index_idle_grace_seconds: u64,
@@ -53,17 +45,6 @@ pub struct AppConfig {
     pub ai_index_batch_size: u64,
     pub ai_endpoints: String,
     pub external_services: String,
-    pub ollama_chat_model: String,
-    pub ollama_vision_model: String,
-    /// OpenAI-compatible provider (`ai_chat_provider` / `ai_caption_provider`
-    /// = `openai`). Empty vision model = the chat model. Empty temperature =
-    /// the field is not sent.
-    #[serde(default)]
-    pub openai_chat_model: String,
-    #[serde(default)]
-    pub openai_vision_model: String,
-    #[serde(default = "default_openai_temperature")]
-    pub openai_temperature: String,
     pub photo_preview_max_edge: u32,
     pub photo_preview_webp_quality: u8,
     pub photo_preview_video_crf: u8,
@@ -99,11 +80,7 @@ impl Default for AppConfig {
             yomitoku_ocr_enabled: true,
             whisper_transcription_enabled: true,
             audit_level: crate::common::audit::AuditLevel::default().as_str().to_string(),
-            ai_chat_provider: "ollama".to_string(),
-            ai_caption_provider: "ollama".to_string(),
-            ai_embedding_provider: "flagembedding".to_string(),
             ai_embedding_model: "BAAI/bge-m3".to_string(),
-            ai_embedding_device: "auto".to_string(),
             ai_ocr_device: "auto".to_string(),
             ai_index_require_idle: true,
             ai_index_idle_grace_seconds: DEFAULT_AI_INDEX_IDLE_GRACE_SECONDS,
@@ -112,13 +89,8 @@ impl Default for AppConfig {
             ai_index_batch_size: DEFAULT_AI_INDEX_BATCH_SIZE,
             ai_endpoints: default_ai_endpoints_json(),
             external_services: default_external_services_json(),
-            ollama_chat_model: "gemma4:e4b".to_string(),
             // Empty = the chat model captions too, so the default table is one
             // row. Only a different vision model splits off a second row.
-            ollama_vision_model: String::new(),
-            openai_chat_model: String::new(),
-            openai_vision_model: String::new(),
-            openai_temperature: default_openai_temperature(),
             photo_preview_max_edge: DEFAULT_PHOTO_PREVIEW_MAX_EDGE,
             photo_preview_webp_quality: DEFAULT_PHOTO_PREVIEW_WEBP_QUALITY,
             photo_preview_video_crf: DEFAULT_PHOTO_PREVIEW_VIDEO_CRF,
@@ -1165,7 +1137,7 @@ mod tests {
         }
         assert!(mismatches.is_empty(), "defaults differ from AppConfig::default():\n{}", mismatches.join("\n"));
         // The parsers above must keep finding the rows; a silent zero would pass.
-        assert!(compared.0 >= 35, "only {} setup-table rows compared", compared.0);
-        assert!(compared.1 >= 35, "only {} web-form fields compared", compared.1);
+        assert!(compared.0 >= 25, "only {} setup-table rows compared", compared.0);
+        assert!(compared.1 >= 25, "only {} web-form fields compared", compared.1);
     }
 }
