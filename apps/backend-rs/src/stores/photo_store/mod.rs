@@ -85,19 +85,35 @@ pub struct PhotoGeocodeMetadata {
     pub postal_code: Option<String>,
 }
 
-/// A person of that name already exists for the same creator (0009). The
-/// message holds nothing of the store's: the SQL error it replaces named the
-/// column of every person's names (SD-26).
-#[derive(Debug)]
-pub struct PersonNameTaken;
+/// What a write of the photo store fails with that its caller answers
+/// otherwise than a broken database.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PhotoStoreError {
+    /// A person of that name already exists for the same creator (0009). The
+    /// message holds nothing of the store's: the SQL error it replaces named
+    /// the column of every person's names (SD-26).
+    PersonNameTaken,
+    /// The photo is not in the store: deleted since the caller looked.
+    AssetGone,
+}
 
-impl std::fmt::Display for PersonNameTaken {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "a person with that name already exists")
+impl PhotoStoreError {
+    /// `error` is this one.
+    pub fn is(error: &(dyn std::error::Error + 'static), which: Self) -> bool {
+        error.downcast_ref::<Self>() == Some(&which)
     }
 }
 
-impl std::error::Error for PersonNameTaken {}
+impl std::fmt::Display for PhotoStoreError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::PersonNameTaken => write!(f, "a person with that name already exists"),
+            Self::AssetGone => write!(f, "photo asset not found"),
+        }
+    }
+}
+
+impl std::error::Error for PhotoStoreError {}
 
 /// What `upsert_asset` stores of a photo. The row is keyed by the file's
 /// inode; everything else about the file (its name, size, EXIF) lives in
@@ -2942,11 +2958,11 @@ mod tests {
         let theirs = store.create_person_as(Some(2000), " mother ".to_string(), Vec::new(), Vec::new()).unwrap();
         assert_ne!(mine.id, theirs.id);
         let again = store.create_person_as(Some(1000), "MOTHER".to_string(), Vec::new(), Vec::new());
-        assert!(again.unwrap_err().downcast_ref::<PersonNameTaken>().is_some());
+        assert!(PhotoStoreError::is(&*again.unwrap_err(), PhotoStoreError::PersonNameTaken));
         // A rename into a name of the same creator's is refused the same way.
         let other = store.create_person_as(Some(1000), "Father".to_string(), Vec::new(), Vec::new()).unwrap();
         let renamed = store.update_person(other.id, Some("mother".to_string()), None, None, None);
-        assert!(renamed.unwrap_err().downcast_ref::<PersonNameTaken>().is_some());
+        assert!(PhotoStoreError::is(&*renamed.unwrap_err(), PhotoStoreError::PersonNameTaken));
         // And another creator's rename to it is not (theirs has "mother" too).
         assert_eq!(store.people_named_by(Some(1000), "Mother", Some(mine.id)).unwrap().len(), 0);
         assert_eq!(store.people_named_by(Some(1000), "Mother", None).unwrap().len(), 1);

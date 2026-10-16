@@ -199,12 +199,22 @@ fn check_declared(header: &[u8]) -> Result<(), String> {
     parse_header(&mut Cursor::new(&header[1..]), &mut Budget::default()).map_err(|error| refusal("header", error))
 }
 
+/// Why the module does not hand a header to the crate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HeaderError {
+    /// It asks for more than is opened; the text says what, after "it declares".
+    Declares(&'static str),
+    /// The module does not understand it.
+    NotUnderstood(&'static str),
+}
+
 /// Why a header the module read is not opened.
-fn refusal(what: &str, error: &str) -> String {
-    if error.starts_with("it declares") {
-        format!("the 7z's {what} {error}; it is not opened")
-    } else {
-        format!("the 7z's {what} is not understood ({error}); it is not opened")
+fn refusal(what: &str, error: HeaderError) -> String {
+    match error {
+        HeaderError::Declares(more) => format!("the 7z's {what} declares {more}; it is not opened"),
+        HeaderError::NotUnderstood(error) => {
+            format!("the 7z's {what} is not understood ({error}); it is not opened")
+        }
     }
 }
 
@@ -311,7 +321,7 @@ struct Cursor<'a> {
     bytes: &'a [u8],
 }
 
-type Parsed<T> = Result<T, &'static str>;
+type Parsed<T> = Result<T, HeaderError>;
 
 impl<'a> Cursor<'a> {
     fn new(bytes: &'a [u8]) -> Self {
@@ -319,15 +329,15 @@ impl<'a> Cursor<'a> {
     }
 
     fn byte(&mut self) -> Parsed<u8> {
-        let (&first, rest) = self.bytes.split_first().ok_or("it ends too early")?;
+        let (&first, rest) = self.bytes.split_first().ok_or(HeaderError::NotUnderstood("it ends too early"))?;
         self.bytes = rest;
         Ok(first)
     }
 
     fn take(&mut self, len: u64) -> Parsed<&'a [u8]> {
-        let len = usize::try_from(len).map_err(|_| "a length does not fit")?;
+        let len = usize::try_from(len).map_err(|_| HeaderError::NotUnderstood("a length does not fit"))?;
         if len > self.bytes.len() {
-            return Err("it ends too early");
+            return Err(HeaderError::NotUnderstood("it ends too early"));
         }
         let (taken, rest) = self.bytes.split_at(len);
         self.bytes = rest;
@@ -354,7 +364,7 @@ impl<'a> Cursor<'a> {
     fn count(&mut self) -> Parsed<u64> {
         let count = self.number()?;
         if count > self.bytes.len() as u64 {
-            return Err("a count is larger than the header");
+            return Err(HeaderError::NotUnderstood("a count is larger than the header"));
         }
         Ok(count)
     }
@@ -363,13 +373,13 @@ impl<'a> Cursor<'a> {
     fn digests(&mut self, count: u64) -> Parsed<Vec<bool>> {
         let all_defined = self.byte()?;
         let defined: Vec<bool> = if all_defined != 0 {
-            vec![true; usize::try_from(count).map_err(|_| "a count is too large")?]
+            vec![true; usize::try_from(count).map_err(|_| HeaderError::NotUnderstood("a count is too large"))?]
         } else {
             let bits = self.take(count.div_ceil(8))?;
             (0..count as usize).map(|index| bits[index / 8] & (0x80 >> (index % 8)) != 0).collect()
         };
         let present = defined.iter().filter(|defined| **defined).count() as u64;
-        self.take(present.checked_mul(4).ok_or("a count is too large")?)?;
+        self.take(present.checked_mul(4).ok_or(HeaderError::NotUnderstood("a count is too large"))?)?;
         Ok(defined)
     }
 }
@@ -425,7 +435,7 @@ impl Budget {
     fn charge(&mut self, cost: u64, count: u64) -> Parsed<()> {
         self.used = self.used.saturating_add(cost.saturating_mul(count));
         if self.used > MAX_HEADER_MEMORY {
-            return Err("it declares more than a 7z may ask the crate to allocate");
+            return Err(HeaderError::Declares("more than a 7z may ask the crate to allocate"));
         }
         Ok(())
     }
@@ -446,7 +456,7 @@ fn parse_header(cursor: &mut Cursor<'_>, budget: &mut Budget) -> Parsed<()> {
         id = cursor.byte()?;
     }
     if id == K_ADDITIONAL_STREAMS_INFO {
-        return Err("additional streams");
+        return Err(HeaderError::NotUnderstood("additional streams"));
     }
     if id == K_MAIN_STREAMS_INFO {
         parse_streams_info(cursor, budget, true)?;
@@ -455,7 +465,7 @@ fn parse_header(cursor: &mut Cursor<'_>, budget: &mut Budget) -> Parsed<()> {
     if id == K_FILES_INFO {
         let files = cursor.number()?;
         if files > MAX_ENTRIES {
-            return Err("it declares more entries than are opened");
+            return Err(HeaderError::Declares("more entries than are opened"));
         }
         budget.charge(ENTRY_COST, files)?;
     }
@@ -488,28 +498,28 @@ fn parse_streams_info(cursor: &mut Cursor<'_>, budget: &mut Budget, sub_streams:
                         K_CRC => {
                             cursor.digests(streams)?;
                         }
-                        _ => return Err("unknown pack info"),
+                        _ => return Err(HeaderError::NotUnderstood("unknown pack info")),
                     }
                 }
             }
             K_UNPACK_INFO => {
                 if cursor.byte()? != K_FOLDER {
-                    return Err("no folders");
+                    return Err(HeaderError::NotUnderstood("no folders"));
                 }
                 let count = cursor.count()?;
                 if count > MAX_ENTRIES {
-                    return Err("it declares more folders than are opened");
+                    return Err(HeaderError::Declares("more folders than are opened"));
                 }
                 budget.charge(FOLDER_COST, count)?;
                 if cursor.byte()? != 0 {
-                    return Err("external folders");
+                    return Err(HeaderError::NotUnderstood("external folders"));
                 }
                 info.folders.clear();
                 for _ in 0..count {
                     info.folders.push(parse_folder(cursor, budget)?);
                 }
                 if cursor.byte()? != K_CODERS_UNPACK_SIZE {
-                    return Err("no unpack sizes");
+                    return Err(HeaderError::NotUnderstood("no unpack sizes"));
                 }
                 for folder in &mut info.folders {
                     let outs: u64 = folder.coders.iter().map(|coder| coder.out_streams).sum();
@@ -526,15 +536,15 @@ fn parse_streams_info(cursor: &mut Cursor<'_>, budget: &mut Budget, sub_streams:
                                 folder.has_crc = defined;
                             }
                         }
-                        _ => return Err("unknown unpack info"),
+                        _ => return Err(HeaderError::NotUnderstood("unknown unpack info")),
                     }
                 }
             }
             K_SUB_STREAMS_INFO if sub_streams => parse_sub_streams_info(cursor, budget, &info.folders)?,
             // An encoded header written by 7-Zip has none; the crate would
             // read it, this does not, so it is not opened.
-            K_SUB_STREAMS_INFO => return Err("sub-streams in an encoded header"),
-            _ => return Err("unknown streams info"),
+            K_SUB_STREAMS_INFO => return Err(HeaderError::NotUnderstood("sub-streams in an encoded header")),
+            _ => return Err(HeaderError::NotUnderstood("unknown streams info")),
         }
     }
 }
@@ -550,7 +560,7 @@ fn parse_sub_streams_info(cursor: &mut Cursor<'_>, budget: &mut Budget, folders:
             *streams = cursor.number()?;
             total = total.saturating_add(*streams);
             if total > MAX_ENTRIES {
-                return Err("it declares more sub-streams than are opened");
+                return Err(HeaderError::Declares("more sub-streams than are opened"));
             }
         }
         id = cursor.byte()?;
@@ -577,7 +587,7 @@ fn parse_sub_streams_info(cursor: &mut Cursor<'_>, budget: &mut Budget, folders:
         id = cursor.byte()?;
     }
     if id != K_END {
-        return Err("unknown sub-streams info");
+        return Err(HeaderError::NotUnderstood("unknown sub-streams info"));
     }
     Ok(())
 }
@@ -585,7 +595,7 @@ fn parse_sub_streams_info(cursor: &mut Cursor<'_>, budget: &mut Budget, folders:
 fn parse_folder(cursor: &mut Cursor<'_>, budget: &mut Budget) -> Parsed<Folder> {
     let coder_count = cursor.count()?;
     if coder_count == 0 || coder_count > MAX_CODERS {
-        return Err("a folder with no or too many coders");
+        return Err(HeaderError::NotUnderstood("a folder with no or too many coders"));
     }
     budget.charge(CODER_COST, coder_count)?;
     let mut coders = Vec::new();
@@ -593,7 +603,7 @@ fn parse_folder(cursor: &mut Cursor<'_>, budget: &mut Budget) -> Parsed<Folder> 
     for _ in 0..coder_count {
         let flags = cursor.byte()?;
         if flags & 0x80 != 0 {
-            return Err("alternative methods");
+            return Err(HeaderError::NotUnderstood("alternative methods"));
         }
         let id = cursor.take(u64::from(flags & 0x0F))?.to_vec();
         let (in_streams, out_streams) = if flags & 0x10 != 0 {
@@ -602,7 +612,7 @@ fn parse_folder(cursor: &mut Cursor<'_>, budget: &mut Budget) -> Parsed<Folder> 
             (1, 1)
         };
         if in_streams > MAX_CODERS || out_streams > MAX_CODERS {
-            return Err("a coder with too many streams");
+            return Err(HeaderError::NotUnderstood("a coder with too many streams"));
         }
         let properties = if flags & 0x20 != 0 {
             let size = cursor.count()?;
@@ -616,7 +626,7 @@ fn parse_folder(cursor: &mut Cursor<'_>, budget: &mut Budget) -> Parsed<Folder> 
         coders.push(Coder { id, properties, in_streams, out_streams });
     }
     if outs == 0 || ins < outs - 1 {
-        return Err("a folder whose streams do not fit");
+        return Err(HeaderError::NotUnderstood("a folder whose streams do not fit"));
     }
     budget.charge(STREAM_COST, ins + outs)?;
     let pairs = outs - 1;

@@ -390,7 +390,7 @@ impl PhotoStore {
                 },
             )
             .optional()?
-            .ok_or_else(|| "photo asset not found".to_string())?;
+            .ok_or(PhotoStoreError::AssetGone)?;
 
         let (current_uuid, current_ino, current_size, current_modified_at) = current;
         if result

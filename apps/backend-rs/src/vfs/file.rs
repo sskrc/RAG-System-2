@@ -141,7 +141,7 @@ impl VirtualFS {
         // and leaves no unreachable inode (PA-78).
         if let Err(e) = self.metadata.create_linked_inode(Arc::new(new_inode), parent, &name_str) {
             self.log_error(parent, None, None, &format!("mknod: create_linked_inode failed: {}", e));
-            reply.error(if e.to_string().contains("already exists") { EEXIST } else { libc::EIO });
+            reply.error(crate::common::fs_error::FsError::errno_of(&*e));
             return;
         }
 
@@ -287,7 +287,7 @@ impl VirtualFS {
         // and leaves no unreachable inode (PA-78).
         if let Err(e) = self.metadata.create_linked_inode(Arc::new(new_inode.clone()), parent, &name_str) {
             self.log_error(parent, None, None, &format!("create: create_linked_inode failed: {}", e));
-            reply.error(if e.to_string().contains("already exists") { EEXIST } else { libc::EIO });
+            reply.error(crate::common::fs_error::FsError::errno_of(&*e));
             return;
         }
         // The handle create returns writes as the caller. In an

@@ -321,7 +321,8 @@ fn person_name_taken(
 /// An error of the store's, as the answer to the request: a name that is
 /// taken as [`name_taken`], anything else as the 400 it always was.
 fn person_store_error(error: Box<dyn std::error::Error + Send + Sync>) -> axum::response::Response {
-    if error.downcast_ref::<crate::stores::photo_store::PersonNameTaken>().is_some() {
+    use crate::stores::photo_store::PhotoStoreError;
+    if PhotoStoreError::is(&*error, PhotoStoreError::PersonNameTaken) {
         return name_taken();
     }
     (StatusCode::BAD_REQUEST, error.to_string()).into_response()

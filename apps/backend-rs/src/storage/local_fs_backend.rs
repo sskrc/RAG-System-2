@@ -587,7 +587,7 @@ impl MetadataStore for LocalFSBackend {
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         match self.rename_with(old_parent, old_name, new_parent, new_name, libc::RENAME_NOREPLACE) {
             Err(error) if Self::errno_of(&*error) == Some(libc::EEXIST) => {
-                Err(format!("'{}' already exists", new_name).into())
+                Err(crate::common::fs_error::FsError::already_exists(new_name).into())
             }
             other => other,
         }
@@ -1009,7 +1009,7 @@ impl StorageBackend for LocalFSBackend {
         ) {
             Ok(dest) => dest,
             Err(error) if error.raw_os_error() == Some(libc::EEXIST) => {
-                return Err(format!("'{}' already exists", name).into());
+                return Err(crate::common::fs_error::FsError::already_exists(name).into());
             }
             Err(error) => return Err(error.into()),
         };
@@ -1068,7 +1068,7 @@ impl StorageBackend for LocalFSBackend {
         match fs::create_dir(&entry) {
             Ok(()) => {}
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                return Err(format!("'{}' already exists", name).into());
+                return Err(crate::common::fs_error::FsError::already_exists(name).into());
             }
             Err(error) => return Err(error.into()),
         }
@@ -1509,7 +1509,7 @@ mod tests {
         let source = base.join("upload");
         std::fs::write(&source, b"upload").unwrap();
         let created = StorageBackend::import_file(&backend, ROOT_INODE, "dangling", &source, 0, 0, 0o644, Acl::default(), None);
-        assert!(created.unwrap_err().to_string().contains("already exists"));
+        assert_eq!(crate::common::fs_error::FsError::errno_of(&*created.unwrap_err()), libc::EEXIST);
         assert!(!outside.join("new.txt").exists());
         std::fs::write(root.join("real.txt"), b"real").unwrap();
         assert!(backend.rename_entry(ROOT_INODE, "real.txt", ROOT_INODE, "dangling").is_err());

@@ -925,7 +925,7 @@ impl MetadataStore for GoogleDriveBackend {
             .lookup(old_parent, old_name)?
             .ok_or_else(|| format!("'{}' not found", old_name))?;
         if self.lookup(new_parent, new_name)?.is_some() {
-            return Err(format!("'{}' already exists", new_name).into());
+            return Err(crate::common::fs_error::FsError::already_exists(new_name).into());
         }
         let drive_id = self
             .drive_id_for_ino(ino)
@@ -1152,7 +1152,7 @@ impl StorageBackend for GoogleDriveBackend {
             return Err("Parent is not a directory".into());
         }
         if self.lookup(parent, name)?.is_some() {
-            return Err(format!("'{}' already exists", name).into());
+            return Err(crate::common::fs_error::FsError::already_exists(name).into());
         }
 
         let parent_id = self.parent_drive_id(parent)?;
@@ -1181,7 +1181,7 @@ impl StorageBackend for GoogleDriveBackend {
             return Err("Parent is not a directory".into());
         }
         if self.lookup(parent, name)?.is_some() {
-            return Err(format!("'{}' already exists", name).into());
+            return Err(crate::common::fs_error::FsError::already_exists(name).into());
         }
 
         let parent_id = self.parent_drive_id(parent)?;

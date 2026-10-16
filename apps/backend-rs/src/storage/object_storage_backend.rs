@@ -562,7 +562,7 @@ impl StorageBackend for ObjectStorageBackend {
             return Err("Parent is not a directory".into());
         }
         if self.metadata.lookup(parent, name)?.is_some() {
-            return Err(format!("'{}' already exists", name).into());
+            return Err(crate::common::fs_error::FsError::already_exists(name).into());
         }
 
         let new_ino = self.metadata.next_inode()?;
@@ -677,7 +677,7 @@ impl ObjectStorageBackend {
             return Err("Parent is not a directory".into());
         }
         if self.metadata.lookup(parent, name)?.is_some() {
-            return Err(format!("'{}' already exists", name).into());
+            return Err(crate::common::fs_error::FsError::already_exists(name).into());
         }
 
         let new_ino = self.metadata.next_inode()?;

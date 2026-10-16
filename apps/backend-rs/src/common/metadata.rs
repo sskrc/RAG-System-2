@@ -371,7 +371,7 @@ pub trait MetadataStore: Send + Sync {
         name: &str,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         if self.lookup(parent, name)?.is_some() {
-            return Err(format!("'{name}' already exists in directory {parent}").into());
+            return Err(crate::common::fs_error::FsError::already_exists(name).into());
         }
         let ino = inode.id;
         self.save_inode(inode)?;

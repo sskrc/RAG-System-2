@@ -2008,7 +2008,7 @@ async fn handle_copy_move(
                         .into_response();
                 }
                 Ok(crate::common::metadata::RenameOutcome::PathTooLong) => {
-                    return (StatusCode::BAD_REQUEST, crate::common::names::PathTooLong.to_string())
+                    return (StatusCode::BAD_REQUEST, crate::common::fs_error::FsError::PathTooLong.to_string())
                         .into_response();
                 }
                 Ok(_) => {
@@ -2238,7 +2238,7 @@ fn move_inode_to_destination(
         crate::common::metadata::RenameOutcome::PathTooLong => {
             return Err(DavError::new(
                 StatusCode::BAD_REQUEST,
-                crate::common::names::PathTooLong.to_string(),
+                crate::common::fs_error::FsError::PathTooLong.to_string(),
             ));
         }
         _ => {

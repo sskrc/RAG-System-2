@@ -4784,7 +4784,7 @@ pub(crate) async fn rename_named_inode(
             return (StatusCode::CONFLICT, NAME_CHANGED).into_response();
         }
         Ok(RenameOutcome::PathTooLong) => {
-            return (StatusCode::BAD_REQUEST, crate::common::names::PathTooLong.to_string()).into_response();
+            return (StatusCode::BAD_REQUEST, crate::common::fs_error::FsError::PathTooLong.to_string()).into_response();
         }
         Ok(_) => return (StatusCode::CONFLICT, "Target name already exists").into_response(),
         Err(e) => {

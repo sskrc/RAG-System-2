@@ -691,14 +691,15 @@ pub(super) fn clean_aliases(values: Vec<String>) -> Vec<String> {
     )
 }
 
-/// A name another person of the same creator has taken, as [`PersonNameTaken`]
+/// A name another person of the same creator has taken, as
+/// [`PhotoStoreError::PersonNameTaken`]
 /// rather than SQLite's own text (SD-26).
 fn name_conflict(error: rusqlite::Error) -> Box<dyn std::error::Error + Send + Sync> {
     match &error {
         rusqlite::Error::SqliteFailure(failure, _)
             if failure.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE =>
         {
-            Box::new(PersonNameTaken)
+            Box::new(PhotoStoreError::PersonNameTaken)
         }
         _ => Box::new(error),
     }

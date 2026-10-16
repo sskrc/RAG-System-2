@@ -116,26 +116,18 @@ async fn send_for_points(builder: reqwest::RequestBuilder) -> Result<Vec<Value>,
 }
 
 fn parse_points(payload: &Value) -> Result<Vec<Value>, String> {
-    if let Some(points) = payload
+    payload
         .get("result")
         .and_then(|result| result.get("points"))
         .and_then(Value::as_array)
-    {
-        return Ok(points.clone());
-    }
-    if let Some(points) = payload.get("result").and_then(Value::as_array) {
-        return Ok(points.clone());
-    }
-    Err("Qdrant returned an unexpected search response".to_string())
+        .cloned()
+        .ok_or_else(|| "Qdrant returned an unexpected search response".to_string())
 }
 
 /// Run one query against `collection`.
 ///
 /// `query` is whatever the Query API accepts: a bare vector, or a recommend
-/// form such as `{"nearest": <point id>}` for "more like this one". A bare
-/// vector falls back to the pre-Query-API `/points/search` shape when the
-/// server does not know `/points/query`; the recommend form has no such
-/// fallback because the old endpoint could not express it.
+/// form such as `{"nearest": <point id>}` for "more like this one".
 ///
 /// `fields` names the payload keys to return, `None` for all of them: a
 /// caller that reads a few keys of each hit should not pay for the rest of
@@ -152,37 +144,14 @@ pub async fn query_points(
     let mut body = json!({
         "query": query,
         "limit": limit,
-        "with_payload": with_payload.clone(),
-        "with_vector": false,
-    });
-    if let (Some(filter), Some(object)) = (filter.clone(), body.as_object_mut()) {
-        object.insert("filter".to_string(), filter);
-    }
-    let path = format!("collections/{collection}/points/query");
-    match send_for_points(request(client, reqwest::Method::POST, &path, REQUEST_TIMEOUT).json(&body))
-        .await
-    {
-        Ok(points) => return Ok(points),
-        Err(error) if error.contains("HTTP 404") || error.contains("HTTP 405") => {}
-        Err(error) => return Err(error),
-    }
-
-    let vector = match body.get("query").cloned() {
-        Some(vector @ Value::Array(_)) => vector,
-        _ => return Err("Qdrant does not support the Query API on this collection".to_string()),
-    };
-    let mut legacy = json!({
-        "vector": vector,
-        "limit": limit,
         "with_payload": with_payload,
         "with_vector": false,
     });
-    if let (Some(filter), Some(object)) = (filter, legacy.as_object_mut()) {
+    if let (Some(filter), Some(object)) = (filter, body.as_object_mut()) {
         object.insert("filter".to_string(), filter);
     }
-    let path = format!("collections/{collection}/points/search");
-    send_for_points(request(client, reqwest::Method::POST, &path, REQUEST_TIMEOUT).json(&legacy))
-        .await
+    let path = format!("collections/{collection}/points/query");
+    send_for_points(request(client, reqwest::Method::POST, &path, REQUEST_TIMEOUT).json(&body)).await
 }
 
 /// One hit per group, best first.

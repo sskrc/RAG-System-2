@@ -623,7 +623,7 @@ impl SqliteMetadataStore {
             }
             for new in &new_paths {
                 if new.len() + below > crate::common::names::MAX_PATH_BYTES {
-                    return Err(Box::new(crate::common::names::PathTooLong));
+                    return Err(Box::new(crate::common::fs_error::FsError::PathTooLong));
                 }
             }
         }
@@ -1120,7 +1120,7 @@ impl MetadataStore for SqliteMetadataStore {
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
         if Self::entry_child(&tx, parent, name)?.is_some() {
-            return Err(format!("'{name}' already exists in directory {parent}").into());
+            return Err(crate::common::fs_error::FsError::already_exists(name).into());
         }
         Self::save_inode_in(&tx, &inode)?;
         Self::link_child_in(&tx, parent, name, inode.id)?;
@@ -1132,7 +1132,7 @@ impl MetadataStore for SqliteMetadataStore {
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
         if Self::entry_child(&tx, parent, name)?.is_some() {
-            return Err(format!("'{name}' already exists in directory {parent}").into());
+            return Err(crate::common::fs_error::FsError::already_exists(name).into());
         }
         Self::link_child_in(&tx, parent, name, child)?;
         tx.commit()?;
@@ -1143,7 +1143,7 @@ impl MetadataStore for SqliteMetadataStore {
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
         if Self::entry_child(&tx, parent, name)?.is_some() {
-            return Err(format!("'{name}' already exists in directory {parent}").into());
+            return Err(crate::common::fs_error::FsError::already_exists(name).into());
         }
         if Self::names_of(&tx, child)? == 0 {
             return Ok(false);
@@ -1275,7 +1275,7 @@ impl MetadataStore for SqliteMetadataStore {
             return Err(format!("'{old_name}' not found in directory {old_parent}").into());
         };
         if Self::entry_child(&tx, new_parent, new_name)?.is_some() {
-            return Err(format!("'{new_name}' already exists in directory {new_parent}").into());
+            return Err(crate::common::fs_error::FsError::already_exists(new_name).into());
         }
         Self::rename_in(&tx, child, (old_parent, old_name), (new_parent, new_name))?;
         tx.commit()?;
@@ -1325,7 +1325,7 @@ impl MetadataStore for SqliteMetadataStore {
             Ok(()) => {}
             // The transaction goes with it: a name already put out of the
             // way comes back.
-            Err(error) if error.is::<crate::common::names::PathTooLong>() => {
+            Err(error) if error.downcast_ref::<crate::common::fs_error::FsError>() == Some(&crate::common::fs_error::FsError::PathTooLong) => {
                 return Ok(RenameOutcome::PathTooLong);
             }
             Err(error) => return Err(error),
@@ -2120,7 +2120,7 @@ mod tests {
         let mut second = create_test_inode(11);
         second.file_uuid = Some("blob-11".to_string());
         let error = store.create_linked_inode(Arc::new(second), ROOT_INODE, "a.txt").unwrap_err();
-        assert!(error.to_string().contains("already exists"), "{error}");
+        assert_eq!(crate::common::fs_error::FsError::errno_of(&*error), libc::EEXIST, "{error}");
         assert!(store.get_inode(11).unwrap().is_none(), "no unreachable inode");
         assert_eq!(store.lookup(ROOT_INODE, "a.txt").unwrap(), Some(10));
     }

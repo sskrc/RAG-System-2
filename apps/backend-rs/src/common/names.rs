@@ -45,18 +45,6 @@ pub fn ensure_tree_fits(parent_path: &str, name: &str, below: usize) -> Result<(
     Ok(())
 }
 
-/// What a store's move says when the folders it would make are longer than
-/// [`MAX_PATH_BYTES`] (see [`ensure_tree_fits`]). Nothing was changed.
-#[derive(Debug)]
-pub struct PathTooLong;
-
-impl std::fmt::Display for PathTooLong {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Path too long: more than {MAX_PATH_BYTES} bytes")
-    }
-}
-
-impl std::error::Error for PathTooLong {}
 
 /// Whether a name may not hold `c`: a path separator, a control character, or
 /// U+FFFE and U+FFFF. Those two are not XML 1.0 characters, so a name with one

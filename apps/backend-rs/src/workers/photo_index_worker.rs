@@ -5,7 +5,7 @@ use crate::common::config::{endpoints_for_service, resolve_ai_endpoints, AiEndpo
 use crate::common::event::{FsEvent, PhotoEvent};
 use crate::common::media_types::media_kind_for_name;
 use crate::stores::config_store::ConfigStore;
-use crate::stores::photo_store::{PhotoIndexFaceInput, PhotoIndexResult, PhotoStore};
+use crate::stores::photo_store::{PhotoIndexFaceInput, PhotoIndexResult, PhotoStore, PhotoStoreError};
 use crate::storage::Storage;
 use crate::workers::task_queue::{Task, TaskQueue};
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
@@ -620,14 +620,20 @@ async fn apply_index_result(
     similarity_tx: &mpsc::Sender<PhotoSimilarityJob>,
     asset_id: i64,
     result: PhotoIndexResult,
-) -> Result<(), String> {
+) -> Result<(), PhotoTaskError> {
     let faces_replaced = result.faces.is_some();
     let apply_store = photo_store.clone();
     let summary =
         tokio::task::spawn_blocking(move || apply_store.apply_index_result(asset_id, result))
             .await
-            .map_err(|error| error.to_string())?
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| PhotoTaskError::Failed(error.to_string()))?
+            .map_err(|error| {
+                if PhotoStoreError::is(&*error, PhotoStoreError::AssetGone) {
+                    PhotoTaskError::Gone
+                } else {
+                    PhotoTaskError::Failed(error.to_string())
+                }
+            })?;
 
     // The face crops belong to this stage: the thumbnail endpoint only serves
     // what is already on disk, so nothing else would ever cut them. New faces
@@ -1619,8 +1625,17 @@ fn combine_child_results(
 }
 
 enum PhotoCoordinationOutcome {
-    Completed(Result<(), String>),
+    Completed(Result<(), PhotoTaskError>),
     SpawnedChildren,
+}
+
+/// How a photo task that did not finish ended.
+#[derive(Debug)]
+enum PhotoTaskError {
+    /// The photo is gone (deleted while queued): nothing is left to do, and
+    /// the task completes instead of waiting as a failure.
+    Gone,
+    Failed(String),
 }
 
 /// Phase 1: decide which model queues (face / clip) this asset needs and
@@ -1637,11 +1652,13 @@ async fn coordinate_photo_task(
 ) -> PhotoCoordinationOutcome {
     let context = match resolve_task_context(task) {
         Ok(context) => context,
-        Err(error) => return PhotoCoordinationOutcome::Completed(Err(error)),
+        Err(error) => return PhotoCoordinationOutcome::Completed(Err(PhotoTaskError::Failed(error))),
     };
     let config: Config = match config_store.load() {
         Ok(config) => config.unwrap_or_default(),
-        Err(error) => return PhotoCoordinationOutcome::Completed(Err(error.to_string())),
+        Err(error) => {
+            return PhotoCoordinationOutcome::Completed(Err(PhotoTaskError::Failed(error.to_string())))
+        }
     };
 
     // Phase 2: all child results are in — combine and apply. Results of an
@@ -1747,9 +1764,9 @@ async fn coordinate_photo_task(
     }
     match task_queue.spawn_children(&task.id, &children) {
         Ok(()) => PhotoCoordinationOutcome::SpawnedChildren,
-        Err(error) => PhotoCoordinationOutcome::Completed(Err(format!(
+        Err(error) => PhotoCoordinationOutcome::Completed(Err(PhotoTaskError::Failed(format!(
             "failed to spawn photo child tasks: {error}"
-        ))),
+        )))),
     }
 }
 
@@ -2165,16 +2182,10 @@ pub async fn start_photo_index_worker(
                         tracing::error!(task_id = task.id, %error, "photo index worker failed to ack a task");
                     }
                 }
-                PhotoCoordinationOutcome::Completed(Err(error)) => {
-                    // The asset/file being gone is a legitimate outcome
-                    // (deleted while queued) — complete instead of parking a
-                    // failed task.
-                    if error.contains("photo asset not found")
-                        || error.contains("photo file not found")
-                    {
-                        let _ = task_queue.complete(&task.id);
-                        continue;
-                    }
+                PhotoCoordinationOutcome::Completed(Err(PhotoTaskError::Gone)) => {
+                    let _ = task_queue.complete(&task.id);
+                }
+                PhotoCoordinationOutcome::Completed(Err(PhotoTaskError::Failed(error))) => {
                     tracing::error!(task_id = task.id, %error, "photo index worker failed for a task");
                     // Transient failures (e.g. "database is locked" while the
                     // photo scan holds a write lock) must not park the task on

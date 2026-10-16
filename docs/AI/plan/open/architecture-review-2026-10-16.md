@@ -336,7 +336,7 @@ lib.rs が外に出すのは、バイナリの入口の関数だけにする。�
 | 段 | 内容 | AR | 状態 |
 | --- | --- | --- | --- |
 | J1 | タスクキューのプロトコルの型・`QueueClient`・まとめての claim・待ち。結末の状態機械をストアに | 45・47 | |
-| J2 | `IndexPlan`・`StageResult`。その場のモデルの呼び出しを消す | 44 | |
+| J2 | `IndexPlan`・`StageResult`。その場のモデルの呼び出しを消す。写真の子タスクの結果も接頭辞の文でなく型に | 44・8 | |
 | J3 | `ResourceArbiter` | 42 | |
 | J4 | `stage_batch` の runner と `InteractiveLease` | 43 | |
 | J5 | `FsSubscriber` と回復の走査 1 つ | 49 | |
@@ -354,7 +354,7 @@ lib.rs が外に出すのは、バイナリの入口の関数だけにする。�
 | L4 | `image_capability()` | 59 | |
 | L5 | 組み込みの web_search | 66 | |
 | L6 | `TurnContext` | 65 | |
-| L7 | `ToolSpec` の表 (と `ToolResult` の分割) | 56 | |
+| L7 | `ToolSpec` の表 (と `ToolResult` の分割)。ツールの失敗の「再試行しても無駄か」を文言の印でなく型に | 56・8 | |
 | L8 | `run_agent_step` | 61 | |
 | L9 | `search/` | 63 | |
 | L10 | `benchmarks/` を本番の経路で | 62 | |
