@@ -170,10 +170,8 @@ impl MetadataStore for ObjectStorageBackend {
         &self,
         inos: &[u64],
         uid: u32,
-        physical_storage_bypass: bool,
     ) -> Result<std::collections::HashMap<u64, u64>, Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata
-            .get_recursive_sizes_visible_to(inos, uid, physical_storage_bypass)
+        self.metadata.get_recursive_sizes_visible_to(inos, uid)
     }
     fn get_inodes(
         &self,

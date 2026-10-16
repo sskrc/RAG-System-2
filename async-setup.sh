@@ -280,7 +280,6 @@ FS_SMB_SHARE_NAME|cb|rag|SMB 共有名
 FS_DEFAULT_LANGUAGE|cb|ja|UI の既定言語
 FS_OIDC_ADMIN_ROLES|cb|$OIDC_ADMIN_GROUP|管理者とみなす OIDC ロール (カンマ区切り。既定は OIDC_ADMIN_GROUP。片方だけ変えると管理者が誰もいなくなるので、別名にするときは両方を書く)
 FS_CORS_ALLOWED_ORIGINS|cb||CORS で許可するオリジン (カンマ区切り。空=クロスオリジンを許可しない)
-FS_PHYSICAL_STORAGE_ACL_BYPASS|cb|false|物理ストレージ inode の ACL 判定を丸ごとバイパスする (単一テナント/共有バックエンド向け。true にすると利用者間のアクセス制御が効かなくなる)
 FS_WEBDAV_AUTH_CACHE_SECONDS|cb|60|WebDAV の認証結果をキャッシュする秒数
 FS_UPLOAD_TEMP_DIR|cb|$RAG_CONTAINER_DATA_DIR/tmp/uploads|チャンクアップロードの一時ディレクトリ (プールと同じディスクに置くと取り込みが rename で済む。/tmp は tmpfs = メモリ)
 FS_COLLABORA_INTERNAL_URL|cb|http://127.0.0.1:${APP_SERVICE_PORT}|バックエンドから見た Collabora の入口URL

@@ -122,7 +122,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const photoHeicHighQualityEnabled = configContext?.config?.photo_heic_high_quality_enabled ?? true;
 
     const isShareMode = !!shareToken;
-    const isPhysicalStorage = file?.storage_mode === 'FileSystem' || (!file && actualFileUuid && /^\d+$/.test(actualFileUuid));
+    const isPhysicalStorage = file?.storage_mode === 'FileSystem';
     const resolveUrl = useCallback((kind: PreviewEndpointKind = 'content') => previewEndpoint(kind, {
         fileUuid: actualFileUuid,
         shareToken,

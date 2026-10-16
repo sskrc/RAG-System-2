@@ -126,7 +126,6 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 | 何が起きるか | AR | 確度 |
 | --- | --- | --- |
 | エクスプローラで Office 文書を開いて編集する。閉じるときに「保存して閉じる」を選ぶと、FileExplorer の `handleSave` が `PUT files/:uuid {content: ""}` を送り、文書を空にする筋がある (本文を読まないビューアなので `editContent` が `""`。Collabora が自分で保存するので、どちらが後に書くかで結果が変わる) | AR-81 | 手 (静的)。実機で未確認。**最優先で確かめる** |
-| `FS_PHYSICAL_STORAGE_ACL_BYPASS` を true にしても何も変わらない (数字だけの uuid を作るバックエンドが無い) | AR-22 | 静的 |
 | `.csv` と `.mhtml` は、本文を最大 8 MiB 読み終えるまで「読み込み中」を出し、読み終えた後で Collabora や MHTML のビューアが読み直す | AR-80 | 静的 |
 | `.musicxml` は保存の処理を登録しているのに、保存ボタンも Ctrl+S も出ない | AR-81 | 静的 |
 | 要約の進みは、HTTP エラーで切れると再読込まで止まる (PA-290 と同じ型。一覧の更新と写真の更新は 2026-10-15 につなぎ直すようにした。高解像度化はポーリングが拾う) | AR-91 | 推測 |
@@ -493,19 +492,12 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 - 影響: blob を列挙する機能は、毎回ディレクトリを除く必要がある。size の更新の経路を足すと、2 か所目を忘れうる。
 - 過去の決定: db-redesign の段 3 (blobs の導入) と W-6 (URL の uuid を mkdir で振る)。
 
-### AR-22 「物理ストレージ」を「file_uuid が数字だけ」で判定する規約が、今のどのバックエンドとも合わない
+### AR-22 フロントが「サムネイルが無い」「ACL を持てない」を、ファイルごとの `storage_mode` の文字列で決めている
 
-- 分類: 一時しのぎ・未使用・複数経路 / 重さ: 中 / 確度: 確認済み (古いデータに数字だけの uuid が残っているかは見ていない)
-- 根拠:
-  - 判定する側:
-    - バックエンド: `api/util.rs:173-188`、`api/files.rs:2551,2563-2566`、`workers/thumbnail_worker.rs:153,542`、`photo_store/assets.rs:1109-1114,1149-1153` (SQL の GLOB)、`AssetVisibilityFilter.physical_storage_bypass`、`ai_chat/rag_search.rs:1010`、`api/photos/search_unified.rs:208`、`image_upscale_worker.rs:1070`
-    - フロント: `FullPreviewOverlay.tsx:274`、`TgaPreview.tsx:19`、`DdsPreview.tsx:16`、`VideoPlayer.tsx:157`、`ThreeDPreview.tsx:74`、`AudioAnalysisPlayer.tsx:166` (`/^\d+$/`)
-    - 同じ名前で別の意味: `Thumbnail.tsx:30`、`FileDetailsSidebar.tsx:543` (`storage_mode === 'FileSystem'`)
-  - 生成する側: fs は `00000000-0000-0000-0000-<16 進>` (`local_fs_backend.rs:76-78`)、Google Drive は Drive の id、object は UUID v4。数字だけの uuid を作るバックエンドは無い。
-  - Inode には `storage_mode` という型付きの事実がある (`common/inode.rs:106`)。
-  - 同じことを `photo_event_worker.rs:594-597` は `get_storage_mode_ino` で判定している。
-- 影響: セキュリティに関わる切り替え `FS_PHYSICAL_STORAGE_ACL_BYPASS` が実際には何もしない。サムネイルの 501 の分岐にも到達しない。物理ストレージでもサムネイルを作るようになったら、15 か所前後を直す必要がある。
-- 過去の決定: `api/util.rs:181-184` (単一テナント向けのオプトイン)。
+- 分類: 一時しのぎ・複数経路 / 重さ: 低 / 確度: 確認済み
+- 根拠: `storage_mode === 'FileSystem'` の分岐が 9 か所ある。サムネイルを頼まない (`FullPreviewOverlay.tsx:125`、`Thumbnail.tsx:30`、`TgaPreview.tsx:20`、`DdsPreview.tsx:17`、`VideoPlayer.tsx:158`、`ThreeDPreview.tsx:77`、`AudioAnalysisPlayer.tsx:167`)、ACL の欄を出さない (`FileDetailsSidebar.tsx:532`)、設定の根の ACL の画面を開かない (`Settings.tsx:324`)。値の出所は Inode の `storage_mode` (`common/inode.rs`)。
+- 影響: そのファイルで何ができるかを、サーバーではなくフロントが種類から推し量っている。fs のマウントでもサムネイルを作るようになったり、ACL を持てるようになったりしたら、9 か所を探して直す必要がある。
+- 過去の決定: 段 S で `StorageMode` を Inode から外す (外部のマウントも同じ inode の行を持つ) ので、そのときに消える。
 
 ### AR-23 名前の接頭辞や特別な値で「種類」を表している
 

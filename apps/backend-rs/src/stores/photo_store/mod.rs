@@ -2170,7 +2170,6 @@ mod tests {
         let as_1000 = AssetVisibilityFilter {
             unrestricted: false,
             uid: 1000,
-            physical_storage_bypass: false,
         };
         let clusters = store
             .clusters_with_visible_assets(&[shared, theirs, 9999], Some(1000), as_1000)
@@ -2228,7 +2227,6 @@ mod tests {
         let as_1000 = AssetVisibilityFilter {
             unrestricted: false,
             uid: 1000,
-            physical_storage_bypass: false,
         };
         let listed = |visibility: Option<AssetVisibilityFilter>, visible_foreign: Vec<i64>| {
             let mut ids = store
@@ -2287,7 +2285,6 @@ mod tests {
         let as_1000 = AssetVisibilityFilter {
             unrestricted: false,
             uid: 1000,
-            physical_storage_bypass: false,
         };
         let trips = CatalogScope::Directory("/trips".to_string());
         let pick = |reference: i64, scope: &CatalogScope| {
@@ -2848,7 +2845,6 @@ mod tests {
         let restricted = AssetVisibilityFilter {
             unrestricted: false,
             uid: 1000,
-            physical_storage_bypass: false,
         };
         let counted = fx
             .store
@@ -2907,7 +2903,7 @@ mod tests {
             upsert.owner_uid = owner;
             fx.store.upsert_asset(upsert).unwrap();
         }
-        let mine = AssetVisibilityFilter { unrestricted: false, uid: 1000, physical_storage_bypass: false };
+        let mine = AssetVisibilityFilter { unrestricted: false, uid: 1000 };
         let counted = fx
             .store
             .count_assets_for_index_catalog(Some(1000), mine, &CatalogScope::Everything)
@@ -3002,7 +2998,7 @@ mod tests {
         }
         let gate = AssetGate {
             index_uid: Some(1000),
-            visibility: AssetVisibilityFilter { unrestricted: true, uid: 1000, physical_storage_bypass: false },
+            visibility: AssetVisibilityFilter { unrestricted: true, uid: 1000 },
             visible_foreign: Vec::new(),
             scope: CatalogScope::Everything,
         };
@@ -3034,7 +3030,7 @@ mod tests {
         }
         let gate = AssetGate {
             index_uid: Some(1000),
-            visibility: AssetVisibilityFilter { unrestricted: false, uid: 1000, physical_storage_bypass: false },
+            visibility: AssetVisibilityFilter { unrestricted: false, uid: 1000 },
             visible_foreign: Vec::new(),
             scope: CatalogScope::Everything,
         };
@@ -3083,7 +3079,6 @@ mod tests {
         let visibility = AssetVisibilityFilter {
             unrestricted: false,
             uid: 1000,
-            physical_storage_bypass: false,
         };
 
         // Cameras: grouped on the raw columns, so "EOS R5" and "EOS  R5" stay
@@ -3189,7 +3184,6 @@ mod tests {
         let visibility = AssetVisibilityFilter {
             unrestricted: true,
             uid: 1000,
-            physical_storage_bypass: false,
         };
         let ids = |scope: &CatalogScope| {
             let mut got = fx

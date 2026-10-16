@@ -155,7 +155,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
     const [volumeMenuOpen, setVolumeMenuOpen] = useState(false);
     const volumeMenuRef = useRef<HTMLDivElement>(null);
 
-    const isPhysicalStorage = storageMode === 'FileSystem' || (!storageMode && fileUuid && /^\d+$/.test(fileUuid));
+    const isPhysicalStorage = storageMode === 'FileSystem';
 
     const isSlimTransport = isNarrowLayout;
     const isFullscreen = useIsFullscreen(() => wrapperRef.current);

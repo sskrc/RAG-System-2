@@ -166,11 +166,7 @@ fn recursive_sizes(
     }
     let fresh = match viewer {
         None => state.metadata.get_recursive_sizes(&missing),
-        Some(uid) => state.metadata.get_recursive_sizes_visible_to(
-            &missing,
-            uid,
-            super::util::physical_storage_acl_bypass_enabled(),
-        ),
+        Some(uid) => state.metadata.get_recursive_sizes_visible_to(&missing, uid),
     }
     .unwrap_or_default();
     let now = std::time::Instant::now();
@@ -2851,11 +2847,6 @@ pub async fn get_file_thumbnail(
     if !check_visible(&state, &inode, uid) {
         tracing::debug!(uuid, "permission denied for thumbnail");
         return StatusCode::NOT_FOUND.into_response();
-    }
-
-    // Skip thumbnails for physical storage (numeric UUIDs)
-    if uuid.chars().all(|c| c.is_ascii_digit()) {
-        return StatusCode::NOT_IMPLEMENTED.into_response();
     }
 
     let ext = inode.name.rsplit('.').next().unwrap_or("").to_lowercase();

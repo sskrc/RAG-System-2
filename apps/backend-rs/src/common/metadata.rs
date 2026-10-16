@@ -991,8 +991,7 @@ pub trait MetadataStore: Send + Sync {
 
     /// [`Self::get_recursive_sizes`] counting only the files `uid` can see
     /// (what `check_visible` lets a file through for: its owner, an ACL Read
-    /// for the uid or `*`, and the physical-storage bypass when
-    /// `physical_storage_bypass`). A folder's size must not carry the total
+    /// for the uid or `*`). A folder's size must not carry the total
     /// of files its viewer cannot read (security-review-2026-10-12.md
     /// SE-4). The default has no inode rows to judge by and so counts none;
     /// a store that answers `get_recursive_sizes` overrides it.
@@ -1000,9 +999,8 @@ pub trait MetadataStore: Send + Sync {
         &self,
         inos: &[u64],
         uid: u32,
-        physical_storage_bypass: bool,
     ) -> Result<std::collections::HashMap<u64, u64>, Box<dyn std::error::Error + Send + Sync>> {
-        let _ = (uid, physical_storage_bypass);
+        let _ = uid;
         Ok(inos.iter().map(|ino| (*ino, 0)).collect())
     }
 

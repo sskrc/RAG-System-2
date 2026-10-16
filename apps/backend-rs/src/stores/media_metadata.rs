@@ -1528,7 +1528,6 @@ mod tests {
     const ALL: AssetVisibilityFilter = AssetVisibilityFilter {
         unrestricted: true,
         uid: 0,
-        physical_storage_bypass: false,
     };
 
     /// A file (inode) with `uuid` as its content, so derivatives of it are

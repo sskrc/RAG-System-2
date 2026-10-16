@@ -944,15 +944,12 @@ impl PhotoStore {
 /// The SQL form of `api::util::check_visible` for one user, so catalog-wide
 /// aggregates can filter in the database instead of calling `get_inode()`
 /// (3 queries) per row. The API layer builds it, because it owns admin
-/// resolution and the `FS_PHYSICAL_STORAGE_ACL_BYPASS` switch.
+/// resolution.
 #[derive(Debug, Clone, Copy)]
 pub struct AssetVisibilityFilter {
     /// Every asset is visible (admin): no per-inode predicate is emitted.
     pub unrestricted: bool,
     pub uid: u32,
-    /// `FS_PHYSICAL_STORAGE_ACL_BYPASS`: inodes whose UUID is purely numeric
-    /// (physical storage) bypass ACLs.
-    pub physical_storage_bypass: bool,
 }
 
 /// Outcome of a catalog-wide count. `visible` is what SQL decided on its own;
@@ -1228,12 +1225,6 @@ fn push_file_visibility_predicate(
     visibility: AssetVisibilityFilter,
     inode_match: &str,
 ) {
-    // `api::util::is_physical_storage`: a non-empty, purely numeric UUID.
-    let bypass = if visibility.physical_storage_bypass {
-        " OR (i.blob_id IS NOT NULL AND i.blob_id <> '' AND NOT i.blob_id GLOB '*[^0-9]*')"
-    } else {
-        ""
-    };
     sql.push_str(&format!(
         r#"
         EXISTS (
@@ -1248,7 +1239,6 @@ fn push_file_visibility_predicate(
                       AND ac.principal IN (?, '*')
                       AND ac.permission = 'read'
                 )
-                {bypass}
               )
         )
         "#
@@ -1259,7 +1249,7 @@ fn push_file_visibility_predicate(
 
 /// The rows whose photo `filter.uid` may *not* write, of those in this
 /// database: the SQL side of `api::photos::asset_writable_by` (the owner,
-/// ACL Write for the uid or `*`, the physical-storage bypass), negated. A
+/// ACL Write for the uid or `*`), negated. A
 /// photo whose inode is on another backend is left out (no row to judge);
 /// the caller asks about those itself. Emits nothing for an unrestricted
 /// filter, which may write everything: callers check that first.
@@ -1268,12 +1258,7 @@ pub(super) fn append_asset_unwritable_filter(
     params: &mut Vec<Box<dyn ToSql>>,
     filter: AssetVisibilityFilter,
 ) {
-    let bypass = if filter.physical_storage_bypass {
-        " OR (i.blob_id IS NOT NULL AND i.blob_id <> '' AND NOT i.blob_id GLOB '*[^0-9]*')"
-    } else {
-        ""
-    };
-    sql.push_str(&format!(
+    sql.push_str(
         r#"
         AND EXISTS (SELECT 1 FROM inodes i WHERE i.ino = photo_asset_view.ino)
         AND NOT EXISTS (
@@ -1288,11 +1273,10 @@ pub(super) fn append_asset_unwritable_filter(
                       AND ac.principal IN (?, '*')
                       AND ac.permission = 'write'
                 )
-                {bypass}
               )
         )
-        "#
-    ));
+        "#,
+    );
     params.push(Box::new(filter.uid as i64));
     params.push(Box::new(filter.uid.to_string()));
 }

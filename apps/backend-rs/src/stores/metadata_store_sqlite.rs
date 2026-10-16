@@ -1000,14 +1000,14 @@ impl SqliteMetadataStore {
     /// directory. The recursion carries the directory it
     /// started from, so a single `GROUP BY` yields all the totals.
     ///
-    /// `viewer` is `(uid, physical_storage_bypass)` to count only the files
-    /// that uid can see (SE-4), `None` for every file. Directories absent
+    /// `viewer` is the uid to count only the files it can see (SE-4), `None`
+    /// for every file. Directories absent
     /// from the result have nothing to count; the caller treats a missing
     /// key as 0.
     fn recursive_sizes_filtered(
         &self,
         inos: &[u64],
-        viewer: Option<(u32, bool)>,
+        viewer: Option<u32>,
     ) -> Result<HashMap<u64, u64>, BoxError> {
         if inos.is_empty() {
             return Ok(HashMap::new());
@@ -1015,22 +1015,16 @@ impl SqliteMetadataStore {
         let conn = self.reader();
         let marks = vec!["?"; inos.len()].join(",");
         // The twin of `api::util::check_visible` for a file: no ghost
-        // traversal (that is for directories), and `is_physical_storage` is
-        // a non-empty, purely numeric blob id.
+        // traversal (that is for directories).
         let visible = match viewer {
-            None => String::new(),
-            Some((_, bypass)) => format!(
+            None => "",
+            Some(_) => {
                 " AND (i.uid = ?
                       OR EXISTS (SELECT 1 FROM acls ac
                                  WHERE ac.ino = i.ino
                                    AND ac.principal IN (?, '*')
-                                   AND ac.permission = 'read'){})",
-                if bypass {
-                    " OR (i.blob_id IS NOT NULL AND i.blob_id <> '' AND NOT i.blob_id GLOB '*[^0-9]*')"
-                } else {
-                    ""
-                }
-            ),
+                                   AND ac.permission = 'read'))"
+            }
         };
         let sql = format!(
             "WITH RECURSIVE sub(root, ino) AS (
@@ -1049,7 +1043,7 @@ impl SqliteMetadataStore {
             .iter()
             .map(|ino| Box::new(*ino as i64) as Box<dyn rusqlite::ToSql>)
             .collect();
-        if let Some((uid, _)) = viewer {
+        if let Some(uid) = viewer {
             params.push(Box::new(uid as i64));
             params.push(Box::new(uid.to_string()));
         }
@@ -1877,7 +1871,7 @@ impl MetadataStore for SqliteMetadataStore {
 
     /// [`Self::get_recursive_sizes`] over the files `uid` can see: the
     /// condition `api::util::check_visible` gives a file (its owner, an ACL
-    /// Read for the uid or `*`, the physical-storage bypass), so a folder's
+    /// Read for the uid or `*`), so a folder's
     /// size does not carry the total of what the caller cannot read
     /// (security-review-2026-10-12.md SE-4). The caller answers for an admin
     /// with the unfiltered one.
@@ -1885,9 +1879,8 @@ impl MetadataStore for SqliteMetadataStore {
         &self,
         inos: &[u64],
         uid: u32,
-        physical_storage_bypass: bool,
     ) -> Result<HashMap<u64, u64>, BoxError> {
-        self.recursive_sizes_filtered(inos, Some((uid, physical_storage_bypass)))
+        self.recursive_sizes_filtered(inos, Some(uid))
     }
 
     // --- URL sharing --------------------------------------------------------
@@ -3043,40 +3036,23 @@ mod tests {
         write_only.size = 40000;
         write_only.acl.entries.insert("1002".to_string(), vec![Permission::Write]);
         add(&store, write_only, dir, "write-only");
-        // A numeric blob id is physical storage, visible only with the bypass.
-        let mut physical = create_test_inode(10);
-        physical.owner_uid = 1001;
-        physical.size = 500000;
-        physical.file_uuid = Some("12345".to_string());
-        add(&store, physical, dir, "physical");
 
-        let all = 1000 + 7000 + 5 + 20 + 300 + 40000 + 500000;
+        let all = 1000 + 7000 + 5 + 20 + 300 + 40000;
         assert_eq!(store.get_recursive_sizes(&[dir]).unwrap()[&dir], all);
 
-        let seen = |uid: u32, bypass: bool| {
-            store
-                .get_recursive_sizes_visible_to(&[dir, sub], uid, bypass)
-                .unwrap()
-        };
+        let seen = |uid: u32| store.get_recursive_sizes_visible_to(&[dir, sub], uid).unwrap();
         // 1002: its own file, the ACL grant and the `*` grant. Not the
         // others' files, and not a Write that carries no Read.
-        let reader = seen(1002, false);
+        let reader = seen(1002);
         assert_eq!(reader[&dir], 5 + 20 + 300);
         assert_eq!(reader[&sub], 5 + 300);
-        // The bypass adds the physical-storage file and nothing else.
-        assert_eq!(seen(1002, true)[&dir], 5 + 20 + 300 + 500000);
         // The owner sees what it owns (not the reader's file), and `*` still
         // reaches a stranger.
-        assert_eq!(seen(1001, false)[&dir], all - 5, "all but the reader's own file");
-        assert_eq!(seen(1003, false)[&dir], 300);
+        assert_eq!(seen(1001)[&dir], all - 5, "all but the reader's own file");
+        assert_eq!(seen(1003)[&dir], 300);
         // Nothing visible is an absent key, which the caller reads as 0.
-        assert_eq!(seen(1003, false).get(&sub), Some(&300));
-        assert_eq!(
-            store
-                .get_recursive_sizes_visible_to(&[dir], 4242, false)
-                .unwrap()[&dir],
-            300
-        );
+        assert_eq!(seen(1003).get(&sub), Some(&300));
+        assert_eq!(store.get_recursive_sizes_visible_to(&[dir], 4242).unwrap()[&dir], 300);
     }
 
     #[test]

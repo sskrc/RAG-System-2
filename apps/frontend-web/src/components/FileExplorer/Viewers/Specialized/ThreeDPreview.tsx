@@ -74,7 +74,7 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
     // A 3MF whose assembly hit the part limit: some components were left out.
     const [assemblyLimited, setAssemblyLimited] = useState(false);
 
-    const isPhysicalStorage = storageMode === 'FileSystem' || (!storageMode && fileUuid && /^\d+$/.test(fileUuid));
+    const isPhysicalStorage = storageMode === 'FileSystem';
 
     // The WebGL scene below is torn down and rebuilt only when the file itself
     // changes. The share token and the parent-directory identity are needed

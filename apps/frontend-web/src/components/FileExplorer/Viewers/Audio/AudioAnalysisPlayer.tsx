@@ -164,7 +164,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
         return () => observer.disconnect();
     }, []);
 
-    const isPhysicalStorage = storageMode === 'FileSystem' || (!storageMode && fileUuid && /^\d+$/.test(fileUuid));
+    const isPhysicalStorage = storageMode === 'FileSystem';
 
     const resolveThumbnailUrl = () => {
         if (isPhysicalStorage) return '';

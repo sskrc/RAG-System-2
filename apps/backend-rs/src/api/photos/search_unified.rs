@@ -232,9 +232,7 @@ impl SearchScope<'_> {
     pub(crate) fn owner<'a>(state: &'a Arc<crate::api::ApiState>, uid: u32) -> SearchScope<'a> {
         SearchScope {
             index_uid: uid,
-            prefilter_uid: (!state.is_admin_uid(uid)
-                && !crate::api::util::physical_storage_acl_bypass_enabled())
-            .then_some(uid),
+            prefilter_uid: (!state.is_admin_uid(uid)).then_some(uid),
             gate: Some(visibility::owner_asset_gate(state, uid)),
             within: None,
             visible: Visibility::Owner { state, uid },

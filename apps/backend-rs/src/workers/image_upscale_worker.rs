@@ -1137,9 +1137,7 @@ impl ImageUpscaleManager {
             }
             // Re-check write permission at import time: the ACL may have been
             // revoked between job start and completion.
-            if !params.uid_is_admin
-                && !crate::api::util::is_physical_storage(&parent)
-                && !parent.can_write(params.uid, params.user_default_gid)
+            if !params.uid_is_admin && !parent.can_write(params.uid, params.user_default_gid)
             {
                 let message = "Write access denied".to_string();
                 let _ = update_job_snapshot(&jobs, &job_id, |job| {

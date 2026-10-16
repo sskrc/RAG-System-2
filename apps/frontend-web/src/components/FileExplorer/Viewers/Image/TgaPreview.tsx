@@ -17,7 +17,7 @@ const TgaPreview: React.FC<TgaPreviewProps> = ({ fileUuid, filename, storageMode
     const { t } = useTranslation();
     const urls = useFileUrls({ shareToken });
     const [imageUrl, setImageUrl] = useState<string | null>(null);
-    const isPhysicalStorage = storageMode === 'FileSystem' || (!storageMode && fileUuid && /^\d+$/.test(fileUuid));
+    const isPhysicalStorage = storageMode === 'FileSystem';
     const [error, setError] = useState(false);
     const [loading, setLoading] = useState(true);
     const thumbnailUrl = useMemo(() => isPhysicalStorage ? '' : urls.thumbnailUrl(fileUuid), [fileUuid, isPhysicalStorage, urls]);

@@ -14,7 +14,7 @@ const DdsPreview: React.FC<DdsPreviewProps> = ({ fileUuid, filename, storageMode
     const { t } = useTranslation();
     const { thumbnailUrl } = useFileUrls({ shareToken });
     const [failed, setFailed] = useState(false);
-    const isPhysicalStorage = storageMode === 'FileSystem' || (!storageMode && fileUuid && /^\d+$/.test(fileUuid));
+    const isPhysicalStorage = storageMode === 'FileSystem';
 
     if (isPhysicalStorage) {
         return (

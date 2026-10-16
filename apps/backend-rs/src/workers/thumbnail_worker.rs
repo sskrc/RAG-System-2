@@ -150,9 +150,6 @@ pub(crate) async fn generate_for_inode(
     let Some(uuid) = inode.file_uuid.as_deref() else {
         return Ok(false);
     };
-    if uuid.chars().all(|c| c.is_ascii_digit()) {
-        return Ok(false);
-    }
 
     let ext = thumbnail_ext(&inode.name);
     let Some(read_path) = storage.get_read_path(uuid) else {
@@ -539,9 +536,6 @@ fn needs_thumbnail(
     let Some(uuid) = inode.file_uuid.as_deref() else {
         return false;
     };
-    if uuid.chars().all(|c| c.is_ascii_digit()) {
-        return false;
-    }
     let ext = thumbnail_ext(&inode.name);
     if ext == "zip" || !crate::api::files::is_thumbnail_supported_ext(&ext) {
         return false;
