@@ -1,4 +1,5 @@
 use crate::api::files::generate_thumbnail_data;
+use crate::workers::photo_similarity_worker::PhotoSimilarityJob;
 use crate::common::config::Config;
 use crate::common::config::{endpoints_for_service, resolve_ai_endpoints, AiEndpoint};
 use crate::common::event::{FsEvent, PhotoEvent};
@@ -14,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::Arc;
 use crate::common::converter::{Converter, Workspace};
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, mpsc};
 use tokio::time::{sleep, Duration};
 
 const PHOTO_VIDEO_MAX_FRAMES_ENV: &str = "PHOTO_VIDEO_MAX_FRAMES";
@@ -615,56 +616,11 @@ async fn emit_photo_people_changed_for_asset(
     .await;
 }
 
-async fn emit_similarity_changed(
-    event_tx: &broadcast::Sender<FsEvent>,
-    asset_id: Option<i64>,
-    group_id: Option<i64>,
-    reason: &str,
-) {
-    emit_photo_event(
-        event_tx,
-        PhotoEvent::SimilarityChanged {
-            asset_id,
-            group_id,
-            status: Some("pending".to_string()),
-            reason: reason.to_string(),
-        },
-    )
-    .await;
-}
-
-async fn refresh_similarity_for_asset(
-    photo_store: Arc<PhotoStore>,
-    event_tx: &broadcast::Sender<FsEvent>,
-    asset_id: i64,
-) -> Result<(), String> {
-    let photo_store_for_refresh = photo_store.clone();
-    let result = tokio::task::spawn_blocking(move || {
-        photo_store_for_refresh.refresh_similarity_for_asset_by_id(asset_id)
-    })
-    .await
-    .map_err(|error| error.to_string())?;
-
-    match result {
-        Ok(Some(group_id)) => {
-            emit_similarity_changed(
-                event_tx,
-                Some(asset_id),
-                Some(group_id),
-                "similarity_refreshed",
-            )
-            .await;
-            Ok(())
-        }
-        Ok(None) => Ok(()),
-        Err(error) => Err(error.to_string()),
-    }
-}
-
 async fn apply_index_result(
     photo_store: Arc<PhotoStore>,
     storage: &Storage,
     event_tx: &broadcast::Sender<FsEvent>,
+    similarity_tx: &mpsc::Sender<PhotoSimilarityJob>,
     asset_id: i64,
     result: PhotoIndexResult,
 ) -> Result<(), String> {
@@ -693,13 +649,15 @@ async fn apply_index_result(
         "index_result",
     )
     .await;
-    if let Err(error) = refresh_similarity_for_asset(photo_store, event_tx, summary.asset.id).await
+    // Its similar-photo group is the similarity worker's to make (it alone
+    // reads the switch); this worker made it here too, switch or no switch
+    // (AR-73).
+    if similarity_tx
+        .send(PhotoSimilarityJob { asset_id: summary.asset.id })
+        .await
+        .is_err()
     {
-        tracing::error!(
-            asset_id = summary.asset.id,
-            %error,
-            "photo index worker similarity refresh failed"
-        );
+        tracing::warn!(asset_id = summary.asset.id, "the photo similarity worker is gone");
     }
     Ok(())
 }
@@ -1677,6 +1635,7 @@ async fn coordinate_photo_task(
     photo_store: Arc<PhotoStore>,
     storage: &Storage,
     event_tx: &broadcast::Sender<FsEvent>,
+    similarity_tx: &mpsc::Sender<PhotoSimilarityJob>,
     task: &Task,
 ) -> PhotoCoordinationOutcome {
     let context = match resolve_task_context(task) {
@@ -1694,8 +1653,15 @@ async fn coordinate_photo_task(
     let results = task_queue.child_results(&task.id).unwrap_or_default();
     if !results.is_empty() && results_describe(&results, &context) {
         let result = combine_child_results(&context, results);
-        let applied =
-            apply_index_result(photo_store, storage, event_tx, context.asset_id, result).await;
+        let applied = apply_index_result(
+            photo_store,
+            storage,
+            event_tx,
+            similarity_tx,
+            context.asset_id,
+            result,
+        )
+        .await;
         return PhotoCoordinationOutcome::Completed(applied);
     }
 
@@ -1706,6 +1672,7 @@ async fn coordinate_photo_task(
             photo_store.clone(),
             storage,
             event_tx,
+            similarity_tx,
             context.asset_id,
             result,
         )
@@ -2121,6 +2088,7 @@ pub async fn start_photo_index_worker(
     storage: Storage,
     conversion_manager: Arc<crate::workers::ffmpeg_worker::ConversionManager>,
     event_tx: broadcast::Sender<FsEvent>,
+    similarity_tx: mpsc::Sender<PhotoSimilarityJob>,
 ) {
     // 最後の砦のフォールバック用クライアント。実処理はタスクごとに選ばれた
     // エンドポイント (face/clip) のクライアントを使う。
@@ -2190,6 +2158,7 @@ pub async fn start_photo_index_worker(
                 photo_store.clone(),
                 &storage,
                 &event_tx,
+                &similarity_tx,
                 &task,
             )
             .await

@@ -1497,6 +1497,35 @@ mod tests {
         assert_eq!(pending, 1);
     }
 
+    /// AR-73: two photos whose hashes are only near are grouped on the
+    /// strength of their image vectors, and two models' vectors are not
+    /// comparable. After a model change the same pair is no group until both
+    /// are analyzed by one model.
+    #[test]
+    fn near_hashes_are_confirmed_only_by_vectors_of_one_model() {
+        let fx = fixture();
+        let store = &fx.store;
+        let first = fx.seed(test_asset_upsert("model-a", 411, "model-a.jpg")).unwrap();
+        let second = fx.seed(test_asset_upsert("model-b", 412, "model-b.jpg")).unwrap();
+        let vector = similarity::f32_vec_to_blob(&[0.6, 0.8, 0.0]);
+        let set = |id: i64, hash: &str, model: &str| {
+            store
+                .writer()
+                .execute(
+                    "UPDATE photo_assets SET perceptual_hash = ?2, image_embedding = ?3, image_embedding_model = ?4 WHERE ino = ?1",
+                    params![id, hash, vector, model],
+                )
+                .unwrap();
+        };
+        // Eight bits apart: near, not the same picture by hash alone.
+        set(first.id, "phash64:00000000000000ff", "clip-a");
+        set(second.id, "phash64:0000000000000000", "clip-b");
+        assert!(store.refresh_similarity_for_asset_by_id(first.id).unwrap().is_none(), "two models: no group");
+
+        set(second.id, "phash64:0000000000000000", "clip-a");
+        assert!(store.refresh_similarity_for_asset_by_id(first.id).unwrap().is_some(), "one model: a group");
+    }
+
     /// SD-75: a similarity group is made of one owner's photos. The same
     /// picture on 2000's photo is no member of 1000's group, and a photo
     /// whose owner is not known has none.

@@ -3341,6 +3341,9 @@ pub async fn get_public_photo_summary(
             .count();
     Ok(Json(crate::api::photos::PhotoSummaryResponse {
         asset_count,
+        similarity_enabled: crate::workers::photo_similarity_worker::similarity_enabled(
+            &state.config_store,
+        ),
         clip_pending: None,
     }))
 }
@@ -3860,6 +3863,9 @@ pub async fn list_public_photo_similarity_groups(
     Query(query): Query<crate::api::photos::SimilarityQuery>,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     let (share, root) = ensure_photo_share_context(&state, &token, &headers)?;
+    if !crate::workers::photo_similarity_worker::similarity_enabled(&state.config_store) {
+        return Ok(Json(crate::api::photos::SimilarityGroupPage::disabled()));
+    }
     let page_size = query
         .limit
         .unwrap_or(50)
@@ -3894,6 +3900,7 @@ pub async fn list_public_photo_similarity_groups(
         groups,
         next_offset,
         has_more,
+        enabled: true,
     }))
 }
 
@@ -6545,7 +6552,7 @@ mod share_search_scope_tests {
         let shared: serde_json::Value =
             serde_json::from_slice(&axum::body::to_bytes(shared.into_body(), usize::MAX).await.unwrap()).unwrap();
         let mut headers = axum::http::HeaderMap::new();
-        headers.insert("X-User-ID", "1000".parse().unwrap());
+        headers.insert("x-user-id", "1000".parse().unwrap());
         let owner = crate::api::photos::search_unified::search_photos(
             headers,
             State(state.clone()),

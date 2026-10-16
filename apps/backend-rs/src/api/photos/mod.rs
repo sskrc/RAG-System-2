@@ -199,6 +199,9 @@ pub struct PhotoSearchResponse {
 #[derive(Debug, Serialize)]
 pub struct PhotoSummaryResponse {
     pub asset_count: usize,
+    /// Whether similar photos are grouped; the gallery shows its "similar"
+    /// tab only then (AR-73).
+    pub similarity_enabled: bool,
     /// Assets with an image vector not yet in the search index. Admins only:
     /// it counts the whole library, not what the viewer can see.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -393,6 +396,21 @@ pub struct SimilarityGroupPage<T> {
     pub groups: Vec<T>,
     pub next_offset: i64,
     pub has_more: bool,
+    /// False while similar-photo grouping is turned off: the list is then
+    /// empty (the groups made before are kept, for when it is on again).
+    pub enabled: bool,
+}
+
+impl<T> SimilarityGroupPage<T> {
+    /// The page while grouping is off (AR-73).
+    pub fn disabled() -> Self {
+        Self {
+            groups: Vec::new(),
+            next_offset: 0,
+            has_more: false,
+            enabled: false,
+        }
+    }
 }
 
 /// One page of a list whose rows are kept or dropped only after the query
@@ -1349,6 +1367,50 @@ mod tests {
             "without the anchor, neither its id nor its hash"
         );
         assert_eq!(seen(&[(11, 1.0), (10, 0.91)]), ("similar_11_abcd".to_string(), Some(0.91)), "not the unseen best");
+    }
+
+    /// AR-73: while grouping is off the similar list is empty and says it
+    /// is off, and the summary says so for the tab; the groups made before
+    /// stay, for when it is on again.
+    #[tokio::test]
+    async fn the_similar_list_is_empty_while_grouping_is_off() {
+        use axum::extract::{Query, State};
+        let fx = photo_people_fixture();
+        let state = fx.state.clone();
+        crate::api::test_support::seed_photo_asset(&state, 12, "mine-too.jpg", "image", None);
+        state.photo_store.seed_similarity_group_for_tests("similar_10", &[10, 12]);
+        let read = |response: axum::response::Response| async move {
+            let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            serde_json::from_slice::<serde_json::Value>(&body).unwrap()
+        };
+        let list = || async {
+            read(axum::response::IntoResponse::into_response(
+                super::list_similarity_groups(
+                    as_uid(1000),
+                    State(state.clone()),
+                    Query(serde_json::from_value(serde_json::json!({})).unwrap()),
+                )
+                .await,
+            ))
+            .await
+        };
+        let summary = || async {
+            read(axum::response::IntoResponse::into_response(
+                super::get_summary(as_uid(1000), State(state.clone())).await,
+            ))
+            .await
+        };
+        let on = list().await;
+        assert_eq!((on["enabled"].as_bool(), on["groups"].as_array().map(Vec::len)), (Some(true), Some(1)), "{on}");
+        assert_eq!(summary().await["similarity_enabled"], true);
+
+        let mut config = state.config_store.load().unwrap().unwrap_or_default();
+        config.photo_similarity_detection_enabled = Some(false);
+        state.config_store.save(&config).unwrap();
+        let off = list().await;
+        assert_eq!((off["enabled"].as_bool(), off["groups"].as_array().map(Vec::len)), (Some(false), Some(0)), "{off}");
+        assert_eq!(summary().await["similarity_enabled"], false);
+        assert_eq!(state.photo_store.list_similarity_groups(None, 10, 0).unwrap().len(), 1, "kept");
     }
 
     /// PA-60: a person group of 2000's people alone is neither listed to

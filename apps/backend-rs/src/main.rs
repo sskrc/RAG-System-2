@@ -825,6 +825,19 @@ fn main() {
                     api_photo_event_rx,
                     api_photo_event_tx,
                 ));
+                // The one place similar-photo groups are made: the photo
+                // index worker hands each analyzed asset to it, and its own
+                // upkeep fills the rest; both stop while the switch is off
+                // (AR-73).
+                let (photo_similarity_tx, photo_similarity_rx) = tokio::sync::mpsc::channel(
+                    fs::workers::photo_similarity_worker::PHOTO_SIMILARITY_QUEUE_CAPACITY,
+                );
+                tokio::spawn(fs::workers::photo_similarity_worker::start_photo_similarity_worker(
+                    api_photo_index_store.clone(),
+                    api_photo_index_config_store.clone(),
+                    photo_similarity_rx,
+                    api_photo_index_event_tx.clone(),
+                ));
                 tokio::spawn(fs::workers::photo_index_worker::start_photo_index_worker(
                     api_photo_index_task_queue,
                     api_photo_index_config_store,
@@ -832,6 +845,7 @@ fn main() {
                     api_photo_index_storage,
                     api_conversion_manager.clone(),
                     api_photo_index_event_tx,
+                    photo_similarity_tx.clone(),
                 ));
                 tokio::spawn(fs::workers::photo_preview_worker::start_photo_preview_worker(
                     api_photo_preview_metadata,
@@ -898,6 +912,7 @@ fn main() {
                     image_upscale_manager: api_image_upscale_manager,
                     event_tx: api_event_tx,
                     audit_level: api_audit_level,
+                    photo_similarity_tx,
                 })
                 .await
                 .map_err(|e| e.to_string())

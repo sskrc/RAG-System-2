@@ -1618,6 +1618,7 @@
     },
     "photos": {
         "summary": "メディア {{assetCount}} 件 · 人物 {{peopleCount}} 人 · 類似グループ {{groupCount}} 件",
+        "summaryWithoutSimilar": "メディア {{assetCount}} 件 · 人物 {{peopleCount}} 人",
         "searchPlaceholder": "写真を検索 (内容・人物・場所・画像内の文字)",
         "anyPerson": "すべての人物",
         "cameraPlaceholder": "カメラ",
@@ -1843,6 +1844,7 @@
             "noPeople": "名前付きの人物がいません",
             "noClusters": "クラスターなし",
             "noSimilar": "類似グループがありません",
+            "similarityOff": "類似写真のまとめは設定で止まっています",
             "noFaces": "顔がありません",
             "noCameraMatches": "一致するカメラがありません"
         },

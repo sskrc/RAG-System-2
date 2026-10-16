@@ -1,4 +1,5 @@
 use crate::common::event::{FsEvent, PhotoEvent};
+use crate::stores::config_store::ConfigStore;
 use crate::stores::photo_store::PhotoStore;
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -20,8 +21,18 @@ pub struct PhotoSimilarityJob {
     pub asset_id: i64,
 }
 
+/// Whether similar photos are grouped at all (`photo_similarity_detection_enabled`).
+/// Read at each job and each upkeep, so turning it off stops both at once.
+pub fn similarity_enabled(config_store: &ConfigStore) -> bool {
+    crate::workers::photo_index_worker::PhotoIndexSwitches::from_config(
+        config_store.load().ok().flatten().as_ref(),
+    )
+    .similarity
+}
+
 pub async fn start_photo_similarity_worker(
     photo_store: Arc<PhotoStore>,
+    config_store: Arc<ConfigStore>,
     mut queue_rx: mpsc::Receiver<PhotoSimilarityJob>,
     event_tx: broadcast::Sender<FsEvent>,
 ) {
@@ -37,10 +48,14 @@ pub async fn start_photo_similarity_worker(
             job = queue_rx.recv() => {
                 let Some(job) = job else { break };
                 tried.remove(&job.asset_id);
-                refresh_one(&photo_store, &event_tx, job.asset_id).await;
+                if similarity_enabled(&config_store) {
+                    refresh_one(&photo_store, &event_tx, job.asset_id).await;
+                }
             }
             _ = upkeep.tick() => {
-                tried = run_upkeep(&photo_store, &event_tx, tried).await;
+                if similarity_enabled(&config_store) {
+                    tried = run_upkeep(&photo_store, &event_tx, tried).await;
+                }
             }
         }
     }

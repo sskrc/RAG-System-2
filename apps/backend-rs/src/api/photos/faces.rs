@@ -335,6 +335,10 @@ pub async fn list_similarity_groups(
     if let Err(response) = ensure_enabled(&state) {
         return response;
     }
+    if !crate::workers::photo_similarity_worker::similarity_enabled(&state.config_store) {
+        return (StatusCode::OK, Json(SimilarityGroupPage::<PhotoSimilarityGroupResponse>::disabled()))
+            .into_response();
+    }
     let uid = extract_uid(&headers);
     let page_size = query
         .limit
@@ -369,6 +373,7 @@ pub async fn list_similarity_groups(
                 groups,
                 next_offset,
                 has_more,
+                enabled: true,
             }),
         )
             .into_response(),

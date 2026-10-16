@@ -84,7 +84,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     photoEvents,
     setError,
   );
-  const assetTotalCount = usePhotoSummary(apiBasePath, photoEvents);
+  const { assetCount: assetTotalCount, similarityEnabled } = usePhotoSummary(apiBasePath, photoEvents);
   const { groups: similarGroups, setGroups: setSimilarGroups, reload: reloadSimilarGroups } = useSimilarGroups(
     apiBasePath,
     photoEvents,
@@ -122,7 +122,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
   });
   const { reload: reloadGallery } = gallery;
   const unnamedClusters = clusters.filter((cluster) => !cluster.person_name);
-  const summaryText = t('photos.summary', {
+  const summaryText = t(similarityEnabled === false ? 'photos.summaryWithoutSimilar' : 'photos.summary', {
     assetCount: assetTotalCount ?? gallery.items.length,
     peopleCount: people.length + unnamedClusters.length,
     groupCount: similarGroups.length,
@@ -240,6 +240,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
       summary={summaryText}
       tab={tab}
       isShared={isSharedGallery}
+      showSimilar={similarityEnabled !== false}
       onTab={handleTabNavigation}
       onMenuClick={onMenuClick}
       error={error}
@@ -329,6 +330,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
             {tab === 'similar' && (
               <SimilarGroupsView
                 groups={similarGroups}
+                enabled={similarityEnabled !== false}
                 onGroupsChange={setSimilarGroups}
                 canDelete={!shareToken}
                 gridColumns={photoGridColumns}

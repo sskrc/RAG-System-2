@@ -204,6 +204,8 @@ pub struct ServerDeps {
     pub image_upscale_manager: Arc<crate::workers::image_upscale_worker::ImageUpscaleManager>,
     pub event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
     pub audit_level: Arc<crate::common::audit::AuditLevelHandle>,
+    pub photo_similarity_tx:
+        tokio::sync::mpsc::Sender<crate::workers::photo_similarity_worker::PhotoSimilarityJob>,
 }
 
 // Request body limits (PA-13). Axum's extractors read the whole body before
@@ -245,6 +247,7 @@ pub async fn start_api_server(
         image_upscale_manager,
         event_tx,
         audit_level,
+        photo_similarity_tx,
     } = deps;
     let cookie_key = load_cookie_key();
     let internal_token = crate::common::http::internal_api_token_from_env();
@@ -272,17 +275,8 @@ pub async fn start_api_server(
         });
     let branding_assets = Arc::new(branding::BrandingAssets::new(config_store.branding_dir()));
     let editor_collab = Arc::new(editor_collab::CollabManager::new());
-    let (photo_similarity_tx, photo_similarity_rx) =
-        tokio::sync::mpsc::channel(crate::workers::photo_similarity_worker::PHOTO_SIMILARITY_QUEUE_CAPACITY);
     let (photo_search_index_tx, photo_search_index_rx) = tokio::sync::mpsc::channel(
         crate::workers::photo_search_index_worker::PHOTO_SEARCH_INDEX_QUEUE_CAPACITY,
-    );
-    tokio::spawn(
-        crate::workers::photo_similarity_worker::start_photo_similarity_worker(
-            photo_store.clone(),
-            photo_similarity_rx,
-            event_tx.clone(),
-        ),
     );
     let state = Arc::new(ApiState {
         metadata,

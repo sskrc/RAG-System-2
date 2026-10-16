@@ -1180,13 +1180,6 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 - 影響: 新しい reason を足すと、名前の付け方しだいでプレビューの再生成や FTS の作り直しが起きたり起きなかったりし、どちらになるかはコンパイルのときに分からない。取り込みのとき、FTS への書き込みが写真の数の 4 倍以上になる (remaining.md 4 の書き込みの接続を握る時間に効く)。
 - 過去の決定: `photo_preview_worker.rs:296-302`「生のファイルイベントをやめて AssetChanged に寄せた」(efficiency-fixes-2026-09-19.md 段 2)。その結果、AssetChanged の役目が増えた。
 
-### AR-73 類似のグループのワーカーが受けるジョブは、呼び手の無いルートからしか来ない。グループ化の設定はグループ化を止めない
-
-- 分類: 未使用・複数経路・破綻 / 重さ: 中 / 確度: 確認済み
-- 根拠: ジョブを送るのは `queue_photo_similarity_refresh` (`assets.rs:693-700`) だけで、その呼び手は `POST /photos/assets/:id/index-result` (`api/mod.rs:629-632`) だけ。このルートはどこからも呼ばれない。実際の更新は `photo_index_worker.rs:632-658,690-697` が `refresh_similarity_for_asset_by_id` を直接呼ぶ。`photo_similarity_detection_enabled` が効くのは `photo_index_worker.rs:815` の「ベクトルが要るか」だけで、定期の処理 (`similarity.rs:116-179`) にも一覧 (`faces.rs:325`) にも効かない。
-- 影響: 類似の判定を変えても、片方の経路しか試されない。「類似を off にしたのにタブに出る」状態になる。
-- 過去の決定: photo-search-cut-and-feature-removal-2026-09-21.md は「類似のタブと photo_similarity_worker は残す」とした (妥当)。Python の index-result から Rust の中の処理に移ったときの経路は掃除していない。
-
 ### AR-74 写真の全文検索 (FTS) の材料は 6 つの表にまたがり、作り直しの合図も 2 方式ある
 
 - 分類: 破綻・拡張性 / 重さ: 中 / 確度: コードは確認済み。古いキャプションが FTS に残るのは処理の順しだいで推測
@@ -1208,7 +1201,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 
 - 分類: 複数経路・一時しのぎ / 重さ: 中 / 確度: 確認済み
 - 根拠: 写真の検索 (`search_unified.rs:53-77,836-838`) は下限 0.06・中央値の 1.5 倍で、env 3 つで変えられる。チャットで動画の場面を探す処理 (`ai_chat/media.rs:1190-1199`) は下限 0.06・中央値の 2.0 倍・上限 0.12 で、定数だけ。cosine の実装が 3 つ (`ai_chat/media.rs:1137`、`photo_store/similarity.rs:475`、`rag_search.rs:973`)。`FACE_CLUSTER_COSINE_THRESHOLD` 0.55 と `SIMILARITY_EMBEDDING_CONFIRM_THRESHOLD` 0.96 (`similarity.rs:255-260`) も定数。
-- 影響: モデルは `PHOTO_IMAGE_EMBEDDING_MODEL` で変えられるが、しきい値は一部しか追従しない。モデルを替えると、検索は設定で合わせられても、チャットの場面の検索と類似のグループのしきい値は定数のまま残る。類似の判定は、比べるベクトルのモデルが同じかを確かめない。
+- 影響: モデルは `PHOTO_IMAGE_EMBEDDING_MODEL` で変えられるが、しきい値は一部しか追従しない。モデルを替えると、検索は設定で合わせられても、チャットの場面の検索と類似のグループのしきい値は定数のまま残る。
 - 過去の決定: photo-search-cut-and-feature-removal-2026-09-21.md「しきい値はモデルの持ち物なので設定にする」。チャットの規則 (video-search) はこれに沿っていない。
 
 ### AR-77 顔のクラスタの集計値・主クラスタ・照合の埋め込みの持ち方に、二重の表現と更新されない値がある
@@ -1603,7 +1596,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
   | POST `media-metadata/search` | `api/mod.rs:538` | テストだけ。チャットはストアを直接呼んで同じ検索を書く |
   | GET `photos/directories` | `api/mod.rs:585` | 呼び手 0 |
   | POST `photos/assets/:id/reindex` | `api/mod.rs:625` | 呼び手 0 |
-  | POST `photos/assets/:id/index-result` | `api/mod.rs:629` | 呼び手 0。photo_index_worker はストアを直接呼ぶ (AR-73) |
+  | POST `photos/assets/:id/index-result` | `api/mod.rs:629` | 呼び手 0。類似のジョブは photo_index_worker が直接送る |
   | POST `photos/face-clusters/merge` | `api/mod.rs:673` と公開の空のハンドラ (`shares.rs:1835`) | 呼び手 0 |
   | POST `photos/faces/:id/confirm` | `api/mod.rs:693` と公開の空のハンドラ (1855) | 呼び手 0 |
   | PATCH `photos/similarity/groups/:id` | `api/mod.rs:705` と公開の空のハンドラ (1867) | 呼び手 0 |

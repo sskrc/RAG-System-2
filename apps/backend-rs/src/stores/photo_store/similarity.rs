@@ -503,7 +503,8 @@ pub(super) fn refresh_similarity_for_asset(
                 image_embedding,
                 width,
                 height,
-                COALESCE(captured_at, modified_at)
+                COALESCE(captured_at, modified_at),
+                image_embedding_model
             FROM photo_asset_view
             WHERE ino = ?1
             "#,
@@ -515,12 +516,14 @@ pub(super) fn refresh_similarity_for_asset(
                     row.get::<_, Option<i64>>(2)?,
                     row.get::<_, Option<i64>>(3)?,
                     row.get::<_, Option<i64>>(4)?,
+                    row.get::<_, Option<String>>(5)?,
                 ))
             },
         )
         .optional()?;
     delete_pending_similarity_groups_for_asset(conn, asset_id)?;
-    let Some((Some(phash), image_embedding_blob, width, height, Some(anchor_time))) = current
+    let Some((Some(phash), image_embedding_blob, width, height, Some(anchor_time), embedding_model)) =
+        current
     else {
         return Ok(None);
     };
@@ -545,7 +548,8 @@ pub(super) fn refresh_similarity_for_asset(
             image_embedding,
             width,
             height,
-            COALESCE(captured_at, modified_at)
+            COALESCE(captured_at, modified_at),
+            image_embedding_model
         FROM photo_asset_view
         WHERE id != ?1
           AND perceptual_hash IS NOT NULL
@@ -574,6 +578,7 @@ pub(super) fn refresh_similarity_for_asset(
             row.get::<_, Option<Vec<u8>>>(2)?,
             row.get::<_, Option<i64>>(3)?,
             row.get::<_, Option<i64>>(4)?,
+            row.get::<_, Option<String>>(6)?,
         ))
     })?;
     for row in rows {
@@ -583,6 +588,7 @@ pub(super) fn refresh_similarity_for_asset(
             candidate_embedding_blob,
             candidate_width,
             candidate_height,
+            candidate_model,
         ) = row?;
         let Some(candidate_hash) = candidate_hash else {
             continue;
@@ -590,8 +596,11 @@ pub(super) fn refresh_similarity_for_asset(
         if !aspect_ratio_similar(width, height, candidate_width, candidate_height) {
             continue;
         }
+        // Vectors of two models are not comparable: a model change leaves
+        // photos analyzed before and after it side by side (AR-73).
+        let same_model = embedding_model.is_some() && candidate_model == embedding_model;
         let embedding_score = match (&image_embedding, candidate_embedding_blob.as_ref()) {
-            (Some(left), Some(blob)) => blob_to_f32_vec(blob)
+            (Some(left), Some(blob)) if same_model => blob_to_f32_vec(blob)
                 .and_then(|right| cosine_similarity(left, &right))
                 .filter(|score| *score >= SIMILARITY_EMBEDDING_CONFIRM_THRESHOLD),
             _ => None,

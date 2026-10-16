@@ -10,6 +10,11 @@ import styles from './SimilarGroupsView.module.css';
 
 interface SimilarGroupsViewProps {
   groups: SimilarityGroup[];
+  /**
+   * False while grouping is turned off. The tab is hidden then, but Back can
+   * still land on it; it says why it is empty rather than "no groups".
+   */
+  enabled: boolean;
   /** Deleting duplicates prunes the groups here at once, before they are read again. */
   onGroupsChange: (update: (groups: SimilarityGroup[]) => SimilarityGroup[]) => void;
   /** A shared gallery cannot delete. */
@@ -24,6 +29,7 @@ interface SimilarGroupsViewProps {
 /** The similar tab: groups of look-alike photos, each with a way to delete the extra copies. */
 const SimilarGroupsView: React.FC<SimilarGroupsViewProps> = ({
   groups,
+  enabled,
   onGroupsChange,
   canDelete,
   gridColumns,
@@ -61,7 +67,9 @@ const SimilarGroupsView: React.FC<SimilarGroupsViewProps> = ({
             </section>
           );
         })}
-        {groups.length === 0 && <EmptyState icon={<Layers size={42} />} label={t('photos.empty.noSimilar')} />}
+        {groups.length === 0 && (
+          <EmptyState icon={<Layers size={42} />} label={t(enabled ? 'photos.empty.noSimilar' : 'photos.empty.similarityOff')} />
+        )}
       </div>
 
       <DuplicateDeleteModal

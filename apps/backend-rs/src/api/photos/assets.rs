@@ -329,6 +329,9 @@ pub async fn get_summary(
         StatusCode::OK,
         Json(PhotoSummaryResponse {
             asset_count,
+            similarity_enabled: crate::workers::photo_similarity_worker::similarity_enabled(
+                &state.config_store,
+            ),
             clip_pending,
         }),
     )

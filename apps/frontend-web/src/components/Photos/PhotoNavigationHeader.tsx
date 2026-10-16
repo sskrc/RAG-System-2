@@ -11,6 +11,8 @@ interface PhotoNavigationHeaderProps {
   tab: PhotoTab;
   /** A shared gallery has no albums and no places. */
   isShared: boolean;
+  /** False while similar photos are not grouped: the "similar" tab would only ever be empty. */
+  showSimilar: boolean;
   onTab: (tab: PhotoTab) => void;
   onMenuClick?: () => void;
   error: string | null;
@@ -21,6 +23,7 @@ const PhotoNavigationHeader: React.FC<PhotoNavigationHeaderProps> = ({
   summary,
   tab,
   isShared,
+  showSimilar,
   onTab,
   onMenuClick,
   error,
@@ -70,14 +73,14 @@ const PhotoNavigationHeader: React.FC<PhotoNavigationHeaderProps> = ({
         )}
         <div
           className="photo-tabs"
-          style={{ gridTemplateColumns: `repeat(${isShared ? 4 : 6}, minmax(100px, 1fr))` }}
+          style={{ gridTemplateColumns: `repeat(${(isShared ? 3 : 5) + (showSimilar ? 1 : 0)}, minmax(100px, 1fr))` }}
         >
           {tabButton('timeline', <CalendarDays size={16} />, t('photos.tabs.timeline'))}
           {!isShared && tabButton('albums', <FolderOpen size={16} />, t('photos.tabs.albums'))}
           {tabButton('people', <Users size={16} />, t('photos.tabs.people'))}
           {!isShared && tabButton('places', <MapPin size={16} />, t('photos.tabs.places'))}
           {tabButton('search', <Search size={16} />, t('photos.tabs.search'))}
-          {tabButton('similar', <Layers size={16} />, t('photos.tabs.similar'))}
+          {showSimilar && tabButton('similar', <Layers size={16} />, t('photos.tabs.similar'))}
         </div>
       </div>
 

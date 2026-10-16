@@ -3,13 +3,21 @@ import { usePhotoEvents, type PhotoEventHub } from '../photoEvents';
 
 interface PhotoSummaryResponse {
   asset_count?: number;
+  similarity_enabled?: boolean;
 }
 
-/**
- * How many photos there are, for the header. Null until (or unless) the
- * server answers: the header then counts what is loaded.
- */
-export const usePhotoSummary = (apiBasePath: string, hub: PhotoEventHub): number | null => {
+export interface PhotoSummary {
+  /** How many photos there are. Null until (or unless) the server answers: the header then counts what is loaded. */
+  assetCount: number | null;
+  /**
+   * Whether similar photos are grouped. Null until the server answers; the
+   * "similar" tab shows meanwhile, since grouping is on unless turned off.
+   */
+  similarityEnabled: boolean | null;
+}
+
+/** What the header says of the whole gallery. */
+export const usePhotoSummary = (apiBasePath: string, hub: PhotoEventHub): PhotoSummary => {
   const summary = useApiResource<PhotoSummaryResponse>(`${apiBasePath}/summary`);
 
   usePhotoEvents((batch) => {
@@ -22,5 +30,9 @@ export const usePhotoSummary = (apiBasePath: string, hub: PhotoEventHub): number
   }, hub);
 
   const count = summary.data?.asset_count;
-  return typeof count === 'number' && Number.isFinite(count) ? Math.max(0, Math.trunc(count)) : null;
+  const similarity = summary.data?.similarity_enabled;
+  return {
+    assetCount: typeof count === 'number' && Number.isFinite(count) ? Math.max(0, Math.trunc(count)) : null,
+    similarityEnabled: typeof similarity === 'boolean' ? similarity : null,
+  };
 };
