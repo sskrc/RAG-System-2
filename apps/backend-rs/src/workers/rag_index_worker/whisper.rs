@@ -90,7 +90,7 @@ pub(super) async fn process_whisper_batch(
             report_stage(backend, task, StageOutput::Transcription(TranscriptionOutput::default())).await;
             continue;
         }
-        pause_for_interactive_gpu(backend, ollama_client, remote_flags).await;
+        pause_for_interactive_gpu(remote_flags).await;
         let ext = file_ext_lower(&filename);
         let suffix = if ext.is_empty() {
             ".bin".to_string()

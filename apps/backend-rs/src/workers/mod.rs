@@ -11,5 +11,6 @@ pub mod rag_reconcile_worker;
 pub mod rag_index_state;
 pub mod rag_index_worker;
 pub mod rebuild_worker;
+pub mod stage_batch;
 pub mod thumbnail_worker;
 pub mod whisper_service;

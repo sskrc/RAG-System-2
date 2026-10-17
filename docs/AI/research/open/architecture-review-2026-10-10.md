@@ -78,7 +78,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 3. **API 層がサービス層を兼ねていた (AR-5)。** 2026-10-17 に直した。層は下から common・stores・storage・fsops・services・search・workers・ai_chat・vfs・api・bootstrap で、`lib.rs` の試験 `layering` が逆向きの参照を止める。共有の部品は `services::context::AppContext` にまとめた (prs `architecture-review-layering-2026-10-17.md` から `architecture-review-api-files-2026-10-17.md` まで)。起動の組み立ても同じ日に `app` の 1 か所にし、API と全部のワーカーを 1 つの表から監督する (AR-6、prs `architecture-review-supervisor-2026-10-17.md`)。
 4. **同じ仕組みの 2 本目が多い。** 次のものが、それぞれ別の規則で 2 本以上ある。
    - GPU と重い処理の順番待ち (AR-42、3 系統。2026-10-17 に調停役 `common::arbiter` の 1 つにした。prs `architecture-review-arbiter-2026-10-17.md`)
-   - ステージ主導バッチ (AR-43、RAG と写真)
+   - ステージ主導バッチ (AR-43、RAG と写真。2026-10-17 に runner `workers::stage_batch` の 1 つにし、チャットの側は `InteractiveLease` の 1 つにした。prs `architecture-review-stage-batch-2026-10-17.md`)
    - タスクキューのクライアント (AR-45、同じプロセス内と HTTP。2026-10-17 に、操作の型 1 組と `QueueClient` 1 つにし、写真のインデックスも同じものを呼ぶ。prs `architecture-review-task-protocol-2026-10-17.md`)
    - ユーザーが待つジョブ (AR-50、変換と高解像度化。バックエンドのマネージャ・API・チャット・フロントの全層で 2 本ずつ)
    - 未認証の共有 (AR-24、3 方式。2026-10-17 に、ファイル・写真・ダウンロードとも所有者と同じハンドラにした)
@@ -122,7 +122,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 | インデックスワーカーを別のプロセスに分ける (権限を分ける) | SR-38・SC-18 | 分けたこと自体は妥当。問題はプロトコルを手で写したことで、キュー側の改善 (claim_many・通知) が届かずポーリングで補っている (2026-10-17 に、プロトコルを型にし、claim はまとめて、待つのはサーバーにした。prs `architecture-review-task-protocol-2026-10-17.md`) | AR-45 |
 | 子タスクを作れなければその場で処理する | `rag_index_worker/mod.rs:426` | その場の経路は第 2 のパイプラインで、子の経路の守り (スロット・試行回数) を持たない (2026-10-17 に、分類を `IndexPlan` の 1 つにし、仕上げの段はモデルを呼ばなくなった。prs `architecture-review-stage-results-2026-10-17.md`) | AR-44 |
 | media_jobs の門を 1 つにまとめる (PA-203) | media-job-gate-shared-2026-09-30.md | 借りに来るのはインデックスワーカーだけ。whisper サービスと高解像度化は外にある (2026-10-17 に、門と GPU のグループを調停役の 1 つにし、高解像度化と NVENC も借り手にした。Whisper サービスは呼び手が切り出した音声を受ける。prs `architecture-review-arbiter-2026-10-17.md`) | AR-42 |
-| グループ単位のスケジューリング (RAG だけが対象) | index-group-aware-scheduling-2026-09-21.md | 同じスロット表を写真のワーカーも使うのに、共通の土台が無い | AR-43 |
+| グループ単位のスケジューリング (RAG だけが対象) | index-group-aware-scheduling-2026-09-21.md | 同じスロット表を写真のワーカーも使うのに、共通の土台が無い (2026-10-17 に、両方のワーカーが同じ runner を使うようにした。prs `architecture-review-stage-batch-2026-10-17.md`) | AR-43 |
 | API のパスは `paths.ts` で組み立てる (ESLint) | `fe/lib/api/paths.ts:1-12` | ESLint が禁じるのは `/api/` の接頭辞だけ。名前付きの関数を通るのは 28 件で、外に 157 件ある | AR-83 |
 | `fileExtensions.ts` が形式の唯一の出所 | `fe/utils/fileExtensions.ts:1-20` | 表の外に 8 系統の拡張子の一覧がある | AR-82 |
 | 新しい形式を足す手順は 3 段 | preview-extension-conflicts の手順 | 実際の配線は 10 か所。手順が要ること自体が、表になっていないことの表れ | AR-82 |
@@ -212,22 +212,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 ---
 
 ## ジョブ基盤とワーカー
-
-### AR-43 ステージ主導のバッチが 2 回実装されている
-
-- 分類: 複数経路・拡張性 / 重さ: 高 / 確度: 確認済み (チャットのモデルが VRAM に残るのは推測)
-- 根拠:
-  - バッチ:
-    - RAG: `rag_index_worker/scheduler.rs:18-46,130-200,419-680`、`ollama.rs:545-575`
-    - 写真: `photo_index_worker.rs:1753-1840,1847-1862,1980-2110`
-    - `unload_group_neighbors` (`photo_index_worker.rs:1781-1840`) は、`common/gpu_group.rs:92` の `unload_group_endpoints` と同じ処理を、Ollama の `/api/ps` の解析まで自前で書き直している
-    - yield の名前 `"yield:{group}"` を組み立てる所が 3 つある (`api/tasks.rs:510`、`photo_index_worker.rs:1765`、`ai_chat/runtime.rs:1317`)
-- 何が起きているか: 「スロットを取る → 隣のサービスを退避 → 一定間隔で heartbeat → チャットが優先を握ったら譲る → 届かなければ返す」という手順を、2 つのワーカーが別々に書いていて、振る舞いも違う。
-  - RAG は混んでいないグループを先に選び、グループが違えば同時に走らせる。写真は空いている最初のグループを取り、face → clip を 1 本ずつ流す。
-  - チャットに譲るとき、RAG は譲る前と戻った後の両方でグループ全体を退避し、ホスト型の API では譲らない。写真は自分のクライアントを外すだけで、戻った後は退避しない。
-- 影響:
-  - スロットの規則を変えると、2 か所を別々に直す必要がある。実際、グループ単位の並行化は RAG にだけ入った。
-- 過去の決定: index-group-aware-scheduling-2026-09-21.md は RAG だけを対象にした。2026-10-16 に、チャットのメディアツール (whisper) の優先権を `ChatGpuPriorityGuard` に載せ、スイッチと SR-68 の休みが効くようにした (優先権が使えないときは、バッチと同じくグループのスロットを取って待つ)。
 
 ### AR-46 「メディアかどうか」の判定が 3 通りある
 

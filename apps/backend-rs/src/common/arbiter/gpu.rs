@@ -426,6 +426,105 @@ impl GpuGroups {
     }
 }
 
+/// How often a chat claim is renewed (it lasts [`CLAIM_TTL`]).
+const CLAIM_REFRESH: Duration = Duration::from_secs(10);
+
+/// The chat's lease of a group, for a turn or for a tool the turn runs
+/// (AR-43): one type, so the turn, its sub-agents and its media tools
+/// follow the same rules. Given back when dropped, however the turn ends
+/// (a panic included, PA-251).
+pub enum InteractiveLease {
+    /// A claim (see the module): batches are granted nothing while it is
+    /// live and the holder steps aside. Renewed until dropped, then let go
+    /// after the policy's linger.
+    Claim { group: String, holder: String, refresher: tokio::task::JoinHandle<()> },
+    /// An exclusive hold, ahead of the batches that wait, when no claim is
+    /// admitted (priority off, or the group's break) and the tool must
+    /// still have the device to itself.
+    Held(GpuHold<'static>),
+    /// No claim was admitted and none was needed: a turn goes on beside the
+    /// batches.
+    Beside,
+}
+
+impl InteractiveLease {
+    /// A chat turn's: a claim when the policy admits one.
+    pub fn for_turn(group: &str) -> Self {
+        Self::claim(group).unwrap_or(Self::Beside)
+    }
+
+    /// A tool's that empties the group for its model (whisper): a claim and
+    /// the batches stepping aside, or else a hold; waiting up to `limit`
+    /// either way. `on_wait` is called once when there is something to
+    /// wait for. `None` when the hold did not come within `limit`.
+    pub async fn for_tool(group: &str, limit: Duration, on_wait: impl FnOnce()) -> Option<Self> {
+        if let Some(claim) = Self::claim(group) {
+            claim.wait_for_batches(limit, on_wait).await;
+            return Some(claim);
+        }
+        let gpu = &super::arbiter().gpu;
+        let holder = format!("ai-chat-tool-{}", uuid::Uuid::new_v4().simple());
+        if let Some(hold) = gpu.hold(group, &holder, LeaseClass::Interactive, Duration::ZERO).await {
+            return Some(Self::Held(hold));
+        }
+        on_wait();
+        gpu.hold(group, &holder, LeaseClass::Interactive, limit).await.map(Self::Held)
+    }
+
+    fn claim(group: &str) -> Option<Self> {
+        let gpu = &super::arbiter().gpu;
+        if !gpu.policy().enabled() {
+            return None;
+        }
+        let holder = format!("ai-chat-{}", uuid::Uuid::new_v4().simple());
+        if !gpu.claim_interactive(group, &holder, CLAIM_TTL) {
+            return None;
+        }
+        let refresher = tokio::spawn({
+            let (group, holder) = (group.to_string(), holder.clone());
+            async move {
+                loop {
+                    tokio::time::sleep(CLAIM_REFRESH).await;
+                    // Not admitted any more (the group's break): the claim is
+                    // let go now instead of when it lapses.
+                    gpu.claim_interactive(&group, &holder, CLAIM_TTL);
+                }
+            }
+        });
+        Some(Self::Claim { group: group.to_string(), holder, refresher })
+    }
+
+    /// Whether batches were asked to step aside.
+    pub fn claimed(&self) -> bool {
+        matches!(self, Self::Claim { .. })
+    }
+
+    /// Wait (at most `limit`) for the batch holding the group to reach an
+    /// item boundary and yield to this claim; `on_wait` is called once if
+    /// there is anything to wait for. Nothing to wait for without a claim.
+    pub async fn wait_for_batches(&self, limit: Duration, on_wait: impl FnOnce()) {
+        let Self::Claim { group, .. } = self else {
+            return;
+        };
+        let gpu = &super::arbiter().gpu;
+        if gpu.wait_yielded(group, Duration::ZERO).await {
+            return;
+        }
+        on_wait();
+        gpu.wait_yielded(group, limit).await;
+    }
+}
+
+impl Drop for InteractiveLease {
+    fn drop(&mut self) {
+        if let Self::Claim { group, holder, refresher } = self {
+            refresher.abort();
+            let gpu = &super::arbiter().gpu;
+            gpu.end_interactive(group, holder, gpu.policy().linger());
+        }
+    }
+}
+
 /// One group, as the dashboard shows it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -446,6 +545,11 @@ pub struct HolderSnapshot {
     #[cfg_attr(test, ts(type = "number | null"))]
     pub expires_in_seconds: Option<u64>,
 }
+
+/// Serializes the tests that change the chat policy's environment
+/// (`AI_CHAT_GPU_PRIORITY*`): it is the process's, as the arbiter is.
+#[cfg(test)]
+pub static POLICY_ENV_TEST: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// How long chat claims may keep a group's batch work paused without a
 /// break, and how long the break is (security-review-fixes-2026-10-06.md

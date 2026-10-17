@@ -1,4 +1,5 @@
 use super::*;
+use crate::common::arbiter::gpu::InteractiveLease;
 
 pub(super) async fn run_chat_request(
     state: ChatContext,
@@ -1063,9 +1064,6 @@ fn is_generic_help_reply(content: &str) -> bool {
         || text.contains("what would you like")
 }
 
-/// How often a turn renews its claim (it lasts `gpu::CLAIM_TTL`).
-const CHAT_GPU_CLAIM_REFRESH: Duration = Duration::from_secs(10);
-
 /// Resource group of the model row the chat turn runs on; batch workers on
 /// this group yield to interactive turns. A hosted API sits in its own
 /// group, so the claim pauses nothing.
@@ -1093,70 +1091,6 @@ impl GpuPriority {
         }
         last.insert(uid, now);
         true
-    }
-}
-
-/// A chat turn's claim on its GPU group (`common::arbiter::gpu`): while it
-/// is live, no batch is granted the group and the one holding it pauses at
-/// its next item, so the chat's model gets the device. The claim lapses
-/// after `CLAIM_TTL` if this process dies, and lingers briefly after the
-/// turn so back-to-back turns are not interleaved with batch work. The
-/// arbiter's policy decides whether it is admitted (`AI_CHAT_GPU_PRIORITY`,
-/// and the group's break after a long run of claims, SR-68).
-pub(super) struct ChatGpuPriorityGuard {
-    pub(super) group: String,
-    holder: String,
-    /// Whether the claim was admitted at the start. Not during a group's
-    /// break: then the turn does not wait for the batches to yield, since
-    /// they have not been asked to.
-    pub(super) claimed: bool,
-    refresher: tokio::task::JoinHandle<()>,
-}
-
-impl ChatGpuPriorityGuard {
-    pub(super) fn start(state: ChatContext, model_id: Option<&str>) -> Option<Self> {
-        let group = chat_gpu_group(&state, model_id);
-        Self::start_for_group(group)
-    }
-
-    /// The same claim on `group`. The chat's media tools raise it on the
-    /// group whisper runs in. `None` with chat priority off.
-    pub(super) fn start_for_group(group: String) -> Option<Self> {
-        let gpu = &crate::common::arbiter::arbiter().gpu;
-        if !gpu.policy().enabled() {
-            return None;
-        }
-        let holder = format!("ai-chat-{}", uuid::Uuid::new_v4());
-        let claimed = gpu.claim_interactive(&group, &holder, crate::common::arbiter::gpu::CLAIM_TTL);
-        let refresher = tokio::spawn({
-            let group = group.clone();
-            let holder = holder.clone();
-            async move {
-                loop {
-                    tokio::time::sleep(CHAT_GPU_CLAIM_REFRESH).await;
-                    // Not admitted any more (the group's break): the claim is
-                    // let go now instead of when it lapses.
-                    gpu.claim_interactive(&group, &holder, crate::common::arbiter::gpu::CLAIM_TTL);
-                }
-            }
-        });
-        Some(Self { group, holder, claimed, refresher })
-    }
-
-    pub(super) fn finish(self) {
-        drop(self);
-    }
-}
-
-impl Drop for ChatGpuPriorityGuard {
-    /// However the turn ends — `finish`, or a panic that skips it — the
-    /// refresher stops and the claim is let go. Without this a panicking
-    /// turn left the refresher renewing the claim forever, and the group's
-    /// batch work stopped until a restart (PA-251).
-    fn drop(&mut self) {
-        self.refresher.abort();
-        let gpu = &crate::common::arbiter::arbiter().gpu;
-        gpu.end_interactive(&self.group, &self.holder, gpu.policy().linger());
     }
 }
 
@@ -1190,31 +1124,6 @@ pub(crate) fn note_typing(state: &ChatContext, uid: u32, model_id: Option<&str>)
 
 fn send_status_stage(tx: &mpsc::Sender<Value>, stage: &str) {
     let _ = tx.try_send(json!({"type": "status", "stage": stage}));
-}
-
-/// Wait (at most `limit`) for the batch holding `group` to reach an item
-/// boundary and yield to the turn's claim; `on_wait` is called once if
-/// there is anything to wait for.
-pub(super) async fn wait_for_batch_to_yield(
-    group: &str,
-    limit: Duration,
-    on_wait: impl FnOnce(),
-) {
-    let gpu = &crate::common::arbiter::arbiter().gpu;
-    if gpu.wait_yielded(group, Duration::ZERO).await {
-        return;
-    }
-    on_wait();
-    gpu.wait_yielded(group, limit).await;
-}
-
-/// Report "queue_wait" while batch workers still hold the GPU, waiting
-/// (bounded) for them to yield.
-async fn wait_for_gpu_slots(group: &str, tx: &mpsc::Sender<Value>) {
-    wait_for_batch_to_yield(group, Duration::from_secs(60), || {
-        send_status_stage(tx, "queue_wait")
-    })
-    .await;
 }
 
 fn ollama_model_matches(loaded: &str, wanted: &str) -> bool {
@@ -1347,21 +1256,18 @@ pub(super) async fn chat_stream_inner(
 ) {
     let model_id = request.model_id.clone();
     let backend = resolve_chat_backend(&state, model_id.as_deref()).ok();
-    let priority = ChatGpuPriorityGuard::start(state.clone(), model_id.as_deref());
-    // Batch workers pause at the next item boundary once the priority claim
-    // is up; surface that as "queue_wait" until they let go of the GPU.
-    if let Some(guard) = priority.as_ref().filter(|guard| guard.claimed) {
-        wait_for_gpu_slots(&guard.group.clone(), &tx).await;
-    }
+    // The turn's claim on its group (`common::arbiter::gpu`): batches pause
+    // at their next item; "queue_wait" until they let go of the device
+    // (bounded). Let go when the turn ends, a panic included.
+    let lease = InteractiveLease::for_turn(&chat_gpu_group(&state, model_id.as_deref()));
+    lease.wait_for_batches(Duration::from_secs(60), || send_status_stage(&tx, "queue_wait")).await;
     let status_poller =
         backend.map(|backend| spawn_model_status_poller(state.clone(), tx.clone(), backend));
     run_chat_request(state, uid, request, accept_language, tx).await;
     if let Some(poller) = status_poller {
         poller.abort();
     }
-    if let Some(priority) = priority {
-        priority.finish();
-    }
+    drop(lease);
 }
 
 /// What a turn was started under, and so what has to go on holding for it to
@@ -1644,10 +1550,13 @@ mod priority_guard_tests {
     /// PA-251: a turn that panics still lets go of the GPU priority it held.
     #[tokio::test]
     async fn a_panicking_turn_releases_the_gpu_priority() {
+        let _env = crate::common::arbiter::gpu::POLICY_ENV_TEST.lock().await;
         crate::common::env::set_for_test("AI_CHAT_GPU_PRIORITY_LINGER_SECONDS", Some("0"));
-        let state = crate::api::test_support::test_chat();
-        let guard = ChatGpuPriorityGuard::start(state.clone(), None).expect("priority is on by default");
-        let group = guard.group.clone();
+        // A group of its own: the arbiter is the process's, and other tests
+        // claim the default one.
+        let group = "gpu-priority-guard-test".to_string();
+        let guard = InteractiveLease::for_turn(&group);
+        assert!(guard.claimed(), "priority is on by default");
         let gpu = &crate::common::arbiter::arbiter().gpu;
         assert!(gpu.wait_claims_over(&group, Duration::ZERO).await);
         let turn = tokio::spawn(async move {

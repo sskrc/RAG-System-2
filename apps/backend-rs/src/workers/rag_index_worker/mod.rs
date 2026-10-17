@@ -1,4 +1,3 @@
-use crate::common::arbiter::gpu::LeaseClass;
 use crate::common::arbiter::protocol::{
     path as arbiter_path, ArbiterResult, GpuClaims, GpuClient, GpuFree, GpuFreeRequest, GpuGrant, GpuReleaseRequest,
     GpuRenewRequest, GpuRenewed, GpuRequest, GpuYieldRequest, ReleaseHolderRequest,
@@ -45,7 +44,7 @@ mod units;
 mod video;
 mod documents;
 mod ingestion;
-mod scheduler;
+mod stages;
 mod plan;
 mod stage_output;
 
@@ -64,7 +63,8 @@ use units::*;
 use video::*;
 use documents::*;
 use ingestion::*;
-use scheduler::*;
+use stages::*;
+use crate::workers::stage_batch::{claim_now, LeaseKeeper, StageRunner, UNREACHABLE_RELEASE_DELAY_SECONDS};
 use plan::*;
 use stage_output::*;
 
@@ -271,8 +271,6 @@ async fn stage_payload(backend: &BackendClient, task: &Task) -> Option<RagStageP
     }
 }
 
-/// 到達不能になったサービス待ちでタスクを返すときの再クレーム遅延。
-const UNREACHABLE_RELEASE_DELAY_SECONDS: u64 = 60;
 
 /// The index worker's scratch directory (`$RAG_DATA_DIR/tmp/index`):
 /// downloaded media and document workspaces, on the data disk rather than
@@ -626,12 +624,14 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // `protocol::MAX_WAIT_SECONDS`).
     const IDLE_WAIT_SECONDS: u64 = crate::services::task_queue::protocol::MAX_WAIT_SECONDS;
 
-    // Batches in flight and the groups they hold, as (queue, group). Both
-    // outlive one pass of the loop: while a batch runs, the loop keeps
-    // going round to drain the cheap queues and to start more batches on
-    // groups that are still free.
-    let mut running: tokio::task::JoinSet<(Stage, String)> = tokio::task::JoinSet::new();
-    let mut in_flight: Vec<(Stage, String)> = Vec::new();
+    // The backend's queue and arbiter, for the batches that outlive a pass.
+    let queue: std::sync::Arc<dyn QueueClient> = std::sync::Arc::new(backend.clone());
+    let gpu: std::sync::Arc<dyn GpuClient> = std::sync::Arc::new(backend.clone());
+    // The batches in flight and the groups they hold outlive one pass of
+    // the loop: while a batch runs, the loop keeps going round to drain the
+    // cheap queues and to start more batches on groups that are still free
+    // (`workers::stage_batch`).
+    let mut stages = StageRunner::new(queue.clone(), gpu, embedding_client.http.clone(), &worker_id, TASK_LEASE_SECONDS);
 
     loop {
         if last_remote_refresh.elapsed()
@@ -701,7 +701,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         };
         if !coordinated.is_empty() {
             progressed = true;
-            let _leases = LeaseKeeper::start(&backend, &coordinated, &worker_id, TASK_LEASE_SECONDS, None);
+            let _leases = LeaseKeeper::start(queue.clone(), None, &coordinated, &worker_id, TASK_LEASE_SECONDS, None);
             for task in &coordinated {
                 tracing::info!(task_id = task.id, kind = %task.kind, "RAG index worker coordinating a task");
                 match coordinate_or_finalize(&config, &backend, &qdrant, task, &remote_flags).await
@@ -717,34 +717,22 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             }
         }
 
-        // Model queues (stage-major batching): claim a batch, take a
-        // resource group's slot, process with the model resident, unload.
-        // A group is one physical resource, so it runs one batch at a time
-        // — but every other group runs its own batch alongside, whether
-        // that is a different stage or another batch of the same one
+        // Model queues (stage-major batching): take a resource group, claim
+        // a batch, process it with the model resident, unload. A group is
+        // one physical resource, so it runs one batch at a time — but every
+        // other group runs its own batch alongside, whether that is a
+        // different stage or another batch of the same one
         // (index-group-aware-scheduling-2026-09-21.md).
-        let all_endpoints =
-            remote_flags.settings.ai_endpoints.clone();
-        let stage = StageContext {
-            backend: &backend,
-            embedding_client: &embedding_client,
-            flags: &remote_flags,
-            all_endpoints: &all_endpoints,
-            worker_id: &worker_id,
-            batch_limit,
-            lease_seconds: TASK_LEASE_SECONDS,
-        };
-        let mut stages = LiveStages {
-            ctx: &stage,
-            running: &mut running,
-            blocked: Vec::new(),
-        };
-        if dispatch_stages(&Stage::RAG, &mut in_flight, &mut stages).await {
-            progressed = true;
-        }
-        let blocked = std::mem::take(&mut stages.blocked);
+        let processor = std::sync::Arc::new(RagStages {
+            backend: backend.clone(),
+            ai: embedding_client.clone(),
+            flags: remote_flags.clone(),
+        });
+        let dispatched = stages.dispatch(processor, &Stage::RAG, &remote_flags.settings.ai_endpoints, batch_limit).await;
+        progressed |= dispatched.progressed;
+        let blocked = dispatched.blocked;
 
-        if !in_flight.is_empty() {
+        if stages.busy() {
             // Wait for a batch to end, but not for long, then go round
             // again. A freed group is filled on the spot. Meanwhile work keeps
             // arriving (a delete, a file to fan out, OCR for a group nothing
@@ -752,23 +740,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             // part of an hour. Waiting for it blocked all of that
             // (index-group-aware-scheduling-remaining-2026-09-28.md). One pass
             // per IDLE_WAIT_SECONDS is what the idle wait below costs anyway.
-            // `join_next` is cancel safe, so a timeout
-            // loses nothing.
-            match tokio::time::timeout(Duration::from_secs(IDLE_WAIT_SECONDS), running.join_next())
-                .await
-            {
-                Err(_) => {}
-                Ok(Some(Ok((queue, group)))) => {
-                    in_flight.retain(|held| held != &(queue, group.clone()));
-                }
-                Ok(Some(Err(error))) => {
-                    tracing::error!(%error, "RAG index worker batch task ended abnormally");
-                    if running.is_empty() {
-                        in_flight.clear();
-                    }
-                }
-                Ok(None) => in_flight.clear(),
-            }
+            stages.wait_for_a_batch(Duration::from_secs(IDLE_WAIT_SECONDS)).await;
             continue;
         }
 
@@ -801,24 +773,6 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     }
 }
 
-/// Claim up to `limit` tasks from `queue` now.
-async fn claim_now(
-    queue: &impl QueueClient,
-    queue_name: &str,
-    worker_id: &str,
-    lease_seconds: u64,
-    limit: usize,
-) -> QueueResult<Vec<Task>> {
-    let request = ClaimRequest {
-        queues: vec![queue_name.to_string()],
-        worker_id: worker_id.to_string(),
-        lease_seconds,
-        limit,
-        wait_seconds: 0,
-    };
-    queue.claim(&request).await
-}
-
 /// End a task: complete it with `ack`, or, with none, fail it to be retried
 /// with `failure`.
 async fn settle(queue: &impl QueueClient, task: &Task, ack: Option<Ack>, failure: &str) {
@@ -831,53 +785,6 @@ async fn settle(queue: &impl QueueClient, task: &Task, ack: Option<Ack>, failure
     }
 }
 
-/// How often a claimed batch's leases (and its group's hold) are renewed.
-const LEASE_RENEWAL: Duration = Duration::from_secs(120);
-
-/// How long a hold of a GPU group lasts without a renewal: a worker that
-/// dies gives it back within this.
-const GPU_LEASE_SECONDS: u64 = 300;
-
-/// Keeps a claimed batch's leases, and the hold of the group it runs on,
-/// alive while it is worked through; stops when dropped.
-struct LeaseKeeper(tokio::task::JoinHandle<()>);
-
-impl LeaseKeeper {
-    fn start(
-        backend: &BackendClient,
-        tasks: &[Task],
-        worker_id: &str,
-        lease_seconds: u64,
-        group: Option<&str>,
-    ) -> Self {
-        let backend = backend.clone();
-        let ids: Vec<String> = tasks.iter().map(|task| task.id.clone()).collect();
-        let worker_id = worker_id.to_string();
-        let group = group.map(str::to_string);
-        Self(tokio::spawn(async move {
-            loop {
-                tokio::time::sleep(LEASE_RENEWAL).await;
-                let _ = backend.heartbeat(&ids, &worker_id, lease_seconds).await;
-                if let Some(group) = &group {
-                    match backend.renew_gpu(group, &worker_id, GPU_LEASE_SECONDS).await {
-                        Ok(true) => {}
-                        // Another took it while ours had lapsed (a backend
-                        // restart): the batch cannot stop mid-model, but it
-                        // says so.
-                        Ok(false) => tracing::warn!(group, "RAG index worker lost its hold of the group"),
-                        Err(error) => tracing::warn!(group, %error, "RAG index worker could not renew its hold"),
-                    }
-                }
-            }
-        }))
-    }
-}
-
-impl Drop for LeaseKeeper {
-    fn drop(&mut self) {
-        self.0.abort();
-    }
-}
 
 #[cfg(test)]
 mod tests {

@@ -12,7 +12,6 @@
 //! each picture costs the model hundreds of tokens.
 
 use super::*;
-use super::runtime::{wait_for_batch_to_yield, ChatGpuPriorityGuard};
 use crate::common::config::{endpoints_for_service, AiEndpoint};
 use crate::common::media_probe::{clamp_seek, extract_frame_jpeg, probe_media, MediaProbe};
 use crate::common::transcription::{
@@ -635,52 +634,6 @@ pub(super) async fn obtain_transcript(
     })
 }
 
-/// Whisper's turn on its GPU group. Whisper empties the group (it unloads
-/// the other models there) for the length of a transcription, so the batch
-/// work on the group stands aside first, by the rules a chat turn follows
-/// (AR-43): the chat's priority claim, with its switch
-/// (`AI_CHAT_GPU_PRIORITY`) and the group's break after a long run of claims
-/// (SR-68); and when that is off or on its break, a plain slot in the group,
-/// taken the way a batch worker takes one, so whisper waits for the batch
-/// instead of pulling its models out from under it. The tool used to raise a
-/// claim of its own with neither the switch nor the break.
-enum WhisperTurn {
-    /// Held for its drop, which lets the claim go.
-    Priority { _guard: ChatGpuPriorityGuard },
-    /// Held for its drop, which gives the group back.
-    Held { _hold: crate::common::arbiter::gpu::GpuHold<'static> },
-}
-
-impl WhisperTurn {
-    /// Take the turn, waiting at most `limit` for the batch work.
-    async fn take(
-        group: &str,
-        progress: &Progress,
-        limit: Duration,
-    ) -> Result<Self, String> {
-        let waiting = || progress.say("インデックス処理が GPU を空けるのを待っています");
-        if let Some(guard) = ChatGpuPriorityGuard::start_for_group(group.to_string()) {
-            if guard.claimed {
-                wait_for_batch_to_yield(group, limit, waiting).await;
-                return Ok(Self::Priority { _guard: guard });
-            }
-        }
-        // A hold of the group like a batch's, ahead of the batches that
-        // wait for it (the user waits in the chat). The first ask does not
-        // wait, so the message goes out only when there is a wait.
-        let gpu = &crate::common::arbiter::arbiter().gpu;
-        let holder = format!("ai-chat-media-{}", Uuid::new_v4().simple());
-        let class = crate::common::arbiter::gpu::LeaseClass::Interactive;
-        if let Some(hold) = gpu.hold(group, &holder, class, Duration::ZERO).await {
-            return Ok(Self::Held { _hold: hold });
-        }
-        waiting();
-        match gpu.hold(group, &holder, class, limit).await {
-            Some(hold) => Ok(Self::Held { _hold: hold }),
-            None => Err("GPU をインデックス処理が使っています。しばらくしてからもう一度試してください".to_string()),
-        }
-    }
-}
 
 async fn whisper_busy(state: &ChatContext, whisper: &AiEndpoint) -> bool {
     let Ok(response) = state
@@ -737,7 +690,16 @@ async fn run_whisper(
     .await?;
     let extracted_seconds = probe_media(scratch.path()).await.and_then(|probe| probe.duration);
 
-    let turn = WhisperTurn::take(&whisper.group, progress, Duration::from_secs(120)).await?;
+    // Whisper empties its group for the length of a transcription, so the
+    // batch work on the group stands aside first, by the rules a chat turn
+    // follows (AR-43): the chat's claim, with its switch and the group's
+    // break (SR-68); and when that is off or on its break, a hold of the
+    // group ahead of the batches, so whisper waits for the batch instead of
+    // pulling its models out from under it.
+    let waiting = || progress.say("インデックス処理が GPU を空けるのを待っています");
+    let Some(turn) = crate::common::arbiter::gpu::InteractiveLease::for_tool(&whisper.group, Duration::from_secs(120), waiting).await else {
+        return Err("GPU をインデックス処理が使っています。しばらくしてからもう一度試してください".to_string());
+    };
     progress.say("GPU を空けています");
     crate::common::gpu_group::unload_group_endpoints(
         &state.clients.ai,
@@ -1715,7 +1677,8 @@ mod whisper_turn_tests {
     /// done.
     #[tokio::test]
     async fn with_the_priority_off_whisper_holds_the_group_like_a_batch() {
-        use crate::common::arbiter::gpu::LeaseClass;
+        use crate::common::arbiter::gpu::{InteractiveLease, LeaseClass};
+        let _env = crate::common::arbiter::gpu::POLICY_ENV_TEST.lock().await;
         crate::common::env::set_for_test("AI_CHAT_GPU_PRIORITY", Some("off"));
         let gpu = &crate::common::arbiter::arbiter().gpu;
         let group = "gpu-whisper-turn-test";
@@ -1724,14 +1687,13 @@ mod whisper_turn_tests {
 
         // A batch worker holds the group: the tool waits, then gives up.
         assert!(gpu.acquire(&names, "batch", LeaseClass::Batch, None, Duration::ZERO).await.is_some());
-        let refused = WhisperTurn::take(group, &Progress::Silent, quick).await;
-        assert!(refused.is_err());
+        assert!(InteractiveLease::for_tool(group, quick, || {}).await.is_none());
         assert!(!gpu.wait_claims_over(group, Duration::ZERO).await, "no claim was raised");
         gpu.release(group, "batch");
 
         // Free: the tool holds the group, so a batch worker cannot take it.
-        let turn = WhisperTurn::take(group, &Progress::Silent, quick).await.unwrap();
-        assert!(matches!(turn, WhisperTurn::Held { .. }));
+        let turn = InteractiveLease::for_tool(group, quick, || {}).await.unwrap();
+        assert!(matches!(turn, InteractiveLease::Held(_)));
         assert!(gpu.acquire(&names, "batch", LeaseClass::Batch, None, Duration::ZERO).await.is_none());
         drop(turn);
         assert!(gpu.acquire(&names, "batch", LeaseClass::Batch, None, Duration::ZERO).await.is_some());

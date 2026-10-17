@@ -198,7 +198,7 @@ pub(super) async fn build_video_frame_caption_units(
     let mut units = Vec::with_capacity(timestamps.len());
 
     for (frame_index, timestamp_seconds) in timestamps.into_iter().enumerate() {
-        pause_for_interactive_gpu(backend, ollama_client, remote_flags).await;
+        pause_for_interactive_gpu(remote_flags).await;
         let frame_started_at = Instant::now();
         let frame_bytes = match extract_video_frame(video_path, timestamp_seconds, duration_seconds)
             .await

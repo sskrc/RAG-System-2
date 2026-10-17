@@ -10,9 +10,8 @@ use crate::fsops::FileOps;
 use crate::storage::Storage;
 use crate::stores::task_kind::{PhotoIndexPayload, Stage, TaskKind};
 use crate::stores::task_kind::Task;
-use crate::common::arbiter::gpu::LeaseClass;
-use crate::common::arbiter::protocol::{GpuClient, GpuRequest};
 use crate::services::task_queue::protocol::{Ack, ChildResult, ClaimRequest, QueueClient, WaitRequest};
+use crate::workers::stage_batch::{fail_batch, GroupTurn, StageProcessor, StageRunner, UNREACHABLE_RELEASE_DELAY_SECONDS};
 use crate::stores::photo_store::FrameEmbedding;
 use crate::stores::task_kind::{FailureCause, StageFailure};
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
@@ -363,13 +362,6 @@ impl PhotoIndexAiClient {
     async fn load(&self) {
         let url = format!("{}/api/ai/load", self.base_url.trim_end_matches('/'));
         let _ = self.client.post(url).timeout(Duration::from_secs(600)).send().await;
-    }
-
-    /// Drop the AI worker's loaded models right away (used when yielding
-    /// the GPU to an interactive chat turn).
-    async fn unload(&self) {
-        let url = format!("{}/api/ai/unload", self.base_url.trim_end_matches('/'));
-        let _ = self.client.post(url).timeout(Duration::from_secs(60)).send().await;
     }
 }
 
@@ -1702,100 +1694,6 @@ async fn coordinate_photo_task(
     }
 }
 
-/// Pause between items while a chat turn claims the group, marked as
-/// yielded so the turn knows the device is free though this worker keeps
-/// its hold. The arbiter wakes the wait when the claim ends.
-async fn pause_photo_for_chat_priority(
-    gpu: &dyn GpuClient,
-    group: &str,
-    worker_id: &str,
-    ai_client: &PhotoIndexAiClient,
-) {
-    if !gpu.wait_claims_over(group, 0).await.unwrap_or(false) {
-        return;
-    }
-    tracing::info!("photo worker pausing: AI chat holds GPU priority");
-    ai_client.unload().await;
-    let _ = gpu.set_yielded(group, worker_id, true).await;
-    loop {
-        match gpu.wait_claims_over(group, crate::common::arbiter::protocol::MAX_WAIT_SECONDS).await {
-            Ok(true) => {}
-            Ok(false) => break,
-            Err(error) => {
-                tracing::warn!(%error, "photo worker could not ask about the chat's claim");
-                sleep(Duration::from_secs(2)).await;
-            }
-        }
-    }
-    let _ = gpu.set_yielded(group, worker_id, false).await;
-    tracing::info!("photo worker resuming: GPU priority released");
-}
-
-/// Evict every OTHER endpoint sharing the chosen endpoint's group before a
-/// batch starts: a group is one physical resource, so whatever another
-/// service left resident there must go first.
-async fn unload_group_neighbors(http: &Client, endpoints: &[AiEndpoint], chosen: &AiEndpoint) {
-    for endpoint in endpoints {
-        if endpoint.group != chosen.group || endpoint.url == chosen.url {
-            continue;
-        }
-        if endpoint.service == "openai" {
-            // No unload API on an OpenAI-compatible server, and the ai-worker
-            // unload call below must not be sent to a third party.
-            continue;
-        }
-        if endpoint.service == "ollama" {
-            // Ask Ollama which models are resident and evict them all.
-            if let Ok(response) = http
-                .get(format!("{}/api/ps", endpoint.url))
-                .timeout(Duration::from_secs(10))
-                .send()
-                .await
-            {
-                if let Ok(payload) = crate::common::http::read_json_capped(
-                    response,
-                    crate::common::http::AI_RESPONSE_MAX_BYTES,
-                )
-                .await
-                {
-                    let models: Vec<String> = payload
-                        .get("models")
-                        .and_then(serde_json::Value::as_array)
-                        .map(|models| {
-                            models
-                                .iter()
-                                .filter_map(|model| {
-                                    model.get("name").and_then(serde_json::Value::as_str)
-                                })
-                                .map(str::to_string)
-                                .collect()
-                        })
-                        .unwrap_or_default();
-                    for model in models {
-                        let _ = http
-                            .post(format!("{}/api/chat", endpoint.url))
-                            .json(&serde_json::json!({
-                                "model": model, "messages": [], "keep_alive": 0, "stream": false,
-                            }))
-                            .timeout(Duration::from_secs(60))
-                            .send()
-                            .await;
-                    }
-                }
-            }
-        } else {
-            let _ = http
-                .post(format!("{}/api/ai/unload", endpoint.url))
-                .timeout(Duration::from_secs(60))
-                .send()
-                .await;
-        }
-    }
-}
-
-/// 到達不能になったサービス待ちでタスクを返すときの再クレーム遅延。
-const UNREACHABLE_RELEASE_DELAY_SECONDS: u64 = 60;
-
 /// サービスプロセスが応答するかだけを確認する。HTTP ステータスは問わず、
 /// トランスポートエラー (接続拒否/タイムアウト等) のみ false。
 async fn photo_service_reachable(http: &reqwest::Client, base_url: &str) -> bool {
@@ -2035,7 +1933,8 @@ pub async fn start_photo_index_worker(
     // The queue's operations, the ones the index worker calls over HTTP.
     let queue: &dyn QueueClient = task_queue.as_ref();
     // Who holds the GPU groups: the arbiter, the index worker's too.
-    let gpu: &dyn GpuClient = &crate::common::arbiter::arbiter().gpu;
+    let gpu = crate::common::arbiter::local_gpu();
+    let mut stages = StageRunner::new(task_queue.clone(), gpu.clone(), ai.clone(), &worker_id, TASK_LEASE_SECONDS);
     if let Err(error) = queue.reset_worker(&worker_id).await {
         tracing::error!(%error, "photo index worker startup reset failed");
     }
@@ -2104,232 +2003,178 @@ pub async fn start_photo_index_worker(
             }
         }
 
-        // Model queues: one model at a time, with that queue's own slot.
-        // The slot comes first and the batch after it, so nothing is
-        // claimed only to sit waiting for a group (or to be handed back);
-        // a stage whose groups are all held waits in the idle wait below.
-        let mut blocked_groups: Vec<String> = Vec::new();
-        let mut blocked_queues: Vec<&str> = Vec::new();
-        for stage in Stage::PHOTO {
-            let queue_key = TaskKind::Stage(stage).queue();
-            let service = stage.service().expect("a photo stage has its service");
-            match queue.wait(&WaitRequest::has_work_now(&[queue_key])).await {
-                Ok(true) => {}
-                Ok(false) => continue,
-                Err(error) => {
-                    tracing::error!(queue = %queue_key, %error, "photo index worker queue error");
-                    continue;
-                }
-            }
-            let claim = || claim_photo_batch(queue, queue_key, &worker_id, TASK_LEASE_SECONDS, batch_limit);
-
-            // Pick an endpoint for this service whose resource group is
-            // free; a group is one physical resource (concurrency 1). A table
-            // with no row for it has no such service: the tasks end here, as
-            // no new ones are made for it (AR-40).
-            let service_endpoints = endpoints_for_service(&all_endpoints, service);
-            if service_endpoints.is_empty() {
-                for task in claim().await.unwrap_or_default() {
-                    progressed = true;
-                    let failure = StageFailure::processing(format!("the endpoint table has no {service} row"));
-                    let _ = queue.fail(&task.id, &failure, false).await;
-                }
-                continue;
-            }
-            // 到達可能なエンドポイントだけ残す。全滅ならタスクを消費せず
-            // キューへ返してサービス復帰を待つ。
-            let service_endpoints = {
-                let mut reachable = Vec::new();
-                for endpoint in &service_endpoints {
-                    if photo_service_reachable(&ai, &endpoint.url).await
-                    {
-                        reachable.push(endpoint.clone());
-                    }
-                }
-                reachable
-            };
-            if service_endpoints.is_empty() {
-                let batch = claim().await.unwrap_or_default();
-                progressed |= !batch.is_empty();
-                release_photo_tasks(queue, &batch, &format!("no reachable {stage} endpoint")).await;
-                continue;
-            }
-            let mut groups: Vec<String> = Vec::new();
-            for endpoint in &service_endpoints {
-                if !groups.contains(&endpoint.group) {
-                    groups.push(endpoint.group.clone());
-                }
-            }
-            let request = GpuRequest {
-                groups: groups.clone(),
-                holder: worker_id.clone(),
-                class: LeaseClass::Batch,
-                lease_seconds: TASK_LEASE_SECONDS,
-                wait_seconds: 0,
-            };
-            let chosen = match gpu.acquire_gpu(&request).await {
-                Ok(Some(granted)) => service_endpoints
-                    .iter()
-                    .find(|endpoint| endpoint.group == granted)
-                    .cloned()
-                    .expect("the group granted is one of the groups asked for"),
-                Ok(None) => {
-                    blocked_groups.extend(groups);
-                    blocked_queues.push(queue_key);
-                    continue;
-                }
-                Err(error) => {
-                    tracing::warn!(%error, "photo index worker could not ask the arbiter for a group");
-                    sleep(Duration::from_secs(2)).await;
-                    continue;
-                }
-            };
-            let batch: Vec<Task> = match claim().await {
-                Ok(batch) => batch,
-                Err(error) => {
-                    tracing::error!(queue = %queue_key, %error, "photo index worker queue error");
-                    Vec::new()
-                }
-            };
-            if batch.is_empty() {
-                let _ = gpu.release_gpu(&chosen.group, &worker_id).await;
-                continue;
-            }
-            progressed = true;
-            tracing::info!(claimed = batch.len(), queue = %stage, "photo index worker claimed tasks");
-            let slot_group = Some(chosen.group.clone());
-            let task_ai_client = PhotoIndexAiClient::new(chosen.url.clone(), app.clients.ai.clone());
-            // Whatever another service left on this resource must go first;
-            // then warm our own model.
-            unload_group_neighbors(&task_ai_client.client, &all_endpoints, &chosen).await;
-            task_ai_client.load().await;
-
-            // 画像をまとめて送る。チャット優先の譲渡とリース延長はバッチ境界
-            // で行う (1 バッチは最大 PHOTO_ANALYZE_BATCH_SIZE 枚)。
-            // このエンドポイントが images[] を解すか。古い ai-worker なら
-            // 最初のバッチで判明し、以降はこの実行中ずっと 1 枚ずつ送る。
-            let mut batch_input_supported = true;
-            let mut next_task = 0usize;
-            'batches: while next_task < batch.len() {
-                if let Some(group) = slot_group.as_deref() {
-                    pause_photo_for_chat_priority(gpu, group, &worker_id, &task_ai_client)
-                        .await;
-                    let _ = gpu.renew_gpu(group, &worker_id, TASK_LEASE_SECONDS).await;
-                }
-                // 1 リクエストが最長 PHOTO_ANALYSIS_BATCH_TIMEOUT_MAX_SECS かかる
-                // ので、リースはバッチごとに必ず延長する。
-                let ids: Vec<String> = batch.iter().map(|task| task.id.clone()).collect();
-                let _ = queue.heartbeat(&ids, &worker_id, TASK_LEASE_SECONDS).await;
-
-                // 入力 (画像バイト列 / 動画フレーム) を用意してバッチに詰める。
-                let mut prepared: Vec<PreparedPhotoTask> = Vec::new();
-                let mut image_count = 0usize;
-                let mut byte_count = 0usize;
-                while next_task < batch.len()
-                    && !photo_batch_is_full(prepared.len(), image_count, byte_count)
-                {
-                    let batch_index = next_task;
-                    let task = &batch[batch_index];
-                    next_task += 1;
-                    let context = match resolve_task_context(task) {
-                        Ok(context) => context,
-                        Err(error) => {
-                            let _ = queue.fail(&task.id, &StageFailure::processing(error), false).await;
-                            continue;
-                        }
-                    };
-                    let inputs = match stage {
-                        Stage::Face => prepare_face_inputs(&files, &context).await,
-                        _ => prepare_clip_inputs(&files, &context).await,
-                    };
-                    match inputs {
-                        Ok(inputs) => {
-                            image_count += inputs.len();
-                            byte_count += inputs
-                                .iter()
-                                .map(|input| input.bytes.len())
-                                .sum::<usize>();
-                            prepared.push(PreparedPhotoTask {
-                                batch_index,
-                                task_id: task.id.clone(),
-                                context,
-                                inputs,
-                            });
-                        }
-                        Err(error) => {
-                            // A file deleted since it was queued (its photo
-                            // went with it): nothing to look at, now or later.
-                            if matches!(photo_store.get_asset(context.asset_id), Ok(None)) {
-                                tracing::debug!(queue = %stage, filename = context.filename, "photo deleted before its analysis");
-                                let _ = queue.fail(&task.id, &StageFailure::input("the file was deleted"), false).await;
-                                continue;
-                            }
-                            tracing::error!(
-                                queue = %stage,
-                                filename = context.filename,
-                                %error,
-                                "photo input preparation failed"
-                            );
-                            let _ = queue.fail(&task.id, &StageFailure::input(error), true).await;
-                        }
-                    }
-                }
-                if prepared.is_empty() {
-                    continue;
-                }
-
-                let round = analyze_prepared_photo_tasks(
-                    &task_ai_client,
-                    stage,
-                    &prepared,
-                    &mut batch_input_supported,
-                    PHOTO_SERVICE_RECOVERY_WAIT,
-                )
-                .await;
-                let released = settle_photo_results(
-                    queue,
-                    stage,
-                    &batch,
-                    prepared,
-                    round,
-                )
-                .await;
-                if released {
-                    break 'batches;
-                }
-            }
-
-            // Free the model before releasing the resource to other queues.
-            task_ai_client.unload().await;
-            crate::common::mem::trim_heap_throttled();
-            if let Some(group) = slot_group.as_deref() {
-                let _ = gpu.release_gpu(group, &worker_id).await;
-            }
+        // Model queues (face, clip), through the runner both index workers
+        // share (`workers::stage_batch`): a group from the arbiter, the batch
+        // after it, the leases kept, a chat let first at each round.
+        let processor = Arc::new(PhotoStages {
+            queue: task_queue.clone(),
+            files: files.clone(),
+            photo_store: photo_store.clone(),
+            ai: ai.clone(),
+            endpoints: all_endpoints.clone(),
+        });
+        let dispatched = stages.dispatch(processor, &Stage::PHOTO, &all_endpoints, batch_limit).await;
+        progressed |= dispatched.progressed;
+        if stages.busy() {
+            // A batch runs: go round again soon, for the coordinator's work
+            // and a freed group.
+            stages.wait_for_a_batch(Duration::from_secs(5)).await;
+            continue;
         }
 
         if !progressed {
             // Woken early by any enqueue, or when a group a stage is
-            // waiting for is free (a stage blocked on its groups is not
-            // waited on by its queue: it has work it cannot start). The
-            // timeout only re-checks the config gate.
-            let mut queues = vec![queue_name.to_string()];
-            for stage in Stage::PHOTO {
-                let queue_key = TaskKind::Stage(stage).queue();
-                if !blocked_queues.contains(&queue_key) {
-                    queues.push(queue_key.to_string());
-                }
-            }
-            let request = WaitRequest { queues, wait_seconds: 5 };
-            let waited = if blocked_groups.is_empty() {
+            // waiting for is free (the stages' own queues are not waited
+            // on: a stage whose groups are all held has work it cannot
+            // start). The timeout only re-checks the config gate.
+            let request = WaitRequest { queues: vec![queue_name.to_string()], wait_seconds: 5 };
+            let waited = if dispatched.blocked.is_empty() {
                 queue.wait(&request).await.map(|_| ())
             } else {
                 tokio::select! {
                     queued = queue.wait(&request) => queued.map(|_| ()),
-                    free = gpu.wait_free(&blocked_groups, 5) => free.map(|_| ()),
+                    free = gpu.wait_free(&dispatched.blocked, 5) => free.map(|_| ()),
                 }
             };
             if waited.is_err() {
                 sleep(Duration::from_secs(2)).await;
+            }
+        }
+    }
+}
+
+/// The photo index's stages (face, clip) for the shared runner
+/// (`workers::stage_batch`).
+struct PhotoStages {
+    queue: Arc<dyn QueueClient>,
+    files: Arc<FileOps>,
+    photo_store: Arc<PhotoStore>,
+    /// The AI client: the probes, and a client of the endpoint each batch
+    /// picks.
+    ai: Client,
+    endpoints: Vec<AiEndpoint>,
+}
+
+#[async_trait::async_trait]
+impl StageProcessor for PhotoStages {
+    fn name(&self) -> &'static str {
+        "photo index worker"
+    }
+
+    fn configured(&self, stage: Stage) -> Vec<AiEndpoint> {
+        stage.service().map(|service| endpoints_for_service(&self.endpoints, service)).unwrap_or_default()
+    }
+
+    /// 到達可能なエンドポイントだけ残す。全滅ならタスクを消費せずキューへ
+    /// 返してサービス復帰を待つ (the runner's).
+    async fn usable(&self, _stage: Stage, configured: Vec<AiEndpoint>) -> Vec<AiEndpoint> {
+        let mut reachable = Vec::new();
+        for endpoint in configured {
+            if photo_service_reachable(&self.ai, &endpoint.url).await {
+                reachable.push(endpoint);
+            }
+        }
+        reachable
+    }
+
+    /// A table with no row for the service has no such service: the tasks
+    /// end here, as no new ones are made for it (AR-40).
+    async fn without_endpoint(&self, stage: Stage, batch: Vec<Task>) {
+        let service = stage.service().unwrap_or("?");
+        fail_batch(self.queue.as_ref(), &batch, &format!("the endpoint table has no {service} row")).await;
+    }
+
+    async fn run(&self, stage: Stage, turn: Arc<GroupTurn>, batch: Vec<Task>) {
+        let task_ai_client = PhotoIndexAiClient::new(turn.chosen.url.clone(), self.ai.clone());
+        // The runner emptied the group: warm our own model.
+        task_ai_client.load().await;
+
+        // 画像をまとめて送る。チャット優先の譲渡とリース延長はバッチ境界
+        // で行う (1 バッチは最大 PHOTO_ANALYZE_BATCH_SIZE 枚)。
+        // このエンドポイントが images[] を解すか。古い ai-worker なら
+        // 最初のバッチで判明し、以降はこの実行中ずっと 1 枚ずつ送る。
+        let mut batch_input_supported = true;
+        let mut next_task = 0usize;
+        'batches: while next_task < batch.len() {
+            // A chat claims the group: step aside before the next round
+            // (the leases are the runner's to keep).
+            turn.yield_to_chat().await;
+
+            // 入力 (画像バイト列 / 動画フレーム) を用意してバッチに詰める。
+            let mut prepared: Vec<PreparedPhotoTask> = Vec::new();
+            let mut image_count = 0usize;
+            let mut byte_count = 0usize;
+            while next_task < batch.len()
+                && !photo_batch_is_full(prepared.len(), image_count, byte_count)
+            {
+                let batch_index = next_task;
+                let task = &batch[batch_index];
+                next_task += 1;
+                let context = match resolve_task_context(task) {
+                    Ok(context) => context,
+                    Err(error) => {
+                        let _ = self.queue.fail(&task.id, &StageFailure::processing(error), false).await;
+                        continue;
+                    }
+                };
+                let inputs = match stage {
+                    Stage::Face => prepare_face_inputs(&self.files, &context).await,
+                    _ => prepare_clip_inputs(&self.files, &context).await,
+                };
+                match inputs {
+                    Ok(inputs) => {
+                        image_count += inputs.len();
+                        byte_count += inputs
+                            .iter()
+                            .map(|input| input.bytes.len())
+                            .sum::<usize>();
+                        prepared.push(PreparedPhotoTask {
+                            batch_index,
+                            task_id: task.id.clone(),
+                            context,
+                            inputs,
+                        });
+                    }
+                    Err(error) => {
+                        // A file deleted since it was queued (its photo
+                        // went with it): nothing to look at, now or later.
+                        if matches!(self.photo_store.get_asset(context.asset_id), Ok(None)) {
+                            tracing::debug!(queue = %stage, filename = context.filename, "photo deleted before its analysis");
+                            let _ = self.queue.fail(&task.id, &StageFailure::input("the file was deleted"), false).await;
+                            continue;
+                        }
+                        tracing::error!(
+                            queue = %stage,
+                            filename = context.filename,
+                            %error,
+                            "photo input preparation failed"
+                        );
+                        let _ = self.queue.fail(&task.id, &StageFailure::input(error), true).await;
+                    }
+                }
+            }
+            if prepared.is_empty() {
+                continue;
+            }
+
+            let round = analyze_prepared_photo_tasks(
+                &task_ai_client,
+                stage,
+                &prepared,
+                &mut batch_input_supported,
+                PHOTO_SERVICE_RECOVERY_WAIT,
+            )
+            .await;
+            let released = settle_photo_results(
+                self.queue.as_ref(),
+                stage,
+                &batch,
+                prepared,
+                round,
+            )
+            .await;
+            if released {
+                break 'batches;
             }
         }
     }

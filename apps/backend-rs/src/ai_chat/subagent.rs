@@ -20,7 +20,7 @@
 
 use super::runtime::{
     event_result_for_user, is_web_search_tool_event, offered_tool, should_merge_sources,
-    tool_call_detail, ChatGpuPriorityGuard,
+    tool_call_detail,
 };
 use super::*;
 use crate::common::config::{find_llm_model, LlmModel, RowReach};
@@ -341,7 +341,9 @@ async fn run_subagent(run: &SubagentRun<'_>, spec: SubagentSpec, row: LlmModel) 
     // parent's row, and without a card the child's row reads it.
     let receiver = run.parent_row.as_ref().unwrap_or(&row);
     let seen_by = [receiver.id.as_str(), row.id.as_str()];
-    let priority = ChatGpuPriorityGuard::start(run.state.clone(), Some(&row.id));
+    // The sub-agent's model is on its row's group: the same claim a turn
+    // raises, let go when the run ends.
+    let lease = crate::common::arbiter::gpu::InteractiveLease::for_turn(&super::runtime::chat_gpu_group(run.state, Some(&row.id)));
     let backend = backend_for(&row);
     let tool_defs = subagent_tool_defs(run.state, &spec.agent).await;
     let tool_schema = native_tool_schema(&tool_defs);
@@ -520,9 +522,7 @@ async fn run_subagent(run: &SubagentRun<'_>, spec: SubagentSpec, row: LlmModel) 
         );
         outcome.error = Some("max steps reached".to_string());
     }
-    if let Some(priority) = priority {
-        priority.finish();
-    }
+    drop(lease);
     outcome.duration_ms = started.elapsed().as_millis();
     let _ = run
         .tx

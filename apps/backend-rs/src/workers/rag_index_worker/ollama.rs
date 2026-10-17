@@ -524,50 +524,14 @@ pub(super) async fn caption_image_payload(
 
 /// Evict whatever is resident on every endpoint of `group` (Ollama models
 /// via keep_alive 0, service processes via their unload API).
-pub(super) async fn unload_group_endpoints(http: &reqwest::Client, flags: &RemoteFlags, group: &str) {
-    let endpoints = flags.settings.ai_endpoints.clone();
-    crate::common::gpu_group::unload_group_endpoints(http, &endpoints, group, &[]).await;
-}
-
-/// Pause at an item boundary while AI chat holds the priority claim for the
-/// group this batch is running on.
-///
-/// Called between batch items so an interactive chat turn only ever waits
-/// for the single in-flight item. When pausing (and again when resuming,
-/// because the chat model is then resident), every endpoint in the group is
-/// evicted so models never overlap on the resource.
-pub(super) async fn pause_for_interactive_gpu(
-    backend: &BackendClient,
-    http: &reqwest::Client,
-    flags: &RemoteFlags,
-) {
-    if !flags.active_group_is_local_resource {
-        // A hosted API: there is no GPU to hand over to the chat turn.
-        return;
+/// Pause at an item boundary while a chat claims the group this batch
+/// holds (`GroupTurn::yield_to_chat`): a chat turn only ever waits for the
+/// item in flight. A batch with no group (captions with no row checked) has
+/// nothing to hand over.
+pub(super) async fn pause_for_interactive_gpu(flags: &RemoteFlags) {
+    if let Some(turn) = &flags.turn {
+        turn.yield_to_chat().await;
     }
-    let group = flags.active_group.as_str();
-    let holder = worker_identity();
-    if !backend.wait_claims_over(group, 0).await.unwrap_or(false) {
-        return;
-    }
-    tracing::info!(group, "index batch pausing: AI chat holds priority");
-    unload_group_endpoints(http, flags, group).await;
-    // Marked as yielded so the chat's turn knows the device is free, though
-    // this batch keeps its hold for the resume.
-    let _ = backend.set_yielded(group, holder, true).await;
-    loop {
-        match backend.wait_claims_over(group, crate::common::arbiter::protocol::MAX_WAIT_SECONDS).await {
-            Ok(true) => {}
-            Ok(false) => break,
-            Err(error) => {
-                tracing::warn!(group, %error, "index batch could not ask about the chat's claim");
-                tokio::time::sleep(Duration::from_secs(2)).await;
-            }
-        }
-    }
-    let _ = backend.set_yielded(group, holder, false).await;
-    unload_group_endpoints(http, flags, group).await;
-    tracing::info!(group, "index batch resuming: priority released");
 }
 
 pub(super) use crate::common::gpu_group::unload_all_ollama_models;
@@ -717,7 +681,7 @@ pub(super) async fn process_ollama_batch(
             return;
         }
         let result = if let Some(model) = caption_selection.model.as_ref() {
-            pause_for_interactive_gpu(backend, ollama_client, remote_flags).await;
+            pause_for_interactive_gpu(remote_flags).await;
             let media_metadata = backend.get_media_metadata(&file_uuid).await.unwrap_or(None);
             if is_video {
                 let ext = file_ext_lower(&filename);

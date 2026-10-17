@@ -381,7 +381,7 @@ S7〜S9 は、次の順に進める (2026-10-17)。外部マウントを新し�
 | J1 | タスクキューのプロトコルの型・`QueueClient`・まとめての claim・待ち。結末の状態機械をストアに | 45・47 | ✅ prs `architecture-review-task-protocol-2026-10-17.md`。プロトコルは `services/task_queue/protocol.rs` (方針の `workers/task_queue/` から、段 Z で services に移っていた)。スロットとチャットの優先もサーバーで待つ |
 | J2 | `IndexPlan`・`StageResult`。その場のモデルの呼び出しを消す。写真の子タスクの結果も接頭辞の文でなく型に | 44・8 | ✅ prs `architecture-review-stage-results-2026-10-17.md`。結果の型はキューの層の `StageReport` (済み/失敗+原因) と、段ごとの `StageOutput`・`PhotoStageOutput`。`WhisperRuntime` は Whisper サービスに移した。AR-38 の残り (子の外の OCR のクライアント) も消えた。AR-48 はダッシュボードの一覧だけ残る |
 | J3 | `ResourceArbiter` | 42 | ✅ prs `architecture-review-arbiter-2026-10-17.md`。置き場所は `common::arbiter` (メディアの実行枠を common の ffmpeg・ImageMagick が使うため)。クラスは Interactive > UserJob > Batch、exclusive と shared。チャットの方針 (SR-68・スイッチ・余韻) も調停役。`queue_slots` は消した。Whisper サービスは実行枠を持たず、呼び手が FLAC に切り出す |
-| J4 | `stage_batch` の runner と `InteractiveLease` | 43 | |
+| J4 | `stage_batch` の runner と `InteractiveLease` | 43 | ✅ prs `architecture-review-stage-batch-2026-10-17.md`。runner は `workers::stage_batch` (`StageRunner`・`StageProcessor`・`GroupTurn`・`LeaseKeeper`)、`InteractiveLease` は `common::arbiter::gpu` |
 | J5 | `FsSubscriber` と回復の走査 1 つ | 49 | |
 | J6 | `ops_log` | 52 | |
 | J7 | 形式の表 `ExtInfo` | 46 | |

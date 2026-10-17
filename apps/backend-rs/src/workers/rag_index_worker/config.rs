@@ -65,34 +65,20 @@ pub(super) struct RuntimeConfig {
 
 /// What the worker reads from the backend's settings, and what the batch
 /// it runs decides.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub(super) struct RemoteFlags {
     /// The backend's settings, as `GET /config` answers (refreshed every
     /// `remote_config_refresh_seconds`).
     pub(super) settings: crate::common::settings::Settings,
-    /// Resource group the current batch runs on (set per batch).
-    pub(super) active_group: String,
     /// Model rows checked for RAG index captions (`caption: true`), in table
     /// order. The batch picks one whose group is free and that takes images
     /// (llm-model-rows-2026-09-20.md). Empty = index without captions.
     pub(super) caption_candidates: Vec<crate::common::config::LlmModel>,
     /// The row the current caption batch runs on (set per batch).
     pub(super) active_caption: Option<crate::common::config::LlmModel>,
-    /// False when the batch runs against a hosted API: no local GPU is
-    /// involved, so pausing for an interactive chat turn would free nothing.
-    pub(super) active_group_is_local_resource: bool,
-}
-
-impl Default for RemoteFlags {
-    fn default() -> Self {
-        Self {
-            settings: crate::common::settings::Settings::default(),
-            active_group: crate::common::config::DEFAULT_AI_ENDPOINT_GROUP.to_string(),
-            caption_candidates: Vec::new(),
-            active_caption: None,
-            active_group_is_local_resource: true,
-        }
-    }
+    /// The group the current batch holds, and its pause for a chat (set per
+    /// batch by the runner).
+    pub(super) turn: Option<std::sync::Arc<crate::workers::stage_batch::GroupTurn>>,
 }
 
 pub(super) use crate::common::env::{env_optional_string, env_positive_usize, env_string, env_u64};
@@ -145,7 +131,6 @@ pub(super) async fn fetch_remote_flags(backend: &BackendClient, current: &Remote
     }
     let models = crate::common::config::llm_models(&flags.settings.ai_endpoints);
     flags.caption_candidates = crate::common::config::caption_models(&models).into_iter().cloned().collect();
-    flags.active_group = crate::common::config::default_chat_group(&flags.settings.ai_endpoints);
     flags
 }
 
