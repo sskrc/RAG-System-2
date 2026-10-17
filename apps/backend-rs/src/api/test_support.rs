@@ -118,6 +118,7 @@ fn state_over_with_storage(
         derivative_runs: Default::default(),
         clip_queries: Default::default(),
         catch_ups: Default::default(),
+        llm_models: Default::default(),
     });
     Arc::new(ApiState::with_keys(
         app,

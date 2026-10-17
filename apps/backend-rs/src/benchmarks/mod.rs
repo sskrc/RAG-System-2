@@ -1,4 +1,19 @@
-use super::ChatContext;
+//! The dashboard's measurements of the AI services, at start and after a
+//! settings change (architecture-review-benchmarks-2026-10-18.md AR-62).
+//!
+//! It lived in the chat's module with nothing of the chat in it, and it
+//! measured paths production does not take: whisper-cli run directly with
+//! `-l auto` and no beam (the whisper service runs beam 5 and catches a
+//! degenerate run), the chat's own Ollama pulls, and a binary and model
+//! lookup copied from the index worker. Each item now goes through the
+//! client production uses: an LLM row through `LlmClient::measure` and the
+//! backend's model catalog (`AppContext::llm_models`), the AI services
+//! through `AiService`, the embedding server through `embedding_native`, the
+//! upscaler through the user jobs' runner, and the transcription through the
+//! whisper service of the endpoint table, after the audio is cut out the way
+//! the index cuts it.
+
+use crate::services::context::AppContext;
 use crate::common::backend_runtime;
 use crate::common::settings::Settings;
 use crate::common::embedding_native;
@@ -9,15 +24,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::fs;
-use tokio::process::Command;
 use tokio::time::sleep;
 use uuid::Uuid;
 
 const DEFAULT_AI_WORKER_READY_TIMEOUT_SECONDS: u64 = 900;
 const DEFAULT_AI_WORKER_READY_POLL_SECONDS: u64 = 5;
-const TRANSCRIPTION_SAMPLE_RATE: u32 = 16_000;
 const RAG_EMBEDDING_BENCHMARK_KEY: &str = "rag_embedding";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -146,14 +160,10 @@ struct ImageUpscaleBenchmarkConfig {
 }
 
 #[derive(Clone)]
+/// The transcription, through the whisper service of the endpoint table.
 struct WhisperBenchmarkConfig {
     enabled: bool,
-    candidates: Vec<crate::common::whisper_cpp::WhisperCandidate>,
-    model: Option<String>,
-    threads: usize,
-    max_len: usize,
-    no_gpu: bool,
-    backend_state_dir: Option<PathBuf>,
+    base_url: String,
     detail: String,
     sample_path: PathBuf,
 }
@@ -303,7 +313,7 @@ fn resolve_embedding_config(app: &Settings) -> EmbeddingBenchmarkConfig {
 /// it (the settings DB over the environment). OCR and face read the
 /// environment alone, so a row changed in the settings screen was not the
 /// one benchmarked (PA-135).
-fn ai_worker_url(state: &ChatContext, service: &str) -> String {
+fn ai_worker_url(state: &AppContext, service: &str) -> String {
     state
         .settings
         .current()
@@ -314,7 +324,7 @@ fn ai_worker_url(state: &ChatContext, service: &str) -> String {
         .unwrap_or_default()
 }
 
-fn resolve_ocr_config(state: &ChatContext, app: &Settings) -> OcrBenchmarkConfig {
+fn resolve_ocr_config(state: &AppContext, app: &Settings) -> OcrBenchmarkConfig {
     // The AI workers check FS_AI_INTERNAL_API_TOKEN (falling back to the
     // shared token only when it is unset). Sending the backend's own token
     // got a 403 on every deployment where the two differ, and the readiness
@@ -340,7 +350,7 @@ fn resolve_ocr_config(state: &ChatContext, app: &Settings) -> OcrBenchmarkConfig
     }
 }
 
-fn resolve_face_config(state: &ChatContext, app: &Settings) -> FaceBenchmarkConfig {
+fn resolve_face_config(state: &AppContext, app: &Settings) -> FaceBenchmarkConfig {
     // The AI workers check FS_AI_INTERNAL_API_TOKEN (falling back to the
     // shared token only when it is unset). Sending the backend's own token
     // got a 403 on every deployment where the two differ, and the readiness
@@ -365,7 +375,7 @@ fn resolve_face_config(state: &ChatContext, app: &Settings) -> FaceBenchmarkConf
     }
 }
 
-fn resolve_photo_embedding_config(state: &ChatContext) -> PhotoEmbeddingBenchmarkConfig {
+fn resolve_photo_embedding_config(state: &AppContext) -> PhotoEmbeddingBenchmarkConfig {
     let internal_token_ok = state
         .ai_internal_token
         .as_deref()
@@ -399,16 +409,13 @@ fn resolve_image_upscale_config(app: &Settings) -> ImageUpscaleBenchmarkConfig {
     }
 }
 
-fn resolve_whisper_config() -> WhisperBenchmarkConfig {
-    let params = crate::common::whisper_cpp::WhisperCppParams::from_env();
+/// The whisper row of the table, measured while transcription is on (a
+/// table without one has no whisper to measure, AR-40).
+fn resolve_whisper_config(app: &Settings) -> WhisperBenchmarkConfig {
+    let row = crate::common::config::endpoints_for_service(&app.ai_endpoints, "whisper").into_iter().next();
     WhisperBenchmarkConfig {
-        enabled: params.model.is_some(),
-        candidates: params.candidates,
-        model: params.model,
-        threads: params.threads,
-        max_len: params.max_len,
-        no_gpu: params.no_gpu,
-        backend_state_dir: params.backend_state_dir,
+        enabled: app.whisper_transcription_enabled && row.is_some(),
+        base_url: row.map(|row| row.url).unwrap_or_default(),
         detail: "benchmarks/transcript.mp3".to_string(),
         sample_path: sample_path("benchmarks/transcript.mp3"),
     }
@@ -556,11 +563,8 @@ fn seed_snapshot(
         } else {
             "disabled".to_string()
         },
-        binary: whisper
-            .candidates
-            .first()
-            .map(|candidate| candidate.display_label()),
-        backend: whisper_backend_label(whisper),
+        binary: None,
+        backend: None,
         duration_ms: None,
         metric_label: None,
         metric_value: None,
@@ -609,20 +613,6 @@ fn embedding_backend_label(config: &EmbeddingBenchmarkConfig) -> Option<String> 
         config.selections.first(),
         config.backend_state_dir.as_deref(),
     )
-}
-
-fn whisper_backend_label(config: &WhisperBenchmarkConfig) -> Option<String> {
-    if config.no_gpu {
-        Some("cpu".to_string())
-    } else {
-        backend_label_from_selection_and_state(
-            config
-                .candidates
-                .first()
-                .and_then(|candidate| candidate.selection.as_ref()),
-            config.backend_state_dir.as_deref(),
-        )
-    }
 }
 
 fn update_item<F>(snapshot: &mut StartupBenchmarksSnapshot, key: &str, update: F)
@@ -815,7 +805,7 @@ async fn wait_for_ai_worker_ready(
 /// One short generation on the row (`LlmClient::measure`), a missing
 /// Ollama model pulled first so the benchmark does not fail on it.
 async fn run_llm_benchmark(
-    models: &crate::common::llm::ModelCatalog<super::Pulls>,
+    models: &crate::common::llm::ModelCatalog<crate::common::ollama::Pulls>,
     client: &crate::common::llm::LlmClient,
 ) -> Result<BenchmarkResult, String> {
     let measured = client.measure(models, "Hi", Duration::from_secs(120)).await?;
@@ -856,7 +846,7 @@ async fn run_embedding_benchmark(
 }
 
 async fn run_ocr_benchmark(
-    state: &ChatContext,
+    state: &AppContext,
     config: &OcrBenchmarkConfig,
 ) -> Result<BenchmarkResult, String> {
     wait_for_ai_worker_ready(
@@ -894,7 +884,7 @@ async fn run_ocr_benchmark(
     Ok(result)
 }
 
-async fn fetch_ai_worker_face_device(state: &ChatContext, base_url: &str) -> Option<String> {
+async fn fetch_ai_worker_face_device(state: &AppContext, base_url: &str) -> Option<String> {
     let payload = crate::common::ai_service_client::AiService::new(state.clients.ai.clone(), base_url)
         .status(false, None, Duration::from_secs(10))
         .await
@@ -908,7 +898,7 @@ async fn fetch_ai_worker_face_device(state: &ChatContext, base_url: &str) -> Opt
 }
 
 async fn run_face_benchmark(
-    state: &ChatContext,
+    state: &AppContext,
     config: &FaceBenchmarkConfig,
 ) -> Result<BenchmarkResult, String> {
     wait_for_ai_worker_ready(
@@ -954,7 +944,7 @@ async fn run_face_benchmark(
 /// a width that differs from the `photo_clip_v1` collection means every
 /// publish will fail, which is worth saying at start rather than per photo.
 async fn run_photo_embedding_benchmark(
-    state: &ChatContext,
+    state: &AppContext,
     config: &PhotoEmbeddingBenchmarkConfig,
 ) -> Result<BenchmarkResult, String> {
     let base_url = config.base_url.trim().trim_end_matches('/').to_string();
@@ -1043,7 +1033,7 @@ fn parse_worker_image_embedding(status: &Value) -> WorkerImageEmbedding {
     }
 }
 
-async fn fetch_ai_worker_image_embedding(state: &ChatContext, base_url: &str) -> WorkerImageEmbedding {
+async fn fetch_ai_worker_image_embedding(state: &AppContext, base_url: &str) -> WorkerImageEmbedding {
     crate::common::ai_service_client::AiService::new(state.clients.ai.clone(), base_url)
         .status(false, None, Duration::from_secs(10))
         .await
@@ -1077,151 +1067,46 @@ fn photo_embedding_detail(
 
 /// The benchmark sample as the mono 16 kHz WAV whisper.cpp reads. The
 /// sample is a short clip; a wedged ffmpeg is killed, not waited on.
-async fn normalize_whisper_sample(sample: &str, wav: &str) -> Result<std::process::Output, String> {
-    // ffmpeg goes through the converter launcher here too, like every other
-    // ffmpeg of this crate: it runs as the converter user, so the WAV is
-    // made here and handed over open (security-review-2026-10-06.md SR-44).
-    let wav = crate::common::converter::create_output(Path::new(wav))
-        .map_err(|error| format!("could not create {wav}: {error}"))?;
-    let mut command = crate::common::ffmpeg::ffmpeg();
-    command
-        .args(["-hide_banner", "-loglevel", "error", "-nostdin"])
-        .ffmpeg_input(Path::new(sample))
-        .arg("-ar")
-        .arg(TRANSCRIPTION_SAMPLE_RATE.to_string())
-        .args(["-ac", "1", "-c:a", "pcm_s16le"])
-        .ffmpeg_output(&wav, &["-f", "wav"]);
-    command
-        .run(std::time::Duration::from_secs(10 * 60))
-        .await
-        .map_err(|error| format!("ffmpeg {error}"))
-}
-
-async fn run_whisper_benchmark(config: &WhisperBenchmarkConfig) -> Result<BenchmarkResult, String> {
-    let model = config
-        .model
-        .clone()
-        .ok_or_else(|| "whisper.cpp model is not configured".to_string())?;
-    if !Path::new(&model).exists() {
-        return Err(format!("whisper.cpp model not found: {model}"));
-    }
+/// One transcription of the sample by the whisper service, as the index
+/// asks for one: the audio cut out to 16 kHz mono FLAC
+/// (`extract_audio_for_transcription`), the service's model loaded first (the
+/// index's batch loads it before its items), then the file sent
+/// (`transcribe_via_whisper_service`: beam 5 and the degeneration check are
+/// the service's own). The clock runs over the transcription only; the model
+/// is unloaded after.
+async fn run_whisper_benchmark(state: &AppContext, config: &WhisperBenchmarkConfig) -> Result<BenchmarkResult, String> {
     if !config.sample_path.exists() {
-        return Err(format!(
-            "whisper sample not found: {}",
-            config.sample_path.display()
-        ));
+        return Err(format!("whisper sample not found: {}", config.sample_path.display()));
     }
-
-    let workspace = std::env::temp_dir().join(format!("rag-startup-whisper-{}", Uuid::new_v4()));
-    fs::create_dir_all(&workspace)
-        .await
-        .map_err(|error| format!("failed to create temp directory: {error}"))?;
-    let wav_path = workspace.join("input.wav");
-    let json_prefix = workspace.join("transcript");
-    let sample_path = config.sample_path.to_string_lossy().to_string();
-    let wav_path_str = wav_path.to_string_lossy().to_string();
-    let json_prefix_str = json_prefix.to_string_lossy().to_string();
-    let max_len = config.max_len.to_string();
-    let threads = config.threads.to_string();
-    let whisper_args = vec![
-        "-m".to_string(),
-        model.clone(),
-        "-f".to_string(),
-        wav_path_str.clone(),
-        "-l".to_string(),
-        "auto".to_string(),
-        "-ojf".to_string(),
-        "-of".to_string(),
-        json_prefix_str.clone(),
-        "-ml".to_string(),
-        max_len.clone(),
-        "-t".to_string(),
-        threads.clone(),
-    ];
-
-    let ffmpeg_output = normalize_whisper_sample(&sample_path, &wav_path_str).await?;
-    if !ffmpeg_output.status.success() {
-        let stderr = String::from_utf8_lossy(&ffmpeg_output.stderr)
-            .trim()
-            .to_string();
-        let _ = fs::remove_dir_all(&workspace).await;
-        return Err(if stderr.is_empty() {
-            "ffmpeg did not produce a normalized wav".to_string()
-        } else {
-            format!("ffmpeg failed: {stderr}")
-        });
+    let service = crate::common::ai_service_client::AiService::new(state.clients.ai.clone(), &config.base_url);
+    let audio = crate::common::scratch::ScratchPath::new(
+        crate::common::scratch::work_dir("benchmarks").join(format!("whisper-{}.flac", Uuid::new_v4())),
+    );
+    crate::common::transcription::extract_audio_for_transcription(
+        &config.sample_path,
+        audio.path(),
+        None,
+        crate::common::arbiter::media::MediaJobClass::Index,
+    )
+    .await?;
+    service.load(None, Duration::from_secs(600)).await?;
+    let started = Instant::now();
+    let transcription =
+        crate::common::transcription::transcribe_via_whisper_service(&state.clients.ai, &config.base_url, audio.path(), "transcript.flac").await;
+    let duration_ms = started.elapsed().as_millis() as u64;
+    let _ = service.unload(Duration::from_secs(120)).await;
+    let transcription = transcription?;
+    let mut result = result_from_duration(duration_ms, None);
+    // The service names the binary its whisper-server runs (a label with a
+    // path in it), or, after its fallback to the CLI, the device the run used.
+    if transcription.device.contains('/') {
+        result.backend = ["cuda", "hip", "vulkan"].into_iter().find(|family| transcription.device.contains(family)).map(str::to_string).or(Some("cpu".to_string()));
+        result.binary = Some(transcription.device);
+    } else {
+        result.backend = Some(transcription.device).filter(|device| !device.is_empty());
+        result.binary = Some(transcription.provider).filter(|provider| !provider.is_empty());
     }
-
-    // Measure whisper transcription time itself, not the WAV normalization
-    // step. Candidates are tried in fallback order
-    // (CUDA/HIP -> Vulkan -> CPU) so a broken GPU stack does not fail the
-    // benchmark while a CPU build is available.
-    let mut errors: Vec<String> = Vec::new();
-    for candidate in &config.candidates {
-        let mut command = Command::new(&candidate.bin);
-        command.args(&whisper_args);
-        if let Some(state_dir) = config.backend_state_dir.as_ref() {
-            command.env("GGML_BACKEND_STATE_DIR", state_dir);
-        }
-        if config.no_gpu {
-            command.arg("-ng");
-        }
-        let started = Instant::now();
-        let output = match command.output().await {
-            Ok(output) => output,
-            Err(error) => {
-                errors.push(format!(
-                    "{}: whisper execution failed: {error}",
-                    candidate.display_label()
-                ));
-                continue;
-            }
-        };
-        let duration_ms = started.elapsed().as_millis() as u64;
-
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-            errors.push(format!(
-                "{}: {}",
-                candidate.display_label(),
-                if stderr.is_empty() {
-                    "whisper.cpp did not complete successfully".to_string()
-                } else {
-                    stderr.chars().take(300).collect::<String>()
-                }
-            ));
-            continue;
-        }
-
-        let run_output = format!(
-            "{}\n{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
-        let _ = fs::remove_dir_all(&workspace).await;
-        let mut result =
-            result_from_duration(duration_ms, Some("benchmarks/transcript.mp3".to_string()));
-        result.backend = if config.no_gpu {
-            Some("cpu".to_string())
-        } else {
-            backend_runtime::backend_label_from_process_output(&run_output)
-                .or_else(|| {
-                    config
-                        .backend_state_dir
-                        .as_deref()
-                        .and_then(backend_runtime::selected_backend_label_from_state_dir)
-                })
-                .or(Some("cpu".to_string()))
-        };
-        result.binary = Some(candidate.display_label());
-        return Ok(result);
-    }
-
-    let _ = fs::remove_dir_all(&workspace).await;
-    Err(format!(
-        "whisper.cpp failed on every backend: {}",
-        errors.join(" | ")
-    ))
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -1512,7 +1397,7 @@ fn set_item_error(snapshot: &mut StartupBenchmarksSnapshot, key: &str, error: St
     });
 }
 
-fn build_resolved_benchmarks(state: &ChatContext) -> ResolvedBenchmarks {
+fn build_resolved_benchmarks(state: &AppContext) -> ResolvedBenchmarks {
     // A service with no row in the table is not there to measure (AR-40).
     let app = state.settings.current().in_effect();
     let llms = resolve_llm_configs(&app);
@@ -1522,7 +1407,7 @@ fn build_resolved_benchmarks(state: &ChatContext) -> ResolvedBenchmarks {
     let face = resolve_face_config(state, &app);
     let photo_embedding = resolve_photo_embedding_config(state);
     let image_upscale = resolve_image_upscale_config(&app);
-    let whisper = resolve_whisper_config();
+    let whisper = resolve_whisper_config(&app);
     let snapshot = seed_snapshot(
         &llms,
         &placeholder_detail,
@@ -1590,7 +1475,7 @@ fn unix_now() -> u64 {
 }
 
 /// The persisted result for exactly these inputs, if it is still fresh.
-fn load_persisted_benchmarks(state: &ChatContext, signature: &str) -> Option<StartupBenchmarksSnapshot> {
+fn load_persisted_benchmarks(state: &AppContext, signature: &str) -> Option<StartupBenchmarksSnapshot> {
     let raw = state.system.get_system_param(PERSISTED_SNAPSHOT_KEY)
         .ok()
         .flatten()?;
@@ -1611,7 +1496,7 @@ fn has_failed_item(snapshot: &StartupBenchmarksSnapshot) -> bool {
     snapshot.items.iter().any(|item| item.enabled && item.status == "error")
 }
 
-fn persist_benchmarks(state: &ChatContext, signature: &str, snapshot: &StartupBenchmarksSnapshot) {
+fn persist_benchmarks(state: &AppContext, signature: &str, snapshot: &StartupBenchmarksSnapshot) {
     let persisted = PersistedBenchmarks {
         signature: signature.to_string(),
         saved_at: unix_now(),
@@ -1634,8 +1519,7 @@ fn persist_benchmarks(state: &ChatContext, signature: &str, snapshot: &StartupBe
 /// every backend start and every settings save. Now the result is persisted
 /// with a signature of its inputs and reused while they are unchanged
 /// (efficiency-fixes-2026-09-19.md 段 3).
-pub(crate) fn spawn_startup_benchmarks(state: ChatContext) {
-    let benchmarks = state.chat.startup_benchmarks.clone();
+pub fn spawn_startup_benchmarks(state: AppContext, benchmarks: Arc<StartupBenchmarks>) {
     let resolved = build_resolved_benchmarks(&state);
     let run_id = benchmarks.generation.fetch_add(1, Ordering::SeqCst) + 1;
     let mode = startup_benchmarks_mode();
@@ -1646,6 +1530,7 @@ pub(crate) fn spawn_startup_benchmarks(state: ChatContext) {
         &resolved.ocr.base_url,
         &resolved.face.base_url,
         &resolved.photo_embedding.base_url,
+        &resolved.whisper.base_url,
     ))
     .unwrap_or_default();
 
@@ -1687,8 +1572,8 @@ pub(crate) fn spawn_startup_benchmarks(state: ChatContext) {
             // machine would otherwise leave every model resident until its
             // server's own timer expires, at startup, right when the index
             // worker wants the GPU.
-            let client = super::client_for(&state, &llm.row);
-            match run_llm_benchmark(&state.chat.models, &client).await {
+            let client = crate::common::llm::LlmClient::new(&llm.row, &crate::common::llm::LlmHttp::of(&state.clients));
+            match run_llm_benchmark(&state.llm_models, &client).await {
                 Ok(result) => {
                     set_item_success(&mut snapshot, &llm.key, result);
                 }
@@ -1799,7 +1684,7 @@ pub(crate) fn spawn_startup_benchmarks(state: ChatContext) {
             }
             set_item_running(&mut snapshot, "whisper");
             let _ = publish_benchmark_snapshot(&benchmarks, run_id, &snapshot);
-            match run_whisper_benchmark(&resolved.whisper).await {
+            match run_whisper_benchmark(&state, &resolved.whisper).await {
                 Ok(result) => {
                     set_item_success(&mut snapshot, "whisper", result);
                 }
@@ -1876,10 +1761,10 @@ mod se60_tests {
     use super::*;
     use crate::common::http::{endless_server, AI_RESPONSE_MAX_BYTES, AI_STATUS_MAX_BYTES};
 
-    fn state_with_token() -> ChatContext {
+    fn state_with_token() -> AppContext {
         let mut state = crate::api::test_support::test_chat();
         state.app.ai_internal_token = Some("token".to_string());
-        state.clone()
+        state.app.clone()
     }
 
     fn sample_file(name: &str) -> PathBuf {

@@ -87,8 +87,8 @@ journal では `Queued by the RAG reconcile pass (no current index state)` が *
 ### A-4. 起動ごと・設定保存ごとに全 AI モデルを読み込んでベンチマークする
 
 [`api/mod.rs:271`](../../../../apps/backend-rs/src/api/mod.rs#L271) と [`api/config.rs:554`](../../../../apps/backend-rs/src/api/config.rs#L554) が
-`spawn_startup_benchmarks` を呼び、[`startup_benchmarks.rs:1595-1670`](../../../../apps/backend-rs/src/ai_chat/startup_benchmarks.rs#L1595-L1670) が
-Ollama chat → llama 埋め込み → Yomitoku (`?ensure_loaded=true`、[`:795`](../../../../apps/backend-rs/src/ai_chat/startup_benchmarks.rs#L795)) → 顔 / CLIP →
+`spawn_startup_benchmarks` を呼び、`startup_benchmarks.rs:1595-1670` が
+Ollama chat → llama 埋め込み → Yomitoku (`?ensure_loaded=true`、`:795`) → 顔 / CLIP →
 アップスケール → whisper を順に実行する。無効化する設定は無い (`grep startup_bench` が config.rs / async-setup.sh で 0 件)。
 
 Python ワーカーの遅延ロード設計 (下の「問題なし」) がこれで無効化される。読み込んだモデルは 120 秒でアンロードされ、

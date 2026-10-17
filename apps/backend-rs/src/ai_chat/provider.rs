@@ -139,20 +139,20 @@ pub(super) async fn chat_once(
     step: Option<usize>,
 ) -> Result<AssistantReply, String> {
     let mut sink = StepEvents { tx: events, step };
-    client.chat(&state.chat.models, messages, tools, stream, &mut sink, until_turn_stopped()).await
+    client.chat(&state.llm_models, messages, tools, stream, &mut sink, until_turn_stopped()).await
 }
 
 /// A model the index worker needs (`api::ai_chat::make_llm_ready`): its
 /// server's facts, a missing Ollama model pulled in the chat's table, one
 /// pull per model at a time.
 pub(crate) async fn make_ready(state: &ChatContext, row: &LlmModel) -> Result<(), String> {
-    client_for(state, row).facts(&state.chat.models).await.map(|_| ())
+    client_for(state, row).facts(&state.llm_models).await.map(|_| ())
 }
 
 /// Whether `row`'s model takes images (`LlmClient::image_capability`: its
 /// server, else the row).
 pub(super) async fn model_supports_images(state: &ChatContext, row: &LlmModel) -> bool {
-    match client_for(state, row).image_capability(&state.chat.models).await {
+    match client_for(state, row).image_capability(&state.llm_models).await {
         Ok(images) => images,
         Err(error) => {
             tracing::warn!(model = row.model, %error, "the vision check failed");
@@ -221,7 +221,7 @@ pub(super) async fn analyze_image(
     prompt: &str,
 ) -> Result<String, String> {
     client_for(state, row)
-        .describe_image(&state.chat.models, prompt, bytes, Some(mime), crate::common::http::INFERENCE_REQUEST_TIMEOUT)
+        .describe_image(&state.llm_models, prompt, bytes, Some(mime), crate::common::http::INFERENCE_REQUEST_TIMEOUT)
         .await
 }
 

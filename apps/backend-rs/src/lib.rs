@@ -5,6 +5,7 @@ pub mod bootstrap;
 pub mod common;
 pub mod fsops;
 pub mod search;
+pub mod benchmarks;
 pub mod services;
 pub mod storage;
 pub mod stores;
@@ -20,7 +21,7 @@ mod layering {
     use crate::common::source_scan::{production_lines, rust_sources};
 
     const LAYERS: &[&str] =
-        &["common", "stores", "storage", "fsops", "services", "search", "workers", "ai_chat", "vfs", "api", "bootstrap", "app"];
+        &["common", "stores", "storage", "fsops", "services", "search", "benchmarks", "workers", "ai_chat", "vfs", "api", "bootstrap", "app"];
 
     fn rank(module: &str) -> Option<usize> {
         LAYERS.iter().position(|layer| *layer == module)

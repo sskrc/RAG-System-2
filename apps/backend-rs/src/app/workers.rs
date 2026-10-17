@@ -122,7 +122,7 @@ pub(super) fn specs(built: &Built) -> Vec<WorkerSpec> {
             crate::api::photos::run_photo_index_scan(api)
         })),
         WorkerSpec::new("startup-benchmarks", Kind::Once, with!(api, |api| async move {
-            crate::ai_chat::spawn_startup_benchmarks(api.chat_context());
+            crate::benchmarks::spawn_startup_benchmarks((*api.app).clone(), api.chat.startup_benchmarks.clone());
         })),
         // The status page, the chat and the index ask which native binaries
         // to run; the first answer probes the hardware, so it is paid here

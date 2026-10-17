@@ -185,6 +185,7 @@ pub fn build(settings: &Settings, settings_store: Arc<SettingsStore>, mountpoint
         derivative_runs: Default::default(),
         clip_queries: Default::default(),
         catch_ups: Default::default(),
+        llm_models: Default::default(),
     });
     let api = Arc::new(ApiState::new(app.clone()));
     Ok(Built {

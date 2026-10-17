@@ -613,7 +613,7 @@ mod tests {
     // gateway, whisper, the LLM endpoints) with the AI client.
     const AI_SERVICE_FILES: &[&str] = &[
         "ai_chat/media.rs",
-        "ai_chat/startup_benchmarks.rs",
+        "benchmarks/mod.rs",
         "ai_chat/status_payload.rs",
         "api/service_health.rs",
         "common/http.rs",
@@ -690,10 +690,9 @@ mod tests {
     const BOUNDED_READ_FILES: &[&str] = &[
         "ai_chat/attachments.rs",
         "ai_chat/media.rs",
-        "ai_chat/model_pull.rs",
         "ai_chat/provider.rs",
         "ai_chat/runtime.rs",
-        "ai_chat/startup_benchmarks.rs",
+        "benchmarks/mod.rs",
         "ai_chat/status_payload.rs",
         "api/service_health.rs",
         "common/ai_service_client.rs",
@@ -961,7 +960,7 @@ fn last() {
                 assert!(!code.contains(test_marker), "{relative} still has {test_marker} in its code");
             }
         }
-        let benchmarks = std::fs::read_to_string(root.join("ai_chat/startup_benchmarks.rs")).unwrap();
+        let benchmarks = std::fs::read_to_string(root.join("benchmarks/mod.rs")).unwrap();
         assert!(
             benchmarks.find("#[cfg(test)]").unwrap() < benchmarks.find("fn spawn_startup_benchmarks").unwrap(),
             "the code this test looks for is after the first test module"
@@ -969,7 +968,7 @@ fn last() {
         let code = without_test_code(&benchmarks);
         assert!(
             code.contains("fn spawn_startup_benchmarks") && code.contains("fn build_resolved_benchmarks"),
-            "the code after the first test module of startup_benchmarks.rs was dropped"
+            "the code after the first test module of benchmarks/mod.rs was dropped"
         );
     }
 

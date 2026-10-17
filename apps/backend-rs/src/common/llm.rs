@@ -230,8 +230,8 @@ const FACTS_TTL: Duration = Duration::from_secs(60);
 
 /// What a process learned of its LLM servers in the last minute (Ollama's
 /// `/api/show`, llama-server's `/props`), and who pulls a missing Ollama
-/// model: the backend itself, with the chat's progress table
-/// (`ai_chat::model_pull::Pulls`), or the backend asked by the index worker.
+/// model: the backend itself, with its progress table (`common::ollama::Pulls`,
+/// in `AppContext::llm_models`), or the backend asked by the index worker.
 pub struct ModelCatalog<P> {
     shows: ShowCache,
     props: std::sync::Mutex<HashMap<String, (Instant, Option<Value>)>>,

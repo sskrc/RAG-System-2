@@ -161,7 +161,7 @@ async fn apply_changes(state: &Arc<ApiState>, uid: u32, before: &Settings, after
     }
 
     // Re-run startup benchmarks so dashboard metrics reflect the new config.
-    crate::ai_chat::spawn_startup_benchmarks(state.chat_context());
+    crate::benchmarks::spawn_startup_benchmarks((*state.app).clone(), state.chat.startup_benchmarks.clone());
 
     let _ = state.system.log_audit(
         crate::common::audit::AuditEntry::by(uid, "web", "config", "settings")

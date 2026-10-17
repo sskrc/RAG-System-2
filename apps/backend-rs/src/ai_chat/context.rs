@@ -13,7 +13,7 @@ use super::*;
 pub struct ChatState {
     /// The measurements of the AI services at start and after a settings
     /// change.
-    pub startup_benchmarks: Arc<StartupBenchmarks>,
+    pub startup_benchmarks: Arc<crate::benchmarks::StartupBenchmarks>,
     /// The turns running now, by conversation, and who started them.
     pub(super) active_turns: ActiveTurns,
     /// The running turns' events, for a reader who comes back.
@@ -28,9 +28,6 @@ pub struct ChatState {
     pub(super) trace: TraceLog,
     /// The uploads' transcriptions, for the chip in the composer.
     pub(super) uploads: UploadJobs,
-    /// What the LLM servers said of their models (Ollama's `/api/show`,
-    /// llama-server's `/props`), and the Ollama pulls running now.
-    pub(super) models: crate::common::llm::ModelCatalog<Pulls>,
     /// The MCP servers as discovered.
     pub(super) mcp: Arc<McpHost>,
     /// The media tools' transcriptions running, and the sections kept.

@@ -73,6 +73,11 @@ pub struct AppContext {
     pub clip_queries: Arc<crate::services::clip::QueryVectors>,
     /// The catch-up requests of the event-bus subscribers that can lose work.
     pub catch_ups: Arc<crate::common::catch_up::CatchUps>,
+    /// What the LLM servers said of their models lately, and the Ollama
+    /// pulls running now (`common::ollama::Pulls`): the chat, the benchmark
+    /// and the index worker's pulls (through `/api/v1/worker/llm/ready`) share
+    /// them, so a model is pulled once and its progress is seen by the chat.
+    pub llm_models: Arc<crate::common::llm::ModelCatalog<crate::common::ollama::Pulls>>,
 }
 
 impl AppContext {
