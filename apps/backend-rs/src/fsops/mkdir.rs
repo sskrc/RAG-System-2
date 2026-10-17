@@ -167,7 +167,7 @@ mod tests {
             .metadata
             .update_inode(shared.id, &InodeUpdate { acl: Some(everyone), ..Default::default() })
             .unwrap();
-        let stranger = OpCtx::user(4242, Source::Web);
+        let stranger = OpCtx::user(14242, Source::Web);
         assert_eq!(
             state.files.mkdir_p(&stranger, shared.id, &["private", "x"]).unwrap_err(),
             FsError::already_exists("private")
@@ -179,7 +179,7 @@ mod tests {
     #[tokio::test]
     async fn a_folder_is_made_only_where_the_actor_may_write() {
         let (state, pool) = test_state_with_pool();
-        let stranger = OpCtx::user(4242, Source::Web);
+        let stranger = OpCtx::user(14242, Source::Web);
         // The root is uid 0's; others may read it.
         assert!(matches!(state.files.mkdir(&stranger, ROOT_INODE, "x", None), Err(FsError::Denied(_))));
         let root = OpCtx::user(0, Source::Web);
@@ -189,7 +189,7 @@ mod tests {
         // Write in the ACL is enough, and the chain goes through a folder
         // it may only read.
         let acl = Acl {
-            entries: HashMap::from([("4242".to_string(), vec![Permission::Read, Permission::Write])]),
+            entries: HashMap::from([("14242".to_string(), vec![Permission::Read, Permission::Write])]),
             ..Default::default()
         };
         state
@@ -197,7 +197,7 @@ mod tests {
             .update_inode(hidden.id, &InodeUpdate { acl: Some(acl), ..Default::default() })
             .unwrap();
         let made = state.files.mkdir_p(&stranger, ROOT_INODE, &["hidden", "x"]).unwrap();
-        assert_eq!(made.folder.owner_uid, 4242);
+        assert_eq!(made.folder.owner_uid, 14242);
         assert_eq!(state.files.mkdir(&root, ROOT_INODE, "../x", None).unwrap_err(), FsError::InvalidName(
             "Invalid name '../x': contains a path separator, a control character or a non-character".to_string()
         ));

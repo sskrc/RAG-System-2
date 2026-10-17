@@ -680,17 +680,11 @@ impl TreeStore {
     /// Read grantees of its children, plus whatever the children themselves
     /// expose from further down.
     fn compute_visibility(conn: &Connection, ino: u64) -> rusqlite::Result<BTreeSet<String>> {
-        let mut stmt = conn.prepare_cached(
-            "WITH kids AS (SELECT child_ino AS c FROM dir_entries WHERE parent_ino = ?1)
-             SELECT DISTINCT p FROM (
-                 SELECT CAST(i.uid AS TEXT) AS p FROM inodes i JOIN kids ON i.ino = kids.c
-                 UNION
-                 SELECT a.principal FROM acls a JOIN kids ON a.ino = kids.c
-                 WHERE a.permission = 'read'
-                 UNION
-                 SELECT v.principal FROM inode_visibility v JOIN kids ON v.ino = kids.c
-             )",
-        )?;
+        let kids = "SELECT child_ino FROM dir_entries WHERE parent_ino = ?1";
+        let mut stmt = conn.prepare_cached(&format!(
+            "{} UNION SELECT v.principal FROM inode_visibility v WHERE v.ino IN ({kids})",
+            crate::common::acl::readers_sql(kids)
+        ))?;
         let rows = stmt.query_map(params![ino as i64], |row| row.get::<_, String>(0))?;
         rows.collect()
     }
@@ -706,11 +700,10 @@ impl TreeStore {
     /// and what can be seen below it ([`Self::compute_visibility`] for one
     /// child).
     fn principals_of(conn: &Connection, child: u64) -> rusqlite::Result<BTreeSet<String>> {
-        let mut stmt = conn.prepare_cached(
-            "SELECT CAST(uid AS TEXT) FROM inodes WHERE ino = ?1
-             UNION SELECT principal FROM acls WHERE ino = ?1 AND permission = 'read'
-             UNION SELECT principal FROM inode_visibility WHERE ino = ?1",
-        )?;
+        let mut stmt = conn.prepare_cached(&format!(
+            "{} UNION SELECT principal FROM inode_visibility WHERE ino = ?1",
+            crate::common::acl::readers_sql("?1")
+        ))?;
         let rows = stmt.query_map(params![child as i64], |row| row.get::<_, String>(0))?;
         rows.collect()
     }
@@ -1354,18 +1347,13 @@ impl TreeStore {
         }
         let conn = self.reader();
         let marks = vec!["?"; inos.len()].join(",");
-        // The twin of `api::util::check_visible` for a file: no ghost
-        // traversal (that is for directories).
-        let visible = match viewer {
-            None => "",
-            Some(_) => {
-                " AND (i.uid = ?
-                      OR EXISTS (SELECT 1 FROM acls ac
-                                 WHERE ac.ino = i.ino
-                                   AND ac.principal IN (?, '*')
-                                   AND ac.permission = 'read'))"
-            }
-        };
+        // What the viewer reads of the files (`common::acl`): no ghost
+        // traversal, which is for folders.
+        let mut visible = String::new();
+        let mut visible_params: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
+        if let Some(uid) = viewer {
+            crate::common::acl::push_reads(&mut visible, &mut visible_params, "i", crate::common::acl::Subject::of(uid));
+        }
         let sql = format!(
             "WITH RECURSIVE sub(root, ino) AS (
                  SELECT d.parent_ino, d.child_ino FROM dir_entries d
@@ -1383,10 +1371,7 @@ impl TreeStore {
             .iter()
             .map(|ino| Box::new(*ino as i64) as Box<dyn rusqlite::ToSql>)
             .collect();
-        if let Some(uid) = viewer {
-            params.push(Box::new(uid as i64));
-            params.push(Box::new(uid.to_string()));
-        }
+        params.extend(visible_params);
         let mut stmt = conn.prepare_cached(&sql)?;
         let rows = stmt.query_map(
             params_from_iter(params.iter().map(|p| p.as_ref())),
@@ -1849,25 +1834,15 @@ impl TreeStore {
         Ok(longest)
     }
 
+    /// Whether `uid` reads something below the folder `ino` (its visibility
+    /// set holds a name of the caller's, `common::acl`).
     pub fn is_visible_via_descendants(&self, ino: u64, uid: u32) -> Result<bool, BoxError> {
         let conn = self.reader();
         let hit: Option<i64> = conn
             .query_row(
                 "SELECT 1 FROM inode_visibility
-                 WHERE ino = ?1 AND principal IN (?2, '*') LIMIT 1",
-                params![ino as i64, uid.to_string()],
-                |row| row.get(0),
-            )
-            .optional()?;
-        Ok(hit.is_some())
-    }
-
-    pub fn is_visible_via_descendants_named(&self, ino: u64, uid: u32) -> Result<bool, BoxError> {
-        let conn = self.reader();
-        let hit: Option<i64> = conn
-            .query_row(
-                "SELECT 1 FROM inode_visibility WHERE ino = ?1 AND principal = ?2 LIMIT 1",
-                params![ino as i64, uid.to_string()],
+                 WHERE ino = ?1 AND principal IN (SELECT value FROM json_each(?2)) LIMIT 1",
+                params![ino as i64, crate::common::acl::Subject::of(uid).names_json()],
                 |row| row.get(0),
             )
             .optional()?;
@@ -2588,6 +2563,52 @@ mod tests {
         store.save_inode(Arc::new(inode)).unwrap();
         store.link_child(parent, name, id).unwrap();
         id
+    }
+
+    /// 段 S11 (AR-15): every SQL form of the ACL rule says what
+    /// `common::acl` says, for every case of owner, mode and ACL and every
+    /// kind of caller: what a listing and the photo catalog let a caller
+    /// read and write of a file, and a folder's visibility set (seeing a
+    /// folder through what is below it).
+    #[test]
+    fn the_sql_forms_of_the_acl_say_what_the_rust_says() {
+        use crate::common::acl::{self, push_reads, push_writes};
+        let store = store();
+        let count = |sql: &str, params: Vec<Box<dyn rusqlite::ToSql>>| -> bool {
+            let conn = store.reader();
+            conn.query_row(sql, params_from_iter(params.iter().map(|p| p.as_ref())), |row| row.get::<_, i64>(0)).unwrap() > 0
+        };
+        for (n, case) in acl::tests::cases().into_iter().enumerate() {
+            // Each case alone in a folder only root reads.
+            let folder_id = 1_000 + 2 * n as u64;
+            let mut folder = create_test_dir(folder_id);
+            folder.owner_uid = 0;
+            folder.mode = 0o700;
+            add(&store, folder, ROOT_INODE, &format!("case-{n}"));
+            let mut item = case.clone();
+            item.id = folder_id + 1;
+            item.file_uuid = uuid::Uuid::new_v4().to_string();
+            add(&store, item, folder_id, "item");
+            let item = store.get_inode(folder_id + 1).unwrap().unwrap();
+            for subject in acl::tests::subjects() {
+                let what = format!("{:?} mode {:o} acl {:?}, {subject:?}", item.kind, item.mode, item.acl.entries);
+                let mut sql = "SELECT COUNT(*) FROM inodes i WHERE i.ino = ?".to_string();
+                let mut params: Vec<Box<dyn rusqlite::ToSql>> = vec![Box::new(item.id as i64)];
+                push_reads(&mut sql, &mut params, "i", subject);
+                assert_eq!(count(&sql, params), acl::reads(&item, subject), "reads: {what}");
+
+                let mut sql = "SELECT COUNT(*) FROM inodes i WHERE i.ino = ?".to_string();
+                let mut params: Vec<Box<dyn rusqlite::ToSql>> = vec![Box::new(item.id as i64)];
+                push_writes(&mut sql, &mut params, "i", subject, false);
+                assert_eq!(count(&sql, params), acl::writes(&item, subject), "writes: {what}");
+
+                assert_eq!(
+                    store.is_visible_via_descendants(folder_id, subject.uid).unwrap(),
+                    acl::reads(&item, subject),
+                    "the folder's visibility set: {what}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -3393,54 +3414,54 @@ mod tests {
     #[test]
     fn recursive_size_for_a_viewer_counts_only_the_files_the_viewer_sees() {
         let store = store();
-        // /F is shared by Read; its files belong to 1001 (the owner), 1002
-        // (the reader), or are readable by 1002 / everyone through the ACL.
+        // /F is shared by Read; its files belong to 10001 (the owner), 10002
+        // (the reader), or are readable by 10002 / everyone through the ACL.
         let dir = add(&store, create_test_dir(2), ROOT_INODE, "F");
         let sub = add(&store, create_test_dir(3), dir, "sub");
         let mut hidden = create_test_inode(4);
-        hidden.owner_uid = 1001;
+        hidden.owner_uid = 10001;
         hidden.size = 1000;
         add(&store, hidden, dir, "hidden");
         let mut hidden_deep = create_test_inode(5);
-        hidden_deep.owner_uid = 1001;
+        hidden_deep.owner_uid = 10001;
         hidden_deep.size = 7000;
         add(&store, hidden_deep, sub, "hidden-deep");
         let mut own = create_test_inode(6);
-        own.owner_uid = 1002;
+        own.owner_uid = 10002;
         own.size = 5;
         add(&store, own, sub, "own");
         let mut by_acl = create_test_inode(7);
-        by_acl.owner_uid = 1001;
+        by_acl.owner_uid = 10001;
         by_acl.size = 20;
-        by_acl.acl.entries.insert("1002".to_string(), vec![Permission::Read]);
+        by_acl.acl.entries.insert("10002".to_string(), vec![Permission::Read]);
         add(&store, by_acl, dir, "by-acl");
         let mut by_star = create_test_inode(8);
-        by_star.owner_uid = 1001;
+        by_star.owner_uid = 10001;
         by_star.size = 300;
         by_star.acl.entries.insert("*".to_string(), vec![Permission::Read]);
         add(&store, by_star, sub, "by-star");
         let mut write_only = create_test_inode(9);
-        write_only.owner_uid = 1001;
+        write_only.owner_uid = 10001;
         write_only.size = 40000;
-        write_only.acl.entries.insert("1002".to_string(), vec![Permission::Write]);
+        write_only.acl.entries.insert("10002".to_string(), vec![Permission::Write]);
         add(&store, write_only, dir, "write-only");
 
         let all = 1000 + 7000 + 5 + 20 + 300 + 40000;
         assert_eq!(store.get_recursive_sizes(&[dir]).unwrap()[&dir], all);
 
         let seen = |uid: u32| store.get_recursive_sizes_visible_to(&[dir, sub], uid).unwrap();
-        // 1002: its own file, the ACL grant and the `*` grant. Not the
+        // 10002: its own file, the ACL grant and the `*` grant. Not the
         // others' files, and not a Write that carries no Read.
-        let reader = seen(1002);
+        let reader = seen(10002);
         assert_eq!(reader[&dir], 5 + 20 + 300);
         assert_eq!(reader[&sub], 5 + 300);
         // The owner sees what it owns (not the reader's file), and `*` still
         // reaches a stranger.
-        assert_eq!(seen(1001)[&dir], all - 5, "all but the reader's own file");
-        assert_eq!(seen(1003)[&dir], 300);
+        assert_eq!(seen(10001)[&dir], all - 5, "all but the reader's own file");
+        assert_eq!(seen(10003)[&dir], 300);
         // Nothing visible is an absent key, which the caller reads as 0.
-        assert_eq!(seen(1003).get(&sub), Some(&300));
-        assert_eq!(store.get_recursive_sizes_visible_to(&[dir], 4242).unwrap()[&dir], 300);
+        assert_eq!(seen(10003).get(&sub), Some(&300));
+        assert_eq!(store.get_recursive_sizes_visible_to(&[dir], 14242).unwrap()[&dir], 300);
     }
 
     #[test]

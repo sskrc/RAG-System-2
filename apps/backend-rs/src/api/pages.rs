@@ -880,12 +880,12 @@ mod tests {
     async fn another_user_cannot_take_over_a_slug() {
         let state = test_state();
         seed(&state);
-        assert_eq!(publish(&state, 2000, "team", 8).await, StatusCode::OK);
+        assert_eq!(publish(&state, 12000, "team", 8).await, StatusCode::OK);
         // alice can write /team too, but re-publishing would make her the
         // owner and drop bob's password and expiry.
-        assert_eq!(publish(&state, 1000, "team", 8).await, StatusCode::CONFLICT);
-        assert_eq!(state.metadata.get_page("team").unwrap().unwrap().owner_uid, 2000);
-        assert_eq!(publish(&state, 2000, "team", 8).await, StatusCode::OK);
+        assert_eq!(publish(&state, 10000, "team", 8).await, StatusCode::CONFLICT);
+        assert_eq!(state.metadata.get_page("team").unwrap().unwrap().owner_uid, 12000);
+        assert_eq!(publish(&state, 12000, "team", 8).await, StatusCode::OK);
     }
 
     #[tokio::test]
@@ -893,7 +893,7 @@ mod tests {
         let state = test_state();
         seed(&state);
         // alice publishes /team; bob keeps a private folder inside it.
-        assert_eq!(publish(&state, 1000, "t", 8).await, StatusCode::OK);
+        assert_eq!(publish(&state, 10000, "t", 8).await, StatusCode::OK);
 
         let listing = serve(&state, "t/").await;
         assert_eq!(listing.status(), StatusCode::OK);
@@ -914,16 +914,16 @@ mod tests {
         use crate::common::directory_accounts::ScriptedDirectory;
         let mut state = test_state();
         seed(&state);
-        assert_eq!(publish(&state, 1000, "t", 8).await, StatusCode::OK);
+        assert_eq!(publish(&state, 10000, "t", 8).await, StatusCode::OK);
         assert_eq!(serve(&state, "t/").await.status(), StatusCode::OK);
 
-        Arc::get_mut(&mut state).unwrap().directory = ScriptedDirectory::of(&[2000], Some(true)).directory();
+        Arc::get_mut(&mut state).unwrap().directory = ScriptedDirectory::of(&[12000], Some(true)).directory();
         assert_eq!(serve(&state, "t/").await.status(), StatusCode::NOT_FOUND);
 
-        Arc::get_mut(&mut state).unwrap().directory = ScriptedDirectory::of(&[2000], Some(false)).directory();
+        Arc::get_mut(&mut state).unwrap().directory = ScriptedDirectory::of(&[12000], Some(false)).directory();
         assert_eq!(serve(&state, "t/").await.status(), StatusCode::OK, "the directory is not answering");
 
-        Arc::get_mut(&mut state).unwrap().directory = ScriptedDirectory::of(&[1000], Some(true)).directory();
+        Arc::get_mut(&mut state).unwrap().directory = ScriptedDirectory::of(&[10000], Some(true)).directory();
         assert_eq!(serve(&state, "t/").await.status(), StatusCode::OK);
     }
 
@@ -949,7 +949,7 @@ mod tests {
     async fn an_app_page_cannot_load_a_published_file_as_a_script() {
         let state = test_state();
         seed(&state);
-        assert_eq!(publish(&state, 1000, "t", 8).await, StatusCode::OK);
+        assert_eq!(publish(&state, 10000, "t", 8).await, StatusCode::OK);
         let fetch = |site: &str, dest: &str| {
             let mut headers = HeaderMap::new();
             headers.insert("Sec-Fetch-Site", site.parse().unwrap());

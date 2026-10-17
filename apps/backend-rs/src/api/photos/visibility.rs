@@ -356,11 +356,12 @@ pub(crate) fn group_listed_for(group: &PhotoPersonGroup, visible_people: &HashSe
     group.members.is_empty() || group.members.iter().any(|id| visible_people.contains(id))
 }
 
-/// Whether `uid` may write the file behind `asset`: its owner, Write by its
-/// ACL, or an admin (the rule [`require_asset_writable`] answers with).
+/// Whether `uid` may write the file behind `asset`
+/// ([`crate::fsops::Policy::may_write`], the rule [`require_asset_writable`]
+/// answers with).
 pub(crate) fn asset_writable_by(state: &crate::api::ApiState, asset: &PhotoAsset, uid: u32) -> bool {
     match state.metadata.get_inode(asset.ino) {
-        Ok(Some(inode)) => inode.owner_uid == uid || crate::api::util::check_writable(state, &inode, uid),
+        Ok(Some(inode)) => crate::api::util::check_writable(state, &inode, uid),
         _ => false,
     }
 }

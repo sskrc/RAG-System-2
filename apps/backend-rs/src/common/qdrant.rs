@@ -58,25 +58,15 @@ pub fn rag_point_id(file_uuid: &str, unit_index: i64, unit_type: &str) -> String
     .to_string()
 }
 
-/// Narrow a search to points the caller could plausibly see.
-///
-/// Deliberately permissive and **not** the authority: every caller re-checks
-/// each surviving hit against the live tree. It only has to avoid excluding
-/// something visible, hence the `should` (OR) shape.
-///
-/// `allow_missing_principals` adds an `is_empty` arm for collections that
-/// still hold points written before those payload keys existed. The photo
-/// collection is built by this code and always carries them, so it passes
-/// `false`; `rag_units_v3` passes `true`.
-pub fn acl_prefilter(uid: u32, allow_missing_principals: bool) -> Value {
-    let mut should = vec![
-        json!({ "key": "acl_principals", "match": { "any": [uid.to_string(), "*"] } }),
-        json!({ "key": "owner_uid", "match": { "value": uid as u64 } }),
-    ];
-    if allow_missing_principals {
-        should.push(json!({ "is_empty": { "key": "acl_principals" } }));
-    }
-    json!({ "should": should })
+/// Narrow a search to the points the caller reads: the payload's readers
+/// (`acl_principals`, `common::acl::readers`) meet the caller's names, or
+/// the caller owns it. Every caller re-checks the surviving hits against
+/// the live tree; this keeps a page from filling with what it will drop.
+pub fn acl_prefilter(uid: u32) -> Value {
+    json!({ "should": [
+        { "key": "acl_principals", "match": { "any": crate::common::acl::Subject::of(uid).names() } },
+        { "key": "owner_uid", "match": { "value": uid as u64 } },
+    ] })
 }
 
 fn request(

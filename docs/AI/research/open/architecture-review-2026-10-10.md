@@ -68,7 +68,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 1. **複数のバックエンドを並べる構成は成り立っていなかった (AR-1〜AR-3)。** 2026-10-17 に木を 1 つの DB とネイティブのストア 1 つにした。外部マウント (fs・Google Drive) は、同じ木の中身の出どころとして戻す (方針の段 S13・S14)。写真の救いの経路と外部キー (AR-2) と、プールのパスを直接読む約 40 か所 (AR-3) も 2026-10-17 に直した。残るのは、木のストアに混ざった全体のデータ (AR-1)。
 2. **「1 か所に寄せた」部品の多くに、その後から 2 か所目ができている。**
    - 書き込みの副作用 (AR-10): FsEvent・書いた人の記録・監査・可視性を、入口ごとに組み立てている
-   - 権限の判定 (AR-15): 4〜5 通りあり、`VisibleInode` への移行が止まっている
+   - 権限の判定 (AR-15) は 2026-10-17 に `common::acl` の 1 つにした (Rust・SQL・Qdrant・可視性の索引はそこから作る)。残るのは認可の抽出子の移行 (AR-25)
    - 設定の既定値 (AR-37): 読み手ごとに既定値が違う
    - Ollama のネイティブ API (AR-54): 持ち主が無く、7 か所に散っている
    - API のパス (AR-83): `paths.ts` の外に 157 件ある
@@ -124,7 +124,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- | --- |
 | ブラウザの `/api/fs/*` を内部 API に書き換え、ワーカー専用の判定はハンドラで行う | `api/util.rs:496-499`、`api/tasks.rs:16-22`、async-setup.sh:3906 | 層 (公開・利用者・管理者・ワーカー) がルーターに現れず、ハンドラの 1 行を忘れると全利用者に開く。書き換えの知識が 5 か所に散る | AR-26・AR-27 |
 | 共有の公開 API を、所有者側と同じ形にして 1 つの PhotoExplorer で使う | `api/shares.rs:1777-1778` | クライアントは 1 つになったが、手で写すルート表と、403 を返すだけのハンドラ 11 本を抱えた。どのルートが共有で呼べるかを宣言する場所が無い | AR-24 |
-| `VisibleInode`・`AuthUid` で認可を 1 か所に (remaining.md 13) | `api/util.rs:22-31,83-90` | 使うのは media_meta と ai_chat だけで、移行が止まっている。抽出子が 4 系統に増えた | AR-15・AR-25 |
+| `VisibleInode`・`AuthUid` で認可を 1 か所に (remaining.md 13) | `api/util.rs:22-31,83-90` | 使うのは media_meta と ai_chat だけで、移行が止まっている。抽出子が 4 系統に増えた | AR-25 |
 | 設定の追加は表に 1 行 | config-registry の方針 | env の名前については正しいが、UI で変えられる設定は 2 言語の 13 ファイルを通る | AR-36 |
 | 監視の追加は config.rs のレジストリだけで UI に反映 | `api/service_health.rs:1-8` | /system/services には当てはまる。/ai/status・ベンチマーク・ダッシュボードの手書きの監視は残っていて、AI サービスを足すには 6 か所以上を直す | AR-53・AR-60 |
 | ファイルの副作用は FsEvent 駆動のワーカーで | fsevent-driven の方針 | 受け手の側の方針で、送る側を 1 か所に置く決まりが無い。FsEvent を作る場所が 22 か所あり、受け手の骨組みも 7 回書かれている | AR-10・AR-49 |
@@ -252,28 +252,6 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 - 何が起きているか: FUSE の mkdir は常に inherit=true にする (`vfs/def.rs` の new_inode)。ほかの入口は、親が inherit のときだけ inherit にする。
 - 影響: 同じフォルダに作ったものの ACL が、FUSE とほかの入口で変わる。
 - 過去の決定: なし。
-
-### AR-15 権限と可視性の評価が 4〜5 通りあり、新旧のヘルパも並存している
-
-- 分類: 複数経路・破綻 / 重さ: 高 / 確度: 確認済み
-- 根拠:
-  - 評価の実装:
-    1. `Inode::check_acl_as` (`common/inode.rs:203-243`、FUSE が使う)
-    2. 手書きの `api/util.rs:191-362` (check_visible・check_writable・authorize_unlink)
-    3. 写真のストアの SQL の写し (`photo_store/assets.rs:1103-1176`、読み取り版と書き込み版)
-    4. sqlite の compute_visibility (inode_visibility)
-    5. 写真の Qdrant の payload (`photo_search_index_worker.rs:670-686`)
-  - 規則の違い:
-    - FUSE は `*` を利用者の uid の範囲にだけ効かせる (`vfs/def.rs:694`)。API は全員に効かせる。
-    - FUSE の unlink は親に Write と Execute を求める (`vfs/def.rs:744-776`)。API の `may_take_name_out` は Write だけ (`api/util.rs:287-305`)。
-    - コメント自身が FUSE の側を「twin」と呼んでいる。
-  - 新旧のヘルパの並存:
-    - `VisibleInode` は「解決と認可を 1 か所で」のために作られたが、使うのは `api/media_meta.rs` の 7 か所だけ。`api/files.rs` は get_inode_by_uuid と check_visible を 9 回インラインで書き、`api/ai.rs:1264-1275` と `api/db.rs:49` は独自の関数を持つ。
-    - 書き込み権の判定は、見えなければ 404 を返す SR-54 の `write_denial` が 12 か所、check_writable を直接使って 403 を返すのが 14 か所。
-    - 管理者限定の判定は、ルートの層の `require_admin` が 5 ルート、ハンドラの中が 6 か所。
-  - 一覧は「SQL で絞る → Rust で行ごとに確かめ直す」の 2 段。一致はテスト (`catalog_count_applies_the_same_acl_rules_as_check_visible` など) で守っている。ファイル全般の ACL の SQL が写真のストアにあり、`stores/media_metadata.rs:885` はそれを使う。
-- 影響: ACL の意味を 1 つ足す (例: グループの principal) と、Rust・SQL の読み取り・SQL の書き込み・Qdrant・FUSE の 5 表現を直す必要がある。「見えない inode には 404」のような規則を変えると、手書きの 30 か所以上を探すことになる。メディアのメタデータの検索が写真のストアに依存しているので、写真を切り離せない。
-- 過去の決定: SR-61 で FUSE だけ `*` を絞った。SR-21・SC-9・W-3 で性能と件数の漏れを防ぐために SQL 版を足した (正しさの理由は妥当だが、二重実装が恒久化した)。`api/util.rs:86-89` (remaining.md 13) は「3 つの実装が食い違う」と認めて抽出子を作ったが、移行が止まっている。
 
 ### AR-18 `Storage` 構造体の責務が混ざり、派生物の種類が散らばっている
 

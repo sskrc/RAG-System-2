@@ -775,7 +775,7 @@ impl VirtualFS {
             parent_ino: parent,
             name: name_str,
             file_uuid,
-            readers: inode.readers_for_event(),
+            readers: crate::common::acl::reader_list(&inode),
             path,
         });
 
@@ -984,7 +984,7 @@ impl VirtualFS {
                     parent_ino: newparent,
                     name: newname_str.clone(),
                     file_uuid: replaced.last_name.then(|| existing_inode.file_uuid.clone()),
-                    readers: existing_inode.readers_for_event(),
+                    readers: crate::common::acl::reader_list(&existing_inode),
                     path: self.path_in(newparent, &newname_str),
                 });
             }

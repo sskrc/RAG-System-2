@@ -130,10 +130,10 @@ mod tests {
         for folder in [shared.id, mine.id] {
             state.metadata.update_inode(folder, &InodeUpdate { acl: Some(everyone.clone()), ..Default::default() }).unwrap();
         }
-        // 4242 may write both folders, and only read the item.
+        // 14242 may write both folders, and only read the item.
         let reader = Acl { entries: HashMap::from([("*".to_string(), vec![Permission::Read])]), ..Default::default() };
         state.metadata.update_inode(item.id, &InodeUpdate { acl: Some(reader), ..Default::default() }).unwrap();
-        let other = OpCtx::user(4242, Source::Web);
+        let other = OpCtx::user(14242, Source::Web);
         let item = state.metadata.get_inode(item.id).unwrap().unwrap();
         let mut events = state.event_tx.subscribe();
         state.files.rename(&other, &item, mine.id, "moved").unwrap();
@@ -145,7 +145,7 @@ mod tests {
         assert_eq!(state.files.rename(&root, &moved, mine.id, "taken").unwrap_err(), FsError::already_exists("taken"));
         // The sticky rule: in a 1777 folder only the owners take a name out.
         state.metadata.update_inode(mine.id, &InodeUpdate { mode: Some(0o1777), ..Default::default() }).unwrap();
-        assert!(matches!(state.files.rename(&other, &moved, shared.id, "back"), Err(FsError::Denied(_))));
+        assert!(matches!(state.files.rename(&other, &moved, shared.id, "back"), Err(FsError::NotPermitted(_))));
         let _ = std::fs::remove_dir_all(&pool);
     }
 }

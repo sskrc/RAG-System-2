@@ -1238,20 +1238,20 @@ mod conversion_output_tests {
     async fn converting_needs_write_access_to_the_folder_the_result_lands_in() {
         let state = test_state();
         // bob's folder is readable by everyone; the video in it too.
-        let mut folder = make_inode(2, ROOT_INODE, "bob", FileKind::Directory, 2000);
+        let mut folder = make_inode(2, ROOT_INODE, "bob", FileKind::Directory, 12000);
         folder.acl.entries.insert("*".into(), vec![Permission::Read, Permission::Execute]);
-        let mut video = make_inode(3, 2, "clip.mp4", FileKind::File, 2000);
+        let mut video = make_inode(3, 2, "clip.mp4", FileKind::File, 12000);
         video.acl.entries.insert("*".into(), vec![Permission::Read]);
         for inode in [folder, video] {
             let (parent, name, id) = (inode.parent_id, inode.name.clone(), inode.id);
             state.metadata.save_inode(Arc::new(inode)).unwrap();
             state.metadata.link_child(parent, &name, id).unwrap();
         }
-        let err = ensure_conversion_output_writable(&state, 1000, "/bob/clip.mp4")
+        let err = ensure_conversion_output_writable(&state, 10000, "/bob/clip.mp4")
             .await
             .unwrap_err();
         assert!(err.contains("書き込み権限"), "{err}");
-        assert!(ensure_conversion_output_writable(&state, 2000, "/bob/clip.mp4").await.is_ok());
+        assert!(ensure_conversion_output_writable(&state, 12000, "/bob/clip.mp4").await.is_ok());
     }
 }
 
@@ -1426,8 +1426,8 @@ mod image_upscale_source_tests {
     /// them: the folder is seen through what is below it.
     fn state_with_picture(bob_closed: bool) -> Arc<ApiState> {
         let state = test_state();
-        let mut folder = make_inode(2, ROOT_INODE, "bob", FileKind::Directory, 2000);
-        let mut picture = make_inode(3, 2, "pic.png", FileKind::File, 2000);
+        let mut folder = make_inode(2, ROOT_INODE, "bob", FileKind::Directory, 12000);
+        let mut picture = make_inode(3, 2, "pic.png", FileKind::File, 12000);
         if !bob_closed {
             folder.acl.entries.insert("*".into(), vec![Permission::Read, Permission::Execute]);
             picture.acl.entries.insert("*".into(), vec![Permission::Read]);
@@ -1446,7 +1446,7 @@ mod image_upscale_source_tests {
     async fn the_model_names_the_picture_by_path_only() {
         let state = state_with_picture(false);
         let (inode, uuid, path) =
-            resolve_image_upscale_source(&state, 1000, &json!({"source": "/bob/pic.png"}))
+            resolve_image_upscale_source(&state, 10000, &json!({"source": "/bob/pic.png"}))
                 .await
                 .unwrap();
         assert_eq!((inode.id, uuid.as_str(), path.as_str()), (3, "uuid-3", "/bob/pic.png"));
@@ -1455,7 +1455,7 @@ mod image_upscale_source_tests {
             json!({"source": "uuid-3"}),
             json!({"source_uuid": "uuid-3"}),
         ] {
-            assert!(resolve_image_upscale_source(&state, 1000, &args).await.is_err(), "{args}");
+            assert!(resolve_image_upscale_source(&state, 10000, &args).await.is_err(), "{args}");
         }
     }
 
@@ -1466,18 +1466,18 @@ mod image_upscale_source_tests {
         let state = state_with_picture(false);
         let card = json!({"source": "/bob/pic.png", "source_uuid": "uuid-3"});
         state.metadata.rename_entry(2, "pic.png", 2, "renamed.png").unwrap();
-        let (inode, _, path) = resolve_pinned_image_upscale_source(&state, 1000, &card)
+        let (inode, _, path) = resolve_pinned_image_upscale_source(&state, 10000, &card)
             .await
             .unwrap();
         assert_eq!((inode.id, path.as_str()), (3, "/bob/renamed.png"));
 
         let closed = state_with_picture(true);
-        let err = resolve_pinned_image_upscale_source(&closed, 1000, &card)
+        let err = resolve_pinned_image_upscale_source(&closed, 10000, &card)
             .await
             .unwrap_err();
         // Told as a missing file, not a forbidden one (SC-55).
         assert!(err.contains("path not found"), "{err}");
-        assert!(resolve_pinned_image_upscale_source(&closed, 2000, &card).await.is_ok());
+        assert!(resolve_pinned_image_upscale_source(&closed, 12000, &card).await.is_ok());
     }
 }
 
@@ -1487,19 +1487,19 @@ mod create_directory_tests {
     use crate::api::test_support::{make_inode, test_state};
     use crate::common::inode::Permission;
 
-    /// `/bob` (uid 2000, others may read and enter, 3000 inherits full
+    /// `/bob` (uid 12000, others may read and enter, 13000 inherits full
     /// rights) holding `clip.mp4` and `notes.txt`.
     fn state_with_bob() -> Arc<ApiState> {
         let state = test_state();
-        let mut folder = make_inode(100, ROOT_INODE, "bob", FileKind::Directory, 2000);
+        let mut folder = make_inode(100, ROOT_INODE, "bob", FileKind::Directory, 12000);
         folder.acl.entries.insert("*".into(), vec![Permission::Read, Permission::Execute]);
         folder.acl.entries.insert(
-            "3000".into(),
+            "13000".into(),
             vec![Permission::Read, Permission::Write, Permission::Execute],
         );
         folder.acl.inherit = true;
-        let clip = make_inode(101, 100, "clip.mp4", FileKind::File, 2000);
-        let notes = make_inode(102, 100, "notes.txt", FileKind::File, 2000);
+        let clip = make_inode(101, 100, "clip.mp4", FileKind::File, 12000);
+        let notes = make_inode(102, 100, "notes.txt", FileKind::File, 12000);
         for inode in [folder, clip, notes] {
             let (parent, name, id) = (inode.parent_id, inode.name.clone(), inode.id);
             state.metadata.save_inode(Arc::new(inode)).unwrap();
@@ -1519,41 +1519,41 @@ mod create_directory_tests {
     #[tokio::test]
     async fn creates_the_missing_levels_and_then_has_nothing_to_do() {
         let state = state_with_bob();
-        let plan = plan_create_directory(&state, 2000, "/bob/2026/旅行/").await.unwrap();
+        let plan = plan_create_directory(&state, 12000, "/bob/2026/旅行/").await.unwrap();
         assert_eq!(plan.path, "/bob/2026/旅行");
         assert_eq!(plan.created_paths(), vec!["/bob/2026", "/bob/2026/旅行"]);
 
         let args = json!({"target": "/bob/2026/旅行"});
-        let outcome = execute_create_directory(&state, 2000, &args).await.unwrap();
+        let outcome = execute_create_directory(&state, 12000, &args).await.unwrap();
         assert_eq!(outcome["created"], json!(["/bob/2026", "/bob/2026/旅行"]));
-        let made = resolve_inode_by_path(&state, "/bob/2026/旅行", 2000).await.unwrap();
+        let made = resolve_inode_by_path(&state, "/bob/2026/旅行", 12000).await.unwrap();
         assert_eq!(made.kind, FileKind::Directory);
-        assert_eq!(made.owner_uid, 2000);
+        assert_eq!(made.owner_uid, 12000);
         // The parent's inheritable ACL comes along, as with the Web mkdir.
-        assert!(made.acl.entries.contains_key("3000"), "{:?}", made.acl);
+        assert!(made.acl.entries.contains_key("13000"), "{:?}", made.acl);
 
-        assert!(plan_create_directory(&state, 2000, "/bob/2026/旅行")
+        assert!(plan_create_directory(&state, 12000, "/bob/2026/旅行")
             .await
             .unwrap()
             .created_paths()
             .is_empty());
-        let again = execute_create_directory(&state, 2000, &args).await.unwrap();
+        let again = execute_create_directory(&state, 12000, &args).await.unwrap();
         assert_eq!(again["created"], json!([]));
     }
 
     #[tokio::test]
     async fn refuses_what_the_approval_would_refuse() {
         let state = state_with_bob();
-        // alice (1000) can enter /bob but not write in it.
-        let err = plan_create_directory(&state, 1000, "/bob/mine").await.err().unwrap();
+        // alice (10000) can enter /bob but not write in it.
+        let err = plan_create_directory(&state, 10000, "/bob/mine").await.err().unwrap();
         assert!(err.contains("書き込み権限"), "{err}");
         // Nothing to create needs no write access.
-        assert!(plan_create_directory(&state, 1000, "/bob").await.is_ok());
+        assert!(plan_create_directory(&state, 10000, "/bob").await.is_ok());
 
-        let err = plan_create_directory(&state, 2000, "/bob/notes.txt/sub").await.err().unwrap();
+        let err = plan_create_directory(&state, 12000, "/bob/notes.txt/sub").await.err().unwrap();
         assert!(err.contains("ファイル"), "{err}");
-        assert!(plan_create_directory(&state, 2000, "/bob/../etc").await.is_err());
-        assert!(plan_create_directory(&state, 2000, "/").await.is_err());
+        assert!(plan_create_directory(&state, 12000, "/bob/../etc").await.is_err());
+        assert!(plan_create_directory(&state, 12000, "/").await.is_err());
     }
 
     #[tokio::test]
@@ -1561,7 +1561,7 @@ mod create_directory_tests {
         let state = state_with_bob();
         let proposed = dispatch_tool(
             &state,
-            2000,
+            12000,
             &call("create_directory", json!({"target": "/bob/a/b"})),
             1,
             "/",
@@ -1574,12 +1574,12 @@ mod create_directory_tests {
         let pending = proposed.pending_operation.expect("pending");
         assert_eq!(pending["kind"], "create_directory");
         assert_eq!(pending["preview"]["directories"], json!(["/bob/a", "/bob/a/b"]));
-        assert!(resolve_inode_by_path(&state, "/bob/a", 2000).await.is_err());
+        assert!(resolve_inode_by_path(&state, "/bob/a", 12000).await.is_err());
 
-        execute_pending_operation(&state, 2000, &pending).await.unwrap();
+        execute_pending_operation(&state, 12000, &pending).await.unwrap();
         let existing = dispatch_tool(
             &state,
-            2000,
+            12000,
             &call("create_directory", json!({"target": "/bob/a/b"})),
             2,
             "/",
@@ -1605,16 +1605,16 @@ mod create_directory_tests {
         // "/bob" and 255-byte names under it: 4096 bytes hold 15 of them.
         let fits = deep(15);
         assert!(fits.len() <= crate::common::names::MAX_PATH_BYTES);
-        assert!(plan_create_directory(&state, 2000, &fits).await.is_ok());
+        assert!(plan_create_directory(&state, 12000, &fits).await.is_ok());
         let over = deep(16);
         assert!(over.len() > crate::common::names::MAX_PATH_BYTES);
-        let err = plan_create_directory(&state, 2000, &over).await.err().unwrap();
+        let err = plan_create_directory(&state, 12000, &over).await.err().unwrap();
         assert!(err.contains("Path too long"), "{err}");
 
         let too_deep = deep(20);
         let proposed = dispatch_tool(
             &state,
-            2000,
+            12000,
             &call("create_directory", json!({"target": too_deep})),
             1,
             "/",
@@ -1633,30 +1633,30 @@ mod create_directory_tests {
 
         // The approval measures again: nothing is made, not even the levels
         // that would have fit.
-        let err = execute_create_directory(&state, 2000, &json!({"target": too_deep}))
+        let err = execute_create_directory(&state, 12000, &json!({"target": too_deep}))
             .await
             .err()
             .unwrap();
         assert!(err.contains("Path too long"), "{err}");
-        assert!(resolve_inode_by_path(&state, &deep(1), 2000).await.is_err());
-        assert!(resolve_inode_by_path(&state, &too_deep, 2000).await.is_err());
+        assert!(resolve_inode_by_path(&state, &deep(1), 12000).await.is_err());
+        assert!(resolve_inode_by_path(&state, &too_deep, 12000).await.is_err());
 
         // What fits is still made, down to the last level.
-        let made = execute_create_directory(&state, 2000, &json!({"target": fits}))
+        let made = execute_create_directory(&state, 12000, &json!({"target": fits}))
             .await
             .unwrap();
         assert_eq!(made["created"].as_array().unwrap().len(), 15);
-        assert!(resolve_inode_by_path(&state, &fits, 2000).await.is_ok());
+        assert!(resolve_inode_by_path(&state, &fits, 12000).await.is_ok());
     }
 
     #[tokio::test]
     async fn a_move_into_a_folder_that_is_not_there_is_refused_not_renamed() {
         let state = state_with_bob();
-        let clip = resolve_inode_by_path(&state, "/bob/clip.mp4", 2000).await.unwrap();
+        let clip = resolve_inode_by_path(&state, "/bob/clip.mp4", 12000).await.unwrap();
         let dest = |args: Value| {
             let state = state.clone();
             let clip = clip.clone();
-            async move { resolve_move_destination(&state, 2000, &clip, &args).await }
+            async move { resolve_move_destination(&state, 12000, &clip, &args).await }
         };
         for args in [
             json!({"destination": "/bob/2026/"}),
@@ -1670,7 +1670,7 @@ mod create_directory_tests {
         let renamed = dest(json!({"destination": "/bob/renamed.mp4"})).await.unwrap();
         assert_eq!(renamed.path, "/bob/renamed.mp4");
 
-        execute_create_directory(&state, 2000, &json!({"target": "/bob/2026"}))
+        execute_create_directory(&state, 12000, &json!({"target": "/bob/2026"}))
             .await
             .unwrap();
         let into = dest(json!({"destination": "/bob/2026/"})).await.unwrap();
@@ -1679,7 +1679,7 @@ mod create_directory_tests {
         // The card says where the file goes.
         let proposed = dispatch_tool(
             &state,
-            2000,
+            12000,
             &call("move_file", json!({"target": "/bob/clip.mp4", "destination": "/bob/2026"})),
             1,
             "/",
@@ -1694,10 +1694,10 @@ mod create_directory_tests {
         assert!(proposed.content.contains("/bob/2026/clip.mp4"), "{}", proposed.content);
 
         // A folder moved to a new path is still a rename.
-        let folder = resolve_inode_by_path(&state, "/bob/2026", 2000).await.unwrap();
+        let folder = resolve_inode_by_path(&state, "/bob/2026", 12000).await.unwrap();
         let moved = resolve_move_destination(
             &state,
-            2000,
+            12000,
             &folder,
             &json!({"destination": "/bob/2027"}),
         )
@@ -1711,7 +1711,7 @@ mod create_directory_tests {
         let state = state_with_bob();
         let err = dispatch_tool(
             &state,
-            2000,
+            12000,
             &call("write_file", json!({"target": "/bob/new/readme.md", "content": "x"})),
             1,
             "/",
@@ -1726,7 +1726,7 @@ mod create_directory_tests {
 
         let err = dispatch_tool(
             &state,
-            1000,
+            10000,
             &call("write_file", json!({"target": "/bob/readme.md", "content": "x"})),
             1,
             "/",
@@ -1741,7 +1741,7 @@ mod create_directory_tests {
 
         let ok = dispatch_tool(
             &state,
-            2000,
+            12000,
             &call("write_file", json!({"target": "/bob/readme.md", "content": "x"})),
             1,
             "/",
@@ -1792,7 +1792,7 @@ mod create_directory_tests {
         let state = state_with_bob();
         let proposed = dispatch_tool(
             &state,
-            2000,
+            12000,
             &call(
                 "write_file",
                 json!({"target": "/bob", "filename": "index.html", "content": "<p>x</p>", "overwrite": true}),
@@ -1812,7 +1812,7 @@ mod create_directory_tests {
 
         let err = dispatch_tool(
             &state,
-            2000,
+            12000,
             &call("write_file", json!({"target": "/bob", "content": "x"})),
             1,
             "/",
@@ -1828,7 +1828,7 @@ mod create_directory_tests {
         // Not `/notes.txt`: a bare name is refused before anything is looked up.
         let err = dispatch_tool(
             &state,
-            2000,
+            12000,
             &call("write_file", json!({"filename": "notes.txt", "content": "x"})),
             1,
             "/",
@@ -1846,7 +1846,7 @@ mod create_directory_tests {
     async fn a_folder_given_as_a_file_says_what_to_send_instead() {
         let state = state_with_bob();
         for tool in ["read_file", "open_original_file"] {
-            let err = dispatch_tool(&state, 2000, &call(tool, json!({"target": "/bob"})), 1, "/", None, None, language::ReplyLanguage::Ja)
+            let err = dispatch_tool(&state, 12000, &call(tool, json!({"target": "/bob"})), 1, "/", None, None, language::ReplyLanguage::Ja)
                 .await
                 .err()
                 .unwrap();
@@ -1854,7 +1854,7 @@ mod create_directory_tests {
         }
         let err = dispatch_tool(
             &state,
-            2000,
+            12000,
             &call("edit_file_replace", json!({"target": "/bob", "search": "a", "replace": "b"})),
             1,
             "/",

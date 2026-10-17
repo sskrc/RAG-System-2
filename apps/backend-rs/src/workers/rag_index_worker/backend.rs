@@ -762,39 +762,22 @@ pub(super) fn inode_object(value: &Value) -> &Value {
     }
 }
 
-/// Principals with read access, derived from the inode JSON the backend
-/// returns. Deliberately *permissive*: this only narrows the candidate set,
-/// and `resolve_current_projection` remains the authority on visibility, so
-/// an over-broad answer costs recall-free work while a too-narrow one would
-/// hide files. Admins, ghost traversal and the physical-storage bypass are
-/// not represented here at all — the search simply skips the filter for
-/// callers those apply to.
+/// Who reads the file directly (`common::acl::readers`), from the inode JSON
+/// the backend returns: its owner and ACL. `resolve_current_projection`
+/// remains the authority on visibility; this is what a search filters the
+/// points by first.
 pub(super) fn read_principals(inode: &Value) -> Vec<String> {
-    // The owner always sees its own file, whatever the mode (PA-130).
-    let mut principals = Vec::new();
-    if let Some(owner) = inode.get("owner_uid").and_then(Value::as_u64) {
-        principals.push(owner.to_string());
+    let Some(owner) = inode.get("owner_uid").and_then(Value::as_u64).and_then(|owner| u32::try_from(owner).ok()) else {
+        return Vec::new();
+    };
+    #[derive(serde::Deserialize, Default)]
+    struct Entries {
+        #[serde(default)]
+        entries: std::collections::HashMap<String, Vec<crate::common::inode::Permission>>,
     }
-    if let Some(entries) = inode
-        .get("acl")
-        .and_then(|acl| acl.get("entries"))
-        .and_then(Value::as_object)
-    {
-        for (principal, perms) in entries {
-            let can_read = perms
-                .as_array()
-                .map(|perms| {
-                    perms
-                        .iter()
-                        .any(|perm| perm.as_str() == Some("Read"))
-                })
-                .unwrap_or(false);
-            if can_read && !principals.contains(principal) {
-                principals.push(principal.clone());
-            }
-        }
-    }
-    principals
+    let entries = inode.get("acl").cloned().and_then(|acl| serde_json::from_value::<Entries>(acl).ok()).unwrap_or_default();
+    let acl = crate::common::inode::Acl { entries: entries.entries, ..Default::default() };
+    crate::common::acl::readers_of(owner, &acl).into_iter().collect()
 }
 
 pub(super) async fn log_index_event(

@@ -39,13 +39,14 @@ pub(crate) const MAX_DIRECTORY_UID_START: u32 = 2_000_000;
 /// `uid_t`s 61184 to 65519 of `systemd.exec(5)`).
 const DYNAMIC_USER_UIDS: std::ops::RangeInclusive<u32> = 61_184..=65_519;
 
-/// Held by a test that sets AUTHENTIK_LDAP_UID_START, so two of them do not
-/// read each other's value.
-#[cfg(test)]
-pub(crate) static UID_START_ENV: Mutex<()> = parking_lot::const_mutex(());
-
 fn directory_uid_start() -> u32 {
-    env_optional_u64("AUTHENTIK_LDAP_UID_START")
+    directory_uid_start_from(env_optional_u64("AUTHENTIK_LDAP_UID_START"))
+}
+
+/// The start a setting of `configured` gives: the default when unset or out
+/// of range, and never below the host's own accounts.
+pub(crate) fn directory_uid_start_from(configured: Option<u64>) -> u32 {
+    configured
         .and_then(|value| u32::try_from(value).ok())
         .unwrap_or(DEFAULT_DIRECTORY_UID_START)
         .max(MIN_DIRECTORY_UID_START)

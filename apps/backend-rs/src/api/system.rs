@@ -1194,18 +1194,18 @@ mod visibility_leak_tests {
             parent_ino: 2,
             name: name.into(),
         };
-        assert!(fs_event_for_viewer(&state, 1000, &created(3, "bob-private-plans")).is_none());
-        assert!(fs_event_for_viewer(&state, 1000, &created(4, "readme.txt")).is_some());
+        assert!(fs_event_for_viewer(&state, 10000, &created(3, "bob-private-plans")).is_none());
+        assert!(fs_event_for_viewer(&state, 10000, &created(4, "readme.txt")).is_some());
 
         let deleted = FsEvent::FileDeleted {
             ino: 9,
             parent_ino: 2,
             name: "bob-salary.xlsx".into(),
             file_uuid: Some("u-9".into()),
-            readers: vec!["2000".into()],
+            readers: vec!["12000".into()],
             path: "/bob/bob-salary.xlsx".into(),
         };
-        let seen = serde_json::to_string(&fs_event_for_viewer(&state, 1000, &deleted).unwrap()).unwrap();
+        let seen = serde_json::to_string(&fs_event_for_viewer(&state, 10000, &deleted).unwrap()).unwrap();
         assert!(!seen.contains("bob-salary") && !seen.contains("u-9"), "{seen}");
     }
 
@@ -1217,7 +1217,7 @@ mod visibility_leak_tests {
         let state = test_state();
         seed(&state);
         let mut headers = HeaderMap::new();
-        headers.insert("X-User-ID", "1002".parse().unwrap());
+        headers.insert("X-User-ID", "10002".parse().unwrap());
         let response =
             stream_summary_events(headers, axum::extract::Path("uuid-4".to_string()), State(state.clone()))
                 .await;
@@ -1256,7 +1256,7 @@ mod visibility_leak_tests {
     fn the_usage_tree_leaves_out_what_the_user_cannot_see() {
         let state = test_state();
         seed(&state);
-        let tree = serde_json::to_string(&calculate_usage(&state, 2, 1000, 0)).unwrap();
+        let tree = serde_json::to_string(&calculate_usage(&state, 2, 10000, 0)).unwrap();
         assert!(tree.contains("readme.txt"));
         assert!(!tree.contains("bob-private-plans"), "{tree}");
         assert!(!tree.contains("denied"), "{tree}");

@@ -566,81 +566,34 @@ impl VirtualFS {
         self.admins.is_admin(uid)
     }
 
-    /// Whether an ACL's `*` speaks for `uid` here. The mount is `allow_other`
-    /// with every mode reported as 0777, so the kernel lets any local account
-    /// in and these checks are all there is. `*` means the app's users - the
-    /// directory's uid range logins come from (SR-8) - not the service users
-    /// (rag-ai, ollama) and other local accounts beside them
-    /// (security-review-fixes-2026-10-06.md SR-61). Root and admins pass every
-    /// check anyway; the uid an ACL names, or the owner, passes whatever
-    /// its range.
-    fn wildcard_applies(uid: u32) -> bool {
-        crate::common::directory_accounts::directory_uid_allowed(uid)
-    }
-
-    /// Check if a node is visible to the user: directly (owner/ACL/admin) or,
-    /// for directories, because something below it is visible to them.
+    /// Whether `uid` sees `inode`: directly, or, for a folder, because it
+    /// sees something below it ([`crate::fsops::Policy::may_see`]). The mount
+    /// is `allow_other` with every mode reported as 0777, so the kernel lets
+    /// any local account in and these checks are all there is; an ACL's `*`
+    /// speaks for the app's users only (`common::acl`, SR-61).
     pub fn is_visible(&self, inode: &Inode, uid: u32, _gid: u32) -> bool {
-        let wildcard = Self::wildcard_applies(uid);
-        if inode.is_visible_by_owner_or_acl_as(uid, wildcard) || self.is_admin_uid(uid) {
-            return true;
-        }
-        inode.kind == FileKind::Directory
-            && if wildcard {
-                self.metadata.is_visible_via_descendants(inode.id, uid)
-            } else {
-                self.metadata.is_visible_via_descendants_named(inode.id, uid)
-            }
-            .unwrap_or(false)
+        self.files.policy().may_see(inode, uid)
     }
 
     /// For an inode [`Self::is_visible`] passed: whether `uid` sees it only
-    /// through something below it (ghost traversal), not as root, an admin,
-    /// its owner or a reader its ACL names. The FUSE twin of the Web's
-    /// `seen_only_through_descendants` (security-review-fixes-2026-10-06.md SR-53).
+    /// through something below it ([`crate::fsops::Policy::sees_only_through_descendants`]).
     pub fn sees_only_through_descendants(&self, inode: &Inode, uid: u32) -> bool {
-        !(inode.is_visible_by_owner_or_acl_as(uid, Self::wildcard_applies(uid)) || self.is_admin_uid(uid))
+        self.files.policy().sees_only_through_descendants(inode, uid)
     }
 
-    /// [`Inode::can_change_acl`] for a FUSE caller.
+    /// [`crate::fsops::Policy::may_change_acl`].
     pub fn can_change_acl(&self, inode: &Inode, uid: u32) -> bool {
-        self.is_admin_uid(uid)
-            || inode.owner_uid == uid
-            || self.check_acl(inode, uid, crate::common::inode::Permission::Admin)
+        self.files.policy().may_change_acl(inode, uid)
     }
 
     /// Whether `uid` may take `target`'s name out of `parent`: unlink, rmdir,
-    /// both ends of a rename and the name a rename replaces. The rule of the
-    /// Web's `authorize_unlink` (PA-8) plus the POSIX search bit: `target` is
-    /// visible (the kernel's dentry cache is shared between users, so a name
-    /// another user looked up can reach here), `parent` grants Write and
-    /// Execute, and a sticky `parent` (1777) lets only its owner, `target`'s
-    /// owner or an admin do it (PA-67).
-    pub fn authorize_unlink(
-        &self,
-        uid: u32,
-        gid: u32,
-        parent: &Inode,
-        target: &Inode,
-    ) -> Result<(), libc::c_int> {
-        use crate::common::inode::Permission;
-        if !self.is_visible(target, uid, gid) {
-            return Err(libc::ENOENT);
-        }
-        if !self.check_acl(parent, uid, Permission::Write)
-            || !self.check_acl(parent, uid, Permission::Execute)
-        {
-            return Err(libc::EACCES);
-        }
-        if parent.mode & 0o1000 != 0
-            && uid != 0
-            && uid != parent.owner_uid
-            && uid != target.owner_uid
-            && !self.is_admin_uid(uid)
-        {
-            return Err(libc::EPERM);
-        }
-        Ok(())
+    /// both ends of a rename and the name a rename replaces
+    /// ([`crate::fsops::Policy::authorize_unlink`]: `target` is visible, the
+    /// kernel's dentry cache being shared between users; `parent` grants
+    /// Write and search; a sticky `parent` (1777) lets only its owner,
+    /// `target`'s owner or an admin, PA-67).
+    pub fn authorize_unlink(&self, uid: u32, _gid: u32, parent: &Inode, target: &Inode) -> Result<(), libc::c_int> {
+        self.files.policy().authorize_unlink(parent, target, uid, false).map_err(|refused| refused.errno())
     }
 
     /// Whether `uid` may give `source` another name (`link`): it sees the
@@ -677,27 +630,11 @@ impl VirtualFS {
             || self.check_acl(inode, uid, crate::common::inode::Permission::Write)
     }
 
-    pub fn check_acl(
-        &self,
-        inode: &Inode,
-        uid: u32,
-        required: crate::common::inode::Permission,
-    ) -> bool {
-        if inode.check_acl_as(
-            uid,
-            required,
-            &std::collections::HashSet::new(),
-            Self::wildcard_applies(uid),
-        ) {
-            return true;
-        }
-        self.is_admin_uid(uid)
+    /// [`crate::fsops::Policy::grants`].
+    pub fn check_acl(&self, inode: &Inode, uid: u32, required: crate::common::inode::Permission) -> bool {
+        self.files.policy().grants(inode, uid, required)
     }
 
-    /// Principals (uid strings or "*") who can see `inode` directly.
-    pub fn get_direct_visible_users(inode: &Inode) -> std::collections::HashSet<String> {
-        inode.direct_visible_principals()
-    }
 }
 
 #[cfg(test)]

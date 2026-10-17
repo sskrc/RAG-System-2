@@ -1,8 +1,9 @@
-//! Who may see and change what: the rules every entrance of the API and the
-//! file operations ask. They lived in `api/util.rs` as the API's helpers.
-//! FUSE keeps its own copy until its name operations go through
-//! [`crate::fsops::FileOps`] too (段 S11, S12).
+//! Who may see and change what: the rules every entrance asks, the API, the
+//! file operations and the mount alike. An admin passes every check; for
+//! anyone else, `common::acl` reads the owner, the mode and the ACL
+//! (architecture-review-acl-2026-10-17.md).
 
+use crate::common::acl::{self, Subject};
 use crate::common::admin::AdminResolver;
 use crate::common::fs_error::FsError;
 use crate::common::inode::{FileKind, Inode, Permission};
@@ -10,7 +11,7 @@ use crate::storage::tree::TreeStore;
 use std::sync::Arc;
 
 /// The uid of a caller with no identity. An ACL's `*` does not speak for it
-/// (SE-17).
+/// (SE-17): it is none of the app's users ([`Subject::of`]).
 pub const NOBODY_UID: u32 = u32::MAX;
 
 pub struct Policy {
@@ -27,45 +28,38 @@ impl Policy {
         self.admins.is_admin(uid)
     }
 
-    /// An admin, the owner, a reader the ACL names (or `*`, for anyone with an
-    /// identity), or, for a folder, someone who can see something below it
-    /// (ghost traversal).
+    /// An admin, someone who reads it directly ([`acl::reads`]), or, for a
+    /// folder, someone who reads something below it (ghost traversal).
     pub fn may_see(&self, inode: &Inode, uid: u32) -> bool {
-        if self.is_admin(uid) {
+        if self.is_admin(uid) || acl::reads(inode, Subject::of(uid)) {
             return true;
         }
-        let wildcard = uid != NOBODY_UID;
-        if inode.is_visible_by_owner_or_acl_as(uid, wildcard) {
-            return true;
-        }
-        inode.kind == FileKind::Directory
-            && if wildcard {
-                self.metadata.is_visible_via_descendants(inode.id, uid)
-            } else {
-                self.metadata.is_visible_via_descendants_named(inode.id, uid)
-            }
-            .unwrap_or(false)
+        inode.kind == FileKind::Directory && self.metadata.is_visible_via_descendants(inode.id, uid).unwrap_or(false)
     }
 
     /// For an inode [`Self::may_see`] passed: whether `uid` sees it only
     /// through something below it. Such a folder's ACL and attributes
     /// describe what the caller cannot read (security-review-fixes-2026-10-06.md SR-53).
     pub fn sees_only_through_descendants(&self, inode: &Inode, uid: u32) -> bool {
-        !self.is_admin(uid) && !inode.is_visible_by_owner_or_acl(uid)
+        !self.is_admin(uid) && !acl::reads(inode, Subject::of(uid))
     }
 
-    /// An admin, the owner while the mode lets the owner write, or Write in
-    /// the ACL (for `uid` or `*`).
+    /// An admin, or someone `inode` grants `permission` ([`acl::grants`]):
+    /// the mount's open, search and attribute changes.
+    pub fn grants(&self, inode: &Inode, uid: u32, permission: Permission) -> bool {
+        self.is_admin(uid) || acl::grants(inode, Subject::of(uid), permission)
+    }
+
+    /// An admin, or someone who may write `inode` ([`acl::writes`]).
     pub fn may_write(&self, inode: &Inode, uid: u32) -> bool {
-        if self.is_admin(uid) {
-            return true;
-        }
-        if inode.owner_uid == uid && inode.mode & 0o200 != 0 {
-            return true;
-        }
-        [uid.to_string().as_str(), "*"].iter().any(|principal| {
-            inode.acl.entries.get(*principal).is_some_and(|permissions| permissions.contains(&Permission::Write))
-        })
+        self.is_admin(uid) || acl::writes(inode, Subject::of(uid))
+    }
+
+    /// Who may change an inode's ACL: an admin, its owner, or someone its ACL
+    /// gives Admin. The Web's ACL change and the mount's `setxattr` /
+    /// `removexattr("system.acl")` ask this (PA-27).
+    pub fn may_change_acl(&self, inode: &Inode, uid: u32) -> bool {
+        self.grants(inode, uid, Permission::Admin)
     }
 
     /// [`Self::may_write`] as an answer: [`FsError::NotFound`] for an inode
@@ -82,15 +76,17 @@ impl Policy {
         }
     }
 
-    /// Whether `uid` may take one name out of `parent`: Write on the folder,
-    /// and in a sticky one (1777) being its owner, the item's owner or an
-    /// admin.
+    /// Whether `uid` may take one name out of `parent`, as POSIX has it:
+    /// Write and search (Execute) on the folder, and in a sticky one (1777)
+    /// being its owner, the item's owner or an admin
+    /// ([`FsError::NotPermitted`]). The Web asked for Write alone, the mount
+    /// for both (AR-15); a folder shared as Read + Write searches.
     pub fn may_take_name_out(&self, parent: &Inode, child: &Inode, uid: u32) -> Result<(), FsError> {
-        if !self.may_write(parent, uid) {
+        if !self.grants(parent, uid, Permission::Write) || !self.grants(parent, uid, Permission::Execute) {
             return Err(FsError::Denied("Write access denied on the parent directory".to_string()));
         }
         if parent.mode & 0o1000 != 0 && !self.is_admin(uid) && uid != parent.owner_uid && uid != child.owner_uid {
-            return Err(FsError::Denied("Only the owner can remove this item from a sticky directory".to_string()));
+            return Err(FsError::NotPermitted("Only the owner can remove this item from a sticky directory".to_string()));
         }
         Ok(())
     }

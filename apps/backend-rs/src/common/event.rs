@@ -18,7 +18,7 @@ pub enum FsEvent {
         #[serde(default)]
         file_uuid: Option<String>,
         /// Who could see the file: its owner and the principals its ACL gave
-        /// Read (`Inode::direct_visible_principals`). For the same reason as
+        /// Read (`common::acl::readers`). For the same reason as
         /// the uuid: the photo stream tells only them of the deletion
         /// (security-review-fixes-2026-10-06.md SR-62). Never sent to a client.
         #[serde(default, skip_serializing)]

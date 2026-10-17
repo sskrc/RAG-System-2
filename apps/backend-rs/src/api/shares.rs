@@ -193,7 +193,7 @@ pub async fn list_shares(
     if !crate::api::util::check_visible(&state, &inode, uid) {
         return Err(AppError::not_found("File not found".to_string()));
     }
-    if !is_admin && !inode.can_read(uid, 1000) {
+    if !state.files.policy().grants(&inode, uid, crate::common::inode::Permission::Read) {
         return Err(AppError::forbidden("Permission denied".to_string()));
     }
 
@@ -531,7 +531,7 @@ pub async fn delete_share(
             let inode = share
                 .inode_id
                 .and_then(|ino| state.metadata.get_inode(ino).unwrap_or(None));
-            is_admin || share.created_by == uid || inode.is_some_and(|i| i.can_write(uid, 1000))
+            is_admin || share.created_by == uid || inode.is_some_and(|i| state.files.policy().may_write(&i, uid))
         };
 
         if !can_delete {
@@ -7717,7 +7717,7 @@ mod share_similarity_groups_gate_tests {
                 password_hash: None,
                 expires_at: None,
                 created_at: 0,
-                created_by: 1000,
+                created_by: 10000,
                 allow_write: false,
                 allow_photo_mode: true,
                 photo_album_id: None,

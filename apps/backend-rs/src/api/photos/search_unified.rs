@@ -742,7 +742,7 @@ fn clip_filter(
         must.push(serde_json::json!({ "key": "media_type", "match": { "value": media_type } }));
     }
     if let Some(uid) = prefilter_uid {
-        must.push(qdrant::acl_prefilter(uid, false));
+        must.push(qdrant::acl_prefilter(uid));
     }
     (!must.is_empty()).then(|| serde_json::json!({ "must": must }))
 }

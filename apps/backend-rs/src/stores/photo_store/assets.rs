@@ -955,12 +955,10 @@ fn failure_class(text: &str) -> String {
     "failed".to_string()
 }
 
-/// SQL twin of `api::util::check_visible`, for photo assets only: the
-/// owner, or ACL Read for the uid or `*`. Emits nothing for an unrestricted
-/// filter.
-///
-/// Photo assets are always files, so `check_visible`'s directory-only ghost
-/// traversal branch (`inode_visibility`) cannot apply and is not emitted.
+/// What `visibility.uid` reads of the photos (`common::acl::reads`): the
+/// owner, or Read granted to a name of the caller's. Nothing for an
+/// unrestricted filter. Photo assets are files, so a folder's ghost
+/// traversal does not apply.
 pub(super) fn append_asset_visibility_filter(
     sql: &mut String,
     params: &mut Vec<Box<dyn ToSql>>,
@@ -969,26 +967,9 @@ pub(super) fn append_asset_visibility_filter(
     if visibility.unrestricted {
         return;
     }
-    sql.push_str(
-        r#"
-        AND EXISTS (
-            SELECT 1
-            FROM inodes i
-            WHERE i.ino = photo_asset_view.ino
-              AND (
-                i.uid = ?
-                OR EXISTS (
-                    SELECT 1 FROM acls ac
-                    WHERE ac.ino = i.ino
-                      AND ac.principal IN (?, '*')
-                      AND ac.permission = 'read'
-                )
-              )
-        )
-        "#,
-    );
-    params.push(Box::new(visibility.uid as i64));
-    params.push(Box::new(visibility.uid.to_string()));
+    sql.push_str(" AND EXISTS (SELECT 1 FROM inodes i WHERE i.ino = photo_asset_view.ino");
+    crate::common::acl::push_reads(sql, params, "i", crate::common::acl::Subject::of(visibility.uid));
+    sql.push(')');
 }
 
 /// The conditions of a gate on `photo_asset_view`, as ` AND ...` terms:
@@ -1021,35 +1002,17 @@ pub(super) fn push_gated_asset_ids(sql: &mut String, params: &mut Vec<Box<dyn To
 /// Photos by `(ino, file uuid)`.
 pub type AssetRefs = Vec<(i64, String)>;
 
-/// The rows whose photo `filter.uid` may *not* write: the SQL side of
-/// `api::photos::asset_writable_by` (the owner, ACL Write for the uid or
-/// `*`), negated. An unrestricted filter may write everything: callers
-/// check that first.
+/// The rows whose photo `filter.uid` may *not* write (`common::acl::writes`,
+/// negated). An unrestricted filter may write everything: callers check that
+/// first.
 pub(super) fn append_asset_unwritable_filter(
     sql: &mut String,
     params: &mut Vec<Box<dyn ToSql>>,
     filter: AssetVisibilityFilter,
 ) {
-    sql.push_str(
-        r#"
-        AND NOT EXISTS (
-            SELECT 1
-            FROM inodes i
-            WHERE i.ino = photo_asset_view.ino
-              AND (
-                i.uid = ?
-                OR EXISTS (
-                    SELECT 1 FROM acls ac
-                    WHERE ac.ino = i.ino
-                      AND ac.principal IN (?, '*')
-                      AND ac.permission = 'write'
-                )
-              )
-        )
-        "#,
-    );
-    params.push(Box::new(filter.uid as i64));
-    params.push(Box::new(filter.uid.to_string()));
+    sql.push_str(" AND EXISTS (SELECT 1 FROM inodes i WHERE i.ino = photo_asset_view.ino");
+    crate::common::acl::push_writes(sql, params, "i", crate::common::acl::Subject::of(filter.uid), true);
+    sql.push(')');
 }
 
 pub(super) const ASSET_SELECT_COLUMNS: [&str; 36] = [

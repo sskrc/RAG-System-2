@@ -2694,11 +2694,11 @@ mod tests {
         // (ino, owner, mode, acl principal): the branches of `check_visible`
         // (the owner whatever the mode since PA-130) and one that must fail.
         let cases: [(u64, &str, u32, u32, Option<&str>); 5] = [
-            (11, "own.jpg", 1000, 0o644, None),
-            (12, "other.jpg", 2000, 0o600, None),
-            (13, "acl.jpg", 2000, 0o600, Some("1000")),
-            (14, "world.jpg", 2000, 0o600, Some("*")),
-            (15, "write-only.jpg", 1000, 0o200, None),
+            (11, "own.jpg", 10000, 0o644, None),
+            (12, "other.jpg", 12000, 0o600, None),
+            (13, "acl.jpg", 12000, 0o600, Some("10000")),
+            (14, "world.jpg", 12000, 0o600, Some("*")),
+            (15, "write-only.jpg", 10000, 0o200, None),
         ];
         for (ino, filename, owner, mode, principal) in cases {
             fx.seed(test_asset_upsert(&format!("uuid-{ino}"), ino, filename))
@@ -2717,11 +2717,11 @@ mod tests {
 
         let restricted = AssetVisibilityFilter {
             unrestricted: false,
-            uid: 1000,
+            uid: 10000,
         };
         let counted = fx
             .store
-            .count_assets_for_index_catalog(Some(1000), restricted, &CatalogScope::Everything)
+            .count_assets_for_index_catalog(Some(10000), restricted, &CatalogScope::Everything)
             .unwrap();
         // own.jpg and write-only.jpg (the owner), acl.jpg (uid entry),
         // world.jpg ("*"); not other.jpg.
@@ -2731,7 +2731,7 @@ mod tests {
         let counted = fx
             .store
             .count_assets_for_index_catalog(
-                Some(1000),
+                Some(10000),
                 AssetVisibilityFilter {
                     unrestricted: true,
                     ..restricted

@@ -20,6 +20,9 @@ pub enum FsError {
     NotFound,
     /// Visible, but the actor may not do this; the text says what is missing.
     Denied(String),
+    /// What only the owner may do, as the sticky bit keeps it (EPERM where
+    /// [`Self::Denied`] is EACCES); the text says why.
+    NotPermitted(String),
     NotADirectory,
     IsADirectory,
     /// A folder that still has entries.
@@ -64,6 +67,7 @@ impl FsError {
             Self::PathTooLong => libc::ENAMETOOLONG,
             Self::NotFound => libc::ENOENT,
             Self::Denied(_) => libc::EACCES,
+            Self::NotPermitted(_) => libc::EPERM,
             Self::NotADirectory => libc::ENOTDIR,
             Self::IsADirectory => libc::EISDIR,
             Self::NotEmpty => libc::ENOTEMPTY,
@@ -133,7 +137,7 @@ impl std::fmt::Display for FsError {
             Self::AlreadyExists { name } => write!(f, "'{name}' already exists"),
             Self::PathTooLong => write!(f, "Path too long: more than {MAX_PATH_BYTES} bytes"),
             Self::NotFound => write!(f, "Not found"),
-            Self::Denied(why) => write!(f, "{why}"),
+            Self::Denied(why) | Self::NotPermitted(why) => write!(f, "{why}"),
             Self::NotADirectory => write!(f, "Not a directory"),
             Self::IsADirectory => write!(f, "Is a directory"),
             Self::NotEmpty => write!(f, "The folder is not empty"),

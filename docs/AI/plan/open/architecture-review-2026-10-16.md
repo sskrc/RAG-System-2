@@ -301,7 +301,7 @@ lib.rs が外に出すのは、バイナリの入口の関数だけにする。�
 | S9c | EXIF の回転を「写しに exiftool → `replace_contents` (版を確かめて置き換え、mtime は保つ)」に。独自のロック・mtime の付け直し・キャプションと RAG の状態を手で捨てる処理を消す。番人の NOT_YET から回転を外す | 17・10 |✅ |
 | S9d | ミラーの書き込みの経路を数え直し、`rebuild_worker` の古い説明を直す。プールの派生物の新しさは blob のファイルの mtime (内部の値で、書くたびに動く) で見ると決めて書く | 17 |✅ |
 | S10 | `InodeLifecycle` (開いているハンドルの下では消さない、を全入口に) | 12 |✅ |
-| S11 | ACL の評価器を 1 つにし、SQL・Qdrant・compute_visibility を派生にする。一致の表駆動テスト | 15 | |
+| S11 | ACL の評価器を 1 つにし、SQL・Qdrant・compute_visibility を派生にする。一致の表駆動テスト | 15 |✅ |
 | S12 | FUSE の名前の操作を FileOps に | 10・12 | |
 | S13a | スキーマ (`mounts`・`inodes.mount_id`・`external_entries`) と `storage::mounts` (設定の fs をマウントにし、木の中に根のフォルダを作る・設定から消えたら attached=0)。根 `/` は常にネイティブ | 1 |✅ |
 | S13b | `ContentSource` (Native・LocalDir)。LocalDir は消す前の安全のための開き方 (`open_beneath`・`open_regular_beneath`・書き込みの断り) と、記述子を持つ `LocalRead` を戻す。移す試験も | 1・3 |✅ |
@@ -324,7 +324,7 @@ S7〜S9 は、次の順に進める (2026-10-17)。外部マウントを新し�
    **S7c** ✅ (2026-10-17): `Inode.file_uuid` の型を列に揃える。
 3. **S9** ✅ (2026-10-17): 読み出しを `FileOps::read` に。EXIF の回転を `rewrite` (置き換え) にし、指紋を `content_version` にする。`open_write` (FUSE のハンドル) は S12 で。
 4. **S13・S14** を S10〜S12 より先に行い、外部マウントを戻す間を短くする。S13a〜S13e ✅ (2026-10-17、prs `architecture-review-mounts-2026-10-17.md`)。S14a〜S14d ✅ (2026-10-17、prs `architecture-review-drive-2026-10-17.md`)。S13f ✅ (2026-10-17、prs `architecture-review-mount-removal-2026-10-17.md`)。
-5. **S10** ✅ (2026-10-17、prs `architecture-review-lifecycle-2026-10-17.md`)。
+5. **S10** ✅ (2026-10-17、prs `architecture-review-lifecycle-2026-10-17.md`)。**S11** ✅ (2026-10-17、prs `architecture-review-acl-2026-10-17.md`)。
 
 ### 段 H: HTTP API と認証
 

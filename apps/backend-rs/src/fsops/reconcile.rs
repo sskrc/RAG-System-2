@@ -250,7 +250,7 @@ impl FileOps {
                     parent: 0,
                     name: inode.name.clone(),
                     path: places.get(&inode.mount_id).cloned().unwrap_or_default(),
-                    readers: inode.readers_for_event(),
+                    readers: crate::common::acl::reader_list(&inode),
                     since: Instant::now(),
                 }
             });
@@ -330,7 +330,7 @@ impl FileOps {
                 parent: folder.id,
                 name: name.to_string(),
                 path,
-                readers: inode.readers_for_event(),
+                readers: crate::common::acl::reader_list(inode),
                 since: Instant::now(),
             },
         );
@@ -525,7 +525,7 @@ impl FileOps {
     /// A file the source deleted is announced as a deletion is: with its uuid
     /// when it was the last name, who could see it, and where it was.
     fn announce_forgotten(&self, inode: &Inode, parent: u64, name: &str, path: String, last_name: bool, readers: Vec<String>) {
-        let readers = if readers.is_empty() { inode.readers_for_event() } else { readers };
+        let readers = if readers.is_empty() { crate::common::acl::reader_list(inode) } else { readers };
         let _ = self.events().send(FsEvent::FileDeleted {
             ino: inode.id,
             parent_ino: parent,

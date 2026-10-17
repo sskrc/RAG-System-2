@@ -688,9 +688,9 @@ mod overwrite_tests {
         use crate::api::test_support::make_inode;
         use crate::common::inode::Permission;
         let (state, pool) = test_state_with_pool();
-        let mut team = make_inode(2, ROOT_INODE, "team", FileKind::Directory, 2000);
+        let mut team = make_inode(2, ROOT_INODE, "team", FileKind::Directory, 12000);
         team.acl.entries.insert("*".to_string(), vec![Permission::Read, Permission::Write]);
-        let mut secret = make_inode(3, 2, "secret", FileKind::Directory, 2000);
+        let mut secret = make_inode(3, 2, "secret", FileKind::Directory, 12000);
         secret.xattrs.insert("user.note".to_string(), b"bob only".to_vec());
         for (inode, parent) in [(team, ROOT_INODE), (secret, 2)] {
             let (id, name) = (inode.id, inode.name.clone());
@@ -698,7 +698,7 @@ mod overwrite_tests {
             state.metadata.link_child(parent, &name, id).unwrap();
         }
         let mut alice = axum::http::HeaderMap::new();
-        alice.insert("x-user-id", "1000".parse().unwrap());
+        alice.insert("x-user-id", "10000".parse().unwrap());
         let call = |paths: Vec<&str>| {
             let (state, alice) = (state.clone(), alice.clone());
             let paths = paths.into_iter().map(str::to_string).collect();
@@ -730,7 +730,7 @@ mod overwrite_tests {
         let (state, pool) = test_state_with_pool();
         let status = |r: Result<u64, AppError>| r.err().map(|e| e.status());
         // The root is uid 0's, and everyone else may only read it.
-        let stranger = crate::fsops::OpCtx::user(4242, crate::fsops::Source::Web);
+        let stranger = crate::fsops::OpCtx::user(14242, crate::fsops::Source::Web);
         let root = crate::fsops::OpCtx::user(0, crate::fsops::Source::Web);
         assert_eq!(
             status(resolve_upload_parent(&state, &stranger, ROOT_INODE, Some("2026/09/a.jpg")).await),

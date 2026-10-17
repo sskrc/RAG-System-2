@@ -73,7 +73,7 @@ impl FileOps {
                 parent_ino: parent,
                 name: name.to_string(),
                 file_uuid: last_name.then(|| inode.file_uuid.clone()),
-                readers: inode.readers_for_event(),
+                readers: crate::common::acl::reader_list(inode),
                 // The folder is still there: a folder's tree goes from the
                 // bottom up.
                 path: join(self.path_of(parent).ok().flatten().as_deref(), name),

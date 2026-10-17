@@ -852,23 +852,23 @@ mod authorize_unlink_tests {
     fn a_private_folder_in_a_shared_one_is_not_anyone_elses_to_delete() {
         let state = test_state();
         let shared = put(&state, shared_dir(2, "shared", 0o777));
-        let private = put(&state, make_inode(3, 2, "A-private", FileKind::Directory, 1001));
-        put(&state, make_inode(4, 3, "secret.txt", FileKind::File, 1001));
+        let private = put(&state, make_inode(3, 2, "A-private", FileKind::Directory, 10001));
+        put(&state, make_inode(4, 3, "secret.txt", FileKind::File, 10001));
 
-        assert_eq!(authorize_unlink(&state, &shared, &private, 1002, true).unwrap_err().status(), axum::http::StatusCode::NOT_FOUND);
-        assert!(authorize_unlink(&state, &shared, &private, 1001, true).is_ok());
+        assert_eq!(authorize_unlink(&state, &shared, &private, 10002, true).unwrap_err().status(), axum::http::StatusCode::NOT_FOUND);
+        assert!(authorize_unlink(&state, &shared, &private, 10001, true).is_ok());
     }
 
     #[test]
     fn a_sticky_directory_lets_only_the_owners_remove() {
         let state = test_state();
         let tmp = put(&state, shared_dir(2, "tmp", 0o1777));
-        let mut theirs = make_inode(3, 2, "a.txt", FileKind::File, 1001);
-        theirs.acl.entries.insert("1002".to_string(), vec![Permission::Read]);
+        let mut theirs = make_inode(3, 2, "a.txt", FileKind::File, 10001);
+        theirs.acl.entries.insert("10002".to_string(), vec![Permission::Read]);
         let theirs = put(&state, theirs);
 
-        assert_eq!(authorize_unlink(&state, &tmp, &theirs, 1002, false).unwrap_err().status(), axum::http::StatusCode::FORBIDDEN);
-        assert!(authorize_unlink(&state, &tmp, &theirs, 1001, false).is_ok(), "the item's owner");
+        assert_eq!(authorize_unlink(&state, &tmp, &theirs, 10002, false).unwrap_err().status(), axum::http::StatusCode::FORBIDDEN);
+        assert!(authorize_unlink(&state, &tmp, &theirs, 10001, false).is_ok(), "the item's owner");
         assert!(authorize_unlink(&state, &tmp, &theirs, 0, false).is_ok(), "root");
     }
 
@@ -878,16 +878,16 @@ mod authorize_unlink_tests {
     fn a_folder_is_deleted_only_if_everything_in_it_could_be() {
         let state = test_state();
         let shared = put(&state, shared_dir(2, "shared", 0o777));
-        let mine = put(&state, make_inode(3, 2, "mine", FileKind::Directory, 1002));
-        put(&state, make_inode(4, 3, "note.txt", FileKind::File, 1002));
-        assert!(authorize_unlink(&state, &shared, &mine, 1002, true).is_ok());
+        let mine = put(&state, make_inode(3, 2, "mine", FileKind::Directory, 10002));
+        put(&state, make_inode(4, 3, "note.txt", FileKind::File, 10002));
+        assert!(authorize_unlink(&state, &shared, &mine, 10002, true).is_ok());
 
-        // Someone else's file, hidden from 1002, inside 1002's folder.
-        put(&state, make_inode(5, 3, "theirs.txt", FileKind::File, 1001));
-        let err = authorize_unlink(&state, &shared, &mine, 1002, true).unwrap_err();
+        // Someone else's file, hidden from 10002, inside 10002's folder.
+        put(&state, make_inode(5, 3, "theirs.txt", FileKind::File, 10001));
+        let err = authorize_unlink(&state, &shared, &mine, 10002, true).unwrap_err();
         assert_eq!(err.status(), axum::http::StatusCode::FORBIDDEN, "{}", err.message());
         // Moving or renaming the folder does not touch what is inside.
-        assert!(authorize_unlink(&state, &shared, &mine, 1002, false).is_ok());
+        assert!(authorize_unlink(&state, &shared, &mine, 10002, false).is_ok());
     }
     /// PA-130: after `chmod 000` the owner lost its own file on the Web too,
     /// and could not delete it.
@@ -895,13 +895,13 @@ mod authorize_unlink_tests {
     fn the_owner_still_sees_and_deletes_a_file_it_made_unreadable() {
         let state = test_state();
         let shared = put(&state, shared_dir(2, "shared", 0o777));
-        let mut locked = make_inode(3, 2, "locked.txt", FileKind::File, 1001);
+        let mut locked = make_inode(3, 2, "locked.txt", FileKind::File, 10001);
         locked.mode = 0o000;
         let locked = put(&state, locked);
 
-        assert!(check_visible(&state, &locked, 1001));
-        assert!(!check_visible(&state, &locked, 1002), "nobody else");
-        assert!(authorize_unlink(&state, &shared, &locked, 1001, false).is_ok());
+        assert!(check_visible(&state, &locked, 10001));
+        assert!(!check_visible(&state, &locked, 10002), "nobody else");
+        assert!(authorize_unlink(&state, &shared, &locked, 10001, false).is_ok());
     }
 }
 

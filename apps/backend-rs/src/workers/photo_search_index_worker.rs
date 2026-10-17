@@ -648,16 +648,7 @@ fn visibility_payload(state: &Arc<ApiState>, ino: i64) -> (u64, Vec<String>) {
     let Ok(Some(inode)) = state.metadata.get_inode(ino as u64) else {
         return (0, Vec::new());
     };
-    // The owner always sees its own file, whatever the mode (PA-130).
-    let mut principals = vec![inode.owner_uid.to_string()];
-    for (principal, permissions) in &inode.acl.entries {
-        if permissions.contains(&crate::common::inode::Permission::Read) {
-            principals.push(principal.clone());
-        }
-    }
-    principals.sort();
-    principals.dedup();
-    (inode.owner_uid as u64, principals)
+    (inode.owner_uid as u64, crate::common::acl::reader_list(&inode))
 }
 
 /// Turn the photo events the rest of the backend already emits into index

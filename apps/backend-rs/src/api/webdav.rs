@@ -1806,7 +1806,7 @@ async fn handle_copy_move(
                     (StatusCode::FORBIDDEN, "Cannot copy or move a collection into itself").into_response()
                 }
                 FsError::CrossDevice => refused_move_across(),
-                FsError::Denied(_) => (StatusCode::FORBIDDEN, error.to_string()).into_response(),
+                FsError::Denied(_) | FsError::NotPermitted(_) => (StatusCode::FORBIDDEN, error.to_string()).into_response(),
                 other => refused(other),
             }
         }
@@ -2115,19 +2115,19 @@ mod tests {
         };
         let shared = state
             .files.sources().native()
-            .create_directory(ROOT_INODE, "shared", 1001, 1001, 0o1777, shared_acl.clone())
+            .create_directory(ROOT_INODE, "shared", 10001, 10001, 0o1777, shared_acl.clone())
             .unwrap();
         state
             .files.sources().native()
-            .create_directory(ROOT_INODE, "mine", 1002, 1002, 0o755, Acl::default())
+            .create_directory(ROOT_INODE, "mine", 10002, 10002, 0o755, Acl::default())
             .unwrap();
         let source = pool.join("upload");
         std::fs::write(&source, b"theirs").unwrap();
         let theirs = state
             .files.sources().native()
-            .import_file(shared.id, "a.txt", &source, 1003, 1003, 0o644, shared_acl, None)
+            .import_file(shared.id, "a.txt", &source, 10003, 10003, 0o644, shared_acl, None)
             .unwrap();
-        assert!(check_writable(&state, &theirs, 1002), "Write comes with the folder");
+        assert!(check_writable(&state, &theirs, 10002), "Write comes with the folder");
 
         let move_as = |uid: u32, to: &'static str| {
             let state = state.clone();
@@ -2142,11 +2142,11 @@ mod tests {
                 .status()
             }
         };
-        assert_eq!(move_as(1002, "/mine/a.txt").await, StatusCode::FORBIDDEN);
-        assert_eq!(move_as(1002, "/shared/renamed.txt").await, StatusCode::FORBIDDEN);
+        assert_eq!(move_as(10002, "/mine/a.txt").await, StatusCode::FORBIDDEN);
+        assert_eq!(move_as(10002, "/shared/renamed.txt").await, StatusCode::FORBIDDEN);
         assert_eq!(state.metadata.lookup(shared.id, "a.txt").unwrap(), Some(theirs.id));
         // Its owner may.
-        assert_eq!(move_as(1003, "/shared/renamed.txt").await, StatusCode::CREATED);
+        assert_eq!(move_as(10003, "/shared/renamed.txt").await, StatusCode::CREATED);
         assert_eq!(state.metadata.lookup(shared.id, "renamed.txt").unwrap(), Some(theirs.id));
         let _ = std::fs::remove_dir_all(&pool);
     }

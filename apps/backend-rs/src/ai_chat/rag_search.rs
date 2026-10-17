@@ -1023,7 +1023,7 @@ fn search_prefilter(
     modalities: Option<&[&str]>,
     only_uuids: Option<&[String]>,
 ) -> Option<Value> {
-    let acl = (!state.is_admin_uid(uid)).then(|| crate::common::qdrant::acl_prefilter(uid, true));
+    let acl = (!state.is_admin_uid(uid)).then(|| crate::common::qdrant::acl_prefilter(uid));
     let modality = modalities.filter(|values| !values.is_empty()).map(|values| {
         json!({ "key": "modality", "match": { "any": values } })
     });

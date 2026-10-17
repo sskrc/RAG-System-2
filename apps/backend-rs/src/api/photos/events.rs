@@ -462,10 +462,10 @@ pub(crate) fn people_event_as_seen_by(
 }
 
 /// Whether `uid` could see a photo that is gone, from the readers its file's
-/// deletion named: an admin always; anyone else when named, or when `*` was
-/// (every app user). Nothing named: admins only.
+/// deletion named: an admin always; anyone else when a name of theirs is
+/// among them (`common::acl`). Nothing named: admins only.
 fn deleted_photo_was_seen_by(state: &crate::api::ApiState, uid: u32, readers: &[String]) -> bool {
-    state.is_admin_uid(uid) || readers.iter().any(|reader| reader == "*" || *reader == uid.to_string())
+    state.is_admin_uid(uid) || crate::common::acl::names_any(readers, crate::common::acl::Subject::of(uid))
 }
 
 /// Whether the photo behind an event is there and `uid` sees it; one that is

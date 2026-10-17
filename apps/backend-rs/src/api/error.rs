@@ -192,7 +192,7 @@ impl From<crate::common::fs_error::FsError> for AppError {
         use crate::common::fs_error::FsError;
         let status = match &error {
             FsError::NotFound => StatusCode::NOT_FOUND,
-            FsError::Denied(_) | FsError::ReadOnly => StatusCode::FORBIDDEN,
+            FsError::Denied(_) | FsError::NotPermitted(_) | FsError::ReadOnly => StatusCode::FORBIDDEN,
             FsError::AlreadyExists { .. } | FsError::NotEmpty | FsError::Changed | FsError::Busy => StatusCode::CONFLICT,
             FsError::PathTooLong
             | FsError::NotADirectory

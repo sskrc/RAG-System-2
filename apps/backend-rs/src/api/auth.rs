@@ -1509,7 +1509,7 @@ mod tests {
     /// accounts that a chosen user name would otherwise land on.
     #[test]
     fn only_directory_uids_can_be_logged_in_as() {
-        let _start = crate::common::directory_accounts::UID_START_ENV.lock();
+        use crate::common::directory_accounts::directory_uid_start_from;
         for refused in [0, 1, 33, 999, 1000, 9_999, 65_534, 65_535, 4_294_967_294, u32::MAX] {
             assert!(!directory_uid_allowed_from(refused, 10_000), "{refused}");
         }
@@ -1517,15 +1517,16 @@ mod tests {
             assert!(directory_uid_allowed_from(allowed, 10_000), "{allowed}");
         }
 
-        crate::common::env::set_for_test("AUTHENTIK_LDAP_UID_START", Some("20000"));
-        assert!(!directory_uid_allowed(10_001));
-        assert!(directory_uid_allowed(20_000));
+        let start = directory_uid_start_from(Some(20_000));
+        assert!(!directory_uid_allowed_from(10_001, start));
+        assert!(directory_uid_allowed_from(20_000, start));
         // A start below the host's own accounts does not let them in.
-        crate::common::env::set_for_test("AUTHENTIK_LDAP_UID_START", Some("0"));
-        assert!(!directory_uid_allowed(0) && !directory_uid_allowed(999));
-        assert!(directory_uid_allowed(1_000));
-        crate::common::env::set_for_test("AUTHENTIK_LDAP_UID_START", None);
-        assert!(!directory_uid_allowed(1_000) && directory_uid_allowed(10_000));
+        let start = directory_uid_start_from(Some(0));
+        assert!(!directory_uid_allowed_from(0, start) && !directory_uid_allowed_from(999, start));
+        assert!(directory_uid_allowed_from(1_000, start));
+        let start = directory_uid_start_from(None);
+        assert!(!directory_uid_allowed_from(1_000, start) && directory_uid_allowed_from(10_000, start));
+        assert!(directory_uid_allowed(10_000), "the default start, with nothing set");
 
         // Through the real NSS: these names exist in /etc/passwd.
         for local in ["root", "nobody", "daemon"] {

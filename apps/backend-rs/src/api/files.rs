@@ -3568,7 +3568,7 @@ pub async fn update_acl(
     // Admin, owner or ACL Admin - the rule FUSE's setxattr / removexattr
     // ask too (PA-27).
     let is_admin = state.is_admin_uid(uid);
-    if !inode.can_change_acl(uid, is_admin, &state.admin_uids) {
+    if !state.files.policy().may_change_acl(&inode, uid) {
         if !check_visible(&state, &inode, uid) {
             return AppError::not_found("Inode not found").into_response();
         }
@@ -3622,11 +3622,11 @@ pub async fn update_acl(
         gid: new_owner_gid,
         below: recursive && payload.recursive_owner.unwrap_or(false),
     };
-    let admin_uids = &state.admin_uids;
     // Below the target, each entry is the caller's to change or not, on its
     // own terms: a directory owner could otherwise rewrite the ACL of every
     // file other users keep in it.
-    let may_change_acl = |candidate: &crate::common::inode::Inode| candidate.can_change_acl(uid, is_admin, admin_uids);
+    let policy = state.files.policy();
+    let may_change_acl = |candidate: &crate::common::inode::Inode| policy.may_change_acl(candidate, uid);
     let may_change_owner = |candidate: &crate::common::inode::Inode| {
         candidate.can_change_owner(uid, is_admin, new_owner_uid, new_owner_gid, member_of)
     };
@@ -4463,7 +4463,7 @@ mod delete_name_tests {
         let dir = |name: &str| {
             state
                 .files.sources().native()
-                .create_directory(ROOT_INODE, name, 1000, 1000, 0o755, Acl::default())
+                .create_directory(ROOT_INODE, name, 10000, 10000, 0o755, Acl::default())
                 .unwrap()
                 .id
         };
@@ -4472,17 +4472,17 @@ mod delete_name_tests {
         std::fs::write(&source, b"git object").unwrap();
         let object = state
             .files.sources().native()
-            .import_file(repo, "object", &source, 1000, 1000, 0o644, Acl::default(), None)
+            .import_file(repo, "object", &source, 10000, 10000, 0o644, Acl::default(), None)
             .unwrap();
         state.metadata.link_child(clone, "object", object.id).unwrap();
         let blob = pool.join(&object.file_uuid);
 
-        state.files.remove_name(&crate::fsops::OpCtx::user(1000, crate::fsops::Source::Web), ROOT_INODE, "repo", repo).unwrap();
+        state.files.remove_name(&crate::fsops::OpCtx::user(10000, crate::fsops::Source::Web), ROOT_INODE, "repo", repo).unwrap();
         assert_eq!(state.metadata.lookup(ROOT_INODE, "repo").unwrap(), None);
         assert_eq!(state.metadata.lookup(clone, "object").unwrap(), Some(object.id));
         assert_eq!(std::fs::read(&blob).unwrap(), b"git object");
 
-        state.files.remove_name(&crate::fsops::OpCtx::user(1000, crate::fsops::Source::Web), clone, "object", object.id).unwrap();
+        state.files.remove_name(&crate::fsops::OpCtx::user(10000, crate::fsops::Source::Web), clone, "object", object.id).unwrap();
         state.files.lifecycle().settle();
         assert!(state.metadata.get_inode(object.id).unwrap().is_none());
         assert!(!blob.exists(), "the last name took the bytes");
@@ -4504,18 +4504,18 @@ mod delete_name_tests {
         };
         let source = pool.join("secret");
         std::fs::write(&source, b"not yours").unwrap();
-        let shared = dir(ROOT_INODE, "shared", 1001);
-        let a = dir(shared, "x", 1001);
-        let theirs = dir(shared, "d", 1002);
+        let shared = dir(ROOT_INODE, "shared", 10001);
+        let a = dir(shared, "x", 10001);
+        let theirs = dir(shared, "d", 10002);
         let secret = state
             .files.sources().native()
-            .import_file(theirs, "secret", &source, 1002, 1002, 0o600, Acl::default(), None)
+            .import_file(theirs, "secret", &source, 10002, 10002, 0o600, Acl::default(), None)
             .unwrap();
         // The move the delete races with: `a` steps aside, `theirs` takes its name.
         state.metadata.rename_entry(shared, "x", shared, "y").unwrap();
         state.metadata.rename_entry(shared, "d", shared, "x").unwrap();
 
-        let result = state.files.remove_name(&crate::fsops::OpCtx::user(1001, crate::fsops::Source::Web), shared, "x", a);
+        let result = state.files.remove_name(&crate::fsops::OpCtx::user(10001, crate::fsops::Source::Web), shared, "x", a);
 
         assert_eq!(result, Err(crate::common::fs_error::FsError::Changed), "the name is not the folder that was authorized");
         assert_eq!(state.metadata.lookup(shared, "x").unwrap(), Some(theirs));
@@ -4544,10 +4544,10 @@ mod delete_name_tests {
             .entries
             .insert("*".to_string(), vec![Permission::Read, Permission::Write, Permission::Execute]);
         put(state, shared);
-        put(state, make_inode(3, 2, "D", FileKind::Directory, 1002));
-        put(state, make_inode(4, 3, "a.txt", FileKind::File, 1002));
-        put(state, make_inode(5, 3, "z", FileKind::Directory, 1002));
-        put(state, make_inode(6, 2, "M", FileKind::Directory, 1002));
+        put(state, make_inode(3, 2, "D", FileKind::Directory, 10002));
+        put(state, make_inode(4, 3, "a.txt", FileKind::File, 10002));
+        put(state, make_inode(5, 3, "z", FileKind::Directory, 10002));
+        put(state, make_inode(6, 2, "M", FileKind::Directory, 10002));
         3
     }
 
@@ -4559,18 +4559,18 @@ mod delete_name_tests {
     async fn an_entry_that_arrived_after_the_check_and_is_not_the_callers_to_see_stays() {
         let (state, pool) = test_state_with_pool();
         let d = shared_with_two_folders(&state);
-        put(&state, crate::api::test_support::make_inode(7, 6, "theirs.txt", crate::common::inode::FileKind::File, 1001));
+        put(&state, crate::api::test_support::make_inode(7, 6, "theirs.txt", crate::common::inode::FileKind::File, 10001));
         let shared = state.metadata.get_inode(2).unwrap().unwrap();
         let d_inode = state.metadata.get_inode(d).unwrap().unwrap();
-        assert!(crate::api::util::authorize_unlink(&state, &shared, &d_inode, 1002, true).is_ok());
+        assert!(crate::api::util::authorize_unlink(&state, &shared, &d_inode, 10002, true).is_ok());
         // The move: `M` (with the other user's file) goes into `D/z`.
         state.metadata.rename_entry(2, "M", 5, "M").unwrap();
         assert!(
-            crate::api::util::authorize_unlink(&state, &shared, &d_inode, 1002, true).is_err(),
+            crate::api::util::authorize_unlink(&state, &shared, &d_inode, 10002, true).is_err(),
             "asked again, the delete is refused"
         );
 
-        let result = state.files.remove_name(&crate::fsops::OpCtx::user(1002, crate::fsops::Source::Web), 2, "D", d);
+        let result = state.files.remove_name(&crate::fsops::OpCtx::user(10002, crate::fsops::Source::Web), 2, "D", d);
 
         let error = result.expect_err("a delete that reaches what it may not see is refused");
         assert_eq!(AppError::from(error.clone()).status(), StatusCode::FORBIDDEN, "{error}");
@@ -4590,15 +4590,15 @@ mod delete_name_tests {
         let (state, pool) = test_state_with_pool();
         let d = shared_with_two_folders(&state);
         // `M` is another user's, readable by everyone; so is its file.
-        let mut theirs_folder = make_inode(6, 2, "M", FileKind::Directory, 1001);
+        let mut theirs_folder = make_inode(6, 2, "M", FileKind::Directory, 10001);
         theirs_folder.acl.entries.insert("*".to_string(), vec![Permission::Read]);
         state.metadata.save_inode(Arc::new(theirs_folder)).unwrap();
-        let mut theirs = make_inode(7, 6, "theirs.txt", FileKind::File, 1001);
+        let mut theirs = make_inode(7, 6, "theirs.txt", FileKind::File, 10001);
         theirs.acl.entries.insert("*".to_string(), vec![Permission::Read]);
         put(&state, theirs);
         state.metadata.rename_entry(2, "M", 5, "M").unwrap();
 
-        let result = state.files.remove_name(&crate::fsops::OpCtx::user(1002, crate::fsops::Source::Web), 2, "D", d);
+        let result = state.files.remove_name(&crate::fsops::OpCtx::user(10002, crate::fsops::Source::Web), 2, "D", d);
 
         let error = result.expect_err("a delete FUSE would refuse is refused");
         assert_eq!(AppError::from(error.clone()).status(), StatusCode::FORBIDDEN, "{error}");
@@ -4615,10 +4615,10 @@ mod delete_name_tests {
         use crate::api::test_support::make_inode;
         let (state, pool) = test_state_with_pool();
         let d = shared_with_two_folders(&state);
-        put(&state, make_inode(7, 6, "mine.txt", crate::common::inode::FileKind::File, 1002));
+        put(&state, make_inode(7, 6, "mine.txt", crate::common::inode::FileKind::File, 10002));
         state.metadata.rename_entry(2, "M", 5, "M").unwrap();
 
-        state.files.remove_name(&crate::fsops::OpCtx::user(1002, crate::fsops::Source::Web), 2, "D", d).unwrap();
+        state.files.remove_name(&crate::fsops::OpCtx::user(10002, crate::fsops::Source::Web), 2, "D", d).unwrap();
 
         for ino in [3, 4, 5, 6, 7] {
             assert!(state.metadata.get_inode(ino).unwrap().is_none(), "ino {ino}");
@@ -5126,10 +5126,10 @@ mod relative_author_tests {
                 .unwrap()
                 .id
         };
-        let alice = dir(ROOT_INODE, "alice", 1001, Acl::default());
-        let drop_dir = dir(alice, "drop", 1001, acl(&[("*", &everyone)]));
-        let private = dir(alice, "private", 1001, Acl::default());
-        let team = dir(ROOT_INODE, "team", 2000, Acl::default());
+        let alice = dir(ROOT_INODE, "alice", 10001, Acl::default());
+        let drop_dir = dir(alice, "drop", 10001, acl(&[("*", &everyone)]));
+        let private = dir(alice, "private", 10001, Acl::default());
+        let team = dir(ROOT_INODE, "team", 12000, Acl::default());
         let file = |parent: u64, name: &str, owner: u32, acl: Acl| {
             let source = pool.join(format!("src-{name}"));
             std::fs::write(&source, b"body").unwrap();
@@ -5138,13 +5138,13 @@ mod relative_author_tests {
                 .import_file(parent, name, &source, owner, owner, 0o644, acl, None)
                 .unwrap()
         };
-        file(private, "secret.txt", 1001, Acl::default());
-        file(drop_dir, "logo.png", 1001, acl(&[("*", &[Permission::Read])]));
-        file(team, "roster.csv", 2000, acl(&[("*", &[Permission::Read])]));
+        file(private, "secret.txt", 10001, Acl::default());
+        file(drop_dir, "logo.png", 10001, acl(&[("*", &[Permission::Read])]));
+        file(team, "roster.csv", 12000, acl(&[("*", &[Permission::Read])]));
         let source = pool.join("upload");
         std::fs::write(&source, b"<img src=../../team/roster.csv>").unwrap();
         let visitor = crate::fsops::OpCtx::new(
-            crate::fsops::Actor::ShareVisitor { creator: 1001, token: "t".to_string() },
+            crate::fsops::Actor::ShareVisitor { creator: 10001, token: "t".to_string() },
             crate::fsops::Source::Share,
         );
         let plan = state.files.plan_create(&visitor, drop_dir, "page.html", false).unwrap();
@@ -5162,15 +5162,15 @@ mod relative_author_tests {
         };
         for path in ["../../team/roster.csv", "../private/secret.txt", "logo.png", "../.."] {
             assert_eq!(
-                fetch(1001, path).await.into_response().status(),
+                fetch(10001, path).await.into_response().status(),
                 StatusCode::NOT_FOUND,
                 "{path} must not resolve for a page nobody wrote"
             );
         }
         // The same page written by an account does resolve what both can read.
-        state.metadata.note_content_writer(page.id, 1001).unwrap();
-        assert_eq!(fetch(1001, "logo.png").await.into_response().status(), StatusCode::OK);
-        assert_eq!(fetch(1001, "../../team/roster.csv").await.into_response().status(), StatusCode::OK);
+        state.metadata.note_content_writer(page.id, 10001).unwrap();
+        assert_eq!(fetch(10001, "logo.png").await.into_response().status(), StatusCode::OK);
+        assert_eq!(fetch(10001, "../../team/roster.csv").await.into_response().status(), StatusCode::OK);
 
         // `nobody` is not a reader of `*` anywhere, ghost traversal included.
         let team_dir = state.metadata.get_inode(team).unwrap().unwrap();
@@ -5178,7 +5178,7 @@ mod relative_author_tests {
         let roster = state.metadata.get_inode(roster).unwrap().unwrap();
         for inode in [&team_dir, &roster, &state.metadata.get_inode(ROOT_INODE).unwrap().unwrap()] {
             assert!(!check_visible(&state, inode, NOBODY_UID), "ino {}", inode.id);
-            assert!(check_visible(&state, inode, 1002) || inode.id == team, "ino {}", inode.id);
+            assert!(check_visible(&state, inode, 10002) || inode.id == team, "ino {}", inode.id);
         }
         let _ = std::fs::remove_dir_all(&pool);
     }

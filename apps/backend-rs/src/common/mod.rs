@@ -1,3 +1,4 @@
+pub mod acl;
 pub mod admin;
 pub mod admin_grants;
 pub mod admin_groups;
