@@ -4381,6 +4381,59 @@ mod share_search_scope_tests {
         assert_eq!(shared["resolved_people"][0]["id"], sato.id);
     }
 
+    /// architecture-review-photo-search-entry-2026-10-18.md: a typed name is
+    /// offered from the scope's people. The owner is offered their person
+    /// on a photo outside the shared folder; the share's visitor, searching
+    /// the same words, is not.
+    #[tokio::test]
+    async fn a_typed_name_is_offered_from_the_scopes_people() {
+        let state = test_state();
+        state.metadata.save_inode(Arc::new(make_inode(30, ROOT_INODE, "trips", FileKind::Directory, 1000))).unwrap();
+        state.metadata.link_child(ROOT_INODE, "trips", 30).unwrap();
+        seed_photo_asset(&state, 31, "beach.jpg", "image", None);
+        state.metadata.unlink_child(ROOT_INODE, "beach.jpg").unwrap();
+        state.metadata.link_child(30, "beach.jpg", 31).unwrap();
+        seed_photo_asset(&state, 41, "home.jpg", "image", None);
+        let inside = state.photo_store.seed_face_for_tests(31, "face_inside");
+        let outside = state.photo_store.seed_face_for_tests(41, "face_outside");
+        let hanako = state.photo_store.create_person("佐藤 花子".to_string(), Vec::new(), vec![inside]).unwrap();
+        let jiro = state.photo_store.create_person("佐藤 次郎".to_string(), Vec::new(), vec![outside]).unwrap();
+        state.system.create_share(Share {
+                token: "tok".into(),
+                target: ShareTarget::Tree(30),
+                password_hash: None,
+                expires_at: None,
+                created_at: 0,
+                created_by: 1000,
+                allow_write: false,
+                allow_photo_mode: true,
+            })
+            .unwrap();
+        let offered = |access: crate::api::photos::PhotoAccess, query: &str| {
+            let state = state.clone();
+            let body = serde_json::json!({"query": query, "limit": 5});
+            async move {
+                let response = crate::api::photos::search_unified::search_photos(
+                    access,
+                    State(state),
+                    Query(Default::default()),
+                    Json(serde_json::from_value(body).unwrap()),
+                )
+                .await
+                .unwrap()
+                .into_response();
+                let page: serde_json::Value =
+                    serde_json::from_slice(&axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap();
+                page["resolved_people"].as_array().unwrap().iter().map(|person| person["id"].as_i64().unwrap()).collect::<Vec<_>>()
+            }
+        };
+        let owner = || crate::api::photos::PhotoAccess::owner_for_test(1000);
+        assert_eq!(offered(owner(), "次郎").await, vec![jiro.id]);
+        assert!(offered(visitor(&state, "tok"), "次郎").await.is_empty(), "not the share's");
+        assert_eq!(offered(owner(), "佐藤").await, vec![jiro.id, hanako.id], "by name: 次 before 花");
+        assert_eq!(offered(visitor(&state, "tok"), "佐藤").await, vec![hanako.id]);
+    }
+
     /// AR-24: a shared gallery has the places of the photos it shows — and
     /// only of those — addressed through the share. Its map picker asked for
     /// this and got a 404.

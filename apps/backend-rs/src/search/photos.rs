@@ -213,6 +213,18 @@ pub struct SearchScope<'a> {
     /// index may match: a public share's visitor sees only the path inside
     /// the share (security-review-2026-10-12.md SE-5).
     pub path_match: PathMatch,
+    /// Whose people a name typed into the box is offered as.
+    pub people: NamedPeople<'a>,
+}
+
+/// Whose people a name typed into the box is offered as: chips the screen
+/// can add to the filter, never a filter of their own
+/// (architecture-review-photo-search-entry-2026-10-18.md).
+pub enum NamedPeople<'a> {
+    /// The people `index_uid` sees (`photo_visibility::people_named`).
+    Viewer,
+    /// A public share's own people, as the share shows them.
+    Custom(&'a (dyn Fn(&str) -> Vec<PhotoPerson> + Send + Sync)),
 }
 
 /// The photos of a scope, by what each vector index knows them as.
@@ -256,6 +268,15 @@ impl SearchScope<'_> {
             within: None,
             visible: Visibility::Owner { state, uid },
             path_match: PathMatch::Absolute,
+            people: NamedPeople::Viewer,
+        }
+    }
+
+    /// The people `text` names, for the chips.
+    fn people_named(&self, state: &AppContext, text: &str) -> Vec<PhotoPerson> {
+        match self.people {
+            NamedPeople::Viewer => people_named(state, text, self.index_uid),
+            NamedPeople::Custom(named) => named(text),
         }
     }
 
@@ -362,21 +383,16 @@ pub struct SearchPage {
     pub search_meta: SearchMeta,
 }
 
+/// One page of the photo search, over `scope`: the owner's gallery or a
+/// public share, which differ in the scope alone. The query is checked
+/// before (`check_query`), by the route, ahead of anything a share costs.
+/// `debug` keeps each retriever's answer (an admin's `?debug=1`).
 pub async fn run_page(
-    state: &AppContext,
-    scope: &SearchScope<'_>,
-    payload: SearchPhotosRequest,
-) -> Result<SearchPage, SearchError> {
-    run_page_with_debug(state, scope, payload, false).await
-}
-
-pub async fn run_page_with_debug(
     state: &AppContext,
     scope: &SearchScope<'_>,
     payload: SearchPhotosRequest,
     debug: bool,
 ) -> Result<SearchPage, SearchError> {
-    check_query(payload.query.as_deref())?;
     let query_text = payload.query.clone().unwrap_or_default().trim().to_string();
     let page_size = payload.limit.unwrap_or(60).clamp(1, 200);
     let offset = payload.offset.unwrap_or(0).max(0);
@@ -385,8 +401,7 @@ pub async fn run_page_with_debug(
     // not applied as a filter here: the vector retrievers already rank a
     // named person's photos highly, and ANDing on a guessed name would hide
     // everything else the query asked for.
-    // As whoever's index this is: the signed-in user, or a share's creator.
-    let resolved_people = people_named(state, &query_text, scope.index_uid);
+    let resolved_people = scope.people_named(state, &query_text);
 
     if query_text.is_empty() {
         let (assets, next_offset, has_more) =
@@ -1066,6 +1081,7 @@ mod tests {
                 within: None,
                 visible: Visibility::Custom(&visible),
                 path_match: PathMatch::Absolute,
+                people: NamedPeople::Viewer,
             };
             let payload = SearchPhotosRequest {
                 query: Some("東京".to_string()),
@@ -1100,6 +1116,7 @@ mod tests {
                 within: None,
                 visible: Visibility::Custom(&visible),
                 path_match: PathMatch::Absolute,
+                people: NamedPeople::Viewer,
             };
             let payload = SearchPhotosRequest {
                 query: Some("東京タワー".to_string()),
@@ -1135,6 +1152,7 @@ mod tests {
                 within: None,
                 visible: Visibility::Custom(&visible),
                 path_match: PathMatch::Absolute,
+                people: NamedPeople::Viewer,
             };
             let mut payload = SearchPhotosRequest {
                 query: Some("東京".to_string()),

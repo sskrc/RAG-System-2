@@ -234,13 +234,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 
 ## 写真
 
-### AR-67 写真の検索の入口が本人用と共有用の 2 本あり、要求から問い合わせへの変換を別々に書いている
-
-- 分類: 複数経路 / 重さ: 中 / 確度: 確認済み
-- 根拠: 本人用の `POST /photos/search` (`search_unified.rs` の `search_photos`) と、公開の共有の `POST /shares/:token/photos/search` (`shares.rs` の `search_public_photo_assets`)。どちらも融合の検索で、人名はチップだけにする。違うのは範囲 (`SearchScope`) と応答の形だけだが、ハンドラは別々に書いてあり、クエリの検査も両方にある。クエリが空のときは `paged_sql_search` に落ちる。
-- 影響: 「名前で検索」の挙動を変えると、2 つのハンドラを合わせて直す必要がある。
-- 過去の決定: image-search-unified-2026-09-20.md の 1 は「クエリが空なら既存の `search_assets` に委譲する」としたが、実装は `paged_sql_search` という写しを作った (`search_assets` は 2026-10-16 に消した)。
-
 ---
 
 ## フロントエンド

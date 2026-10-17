@@ -4,7 +4,7 @@
 use crate::api::error::AppError;
 use super::*;
 use crate::search::photos::{
-    check_query, run_page, run_page_with_debug, ScopeRefs, SearchMeta, SearchPage, SearchScope, Visibility, SCOPE_REFS_MAX,
+    check_query, run_page, NamedPeople, ScopeRefs, SearchMeta, SearchPage, SearchScope, Visibility, SCOPE_REFS_MAX,
 };
 
 #[derive(Debug, Deserialize, Default)]
@@ -22,8 +22,10 @@ pub struct UnifiedSearchResponse {
 
 /// `POST /api/fs/photos/search`
 /// The one photo search, for the gallery's owner side or a share's visitor
-/// (`PhotoAccess`). A shared gallery searches the same three ways; its
-/// scope and its people are the share's.
+/// (`PhotoAccess`): the two differ in the scope (`SearchScope`: the photos,
+/// who may see a row, whose people a typed name is offered as) and in how a
+/// row is named in the answer (`asset_response`), and in nothing else
+/// (architecture-review-photo-search-entry-2026-10-18.md).
 pub async fn search_photos(
     access: PhotoAccess,
     State(state): State<Arc<crate::api::ApiState>>,
@@ -31,12 +33,14 @@ pub async fn search_photos(
     Json(payload): Json<SearchPhotosRequest>,
 ) -> Result<Json<UnifiedSearchResponse>, AppError> {
     access.require_gallery()?;
+    // Before a share's people and its heavy-read gate: a query too long to
+    // search is not worth a slot (SE-55).
+    check_query(payload.query.as_deref())?;
     let page = match access.shared() {
         None => {
             let uid = access.uid();
-            let scope = SearchScope::owner(&state, uid);
             let debug = matches!(debug_query.debug.as_deref(), Some("1" | "true")) && state.is_admin_uid(uid);
-            run_page_with_debug(&state, &scope, payload, debug).await?
+            run_page(&state, &SearchScope::owner(&state, uid), payload, debug).await?
         }
         Some(gallery) => shared_page(&state, gallery, access.uid(), payload).await?,
     };
@@ -67,7 +71,7 @@ pub async fn search_photos(
 /// (security-review-fixes-2026-10-06.md SR-21). With words, the photos it shows
 /// are named to the vector indexes, so their best 300 and the cut taken from
 /// them are the share's own (SD-76). Names typed into the box are offered as
-/// chips from the share's own people, not ANDed onto the query (AR-67).
+/// chips from the share's own people.
 async fn shared_page(
     state: &Arc<crate::api::ApiState>,
     gallery: &access::SharedGallery,
@@ -75,13 +79,10 @@ async fn shared_page(
     mut payload: SearchPhotosRequest,
 ) -> Result<SearchPage, AppError> {
     use crate::api::shares;
-    // Before the people and the heavy-read gate: a query too long to search
-    // is not worth a slot (SE-55).
-    check_query(payload.query.as_deref())?;
     let root = gallery.scope.clone();
     let summaries = shares::share_person_summaries(state, &root, creator).await?;
-    let query_text = payload.query.clone().unwrap_or_default();
-    let resolved_people = shares::people_named_in_share(state, &summaries, &query_text);
+    let named_state = state.clone();
+    let named = move |text: &str| shares::people_named_in_share(&named_state, &summaries, text);
     payload.filter.dir_prefixes = root.dir_prefixes_for_visitor(std::mem::take(&mut payload.filter.dir_prefixes));
     let (visible_state, visible_root) = (state.clone(), root.clone());
     let visible = move |asset: &PhotoAsset| shares::photo_asset_visible_for_share(&visible_state, &visible_root, asset, creator);
@@ -108,10 +109,9 @@ async fn shared_page(
         within,
         visible: Visibility::Custom(&visible),
         path_match: root.path_match(),
+        people: NamedPeople::Custom(&named),
     };
-    let mut page = run_page(state, &scope, payload).await?;
-    page.resolved_people = resolved_people;
-    Ok(page)
+    Ok(run_page(state, &scope, payload, false).await?)
 }
 
 /// `GET /api/v1/worker/photos/assets/by-file/:uuid/caption-frames`
