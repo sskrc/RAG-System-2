@@ -161,8 +161,7 @@ impl FileOps {
         let made = match source.kind {
             FileKind::File => {
                 let content = self.read(source)?;
-                let description = store.get_rich_metadata(source.id).ok().flatten();
-                self.sources().import_file(
+                let copied = self.sources().import_file(
                     folder,
                     name,
                     content.path(),
@@ -171,8 +170,15 @@ impl FileOps {
                     child.owner_gid,
                     child.mode,
                     child.acl,
-                    description,
-                )?
+                )?;
+                // The same bytes: what was extracted from the source still
+                // describes them, so the pipeline need not extract again.
+                if let Some(row) = store.get_rich_metadata(source.id).ok().flatten().filter(|row| row.describes(source)) {
+                    if let Err(error) = store.set_rich_metadata(copied.id, copied.content_version, row.json.as_deref()) {
+                        tracing::warn!(ino = copied.id, %error, "could not carry the description over to a copy");
+                    }
+                }
+                copied
             }
             FileKind::Directory => {
                 if let Some(folder_path) = self.path_of(folder.id)? {

@@ -394,7 +394,7 @@ mod auth_middleware_tests {
         acl.entries.insert("20000".to_string(), vec![Permission::Read]);
         let file = state
             .files.sources().native()
-            .import_file(crate::common::metadata::ROOT_INODE, "notes.txt", &source, 1001, 1001, 0o644, acl, None)
+            .import_file(crate::common::metadata::ROOT_INODE, "notes.txt", &source, 1001, 1001, 0o644, acl)
             .unwrap();
         let uuid = file.file_uuid.clone();
         let cookie = session_cookie_for(&state, 20_000, false);
@@ -457,9 +457,7 @@ mod auth_middleware_tests {
                     let mut acl = Acl::default();
                     acl.entries.insert("20000".to_string(), vec![Permission::Read]);
                     acl
-                },
-                None,
-            )
+                })
             .unwrap();
         let image_uuid = image.file_uuid.clone();
         let not_ready = get(format!("/api/fs/files/{image_uuid}/thumbnail"), None, Some(cookie.clone())).await;
@@ -737,9 +735,7 @@ mod auth_middleware_tests {
                 operator,
                 operator,
                 0o644,
-                crate::common::inode::Acl::default(),
-                None,
-            )
+                crate::common::inode::Acl::default())
             .unwrap();
         let file_uuid = file.file_uuid.clone();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -792,7 +788,7 @@ mod auth_middleware_tests {
             .insert("20000".to_string(), vec![Permission::Read, Permission::Write]);
         let file = state
             .files.sources().native()
-            .import_file(crate::common::metadata::ROOT_INODE, "notes.txt", &source, 1001, 1001, 0o644, acl, None)
+            .import_file(crate::common::metadata::ROOT_INODE, "notes.txt", &source, 1001, 1001, 0o644, acl)
             .unwrap();
         let file_uuid = file.file_uuid.clone();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -858,7 +854,7 @@ mod auth_middleware_tests {
             .insert("20000".to_string(), vec![Permission::Read, Permission::Write]);
         let file = state
             .files.sources().native()
-            .import_file(crate::common::metadata::ROOT_INODE, "notes.txt", &source, 1001, 1001, 0o644, acl, None)
+            .import_file(crate::common::metadata::ROOT_INODE, "notes.txt", &source, 1001, 1001, 0o644, acl)
             .unwrap();
         let file_uuid = file.file_uuid.clone();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -922,7 +918,7 @@ mod auth_middleware_tests {
             .insert("20000".to_string(), vec![Permission::Read, Permission::Write]);
         let file = state
             .files.sources().native()
-            .import_file(crate::common::metadata::ROOT_INODE, "notes.txt", &source, 1001, 1001, 0o644, acl, None)
+            .import_file(crate::common::metadata::ROOT_INODE, "notes.txt", &source, 1001, 1001, 0o644, acl)
             .unwrap();
         let file_uuid = file.file_uuid.clone();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

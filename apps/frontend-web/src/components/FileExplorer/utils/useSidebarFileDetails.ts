@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { api, apiClient, errorStatus } from '../../../lib/api';
 import type { AiIndexReport } from '../Sidebar/aiIndexTypes';
 import type { Inode } from '../../../types';
+import { useRichMetadata, type RichMetadata } from '../richMetadata';
 import {
     normalizeAiIndexReport,
     useAiIndexModal,
@@ -11,70 +12,11 @@ import {
 export type SidebarSummaryStatus = 'none' | 'queued' | 'indexing' | 'completed' | 'stale' | 'error';
 
 /**
- * `GET /fs/files/:uuid/metadata/rich` — ffprobe / exiftool output, whose shape
- * depends on the format, so everything past the handful of keys the sidebar
- * actually reads stays `unknown` rather than `any`.
- */
-export interface SidebarRichStream {
-    codec_type?: string;
-    width?: unknown;
-    height?: unknown;
-    avg_frame_rate?: unknown;
-    r_frame_rate?: unknown;
-    codec_long_name?: unknown;
-    codec_name?: unknown;
-    pix_fmt?: unknown;
-    tags?: Record<string, unknown>;
-    [key: string]: unknown;
-}
-
-export interface SidebarRichMetadata {
-    archive_type?: string | null;
-    mime?: string | null;
-    mime_type?: string | null;
-    size?: number | null;
-    format?: {
-        tags?: Record<string, unknown>;
-        duration?: unknown;
-        size?: unknown;
-        format_name?: unknown;
-        [key: string]: unknown;
-    };
-    tags?: Record<string, unknown>;
-    streams?: SidebarRichStream[];
-    [key: string]: unknown;
-}
-
-/**
  * How long the summary panel stays off after the AI summary endpoint itself
  * failed (no answer, or a 5xx). A refusal for one file (403, 404) does not
  * pause anything: it says nothing about the next file (PA-106).
  */
 const AI_SUMMARY_PAUSE_MS = 60_000;
-
-/** Common ffprobe / exiftool-friendly media formats. */
-const RICH_MEDIA_METADATA_EXTENSIONS = new Set([
-    'aa', 'aac', 'aax', 'ac3', 'aif', 'aifc', 'aiff', 'alac', 'amr', 'ape', 'au', 'caf',
-    'dff', 'dsd', 'dsf', 'dts', 'dtshd', 'eac3', 'flac', 'gsm', 'm4a', 'm4b', 'm4p',
-    'mka', 'mp1', 'mp2', 'mp3', 'mpa', 'oga', 'ogg', 'oma', 'opus', 'ra', 'ram', 'rmi',
-    'snd', 'spx', 'tak', 'tta', 'voc', 'w64', 'wav', 'weba', 'wma', 'wv',
-    '264', '265', '3g2', '3gp', '3gpp', 'amv', 'asf', 'av1', 'avchd', 'avi', 'bik',
-    'divx', 'dv', 'dvr-ms', 'evo', 'f4v', 'flc', 'fli', 'flv', 'gifv', 'h264', 'h265',
-    'hevc', 'm1v', 'm2t', 'm2ts', 'm2v', 'm4v', 'mkv', 'mk3d', 'mov', 'mp4', 'mpe',
-    'mpeg', 'mpg', 'mpv', 'mts', 'mxf', 'ogm', 'ogv', 'qt', 'rm', 'rmvb', 'swf', 'tod',
-    'trp', 'ts', 'vob', 'vro', 'webm', 'wm', 'wmv', 'wtv', 'y4m',
-    'apng', 'arw', 'avif', 'bmp', 'cin', 'cr2', 'cr3', 'cur', 'dds', 'dib', 'dng', 'dpx',
-    'exr', 'gif', 'hdr', 'heic', 'heif', 'icns', 'ico', 'j2c', 'j2k', 'jfif', 'jp2',
-    'jpc', 'jpeg', 'jpg', 'jxr', 'jxl', 'mng', 'nef', 'pam', 'pbm', 'pcx', 'pfm', 'pgm',
-    'png', 'pnm', 'ppm', 'psd', 'qoi', 'ras', 'rgb', 'sgi', 'svg', 'tga', 'tif', 'tiff',
-    'webp', 'xbm', 'xpm',
-    'zip',
-]);
-
-/** Whether `/metadata/rich` is worth asking for at all for this filename. */
-export const supportsRichMediaMetadata = (filename: string): boolean => (
-    RICH_MEDIA_METADATA_EXTENSIONS.has(filename.split('.').pop()?.toLowerCase() || '')
-);
 
 export interface UseSidebarFileDetailsOptions {
     /**
@@ -96,7 +38,8 @@ export interface UseSidebarFileDetailsResult {
     aiIndexReport: AiIndexReport | null;
     summaryLoading: boolean;
     summaryStatus: SidebarSummaryStatus;
-    richMetadata: SidebarRichMetadata | null;
+    /** The selected file's rich metadata (`useRichMetadata`). */
+    richMetadata: RichMetadata | null;
     metadataLoading: boolean;
     aiIndexModal: AiIndexModalState;
     openAiIndexModal: () => Promise<void>;
@@ -153,11 +96,8 @@ export function useSidebarFileDetails(
     const [summaryLoading, setSummaryLoading] = useState(false);
     const [summaryStatus, setSummaryStatus] = useState<SidebarSummaryStatus>('none');
     const [aiSummaryFetchStopped, setAiSummaryFetchStopped] = useState(false);
-    const [richMetadata, setRichMetadata] = useState<SidebarRichMetadata | null>(null);
-    const [metadataLoading, setMetadataLoading] = useState(false);
 
     const aiIndexCacheRef = useRef<Map<string, AiIndexReport>>(new Map());
-    const richMetadataCacheRef = useRef<Map<string, SidebarRichMetadata>>(new Map());
     // Only the sidebar activation that survived the double-click window may
     // publish API results; quick selection changes can leave older requests alive.
     const activeUuidRef = useRef<string | null>(null);
@@ -271,35 +211,6 @@ export function useSidebarFileDetails(
         }
     }, [aiSummaryEnabled]);
 
-    const fetchRichMetadata = useCallback(async (uuid: string) => {
-        const cached = richMetadataCacheRef.current.get(uuid);
-        if (cached) {
-            if (activeUuidRef.current === uuid) {
-                setRichMetadata(cached);
-                setMetadataLoading(false);
-            }
-            return;
-        }
-
-        if (activeUuidRef.current === uuid) {
-            setMetadataLoading(true);
-            setRichMetadata(null);
-        }
-        try {
-            const resp = await apiClient.get(api.fs(`files/${uuid}/metadata/rich`));
-            const payload = resp.data as SidebarRichMetadata;
-            richMetadataCacheRef.current.set(uuid, payload);
-            if (activeUuidRef.current === uuid) {
-                setRichMetadata(payload);
-            }
-        } catch (err) {
-            console.error('Failed to fetch rich metadata:', err);
-        }
-        if (activeUuidRef.current === uuid) {
-            setMetadataLoading(false);
-        }
-    }, []);
-
     /**
      * The state half of the reset. Kept separate from the refs because React
      * forbids touching refs during render, and the render-time correction
@@ -310,8 +221,6 @@ export function useSidebarFileDetails(
         closeAiIndexModal();
         setSummaryStatus('none');
         setSummaryLoading(false);
-        setRichMetadata(null);
-        setMetadataLoading(false);
     }, [closeAiIndexModal]);
 
     const clearSidebarDetails = useCallback(() => {
@@ -415,13 +324,13 @@ export function useSidebarFileDetails(
             setSummaryLoading(false);
         }
 
-        if (supportsRichMediaMetadata(sidebarSelectedFile.name)) {
-            void fetchRichMetadata(nextUuid);
-        } else {
-            setRichMetadata(null);
-            setMetadataLoading(false);
-        }
-    }, [aiSummaryEnabled, clearSidebarDetails, closeAiIndexModal, fetchAiSummary, fetchRichMetadata, sidebarDetailsKey, sidebarDetailsVisible, sidebarSelectedFile]);
+    }, [aiSummaryEnabled, clearSidebarDetails, closeAiIndexModal, fetchAiSummary, sidebarDetailsKey, sidebarDetailsVisible, sidebarSelectedFile]);
+
+    // The rich metadata of the file the open panel describes.
+    const rich = useRichMetadata(detailsSubjectUuid, {
+        filename: sidebarSelectedFile?.name,
+        enabled: sidebarDetailsVisible,
+    });
 
     // AI Summary SSE
     const primaryFileUuid = selectedFiles.length === 1 ? selectedFiles[0].file_uuid : null;
@@ -466,8 +375,8 @@ export function useSidebarFileDetails(
         aiIndexReport,
         summaryLoading,
         summaryStatus,
-        richMetadata,
-        metadataLoading,
+        richMetadata: rich.metadata,
+        metadataLoading: rich.loading,
         aiIndexModal,
         openAiIndexModal,
         closeAiIndexModal,

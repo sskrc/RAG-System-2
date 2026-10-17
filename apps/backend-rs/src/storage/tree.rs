@@ -61,6 +61,22 @@ fn placeholders(n: usize) -> String {
     s
 }
 
+/// What the pipeline extracted from a file's bytes (ffprobe and exiftool
+/// output, a ZIP's listing), and the content version it describes. `json`
+/// is `None` when the extraction found nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RichMetadataRow {
+    pub source_version: u64,
+    pub json: Option<String>,
+}
+
+impl RichMetadataRow {
+    /// Whether it describes the bytes `inode` has now.
+    pub fn describes(&self, inode: &crate::common::inode::Inode) -> bool {
+        self.source_version == inode.content_version
+    }
+}
+
 pub struct TreeStore {
     /// Writes go through the process-wide writer connection owned by
     /// [`Database`] (shared with every other store on the same file).
@@ -1761,34 +1777,32 @@ impl TreeStore {
         Ok(())
     }
 
-    pub fn get_rich_metadata(&self, ino: u64) -> Result<Option<String>, BoxError> {
+    /// What the pipeline extracted from the bytes of `ino`, and of which
+    /// content version.
+    pub fn get_rich_metadata(&self, ino: u64) -> Result<Option<RichMetadataRow>, BoxError> {
         let conn = self.reader();
         Ok(conn
             .query_row(
-                "SELECT json FROM inode_rich_metadata WHERE ino = ?1",
+                "SELECT source_version, json FROM inode_rich_metadata WHERE ino = ?1",
                 params![ino as i64],
-                |row| row.get::<_, String>(0),
+                |row| {
+                    Ok(RichMetadataRow {
+                        source_version: row.get::<_, i64>(0)? as u64,
+                        json: row.get::<_, Option<String>>(1)?,
+                    })
+                },
             )
             .optional()?)
     }
 
-    pub fn set_rich_metadata(&self, ino: u64, json: Option<String>) -> Result<(), BoxError> {
-        let conn = self.writer();
-        match json {
-            Some(json) => {
-                conn.execute(
-                    "INSERT INTO inode_rich_metadata (ino, json) VALUES (?1, ?2)
-                     ON CONFLICT(ino) DO UPDATE SET json = excluded.json",
-                    params![ino as i64, json],
-                )?;
-            }
-            None => {
-                conn.execute(
-                    "DELETE FROM inode_rich_metadata WHERE ino = ?1",
-                    params![ino as i64],
-                )?;
-            }
-        }
+    /// Record what was extracted from the bytes of `ino` at `source_version`
+    /// (`None`: it found nothing).
+    pub fn set_rich_metadata(&self, ino: u64, source_version: u64, json: Option<&str>) -> Result<(), BoxError> {
+        self.writer().execute(
+            "INSERT INTO inode_rich_metadata (ino, source_version, json) VALUES (?1, ?2, ?3)
+             ON CONFLICT(ino) DO UPDATE SET source_version = excluded.source_version, json = excluded.json",
+            params![ino as i64, source_version as i64, json],
+        )?;
         Ok(())
     }
 
@@ -2857,21 +2871,17 @@ mod tests {
         let store = store();
         store.save_inode(Arc::new(create_test_inode(7))).unwrap();
         assert_eq!(store.get_rich_metadata(7).unwrap(), None);
-        store
-            .set_rich_metadata(7, Some("{\"a\":1}".to_string()))
-            .unwrap();
+        store.set_rich_metadata(7, 3, Some("{\"a\":1}")).unwrap();
         assert_eq!(
-            store.get_rich_metadata(7).unwrap().as_deref(),
-            Some("{\"a\":1}")
+            store.get_rich_metadata(7).unwrap(),
+            Some(RichMetadataRow { source_version: 3, json: Some("{\"a\":1}".to_string()) })
         );
         // Re-saving the inode does not touch it.
         store.save_inode(Arc::new(create_test_inode(7))).unwrap();
         assert!(store.get_rich_metadata(7).unwrap().is_some());
-        store.set_rich_metadata(7, None).unwrap();
-        assert_eq!(store.get_rich_metadata(7).unwrap(), None);
-        store
-            .set_rich_metadata(7, Some("{}".to_string()))
-            .unwrap();
+        // Extracted again, and found nothing.
+        store.set_rich_metadata(7, 4, None).unwrap();
+        assert_eq!(store.get_rich_metadata(7).unwrap(), Some(RichMetadataRow { source_version: 4, json: None }));
         store.remove_inode(7).unwrap();
         assert_eq!(store.get_rich_metadata(7).unwrap(), None);
     }

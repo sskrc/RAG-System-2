@@ -254,14 +254,13 @@ impl Sources {
         owner_gid: u32,
         mode: u32,
         acl: Acl,
-        rich_metadata: Option<String>,
     ) -> Result<Arc<Inode>, FsError> {
         let inode = match self.place(parent)? {
             Place::Native => {
                 return if consume {
-                    self.native.import_temp_file(parent.id, name, source, owner_uid, owner_gid, mode, acl, rich_metadata)
+                    self.native.import_temp_file(parent.id, name, source, owner_uid, owner_gid, mode, acl)
                 } else {
-                    self.native.import_file(parent.id, name, source, owner_uid, owner_gid, mode, acl, rich_metadata)
+                    self.native.import_file(parent.id, name, source, owner_uid, owner_gid, mode, acl)
                 }
                 .map_err(FsError::from_store)
             }
@@ -279,9 +278,6 @@ impl Sources {
                 self.record_new(&undo, parent, name, &made, FileKind::File, owner_uid, owner_gid, mode, acl)?
             }
         };
-        if rich_metadata.is_some() {
-            self.tree.set_rich_metadata(inode.id, rich_metadata).map_err(FsError::from_store)?;
-        }
         Ok(inode)
     }
 

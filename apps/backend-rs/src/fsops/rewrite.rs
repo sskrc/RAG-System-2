@@ -40,7 +40,7 @@ impl FileOps {
             // The description is of the bytes before the edit: made again
             // when it is asked for.
             let contents = Contents::File(copy.path().to_path_buf());
-            let inode = this.write_contents_in_turn(&ctx, &existing, &contents, None, mtime)?;
+            let inode = this.write_contents_in_turn(&ctx, &existing, &contents, mtime)?;
             Ok((inode, edited))
         })
         .await

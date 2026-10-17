@@ -1744,7 +1744,7 @@ mod tests {
         let put = |name: &str| {
             state
                 .files.sources().native()
-                .import_file(ROOT_INODE, name, &upload, 0, 0, 0o644, Acl::default(), None)
+                .import_file(ROOT_INODE, name, &upload, 0, 0, 0o644, Acl::default())
                 .unwrap()
         };
         let source = put("x");
@@ -1784,7 +1784,7 @@ mod tests {
         std::fs::write(&source, b"photo").unwrap();
         state
             .files.sources().native()
-            .import_file(inner, "a.jpg", &source, 0, 0, 0o644, Acl::default(), None)
+            .import_file(inner, "a.jpg", &source, 0, 0, 0o644, Acl::default())
             .unwrap();
 
         let response = handle_copy_move(
@@ -1803,11 +1803,11 @@ mod tests {
         std::fs::write(&source, b"keep me").unwrap();
         let kept = state
             .files.sources().native()
-            .import_file(ROOT_INODE, "kept.txt", &source, 0, 0, 0o644, Acl::default(), None)
+            .import_file(ROOT_INODE, "kept.txt", &source, 0, 0, 0o644, Acl::default())
             .unwrap();
         let broken = state
             .files.sources().native()
-            .import_file(ROOT_INODE, "broken.txt", &source, 0, 0, 0o644, Acl::default(), None)
+            .import_file(ROOT_INODE, "broken.txt", &source, 0, 0, 0o644, Acl::default())
             .unwrap();
         std::fs::remove_file(pool.join(&broken.file_uuid)).unwrap();
         let response = handle_copy_move(
@@ -1890,7 +1890,7 @@ mod tests {
         std::fs::write(&source, b"theirs").unwrap();
         let theirs = state
             .files.sources().native()
-            .import_file(shared.id, "a.txt", &source, 10003, 10003, 0o644, shared_acl, None)
+            .import_file(shared.id, "a.txt", &source, 10003, 10003, 0o644, shared_acl)
             .unwrap();
         assert!(crate::services::access::check_writable(&state, &theirs, 10002), "Write comes with the folder");
 
@@ -1937,7 +1937,7 @@ mod tests {
         std::fs::write(&source, b"shared").unwrap();
         let file = state
             .files.sources().native()
-            .import_file(theirs.id, "x.txt", &source, 1001, 1001, 0o644, acl_of(&[("1002", &[Read, Write])]), None)
+            .import_file(theirs.id, "x.txt", &source, 1001, 1001, 0o644, acl_of(&[("1002", &[Read, Write])]))
             .unwrap();
         state.metadata.link_child(mine.id, "link.txt", file.id).unwrap();
 
@@ -2067,7 +2067,7 @@ mod tests {
         std::fs::write(&source, b"note").unwrap();
         state
             .files.sources().native()
-            .import_file(crate::common::metadata::ROOT_INODE, "note.txt", &source, 0, 0, 0o644, Acl::default(), None)
+            .import_file(crate::common::metadata::ROOT_INODE, "note.txt", &source, 0, 0, 0o644, Acl::default())
             .unwrap();
         let send = |method: &'static [u8], body: String| {
             let mut headers = HeaderMap::new();
@@ -2128,7 +2128,7 @@ mod tests {
         let import = |name: &str| {
             state
                 .files.sources().native()
-                .import_file(ROOT_INODE, name, &source, 0, 0, 0o644, Acl::default(), None)
+                .import_file(ROOT_INODE, name, &source, 0, 0, 0o644, Acl::default())
                 .unwrap()
         };
         let bad_name = import("b\u{FFFE}.txt");
@@ -2348,7 +2348,7 @@ mod tests {
         std::fs::write(&source, b"plan").unwrap();
         state
             .files.sources().native()
-            .import_file(projects.id, "plan.txt", &source, 1001, 1001, 0o600, acl_of(&[("1002", &[Read])]), None)
+            .import_file(projects.id, "plan.txt", &source, 1001, 1001, 0o600, acl_of(&[("1002", &[Read])]))
             .unwrap();
         state
             .files.sources().native()
@@ -2655,7 +2655,7 @@ mod deep_tree_tests {
         std::fs::write(&source, b"copy me").unwrap();
         let file = state
             .files.sources().native()
-            .import_file(ROOT_INODE, "a.txt", &source, 0, 0, 0o644, Acl::default(), None)
+            .import_file(ROOT_INODE, "a.txt", &source, 0, 0, 0o644, Acl::default())
             .unwrap();
         let _floor = crate::common::disk_floor::FloorUnderForTest::set(&pool, 1 << 60);
 

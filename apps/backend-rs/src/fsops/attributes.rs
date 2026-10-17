@@ -373,7 +373,7 @@ mod tests {
         std::fs::write(&source, b"12345").unwrap();
         let mut acl = Acl::default();
         acl.entries.insert(OTHER.to_string(), vec![Permission::Read, Permission::Write]);
-        let file = state.files.sources().native().import_file(ROOT_INODE, "f", &source, OWNER, OWNER, 0o644, acl, None).unwrap();
+        let file = state.files.sources().native().import_file(ROOT_INODE, "f", &source, OWNER, OWNER, 0o644, acl).unwrap();
         let other = OpCtx::new(Actor::Local { uid: OTHER, gid: OTHER }, Source::Mount);
         let chmod = AttrChange { mode: Some(0o600), ..Default::default() };
         assert!(matches!(state.files.set_attributes(&other, file.id, &chmod, true), Err(FsError::NotPermitted(_))));

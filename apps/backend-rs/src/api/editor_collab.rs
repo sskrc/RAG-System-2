@@ -2370,7 +2370,7 @@ mod tests {
         for name in ["a.txt", "b.txt"] {
             let file = state
                 .files.sources().native()
-                .import_file(crate::common::metadata::ROOT_INODE, name, &source, 1001, 1001, 0o644, Default::default(), None)
+                .import_file(crate::common::metadata::ROOT_INODE, name, &source, 1001, 1001, 0o644, Default::default())
                 .unwrap();
             uuids.push(file.file_uuid.clone());
         }
@@ -2713,7 +2713,7 @@ mod tests {
         let import = |name: &str, acl: Acl| {
             state
                 .files.sources().native()
-                .import_file(crate::common::metadata::ROOT_INODE, name, &source, 1001, 1001, 0o644, acl, None)
+                .import_file(crate::common::metadata::ROOT_INODE, name, &source, 1001, 1001, 0o644, acl)
                 .unwrap()
         };
         let private = import("private.txt", Acl::default());

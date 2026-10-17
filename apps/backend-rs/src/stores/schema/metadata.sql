@@ -134,11 +134,15 @@ CREATE TABLE xattrs (
     PRIMARY KEY (ino, name)
 ) WITHOUT ROWID;
 
--- Extractor output (archive listings, document properties, ...) as JSON.
--- Read on demand by the rich-metadata API, never during directory listings.
+-- What the pipeline extracted from a file's bytes (ffprobe and exiftool
+-- output, a ZIP's listing) as JSON, and the content version of the file
+-- (inodes.content_version) it describes; json is NULL when the extraction
+-- found nothing. Made by the media metadata worker only; the rich-metadata
+-- API reads it, never during directory listings.
 CREATE TABLE inode_rich_metadata (
-    ino  INTEGER PRIMARY KEY REFERENCES inodes(ino) ON DELETE CASCADE,
-    json TEXT NOT NULL
+    ino            INTEGER PRIMARY KEY REFERENCES inodes(ino) ON DELETE CASCADE,
+    source_version INTEGER NOT NULL,
+    json           TEXT
 );
 
 -- Free-form runtime parameters (rebuild checkpoints and the like).

@@ -5,49 +5,13 @@ use axum::{
     response::IntoResponse,
     Json,
 };
-use serde_json::{Map, Value};
+use serde_json::Value;
 use std::sync::Arc;
 
 use super::file_access::FileAccess;
 use crate::services::access::check_visible;
 use crate::services::media_metadata::ensure_media_metadata;
 use crate::stores::media_metadata::ImageCaptionRecord;
-
-fn parse_json_string(raw: Option<&String>) -> Option<Value> {
-    raw.and_then(|value| serde_json::from_str::<Value>(value).ok())
-}
-
-/// The key of the row stored for a file whose extraction found nothing: one
-/// object whose only key holds the file's size and modification time. The
-/// endpoint used to store nothing then, and so ran ffprobe, exiftool or a
-/// ZIP scan again on every GET (security-review-2026-10-10.md SD-8). A row
-/// is "extracted, and empty" only while the file is as it was; a file that
-/// changed is extracted again.
-const EMPTY_EXTRACTION_KEY: &str = "extraction_empty";
-
-fn empty_extraction_marker(inode: &crate::common::inode::Inode) -> Value {
-    let mtime_ms = inode
-        .mtime
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|since| since.as_millis() as u64)
-        .unwrap_or(0);
-    serde_json::json!({ EMPTY_EXTRACTION_KEY: { "size": inode.size, "mtime_ms": mtime_ms } })
-}
-
-/// Whether `stored` is the empty-extraction row (and nothing else).
-fn is_empty_extraction_marker(stored: &Value) -> bool {
-    stored.as_object().is_some_and(|map| map.len() == 1 && map.contains_key(EMPTY_EXTRACTION_KEY))
-}
-
-fn strip_rich_metadata_ocr(raw: Option<Value>) -> Option<Value> {
-    raw.map(|value| match value {
-        Value::Object(mut map) => {
-            map.remove("ocr");
-            Value::Object(map)
-        }
-        other => other,
-    })
-}
 
 fn extract_ocr_payload(raw: Option<&Value>) -> Option<Value> {
     let value = raw.cloned()?;
@@ -76,17 +40,8 @@ pub(crate) fn load_transcription_payload(
 
     let inode = state.metadata.get_inode_by_uuid(uuid).ok().flatten()?;
 
-    if let Ok(Some(stored)) = state
-        .media_metadata_store
-        .get_transcription_by_ino(inode.id)
-    {
-        if let Some(payload) = crate::stores::media_metadata::transcription_payload(Some(&stored)) {
-            return Some(payload);
-        }
-    }
-
-    let stored = state.metadata.get_rich_metadata(inode.id).ok().flatten();
-    parse_json_string(stored.as_ref()).and_then(|raw| crate::stores::media_metadata::transcription_payload(Some(&raw)))
+    let stored = state.media_metadata_store.get_transcription_by_ino(inode.id).ok().flatten()?;
+    crate::stores::media_metadata::transcription_payload(Some(&stored))
 }
 
 fn load_ocr_payload(state: &Arc<super::ApiState>, uuid: &str) -> Option<Value> {
@@ -98,49 +53,8 @@ fn load_ocr_payload(state: &Arc<super::ApiState>, uuid: &str) -> Option<Value> {
 
     let inode = state.metadata.get_inode_by_uuid(uuid).ok().flatten()?;
 
-    if let Ok(Some(stored)) = state
-        .media_metadata_store
-        .get_transcription_by_ino(inode.id)
-    {
-        if let Some(payload) = extract_ocr_payload(Some(&stored)) {
-            return Some(payload);
-        }
-    }
-
-    let stored = state.metadata.get_rich_metadata(inode.id).ok().flatten();
-    parse_json_string(stored.as_ref()).and_then(|raw| extract_ocr_payload(Some(&raw)))
-}
-
-fn merge_rich_metadata(raw: Option<Value>, extra: Option<Value>) -> Option<Value> {
-    match (raw, extra) {
-        (None, None) => None,
-        (Some(raw), None) => Some(raw),
-        (None, Some(extra)) => Some(extra),
-        (Some(Value::Object(mut raw_map)), Some(Value::Object(extra_map))) => {
-            for (key, value) in extra_map {
-                raw_map.insert(key, value);
-            }
-            Some(Value::Object(raw_map))
-        }
-        (Some(Value::Object(mut raw_map)), Some(extra)) => {
-            raw_map.insert("ocr".to_string(), extra);
-            Some(Value::Object(raw_map))
-        }
-        (Some(raw), Some(Value::Object(extra_map))) => {
-            let mut merged = Map::new();
-            merged.insert("media".to_string(), raw);
-            for (key, value) in extra_map {
-                merged.insert(key, value);
-            }
-            Some(Value::Object(merged))
-        }
-        (Some(raw), Some(extra)) => {
-            let mut merged = Map::new();
-            merged.insert("media".to_string(), raw);
-            merged.insert("ocr".to_string(), extra);
-            Some(Value::Object(merged))
-        }
-    }
+    let stored = state.media_metadata_store.get_transcription_by_ino(inode.id).ok().flatten()?;
+    extract_ocr_payload(Some(&stored))
 }
 
 pub async fn post_transcription(
@@ -353,119 +267,44 @@ pub async fn post_image_caption(
     }
 }
 
-pub async fn get_rich_metadata(
-    visible: FileAccess,
-    State(state): State<Arc<super::ApiState>>,
-) -> impl IntoResponse {
-    // Resolution and the visibility check (admin sets, ghost traversal)
-    // happen in the extractor.
-    let inode = (**visible.inode()).clone();
+/// `GET /files/:uuid/metadata/rich`: what the pipeline extracted from the
+/// file's bytes (architecture-review-rich-metadata-2026-10-17.md), read and
+/// nothing more. A GET that found nothing stored used to run ffprobe,
+/// exiftool or a ZIP scan for whoever asked, a share's visitor included, and
+/// write what it found.
+pub async fn get_rich_metadata(visible: FileAccess, State(state): State<Arc<super::ApiState>>) -> impl IntoResponse {
+    match rich_metadata_answer(&state, visible.inode()) {
+        Ok(answer) => (StatusCode::OK, Json(answer)).into_response(),
+        Err(error) => AppError::internal(error).into_response(),
+    }
+}
 
-    let stored = state.metadata.get_rich_metadata(inode.id).ok().flatten();
-
+/// `{"state": "ready", "metadata": {...}}`, `{"state": "pending"}` (not
+/// extracted from the bytes the file has now: the media metadata worker is
+/// on it), or `{"state": "none"}` (nothing to extract in such a file, or the
+/// extraction found nothing). A photo's or a video's comes from the media
+/// metadata row (the raw ExifTool or ffprobe output), anything else's from
+/// the file's own row.
+fn rich_metadata_answer(state: &crate::services::context::AppContext, inode: &crate::common::inode::Inode) -> Result<Value, String> {
+    let answer = |json: Option<&str>| match json.and_then(|json| serde_json::from_str::<Value>(json).ok()) {
+        Some(metadata) => serde_json::json!({ "state": "ready", "metadata": metadata }),
+        None => serde_json::json!({ "state": "none" }),
+    };
+    let pending = serde_json::json!({ "state": "pending" });
     if crate::common::media_types::media_kind_for_name(&inode.name).is_some() {
-        let stored_rich_metadata = strip_rich_metadata_ocr(parse_json_string(stored.as_ref()));
-        return match ensure_media_metadata(
-            state.media_metadata_store.as_ref(),
-            state.metadata.as_ref(),
-            &state.files,
-            &Arc::new(inode),
-        )
-        .await
-        {
-            Ok(Some(metadata)) => metadata
-                .raw_metadata
-                .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
-                .and_then(|raw_json| merge_rich_metadata(Some(raw_json), stored_rich_metadata.clone()))
-                .map(|json| (StatusCode::OK, Json(json)).into_response())
-                .or_else(|| {
-                    stored_rich_metadata
-                        .clone()
-                        .map(|json| (StatusCode::OK, Json(json)).into_response())
-                })
-                .unwrap_or_else(|| (StatusCode::NO_CONTENT, "").into_response()),
-            Ok(None) => stored_rich_metadata
-                .clone()
-                .map(|json| (StatusCode::OK, Json(json)).into_response())
-                .unwrap_or_else(|| (StatusCode::NO_CONTENT, "").into_response()),
-            Err(error) => AppError::internal(error.to_string()).into_response(),
-        };
+        let row = state.media_metadata_store.get_by_uuid(&inode.file_uuid).map_err(|error| error.to_string())?;
+        return Ok(match row {
+            Some(row) if crate::stores::media_metadata::metadata_is_fresh(&row, inode) => answer(row.raw_metadata.as_deref()),
+            _ => pending,
+        });
     }
-
-    // 2. Check if rich_metadata is stored in DB and if it's complete. Every
-    // path that does not return here goes on to extract again.
-    //
-    // The empty-extraction row may be written over nothing, over a row that
-    // does not parse and over an out-of-date empty row - never over metadata
-    // that is there.
-    let mut may_mark_empty = stored.is_none();
-    if let Some(meta_str) = &stored {
-        if let Ok(json) = serde_json::from_str::<Value>(meta_str) {
-            if is_empty_extraction_marker(&json) {
-                // Extracted before and found nothing; still true while the
-                // file is as it was.
-                if json == empty_extraction_marker(&inode) {
-                    return (StatusCode::NO_CONTENT, "").into_response();
-                }
-                may_mark_empty = true;
-            // Special check for Gerber: if it has archive_type="gerber" but NO gerber_files, it's incomplete
-            } else if json.get("archive_type").and_then(|v| v.as_str()) != Some("gerber")
-                || json.get("gerber_files").is_some()
-            {
-                return (StatusCode::OK, Json(json)).into_response();
-            }
-        } else {
-            may_mark_empty = true;
-        }
-    }
-
-    // Nothing to probe in this kind of file: the answer is "none", with no
-    // slot taken and nothing stored.
     if !crate::common::metadata_extractor::extraction_does_work(&inode.name) {
-        return (StatusCode::NO_CONTENT, "").into_response();
+        return Ok(serde_json::json!({ "state": "none" }));
     }
-
-    // As its backend opened it (SR-91).
-    let Some(readable) = state.files.read(&inode).ok() else {
-        return AppError::not_found("File not found").into_response();
-    };
-    let path = readable.path().to_path_buf();
-
-    // 3. Run unified metadata extractor. It runs ffprobe or exiftool, or scans
-    // a ZIP's central directory, for whoever asks - a share link reaches this
-    // without an account - so it is one of a few heavy reads at a time, the
-    // slot held by the thread that scans (SD-8).
-    let Some(slot) = crate::common::heavy_read::enter().await else {
-        return AppError::from(crate::common::heavy_read::Busy).into_response();
-    };
-    match crate::common::metadata_extractor::extract_inode_rich_metadata_holding(&path, &inode.name, slot).await {
-        Some(new_meta) => {
-            // Update the DB with the newly extracted metadata
-            if let Err(e) = state
-                .metadata
-                .set_rich_metadata(inode.id, Some(new_meta.clone()))
-            {
-                tracing::error!(ino = inode.id, error = %e, "failed to save updated rich metadata");
-            }
-
-            if let Ok(json) = serde_json::from_str::<Value>(&new_meta) {
-                return (StatusCode::OK, Json(json)).into_response();
-            }
-        }
-        None if may_mark_empty => {
-            // A probe that failed, a ZIP that is not a fab package: recorded,
-            // so the next GET does not run it again.
-            if let Err(e) = state
-                .metadata
-                .set_rich_metadata(inode.id, Some(empty_extraction_marker(&inode).to_string()))
-            {
-                tracing::error!(ino = inode.id, error = %e, "failed to record an empty rich metadata extraction");
-            }
-        }
-        None => {}
-    }
-
-    (StatusCode::NO_CONTENT, "").into_response()
+    Ok(match state.metadata.get_rich_metadata(inode.id).map_err(|error| error.to_string())? {
+        Some(row) if row.describes(inode) => answer(row.json.as_deref()),
+        _ => pending,
+    })
 }
 
 pub async fn get_ocr_metadata(
@@ -609,21 +448,6 @@ mod tests {
     }
 
     #[test]
-    fn strips_ocr_from_rich_metadata_payloads() {
-        let original = serde_json::json!({
-            "ocr": {
-                "text": "hello",
-                "layout": {}
-            },
-            "preserved": true
-        });
-
-        let stripped = strip_rich_metadata_ocr(Some(original)).unwrap();
-        assert_eq!(stripped["preserved"], true);
-        assert!(stripped.get("ocr").is_none());
-    }
-
-    #[test]
     fn extracts_direct_ocr_payload() {
         let payload = serde_json::json!({
             "text": "hello",
@@ -658,86 +482,57 @@ mod tests {
     }
 }
 
-/// SD-8: a file whose extraction finds nothing is recorded as extracted and
-/// empty, and the next GET does not run the extraction again.
+/// AR-32: the endpoint reads what the pipeline stored and nothing more.
 #[cfg(test)]
-mod rich_metadata_extraction_tests {
+mod rich_metadata_tests {
     use super::*;
     use crate::common::inode::Acl;
     use crate::common::metadata::ROOT_INODE;
-    use std::io::Write;
 
-    fn zip_with(names: &[&str]) -> Vec<u8> {
-        let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-        for name in names {
-            writer.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
-            writer.write_all(b"x").unwrap();
-        }
-        writer.finish().unwrap().into_inner()
-    }
-
-    /// `bytes` imported as `name` for uid 1000; the state, the pool, the
-    /// inode and its blob.
-    fn imported(
-        name: &str,
-        bytes: &[u8],
-    ) -> (Arc<crate::api::ApiState>, std::path::PathBuf, Arc<crate::common::inode::Inode>, std::path::PathBuf) {
+    /// `bytes` imported as `name` for uid 1000; the state, the pool and the
+    /// inode.
+    fn imported(name: &str, bytes: &[u8]) -> (Arc<crate::api::ApiState>, std::path::PathBuf, Arc<crate::common::inode::Inode>) {
         let (state, pool) = crate::api::test_support::test_state_with_pool();
         let source = pool.join("upload");
         std::fs::write(&source, bytes).unwrap();
-        let inode = state
-            .files.sources().native()
-            .import_file(ROOT_INODE, name, &source, 1000, 1000, 0o644, Acl::default(), None)
-            .unwrap();
-        let blob = pool.join(&inode.file_uuid);
-        (state, pool, inode, blob)
+        let inode = state.files.sources().native().import_file(ROOT_INODE, name, &source, 1000, 1000, 0o644, Acl::default()).unwrap();
+        (state, pool, inode)
     }
 
-    async fn get(state: &Arc<crate::api::ApiState>, inode: &crate::common::inode::Inode) -> StatusCode {
-        let uuid = inode.file_uuid.clone();
-        let visible = FileAccess::for_owner(state, 1000, &uuid).unwrap();
-        get_rich_metadata(visible, State(state.clone())).await.into_response().status()
+    async fn get(state: &Arc<crate::api::ApiState>, inode: &crate::common::inode::Inode) -> Value {
+        let visible = FileAccess::for_owner(state, 1000, &inode.file_uuid).unwrap();
+        let response = get_rich_metadata(visible, State(state.clone())).await.into_response();
+        assert_eq!(response.status(), StatusCode::OK);
+        serde_json::from_slice(&axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap()
     }
 
     #[tokio::test]
-    async fn a_zip_that_is_not_a_fab_package_is_extracted_once() {
-        let (state, pool, inode, blob) = imported("notes.zip", &zip_with(&["a.txt", "b.txt"]));
-        assert_eq!(get(&state, &inode).await, StatusCode::NO_CONTENT);
-        let stored = state.metadata.get_rich_metadata(inode.id).unwrap().expect("the empty result is recorded");
-        let stored: Value = serde_json::from_str(&stored).unwrap();
-        assert!(is_empty_extraction_marker(&stored));
-        assert_eq!(stored, empty_extraction_marker(&state.metadata.get_inode(inode.id).unwrap().unwrap()));
-
-        // The next GET answers from the record: the file is not even opened
-        // (it is gone, and the answer is still "no content", not 404).
-        std::fs::remove_file(&blob).unwrap();
-        assert_eq!(get(&state, &inode).await, StatusCode::NO_CONTENT);
-        let _ = std::fs::remove_dir_all(&pool);
-    }
-
-    /// The record belongs to the file as it was: one that has changed since
-    /// is extracted again.
-    #[tokio::test]
-    async fn an_out_of_date_record_is_extracted_again() {
-        let board = zip_with(&["board-F_Cu.gbr", "board-B_Cu.gbr", "board-Edge_Cuts.gbr"]);
-        let (state, pool, inode, _blob) = imported("board.zip", &board);
-        let stale = serde_json::json!({ EMPTY_EXTRACTION_KEY: { "size": 1, "mtime_ms": 1 } });
-        state.metadata.set_rich_metadata(inode.id, Some(stale.to_string())).unwrap();
-        assert_eq!(get(&state, &inode).await, StatusCode::OK);
-        let stored: Value =
-            serde_json::from_str(&state.metadata.get_rich_metadata(inode.id).unwrap().unwrap()).unwrap();
-        assert_eq!(stored["archive_type"], "gerber");
-        let _ = std::fs::remove_dir_all(&pool);
-    }
-
-    /// A kind of file there is nothing to probe in costs nothing and stores
-    /// nothing.
-    #[tokio::test]
-    async fn a_file_with_nothing_to_probe_stores_nothing() {
-        let (state, pool, inode, _blob) = imported("readme.txt", b"hello");
-        assert_eq!(get(&state, &inode).await, StatusCode::NO_CONTENT);
+    async fn the_endpoint_answers_from_the_stored_row_of_the_current_bytes() {
+        let (state, pool, inode) = imported("song.mp3", b"not really audio");
+        // Not extracted yet: pending, and the GET extracts nothing.
+        assert_eq!(get(&state, &inode).await, serde_json::json!({ "state": "pending" }));
         assert!(state.metadata.get_rich_metadata(inode.id).unwrap().is_none());
+
+        state.metadata.set_rich_metadata(inode.id, inode.content_version, Some(r#"{"format":{"duration":"1.0"}}"#)).unwrap();
+        assert_eq!(
+            get(&state, &inode).await,
+            serde_json::json!({ "state": "ready", "metadata": { "format": { "duration": "1.0" } } })
+        );
+        // Extracted, and nothing found.
+        state.metadata.set_rich_metadata(inode.id, inode.content_version, None).unwrap();
+        assert_eq!(get(&state, &inode).await, serde_json::json!({ "state": "none" }));
+
+        // The bytes changed: the row is of the old ones.
+        state.metadata.set_rich_metadata(inode.id, inode.content_version + 1, Some("{}")).unwrap();
+        assert_eq!(get(&state, &inode).await, serde_json::json!({ "state": "pending" }));
         let _ = std::fs::remove_dir_all(&pool);
     }
 
+    /// A kind of file there is nothing to probe in is "none" at once.
+    #[tokio::test]
+    async fn a_file_with_nothing_to_probe_is_none() {
+        let (state, pool, inode) = imported("readme.txt", b"hello");
+        assert_eq!(get(&state, &inode).await, serde_json::json!({ "state": "none" }));
+        let _ = std::fs::remove_dir_all(&pool);
+    }
 }

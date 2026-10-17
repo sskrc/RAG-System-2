@@ -1270,7 +1270,7 @@ mod image_upscale_start_tests {
         std::fs::write(&upload, b"x").unwrap();
         let picture = state
             .files.sources().native()
-            .import_file(ROOT_INODE, "a.png", &upload, 1000, 1000, 0o644, crate::common::inode::Acl::default(), None)
+            .import_file(ROOT_INODE, "a.png", &upload, 1000, 1000, 0o644, crate::common::inode::Acl::default())
             .unwrap();
         let request = ImageUpscaleStartRequest {
             source: format!("uuid:{}", picture.file_uuid),

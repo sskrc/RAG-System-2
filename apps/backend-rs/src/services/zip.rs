@@ -463,7 +463,7 @@ mod zip_stream_tests {
         std::fs::write(&source, b"zipped bytes").unwrap();
         let file = state
             .files.sources().native()
-            .import_file(ROOT_INODE, "a.txt", &source, 1000, 1000, 0o644, Acl::default(), None)
+            .import_file(ROOT_INODE, "a.txt", &source, 1000, 1000, 0o644, Acl::default())
             .unwrap();
         let uuid = file.file_uuid.clone();
 

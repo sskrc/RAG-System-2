@@ -85,24 +85,6 @@ async fn remove_cached_thumbnails(storage: &Storage, uuid: &str) {
     }
 }
 
-async fn refresh_zip_metadata(
-    metadata: Arc<TreeStore>,
-    read_path: std::path::PathBuf,
-    inode: Arc<crate::common::inode::Inode>,
-) {
-    if let Some(rich_meta) =
-        crate::common::metadata_extractor::extract_inode_rich_metadata(&read_path, &inode.name).await
-    {
-        if let Err(e) = metadata.set_rich_metadata(inode.id, Some(rich_meta)) {
-            tracing::warn!(
-                name = inode.name,
-                error = %e,
-                "thumbnail worker failed to update ZIP rich metadata"
-            );
-        }
-    }
-}
-
 /// Put `data` at `path` in one step: written beside it under a temporary
 /// name, then renamed over it, so a reader sees the old file or the new one
 /// and never a half-written one. The temporary name is the one the startup
@@ -164,8 +146,9 @@ pub(crate) async fn generate_for_inode(
     };
     let read_path = readable.path().to_path_buf();
 
+    // A ZIP has no thumbnail; its listing (a fab package's layers) is the
+    // media metadata worker's.
     if ext == "zip" {
-        refresh_zip_metadata(metadata, read_path, inode).await;
         return Ok(false);
     }
 

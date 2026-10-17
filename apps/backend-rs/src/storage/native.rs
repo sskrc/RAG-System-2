@@ -176,9 +176,8 @@ impl Native {
         owner_gid: u32,
         mode: u32,
         acl: Acl,
-        rich_metadata: Option<String>,
     ) -> BackendResult<Arc<Inode>> {
-        self.import_into(parent, name, source_path, false, owner_uid, owner_gid, mode, acl, rich_metadata)
+        self.import_into(parent, name, source_path, false, owner_uid, owner_gid, mode, acl)
     }
 
     /// The temp file is renamed into the first pool when it is on the same
@@ -192,9 +191,8 @@ impl Native {
         owner_gid: u32,
         mode: u32,
         acl: Acl,
-        rich_metadata: Option<String>,
     ) -> BackendResult<Arc<Inode>> {
-        self.import_into(parent, name, source_path, true, owner_uid, owner_gid, mode, acl, rich_metadata)
+        self.import_into(parent, name, source_path, true, owner_uid, owner_gid, mode, acl)
     }
 
     pub fn replace_file_contents(&self, ino: u64, content: &[u8], mtime: Mtime) -> BackendResult<Arc<Inode>> {
@@ -297,7 +295,6 @@ impl Native {
         owner_gid: u32,
         mode: u32,
         acl: Acl,
-        rich_metadata: Option<String>,
     ) -> BackendResult<Arc<Inode>> {
         let parent_inode = self
             .metadata
@@ -391,10 +388,6 @@ impl Native {
             self.storage.delete_physical_file(&inode.file_uuid);
             return Err(error);
         }
-        if rich_metadata.is_some() {
-            self.metadata.set_rich_metadata(new_ino, rich_metadata)?;
-        }
-
         Ok(self.metadata.get_inode(new_ino)?.unwrap_or(inode))
     }
 }
@@ -571,7 +564,7 @@ mod tests {
         let blobs = |name: &str| fs::read_dir(root.join(name)).unwrap().count();
         {
             let _floor = crate::common::disk_floor::FloorUnderForTest::set(&root, 1 << 60);
-            let refused = backend.import_file(ROOT_INODE, "a.txt", &source, 1000, 1000, 0o644, Acl::default(), None)
+            let refused = backend.import_file(ROOT_INODE, "a.txt", &source, 1000, 1000, 0o644, Acl::default())
                 .unwrap_err();
             assert!(crate::common::disk_floor::is_storage_full(&*refused), "{refused}");
             assert!(backend.tree().lookup(ROOT_INODE, "a.txt").unwrap().is_none());
@@ -586,7 +579,7 @@ mod tests {
         let pools = vec![crate::common::config::StoragePool { path: single.to_string_lossy().into_owned(), group: "g".to_string() }];
         let backend = Native::new(metadata, Storage::new_with_pools(pools));
         let _floor = crate::common::disk_floor::FloorUnderForTest::set(&root, 1 << 60);
-        let moved = backend.import_temp_file(ROOT_INODE, "m.txt", &source, 1000, 1000, 0o644, Acl::default(), None)
+        let moved = backend.import_temp_file(ROOT_INODE, "m.txt", &source, 1000, 1000, 0o644, Acl::default())
             .expect("a move is not a write");
         assert_eq!(fs::read(single.join(&moved.file_uuid)).unwrap(), b"bytes");
         assert!(!source.exists(), "moved");
@@ -602,7 +595,7 @@ mod tests {
         let source = root.join("upload");
         fs::write(&source, b"bytes").unwrap();
         let import = |name: &str| {
-            backend.import_file(ROOT_INODE, name, &source, 1000, 1000, 0o644, Acl::default(), None)
+            backend.import_file(ROOT_INODE, name, &source, 1000, 1000, 0o644, Acl::default())
                 .unwrap()
         };
         let kept = import("kept.txt");
@@ -635,9 +628,7 @@ mod tests {
             1000,
             1000,
             0o644,
-            Acl::default(),
-            None,
-        )
+            Acl::default())
         .unwrap();
         let uuid = imported.file_uuid.clone();
 
@@ -668,9 +659,7 @@ mod tests {
             1000,
             1000,
             0o644,
-            Acl::default(),
-            None,
-        )
+            Acl::default())
         .unwrap();
         let blob = root.join("a").join(&imported.file_uuid);
         assert_eq!(fs::read(&blob).unwrap(), b"some bytes");

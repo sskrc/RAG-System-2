@@ -190,22 +190,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 - 影響: 共有のページの HTML は本番の構成でしか確かめられない。
 - 過去の決定: 2026-10-17 に、index.html の場所はセットアップが `FS_FRONTEND_SITE_DIR` で渡す形にし (相対パスを含む 5 つの候補と、`dist` のシンボリックリンクを消した)、CSP の正本を `deploy/content-security-policies.env` の 1 つにした (prs `architecture-review-share-page-2026-10-17.md`)。dev の Vite のページはインラインのスクリプトを要るので、アプリの CSP の下では動かない。
 
-### AR-32 rich metadata を作るきっかけが 4 種類あり、GET で抽出して保存もする。フロントも取得と解釈を 2 か所で行う
-
-- 分類: 複数経路・一時しのぎ / 重さ: 中 / 確度: 確認済み (別のファイルのメタデータを使う件は推測)
-- 根拠:
-  - バックエンド:
-    - アップロードの 4 経路は同期で抽出する (`api/upload.rs:158,615`、`api/shares.rs:2239`、`api/webdav.rs:1600`)。AI の取り込みは None を渡し、上書きの 5 経路は更新しない。
-    - GET `/metadata/rich` (`api/media_meta.rs:451-536`) は、保存値が無いか Gerber の情報が欠けていれば抽出して DB に書く (493-498 に Gerber の特例の if)。写真と動画では、GET の中で `ensure_media_metadata` を呼ぶ。同じ関数を公開の共有からも呼ぶ。
-    - ワーカーでも抽出する (media_metadata_event_worker、thumbnail_worker の ZIP)。
-  - フロント:
-    - サイドバーのフック (`useSidebarFileDetails.ts:291`) が取得し、FileExplorer が prop で渡す。オーバーレイは prop が無いときだけ自分で取得する (`FullPreviewOverlay.tsx:476-495`)。オーバーレイの中の 2 回の `findViewer` は、別の入力 (`:196` と `:821`) を見る。
-    - タグの取り出しと FPS・ビットレートの整形を、`FileDetailsSidebar.tsx:383-500` と `MediaInfoSheet.tsx:316-371,1205-1260` で別々に実装していて、キーの一覧もずれている (Lens と LensID など)。
-    - 同じペイロードの型が 4 つある。
-    - アーカイブの一覧も、FileExplorer (`archive/list`) とオーバーレイ (`archive/contents`) が別々に読む。バックエンドには同じハンドラの別名が 3 つある (`api/mod.rs:466,470,474`)。
-- 影響: 値がいつ新しくなるかが、書き込んだ経路で決まる。読み取りの要求が書き込みを起こす。タグのキーを足すと 2 か所を直す必要があり、サイドバーと情報シートで違う値が出うる。
-- 過去の決定: media-job-queue-2026-09-16.md「派生物はパイプラインだけで作る」。rich metadata はその対象から外れたまま。負荷の面は SD-8。
-
 ---
 
 ## 設定
@@ -417,7 +401,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
     | gid | 1000 を直書き | resolve_owner |
     | 書き込み権の確認 | API が差し込む write_check | is_physical_storage と can_write |
     | 可視性の伝播 | 呼ばない | 呼ぶ |
-    | rich_metadata | None | 抽出する |
   - API: `api/convert.rs:19-307` と `api/ai.rs:36-49,157-427`。start・status・cancel・download・activity・capabilities の同じ形を別々に実装している。cancel は一方が 204、もう一方が JSON を返し、SSE は高解像度化だけ。Content-Disposition は、convert が SR-55 の共通の関数を使い、ai.rs は手で組み立てる。
   - チャット: 承認の後の実行が、API とは別に始める。
     - 高解像度化: `ai_chat/operations.rs:592-712` と `api/ai.rs:175-297`
@@ -429,7 +412,7 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
     - 変換にだけ、ジョブごとの待ち時間の伸長・同時に 1 本の制限・`pollFailureIsFinal` (PA-245) がある。
     - 高解像度化は、ジョブごとの SSE と 1 秒ごとの問い合わせを同時に走らせる。
 - 影響: ジョブの種類を 1 つ足す (例: 文字起こしのジョブ) と、マネージャ・API の 6 ルート・チャットの開始・フロントの service と provider・`PrivateAppShell` の入れ子・`hasJobs`・ウィジェットの対応づけを、3 つ目の写しとして作る。片方に入れた修正 (取り消し・権限の確認・可視性・PA-245) が、もう片方には入らない。`media_types.rs` に変換先の形式を足しても、チャットからは受け付けられない。
-- 過去の決定: PA-99、SC-37 (write_check)。関連: SD-18・SD-19。
+- 過去の決定: PA-99、SC-37 (write_check)。関連: SD-18・SD-19。 2026-10-17 に、rich metadata の扱いの違い (高解像度化だけが保存の前に抽出していた) は無くなった。どちらもメタデータのワーカーが抽出する (prs `architecture-review-rich-metadata-2026-10-17.md`)。
 
 ### AR-51 「インデックスの前にアイドルを要求」が写真のインデックスにしか効かない
 
@@ -724,10 +707,9 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 - 根拠:
   - `list_assets_by_file_uuid` と `list_assets_by_ino` (`photo_store/assets.rs:143-178`) は Vec を返し、呼ぶ側は for で回す。`delete_assets_by_ino` と `delete_asset` (`:8-20`) は同じ関数で、asset_id という名前の引数で WHERE ino を引く。
   - 向きの更新が 2 回走る: `api/files.rs:2413-2415` と `:2432` は、どちらも `UPDATE media_metadata SET orientation`。
-  - 文字起こし・OCR を読むときの 3 段のフォールバック (`media_meta.rs:109-150`) の 3 段目のキーを書けるのは、呼び手の無い `POST /files/:uuid/metadata/rich` だけ。
   - 顔のクラスタの識別子は、数値の id と cluster_key (`face_xxxx`) の 2 系統。cluster_ids と cluster_keys が要求・問い合わせ・SQL に並存する (`assets.rs:645-656`)。自由文から `face=` を拾う `extract_face_keys` (`faces.rs:387-405`)、RAG のクエリに `face=<key>` の行を足す処理 (`rag_search.rs:1531-1536`) が残るが、`:242-246` のコメント (PA-309) は「この行を持つ unit は無い」と書く。フロントは cluster_ids だけを送る。
 - 影響: 「同じ blob に複数のアセット」を前提にした分岐が増え続ける。クラスタで絞る経路が 2 本あり、片方は使われていないのに保守が要る。
-- 過去の決定: dedup の削除 (blob と inode は 1:1)、PA-309。
+- 過去の決定: dedup の削除 (blob と inode は 1:1)、PA-309。 2026-10-17 に、文字起こし・OCR を読むときの 3 段目のフォールバック (rich metadata からの代用) と、そのキーを書く経路は無くなった (prs `architecture-review-rich-metadata-2026-10-17.md`)。
 
 ---
 

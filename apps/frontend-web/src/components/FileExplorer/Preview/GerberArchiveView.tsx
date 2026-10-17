@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Clock, Layers, Play } from 'lucide-react';
 import ViewModeTabs from '../Viewers/Common/ViewModeTabs';
 import type { ArchiveEntry } from '../Viewers/ArchiveViewer';
-import type { PreviewRichMetadata } from './previewTypes';
+import type { RichMetadata } from '../richMetadata';
 import styles from './GerberArchiveView.module.css';
 
 const GerberViewer = React.lazy(() => import('../Viewers/Specialized/GerberViewer'));
@@ -15,7 +15,7 @@ interface GerberArchiveViewProps {
   entries: ArchiveEntry[];
   fileUuid: string;
   filename: string;
-  richMetadata: PreviewRichMetadata | null;
+  richMetadata: RichMetadata | null;
   shareToken?: string;
 }
 

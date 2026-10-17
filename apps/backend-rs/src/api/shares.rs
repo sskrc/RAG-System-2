@@ -6071,7 +6071,7 @@ mod public_upload_revalidation_tests {
         std::fs::write(&source, b"old").unwrap();
         let old = state
             .files.sources().native()
-            .import_file(sub, "doc.txt", &source, OWNER, OWNER, 0o644, Acl::default(), None)
+            .import_file(sub, "doc.txt", &source, OWNER, OWNER, 0o644, Acl::default())
             .unwrap();
         let status = upload_with(&state, "sub", true, |state| {
             state.system.delete_share(TOKEN).unwrap();

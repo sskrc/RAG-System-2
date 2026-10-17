@@ -2,6 +2,7 @@ import React from 'react';
 import * as utils from '../../../utils/fileUtils';
 import { FILE_KIND_EXTENSIONS, extensionOf, type FileKind } from '../../../utils/fileExtensions';
 import { buildContentUrl } from './Common/fileUrls';
+import type { RichMetadata } from '../richMetadata';
 
 export interface ViewerProps {
     file?: any;
@@ -9,7 +10,7 @@ export interface ViewerProps {
     filename: string;
     shareToken?: string;
     shareParentUuid?: string;
-    richMetadata?: any;
+    richMetadata?: RichMetadata | null;
     parentIno?: number;
     // For text editor
     value?: string;
@@ -34,7 +35,7 @@ export interface ViewerDefinition {
      * is narrower than the `test` it guards.
      */
     extensions?: readonly string[];
-    test: (filename: string, richMetadata?: any) => boolean;
+    test: (filename: string, richMetadata?: RichMetadata | null) => boolean;
     /**
      * For a viewer whose extension also names plain text files: given the text
      * the overlay has read (its head, up to the preview cap), whether this file
@@ -923,7 +924,7 @@ const candidatesFor = (extension: string): ViewerDefinition[] => {
 /** The viewer that handles this file, or null to fall back to the built-ins. */
 export const findViewer = (
     filename: string,
-    richMetadata?: unknown
+    richMetadata?: RichMetadata | null
 ): ViewerDefinition | null =>
     candidatesFor(extensionOf(filename)).find((viewer) => viewer.test(filename, richMetadata))
     ?? null;

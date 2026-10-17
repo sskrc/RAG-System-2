@@ -37,11 +37,12 @@ import {
     roleColor,
 } from './gerber/pcbColors';
 import styles from './GerberViewer.module.css';
+import type { RichMetadata } from '../../richMetadata';
 
 interface GerberViewerProps {
     fileUuid: string;
     filename: string;
-    richMetadata?: any;
+    richMetadata?: RichMetadata | null;
     shareToken?: string;
 }
 
@@ -144,7 +145,7 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
     const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
 
     const { gerberFiles, colorFiles } = useMemo(() => {
-        const all = ((richMetadata?.gerber_files as string[] | undefined) ?? []).filter((p) => !isIgnoredEntry(p));
+        const all = (richMetadata?.gerber_files ?? []).filter((p) => !isIgnoredEntry(p));
         return {
             // JLCPCB's colour artwork is encrypted to the fab, so there is
             // nothing to gain by downloading it - and on this board that is

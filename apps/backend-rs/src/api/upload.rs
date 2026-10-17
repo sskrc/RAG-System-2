@@ -565,7 +565,7 @@ mod overwrite_tests {
     fn import(state: &Arc<super::super::ApiState>, name: &str, source: &FsPath) -> Result<Arc<Inode>, String> {
         state
             .files.sources().native()
-            .import_file(ROOT_INODE, name, source, 1000, 1000, 0o644, Acl::default(), None)
+            .import_file(ROOT_INODE, name, source, 1000, 1000, 0o644, Acl::default())
             .map_err(|e| e.to_string())
     }
 
@@ -646,7 +646,7 @@ mod overwrite_tests {
             .id;
         let mine = state
             .files.sources().native()
-            .import_file(work, "doc.txt", &source, alice, alice, 0o644, Acl::default(), None)
+            .import_file(work, "doc.txt", &source, alice, alice, 0o644, Acl::default())
             .unwrap();
         let blob = pool.join(&mine.file_uuid);
 

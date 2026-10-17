@@ -88,6 +88,10 @@ pub async fn start_media_metadata_event_worker(
         });
     }
 
+    // One pass at the start too: what was written while the worker was
+    // down, or before it described such files, is found then.
+    app.catch_ups.media_metadata.request();
+
     tokio::spawn(async move {
         // A lag asks for a catch-up pass; only a closed bus ends the
         // dispatcher.
@@ -130,6 +134,32 @@ pub async fn start_media_metadata_event_worker(
     }
 }
 
+/// Extract the description of a file that is not a photo or a video (ffprobe
+/// or exiftool output, a ZIP's listing) unless its row describes the bytes
+/// it has now: the one place it is made (architecture-review-rich-metadata-2026-10-17.md).
+/// The version is read before the extraction, so bytes written meanwhile
+/// leave the row out of date and their own event extracts again.
+async fn describe_file(
+    metadata: &TreeStore,
+    files: &FileOps,
+    inode: &crate::common::inode::Inode,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    if !crate::common::metadata_extractor::extraction_does_work(&inode.name) || describes(metadata, inode) {
+        return Ok(());
+    }
+    // As its backend opened it (SR-91).
+    let Ok(readable) = files.read(inode) else {
+        return Ok(());
+    };
+    let extracted = crate::common::metadata_extractor::extract_inode_rich_metadata(readable.path(), &inode.name).await;
+    metadata.set_rich_metadata(inode.id, inode.content_version, extracted.as_deref())
+}
+
+/// Whether the stored description is of the bytes `inode` has now.
+fn describes(metadata: &TreeStore, inode: &crate::common::inode::Inode) -> bool {
+    metadata.get_rich_metadata(inode.id).ok().flatten().is_some_and(|row| row.describes(inode))
+}
+
 /// The files whose derived rows no longer describe them — what the dropped
 /// events named, found by looking at every file instead. Each is redone as
 /// an upsert, which drops what describes other bytes and the metadata row of
@@ -160,9 +190,12 @@ fn catch_up_items(
             if inode.kind != FileKind::File {
                 continue;
             }
+            let described = media_kind_for_name(&inode.name).is_some()
+                || !crate::common::metadata_extractor::extraction_does_work(&inode.name)
+                || describes(metadata, &inode);
             match store.describes(&inode) {
-                Ok(true) => {}
-                Ok(false) => items.push(MediaWorkItem::Upsert(ino)),
+                Ok(true) if described => {}
+                Ok(_) => items.push(MediaWorkItem::Upsert(ino)),
                 Err(error) => {
                     tracing::warn!(ino, %error, "media metadata catch-up pass could not read the rows");
                 }
@@ -271,9 +304,11 @@ async fn process_media_event(
     }
 
     // The metadata row (EXIF and the like) is for the photo and video kinds
-    // only; a file renamed out of them loses it.
+    // only; a file renamed out of them loses it. Any other file's
+    // description (an audio file's tags, a ZIP's listing) is its own row.
     if media_kind_for_name(&inode.name).is_none() {
-        return media_metadata_store.delete_by_ino(ino);
+        media_metadata_store.delete_by_ino(ino)?;
+        return describe_file(metadata, files, &inode).await;
     }
 
     // This worker has no AI or Photo Explorer settings gate. It maintains only
@@ -383,6 +418,47 @@ mod tests {
         );
     }
 
+    /// AR-32: the worker describes a file that is not a photo or a video (a
+    /// fab package's ZIP here), once for each version of its bytes.
+    #[tokio::test]
+    async fn a_zip_is_described_once_for_each_version_of_its_bytes() {
+        use std::io::Write;
+        let (state, pool) = crate::api::test_support::test_state_with_pool();
+        let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for name in ["board-F_Cu.gbr", "board-B_Cu.gbr", "board-Edge_Cuts.gbr"] {
+            writer.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+            writer.write_all(b"x").unwrap();
+        }
+        let source = pool.join("upload");
+        std::fs::write(&source, writer.finish().unwrap().into_inner()).unwrap();
+        let inode = state
+            .files
+            .sources()
+            .native()
+            .import_file(1, "board.zip", &source, 1000, 1000, 0o644, Default::default())
+            .unwrap();
+        let (search_tx, _search_rx) = mpsc::channel(8);
+        let process = || {
+            process_media_event(
+                state.metadata.as_ref(),
+                &state.files,
+                state.media_metadata_store.as_ref(),
+                &search_tx,
+                MediaWorkItem::Upsert(inode.id),
+            )
+        };
+        process().await.unwrap();
+        let row = state.metadata.get_rich_metadata(inode.id).unwrap().expect("described");
+        assert!(row.describes(&inode));
+        assert!(row.json.as_deref().is_some_and(|json| json.contains("gerber")), "{row:?}");
+
+        // Already described: the bytes are not even opened again.
+        std::fs::remove_file(pool.join(&inode.file_uuid)).unwrap();
+        process().await.unwrap();
+        assert_eq!(state.metadata.get_rich_metadata(inode.id).unwrap(), Some(row));
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
     /// AR-46: a transcription belongs to the bytes, not to the name. An audio
     /// file, or a video the photo table does not list, keeps the one RAG saved
     /// through a rename (which reaches this worker as an upsert) and through
@@ -408,6 +484,9 @@ mod tests {
                     ContentFingerprint::of(&inode),
                 )
                 .unwrap();
+            // Described already, as the bytes are now (the probe found
+            // nothing in these made-up files).
+            state.metadata.set_rich_metadata(ino, inode.content_version, None).unwrap();
             files.push(inode);
         }
         // talk.mp3 is overwritten in place: same uuid, other bytes.

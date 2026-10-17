@@ -47,18 +47,10 @@ const EXIFTOOL_IMAGE_EXTENSIONS: &[&str] = &[
     "ras", "rgb", "sgi", "svg", "tga", "tif", "tiff", "webp", "xbm", "xpm",
 ];
 
+/// What ffprobe or exiftool says of the file at `path`, or a ZIP's listing,
+/// as JSON. Run by the pipeline (the media metadata worker), never for a
+/// request.
 pub async fn extract_metadata(path: &Path, filename: &str) -> Option<String> {
-    extract_metadata_holding(path, filename, None).await
-}
-
-/// [`extract_metadata`] for a request that took a heavy-read slot: the slot is
-/// held until the work is over, including a ZIP scan on a blocking thread that
-/// goes on after the request is gone (security-review-2026-10-10.md SD-8).
-async fn extract_metadata_holding(
-    path: &Path,
-    filename: &str,
-    slot: Option<crate::common::heavy_read::HeavyRead>,
-) -> Option<String> {
     let ext = filename.split('.').next_back().unwrap_or("").to_lowercase();
 
     // 1. Media (Audio/Video) via ffprobe
@@ -106,10 +98,7 @@ async fn extract_metadata_holding(
         // Scanning every entry is synchronous file I/O, so it belongs on the
         // blocking pool rather than a runtime worker thread.
         let path = path.to_path_buf();
-        return tokio::task::spawn_blocking(move || {
-            let _slot = slot;
-            scan_zip_for_gerber(&path)
-        })
+        return tokio::task::spawn_blocking(move || scan_zip_for_gerber(&path))
         .await
             .ok()
             .flatten();
@@ -251,66 +240,34 @@ pub fn extraction_does_work(filename: &str) -> bool {
         || EXIFTOOL_IMAGE_EXTENSIONS.contains(&ext.as_str())
 }
 
-/// [`extract_inode_rich_metadata`] for the request-driven re-extraction in the
-/// rich-metadata endpoint, which holds a heavy-read slot (SD-8). Uploads take
-/// theirs in [`extract_inode_rich_metadata_metered`]; the thumbnail and
-/// upscale workers use the plain form: they are not a visitor's request to
-/// meter.
-pub async fn extract_inode_rich_metadata_holding(
-    path: &Path,
-    filename: &str,
-    slot: crate::common::heavy_read::HeavyRead,
-) -> Option<String> {
-    if crate::common::media_types::media_kind_for_name(filename).is_some() {
-        return None;
-    }
-    extract_metadata_holding(path, filename, Some(slot)).await
-}
-
-/// [`extract_inode_rich_metadata`] for a file an upload has just taken in,
-/// one of the heavy reads the gate counts: the probe or the ZIP scan is the
-/// same work as the endpoint's, and an upload (a share's, with no account)
-/// reaches it as often as it is sent. A file with nothing to extract takes no
-/// slot. When the gate gives none in time the upload is not failed for it: the
-/// file goes in without, and the rich-metadata endpoint extracts it when asked
-/// (security-review-2026-10-10.md, the note of SD-8).
-pub async fn extract_inode_rich_metadata_metered(path: &Path, filename: &str) -> Option<String> {
-    if !extraction_does_work(filename) {
-        return None;
-    }
-    let slot = crate::common::heavy_read::enter().await?;
-    extract_inode_rich_metadata_holding(path, filename, slot).await
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// The writes of a file's bytes extract through the gate, none past it,
-    /// and the entrances leave it to them.
+    /// AR-32: a file's description is made by the pipeline only: the media
+    /// metadata worker for the files that are not photos or videos, the
+    /// media metadata service (which the worker and the photo worker run) for
+    /// those. Nothing a request reaches extracts.
     #[test]
-    fn uploads_extract_through_the_heavy_read_gate() {
-        let sources = [
-            ("fsops/create.rs", include_str!("../fsops/create.rs"), 2),
-            ("api/upload.rs", include_str!("../api/upload.rs"), 0),
-            ("api/shares.rs", include_str!("../api/shares.rs"), 0),
-            ("api/webdav.rs", include_str!("../api/webdav.rs"), 0),
-        ];
-        for (name, source, metered) in sources {
-            let production = source.split("#[cfg(test)]\nmod ").next().unwrap();
-            assert_eq!(
-                production.matches("extract_inode_rich_metadata_metered(").count(),
-                metered,
-                "{name}"
-            );
-            assert_eq!(production.matches("extract_inode_rich_metadata(").count(), 0, "{name}");
+    fn only_the_pipeline_extracts() {
+        use crate::common::source_scan::{production_lines, rust_sources};
+        let mut found = Vec::new();
+        for (rel, file) in rust_sources() {
+            let text = std::fs::read_to_string(&file).unwrap();
+            for (n, line) in production_lines(&text) {
+                let calls = line.contains("metadata_extractor::extract_inode_rich_metadata(")
+                    || line.contains("metadata_extractor::extract_metadata(");
+                if calls {
+                    found.push(format!("{rel}:{}", n + 1));
+                }
+            }
         }
-    }
-
-    #[tokio::test]
-    async fn a_file_with_nothing_to_extract_takes_no_slot() {
-        assert_eq!(extract_inode_rich_metadata_metered(Path::new("/nonexistent"), "notes.txt").await, None);
-        assert_eq!(extract_inode_rich_metadata_metered(Path::new("/nonexistent"), "photo.jpg").await, None);
+        found.sort();
+        assert_eq!(
+            found.iter().map(|at| at.split(':').next().unwrap()).collect::<Vec<_>>(),
+            ["src/services/media_metadata.rs", "src/workers/media_metadata_event_worker.rs"],
+            "{found:?}"
+        );
     }
 
     fn entries(names: &[&str]) -> Option<Vec<String>> {

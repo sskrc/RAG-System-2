@@ -2008,7 +2008,7 @@ mod delete_name_tests {
         std::fs::write(&source, b"git object").unwrap();
         let object = state
             .files.sources().native()
-            .import_file(repo, "object", &source, 10000, 10000, 0o644, Acl::default(), None)
+            .import_file(repo, "object", &source, 10000, 10000, 0o644, Acl::default())
             .unwrap();
         state.metadata.link_child(clone, "object", object.id).unwrap();
         let blob = pool.join(&object.file_uuid);
@@ -2045,7 +2045,7 @@ mod delete_name_tests {
         let theirs = dir(shared, "d", 10002);
         let secret = state
             .files.sources().native()
-            .import_file(theirs, "secret", &source, 10002, 10002, 0o600, Acl::default(), None)
+            .import_file(theirs, "secret", &source, 10002, 10002, 0o600, Acl::default())
             .unwrap();
         // The move the delete races with: `a` steps aside, `theirs` takes its name.
         state.metadata.rename_entry(shared, "x", shared, "y").unwrap();
@@ -2178,7 +2178,7 @@ mod batch_copy_tests {
         std::fs::write(&source, b"copy me").unwrap();
         let file = state
             .files.sources().native()
-            .import_file(ROOT_INODE, "a.txt", &source, 0, 0, 0o644, Acl::default(), None)
+            .import_file(ROOT_INODE, "a.txt", &source, 0, 0, 0o644, Acl::default())
             .unwrap();
         let dest = state
             .files.sources().native()
@@ -2207,7 +2207,7 @@ mod batch_copy_tests {
         std::fs::write(&source, vec![b'x'; 4096]).unwrap();
         let file = state
             .files.sources().native()
-            .import_file(ROOT_INODE, "a.txt", &source, 0, 0, 0o644, Acl::default(), None)
+            .import_file(ROOT_INODE, "a.txt", &source, 0, 0, 0o644, Acl::default())
             .unwrap();
         let dest = state
             .files.sources().native()
@@ -2577,7 +2577,7 @@ mod relative_author_tests {
             std::fs::write(&source, body).unwrap();
             state
                 .files.sources().native()
-                .import_file(parent, name, &source, 1001, 1001, 0o640, acl, None)
+                .import_file(parent, name, &source, 1001, 1001, 0o640, acl)
                 .unwrap()
         };
         let report = file(shared, "report.html", b"<img src=../private/secret.txt>", acl(&[("1002", &write)]));
@@ -2664,7 +2664,7 @@ mod relative_author_tests {
             std::fs::write(&source, b"body").unwrap();
             state
                 .files.sources().native()
-                .import_file(parent, name, &source, owner, owner, 0o644, acl, None)
+                .import_file(parent, name, &source, owner, owner, 0o644, acl)
                 .unwrap()
         };
         file(private, "secret.txt", 10001, Acl::default());
@@ -2746,7 +2746,7 @@ mod put_body_tests {
         let import = |name: &str, acl: Acl| {
             state
                 .files.sources().native()
-                .import_file(ROOT_INODE, name, &source, 1001, 1001, 0o644, acl, None)
+                .import_file(ROOT_INODE, name, &source, 1001, 1001, 0o644, acl)
                 .unwrap()
         };
         let private = import("private.txt", Acl::default());
@@ -2810,7 +2810,7 @@ mod put_body_tests {
         std::fs::write(&source, b"old").unwrap();
         let file = state
             .files.sources().native()
-            .import_file(ROOT_INODE, "doc.txt", &source, 1001, 1001, 0o644, Acl::default(), None)
+            .import_file(ROOT_INODE, "doc.txt", &source, 1001, 1001, 0o644, Acl::default())
             .unwrap();
         let uuid = file.file_uuid.clone();
         let limit = crate::api::editor_collab::collab_save_body_limit();
@@ -3384,9 +3384,7 @@ mod rom_detection_tests {
                 1000,
                 1000,
                 0o644,
-                crate::common::inode::Acl::default(),
-                None,
-            )
+                crate::common::inode::Acl::default())
             .unwrap();
         let access = crate::api::file_access::FileAccess::for_owner(&state, 1000, &inode.file_uuid).unwrap();
         let response = detect_rom_type(access, State(state))

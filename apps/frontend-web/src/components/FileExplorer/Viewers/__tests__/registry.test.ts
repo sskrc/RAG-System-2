@@ -6,6 +6,7 @@ import {
     viewerExtensionCoverage,
 } from '../Registry';
 import { needsPreviewText } from '../../utils/previewText';
+import type { RichMetadata } from '../../richMetadata';
 
 /**
  * The registry resolves by an extension index now instead of scanning all 56
@@ -19,7 +20,7 @@ import { needsPreviewText } from '../../utils/previewText';
  * about.
  */
 
-const linearScan = (filename: string, richMetadata?: unknown) =>
+const linearScan = (filename: string, richMetadata?: RichMetadata | null) =>
     VIEWER_REGISTRY.find((viewer) => viewer.test(filename, richMetadata)) ?? null;
 
 describe('viewer registry index', () => {

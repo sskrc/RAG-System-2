@@ -17,6 +17,7 @@ import PublishDeleteConfirmModal from './Modals/PublishDeleteConfirmModal';
 import { useConfig } from '../../contexts/ConfigContext';
 import { useApiResource } from '../../hooks/useApiResource';
 import styles from './FileDetailsSidebar.module.css';
+import { describeRichMetadata, type RichMetadata } from './richMetadata';
 
 interface FileDetailsSidebarProps {
     selectedFiles: Inode[];
@@ -29,7 +30,7 @@ interface FileDetailsSidebarProps {
     onOpenImageUpscale: () => void;
     onOpenEmulator: (file: Inode) => void;
     metadataLoading: boolean;
-    richMetadata: any;
+    richMetadata: RichMetadata | null;
     user: any;
     onEditAcl: () => void;
     summaryStatus: 'none' | 'queued' | 'indexing' | 'completed' | 'stale' | 'error';
@@ -364,123 +365,6 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
 
                             {/* Rich Metadata Section */}
                             {(metadataLoading || (richMetadata && richMetadata.archive_type !== 'gerber')) && (() => {
-                                const tags = richMetadata?.format?.tags || {};
-                                const streams = Array.isArray(richMetadata?.streams) ? richMetadata.streams : [];
-                                const audioStream = streams.find((s: any) => s?.codec_type === 'audio');
-                                const videoStream = streams.find((s: any) => s?.codec_type === 'video');
-
-                                const sv = (v: any) => {
-                                    if (v === null || v === undefined) return null;
-                                    const s = String(v).trim();
-                                    if (!s) return null;
-                                    if (s === '0') return null;
-                                    if (s.toLowerCase() === 'n/a' || s.toLowerCase() === 'unknown') return null;
-                                    return s;
-                                };
-
-                                const formatBitrate = (bps: any) => {
-                                    const n = Number(bps);
-                                    if (!Number.isFinite(n) || n <= 0) return null;
-                                    if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)} Mbps`;
-                                    if (n >= 1_000) return `${(n / 1_000).toFixed(0)} kbps`;
-                                    return `${n} bps`;
-                                };
-
-                                const formatSampleRate = (hz: any) => {
-                                    const n = Number(hz);
-                                    if (!Number.isFinite(n) || n <= 0) return null;
-                                    if (n >= 1000) return `${(n / 1000).toFixed(n % 1000 === 0 ? 0 : 1)} kHz`;
-                                    return `${n} Hz`;
-                                };
-
-                                const formatFps = (rate: any) => {
-                                    if (!rate) return null;
-                                    const raw = String(rate);
-                                    if (raw.includes('/')) {
-                                        const [a, b] = raw.split('/');
-                                        const num = Number(a);
-                                        const den = Number(b);
-                                        if (Number.isFinite(num) && Number.isFinite(den) && den !== 0) {
-                                            return `${(num / den).toFixed(2)} fps`;
-                                        }
-                                        return null;
-                                    }
-                                    const n = Number(raw);
-                                    if (!Number.isFinite(n) || n <= 0) return null;
-                                    return `${n.toFixed(2)} fps`;
-                                };
-
-                                const getTag = (keys: string[]) => {
-                                    if (!richMetadata) return null;
-                                    // 1. Try ffprobe format tags
-                                    for (const k of keys) {
-                                        const val = tags[k] || tags[k.toLowerCase()] || tags[k.toUpperCase()];
-                                        const normalized = sv(val);
-                                        if (normalized) return normalized;
-                                    }
-                                    // 2. Try top-level keys (exiftool format)
-                                    for (const k of keys) {
-                                        const titleCase = k.charAt(0).toUpperCase() + k.slice(1);
-                                        const val = richMetadata[k] || richMetadata[titleCase] || richMetadata[k.toLowerCase()] || richMetadata[k.toUpperCase()];
-                                        const normalized = sv(val);
-                                        if (normalized) return normalized;
-                                    }
-                                    // 3. Try stream-level tags (sometimes ffprobe puts them there)
-                                    for (const s of streams) {
-                                        const stags = s.tags || {};
-                                        for (const k of keys) {
-                                            const val = stags[k] || stags[k.toLowerCase()] || stags[k.toUpperCase()];
-                                            const normalized = sv(val);
-                                            if (normalized) return normalized;
-                                        }
-                                    }
-                                    return null;
-                                };
-
-                                // Common Media Tags
-                                const artist = getTag(['artist', 'album_artist', 'composer', 'author']);
-                                const album = getTag(['album']);
-                                const title = getTag(['title', 'song_name', 'ObjectName']);
-                                const date = getTag(['date', 'year', 'DateTimeOriginal', 'CreateDate', 'ModifyDate']);
-                                const track = getTag(['track', 'track_number']);
-
-                                // Audio Info
-                                const audioCodec = sv(audioStream?.codec_long_name || audioStream?.codec_name || null);
-                                const audioBitrate = formatBitrate(audioStream?.bit_rate || richMetadata?.format?.bit_rate);
-                                const sampleRate = formatSampleRate(audioStream?.sample_rate);
-                                const audioChannels = Number(audioStream?.channels) > 0 ? `${audioStream.channels} ch` : null;
-                                const bitDepth = sv(audioStream?.bits_per_raw_sample || audioStream?.bits_per_sample);
-
-                                // Video/Image Info
-                                const videoCodec = sv(videoStream?.codec_long_name || videoStream?.codec_name || null);
-                                const width = sv(videoStream?.width || richMetadata?.ImageWidth || richMetadata?.ExifImageWidth);
-                                const height = sv(videoStream?.height || richMetadata?.ImageHeight || richMetadata?.ExifImageHeight);
-                                const resolution = (width && height) ? `${width} x ${height}` : null;
-
-                                const videoFps = formatFps(videoStream?.avg_frame_rate || videoStream?.r_frame_rate);
-                                const videoBitrate = formatBitrate(videoStream?.bit_rate || richMetadata?.format?.bit_rate);
-                                const pixelFormat = sv(videoStream?.pix_fmt || null);
-
-                                // Exif/Camera Specific
-                                const make = getTag(['make', 'CameraMake']);
-                                const model = getTag(['model', 'CameraModelName', 'LocalModel']);
-                                const camera = (make && model && model.toLowerCase().includes(make.toLowerCase()))
-                                    ? model
-                                    : (make || model ? `${make || ''} ${model || ''}`.trim() : null);
-
-                                const exposureTime = getTag(['ExposureTime', 'ShutterSpeed', 'ShutterSpeedValue']);
-                                const fNumber = getTag(['FNumber', 'Aperture', 'ApertureValue']);
-                                const iso = getTag(['ISO', 'ISOSpeedRatings', 'ISOValue']);
-                                const focalLength = getTag(['FocalLength', 'FocalLengthIn35mmFormat']);
-                                const lensModel = getTag(['LensModel', 'Lens', 'LensInfo']);
-                                const software = getTag(['Software', 'CreatorTool', 'ProcessingSoftware']);
-
-                                const lat = getTag(['GPSLatitude']);
-                                const lon = getTag(['GPSLongitude']);
-                                const gps = (lat && lon) ? `${lat}, ${lon}` : getTag(['GPSPosition']);
-
-                                const hasAny = title || artist || album || track || date || camera || lensModel || audioCodec || audioBitrate || sampleRate || audioChannels || bitDepth || videoCodec || resolution || videoFps || videoBitrate || pixelFormat || exposureTime || fNumber || iso || focalLength || gps || software;
-
                                 if (metadataLoading) {
                                     return (
                                         <div className={styles.richMetadataPanel}>
@@ -491,38 +375,40 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                         </div>
                                     );
                                 }
-
-                                if (!hasAny) return null;
-
+                                const facts = describeRichMetadata(richMetadata);
+                                const resolution = facts.width && facts.height ? `${facts.width} x ${facts.height}` : null;
+                                const rows: Array<[React.ReactNode, string, string | null]> = [
+                                    [<Music size={14} />, 'title', facts.title],
+                                    [<User size={14} />, 'artist', facts.artist],
+                                    [<Box size={14} />, 'album', facts.album],
+                                    [<Hash size={14} />, 'track', facts.track],
+                                    [<Calendar size={14} />, 'date', facts.capturedAt],
+                                    [<Camera size={14} />, 'camera', facts.camera],
+                                    [<Camera size={14} />, 'lens', facts.lens],
+                                    [<Music size={14} />, 'audioCodec', facts.audioCodec],
+                                    [<Hash size={14} />, 'audioBitrate', facts.audioBitrate],
+                                    [<Hash size={14} />, 'sampleRate', facts.sampleRate],
+                                    [<Hash size={14} />, 'channels', facts.channels],
+                                    [<Hash size={14} />, 'bitDepth', facts.bitDepth],
+                                    [<Film size={14} />, 'videoCodec', facts.videoCodec],
+                                    [<Film size={14} />, 'resolution', resolution],
+                                    [<Clock size={14} />, 'frameRate', facts.frameRate],
+                                    [<Hash size={14} />, 'videoBitrate', facts.videoBitrate],
+                                    [<Hash size={14} />, 'pixelFormat', facts.pixelFormat],
+                                    [<Clock size={14} />, 'exposure', facts.exposure],
+                                    [<Camera size={14} />, 'aperture', facts.aperture],
+                                    [<Hash size={14} />, 'iso', facts.iso],
+                                    [<Camera size={14} />, 'focalLength', facts.focalLength],
+                                    [<Globe size={14} />, 'location', facts.gps],
+                                    [<Box size={14} />, 'software', facts.software],
+                                ];
+                                const shown = rows.filter(([, , value]) => value);
+                                if (shown.length === 0) return null;
                                 return (
                                     <div className={styles.richMetadataPanel}>
-                                        {title && <MetadataItem icon={<Music size={14} />} label={t('sidebar.richMetadata.title')} value={title} compact variant="row" />}
-                                        {artist && <MetadataItem icon={<User size={14} />} label={t('sidebar.richMetadata.artist')} value={artist} compact variant="row" />}
-                                        {album && <MetadataItem icon={<Box size={14} />} label={t('sidebar.richMetadata.album')} value={album} compact variant="row" />}
-                                        {track && <MetadataItem icon={<Hash size={14} />} label={t('sidebar.richMetadata.track')} value={track} compact variant="row" />}
-                                        {date && <MetadataItem icon={<Calendar size={14} />} label={t('sidebar.richMetadata.date')} value={date} compact variant="row" />}
-
-                                        {camera && <MetadataItem icon={<Camera size={14} />} label={t('sidebar.richMetadata.camera')} value={camera} compact variant="row" />}
-                                        {lensModel && <MetadataItem icon={<Camera size={14} />} label={t('sidebar.richMetadata.lens')} value={lensModel} compact variant="row" />}
-
-                                        {audioCodec && <MetadataItem icon={<Music size={14} />} label={t('sidebar.richMetadata.audioCodec')} value={audioCodec} compact variant="row" />}
-                                        {audioBitrate && <MetadataItem icon={<Hash size={14} />} label={t('sidebar.richMetadata.audioBitrate')} value={audioBitrate} compact variant="row" />}
-                                        {sampleRate && <MetadataItem icon={<Hash size={14} />} label={t('sidebar.richMetadata.sampleRate')} value={sampleRate} compact variant="row" />}
-                                        {audioChannels && <MetadataItem icon={<Hash size={14} />} label={t('sidebar.richMetadata.channels')} value={audioChannels} compact variant="row" />}
-                                        {bitDepth && <MetadataItem icon={<Hash size={14} />} label={t('sidebar.richMetadata.bitDepth')} value={`${bitDepth} bit`} compact variant="row" />}
-
-                                        {videoCodec && <MetadataItem icon={<Film size={14} />} label={t('sidebar.richMetadata.videoCodec')} value={videoCodec} compact variant="row" />}
-                                        {resolution && <MetadataItem icon={<Film size={14} />} label={t('sidebar.richMetadata.resolution')} value={resolution} compact variant="row" />}
-                                        {videoFps && <MetadataItem icon={<Clock size={14} />} label={t('sidebar.richMetadata.frameRate')} value={videoFps} compact variant="row" />}
-                                        {videoBitrate && <MetadataItem icon={<Hash size={14} />} label={t('sidebar.richMetadata.videoBitrate')} value={videoBitrate} compact variant="row" />}
-                                        {pixelFormat && <MetadataItem icon={<Hash size={14} />} label={t('sidebar.richMetadata.pixelFormat')} value={pixelFormat} compact variant="row" />}
-
-                                        {exposureTime && <MetadataItem icon={<Clock size={14} />} label={t('sidebar.richMetadata.exposure')} value={exposureTime} compact variant="row" />}
-                                        {fNumber && <MetadataItem icon={<Camera size={14} />} label={t('sidebar.richMetadata.aperture')} value={fNumber.startsWith('f/') ? fNumber : `f/${fNumber}`} compact variant="row" />}
-                                        {iso && <MetadataItem icon={<Hash size={14} />} label={t('sidebar.richMetadata.iso')} value={iso} compact variant="row" />}
-                                        {focalLength && <MetadataItem icon={<Camera size={14} />} label={t('sidebar.richMetadata.focalLength')} value={focalLength} compact variant="row" />}
-                                        {gps && <MetadataItem icon={<Globe size={14} />} label={t('sidebar.richMetadata.location')} value={gps} compact variant="row" />}
-                                        {software && <MetadataItem icon={<Box size={14} />} label={t('sidebar.richMetadata.software')} value={software} compact variant="row" />}
+                                        {shown.map(([icon, key, value]) => (
+                                            <MetadataItem key={key} icon={icon} label={t(`sidebar.richMetadata.${key}`)} value={value as string} compact variant="row" />
+                                        ))}
                                     </div>
                                 );
                             })()}

@@ -659,7 +659,6 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                             setForceEmulatorActive={preview.setForceEmulatorActive}
                             midiHandoff={preview.midiHandoff}
                             setMidiHandoff={preview.setMidiHandoff}
-                            richMetadata={sidebarDetails.richMetadata}
                             onNext={() => stepPreview(1)}
                             onPrev={() => stepPreview(-1)}
                             hasNext={preview.neighbour(1) !== null}

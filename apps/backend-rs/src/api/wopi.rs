@@ -716,7 +716,7 @@ mod tests {
         std::fs::write(&source, b"old").unwrap();
         let file = state
             .files.sources().native()
-            .import_file(ROOT_INODE, "mine.docx", &source, 1000, 1000, 0o644, Default::default(), None)
+            .import_file(ROOT_INODE, "mine.docx", &source, 1000, 1000, 0o644, Default::default())
             .unwrap();
         let uuid = file.file_uuid.clone();
         let token = issue_token(&state, "1000".to_string(), uuid.clone(), None).unwrap().access_token;

@@ -308,7 +308,7 @@ mod tests {
         std::fs::write(&upload, b"x").unwrap();
         let clip = state
             .files.sources().native()
-            .import_file(ROOT_INODE, "clip.mp4", &upload, 1000, 1000, 0o644, crate::common::inode::Acl::default(), None)
+            .import_file(ROOT_INODE, "clip.mp4", &upload, 1000, 1000, 0o644, crate::common::inode::Acl::default())
             .unwrap();
         let request = || ConvertRequest {
             source: format!("uuid:{}", clip.file_uuid),

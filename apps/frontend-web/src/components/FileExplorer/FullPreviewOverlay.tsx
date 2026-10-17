@@ -50,7 +50,8 @@ import InlineMediaPage from './Preview/InlineMediaPage';
 import RegistryViewerHost from './Preview/RegistryViewerHost';
 import GerberArchiveView from './Preview/GerberArchiveView';
 import UnplayableAudioFallback from './Preview/UnplayableAudioFallback';
-import type { PreviewRichMetadata, PreviewViewerContext } from './Preview/previewTypes';
+import type { PreviewViewerContext } from './Preview/previewTypes';
+import { useRichMetadata } from './richMetadata';
 import styles from './FullPreviewOverlay.module.css';
 
 const VideoPlayer = React.lazy(() => import('./Viewers/Video/VideoPlayer'));
@@ -59,10 +60,6 @@ const BinaryPreview = React.lazy(() => import('./Viewers/Code/BinaryPreview'));
 
 const EMPTY_ARCHIVE_ENTRIES: ArchiveEntry[] = [];
 const EMPTY_FACES: PreviewPhotoFace[] = [];
-
-const isRecord = (value: unknown): value is Record<string, unknown> => (
-    typeof value === 'object' && value !== null && !Array.isArray(value)
-);
 
 interface FullPreviewOverlayProps {
     file?: Inode;
@@ -80,7 +77,6 @@ interface FullPreviewOverlayProps {
     setForceEmulatorActive?: (active: boolean) => void;
     midiHandoff?: MidiHandoff;
     setMidiHandoff?: (state: MidiHandoff) => void;
-    richMetadata?: PreviewRichMetadata | null;
     shareToken?: string;
     shareParentUuid?: string;
     onNext?: () => void;
@@ -104,7 +100,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         photoDetail, onPhotoFaceSelect, onPhotoFacesChanged,
         forceEmulatorActive = false,
         midiHandoff, setMidiHandoff,
-        richMetadata,
         shareToken, shareParentUuid,
         onNext, onPrev, hasNext, hasPrev,
         isPersistent = false,
@@ -124,17 +119,16 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         fileUuid: actualFileUuid,
         shareToken,
     }), [actualFileUuid, shareToken]);
-    // What the server probed about the file (the media streams, the archive
-    // type), when the caller did not pass it. Keyed by its URL: another file's
-    // answer is never shown for this one.
-    const richMetadataResource = useApiResource<PreviewRichMetadata>(richMetadata ? null : resolveUrl('metadata'));
-    const localRichMetadata = isRecord(richMetadataResource.data) ? richMetadataResource.data : null;
-    const finalRichMetadata = richMetadata || localRichMetadata;
+    // What the server's pipeline extracted from the file (the media streams,
+    // the archive type), for the file shown here: the caller's selection may
+    // be another (the preview steps on its own).
+    const richMetadataState = useRichMetadata(actualFileUuid, { filename: actualFilename, shareToken });
+    const richMetadata = richMetadataState.metadata;
     // findViewer indexes by extension, but the memo still matters: it also
     // keeps the returned object identity stable across renders.
     const matchedViewer = React.useMemo(
-        () => findViewer(actualFilename, finalRichMetadata),
-        [actualFilename, finalRichMetadata]
+        () => findViewer(actualFilename, richMetadata),
+        [actualFilename, richMetadata]
     );
     // `.ts` is TypeScript and MPEG-TS at once: the first packets decide
     // (mpegTsSniff.ts). Until they are in, it is neither.
@@ -173,7 +167,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const [gerberTabChoice, setGerberTabChoice] = useState<{ contentKey: string; mode: 'default' | 'gerber' } | null>(null);
     const previewMode = gerberTabChoice?.contentKey === contentKey
         ? gerberTabChoice.mode
-        : (finalRichMetadata?.archive_type === 'gerber' ? 'gerber' : 'default');
+        : (richMetadata?.archive_type === 'gerber' ? 'gerber' : 'default');
     // "Load the original" was asked for this file (another file starts on its preview).
     const [originalRequestedFor, setOriginalRequestedFor] = useState<string | null>(null);
     const showOriginalPreview = originalRequestedFor === contentKey;
@@ -207,10 +201,9 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const wantsRawText = React.useMemo(
         () => {
             if (sniffsVideo) return sniffedVideo === false;
-            const viewer = findViewer(actualFilename, richMetadata);
-            return needsPreviewText(actualFilename, Boolean(viewer), Boolean(viewer?.acceptsText));
+            return needsPreviewText(actualFilename, Boolean(matchedViewer), Boolean(matchedViewer?.acceptsText));
         },
-        [actualFilename, richMetadata, sniffsVideo, sniffedVideo]
+        [actualFilename, matchedViewer, sniffsVideo, sniffedVideo]
     );
     const videoSniffPending = sniffsVideo && sniffedVideo === null && Boolean(actualFileUuid || shareToken);
     const text = usePreviewText({
@@ -379,12 +372,12 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const { rotateBy, degrees: rotationDegrees, isRotating } = rotation;
     const imagePreviewUrl = rotation.previewUrl || undefined;
     const ocr = usePreviewOcr(actualFileUuid, resolveUrl('ocr'));
-    const richMetadataSize = toFiniteNumber(finalRichMetadata?.size) ?? toFiniteNumber(finalRichMetadata?.format?.size);
+    const richMetadataSize = toFiniteNumber(richMetadata?.size) ?? toFiniteNumber(richMetadata?.format?.size);
     const fileMetadata = file as (Inode & { mime?: string | null; mime_type?: string | null }) | undefined;
     const metadata = {
         name: actualFilename,
         size: finalPhotoDetail?.asset?.size ?? richMetadataSize ?? file?.size ?? 0,
-        mime: finalPhotoDetail?.asset?.mime || finalRichMetadata?.mime || finalRichMetadata?.mime_type || fileMetadata?.mime || fileMetadata?.mime_type || '',
+        mime: finalPhotoDetail?.asset?.mime || richMetadata?.mime || richMetadata?.mime_type || fileMetadata?.mime || fileMetadata?.mime_type || '',
         width: finalPhotoDetail?.asset?.width ?? null,
         height: finalPhotoDetail?.asset?.height ?? null,
         durationMs: finalPhotoDetail?.asset?.duration_ms ?? null,
@@ -449,7 +442,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         : matchedViewer;
     const isStandardRom = isRomFile(actualFilename);
     const isZipFile = actualFilename.toLowerCase().endsWith('.zip');
-    const isGerberArchive = isArchiveFile(actualFilename) && finalRichMetadata?.archive_type === 'gerber';
+    const isGerberArchive = isArchiveFile(actualFilename) && richMetadata?.archive_type === 'gerber';
     const forcedZipRomSystem = isZipFile && forceEmulatorActive ? 'mame2003_plus' : null;
     const shouldOpenAsZipRom = isZipFile && Boolean(zipRomSystem || forcedZipRomSystem);
     const shouldUseEmulator = !isGerberArchive && (isStandardRom || shouldOpenAsZipRom || (isPotentiallyRom(actualFilename) && forceEmulatorActive)) && actualFileUuid;
@@ -491,7 +484,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         midiHandoff, setMidiHandoff, metadata, isShareMode,
         setIsDirty: text.setIsDirty,
         registerSaveHandler: text.registerSaveHandler,
-        richMetadata: finalRichMetadata,
+        richMetadata: richMetadata,
         photoPreviewUrl,
         photoPreviewPosterUrl,
         isPreview: previewSourceVisible,
@@ -510,7 +503,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         inlineMedia: hasInlineMediaPage,
         viewer: registryViewer,
         archiveListed: localArchiveEntries.length > 0,
-        richMetadataKnown: Boolean(finalRichMetadata),
+        richMetadataKnown: richMetadataState.known,
         canRead: Boolean(actualFileUuid || isShareMode),
         gerberArchive: isGerberArchive,
         emulator: Boolean(shouldUseEmulator),
@@ -554,7 +547,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                         entries={localArchiveEntries}
                         fileUuid={actualFileUuid}
                         filename={actualFilename}
-                        richMetadata={finalRichMetadata}
+                        richMetadata={richMetadata}
                         shareToken={shareToken}
                     />
                 );
@@ -631,7 +624,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                 open
                 onClose={() => {}}
                 metadata={metadata}
-                richMetadata={finalRichMetadata || undefined}
+                richMetadata={richMetadata || undefined}
                 photoDetail={finalPhotoDetail}
                 faceThumbnailUrl={mediaInfoFaceThumbnailUrl}
                 {...faceActions}

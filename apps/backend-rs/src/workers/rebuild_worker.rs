@@ -456,9 +456,7 @@ mod tests {
             1000,
             1000,
             0o644,
-            Default::default(),
-            None,
-        )
+            Default::default())
         .unwrap()
     }
 

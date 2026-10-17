@@ -31,6 +31,7 @@ import { useExternalService } from '../../config';
 import ExternalServiceUnavailable from '../common/ExternalServiceUnavailable';
 import { BREAKPOINT } from '../../theme/breakpoints';
 import styles from './MediaInfoSheet.module.css';
+import { describeRichMetadata, formatAperture, formatExposure, formatFocalLength, type RichMetadata } from './richMetadata';
 import { useModalLayer } from '../../hooks/useModalLayer';
 
 const SMART_THUMBNAIL_ROOT_MARGIN = '10% 0px';
@@ -162,38 +163,12 @@ interface PreviewMetadata {
     mediaType?: string | null;
 }
 
-interface RichStream {
-    codec_type?: string;
-    width?: unknown;
-    height?: unknown;
-    avg_frame_rate?: unknown;
-    r_frame_rate?: unknown;
-    codec_long_name?: unknown;
-    codec_name?: unknown;
-    pix_fmt?: unknown;
-    tags?: Record<string, unknown>;
-    [key: string]: unknown;
-}
-
-interface RichMetadata {
-    format?: {
-        tags?: Record<string, unknown>;
-        duration?: unknown;
-        size?: unknown;
-        format_name?: unknown;
-        [key: string]: unknown;
-    };
-    tags?: Record<string, unknown>;
-    streams?: RichStream[];
-    [key: string]: unknown;
-}
-
 interface MediaInfoSheetProps {
     layout?: 'sheet' | 'inline';
     open: boolean;
     onClose: () => void;
     metadata: PreviewMetadata;
-    richMetadata?: RichMetadata;
+    richMetadata?: RichMetadata | null;
     photoDetail?: PreviewPhotoDetail | null;
     faceThumbnailUrl?: (faceId: number) => string;
     onFaceSelect?: (face: PreviewPhotoFace) => void;
@@ -228,15 +203,6 @@ const asText = (value: unknown): string | null => {
     }
     if (typeof value === 'number' && Number.isFinite(value)) {
         return String(value);
-    }
-    return null;
-};
-
-const asNumber = (value: unknown): number | null => {
-    if (typeof value === 'number' && Number.isFinite(value)) return value;
-    if (typeof value === 'string' && value.trim()) {
-        const parsed = Number(value);
-        if (Number.isFinite(parsed)) return parsed;
     }
     return null;
 };
@@ -314,7 +280,7 @@ const formatDateTime = (value: string | number | Date | null | undefined) => {
     });
 };
 
-const deriveFormatBadge = (mime?: string | null, filename?: string, richMetadata?: RichMetadata) => {
+const deriveFormatBadge = (mime?: string | null, filename?: string, formatName?: string | null) => {
     const mimeValue = asText(mime);
     const mimeSubtype = mimeValue?.split('/')[1];
     if (mimeSubtype) {
@@ -325,48 +291,9 @@ const deriveFormatBadge = (mime?: string | null, filename?: string, richMetadata
     const ext = filename?.split('.').pop()?.trim();
     if (ext) return ext.toUpperCase();
 
-    const formatName = asText(richMetadata?.format?.format_name) || asText(richMetadata?.format_name);
     if (formatName) return formatName.split(',')[0].trim().toUpperCase();
 
     return null;
-};
-
-const formatFps = (rate: unknown) => {
-    const value = asText(rate);
-    if (!value) return null;
-    if (value.includes('/')) {
-        const [a, b] = value.split('/');
-        const num = Number(a);
-        const den = Number(b);
-        if (Number.isFinite(num) && Number.isFinite(den) && den !== 0) {
-            return `${(num / den).toFixed(2)} fps`;
-        }
-        return null;
-    }
-
-    const num = Number(value);
-    if (!Number.isFinite(num) || num <= 0) return null;
-    return `${num.toFixed(2)} fps`;
-};
-
-const normalizeExposure = (value: unknown) => {
-    const text = asText(value);
-    if (!text) return null;
-    if (text.endsWith('s')) return text;
-    return `${text} s`;
-};
-
-const normalizeAperture = (value: unknown) => {
-    const text = asText(value);
-    if (!text) return null;
-    const stripped = text.replace(/^f\/?/i, '');
-    return `f/${stripped}`;
-};
-
-const normalizeFocalLength = (value: unknown) => {
-    const text = asText(value);
-    if (!text) return null;
-    return text.toLowerCase().includes('mm') ? text : `${text} mm`;
 };
 
 const buildOpenStreetMapEmbedUrl = (lat: number, lon: number) => {
@@ -954,85 +881,40 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
     );
     const isVideo = (metadata.mediaType || asset?.media_type || '').toLowerCase() === 'video';
 
-    const rich = richMetadata && typeof richMetadata === 'object' ? richMetadata : {};
-    const tags = rich?.format?.tags || rich?.tags || {};
-    const streams = Array.isArray(rich?.streams) ? (rich.streams as RichStream[]) : [];
-    const videoStream: RichStream | undefined = streams.find((stream) => stream?.codec_type === 'video');
-    const audioStream: RichStream | undefined = streams.find((stream) => stream?.codec_type === 'audio');
-    const videoFrameRate = videoStream ? (videoStream.avg_frame_rate || videoStream.r_frame_rate) : null;
+    const facts = describeRichMetadata(richMetadata);
 
-    const getTag = (keys: string[]) => {
-        for (const key of keys) {
-            const candidates = [
-                tags?.[key],
-                tags?.[key.toLowerCase()],
-                tags?.[key.toUpperCase()],
-                rich?.[key],
-                rich?.[key.toLowerCase()],
-                rich?.[key.toUpperCase()],
-            ];
+    const capturedAt = formatDateTime(asset?.captured_at) || formatDateTime(facts.capturedAt);
 
-            for (const candidate of candidates) {
-                const text = asText(candidate);
-                if (text) return text;
-            }
-        }
+    const modifiedAt = formatDateTime(asset?.modified_at ? asset.modified_at * 1000 : null) || formatDateTime(facts.modifiedAt);
 
-        for (const stream of streams) {
-            const streamTags = stream?.tags || {};
-            for (const key of keys) {
-                const candidates = [
-                    streamTags?.[key],
-                    streamTags?.[key.toLowerCase()],
-                    streamTags?.[key.toUpperCase()],
-                ];
+    const cameraMake = asset?.camera_make || null;
+    const cameraModel = asset?.camera_model || null;
+    const camera = cameraMake || cameraModel
+        ? ((cameraMake && cameraModel && cameraModel.toLowerCase().includes(cameraMake.toLowerCase()))
+            ? cameraModel
+            : [cameraMake, cameraModel].filter(Boolean).join(' ').trim())
+        : facts.camera;
 
-                for (const candidate of candidates) {
-                    const text = asText(candidate);
-                    if (text) return text;
-                }
-            }
-        }
-
-        return null;
-    };
-
-    const capturedAt = formatDateTime(asset?.captured_at) || formatDateTime(getTag(['DateTimeOriginal', 'CreateDate', 'ModifyDate', 'creation_time']));
-
-    const modifiedAt = formatDateTime(asset?.modified_at ? asset.modified_at * 1000 : null) || formatDateTime(getTag(['ModifyDate']));
-
-    const cameraMake = asset?.camera_make || getTag(['Make', 'CameraMake', 'com.apple.quicktime.make']);
-    const cameraModel = asset?.camera_model || getTag(['Model', 'CameraModelName', 'LocalModel', 'com.apple.quicktime.model']);
-    const camera = (cameraMake && cameraModel && cameraModel.toLowerCase().includes(cameraMake.toLowerCase()))
-        ? cameraModel
-        : [cameraMake, cameraModel].filter(Boolean).join(' ').trim() || null;
-
-    const lensModel = asset?.lens_model || getTag(['LensModel', 'LensID', 'LensInfo']);
-    const iso = asset?.iso || getTag(['ISO', 'ISOSpeedRatings', 'ISOValue']);
-    const aperture = normalizeAperture(asset?.f_number || getTag(['FNumber', 'Aperture', 'ApertureValue']));
-    const exposure = normalizeExposure(asset?.exposure_time || getTag(['ExposureTime', 'ShutterSpeed', 'ShutterSpeedValue']));
-    const focalLength = normalizeFocalLength(asset?.focal_length || getTag(['FocalLength', 'FocalLengthIn35mmFormat']));
+    const lensModel = asset?.lens_model || facts.lens;
+    const iso = asset?.iso || facts.iso;
+    const aperture = asset?.f_number ? formatAperture(asset.f_number) : facts.aperture;
+    const exposure = asset?.exposure_time ? formatExposure(asset.exposure_time) : facts.exposure;
+    const focalLength = asset?.focal_length ? formatFocalLength(asset.focal_length) : facts.focalLength;
     const orientation = displayedOrientation(
-        asset?.orientation || getTag(['Orientation']),
-        sessionRotationBaseOrientation || getTag(['Orientation']),
+        asset?.orientation || facts.orientation,
+        sessionRotationBaseOrientation || facts.orientation,
         sessionRotationDegrees,
     );
 
-    const width = asset?.width
-        ?? asNumber(getTag(['ImageWidth', 'ExifImageWidth']))
-        ?? asNumber(videoStream?.width)
-        ?? asNumber(rich?.width);
-    const height = asset?.height
-        ?? asNumber(getTag(['ImageHeight', 'ExifImageHeight']))
-        ?? asNumber(videoStream?.height)
-        ?? asNumber(rich?.height);
+    const width = asset?.width ?? facts.width;
+    const height = asset?.height ?? facts.height;
 
     const durationMs = asset?.duration_ms
-        ?? (asNumber(rich?.format?.duration) != null ? Math.round(asNumber(rich?.format?.duration)! * 1000) : null);
+        ?? (facts.durationSeconds != null ? Math.round(facts.durationSeconds * 1000) : null);
 
-    const mediaMime = asset?.mime || metadata.mime || getTag(['MIMEType']) || null;
-    const formatBadge = deriveFormatBadge(mediaMime, metadata.name, richMetadata);
-    const fileSize = asset?.size ?? metadata.size ?? asNumber(rich?.FileSize) ?? asNumber(rich?.format?.size) ?? null;
+    const mediaMime = asset?.mime || metadata.mime || facts.mime || null;
+    const formatBadge = deriveFormatBadge(mediaMime, metadata.name, facts.formatName);
+    const fileSize = asset?.size ?? metadata.size ?? facts.fileSize ?? null;
 
     const summaryPieces: string[] = [];
     if (isVideo && durationMs != null) {
@@ -1050,19 +932,15 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
     }
 
     const locationLabel = asset?.place_label || null;
-    const fullAddress = asset?.full_address
-        || asText(getTag(['Address', 'LocationShownLocationName', 'LocationCreatedLocationName']))
-        || null;
-    const postalCode = asset?.postal_code
-        || asText(getTag(['PostalCode', 'LocationShownPostalCode', 'LocationCreatedPostalCode']))
-        || null;
-    const richGpsLat = parseCoordinateValue(getTag(['GPSLatitude']), getTag(['GPSLatitudeRef']));
-    const richGpsLon = parseCoordinateValue(getTag(['GPSLongitude']), getTag(['GPSLongitudeRef']));
+    const fullAddress = asset?.full_address || facts.address || null;
+    const postalCode = asset?.postal_code || facts.postalCode || null;
+    const richGpsLat = parseCoordinateValue(facts.gpsLatitude, facts.gpsLatitudeRef);
+    const richGpsLon = parseCoordinateValue(facts.gpsLongitude, facts.gpsLongitudeRef);
     const assetGpsLat = typeof asset?.gps_lat === 'number' && Number.isFinite(asset.gps_lat) ? asset.gps_lat : null;
     const assetGpsLon = typeof asset?.gps_lon === 'number' && Number.isFinite(asset.gps_lon) ? asset.gps_lon : null;
     const gpsLat = richGpsLat ?? assetGpsLat;
     const gpsLon = richGpsLon ?? assetGpsLon;
-    const gpsAlt = asset?.gps_alt ?? asNumber(getTag(['GPSAltitude']));
+    const gpsAlt = asset?.gps_alt ?? facts.gpsAltitude;
     const coordinates = gpsLat != null && gpsLon != null
         ? `${formatCoordinate(gpsLat)}, ${formatCoordinate(gpsLon)}`
         : null;
@@ -1095,7 +973,7 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
 
     const hasOverview = Boolean(capturedAt || modifiedAt || camera || formatBadge || summaryPieces.length > 0);
     const hasPhotoMeta = Boolean(lensModel || iso || aperture || exposure || focalLength || orientation);
-    const hasVideoMeta = isVideo && Boolean(durationMs != null || videoStream || audioStream || width || height || formatFps(videoFrameRate));
+    const hasVideoMeta = isVideo && Boolean(durationMs != null || facts.hasVideoStream || facts.hasAudioStream || width || height || facts.frameRate);
     const hasLocation = Boolean(locationLabel || fullAddress || postalCode || coordinates || gpsAlt != null);
     const hasPeople = peopleFaces.length > 0;
 
@@ -1227,10 +1105,10 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
                         <div className={styles.metaList}>
                             {durationMs != null && <MetadataItem icon={<Clock size={14} />} label={t('preview.mediaInfo.duration')} value={formatMediaTime(durationMs / 1000)} compact variant="row" />}
                             {width && height && <MetadataItem icon={<Film size={14} />} label={t('preview.mediaInfo.resolution')} value={`${width} × ${height}`} compact variant="row" />}
-                            {formatFps(videoFrameRate) && <MetadataItem icon={<Film size={14} />} label={t('preview.mediaInfo.frameRate')} value={formatFps(videoFrameRate) as string} compact variant="row" />}
-                            {asText(videoStream?.codec_long_name || videoStream?.codec_name) && <MetadataItem icon={<Film size={14} />} label={t('preview.mediaInfo.videoCodec')} value={asText(videoStream?.codec_long_name || videoStream?.codec_name) as string} compact variant="row" />}
-                            {asText(audioStream?.codec_long_name || audioStream?.codec_name) && <MetadataItem icon={<Film size={14} />} label={t('preview.mediaInfo.audioCodec')} value={asText(audioStream?.codec_long_name || audioStream?.codec_name) as string} compact variant="row" />}
-                            {asText(videoStream?.pix_fmt) && <MetadataItem icon={<Hash size={14} />} label={t('preview.mediaInfo.pixelFormat')} value={asText(videoStream?.pix_fmt) as string} compact variant="row" />}
+                            {facts.frameRate && <MetadataItem icon={<Film size={14} />} label={t('preview.mediaInfo.frameRate')} value={facts.frameRate} compact variant="row" />}
+                            {facts.videoCodec && <MetadataItem icon={<Film size={14} />} label={t('preview.mediaInfo.videoCodec')} value={facts.videoCodec} compact variant="row" />}
+                            {facts.audioCodec && <MetadataItem icon={<Film size={14} />} label={t('preview.mediaInfo.audioCodec')} value={facts.audioCodec} compact variant="row" />}
+                            {facts.pixelFormat && <MetadataItem icon={<Hash size={14} />} label={t('preview.mediaInfo.pixelFormat')} value={facts.pixelFormat} compact variant="row" />}
                         </div>
                     </section>
                 )}

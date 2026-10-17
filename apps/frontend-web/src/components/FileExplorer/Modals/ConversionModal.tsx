@@ -9,6 +9,7 @@ import { getCapabilities, type Capabilities } from '../../../services/Conversion
 import type { Inode } from '../../../types';
 import styles from './ConversionModal.module.css';
 import { useModalLayer } from '../../../hooks/useModalLayer';
+import { describeRichMetadata, type RichMetadata } from '../richMetadata';
 
 type ConversionTarget = Pick<Inode, 'id' | 'name' | 'file_uuid' | 'kind'>;
 
@@ -16,18 +17,16 @@ interface ConversionModalProps {
     isOpen: boolean;
     onClose: () => void;
     files: ConversionTarget[];
-    richMetadata?: any;
+    richMetadata?: RichMetadata | null;
 }
 
-const getMetadataMediaType = (metadata?: any): string | null => {
-    const streams = Array.isArray(metadata?.streams) ? metadata.streams : [];
-    if (streams.some((stream: any) => stream?.codec_type === 'video')) return 'video';
-    if (streams.some((stream: any) => stream?.codec_type === 'audio')) return 'audio';
-
-    const mime = metadata?.MIMEType || metadata?.mime || metadata?.mime_type;
-    if (typeof mime === 'string' && mime.startsWith('image/')) return 'image';
-    if (metadata?.ImageWidth || metadata?.ExifImageWidth || metadata?.PixelWidth) return 'image';
-
+/** What the extracted metadata says the file is: a video or audio stream, or an image's size or MIME. */
+const getMetadataMediaType = (metadata?: RichMetadata | null): string | null => {
+    if (!metadata) return null;
+    const facts = describeRichMetadata(metadata);
+    if (facts.hasVideoStream) return 'video';
+    if (facts.hasAudioStream) return 'audio';
+    if (facts.mime?.startsWith('image/') || (facts.width && facts.height)) return 'image';
     return null;
 };
 

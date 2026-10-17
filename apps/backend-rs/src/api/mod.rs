@@ -384,10 +384,6 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
             get(media_meta::get_subtitles),
         )
         .route(
-            "/api/fs/files/:uuid/metadata/media",
-            get(media_meta::get_media_metadata),
-        )
-        .route(
             "/api/fs/photos/albums",
             get(photos::list_albums).post(photos::create_album),
         )

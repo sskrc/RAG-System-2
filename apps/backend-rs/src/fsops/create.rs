@@ -127,10 +127,9 @@ impl FileOps {
     /// holds the planned file ([`FsError::Changed`] otherwise) and that the
     /// actor may still write it.
     pub async fn commit_create(self: &Arc<Self>, ctx: &OpCtx, plan: &CreatePlan, origin: Origin<'_>) -> Result<Written, FsError> {
-        let rich_metadata = crate::common::metadata_extractor::extract_inode_rich_metadata_metered(origin.path(), &plan.name).await;
         let moved = matches!(origin, Origin::Spent(_));
         let (this, ctx, plan, source) = (self.clone(), ctx.clone(), plan.clone(), origin.path().to_path_buf());
-        tokio::task::spawn_blocking(move || this.commit_blocking(&ctx, &plan, &source, moved, rich_metadata))
+        tokio::task::spawn_blocking(move || this.commit_blocking(&ctx, &plan, &source, moved))
             .await
             .map_err(FsError::io)?
     }
@@ -159,7 +158,6 @@ impl FileOps {
         plan: &CreatePlan,
         source: &Path,
         moved: bool,
-        rich_metadata: Option<String>,
     ) -> Result<Written, FsError> {
         let authority = ctx.actor.authority();
         match plan.target {
@@ -170,7 +168,7 @@ impl FileOps {
                 let (owner, gid, mode) = (child.owner_uid, child.owner_gid, child.mode);
                 let inode = self
                     .sources()
-                    .import_file(&parent, &plan.name, source, moved, owner, gid, mode, child.acl, rich_metadata)?;
+                    .import_file(&parent, &plan.name, source, moved, owner, gid, mode, child.acl)?;
                 let path = join(self.path_of(parent.id)?.as_deref(), &plan.name);
                 self.announce_created(ctx, Op::Create, &inode, parent.id, &path);
                 Ok(Written { inode, replaced: false })
@@ -181,7 +179,7 @@ impl FileOps {
                 }
                 let existing = self.inode(ino).map_err(|_| FsError::Changed)?;
                 self.may_replace(&existing, authority)?;
-                let inode = self.write_contents(ctx, &existing, &Contents::File(source.to_path_buf()), rich_metadata)?;
+                let inode = self.write_contents(ctx, &existing, &Contents::File(source.to_path_buf()))?;
                 Ok(Written { inode, replaced: true })
             }
         }
@@ -199,27 +197,23 @@ impl FileOps {
     /// WebDAV, the editor or the AI chat), asking [`Self::plan_replace`]
     /// again first.
     pub async fn replace_contents(self: &Arc<Self>, ctx: &OpCtx, ino: u64, contents: Contents) -> Result<Arc<Inode>, FsError> {
-        let existing = self.plan_replace(ctx, ino)?;
-        let rich_metadata = match &contents {
-            Contents::File(path) => crate::common::metadata_extractor::extract_inode_rich_metadata_metered(path, &existing.name).await,
-            Contents::Bytes(_) => None,
-        };
+        self.plan_replace(ctx, ino)?;
         let (this, ctx) = (self.clone(), ctx.clone());
         tokio::task::spawn_blocking(move || {
             let existing = this.plan_replace(&ctx, ino)?;
-            this.write_contents(&ctx, &existing, &contents, rich_metadata)
+            this.write_contents(&ctx, &existing, &contents)
         })
         .await
         .map_err(FsError::io)?
     }
 
-    /// Write `contents` over `existing`'s, with its description (the one of
-    /// the old bytes would answer for the new; `None` leaves it to be made
-    /// again when it is asked for), in the file's turn.
-    fn write_contents(&self, ctx: &OpCtx, existing: &Inode, contents: &Contents, rich_metadata: Option<String>) -> Result<Arc<Inode>, FsError> {
+    /// Write `contents` over `existing`'s, in the file's turn. Its
+    /// description (the rich metadata) is the pipeline's to make again: the
+    /// stored one is of the old version (`RichMetadataRow::describes`).
+    fn write_contents(&self, ctx: &OpCtx, existing: &Inode, contents: &Contents) -> Result<Arc<Inode>, FsError> {
         let turn = self.content_turn(existing.id);
         let _turn = turn.lock();
-        self.write_contents_in_turn(ctx, existing, contents, rich_metadata, Mtime::Now)
+        self.write_contents_in_turn(ctx, existing, contents, Mtime::Now)
     }
 
     /// [`Self::write_contents`] for a caller that holds the file's turn.
@@ -228,7 +222,6 @@ impl FileOps {
         ctx: &OpCtx,
         existing: &Inode,
         contents: &Contents,
-        rich_metadata: Option<String>,
         mtime: Mtime,
     ) -> Result<Arc<Inode>, FsError> {
         let contents = match contents {
@@ -236,9 +229,6 @@ impl FileOps {
             Contents::Bytes(bytes) => NewContents::Bytes(bytes),
         };
         let inode = self.sources().replace(existing, contents, mtime)?;
-        if let Err(error) = self.metadata().set_rich_metadata(existing.id, rich_metadata) {
-            tracing::warn!(ino = existing.id, %error, "could not replace the description of a file's contents");
-        }
         let path = self.path_of(existing.id)?.unwrap_or_else(|| existing.name.clone());
         self.announce_modified(ctx, &inode, &path);
         Ok(inode)
