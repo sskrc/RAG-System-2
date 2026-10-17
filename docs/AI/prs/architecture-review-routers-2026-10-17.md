@@ -39,7 +39,8 @@
   - トークンが違えば 403
   - どちらのトークンも利用者の道 (`/api/fs/user/info`) では 401
   - ミドルウェアの本文の番人 (クロスサイトの断り・無認証の分岐の順・WebDAV のログインの Samba への写し) を新しい関数に合わせた
-  全体の試験 1513 件・clippy・tsc・`check-settings-registry.sh`・`check-proxy-routes.sh` が通った。
+  - フロントの契約の試験 (`apiRoutes.contract.test.ts`) は、フロントの `/api/fs` がバックエンドの同じパスに着く形にした。ワーカーのルート (`/api/fs/tasks/claim`) はブラウザの道に無いことも見る。このコミットを最初に打ったときは、この試験を直し忘れていて落ちていた (次のコミットで直した)
+  全体の試験 (Rust 1513 件、フロント 1821 件)・clippy・tsc・`check-settings-registry.sh`・`check-proxy-routes.sh` が通った。
 - dev: Caddyfile を新しい形に書き換えて再読み込みし、ai-worker.env の `INTERNAL_BACKEND_API_URL` を直した。
   - ブラウザの `/api/fs/user/info` は書き換え無しで 200
   - Caddy を通した `/api/v1/worker/config` は 404。古い `/api/v1/internal` も 404

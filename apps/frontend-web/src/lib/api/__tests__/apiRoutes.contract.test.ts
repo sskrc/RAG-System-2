@@ -26,12 +26,12 @@ const backendRoutes: string[][] = walk(backendSrc, (path) => path.endsWith('.rs'
     .flatMap((path) => [...readFileSync(path, 'utf8').matchAll(/\.route\(\s*"(\/api\/[^"]+)"/g)].map((m) => m[1]))
     .map((route) => route.split('/').filter(Boolean));
 
-/** Where each frontend root lands on the backend (the dev proxy and Caddy rewrite /api/fs). */
+/** Where each frontend root lands on the backend: under the same path (the backend serves /api/fs itself). */
 const ROOTS: Record<string, string> = {
-    'api.fsBase': '/api/v1/internal',
+    'api.fsBase': '/api/fs',
     'api.publicBase': '/api/v1/public',
-    'api.fs': '/api/v1/internal',
-    fsPath: '/api/v1/internal',
+    'api.fs': '/api/fs',
+    fsPath: '/api/fs',
     'api.public': '/api/v1/public',
     publicPath: '/api/v1/public',
     'api.setup': '/api/setup',
@@ -119,9 +119,11 @@ describe('frontend API paths against the backend routes', () => {
     it('tells a wrong path from a route that takes a parameter there', () => {
         const known = (path: string) => backendRoutes.some((route) => matches(path.split('/').filter(Boolean), route));
         // The settings screen's old reload: `metadata` is not a file name.
-        expect(known('/api/v1/internal/files/1/metadata')).toBe(false);
-        expect(known('/api/v1/internal/metadata/1')).toBe(true);
-        expect(known('/api/v1/internal/files/${uuid}/thumbnail')).toBe(true);
+        expect(known('/api/fs/files/1/metadata')).toBe(false);
+        expect(known('/api/fs/metadata/1')).toBe(true);
+        expect(known('/api/fs/files/${uuid}/thumbnail')).toBe(true);
+        // The workers' routes are not the browser's.
+        expect(known('/api/fs/tasks/claim')).toBe(false);
         expect(known('/api/v1/public/branding/favicon.ico')).toBe(true);
     });
 
