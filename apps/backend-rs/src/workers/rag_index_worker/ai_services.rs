@@ -14,10 +14,13 @@ pub(super) struct AiServices {
     /// Third parties and the OpenAI-compatible servers (`Clients::external`):
     /// no token.
     pub(super) external: reqwest::Client,
-    /// `ensure_ollama_model_available`'s answers, by (Ollama, model).
-    pub(super) shows: Mutex<HashMap<(String, String), (Instant, Value)>>,
+    /// The Ollama models' `/api/show` answers of the last minute.
+    pub(super) shows: crate::common::ollama::ShowCache,
     /// The scheduler's probes, by endpoint (`scheduler::REACHABILITY_TTL`).
     pub(super) reachability: Mutex<HashMap<String, (Instant, bool)>>,
+    /// Our backend, which pulls a missing Ollama model for us
+    /// (`common::ollama::PullModel`).
+    pub(super) puller: Option<BackendClient>,
 }
 
 impl AiServices {
@@ -25,9 +28,16 @@ impl AiServices {
         Self {
             http: clients.ai.clone(),
             external: clients.external.clone(),
-            shows: Mutex::default(),
+            shows: Default::default(),
             reachability: Mutex::default(),
+            puller: None,
         }
+    }
+
+    /// Pulls go through `backend`.
+    pub(super) fn pulling_through(mut self, backend: BackendClient) -> Self {
+        self.puller = Some(backend);
+        self
     }
 }
 

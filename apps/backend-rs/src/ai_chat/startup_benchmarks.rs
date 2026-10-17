@@ -1,4 +1,4 @@
-use super::{ensure_ollama_model_available, ollama_url, ChatContext};
+use super::{ensure_ollama_model_available, ChatContext};
 use crate::common::backend_runtime;
 use crate::common::settings::Settings;
 use crate::common::embedding_native;
@@ -666,46 +666,6 @@ fn result_with_metric(
     }
 }
 
-/// What a benchmark request was answered: the status, and the body as JSON
-/// (`{"raw": text}` when it is not). The body of an answer is read up to a
-/// limit, and a failed answer's only for its message (SE-60): these requests
-/// wait two minutes, and a service that never ends its body is stopped by
-/// the limit and not by the wait.
-async fn read_answer(response: reqwest::Response) -> Result<(reqwest::StatusCode, Value), String> {
-    let status = response.status();
-    let text = if status.is_success() {
-        crate::common::http::read_text_capped(response, crate::common::http::AI_RESPONSE_MAX_BYTES).await?
-    } else {
-        crate::common::http::read_error_body(response).await
-    };
-    let body = serde_json::from_str::<Value>(&text).unwrap_or_else(|_| {
-        json!({
-            "raw": text,
-        })
-    });
-    Ok((status, body))
-}
-
-fn error_text_from_response(status: reqwest::StatusCode, body: &Value) -> String {
-    let detail = body
-        .get("error")
-        .or_else(|| body.get("detail"))
-        .and_then(Value::as_str)
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-        .or_else(|| {
-            body.as_str()
-                .map(|value| value.trim().to_string())
-                .filter(|value| !value.is_empty())
-        })
-        .unwrap_or_else(|| body.to_string());
-    if detail.is_empty() {
-        format!("HTTP {}", status)
-    } else {
-        format!("HTTP {}: {}", status, detail)
-    }
-}
-
 fn ai_worker_status_summary(payload: &Value) -> String {
     let worker_status = payload
         .get("status")
@@ -873,18 +833,11 @@ async fn run_ollama_benchmark(
         "think": false
     });
     let started = Instant::now();
-    let response = client
-        .post(ollama_url(&config.base_url, "/api/chat"))
-        .timeout(Duration::from_secs(120))
-        .json(&payload)
-        .send()
+    let body = crate::common::ollama::Ollama::new(client.clone(), &config.base_url)
+        .chat(&payload, Duration::from_secs(120))
         .await
         .map_err(|error| error.to_string())?;
     let duration_ms = started.elapsed().as_millis() as u64;
-    let (status, body) = read_answer(response).await?;
-    if !status.is_success() {
-        return Err(error_text_from_response(status, &body));
-    }
 
     let eval_count = body
         .get("eval_count")
@@ -912,18 +865,7 @@ async fn run_ollama_benchmark(
 /// own timer expires — at startup, right when the index worker wants the
 /// GPU.
 async fn unload_ollama_model(client: &reqwest::Client, base_url: &str, model: &str) {
-    let payload = json!({
-        "model": model,
-        "messages": [],
-        "keep_alive": 0,
-        "stream": false,
-    });
-    let _ = client
-        .post(ollama_url(base_url, "/api/chat"))
-        .timeout(Duration::from_secs(30))
-        .json(&payload)
-        .send()
-        .await;
+    let _ = crate::common::ollama::Ollama::new(client.clone(), base_url).unload(model, Duration::from_secs(30)).await;
 }
 
 async fn run_embedding_benchmark(

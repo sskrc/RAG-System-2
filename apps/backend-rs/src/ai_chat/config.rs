@@ -12,14 +12,6 @@ pub(super) fn ollama_config_for(row: &crate::common::config::LlmModel) -> Ollama
     }
 }
 
-pub(super) fn ollama_url(base_url: &str, path: &str) -> String {
-    format!(
-        "{}/{}",
-        base_url.trim_end_matches('/'),
-        path.trim_start_matches('/')
-    )
-}
-
 /// The chat context window, and whether it is still to be decided.
 ///
 /// `AI_OLLAMA_NUM_CTX=auto` (the default) used to mean "ask for the maximum",

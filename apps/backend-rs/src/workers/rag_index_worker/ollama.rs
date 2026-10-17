@@ -4,185 +4,31 @@
 
 use super::*;
 
-pub(super) fn ollama_values_include_vision(values: Option<&Value>) -> bool {
-    match values {
-        Some(Value::Array(items)) => items.iter().any(|value| {
-            value
-                .as_str()
-                .map(|text| text.trim().eq_ignore_ascii_case("vision"))
-                .unwrap_or(false)
-        }),
-        Some(Value::String(text)) => text.trim().eq_ignore_ascii_case("vision"),
-        _ => false,
-    }
-}
+/// A missing model, pulled by the backend (the chat's progress table, one
+/// pull per model at a time): this worker asks it and waits.
+struct BackendPull<'a>(Option<&'a BackendClient>);
 
-pub(super) fn ollama_show_response_supports_images(show_data: &Value) -> bool {
-    let Some(obj) = show_data.as_object() else {
-        return false;
-    };
-
-    if obj
-        .get("projector_info")
-        .and_then(Value::as_object)
-        .map(|projector| !projector.is_empty())
-        .unwrap_or(false)
-    {
-        return true;
-    }
-    if ollama_values_include_vision(obj.get("capabilities")) {
-        return true;
-    }
-    if let Some(details) = obj.get("details").and_then(Value::as_object) {
-        if details
-            .get("projector_info")
-            .and_then(Value::as_object)
-            .map(|projector| !projector.is_empty())
-            .unwrap_or(false)
-        {
-            return true;
-        }
-        if ollama_values_include_vision(details.get("capabilities")) {
-            return true;
-        }
-    }
-    if let Some(model_info) = obj.get("model_info").and_then(Value::as_object) {
-        for (key, value) in model_info {
-            let key_text = key.to_ascii_lowercase();
-            if key_text.contains("projector") || key_text.contains("vision") {
-                return true;
-            }
-            if value
-                .as_str()
-                .map(|text| text.to_ascii_lowercase().contains("vision"))
-                .unwrap_or(false)
-            {
-                return true;
-            }
-        }
-    }
-    false
-}
-
-pub(super) async fn ollama_show_model(
-    client: &reqwest::Client,
-    base_url: &str,
-    model: &str,
-) -> Result<Option<Value>, String> {
-    let response = client
-        .post(format!("{}/api/show", base_url.trim_end_matches('/')))
-        .json(&json!({
-            "model": model,
-            "verbose": false,
-        }))
-        .timeout(Duration::from_secs(20))
-        .send()
-        .await
-        .map_err(|error| error.to_string())?;
-    let status = response.status();
-    if status.is_success() {
-        // Every read of what Ollama answers is up to a limit (SE-62): the
-        // wait is twenty seconds here, half an hour for the pull.
-        let payload = crate::common::http::read_json_capped(response, crate::common::http::AI_RESPONSE_MAX_BYTES)
+impl crate::common::ollama::PullModel for BackendPull<'_> {
+    async fn pull(&self, ollama: &crate::common::ollama::Ollama, model: &str) -> Result<(), String> {
+        let Some(backend) = self.0 else {
+            return Err(format!("{model} is not on {} and there is no backend to pull it", ollama.base_url()));
+        };
+        backend
+            .post_json(
+                "ollama/pull",
+                &json!({ "base_url": ollama.base_url(), "model": model }),
+                Duration::from_secs(DEFAULT_OLLAMA_PULL_TIMEOUT_SECONDS),
+            )
             .await
-            .map_err(|error| format!("ollama show failed for {model}: {error}"))?;
-        return Ok(Some(payload));
+            .map(|_| ())
     }
-
-    let body = crate::common::http::read_error_body(response).await;
-    if status == reqwest::StatusCode::NOT_FOUND {
-        return Ok(None);
-    }
-    Err(format!(
-        "ollama show failed for {model}: HTTP {status}: {body}"
-    ))
 }
 
-pub(super) async fn ollama_pull_model(
-    client: &reqwest::Client,
-    base_url: &str,
-    model: &str,
-) -> Result<(), String> {
-    tracing::info!(model, "Ollama model is missing; pulling it");
-    let response = client
-        .post(format!("{}/api/pull", base_url.trim_end_matches('/')))
-        .json(&json!({
-            "model": model,
-            "stream": false,
-        }))
-        .timeout(Duration::from_secs(DEFAULT_OLLAMA_PULL_TIMEOUT_SECONDS))
-        .send()
-        .await
-        .map_err(|error| error.to_string())?;
-    let status = response.status();
-    if !status.is_success() {
-        let body = crate::common::http::read_error_body(response).await;
-        return Err(format!(
-            "ollama pull failed for {model}: HTTP {status}: {body}"
-        ));
-    }
-
-    // `stream: false` answers with one status object (`{"status":"success"}`,
-    // or an error): a few bytes, so the limit is the status one.
-    let body = crate::common::http::read_text_capped(response, crate::common::http::AI_STATUS_MAX_BYTES)
-        .await
-        .map_err(|error| format!("ollama pull failed for {model}: {error}"))?;
-    if let Ok(payload) = serde_json::from_str::<Value>(&body) {
-        if let Some(error) = payload.get("error").and_then(Value::as_str) {
-            return Err(format!("ollama pull failed for {model}: {error}"));
-        }
-    }
-
-    tracing::info!(model, "Ollama model is ready");
-    Ok(())
-}
-
-/// `ollama_show_model` with a short cache. The chat loop asked `/api/show`
-/// for the same model on every agent step (up to 40 per turn) and the index
-/// worker once per captioned image or video frame; the answer does not
-/// change within a batch (efficiency-fixes-2026-09-19.md 段 6).
-pub(super) async fn ensure_ollama_model_available(
-    client: &AiServices,
-    base_url: &str,
-    model: &str,
-) -> Result<Value, String> {
-    const TTL: std::time::Duration = std::time::Duration::from_secs(60);
-    let cache = &client.shows;
-    let key = (
-        base_url.trim().trim_end_matches('/').to_string(),
-        model.trim().to_string(),
-    );
-    if let Ok(cache) = cache.lock() {
-        if let Some((at, payload)) = cache.get(&key) {
-            if at.elapsed() < TTL {
-                return Ok(payload.clone());
-            }
-        }
-    }
-    let payload = ensure_ollama_model_available_uncached(client, base_url, model).await?;
-    if let Ok(mut cache) = cache.lock() {
-        if cache.len() > 64 {
-            cache.retain(|_, (at, _)| at.elapsed() < TTL);
-        }
-        cache.insert(key, (std::time::Instant::now(), payload.clone()));
-    }
-    Ok(payload)
-}
-
-async fn ensure_ollama_model_available_uncached(
-    client: &reqwest::Client,
-    base_url: &str,
-    model: &str,
-) -> Result<Value, String> {
-    match ollama_show_model(client, base_url, model).await? {
-        Some(payload) => Ok(payload),
-        None => {
-            ollama_pull_model(client, base_url, model).await?;
-            ollama_show_model(client, base_url, model)
-                .await?
-                .ok_or_else(|| format!("Ollama model was pulled but is still unavailable: {model}"))
-        }
-    }
+/// The model's `/api/show` answer, pulled first (by the backend) when the
+/// server does not have it.
+pub(super) async fn ensure_ollama_model_available(client: &AiServices, base_url: &str, model: &str) -> Result<Value, String> {
+    let ollama = crate::common::ollama::Ollama::new(client.http.clone(), base_url);
+    crate::common::ollama::ensure_model(&ollama, &client.shows, &BackendPull(client.puller.as_ref()), model).await
 }
 
 pub(super) fn build_image_analysis_context(filename: &str, media_metadata: Option<&Value>) -> String {
@@ -282,7 +128,7 @@ pub(super) async fn caption_row_supports_images(
     match row.provider {
         crate::common::config::LlmProvider::Ollama => {
             let show = ensure_ollama_model_available(client, &row.url, &row.model).await?;
-            Ok(ollama_show_response_supports_images(&show))
+            Ok(crate::common::ollama::supports_images(&show))
         }
         crate::common::config::LlmProvider::OpenAi => {
             use crate::common::openai_compat as oai;
@@ -405,21 +251,8 @@ pub(super) async fn analyze_image_with_ollama(
             "temperature": 0.2
         }
     });
-    let response = client
-        .post(format!("{}/api/chat", base_url.trim_end_matches('/')))
-        .json(&body)
-        .timeout(Duration::from_secs(DEFAULT_IMAGE_CAPTION_TIMEOUT_SECONDS))
-        .send()
-        .await
-        .map_err(|error| error.to_string())?;
-    let status = response.status();
-    if !status.is_success() {
-        let body = crate::common::http::read_error_body(response).await;
-        return Err(format!(
-            "ollama vision request failed: HTTP {status}: {body}"
-        ));
-    }
-    let payload = crate::common::http::read_json_capped(response, crate::common::http::AI_RESPONSE_MAX_BYTES)
+    let payload = crate::common::ollama::Ollama::new(client.http.clone(), base_url)
+        .chat(&body, Duration::from_secs(DEFAULT_IMAGE_CAPTION_TIMEOUT_SECONDS))
         .await
         .map_err(|error| format!("ollama vision request failed: {error}"))?;
     let text = payload
@@ -786,28 +619,24 @@ pub(super) async fn process_ollama_batch(
 #[cfg(test)]
 mod se62_tests {
     use super::*;
-    use crate::common::http::{endless_server, AI_RESPONSE_MAX_BYTES, AI_STATUS_MAX_BYTES, ERROR_BODY_MAX_BYTES};
+    use crate::common::http::{endless_server, AI_RESPONSE_MAX_BYTES, ERROR_BODY_MAX_BYTES};
 
     fn client() -> AiServices {
         AiServices::new(&crate::common::http::Clients::new(None, None).unwrap())
     }
 
-    /// SE-62: `/api/show` (twenty seconds), the pull (half an hour) and the
-    /// caption (three minutes) read what Ollama answers up to a limit, and
-    /// what it answers to a failed request for its message only.
+    /// SE-62: `/api/show` (twenty seconds) and the caption (three minutes)
+    /// read what Ollama answers up to a limit, and what it answers to a
+    /// failed request for its message only.
     #[tokio::test]
     async fn an_endless_ollama_reply_is_cut_at_the_limit() {
         let client = client();
+        let show = |url: &str| crate::common::ollama::Ollama::new(client.http.clone(), url);
 
         let server = endless_server::serve().await;
-        let error = endless_server::within(ollama_show_model(&client, &server.url, "m")).await.unwrap_err();
-        assert!(error.contains("larger than"), "{error}");
+        let error = endless_server::within(show(&server.url).show("m", Duration::from_secs(20))).await.unwrap_err();
+        assert!(error.to_string().contains("larger than"), "{error}");
         server.assert_read_at_most(AI_RESPONSE_MAX_BYTES);
-
-        let server = endless_server::serve().await;
-        let error = endless_server::within(ollama_pull_model(&client, &server.url, "m")).await.unwrap_err();
-        assert!(error.contains("larger than"), "{error}");
-        server.assert_read_at_most(AI_STATUS_MAX_BYTES);
 
         // The model is there (a short answer to `/api/show`); the caption's
         // reply is the one that does not end.
@@ -820,13 +649,8 @@ mod se62_tests {
 
         for status in ["500 Internal Server Error", "502 Bad Gateway"] {
             let server = endless_server::serve_with_status(status).await;
-            let error = endless_server::within(ollama_show_model(&client, &server.url, "m")).await.unwrap_err();
-            assert!(error.starts_with("ollama show failed for m: HTTP 5"), "{error}");
-            server.assert_read_at_most(ERROR_BODY_MAX_BYTES);
-
-            let server = endless_server::serve_with_status(status).await;
-            let error = endless_server::within(ollama_pull_model(&client, &server.url, "m")).await.unwrap_err();
-            assert!(error.starts_with("ollama pull failed for m: HTTP 5"), "{error}");
+            let error = endless_server::within(show(&server.url).show("m", Duration::from_secs(20))).await.unwrap_err();
+            assert!(error.to_string().starts_with("ollama show failed for m: HTTP 5"), "{error}");
             server.assert_read_at_most(ERROR_BODY_MAX_BYTES);
         }
         // A caption that fails with a body that does not end.
@@ -843,13 +667,13 @@ mod se62_tests {
         server.assert_read_at_most(ERROR_BODY_MAX_BYTES);
     }
 
-    /// SE-62: a reply within the limit is read as before.
+    /// SE-62: a reply within the limit is read as before; a missing model
+    /// with no backend to pull it is said so.
     #[tokio::test]
     async fn an_ollama_reply_within_the_limit_is_read_as_before() {
         let app = axum::Router::new().fallback(|uri: axum::http::Uri| async move {
             match uri.path() {
                 "/api/show" => (axum::http::StatusCode::OK, "{\"capabilities\":[\"vision\"]}"),
-                "/api/pull" => (axum::http::StatusCode::OK, "{\"error\":\"no such model\"}"),
                 _ => (axum::http::StatusCode::OK, "{\"message\":{\"content\":\" a cat \"}}"),
             }
         });
@@ -858,12 +682,14 @@ mod se62_tests {
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         let url = format!("http://{addr}");
         let client = client();
-
-        let shown = ollama_show_model(&client, &url, "m").await.unwrap().unwrap();
-        assert_eq!(shown["capabilities"][0], "vision");
-        let error = ollama_pull_model(&client, &url, "m").await.unwrap_err();
-        assert_eq!(error, "ollama pull failed for m: no such model");
         let caption = analyze_image_with_ollama(&client, &url, "se62-within", b"png", "ctx", crate::common::language::Language::Ja).await.unwrap();
         assert_eq!(caption, "a cat");
+
+        let missing = axum::Router::new().fallback(|| async { (axum::http::StatusCode::NOT_FOUND, "{\"error\":\"model not found\"}") });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, missing).await.unwrap() });
+        let error = ensure_ollama_model_available(&client, &format!("http://{addr}"), "m").await.unwrap_err();
+        assert!(error.contains("no backend to pull it"), "{error}");
     }
 }

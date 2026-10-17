@@ -651,6 +651,8 @@ fn worker_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
             "/api/v1/worker/metadata/uuid/:uuid",
             get(files::get_metadata_by_uuid),
         )
+        // The index worker's model pulls: the backend's (the chat's table).
+        .route("/api/v1/worker/ollama/pull", post(ai_chat::pull_ollama_model))
         // The index reads a file's content.
         .route("/api/v1/worker/files/:uuid", get(files::get_file_content))
         .route(

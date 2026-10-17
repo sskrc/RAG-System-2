@@ -20,24 +20,7 @@ pub struct ImageInput<'a> {
     pub frame_ms: Option<i64>,
 }
 
-/// What a status probe found.
-#[derive(Debug)]
-pub enum ProbeOutcome {
-    /// It answered its status.
-    Answered(Value),
-    /// It answered 2xx with a body that is not its status.
-    Unreadable(String),
-    /// It answered with an error status, and why.
-    Refused(reqwest::StatusCode, String),
-    /// It did not answer.
-    Down(String),
-}
-
-#[derive(Debug)]
-pub struct StatusProbe {
-    pub latency_ms: u64,
-    pub outcome: ProbeOutcome,
-}
+pub use crate::common::http::{ProbeOutcome, StatusProbe};
 
 /// What the clip service answers for search queries.
 #[derive(Debug, Clone, serde::Deserialize)]
@@ -106,22 +89,7 @@ impl AiService {
             true => self.url("api/ai/status"),
             false => format!("{}?{}", self.url("api/ai/status"), query.join("&")),
         };
-        let started = std::time::Instant::now();
-        let response = self.client.get(url).timeout(timeout).send().await;
-        let outcome = match response {
-            Ok(response) if response.status().is_success() => {
-                match crate::common::http::read_json_capped(response, crate::common::http::AI_STATUS_MAX_BYTES).await {
-                    Ok(value) => ProbeOutcome::Answered(value),
-                    Err(error) => ProbeOutcome::Unreadable(error),
-                }
-            }
-            Ok(response) => {
-                let status = response.status();
-                ProbeOutcome::Refused(status, crate::common::http::read_error_body(response).await)
-            }
-            Err(error) => ProbeOutcome::Down(error.to_string()),
-        };
-        StatusProbe { latency_ms: started.elapsed().as_millis() as u64, outcome }
+        crate::common::http::probe_status(self.client.get(url).timeout(timeout)).await
     }
 
     /// `POST /api/ai/load`: warm the model ahead of a batch (the OCR's on

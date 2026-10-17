@@ -1,9 +1,8 @@
 //! OpenAI-compatible chat completions: the wire layer shared by AI chat and
 //! the index worker (openai-compatible-chat-provider-2026-09-19.md).
 //!
-//! One copy, on purpose. The Ollama client exists twice (`ai_chat/ollama.rs`
-//! and `rag_index_worker/ollama.rs`) and the two drifted; this module is the
-//! only place that knows the OpenAI wire format. The pure parts (message
+//! One copy, on purpose: this module is the only place that knows the
+//! OpenAI wire format, as `common::ollama` is for Ollama's native one. The pure parts (message
 //! conversion, SSE parsing, error text) are tested against captured payloads
 //! from OpenAI, llama-server and Gemini's compatibility layer.
 //!

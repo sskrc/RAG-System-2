@@ -1185,41 +1185,19 @@ async fn ollama_model_status(state: &ChatContext, cfg: &OllamaConfig, tx: &mpsc:
     let target_model = cfg.chat_model.clone();
     // Shared client so the poll carries X-Internal-Token (needed when
     // Ollama sits behind a remote AI gateway).
-    let client = state.clients.ai.clone();
-    let ps_url = ollama_url(&cfg.base_url, "api/ps");
+    let ollama = crate::common::ollama::Ollama::new(state.clients.ai.clone(), &cfg.base_url);
     let mut last_sent: Option<Value> = None;
     let mut polls_without_download = 0usize;
     while polls_without_download < 240 {
-        let loaded = match client
-            .get(&ps_url)
-            .timeout(Duration::from_secs(5))
-            .send()
+        let loaded = ollama
+            .ps(Duration::from_secs(5))
             .await
-        {
-            Ok(response) => crate::common::http::read_status_json(response)
-                .await
-                .and_then(|payload| {
-                    payload
-                        .get("models")
-                        .and_then(Value::as_array)
-                        .map(|models| {
-                            models.iter().any(|model| {
-                                model
-                                    .get("name")
-                                    .and_then(Value::as_str)
-                                    .map(|name| ollama_model_matches(name, &target_model))
-                                    .unwrap_or(false)
-                            })
-                        })
-                })
-                .unwrap_or(false),
-            Err(_) => false,
-        };
+            .is_ok_and(|models| models.iter().any(|name| ollama_model_matches(name, &target_model)));
         if loaded {
             send_status_stage(tx, "inference");
             return;
         }
-        let event = match active_pull(&state.chat.ollama.pulls, &cfg.base_url, &target_model) {
+        let event = match active_pull(&state.chat.ollama.pulls.progress, &cfg.base_url, &target_model) {
             Some(progress) => download_status_event(&progress),
             None => {
                 polls_without_download += 1;
@@ -1236,7 +1214,7 @@ async fn ollama_model_status(state: &ChatContext, cfg: &OllamaConfig, tx: &mpsc:
 
 /// `{"type":"status","stage":"model_downloading","completed":N,"total":M}`;
 /// the byte fields are absent until Ollama has resolved the manifest.
-fn download_status_event(progress: &PullProgress) -> Value {
+fn download_status_event(progress: &crate::common::ollama::PullProgress) -> Value {
     let mut event = json!({"type": "status", "stage": "model_downloading"});
     if let Some(total) = progress.total {
         event["total"] = Value::from(total);

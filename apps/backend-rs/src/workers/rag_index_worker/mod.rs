@@ -294,7 +294,7 @@ async fn service_reachable(ai: &AiServices, service: &str, base_url: &str) -> bo
             .is_ok();
     }
     if service == "ollama" {
-        return ai.http.get(format!("{}/api/version", base_url.trim_end_matches('/'))).timeout(Duration::from_secs(5)).send().await.is_ok();
+        return crate::common::ollama::Ollama::new(ai.http.clone(), base_url).reachable(Duration::from_secs(5)).await;
     }
     crate::common::ai_service_client::AiService::new(ai.http.clone(), base_url).reachable(Duration::from_secs(5)).await
 }
@@ -581,7 +581,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // Doubles as the Ollama client for caption batches; the default
     // X-Internal-Token header lets it pass a remote node's AI gateway.
     // It keeps what the AI services answered lately (`AiServices`).
-    let embedding_client = std::sync::Arc::new(AiServices::new(&config.clients));
+    let embedding_client = std::sync::Arc::new(AiServices::new(&config.clients).pulling_through(backend.clone()));
 
     let mut remote_flags = RemoteFlags::default();
     let mut last_remote_refresh = Instant::now()

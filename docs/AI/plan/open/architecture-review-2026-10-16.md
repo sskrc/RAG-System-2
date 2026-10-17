@@ -392,7 +392,7 @@ S7〜S9 は、次の順に進める (2026-10-17)。外部マウントを新し�
 | 段 | 内容 | AR | 状態 |
 | --- | --- | --- | --- |
 | L1 | ai-worker をモデル群ごとのアプリに分け、multipart だけにする。Rust の AI サービスのクライアントを 1 つに | 104・108 | ✅ prs `architecture-review-ai-worker-2026-10-18.md`。`main.create_app(family)` (yomitoku・face・clip)、モデルは `ocr_worker.py`・`face_worker.py`・`clip_worker.py`、道は `/api/ai/ocr`・`faces`・`embed`・`encode-text`。Rust は `common::ai_service_client::AiService` の 1 つで、`api/ai/` の道を外に書くと番人が落ちる |
-| L2 | `common/ollama.rs` | 54 | |
+| L2 | `common/ollama.rs` | 54 | ✅ prs `architecture-review-ollama-2026-10-18.md`。`common::ollama::Ollama` (version・probe・show・chat・chat_stream・ps・unload・pull)・`ShowCache`・`ensure_model`。pull はバックエンドの `Pulls` (進捗の表、モデルごとに 1 本) だけが行い、インデックスワーカーは `POST /api/v1/worker/ollama/pull` に頼んで待つ。Ollama の道と `keep_alive` を外に書くと番人が落ちる |
 | L3 | `LlmClient`・行の temperature と context_length・`row_reach` | 58 | |
 | L4 | `image_capability()` | 59 | |
 | L5 | 組み込みの web_search | 66 | |

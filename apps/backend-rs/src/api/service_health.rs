@@ -93,13 +93,14 @@ fn unavailable(target: &ProbeTarget, status: &str, error: String) -> ServiceHeal
 }
 
 async fn run_probe(state: &ApiState, target: ProbeTarget) -> ServiceHealth {
-    if matches!(target.probe, Probe::AiWorkerStatus) {
-        return probe_ai_service(state, target).await;
+    match target.probe {
+        Probe::AiWorkerStatus => return probe_ai_service(state, target).await,
+        Probe::OllamaVersion => return probe_ollama(state, target).await,
+        _ => {}
     }
     let path = match target.probe {
-        Probe::OllamaVersion => "/api/version",
         Probe::HttpOk(path) => path,
-        Probe::OpenAiModels | Probe::AiWorkerStatus => "/models",
+        Probe::OpenAiModels | Probe::AiWorkerStatus | Probe::OllamaVersion => "/models",
     };
     let probe_url = format!("{}{}", target.url.trim_end_matches('/'), path);
     let request = match target.probe {
@@ -200,6 +201,43 @@ async fn probe_ai_service(state: &ApiState, target: ProbeTarget) -> ServiceHealt
                 error: None,
                 version: None,
                 busy,
+                models: target.models,
+            }
+        }
+        ProbeOutcome::Refused(status, _) => {
+            ServiceHealth { latency_ms, ..unavailable(&target, &format!("http_{}", status.as_u16()), format!("HTTP {status}")) }
+        }
+        ProbeOutcome::Down(error) => ServiceHealth { latency_ms, ..unavailable(&target, "down", error) },
+    }
+}
+
+/// An Ollama's `/api/version`, through `common::ollama`.
+async fn probe_ollama(state: &ApiState, target: ProbeTarget) -> ServiceHealth {
+    use crate::common::http::ProbeOutcome;
+    let probe = crate::common::ollama::Ollama::new(state.clients.ai.clone(), &target.url).probe(PROBE_TIMEOUT).await;
+    let latency_ms = Some(probe.latency_ms);
+    match probe.outcome {
+        ProbeOutcome::Answered(_) | ProbeOutcome::Unreadable(_) => {
+            let version = match &probe.outcome {
+                ProbeOutcome::Answered(payload) => payload
+                    .get("version")
+                    .and_then(serde_json::Value::as_str)
+                    .map(|value| value.trim().to_string())
+                    .filter(|value| !value.is_empty()),
+                _ => None,
+            };
+            ServiceHealth {
+                id: target.id,
+                service: target.service,
+                kind: target.kind,
+                group: target.group,
+                url: Some(target.url),
+                status: "operational".to_string(),
+                available: true,
+                latency_ms,
+                error: None,
+                version,
+                busy: None,
                 models: target.models,
             }
         }

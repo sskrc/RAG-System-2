@@ -528,6 +528,7 @@ pub(crate) use runtime::{note_typing, run_operation, start_turn, OperationRefusa
 use safety::*;
 use schema::*;
 use searxng::*;
+pub(crate) use ollama::pull_for_worker;
 pub(crate) use startup_benchmarks::{spawn_startup_benchmarks, StartupBenchmarks};
 use subagent::*;
 use text_diff::*;

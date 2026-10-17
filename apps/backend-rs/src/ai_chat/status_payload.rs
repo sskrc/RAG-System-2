@@ -92,52 +92,43 @@ async fn probe_ollama(state: &ChatContext, base_url: &str) -> Value {
         });
     }
 
-    let started = Instant::now();
-    let response = state
-        .clients.ai
-        .get(ollama_url(&base_url, "/api/version"))
-        .timeout(Duration::from_secs(2))
-        .send()
-        .await;
-
-    match response {
-        Ok(resp) => {
-            let latency_ms = started.elapsed().as_millis() as u64;
-            if resp.status().is_success() {
-                let version = match crate::common::http::read_status_json(resp).await {
-                    Some(payload) => payload
-                        .get("version")
-                        .and_then(Value::as_str)
-                        .map(|value| value.trim())
-                        .filter(|value| !value.is_empty())
-                        .map(|value| value.to_string()),
-                    None => None,
-                };
-                json!({
-                    "status": "operational",
-                    "available": true,
-                    "base_url": base_url,
-                    "version": version,
-                    "latency_ms": latency_ms,
-                    "monitored_by": "Rust",
-                })
-            } else {
-                json!({
-                    "status": format!("http_{}", resp.status().as_u16()),
-                    "available": false,
-                    "base_url": base_url,
-                    "error": format!("HTTP {}", resp.status()),
-                    "latency_ms": latency_ms,
-                    "monitored_by": "Rust",
-                })
-            }
+    use crate::common::http::ProbeOutcome;
+    let probe = crate::common::ollama::Ollama::new(state.clients.ai.clone(), &base_url).probe(Duration::from_secs(2)).await;
+    let latency_ms = probe.latency_ms;
+    match probe.outcome {
+        ProbeOutcome::Answered(_) | ProbeOutcome::Unreadable(_) => {
+            let version = match &probe.outcome {
+                ProbeOutcome::Answered(payload) => payload
+                    .get("version")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_string),
+                _ => None,
+            };
+            json!({
+                "status": "operational",
+                "available": true,
+                "base_url": base_url,
+                "version": version,
+                "latency_ms": latency_ms,
+                "monitored_by": "Rust",
+            })
         }
-        Err(err) => json!({
+        ProbeOutcome::Refused(status, _) => json!({
+            "status": format!("http_{}", status.as_u16()),
+            "available": false,
+            "base_url": base_url,
+            "error": format!("HTTP {status}"),
+            "latency_ms": latency_ms,
+            "monitored_by": "Rust",
+        }),
+        ProbeOutcome::Down(error) => json!({
             "status": "down",
             "available": false,
             "base_url": base_url,
-            "error": err.to_string(),
-            "latency_ms": started.elapsed().as_millis() as u64,
+            "error": error,
+            "latency_ms": latency_ms,
             "monitored_by": "Rust",
         }),
     }

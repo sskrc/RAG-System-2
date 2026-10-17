@@ -70,7 +70,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
    - 書き込みの副作用 (AR-10) は 2026-10-17 に全部の入口が `fsops::FileOps` を通るようにした (FUSE の名前・書き込み・属性、WebDAV の PROPPATCH、ACL の変更を含む)
    - 権限の判定 (AR-15) は 2026-10-17 に `common::acl` の 1 つにした (Rust・SQL・Qdrant・可視性の索引はそこから作る)。残るのは認可の抽出子の移行 (AR-25)
    - 設定の既定値 (AR-37): 読み手ごとに既定値が違う
-   - Ollama のネイティブ API (AR-54): 持ち主が無く、7 か所に散っている
+   - Ollama のネイティブ API (AR-54) は 2026-10-18 に `common::ollama` の 1 つにした (pull はバックエンドだけが行い、インデックスワーカーは頼んで待つ)
    - API のパス (AR-83): `paths.ts` の外に 157 件ある
    - ファイル形式の表 (AR-82): 表の外に 8 系統ある
 
@@ -118,7 +118,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 | 設定の追加は表に 1 行 | config-registry の方針 | env の名前については正しいが、UI で変えられる設定は 2 言語の 13 ファイルを通る (2026-10-17 に、UI で変える設定も `common/settings.rs` の表の 1 行になり、フロントの型はそこから作られる。prs `architecture-review-settings-2026-10-17.md`・`architecture-review-typed-settings-2026-10-17.md`) | AR-36 |
 | 監視の追加は config.rs のレジストリだけで UI に反映 | `api/service_health.rs:1-8` | /system/services には当てはまる。/ai/status・ベンチマーク・ダッシュボードの手書きの監視は残っていて、AI サービスを足すには 6 か所以上を直す | AR-53・AR-60 |
 | ファイルの副作用は FsEvent 駆動のワーカーで | fsevent-driven の方針 | 受け手の側の方針で、送る側を 1 か所に置く決まりが無かった (2026-10-17 に送る側は FileOps の 1 つにした)。受け手の骨組みは 7 回書かれている (同じ日に中継と取りこぼしの回収の走査を 1 つずつにした。prs `architecture-review-fs-subscriber-2026-10-17.md`) | AR-49 |
-| OpenAI 互換のワイヤ層は `common/openai_compat.rs` の 1 か所 | `openai_compat.rs:4-6` | Ollama のネイティブ経路を残すと決めたのに、持ち主を作らなかった。そのため 7 か所に散り、挙動がずれている | AR-54 |
+| OpenAI 互換のワイヤ層は `common/openai_compat.rs` の 1 か所 | `openai_compat.rs:4-6` | Ollama のネイティブ経路を残すと決めたのに、持ち主を作らなかった。そのため 7 か所に散り、挙動がずれている (2026-10-18 に `common::ollama` の 1 つにした。prs `architecture-review-ollama-2026-10-18.md`) | AR-54 |
 | インデックスワーカーを別のプロセスに分ける (権限を分ける) | SR-38・SC-18 | 分けたこと自体は妥当。問題はプロトコルを手で写したことで、キュー側の改善 (claim_many・通知) が届かずポーリングで補っている (2026-10-17 に、プロトコルを型にし、claim はまとめて、待つのはサーバーにした。prs `architecture-review-task-protocol-2026-10-17.md`) | AR-45 |
 | 子タスクを作れなければその場で処理する | `rag_index_worker/mod.rs:426` | その場の経路は第 2 のパイプラインで、子の経路の守り (スロット・試行回数) を持たない (2026-10-17 に、分類を `IndexPlan` の 1 つにし、仕上げの段はモデルを呼ばなくなった。prs `architecture-review-stage-results-2026-10-17.md`) | AR-44 |
 | media_jobs の門を 1 つにまとめる (PA-203) | media-job-gate-shared-2026-09-30.md | 借りに来るのはインデックスワーカーだけ。whisper サービスと高解像度化は外にある (2026-10-17 に、門と GPU のグループを調停役の 1 つにし、高解像度化と NVENC も借り手にした。Whisper サービスは呼び手が切り出した音声を受ける。prs `architecture-review-arbiter-2026-10-17.md`) | AR-42 |
@@ -233,20 +233,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
   - ポートは設定ではない。ユニットが `AI_WORKER_SERVICE_PORT` で固定し、設定の表の `AI_WORKER_PORT` (295) はユニットがいつも上書きするので効かない。
 - 影響: ai-worker にモードを 1 つ足す (例: reranker) と、上の 12 か所前後と、ディスパッチ・スケジューラの表・status_payload・ベンチマーク・フロントの表示名を直す必要がある。ゲートウェイの写し (3790) を忘れると、AI ノード経由では 404 になる。dev の stop の一覧を忘れると、古いプロセスが残る (今でも rag-llama-embedding が stop の一覧に無く、start は再起動する)。
 - 過去の決定: async-setup.sh:130・3789「複製がある (両方を更新すること)」。「監視の追加は config.rs のレジストリだけ」は /system/services についてだけ成り立つ。
-
-### AR-54 Ollama のネイティブ API を叩くコードに持ち主が無く、7 か所に分かれていて、挙動がすでにずれている
-
-- 分類: 破綻・複数経路 / 重さ: 高 / 確度: 確認済み (pull が 2 本並ぶのは推測)
-- 根拠:
-  - `/api/chat` で推論する所が 4 つ: `ai_chat/ollama.rs:282-420` (チャットのストリーム)、`ai_chat/attachments.rs:181-252` (画像の説明)、`rag_index_worker/ollama.rs:384-440` (インデックスのキャプション)、`startup_benchmarks.rs:989-1046`。
-  - keep_alive 0 でモデルを降ろす所が 3 つ: `common/gpu_group.rs:45-58`、`startup_benchmarks.rs:1048-1061`、`photo_index_worker.rs:1818-1828`。
-  - `/api/show` が 2 つ (`ai_chat/ollama.rs:131-170`、`rag_index_worker/ollama.rs:67-98`)。60 秒のキャッシュも別々の static で 2 つ (`ai_chat/ollama.rs:200-228`、`rag_index_worker/ollama.rs:139-167`)。`ensure_ollama_model_available`・`ollama_show_response_supports_images`・`ollama_values_include_vision` は doc コメントまで同じ写し。
-  - `/api/pull` が 2 つ: `ai_chat/model_pull.rs:102` (ストリーム、進捗の表あり) と `rag_index_worker/ollama.rs:100-133` (`stream:false`、最長 1800 秒)。
-  - `/api/ps` を読む所が 3 つ (`gpu_group.rs:16-41`、`photo_index_worker.rs:1797-1815`、`ai_chat/runtime.rs:1392-1446`)。
-  - `"temperature": 0.2` の直書きが 3 つ (`ai_chat/ollama.rs:293`、`attachments.rs:208`、`rag_index_worker/ollama.rs:406`)。
-- 何が起きているか: OpenAI 互換の通信は `common/openai_compat.rs` の 1 か所にまとまっているが、Ollama のネイティブ API にはそれに当たる場所が無い。呼ぶ側ごとに URL を組み、JSON を作り、応答を読む。「モデルが無い」の判定がすでにずれている。チャットは 404 か本文の "not found / pull it" で判定し (`ai_chat/ollama.rs:110-129`)、インデックスは 404 だけで判定する (`rag_index_worker/ollama.rs:89-92`)。
-- 影響: Ollama の API の変化 (エラーの文言・`think` の扱い) に追うには、最大 7 か所を直す必要がある。インデックスが始めた pull はチャットの進捗の表に載らないので、その間チャットは「読み込み中」を出し続け、同じモデルの pull が 2 本並ぶこともありうる。
-- 過去の決定: `openai_compat.rs:4-6` に「Ollama のクライアントは 2 つあり、ずれた」と書いたまま残っている。openai-compatible-chat-provider-2026-09-19.md の 19 行は「Ollama のネイティブ経路を残す」と決めた。残すこと自体は妥当で、問題は持ち主を作らなかったこと。
 
 ### AR-55 埋め込みのモデルの状態の表示が、別の決め方と DB の設定を残している
 
@@ -838,8 +824,8 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 
 - 分類: 一時しのぎ・未使用・複数経路 / 重さ: 低 / 確度: 確認済み (同一かどうかはスクリプトで判定。手で見たのは Ollama と queue_photo_index)
 - 根拠:
-  - 本体が同一の写し (空白とコメントを除いて一致): `ensure_ollama_model_available`・`ollama_show_response_supports_images`・`ollama_values_include_vision` (AR-54)、`photo_asset_changed_event` (AR-72)。
-  - 同じ名前で中身を写したもの: Ollama のクライアントの一式 6 組、`emit_photo_*` 3 組、`video_duration_seconds`・`video_frame_timestamps` (AR-75)、`unload_ollama_model` (`startup_benchmarks.rs:1048`・`gpu_group.rs:46`)。
+  - 本体が同一の写し (空白とコメントを除いて一致): `photo_asset_changed_event` (AR-72)。Ollama の写し (`ensure_ollama_model_available`・`ollama_show_response_supports_images`・`ollama_values_include_vision`) は 2026-10-18 に消した (AR-54)。
+  - 同じ名前で中身を写したもの: `emit_photo_*` 3 組、`video_duration_seconds`・`video_frame_timestamps` (AR-75)。Ollama のクライアントの一式 6 組と `unload_ollama_model` は 2026-10-18 に `common::ollama` の 1 つにした。
 - 影響: 小さいものが多いが、写しの片方だけを直すと、チャットとインデックスで同じモデルの扱いが割れる (Ollama の vision の判定など)。
 - 過去の決定: `vfs/def.rs:597` の「VFS Cheeky Hack」(0777 を報告する) は、意図的で理由がコメントにあるので除いた。
 

@@ -6,7 +6,6 @@
 //! chat's media tools follow the same rule when they borrow whisper in the
 //! middle of a turn (chat-media-input-2026-09-25.md 1-D).
 
-use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::time::Duration;
 
@@ -14,46 +13,13 @@ use crate::common::config::AiEndpoint;
 
 /// Models currently resident in Ollama (via /api/ps).
 pub async fn loaded_ollama_models(client: &reqwest::Client, base_url: &str) -> Vec<String> {
-    match client
-        .get(format!("{}/api/ps", base_url.trim_end_matches('/')))
-        .timeout(Duration::from_secs(10))
-        .send()
-        .await
-    {
-        Ok(response) => crate::common::http::read_status_json(response)
-            .await
-            .and_then(|payload| {
-                payload
-                    .get("models")
-                    .and_then(Value::as_array)
-                    .map(|models| {
-                        models
-                            .iter()
-                            .filter_map(|model| model.get("name").and_then(Value::as_str))
-                            .map(str::to_string)
-                            .collect()
-                    })
-            })
-            .unwrap_or_default(),
-        Err(_) => Vec::new(),
-    }
+    crate::common::ollama::Ollama::new(client.clone(), base_url).ps(Duration::from_secs(10)).await.unwrap_or_default()
 }
 
-/// Ask Ollama to unload the model right away (empty chat with keep_alive 0)
-/// so the next stage gets the VRAM instead of waiting for Ollama's timer.
+/// Ask Ollama to unload the model right away so the next stage gets the
+/// VRAM instead of waiting for Ollama's timer.
 pub async fn unload_ollama_model(client: &reqwest::Client, base_url: &str, model: &str) {
-    let body = json!({
-        "model": model,
-        "messages": [],
-        "keep_alive": 0,
-        "stream": false,
-    });
-    let _ = client
-        .post(format!("{}/api/chat", base_url.trim_end_matches('/')))
-        .json(&body)
-        .timeout(Duration::from_secs(60))
-        .send()
-        .await;
+    let _ = crate::common::ollama::Ollama::new(client.clone(), base_url).unload(model, Duration::from_secs(60)).await;
 }
 
 /// Unload EVERY model resident in Ollama (the AI-chat model included) and

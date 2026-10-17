@@ -186,26 +186,10 @@ pub(super) async fn analyze_image_with_ollama(
             "temperature": 0.2
         }
     });
-    let response = state
-        .clients.ai
-        .post(ollama_url(base_url, "/api/chat"))
-        .json(&body)
-        .timeout(crate::common::http::INFERENCE_REQUEST_TIMEOUT)
-        .send()
+    let payload = crate::common::ollama::Ollama::new(state.clients.ai.clone(), base_url)
+        .chat(&body, crate::common::http::INFERENCE_REQUEST_TIMEOUT)
         .await
-        .map_err(|e| e.to_string())?;
-    if !response.status().is_success() {
-        return Err(format!(
-            "ollama vision request failed: HTTP {}",
-            response.status()
-        ));
-    }
-    // Read up to a limit, as the OpenAI-compatible side is (SE-60).
-    let payload: Value = crate::common::http::read_json_as_capped(
-        response,
-        crate::common::http::AI_RESPONSE_MAX_BYTES,
-    )
-    .await?;
+        .map_err(|error| format!("ollama vision request failed: {error}"))?;
     let text = payload
         .get("message")
         .and_then(Value::as_object)

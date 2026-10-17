@@ -256,6 +256,44 @@ pub async fn read_json_as_capped<T: serde::de::DeserializeOwned>(
     serde_json::from_str(&text).map_err(|error| error.to_string())
 }
 
+/// What a status probe found (the health screens' probes of the AI
+/// services and Ollama).
+#[derive(Debug)]
+pub enum ProbeOutcome {
+    /// It answered its status.
+    Answered(serde_json::Value),
+    /// It answered 2xx with a body that is not its status.
+    Unreadable(String),
+    /// It answered with an error status, and why.
+    Refused(reqwest::StatusCode, String),
+    /// It did not answer.
+    Down(String),
+}
+
+#[derive(Debug)]
+pub struct StatusProbe {
+    pub latency_ms: u64,
+    pub outcome: ProbeOutcome,
+}
+
+/// Send `request` and read its answer as a status, up to
+/// [`AI_STATUS_MAX_BYTES`], timing it.
+pub async fn probe_status(request: reqwest::RequestBuilder) -> StatusProbe {
+    let started = std::time::Instant::now();
+    let outcome = match request.send().await {
+        Ok(response) if response.status().is_success() => match read_json_capped(response, AI_STATUS_MAX_BYTES).await {
+            Ok(value) => ProbeOutcome::Answered(value),
+            Err(error) => ProbeOutcome::Unreadable(error),
+        },
+        Ok(response) => {
+            let status = response.status();
+            ProbeOutcome::Refused(status, read_error_body(response).await)
+        }
+        Err(error) => ProbeOutcome::Down(error.to_string()),
+    };
+    StatusProbe { latency_ms: started.elapsed().as_millis() as u64, outcome }
+}
+
 /// A status answer's JSON, `None` when it is not JSON, cannot be read or is
 /// past [`AI_STATUS_MAX_BYTES`]. For the probes that only ask whether the
 /// service answers and what it says about itself.

@@ -62,6 +62,7 @@ pub mod no_auth;
 pub mod pe_icon;
 pub mod process;
 pub mod native_binaries;
+pub mod ollama;
 pub mod openai_compat;
 pub mod text;
 pub mod thumbnail;
